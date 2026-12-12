@@ -141,12 +141,19 @@ class TypedProgramAssembler {
 	public function registerFunction(fn:TypedFunction):Null<ProgramTypeUses> {
 		// Only a generated class's method is registered again as the same function (a generic owner's specialization a build
 		// keeps); the uses of any other would be kept for nothing.
-		var keeps = fn.physicalOwner != null, kept = keeps ? kept(fn.name, fn) : null, uses = kept;
-		if (uses == null || checkUses) {
+		var keeps = fn.physicalOwner != null,
+			kept = keeps ? kept(fn.name, fn) : null,
+			uses = kept,
+			body = fn.body;
+		// A body a build let go of (`releasedReaches`) is not read again: what it gave is what was kept of it.
+		if (uses == null || checkUses && (body != null || fn.releasedReaches == null)) {
 			var made:Null<ProgramTypeUses> = null;
 			for (argument in fn.arguments)
 				made = ProgramTypeUses.add(session, made, argument.type);
 			made = ProgramTypeUses.add(session, made, fn.result);
+			if (body != null)
+				for (type in body.types)
+					made = ProgramTypeUses.addBodyMaps(session, made, type);
 			uses = keptOrMade(fn.name, fn, kept, made, keeps);
 			var structures = made == null ? null : made.structures;
 			if (kept == null && structures != null)

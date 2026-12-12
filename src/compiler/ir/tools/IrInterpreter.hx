@@ -451,83 +451,6 @@ class IrInterpreter {
 		};
 	}
 
-	/** Logical String-map model; native targets choose their own hash tables and value carriers. */
-	function executeStringMap(name:String, arguments:Array<Dynamic>):Dynamic {
-		var parts = name.substr("__map_string_".length).split("_");
-		if (parts.length != 2)
-			throw 'Unsupported String map native "$name"';
-		var element:IrType = switch parts[0] {
-			case "i32": I32;
-			case "i64": I64;
-			case "bool": Bool;
-			case "f64": F64;
-			case "bytes": Bytes;
-			case "ref": Dyn;
-			default: throw 'Unsupported String map value kind "${parts[0]}"';
-		};
-		if (parts[1] == "alloc")
-			return new InterpStringMap(element);
-		var map:InterpStringMap = cast arguments[0];
-		return switch parts[1] {
-			case "get":
-				var at = map.find(arguments[1]);
-				at < 0 ? null : map.entryAt(at).value;
-			case "exists": map.find(arguments[1]) >= 0;
-			case "index": map.find(arguments[1]);
-			case "value": map.entryAt(arguments[1]).value;
-			case "key": map.entryAt(arguments[1]).key;
-			case "set":
-				var at = map.find(arguments[1]);
-				if (at < 0) {
-					map.compactIfSparse();
-					map.entries.push({key: arguments[1], value: arguments[2]});
-					map.size++;
-				} else
-					map.entryAt(at).value = arguments[2];
-				null;
-			case "remove":
-				var at = map.find(arguments[1]);
-				if (at < 0) false;
-				else {
-					map.entries[at] = null;
-					map.size--;
-					true;
-				}
-			case "size": map.size;
-			case "clear":
-				map.entries.truncate(0);
-				map.size = 0;
-				var walk = map.walk;
-				if (walk != null)
-					map.walk = walk.cleared();
-				null;
-			case "copy":
-				var result = new InterpStringMap(map.elementType);
-				for (entry in map.entries)
-					if (entry != null)
-						result.entries.push({key: entry.key, value: entry.value});
-				result.size = map.size;
-				result;
-			case "keys": new InterpArray([for (entry in map.entries) if (entry != null) entry.key], map.size, Bytes);
-			case "values", "handles": new InterpArray([for (entry in map.entries) if (entry != null) entry.value],
-				map.size, map.elementType);
-			case "walk":
-				var walk = map.walk ?? new InterpMapWalk();
-				map.walk = walk;
-				walk;
-			case "end": map.entries.length;
-			case "next":
-				var at:Int = arguments[2], end:Int = arguments[3];
-				if (arguments[1] != map.walk) -2;
-				else {
-					while (at < end && map.entries[at] == null)
-						at++;
-					at < end ? at : -1;
-				}
-			default: throw 'Unsupported String map operation "${parts[1]}"';
-		};
-	}
-
 	function executeNative(declared:String, arguments:Array<Dynamic>):Dynamic {
 		var name = runtimeSymbols.get(declared) ?? declared;
 		// A closure's receiver query is declared once per closure signature, all under the one symbol it shares.
@@ -543,8 +466,6 @@ class IrInterpreter {
 		var typed = IrArrayNatives.parse(name);
 		if (typed != null)
 			return typedArrayNative(typed.operation, typed.element, arguments);
-		if (StringTools.startsWith(name, "__map_string_"))
-			return executeStringMap(name, arguments);
 		var walkOperation = RuntimeType.walkOperation(name);
 		if (walkOperation != null)
 			return executeWalk(walkOperation, arguments);
@@ -1312,10 +1233,6 @@ private class InterpClosure {
 }
 
 /**
- * A String map as the runtimes keep one: entries in insertion order, where a removed entry leaves a hole and never moves
- * another. It never compacts the holes; a clear moves every entry, which the walk record loops hold records.
- */
-/**
  * The record loops over a map walk with (`RuntimeType.WALK_PREFIX`): once the map moved its entries, the positions it
  * dropped, null for every position, and the successor.
  */
@@ -1353,55 +1270,6 @@ private class InterpMapWalk {
 		while (before < dropped.length && dropped[before] < position)
 			before++;
 		return position - before;
-	}
-}
-
-@:nullSafety(Strict)
-private class InterpStringMap {
-	public final entries:Array<Null<{key:Dynamic, value:Dynamic}>> = [];
-	public final elementType:IrType;
-	public var size = 0;
-	public var walk:Null<InterpMapWalk> = null;
-
-	public function new(elementType:IrType)
-		this.elementType = elementType;
-
-	public function find(key:Dynamic):Int {
-		for (index in 0...entries.length) {
-			var entry = entries[index];
-			if (entry != null && entry.key == key)
-				return index;
-		}
-		return -1;
-	}
-
-	/**
-	 * Before an insertion, moves the live entries to the front when tombstones outnumber them, as the standard library's
-	 * `HashMap` does, and records the move in the walk record a loop may hold (ADR 0029).
-	 */
-	public function compactIfSparse():Void {
-		var dropped = entries.length - size;
-		if (dropped <= size)
-			return;
-		var current = walk, kept = 0, index = 0;
-		if (current != null)
-			walk = current.moved(dropped);
-		for (position in 0...entries.length) {
-			var entry = entries[position];
-			if (entry != null)
-				entries[kept++] = entry;
-			else if (current != null)
-				current.drop(index++, position);
-		}
-		entries.resize(kept);
-	}
-
-	/** The live entry at `position`; a tombstone there is a broken position. */
-	public function entryAt(position:Int):{key:Dynamic, value:Dynamic} {
-		var entry = entries[position];
-		if (entry == null)
-			throw 'No live String map entry at $position';
-		return entry;
 	}
 }
 

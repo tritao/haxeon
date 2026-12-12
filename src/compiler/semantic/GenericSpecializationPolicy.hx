@@ -26,15 +26,14 @@ class GenericSpecializationPolicy {
 	/**
 	 * Select an owner parameter's representation for a value-specialized class. `requiresLayoutSpecialization` says whether the
 	 * argument, as this parameter of this owner holds it, needs its exact layout (a value, a generic enum the owner holds, a
-	 * structure that holds the parameter). With `shareReferences` false (a map's storage) a `@:generic` owner's reference argument
-	 * is kept exact. `SharedReference` is the shared specialization's own argument either way, so a specialization requested again
-	 * from its representation (a warm rebuild's kept owner, the class's own type in its shared body) is the same one.
+	 * structure that holds the parameter). `SharedReference` is the shared specialization's own argument, so a specialization
+	 * requested again from its representation (a warm rebuild's kept owner, the class's own type in its shared body) is the same
+	 * one.
 	 */
 	public static function decideOwner(owner:AstClass, parameter:String, semantic:CompilerType,
-			requiresLayoutSpecialization:CompilerType->Bool, shareReferences = true):SpecializationDecision {
+			requiresLayoutSpecialization:CompilerType->Bool):SpecializationDecision {
 		if (isGeneric(owner))
-			return (isSharedReferenceType(semantic) || shareReferences)
-				&& sharesReference(owner, parameter, semantic, requiresLayoutSpecialization)
+			return sharesReference(owner, parameter, semantic, requiresLayoutSpecialization)
 				? {representation: SHARED_REFERENCE, policy: "shape"} : {representation: semantic, policy: "layout"};
 		if (isConstrained(owner, parameter))
 			return {representation: semantic, policy: CONSTRAINED};

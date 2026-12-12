@@ -1,6 +1,5 @@
 package compiler.backend.wasm.gc;
 
-import compiler.core.Maps;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
@@ -13,7 +12,6 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrIntrinsic;
 import compiler.ir.cfg.IrBodyGraph;
@@ -23,7 +21,6 @@ import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmOpportunityCensus;
 import compiler.backend.wasm.lower.WasmExceptionLowering;
-import compiler.backend.wasm.gc.WasmGcMaps;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.backend.wasm.gc.WasmGcContext;
 import compiler.backend.wasm.gc.WasmGcFunctionContext;
@@ -197,10 +194,9 @@ class WasmGcModuleBuilder {
 				functions.set(name,
 					built != null ? built : addGcTypeTest(module, functions, plan, gcRepresentation, test));
 			}
-		addGcMapRuntimeFunctions(module, functions, plan, program, usedNatives);
+		addGcWalkRecordFunctions(module, functions, plan, program, usedNatives);
 		WasmGcValueArrays.register(gcContext, module, functions, plan, program, usedNatives, scalarAccessors);
 		WasmGcDynamicArrays.register(module, functions, plan, gcRepresentation, program, usedNatives);
-		addGcMapProjectionFunctions(module, functions, plan, program, reachable);
 		var scratchAllocator = -1;
 		if (requiresScratchMemory) {
 			scratchAllocator = addGcScratchAllocator(module, scratchTop);
@@ -727,8 +723,7 @@ class WasmGcModuleBuilder {
 				module.addFunction(new WasmFunction("__haxeon_enum_string_name", plan.wasmFunctionType([I32], Bytes),
 				nameLocals, nameBody)));
 		}
-		if ((context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)
-			|| !Maps.isEmpty(plan.mapTypes)) {
+		if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload) {
 			var concatLocals:Array<WasmLocal> = [],
 				concatNext = 2,
 				allocateConcat:WasmValueType->Int = type -> {
@@ -762,18 +757,13 @@ class WasmGcModuleBuilder {
 			new WasmFunction("__std_string", plan.wasmFunctionType([Dyn], Bytes), locals, body));
 	}
 
-	static function addGcMapRuntimeFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
-			program:IrProgram,
-			used:Map<String, Bool>):Void {
+	static function addGcWalkRecordFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
+			program:IrProgram, used:Map<String, Bool>):Void {
 		for (native in program.natives)
 			if (used.exists(native.name)) {
-				var parts = WasmModuleSupport.mapNativeParts(native.name),
-					walkOperation = RuntimeType.walkOperation(native.symbol);
-				if (parts != null)
-					functions.set(native.name,
-						WasmGcMaps.add(module, functions, plan, native, parts.mapName, parts.operation));
-				else if (walkOperation != null)
-					functions.set(native.name, WasmGcMaps.addWalkFunction(module, plan, native.name, walkOperation));
+				var walkOperation = RuntimeType.walkOperation(native.symbol);
+				if (walkOperation != null)
+					functions.set(native.name, WasmGcWalkRecords.add(module, plan, native.name, walkOperation));
 			}
 	}
 
@@ -964,8 +954,7 @@ class WasmGcModuleBuilder {
 			return true;
 		if (WasmGcValueArrays.supports(name) || WasmFunctionLower.isInt64Native(name))
 			return true;
-		if (WasmModuleSupport.mapNativeParts(name) != null || RuntimeType.walkOperation(name) != null
-			|| IrArrayNatives.parse(name) != null
+		if (RuntimeType.walkOperation(name) != null || IrArrayNatives.parse(name) != null
 			|| WasmGcDynamicArrays.isOperation(name))
 			return true;
 		return switch name {
@@ -1115,46 +1104,6 @@ class WasmGcModuleBuilder {
 			case _:
 				throw new InternalError('Wasm GC C native "${native.name}" has unsupported result type ${Std.string(native.result)}');
 		}
-	}
-
-	static function addGcMapProjectionFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
-			program:IrProgram,
-			reachable:Map<String, Bool>):Void {
-		var bodyGraph = new IrBodyGraph();
-		for (fn in program.functions) {
-			if (!reachable.exists(fn.name))
-				continue;
-			var body = fn.encodedBody(), graph = bodyGraph.reset(body);
-			for (id in graph.order) {
-				var row = body.firstRow(body.blockIndex(id));
-				while (row >= 0) {
-					var output = body.output(row);
-					if (body.opcode(row) == IrOpcode.Call && output.exists() && !body.valueType(output).match(Void))
-						addMapProjection(module, functions, plan, program, body.symbol(row).name,
-							body.valueType(output));
-					row = body.nextRow(row);
-				}
-			}
-		}
-	}
-
-	/** The projection function a call of the map native `name` returning `result` needs, when it is a keys or values call. */
-	static function addMapProjection(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
-			program:IrProgram,
-			name:String, result:IrType):Void {
-		var parts = WasmModuleSupport.mapNativeParts(name);
-		if (parts == null || (parts.operation != "keys" && parts.operation != "values"))
-			return;
-		var native:Null<IrNative> = null;
-		for (candidate in program.natives)
-			if (candidate.name == name)
-				native = candidate;
-		if (native == null)
-			throw new InternalError('Wasm GC map projection "$name" has no runtime declaration');
-		var projectionName = WasmGcMaps.projectionName(name, result);
-		if (!functions.exists(projectionName))
-			functions.set(projectionName,
-				WasmGcMaps.addProjectionForCall(module, plan, native, parts.mapName, parts.operation, result));
 	}
 
 	static function validateGcPointerLength(pointer:IrCNative, length:IrCNative):Void {

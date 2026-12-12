@@ -269,9 +269,6 @@ class IrProgramAssembler {
 	public static function hasPhysicalStorage(field:compiler.types.TypedAst.TypedField):Bool
 		return IrProgramDeclarations.hasPhysicalStorage(field);
 
-	public static inline function lastUnderscore(value:String):Int
-		return IrProgramDeclarations.lastUnderscore(value);
-
 	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram,
 			descriptors:Array<compiler.types.TypeDescriptorContents>):Array<IrStaticField>
 		return IrProgramDeclarations.staticFieldsFrom(generator, typed, descriptors);

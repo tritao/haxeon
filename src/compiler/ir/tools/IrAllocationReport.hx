@@ -91,20 +91,6 @@ class IrAllocationReport {
 		if (!StringTools.startsWith(name, "__"))
 			return {kind: Unknown, what: "unresolved call " + name};
 		var body = name.substr(2);
-		var map = ~/^map_([a-z0-9]+)_([a-z0-9]+)_([a-z]+)$/;
-		if (map.match(body))
-			return switch map.matched(3) {
-				case "alloc", "copy", "keys", "values", "handles": {kind: Alloc, what: name};
-				case "set": {kind: Grow, what: name};
-				// A map of references or Strings returns what it stores. Compiled code reads a scalar map through `index` and
-				// `value`; its `get`, kept for bytecode built before them, boxes the value.
-				case "get" if (map.matched(2) == "ref" || map.matched(2) == "bytes"): null;
-				case "get": {kind: Alloc, what: name + " (boxes the value)"};
-				// A loop's walk takes the map's record the first time any loop reaches the map, then reads in place.
-				case "walk": {kind: Grow, what: name + " (the map's walk record, once)"};
-				case "exists", "remove", "clear", "size", "index", "value", "end", "next", "key": null;
-				default: {kind: Unknown, what: name};
-			};
 		var walk = RuntimeType.walkOperation(name);
 		if (walk != null)
 			return switch walk {
@@ -188,6 +174,10 @@ private class Walker {
 	final children:Map<String, Array<String>> = [];
 	final interfaces:Map<String, IrInterface> = [];
 	final implementorCache:Map<String, Array<String>> = [];
+
+	/** The runtime symbol each extern native binds (`@:hlNative`), by the name its calls give. */
+	final nativeSymbols:Map<String, String> = [];
+
 	final sources:compiler.core.SourceAnchor.SourceAnchors;
 
 	public function new(program:IrProgram, sources:compiler.core.SourceAnchor.SourceAnchors) {
@@ -206,6 +196,8 @@ private class Walker {
 		}
 		for (declaration in program.interfaces)
 			interfaces.set(declaration.name, declaration);
+		for (native in program.natives)
+			nativeSymbols.set(native.name, native.symbol);
 	}
 
 	public function from(root:String):AllocationRootReport {
@@ -295,7 +287,8 @@ private class Walker {
 								reach(functionName);
 							else if (body.symbol(row).intrinsic() == IrIntrinsic.NotIntrinsic) {
 								// A native: an intrinsic never allocates (a result area and frame bytes are in the frame).
-								var native = IrAllocationReport.classifyNative(functionName);
+								var symbol = nativeSymbols.get(functionName),
+									native = IrAllocationReport.classifyNative(symbol == null ? functionName : symbol);
 								if (native != null)
 									found(row, native.kind, native.what);
 							}

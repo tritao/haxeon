@@ -39,8 +39,8 @@ import compiler.ir.verify.IrVerifier;
  *   concatenation is a chain of pairs;
  * - dynamic objects of the runtime's own (`dynamicObjectLiterals`): a Dynamic object literal is one of those
  *   (`__reflect_dynamic_object`) rather than the standard library's `runtime.DynamicObject`;
- * - value classes without a header (`headerlessValueClasses`): a map holds one in a one-element array, and an array native
- *   hands one back as the element pointer it is, as neither can box it into a Dynamic or cast it back;
+ * - value classes without a header (`headerlessValueClasses`): an array native hands one back as the element pointer it is, as
+ *   it cannot box it into a Dynamic or cast it back;
  * - HashLink frame storage: `RawPtr.frameBytes` (`FRAME_BYTES`) is `IrHlFrameStorage.FRAME_BYTES`.
  *
  * A rewrite puts the rows it makes before the row it rewrites, at its position, and that row last, defining what it defined, so
@@ -191,9 +191,6 @@ class IrTargetLowering extends IrFunctionPass {
 					arrays && typedElement(body.valueType(body.output(row))) != null;
 				else if (StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
 					arrays && typedEmptyName(body, row) != null;
-				else if (isMapSet(name))
-					profile.headerlessValueClasses && body.operandCount(row) == 3
-						&& valueClassOf(body.valueType(body.operand(row, 2)), reader) != null;
 				else
 					arrays && anyArrayNative(body, row) != null;
 			case IrOpcode.ArrayGet:
@@ -202,7 +199,7 @@ class IrTargetLowering extends IrFunctionPass {
 				body.aux(row) == IrBody.OWN_STORAGE || arrays && viewElement(body, body.operand(row, 0));
 			case IrOpcode.SafeCast:
 				arrays && checksArrayCast(body, row)
-					|| profile.headerlessValueClasses && headerlessCastSource(body, row, reader) != NONE;
+					|| profile.headerlessValueClasses && headerlessArrayElement(body, row, reader);
 			case IrOpcode.ToDyn:
 				profile.dynamicObjectLiterals && isDynamicObject(body, body.operand(row, 0));
 			default: false;
@@ -273,9 +270,6 @@ class IrTargetLowering extends IrFunctionPass {
 		return checked < 0 || body.opcode(checked) != IrOpcode.Call || body.symbol(checked).name != ARRAY_CHECK_CAST;
 	}
 
-	static inline function isMapSet(name:String):Bool
-		return StringTools.startsWith(name, "__map_") && StringTools.endsWith(name, "_ref_set");
-
 	/** The value class `type` holds (itself, or its `Null`), read through the fact; null for any other type. */
 	static function valueClassOf(type:IrType, reader:IrFactReader):Null<String>
 		return switch type {
@@ -283,27 +277,17 @@ class IrTargetLowering extends IrFunctionPass {
 			default: null;
 		};
 
-	static inline final NONE = 0;
-	static inline final MAP_GET = 1;
-	static inline final MAP_WALK_VALUE = 2;
-	static inline final ARRAY_NATIVE = 3;
-
 	/**
-	 * Where the cast `row` of a Dynamic to a headerless value class (or its `Null`) gets its operand: a map lookup, a map walk's
-	 * value or an array native's element, which the target holds in a way of its own; else `NONE`.
+	 * Whether the cast `row` of a Dynamic to a headerless value class (or its `Null`) gets its operand from an array native's
+	 * element, which the target holds as the element pointer it is.
 	 */
-	static function headerlessCastSource(body:IrBody, row:Int, reader:IrFactReader):Int {
+	static function headerlessArrayElement(body:IrBody, row:Int, reader:IrFactReader):Bool {
 		var source = body.operand(row, 0), made = body.definingRow(source);
 		if (made < 0 || body.opcode(made) != IrOpcode.Call || !body.valueType(source).match(Dyn))
-			return NONE;
+			return false;
 		var name = body.symbol(made).name, target = body.valueType(body.output(row));
-		if (valueClassOf(target, reader) == null)
-			return NONE;
-		if (StringTools.startsWith(name, "__map_"))
-			return StringTools.endsWith(name, "_ref_get") ? MAP_GET : StringTools.endsWith(name, "_ref_value")
-				? MAP_WALK_VALUE : NONE;
-		return target.match(Obj(_)) && StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_ref")
-			? ARRAY_NATIVE : NONE;
+		return valueClassOf(target, reader) != null && target.match(Obj(_)) && StringTools.startsWith(name, "__array_")
+			&& StringTools.endsWith(name, "_ref");
 	}
 
 	/** Whether `value` is made by a Dynamic object literal's `runtime.DynamicObject.create`. */
@@ -328,7 +312,6 @@ private class IrTargetBodyLowering {
 	var uses:Null<Array<Int>> = null;
 	final literalBoxes = new Map<Int, Bool>();
 	var aliased = false;
-	var nextBlock = -1;
 
 	public function new(lowering:IrTargetLowering, body:IrBody, reader:IrFactReader) {
 		this.lowering = lowering;
@@ -350,7 +333,6 @@ private class IrTargetBodyLowering {
 					row = body.nextRow(row);
 				}
 			}
-		// A map lookup splits its block, whose rows after it move to a block of their own, read in turn.
 		var block = 0;
 		while (block < body.blockCount()) {
 			var row = body.firstRow(block);
@@ -414,8 +396,6 @@ private class IrTargetBodyLowering {
 			body.setOperation(row, IrOpcode.Call, symbol(IrArrayFactory.NAME));
 		else if (StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
 			body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.typedEmptyName(body, row) ?? name));
-		else if (StringTools.startsWith(name, "__map_"))
-			boxMapValue(block, row);
 		else
 			lowerAnyArrayNative(block, row);
 	}
@@ -518,126 +498,16 @@ private class IrTargetBodyLowering {
 		}
 	}
 
-	/** A map store of a headerless value class: the value in a new one-element array, which the map holds as a Dynamic. */
-	function boxMapValue(block:Int, row:Int):Void {
-		var value = body.operand(row, 2), type = body.valueType(value), where = body.position(row);
-		var box = emit(block, row, IrOpcode.Call, Array(type),
-			symbol(profile.nativeArrayChecks ? IrArrayFactory.NAME : "__array_alloc_ref"),
-			[emit(block, row, IrOpcode.ConstInt, I32, 1, [], where)], where);
-		var index = emit(block, row, IrOpcode.ConstInt, I32, 0, [], where);
-		body.beginRow();
-		body.pushOperand(box);
-		body.pushOperand(index);
-		body.pushOperand(value);
-		body.linkBefore(block, row, body.endRow(IrOpcode.ArraySet, IrValueId.of(-1), 0, where));
-		body.setOperand(row, 2, emit(block, row, IrOpcode.ToDyn, Dyn, 0, [box], where));
-	}
-
-	/** The cast of a headerless value class out of the storage of a map or an array (`IrTargetLowering.headerlessCastSource`). */
+	/** The cast of a headerless value class out of an array native's element (`IrTargetLowering.headerlessArrayElement`). */
 	function lowerHeaderlessCast(block:Int, row:Int):Void {
-		var source = body.operand(row, 0), kind = IrTargetLowering.headerlessCastSource(body, row, reader);
-		if (kind == IrTargetLowering.ARRAY_NATIVE) {
-			// The runtime hands back the stored element pointer, typed as it is.
-			if (useCount(source) != 1)
-				return;
-			body.setValueType(source, body.typeId(body.valueType(body.output(row))));
-			body.alias(body.output(row), source);
-			aliased = true;
-			body.removeRow(block, row);
-		} else if (kind == IrTargetLowering.MAP_WALK_VALUE)
-			unboxMapValue(block, row, source);
-		else if (kind == IrTargetLowering.MAP_GET)
-			lookUpMapValue(block, row, source);
-	}
-
-	/** Makes `row` the value class out of the one-element array the Dynamic `stored` is (`boxMapValue`). */
-	function unboxMapValue(block:Int, row:Int, stored:IrValueId):Void {
-		var type = body.valueType(body.output(row)), where = body.position(row);
-		var element = switch type {
-			case Nullable(element): element;
-			default: type;
-		};
-		var array = emit(block, row, IrOpcode.SafeCast, Array(element), 0, [stored], where);
-		if (profile.nativeArrayChecks)
-			checkArrayCast(block, body.definingRow(array));
-		var index = emit(block, row, IrOpcode.ConstInt, I32, 0, [], where);
-		if (type.match(Nullable(_)))
-			replace(block, row, IrOpcode.ToDyn, 0,
-				[emit(block, row, IrOpcode.ArrayGet, element, 0, [array, index], where)]);
-		else
-			replace(block, row, IrOpcode.ArrayGet, 0, [array, index]);
-	}
-
-	/**
-	 * A map lookup of a headerless value class: null when the map has no entry, else the value out of its array. The rows after
-	 * the lookup move to a block that joins the two, after the present and the missing block.
-	 */
-	function lookUpMapValue(block:Int, row:Int, stored:IrValueId):Void {
-		var type = body.valueType(body.output(row)), where = body.position(row), headId = body.blockId(block);
-		if (nextBlock < 0)
-			for (index in 0...body.blockCount())
-				if (body.blockId(index) >= nextBlock)
-					nextBlock = body.blockId(index) + 1;
-		var presentId = nextBlock++, missingId = nextBlock++, afterId = nextBlock++;
-		retargetSuccessorPhis(block, row, headId, afterId);
-		body.addBlock(block + 1, presentId);
-		body.addBlock(block + 2, missingId);
-		body.addBlock(block + 3, afterId);
-		var present = block + 1, missing = block + 2, after = block + 3, tail = body.nextRow(row);
-		if (tail >= 0)
-			body.moveTail(block, tail, after);
-		var missingValue = body.newValue("", body.typeId(type)), presentValue = body.newValue("", body.typeId(type));
-		// The lookup's block tests for no entry.
-		var isNull = emit(block, -1, IrOpcode.Equal, Bool, 0, [
-			stored,
-			emit(block, -1, IrOpcode.ConstNull, Dyn, 0, [], where)
-		],
-			where);
-		body.beginRow();
-		body.pushOperand(isNull);
-		var targets = body.pushInt(missingId);
-		body.pushInt(presentId);
-		body.linkBefore(block, -1, body.endRow(IrOpcode.Branch, IrValueId.of(-1), targets, where));
-		// The present block unboxes the entry; the missing block gives null.
-		body.beginRow();
-		body.pushOperand(stored);
-		var unboxed = body.endRow(IrOpcode.SafeCast, presentValue, 0, where);
-		body.linkBefore(present, -1, unboxed);
-		body.beginRow();
-		body.linkBefore(present, -1, body.endRow(IrOpcode.Jump, IrValueId.of(-1), afterId, where));
-		unboxMapValue(present, unboxed, stored);
-		body.beginRow();
-		body.linkBefore(missing, -1, body.endRow(IrOpcode.ConstNull, missingValue, 0, where));
-		body.beginRow();
-		body.linkBefore(missing, -1, body.endRow(IrOpcode.Jump, IrValueId.of(-1), afterId, where));
-		// The join defines what the lookup did.
-		body.beginRow();
-		body.pushOperand(missingValue);
-		body.pushOperand(presentValue);
-		var start = body.pushInt(missingId);
-		body.pushInt(presentId);
-		body.linkBefore(after, body.firstRow(after), body.endRow(IrOpcode.Phi, body.output(row), start, where));
+		// The runtime hands back the stored element pointer, typed as it is.
+		var source = body.operand(row, 0);
+		if (useCount(source) != 1)
+			return;
+		body.setValueType(source, body.typeId(body.valueType(body.output(row))));
+		body.alias(body.output(row), source);
+		aliased = true;
 		body.removeRow(block, row);
-	}
-
-	/** Makes every phi input from block id `from`, in each block the rows of `block` after `row` leave to, come from `to`. */
-	function retargetSuccessorPhis(block:Int, row:Int, from:Int, to:Int):Void {
-		var successors:Array<Int> = [], next = body.nextRow(row);
-		while (next >= 0) {
-			for (index in 0...body.successorCount(next))
-				successors.push(body.successor(next, index));
-			next = body.nextRow(next);
-		}
-		for (index in 0...body.blockCount())
-			if (successors.indexOf(body.blockId(index)) >= 0) {
-				var phi = body.firstRow(index);
-				while (phi >= 0 && body.opcode(phi) == IrOpcode.Phi) {
-					for (input in 0...body.operandCount(phi))
-						if (body.auxInt(phi, input) == from)
-							body.setAuxInt(phi, input, to);
-					phi = body.nextRow(phi);
-				}
-			}
 	}
 
 	// Making rows.

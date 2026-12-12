@@ -84,15 +84,6 @@ class WasmLayout {
 	public static inline final DYN_I32_SIZE = 8;
 	public static inline final DYN_I64_SIZE = 16;
 	public static inline final DYN_F64_SIZE = 16;
-	/** A map's entries and tombstones, in insertion order: where its next new key goes. */
-	public static inline final MAP_USED_OFFSET = 8;
-	public static inline final MAP_CAPACITY_OFFSET = 12;
-	public static inline final MAP_ENTRIES_OFFSET = 16;
-	/** A map's live entries. */
-	public static inline final MAP_SIZE_OFFSET = 20;
-	/** The walk record loops over a map walk with, from the first loop; 0 before. */
-	public static inline final MAP_WALK_OFFSET = 24;
-	public static inline final MAP_HEADER_SIZE = 32;
 	/**
 	 * A walk record: after the type id, the record the map took when it moved its entries, and the block of positions it
 	 * dropped (0 for every position). That block is a leaf: after the type id, the count, then the positions.

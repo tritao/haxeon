@@ -6,8 +6,10 @@ import sys.io.File;
  * (`HashMap<String, Apple>`, `HashMap<String, Pear>`, `HashMap<String, String>`) shares one class, its parameter
  * `runtime.SharedReference`, while `Int`, `Float` and each struct keep a class of their own with the value unboxed, and
  * `Dynamic`, which may hold a boxed number, one of its own. A constrained parameter (`K:Hashable`) stays exact, and so does one
- * the class holds in a function type or passes to a class that keeps it exact, and a `HashMap` a `Map` would keep its entries
- * in (any `HashMap<Shelf, V>`, as `Map<Shelf, V>` is one), which the map's lowering reads at the map's own types. The program
+ * the class holds in a function type or passes to a class that keeps it exact. A `Map` of references keeps its entries in the
+ * same shared class as a `HashMap` of them (`Map<Shelf, Pear>` and `HashMap<Shelf, Apple>` are one `HashMap<Shelf,
+ * SharedReference>`, as `RuntimeType.mapStoredValue` stores them); the standard library's `Map<Int, V>` of references is
+ * another (`HashMap<Int, SharedReference>`). The program
  * (tests/programs/generic-reference-sharing.hx) checks the shared code's behavior on each target.
  */
 class GenericReferenceSharingMain {
@@ -36,9 +38,9 @@ class GenericReferenceSharingMain {
 			"[layout,layout]<String,Float>",
 			"[layout,layout]<String,Int>",
 			"[layout,layout]<String,class:Cell<>>",
-			"[layout,layout]<enum:Shelf<>,class:Apple<>>",
-			"[layout,layout]<enum:Shelf<>,class:Pear<>>",
-			"[layout,shape]<String,abstract:runtime.SharedReference<>>"
+			"[layout,shape]<Int,abstract:runtime.SharedReference<>>",
+			"[layout,shape]<String,abstract:runtime.SharedReference<>>",
+			"[layout,shape]<enum:Shelf<>,abstract:runtime.SharedReference<>>"
 		]);
 		Sys.println("PASS: @:generic classes share one specialization for reference arguments");
 		readsSharedReferencesInPlace();

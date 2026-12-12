@@ -15,7 +15,6 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
-import compiler.runtime.RuntimeType;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
@@ -817,9 +816,7 @@ class IrGenerator {
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
-			case TMap(key, value) if (IrMapLowering.isSpecializedMap(this, key, value)):
-				Obj(IrMapLowering.specializedMapOwner(this, key, value));
-			case TMap(key, value): Abstract(RuntimeType.requireMapName(key, value));
+			case TMap(key, value): Obj(IrMapLowering.specializedMapOwner(this, key, value));
 			case TKeyPath(root, value, _): Obj(compiler.types.KeyPathType.descriptorName(root, value));
 			case TNull: Void;
 			// Preserve the payload type in IR so stored optionals can acquire a flag and inline layout. The
@@ -970,22 +967,16 @@ class IrGenerator {
 		};
 
 	// Inline delegates for sibling lowering modules (`IrBodyLowering`).
-	inline function isSpecializedMap(key:CompilerType, value:CompilerType)
-		return IrMapLowering.isSpecializedMap(this, key, value);
+	inline function lowerMapGet(builder:IrBuilder, map:IrValue, key:IrValue, keyType:CompilerType,
+			valueType:CompilerType, ?resultType:CompilerType):IrValue
+		return IrMapLowering.lowerMapGet(this, builder, map, key, keyType, valueType, resultType);
 
-	inline function lowerMapGet(builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
-			keyType:CompilerType, valueType:CompilerType,
-			?resultType:CompilerType):IrValue
-		return IrMapLowering.lowerMapGet(this, builder, localTypes, map, key, keyType, valueType, resultType);
-
-	inline function lowerMapSet(builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
-			value:IrValue,
-			keyType:CompilerType,
+	inline function lowerMapSet(builder:IrBuilder, map:IrValue, key:IrValue, value:IrValue, keyType:CompilerType,
 			valueType:CompilerType):IrValue
-		return IrMapLowering.lowerMapSet(this, builder, localTypes, map, key, value, keyType, valueType);
+		return IrMapLowering.lowerMapSet(this, builder, map, key, value, keyType, valueType);
 
-	inline function lowerMapAllocation(builder:IrBuilder, key:CompilerType, value:CompilerType, result:IrType)
-		return IrMapLowering.lowerMapAllocation(this, builder, key, value, result);
+	inline function lowerMapAllocation(builder:IrBuilder, key:CompilerType, value:CompilerType)
+		return IrMapLowering.lowerMapAllocation(this, builder, key, value);
 
 	inline function lowerSpecializedMapCall(builder:IrBuilder, map:IrValue, operation:String,
 			arguments:Array<IrValue>,

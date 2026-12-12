@@ -27,7 +27,7 @@ names throughout. This note replaces those names with interned symbols that carr
 5. **Text stays at the boundaries**, where it must be stable across sessions and builds: the IR and symbol-state codecs
    write the name and intern it on reading, the patch planner and HashLink's symbol table key by name, and diagnostics
    and debug output print it.
-6. **Passes that match on a name** (`IrExactTypeFacts.TEST`, the `__map_` family) compare a well-known symbol interned
+6. **Passes that match on a name** (`IrExactTypeFacts.TEST`, the `__walk_` family) compare a well-known symbol interned
    once with the table, or read `name` while the family waits for its M3 identity. Prefix tests disappear family by family
    with M3, as ADR 0003 plans.
 

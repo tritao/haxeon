@@ -15,7 +15,6 @@ import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.IrFunction;
 import compiler.ir.cfg.IrSwitch;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
-import compiler.backend.wasm.gc.WasmGcMaps;
 import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
 import compiler.backend.wasm.WasmLayout.WasmFieldLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
@@ -1954,17 +1953,7 @@ class WasmFunctionLower {
 						if (!emitIfHandled(body, fallback)
 							&& !lowerInt64Native(body, output, runtimeName, arguments, values)) {
 							for (argument in arguments) body.push(LocalGet(requiredLocal(values, argument.id)));
-							var mapParts = WasmModuleSupport.mapNativeParts(name.name),
-								projectionIndex:Null<Int> = null;
-							if (mapParts != null && (switch (output.type) {
-								case Void:
-									false;
-								default:
-									true;
-							}) && (mapParts.operation == "keys" || mapParts.operation == "values"))
-								projectionIndex = functions.get(WasmGcMaps.projectionName(name.name, output.type));
-							body.push(Call(projectionIndex != null
-								? projectionIndex : context.representation.model.runtimeFunction(name.name)));
+							body.push(Call(context.representation.model.runtimeFunction(name.name)));
 							if ((switch (output.type) {
 								case Void:
 									false;

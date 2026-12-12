@@ -1429,15 +1429,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public inline function isNoReturnCall(name:String):Bool
 		return env.isNoReturnCall(name, reads());
 
-	/** Select and register the concrete storage for a Map. */
+	/** Selects and registers the class a map of `key` to `value` is an instance of (`mapOwner`); null when it has none. */
 	public function mapName(key:CompilerType, value:CompilerType):Null<String> {
 		var owner = mapOwner(key, value);
 		if (owner != null) {
 			runtimeDependencyTracker.record(currentContext.name, owner);
 			representation.specializedMapOwner(owner, key, value);
-			return owner;
 		}
-		return isPayloadEnumKey(key) ? null : RuntimeType.mapName(key, value);
+		return owner;
 	}
 
 	public inline function isPayloadEnumKey(key:CompilerType):Bool
@@ -1446,27 +1445,26 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public inline function specializedMapKey(key:CompilerType):CompilerType
 		return env.specializedMapKey(key, enumDecls);
 
+	/**
+	 * The class a map of `key` to `value` is an instance of: `HashMap` for a key it hashes (`RuntimeType.isBuiltinMapKey`, or a
+	 * `Hashable`, which a payload enum key must be), `ObjectMap` for a class key compared by identity, else null.
+	 */
 	public function mapOwner(key:CompilerType, value:CompilerType):Null<String> {
 		var hashable = DeclaredConformance.has(this, key, StdlibNames.HASHABLE);
-		// Payload enum keys use their declared hash and equality.
 		if (isPayloadEnumKey(key))
 			return hashable ? StdlibNames.HASH_MAP : null;
-		if (!hashable && RuntimeType.mapName(key, value) == null)
-			return switch key {
-				case TInstance(NominalKind.Class | NominalKind.Interface, _, _) if (!relations.isStruct(key)):
-					StdlibNames.OBJECT_MAP;
-				default: null;
-			};
-		return RuntimeType.usesSpecializedMap(key, value, mapValueType, _ -> hashable)
-			? StdlibNames.HASH_MAP : null;
+		if (hashable || RuntimeType.isBuiltinMapKey(key))
+			return StdlibNames.HASH_MAP;
+		return switch key {
+			case TInstance(NominalKind.Class | NominalKind.Interface, _, _) if (!relations.isStruct(key)):
+				StdlibNames.OBJECT_MAP;
+			default: null;
+		};
 	}
 
-	function mapValueType(type:CompilerType):Bool
-		return switch type {
-			case TAbstract(_, _, representation), TNullable(representation): mapValueType(representation);
-			case TInstance(NominalKind.Class, _, _): relations.isValueClass(type);
-			default: false;
-		};
+	/** The value type a `HashMap`-owned map of `value` entries stores them as (`RuntimeType.mapStoredValue`). */
+	public function mapStoredValue(value:CompilerType):CompilerType
+		return RuntimeType.mapStoredValue(value, relations.isValueClass);
 
 	/**
 	 * Records the use of `type` (a structure use, or with `isEnum` an enum use) for the elaboration pass when it names a type

@@ -356,18 +356,6 @@ class WasmModuleSupport {
 			default: false;
 		}) ? [] : [requireValueType(type)];
 
-	public static function mapNativeParts(name:String):Null<{mapName:String, operation:String}> {
-		if (!StringTools.startsWith(name, "__map_"))
-			return null;
-		var separator = name.lastIndexOf("_");
-		if (separator <= 6 || separator == name.length - 1)
-			return null;
-		return {
-			mapName: name.substring(2, separator),
-			operation: name.substring(separator + 1, name.length)
-		};
-	}
-
 	public static function collectClosureTypes(module:WasmModule, program:IrProgram,
 			?abi:WasmScalarAbi):Map<String, WasmClosureTypes> {
 		var result:Map<String, WasmClosureTypes> = [];

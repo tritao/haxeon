@@ -3,7 +3,6 @@ package compiler.ir.pipeline;
 import compiler.core.StdlibNames;
 
 import compiler.core.InternalError;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -23,13 +22,13 @@ import compiler.runtime.RuntimeType;
 
 /**
  * Selects the runtime surface required by an assembled IR program: lowers C native calls,
- * materializes concrete enums, declares required runtime natives (core, array, string, map), and
+ * materializes concrete enums, declares required runtime natives (core, array, string), and
  * synthesizes the `__entry` function.
  */
 @:nullSafety(Strict)
 class IrRuntimeSurface {
 	/**
-	 * Whole-program runtime surface summary (flags, string fast paths, map helpers, and C-native-calling functions),
+	 * Whole-program runtime surface summary (flags, string fast paths and C-native-calling functions),
 	 * memoized across builds by `IrRuntimeNeeds` so unchanged functions are not decoded from the query store.
 	 */
 	@:processWide("a step's declaration, only ever read")
@@ -40,18 +39,14 @@ class IrRuntimeSurface {
 			output.count(summary.fastPaths.length);
 			for (name in summary.fastPaths)
 				output.text(name);
-			output.count(summary.maps.length);
-			for (name in summary.maps)
-				output.text(name);
 			output.count(summary.cNativeFunctions.length);
 			for (name in summary.cNativeFunctions)
 				output.text(name);
 		}, (_, input) -> {
 		var flags = input.int(),
 			fastPaths = [for (_ in 0...input.count()) input.text()],
-			maps = [for (_ in 0...input.count()) input.text()],
 			cNativeFunctions = [for (_ in 0...input.count()) input.text()];
-		new IrRuntimeSurfaceSummary(flags, fastPaths, maps, cNativeFunctions);
+		new IrRuntimeSurfaceSummary(flags, fastPaths, cNativeFunctions);
 	}));
 	/**
 	 * The runtime surface of an assembled program: the runtime natives its calls need, the C native calls, the concrete enums, the
@@ -59,8 +54,7 @@ class IrRuntimeSurface {
 	 * `IrPipeline.assembly`).
 	 */
 	public static function finish(assembly:IrAssembly, context:IrPipelineContext):IrProgram {
-		var generator = assembly.generator,
-			allFunctions = assembly.functions,
+		var allFunctions = assembly.functions,
 			natives = assembly.natives,
 			objects = assembly.objects,
 			interfaces = assembly.interfaces,
@@ -143,8 +137,7 @@ class IrRuntimeSurface {
 			? allFunctions.copy() : null;
 		var cNativeCallerNames:Map<String, Bool> = [], cNativeRewritten:Array<IrFunction> = [];
 		var program = new IrProgram("__entry");
-		var stringFastPathNames:Map<String, Bool> = [],
-			mapRuntimeNames:Map<String, Bool> = [];
+		var stringFastPathNames:Map<String, Bool> = [];
 		program.prunedFunctions = removedByPrune;
 		program.stubbedFunctions = context.stubbed;
 		program.uninitializedGlobals = context.uninitialized;
@@ -185,9 +178,6 @@ class IrRuntimeSurface {
 			if (needs.fastPaths.length > 0)
 				for (name in needs.fastPaths)
 					stringFastPathNames.set(name, true);
-			if (needs.maps.length > 0)
-				for (name in needs.maps)
-					mapRuntimeNames.set(name, true);
 		}
 		var cNativeHelpers:Null<compiler.ir.pipeline.IrDerivedHelpers> = null;
 		function rewriteCNativeAt(index:Int):Void {
@@ -232,16 +222,12 @@ class IrRuntimeSurface {
 				}
 				var fastPaths = [for (name in stringFastPathNames.keys()) name];
 				fastPaths.sort(Reflect.compare);
-				var maps = [for (name in mapRuntimeNames.keys()) name];
-				maps.sort(Reflect.compare);
-				summary = new IrRuntimeSurfaceSummary(needFlags, fastPaths, maps, cNativeSet);
+				summary = new IrRuntimeSurfaceSummary(needFlags, fastPaths, cNativeSet);
 				walk.end(stageMemos.database, summary);
 			} else {
 				needFlags = summary.flags;
 				for (name in summary.fastPaths)
 					stringFastPathNames.set(name, true);
-				for (name in summary.maps)
-					mapRuntimeNames.set(name, true);
 			}
 			if (summary.cNativeFunctions.length > 0 && program.cNatives.length > 0) {
 				var cSet:Map<String, Bool> = [for (name in summary.cNativeFunctions) name => true];
@@ -310,7 +296,6 @@ class IrRuntimeSurface {
 				arguments: [Bytes, Bytes],
 				result: Bytes
 			});
-		declareMapNatives(program, generator, mapRuntimeNames);
 		if (needsStringRuntime)
 			declareStringOperations(program);
 		for (native in natives)
@@ -469,146 +454,6 @@ class IrRuntimeSurface {
 					result: Bytes
 				});
 			}
-	}
-
-	static function declareMapNatives(program:IrProgram, generator:IrGenerator,
-			mapRuntimeNames:Map<String, Bool>):Void {
-		var mapNames = [for (name in mapRuntimeNames.keys()) name];
-		mapNames.sort(Reflect.compare);
-		for (mapName in mapNames) {
-			var valueType = RuntimeType.mapValueType(mapName);
-			var isReferenceMap = StringTools.endsWith(mapName, "_ref");
-			if (valueType == null && !isReferenceMap)
-				throw new InternalError('Unknown compiler map ABI "$mapName"');
-			var keyType = RuntimeType.mapKeyType(mapName);
-			if (keyType == null)
-				throw new InternalError('Unknown compiler map key ABI "$mapName"');
-			var mapType:IrType = Abstract(mapName);
-			var keyIrType = generator.lowerType(keyType);
-			var valueIrType:IrType = Dyn;
-			if (!isReferenceMap) {
-				if (valueType == null)
-					throw new InternalError('Unknown compiler map ABI "$mapName"');
-				valueIrType = generator.lowerType(valueType);
-			}
-			program.natives.push({
-				name: '__${mapName}_alloc',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_alloc',
-				arguments: [],
-				result: mapType
-			});
-			program.natives.push({
-				name: '__${mapName}_set',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_set',
-				arguments: [mapType, keyIrType, valueIrType],
-				result: Void
-			});
-			program.natives.push({
-				name: '__${mapName}_exists',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_exists',
-				arguments: [mapType, keyIrType],
-				result: Bool
-			});
-			// The value at an entry's position: one `index` found, or one a walk's `next` gave.
-			program.natives.push({
-				name: '__${mapName}_value',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_value',
-				arguments: [mapType, I32],
-				result: valueIrType
-			});
-			if (RuntimeType.hasScalarValues(mapName))
-				program.natives.push({
-					name: '__${mapName}_index',
-					library: "haxeon_runtime",
-					symbol: '__${mapName}_index',
-					arguments: [mapType, keyIrType],
-					result: I32
-				});
-			else
-				program.natives.push({
-					name: '__${mapName}_get',
-					library: "haxeon_runtime",
-					symbol: '__${mapName}_get',
-					arguments: [mapType, keyIrType],
-					result: Dyn
-				});
-			program.natives.push({
-				name: '__${mapName}_keys',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_keys',
-				arguments: [mapType],
-				result: Array(keyIrType)
-			});
-			program.natives.push({
-				name: '__${mapName}_values',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_values',
-				arguments: [mapType],
-				result: Array(valueIrType)
-			});
-			program.natives.push({
-				name: '__${mapName}_remove',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_remove',
-				arguments: [mapType, keyIrType],
-				result: Bool
-			});
-			program.natives.push({
-				name: '__${mapName}_clear',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_clear',
-				arguments: [mapType],
-				result: Void
-			});
-			program.natives.push({
-				name: '__${mapName}_copy',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_copy',
-				arguments: [mapType],
-				result: mapType
-			});
-			program.natives.push({
-				name: '__${mapName}_size',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_size',
-				arguments: [mapType],
-				result: I32
-			});
-			// A loop's walk over the entries in place: the walk record and the end once, then each next position and the key
-			// there.
-			program.natives.push({
-				name: '__${mapName}_walk',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_walk',
-				arguments: [mapType],
-				result: Abstract(RuntimeType.MAP_WALK)
-			});
-			program.natives.push({
-				name: '__${mapName}_end',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_end',
-				arguments: [mapType],
-				result: I32
-			});
-			program.natives.push({
-				name: '__${mapName}_next',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_next',
-				arguments: [mapType, Abstract(RuntimeType.MAP_WALK), I32, I32],
-				result: I32
-			});
-			program.natives.push({
-				name: '__${mapName}_key',
-				library: "haxeon_runtime",
-				symbol: '__${mapName}_key',
-				arguments: [mapType, I32],
-				result: keyIrType
-			});
-		}
 	}
 
 	static function declareStringOperations(program:IrProgram):Void {
@@ -929,7 +774,6 @@ class IrRuntimeNeeds {
 
 	public var flags(default, null) = 0;
 	public final fastPaths:Array<String> = [];
-	public final maps:Array<String> = [];
 
 	/** The functions it calls, each once, by the names they were declared as. */
 	public final calls:Array<String> = [];
@@ -952,7 +796,6 @@ class IrRuntimeNeeds {
 			return known;
 		var wholeFlags = flags;
 		var extraFastPaths:Null<Array<String>> = null;
-		var extraMaps:Null<Array<String>> = null;
 		for (declared in calls) {
 			var needs = call(declared);
 			wholeFlags |= needs.flags;
@@ -962,14 +805,8 @@ class IrRuntimeNeeds {
 						extraFastPaths = fastPaths.copy();
 					once(extraFastPaths, name);
 				}
-			for (name in needs.maps)
-				if (!maps.contains(name)) {
-					if (extraMaps == null)
-						extraMaps = maps.copy();
-					once(extraMaps, name);
-				}
 		}
-		if (wholeFlags == flags && extraFastPaths == null && extraMaps == null) {
+		if (wholeFlags == flags && extraFastPaths == null) {
 			resolved = this;
 			resolvedFor = natives;
 			return this;
@@ -978,8 +815,6 @@ class IrRuntimeNeeds {
 		whole.flags = wholeFlags;
 		for (name in (extraFastPaths ?? fastPaths))
 			once(whole.fastPaths, name);
-		for (name in (extraMaps ?? maps))
-			once(whole.maps, name);
 		resolved = whole;
 		resolvedFor = natives;
 		return whole;
@@ -1033,11 +868,6 @@ class IrRuntimeNeeds {
 		if (name == "__string_from_int" || name == "__string_from_f64"
 			|| StringTools.startsWith(name, "__string_concat") && name != "__string_concat")
 			once(needs.fastPaths, name);
-		if (StringTools.startsWith(name, "__map_")) {
-			var operationStart = IrProgramDeclarations.lastUnderscore(name);
-			if (operationStart > 0)
-				once(needs.maps, name.substring(2, operationStart));
-		}
 		needs.flags = flags;
 		return needs;
 	}
@@ -1094,13 +924,11 @@ class IrRuntimeNeeds {
 class IrRuntimeSurfaceSummary {
 	public final flags:Int;
 	public final fastPaths:Array<String>;
-	public final maps:Array<String>;
 	public final cNativeFunctions:Array<String>;
 
-	public function new(flags:Int, fastPaths:Array<String>, maps:Array<String>, cNativeFunctions:Array<String>) {
+	public function new(flags:Int, fastPaths:Array<String>, cNativeFunctions:Array<String>) {
 		this.flags = flags;
 		this.fastPaths = fastPaths;
-		this.maps = maps;
 		this.cNativeFunctions = cNativeFunctions;
 	}
 }

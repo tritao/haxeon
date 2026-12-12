@@ -16,16 +16,13 @@ import compiler.semantic.SemanticSignature;
  */
 @:nullSafety(Strict)
 class IrEnumEscapeReach {
-	/** Each function's closures and map stores (`storesOf`). */
+	/** Each function's closures (`closuresOf`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final STORES = new compiler.ir.reuse.IrStageMemos
-		.IrContributionKey<Array<Array<Int>>>("ir-escape-stores", sameStores, (lists, table, output) -> {
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(lists[0], table, output);
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(lists[1], table, output);
-		}, (table, input) -> [
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input)
-		]);
+	public static final CLOSURES = new compiler.ir.reuse.IrStageMemos
+		.IrContributionKey<Array<Int>>("ir-escape-closures", sameClosures,
+		(closures, table, output) -> compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(closures, table,
+		output),
+		(table, input) -> compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input));
 
 	// The program's tables by name, made when the reach first walks (`index`): a session that keeps the walk reads none of them.
 	final objects:Map<String, IrObject> = [];
@@ -33,7 +30,6 @@ class IrEnumEscapeReach {
 	final declarations:Map<String, IrEnum> = [];
 	final functions:Map<String, IrFunction> = [];
 	final staticFieldsByOwner:Map<String, Array<IrStaticField>> = [];
-	final mapContents = new IrTypeMap<Array<IrType>>();
 	final subclasses:Map<String, Array<IrObject>> = [];
 	final closureEnvironments = new IrTypeMap<Array<IrType>>();
 	final interfaceImplementers:Map<String, Array<IrObject>> = [];
@@ -45,60 +41,53 @@ class IrEnumEscapeReach {
 	/** The program this reach was made for (`collectEach`). */
 	final program:IrProgram;
 
-	/**
-	 * The closures' environments given (`closureEnvironment`), as pairs in order, and the map stores (`mapContent`), as triples,
-	 * by type id, so a kept reach compares them as integers.
-	 */
+	/** The closures' environments given (`closureEnvironment`), as pairs in order, by type id, so a kept reach compares them as integers. */
 	final closureLog:Array<Int> = [];
-
-	final mapLog:Array<Int> = [];
 
 	/** Records a signature the reach reads in the session's walk or step under way (`IrWalkMemo.signature`). */
 	var recordSignature:Null<IrFunction->Void> = null;
 
 	/**
-	 * `scans`, when given, tells the functions whose closures and map stores to read: the others have none.
+	 * `scans`, when given, tells the functions whose closures to read: the others have none.
 	 */
 	public function new(program:IrProgram, ?scans:IrFunction->Bool) {
 		this.program = program;
 		for (fn in program.functions)
 			if (scans == null || scans(fn))
-				give(storesOf(fn));
+				give(closuresOf(fn));
 	}
 
-	/** Gives the reach what a function gives it (`storesOf`). */
-	function give(stores:Array<Array<Int>>):Void {
-		for (type in stores[0])
+	static function sameClosures(left:Array<Int>, right:Array<Int>):Bool
+		return IrTypeIds.sameList(left, right);
+
+	/** Gives the reach what a function gives it (`closuresOf`). */
+	function give(closures:Array<Int>):Void {
+		for (type in closures)
 			closureLog.push(type);
-		for (type in stores[1])
-			mapLog.push(type);
 	}
-
-	static function sameStores(left:Array<Array<Int>>, right:Array<Array<Int>>):Bool
-		return IrTypeIds.sameList(left[0], right[0]) && IrTypeIds.sameList(left[1], right[1]);
 
 	/**
-	 * The enums `roots` reach in `program`, given the closures and map stores of every function. In a session it is the session's
-	 * step `key` (`IrWalkMemo`, `storesStep`), whose summary of a function is what it gives (`storesOf`): last build's result while the program
+	 * The enums `roots` reach in `program`, given the closures of every function. In a session it is the session's
+	 * step `key` (`IrWalkMemo`, `closuresStep`), whose summary of a function is what it gives (`closuresOf`): last build's result while the program
 	 * and the roots give it the same; else walked again. With `--check-reuse` a kept result is walked again and compared.
 	 */
-	public static function collectStores(key:IrStepKey<Array<Array<Int>>, Map<String, Bool>>, program:IrProgram,
+	public static function collectClosures(key:IrStepKey<Array<Int>, Map<String, Bool>>, program:IrProgram,
 			roots:Array<Int>,
 			stageMemos:Null<IrStageMemos>):Map<String, Bool> {
 		var reach = new IrEnumEscapeReach(program, _ -> false);
 		if (stageMemos == null) {
 			for (fn in program.functions)
-				reach.give(storesOf(fn));
+				reach.give(closuresOf(fn));
 			return reach.collect(roots, _ -> false);
 		}
 		var lists = [roots],
-			stores = STORES.of(stageMemos),
+			closures = CLOSURES.of(stageMemos),
 			memo = key.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, program.functions, reach.givenOf(lists),
 				reach.givenTypesOf(lists),
-				fn -> stores.made(fn, storesOf));
+				fn -> closures.made(fn, closuresOf));
 		if (kept != null) {
-			if (stageMemos.checks && !sameResults([collectStores(key, program, roots, null)], [kept]))
+			if (stageMemos.checks && !sameResults([collectClosures(key, program, roots, null)], [kept]))
 				throw new compiler.core
 					.InternalError('--check-reuse: the escape reach ${key.name()} reused results that differ from walking it now');
 			return kept.copy();
@@ -113,13 +102,10 @@ class IrEnumEscapeReach {
 		return result;
 	}
 
-	/**
-	 * The declaration of a step that reaches by the closures and map stores of every function (`collectStores`): a function with
-	 * neither gives it nothing (`IrWalkMemo.inertWhen`).
-	 */
-	public static function storesStep(name:String):IrStepKey<Array<Array<Int>>, Map<String, Bool>>
-		return IrStepKey.withValues(name, sameStores, STORES, compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(),
-			stores -> stores[0].length == 0 && stores[1].length == 0);
+	/** The declaration of a step that reaches by the closures of every function (`collectClosures`): a function with none gives it nothing (`IrWalkMemo.inertWhen`). */
+	public static function closuresStep(name:String):IrStepKey<Array<Int>, Map<String, Bool>>
+		return IrStepKey.withValues(name, sameClosures, CLOSURES,
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), closures -> closures.length == 0);
 
 	/** Codec for persisting `IrEscapeResults` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
 	public static function escapeResultsCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrEscapeResults>
@@ -142,42 +128,33 @@ class IrEnumEscapeReach {
 			};
 		});
 
-	@:processWide("the stores of a function without closures or calls: a function's stores are only ever read")
-	static final EMPTY_STORES:Array<Array<Int>> = [
-		[],
-		[]
-	];
+	@:processWide("the closures of a function without any: a function's closures are only ever read")
+	static final NO_CLOSURES:Array<Int> = [];
 
-	/** Whether two functions produce identical closure and map-store contributions without recording memo reads. */
-	public static function sameFunctionStores(left:IrFunction, right:IrFunction):Bool
-		return left == right || sameStores(storesOf(left), storesOf(right));
+	/** Whether two functions produce identical closure contributions without recording memo reads. */
+	public static function sameFunctionClosures(left:IrFunction, right:IrFunction):Bool
+		return left == right || IrTypeIds.sameList(closuresOf(left), closuresOf(right));
 
-	/** What `fn` gives the reach. */
-	static function storesOf(fn:IrFunction):Array<Array<Int>> {
+	/** What `fn` gives the reach: each closure's type and its environment's, as pairs by type id. */
+	static function closuresOf(fn:IrFunction):Array<Int> {
 		var body = fn.encodedBody();
-		if (!body.mayContain(IrOpcode.InstanceClosure) && !body.mayContain(IrOpcode.Call))
-			return EMPTY_STORES;
-		var closures:Array<Int> = [], maps:Array<Int> = [];
+		if (!body.mayContain(IrOpcode.InstanceClosure))
+			return NO_CLOSURES;
+		var closures:Array<Int> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.InstanceClosure:
-						closures.push(body.valueTypeId(body.output(row)));
-						closures.push(body.valueTypeId(body.operand(row, 0)));
-					case IrOpcode.Call if (body.operandCount(row) >= 3 && mapSetter(body.symbol(row).name)):
-						maps.push(body.valueTypeId(body.operand(row, 0)));
-						maps.push(body.valueTypeId(body.operand(row, 1)));
-						maps.push(body.valueTypeId(body.operand(row, body.operandCount(row) - 1)));
-					default:
+				if (body.opcode(row) == IrOpcode.InstanceClosure) {
+					closures.push(body.valueTypeId(body.output(row)));
+					closures.push(body.valueTypeId(body.operand(row, 0)));
 				}
 				row = body.nextRow(row);
 			}
 		}
-		return [closures, maps];
+		return closures;
 	}
 
-	/** Indexes the program's tables by name, and the closures and map stores given by type, once, before the reach first walks. */
+	/** Indexes the program's tables by name, and the closures given by type, once, before the reach first walks. */
 	function index():Void {
 		if (indexed)
 			return;
@@ -191,17 +168,6 @@ class IrEnumEscapeReach {
 			}
 			environments.push(IrTypeIds.type(closureLog[position + 1]));
 			position += 2;
-		}
-		position = 0;
-		while (position < mapLog.length) {
-			var map = IrTypeIds.type(mapLog[position]), contents = mapContents.get(map);
-			if (contents == null) {
-				contents = [];
-				mapContents.set(map, contents);
-			}
-			contents.push(IrTypeIds.type(mapLog[position + 1]));
-			contents.push(IrTypeIds.type(mapLog[position + 2]));
-			position += 3;
 		}
 		for (entry in program.objects)
 			objects.set(entry.name, entry);
@@ -239,26 +205,13 @@ class IrEnumEscapeReach {
 		}
 	}
 
-	public static function mapSetter(name:String):Bool
-		return StringTools.startsWith(name, "__map_") && StringTools.contains(name, "_ref_")
-			&& StringTools.endsWith(name, "_set");
-
 	/** Gives the reach a closure of type id `closure` over one of type id `receiver`; before it walks. */
 	public function closureEnvironment(closure:Int, receiver:Int):Void {
 		closureLog.push(closure);
 		closureLog.push(receiver);
 	}
 
-	/** Gives the reach a store of `key` and `value` in a map of type `map`, all type ids; before it walks. */
-	public function mapContent(map:Int, key:Int, value:Int):Void {
-		mapLog.push(map);
-		mapLog.push(key);
-		mapLog.push(value);
-	}
-
-	/** Opaque native handles do not expose the contents of a container stored behind them.
-	 * A reflective root that reaches the same map through a field still follows its contents.
-	 */
+	/** Adds a native's argument or result type to `roots`: an opaque native handle (`Abstract`) holds nothing the walk follows. */
 	public static function addNativeRoot(roots:Array<Int>, type:IrType):Void
 		switch type {
 			case Abstract(_):
@@ -341,17 +294,17 @@ class IrEnumEscapeReach {
 		return results;
 	}
 
-	/** What a kept reach is given besides the program: how many closures, map stores and roots of each list, as names... */
+	/** What a kept reach is given besides the program: how many closures and roots of each list, as names... */
 	function givenOf(lists:Array<Array<Int>>):Array<String> {
-		var given = ['closures ${closureLog.length}', 'maps ${mapLog.length}'];
+		var given = ['closures ${closureLog.length}'];
 		for (roots in lists)
 			given.push('roots ${roots.length}');
 		return given;
 	}
 
-	/** ...and the closures, the map stores and the roots, as type ids. */
+	/** ...and the closures and the roots, as type ids. */
 	function givenTypesOf(lists:Array<Array<Int>>):Array<Int> {
-		var givenTypes = closureLog.concat(mapLog);
+		var givenTypes = closureLog.copy();
 		for (roots in lists)
 			for (root in roots)
 				givenTypes.push(root);
@@ -399,8 +352,8 @@ class IrEnumEscapeReach {
 		index();
 		var unsupported:Map<String, Bool> = [],
 			visited:Map<String, Bool> = [],
-			inspectedMaps = new IrTypeMap<Bool>(), // What the reference walk has visited: named types by name; function and map types, the only other ones that can lead
-			// back to themselves, by structure. Wrappers and primitives are not recorded: walking them again is cheap and finite.
+			// What the reference walk has visited: named types by name; function types, the only other ones that can lead back to
+			// themselves, by structure. Wrappers and primitives are not recorded: walking them again is cheap and finite.
 			referenceTypes = new IrTypeMap<Bool>(),
 			referenceObjects:Map<String, Bool> = [],
 			referenceVirtuals:Map<String, Bool> = [],
@@ -460,17 +413,6 @@ class IrEnumEscapeReach {
 		function inspect(type:IrType, allowCallable:Bool):Void {
 			if (!(allowCallable && supportsCallableEscape(type)))
 				values(type, unsupported, valueTypes);
-			switch type {
-				case Abstract(_):
-					if (inspectedMaps.exists(type))
-						return;
-					inspectedMaps.set(type, true);
-					var contents = mapContents.get(type);
-					if (contents != null)
-						for (content in contents)
-							inspect(content, true);
-				default:
-			}
 		}
 		var walk:IrObject->Void = _ -> {},
 			referenceEnums:Map<String, Bool> = [];
@@ -529,14 +471,6 @@ class IrEnumEscapeReach {
 					if (implementers != null)
 						for (object in implementers)
 							walk(object);
-				case Abstract(_):
-					if (referenceTypes.exists(type))
-						return;
-					referenceTypes.set(type, true);
-					var contents = mapContents.get(type);
-					if (contents != null)
-						for (content in contents)
-							walkReferences(content);
 				default:
 			}
 		}

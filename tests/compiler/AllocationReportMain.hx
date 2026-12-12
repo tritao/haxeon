@@ -65,16 +65,19 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 
 		// Nothing to report: arithmetic, a scalar-replaced value class, an array loop, a map of references, recursion, an error message built only to throw.
 		for (name in ["pure", "valueTemp", "arrIter", "mapExists", "mapGetRef", "rec", "guarded"])
-			expect(kinds(rows, "T." + name) == "", name + " allocates nothing");
+			expect(kinds(rows, "T." + name) == "", name + " allocates nothing: " + kinds(rows, "T." + name));
 
 		expect(kinds(rows, "T.newObj") == "alloc", "an ordinary object is an allocation");
 		expect(kinds(rows, "T.push") == "grow", "push allocates only when it grows");
 		expect(kinds(rows, "T.setIdx") == "store", "an indexed store is not reported as growth");
-		expect(kinds(rows, "T.mapIter") == "grow", "a map loop walks in place, taking the map's walk record once");
-		expect(kinds(rows, "T.mapGetInt") == "alloc", "a map of primitives boxes the value it returns");
+		var mapIter = kinds(rows, "T.mapIter");
+		expect(mapIter == "alloc",
+			"a map loop walks in place; only the walk record the map keeps is allocated: " + mapIter);
+		expect(kinds(rows, "T.mapGetInt") == "alloc,alloc",
+			"a map of primitives boxes the value it returns, on each lookup path: " + kinds(rows, "T.mapGetInt"));
 		expect(kinds(rows, "T.concat") == "alloc,alloc,alloc", "boxing, string conversion and concatenation");
-		expect(kinds(rows, "T.closure") == "alloc,alloc,dynamic",
-			"closure environment, closure and an unresolved call");
+		expect(kinds(rows, "T.closure") == "alloc,alloc",
+			"closure environment and closure; the call of a known closure resolves: " + kinds(rows, "T.closure"));
 
 		// The finding is attributed to the callee, with the path that reaches it.
 		var outer = rows.filter(row -> row.root == "T.outer")[0];
@@ -104,10 +107,9 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 		expect(IrAllocationReport.classifyNative("__array_pop_i32") == null, "pop does not allocate");
 		expect(Needed.present(IrAllocationReport.classifyNative("__array_slice_ref"),
 			"IrAllocationReport.classifyNative(\"__array_slice_ref\")").kind == "alloc", "slice copies");
-		expect(Needed.present(IrAllocationReport.classifyNative("__map_string_ref_set"),
-			"IrAllocationReport.classifyNative(\"__map_string_ref_set\")").kind == "grow", "map set can grow");
-		expect(IrAllocationReport.classifyNative("__map_string_ref_get") == null,
-			"reference map get returns the stored reference");
+		expect(Needed.present(IrAllocationReport.classifyNative("__walk_new"),
+			"IrAllocationReport.classifyNative(\"__walk_new\")").kind == "alloc", "a walk record is allocated");
+		expect(IrAllocationReport.classifyNative("__walk_translate") == null, "a walk translation reads in place");
 		expect(Needed.present(IrAllocationReport.classifyNative("__sys_get_cwd"),
 			"IrAllocationReport.classifyNative(\"__sys_get_cwd\")").kind == "unknown",
 			"unclassified natives are reported, not assumed free");

@@ -90,8 +90,9 @@ class TyperStateMain {
 			var published = compiler.compile("Main"), after = kept(compiler);
 			if (after.program == before.program)
 				throw "the edit that declares a type kept the names every module sees";
+			// The edited class's own: the standard library's (a map's `HashMap`) are kept, as the edit does not reach them.
 			for (name => value in after.specializations)
-				if (value == before.specializations.get(name))
+				if (name.indexOf("$owner:Box[") >= 0 && value == before.specializations.get(name))
 					throw 'the edit to the generic class kept its specialization $name';
 			compiler.rejectPublication(published.revision);
 			compareKept(before, kept(compiler));

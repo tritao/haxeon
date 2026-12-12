@@ -409,12 +409,6 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 					reach.closureEnvironment(closures[index], closures[index + 1]);
 					index += 2;
 				}
-				var stores = worker.mapStores;
-				index = 0;
-				while (index < stores.length) {
-					reach.mapContent(stores[index], stores[index + 1], stores[index + 2]);
-					index += 3;
-				}
 			}
 		} else {
 			for (fn in functions) {
@@ -452,12 +446,6 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				while (index < closures.length) {
 					reach.closureEnvironment(closures[index], closures[index + 1]);
 					index += 2;
-				}
-				var stores = record.mapStores;
-				index = 0;
-				while (index < stores.length) {
-					reach.mapContent(stores[index], stores[index + 1], stores[index + 2]);
-					index += 3;
 				}
 			}
 		}
@@ -793,8 +781,6 @@ class IrTagEscapeRecord {
 	/** Pairs of a closure's type and its receiver's. */
 	public final closures:Array<Int> = [];
 
-	/** Triples of a map's type, the key's and the value's. */
-	public final mapStores:Array<Int> = [];
 
 	/** The types the function's kind lets escape, as `IrClosedEnumTagAbi.choose` roots them. */
 	public final kindTypes:Array<Int> = [];
@@ -834,7 +820,6 @@ class IrTagEscapeRecord {
 			output.int(table.typeIndex(IrTypeIds.type(record.arguments[entry * 2 + 1])));
 		}
 		IrSummaryItems.writeTypeIds(record.closures, table, output);
-		IrSummaryItems.writeTypeIds(record.mapStores, table, output);
 		IrSummaryItems.writeTypeIds(record.kindTypes, table, output);
 	}
 
@@ -848,10 +833,10 @@ class IrTagEscapeRecord {
 			record.arguments.push(input.int());
 			record.arguments.push(IrTypeIds.id(table.typeAt(input.int())));
 		}
-		for (list in [record.closures, record.mapStores, record.kindTypes])
+		for (list in [record.closures, record.kindTypes])
 			for (id in IrSummaryItems.readTypeIds(table, input))
 				list.push(id);
-		return record.escaped.length + record.callees.length + record.closures.length + record.mapStores.length
+		return record.escaped.length + record.callees.length + record.closures.length
 			+ record.kindTypes.length == 0 ? NONE : record;
 	}
 
@@ -859,7 +844,6 @@ class IrTagEscapeRecord {
 		return left == right
 			|| IrTypeIds.sameList(left.escaped, right.escaped) && IrObjectTools.sameNames(left.callees, right.callees)
 			&& IrTypeIds.sameList(left.arguments, right.arguments) && IrTypeIds.sameList(left.closures, right.closures)
-			&& IrTypeIds.sameList(left.mapStores, right.mapStores)
 			&& IrTypeIds.sameList(left.kindTypes, right.kindTypes);
 
 	/** Whether the record has the argument at `index`, of type id `type`, of a call of `name`. */
@@ -923,11 +907,6 @@ class IrTagEscapeRecord {
 										escapeType(body.valueTypeId(body.operand(row, index)));
 							}
 						}
-						if (count >= 3 && IrEnumEscapeReach.mapSetter(name)) {
-							worker.mapStores.push(body.valueTypeId(body.operand(row, 0)));
-							worker.mapStores.push(body.valueTypeId(body.operand(row, 1)));
-							worker.mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
-						}
 					case IrOpcode.CNativeCall:
 						for (index in 0...body.operandCount(row))
 							escapeType(body.valueTypeId(body.operand(row, index)));
@@ -972,11 +951,6 @@ class IrTagEscapeRecord {
 								record.arguments.push(type);
 							}
 						}
-						if (count >= 3 && IrEnumEscapeReach.mapSetter(name)) {
-							record.mapStores.push(body.valueTypeId(body.operand(row, 0)));
-							record.mapStores.push(body.valueTypeId(body.operand(row, 1)));
-							record.mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
-						}
 					case IrOpcode.CNativeCall:
 						for (index in 0...body.operandCount(row))
 							record.escape(body, body.operand(row, index));
@@ -994,7 +968,7 @@ class IrTagEscapeRecord {
 				row = body.nextRow(row);
 			}
 		}
-		return record.escaped.length + record.callees.length + record.closures.length + record.mapStores.length == 0
+		return record.escaped.length + record.callees.length + record.closures.length == 0
 			? NONE : record;
 	}
 }
@@ -1005,7 +979,6 @@ private class IrClosedTagWorker {
 	public final escaped:Array<Int> = [];
 	public final seen:Array<Bool> = [];
 	public final closures:Array<Int> = [];
-	public final mapStores:Array<Int> = [];
 
 	public function new() {}
 }

@@ -49,7 +49,7 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/**
 	 * The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings,
-	 * the arguments of a function never null on entry.
+	 * the arguments of a function never null on entry, whether a function's return is never null.
 	 */
 	public static inline final OBJECT = 0;
 

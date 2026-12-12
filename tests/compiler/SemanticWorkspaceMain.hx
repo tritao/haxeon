@@ -1,6 +1,5 @@
 import compiler.core.Source.SourceFile;
 import compiler.modules.ModuleState;
-import compiler.runtime.RuntimeType;
 import compiler.semantic.SemanticModel;
 import compiler.semantic.SemanticWorkspace;
 import compiler.semantic.SemanticWorkspace.WorkspaceResolution;
@@ -8,13 +7,9 @@ import compiler.service.LanguageService;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.types.DeclarationIndex.DeclarationId;
-import compiler.types.Type.CompilerType;
 
 class SemanticWorkspaceMain {
 	static function main():Void {
-		expect(RuntimeType.mapName(TString, TNullable(TAbstract(DeclarationId.of("Symbol"), [], TString)))
-			== "map_string_bytes",
-			"nullable reference abstracts should use their representation's map ABI");
 		var base = parsedState("demo.Base", "package demo; class Base { public function value():Int return 1; }");
 		var child = parsedState("demo.Child", "package demo; import demo.Base; class Child extends Base {}");
 		child.dependencies = ["demo.Base"];

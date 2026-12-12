@@ -37,12 +37,6 @@ typedef WasmGcArrayTypePlan = {
 	final storageTypeIndex:Int;
 }
 
-typedef WasmGcMapTypePlan = {
-	final wrapperTypeIndex:Int;
-	final keyType:IrType;
-	final valueType:IrType;
-}
-
 /**
 	Plans nominal GC types for an IR program independently from Linear32 byte offsets.
 	The planned types are emitted as one recursive group so mutually referring Haxe types
@@ -64,7 +58,6 @@ class WasmGcTypePlan {
 	public var enumRootTypeIndex(default, null):Int = -1;
 	public final enumConstructorTypeIndices:Map<String, Array<Int>> = [];
 	public final arrayTypes:Map<String, WasmGcArrayTypePlan> = [];
-	public final mapTypes:Map<String, WasmGcMapTypePlan> = [];
 	public final iteratorTypeIndices:Map<String, Int> = [];
 	public final functionTypeIndices:Map<String, Int> = [];
 	public final boxedPrimitiveTypeIndices:Map<String, Int> = [];
@@ -103,11 +96,11 @@ class WasmGcTypePlan {
 	public static inline final VALUE_ARRAY_CAPACITY_FIELD = 11;
 	public static inline final VALUE_ARRAY_FORWARD_HEADER_FIELD = 12;
 
-	/** The `i32` array behind every map's hash index: a slot holds an entry position plus one, and zero means empty. */
-	public var mapIndexTypeIndex(default, null):Int = -1;
+	/** The `i32` array of the positions a walk record says a map dropped (`WasmGcWalkRecords`). */
+	public var walkDropsTypeIndex(default, null):Int = -1;
 
-	/** The walk record of loops over maps (`WasmGcMaps.recordMove`): the successor record and the dropped positions. */
-	public var mapWalkTypeIndex(default, null):Int = -1;
+	/** The walk record of loops over maps (`WasmGcWalkRecords`): the successor record and the dropped positions. */
+	public var walkRecordTypeIndex(default, null):Int = -1;
 
 	/**
 	 * Supertype of every class struct, whose first field is the module's class ID and second its identity hash
@@ -184,7 +177,7 @@ class WasmGcTypePlan {
 		defineNamedTypes();
 		defineRuntimeTypes();
 		defineGenericTypes();
-		defineMapTypes();
+		defineWalkRecordTypes();
 		defineFunctionTypes();
 		typeGroups = [RecGroup(subtypes.copy())];
 	}
@@ -302,12 +295,6 @@ class WasmGcTypePlan {
 	public function arrayStorageType(element:IrType):Int
 		return arrayPlan(element).storageTypeIndex;
 
-	public function mapType(name:String):Int
-		return requireMapPlan(name).wrapperTypeIndex;
-
-	public function mapPlan(name:String):WasmGcMapTypePlan
-		return requireMapPlan(name);
-
 	/** Element types with planned array storage, in first-use order. */
 	public function arrayElementTypes():Array<IrType>
 		return arrayElements.copy();
@@ -412,7 +399,6 @@ class WasmGcTypePlan {
 			case ManagedBytes: Ref(nullableType(managedBytesTypeIndex));
 			// Native pointer values wrap a raw host pointer with explicit ownership state.
 			case Abstract("native_pointer"): Ref(nullableType(nativePointerTypeIndex));
-			case Abstract(name) if (mapTypes.exists(name)): Ref(nullableType(mapType(name)));
 			// Abstracts and virtual interfaces retain Haxe's existing dispatch metadata and begin as opaque anyrefs; an interface or
 			// structure value is its object, held as any value is.
 			case Dyn, SharedRef, Nullable(_), Abstract(_), Virtual(_), Structure(_): Ref({nullable: true, heap: Any});
@@ -711,27 +697,12 @@ class WasmGcTypePlan {
 		boxedPrimitiveTypeIndices.set("type-ref", reserveType());
 		for (width in WasmNumberBoxes.WIDTHS)
 			boxedPrimitiveTypeIndices.set(widthBoxKey(width), reserveType());
-		var mapNames:Map<String, Bool> = [];
-		var walks = false;
-		for (native in program.natives) {
-			var mapName = mapNameFromNative(native.name);
-			if (mapName != null)
-				mapNames.set(mapName, true);
-			if (RuntimeType.walkOperation(native.symbol) != null)
-				walks = true;
-		}
-		var orderedMapNames = [for (name in mapNames.keys()) name];
-		orderedMapNames.sort(Reflect.compare);
-		if (orderedMapNames.length > 0 || walks) {
-			mapIndexTypeIndex = reserveType();
-			mapWalkTypeIndex = reserveType();
-		}
-		for (mapName in orderedMapNames)
-			mapTypes.set(mapName, {
-				wrapperTypeIndex: reserveType(),
-				keyType: mapName.indexOf("map_string_") == 0 ? Bytes : I32,
-				valueType: mapValueIrType(mapName)
-			});
+		for (native in program.natives)
+			if (RuntimeType.walkOperation(native.symbol) != null) {
+				walkDropsTypeIndex = reserveType();
+				walkRecordTypeIndex = reserveType();
+				break;
+			}
 	}
 
 	function reserveGenericTypes():Void {
@@ -948,27 +919,14 @@ class WasmGcTypePlan {
 		}
 	}
 
-	function defineMapTypes():Void {
-		if (mapIndexTypeIndex >= 0) {
-			setType(mapIndexTypeIndex, true, [], Array({type: Value(I32), mutable: true}));
-			setType(mapWalkTypeIndex, true, [], Struct([
-				{type: Value(Ref({nullable: true, heap: Type(mapWalkTypeIndex)})), mutable: true},
-				{type: Value(Ref({nullable: true, heap: Type(mapIndexTypeIndex)})), mutable: true}
-			]));
-		}
-		for (mapName in mapTypes.keys()) {
-			var map = mapTypes.get(mapName);
-			setType(map.wrapperTypeIndex, true, [], Struct([
-				{type: Value(I32), mutable: true},
-				{type: Value(I32), mutable: true},
-				{type: Value(Ref({nullable: false, heap: Type(arrayType(map.keyType))})), mutable: true},
-				{type: Value(Ref({nullable: false, heap: Type(arrayType(map.valueType))})), mutable: true},
-				{type: Value(Ref({nullable: false, heap: Type(mapIndexTypeIndex)})), mutable: true},
-				{type: Value(I32), mutable: true},
-				{type: Value(Ref({nullable: false, heap: Type(mapIndexTypeIndex)})), mutable: true},
-				{type: Value(Ref({nullable: true, heap: Type(mapWalkTypeIndex)})), mutable: true}
-			]));
-		}
+	function defineWalkRecordTypes():Void {
+		if (walkRecordTypeIndex < 0)
+			return;
+		setType(walkDropsTypeIndex, true, [], Array({type: Value(I32), mutable: true}));
+		setType(walkRecordTypeIndex, true, [], Struct([
+			{type: Value(Ref({nullable: true, heap: Type(walkRecordTypeIndex)})), mutable: true},
+			{type: Value(Ref({nullable: true, heap: Type(walkDropsTypeIndex)})), mutable: true}
+		]));
 	}
 
 	function defineFunctionTypes():Void {
@@ -982,30 +940,6 @@ class WasmGcTypePlan {
 		if (plan == null)
 			throw new InternalError('Array element type $element was not present when the Wasm GC type plan was built');
 		return plan;
-	}
-
-	function requireMapPlan(name:String):WasmGcMapTypePlan {
-		var plan = mapTypes.get(name);
-		if (plan == null)
-			throw new InternalError('Unknown Wasm GC map type "$name"');
-		return plan;
-	}
-
-	static function mapNameFromNative(name:String):Null<String> {
-		if (!StringTools.startsWith(name, "__map_"))
-			return null;
-		var separator = name.lastIndexOf("_");
-		return separator <= 6 || separator == name.length - 1 ? null : name.substring(2, separator);
-	}
-
-	static function mapValueIrType(mapName:String):IrType {
-		return if (StringTools.endsWith(mapName,
-			"_i32")) I32 else if (StringTools.endsWith(mapName,
-			"_i64")) I64 else if (StringTools.endsWith(mapName,
-			"_bool")) Bool else if (StringTools.endsWith(mapName,
-			"_f64")) F64 else if (StringTools.endsWith(mapName,
-			"_bytes")) Bytes else if (StringTools.endsWith(mapName, "_ref")) Dyn
-			else throw new InternalError('Unknown Wasm GC map value type "$mapName"');
 	}
 
 	function reserveType():Int {

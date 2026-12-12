@@ -526,6 +526,9 @@ remain supported. The negative probes and the original String/Bool pending-resou
 targets with inlining off/on. **a2 deletes this diagnostic and its rejection tests** when typed standard-map storage and
 scalar owner specialization preserve these crossings. This does not implement scalar specialization.
 
+The runtime map kinds named above are gone: every built-in `Map` is a `HashMap` (or an `ObjectMap` for class keys), and the
+storage compared is that instance, `HashMap<String, Bool>` against the erased owner's `HashMap<String, SharedReference>`.
+
 The compiler's read-only verifier tables now accept typed lookup and membership
 callbacks instead of owning an erased map: each callback reads its concrete map kind, and the generic view preserves
 its nullable result type. The `generic-map-read-view` fixture checks false, true, missing keys and reference values on

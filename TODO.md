@@ -519,11 +519,8 @@ The Haxe code Haxeon rejects or runs differently is listed in
   fields instead of its name (`Point`): `TFunction` carries no argument names
   and a typedef resolves to its structure. Needs a decision on carrying
   display names in `CompilerType`.
-- **Maps.** A `Map` typed as `Dynamic` still prints its runtime handle
-  (`~map_string_i32:...`), since its key and value types are gone. An explicit
-  cast of a map of maps to `Map<String, Dynamic>` crashes in the runtime cast.
-  Enum keys iterate in insertion order where Haxe on HashLink prints them in
-  declaration order.
+- **Maps.** Enum keys iterate in insertion order where Haxe on HashLink
+  prints them in declaration order.
 - **Generic owners specialized only from annotated members.** An owner whose
   member holds its parameter inside a structure is specialized (`3c1041b09`),
   but only when the member's type is written; one inferred from the body is not
@@ -747,27 +744,27 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   Stage B moves the built-in `Map` onto the same owner:
   2. `TypingSession.mapOwner` answers `HASH_MAP` for `String`, `Int` and
      nullary-enum keys, so every `Map` lowers through
-     `IrMapLowering.lowerSpecialized*`. `Map<String, V>` and `StringMap<V>`
-     can then be one class. Tried (2026-12-11, answering `HASH_MAP` for every
-     hashable key); first fix these:
-     - Generic owners. A shared generic body's `Map<String, T>` is a runtime
-       map whose values are boxed, so the body passes it as a
-       `Map<String, Dynamic>`. Each `HashMap<K, V>` has storage of its own, so
-       that boundary is rejected (E1009 "Generic map boundary"): the
-       self-build fails 36 times, for example `ProgramTypeEnv.hx:417`. Such
-       owners must be specialized for the map's value type, or the boundary
-       needs a boxed view of the map.
-     - `tests/programs/map-unboxed-values.hx`: a map of maps fails IR
-       verification ("Unknown IR definition" in `main`), and only with the
-       whole program.
-     - `tests/programs/generic-owner-map-handles.hx`: an open literal
-       structure as a map's value type is spelled before its unit closes it
-       (`SemanticSignature.spell`).
-  3. Delete the runtime map ABI: `RuntimeType.mapName` and the
-     `map_string_*`/`map_int_*` names, the scalar and boxed paths of
-     `IrMapLowering`, `rejectMapStorageChange`, the interpreter's
-     `InterpStringMap`, `WasmLinearMaps` and the Wasm GC map helpers. The
-     string and int maps in `maps.c` stay for stock Haxe bytecode.
+     `IrMapLowering.lowerSpecialized*`, its values that are not scalars or
+     value classes held as `runtime.SharedReference`
+     (`RuntimeType.mapStoredValue`): one class per key for every map of
+     references, so a shared generic body's `Map<String, T>` is its callers'
+     map (no E1009). A box (a `Dynamic` number, a nullable scalar, an enum
+     tag) is a shared reference there too: the map's arrays are its own, never
+     a view. Done. Per body edit this costs more instructions than the C
+     maps did: the per-build whole-program passes' string-keyed lookups
+     (`FrontendPrunePhase.pruneModule`, `HashLinkBackendSession.notePlacedFiles`,
+     `IrNameTable.over`, `HlLoweringView.factOf`,
+     `FrontendLoweringPhase.publishFunctions`) take more instructions per
+     operation than `maps.c`, and a one-entry map makes about twice its
+     allocations. Gets and walks beat the C map in small programs.
+  3. Done: the runtime map ABI is gone. `RuntimeType.mapName` and the
+     `map_string_*`/`map_int_*` natives, the scalar and boxed paths of
+     `IrMapLowering`, the interpreter's `InterpStringMap`, `WasmLinearMaps`,
+     the Wasm GC map helpers and the runtime's `__map_*` primitives. What is
+     left of them is the walk record (`__walk_*`, ADR 0029). The fork's string
+     and int maps in `std/maps.c` stay for stock Haxe bytecode.
+     `rejectMapStorageChange` (E1009) stays: a map of scalars passed where an
+     erased owner expects a map of shared references is a different `HashMap`.
   4. Gates: self-compile time (the compiler is map-heavy), perf-guard, the full
      driver, Wasm parity and AOT.
   `ObjectMap` stays on `hl_obj_map` (HL) and a linear scan (Wasm) until there

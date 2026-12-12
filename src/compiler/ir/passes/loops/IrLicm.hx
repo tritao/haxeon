@@ -1076,7 +1076,7 @@ class IrBodyLicm {
 				default:
 					false;
 			};
-		return StringTools.startsWith(name, "__map_");
+		return false;
 	}
 
 	/**

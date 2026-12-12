@@ -298,8 +298,7 @@ class WireCodecGenerator {
 			case TInt, TInt64, TFloat, TBool, TString, TBytes: true;
 			case TNullable(element): isRequestType(session, element);
 			case TArray(element): isRequestType(session, element) && RuntimeType.arrayName(element) != null;
-			case TMap(key, value): isMapKeyType(session, key) && isRequestType(session, value)
-				&& RuntimeType.mapName(key, value) != null;
+			case TMap(key, value): isMapKeyType(session, key) && isRequestType(session, value);
 			case TAbstract(_, _, representation): isRequestType(session, representation);
 			case TAnonymous(_, _): true;
 			case TInstance(NominalKind.Class, name, arguments): arguments.length == 0
