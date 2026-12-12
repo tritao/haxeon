@@ -12,6 +12,7 @@ import compiler.types.analysis.BodyResolution;
 import compiler.types.analysis.LocalBindingChecker;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.StorageRequirements;
+import compiler.types.typing.SyntaxResolutions;
 
 /**
  * Analyses that read source before typing tell declarations apart by scope: the same name declared in two blocks, or
@@ -34,8 +35,40 @@ class BindingAnalysisMain {
 			"lookup excludes writes to places and path sets");
 	}
 
+	static function checkReferenceReuse():Void {
+		var session = new SyntaxResolutions();
+		var fn =
+			parse("function main():Void {
+			var k = 1;
+			inline function f() return k;
+			{
+				var k = 5;
+				var g = () -> f() * 10 + k;
+				g();
+			}
+		}");
+		var expected = BodyResolution.ofBody(fn.arguments, fn.body);
+		var cached = session.ofFunction(fn);
+		var f = cached.declarationNames.indexOf("f");
+		expect(f >= 0 && cached.callsThroughClosure(cached.declarationIdentities[f]),
+			"shadowed capture requires another walk");
+		// Force reuse with both an empty body and a different set of references.
+		expect(session.resolveBody(parse("function main():Void {}")).length == 0, "empty body has no stale entries");
+		var next = session.resolveBody(parse("function main():Int { var y = 2; return y; }"));
+		expect(next.length == 1 && next.names[0] == "y", "new body starts at slot zero");
+		expect(session.ofFunction(fn) == cached && cached.length == expected.length && cached.length > 1,
+			"cached body keeps only the final walk");
+		for (i in 0...expected.length)
+			expect(cached.names[i] == expected.names[i] && cached.declarations[i] == expected.declarations[i]
+				&& cached.positions[i] == expected.positions[i] && cached.referenceAt(i) == expected.referenceAt(i)
+				&& cached.lambdaDepthAt(i) == expected.lambdaDepthAt(i)
+				&& cached.hasFlag(i, BodyResolution.CAPTURED) == expected.hasFlag(i, BodyResolution.CAPTURED),
+				"cached references survive later walks");
+	}
+
 	static function main():Void {
 		checkReferenceOrder();
+		checkReferenceReuse();
 		var span = new SourceFile("PrivateAccess.hx", "binding").span(0, 7);
 		var inner:AstExpression = Variable("binding", span);
 		var wrapped:AstExpression = AnnotatedExpression(PrivateAccess, inner, span);

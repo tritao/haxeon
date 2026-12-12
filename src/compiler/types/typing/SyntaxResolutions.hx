@@ -2,10 +2,11 @@ package compiler.types.typing;
 
 import compiler.core.InternalError;
 import compiler.syntax.Ast.AstArgument;
-import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFunction;
+import compiler.syntax.AstBody;
 import compiler.types.analysis.BodyResolution;
+import compiler.types.analysis.BodyResolution.BodyReferenceScratch;
 import haxe.ds.ObjectMap;
 
 /**
@@ -18,6 +19,7 @@ import haxe.ds.ObjectMap;
 class SyntaxResolutions {
 	final initializers = new ObjectMap<AstField, BodyResolution>();
 	final defaults = new ObjectMap<AstArgument, BodyResolution>();
+	final references = new BodyReferenceScratch();
 	final bodies = new ObjectMap<AstBody, BodyResolution>();
 
 	public function new() {}
@@ -35,11 +37,15 @@ class SyntaxResolutions {
 		return found;
 	}
 
+	/** A function typed once uses the same scratch space without entering the cache. */
+	public function resolveBody(fn:AstFunction):BodyResolution
+		return BodyResolution.ofBody(fn.arguments, fn.body, null, references);
+
 	/** The resolution of `fn`'s body, shared by the copies of `fn`: their parameters differ only in type. */
 	public function ofFunction(fn:AstFunction):BodyResolution {
 		var body = fn.body, found = bodies.get(body);
 		if (found == null) {
-			found = BodyResolution.ofBody(fn.arguments, body);
+			found = resolveBody(fn);
 			bodies.set(body, found);
 		}
 		return found;

@@ -60,6 +60,24 @@ typedef BodyLambda = {
 	final depth:Int;
 }
 
+/** One worker's growing reference columns, borrowed only during a synchronous binding walk. */
+@:allow(compiler.types.analysis.BodyResolution)
+class BodyReferenceScratch {
+	final codes:Array<Int> = [];
+	final names:Array<String> = [];
+	final declarations:Array<Int> = [];
+	final positions:Array<Int> = [];
+
+	public function new() {}
+
+	function reset():Void {
+		codes.truncate(0);
+		names.truncate(0);
+		declarations.truncate(0);
+		positions.truncate(0);
+	}
+}
+
 /**
  * A function body's names, resolved once (docs/design/BODY_RESOLUTION.md): its declarations, numbered from 0 in source
  * order, and every reference to a name in walk order, with the declaration it refers to (-1 for none: a field, function or
@@ -97,11 +115,11 @@ class BodyResolution {
 
 	// References, in walk order: the kind, two flags and the lambda depth packed in one Int, the name, the declaration and
 	// the position.
-	final codes:Array<Int> = [];
+	var codes:Array<Int>;
 
-	public final names:Array<String> = [];
-	public final declarations:Array<Int> = [];
-	public final positions:Array<Int> = [];
+	public var names(default, null):Array<String>;
+	public var declarations(default, null):Array<Int>;
+	public var positions(default, null):Array<Int>;
 
 	/** The method of a `MemberCall` or the operation of a `Receiver`, by reference. */
 	var details:Null<Map<Int, String>> = null;
@@ -122,17 +140,39 @@ class BodyResolution {
 
 	static inline final DEPTH_SHIFT = 5;
 
-	function new() {}
+	function new(?scratch:BodyReferenceScratch) {
+		codes = scratch == null ? [] : scratch.codes;
+		names = scratch == null ? [] : scratch.names;
+		declarations = scratch == null ? [] : scratch.declarations;
+		positions = scratch == null ? [] : scratch.positions;
+	}
 
 	/** The resolution of a function with `arguments` and `body`, natively without decoding when `body` is columnar. */
-	public static function ofBody(arguments:Array<AstArgument>, body:AstBody, ?outer:Map<String, Int>):BodyResolution {
+	public static function ofBody(arguments:Array<AstArgument>, body:AstBody, ?outer:Map<String, Int>,
+			?scratch:BodyReferenceScratch):BodyResolution {
 		var closureInlines:Null<Map<Int, Bool>> = null;
 		while (true) {
-			var result = new BodyResolution();
+			var result = new BodyResolution(scratch);
 			result.columnarBody = body;
 			result.declarationInitializerIds = [];
 			var resolver = new BodyResolver(result, closureInlines);
-			resolver.recordBody(arguments, body, outer);
+			try {
+				resolver.recordBody(arguments, body, outer);
+			} catch (error:haxe.Exception) {
+				if (scratch != null)
+					scratch.reset();
+				throw error;
+			}
+			if (scratch != null) {
+				// Only the final walk escapes. Keep its arrays independent of retries and later bodies.
+				if (resolver.newClosureInlines == null) {
+					result.codes = scratch.codes.copy();
+					result.names = scratch.names.copy();
+					result.declarations = scratch.declarations.copy();
+					result.positions = scratch.positions.copy();
+				}
+				scratch.reset();
+			}
 			if (resolver.newClosureInlines == null) {
 				result.closureInlines = closureInlines;
 				return result;

@@ -382,3 +382,42 @@ bytecode. The median fell by 151,553 allocations and 13.04 MiB across
 the whole process. The two push helpers accounted for 10.14 MiB less
 short-lived allocation in the separate diagnostic profiles. Elapsed
 times overlapped on the shared machine, with no demonstrated speedup.
+
+## Reusing name resolution buffers
+
+A counter in aef395edc recorded 418,492 references across 15,732
+columnar body walks on the frozen 294ae549d sources. The expression
+count exceeded the reference count in 13,147 walks and fell short in
+160. Sizing all four columns by expression count would have left
+270,813 unused rows across the oversized allocations.
+
+Each typing session now owns reusable arrays for reference codes,
+names, declarations and positions. The binding walk can repeat when
+an inline function must become a closure. Only the successful final
+walk copies its columns into the result. This keeps cached bodies
+independent of subsequent walks on the same worker. The scratch
+arrays are cleared after each attempt and retain capacity for reuse.
+
+The largest walk had 3,155 references. With the measured VM's growth
+rule and 64-bit pointers, a worker reaching that size retains an
+estimated 70 KiB of scratch element storage across the four arrays.
+The diagnostic VM on CPU 4 recorded 163,128 fixed-size growth
+allocations at recordReference before and 451 after (12.59 MiB to
+33.65 KiB). Peak live fixed-size storage observed at the nine marks
+rose from 152.27 to 152.40 MiB. This measure excludes large and
+variable-size pages.
+
+| Release VM metric, median of three runs each | Before | After |
+|---|---:|---:|
+| Allocations | 56,607,223 | 56,513,353 |
+| Allocated MiB | 3,657.37 | 3,643.99 |
+| Peak RSS MiB | 935.27 | 935.09 |
+| Major collections | 9 | 9 |
+| Elapsed seconds | 28.17 | 26.92 |
+
+Release builds alternated which compiler ran first in each pair on
+CPU 3. The whole-process median fell by 93,870 allocations and
+13.39 MiB using unrounded measurements, including the final copies.
+All six builds, the counter run and both diagnostic builds emitted
+byte-identical output. The shared machine limits conclusions about
+timing and peak RSS.

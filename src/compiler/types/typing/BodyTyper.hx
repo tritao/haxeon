@@ -398,7 +398,7 @@ class BodyTyper implements BodyTyping {
 			|| declaration.typeParameters != null && declaration.typeParameters.length > 0;
 		var resolution = generic
 			? session.syntaxResolutions.ofFunction(declaration)
-			: compiler.types.analysis.BodyResolution.ofBody(declaration.arguments, declaration.body);
+			: session.syntaxResolutions.resolveBody(declaration);
 		context.resolution = resolution;
 		context.parameters = fn.arguments;
 		// Only a scoped binding can escape.
