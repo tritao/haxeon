@@ -85,7 +85,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	var workerFactLog:Null<HlLowerOverlay.HlWorkerFactLog> = null;
 
 	/** The ids of the facts by kind and key, as `IrStageFacts.id` gave them, so a key is interned once per lowering. */
-	final known:Array<Map<String, Int>> = [[], [], [], [], []];
+	final known:Array<Map<String, Int>> = [[], [], [], [], [], [], []];
 
 	/**
 	 * A view over `objects` as they are filled in (lowering) or as they stand (a pass asking what lowering would see); with
