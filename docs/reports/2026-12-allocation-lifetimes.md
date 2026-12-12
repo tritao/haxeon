@@ -79,3 +79,51 @@ Compare peak RSS, page utilization, CPU time, faults and pause distributions
 on the compiler and simulations, with the trees as controls. Consider
 evacuation if sparse pages persist after separating predictable lifetimes.
 The current measurements establish neither an RSS reduction nor a speedup.
+
+## Compiler allocation follow-up
+
+We first removed work where the compiler knows what it can reuse. This leaves
+the managed allocator and collection policy unchanged.
+
+* Rewriting passes can supply the previous IR function when constructing
+  its replacement. The immutable argument array is reused only when the
+  count, order, value IDs, names and types still match. This compares
+  against the saved signature even if a pass edited the body in place.
+* The SSA builder compacts its stored values and variables in existing
+  scratch arrays, then appends phi bindings. It writes the resulting debug
+  data directly into body columns in the original order. This removes
+  temporary binding objects and the callback that recorded placed phis.
+* Root scopes start numbering at zero. Sharing the prefixes for one- and
+  two-digit local numbers avoids repeatedly formatting small integers.
+  Larger IDs keep their original spelling. A lazy spelling experiment
+  saved fewer allocations and added state to every TypedLocal.
+
+The benchmark compiled the same frozen compiler sources from 294ae549d
+with the original and modified compilers built using bootstrap/compiler.hl.
+The entry was compiler.tools.HaxeonCompiler with the default HL build mode,
+before rebasing onto the later jump threading and non-null changes. Both
+compilers produced byte-identical HL output.
+
+| Fixed-size allocation measurement | Before | After |
+|---|---:|---:|
+| Blocks allocated through the last full collection | 57,912,175 | 57,225,992 |
+| Argument decoding, blocks | 364,980 | 193,107 |
+| IrBuilder.bind, blocks | 129,985 | 0 |
+| Fixed-size allocation volume, MiB | 2,104.83 | 2,083.49 |
+
+These are separate diagnostic runs. The whole-process totals below use
+the normal release VM's hl_gc_profile_stats at process exit, including
+variable-size allocations and the final interval. Use whole-process totals
+to evaluate the change since work can move between sites.
+
+| Release VM metric, median | Before | After |
+|---|---:|---:|
+| Allocations | 59,184,044 | 58,520,190 |
+| Allocated MiB | 3,749.18 | 3,731.02 |
+| Peak RSS MiB | 937.99 | 938.06 |
+| Major collections | 9 | 9 |
+
+Three baseline runs and two final runs on Linux x86-64, CPU 3, shared load.
+Cumulative allocation fell by 18.15 MiB (0.48%) and the allocation count
+fell by 1.12%. Peak RSS was effectively unchanged. The small sample and
+varying load do not support a compile-time speedup claim.
