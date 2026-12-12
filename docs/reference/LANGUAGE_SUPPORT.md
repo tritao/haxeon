@@ -229,9 +229,14 @@ The current subset includes:
   own members win (`haxe.io.Bytes.ofString`).
 - A generic class or interface with a concrete type argument is accepted where the same type with `Dynamic` is expected
   (`Box<Int>` as `Box<Dynamic>`), as in Haxe, including through a base class or an implemented interface. Every instantiation
-  of a generic class shares one erased layout, except a `@:generic` class's, which is made for its exact type arguments as
-  in Haxe (on a function `@:generic` changes nothing: generic functions are specialized by their arguments' runtime shapes
-  already). As in Haxe, a `@:generic` class with a static field is rejected (`E1007`) where it is first made for its arguments;
+  of a generic class shares one erased layout, except a `@:generic` class's, which is made for its type arguments as in Haxe,
+  once per layout: `Int`, `Float`, `Bool`, `Int64` and each struct get a class of their own, and every reference argument
+  (a class or interface instance, a `String`, an array, `Dynamic`) of an unconstrained parameter shares one, so
+  `HashMap<String, A>` and `HashMap<String, B>` are one class. A constrained parameter, or one the class's base, interfaces,
+  structures or generic enums take, is made for its exact argument (`GenericSpecializationPolicy.sharesReference`), and so is
+  a `HashMap` a `Map` keeps its entries in (a `Map` with a `Hashable` key that has no native map). On a function `@:generic`
+  changes nothing: generic functions are specialized by their arguments' runtime shapes already. As in Haxe, a `@:generic`
+  class with a static field is rejected (`E1007`) where it is first made for its arguments;
   a static read through the class alone compiles. Only a whole `Dynamic` argument on the expected side widens: the other direction, differing concrete arguments,
   and `Dynamic` nested inside an argument (`Box<Array<Dynamic>>`) are still type errors.
 - A call may name its callee's own type arguments, which Haxe has no syntax for: `make<String>()`,

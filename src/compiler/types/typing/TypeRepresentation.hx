@@ -416,11 +416,12 @@ class TypeRepresentation {
 		}
 		var substitutions:Map<String, CompilerType> = [],
 			policies:Array<String> = [],
-			representations:Array<CompilerType> = [];
+			representations:Array<CompilerType> = [],
+			shareReferences = !isMapStorage(name, arguments);
 		for (index in 0...arguments.length) {
 			var parameter = declaration.typeParameters[index],
 				decision = GenericSpecializationPolicy.decideOwner(declaration, parameter, arguments[index],
-					type -> requiresLayoutSpecialization(type) || ownerUsesGenericEnum(declaration, parameter));
+					type -> ownerNeedsLayout(declaration, parameter, type), shareReferences);
 			substitutions.set(parameter, decision.representation);
 			policies.push(decision.policy);
 			representations.push(decision.representation);
@@ -469,6 +470,24 @@ class TypeRepresentation {
 			policies: []
 		});
 	}
+
+	/**
+	 * Whether `HashMap<arguments>` is the storage a `Map` lowers onto (`TypingSession.mapOwner`): the map lowering calls its
+	 * methods at the map's own types, so its reference arguments are not shared. A class type has one owner in the program, so this
+	 * is decided from the type alone, for the map's uses and the class's own alike.
+	 */
+	function isMapStorage(owner:String, arguments:Array<CompilerType>):Bool
+		return owner == StdlibNames.HASH_MAP && arguments.length == 2
+			&& session.mapOwner(arguments[0], arguments[1]) == StdlibNames.HASH_MAP;
+
+	/**
+	 * Whether `type`, the argument of `owner`'s `parameter`, needs its exact layout in the owner's specialization: a value, a
+	 * generic enum or a structure the owner holds the parameter in, or an `Equatable` interface, whose `==` is its values' own
+	 * (`GenericSpecializationPolicy.decideOwner`).
+	 */
+	function ownerNeedsLayout(owner:AstClass, parameter:String, type:CompilerType):Bool
+		return requiresLayoutSpecialization(type) || ownerUsesGenericEnum(owner, parameter)
+			|| ownerNestsInStructure(owner, parameter) || DeclaredConformance.isEquatableInterface(session, type);
 
 	/** Makes the shape of `owner` when this build first requests it (`DeclarationTypeTable.requestOwnerShape`). */
 	function requestShape(owner:GenericOwnerRepresentation):Void {
@@ -1457,7 +1476,7 @@ class TypeRepresentation {
 				else {
 					var specialization = declaration.typeParameters.length == 0 ? null : representedOwner(type),
 						substitutions = specialization != null ? specialization.substitutions
-						: erasedTypeParameters(declaration.typeParameters),
+							: erasedTypeParameters(declaration.typeParameters),
 						result:Null<CompilerType> = null;
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)

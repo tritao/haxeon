@@ -6,6 +6,7 @@ import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
 
 typedef SpecializationDecision = {
 	final representation:CompilerType;
@@ -20,22 +21,25 @@ class GenericSpecializationPolicy {
 	 */
 	public static inline final CONSTRAINED = "constrained";
 
-	/** Select an owner parameter's representation for a value-specialized class. */
+	/**
+	 * Select an owner parameter's representation for a value-specialized class. `requiresLayoutSpecialization` says whether the
+	 * argument, as this parameter of this owner holds it, needs its exact layout (a value, a generic enum the owner holds, a
+	 * structure that holds the parameter). With `shareReferences` false (a map's storage) a `@:generic` owner's reference argument
+	 * is kept exact. `Dynamic` is the shared specialization's own argument either way, so a specialization requested again from its
+	 * representation (a warm rebuild's kept owner) is the same one.
+	 */
 	public static function decideOwner(owner:AstClass, parameter:String, semantic:CompilerType,
-			requiresLayoutSpecialization:CompilerType->Bool):SpecializationDecision {
+			requiresLayoutSpecialization:CompilerType->Bool, shareReferences = true):SpecializationDecision {
 		if (isGeneric(owner))
-			return {representation: semantic, policy: "layout"};
-		if (owner.typeConstraints != null)
-			for (constraint in owner.typeConstraints)
-				if (constraint.parameter == parameter)
-					return {representation: semantic, policy: CONSTRAINED};
+			return (semantic.match(TDynamic) || shareReferences)
+				&& sharesReference(owner, parameter, semantic, requiresLayoutSpecialization)
+				? shared(semantic) : {representation: semantic, policy: "layout"};
+		if (isConstrained(owner, parameter))
+			return {representation: semantic, policy: CONSTRAINED};
 		if (requiresLayoutSpecialization(semantic))
 			return {representation: semantic, policy: "layout"};
-		if (owner.base != null && containsNested(owner.base, parameter, false))
+		if (inheritsParameter(owner, parameter))
 			return {representation: semantic, policy: "layout"};
-		for (interfaceType in owner.interfaces)
-			if (containsNested(interfaceType, parameter, false))
-				return {representation: semantic, policy: "layout"};
 		for (field in owner.fields)
 			if (!field.isStatic && field.type != null && containsNested(field.type, parameter, false))
 				return {representation: semantic, policy: "layout"};
@@ -51,10 +55,65 @@ class GenericSpecializationPolicy {
 		return shared(semantic);
 	}
 
-	/** Whether `owner` is declared `@:generic`: each of its instances is specialized for its exact type arguments, as Haxe does. */
+	/**
+	 * Whether `owner` is declared `@:generic`: each of its instances is specialized for its arguments' layouts, as Haxe does, with
+	 * every reference argument of a parameter that only holds it sharing one specialization (`sharesReference`).
+	 */
 	public static function isGeneric(owner:AstClass):Bool {
 		for (entry in owner.metadata)
 			if (entry.name == "generic")
+				return true;
+		return false;
+	}
+
+	/**
+	 * Whether the `@:generic` owner's `parameter` takes `semantic` as the one reference specialization, `Dynamic`, which every
+	 * reference argument of it shares (as .NET's `__Canon` does), instead of a class of its own. A reference has one layout, so a
+	 * class of its own buys nothing but code: the shared one is the erased class's representation of the parameter, which every
+	 * class without `@:generic` already uses for every reference argument, with the same boundary casts at its callers. What the
+	 * body does with a value of the parameter is made for `Dynamic` (`==`, `Std.string`, a null test), and for the arguments
+	 * shared that is what their own type does: a class compares by identity, a `String` by its text, a struct or an enum, whose
+	 * `==` is declared, is not shared.
+	 *
+	 * A parameter is specialized exactly instead where its argument's identity reaches the body or its layout matters:
+	 * - it has a constraint: its members are the argument's own, and a `Hashable` key hashes as its type does;
+	 * - the argument is not a plain reference (`isSharedReference`), or holds a value, or the owner holds the parameter in a
+	 *   generic enum or a structure (`requiresLayoutSpecialization`);
+	 * - the owner's base or an interface it implements takes the parameter: the inherited and dispatched signatures are the
+	 *   argument's own.
+	 */
+	static function sharesReference(owner:AstClass, parameter:String, semantic:CompilerType,
+			requiresLayoutSpecialization:CompilerType->Bool):Bool
+		return isSharedReference(semantic) && !isConstrained(owner, parameter)
+			&& !inheritsParameter(owner, parameter) && !requiresLayoutSpecialization(semantic);
+
+	/**
+	 * Whether `type` is a reference whose value crosses to `Dynamic` and back as itself: a class or interface instance, a `String`,
+	 * an array, `Dynamic`, or a nullable or abstract of one. A function is not one (crossing adapts it, a new closure each time), nor
+	 * is a structure (its record is its field set's), a map (a handle a map of `Dynamic` boxes) or an enum (its `==` is its own).
+	 */
+	static function isSharedReference(type:CompilerType):Bool
+		return switch type {
+			case TString | TDynamic | TArray(_): true;
+			case TInstance(NominalKind.Class | NominalKind.Interface, _, _): true;
+			case TNullable(inner), TAbstract(_, _, inner): isSharedReference(inner);
+			default: false;
+		};
+
+	static function isConstrained(owner:AstClass, parameter:String):Bool {
+		if (owner.typeConstraints != null)
+			for (constraint in owner.typeConstraints)
+				if (constraint.parameter == parameter)
+					return true;
+		return false;
+	}
+
+	/** Whether `owner`'s base or one of its interfaces takes `parameter` among its type arguments. */
+	static function inheritsParameter(owner:AstClass, parameter:String):Bool {
+		if (owner.base != null && containsNested(owner.base, parameter, false))
+			return true;
+		for (interfaceType in owner.interfaces)
+			if (containsNested(interfaceType, parameter, false))
 				return true;
 		return false;
 	}
