@@ -1,11 +1,36 @@
 import compiler.Frontend;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
 class NullableScalarFlowMain {
+	static function checkLayout():Void {
+		var program = Frontend.compile('class Packed { public var a:Null<Int>; public var b:Null<Int>; '
+			+ 'public var c:Null<Int>; public var d:Null<Int>; public var link:Packed; '
+			+ 'public var x:Null<Float>; public var y:Null<Float>; public function new() {} } '
+			+ 'function main():Int { var p = new Packed(); p.a = 42; return p.a == null ? 0 : p.a; }');
+		var expected = [];
+		for (group in [["a", "b", "c", "d"], ["x", "y"]]) {
+			if (group[0] == "x")
+				expected.push("link");
+			for (presence in [true, false])
+				for (name in group)
+					expected.push(IrInlineValueLayout.fieldSlot(name, presence));
+		}
+		for (object in program.objects)
+			if (object.fields.length > 0 && object.fields[0].name == expected[0]) {
+				var actual = [for (field in object.fields) field.name];
+				if (actual.join(",") != expected.join(","))
+					throw 'Unexpected nullable field layout $actual';
+				return;
+			}
+		throw "Missing nullable field layout";
+	}
+
 	static function main():Void {
+		checkLayout();
 		var program = Frontend.compile('function identity(value:Null<Int>):Int return value == null ? 7 : value; '
 			+ 'function sum(a:Null<Int>, b:Null<Int>):Int return a != null && b != null ? a + b : -1; '
 			+ 'function other(a:Null<Int>, b:Null<Int>):Int return a == null ? 7 : b; '

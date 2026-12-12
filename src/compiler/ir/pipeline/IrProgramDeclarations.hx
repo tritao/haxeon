@@ -173,6 +173,7 @@ class IrProgramDeclarations {
 			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
 		var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
 			fields:Array<IrObjectField> = [];
+		var groupWidth = 0, groupCount = 0;
 		for (field in classDecl.fields)
 			if (!field.isStatic && hasPhysicalStorage(field)) {
 				var layout = nativeFieldLayout(nativeLayout, field.name),
@@ -184,13 +185,29 @@ class IrProgramDeclarations {
 						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
 					};
 				var type = declaredType(generator, field.type, abiTarget);
-				// A nullable scalar field of a class is a flag and a payload (ADR 0023); a value's or a native layout's keeps one field.
-				if (IrNullableScalarFlow.inner(IrTypeTools.valueType(type)) != null && !classDecl.isValue
-					&& nativeLayout == null)
-					for (slot in IrNullableScalarFlow.splitFields(field.name, type))
-						fields.push(slot);
-				else
+				// Group the presence bytes of adjacent nullable scalars ahead of their same-width payloads.
+				// Keep payloads in declaration order for reflection. One alignment unit bounds each insert.
+				if (!classDecl.isValue && nativeLayout == null && IrNullableScalarFlow.inner(IrTypeTools.valueType(type)) != null) {
+					var slots = IrNullableScalarFlow.splitFields(field.name, type);
+					var width = switch slots[1].type {
+						case I64, U64, F64: 8;
+						case I32, U32, F32: 4;
+						case I16, U16: 2;
+						default: 1;
+					};
+					if (width != groupWidth || groupCount == width)
+						groupCount = 0;
+					groupWidth = width;
+					if (groupCount == 0)
+						fields.push(slots[0]);
+					else
+						fields.insert(fields.length - groupCount, slots[0]);
+					fields.push(slots[1]);
+					groupCount++;
+				} else {
+					groupCount = 0;
 					fields.push({name: field.name, type: type, nativeLayout: fieldLayout});
+				}
 			}
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
 			fields.push({

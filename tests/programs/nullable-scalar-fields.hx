@@ -5,6 +5,19 @@
 import std.memory.Collector;
 #end
 
+class Grouped {
+	public var a:Null<Int>;
+	public var b:Null<Int>;
+	public var c:Null<Int>;
+	public var d:Null<Int>;
+	public var e:Null<Int>;
+	public var link:Grouped;
+	public var start:Null<Float>;
+	public var end:Null<Float>;
+
+	public function new() {}
+}
+
 class Reading {
 	public var time:Null<Float> = null;
 	public var count:Null<Int> = 3;
@@ -30,6 +43,30 @@ function fieldNames(object:Dynamic):String {
 }
 
 function main():Int {
+	var group = new Grouped();
+	group.a = -2147483647 - 1;
+	group.c = 2147483647;
+	group.d = 0;
+	group.e = -1;
+	group.link = new Grouped();
+	group.link.b = 42;
+	group.start = -1.5;
+	group.end = 0.0;
+	if (Reflect.fields(group).join(",") != "a,b,c,d,e,link,start,end")
+		return 14;
+	var access:Dynamic = group;
+	access.b = 0;
+	Reflect.setField(group, "d", null);
+	Reflect.setField(group, "start", null);
+	var saved:Grouped = Reflect.copy(group);
+	group.b = null;
+	#if hl
+	Collector.collectFully();
+	#end
+	if (saved.a != -2147483647 - 1 || saved.b != 0 || saved.c != 2147483647 || saved.d != null
+		|| saved.e != -1 || saved.link.b != 42 || saved.start != null || saved.end != 0.0 || group.b != null)
+		return 15;
+
 	var reading = new Reading();
 	if (reading.time != null || reading.count != 3 || reading.ready != null || reading.token != null)
 		return 1;

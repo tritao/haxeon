@@ -41,3 +41,31 @@ program took 291.5 ms AOT versus 340.4 ms for the unchanged source with the comp
 Peak RSS fell only from 79.2 to 77.2 MiB. The changed program also performs different work, so that
 difference cannot be attributed solely to node size. This representation would lose information for
 arbitrary nullable integers. The benchmark source and the compiler's field layout remain unchanged.
+
+## Compact nullable field layout
+
+Adjacent managed nullable scalars of equal width can share the alignment padding before their payloads.
+The compiler now places their presence bytes together, keeping the payloads in declaration order. Groups
+stop at the payload width in bytes, a change of width, an ordinary instance field or the end of a class.
+Each field still has a separate flag and its entire declared payload. This works for arbitrary values, including
+zero and the full signed integer range. The layout of value types and native records is unchanged.
+
+A Linux x86-64 test retained one million linked records with four adjacent `Null<Int>` fields and a next
+pointer. It initialized the fields to the index, null, the negative index and the index plus one, then checked
+the list and counted the records. C compile-time size assertions confirmed a decrease from 48 to 40 bytes per
+record. The four flags occupy one four-byte group. The layout previously spent twelve bytes on padding
+before the integers and now spends four bytes before the pointer.
+
+Nine rotating rounds on CPU 0 after warmup, HashLink 3b442992, comparing 489f1146e with the layout change.
+The machine was shared, with a load around 11 on 16 CPUs. Times are local medians and RSS is the maximum.
+
+| Workload | Mode | Before ms | After ms | Before MiB | After MiB |
+|---|---|---:|---:|---:|---:|
+| Million records | JIT | 58.0 | 52.6 | 53.1 | 45.5 |
+| Million records | AOT | 55.5 | 47.3 | 52.8 | 45.2 |
+| Merkletrees depth 16 | JIT | 362.9 | 362.9 | 78.0 | 77.9 |
+| Merkletrees depth 16 | AOT | 328.3 | 328.7 | 79.1 | 79.2 |
+
+Merkletrees still needs 40 bytes per node. The two flags and two integers take 12 bytes together, and
+the first child pointer requires four bytes of alignment padding. The unchanged benchmark therefore
+shows no measurable gain. The 32-byte prototype above remains a separate experiment.
