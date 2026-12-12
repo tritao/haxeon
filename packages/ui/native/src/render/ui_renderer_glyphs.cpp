@@ -249,16 +249,23 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         if ((batch.mode == GlyphMode::Color) != color_format ||
             (batch.mode == GlyphMode::Sdf) != (atlas->second.format == AtlasTextureFormat::R8Sdf))
             return fail(*state_, "glyph mode does not match atlas format");
-        const nkgpu_pipeline pipeline =
-            batch.mode == GlyphMode::Color ? state_->color_glyph_pipeline
-            : batch.mode == GlyphMode::Sdf ? state_->sdf_glyph_pipeline
-                                           : state_->alpha_glyph_pipeline;
+        // Glyphs draw through ui_quad, so text and the boxes around it share a pipeline: its color as straight
+        // floats (a color glyph's premultiplied), its mode in `params.z`.
+        const float mode = batch.mode == GlyphMode::Color ? kQuadColorGlyph
+                           : batch.mode == GlyphMode::Sdf ? kQuadSdfGlyph
+                                                          : kQuadAlphaGlyph;
+        const auto quad_vertex = [mode](const GlyphVertex &vertex) {
+            return QuadVertex{vertex.x, vertex.y, vertex.u, vertex.v,
+                              {vertex.red / 255.0f, vertex.green / 255.0f, vertex.blue / 255.0f,
+                               vertex.alpha / 255.0f},
+                              {0.0f, 0.0f, mode, 0.0f}, {}, {}, kNoClip};
+        };
         // A retained paragraph can contain millions of offscreen glyphs.
         // Cull transformed quads before appending to the bounded GPU streams.
         // A prepared mesh is not culled: it is kept in its own space and
         // placed by each draw's translation, which can bring any of it into
         // view; the compiler windows a line to its clip instead.
-        std::vector<GlyphVertex> vertices;
+        std::vector<QuadVertex> vertices;
         std::vector<uint32_t> indices;
         vertices.reserve(batch.vertex_count);
         indices.reserve(batch.vertex_count / 4 * 6);
@@ -295,15 +302,15 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
                 (right <= 0.0f || bottom <= 0.0f || left >= state_->width || top >= state_->height))
                 continue;
             const uint32_t base = static_cast<uint32_t>(vertices.size());
-            vertices.insert(vertices.end(), corners.begin(), corners.end());
+            for (const auto &corner : corners) vertices.push_back(quad_vertex(corner));
             const uint32_t quad_indices[] = {base, base + 1, base + 2, base, base + 2, base + 3};
             indices.insert(indices.end(), std::begin(quad_indices), std::end(quad_indices));
         }
         // Linear sampling is exact at aligned texel centers and also handles
         // transformed glyphs correctly; integer zoom alone cannot choose it.
         if (state_->preparing) state_->prepare_atlas = {batch.atlas, batch.atlas_generation};
-        if (!draw_mesh(*state_, pipeline, vertices, indices, nullptr, 0, atlas->second.image,
-                       state_->glyph_sampler, state_->glyph_vertices))
+        if (!draw_mesh(*state_, state_->ui_quad_pipeline, vertices, indices, nullptr, 0, atlas->second.image,
+                       state_->glyph_sampler, state_->solid_vertices))
             return false;
     }
     return true;

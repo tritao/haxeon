@@ -321,7 +321,8 @@ bool run(nk_surface surface, bool recorded, bool encoded = false) {
     renderer.reset();
 
     // A rejected recorded frame must not be replayed, and its next frame must work.
-    config.memory_budget_bytes = 320;
+    // The four initial stream pages (vertex, two small vertex, index) fill the budget: the next page exceeds it.
+    config.memory_budget_bytes = 256;
     renderer = nkui::create_ui_renderer(surface, nullptr, config);
     if (!check(renderer->initialize(), "initialize bounded renderer", renderer.get())) return false;
     for (int attempt = 0; attempt < 3; ++attempt) {

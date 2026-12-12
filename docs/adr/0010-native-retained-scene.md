@@ -239,7 +239,8 @@ batch stores its joined indices once and replays them, and a scroll prepares not
   uniform is the placement every kept mesh has (the target size and the shift, `value.zw`). It computes what the
   shaders it replaces did, from the same values: a fill's fringe coverage as `path.glsl` does, a shadow as the box
   shadow program did, which leaves `effect.glsl`. `path.glsl` keeps gradients, image paints and the stencil fills.
-  It does no clipping: clips stay scissors, so nothing about a clip is in a kept vertex.
+  It does no clipping: clips stay scissors, so nothing about a clip is in a kept vertex. (Amended again below: glyphs
+  draw through it too, and a clip that cuts a kept mesh rides in a copy of its vertices.)
 - **Parametric primitives are kept.** A box shadow or a rectangular border is wholly described by its command, so its
   parameters are its content generation: it is kept as a mesh like a node's path, keyed by those and its placement,
   whether a node retains it or not, and batches with the boxes around it.
@@ -320,6 +321,84 @@ bytes) for each cleared offscreen pass: one a frame on the benchmark, about 7 µ
 are now 46 and 107 draws. With it, 100 of 100 runs are identical with kept batches kept eight frames and with them given
 back after one, against 41 of 100 for the latter before; the frames are the same as the good runs' before.
 `nativekit_ui_stream_buffers` checks that the clear is a draw and that it clears what the frame before left.
+
+#### 6, amended again: one pipeline for boxes and text, and the clip in the shader
+
+After the first amendment the benchmark still drew 46 draws with 43 pipeline changes a frame (107 and 103 with
+hanging labels). Two things kept the window pass apart. Row backgrounds and labels still alternated pipelines: boxes
+drew through `ui_quad` and each glyph mode through a text program of its own, so every label began a batch and every
+row after it another. And a mesh its scissor cuts (a panel's background taller than its clip, the last row of a
+panel) joined only batches under a scissor letting through the same pixels of it, so each panel's clip split the
+pass again. This amendment removes both, and keeps what the earlier ones kept: kept meshes are free of where they are
+drawn, a scroll prepares nothing again, and what is drawn stays the same.
+
+- **Glyphs draw through `ui_quad`.** `text.glsl` and its three programs are gone. A glyph is a `ui_quad` primitive whose
+  `params.z` selects its paint (-1 a fill, -2 an alpha-mask glyph, -3 a distance-field glyph, -4 a color glyph; a box
+  shadow keeps its sigma, never negative, there), whose `uv` is its atlas coordinate and whose `color` its straight
+  color as floats (a color glyph's premultiplied, as before). The fragment stage samples the bound texture and takes
+  its derivative before choosing the paint, since derivatives are defined only in uniform control flow and a 2x2 block
+  of fragments can span primitives of different kinds. Every paint leaves the shader premultiplied, so the pipeline
+  blends one way; an alpha-mask or distance-field glyph, blended before from its straight color by the fixed-function
+  `SRC_ALPHA` factor, now multiplies its color by its coverage in the shader.
+- **One atlas page bound, or none needed.** The program declares one texture. A mesh that samples nothing (a fill, a
+  border, a shadow) joins a batch whatever atlas page it binds, and a batch of such meshes binds the first page one of
+  its members samples, or the white image when none does. Glyphs on another page, and every image, SVG paint,
+  external texture and composite, still bind their own: they are other batches or other pipelines, as before.
+- **The clip rides in the vertex.** Each `ui_quad` vertex carries a clip (left, top, right, bottom, in the target's
+  pixels; 96-byte vertices), compared in the fragment stage with the placed position (`position + value.zw`): a pixel
+  is painted when its center is inside, right and bottom exclusive, which is the scissor's rule for whole-pixel clips,
+  so the comparison is exact (the interpolated center is far nearer its half pixel than the half pixel is to an edge).
+  A pixel outside is painted transparent, which the premultiplied blend leaves as it was. Kept meshes carry a clip far
+  outside any target, so a kept vertex still says nothing about where its mesh is drawn.
+- **A cut mesh is copied with its clip.** When gathering a pass, a `ui_quad` mesh whose scissor does not cut what it
+  can paint needs no clip at all; one its scissor cuts is drawn from a copy of its vertices with the scissor's pixels
+  in each, kept in a page of its layout by the mesh's identity and those pixels, and given back after 8 frames undrawn
+  as a kept batch is. The clip is in the target's pixels and the mesh's positions before its shift, so a scroll, which
+  moves the mesh and not its viewport, finds the copy it made: a row the viewport cuts is copied once, not each frame.
+  A copy has an identity of its own, new for each copy made, so a kept batch is never drawn over a copy it was not
+  built from. Either kind clips itself, joins a batch whose scissor lets through all it paints, and a batch begun by one
+  draws under no scissor; where there is no room for a copy, the mesh keeps to its scissor as before. Every other
+  pipeline keeps the scissor: path paints, stencil fills, images and composites, so non-axis-aligned and rounded clips
+  (stencils and masks) are what they were.
+- **No glyph stream.** Glyph vertices are `ui_quad` vertices in the shared vertex stream, so the glyph stream pool is
+  gone: four stream pools instead of five (4 MB less of default stream pages).
+
+The cost is vertex size: a glyph vertex was 20 bytes and a box vertex 80; every `ui_quad` vertex is now 96. A copied
+batch is bounded by a kept page (64 KB, about 680 vertices), so the benchmark's window pass, about 630 KB of copied
+vertices (its panels are commands with no anchor, each drawn at its own whole pixels), is still 10 batches, about one a
+panel. Pages of 256 KB drew 7 draws a frame instead of 14, but were slower (about 140 µs against 90 on the real GPU):
+the batch holding the hovered row is a new composition every frame and streams its copy again, four times larger.
+Content under a scroll container joins in place without copies and is not bounded so.
+
+Verification: under render verification each member of a batch must also, when it clips itself and its scissor cuts
+it, carry that scissor's pixels in every vertex, and its scissor must let through all it paints; batching off
+(`NKUI_RENDER_BATCHING=0`) draws one mesh a draw under the hardware scissor with no clip in any vertex, so the native
+visual test's batched and unbatched captures compare the shader's clip with the scissor's. On software GL the
+benchmark's raw frame dumps (`--dump`) are byte-identical to the previous renderer's for both label placements,
+batched, unbatched and under `HAXEON_UI_VERIFY_RENDER=1`, and its checksums on the real GPU are those of the previous
+renderer. The showcase's inspector case is identical too; its scrolled lists case differs in 143 of its 1,152,000
+pixels by one level of one channel, all at the antialiased edges of colored text: the glyph's color is multiplied by its
+coverage in floats before it is stored, where the straight-alpha blend multiplied the stored 8-bit color by the stored
+8-bit alpha. White text, whose color is one, is unchanged.
+
+Measured as before (`nativekit_ui_render_draw_benchmark`, main-thread CPU time a frame, median of each run's median,
+alternating runs of the previous and the amended renderer, pinned to performance cores; 6 pairs on the real GPU, 5 on
+software GL; the amended renderer was faster in every pair). The benchmark now also reports the user-space
+instructions the executor retires a frame, steady to a tenth of a percent where its time is not. Per frame,
+the previous renderer drew 46 draws (in their rows) and 107 (hanging), with 43 and 103 pipeline changes, 97 and 219
+bindings, 46 and 106 uniform uploads and 5,344 and 11,428 submitted bytes; the amended one draws both alike:
+
+| Labels | Target | Before | After | Instructions before | after | Draws | Pipelines | Bindings | Uniforms | Bytes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| in their rows | real GPU | 148 µs | 97 µs | 924,000 | 473,000 | 14 | 4 | 35 | 7 | 1,252 |
+| hanging | real GPU | 268 µs | 86 µs | 1,658,000 | 476,000 | 14 | 4 | 35 | 7 | 1,252 |
+| in their rows | software GL | 1,448 µs | 1,285 µs | 7,120,000 | 7,242,000 | 14 | 4 | 35 | 7 | 1,252 |
+| hanging | software GL | 2,198 µs | 1,318 µs | 8,908,000 | 7,201,000 | 14 | 4 | 35 | 7 | 1,252 |
+
+Pipeline changes count what the encoder leaves after dropping repeated state: the 14 draws are one pipeline, but for
+the layer's clearing draw and the two composites. The hanging labels no longer cost an order: a label and the row it
+reaches into are members of one batch, drawn in paint order. On software GL the main thread's instructions are mostly
+the rasteriser's setup, and the in-row case's few more are the hovered panel's larger copy, streamed again each frame.
 
 ### 7. One tree, in Haxe; native renders kept per-node runs (proposed, for review)
 

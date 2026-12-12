@@ -203,6 +203,9 @@ struct UiRendererImpl::State {
         bool placed = false;
         /* What it paints depends on its vertices' positions alone, so a copy moved by whole pixels draws it moved. */
         bool movable = false;
+        /* A ui_quad mesh whose vertices carry what its scissor lets through of it (or which its scissor does not cut):
+           drawn under any scissor that lets through all it paints, so batches need no scissor of their own. */
+        bool clipped = false;
         std::array<int32_t, 5> scissor{};
         std::array<float, 2> shift{};
         /* Before its shift, the edges of the whole pixels it can paint, and of those it leaves as they are (none when
@@ -278,6 +281,32 @@ struct UiRendererImpl::State {
     };
     std::unordered_map<uint64_t, KeptBatch> kept_batches;
     /*
+     * Kept ui_quad meshes a scissor cuts, copied with that scissor's pixels in each vertex's clip, by the mesh's
+     * identity and those pixels: a scroll moves the mesh, not its scissor, so the copy stays what it was. Given back
+     * after a few frames undrawn, as kept batches are.
+     */
+    struct ClipKey {
+        uint64_t identity = 0;
+        std::array<int32_t, 4> clip{};
+        bool operator==(const ClipKey &) const = default;
+    };
+    struct ClipKeyHash {
+        std::size_t operator()(const ClipKey &key) const {
+            uint64_t hash = key.identity * UINT64_C(0x9e3779b97f4a7c15);
+            for (const auto value : key.clip) hash = (hash ^ static_cast<uint32_t>(value)) * UINT64_C(1099511628211);
+            return hash;
+        }
+    };
+    struct ClippedMesh {
+        RetainedGeometry::Range vertices{};
+        /* Its identity as a batch member: apart from every kept mesh's, and new for each copy made. */
+        uint64_t identity = 0;
+        uint64_t used = 0;
+    };
+    std::unordered_map<ClipKey, ClippedMesh, ClipKeyHash> clipped_meshes;
+    uint64_t clipped_serial = 0;
+    std::vector<uint8_t> clip_scratch;
+    /*
      * Where a draw can paint, in whole pixels (left, top, right, bottom, right and bottom exclusive), less a hole it
      * leaves as it is.
      */
@@ -321,9 +350,6 @@ struct UiRendererImpl::State {
     nkgpu_renderer renderer{};
     nkgpu_shader solid_shader{};
     nkgpu_shader path_shader{};
-    nkgpu_shader alpha_glyph_shader{};
-    nkgpu_shader sdf_glyph_shader{};
-    nkgpu_shader color_glyph_shader{};
     nkgpu_shader composite_shader{};
     nkgpu_shader effect_shader{};
     nkgpu_shader blur_shader{};
@@ -340,9 +366,6 @@ struct UiRendererImpl::State {
     nkgpu_pipeline path_pipeline{};
     nkgpu_pipeline path_cover_pipeline{};
     nkgpu_pipeline path_fringe_pipeline{};
-    nkgpu_pipeline alpha_glyph_pipeline{};
-    nkgpu_pipeline sdf_glyph_pipeline{};
-    nkgpu_pipeline color_glyph_pipeline{};
     nkgpu_pipeline composite_pipeline{};
     nkgpu_pipeline effect_pipeline{};
     nkgpu_pipeline blur_pipeline{};
@@ -356,7 +379,6 @@ struct UiRendererImpl::State {
     nkgpu_sampler white_sampler{};
     nkgpu_image white_image{};
     nkgpu_buffer solid_vertices{};
-    nkgpu_buffer glyph_vertices{};
     nkgpu_buffer composite_vertices{};
     nkgpu_buffer surface_mesh_vertices{};
     nkgpu_buffer indices{};
@@ -369,7 +391,7 @@ struct UiRendererImpl::State {
         bool cursor_known = false;
         std::vector<nkgpu_buffer> pages;
     };
-    std::array<StreamPool, 5> streams;
+    std::array<StreamPool, 4> streams;
     UiStreamBufferConfig stream_config{};
     uint64_t stream_bytes = 0;
     bool resource_limited = false;
@@ -442,7 +464,16 @@ struct PathVertex {
     float v;
 };
 
-/* ui_quad.glsl's vertex: a primitive's color and shadow parameters ride with each of its vertices. */
+/*
+ * A clip no target reaches: what a mesh carries when nothing but a scissor, if any, clips it. Finite, and exact in
+ * the highp floats the fragment stage compares it in.
+ */
+inline constexpr std::array<float, 4> kNoClip{-1.0e30f, -1.0e30f, 1.0e30f, 1.0e30f};
+
+/* Paint selectors in a non-shadow ui_quad vertex's `params.z` (see ui_quad.glsl). */
+inline constexpr float kQuadFill = -1.0f, kQuadAlphaGlyph = -2.0f, kQuadSdfGlyph = -3.0f, kQuadColorGlyph = -4.0f;
+
+/* ui_quad.glsl's vertex: a primitive's color, shadow parameters and clip ride with each of its vertices. */
 struct QuadVertex {
     float x;
     float y;
@@ -452,8 +483,9 @@ struct QuadVertex {
     std::array<float, 4> params;
     std::array<float, 4> shape;
     std::array<float, 4> radii;
+    std::array<float, 4> clip;
 };
-static_assert(sizeof(QuadVertex) == sizeof(float) * 20);
+static_assert(sizeof(QuadVertex) == sizeof(float) * 24);
 
 inline bool fail(UiRendererImpl::State &state, const char *message) {
     state.error = message;
@@ -704,6 +736,11 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
                         static_cast<uint32_t>(index_bytes), &index_offset)))
         return false;
     mark(1);
+    // ui_quad declares the glyph atlas; a mesh that samples none binds the white image in its place.
+    if (pipeline.id == state.ui_quad_pipeline.id && !image.id) {
+        image = state.white_image;
+        sampler = state.white_sampler;
+    }
     if (!emit_pipeline(state, pipeline) ||
         !emit_vertex_buffer(state, 0, vertices_page, vertex_offset) ||
         !emit_index_buffer(state, indices_page, index_offset))

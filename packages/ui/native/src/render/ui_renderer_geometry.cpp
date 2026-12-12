@@ -5,6 +5,7 @@
 
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 
 namespace nkui {
@@ -61,8 +62,7 @@ uint64_t parameters_generation(const RenderCommand &command) {
 /* Whether what a pipeline paints follows its vertices' positions alone (not the position before placement, as a path's
    paint does), so a copy of a mesh's vertices moved by whole pixels draws the mesh moved. */
 bool movable_pipeline(const UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
-    for (const auto movable : {state.ui_quad_pipeline, state.alpha_glyph_pipeline, state.sdf_glyph_pipeline,
-                               state.color_glyph_pipeline, state.solid_pipeline, state.fill_stencil_pipeline,
+    for (const auto movable : {state.ui_quad_pipeline, state.solid_pipeline, state.fill_stencil_pipeline,
                                state.fill_stencil_even_odd_pipeline, state.fill_cover_pipeline})
         if (movable.id == pipeline.id) return true;
     return false;
@@ -70,6 +70,20 @@ bool movable_pipeline(const UiRendererImpl::State &state, nkgpu_pipeline pipelin
 
 using Pixels = std::array<int32_t, 4>;
 using Area = UiRendererImpl::State::Area;
+
+/* Whether two meshes bind alike: the same image and sampler, or a ui_quad mesh that samples no image, which draws
+   alike under any atlas page a batch binds. */
+bool binds_like(const UiRendererImpl::State &state, const UiRendererImpl::State::DrawMesh &a,
+                const UiRendererImpl::State::DrawMesh &b) {
+    if (a.image.id == b.image.id && a.sampler.id == b.sampler.id) return true;
+    return a.pipeline.id == state.ui_quad_pipeline.id && (!a.image.id || !b.image.id);
+}
+
+/* The clip ui_quad.glsl compares placed positions with: the pixels a scissor lets through, edges as floats. */
+std::array<float, 4> clip_edges(const Pixels &clip) {
+    return {static_cast<float>(clip[0]), static_cast<float>(clip[1]), static_cast<float>(clip[2]),
+            static_cast<float>(clip[3])};
+}
 
 int32_t pixel(double value) {
     return static_cast<int32_t>(std::clamp(value, -1073741824.0, 1073741824.0));
@@ -178,9 +192,15 @@ bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Prepa
         vertex_data = placed.data();
     }
     const auto &fragment_uniforms = geometry.block(head.fragment_block);
+    nkgpu_image image = head.image;
+    nkgpu_sampler sampler = head.sampler;
+    if (head.pipeline.id == state.ui_quad_pipeline.id && !image.id) {
+        image = state.white_image;
+        sampler = state.white_sampler;
+    }
     if (!emit_pipeline(state, head.pipeline) || !emit_vertex_buffer(state, 0, vertex_buffer, vertex_offset) ||
-        !emit_index_buffer(state, index_buffer, index_offset) || (head.image.id && !emit_image(state, 0, head.image)) ||
-        (head.sampler.id && !emit_sampler(state, 0, head.sampler)) ||
+        !emit_index_buffer(state, index_buffer, index_offset) || (image.id && !emit_image(state, 0, image)) ||
+        (sampler.id && !emit_sampler(state, 0, sampler)) ||
         !emit_uniforms(state, 0, vertex_data, static_cast<uint32_t>(vertex_uniforms.size())) ||
         (!fragment_uniforms.empty() &&
          !emit_uniforms(state, 1, fragment_uniforms.data(), static_cast<uint32_t>(fragment_uniforms.size()))) ||
@@ -436,8 +456,33 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             return own != batch.members.front().own || mesh.vertex_page != head.vertex_page ||
                 distance % head.stride != 0;
         };
+        // A copy of a kept ui_quad mesh with `clip` in each vertex, kept while drawn; false when there is no room, and
+        // the mesh keeps to its scissor.
+        const auto clip_copy = [&](DrawMesh &mesh, const Pixels &clip) {
+            auto &copy = state_->clipped_meshes[State::ClipKey{mesh.identity, clip}];
+            if (!copy.identity) {
+                auto &bytes = state_->clip_scratch;
+                const RetainedGeometry::Range source{mesh.vertex_page, mesh.vertex_offset,
+                                                     mesh.vertex_count * mesh.stride};
+                bytes.assign(geometry.data(source), geometry.data(source) + source.size);
+                const auto edges = clip_edges(clip);
+                for (uint32_t vertex = 0; vertex < mesh.vertex_count; ++vertex)
+                    std::memcpy(bytes.data() + std::size_t{vertex} * mesh.stride + offsetof(QuadVertex, clip),
+                                edges.data(), sizeof(edges));
+                if (!geometry.keep_vertices(bytes.data(), bytes.size(), mesh.stride, copy.vertices)) {
+                    state_->clipped_meshes.erase(State::ClipKey{mesh.identity, clip});
+                    return false;
+                }
+                copy.identity = (uint64_t{1} << 63) | ++state_->clipped_serial;
+            }
+            copy.used = frame;
+            mesh.vertex_page = copy.vertices.page;
+            mesh.vertex_offset = copy.vertices.offset;
+            mesh.identity = copy.identity;
+            return true;
+        };
         // A mesh drawn at its anchor's whole pixels `anchor` and its own beyond them `own`.
-        const auto add = [&](const DrawMesh &mesh, std::array<float, 2> anchor, std::array<float, 2> own) {
+        const auto add = [&](DrawMesh mesh, std::array<float, 2> anchor, std::array<float, 2> own) {
             // A batch is drawn at one shift and copies a member moved by its own whole pixels only when the copy's
             // positions are what the shader would have made: one sum, the member's own pixels or the anchor's alone.
             if (!mesh.movable || (own != std::array<float, 2>{} && anchor != std::array<float, 2>{})) {
@@ -452,17 +497,23 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             if (mesh.placed) area.hole = moved(mesh.inside, shift);
             // Clipped away, or wholly within its own hole: it paints nothing.
             if (empty(area.rect) || (!empty(area.hole) && contains(area.hole, area.rect))) return true;
+            // A ui_quad mesh clips itself: one its scissor does not cut needs none, and one it cuts is drawn from a
+            // copy carrying the scissor's pixels. Either draws under any scissor that lets through all it paints.
+            if (batching && mesh.pipeline.id == state_->ui_quad_pipeline.id && mesh.placed)
+                mesh.clipped = area.rect == reach || clip_copy(mesh, clip);
             const uint32_t at = order++;
             const auto joins = [&](const State::Gathered &batch) {
                 const auto &head = batch.head;
                 if (!batching || !batch.batch || mesh.pipeline.id != head.pipeline.id ||
-                    mesh.sampler.id != head.sampler.id || mesh.image.id != head.image.id || !mesh.stride ||
+                    !binds_like(*state_, mesh, head) || !mesh.stride ||
                     mesh.stride != head.stride || mesh.vertex_block != head.vertex_block ||
                     mesh.fragment_block != head.fragment_block || mesh.placed != head.placed ||
                     (mesh.placed && anchor != batch.shift))
                     return false;
-                // Another scissor joins when it lets through the same pixels of the mesh as the batch's does.
-                if (mesh.scissor != head.scissor && area.rect != intersect(reach, batch.clip))
+                // Another scissor joins when it lets through the same pixels of the mesh as the batch's does; a mesh
+                // that clips itself, when the batch's lets through all it paints.
+                if (mesh.clipped ? !contains(batch.clip, area.rect)
+                                 : mesh.scissor != head.scissor && area.rect != intersect(reach, batch.clip))
                     return false;
                 return !(batch.copied || apart(batch, mesh, own)) ||
                     batch.copy_bytes + uint64_t{mesh.vertex_count} * mesh.stride <= RetainedGeometry::page_bytes;
@@ -478,10 +529,12 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                     break;
             }
             if (!into) {
+                // A batch begun by a mesh that clips itself draws under no scissor.
                 into = &step(true);
                 into->head = mesh;
+                if (mesh.clipped) into->head.scissor = {};
                 into->shift = anchor;
-                into->clip = clip;
+                into->clip = mesh.clipped ? target : clip;
             } else if (into->copied || apart(*into, mesh, own)) {
                 if (!into->copied)
                     for (const auto &member : into->members)
@@ -489,6 +542,11 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 into->copied = true;
             }
             if (into->copied) into->copy_bytes += uint64_t{mesh.vertex_count} * mesh.stride;
+            // A batch of meshes that sample nothing binds the first atlas page a member samples.
+            if (!into->head.image.id && mesh.image.id) {
+                into->head.image = mesh.image;
+                into->head.sampler = mesh.sampler;
+            }
             into->members.push_back({mesh, own, at});
             paints(*into, area);
             return true;
@@ -529,12 +587,27 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                         const auto shift = std::array<float, 2>{batch.shift[0] + member.own[0],
                                                                 batch.shift[1] + member.own[1]};
                         const Pixels reach = mesh.placed ? intersect(moved(mesh.cover, shift), target) : target;
-                        if (mesh.pipeline.id != batch.head.pipeline.id || mesh.sampler.id != batch.head.sampler.id ||
-                            mesh.image.id != batch.head.image.id || mesh.stride != batch.head.stride ||
-                            mesh.vertex_block != batch.head.vertex_block ||
+                        const Pixels clip = scissor_pixels(mesh.scissor, target);
+                        const Pixels area = intersect(reach, clip);
+                        // One that clips itself and that its scissor cuts carries the scissor's pixels in every vertex.
+                        const auto carries = [&] {
+                            const auto edges = clip_edges(clip);
+                            const uint8_t *vertices = geometry.data(RetainedGeometry::Range{
+                                mesh.vertex_page, mesh.vertex_offset, mesh.vertex_count * mesh.stride});
+                            for (uint32_t vertex = 0; vertex < mesh.vertex_count; ++vertex) {
+                                const uint8_t *at = vertices + std::size_t{vertex} * mesh.stride;
+                                if (std::memcmp(at + offsetof(QuadVertex, clip), edges.data(), sizeof(edges)))
+                                    return false;
+                            }
+                            return mesh.pipeline.id == state_->ui_quad_pipeline.id;
+                        };
+                        if (mesh.pipeline.id != batch.head.pipeline.id || !binds_like(*state_, mesh, batch.head) ||
+                            (mesh.image.id && mesh.image.id != batch.head.image.id) ||
+                            mesh.stride != batch.head.stride || mesh.vertex_block != batch.head.vertex_block ||
                             mesh.fragment_block != batch.head.fragment_block ||
                             (!mesh.movable && member.own != std::array<float, 2>{}) ||
-                            intersect(reach, scissor_pixels(mesh.scissor, target)) != intersect(reach, batch.clip))
+                            (mesh.clipped ? !contains(batch.clip, area) || (area != reach && !carries())
+                                          : area != intersect(reach, batch.clip)))
                             return fail(*state_, "a batch joins meshes that draw differently");
                     }
                 }
@@ -775,6 +848,12 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             geometry.release(kept.second.range);
             if (kept.second.copied) geometry.release(kept.second.vertices);
         }
+        return true;
+    });
+    // A batch drawn from a clipped copy was drawn when it was, so no kept batch outlives the copies it joins.
+    std::erase_if(state_->clipped_meshes, [&](auto &copy) {
+        if (frame - copy.second.used <= kept_batch_frames) return false;
+        geometry.release(copy.second.vertices);
         return true;
     });
     if (!geometry.upload(state_->renderer)) {
