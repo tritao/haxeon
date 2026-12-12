@@ -18,7 +18,7 @@ class Exception {
 	 * The call stack where the exception was made, innermost frame first; for one made for a thrown value, where that
 	 * was thrown. Named when first read.
 	 */
-	public var stack(get, null):CallStack;
+	public var stack(get, never):CallStack;
 
 	/** The exception this one was thrown for, in a chain: what was caught when this was made, or null. */
 	public var previous(default, null):Null<Exception>;
@@ -44,26 +44,29 @@ class Exception {
 		The frames taken when this exception was made, until `stack` names them: the frames calling the constructor, or for an
 		exception made for a value already thrown (`caught`), the frames of that throw (`fromThrow`).
 	**/
-	var stackFrames:Null<CallStack.StackFrames>;
+	final stackFrames:CallStack.StackFrames;
 
-	var fromThrow:Bool;
+	final fromThrow:Bool;
+
+	/** `stack` once read: null until then. */
+	var namedStack:Null<CallStack>;
 
 	/** Takes the call stack and initializes fields; purity is inferred from `CallStack`'s pure stack-capture natives. */
 	public function new(message:String, ?previous:Exception, ?native:Dynamic) {
 		this.message = message;
 		this.previous = previous;
 		fromThrow = native != null;
-		this.native = native == null ? this : native;
 		stackFrames = CallStack.takeFrames(fromThrow);
+		this.native = native == null ? this : native;
 	}
 
 	/** Names the frames on the first read and keeps the stack: every read sees the same stack, so reading it changes nothing. */
 	@:pure function get_stack():CallStack {
-		var taken = stackFrames;
-		if (taken != null) {
-			stack = fromThrow ? CallStack.thrownStack(taken) : CallStack.constructorStack(taken);
-			stackFrames = null;
-		}
+		var named = namedStack;
+		if (named != null)
+			return named;
+		var stack = fromThrow ? CallStack.thrownStack(stackFrames) : CallStack.constructorStack(stackFrames);
+		namedStack = stack;
 		return stack;
 	}
 

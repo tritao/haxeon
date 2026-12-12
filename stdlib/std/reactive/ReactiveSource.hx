@@ -9,7 +9,7 @@ class ReactiveSource {
 	@:allow(std.reactive.ReactiveDependencySet)
 	@:allow(std.reactive.ReactiveIdentityIndex)
 	final identityHash:Int;
-	var observerHead:ReactiveEdge;
+	var observerHead:Null<ReactiveEdge>;
 
 	/** A source nothing reads yet. */
 	public function new() identityHash = IdentityHash.of(this);

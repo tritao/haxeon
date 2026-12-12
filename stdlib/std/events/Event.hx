@@ -31,8 +31,9 @@ class Event<T> {
 			throw new Exception("event handler must not be null");
 		var connection:Null<Connection> = null;
 		connection = emitter.addListener(payload -> {
-			if (connection != null)
-				connection.disconnect();
+			var connected = connection;
+			if (connected != null)
+				connected.disconnect();
 			handler(payload);
 		});
 		return connection;

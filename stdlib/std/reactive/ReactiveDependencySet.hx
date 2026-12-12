@@ -16,7 +16,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 	 * Whether the set only records what a computation reads, for its owner to read back, instead of subscribing to it.
 	 */
 	public final captureOnly:Bool;
-	var readerHead:ReactiveEdge;
+	var readerHead:Null<ReactiveEdge>;
 	// The capture-only form has no edge tail and uses this slot for its index.
 	var readerTail:Dynamic;
 	var edgeCount:Int = 0;
@@ -24,14 +24,16 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 	// Capture-only readers use this for their source array. Subscribing readers
 	// use the otherwise unused slot for their optional large-reader index.
 	var captureSources:Dynamic;
-	var captureFieldBits:Array<Int>;
+	// Made with the source array, by a capture-only reader's first read.
+	var captureFieldBits:Null<Array<Int>>;
 	// Capture readers store the slice start; subscribing readers count fallback
 	// scan work until an index is warranted.
 	var captureSliceStart:Int = 0;
 	var status:Int = Dirty;
 
 	inline function captureArray():Array<ReactiveSource> return cast captureSources;
-	inline function getIdentityIndex():ReactiveIdentityIndex return captureOnly ? cast readerTail : cast captureSources;
+	inline function getIdentityIndex():Null<ReactiveIdentityIndex> return captureOnly
+		? cast readerTail : cast captureSources;
 	inline function setIdentityIndex(index:ReactiveIdentityIndex):Void {
 		if (captureOnly) readerTail = index else captureSources = index;
 	}
@@ -63,27 +65,33 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 				var initial:Array<ReactiveSource> = [];
 				captureSources = initial;
 			}
-			if (captureFieldBits == null) captureFieldBits = [];
+			var fieldBits = captureFieldBits;
+			if (fieldBits == null) {
+				fieldBits = [];
+				captureFieldBits = fieldBits;
+			}
 			var sources = captureArray(), identityIndex = getIdentityIndex();
 			if (identityIndex != null) {
 				if (identityIndex.contains(source, fieldBit)) return;
 				identityIndex.put(source, fieldBit, null);
 			} else {
 				for (index in captureSliceStart...sources.length)
-					if ((sources[index] == source) && captureFieldBits[index] == fieldBit) return;
+					if ((sources[index] == source) && fieldBits[index] == fieldBit) return;
 				if (sources.length - captureSliceStart >= IndexThreshold) {
 					identityIndex = new ReactiveIdentityIndex(true);
 					setIdentityIndex(identityIndex);
 					for (index in captureSliceStart...sources.length)
-						identityIndex.put(sources[index], captureFieldBits[index], null);
+						identityIndex.put(sources[index], fieldBits[index], null);
 					identityIndex.put(source, fieldBit, null);
 				}
 			}
 			sources.push(source);
-			captureFieldBits.push(fieldBit);
+			fieldBits.push(fieldBit);
 			return;
 		}
-		var edge:ReactiveEdge = null, identityIndex = getIdentityIndex(), tail:ReactiveEdge = cast readerTail;
+		var edge:Null<ReactiveEdge> = null,
+			identityIndex = getIdentityIndex(),
+			tail:Null<ReactiveEdge> = cast readerTail;
 		if (identityIndex != null) edge = identityIndex.get(source, fieldBit);
 		else if (tail != null && (tail.source == source) && tail.fieldBit == fieldBit)
 			edge = tail;
@@ -123,7 +131,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 	}
 
 	function linkReader(edge:ReactiveEdge):Void {
-		var tail:ReactiveEdge = cast readerTail;
+		var tail:Null<ReactiveEdge> = cast readerTail;
 		edge.readerPrevious = tail;
 		edge.readerNext = null;
 		if (tail == null) readerHead = edge else tail.readerNext = edge;
@@ -152,10 +160,9 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 	function unlinkReader(edge:ReactiveEdge):Void {
 		var identityIndex = getIdentityIndex();
 		if (identityIndex != null) identityIndex.remove(edge.source, edge.fieldBit);
-		if (edge.readerPrevious == null) readerHead = edge.readerNext else edge.readerPrevious.readerNext =
-			edge.readerNext;
-		if (edge.readerNext == null) readerTail = edge.readerPrevious else edge.readerNext.readerPrevious =
-			edge.readerPrevious;
+		var previous = edge.readerPrevious, next = edge.readerNext;
+		if (previous == null) readerHead = next else previous.readerNext = next;
+		if (next == null) readerTail = previous else next.readerPrevious = previous;
 		edge.readerPrevious = null;
 		edge.readerNext = null;
 		edgeCount--;
@@ -299,18 +306,21 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 		return captureArray()[index];
 
 	/** The field of the source a capturing set recorded at `index`. */
-	public function pendingFieldBitAt(index:Int):Int
-		return captureFieldBits[index];
+	public function pendingFieldBitAt(index:Int):Int {
+		var fieldBits = captureFieldBits;
+		return fieldBits == null ? 0 : fieldBits[index];
+	}
 
 	/** Forgets what a capturing set recorded after `marker`, a `dependencyMarker`. */
 	public function truncatePending(marker:Int):Void {
 		if (!captureOnly) return;
 		var identityIndex = getIdentityIndex();
 		if (identityIndex != null) identityIndex.clear();
-		if (captureSources != null) {
+		var fieldBits = captureFieldBits;
+		if (captureSources != null && fieldBits != null) {
 			var sources = captureArray();
 			sources.truncate(marker < 0 ? 0 : marker);
-			captureFieldBits.resize(sources.length);
+			fieldBits.resize(sources.length);
 			captureSliceStart = sources.length;
 		} else captureSliceStart = 0;
 	}
@@ -321,16 +331,18 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 		var identityIndex = getIdentityIndex();
 		if (identityIndex != null) identityIndex.clear();
 		if (captureSources != null) captureArray().truncate(0);
-		if (captureFieldBits != null) captureFieldBits.truncate(0);
+		var fieldBits = captureFieldBits;
+		if (fieldBits != null) fieldBits.truncate(0);
 		captureSliceStart = 0;
 	}
 
 	/** Tracks each of this set's sources in `target` too. */
 	public function appendDependenciesTo(target:ReactiveDependencySet):Void {
 		if (captureOnly) {
-			if (captureSources != null) {
+			var fieldBits = captureFieldBits;
+			if (captureSources != null && fieldBits != null) {
 				var sources = captureArray();
-				for (index in 0...sources.length) target.trackField(sources[index], captureFieldBits[index]);
+				for (index in 0...sources.length) target.trackField(sources[index], fieldBits[index]);
 			}
 			return;
 		}

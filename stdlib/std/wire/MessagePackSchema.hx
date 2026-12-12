@@ -147,21 +147,21 @@ class MessagePackSchema {
 	}
 
 	function findFieldDefault(hash:String, type:String, fieldPath:Array<String>):Null<MessagePackSchemaDefault> {
-		var descriptor = requireDescriptorValue(hash, type),
-			fields = fieldArray(descriptor, "fields"),
-			node:Null<JsonValue> = null;
+		// The path is not empty (`fieldDefaultValue`), so the node ends at a field.
+		var node = requireDescriptorValue(hash, type),
+			fields = fieldArray(node, "fields");
 		for (index in 0...fieldPath.length) {
-			var segment = fieldPath[index];
-			node = null;
+			var segment = fieldPath[index], found:Null<JsonValue> = null;
 			for (field in fields)
 				if (fieldString(field, "name") == segment) {
-					node = field;
+					found = field;
 					break;
 				}
-			if (node == null)
+			if (found == null)
 				throw new WireFailure(IncompatibleSchema('Field "${fieldPath.slice(0, index + 1).join(".")}" is absent from writer descriptor "$type"'));
+			node = found;
 			if (index + 1 < fieldPath.length)
-				fields = fieldArray(node, "fields");
+				fields = fieldArray(found, "fields");
 		}
 		var value = node.field("defaultValue");
 		if (value == null || value.match(Null))

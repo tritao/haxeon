@@ -419,10 +419,13 @@ Design debt and levers left once the peak work lands:
   1. `"strict-threaded"` in `haxeon.toml`, `?.` safe navigation, `@:escaping`
      closure checking, constructorless-class `warn` reporting, constructorless
      `struct` init handling, per-package `CompilerInputs.ownPaths` scoping,
-     strict null safety on all `packages/*` and `stdlib/std/*`, `compiler.ir`
-     `@:nullSafety(Strict)`, and flipping `PackageManifest`'s default
-     `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as explicit
-     opt-outs and legacy Haxelib/program manifests `Off`) are all landed.
+     strict null safety on all `packages/*` and `stdlib/std/*` (205 host /
+     160 wasm32 modules clean; left: wire `test-package-modules.sh` to guard
+     `stdlib/std/*` in-tree), `compiler.ir` `@:nullSafety(Strict)` (except
+     `IrBodyColumns`), module-level function checking, and flipping
+     `PackageManifest`'s default `nullSafety` from `Off` to `Strict` (keeping
+     `off` / `warn` as explicit opt-outs and legacy Haxelib/program manifests
+     `Off`) are all landed.
   2. `IrNonNullFields` and `IrNonNullFacts` prove non-null instance fields,
      static fields (`GlobalGet`/`GlobalSet`), direct-call arguments, concrete
      method arguments (handling virtual overrides, dynamic receivers, and

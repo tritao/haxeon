@@ -9,7 +9,7 @@ class ReactiveRuntime {
 	static final ownerClaimed:Bool = reactiveClaimOwner();
 	#end
 	static final creationLogs = new sys.thread.Tls<ReactiveCreationLog>();
-	static final pendingEffects:Array<Effect> = makePendingEffects();
+	static final pendingEffects:Array<Effect> = [];
 	static var flushing:Bool = false;
 	// The queue has one owner and cannot be flushed recursively. Keeping its cursor with
 	// the queue also lets exception recovery see it without allocating a captured cell.
@@ -31,13 +31,6 @@ class ReactiveRuntime {
 	 * changed.
 	 */
 	public static var version(default, null):Int = 0;
-
-	/** A single pending effect needs no first-use backing-store allocation. */
-	static function makePendingEffects():Array<Effect> {
-		var effects:Array<Effect> = [null];
-		effects.truncate(0);
-		return effects;
-	}
 
 	/** Compiler-generated field reads branch on this once before loading per-object tracking state. */
 	public static function isTracking():Bool {

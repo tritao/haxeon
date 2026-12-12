@@ -7,10 +7,10 @@ internal class ReactiveEdge {
 	public final fieldBit:Int;
 	public var stamp:Int = 0;
 	public var seenVersion:Int = 0;
-	public var sourcePrevious:ReactiveEdge;
-	public var sourceNext:ReactiveEdge;
-	public var readerPrevious:ReactiveEdge;
-	public var readerNext:ReactiveEdge;
+	public var sourcePrevious:Null<ReactiveEdge>;
+	public var sourceNext:Null<ReactiveEdge>;
+	public var readerPrevious:Null<ReactiveEdge>;
+	public var readerNext:Null<ReactiveEdge>;
 
 	public function new(source:ReactiveSource, reader:ReactiveDependencySet, fieldBit:Int) {
 		this.source = source;

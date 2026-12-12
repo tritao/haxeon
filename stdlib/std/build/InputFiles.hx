@@ -26,44 +26,46 @@ class InputFiles {
 	/** The argument that turns recording on, from the first instruction of the program: `--record-inputs=FILE`. */
 	public static inline final FLAG = FileObservation.FLAG;
 
-	// No initializers: reads happen during other classes' static initialization, which may run before this class's.
-	static var resolved:Bool;
-	static var on:Bool;
-	static var target:Null<String>;
-	static var entries:Null<Array<Array<String>>>;
-	static var noted:Null<Map<String, Bool>>;
-	static var written:Null<Map<String, Bool>>;
-	static var ignored:Null<Array<String>>;
-	static var ignoredExact:Null<Map<String, Bool>>;
-	// Generators read and write files from several threads; the lists above are shared.
-	static var lock:Null<Mutex>;
+	// No initializer: reads happen during other classes' static initialization, which may run before this class's.
+	/** Whether this run records, once the first use decided it; null until then. */
+	static var state:Null<RecordingState>;
 
 	/** Whether this run records its reads: the program was started with the flag. Decided on first use, whenever that is. */
-	public static function isRecording():Bool {
+	public static function isRecording():Bool
+		return current() != null;
+
+	/** What this run records, or null when it does not record (any more). */
+	static function current():Null<Recording> {
 		#if wasm
 		// A Wasm module has no command line to carry the flag, so it never records.
-		return false;
+		return null;
 		#else
-		if (!resolved) {
-			resolved = true;
-			if (FileObservation.isRecording()) {
-				for (argument in Sys.args())
-					if (argument.startsWith(FLAG))
-						target = argument.removePrefix(FLAG);
-				on = true;
-				entries = [];
-				noted = [];
-				written = [];
-				ignored = ["/proc/", "/sys/", "/dev/"];
-				ignoredExact = [];
-				lock = new Mutex();
-				// What the program noted before it first used this module is noted now, in order.
-				FileObservation.install(new InputRecorder());
-			}
+		var decided = state;
+		return switch decided == null ? decide() : decided {
+			case Active(recording): recording;
+			case Stopped: null;
 		}
-		return on;
 		#end
 	}
+
+	#if !wasm
+	/** Decides on first use whether this run records, and starts recording if it does. */
+	static function decide():RecordingState {
+		if (!FileObservation.isRecording()) {
+			state = Stopped;
+			return Stopped;
+		}
+		var target:Null<String> = null;
+		for (argument in Sys.args())
+			if (argument.startsWith(FLAG))
+				target = argument.removePrefix(FLAG);
+		var started = Active(new Recording(target));
+		state = started;
+		// What the program noted before it first used this module is noted now, in order.
+		FileObservation.install(new InputRecorder());
+		return started;
+	}
+	#end
 
 	/** The program's arguments without the recording flag. */
 	public static function arguments():Array<String>
@@ -74,30 +76,29 @@ class InputFiles {
 	 * above it, which the cache creates when it first writes (a query about whether they exist must not make an output stale).
 	 */
 	public static function ignorePrefix(prefix:String):Void {
-		if (!isRecording())
-			return;
-		var exact = ignoredExact;
-		if (ignored == null || exact == null)
+		var recording = current();
+		if (recording == null)
 			return;
 		var full = FileObservation.absolute(prefix);
-		acquire();
-		ignored.push(full + "/");
+		recording.lock.acquire();
+		recording.ignored.push(full + "/");
 		var parts = full.split("/");
 		while (parts.length > 1) {
-			exact.set(parts.join("/"), true);
+			recording.ignoredExact.set(parts.join("/"), true);
 			parts.pop();
 		}
-		exact.set("/", true);
-		release();
+		recording.ignoredExact.set("/", true);
+		recording.lock.release();
 	}
 
 	/** One file that is not an input: the document a runner hands the program, already part of the cache's key. */
 	public static function ignoreFile(path:String):Void {
-		if (isRecording() && ignored != null) {
+		var recording = current();
+		if (recording != null) {
 			var full = FileObservation.absolute(path);
-			acquire();
-			ignored.push(full);
-			release();
+			recording.lock.acquire();
+			recording.ignored.push(full);
+			recording.lock.release();
 		}
 	}
 
@@ -130,32 +131,37 @@ class InputFiles {
 
 	/** The program wrote `path`: whatever it reads there afterwards, or before, is its own output. */
 	static function wrote(path:String):Void {
-		if (isRecording() && written != null) {
-			var full = path;
-			acquire();
-			written.set(full, true);
-			release();
+		var recording = current();
+		if (recording != null) {
+			recording.lock.acquire();
+			recording.written.set(path, true);
+			recording.lock.release();
 		}
 	}
 
 	/** The list of everything noted and not written, as JSON. */
 	public static function report():String {
-		var list:Array<Array<String>> = [];
-		acquire();
-		if (entries != null && written != null)
-			for (entry in entries)
-				if (!written.exists(entry[0]))
+		var list:Array<Array<String>> = [], recording = current();
+		if (recording != null) {
+			recording.lock.acquire();
+			for (entry in recording.entries)
+				if (!recording.written.exists(entry[0]))
 					list.push(entry);
-		release();
+			recording.lock.release();
+		}
 		return Json.stringify(list);
 	}
 
 	/** Writes the list to the file the flag named (nothing when this run is not recording). Call it last. */
 	public static function save():Void {
-		if (!isRecording() || target == null)
+		var recording = current();
+		if (recording == null)
 			return;
-		var text = report(), path:String = target;
-		on = false;
+		var path = recording.target;
+		if (path == null)
+			return;
+		var text = report();
+		state = Stopped;
 		File.saveContent(path, text);
 	}
 
@@ -196,44 +202,55 @@ class InputFiles {
 
 	/** Notes the answer of `kind` about `full`, an absolute path (`FileObservation.absolute`). */
 	static function note(full:String, kind:String, answer:String):Void {
-		if (!isRecording() || ignored == null || noted == null || entries == null)
+		var recording = current();
+		if (recording == null)
 			return;
-		acquire();
-		var skip = ignoredAbsolute(full);
+		recording.lock.acquire();
 		var key = kind + "\n" + full;
-		if (!skip && !noted.exists(key)) {
-			noted.set(key, true);
-			entries.push([full, kind, answer]);
+		if (!recording.ignores(full) && !recording.noted.exists(key)) {
+			recording.noted.set(key, true);
+			recording.entries.push([full, kind, answer]);
 		}
-		release();
-	}
-
-	/** Whether recording leaves `full` out, with the lock held. */
-	static function ignoredAbsolute(full:String):Bool {
-		if (ignoredExact != null && ignoredExact.exists(full))
-			return true;
-		var prefixes = ignored;
-		if (prefixes != null)
-			for (prefix in prefixes)
-				if (StringTools.startsWith(full, prefix))
-					return true;
-		return false;
-	}
-
-	static function acquire():Void {
-		var mutex = lock;
-		if (mutex != null)
-			mutex.acquire();
-	}
-
-	static function release():Void {
-		var mutex = lock;
-		if (mutex != null)
-			mutex.release();
+		recording.lock.release();
 	}
 
 	static function digest(bytes:Bytes):String
 		return Sha256.make(bytes).toHex();
+}
+
+/** Whether `InputFiles` records: decided on its first use, and stopped once it saved. */
+private enum RecordingState {
+	Active(recording:Recording);
+	Stopped;
+}
+
+/** What a recording run noted so far, and what it leaves out. */
+private class Recording {
+	/** The file the flag named, which `InputFiles.save` writes. */
+	public final target:Null<String>;
+
+	public final entries:Array<Array<String>> = [];
+	public final noted:Map<String, Bool> = [];
+	public final written:Map<String, Bool> = [];
+	public final ignored:Array<String> = ["/proc/", "/sys/", "/dev/"];
+	public final ignoredExact:Map<String, Bool> = [];
+
+	/** Generators read and write files from several threads; the lists above are shared. */
+	public final lock = new Mutex();
+
+	public function new(target:Null<String>) {
+		this.target = target;
+	}
+
+	/** Whether recording leaves `full` out, with the lock held. */
+	public function ignores(full:String):Bool {
+		if (ignoredExact.exists(full))
+			return true;
+		for (prefix in ignored)
+			if (StringTools.startsWith(full, prefix))
+				return true;
+		return false;
+	}
 }
 
 /** Takes what `std.fs.FileObservation` notes, once a program uses `InputFiles`. */

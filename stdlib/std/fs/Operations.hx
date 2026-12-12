@@ -101,10 +101,9 @@ internal function removeTree(root:Null<RootHandle>, path:Path):Result<Void, File
 			case error: Err(error);
 		}
 	if (described.kind == Directory) {
-		var entries = switch FileNatives.list(root, path.toString()) {
-			case null: return Err(FileNatives.lastError());
-			case found: found;
-		}
+		var entries = FileNatives.list(root, path.toString());
+		if (entries == null)
+			return Err(FileNatives.lastError());
 		for (entry in entries) {
 			var child = path.join(entry.name);
 			if (entry.kind == Directory) {

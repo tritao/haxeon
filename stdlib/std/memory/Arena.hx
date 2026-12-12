@@ -49,7 +49,7 @@ class Arena implements Disposable {
 	/** The index of the chunk allocations come from. */
 	var current = 0;
 
-	/** `chunks[current]`, or null once disposed. */
+	/** `chunks[current]`; once disposed, an empty chunk, so that the arena holds none of its chunks. */
 	var chunk:Bytes;
 
 	/** Where in `chunk` the next allocation may start. */
@@ -75,9 +75,14 @@ class Arena implements Disposable {
 		if (initialCapacity <= 0 || initialCapacity > MAX_BYTES)
 			throw new Exception('an arena must start with 1 to $MAX_BYTES bytes, not $initialCapacity');
 		this.initialCapacity = initialCapacity;
-		nextCapacity = initialCapacity;
-		addChunk(0);
-		enterFirst();
+		// The first chunk, entered, as `addChunk` then `enterFirst` would leave it.
+		nextCapacity = grown(initialCapacity);
+		chunk = Bytes.alloc(initialCapacity);
+		chunks.push(chunk);
+		usedBefore.push(0);
+		entries.push(++stamps);
+		capacity = initialCapacity;
+		limit = initialCapacity;
 	}
 
 	/**
@@ -169,12 +174,12 @@ class Arena implements Disposable {
 	 * afterwards, but disposing of it again does nothing.
 	 */
 	public function dispose():Void {
-		if (chunk == null)
+		if (isDisposed())
 			return;
 		chunks.truncate(0);
 		usedBefore.truncate(0);
 		entries.truncate(0);
-		chunk = null;
+		chunk = Bytes.alloc(0);
 		current = 0;
 		position = 0;
 		limit = -1;
@@ -183,7 +188,7 @@ class Arena implements Disposable {
 
 	/** Whether `dispose` was called. */
 	public function isDisposed():Bool
-		return chunk == null;
+		return limit < 0;
 
 	/** The bytes allocated since the last `reset`, alignment padding included, less what `restore` gave back. */
 	public function usedBytes():Int {
@@ -265,7 +270,7 @@ class Arena implements Disposable {
 	}
 
 	function checkOpen():Void {
-		if (chunk == null)
+		if (isDisposed())
 			throw new Exception("the arena is disposed");
 	}
 

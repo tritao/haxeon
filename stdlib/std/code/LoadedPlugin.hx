@@ -40,8 +40,13 @@ class LoadedPlugin implements ReloadablePlugin {
 		module.callVoid(deactivateId);
 
 	/** The state the module's save function answers. */
-	public function saveState():Bytes
-		return new PluginState(module.callString(saveStateId)).encode();
+	public function saveState():Bytes {
+		// The module's function is declared to return a `String`, but what a loaded module answers is not checked.
+		var payload = module.callString(saveStateId);
+		if (payload == null)
+			throw new Exception("the plugin's save function answered null, not its state");
+		return new PluginState(payload).encode();
+	}
 
 	/** Hands the saved state to the module's restore function. */
 	public function restoreState(state:Bytes):Void

@@ -2,27 +2,25 @@ package std.reactive;
 
 /** An adaptive reader-local table. Hashes choose a bucket; identity decides equality. */
 internal class ReactiveIdentityIndex {
-	var sources:Array<Null<ReactiveSource>>;
-	var bits:Array<Int>;
-	var edges:Array<Null<ReactiveEdge>>;
+	var sources:Array<Null<ReactiveSource>> = [];
+	var bits:Array<Int> = [];
+	var edges:Array<Null<ReactiveEdge>> = [];
 	// Capture slices can become small again after a large one. Keep the occupied
 	// slots so clearing a slice costs O(its reads), not O(the largest past slice).
-	var occupied:Array<Int>;
+	final occupied:Null<Array<Int>>;
 	var count:Int = 0;
 
 	public function new(captureOnly:Bool) {
-		if (captureOnly) occupied = [];
+		occupied = captureOnly ? [] : null;
 		// Promotion happens after 1,024 entries. Start below half full without
 		// allocating and discarding several smaller tables during promotion.
-		allocate(4096);
+		resize(4096);
 	}
 
-	function allocate(capacity:Int):Void {
-		sources = [];
+	/** Grows the empty tables to `capacity` slots. */
+	function resize(capacity:Int):Void {
 		sources.resize(capacity);
-		bits = [];
 		bits.resize(capacity);
-		edges = [];
 		edges.resize(capacity);
 	}
 
@@ -51,11 +49,16 @@ internal class ReactiveIdentityIndex {
 
 	function grow():Void {
 		var oldSources = sources, oldBits = bits, oldEdges = edges;
-		allocate(oldSources.length * 2);
+		sources = [];
+		bits = [];
+		edges = [];
+		resize(oldSources.length * 2);
 		count = 0;
 		if (occupied != null) occupied.truncate(0);
-		for (index in 0...oldSources.length)
-			if (oldSources[index] != null) put(oldSources[index], oldBits[index], oldEdges[index]);
+		for (index in 0...oldSources.length) {
+			var source = oldSources[index];
+			if (source != null) put(source, oldBits[index], oldEdges[index]);
+		}
 	}
 
 	public function remove(source:ReactiveSource, bit:Int):Void {
@@ -66,23 +69,26 @@ internal class ReactiveIdentityIndex {
 		edges[index] = null;
 		count--;
 		index = (index + 1) & mask;
-		while (sources[index] != null) {
-			var displacedSource = sources[index], displacedBit = bits[index], displacedEdge = edges[index];
+		var displacedSource = sources[index];
+		while (displacedSource != null) {
+			var displacedBit = bits[index], displacedEdge = edges[index];
 			sources[index] = null;
 			edges[index] = null;
 			count--;
 			put(displacedSource, displacedBit, displacedEdge);
 			index = (index + 1) & mask;
+			displacedSource = sources[index];
 		}
 	}
 
 	public function clear():Void {
-		if (occupied != null) {
-			for (index in occupied) {
+		var slots = occupied;
+		if (slots != null) {
+			for (index in slots) {
 				sources[index] = null;
 				edges[index] = null;
 			}
-			occupied.truncate(0);
+			slots.truncate(0);
 		} else
 			for (index in 0...sources.length) {
 				sources[index] = null;

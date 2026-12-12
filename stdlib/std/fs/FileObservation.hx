@@ -37,8 +37,8 @@ class FileObservation {
 	public static inline final FLAG = "--record-inputs=";
 
 	// No initializers: reads happen during other classes' static initialization, which may run before this class's.
-	static var resolved:Bool;
-	static var on:Bool;
+	/** Whether this run records, once decided; null until the first use decides it. */
+	static var recording:Null<Bool>;
 	static var observer:Null<FileObserver>;
 	static var pending:Null<Array<FileObserver->Void>>;
 
@@ -48,13 +48,15 @@ class FileObservation {
 		// A Wasm module has no command line to carry the flag, so it never records.
 		return false;
 		#else
-		if (!resolved) {
-			resolved = true;
-			for (argument in Sys.args())
-				if (StringTools.startsWith(argument, FLAG))
-					on = true;
-		}
-		return on;
+		var decided = recording;
+		if (decided != null)
+			return decided;
+		var flagged = false;
+		for (argument in Sys.args())
+			if (StringTools.startsWith(argument, FLAG))
+				flagged = true;
+		recording = flagged;
+		return flagged;
 		#end
 	}
 
