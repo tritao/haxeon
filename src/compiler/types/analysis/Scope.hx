@@ -619,7 +619,7 @@ class Scope {
 	public function defineAs(declaration:Int, name:String, type:CompilerType, initialized:Bool,
 			existing:Null<TypedLocal>,
 			receiver:Bool, localFunction:Null<LocalFunction>):LocalBinding {
-		var local = existing ?? new TypedLocal('$' + 'l${allocateLocalId()}:$name', name);
+		var local = existing ?? new TypedLocal(localIdentity(name), name);
 		var value:LocalBinding = {
 			source: name,
 			declaration: declaration,
@@ -1017,6 +1017,11 @@ class Scope {
 			own.appendTo(result);
 	}
 
-	inline function allocateLocalId():Int
-		return root.nextLocalId++;
+	/** Local numbering restarts in every root. Share the one- and two-digit prefixes across functions. */
+	static final LOCAL_PREFIXES = [for (id in 0...100) "$l" + id + ":"];
+
+	function localIdentity(name:String):String {
+		var id = root.nextLocalId++;
+		return id < LOCAL_PREFIXES.length ? LOCAL_PREFIXES[id] + name : "$l" + id + ":" + name;
+	}
 }

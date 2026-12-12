@@ -152,6 +152,7 @@ enum IrFunctionKind {
 @:nullSafety(Strict)
 class IrFunction {
 	public final name:String;
+	/** Immutable after construction. A rewrite with the same signature can share this array. */
 	public final arguments:Array<IrValue>;
 	public final result:IrType;
 
@@ -248,16 +249,17 @@ class IrFunction {
 		version = newVersion();
 	}
 
-	static function of(body:IrBody):IrFunction
-		return new IrFunction(body.name, body.decodeArguments(), IrTypeIds.type(body.result), body.inlineHint,
+	static function of(body:IrBody, previous:Null<IrFunction>):IrFunction
+		return new IrFunction(body.name, body.decodeArguments(previous == null ? null : previous.arguments),
+			IrTypeIds.type(body.result), body.inlineHint,
 			body.retention, body.kind,
 			body, null);
 
 	/** The function `body` is, which must be frozen. */
-	public static function ofBody(body:IrBody):IrFunction {
+	public static function ofBody(body:IrBody, ?previous:IrFunction):IrFunction {
 		if (!body.frozen)
 			throw new InternalError('IR body ${body.name} is not frozen, so it is not a function yet');
-		return of(body);
+		return of(body, previous);
 	}
 
 	/**
@@ -284,8 +286,8 @@ class IrFunction {
 	}
 
 	/** The function `body` is, which the stage after the one that made it owns and may edit in place (no cache holds it). */
-	public static function ofOwnedBody(body:IrBody):IrFunction
-		return of(body);
+	public static function ofOwnedBody(body:IrBody, ?previous:IrFunction):IrFunction
+		return of(body, previous);
 
 	/**
 	 * Whether a row of this function may have `opcode`: false only when none of its body's rows has it. A pass that looks only at
@@ -347,6 +349,6 @@ class IrFunction {
 		var source = encodedBody();
 		return ofBody(source.thawAs(name, kind == null ? this.kind : kind,
 			result == null ? source.result : IrTypeIds.id(result), inlineHint, retention)
-			.freeze(true));
+			.freeze(true), this);
 	}
 }

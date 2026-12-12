@@ -1966,12 +1966,22 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return null;
 	}
 
-	/** The arguments of the function this body is (`IrFunction.ofBody`), as values. */
-	public function decodeArguments():Array<IrValue>
-		return [for (index in 0...argumentCount()) {
-			var id:Int = argument(index);
-			new IrValue(id, valueNames[id], IrTypeIds.type(valuesCell(id << 1)));
-		}];
+	/** Reuse the previous immutable signature only when every argument still describes its value in this body. */
+	public function decodeArguments(?previous:Array<IrValue>):Array<IrValue> {
+		var count = argumentCount();
+		if (previous != null && previous.length == count) {
+			var index = 0;
+			while (index < count) {
+				var id = argument(index), old = previous[index];
+				if (old.id != id || old.name != valueName(id) || !IrTypeIdentity.same(old.type, valueType(id)))
+					break;
+				index++;
+			}
+			if (index == count)
+				return previous;
+		}
+		return [for (index in 0...count) value(argument(index))];
+	}
 }
 
 /** The rows of a body in layout order, block by block, each block's terminator last (`IrBody.rows`). */

@@ -110,7 +110,7 @@ class IrGvn extends IrFunctionPass {
 		engine.releaseLargeBuffers();
 		if (edited.edits == before)
 			return fn;
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	final objects:Null<IrObjectTable>;
@@ -203,7 +203,7 @@ class IrGvn extends IrFunctionPass {
 			eliminatedFieldGet += engine.lastFieldGet;
 			eliminatedFunctions++;
 		}
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	static function recordObjectFacts(body:IrBody, reader:IrFactReader, objectIsValueKind:Int):Void {

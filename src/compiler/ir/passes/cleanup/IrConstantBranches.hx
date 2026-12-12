@@ -99,7 +99,7 @@ class IrConstantBranches extends IrFunctionPass {
 			body.removeRow(block, terminator);
 		}
 		IrUnreachableBlocks.removeBody(body, workerScratch);
-		return IrFunction.ofOwnedBody(body);
+		return IrFunction.ofOwnedBody(body, fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}

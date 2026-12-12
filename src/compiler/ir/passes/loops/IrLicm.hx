@@ -115,7 +115,7 @@ class IrLicm extends IrFunctionPass {
 		engine.releaseLargeBuffers();
 		if (edited.edits == before)
 			return fn;
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	final objects:Null<IrObjectTable>;
@@ -231,7 +231,7 @@ class IrLicm extends IrFunctionPass {
 			hoistedFieldGet += engine.lastFieldGet;
 			hoistedFunctions++;
 		}
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	static function recordObjectFacts(body:IrBody, reader:IrFactReader, objectIsValueKind:Int = OBJECT_IS_VALUE,

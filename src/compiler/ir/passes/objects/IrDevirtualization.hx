@@ -243,7 +243,7 @@ class IrDevirtualization extends IrFunctionPass {
 		var source = fn.encodedBody();
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
 		var edited = transformBody(source, null, localScratch, reader, 0);
-		return edited == null ? fn : IrFunction.ofOwnedBody(edited);
+		return edited == null ? fn : IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	/**

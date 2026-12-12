@@ -5,13 +5,16 @@ import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.objects.IrStructureAccess;
+import compiler.types.TypedAst.TypedLocal;
 
 /** A row written into a body's selected block at a position. */
 typedef RowWriter = (rows:IrBodyBuilder, at:IrPosition) -> Void;
@@ -29,7 +32,55 @@ class IrBodyMain {
 	static inline function symbol(name:String):Int
 		return IrSymbol.of(name).id;
 
+	static function checkSignatures():Void {
+		var a = new IrValue(0, "a", I32), b = new IrValue(1, "b", I32);
+		var fn = built("sig", [a, b], Void, []);
+		var body = fn.body;
+		expect(IrFunction.ofOwnedBody(body, fn).arguments == fn.arguments, "unchanged signature reused");
+		body.setArguments([IrValueId.of(1), IrValueId.of(0)]);
+		var reordered = IrFunction.ofOwnedBody(body, fn);
+		expect(reordered.arguments[0].id == 1 && fn.arguments[0].id == 0, "argument order snapshots");
+		body.setValueType(IrValueId.of(1), IrTypeIds.id(F64));
+		var changed = IrFunction.ofOwnedBody(body, reordered);
+		expect(IrTypeIds.id(changed.arguments[0].type) == IrTypeIds.id(F64)
+			&& IrTypeIds.id(reordered.arguments[0].type) == IrTypeIds.id(I32),
+			"argument type snapshots");
+		var renamed = built("sig", [new IrValue(0, "other", I32), b], Void, []);
+		expect(IrFunction.ofOwnedBody(renamed.body, fn).arguments[0].name == "other", "argument name changes");
+		body.setArguments([]);
+		expect(IrFunction.ofOwnedBody(body, changed).arguments.length == 0, "dropped arguments");
+	}
+
+	static function checkScratchBindings():Void {
+		var scratch = new IrBuilderScratch(), builder = new IrBuilder(scratch);
+		var local = new TypedLocal("$l0:x", "x"),
+			file = new compiler.core.Source.SourceFile("locals.hx", "x");
+		builder.debugLocal(local, file.span(0, 1), 1);
+		var yes = builder.createBlock(),
+			no = builder.createBlock(),
+			join = builder.createBlock();
+		builder.branch(builder.constBool(true), yes, no);
+		builder.select(yes);
+		builder.store(local, builder.constInt(1));
+		builder.jump(join);
+		builder.select(no);
+		builder.store(local, builder.constInt(2));
+		builder.jump(join);
+		builder.select(join);
+		var merged = builder.load(local, I32);
+		builder.returnValue(merged);
+		var body = builder.finish("branch", I32, Ordinary).body;
+		expect(body.bindingCount() == 3 && body.bindingValue(2) == IrValueId.of(merged.id), "phi follows stores");
+		var next = new IrBuilder(scratch);
+		next.returnVoid();
+		expect(next.finish("empty", Void, Ordinary).body.bindingCount() == 0, "bindings cleared for next function");
+		expect(body.bindingCount() == 3 && body.bindingName(0) == "x" && body.bindingIdentity(2) == local.text,
+			"bindings survive scratch reuse");
+	}
+
 	static function main():Void {
+		checkSignatures();
+		checkScratchBindings();
 		var file = new compiler.core.Source.SourceFile("test.hx", "first\nsecond");
 		var user = IrPosition.ofSpan(file.span(0, 5)),
 			other = IrPosition.ofSpan(file.span(6, 12)),

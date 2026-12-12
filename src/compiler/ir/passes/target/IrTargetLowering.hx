@@ -157,7 +157,7 @@ class IrTargetLowering extends IrFunctionPass {
 			return fn;
 		var edited = body.forEditing(IrBodyBuilder.worker());
 		new IrTargetBodyLowering(this, edited, reader).run();
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	/** Whether any row of `body` is one this target rewrites. */

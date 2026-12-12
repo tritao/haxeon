@@ -385,7 +385,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			return fn;
 		if (memos == null)
 			edited.freeze(false);
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	/**

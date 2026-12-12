@@ -57,7 +57,7 @@ class IrScalarReplacement {
 		var edited = body.forEditing(builder), before = edited.edits;
 		if (!runBody(edited, objects, scratch, forcePhis, constructFields) || edited.edits == before)
 			return fn;
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	/** Whether `body` allocates a value object, which both replacement and in-place construction need. */

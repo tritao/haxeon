@@ -1,8 +1,18 @@
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Source.SourceFile;
+import compiler.types.analysis.Scope;
 
 class FinalLocalMain {
 	static function main():Void {
+		var scope = new Scope(), nested = new Scope(scope), span = new SourceFile("names.hx", "x").span(0, 1);
+		for (id in 0...102) {
+			var name = "x" + id, local = (id % 2 == 0 ? scope : nested).define(name, TInt, span).local;
+			if (local.text != "$l" + id + ":" + name || local.sourceName != name)
+				throw 'Incorrect local name at $id';
+		}
+		if (new Scope().define("x", TInt, span).local.text != "$l0:x")
+			throw "Local numbering must restart for a new root";
 		for (body in [
 			"final a = 1, b:Int = a + 1; return b;",
 			"final a = 1; if (true) { var a = 2; a++; } return a;",

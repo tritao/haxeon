@@ -150,7 +150,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		engine.runOn(edited, objects, preserveBindings);
 		if (edited.edits == before)
 			return fn;
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	final objects:IrObjectTable;
@@ -225,7 +225,7 @@ class IrEscapeSroa extends IrFunctionPass {
 			eliminatedArrays += engine.lastEliminatedArrays;
 			eliminatedFunctions++;
 		}
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

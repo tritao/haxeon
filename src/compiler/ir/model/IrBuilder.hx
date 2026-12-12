@@ -168,14 +168,24 @@ class IrBuilder {
 		var isArgument = scratch.argumentVariables;
 		var replaced = IrIteratorReplacement.run(body, rows, variables, scratch.iteratorStores,
 			variable -> variable < isArgument.length && isArgument[variable]);
-		var bindings:Array<IrDebugBinding> = debugBindings == null ? [] : debugBindings.copy(),
-			storedVariables = scratch.storedVariables,
-			storedValues = scratch.storedValues;
+		// Resolve stores before finishing SSA, then append phi bindings in placement order.
+		var storedVariables = scratch.storedVariables, storedValues = scratch.storedValues, kept = 0;
 		for (index in 0...storedVariables.length)
-			if (replaced.indexOf(storedVariables[index]) < 0)
-				bind(bindings, storedVariables[index], variables.find(storedValues[index]));
-		variables.finish(body, (variable, value) -> bind(bindings, variable, value));
-		return IrFunction.ofOwnedBody(IrBodyBuilder.compactReferenced(body, bindings, scratch.layout));
+			if (replaced.indexOf(storedVariables[index]) < 0) {
+				storedVariables[kept] = storedVariables[index];
+				storedValues[kept++] = variables.find(storedValues[index]);
+			}
+		storedVariables.truncate(kept);
+		storedValues.truncate(kept);
+		variables.finish(body);
+		var into = scratch.layout;
+		into.beginReferenced(body);
+		if (debugBindings != null)
+			for (binding in debugBindings)
+				into.binding(binding);
+		for (index in 0...storedVariables.length)
+			bind(into, storedVariables[index], storedValues[index]);
+		return IrFunction.ofOwnedBody(into.finishFrom(body));
 	}
 
 	/**
@@ -471,18 +481,12 @@ class IrBuilder {
 		});
 	}
 
-	function bind(bindings:Array<IrDebugBinding>, variable:Int, value:IrValue):Void {
+	function bind(into:IrBodyBuilder, variable:Int, value:IrValue):Void {
 		var local = localsScratch().debugLocals.get(locals().variableName(variable));
 		if (local != null && value.id >= 0) {
 			var file = local.span.file, anchor = file.anchorAt(local.span.start), offset = file.anchorOffset(anchor);
-			bindings.push({
-				identity: local.identity,
-				name: local.name,
-				value: value,
-				anchor: file.anchorId(anchor),
-				scopeStart: local.span.start - offset,
-				scopeEnd: local.scopeEnd - offset
-			});
+			into.bindValue(local.identity, local.name, file.anchorId(anchor), local.span.start - offset,
+				local.scopeEnd - offset, value);
 		}
 	}
 

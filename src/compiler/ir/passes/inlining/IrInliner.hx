@@ -1257,7 +1257,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					for (pos in 0...pendingIds.length) {
 						var index = pendingIds[pos], edited = editedBodies[pos];
 						results[index] = edited == null ? inputFunctions[index] : IrFunction.ofBody(edited.freeze(true,
-							inliner.passScratch.bodyBuilder));
+							inliner.passScratch.bodyBuilder), inputFunctions[index]);
 					}
 				} else {
 					compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> IrPassScratch.worker(),
@@ -1674,7 +1674,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			before = body.edits;
 		cleanUpPasses(body, scratch);
 		if (working != null && body.edits == before)
-			return IrFunction.ofBody(inlined);
+			return IrFunction.ofBody(inlined, fn);
 		var id = idOfKey(fn.symbol.givenFunctionKey());
 		if (id >= 0 && sourceUnchanged[id] && body.edits == before) {
 			var own = fn.body;
@@ -1682,7 +1682,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				own.freeze(false);
 			return fn;
 		}
-		return IrFunction.ofBody(body.freeze(memoizes, scratch.bodyBuilder));
+		return IrFunction.ofBody(body.freeze(memoizes, scratch.bodyBuilder), fn);
 	}
 
 	/**
@@ -3341,9 +3341,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (!res.unchanged) {
 			var cleaned = res.cleanedBody;
 			if (cleaned != null)
-				cleanedForms[id] = IrFunction.ofBody(cleaned);
+				cleanedForms[id] = IrFunction.ofBody(cleaned, original);
 			else if (result != null)
-				cleanedForms[id] = IrFunction.ofBody(result);
+				cleanedForms[id] = IrFunction.ofBody(result, original);
 			else
 				throw new InternalError('Memoized wave result for ${original.name} had neither form nor cleaned body');
 		} else if (lastCleaned != null)

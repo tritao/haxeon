@@ -297,32 +297,23 @@ class IrBodyBuilder {
 			null, names);
 	}
 
-	/**
-	 * `source` compacted, with only the values its arguments, rows and `bindings` name in its value table, as encoding the
-	 * objects declares them: for a body whose edits unlinked rows that defined or read values nothing names any more.
-	 */
-	public static function compactReferenced(source:IrBody, bindings:Array<IrDebugBinding>,
-			?builder:IrBodyBuilder):IrBody {
-		if (builder == null)
-			builder = new IrBodyBuilder();
-		builder.reset();
+	/** Copies the linked rows and their values. The caller adds bindings before finishing the compact body. */
+	public function beginReferenced(source:IrBody):Void {
+		reset();
 		for (index in 0...source.argumentCount())
-			builder.argumentIds.push(builder.declareFrom(source, source.argument(index)));
+			argumentIds.push(declareFrom(source, source.argument(index)));
 		for (block in 0...source.blockCount()) {
-			builder.beginBlock(source.blockId(block));
+			beginBlock(source.blockId(block));
 			var row = source.firstRow(block);
 			while (row >= 0) {
 				for (index in 0...source.operandCount(row))
-					builder.operands.push(builder.declareFrom(source, source.operand(row, index)));
+					operands.push(declareFrom(source, source.operand(row, index)));
 				var output = source.output(row);
-				builder.row(source.opcode(row), output.exists() ? builder.declareFrom(source, output) : -1,
-					builder.copyAux(source, row), source.position(row));
+				this.row(source.opcode(row), output.exists() ? declareFrom(source, output) : -1,
+					copyAux(source, row), source.position(row));
 				row = source.nextRow(row);
 			}
 		}
-		for (binding in bindings)
-			builder.binding(binding);
-		return builder.finishFrom(source);
 	}
 
 	/** `source`'s value `id`, declared here with its name and type when it is not yet. */
@@ -587,10 +578,13 @@ class IrBodyBuilder {
 		return start;
 	}
 
-	public function binding(binding:IrDebugBinding):Void {
-		bindingIdentities.push(binding.identity);
-		bindingNames.push(binding.name);
-		bindings.push4(binding.anchor, binding.scopeStart, binding.scopeEnd, value(binding.value));
+	public inline function binding(binding:IrDebugBinding):Void
+		bindValue(binding.identity, binding.name, binding.anchor, binding.scopeStart, binding.scopeEnd, binding.value);
+
+	public function bindValue(identity:String, name:String, anchor:Int, start:Int, end:Int, bound:IrValue):Void {
+		bindingIdentities.push(identity);
+		bindingNames.push(name);
+		bindings.push4(anchor, start, end, value(bound));
 	}
 
 	/** Drops the bindings after the first `count`: a builder that makes another function from the same rows. */

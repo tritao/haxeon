@@ -139,7 +139,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 
 		if (!mutated || edited == null)
 			return fn;
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {

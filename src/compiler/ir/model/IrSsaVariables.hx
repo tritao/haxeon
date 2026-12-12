@@ -451,9 +451,9 @@ class IrSsaVariables {
 	/**
 	 * Seals every block, drops what unreachable blocks contributed, places the remaining phis at the start of their blocks
 	 * and rewrites the uses of replaced phis, in `body`, whose blocks are this function's in order. The rows of unreachable
-	 * blocks are unlinked. Calls `bindPhi` for each phi placed.
+	 * blocks are unlinked. Appends each placed phi to the scratch stores for debug binding.
 	 */
-	public function finish(body:IrBody, bindPhi:(variable:Int, value:IrValue) -> Void):Void {
+	public function finish(body:IrBody):Void {
 		sealAll();
 		var reachable = reachableBlocks();
 		// Inputs from blocks no path reaches are dropped; a phi left with one value is then trivial.
@@ -500,7 +500,7 @@ class IrSsaVariables {
 				}
 			} else if (rewrite)
 				rewriteBlock(body, block);
-		placePhis(body, reachable, bindPhi);
+		placePhis(body, reachable);
 	}
 
 	/** The id `id` stands for after the replacements made so far (`find`). */
@@ -527,7 +527,7 @@ class IrSsaVariables {
 		}
 	}
 
-	function placePhis(body:IrBody, reachable:Array<Bool>, bindPhi:(variable:Int, value:IrValue) -> Void):Void {
+	function placePhis(body:IrBody, reachable:Array<Bool>):Void {
 		var placed = scratch.placed;
 		placed.truncate(0);
 		for (phi in phis)
@@ -561,7 +561,8 @@ class IrSsaVariables {
 				}
 				body.linkBefore(block, first,
 					body.endRow(IrOpcode.Phi, IrValueId.of(output.id), aux < 0 ? 0 : aux, position));
-				bindPhi(phi.variable, output);
+				scratch.storedVariables.push(phi.variable);
+				scratch.storedValues.push(output);
 			}
 			index = end;
 		}

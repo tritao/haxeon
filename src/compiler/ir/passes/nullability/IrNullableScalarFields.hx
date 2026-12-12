@@ -245,7 +245,7 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 			return fn;
 		var edited = body.forEditing(builder);
 		fields.rewriteBody(edited, reader);
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
