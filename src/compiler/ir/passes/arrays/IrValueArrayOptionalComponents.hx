@@ -2,7 +2,6 @@ package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
@@ -86,8 +85,7 @@ class IrValueArrayOptionalComponents {
 				get.fieldSet(result, "$slot" + slotIndex, value);
 			}
 			get.returnValue(result);
-			get.finish(getName(), wrapper, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, getName())));
+			get.finish(getName(), wrapper, Provider(element, ProviderOperation.ValueArrayOptionalGet));
 		});
 		add(setName(), () -> {
 			var set = new IrBuilder(),
@@ -121,8 +119,7 @@ class IrValueArrayOptionalComponents {
 					Void);
 			set.call("__value_array_mark", [target, position], Void);
 			set.returnValue(set.constVoid());
-			set.finish(setName(), Void, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, setName())));
+			set.finish(setName(), Void, Provider(element, ProviderOperation.ValueArrayOptionalSet));
 		});
 		add(pushName(), () -> {
 			var push = new IrBuilder(),
@@ -134,8 +131,7 @@ class IrValueArrayOptionalComponents {
 			var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
 			push.call(setName(), [pushArray, appended, pushValue], Void);
 			push.returnValue(push.add(length, push.constInt(1)));
-			push.finish(pushName(), I32, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, pushName())));
+			push.finish(pushName(), I32, Provider(element, ProviderOperation.ValueArrayOptionalPush));
 		});
 		add(insertName(), () -> {
 			var insert = new IrBuilder(),
@@ -145,8 +141,7 @@ class IrValueArrayOptionalComponents {
 				inserted = insert.call("__value_array_insert_empty", [insertArray, insertPosition], I32);
 			insert.call(setName(), [insertArray, inserted, insertValue], Void);
 			insert.returnValue(insert.constVoid());
-			insert.finish(insertName(), Void, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, insertName())));
+			insert.finish(insertName(), Void, Provider(element, ProviderOperation.ValueArrayOptionalInsert));
 		});
 		add(unshiftName(), () -> {
 			var unshift = new IrBuilder(),
@@ -156,8 +151,7 @@ class IrValueArrayOptionalComponents {
 			unshift.call(insertName(), [unshiftArray, unshift.constInt(0), unshiftValue], Void);
 			unshift.setArraySize(unshiftLength, unshiftArray, "optional-array-unshift");
 			unshift.returnValue(unshiftLength);
-			unshift.finish(unshiftName(), I32, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, unshiftName())));
+			unshift.finish(unshiftName(), I32, Provider(element, ProviderOperation.ValueArrayOptionalUnshift));
 		});
 		add(popName(), () -> {
 			var pop = new IrBuilder(),
@@ -168,8 +162,7 @@ class IrValueArrayOptionalComponents {
 				popValue = pop.call(getName(), [popArray, popIndex], wrapper);
 			pop.call("__value_array_remove_at", [popArray, popIndex], Void);
 			pop.returnValue(popValue);
-			pop.finish(popName(), wrapper, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, popName())));
+			pop.finish(popName(), wrapper, Provider(element, ProviderOperation.ValueArrayOptionalPop));
 		});
 		add(shiftName(), () -> {
 			var shift = new IrBuilder(),
@@ -178,8 +171,7 @@ class IrValueArrayOptionalComponents {
 				shiftValue = shift.call(getName(), [shiftArray, shiftIndex], wrapper);
 			shift.call("__value_array_remove_at", [shiftArray, shiftIndex], Void);
 			shift.returnValue(shiftValue);
-			shift.finish(shiftName(), wrapper, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, shiftName())));
+			shift.finish(shiftName(), wrapper, Provider(element, ProviderOperation.ValueArrayOptionalShift));
 		});
 	}
 }

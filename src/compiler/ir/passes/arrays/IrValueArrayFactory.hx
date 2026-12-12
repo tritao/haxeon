@@ -1,7 +1,6 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
@@ -62,8 +61,7 @@ class IrValueArrayFactory {
 				array = builder.call(allocNative(), [length].concat(args), arrayType);
 			builder.call(setBridgeNative(), [array].concat(closures(builder)), Void);
 			builder.returnValue(array);
-			builder.finish(allocateName(), arrayType, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, allocateName())));
+			builder.finish(allocateName(), arrayType, Provider(element, ProviderOperation.ValueArrayAllocate));
 		});
 		add(retypeName(), () -> {
 			var retype = new IrBuilder(),
@@ -71,8 +69,7 @@ class IrValueArrayFactory {
 				retyped = retype.call(retypeNative(), [input].concat(layoutArguments(retype)).concat(closures(retype)),
 					arrayType);
 			retype.returnValue(retyped);
-			retype.finish(retypeName(), arrayType, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, retypeName())));
+			retype.finish(retypeName(), arrayType, Provider(element, ProviderOperation.ValueArrayRetype));
 		});
 		bridge.emit(add);
 	}

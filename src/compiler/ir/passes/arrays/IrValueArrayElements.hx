@@ -1,17 +1,46 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 
-/** Typed element boundaries, lowered to scalar call components when the backend supports them. */
+/**
+ * Typed element boundaries, lowered to scalar call components when the backend supports them. Each helper declares the boundary it is
+ * (a `ProviderOperation` of the element, `isBoundary`); its name is only a unique linkage name, which no pass reads for
+ * what the helper is.
+ */
 @:nullSafety(Strict)
 class IrValueArrayElements {
 	public static inline final PREFIX = "$value-array:element:";
+
+	/**
+	 * Whether `operation` (a provider's operation without its detail, `IrProviders.base`) is an element boundary: what the scalar
+	 * lowering expands at its calls (`IrValueArrayScalarLowering`) and the scalar call ABI lets take lanes (`IrScalarAbiEligibility`).
+	 */
+	public static function isBoundary(operation:String):Bool
+		return switch operation {
+			case ProviderOperation.ValueArrayGet, ProviderOperation.ValueArraySet, ProviderOperation.ValueArrayPush,
+				ProviderOperation.ValueArrayInsert, ProviderOperation.ValueArrayUnshift,
+				ProviderOperation.ValueArrayPop,
+				ProviderOperation.ValueArrayShift, ProviderOperation.ValueArrayIteratorNext,
+				ProviderOperation.ValueArrayPlaceRead,
+				ProviderOperation.ValueArrayPlaceWrite: true;
+			default: isOptionalBoundary(operation);
+		};
+
+	/** Whether `operation` is a boundary of an array of optional value objects (`IrValueArrayOptionalComponents`). */
+	public static function isOptionalBoundary(operation:String):Bool
+		return switch operation {
+			case ProviderOperation.ValueArrayOptionalGet, ProviderOperation.ValueArrayOptionalSet,
+				ProviderOperation.ValueArrayOptionalPush, ProviderOperation.ValueArrayOptionalInsert,
+				ProviderOperation.ValueArrayOptionalUnshift, ProviderOperation.ValueArrayOptionalPop,
+				ProviderOperation.ValueArrayOptionalShift: true;
+			default: false;
+		};
+
 	final element:IrType;
 	/** Physical value carried at element boundaries; the array itself retains its logical element type. */
 	public final storage:IrType;
@@ -88,8 +117,7 @@ class IrValueArrayElements {
 				index = get.argument("index", I32);
 			get.call(helpers.checker([], false), [array, index], Void);
 			get.returnValue(bridge.readValue(get, array, index, storage, []));
-			get.finish(getName(), storage, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, getName())));
+			get.finish(getName(), storage, Provider(element, ProviderOperation.ValueArrayGet));
 		});
 		add(setName(), () -> {
 			var set = new IrBuilder(),
@@ -100,8 +128,7 @@ class IrValueArrayElements {
 			bridge.writeValue(set, target, position, value, storage, []);
 			set.call("__value_array_mark", [target, position], Void);
 			set.returnValue(set.constVoid());
-			set.finish(setName(), Void, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, setName())));
+			set.finish(setName(), Void, Provider(element, ProviderOperation.ValueArraySet));
 		});
 		add(pushName(), () -> {
 			var push = new IrBuilder(),
@@ -113,8 +140,7 @@ class IrValueArrayElements {
 			var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
 			push.call(setName(), [pushArray, appended, pushValue], Void);
 			push.returnValue(push.add(length, push.constInt(1)));
-			push.finish(pushName(), I32, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, pushName())));
+			push.finish(pushName(), I32, Provider(element, ProviderOperation.ValueArrayPush));
 		});
 		add(insertName(), () -> {
 			var insert = new IrBuilder(),
@@ -124,8 +150,7 @@ class IrValueArrayElements {
 			var inserted = insert.call("__value_array_insert_empty", [insertArray, insertPosition], I32);
 			insert.call(setName(), [insertArray, inserted, insertValue], Void);
 			insert.returnValue(insert.constVoid());
-			insert.finish(insertName(), Void, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, insertName())));
+			insert.finish(insertName(), Void, Provider(element, ProviderOperation.ValueArrayInsert));
 		});
 		add(unshiftName(), () -> {
 			var unshift = new IrBuilder(),
@@ -135,8 +160,7 @@ class IrValueArrayElements {
 			unshift.call(insertName(), [unshiftArray, unshift.constInt(0), unshiftValue], Void);
 			unshift.setArraySize(unshiftLength, unshiftArray, "value-array-unshift");
 			unshift.returnValue(unshiftLength);
-			unshift.finish(unshiftName(), I32, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, unshiftName())));
+			unshift.finish(unshiftName(), I32, Provider(element, ProviderOperation.ValueArrayUnshift));
 		});
 		add(popName(), () -> {
 			var pop = new IrBuilder(),
@@ -156,8 +180,7 @@ class IrValueArrayElements {
 				popValue = pop.call(getName(), [popArray, popIndex], storage);
 			pop.call("__value_array_remove_at", [popArray, popIndex], Void);
 			pop.returnValue(popValue);
-			pop.finish(popName(), storage, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, popName())));
+			pop.finish(popName(), storage, Provider(element, ProviderOperation.ValueArrayPop));
 		});
 		add(shiftName(), () -> {
 			var shift = new IrBuilder(),
@@ -179,8 +202,7 @@ class IrValueArrayElements {
 			shiftValue = shift.call(getName(), [shiftArray, shiftIndex], storage);
 			shift.call("__value_array_remove_at", [shiftArray, shiftIndex], Void);
 			shift.returnValue(shiftValue);
-			shift.finish(shiftName(), storage, Provider(element,
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, shiftName())));
+			shift.finish(shiftName(), storage, Provider(element, ProviderOperation.ValueArrayShift));
 		});
 		if (iteratorUsed)
 			add(iteratorNextName(), () -> {
@@ -190,8 +212,7 @@ class IrValueArrayElements {
 					iteratorIndex = next.call(iteratorAdvanceName(), [iterator], I32);
 				next.call(helpers.checker([], false), [iteratorArray, iteratorIndex], Void);
 				next.returnValue(bridge.readValue(next, iteratorArray, iteratorIndex, storage, []));
-				next.finish(iteratorNextName(), storage, Provider(element,
-					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, iteratorNextName())));
+				next.finish(iteratorNextName(), storage, Provider(element, ProviderOperation.ValueArrayIteratorNext));
 			});
 	}
 }

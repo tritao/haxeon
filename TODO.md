@@ -329,6 +329,24 @@ Design debt and levers left once the peak work lands:
        restored call keeps its `IrScalarArguments.PREFIX` name, which belongs
        to the scalar-arguments family; `$value-array`, `$lane-*`, `$hl`,
        `$wasm`.
+     - Done: `$value-array`. Each element, factory, bridge and place helper
+       the value-array rewrite makes declares its operation as a provider of
+       its element (`ValueArrayGet` ... `ValueArrayIteratorNext`, their
+       `ValueArrayOptional*` forms in the components wrapper,
+       `ValueArrayPlaceRead`/`Write`, `ValueArrayMethod`,
+       `ValueArrayAllocate`/`Retype`, `ValueArrayBridgeRead`/`Write`/
+       `Accepts`), in place of `value-array-element:<name>` and
+       `value-array-access:<name>`. The scalar lowering selects the helpers
+       it expands, the scalar call ABI admits the boundaries, and the
+       inline-enum check finds the bridge's descriptor test by these
+       declarations; `--verify-ir` checks each operation's signature against
+       its element (as declared, or as Wasm's Dynamic erasure rewrites it),
+       and `AuditVerifierMain` rejects malformed ones. Names are linkage
+       only; `verifyTargetFree` still rejects the namespace in generated IR,
+       a namespace test that reads no meaning. IR body codec 10, canonical
+       IR 30, query store 36. Output is byte-identical. Left: the Wasm GC
+       builders' own `$value-array:runtime:`/`:scalar:` functions belong to
+       the Wasm GC family; `$lane-*`, `$hl`, `$wasm`.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

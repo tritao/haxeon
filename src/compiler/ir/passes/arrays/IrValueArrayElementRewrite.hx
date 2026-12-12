@@ -25,7 +25,10 @@ class IrValueArrayElementRewrite {
 
 	public static inline final REMOVE_AT = "$array:remove-at";
 
-	/** Whether `name` is one of the value array's helpers or natives, which only the value array rewrite names. */
+	/**
+	 * Whether `name` is in the value array rewrite's linkage namespaces, which only it gives to its helpers and natives. A namespace
+	 * test only: what a helper is, its declaration says (`IrValueArrayElements.isBoundary`, `IrVerifier.isValueArrayOperation`).
+	 */
 	public static function isValueArrayName(name:String):Bool
 		return StringTools.startsWith(name, "$value-array") || StringTools.startsWith(name, "__value_array_")
 			|| StringTools.startsWith(name, "__value_iterator_");

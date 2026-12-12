@@ -49,7 +49,7 @@ Columns: generator (file), name form, serves (type, operation), consumer (who ca
 | `IrScalarArguments` | `$scalar-arguments:<fn>` | (function f, scalar-argument ABI clone) | rewritten call sites and closures | direct call |
 | `IrScalarClosures` | scalar closure entry points | (closure type, scalar entry) | closure creation | closure edge |
 | `IrCheckedDynamicCasts` | `$checked-dynamic-cast:<T>` | (T, checked cast from Dynamic) | cast sites | direct call |
-| `IrValueArrayElements`, `IrValueArraySlotHelpers`, `IrValueArrayPlaceMethods` | `$value-array:element:`, `:slot:`, `:method:` | (value array of T, element get/set; slot; place method) | rewritten sites | direct call |
+| `IrValueArrayElements`, `IrValueArraySlotHelpers`, `IrValueArrayPlaceMethods`, `IrValueArrayFactory`, `IrValueArrayBridge` | `$value-array:element:`, `$value-array-slot:`, `$value-array:method:`, `:allocate:`, `:bridge:` (linkage only: each declares its operation) | (value array of T, element get/set/push/…; slot; place read/write; place method; allocate/retype; Dynamic bridge) | rewritten sites | direct call |
 | `IrValueLaneRuntime` | `$lane-runtime:<..>` | (lane-carried value, runtime helpers) | lowered ops | direct call |
 | `IrReceiverCheck`, `IrReferenceIdentity` | `$receiver:check`, `$reference:same` | (any class, receiver null check; reference identity) | rewritten sites | direct call |
 
@@ -71,7 +71,7 @@ same `SemanticSignature.type(T)` string the name hashes today. Operations needed
 `equals`, `reflect-equals`, `custom-method(name)` (enum conformance; a generic method adds its type arguments, `custom-method(map<Int>)`), `hash`, `box-dynamic`, `view-dynamic`, `dynamic-test`, `dynamic-unbox`,
 `wire-encode`, `wire-decode`, `json-encode`, `json-decode`, `map-key-compare`, `keypath`, `typed-dispatch-entry(I, method)`, `inline-enum-helper`,
 `interface-box`, `interface-unbox`, `optional-copy`, `optional-box`, `optional-unbox`, `optional-field-copy`, `scalar-clone(f)`, `checked-cast`,
-`value-array-element`, `value-array-slot`, `generic-type-test`, `iteration-adapter`.
+`value-array-get` (and the other element boundaries), `value-array-slot`, `generic-type-test`, `iteration-adapter`.
 
 Two of these are not "helper for T" but "clone of function f" (`scalar-clone`, optional-scalar, nullable-scalar arguments): they are keyed by the
 original function and reached by the walk as ordinary call edges once the pass that creates them runs. They do not need a provider row; they need

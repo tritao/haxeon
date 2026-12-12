@@ -20,7 +20,13 @@ interpolation are not markers.
   predicate selects the shared and Wasm ABIs, including their distinct nullable-scalar and closure-restoration boundaries.
 - [x] Value-array slot markers: opaque linkage IDs identify helpers, while declared operations carry the element type,
   slot, path, carrier status and optional-check operands; the verifier and IR codec use those declarations.
-- [ ] Other value-array element, factory, bridge and place-method names (`$value-array:`). Deferred: do when this code is next touched.
+- [x] Other value-array element, factory, bridge and place-method names (`$value-array:`): each helper declares its operation as a
+  provider of its element (`ProviderOperation.ValueArrayGet` and the other element boundaries, their optional-components forms,
+  place read/write, place method, allocate/retype and the Dynamic bridge's read, write and accepts), and the verifier checks each
+  operation's signature against that element (as declared, or as Wasm's Dynamic erasure rewrites it). The scalar lowering, the scalar
+  ABI and the inline-enum descriptor check read those declarations; the names are opaque linkage, and only the target-free check still
+  tests the namespace, to keep generated IR out of it. The natives the rewrite declares are recognized by their runtime symbol. The
+  Wasm GC builders' own `$value-array:runtime:` and `:scalar:` functions are Wasm module functions, in the Wasm GC family below.
 - [ ] Scalar word and lane pack/unpack, lane runtime/storage and HL scalar references (`$word:`, `$lane:`, `$lane-runtime:`,
   `$lane-storage:`, `$hl:scalar-*`); receiver and reference checks. Deferred: do when this code is next touched.
 - [x] HashLink scalar closure helpers (`$scalar-closure:`): each helper declares `ScalarClosure(type, role)`, the logical
@@ -85,8 +91,8 @@ committed; status is `done`, `active` or `queued`. The declaration model it rest
 | Item | Owner | Branch | Status |
 | --- | --- | --- | --- |
 | Closure adapter and cast signatures; function origins and scalar-ABI roles; value-array slot declarations; enum box, view, unbox and tag operations | a1 (Codex, driver dev-18) | `a1-internals` | done (checked above) |
-| The five deferred marker families in the checklist above: other value-array names (`$value-array:`), scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures done), other enum/inline-enum/specialization markers, value dynamic/interface/typed-interface/checked-cast/generic-erasure markers; plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
-| Value-array names and the runtime-array native registry | a1 | `a1-internals` | queued |
+| The deferred marker families in the checklist above: scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures and value-array names done), other enum/inline-enum/specialization markers, value dynamic/interface/typed-interface/checked-cast/generic-erasure markers; plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
+| The runtime-array native registry (value-array names done) | a1 | `a1-internals` | queued |
 | Enum-pass consolidation: a phase-order document first (reviewed by dev-71 before code), adapter escapes expressed as typed operations | a1 | `a1-internals` | active: phase-order proposal for dev-71 review |
 | Typed dynamic sites: producer and backend boundary proposal | a1 | `a1-internals` | active (claimed 2026-11-12) |
 | Wasm GC closure adapters as IR | a1 | `a1-enum-producer` | active (claimed 2026-11-12) |

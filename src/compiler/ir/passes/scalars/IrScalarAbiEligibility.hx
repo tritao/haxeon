@@ -3,6 +3,7 @@ package compiler.ir.passes.scalars;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrProviders;
+import compiler.ir.passes.arrays.IrValueArrayElements;
 
 /**
  * Which declared kinds of function may use each target's scalar calling convention: the one predicate. A `$`-named function that is not
@@ -23,14 +24,14 @@ class IrScalarAbiEligibility {
 						ProviderOperation.TypedDispatchEntry, ProviderOperation.InterfaceUnbox,
 						ProviderOperation.MethodReference,
 						ProviderOperation.KeyPath, ProviderOperation.OptionalBox, ProviderOperation.OptionalUnbox,
-						ProviderOperation.ValueArrayElement,
 						ProviderOperation.DynamicDispatch, ProviderOperation.OptionalCopy,
 						// An interface's or a class's method entry: its arms call the implementations directly, so values cross it
 						// by lanes.
 						ProviderOperation.InterfaceCall, ProviderOperation.ClassCall,
 						// An enum's own method: a direct call takes its receiver's lanes; the table keeps the original.
 						ProviderOperation.CustomMethod: true;
-					default: false;
+					// A value array's element boundaries; its constructors, bridge and place methods keep their signatures.
+					case other: IrValueArrayElements.isBoundary(other);
 				}
 			case EnumEquality(_): true;
 			case NullableScalarArguments, WasmClosureRestore: wasm;

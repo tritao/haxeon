@@ -1,6 +1,8 @@
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.Provides.ProviderOperation;
+import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -8,6 +10,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
+import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.verify.IrVerifier;
 
@@ -174,6 +177,120 @@ class AuditVerifierMain {
 				+ malformed.expected);
 	}
 
+	/** The declared value array helpers: a program of each operation verifies, and each malformed declaration is rejected. */
+	static function verifyValueArrayDeclarations():Void {
+		var element:IrType = Obj("P"),
+			array:IrType = Array(element),
+			optional:IrType = Nullable(Obj("P")),
+			optionalArray:IrType = Array(optional),
+			wrapper:IrType = Obj(IrOptionalScalarFlow.wrapperName("P"));
+		function helper(name:String, arguments:Array<IrType>, result:IrType, subject:IrType,
+				operation:ProviderOperation):IrFunction {
+			var builder = new IrBuilder();
+			for (index in 0...arguments.length)
+				builder.argument('argument$index', arguments[index]);
+			builder.returnValue(switch result {
+				case Void: builder.constVoid();
+				case Bool: builder.constBool(false);
+				case I32: builder.constInt(0);
+				default: builder.constNull(result);
+			});
+			return builder.finish(name, result, Provider(subject, operation));
+		}
+		function program(helpers:Array<IrFunction>):IrProgram {
+			var made = new IrProgram("main");
+			for (name in ["P", IrOptionalScalarFlow.wrapperName("P")])
+				made.objects.push({
+					name: name,
+					isValue: false,
+					base: null,
+					interfaces: [],
+					methods: [],
+					fields: []
+				});
+			var main = new IrBuilder();
+			main.returnValue(main.constInt(0));
+			made.functions.push(main.finish("main", I32, Ordinary));
+			for (extra in helpers)
+				made.functions.push(extra);
+			return made;
+		}
+		IrVerifier.verify(program([
+			helper("get", [array, I32], element, element, ProviderOperation.ValueArrayGet),
+			helper("set", [array, I32, element], Void, element, ProviderOperation.ValueArraySet),
+			helper("push", [array, element], I32, element, ProviderOperation.ValueArrayPush),
+			helper("insert", [array, I32, element], Void, element, ProviderOperation.ValueArrayInsert),
+			helper("unshift", [array, element], I32, element, ProviderOperation.ValueArrayUnshift),
+			helper("pop", [array], element, element, ProviderOperation.ValueArrayPop),
+			helper("shift", [array], element, element, ProviderOperation.ValueArrayShift),
+			helper("next", [Iterator(element)], element, element, ProviderOperation.ValueArrayIteratorNext),
+			helper("optional-get", [optionalArray, I32], wrapper, optional, ProviderOperation.ValueArrayOptionalGet),
+			helper("optional-set", [optionalArray, I32, wrapper], Void, optional,
+				ProviderOperation.ValueArrayOptionalSet),
+			helper("optional-push", [optionalArray, wrapper], I32, optional, ProviderOperation.ValueArrayOptionalPush),
+			helper("optional-pop", [optionalArray], wrapper, optional, ProviderOperation.ValueArrayOptionalPop),
+			helper("place-read", [array, I32], I32, element,
+				ProviderOperations.detailed(ProviderOperation.ValueArrayPlaceRead, "place-read")),
+			helper("place-write", [array, I32, I32], Void, element,
+				ProviderOperations.detailed(ProviderOperation.ValueArrayPlaceWrite, "place-write")),
+			helper("method", [array, I32, I32], I32, element,
+				ProviderOperations.detailed(ProviderOperation.ValueArrayMethod, "method")),
+			helper("allocate", [I32], array, element, ProviderOperation.ValueArrayAllocate),
+			helper("retype", [Array(Dyn)], array, element, ProviderOperation.ValueArrayRetype),
+			helper("bridge-read", [array, I32], Dyn, element, ProviderOperation.ValueArrayBridgeRead),
+			helper("bridge-write", [array, I32, Dyn, Bool], Void, element, ProviderOperation.ValueArrayBridgeWrite),
+			helper("bridge-accepts", [Dyn], Bool, element, ProviderOperation.ValueArrayBridgeAccepts)
+		]));
+		final misfit = "its signature does not fit its operation";
+		for (malformed in [
+			{helper: helper("get", [array, Dyn], element, element, ProviderOperation.ValueArrayGet), expected: misfit},
+			{
+				helper: helper("get", [Array(I32), I32], element, element, ProviderOperation.ValueArrayGet),
+				expected: misfit
+			},
+			{
+				helper: helper("set", [array, I32, element], I32, element, ProviderOperation.ValueArraySet),
+				expected: misfit
+			},
+			{helper: helper("pop", [array], Void, element, ProviderOperation.ValueArrayPop), expected: misfit},
+			{helper: helper("push", [array], I32, element, ProviderOperation.ValueArrayPush), expected: misfit},
+			{
+				helper: helper("next", [array], element, element, ProviderOperation.ValueArrayIteratorNext),
+				expected: misfit
+			},
+			{
+				helper: helper("optional-get", [optionalArray, I32], optional, optional,
+					ProviderOperation.ValueArrayOptionalGet),
+				expected: misfit
+			},
+			{
+				helper: helper("optional-get", [array, I32], wrapper, element, ProviderOperation.ValueArrayOptionalGet),
+				expected: "an optional boundary serves an array of optional value objects"
+			},
+			{
+				helper: helper("method", [array], I32, element,
+					ProviderOperations.detailed(ProviderOperation.ValueArrayMethod, "method")),
+				expected: misfit
+			},
+			{
+				helper: helper("allocate", [I32], Array(Dyn), element, ProviderOperation.ValueArrayAllocate),
+				expected: misfit
+			},
+			{helper: helper("retype", [array], array, element, ProviderOperation.ValueArrayRetype), expected: misfit},
+			{
+				helper: helper("bridge-write", [array, I32, Dyn], Void, element,
+					ProviderOperation.ValueArrayBridgeWrite),
+				expected: misfit
+			},
+			{
+				helper: helper("bridge-accepts", [I32], Bool, element, ProviderOperation.ValueArrayBridgeAccepts),
+				expected: misfit
+			}
+		])
+			rejected(program([malformed.helper]), "Invalid value array helper \"" + malformed.helper.name + "\": "
+				+ malformed.expected);
+	}
+
 	static function rejected(program:IrProgram, expected:String):Void {
 		try {
 			IrVerifier.verify(program);
@@ -296,6 +413,7 @@ class AuditVerifierMain {
 		verifyValueConstructionShape();
 		verifyLaneArrayInvariant();
 		verifyScalarClosureDeclarations();
+		verifyValueArrayDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
 		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));

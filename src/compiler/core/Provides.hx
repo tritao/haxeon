@@ -35,10 +35,36 @@ enum abstract ProviderOperation(String) to String {
 	var OptionalFieldHelper = "optional-field-helper";
 	var NullableScalarHelper = "nullable-scalar-helper";
 	var CheckedCast = "checked-cast";
-	var ValueArrayElement = "value-array-element";
+	// A value array's element boundaries (`IrValueArrayElements`), each on `Array<element>` and the element's storage.
+	var ValueArrayGet = "value-array-get";
+	var ValueArraySet = "value-array-set";
+	var ValueArrayPush = "value-array-push";
+	var ValueArrayInsert = "value-array-insert";
+	var ValueArrayUnshift = "value-array-unshift";
+	var ValueArrayPop = "value-array-pop";
+	var ValueArrayShift = "value-array-shift";
+	var ValueArrayIteratorNext = "value-array-iterator-next";
+	// The same boundaries of an array of optional value objects, taking and giving the element's components wrapper
+	// (`IrValueArrayOptionalComponents`).
+	var ValueArrayOptionalGet = "value-array-optional-get";
+	var ValueArrayOptionalSet = "value-array-optional-set";
+	var ValueArrayOptionalPush = "value-array-optional-push";
+	var ValueArrayOptionalInsert = "value-array-optional-insert";
+	var ValueArrayOptionalUnshift = "value-array-optional-unshift";
+	var ValueArrayOptionalPop = "value-array-optional-pop";
+	var ValueArrayOptionalShift = "value-array-optional-shift";
+	// A projection of an element read or written whole (`IrValueArrayPlaceMethods`); detailed, as there is one per projection.
+	var ValueArrayPlaceRead = "value-array-place-read";
+	var ValueArrayPlaceWrite = "value-array-place-write";
 	var ValueArraySlot = "value-array-slot";
+	// A value method specialized for a receiver in an array (`IrValueArrayPlaceMethods`); detailed, as there is one per method and path.
 	var ValueArrayMethod = "value-array-method";
-	var ValueArrayAccess = "value-array-access";
+	// A value array's constructors (`IrValueArrayFactory`) and the Dynamic bridge the runtime calls (`IrValueArrayBridge`).
+	var ValueArrayAllocate = "value-array-allocate";
+	var ValueArrayRetype = "value-array-retype";
+	var ValueArrayBridgeRead = "value-array-bridge-read";
+	var ValueArrayBridgeWrite = "value-array-bridge-write";
+	var ValueArrayBridgeAccepts = "value-array-bridge-accepts";
 	var GenericErased = "generic-erased";
 	var StructureAccess = "structure-access";
 	var GenericTypeTest = "generic-type-test";

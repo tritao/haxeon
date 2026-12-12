@@ -1,12 +1,15 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Maps;
+import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrProviders;
+import compiler.ir.verify.IrVerifier;
 
 /**
  * Expand compiler-generated array element boundaries before scalar replacement on every target, on bodies: each call of a helper
@@ -20,12 +23,11 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 
 	static inline final HELPER = 0;
 
-	/** A function's summary: it calls a function named as one of the element's helpers. */
+	/** A function's summary: it calls one of the helpers this lowering expands. */
 	static inline final CALLS = 1;
 
 	final part:String;
-	final prefix = IrValueArrayElements.PREFIX;
-	final suffix:String;
+
 	/**
 	 * By name, the element's helpers as the stage started: the function, whose body is read only where a call of it is expanded,
 	 * so a restart that expands nothing decodes none (`copies` holds the ones the stage may edit in place).
@@ -40,10 +42,10 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	final scratch:IrPassScratch;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 
-	function new(part:String, suffix:String, helpers:Map<String, IrFunction>, helperFunctions:Array<IrFunction>,
-			copies:Map<String, IrBody>, scratch:IrPassScratch, stageMemos:Null<compiler.ir.reuse.IrStageMemos>) {
+	function new(part:String, helpers:Map<String, IrFunction>, helperFunctions:Array<IrFunction>,
+			copies:Map<String, IrBody>,
+			scratch:IrPassScratch, stageMemos:Null<compiler.ir.reuse.IrStageMemos>) {
 		this.part = part;
-		this.suffix = suffix;
 		this.helpers = helpers;
 		this.helperFunctions = helperFunctions;
 		this.copies = copies;
@@ -52,9 +54,10 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/**
-	 * Expands the calls of `element`'s boundary helpers in `program`'s functions, the helpers being among `generated`, the functions
-	 * the element's rewrite made; in a session with `stageMemos`, reusing what it made of each function whose version and helpers are
-	 * unchanged. A function that changes becomes its edited body, edited in place when the stage owns it, else on a copy.
+	 * Expands the calls of `element`'s boundary helpers (`IrValueArrayElements.isBoundary`) in `program`'s functions, the helpers
+	 * being among `generated`, the functions the element's rewrite made: all of them with `expandAll`, else only the optional
+	 * components' and the iterator's next. In a session with `stageMemos`, reuses what it made of each function whose version and
+	 * helpers are unchanged. A function that changes becomes its edited body, edited in place when the stage owns it, else on a copy.
 	 */
 	public static function rewrite(program:IrProgram, generated:Array<IrFunction>, element:IrType, expandAll:Bool,
 			scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
@@ -64,13 +67,8 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		var helpers:Map<String, IrFunction> = [],
 			helperFunctions:Array<IrFunction> = [],
 			copies:Map<String, IrBody> = [];
-		var suffix = ":" + haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element));
 		for (fn in generated)
-			if (StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX)
-				&& StringTools.endsWith(fn.name, suffix)
-				&& (expandAll
-				|| StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX + "optional-")
-				|| StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX + "iterator-next:"))) {
+			if (expands(fn, element, expandAll)) {
 				helpers.set(fn.name, fn);
 				helperFunctions.push(fn);
 				if (fn.bodyDecoded() && !fn.encodedBody().frozen)
@@ -80,20 +78,27 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 			return;
 		var part = compiler.ir.model.IrTypeIdentity.text(element);
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run(STAGE,
-			new IrValueArrayScalarLowering(part, suffix, helpers, helperFunctions, copies, scratch, stageMemos),
+			new IrValueArrayScalarLowering(part, helpers, helperFunctions, copies, scratch, stageMemos),
 			program.functions, stageMemos, builder, part);
 	}
 
-	/** Whether `name` is named as one of the element's helpers, expanded or not. */
-	inline function helperName(name:String):Bool
-		return StringTools.startsWith(name, prefix) && StringTools.endsWith(name, suffix);
+	/** Whether `fn` is a boundary helper of `element` this lowering expands. */
+	static function expands(fn:IrFunction, element:IrType, expandAll:Bool):Bool
+		return switch fn.kind {
+			case Provider(subject, operation) if (IrVerifier.sameType(subject, element)):
+				var base = IrProviders.base(operation);
+				IrValueArrayElements.isBoundary(base)
+					&& (expandAll || IrValueArrayElements.isOptionalBoundary(base)
+					|| base == ProviderOperation.ValueArrayIteratorNext);
+			default: false;
+		};
 
 	override public function summarize(fn:IrFunction):Int {
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && helperName(body.symbol(row).name))
+				if (body.opcode(row) == IrOpcode.Call && helpers.exists(body.symbol(row).name))
 					return CALLS;
 				row = body.nextRow(row);
 			}
@@ -135,7 +140,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && helperName(body.symbol(row).name))
+				if (body.opcode(row) == IrOpcode.Call && helpers.exists(body.symbol(row).name))
 					reader.read(HELPER, body.symbol(row).name);
 				row = body.nextRow(row);
 			}

@@ -2231,11 +2231,16 @@ class ValueArrayAccessMain {
 				for (inlineEnabled in [false, true]) {
 					var rangeProgram = compiler.Frontend.compile(rangeSource, target == Wasm32 ? "wasm32" : "wasm-gc");
 					compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(rangeProgram, 32, target);
-					var rangeCalls = 0;
+					var rangeCalls = 0,
+						rangeNatives = [
+							for (native in rangeProgram.natives)
+								if (native.symbol == "__value_array_copy" || native.symbol == "__value_array_slice"
+								|| native.symbol == "__value_array_concat") native.name => true
+						];
 					for (fn in rangeProgram.functions)
 						if (fn.name == "RangeCensus.perform")
 							rangeCalls += IrRows.count(fn, compiler.ir.model.IrOpcode.Call,
-								(body, row) -> StringTools.startsWith(body.symbol(row).name, "$value-array:native-"));
+								(body, row) -> rangeNatives.exists(body.symbol(row).name));
 					if (rangeCalls != 3)
 						throw 'Expected three direct lane range operations for $target, got $rangeCalls';
 					compiler.ir.passes.values.IrValueConstructors.rewrite(rangeProgram);

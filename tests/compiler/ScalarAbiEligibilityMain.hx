@@ -30,7 +30,7 @@ class ScalarAbiEligibilityMain {
 			OptionalScalar(null),
 			OptionalScalar("original"),
 			Provider(I32, compiler.core.Provides.ProviderOperation.OptionalBox),
-			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayElement)
+			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayGet)
 		]) check(kind, true, true);
 		for (kind in [NullableScalarArguments, WasmClosureRestore]) check(kind, false, true);
 		for (kind in [GeneratedHelper, ScalarArguments]) check(kind, false, false);

@@ -1,6 +1,7 @@
 package compiler.ir.verify;
 
 import compiler.core.Maps;
+import compiler.core.Provides.ProviderOperation;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.cfg.IrBodyGraph;
@@ -9,6 +10,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
@@ -18,12 +20,14 @@ import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
+import compiler.ir.passes.arrays.IrValueArrayElements;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumStorage;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
+import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrTypedDispatch;
@@ -262,13 +266,10 @@ class IrVerifier {
 							case Array(element): sameType(element, type);
 							default: false;
 						};
-					else if (symbol == "__std_is_exact_type"
-						&& StringTools.startsWith(original, "$value-array:bridge:")) {
-						var bridge = "$value-array:bridge:" + haxe.crypto.Base64
-							.encode(compiler.ir.codec.IrTypeCodec.encode(type)) + ":accepts";
-						valid = original == bridge && fn.arguments.length == 1 && sameType(fn.arguments[0].type, Dyn)
+					else if (symbol == "__std_is_exact_type" && bridgeAccepts(fn, type))
+						valid = fn.arguments.length == 1 && sameType(fn.arguments[0].type, Dyn)
 							&& sameType(fn.result, Bool);
-					} else if ((symbol == "__std_is_exact_type" || symbol == "__std_is_of_type")
+					else if ((symbol == "__std_is_exact_type" || symbol == "__std_is_of_type")
 						&& logicalEnumDescriptorFunction(original))
 						valid = switch type {
 							case Enum(name):
@@ -311,6 +312,14 @@ class IrVerifier {
 			}
 		});
 	}
+
+	/** Whether `fn` is the Dynamic bridge's test of a value array of `element` (`IrValueArrayBridge`), which tests by its descriptor. */
+	static function bridgeAccepts(fn:IrFunction, element:IrType):Bool
+		return switch fn.kind {
+			case Provider(subject, operation): operation == ProviderOperation.ValueArrayBridgeAccepts
+				&& sameType(subject, element);
+			default: false;
+		};
 
 	static function logicalEnumDescriptorFunction(name:String):Bool
 		return name == IrEnumDynamicDispatch.EQUAL
@@ -533,9 +542,12 @@ class IrVerifier {
 		for (field in program.staticFields)
 			if (globals.get(field.name) != field)
 				throw new InternalError('Duplicate IR static field "${field.name}"');
-		for (position in 0...functions.length)
+		for (position in 0...functions.length) {
 			if (flagsOf[position] & SCALAR_CLOSURE != 0)
 				verifyScalarClosure(functions[position], objects);
+			if (flagsOf[position] & VALUE_ARRAY_HELPER != 0)
+				verifyValueArrayHelper(functions[position]);
+		}
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		var carrierSlots:Map<String, Bool> = [];
 		var laneValues = new IrInlineValueLayout(objectTable);
@@ -625,6 +637,87 @@ class IrVerifier {
 				(key:String) -> classIds == null ? null : classIds.get(key),
 				(key:String) -> false), materializeSignatures);
 	}
+
+	/**
+	 * A value array helper's declared operation (`isValueArrayOperation`) against its signature: the array of its element (an
+	 * iterator over it, for the iterator's next) it works on, the indexes and lengths as `I32`, the Dynamic bridge's and the
+	 * constructors' sides exactly, and the element a boundary moves in or out as a type other than `Void`; an optional boundary's
+	 * element is an optional value object, which it moves in its components wrapper (`IrOptionalScalarFlow.wrapperName`).
+	 */
+	static function verifyValueArrayHelper(fn:IrFunction):Void {
+		function invalid(why:String):InternalError
+			return new InternalError('Invalid value array helper "${fn.name}": $why');
+		var declared = switch fn.kind {
+			case Provider(subject, operation) if (isValueArrayOperation(IrProviders.base(operation))):
+				{element: subject, operation: IrProviders.base(operation)};
+			default: throw invalid("it is not declared as one");
+		};
+		var element = declared.element, operation = declared.operation, array:IrType = Array(element);
+		var wrapper:Null<IrType> = !IrValueArrayElements.isOptionalBoundary(operation) ? null : switch element {
+			case Nullable(Obj(name)): Obj(IrOptionalScalarFlow.wrapperName(name));
+			default: throw invalid("an optional boundary serves an array of optional value objects");
+		};
+		// A type the declaration gives is in the signature as declared, or as the Wasm backends' Dynamic erasure represents it: it
+		// rewrites every signature (`IrDynamicErasure`) and keeps the declarations.
+		function represents(declared:IrType, type:IrType):Bool
+			return sameType(declared, type) || sameType(IrTypeTools.erase(declared), type);
+		// Whether the arguments are `shape` and the result is `result`, a null in either standing for the moved element.
+		function fits(shape:Array<Null<IrType>>, result:Null<IrType>):Bool {
+			if (fn.arguments.length != shape.length)
+				return false;
+			var types = [for (argument in fn.arguments) argument.type].concat([fn.result]),
+				expected = shape.concat([result]);
+			for (index in 0...types.length) {
+				var type = expected[index];
+				if (type == null) {
+					if (types[index].match(Void) || (wrapper != null && !represents(wrapper, types[index])))
+						return false;
+				} else if (!represents(type, types[index]))
+					return false;
+			}
+			return true;
+		}
+		var valid = switch operation {
+			case ProviderOperation.ValueArrayGet, ProviderOperation.ValueArrayOptionalGet,
+				ProviderOperation.ValueArrayPlaceRead: fits([array, I32], null);
+			case ProviderOperation.ValueArraySet, ProviderOperation.ValueArrayOptionalSet,
+				ProviderOperation.ValueArrayInsert, ProviderOperation.ValueArrayOptionalInsert,
+				ProviderOperation.ValueArrayPlaceWrite: fits([array, I32, null], Void);
+			case ProviderOperation.ValueArrayPush, ProviderOperation.ValueArrayOptionalPush,
+				ProviderOperation.ValueArrayUnshift,
+				ProviderOperation.ValueArrayOptionalUnshift: fits([array, null], I32);
+			case ProviderOperation.ValueArrayPop, ProviderOperation.ValueArrayOptionalPop,
+				ProviderOperation.ValueArrayShift,
+				ProviderOperation.ValueArrayOptionalShift: fits([array], null);
+			case ProviderOperation.ValueArrayIteratorNext: fits([Iterator(element)], null);
+			// A specialized value method takes the element's place (the array and the index), then the method's own arguments.
+			case ProviderOperation.ValueArrayMethod: fn.arguments.length >= 2 && represents(array, fn.arguments[0].type)
+				&& sameType(fn.arguments[1].type, I32);
+			case ProviderOperation.ValueArrayAllocate: fits([I32], array);
+			case ProviderOperation.ValueArrayRetype: fits([Array(Dyn)], array);
+			case ProviderOperation.ValueArrayBridgeRead: fits([array, I32], Dyn);
+			case ProviderOperation.ValueArrayBridgeWrite: fits([array, I32, Dyn, Bool], Void);
+			case ProviderOperation.ValueArrayBridgeAccepts: fits([Dyn], Bool);
+			default: false;
+		};
+		if (!valid)
+			throw invalid('its signature does not fit its operation "$operation" on ${IrTypeIdentity.text(array)}: ('
+				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
+				+ IrTypeIdentity.text(fn.result));
+	}
+
+	/**
+	 * Whether `operation` (without its detail) is one a value array helper declares, which `prepare` checks against its signature
+	 * (`verifyValueArrayHelper`).
+	 */
+	public static function isValueArrayOperation(operation:String):Bool
+		return switch operation {
+			case ProviderOperation.ValueArrayMethod, ProviderOperation.ValueArrayAllocate,
+				ProviderOperation.ValueArrayRetype,
+				ProviderOperation.ValueArrayBridgeRead, ProviderOperation.ValueArrayBridgeWrite,
+				ProviderOperation.ValueArrayBridgeAccepts: true;
+			default: IrValueArrayElements.isBoundary(operation);
+		};
 
 	/**
 	 * A scalar closure helper's declared closure type and role (`IrScalarClosureRole`) against its signature: what each role takes
@@ -1896,7 +1989,8 @@ class IrVerifier {
 	 * What `prepare` reads of a function besides its signature, as the flags of the verification stage's summary of it
 	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
 	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, a provider, which may be an inline
-	 * enum's escape helper, and a scalar closure helper, whose declaration `prepare` checks against its signature.
+	 * enum's escape helper, and a scalar closure helper and a value array helper, whose declarations `prepare` checks against their
+	 * signatures.
 	 */
 	public static inline final CLOSURE_CAST = 1;
 
@@ -1904,12 +1998,15 @@ class IrVerifier {
 	public static inline final LANE_CHECKED = 4;
 	public static inline final PROVIDER = 8;
 	public static inline final SCALAR_CLOSURE = 16;
+	public static inline final VALUE_ARRAY_HELPER = 32;
 
 	public static function functionFlags(fn:IrFunction):Int {
 		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
 		return flags | switch fn.kind {
 			case ClosureCast(_): CLOSURE_CAST;
 			case EnumTagAdapter(_, _), ValueArraySlot(_, _, _): LANE_CHECKED;
+			case Provider(_,
+				operation) if (isValueArrayOperation(IrProviders.base(operation))): PROVIDER | VALUE_ARRAY_HELPER;
 			case Provider(_, _): PROVIDER;
 			case ScalarClosure(_, _): SCALAR_CLOSURE;
 			default: 0;

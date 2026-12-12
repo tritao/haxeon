@@ -172,8 +172,7 @@ class IrValueArrayPlaceMethods {
 				builder.call(helpers.checker(request.path, false), [array, position], Void);
 				builder.returnValue(bridgeFor().readValue(builder, array, position, request.type, request.path));
 				builder.finish(name, request.type,
-					Provider(element,
-					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name)));
+					Provider(element, ProviderOperations.detailed(ProviderOperation.ValueArrayPlaceRead, name)));
 			});
 		for (request in writes)
 			add(request.name, null, () -> {
@@ -186,8 +185,7 @@ class IrValueArrayPlaceMethods {
 				bridgeFor().writeValue(builder, array, position, value, request.type, request.path);
 				builder.returnValue(builder.constVoid());
 				builder.finish(name, Void,
-					Provider(element,
-					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name)));
+					Provider(element, ProviderOperations.detailed(ProviderOperation.ValueArrayPlaceWrite, name)));
 			});
 		finished = true;
 	}

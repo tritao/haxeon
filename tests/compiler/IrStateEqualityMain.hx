@@ -249,7 +249,7 @@ class IrStateEqualityMain {
 			OptionalScalar("owner.method"),
 			Provider(I32, compiler.core.Provides.ProviderOperation.OptionalBox),
 			NullableScalarArguments,
-			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayElement),
+			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayGet),
 			WasmClosureRestore,
 			EnumEquality(true),
 			EnumEquality(false),

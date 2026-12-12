@@ -2,7 +2,6 @@ package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
@@ -80,7 +79,7 @@ class IrValueArrayBridge {
 				// array seen as Dynamic. Eligibility keeps every enum Dynamic can reach through an array boxed, so an
 				// array whose element holds a packet is never seen that way.
 				read.unreachable();
-				return provider(readName(), read, Dyn);
+				return provider(readName(), read, Dyn, ProviderOperation.ValueArrayBridgeRead);
 			}
 			var loaded = readValue(read, readArray, readIndex, storage, []);
 			read.returnValue(switch valueType(element) {
@@ -88,7 +87,7 @@ class IrValueArrayBridge {
 				case Enum(name): read.call(IrInlineEnumEscapes.boxName(name), [loaded], Dyn);
 				default: read.toDyn(loaded);
 			});
-			provider(readName(), read, Dyn);
+			provider(readName(), read, Dyn, ProviderOperation.ValueArrayBridgeRead);
 		});
 		add(writeName(), () -> {
 			var write = new IrBuilder(),
@@ -98,7 +97,7 @@ class IrValueArrayBridge {
 				inserting = write.argument("insert", Bool);
 			if (!dynamicForm) {
 				write.unreachable();
-				return provider(writeName(), write, Void);
+				return provider(writeName(), write, Void, ProviderOperation.ValueArrayBridgeWrite);
 			}
 			var converted = switch valueType(element) {
 				case EnumTag(name): write.call(IrEnumTagStorage.unboxName(name), [input], storage);
@@ -143,14 +142,14 @@ class IrValueArrayBridge {
 			}
 			write.call("__value_array_mark", [writeArray, position], Void);
 			write.returnValue(write.constVoid());
-			provider(writeName(), write, Void);
+			provider(writeName(), write, Void, ProviderOperation.ValueArrayBridgeWrite);
 		});
-		add(acceptsName(), () -> provider(acceptsName(), acceptsFunction(), Bool));
+		add(acceptsName(),
+			() -> provider(acceptsName(), acceptsFunction(), Bool, ProviderOperation.ValueArrayBridgeAccepts));
 	}
 
-	function provider(name:String, builder:IrBuilder, result:IrType):IrFunction
-		return builder.finish(name, result,
-			Provider(element, ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, name)));
+	function provider(name:String, builder:IrBuilder, result:IrType, operation:ProviderOperation):IrFunction
+		return builder.finish(name, result, Provider(element, operation));
 
 	/** Whether a value is exactly the array's element type, or a null the element admits. */
 	function acceptsFunction():IrBuilder {
