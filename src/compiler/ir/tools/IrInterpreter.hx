@@ -633,7 +633,7 @@ class IrInterpreter {
 				if (arguments[0] == null)
 					throw "Null access .length";
 				Std.string(arguments[0]).length;
-			case "__string_concat": Std.string(arguments[0]) + Std.string(arguments[1]);
+			case "__string_concat": [for (part in arguments) Std.string(part)].join("");
 			case "__string_concat3": Std.string(arguments[0]) + Std.string(arguments[1]) + Std.string(arguments[2]);
 			case "__string_equal": arguments[0] == null || arguments[1] == null ? arguments[0]
 				== arguments[1] : Std.string(arguments[0]) == Std.string(arguments[1]);

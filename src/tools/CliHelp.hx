@@ -342,7 +342,7 @@ class CliHelp {
 					name: "hl-stat",
 					summary: "What a HashLink module is made of: part sizes, opcodes, largest functions, one function's code",
 					details: [
-						HlStatCommand.USAGE,
+						"Usage: haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]",
 						"",
 						"  (no option)                  The bytes of each part, and the function, instruction and register counts",
 						"  --ops [N]                    The N most frequent opcodes (30)",

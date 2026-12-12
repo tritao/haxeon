@@ -956,6 +956,16 @@ class HlWriter {
 		operands.push(d);
 	}
 
+	inline function put5(a:Int, b:Int, c:Int, d:Int, e:Int):Void {
+		put4(a, b, c, d);
+		operands.push(e);
+	}
+
+	inline function put6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
+		put5(a, b, c, d, e);
+		operands.push(f);
+	}
+
 	/** `destination, target, arguments.length, ...arguments` */
 	function putCallPool(destination:Int, target:Int, body:HlBody, start:Int, count:Int):Void {
 		put3(destination, target, count);
@@ -1072,6 +1082,18 @@ class HlWriter {
 			case HlOp.BitOr:
 				put3(f0, f1, f2);
 				HlOpcode.Or;
+			case HlOp.Neg:
+				put2(f0, f1);
+				HlOpcode.Neg;
+			case HlOp.Not:
+				put2(f0, f1);
+				HlOpcode.Not;
+			case HlOp.Incr:
+				put1(f0);
+				HlOpcode.Incr;
+			case HlOp.Decr:
+				put1(f0);
+				HlOpcode.Decr;
 			case HlOp.ShiftLeft:
 				put3(f0, f1, f2);
 				HlOpcode.Shl;
@@ -1100,8 +1122,17 @@ class HlWriter {
 				put4(f0, local == null ? f1 : local.functions[f1], f2, f3);
 				HlOpcode.Call2;
 			case HlOp.CallN:
-				putCallPool(f0, local == null ? f1 : local.functions[f1], body, f2, f3);
-				HlOpcode.CallN;
+				var target = local == null ? f1 : local.functions[f1];
+				if (f3 == 3) {
+					put5(f0, target, body.pool[f2], body.pool[f2 + 1], body.pool[f2 + 2]);
+					HlOpcode.Call3;
+				} else if (f3 == 4) {
+					put6(f0, target, body.pool[f2], body.pool[f2 + 1], body.pool[f2 + 2], body.pool[f2 + 3]);
+					HlOpcode.Call4;
+				} else {
+					putCallPool(f0, target, body, f2, f3);
+					HlOpcode.CallN;
+				}
 			case HlOp.StaticClosure:
 				put2(f0, local == null ? f1 : local.functions[f1]);
 				HlOpcode.StaticClosure;
@@ -1114,9 +1145,6 @@ class HlWriter {
 			case HlOp.CallClosure:
 				putCallPool(f0, f1, body, f2, f3);
 				HlOpcode.CallClosure;
-			case HlOp.ToVirtual:
-				put2(f0, f1);
-				HlOpcode.ToVirtual;
 			case HlOp.CallMethod:
 				putCallPool(f0, f1, body, f2, f3);
 				HlOpcode.CallMethod;
@@ -1125,11 +1153,21 @@ class HlWriter {
 				put1(f0);
 				HlOpcode.New;
 			case HlOp.FieldGet:
-				put3(f0, f1, f2);
-				HlOpcode.Field;
+				if (f1 == 0) {
+					put2(f0, f2);
+					HlOpcode.GetThis;
+				} else {
+					put3(f0, f1, f2);
+					HlOpcode.Field;
+				}
 			case HlOp.FieldSet:
-				put3(f0, f1, f2);
-				HlOpcode.SetField;
+				if (f0 == 0) {
+					put2(f1, f2);
+					HlOpcode.SetThis;
+				} else {
+					put3(f0, f1, f2);
+					HlOpcode.SetField;
+				}
 			case HlOp.ArrayGet:
 				put3(f0, f1, f2);
 				HlOpcode.GetArray;

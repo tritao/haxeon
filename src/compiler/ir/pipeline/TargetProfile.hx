@@ -7,8 +7,9 @@ enum TargetKind {
 }
 
 /**
- * What the IR generator and the IR passes need to know about the target, as one immutable value that is passed to them. A build
- * holds one; there is no ambient target state.
+ * What the IR passes need to know about the target, as one immutable value that is passed to them. A build holds one; there is
+ * no ambient target state. IR generation reads none of it (ADR 0003 layer 4): what a target makes of generated IR is the target
+ * lowering's (`IrTargetLowering`), the first of the passes.
  */
 class TargetProfile {
 	public final kind:TargetKind;
@@ -22,7 +23,11 @@ class TargetProfile {
 	/** Native runtime dynamic objects for `{}` literals; otherwise they allocate `runtime.DynamicObject`. */
 	public final dynamicObjectLiterals:Bool;
 
-	/** Array accesses are checked by the generated code (the runtime natives do it elsewhere). */
+	/**
+	 * Arrays record their element type (ADR 0034), so an array of Dynamic elements may be a view of another: its reads and
+	 * writes dispatch on its storage, a cast to an array of other elements checks them, and an array of references is allocated
+	 * typed. Off, the runtime natives do it elsewhere.
+	 */
 	public final nativeArrayChecks:Bool;
 
 	/** HashLink runtime natives that concatenate several strings with one allocation and format an Int without boxing it. */
@@ -34,15 +39,8 @@ class TargetProfile {
 	 */
 	public final nativeReflectionDispatch:Bool;
 
-	/**
-	 * Storage of arrays of arrays records their element type, and keeps it true when retyped or written through a view (ADR
-	 * 0034), so a read of a nested array needs no check.
-	 */
-	public final typedNestedArrayStorage:Bool;
-
 	function new(kind:TargetKind, packedValueFields:Bool, headerlessValueClasses:Bool, dynamicObjectLiterals:Bool,
-			nativeArrayChecks:Bool,
-			nativeStringFastPaths:Bool, nativeReflectionDispatch:Bool, typedNestedArrayStorage:Bool) {
+			nativeArrayChecks:Bool, nativeStringFastPaths:Bool, nativeReflectionDispatch:Bool) {
 		this.kind = kind;
 		this.packedValueFields = packedValueFields;
 		this.headerlessValueClasses = headerlessValueClasses;
@@ -50,25 +48,22 @@ class TargetProfile {
 		this.nativeArrayChecks = nativeArrayChecks;
 		this.nativeStringFastPaths = nativeStringFastPaths;
 		this.nativeReflectionDispatch = nativeReflectionDispatch;
-		this.typedNestedArrayStorage = typedNestedArrayStorage;
 	}
 
 	public static final hashLink:TargetProfile = new TargetProfile(TargetKind.HashLink, true, true, true, true, true,
-		false, true);
-	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, true,
-		true);
+		false);
+	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, true);
 
 	/** The portable IR `Frontend.compile` builds for tests that run no backend: HashLink's layout, with the runtime-specific fast paths off. */
 	public static final portable:TargetProfile = hashLink.withNativeArrayChecks(false).withNativeStringFastPaths(false);
 
 	public function withNativeArrayChecks(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals, enabled,
-			nativeStringFastPaths,
-			nativeReflectionDispatch, typedNestedArrayStorage);
+			nativeStringFastPaths, nativeReflectionDispatch);
 
 	public function withNativeStringFastPaths(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals,
-			nativeArrayChecks, enabled, nativeReflectionDispatch, typedNestedArrayStorage);
+			nativeArrayChecks, enabled, nativeReflectionDispatch);
 
 	/** Every value of the profile as comparable text (part of what a cached result depends on). */
 	public function key():String
@@ -78,7 +73,6 @@ class TargetProfile {
 			dynamicObjectLiterals,
 			nativeArrayChecks,
 			nativeStringFastPaths,
-			nativeReflectionDispatch,
-			typedNestedArrayStorage
+			nativeReflectionDispatch
 		].map(flag -> flag ? "1" : "0").join("");
 }

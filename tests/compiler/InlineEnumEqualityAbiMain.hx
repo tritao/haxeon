@@ -251,7 +251,7 @@ class InlineEnumEqualityAbiMain {
 			program.functions.push(entry.finish("entry", Void, Ordinary));
 			program.entryPoint = "entry";
 		}
-		var backendTarget:compiler.backend.Backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
+		var backendTarget:compiler.backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
 			? Wasm32 : WasmGc,
 			bytes = target == HashLink ? new compiler.backend.hl.HlBackend().compile(program, {
 				target: backendTarget,

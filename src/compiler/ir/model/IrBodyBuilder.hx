@@ -644,9 +644,10 @@ class IrBodyBuilder {
 		row(opcode, value(output), aux, where);
 	}
 
-	public function binary(opcode:IrOpcode, output:IrValue, left:IrValue, right:IrValue, where:IrPosition):Void {
+	public function binary(opcode:IrOpcode, output:IrValue, left:IrValue, right:IrValue, where:IrPosition,
+			aux = 0):Void {
 		operands2(left, right);
-		row(opcode, value(output), 0, where);
+		row(opcode, value(output), aux, where);
 	}
 
 	/** A row of `opcode` reading `inputs`, defining `output`, with auxiliary field `aux`. */

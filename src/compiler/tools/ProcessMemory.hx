@@ -16,12 +16,12 @@ import portable.CollectorMode;
  * fraction of what that collection found alive: a small edit then runs without a collection, and the peak stays a bounded
  * multiple of the session. A heap-sized trigger would instead grow with the garbage the heap keeps pages for.
  *
- * A language server answers while the user types, so it takes the `Interactive` preset: concurrent marking, the full
- * collections pausing only twice and briefly while worker threads mark, for a write barrier while they do; with the
- * compile server's trigger floor, as it keeps a session as large. The throughput profile, and so a one-shot compile, keeps
- * marking with the world stopped, which costs it fewer instructions; the compile server does too for now
- * (docs/design/COLLECTOR_PLAN.md). `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` set either way wins in every
- * profile.
+ * A compile server and a language server mark concurrently: a full collection pauses only twice and briefly while worker
+ * threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A language server,
+ * which answers while the user types, takes the `Interactive` preset with the compile server's trigger floor, as it keeps a
+ * session as large. The throughput profile, and so a one-shot compile, keeps marking with the world stopped, which costs it
+ * fewer instructions (docs/design/COLLECTOR_PLAN.md). `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` set either way
+ * wins in every profile.
  *
  * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
  * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
@@ -76,6 +76,7 @@ class ProcessMemory {
 				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
 				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
 				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
+				applyConcurrentMarkDefault(true);
 		}
 		applyEnvironmentOverrides();
 	}
@@ -100,13 +101,22 @@ class ProcessMemory {
 				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
 				if (Sys.getEnv("HL_GC_EVAC") == null)
 					Collector.setEvacuation(false);
-				if (Sys.getEnv("HL_GC_CONCURRENT_MARK") == null)
-					Collector.setConcurrentMark(true);
+				applyConcurrentMarkDefault(true);
 			case LowMemory:
 				Collector.setMinimumTriggerBytes(32.0 * MEGABYTE);
 				Collector.setLiveTriggerRatio(0.50);
 				applyEvacuationDefaults(true, 0.30, 0.15);
 		}
+	}
+
+	/**
+	 * Turns concurrent marking on or off unless the environment pins it: `HAXEON_GC_CONCURRENT_MARK`, which
+	 * `applyEnvironmentOverrides` applies, or `HL_GC_CONCURRENT_MARK`, which the VM read at startup. Turning it on collects
+	 * once with the world stopped, so a pinned off never turns it on first.
+	 */
+	static function applyConcurrentMarkDefault(enabled:Bool):Void {
+		if (parseBoolEnv("HAXEON_GC_CONCURRENT_MARK") == null && Sys.getEnv("HL_GC_CONCURRENT_MARK") == null)
+			Collector.setConcurrentMark(enabled);
 	}
 
 	/** Applies evacuation defaults unless the caller explicitly pinned the low-level `HL_GC_EVAC*` VM variables. */

@@ -16,7 +16,8 @@ root,work,build=map(Path,sys.argv[1:])
 source=(root/'vendor/hashlink/src/gc.c').read_bytes()
 needle=b'static void gc_dispatch_mark('
 assert source.count(needle)==1
-source=source.replace(needle,b'HL_API bool hl_gc_mark_claim_test(unsigned char *addr,unsigned char mask) { return atomic_bit_set(addr,mask); }\n\n'+needle)
+source=source.replace(needle,b'HL_API bool hl_gc_mark_serial_test(void) { return GC_SERIAL_MARK; }\n'
+ b'HL_API bool hl_gc_mark_claim_test(unsigned char *addr,unsigned char mask) { return atomic_bit_set(addr,mask); }\n\n'+needle)
 (work/'gc.c').write_bytes(source)
 commands=subprocess.check_output(['ninja','-C',str(build),'-t','commands','hl'],text=True).splitlines()
 args=shlex.split(next(x for x in commands if ' -c ' in x and x.endswith('/src/gc.c')))
@@ -41,3 +42,14 @@ for threads in 1 4; do
   HL_GC_THREADS=$threads HL_GC_MARK_SERIAL=$mode LD_LIBRARY_PATH="$work${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$work/hl" "$work/probe.hl"
  done
 done
+# Pin to an allowed CPU, including in restricted containers. Explicit overrides still take priority.
+if command -v taskset >/dev/null; then
+ cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+ (
+  unset HL_GC_THREADS HL_GC_MARK_SERIAL
+  export LD_LIBRARY_PATH="$work${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  HL_TEST_SERIAL=1 taskset -c "$cpu" "$work/hl" "$work/probe.hl"
+  HL_TEST_SERIAL=0 HL_GC_MARK_SERIAL=0 taskset -c "$cpu" "$work/hl" "$work/probe.hl"
+  HL_TEST_SERIAL=0 HL_GC_THREADS=4 HL_GC_MARK_SERIAL=1 taskset -c "$cpu" "$work/hl" "$work/probe.hl"
+ )
+fi

@@ -29,7 +29,7 @@ typedef WasmPatchArtifact = {
 /** Identities of the emitted module whose live values a replacement must preserve. */
 typedef WasmPatchState = {
 	final abi:compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
-	final target:compiler.backend.Backend.BackendTarget;
+	final target:compiler.backend.BackendTarget;
 	final runtimeTypeIds:WasmTypeIdPlan;
 }
 

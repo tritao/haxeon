@@ -670,7 +670,7 @@ class ApiModelBuilder {
 				{
 					kind: "function",
 					arguments: [for (argument in arguments) inner(argument)],
-					optional: [for (index in 0...arguments.length) compiler.types.FunctionTypes.isOptional(flags,
+					optional: [for (index in 0...arguments.length) compiler.syntax.ArgumentFlags.isOptional(flags,
 						index)],
 					result: inner(result)
 				};

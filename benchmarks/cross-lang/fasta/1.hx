@@ -4,6 +4,8 @@
 	contributed by Ian Martins
 	modified by hanabi1224
  */
+import haxe.io.Bytes;
+
 class App {
 	static function main() {
 		var nn = Std.parseInt(Sys.args()[0]);
@@ -13,6 +15,11 @@ class App {
 }
 
 class Fasta {
+	private static inline var WIDTH = 60;
+	private final output = Sys.stdout();
+	private final buffer = Bytes.alloc((WIDTH + 1) * 1024);
+	private var used = 0;
+
 	private var rnd:Int;
 
 	private var aluChar:String;
@@ -42,49 +49,61 @@ class Fasta {
 	}
 
 	public function run(nn:Int):Void {
-		Sys.println('>ONE Homo sapiens alu');
+		output.writeString('>ONE Homo sapiens alu\n');
 		repeatFasta(aluChar, nn * 2);
 
-		Sys.println('>TWO IUB ambiguity codes');
+		output.writeString('>TWO IUB ambiguity codes\n');
 		randomFasta(iubChar, iubProb, nn * 3);
 
-		Sys.println('>THREE Homo sapiens frequency');
+		output.writeString('>THREE Homo sapiens frequency\n');
 		randomFasta(homosapiensChar, homosapiensProb, nn * 5);
+		output.flush();
 	}
 
-	public function repeatFasta(src:String, nn:Int) {
-		var width = 60;
-		var rr = src.length;
-		var ss = src + src + src.substr(0, nn % rr);
-		var ii = 0;
-		for (jj in 0...Std.int(nn / width)) {
-			ii = (jj * width) % rr;
-			Sys.println(ss.substr(ii, width));
+	private function writeBuffer():Void {
+		if (used > 0) {
+			output.writeFullBytes(buffer, 0, used);
+			used = 0;
 		}
+	}
 
-		if ((nn % width) != 0)
-			Sys.println(ss.substr(-(nn % width)));
+	private function endLine(count:Int):Void {
+		used += count;
+		buffer.set(used++, 10);
+		if (used == buffer.length)
+			writeBuffer();
+	}
+
+	public function repeatFasta(src:String, nn:Int):Void {
+		// The repeat is longer than a line. A second copy covers lines that wrap.
+		var sequence = Bytes.ofString(src + src);
+		var offset = 0;
+		while (nn > 0) {
+			var count = nn < WIDTH ? nn : WIDTH;
+			buffer.blit(used, sequence, offset, count);
+			endLine(count);
+			offset = (offset + count) % src.length;
+			nn -= count;
+		}
+		writeBuffer();
 	}
 
 	public function randomFasta(tableChar:String, tableProb:Array<Float>, nn:Int):Void {
-		var width = 60;
 		var probList = makeCumulative(tableProb);
 		var codes = [for (i in 0...tableChar.length) tableChar.charCodeAt(i)];
-		var line = haxe.io.Bytes.alloc(width);
-		var length = 0;
-		for (ii in 0...nn) {
-			var pick = bisect(probList, genRandom());
-			if (pick >= 0) {
-				line.set(length, codes[pick]);
-				length++;
+		while (nn > 0) {
+			var count = nn < WIDTH ? nn : WIDTH;
+			for (i in 0...count) {
+				var item = genRandom();
+				var pick = 0;
+				while (pick < probList.length - 1 && item >= probList[pick])
+					pick++;
+				buffer.set(used + i, codes[pick]);
 			}
-			if ((ii + 1) % width == 0) {
-				Sys.println(line.getString(0, length));
-				length = 0;
-			}
+			endLine(count);
+			nn -= count;
 		}
-		if (nn % width != 0)
-			Sys.println(line.getString(0, length));
+		writeBuffer();
 	}
 
 	private function genRandom():Float {
@@ -100,13 +119,5 @@ class Fasta {
 			probList.push(prob);
 		}
 		return probList;
-	}
-
-	// replace this with binary search
-	private function bisect(list:Array<Float>, item:Float):Int {
-		for (ret in 0...list.length)
-			if (item < list[ret])
-				return ret;
-		return -1;
 	}
 }

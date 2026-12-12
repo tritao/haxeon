@@ -5,7 +5,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.semantic.SemanticSignature;
-import compiler.types.FunctionTypes;
+import compiler.syntax.ArgumentFlags;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 
@@ -60,7 +60,7 @@ class MissingMember extends CompileError {
 			case TFunction(arguments, result, flags):
 				var spelled = [
 					for (index in 0...arguments.length)
-						(FunctionTypes.isOptional(flags, index) ? "?" : "") + functionPart(arguments[index])
+						(ArgumentFlags.isOptional(flags, index) ? "?" : "") + functionPart(arguments[index])
 				];
 				(arguments.length == 1 ? spelled[0] : '(${spelled.join(", ")})') + " -> " + functionPart(result);
 			case followed: SemanticSignature.display(followed);

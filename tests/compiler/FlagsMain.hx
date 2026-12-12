@@ -2,7 +2,7 @@ using StringTools;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;

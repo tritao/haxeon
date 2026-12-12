@@ -1,7 +1,7 @@
 package compiler.compilation;
 
 import compiler.abi.RuntimeAbi;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.c.HlcBuildManifest;
 import compiler.backend.c.HlcModule;
 import compiler.backend.c.HlcModule.HlcFile;
@@ -43,7 +43,7 @@ class HlcBackendSession implements BackendSession {
 		var allocationAtStart = AllocationMeter.sample();
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
-		var manifestStore = context.options.keepSession ? context.state.storedHlcManifest : null;
+		var session = context.session, manifestStore = session == null ? null : session.storedHlcManifest;
 		var manifestDigest = manifestStore != null ? HlcBuildManifest.computeDigest(ir,
 			context.options.inlineAllocation, context.sourcesKey(), context.state.lifetimeGroups) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
@@ -95,7 +95,7 @@ class HlcBackendSession implements BackendSession {
 			throw new compiler.core.InternalError("The HashLink assembly kept no program for the C backend");
 		var hlcModule = new HlcModule(assembly.module, assembler.symbols, program, assembly.functionIndices,
 			context.options.inlineAllocation);
-		var files = hlcModule.emit(context.options.keepSession ? context.state.storedHlcUnits : null,
+		var files = hlcModule.emit(session == null ? null : session.storedHlcUnits,
 			context.options.checkReuse);
 		if (manifestHit != null && context.options.checkReuse) {
 			var diff = filesDifference(manifestHit.files(), files);

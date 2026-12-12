@@ -52,7 +52,7 @@ class CompilerMemoryLog {
 			if (compiler == null)
 				return "no-compiler";
 			var cached = compiler.cachedCompileResult,
-				pipeline = compiler.state.pipelineSnapshot;
+				pipeline = compiler.sessionScope.pipelineSnapshot;
 			var backend = pipeline == null ? null : pipeline.backend;
 			var result = cached == null ? null : BackendArtifacts.hashLink(cached.artifact).sections,
 				snapshot = backend == null ? null : BackendArtifacts.hashLink(backend.artifact).sections;

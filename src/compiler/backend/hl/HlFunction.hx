@@ -206,6 +206,10 @@ enum HlInstruction {
 	BitAnd(destination:Int, left:Int, right:Int);
 	BitXor(destination:Int, left:Int, right:Int);
 	BitOr(destination:Int, left:Int, right:Int);
+	Neg(destination:Int, source:Int);
+	Not(destination:Int, source:Int);
+	Incr(register:Int);
+	Decr(register:Int);
 	ShiftLeft(destination:Int, left:Int, right:Int);
 	ShiftRight(destination:Int, left:Int, right:Int);
 	UnsignedShiftRight(destination:Int, left:Int, right:Int);
@@ -226,7 +230,6 @@ enum HlInstruction {
 	InstanceClosure(destination:Int, functionIndex:Int, receiver:Int);
 	CallClosure(destination:Int, closure:Int, arguments:Array<Int>);
 	NullCheck(register:Int);
-	ToVirtual(destination:Int, source:Int);
 	CallMethod(destination:Int, method:Int, arguments:Array<Int>);
 	New(destination:Int, type:Int, extra:Int);
 	FieldGet(destination:Int, object:Int, field:Int);

@@ -217,6 +217,7 @@ class WarmRebuildReuseMain {
 		specializationOfAnEditedStructure(failures);
 		helpersOfAnEditedDeclaration(failures);
 		functionMadeGeneric(failures);
+		creatorOfAGenericEnum(failures);
 		genericClassCallingItsOwnMethods(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
@@ -669,6 +670,37 @@ class WarmRebuildReuseMain {
 	}
 
 	/**
+	 * A generic enum's value put in `Dynamic` asks for the enum's creator, which makes the enum's specialization at `Dynamic` and is
+	 * named after it. Nothing else names that specialization: a warm build that keeps the creator, after an edit of another module,
+	 * must keep the specialization with it, as a fresh build makes both.
+	 */
+	static function creatorOfAGenericEnum(failures:Array<String>):Void {
+		for (check in [false, true])
+			try {
+				var files = [
+					"Opt.hx" => "enum Opt<T> { Some(value:T); Empty; }",
+					"Hold.hx" => "import Opt; class Hold { public static function boxed():Dynamic return Some(1); }",
+					"Other.hx" => "class Other { public static function n():Int return 40; }",
+					"Main.hx"
+						=> "class Main { static function main():Int return Hold.boxed() != null ? Other.n() + 2 : 1; }"
+				];
+				var compiler = newCompiler(files);
+				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.compile("Main");
+				var warm = rebuild(compiler, files,
+					files -> files.set("Other.hx", "class Other { public static function n():Int return 39 + 1; }")),
+					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				if (warmBytes.compare(freshBytes) != 0)
+					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+			} catch (error:Dynamic) {
+				failures.push('after an edit of a module beside a generic enum boxed to Dynamic${check ? ", checked" : ""}: '
+					+ Std.string(error));
+			}
+	}
+
+	/**
 	 * A function made generic is typed per call, as specializations named after their type arguments, and no longer as a function of
 	 * its own name: the warm build must drop the function the last build typed under that name, as a fresh build never makes it.
 	 */
@@ -716,7 +748,7 @@ class WarmRebuildReuseMain {
 	 * and the build adds those of the units it kept (`FrontendCompilation.publishKeptStructures`).
 	 */
 	static function anonymousTypes(compiler:Compiler):String {
-		var snapshot = compiler.state.pipelineSnapshot;
+		var snapshot = compiler.sessionScope.pipelineSnapshot;
 		if (snapshot == null)
 			throw "no lowered program";
 		var names = [

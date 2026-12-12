@@ -1,8 +1,8 @@
 import compiler.core.Source.SourceSpan;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.SemanticTypeMap;
+import compiler.syntax.ArgumentFlags;
 import compiler.types.DeclarationIndex.DeclarationId;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.MonomorphCell;
 import compiler.types.Type.NominalKind;
@@ -28,9 +28,9 @@ class SemanticTypeMapMain {
 			TNullable(TInt), TArray(TInt), TIterator(TInt), TArray(TArray(TInt)), TMap(TString, TInt),
 			TMap(TInt, TString),
 			TKeyPath(TString, TInt, false), TKeyPath(TString, TInt, true),
-			TFunction([TInt, TString], TVoid, []), TFunction([TInt, TString], TVoid, [0, FunctionTypes.OPTIONAL]),
-			TFunction([TInt, TString], TVoid, [FunctionTypes.ESCAPING, 0]),
-			TFunction([TInt, TString], TVoid, [0, FunctionTypes.OPTIONAL, 0]), TFunction([TInt], TVoid, []),
+			TFunction([TInt, TString], TVoid, []), TFunction([TInt, TString], TVoid, [0, ArgumentFlags.OPTIONAL]),
+			TFunction([TInt, TString], TVoid, [ArgumentFlags.ESCAPING, 0]),
+			TFunction([TInt, TString], TVoid, [0, ArgumentFlags.OPTIONAL, 0]), TFunction([TInt], TVoid, []),
 			TFunction([TInt, TString], TInt, []), TAnonymous("$anon:{x:Int}", []), TAnonymous("$anon:{y:Int}", []),
 			TMonomorph(filled), TMonomorph(new MonomorphCell("the type of local \"y\"", span, false)),
 			];

@@ -16,6 +16,7 @@ import haxe.io.Path;
  *   haxeon-aot ffi-audit ...  the cross-target C ABI auditor (`FfiAuditMain`), as `haxeon ffi audit`
  *   haxeon-aot ffi-check ...  the HXI direct-call report (`FfiCheckMain`), as `haxeon ffi check`
  *   haxeon-aot ffi-project ... the Haxe generated for HXI interfaces (`FfiProjectMain`), as `haxeon ffi project`
+ *   haxeon-aot hl-stat ...    what a HashLink module is made of (`tools.HlStatCommand`), as `haxeon hl-stat`
  *   haxeon-aot ARGUMENTS      one compile (`compiler.tools.HaxeonCompiler`), as `hl compiler.hl ARGUMENTS`
  *
  * The compiler's own arguments are options (`--entry=...`) and source paths, never these words. Under the JIT each role is a
@@ -46,6 +47,8 @@ class CompilerExecutable {
 				Sys.exit(FfiCheckMain.run(arguments.slice(1)));
 			case "ffi-project":
 				Sys.exit(FfiProjectMain.run(arguments.slice(1)));
+			case "hl-stat":
+				Sys.exit(tools.HlStatCommand.run(arguments.slice(1)));
 			case _:
 				Sys.exit(compiler.tools.HaxeonCompiler.run(arguments));
 		}

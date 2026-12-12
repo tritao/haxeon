@@ -1,5 +1,7 @@
 package compiler.ir.pipeline;
 
+import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -17,6 +19,9 @@ import compiler.types.TypedAst.TypedStatement;
  * migration (`__liveinit`), and anonymous structure printing (`__string`).
  */
 class IrProgramInitializers {
+	/** Where the generated `__string` methods are: one file for all, as the table of files keeps every file a span names. */
+	static final generatedSpan = new SourceSpan(new SourceFile("<generated>", ""), 0, 0);
+
 	/**
 	 * The boot functions: `__init` runs every class's `__init__`, then the static field initializers, in bounded parts, in the
 	 * order Haxe runs them (`StaticInitializationOrder`). `classOrder` names the classes in module order; without it the typed
@@ -101,7 +106,7 @@ class IrProgramInitializers {
 		var functions:Array<IrFunction> = [],
 			statements:Array<TypedStatement> = [],
 			fields:Array<compiler.types.TypedAst.TypedField> = [],
-			spans:Array<compiler.core.Source.SourceSpan> = [];
+			spans:Array<SourceSpan> = [];
 		// Static method closures must exist when class initialization begins, including calls from __init__.
 		for (classDecl in classes)
 			for (field in classDecl.fields)
@@ -221,7 +226,7 @@ class IrProgramInitializers {
 	 */
 	public static function anonymousString(generator:IrGenerator,
 			anonymous:compiler.types.TypedAst.TypedAnonymous):IrFunction {
-		var span = new compiler.core.Source.SourceSpan(new compiler.core.Source.SourceFile("<generated>", ""), 0, 0),
+		var span = generatedSpan,
 			self = new TypedExpression(TLocal(TypedLocal.RECEIVER), TAnonymous(anonymous.name, anonymous.fields),
 				span);
 		function text(value:String):TypedExpression
@@ -254,7 +259,7 @@ class IrProgramInitializers {
 	}
 
 	static function initializerFunction(generator:IrGenerator, name:String, statements:Array<TypedStatement>,
-			span:compiler.core.Source.SourceSpan):IrFunction
+			span:SourceSpan):IrFunction
 		return generator.generateFunction({
 			name: name,
 			role: UserFunction,

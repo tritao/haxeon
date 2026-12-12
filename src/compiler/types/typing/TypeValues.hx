@@ -35,20 +35,6 @@ class TypeValues {
 	public static function enumReference(name:String, span:SourceSpan):TypedExpression
 		return new TypedExpression(TClassRef(name), CompilerTypes.enumValue(DeclarationId.of(name)), span);
 
-	/**
-	 * The enum `name` written where a value goes, not as a receiver of its statics: an `Enum<Name>` that `Type.createEnumIndex`
-	 * and `Type.allEnums` can make values of, so its creator is asked for here (`EnumEqualityGenerator.requestCreator`).
-	 */
-	public static function enumValue(session:TypingSession, name:String, span:SourceSpan):TypedExpression {
-		requestEnumCreator(session, name, span);
-		return enumReference(name, span);
-	}
-
-	/** Asks for the creator of the enum `name`, which is written where a value goes (`enumValue`). */
-	public static inline function requestEnumCreator(session:TypingSession, name:String, span:SourceSpan):Void
-		compiler.types.typing.enums.EnumEqualityGenerator.requestCreator(session, name, session.currentContext.name,
-			span);
-
 	/** `name`'s runtime descriptor, named where a value goes, typed `type`. */
 	public static function reference(name:String, type:CompilerType, span:SourceSpan):TypedExpression
 		return new TypedExpression(TClassRef(name), type, span);

@@ -39,7 +39,7 @@ class StructureStorageWarmEditMain {
 			];
 		var pairMains = mains("Statics.origin.x + Statics.count");
 		edits("Pair", ["Reader.hx" => readerSource, "Main.hx" => pairMains[0]], "Main.hx", [pairMains[1], pairMains[0]],
-			(compiler, warm, index, check, before) -> {
+			(session, warm, index, check, before) -> {
 				var state = index == 0 ? "open" : "closed";
 				if (warm.regenerated.indexOf("Reader.sum") < 0)
 					throw 'Reader.sum reads Pair\'s openness but was not lowered again after Pair became $state: ${warm.regenerated}';
@@ -47,11 +47,11 @@ class StructureStorageWarmEditMain {
 					if (warm.retyped.indexOf(name) >= 0 || warm.regenerated.indexOf(name) >= 0)
 						throw '$name never reads Pair\'s openness but was made again after Pair became $state '
 							+ '(retyped ${warm.retyped}, regenerated ${warm.regenerated}, check: $check)';
-				var statics = staticsClass(compiler);
-				if (!madeSince(compiler, "__init$probe:" + statics + ".origin", before))
+				var statics = staticsClass(session);
+				if (!madeSince(session, "__init$probe:" + statics + ".origin", before))
 					throw 'the boot probe of Statics.origin reads Pair\'s openness but was not made again after Pair became $state '
 						+ '(check: $check)';
-				if (madeSince(compiler, "__init$probe:" + statics + ".count", before))
+				if (madeSince(session, "__init$probe:" + statics + ".count", before))
 					throw 'the boot probe of Statics.count never reads Pair\'s openness but was made again after Pair became $state '
 						+ '(check: $check)';
 			});
@@ -61,8 +61,8 @@ class StructureStorageWarmEditMain {
 		var otherMains = mains("Statics.other.a + Statics.count");
 		edits("Pair beside statics that do not read it", ["Reader.hx" => otherSource, "Main.hx" => otherMains[0]],
 			"Main.hx",
-			[otherMains[1], otherMains[0]], (compiler, warm, index, check, before) -> {
-				var boot = compiler.state.stageMemos.staticInitialization.boot, slot = boot.slotOf(0);
+			[otherMains[1], otherMains[0]], (session, warm, index, check, before) -> {
+				var boot = session.sessionScope.stageMemos.staticInitialization.boot, slot = boot.slotOf(0);
 				if (slot < 0)
 					throw 'the session keeps no boot functions as a whole after edit $index (check: $check)';
 				if (boot.computedIn(slot) > before)
@@ -88,33 +88,33 @@ class StructureStorageWarmEditMain {
 	 * in one checking its reuse.
 	 */
 	static function edits(what:String, files:Map<String, String>, path:String, texts:Array<String>,
-			?after:(compiler:Compiler, warm:compiler.Compiler.CompileResult, index:Int, check:Bool,
+			?after:(session:Compiler, warm:CompileResult, index:Int, check:Bool,
 		before:Int) -> Void):Void {
 		var initial = files.get(path);
 		for (check in [false, true]) {
 			files.set(path, initial);
-			var compiler = newCompiler(files, check);
-			compiler.compile("Main");
+			var session = newCompiler(files, check);
+			session.compile("Main");
 			for (index in 0...texts.length) {
 				files.set(path, texts[index]);
-				compiler.update(path, texts[index]);
-				var before = compiler.state.queries.revision;
-				var warm = compiler.compile("Main"), fresh = newCompiler(files, false).compile("Main");
+				session.update(path, texts[index]);
+				var before = session.state.queries.revision;
+				var warm = session.compile("Main"), fresh = newCompiler(files, false).compile("Main");
 				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one after edit $index of $what '
 						+ '(${warmBytes.length} and ${freshBytes.length} bytes, check: $check)';
 				if (after != null)
-					after(compiler, warm, index, check, before);
+					after(session, warm, index, check, before);
 			}
 		}
 		files.set(path, initial);
 	}
 
 	/** The name of the typed class `Statics`. */
-	static function staticsClass(compiler:Compiler):String {
-		var typed = compiler.state.lastTypedProgram;
+	static function staticsClass(session:Compiler):String {
+		var typed = session.state.lastTypedProgram;
 		if (typed != null)
 			for (classDecl in typed.classes)
 				if (classDecl.name == "Statics" || StringTools.endsWith(classDecl.name, ".Statics"))
@@ -123,20 +123,20 @@ class StructureStorageWarmEditMain {
 	}
 
 	/** Whether the boot function `name` was made (not taken from its memo) after revision `before`. */
-	static function madeSince(compiler:Compiler, name:String, before:Int):Bool {
-		var generation = compiler.state.irGeneration, slot = generation.slotOf(IrSymbol.of(name).id);
+	static function madeSince(session:Compiler, name:String, before:Int):Bool {
+		var generation = session.state.irGeneration, slot = generation.slotOf(IrSymbol.of(name).id);
 		if (slot < 0)
 			throw 'the session holds no boot function $name';
 		return generation.computedIn(slot) > before;
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
-		var compiler = new Compiler("stdlib");
-		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check});
-		compiler.addSourceRoot("stdlib");
+		var session = new Compiler("stdlib");
+		session.livePatching = false;
+		session.options = new CompileOptions({checkReuse: check});
+		session.addSourceRoot("stdlib");
 		for (path => text in files)
-			compiler.update(path, text);
-		return compiler;
+			session.update(path, text);
+		return session;
 	}
 }

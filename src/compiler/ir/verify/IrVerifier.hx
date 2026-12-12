@@ -60,6 +60,28 @@ class IrVerifier {
 		}
 	}
 
+	/**
+	 * Generated IR is the same for every target (ADR 0003 layer 4): it calls nothing the target lowering makes in a target's
+	 * place (`IrTargetLowering.isTargetName`: typed array allocation, the runtime's concatenations of several strings and
+	 * its unboxed number texts, `$hl:` and `$wasm` helpers), and an `ArraySet`'s auxiliary field says only whether it stores
+	 * into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`).
+	 */
+	public static function verifyTargetFree(fn:IrFunction):Void {
+		var body = fn.encodedBody();
+		for (row in body.rows())
+			switch body.opcode(row) {
+				case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.StaticClosure:
+					var name = body.symbol(row).name;
+					if (compiler.ir.passes.target.IrTargetLowering.isTargetName(name))
+						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only a target makes');
+				case IrOpcode.ArraySet if (body.aux(row) != 0
+					&& (body.aux(row) != IrBody.OWN_STORAGE
+					|| !IrTypeTools.mayViewOtherStorage(body.valueType(body.operand(row, 0))))):
+					throw new InternalError('IR verification failed for ${fn.name}: an array store has auxiliary field ${body.aux(row)}');
+				default:
+			}
+	}
+
 	/** Physical values must not retain an inline enum's nominal boxed carrier. */
 	public static function verifyInlineEnumsLowered(program:IrProgram):Void {
 		var checks = inlineEnumChecks(program);

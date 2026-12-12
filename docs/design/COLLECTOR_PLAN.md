@@ -1206,13 +1206,35 @@ What is left of a long stop: compiled loops that neither allocate nor call the r
 passed (runs `48872924501` and `48892991689`), as Linux x86-64 runs the `test-gc-*` scripts under
 `HL_GC_CONCURRENT_VERIFY=2` (compile server longest pause 3.7-6.9 ms, live UI 4.7-5.9 ms). So the `Interactive`
 preset turns concurrent marking on: `std.memory.Collector.setMode(Interactive)` (and `portable.Collector`'s), which a
-desktop UI host applies by default, and the compiler's `interactive` profile, a language server's. The other presets
+desktop UI host applies by default, and the compiler's `interactive` profile, a language server's; so does the
+compiler's `server` profile, a compile server's (`haxeon-aot serve` and the VM's worker alike). The other presets
 turn it off. `HAXEON_GC_CONCURRENT_MARK` (`1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`), else
 `HL_GC_CONCURRENT_MARK` (on only when `1`, as the runtime reads it at startup), pins it either way in every preset, so a
-program or a benchmark can always run with the world stopped. The throughput profile, and so a one-shot compile, keeps
-marking with the world stopped (it would pay +3.8% main-thread instructions). The compile server's profile is
-not a preset and keeps it off for now, though its pauses would drop from 112-136 ms to under 7 ms at an unchanged
-instruction count: turning it on there is the next step, with the perf guard's server metrics re-recorded.
+program or a benchmark can always run with the world stopped; a pinned off is never turned on first, which would cost a
+collection with the world stopped. The throughput profile, and so a one-shot compile, keeps marking with the world
+stopped (it would pay +3.8% main-thread instructions).
+
+**Compile server on by default.** `ProcessMemory.compileServer()` turns concurrent marking on after its trigger and
+evacuation settings (evacuation is inert without line pages, which keep concurrent marking off anyway). Measured with
+`scripts/perf-guard.py --only=incremental`, the same checkout with the new default against
+`HAXEON_GC_CONCURRENT_MARK=0`, one run each on the shared 16-core machine:
+
+| Compile server | Stop-the-world | Concurrent marking |
+| --- | --- | --- |
+| Edit-cost server (VM): longest / total pause | 186 / 2,713 ms | 11 / 78 ms |
+| Edit-wall server (AOT): longest / total pause | 1,482 / 13,165 ms | 10 / 46 ms |
+| Generated 300 / 1,200 modules: longest pause | 58 / 643 ms | 1.1 / 3.0 ms |
+| Signature edit's collection (VM / AOT) | 225 / 256 ms | 2.6 / 4.5 ms |
+| no-op / body edit / signature edit (main-thread instructions) | 42.41M / 770.9M / 25.12G | 42.88M / 786.5M / 25.40G |
+| Peak resident set, edit-cost / AOT server | 1,334-1,758 / 1,299-1,708 MB | 1,466-1,824 / 1,516-1,848 MB |
+| Allocated bytes, stage rewrites, retyped functions, census live bytes | | identical (live +0.01%) |
+
+The instructions are +1.1% (no-op), +1.1-2.0% (body edit, with a `--quick` run) and +1.1% (signature edit), not yet
+attributed; marking on from startup with the snapshot barrier (`HL_GC_CONCURRENT_MARK=1`) costs the body edit the same
+(+2.1%), so it is not the barrier turned on at run time. The peak resident set is 66-217 MB higher build for build
+(no-op +132 MB, signature edit +66 MB on the VM; +140-217 MB on AOT) while the census's live bytes do not move, so it is
+likely memory a mark holds rather than data: floating garbage and blocks freed only after a mark. The session the perf
+guard takes a census in after each build keeps long pauses (726 ms), as a census collects with the world stopped.
 
 The census's stack wipe (`cs_wipe_stack`, before `hl_gc_census`'s collection) wrote its buffer with a `memset` that GCC
 and Clang removed at `-O2` as a dead store, and the call with it, so the census's mark could find stale pointers below

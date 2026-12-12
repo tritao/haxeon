@@ -3,11 +3,11 @@ package compiler.types.typing;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.semantic.SemanticSignature;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.Parser;
 import compiler.types.DeclarationIndex.DeclarationId;
-import compiler.types.FunctionTypes;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
@@ -137,7 +137,7 @@ class LocalGenericFunction {
 		var inferred = AstFunctions.isInferred(signature.result);
 		var result = inferred ? variable(session, 'the result of "${signature.name}"', signature.span)
 			: session.declarations.resolve(signature.result, signature.span, own);
-		var flags = FunctionTypes.ofArguments(signature.arguments);
+		var flags = ArgumentFlags.ofArguments(signature.arguments);
 		semantic = TFunction(arguments, result, flags);
 		physicalResult = inferred ? variable(session, 'the closure result of "${signature.name}"', signature.span)
 			: erase(result);

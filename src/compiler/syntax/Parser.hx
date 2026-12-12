@@ -2413,7 +2413,7 @@ class Parser {
 	/** The function type a local function or a lambda with a declared result exposes: its parameters' types and flags. */
 	static function localFunctionType(arguments:Array<AstArgument>, result:AstType):AstType
 		return FunctionType([for (argument in arguments) localParameterType(argument)], result,
-			compiler.types.FunctionTypes.ofArguments(arguments));
+			ArgumentFlags.ofArguments(arguments));
 
 	/** The parameter type a local function exposes: nullable by Haxe's rule (`AstPredicates.isNullableArgument`), as for declared functions. */
 	public static function localParameterType(argument:AstArgument):AstType {
@@ -4318,11 +4318,11 @@ class Parser {
 						hasDecorators = true;
 					var argument = restType(rest, parseType());
 					arguments.push(optional ? NullableType(argument) : argument);
-					flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
+					flags.push((optional ? ArgumentFlags.OPTIONAL : ArgumentFlags.NONE)
 						| (escaping
 						|| escapingByDefault
-						? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE)
-						| (scoped ? compiler.types.FunctionTypes.SCOPED : compiler.types.FunctionTypes.NONE));
+						? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
+						| (scoped ? ArgumentFlags.SCOPED : ArgumentFlags.NONE));
 				} while (match(TokenKind.Comma));
 			}
 			consume(TokenKind.RightParen);
@@ -4331,7 +4331,7 @@ class Parser {
 					return {type: arguments[0], parenthesized: true};
 				consume(TokenKind.Arrow);
 			}
-			var result = parseTypeUnit(), canonicalFlags = compiler.types.FunctionTypes.canonical(flags);
+			var result = parseTypeUnit(), canonicalFlags = ArgumentFlags.canonical(flags);
 			return {
 				type: result.parenthesized ? FunctionType(arguments, result.type,
 					canonicalFlags) : chainedFunctionType(arguments, result.type, canonicalFlags),
@@ -4344,7 +4344,7 @@ class Parser {
 			consume(TokenKind.Arrow);
 			var result = parseTypeUnit(),
 				arg = NullableType(atomic),
-				flags = [compiler.types.FunctionTypes.OPTIONAL];
+				flags = [ArgumentFlags.OPTIONAL];
 			return {
 				type: result.parenthesized ? FunctionType([arg], result.type,
 					flags) : chainedFunctionType([arg], result.type, flags),
@@ -4380,23 +4380,23 @@ class Parser {
 				consume(TokenKind.Colon);
 				var argument = parseType();
 				arguments.push(optional ? NullableType(argument) : argument);
-				flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
+				flags.push((optional ? ArgumentFlags.OPTIONAL : ArgumentFlags.NONE)
 					| (escaping
-					|| escapingByDefault ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE)
-					| (scoped ? compiler.types.FunctionTypes.SCOPED : compiler.types.FunctionTypes.NONE));
+					|| escapingByDefault ? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
+					| (scoped ? ArgumentFlags.SCOPED : ArgumentFlags.NONE));
 			} while (match(TokenKind.Comma));
 		consume(TokenKind.RightParen);
 		consume(TokenKind.Colon);
-		return FunctionType(arguments, parseType(), compiler.types.FunctionTypes.canonical(flags));
+		return FunctionType(arguments, parseType(), ArgumentFlags.canonical(flags));
 	}
 
 	static function chainedFunctionType(arguments:Array<AstType>, result:AstType, flags:Array<Int>):AstType
 		return switch result {
 			case FunctionType(nextArguments, finalResult, nextFlags):
 				FunctionType(arguments.concat(nextArguments), finalResult,
-					compiler.types.FunctionTypes.canonical([
+					ArgumentFlags.canonical([
 						for (index in 0...arguments.length)
-							compiler.types.FunctionTypes.flag(flags, index)
+							ArgumentFlags.flag(flags, index)
 					].concat(nextFlags)));
 			default: FunctionType(arguments, result, flags);
 		};

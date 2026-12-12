@@ -1,6 +1,6 @@
 package compiler.backend.wasm;
 
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrType;
 

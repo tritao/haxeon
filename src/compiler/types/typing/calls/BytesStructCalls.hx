@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
@@ -7,7 +8,6 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.semantic.SemanticSignature;
-import compiler.syntax.Ast.AstExpression;
 import compiler.types.Monomorphs;
 import compiler.types.StructProperties;
 import compiler.types.Type.CompilerType;
@@ -43,7 +43,7 @@ class BytesStructCalls {
 	}
 
 	/** `Bytes.sizeOf<T>()` or `Bytes.alignOf<T>()` (the call of `name`), or null for another call. */
-	public function typeStaticCall(name:String, arguments:Array<AstExpression>, span:SourceSpan):Null<TypedExpression> {
+	public function typeStaticCall(name:String, arguments:AstExprList, span:SourceSpan):Null<TypedExpression> {
 		var operationName = name == SIZE_OF ? "sizeOf" : name == ALIGN_OF ? "alignOf" : null;
 		if (operationName == null)
 			return null;
@@ -56,7 +56,7 @@ class BytesStructCalls {
 	 * `receiver.getStruct<T>(pos)` or `receiver.setStruct<T>(pos, value)` on `Bytes`, or `Bytes.sizeOf` or `alignOf` read as a
 	 * call on the class; null for another call.
 	 */
-	public function typeMethodCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):Null<TypedExpression> {
 		// `Bytes.sizeOf()` with no type written is a call on the class, not one of the function `typeStaticCall` takes.
 		if (receiver.expression.match(TClassRef(StdlibNames.BYTES)) && (name == "sizeOf" || name == "alignOf"))
@@ -68,12 +68,12 @@ class BytesStructCalls {
 			fail(DiagnosticCode.CALL_FORM,
 				'Bytes.$name expects $expected argument${expected == 1 ? "" : "s"}, got ${arguments.length}',
 				span);
-		var position = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, TInt), TInt, "byte position",
+		var position = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, "byte position",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		if (name == "getStruct")
 			return operation(name, writtenType(name, expectedType, span), [receiver, position], span);
 		var written = writtenTypeOrNull(name, span),
-			value = bodyTyper.typeExpression(arguments[1], scope, written),
+			value = bodyTyper.typeArgument(arguments, 1, scope, written),
 			type = written == null ? Monomorphs.follow(value.type) : written;
 		return operation(name, type, [
 			receiver,

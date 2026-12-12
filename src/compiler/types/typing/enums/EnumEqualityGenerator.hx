@@ -59,15 +59,9 @@ class EnumEqualityGenerator {
 			span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		// Asked for with the comparison, by the code that first asks for that: each build's program-wide requests repeat it.
-		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span)) {
-			if (hasArguments(session, type))
-				requestNamed(session, session.helperNames.named(PARAMETERS_PREFIX, type), type, origin, span);
-			// `Type.getEnum` gives the enum of such a value, which `Type.createEnumIndex` can then make values of.
-			switch type {
-				case TInstance(NominalKind.Enum, name, _): requestCreator(session, name.name, origin, span);
-				default:
-			}
-		}
+		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span)
+			&& hasArguments(session, type))
+			requestNamed(session, session.helperNames.named(PARAMETERS_PREFIX, type), type, origin, span);
 		return type;
 	}
 
@@ -84,17 +78,21 @@ class EnumEqualityGenerator {
 		return HelperNames.nameOf(CREATE_PREFIX, type);
 
 	/**
-	 * Requests the creator of the enum `declaration`: what `runtime.EnumOf.create` calls on its descriptor. The code asking for
-	 * it is what can hold the enum as a value: naming it where a value goes (`TypeValues.enumValue`), or putting its values in
-	 * `Dynamic`, whose enum `Type.getEnum` reads (`requestReflective`). One no such call reaches is dropped from the program.
+	 * Requests the creator of every enum of the program: what the native making a held enum's values
+	 * (`EnumCreation.CREATE_NATIVE`) calls on the descriptor it is given. The code that calls the native asks for them, so a
+	 * program that never makes a value of a held enum types none, however many enums it names as values or puts in `Dynamic`.
+	 * Any enum the program has can be the one held, and only the program's descriptors tell which are (`IrTypeDescriptors`), so
+	 * it asks for them all and reads the program's enums as a whole: a warm build types the caller again, and asks again, once
+	 * one is added or removed, and the dispatch the IR makes calls only the creators of the enums with a descriptor.
 	 */
-	public static function requestCreator(session:TypingSession, declaration:String, origin:String,
-			span:SourceSpan):Void {
-		var found = session.enumDecls.get(declaration);
-		if (found == null)
-			throw new InternalError('Missing enum declaration "$declaration"');
-		var type = creatorType(declaration, found.typeParameters.length);
-		requestNamed(session, session.helperNames.named(CREATE_PREFIX, type), type, origin, span);
+	public static function requestCreators(session:TypingSession, span:SourceSpan):Void {
+		var origin = session.currentContext.name,
+			names = [for (name in session.enumDecls.readAll().keys()) name];
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var type = creatorType(name, session.enumDecls.get(name).typeParameters.length);
+			requestNamed(session, session.helperNames.named(CREATE_PREFIX, type), type, origin, span);
+		}
 	}
 
 	/**
@@ -130,21 +128,21 @@ class EnumEqualityGenerator {
 				var request = session.programOutput.requests.byKind().enumEqualities.get(name);
 				if (request == null)
 					throw new InternalError('Missing enum equality request "$name"');
-				// One that calls the enum's own `equals` makes that method too, which a kept helper would not.
+				// Which helper it is reads from its name's prefix. One that calls the enum's own `equals` makes that method too,
+				// which a kept helper would not.
 				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span)),
-					parameters = name == session.helperNames.named(PARAMETERS_PREFIX, request.type),
-					creator = name == session.helperNames.named(CREATE_PREFIX, request.type);
-				if (kept != null && (parameters || creator
-					|| name == session.helperNames.named(REFLECTIVE_PREFIX, request.type)
+					parameters = StringTools.startsWith(name, PARAMETERS_PREFIX),
+					creator = StringTools.startsWith(name, CREATE_PREFIX),
+					reflective = StringTools.startsWith(name, REFLECTIVE_PREFIX);
+				if (kept != null && (parameters || creator || reflective
 					|| EnumConformanceMethods.method(session, request.type, "equals") == null)) {
 					generated.set(name, kept);
 					continue;
 				}
 				var context = session.enterHelperBody(name, request.origin, "$enum-equality");
 				try {
-					var reflective = name == session.helperNames.named(REFLECTIVE_PREFIX, request.type),
-						custom = reflective || parameters || creator ? null : EnumConformanceMethods.method(session,
-							request.type, "equals");
+					var custom = reflective || parameters || creator ? null : EnumConformanceMethods.method(session,
+						request.type, "equals");
 					generated.set(name,
 						parameters ? parametersFunction(session, typer, request) : creator ? creatorFunction(session,
 						typer, request) : equalityFunction(session, request, reflective));

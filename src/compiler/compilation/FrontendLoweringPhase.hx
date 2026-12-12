@@ -48,7 +48,7 @@ class FrontendLoweringPhase {
 		}
 
 	/**
-	 * One-shot lowering path (`!keepSession && !indexSemantics && !checkReuse && !reverseTypingOrder && !compiledOnce`):
+	 * One-shot lowering path (no session, `CompilationContext.session`; `!indexSemantics && !checkReuse && !reverseTypingOrder && !compiledOnce`):
 	 * lowers every typed function directly to IR in parallel waves, releasing each wave's `TypedStatement` trees immediately
 	 * once lowered, and skips incremental unit/read/digest/prune bookkeeping that no subsequent build will ever read.
 	 */
@@ -158,7 +158,7 @@ class FrontendLoweringPhase {
 			indexSemantics = build.indexSemantics,
 			lowerToIr = build.lowerToIr,
 			generation = context.state.irGeneration,
-			releasesBodies = context.options.keepSession && !indexSemantics,
+			releasesBodies = context.session != null && !indexSemantics,
 			indexedBodies = context.indexedBodyModules;
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
@@ -347,7 +347,7 @@ class FrontendLoweringPhase {
 	 */
 	static function publishOpenedStructures(build:FrontendBuild):Void {
 		var context = build.context;
-		if (!context.options.keepSession)
+		if (context.session == null)
 			return;
 		var owners = build.semanticAssembly.owners,
 			opened = build.openedStructures;
@@ -501,7 +501,7 @@ class FrontendLoweringPhase {
 	 * retains from them rather than reading every body again, and the query store writes them with the unit.
 	 */
 	static inline function keepIrFacts(context:CompilationContext, ir:IrFunction):Void
-		if (context.options.keepSession)
+		if (context.session != null)
 			ModuleFunctionEdges.UnitIrFacts.within(context.state.unitIrFacts, ir);
 
 	/** Check mode: every object this build's typing made for closures has a function that made it, which keeps it. */
@@ -578,7 +578,7 @@ class FrontendLoweringPhase {
 		var context = build.context, met = build.anonymousUnits;
 		// Nothing reads them past this: the modules keep what a later build lists.
 		build.anonymousUnits = [];
-		if (!context.options.keepSession)
+		if (context.session == null)
 			return;
 		var owners = build.semanticAssembly.owners, typed = build.typedUnits, reads = build.reads;
 		function retypedSpecialization(unit:String):Bool

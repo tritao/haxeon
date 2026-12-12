@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.core.InternalError;
+import compiler.syntax.ArgumentFlags;
 import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -144,7 +145,7 @@ class SemanticTypeMap<V> {
 						if (argumentsA.length != argumentsB.length || !same(resultA, resultB))
 							return false;
 						for (index in 0...argumentsA.length)
-							if (FunctionTypes.flag(flagsA, index) != FunctionTypes.flag(flagsB, index)
+							if (ArgumentFlags.flag(flagsA, index) != ArgumentFlags.flag(flagsB, index)
 								|| !same(argumentsA[index], argumentsB[index]))
 								return false;
 						true;
@@ -193,7 +194,7 @@ class SemanticTypeMap<V> {
 				// As the types compare (`TypeRelations`): an escaping mark on an argument that is no function means nothing.
 				var compared = FunctionTypes.escapingOnFunctions(arguments, flags);
 				for (index in 0...arguments.length)
-					code = mix(code + FunctionTypes.flag(compared, index)) ^ hash(arguments[index]);
+					code = mix(code + ArgumentFlags.flag(compared, index)) ^ hash(arguments[index]);
 				code;
 			case TAnonymous(name, _): code ^ text(closedName(name));
 			case TMonomorph(cell): code ^ text(cell.origin);

@@ -36,6 +36,16 @@ class IrTypeTools {
 			default: false;
 		};
 
+	/**
+	 * Whether an array of `type` may be a view of an array of another element type: its elements are Dynamic or nullable.
+	 * Only a store into one of those records that it writes its function's own new storage (`IrBody.OWN_STORAGE`).
+	 */
+	public static function mayViewOtherStorage(type:IrType):Bool
+		return switch type {
+			case Array(element): isDynamic(element);
+			default: false;
+		};
+
 	/** The value a `Nullable` holds, or null for any other type. */
 	public static function nullableElement(type:IrType):Null<IrType>
 		return switch type {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon vs stock Haxe/HashLink, .NET, Dart.
+"""Cross-language benchmark runner: Haxeon JIT and AOT vs stock Haxe/HashLink, .NET, Dart.
 
 Sources live in <problem>/<variant>.{hx,cs,dart}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
@@ -75,7 +75,11 @@ PROBLEMS = {
     "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
-LANGS = ["haxeon", "haxe-hl", "csharp", "dart"]
+LANGS = ["haxeon", "haxeon-aot", "haxe-hl", "csharp", "dart"]
+
+
+def source_name(lang, spec):
+    return spec["haxe" if lang in ("haxeon", "haxeon-aot", "haxe-hl") else lang]
 
 
 class Skip(Exception):
@@ -89,7 +93,7 @@ def sh(cmd, cwd, env=None):
 
 
 def build(lang, problem, spec, work):
-    src = HERE / problem / spec[{"haxeon": "haxe", "haxe-hl": "haxe"}.get(lang, lang)]
+    src = HERE / problem / source_name(lang, spec)
     work.mkdir(parents=True, exist_ok=True)
     if lang == "haxe-hl":
         if not HAXE.exists() or not HL.exists():
@@ -98,7 +102,7 @@ def build(lang, problem, spec, work):
         env = dict(os.environ, HAXE_STD_PATH=str(TOOLS / "haxe" / "std"))
         sh([str(HAXE), "-m", "App", "--hl", "app.hl"], work, env)
         return [str(HL), str(work / "app.hl")], hl_env()
-    if lang == "haxeon":
+    if lang in ("haxeon", "haxeon-aot"):
         if not HL.exists():
             raise Skip("run scripts/bootstrap-tools.sh and scripts/build-native.sh")
         (work / "src").mkdir(exist_ok=True)
@@ -106,7 +110,17 @@ def build(lang, problem, spec, work):
         (work / "haxeon.json").write_text(json.dumps(dict(
             version=1, package=dict(name="bench"), entry="App", sources=["src/App.hx"],
             sourceRoots=["src"], target="host", defines=[], outputDir="build")))
-        sh([str(ROOT / "scripts" / "haxeon"), "build"], work)
+        build_cmd = [str(ROOT / "scripts" / "haxeon"), "build"]
+        if lang == "haxeon-aot":
+            if not shutil.which("cmake"):
+                raise Skip("CMake is required for Haxeon AOT")
+            sh([*build_cmd, "--build-mode", "release"], work)
+            platform = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+            exe = work / "build" / platform / "bin" / ("bench.exe" if os.name == "nt" else "bench")
+            if not exe.is_file():
+                raise RuntimeError(f"release build did not produce {exe}")
+            return [str(exe)], None
+        sh(build_cmd, work)
         return [str(HL), str(work / "build" / "host" / "main.hl")], hl_env(ROOT / "out")
     if lang == "csharp":
         dotnet = find(DOTNET, "dotnet")
@@ -162,7 +176,7 @@ def run_once(cmd, args, env):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--langs", default=",".join(LANGS))
+    ap.add_argument("--langs", default=",".join(LANGS), help="comma-separated list (default: %(default)s)")
     ap.add_argument("--problems", default=",".join(PROBLEMS))
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--size", type=int, default=0, help="index into each problem's bench sizes")
@@ -181,11 +195,11 @@ def main():
         print(f"warning: load average {load_before:.1f} on {cores} cpus; other work may skew timings", file=sys.stderr)
     print(f"pinned to: {PIN[-1] if PIN else 'none'}   load: {load_before:.2f}")
     results, tmp = [], Path(tempfile.mkdtemp(prefix="xlang-"))
-    print(f"{'problem':14}{'lang':9}{'status':9}{'median s':>10}{'p95 s':>9}{'rss MiB':>9}")
+    print(f"{'problem':14}{'lang':12}{'status':9}{'median s':>10}{'p95 s':>9}{'rss MiB':>9}")
     for problem in a.problems.split(","):
         spec = PROBLEMS[problem]
         for lang in a.langs.split(","):
-            row = dict(problem=problem, lang=lang, source=spec[{"haxeon": "haxe", "haxe-hl": "haxe"}.get(lang, lang)])
+            row = dict(problem=problem, lang=lang, source=source_name(lang, spec))
             try:
                 cmd, env = build(lang, problem, spec, tmp / f"{problem}-{lang}")
             except Skip as e:
@@ -211,7 +225,7 @@ def main():
                 except RuntimeError as e:
                     row.update(status="fail", detail=str(e))
             results.append(row)
-            print(f"{problem:14}{lang:9}{row['status']:9}"
+            print(f"{problem:14}{lang:12}{row['status']:9}"
                   + (f"{row['median']:10.3f}{row['p95']:9.3f}{row['rss_mib']:9.0f}" if "median" in row else
                      f"  {row.get('detail', '')[:60].splitlines()[0] if row.get('detail') else ''}"))
     load_after = os.getloadavg()[0]

@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
@@ -146,17 +147,17 @@ class BuiltinFunctionCalls {
 		return new TypedExpression(TEqual(left, right), TBool, span);
 	}
 
-	public function typeRuntimeDataCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeRuntimeDataCall(name:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
 		if (StdlibNames.names(name, StdlibNames.RUNTIME_DATA_ADDRESS)) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'RuntimeData.address expects 1 argument, got ${arguments.length}', span);
-			return new TypedExpression(TRuntimeDataAddress(runtimeDataBytes(arguments[0], span)), TInt, span);
+			return new TypedExpression(TRuntimeDataAddress(runtimeDataBytes(arguments.syntax(0), span)), TInt, span);
 		}
 		if (StdlibNames.names(name, StdlibNames.RUNTIME_DATA_LOAD_I32)) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'RuntimeData.loadI32 expects 1 argument, got ${arguments.length}', span);
-			var address = bodyTyper.coerce(calls.callArguments.typeExpressionValue(arguments[0], scope), TInt,
+			var address = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), TInt,
 				"runtime data address",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			return new TypedExpression(TCall(StdlibNames.RUNTIME_DATA_LOAD_I32, [address]), TInt, span);
@@ -165,7 +166,7 @@ class BuiltinFunctionCalls {
 	}
 
 	/** Lower calls to the stdlib declarations while retaining their identity for tooling. */
-	public function typeWireCall(name:String, method:AstFunction, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeWireCall(name:String, method:AstFunction, arguments:AstExprList, span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):Null<TypedExpression> {
 		var json = switch name {
 			case StdlibNames.JSON_WIRE_ENCODE, StdlibNames.JSON_WIRE_DECODE: true;
@@ -188,7 +189,7 @@ class BuiltinFunctionCalls {
 			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
 		var format = json ? "JsonWire" : "MessagePack";
 		if (method.name == "encode") {
-			var value = calls.callArguments.typeExpressionValue(arguments[0], scope, named == null ? null : named[0]);
+			var value = calls.callArguments.typeCallArgument(arguments, 0, scope, named == null ? null : named[0]);
 			if (named != null)
 				value = bodyTyper.coerceArgument(value, named[0], name, 1);
 			var keyed = json ? WireCodecGenerator.requestJson(session, value.type, session.currentContext.name, span)
@@ -204,7 +205,7 @@ class BuiltinFunctionCalls {
 				'$format.decode needs the type it decodes: write it, $format.decode<T>(input), or expect a Result<T, WireError>',
 				span);
 		var inputType = json ? TString : TBytes,
-			source = bodyTyper.coerce(calls.callArguments.typeExpressionValue(arguments[0], scope), inputType,
+			source = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), inputType,
 				'$format.decode input',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING),
 			keyed = json ? WireCodecGenerator.requestJson(session, valueType, session.currentContext.name, span)
@@ -237,7 +238,7 @@ class BuiltinFunctionCalls {
 				'$format.decode gives a Result<T, WireError>; expect one, or take its value with try', span));
 		};
 
-	function typeRpcDescriptor(name:String, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+	function typeRpcDescriptor(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, serviceMethod:Bool):TypedExpression {
 		var count = serviceMethod ? 2 : 1;
 		if (arguments.length != count)
@@ -246,7 +247,7 @@ class BuiltinFunctionCalls {
 		var owner = StdlibNames.RPC_METHOD;
 		switch expectedType {
 			case TInstance(NominalKind.Class, methodOwner, [request, response]) if (methodOwner.name == owner):
-				var id = bodyTyper.coerceArgument(bodyTyper.typeExpression(arguments[0], scope, TInt), TInt, name,
+				var id = bodyTyper.coerceArgument(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, name,
 					1);
 				var constructorArguments = [id], inner = new Scope(scope), statements:Array<TypedStatement> = [];
 				for (type in [request, response]) {
@@ -265,7 +266,7 @@ class BuiltinFunctionCalls {
 						Call(StdlibNames.WIRE_FAILURE_DECODING, [TemporaryVariable(decoder, span)], span), span),
 						inner));
 				}
-				var methodName = serviceMethod ? arguments[1] : NullLiteral(span);
+				var methodName = serviceMethod ? arguments.syntax(1) : NullLiteral(span);
 				constructorArguments.push(bodyTyper.coerceArgument(calls.callArguments.typeExpressionValue(methodName,
 					scope),
 					TNullable(TString), name, 2));
@@ -283,7 +284,7 @@ class BuiltinFunctionCalls {
 		}
 	}
 
-	public function typeBuiltinCall(name:String, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+	public function typeBuiltinCall(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType> = null):Null<TypedExpression> {
 		if (name == "__reference_equal") {
 			if (!span.file.isStandardLibrarySource)
@@ -291,8 +292,8 @@ class BuiltinFunctionCalls {
 					'"__reference_equal" is a stdlib-only primitive; compare class references with ==', span);
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeExpressionValue(arguments[0], scope),
-				right = bodyTyper.coerce(calls.callArguments.typeExpressionValue(arguments[1], scope), left.type,
+			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
+				right = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 1, scope), left.type,
 					"reference identity operand",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			function isReferenceIdentityType(type:CompilerType):Bool
@@ -316,7 +317,7 @@ class BuiltinFunctionCalls {
 				fail(DiagnosticCode.CONFORMANCE, '"__array_clear_slot" is a stdlib-only primitive', span);
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var array = calls.callArguments.typeExpressionValue(arguments[0], scope);
+			var array = calls.callArguments.typeCallArgument(arguments, 0, scope);
 			if (!(switch array.type {
 				case TArray(_): true;
 				default: false;
@@ -324,7 +325,7 @@ class BuiltinFunctionCalls {
 				fail(DiagnosticCode.CONFORMANCE,
 				'"__array_clear_slot" clears an array element, got "${compiler.semantic.SemanticSignature.display(array.type)}"',
 				span);
-			var index = bodyTyper.coerce(calls.callArguments.typeExpressionValue(arguments[1], scope), TInt,
+			var index = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 1, scope), TInt,
 				"array index",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			return new TypedExpression(TCall("__array_clear_slot", [array, index]), TVoid, span);
@@ -332,7 +333,7 @@ class BuiltinFunctionCalls {
 		if (name == "$value.place") {
 			if (arguments.length != 1)
 				throw new InternalError("Invalid compiler-generated place binding");
-			var value = calls.callArguments.typeExpressionValue(arguments[0], scope);
+			var value = calls.callArguments.typeCallArgument(arguments, 0, scope);
 			ValuePlaceRules.requireWritable(session, value, span);
 			return new TypedExpression(TCall("$value.place", [value]), value.type, span);
 		}
@@ -342,8 +343,8 @@ class BuiltinFunctionCalls {
 			|| StdlibNames.names(name, StdlibNames.HASHING_KEY_EQUALS)) {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeExpressionValue(arguments[0], scope),
-				right = bodyTyper.coerce(bodyTyper.typeExpression(arguments[1], scope, left.type), left.type,
+			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
+				right = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, left.type), left.type,
 					"structural equality operand", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			// On a type parameter's value, which equality applies is the representation's: the elaboration pass chooses it.
 			if (TypeRepresentation.mentionsTypeParameter(left.type))
@@ -353,7 +354,7 @@ class BuiltinFunctionCalls {
 		if (StdlibNames.names(name, StdlibNames.HASHING_HASH)) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
-			var value = calls.callArguments.typeExpressionValue(arguments[0], scope);
+			var value = calls.callArguments.typeCallArgument(arguments, 0, scope);
 			if (!DeclaredConformance.supportsHash(session, value.type))
 				fail(DiagnosticCode.CONFORMANCE,
 					DeclaredConformance.capabilityError(session, value.type, StdlibNames.HASHABLE),
@@ -366,8 +367,8 @@ class BuiltinFunctionCalls {
 		if (StdlibNames.names(name, StdlibNames.COMPARISON_COMPARE)) {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeExpressionValue(arguments[0], scope),
-				right = bodyTyper.coerce(bodyTyper.typeExpression(arguments[1], scope, left.type), left.type,
+			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
+				right = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, left.type), left.type,
 					"compared value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			if (!DeclaredConformance.supportsCompare(session, left.type))
 				fail(DiagnosticCode.CONFORMANCE,
@@ -382,16 +383,20 @@ class BuiltinFunctionCalls {
 			var written:Map<String, CompilerType> = [];
 			if (StdlibNames.names(name, StdlibNames.DIFF_ALL))
 				calls.callArguments.bindTypeArguments(name, ["T"], written, span);
-			return bodyTyper.typeExpression(DiffIntrinsics.expand(session, name, written.get("T"), arguments, span,
+			return bodyTyper.typeExpression(DiffIntrinsics.expand(session, name, written.get("T"), arguments.toSyntax(),
+				span,
 				argument -> calls.callArguments.typeExpressionValue(argument, scope).type,
 				argument -> calls.callArguments.typeExpressionValue(argument, scope)),
 				scope, expectedType);
 		}
 		if (EnumCreation.handles(name)) {
-			// An enum held as a value is created by `Type`'s own code, through the enum's descriptor.
-			var expanded = EnumCreation.expand(session, name, arguments, span, expectedType);
+			// An enum held as a value is created by `runtime.EnumOf`'s own code, through the enum's descriptor.
+			var expanded = EnumCreation.expand(session, name, arguments.toSyntax(), span, expectedType);
 			return expanded == null ? null : bodyTyper.typeExpression(expanded, scope, expectedType);
 		}
+		// The native is an ordinary call; the code calling it asks for the enum creators the native calls.
+		if (name == EnumCreation.CREATE_NATIVE)
+			EnumEqualityGenerator.requestCreators(session, span);
 		if (TypeReflection.handles(name))
 			return TypeReflection.type(session, name, arguments, span,
 				expression -> bodyTyper.typeExpression(expression, scope, expectedType));
@@ -400,7 +405,7 @@ class BuiltinFunctionCalls {
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "$name" expects ${EnumCalls.enumValueFunction(name) == "enumEq" ? 2 : 1} arguments, got 0',
 					span);
-			return calls.enums.typeEnumValueFunction(name, calls.callArguments.typeExpressionValue(arguments[0], scope),
+			return calls.enums.typeEnumValueFunction(name, calls.callArguments.typeCallArgument(arguments, 0, scope),
 				arguments.slice(1), span,
 				scope);
 		}
@@ -413,8 +418,8 @@ class BuiltinFunctionCalls {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "Reflect.compare" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeExpressionValue(arguments[0], scope),
-				right = bodyTyper.typeExpression(arguments[1], scope, left.type);
+			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
+				right = bodyTyper.typeArgument(arguments, 1, scope, left.type);
 			if (TypeRelations.equals(left.type, TString) && TypeRelations.equals(right.type, TString))
 				return new TypedExpression(TCall("__string_compare_full", [left, right]), TInt, span);
 			return null;
@@ -423,7 +428,7 @@ class BuiltinFunctionCalls {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Math.ceil" expects 1 argument, got ${arguments.length}',
 					span);
-			var value = bodyTyper.coerce(calls.callArguments.typeExpressionValue(arguments[0], scope), TFloat,
+			var value = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), TFloat,
 				"Math.ceil value",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				ParameterOf("ceil", "v"));
@@ -433,7 +438,7 @@ class BuiltinFunctionCalls {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Math.floor" expects 1 argument, got ${arguments.length}',
 					span);
-			var value = bodyTyper.coerce(calls.callArguments.typeExpressionValue(arguments[0], scope), TFloat,
+			var value = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), TFloat,
 				"Math.floor value",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				ParameterOf("floor", "v"));
@@ -442,7 +447,7 @@ class BuiltinFunctionCalls {
 		if (name == StdlibNames.STD_INT) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Std.int" expects 1 argument, got ${arguments.length}', span);
-			var value = ConversionResolver.plainValue(bodyTyper.typeExpression(arguments[0], scope), bodyTyper);
+			var value = ConversionResolver.plainValue(bodyTyper.typeArgument(arguments, 0, scope), bodyTyper);
 			return switch value.type {
 				case TInt: value;
 				case TFloat: new TypedExpression(TCall("__std_int_f64", [value]), TInt, span);
@@ -456,14 +461,14 @@ class BuiltinFunctionCalls {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "String.__alloc__" expects 2 arguments, got ${arguments.length}', span);
-			var bytes = calls.callArguments.typeExpressionValue(arguments[0], scope);
+			var bytes = calls.callArguments.typeCallArgument(arguments, 0, scope);
 			switch bytes.type {
 				case THlBytes, TAbstract(_, _, THlBytes):
 				default:
 					fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects hl.Bytes data", bytes.span);
 			}
 			bytes = session.representation.boundaryCast(bytes, THlBytes);
-			var length = ConversionResolver.plainValue(bodyTyper.typeExpression(arguments[1], scope, TInt),
+			var length = ConversionResolver.plainValue(bodyTyper.typeArgument(arguments, 1, scope, TInt),
 				bodyTyper);
 			if (!TypeRelations.equals(length.type, TInt))
 				fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects an Int length", length.span);
@@ -483,7 +488,7 @@ class BuiltinFunctionCalls {
 					span)),
 					TString, span);
 			}
-			var code = ConversionResolver.plainValue(bodyTyper.typeExpression(arguments[0], scope, TInt),
+			var code = ConversionResolver.plainValue(bodyTyper.typeArgument(arguments, 0, scope, TInt),
 				bodyTyper);
 			if (!TypeRelations.equals(code.type, TInt))
 				fail(DiagnosticCode.VALUE_CONVERSION, "String.fromCharCode expects an Int code", code.span);
@@ -542,14 +547,14 @@ class BuiltinFunctionCalls {
 	 * `Std.isOfType(value, type)`, `Std.isExactType` and `Std.downcast`: `type` is an ordinary value, and a type value whose
 	 * type is known where it is written (`Std.isOfType(x, Child)`) tests as `x is Child` does, narrowing included.
 	 */
-	function typeStdTypeTest(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	function typeStdTypeTest(name:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var shortName = name.substr(name.lastIndexOf(".") + 1);
 		if (arguments.length != 2)
 			fail(DiagnosticCode.CALL_FORM, 'Function "Std.$shortName" expects 2 arguments, got ${arguments.length}',
 				span);
-		var value = typeTestValue(arguments[0], scope),
-			target = typeTestTarget(arguments[1], scope),
+		var value = testValue(calls.callArguments.typeCallArgument(arguments, 0, scope)),
+			target = typeTestTarget(arguments.syntax(1), scope),
 			// The type a cast to it gives, and whether it is a class (or, for `downcast`, an interface).
 			castType:CompilerType = null,
 			accepted = name == StdlibNames.STD_IS_OF_TYPE;
@@ -631,7 +636,10 @@ class BuiltinFunctionCalls {
 	}
 
 	function typeTestValue(argument:AstExpression, scope:Scope):TypedExpression
-		return bodyTyper.coerce(calls.callArguments.typeExpressionValue(argument, scope), TDynamic, "type test value",
+		return testValue(calls.callArguments.typeExpressionValue(argument, scope));
+
+	function testValue(value:TypedExpression):TypedExpression
+		return bodyTyper.coerce(value, TDynamic, "type test value",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 
 	function typeTestOf(value:TypedExpression, target:CompilerType, kind:TypeTestKind, span:SourceSpan):TypedExpression

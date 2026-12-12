@@ -32,7 +32,7 @@ class WasmTypeIdPlanMain {
 		var planned = WasmTypeIdPlan.forProgram(program);
 		if (planned.id(a) == planned.id(b) || planned.id(Array(Dyn)) == planned.id(Dyn))
 			throw "program plan omitted or conflated a runtime type";
-		for (target in [compiler.backend.Backend.BackendTarget.Wasm32, compiler.backend.Backend.BackendTarget.WasmGc]) {
+		for (target in [compiler.backend.BackendTarget.Wasm32, compiler.backend.BackendTarget.WasmGc]) {
 			var previous = patchProgram(false),
 				next = patchProgram(true),
 				backend = new WasmBackend(),

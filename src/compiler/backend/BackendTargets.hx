@@ -1,6 +1,6 @@
 package compiler.backend;
 
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 
 /**
  * The one reading of a target name (`--target=`, the `target` define). Everything after the boundary that parses it holds the

@@ -5,10 +5,10 @@ import compiler.core.Source.SourceSpan;
 import compiler.core.Symbol.SymbolId;
 import compiler.semantic.InterfaceFieldAccessors;
 import compiler.semantic.TypeStatics;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.DeclarationIndex.DeclarationId;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
@@ -90,7 +90,7 @@ class DynamicMethods {
 		return TFunction([
 			for (index in 0...arguments.length)
 				DefaultArguments.dispatchType(method.arguments[index], arguments[index], session.relations)
-		], session.declarations.types.resultType(method, substitutions), FunctionTypes.ofArguments(method.arguments));
+		], session.declarations.types.resultType(method, substitutions), ArgumentFlags.ofArguments(method.arguments));
 	}
 
 	public static function field(session:TypingSession, owner:String, method:AstFunction,

@@ -27,14 +27,6 @@ Longer-term direction is in `ROADMAP.md`.
   values on HashLink, wasm32 and wasm-gc. Left, once a port needs them: `resolveClass` and `resolveEnum` (E1009 today; the
   note takes Haxe's `-dce std` retention, decision 4), and `createInstance` and `createEmptyInstance` on a class held as a
   value (today only on a class named where they are called, with `createInstance`'s arguments an array literal).
-- **Overridden methods with value defaults box their explicit arguments on Wasm.** A method with a value
-  default (`x:Bool = false`) is called through its dispatch entry, which takes the argument as `Null<T>`, a box
-  on wasm32 and wasm-gc. `IrNullableScalarFlow` calls the unboxed specialization instead when every receiver of
-  the call's class runs one method, so only a method with an override still boxes. The general fix is a second
-  vtable slot per such method, holding each override's specialization (a presence flag and a value per default),
-  which a call with explicit arguments dispatches to; method values and reflection keep the boxed entry. Taken
-  when a hot path needs it: on 2026-11-29 the UI showcase's Wasm build had none left, once
-  `RenderNode.syncRevisions` took its flag as a required argument.
 - **A `Dynamic` cast straight to an array of structures fails at run time.**
   `var points:Array<{x:Int}> = dynamicValue;` throws "Array element type
   mismatch" when the array holds records of another anonymous type; Haxe
@@ -178,10 +170,59 @@ SSA from.
 
 Design debt and levers left once the peak work lands:
 
-- **Ownership by lifetime instead of one-shot switches.** Several "when no
-  session is kept, release X" points exist; build data should live in a build
-  scope and session data in a session scope, so a one-shot compile just drops
-  the build scope and the two modes cannot drift.
+- **Ownership by lifetime instead of one-shot switches.** Partly done: what
+  only a next build reads is in `SessionScope` (stage memos, HashLink function
+  queries, published objects, owner specializations, the pipeline snapshot and
+  its stored form, the stored HLC/Wasm units, the inline cache, the pipeline
+  inputs, type uses, registration, parallel-safety and retention caches). A
+  build reaches it only as `CompilationContext.session`, null without a
+  session, so a one-shot build never writes it and the release hooks for it
+  are gone; `context.options.keepSession` is read once, where the context is
+  made. Left: the session's records inside `ModuleState` (dependency edges,
+  declaration digests, inferred signatures, body references), which
+  `releaseIncrementalRecords` drops on a one-shot build, want a per-module
+  session record; the gate-only checks (`HashLinkBackendSession`'s kept
+  indices, `unitIrFacts`, purity's stored sync, reachability) could move into
+  the scope too; and the inliner still reads `options.keepSession` for its
+  memoizing mode rather than whether it has stage memos.
+- **Target-free IR, then representation decisions as summaries** (ADR 0003
+  layers 4 to 6, M2). Our IR is already MIR-shaped; what it lacks is MIR's
+  line between generic IR and layout decisions, so no new IR layer or type,
+  only that line enforced inside the IR we have. In order:
+  1. Done: `IrGenerator` reads no `TargetProfile`. Generated IR takes the
+     portable form (n-ary `__string_concat`, `__std_string` of a boxed
+     number, `runtime.DynamicObject` literals, `$frame-bytes`, untyped array
+     allocators, plain element reads and writes, direct map values), with
+     `IrBody.OWN_STORAGE` marking stores into fresh storage of Dynamic or
+     nullable elements. The `target-lowering` stage (`IrTargetLowering`)
+     rewrites it per profile, and `--verify-ir` rejects target helper names
+     in generated IR (`IrVerifier.verifyTargetFree`). Wasm output is
+     unchanged; HashLink's prints an Int or Float of any type (an Int-backed
+     abstract too) unboxed. Left for step 2:
+     - The stage costs the HashLink self-compile about 0.4% instructions:
+       it edits 6,930 of 25,038 functions, which hold 86% of the IR rows
+       (interpolations, typed allocations, Dynamic array reads), so most
+       bodies are copied once more. When a summary pass moves to layer 6,
+       measure merging this rewrite into the first rewrite that already
+       copies those bodies.
+     - Generated IR still names representation helpers: typed empty arrays
+       (`$array:empty:`), the value-array family (`__value_array_*`) and the
+       optional-field helpers that `IrOptionalValueFlow` matches. They move
+       with their summaries.
+     - Map `values()` of boxed values calls `__array_check_cast` explicitly,
+       and stdlib's `JsonParser` calls `__reflect_dynamic_object`, so the
+       verifier allows both names.
+     - The headerless map lookup now splits blocks in the target stage, after
+       generation; any pass that keyed on the old block order should key on
+       the rewrite instead.
+  2. Inline enum storage, scalar arguments and closures, value-array shapes
+     and the three fixpoints become a summary on the query engine plus a
+     local rewrite each, in edit-cost order
+     ([IR_PASS_INVENTORY.md](docs/design/IR_PASS_INVENTORY.md)).
+  3. Each summary's helpers get structured identities with it (the largest
+     families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
+     so a helper exists exactly while a summary needs it.
+  4. The Wasm module builders' interleaved passes move into the target layer.
 - **Finish integer identities** (ADR 0003 M3,
   [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
   `IrSymbol` unification (`SymbolTable`), and `IrBuilder` symbol caching are
@@ -408,18 +449,14 @@ machine; re-measure on a quiet one before acting on a ratio.
 - **Register allocation uses conservative live ranges.** Each register's range
   is the hull of its live points; exact live intervals would let more values
   share a register.
-- **Emit standard compact HL opcodes already supported by the VM & drop dead HL
-  ops** (`HlLower`, no VM changes): emit `OCall3`/`OCall4` (instead of `OCallN`),
-  `OGetThis`/`OSetThis` (instead of `OField`/`OSetField` on `r0`),
-  `OIncr`/`ODecr` for `±1`, `ONeg`/`ONot` (pattern-matched from `0 - x` /
-  `b == false`), and `OUDiv`/`OUMod` for unsigned div/mod. Remove dead
-  `HlOp.ToVirtual` from `HlFunction`/`HlBody`/`HlWriter`/`HlValidator`/`HlRegisters`
-  (never emitted since `INTERFACE_VALUES.md` moved interfaces to `HlOp.ToDyn`),
-  move `HlOpcode.EnumAlloc` to the unemitted list, and fix stale "does not emit"
-  comments in `HlOpcode.hx` (`ToUFloat` is already emitted).
 - **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
   4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
+- **Zero-alloc `StringBuilder.appendChar` / `StringBuf.addSub`**
+  (`__string_length`, `__string_equal`, `__string_hash`, and
+  `__string_char_code_at` are inlined in `HlLower`): add direct C natives
+  `__string_buffer_add_char` (for non-ASCII codes > 255) and
+  `__string_buffer_add_sub` (instead of allocating `s.substr(pos, len)`).
 - **Code size, smaller items:** shorter anonymous-structure names and a
   size-aware inlining budget.
 - **Hand-built test programs declare runtime natives themselves.** A pass
@@ -465,6 +502,30 @@ typer's drain order) and 5 (live pruning).
   every lookup went through the fork. Paused behind signature-edit latency; if
   taken up again, share at publication granularity with no cost on the build's
   own lookups.
+- **Edit-replay server memory, what is left.** The rise per edit was the
+  process-wide table of source files, not the session or `IrSymbol`: spans name
+  a file by a process-wide id (`SourceSpan`), so the table kept the text and
+  bytes of every version of every edited file, and a session that started over
+  kept the whole previous program's. A taken build now releases the text of the
+  module sources no state it can return to holds, and a reset its compiler's
+  (`Compiler.retireSources`); the slot, path, lines and declarations stay for
+  the spans that still name them. On an 8-edit replay of the self-compile
+  (census after each build, one IR thread) live data after edits 1 to 8 went
+  from 1255 to 1333 MB to flat (1248 to 1244 MB); with `--check-reuse` resident
+  memory after edit 7 went from 3.8 to 2.6 GB. Left over:
+  - Resident memory is mostly pages the collector keeps mapped: about 2.4 GB
+    for 1.25 GB live, and with `--check-reuse`, whose builds peak at 4.4 GB,
+    2.5 to 3.0 GB. Measure resident memory against the census, not alone.
+  - A retired version keeps its line table and declarations, about 8 KB a
+    file: a session that starts over leaves about 7 MB for the self-compile.
+  - Adding or removing a source file starts the session over (the request's
+    `paths` are part of its identity), a cold build of the whole program.
+  - A failed build leaves what it wrote to the stage memos (36 MB on the
+    self-compile) until the next build rolls the database back.
+  - On `origin/main` (2c30a298d) the replay's `--check-reuse` fails three of
+    the last six edits with "warm ProgramFacts differs from fresh
+    (enumConstructorCounts)", and `MultiEditRestartReplayMain` fails
+    "checked+shifted/settled-final: expected 0 stageRewrites, got 206".
 - **Signature edits.** perf-guard's signature edit retypes about 1,350
   functions, the callers of the edited constructor, which all change; the
   inliner now redoes only those (958 functions). Most of what is left is per

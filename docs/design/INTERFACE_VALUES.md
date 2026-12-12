@@ -251,7 +251,10 @@ HashLink type metadata (implementation log 5).
 4. **Class calls that carry a value take the same entries.** A method call on a class receiver whose signature carries a value type or an
    enum (`Nullable` of either included), where the classes under the receiver's class differ (no unique implementation), is a call of
    `$class-call:<len>:C:m`: the same search over the class ids of `C`'s subtree (`IrMethodResolution.subtreeOf`), each leaf calling its class's
-   implementation directly, so a value the call carries never meets a method table or a Dynamic boundary. This replaces the typed class
+   implementation directly, so a value the call carries never meets a method table or a Dynamic boundary. A nullable scalar argument or result
+   takes the entry too (a value default's dispatch entry takes its argument as `Null<T>`): the nullable scalar flow specializes the entry like
+   any function, so an explicit argument, an omitted one and an explicit null pass a flag and a payload to each override's own
+   specialization. A live HashLink build keeps the method table for those calls, as its entries call a foreign object's method boxed. This replaces the typed class
    dispatchers (`IrTypedClassCalls`, deleted) and their separate stage. Every entry, interface or class, starts with the receiver check
    (`IrReceiverCheck`), which a backend drops where the receiver is proven non-null: `ClassId` assumes an object, and a null interface
    receiver used to crash in the entry. The live path passes the receiver to `__interface_method` as it is (an object is a `Dyn` argument

@@ -34,6 +34,18 @@ interface BodyTyping {
 			inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
+	function typeArgumentId(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
+	function typeArgument(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression;
+	function typeWrittenId(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
+	function typeWritten(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression;
+	function typeVariable(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
+			scope:Scope):TypedExpression;
+	function typeColumnarExpression(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
+			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeColumnarExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarBlockExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
@@ -84,8 +96,8 @@ interface BodyTyping {
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;
 	function functionResultType(fn:AstFunction, span:SourceSpan):CompilerType;
 	function dynamicIndex(index:TypedExpression):TypedExpression;
-	function abstractIndexCall(receiver:TypedExpression, store:Bool, arguments:Array<AstExpression>, span:SourceSpan,
-			scope:Scope):Null<TypedExpression>;
+	function abstractIndexCall(receiver:TypedExpression, index:compiler.syntax.AstExprRef,
+			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):Null<TypedExpression>;
 	function arrayElementType(type:CompilerType, span:SourceSpan):CompilerType;
 	function exhaustiveSwitch(type:CompilerType, cases:Array<TypedSwitchCase>):Bool;
 
@@ -102,9 +114,6 @@ interface BodyTyping {
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarMethodCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
-	function typeCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			reference:Null<compiler.syntax.Ast.AstReference>, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression;
 	function typeColumnarCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
 
@@ -113,14 +122,7 @@ interface BodyTyping {
 
 	function localAt(expression:AstExpression, scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>;
 
-	function typeBoundVariable(binding:Null<compiler.types.analysis.Scope.LocalBinding>, name:String, span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExpression;
 	function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
-	function typeBuiltBlockExpression(expression:AstExpression, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression;
-	function typeMethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			scope:Scope, ?expectedType:CompilerType):TypedExpression;
-	function contextualExpressionType(expression:AstExpression, scope:Scope):Null<CompilerType>;
 	function contextualColumnarExpressionType(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope):Null<CompilerType>;
 
@@ -156,10 +158,11 @@ interface BodyTyping {
 	function writeReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
 	function propertySetterCall(object:TypedExpression, setter:String, value:TypedExpression,
 			span:SourceSpan):TypedExpression;
-	function accessorPropertyWrite(object:TypedExpression, name:String, expression:AstExpression, span:SourceSpan,
-			scope:Scope, ?assigned:AssignedValue):Null<TypedExpression>;
+	function accessorPropertyWrite(object:TypedExpression, name:String, valueExpr:compiler.syntax.AstExprRef,
+			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):Null<TypedExpression>;
 	/** An assignment used as a value (`AssignmentValue`), with Haxe's value: see `StatementTyper.typeAssignmentValue`. */
-	function typeAssignmentValue(assignment:AstStatement, span:SourceSpan, scope:Scope):TypedExpression;
+	function typeAssignmentValue(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstStmtId, span:SourceSpan,
+			scope:Scope):TypedExpression;
 	function implicitReceiver(span:SourceSpan, scope:Scope):TypedExpression;
 
 	// Captured locals.

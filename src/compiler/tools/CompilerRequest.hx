@@ -72,7 +72,7 @@ typedef CompilerRequest = {
 	final verbosity:Verbosity;
 
 	/** How diagnostics are printed (`--diagnostic-format=short|full`, default short): presentation, like `verbosity`. */
-	final diagnosticFormat:DiagnosticPrinter.DiagnosticFormat;
+	final diagnosticFormat:DiagnosticFormat;
 
 	/** Whether the full format is coloured (`--color=always|never`, default never); the caller knows whether a terminal reads it. */
 	final color:Bool;

@@ -150,8 +150,7 @@ class IrProgramAssemblerMain {
 	}
 
 	static function objectsOf(typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.model.Ir.IrObject>
-		return IrProgramAssembler.objectsFrom(compiler.ir.gen.IrGenerator.forProgram(typed,
-			compiler.ir.pipeline.TargetProfile.portable), typed);
+		return IrProgramAssembler.objectsFrom(compiler.ir.gen.IrGenerator.forProgram(typed), typed);
 
 	static function hasNative(program:compiler.ir.model.Ir.IrProgram, name:String):Bool {
 		for (native in program.natives)

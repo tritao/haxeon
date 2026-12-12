@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.syntax.ArgumentFlags;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.syntax.Ast.AstTypeConstraint;
@@ -13,7 +14,6 @@ import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstFunctions;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
@@ -111,7 +111,7 @@ class GenericInstantiation {
 					concrete.push(expected);
 				var coerced = bodyTyper.coerceArgument(argument, expected, baseName, index + 1);
 				bodyTyper.recordBorrowedArguments([coerced], [expected],
-					[FunctionTypes.ofArgument(fn.arguments[index])]);
+					[ArgumentFlags.ofArgument(fn.arguments[index])]);
 				semanticArguments.push(coerced);
 			}
 		}

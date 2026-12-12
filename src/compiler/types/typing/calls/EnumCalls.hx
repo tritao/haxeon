@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.core.DiagnosticCode;
@@ -58,7 +59,7 @@ class EnumCalls {
 	}
 
 	/** `value.match(pattern)` on an enum value. */
-	public function isEnumMatch(receiver:TypedExpression, name:String, arguments:Array<AstExpression>):Bool
+	public function isEnumMatch(receiver:TypedExpression, name:String, arguments:AstExprList):Bool
 		return name == "match" && arguments.length == 1 && switch receiver.type {
 			case TInstance(NominalKind.Enum, _, _): true;
 			default: false;
@@ -98,7 +99,7 @@ class EnumCalls {
 	 * value `value`, with the call's other arguments: written out where its enum is known, else a call of the function `Type`
 	 * declares, which finds the enum at run time.
 	 */
-	public function typeEnumValueFunction(name:String, value:TypedExpression, others:Array<AstExpression>,
+	public function typeEnumValueFunction(name:String, value:TypedExpression, others:AstExprList,
 			span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var kind = enumValueFunction(name), expected = kind == "enumEq" ? 1 : 0;
@@ -106,8 +107,8 @@ class EnumCalls {
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects ${expected + 1} arguments, got ${others.length + 1}', span);
 		var typed = [
-			for (other in others)
-				bodyTyper.coerce(bodyTyper.typeExpression(other, scope, value.type), value.type, '$name value',
+			for (index in 0...others.length)
+				bodyTyper.coerce(bodyTyper.typeArgument(others, index, scope, value.type), value.type, '$name value',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING)
 		];
 		// On a type parameter's value (`T:EnumValue`), which enum it reads is the representation's: the elaboration pass chooses.
@@ -229,7 +230,7 @@ class EnumCalls {
 	}
 
 	/** A call of the enum `owner`'s static `method`: a helper function over the arguments alone. */
-	public function typeEnumStaticCall(owner:String, method:AstFunction, arguments:Array<AstExpression>,
+	public function typeEnumStaticCall(owner:String, method:AstFunction, arguments:AstExprList,
 			span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		MemberAccess.enumMethod(session, owner, method, span);
@@ -244,7 +245,7 @@ class EnumCalls {
 	 * arguments and expected result, as a generic class method does, and its helper is typed once per those arguments.
 	 */
 	public function typeEnumMethodCall(type:CompilerType, method:AstFunction, receiver:Null<TypedExpression>,
-			arguments:Array<AstExpression>, substitutions:Map<String, CompilerType>, displayName:String,
+			arguments:AstExprList, substitutions:Map<String, CompilerType>, displayName:String,
 			span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var parameters = BodyTyper.functionTypeParameters(method),
@@ -284,7 +285,7 @@ class EnumCalls {
 			receiver == null ? typed : [receiver].concat(typed)), result, span);
 	}
 
-	public function typeEnumConstructor(name:String, arguments:Array<AstExpression>, expectedType:Null<CompilerType>,
+	public function typeEnumConstructor(name:String, arguments:AstExprList, expectedType:Null<CompilerType>,
 			enumCase:EnumConstructorInfo, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var instance = enumCase.aliasType ?? enumInstanceOf(enumCase, expectedType),
@@ -302,7 +303,7 @@ class EnumCalls {
 					}:AstArgument)
 			], arguments, 0, name);
 		if (instance != null)
-			arguments = VoidArguments.fill(arguments, [
+			arguments = VoidArguments.fillWritten(arguments, [
 				for (parameter in enumCase.params)
 					enumParameterType(enumCase.typeParameters, parameter, instance)
 			], EmptyExpression(span));
@@ -326,8 +327,8 @@ class EnumCalls {
 		} else
 			typedArguments = [
 				for (index in 0...arguments.length)
-					NamedArguments.isDefault(arguments[index]) ? new TypedExpression(TNullLiteral, TNull,
-					span) : bodyTyper.typeExpression(arguments[index],
+					NamedArguments.isDefault(arguments, index) ? new TypedExpression(TNullLiteral, TNull,
+					span) : bodyTyper.typeArgument(arguments, index,
 					scope, enumParameterType(enumCase.typeParameters, enumCase.params[index], instance))
 			];
 		var expected = [
@@ -351,6 +352,8 @@ class EnumCalls {
 		for (index in 0...typedArguments.length)
 			typedArguments[index] = session.representation.boundaryCast(typedArguments[index],
 				session.representation.enumStorageType(enumCase.typeParameters, enumCase.params[index], resultType));
+		// A constructed value needs its type's enum specialization wherever the value is used next.
+		session.enumRepresentations.discover(resultType);
 		return new TypedExpression(TEnumConstruct(enumCase.enumName, enumCase.index, typedArguments), resultType, span,
 			false, null, null, enumCase.aliasName);
 	}

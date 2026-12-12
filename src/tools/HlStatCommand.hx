@@ -32,6 +32,10 @@ class HlStatCommand {
 	public static final USAGE =
 		"Usage: haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]";
 
+	/** The entry `haxeon hl-stat` builds in a checkout whose compiler's program is not current (`HaxeonCli.runCompilerRole`). */
+	static function main():Void
+		Sys.exit(run(Sys.args()));
+
 	/** Prints what `arguments` ask for about one module; a usage error for an unknown option or a missing value. */
 	public static function run(arguments:Array<String>):Int {
 		var path:Null<String> = null,

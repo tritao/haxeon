@@ -54,6 +54,17 @@ function main():Int {
 		|| Collector.evacuationBudget() < 0.29 || Collector.evacuationBudget() > 0.31)
 		failures += 4096;
 	Collector.setEvacuation(false);
+	// When liveTriggerRatio is positive, triggerBytes scales with the live set rather than triggerFraction.
+	var smallFloor = 64 * 1024;
+	Collector.setMinimumTriggerBytes(smallFloor);
+	Collector.setLiveTriggerRatio(2.0);
+	Collector.collectFully();
+	var triggerAt2 = Collector.triggerBytes();
+	Collector.setLiveTriggerRatio(0.5);
+	var triggerAt05 = Collector.triggerBytes();
+	if (keep.length != 20000 || triggerAt05 <= smallFloor || triggerAt2 <= triggerAt05
+		|| triggerAt2 < triggerAt05 * 4 - 4 || triggerAt2 > triggerAt05 * 4 + 4)
+		failures += 8192;
 	Collector.setLiveTriggerRatio(0.0);
 	Collector.setMinimumTriggerBytes(minimum);
 	return failures == 0 ? 42 : failures;

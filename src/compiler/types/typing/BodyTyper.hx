@@ -8,6 +8,7 @@ import compiler.semantic.LambdaName;
 import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.TypeStatics;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstArgument;
 import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
@@ -26,7 +27,6 @@ import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.InlineConstantEvaluator;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -451,10 +451,10 @@ class BodyTyper implements BodyTyping {
 				rejectUnscopable(argument.name, type, argument.span);
 				scopedParameters.push({local: parameter.local, name: argument.name, span: argument.span});
 			}
-			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
+			if (ClosureEscapes.isBorrowedParameter(type, ArgumentFlags.ofArgument(argument)))
 				closureParameters.push({local: parameter.local, name: argument.name, span: argument.span});
 			else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
-				&& ClosureEscapes.isBorrowedParameter(type, FunctionTypes.NONE)) {
+				&& ClosureEscapes.isBorrowedParameter(type, ArgumentFlags.NONE)) {
 				// Kept by its package's default, but standing for a method whose callers may pass a closure that lives only as long
 				// as the call (ADR 0015).
 				var contract = session.declarations.contractBorrowed(owner, fn.name, index);
@@ -1258,14 +1258,8 @@ class BodyTyper implements BodyTyping {
 				activeBuilder.pushStmt(statementTyper.typeColumnarFieldAssignment(body, stmtId, scope));
 			case SIndexAssignment:
 				activeBuilder.pushStmt(statementTyper.typeColumnarIndexAssignment(body, stmtId, scope));
-			case STemporaryAssignment:
-				var local = body.decodeTemporaryAt(body.stmtArg0At(stmtId));
-				activeBuilder.pushStmt(statementTyper.typeColumnarLocalBindingAssignment(local.name, body,
-					body.stmtArg1At(stmtId), body.stmtSpanAt(stmtId), scope, scope.bindingOfTemporary(local)));
-			case SDeclaredAssignment:
-				activeBuilder.pushStmt(statementTyper.typeColumnarLocalBindingAssignment(body.strings[body.stmtArg0At(stmtId)],
-					body, body.stmtArg2At(stmtId), body.stmtSpanAt(stmtId),
-					scope, scope.bindingOf(body.stmtArg1At(stmtId))));
+			case STemporaryAssignment | SDeclaredAssignment:
+				activeBuilder.pushStmt(statementTyper.typeGeneratedAssignment(body, stmtId, scope));
 			case SIf:
 				activeBuilder.pushStmt(statementTyper.typeColumnarIf(body, stmtId, scope, result));
 			case SWhile:
@@ -1462,27 +1456,6 @@ class BodyTyper implements BodyTyping {
 					DeclarationId.of(typeName)) : null;
 			default: null;
 		};
-
-	/**
-	 * The type `expression` will have, typed ahead of the expression itself. The trial typing runs in a scope of its own: a call
-	 * in it must not clear the null checks the real typing of the same expression still relies on.
-	 */
-	public function contextualExpressionType(expression:AstExpression, scope:Scope):Null<CompilerType> {
-		var known = knownExpressionType(expression);
-		if (known != null)
-			return known;
-		var unannotated = compiler.syntax.AstPredicates.unannotatedExpression(expression);
-		return switch unannotated {
-			case Variable(name, _): if (name.indexOf(".") >= 0) typeExpression(expression, new Scope(scope)).type else {
-					var local = localAt(unannotated, scope);
-					local == null ? null : scope.typeOf(local);
-				}
-			case Member(_, _, _): typeExpression(expression, new Scope(scope)).type;
-			case Cast(_, target, castSpan): target == null ? null : lowerType(target, castSpan);
-			case CheckType(_, type, checkSpan): lowerType(type, checkSpan);
-			default: null;
-		};
-	}
 
 	function knownColumnarExpressionType(body:AstBody, id:AstExprId):Null<CompilerType> {
 		var cur = id;
@@ -2215,17 +2188,81 @@ class BodyTyper implements BodyTyping {
 			default: null;
 		};
 
-	public function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression
-		return expressionTyper.typeExpression(expression, scope, expectedType, inferDynamicLambdaResult);
-
 	/**
-	 * Syntax the typer holds as a tree (a rewrite it built) typed onto the active builder: tree syntax has the one typing path
-	 * of `typeExpression`; `typeColumnarExpressionId` is the path of a body's own syntax.
+	 * `expression`, syntax the typer built or a copy decoded from a body, encoded as a body of its own and typed through the
+	 * one expression dispatcher (`ExpressionTyper.typeColumnarExpressionId`).
 	 */
 	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
-		return activeBuilder.encodeExpr(typeExpression(expression, scope, expectedType, inferDynamicLambdaResult));
+		return typeWrittenId(compiler.syntax.AstExprRef.ofSyntax(expression), scope, expectedType,
+			inferDynamicLambdaResult);
+
+	/** `typeExpressionId` as a value of its own (`typeColumnarExpression`). */
+	public function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression
+		return typeWritten(compiler.syntax.AstExprRef.ofSyntax(expression), scope, expectedType,
+			inferDynamicLambdaResult);
+
+	/** `value`, an expression as written, typed from its columns. */
+	public function typeWrittenId(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
+		return expressionTyper.typeColumnarExpressionId(value.body, value.id, scope, expectedType,
+			inferDynamicLambdaResult);
+
+	/** `typeWrittenId` as a value of its own (`typeColumnarExpression`). */
+	public function typeWritten(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression
+		return typeColumnarExpression(value.body, value.id, scope, expectedType, inferDynamicLambdaResult);
+
+	/** Expression `index` of `expressions` (`AstExprList`), typed from its columns. */
+	public function typeArgumentId(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope,
+			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
+		return expressionTyper.typeColumnarExpressionId(expressions.body, expressions.id(index), scope, expectedType,
+			inferDynamicLambdaResult);
+
+	/** `typeArgumentId` as a value of its own (`typeColumnarExpression`). */
+	public function typeArgument(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope,
+			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):TypedExpression
+		return typeColumnarExpression(expressions.body, expressions.id(index), scope, expectedType,
+			inferDynamicLambdaResult);
+
+	/**
+	 * Expression `id` of `body` typed as a value of its own, decoded from the builder it is typed in and read as a value
+	 * (`ExpressionTyper.typedValue`); outside a body it is typed in a builder of its own.
+	 */
+	public function typeColumnarExpression(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression {
+		if (builderDepth > 0)
+			return expressionTyper.typedValue(activeBuilder.decodeExpr(expressionTyper.typeColumnarExpressionId(body,
+				id,
+				scope, expectedType, inferDynamicLambdaResult)));
+		pushBuilder();
+		try {
+			var typed = typeColumnarExpression(body, id, scope, expectedType, inferDynamicLambdaResult);
+			abortBuilder();
+			return typed;
+		} catch (error:haxe.Exception) {
+			abortBuilder();
+			throw error;
+		}
+	}
+
+	/** `name` read as a value, as the dispatcher reads a variable written in the body. */
+	public function typeVariable(name:String, span:SourceSpan, reference:Null<AstReference>,
+			scope:Scope):TypedExpression {
+		if (builderDepth > 0)
+			return expressionTyper.typedValue(activeBuilder.decodeExpr(expressionTyper.typeVariableId(name, span,
+				reference, scope)));
+		pushBuilder();
+		try {
+			var typed = typeVariable(name, span, reference, scope);
+			abortBuilder();
+			return typed;
+		} catch (error:haxe.Exception) {
+			abortBuilder();
+			throw error;
+		}
+	}
 
 	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
@@ -2270,14 +2307,6 @@ class BodyTyper implements BodyTyping {
 			case DeclaredVariable(_, declaration, _): scope.bindingOf(declaration);
 			default: null;
 		};
-
-	/** A read of a temporary or of a source local named by its declaration, from syntax the typer built. */
-	public function typeBoundVariable(binding:Null<compiler.types.analysis.Scope.LocalBinding>, name:String,
-			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
-		if (binding == null)
-			throw new InternalError('Generated syntax reads "$name" before its declaration', span);
-		return typeVariableExpression(name, span, null, scope, expectedType, binding);
-	}
 
 	public function typeBoundVariableId(binding:Null<compiler.types.analysis.Scope.LocalBinding>, name:String,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
@@ -2390,8 +2419,6 @@ class BodyTyper implements BodyTyping {
 					return b.emitClassRef(staticName, CompilerTypes.classValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				} else if (session.enumDecls.exists(staticName)) {
-					if (!receiver)
-						TypeValues.requestEnumCreator(session, staticName, prefixSpan);
 					return b.emitClassRef(staticName, CompilerTypes.enumValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				}
@@ -2572,7 +2599,7 @@ class BodyTyper implements BodyTyping {
 			else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
 				TypeValues.classReference(name, span);
 			else if (session.enumDecls.exists(name))
-				receiver ? TypeValues.enumReference(name, span) : TypeValues.enumValue(session, name, span);
+				TypeValues.enumReference(name, span);
 			else if (session.interfaceDecls.exists(name))
 				TypeValues.interfaceReference(name, span);
 			else if (name == "String")
@@ -2816,26 +2843,6 @@ class BodyTyper implements BodyTyping {
 		return false;
 	}
 
-	/**
-	 * The block expression `expression` the typer built as syntax, of its own encoding (`typeColumnarBlockExpressionId`), as a
-	 * value of its own: the arguments it passes to parameters that do not keep them stay marked borrowed in the value as in the
-	 * builder it is typed for.
-	 */
-	public function typeBuiltBlockExpression(expression:AstExpression, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
-		var b = pushBuilder(builderDepth == 0 ? null : activeBuilder.borrowedArguments());
-		try {
-			var body = AstBody.encode([Expression(expression, span)]);
-			var typed = b.decodeExpr(typeColumnarBlockExpressionId(body, body.stmtArg0At(body.rootStmtId(0)), scope,
-				expectedType));
-			abortBuilder();
-			return typed;
-		} catch (error:haxe.Exception) {
-			abortBuilder();
-			throw error;
-		}
-	}
-
 	public function typeColumnarBlockExpressionId(body:AstBody, id:AstExprId, scope:Scope,
 			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
@@ -2866,7 +2873,7 @@ class BodyTyper implements BodyTyping {
 							}];
 						var result = session.declarations.resolve(resultType, span, context.typeSubstitutions);
 						var valueId = typeColumnarExpressionId(body, body.stmtArg1At(declaration), scope,
-							CompilerTypes.fn(resolved, result, FunctionTypes.canonical(flags)));
+							CompilerTypes.fn(resolved, result, ArgumentFlags.canonical(flags)));
 						// An unbound generic result uses Dynamic as an inference hint.
 						return expectedResult.match(TDynamic) ? valueId : coerceId(valueId, expectedType,
 							"annotated lambda", DiagnosticCode.TYPE_CONSTRAINT);
@@ -3194,7 +3201,9 @@ class BodyTyper implements BodyTyping {
 		}
 		// A per-case constant reads as a call of its getter (`EnumConstants`).
 		if (enumConstantOwner(object.type, name) != null)
-			return callResolver.typeMethodCall(object, EnumConstants.getterName(name), [], span, scope, null);
+			return callResolver.typeMethodCall(object, EnumConstants.getterName(name),
+				compiler.syntax.AstExprList.empty(), span,
+				scope, null);
 		var member = typedMember(object, name, span);
 		return refinedFieldValue(member, scope.resolveAccess(member));
 	}
@@ -3406,7 +3415,7 @@ class BodyTyper implements BodyTyping {
 					return new TypedExpression(TMethodRef(typedObject, DefaultArguments.dispatchName(methodKey)),
 						dispatchFunctionType(method, arguments, result), span);
 				return new TypedExpression(TMethodRef(typedObject, methodKey),
-					CompilerTypes.fn(arguments, result, FunctionTypes.ofArguments(method.arguments)), span);
+					CompilerTypes.fn(arguments, result, ArgumentFlags.ofArguments(method.arguments)), span);
 			}
 		}
 		if (nominalOwnerId != null && property == null)
@@ -3527,17 +3536,6 @@ class BodyTyper implements BodyTyping {
 				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Cannot assign to inline field "$owner.$name"', span);
 	}
 
-	public function typeMethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			scope:Scope,
-			?expectedType:CompilerType):TypedExpression {
-		var declared = typeReceiver(object, scope), receiver = methodReceiver(declared);
-		if (callResolver.enums.isEnumMatch(receiver, name, arguments))
-			return callResolver.enums.typeEnumMatch(object, arguments[0], span, scope);
-		// A static extension may take the receiver as written, null included (`CallResolver.typeStaticExtensionCall`).
-		return callResolver.typeMethodCall(receiver, name, arguments, span, scope, expectedType, true, true,
-			declared == receiver ? null : declared);
-	}
-
 	static function hasColumnarNamedOrSpread(body:AstBody, start:Int, count:Int):Bool {
 		for (i in 0...count)
 			switch body.exprKindAt(body.poolAt(start + i)) {
@@ -3622,11 +3620,11 @@ class BodyTyper implements BodyTyping {
 		var fast = tryFastMethodCallOnId(objId, name, body, argStartSrc, argCount, plainArgs, span, scope);
 		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 			return fast;
-		var arguments = body.decodeExpressions(argStartSrc, argCount);
+		var arguments = new compiler.syntax.AstExprList(body, argStartSrc, argCount);
 		var declared = b.decodeExpr(objId), receiver = methodReceiver(declared);
 		if (callResolver.enums.isEnumMatch(receiver, name, arguments))
-			return b.encodeExpr(callResolver.enums.typeEnumMatch(body.decodeExpression(objExprId), arguments[0], span,
-				scope));
+			return b.encodeExpr(callResolver.enums.typeEnumMatch(body.decodeExpression(objExprId), arguments.syntax(0),
+				span, scope));
 		var call = callResolver.typeMethodCall(receiver, name, arguments, span, scope, expectedType, true, true,
 			declared == receiver ? null : declared);
 		if (!expressionTyper.isPureCallExpression(call))
@@ -3714,8 +3712,8 @@ class BodyTyper implements BodyTyping {
 		}
 		if (b.exprKindAt(objId) == KClassRef && plainArgs) {
 			var className = b.stringAt(b.exprArg0At(objId));
-			var enumId = tryFastEnumConstructId(className, name, className + "." + name, body, argStartSrc, argCount,
-				span, scope);
+			var enumId = tryFastEnumConstructId(className, name, className + "." + name, body, argStartSrc,
+				argCount, span, scope);
 			if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
 				return enumId;
 			var methodInfo = MemberAccess.ownMethodInfo(session, className, name);
@@ -3962,8 +3960,8 @@ class BodyTyper implements BodyTyping {
 								};
 								if (fastReceiver) {
 									var objId = typeBoundVariableId(binding, prefix, span, scope, null);
-									var fast = tryFastMethodCallOnId(objId, memberName, body, argStartSrc, argCount,
-										plainArgs, span, scope);
+									var fast = tryFastMethodCallOnId(objId, memberName, body, argStartSrc,
+										argCount, plainArgs, span, scope);
 									if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 										return fast;
 								}
@@ -4000,8 +3998,9 @@ class BodyTyper implements BodyTyping {
 			if (superId != compiler.types.TypedBody.TypedExprId.NONE)
 				return superId;
 		}
-		return b.encodeExpr(typeResolvedCall(name, body.decodeExpressions(argStartSrc, argCount), span,
-			body.decodeReference(refCode), scope, expectedType));
+		return typeResolvedCallId(name, new compiler.syntax.AstExprList(body, argStartSrc, argCount), span,
+			body.decodeReference(refCode),
+			scope, expectedType);
 	}
 
 	function resolveColumnarReceiverPathId(path:String, span:SourceSpan,
@@ -4079,37 +4078,28 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/**
-	 * The call `name(arguments)` written as tree syntax. A call written bare that names a member is that member's call,
-	 * whatever name module expansion gave it, as in `typeColumnarCallId`.
+	 * The call `name(arguments)` that `typeColumnarCallId` found no direct form of: a raw pointer's null, a bytes layout query
+	 * (`Bytes.sizeOf`/`alignOf`), `super`, a runtime data or builtin function, or a named call (`CallResolver.typeNamedCall`).
 	 */
-	public function typeCall(name:String, arguments:Array<AstExpression>, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
-		var member = writtenMemberName(AstReference.bareName(reference), scope);
-		return member == null ? typeResolvedCall(name, arguments, span, reference, scope,
-			expectedType) : typeResolvedCall(member, arguments, span, AstReference.BARE, scope, expectedType);
-	}
-
-	/**
-	 * The call `name(arguments)` once its written name is resolved, as no fast path types it: the one rule for a call that both
-	 * tree syntax (`typeCall`) and a body's own syntax (`typeColumnarCallId`) end in.
-	 */
-	function typeResolvedCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+	function typeResolvedCallId(name:String, arguments:compiler.syntax.AstExprList, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope,
+			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
 		var rawPointerCall = callResolver.rawMemory.typeRawPointerNullCall(name, arguments, span, expectedType);
 		if (rawPointerCall != null)
-			return rawPointerCall;
+			return b.encodeExpr(rawPointerCall);
 		var bytesLayout = callResolver.bytesStructs.typeStaticCall(name, arguments, span);
 		if (bytesLayout != null)
-			return bytesLayout;
+			return b.encodeExpr(bytesLayout);
 		if (name == "super")
-			return callResolver.typeSuperCall(arguments, span, scope);
+			return b.encodeExpr(callResolver.typeSuperCall(arguments, span, scope));
 		var runtimeDataCall = callResolver.builtinFunctions.typeRuntimeDataCall(name, arguments, span, scope);
 		if (runtimeDataCall != null)
-			return runtimeDataCall;
+			return b.encodeExpr(runtimeDataCall);
 		var builtinCall = callResolver.builtinFunctions.typeBuiltinCall(name, arguments, span, scope, expectedType);
 		if (builtinCall != null)
-			return builtinCall;
-		return callResolver.typeNamedCall(name, arguments, span, reference, scope, expectedType);
+			return b.encodeExpr(builtinCall);
+		return b.encodeExpr(callResolver.typeNamedCall(name, arguments, span, reference, scope, expectedType));
 	}
 
 	static function hasRestParam(fn:AstFunction):Bool {
@@ -4140,7 +4130,7 @@ class BodyTyper implements BodyTyping {
 		return CompilerTypes.fn([
 			for (index in 0...fn.arguments.length)
 				DefaultArguments.dispatchType(fn.arguments[index], types[index], session.relations)
-		], result, FunctionTypes.ofArguments(fn.arguments));
+		], result, ArgumentFlags.ofArguments(fn.arguments));
 
 	/**
 	 * `fn`'s argument types through the declaration query, in `substitutions` or, when none are given, the current body's: the
@@ -4312,8 +4302,8 @@ class BodyTyper implements BodyTyping {
 		var borrowed = session.currentContext.borrowedArguments();
 		for (index in 0...arguments.length)
 			if (index < types.length
-				&& (ClosureEscapes.isBorrowedParameter(types[index], FunctionTypes.flag(flags, index))
-				|| FunctionTypes.isScoped(flags, index)))
+				&& (ClosureEscapes.isBorrowedParameter(types[index], ArgumentFlags.flag(flags, index))
+				|| ArgumentFlags.isScoped(flags, index)))
 				borrowed.set(ClosureEscapes.core(arguments[index]), true);
 	}
 
@@ -4539,7 +4529,7 @@ class BodyTyper implements BodyTyping {
 			expected = CompilerTypes.fn([
 				for (parameter in enumCase.params)
 					enumParameterType(declaration.typeParameters, parameter, instance)
-			], instance, FunctionTypes.ofArguments(arguments));
+			], instance, ArgumentFlags.ofArguments(arguments));
 		}
 		var call = Call(written + "." + enumCase.name, passed, span, reference);
 		return typeExpression(Lambda(arguments, [Return(call, span)],
@@ -4583,11 +4573,10 @@ class BodyTyper implements BodyTyping {
 
 	public function resolveReceiver(name:String, span:SourceSpan, reference:Null<AstReference>,
 			scope:Scope):Null<TypedExpression> {
-		if (localAt(Variable(name, span, reference), scope) != null)
-			return typeExpression(Variable(name, span, reference), scope);
 		var thisType = scope.receiverType();
-		if (thisType != null && findFieldType(thisType, name) != null)
-			return typeExpression(Variable(name, span, reference), scope);
+		if (referenceBinding(name, span, name, scope) != null
+			|| thisType != null && findFieldType(thisType, name) != null)
+			return typeVariable(name, span, reference, scope);
 		var owner = context.lexicalOwner,
 			staticField:Null<{owner:String, type:CompilerType}> = null;
 		if (owner != null)
@@ -4637,14 +4626,14 @@ class BodyTyper implements BodyTyping {
 	 * A write of `expression` to the property `name` of `object`, a property that is only its accessors: a call to its setter, an
 	 * abstract's (`AbstractProperties`) or an interface's (`InterfaceProperties`). Null when `object` has no such property.
 	 */
-	public function accessorPropertyWrite(object:TypedExpression, name:String, expression:AstExpression,
+	public function accessorPropertyWrite(object:TypedExpression, name:String, valueExpr:compiler.syntax.AstExprRef,
 			span:SourceSpan,
 			scope:Scope, ?assigned:AssignedValue):Null<TypedExpression> {
 		var interfaceProperty = InterfaceProperties.find(session, object.type, name);
 		if (interfaceProperty != null) {
 			var setter = InterfaceProperties.accessor(session, interfaceProperty, false, span),
 				type = InterfaceProperties.typeOf(session, object.type, interfaceProperty),
-				value = coerce(typeExpression(expression, scope, type), type, 'field "$name"',
+				value = coerce(typeWritten(valueExpr, scope, type), type, 'field "$name"',
 					DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					Assignment(span));
 			if (assigned != null)
@@ -4660,7 +4649,7 @@ class BodyTyper implements BodyTyping {
 			return null;
 		var setter = AbstractProperties.accessor(session, property, false, span),
 			type = AbstractProperties.typeOf(session, object.type, property),
-			value = coerce(typeExpression(expression, scope, type), type, 'field "$name"',
+			value = coerce(typeWritten(valueExpr, scope, type), type, 'field "$name"',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
 		if (assigned != null)
 			value = assigned.bind(value, value.type);
@@ -4668,15 +4657,15 @@ class BodyTyper implements BodyTyping {
 		return assigned == null ? call : assigned.setter(call);
 	}
 
-	public function typeAssignmentValue(assignment:AstStatement, span:SourceSpan, scope:Scope):TypedExpression
-		return statementTyper.typeAssignmentValue(assignment, span, scope);
+	public function typeAssignmentValue(body:AstBody, id:AstStmtId, span:SourceSpan, scope:Scope):TypedExpression
+		return statementTyper.typeAssignmentValue(body, id, span, scope);
 
 	/**
 	 * The receiver of a member named without one: `this`, as the abstract's own type in an abstract's method (where `this` itself
 	 * reads as the underlying value), so its properties are found.
 	 */
 	public function implicitReceiver(span:SourceSpan, scope:Scope):TypedExpression {
-		var receiver = typeExpression(Variable("this", span), scope), thisType = scope.receiverType();
+		var receiver = typeVariable("this", span, null, scope), thisType = scope.receiverType();
 		return switch thisType {
 			case TAbstract(_, _, _): session.representation.boundaryCast(receiver, thisType);
 			default: receiver;
@@ -4949,9 +4938,9 @@ class BodyTyper implements BodyTyping {
 	 * `receiver[index]` read, or with `store` `receiver[index] = value` stored, through the method its abstract declares
 	 * `@:arrayAccess` (`arguments` are the index and, for a store, the value); null when it declares none.
 	 */
-	public function abstractIndexCall(receiver:TypedExpression, store:Bool, arguments:Array<AstExpression>,
-			span:SourceSpan,
-			scope:Scope):Null<TypedExpression> {
+	public function abstractIndexCall(receiver:TypedExpression, index:compiler.syntax.AstExprRef,
+			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
+		var store = stored != null;
 		var method = AbstractForwarding.accessMethod(session, receiver.type, store);
 		if (method == null && store && AbstractForwarding.accessMethod(session, receiver.type, false) != null)
 			fail(DiagnosticCode.ARRAY_REQUIRED,
@@ -4959,7 +4948,9 @@ class BodyTyper implements BodyTyping {
 				span);
 		if (method == null)
 			return null;
-		var call = callResolver.abstracts.typeAbstractMethodCall(receiver, method, arguments, span, scope);
+		var call = callResolver.abstracts.typeAbstractMethodCall(receiver, method,
+			compiler.syntax.AstExprList.ofSyntax(stored == null ? [index.syntax()] : [index.syntax(), stored.syntax()]),
+			span, scope);
 		if (call == null)
 			throw new InternalError('@:arrayAccess method $method was not resolved');
 		return call;

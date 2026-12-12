@@ -1,7 +1,7 @@
 package compiler.tools;
 
 import compiler.Compiler;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.compilation.BackendArtifact.HlArtifact;
 import compiler.compilation.BuildResults;
@@ -106,6 +106,10 @@ class CompilerSession {
 		var unwritten = saveDeferredQueryStore();
 		if (unwritten != null)
 			Sys.stderr().writeString("query store not written: " + unwritten + "\n");
+		// Then its sources' texts go, which the process-wide table of files (`SourceSpan`) would keep past the compiler.
+		var discarded = compiler;
+		if (discarded != null)
+			discarded.retireSources();
 		clearSessionState();
 		queryStore = null;
 		queryStoreTip = 0;
@@ -504,7 +508,7 @@ class CompilerSession {
 		state.declarationKeys.clear();
 		state.moduleNames.clear();
 		state.programNames.clear();
-		state.ownerSpecializations.clear();
+		current.sessionScope.ownerSpecializations.clear();
 		var named = storeIdentity(identity);
 		var tip = store == queryStore ? queryStoreTip : 0;
 		// Drop every reference to the compiler, its SessionState and the session's caches before streaming, leaving only

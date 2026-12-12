@@ -71,10 +71,9 @@ class InlineEnumArrayLayoutMain {
 			}
 			var sourceOptional = compiler.types.Type.CompilerType.TNullable(compiler.types.Type.CompilerType
 				.TInstance(compiler.types.Type.NominalKind.Enum, DeclarationId.of(declaration.name), []));
-			if (!IrVerifier.sameType(new compiler.ir.gen.IrGenerator(compiler.ir.pipeline.ProgramFacts.empty(),
-				compiler.ir.pipeline.TargetProfile.portable).lowerType(sourceOptional), Enum(declaration.name))
-				|| !IrVerifier.sameType(new compiler.ir.gen.IrGenerator(compiler.ir.pipeline.ProgramFacts.empty(),
-				compiler.ir.pipeline.TargetProfile.portable)
+			if (!IrVerifier.sameType(new compiler.ir.gen.IrGenerator(compiler.ir.pipeline.ProgramFacts.empty())
+				.lowerType(sourceOptional), Enum(declaration.name))
+				|| !IrVerifier.sameType(new compiler.ir.gen.IrGenerator(compiler.ir.pipeline.ProgramFacts.empty())
 				.lowerType(compiler.types.Type.CompilerType.TArray(sourceOptional)),
 				Array(Enum(declaration.name))))
 				throw "Source Null<E> must use the enum's existing null-capable IR type";

@@ -1,6 +1,7 @@
 package compiler.types;
 
 import compiler.core.DiagnosticCode;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.core.InternalError;
 import compiler.runtime.PlatformAbi;
@@ -1203,7 +1204,7 @@ class DeclarationIndex {
 				CompilerTypes.fn([
 					for (argument in arguments)
 						resolveInner(argument, span, resolving, substitutions, syntheticSpan)
-				], resolveInner(result, span, resolving, substitutions, syntheticSpan), FunctionTypes.canonical(flags));
+				], resolveInner(result, span, resolving, substitutions, syntheticSpan), ArgumentFlags.canonical(flags));
 			case AnonymousType(parsedFields):
 				var fields:Array<AnonymousField> = [];
 				fillAnonymousFields(parsedFields, span, resolving, substitutions, fields);

@@ -46,7 +46,7 @@ enum CompilerType {
 	/**
 	 * A function type. `flags` marks the arguments a call may omit, as Haxe's `TFun` does (`(?x:Int)->Void`), and the
 	 * function-typed arguments the function may keep (`@:escaping`, ADR 0015). It may be shorter than `arguments`, an argument
-	 * past its end having no flag, so `[]` is a type with neither. `FunctionTypes` reads and compares the flags.
+	 * past its end having no flag, so `[]` is a type with neither. `ArgumentFlags` reads and compares the flags.
 	 */
 	TFunction(arguments:Array<CompilerType>, result:CompilerType, flags:Array<Int>);
 

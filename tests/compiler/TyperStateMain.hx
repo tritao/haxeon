@@ -177,12 +177,12 @@ class TyperStateMain {
 		for (step in steps)
 			try {
 				var state = @:privateAccess compiler.state,
-					before = state.ownerSpecializations.kept(IrSymbol.of(holderInt).id);
+					before = compiler.sessionScope.ownerSpecializations.kept(IrSymbol.of(holderInt).id);
 				files.set(step.path, step.text);
 				compiler.update(step.path, step.text);
 				compiler.addSourceRoot("stdlib");
 				var warm = compiler.compile("Main"),
-					kept = state.ownerSpecializations.kept(IrSymbol.of(holderInt).id);
+					kept = compiler.sessionScope.ownerSpecializations.kept(IrSymbol.of(holderInt).id);
 				if (before == null || kept == null)
 					throw 'the session keeps no specialization $holderInt';
 				if (step.keeps != (kept == before))
@@ -221,7 +221,7 @@ class TyperStateMain {
 			for (classDecl in program.classes)
 				if (classDecl.specializationOrigin != null)
 					specializations.set(classDecl.name,
-						state.ownerSpecializations.kept(IrSymbol.of(classDecl.name).id));
+						compiler.sessionScope.ownerSpecializations.kept(IrSymbol.of(classDecl.name).id));
 		if (!specializations.keys().hasNext())
 			throw "the program has no owner specialization";
 		return {

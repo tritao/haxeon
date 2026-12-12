@@ -75,9 +75,10 @@ else its phi group touches.
 
 4. **Results.** A function returning `Null<S>` that its callers call directly returns the flag and the payload: on
    HashLink and HL/C through the caller's result area, as a struct result does; on Wasm as a pair value, which Wasm's
-   scalar ABI returns as two results, as it returns a struct. Calls the
-   compiler does not resolve keep the boxed result, through the function's dispatch entry, as default arguments do
-   today.
+   scalar ABI returns as two results, as it returns a struct. A call of an overridden method goes through its class's
+   entry (`$class-call:C:m`, docs/design/INTERFACE_VALUES.md), whose arms call each override directly, so its
+   specialization splits as any function's does. Method values, reflection and a live HashLink build's class calls keep
+   the boxed result and arguments, through the method's dispatch entry.
 
    A function's specialization (`IrNullableScalarFlow.SPLIT_PREFIX`) takes the arguments it can split and, when every value it
    returns is split in it, stores the result's flag and payload into the caller's result area before it returns; one that

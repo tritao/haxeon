@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -35,7 +36,7 @@ class RawMemoryCalls {
 		this.bodyTyper = bodyTyper;
 	}
 
-	public function typeRawPointerNullCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeRawPointerNullCall(name:String, arguments:AstExprList, span:SourceSpan,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
 		if (name == "RawPtr.frameBytes" || StringTools.endsWith(name, ".RawPtr.frameBytes"))
 			return typeFrameBytesCall(arguments, span, expectedType);
@@ -54,12 +55,12 @@ class RawMemoryCalls {
 	}
 
 	/** `RawPtr.frameBytes(N)`: bytes in the caller's frame, on the targets that declare it (`IrHlFrameStorage.FRAME_BYTES`). */
-	function typeFrameBytesCall(arguments:Array<AstExpression>, span:SourceSpan,
+	function typeFrameBytesCall(arguments:AstExprList, span:SourceSpan,
 			expectedType:Null<CompilerType>):TypedExpression {
 		var leftOut = session.declarations.leftOutDeclaration("runtime.memory.RawPtr", "frameBytes");
 		if (leftOut != null)
 			fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
-		var size = arguments.length == 1 ? (switch arguments[0] {
+		var size = arguments.length == 1 ? (switch arguments.syntax(0) {
 			case IntegerLiteral(value, _) | HexBitsLiteral(value, _): value;
 			case _: 0;
 		}) : 0;
@@ -76,7 +77,7 @@ class RawMemoryCalls {
 		};
 	}
 
-	public function typeRawPointerMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeRawPointerMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
 		var typeArguments = switch receiver.type {
@@ -106,7 +107,7 @@ class RawMemoryCalls {
 						"Native records are address-only and cannot be stored by value", span);
 				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee))
 					nativeMemoryLayout(pointee, span);
-				var value = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, pointee), pointee,
+				var value = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, pointee), pointee,
 					"RawPtr.store value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return rawPointerAccess("store", [receiver, value], span);
 			case "offset":
@@ -114,13 +115,13 @@ class RawMemoryCalls {
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.offset expects one element count", span);
 				if (!TypeRepresentation.mentionsTypeParameter(pointee))
 					nativePointerStride(pointee, span);
-				var count = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, TInt), TInt,
+				var count = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt,
 					"RawPtr.offset count", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return rawPointerAccess("offset", [receiver, count], span);
 			case "byteOffset":
 				if (arguments.length != 1)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.byteOffset expects one byte count", span);
-				var count = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, TInt), TInt,
+				var count = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt,
 					"RawPtr.byteOffset count",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return new TypedExpression(TCall("$rawptr.byteOffset", [receiver, count]), receiver.type, span);
@@ -290,14 +291,14 @@ class RawMemoryCalls {
 	 * `Span.get` on `receiver`, a span or a subclass of one. A span of a type parameter reads as its representation's
 	 * layout says: the elaboration pass makes the read (`spanElementOperation`).
 	 */
-	public function typeSpanGet(receiver:TypedExpression, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeSpanGet(receiver:TypedExpression, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var element = spanElement(receiver.type);
 		if (element == null)
 			throw new InternalError("Span.get on a value that is no Span");
 		if (arguments.length != 1)
 			fail(DiagnosticCode.CALL_FORM, 'Span.get expects 1 argument, got ${arguments.length}', span);
-		var index = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, TInt), TInt, "span index",
+		var index = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, "span index",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		if (TypeRepresentation.mentionsTypeParameter(element))
 			return new TypedExpression(TParameterOperation(SpanElement, [receiver, index]), element, span);

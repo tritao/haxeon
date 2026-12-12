@@ -2842,6 +2842,8 @@ class HlLower {
 		// what a debugger shows a variable from.
 		var allocated = developmentMetadata ? registerTypes : scratch.registerAllocation.run(instructions,
 			registerTypes, argumentCount);
+		if (!developmentMetadata)
+			foldIncrDecr(instructions, allocated, argumentCount);
 		var argTypes = argumentCount == 0
 			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
 			lowered = HlFunction.ofBody(internFunctionType(argTypes, result), requireFunction(name),
@@ -2849,6 +2851,103 @@ class HlLower {
 				debugLocations.length == 0 ? null : debugLocations.copy(), scopedAssignments);
 		scratch.release();
 		return lowered;
+	}
+
+	static inline function isIntZero(body:IrBody, value:IrValueId):Bool {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstInt && body.aux(def) == 0;
+	}
+
+	static inline function isBoolFalse(body:IrBody, value:IrValueId):Bool {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstBool && body.aux(def) == 0;
+	}
+
+	static inline function isIntRegisterType(type:IrType):Bool
+		return switch type {
+			case I32, I64: true;
+			default: false;
+		};
+
+	/** Rewrites in-place `r = r + 1` / `r = r - 1` (after register allocation) to `OIncr r` / `ODecr r`. */
+	function foldIncrDecr(instructions:HlBodyBuilder, registerTypes:Array<Int>, argumentCount:Int):Void {
+		var count = instructions.opcodes.length;
+		if (count < 2)
+			return;
+		var i32Type = internType(IrType.I32),
+			i64Type = internType(IrType.I64),
+			oneInt = internInt(1),
+			hasCandidate = false;
+		for (i in 0...count) {
+			var op:HlOp = instructions.opcodes[i];
+			if ((op == HlOp.Add || op == HlOp.Sub)
+				&& (instructions.a[i] == instructions.b[i]
+				|| (op == HlOp.Add && instructions.a[i] == instructions.c[i]))) {
+				hasCandidate = true;
+				break;
+			}
+		}
+		if (!hasCandidate)
+			return;
+		var regCount = registerTypes.length,
+			writes = [for (_ in 0...regCount) 0],
+			singleOne = [for (_ in 0...regCount) false],
+			blockOne = [for (_ in 0...regCount) false];
+		for (i in 0...count) {
+			var op:HlOp = instructions.opcodes[i];
+			if (op == HlOp.Ref)
+				writes[instructions.b[i]] += 2;
+			HlRegisters.each(instructions, i, (reg, written) -> {
+				if (written) {
+					writes[reg]++;
+					singleOne[reg] = op == HlOp.LoadInt && instructions.b[i] == oneInt && reg >= argumentCount;
+				}
+			});
+		}
+		for (r in 0...regCount)
+			if (writes[r] != 1)
+				singleOne[r] = false;
+		for (i in 0...count) {
+			var op:HlOp = instructions.opcodes[i];
+			if (op == HlOp.Label) {
+				for (r in 0...regCount)
+					blockOne[r] = false;
+				continue;
+			}
+			if (op == HlOp.Add) {
+				var dst = instructions.a[i], left = instructions.b[i], right = instructions.c[i];
+				var rt = registerTypes[dst];
+				if ((rt == i32Type || rt == i64Type)
+					&& ((dst == left && (singleOne[right] || blockOne[right]))
+					|| (dst == right && (singleOne[left] || blockOne[left])))) {
+					instructions.opcodes[i] = HlOp.Incr;
+					instructions.b[i] = 0;
+					instructions.c[i] = 0;
+					blockOne[dst] = false;
+					continue;
+				}
+			} else if (op == HlOp.Sub) {
+				var dst = instructions.a[i], left = instructions.b[i], right = instructions.c[i];
+				var rt = registerTypes[dst];
+				if ((rt == i32Type || rt == i64Type) && dst == left && (singleOne[right] || blockOne[right])) {
+					instructions.opcodes[i] = HlOp.Decr;
+					instructions.b[i] = 0;
+					instructions.c[i] = 0;
+					blockOne[dst] = false;
+					continue;
+				}
+			}
+			if (op == HlOp.LoadInt) {
+				blockOne[instructions.a[i]] = instructions.b[i] == oneInt;
+			} else {
+				if (op == HlOp.Ref)
+					blockOne[instructions.b[i]] = false;
+				HlRegisters.each(instructions, i, (reg, written) -> {
+					if (written)
+						blockOne[reg] = false;
+				});
+			}
+		}
 	}
 
 	/** The comparison `lowerRow` made of the row that ends its block and feeds its branch, and whether it compares floats. */
@@ -3039,21 +3138,27 @@ class HlLower {
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight:
 				var destination = defineRegister(output, registers, registerTypes),
-					left = requireRegister(body.operand(row, 0), registers),
-					right = requireRegister(body.operand(row, 1), registers);
-				instructions.emit(switch opcode {
-					case IrOpcode.Add: HlOp.Add;
-					case IrOpcode.Sub: HlOp.Sub;
-					case IrOpcode.Mul: HlOp.Mul;
-					case IrOpcode.Div: HlOp.Div;
-					case IrOpcode.Mod: HlOp.Mod;
-					case IrOpcode.BitAnd: HlOp.BitAnd;
-					case IrOpcode.BitXor: HlOp.BitXor;
-					case IrOpcode.BitOr: HlOp.BitOr;
-					case IrOpcode.ShiftLeft: HlOp.ShiftLeft;
-					case IrOpcode.ShiftRight: HlOp.ShiftRight;
-					default: HlOp.UnsignedShiftRight;
-				}, destination, left, right);
+					leftId = body.operand(row, 0),
+					rightId = body.operand(row, 1);
+				if (opcode == IrOpcode.Sub && isIntZero(body, leftId) && isIntRegisterType(body.valueType(output))) {
+					instructions.emit(HlOp.Neg, destination, requireRegister(rightId, registers));
+				} else {
+					var left = requireRegister(leftId, registers),
+						right = requireRegister(rightId, registers);
+					instructions.emit(switch opcode {
+						case IrOpcode.Add: HlOp.Add;
+						case IrOpcode.Sub: HlOp.Sub;
+						case IrOpcode.Mul: HlOp.Mul;
+						case IrOpcode.Div: HlOp.Div;
+						case IrOpcode.Mod: HlOp.Mod;
+						case IrOpcode.BitAnd: HlOp.BitAnd;
+						case IrOpcode.BitXor: HlOp.BitXor;
+						case IrOpcode.BitOr: HlOp.BitOr;
+						case IrOpcode.ShiftLeft: HlOp.ShiftLeft;
+						case IrOpcode.ShiftRight: HlOp.ShiftRight;
+						default: HlOp.UnsignedShiftRight;
+					}, destination, left, right);
+				}
 			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
 				// a <= b unsigned is b >= a, the jump the VM has.
 				var left = requireRegister(body.operand(row, 0), registers),
@@ -3088,7 +3193,13 @@ class HlLower {
 					setFusedComparison(operation, leftNull, rightNull, requireRegister(left, registers),
 						requireRegister(right, registers),
 						operation < 2 && (isFloat(body.valueType(left)) || isFloat(body.valueType(right))));
-				} else
+				} else if (operation == 2 && body.valueType(left) == IrType.Bool && isBoolFalse(body, right))
+					instructions.emit(HlOp.Not, defineRegister(output, registers, registerTypes),
+						requireRegister(left, registers));
+				else if (operation == 2 && body.valueType(right) == IrType.Bool && isBoolFalse(body, left))
+					instructions.emit(HlOp.Not, defineRegister(output, registers, registerTypes),
+						requireRegister(right, registers));
+				else
 					lowerComparison(output, left, right, operation, leftNull, rightNull, registers, registerTypes,
 						instructions);
 			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
@@ -3396,6 +3507,25 @@ class HlLower {
 				instructions.emit(HlOp.JumpNotEqual, result, constantRegister(0, instructions, registerTypes), done);
 				instructions.emit(HlOp.Label, slow);
 				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
+				instructions.emit(HlOp.Label, done);
+			case StringCharCodeAt:
+				var str = requireRegister(body.operand(row, 0), registers),
+					index = requireRegister(body.operand(row, 1), registers),
+					result = defineRegister(output, registers, registerTypes),
+					header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					length = temporaryRegister(IrType.I32, registerTypes),
+					bytes = temporaryRegister(IrType.RawPtr, registerTypes),
+					byteOffset = temporaryRegister(IrType.I32, registerTypes),
+					done = freshLabel();
+				instructions.emit(HlOp.LoadInt, result, internInt(-1));
+				if (!nonNull.has(row))
+					instructions.emit(HlOp.JumpNull, str, done);
+				instructions.emit(HlOp.UnsafeCast, header, str);
+				instructions.emit(HlOp.FieldGet, length, header, 1);
+				instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, length, done);
+				instructions.emit(HlOp.FieldGet, bytes, header, 0);
+				instructions.emit(HlOp.ShiftLeft, byteOffset, index, constantRegister(1, instructions, registerTypes));
+				instructions.emit(HlOp.GetI16, result, bytes, byteOffset);
 				instructions.emit(HlOp.Label, done);
 			case ReferenceIdentity:
 				var pointers = identityPointers(row, instructions, registers, registerTypes);

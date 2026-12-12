@@ -6,6 +6,7 @@ import compiler.ir.passes.objects.IrTypedDispatch.IrTypedInterfaceCalls;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
+import compiler.ir.passes.target.IrTargetLowering;
 import compiler.ir.passes.objects.IrClassTypeTests;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.enums.IrClosedEnumTagAbi;
@@ -73,6 +74,8 @@ class IrPipeline {
 	/** From the generated functions to the finished program (`IrProgramAssembler.assemble`). */
 	public static final assembly:IrAssemblyStageList = new IrAssemblyStageList("assembly", [
 		new IrAssemblyStage("encode-bodies", encodeBodies),
+		// Before every other pass: generated IR is the same for every target, and the passes read what this target makes of it.
+		IrFunctionStages.stage(IrTargetLowering.STAGE, targetLowering),
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
@@ -276,6 +279,10 @@ class IrPipeline {
 		return !context.isWasm() && context.options.checkReuse;
 
 	// Assembly stages.
+
+	/** What the target makes of generated IR (ADR 0003 layer 6); with `--verify-ir`, each function's IR is checked target-free first. */
+	static function targetLowering(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrTargetLowering(context.profile, IrProgramIndex.ofAssembly(assembly), context.options.verifyIr);
 
 	/** Before anything walks the program, so a branch that cannot be taken links nothing it calls. */
 	static function constantBranches(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
@@ -720,28 +727,33 @@ class IrPipeline {
 	}
 
 	static function interfaceCalls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrInterfaceCalls(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder);
+		return new IrInterfaceCalls(IrProgramIndex.ofAssembly(assembly), !foreignObjects(context),
+			context.passScratch.bodyBuilder);
+
+	/**
+	 * Whether a dispatch entry may be handed another load's objects: only a live HashLink session can (a reload keeps those a host
+	 * retained). A Wasm patch keeps every live type's id (`WasmTypeIdPlan.compatibleWith`), and a build that is not live loads nothing
+	 * else, so its objects are always its own.
+	 */
+	static function foreignObjects(context:IrPipelineContext):Bool
+		return context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
 
 	/** The dispatch entries the interface calls name, from the classes and the ids the `class-ids` stage gave them. */
 	static function interfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var classIds = context.classIds;
 		if (classIds == null)
 			throw new InternalError("Interface dispatch needs the class ids");
-		// Only a live HashLink session can be handed another load's objects (a reload keeps those a host retained). A Wasm patch keeps
-		// every live type's id (`WasmTypeIdPlan.compatibleWith`), and a build that is not live loads nothing else, so its objects are
-		// always its own.
 		var functions = assembly.functions,
-			foreignObjects = context.livePatching
-				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
-		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds, foreignObjects,
+			foreign = foreignObjects(context);
+		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds, foreign,
 			!context.livePatching,
 			context.stageMemos, context.passScratch.bodyBuilder);
 		var natives = assembly.natives;
-		if (foreignObjects && natives != null
+		if (foreign && natives != null
 			&& !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
 			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
 			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
-		if (foreignObjects && natives != null && IrInterfaceDispatch.hasVariableEntry(functions))
+		if (foreign && natives != null && IrInterfaceDispatch.hasVariableEntry(functions))
 			for (native in [IrInterfaceDispatch.FIELD_NATIVE, IrInterfaceDispatch.SET_FIELD_NATIVE])
 				if (!Lambda.exists(natives, declared -> declared.name == native.name))
 					natives.push(native);
@@ -786,7 +798,7 @@ class IrPipeline {
 	/** HashLink checks object casts itself, but interface casts need checks on every target. */
 	static function checkedDynamicCasts(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrCheckedDynamicCasts(IrProgramIndex.ofAssembly(assembly),
-			assembly.generator.profile.nativeReflectionDispatch,
+			context.profile.nativeReflectionDispatch,
 			null,
 			false,
 			false, IrCheckedDynamicCasts.STAGE, context.stageMemos,
@@ -933,7 +945,7 @@ class IrPipeline {
 		if (cache != null && memos != null && natives != null && objects != null
 			&& cache.rollbacks == memos.database.rollbacks
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
-			&& cache.tableDispatch == generator.profile.nativeReflectionDispatch
+			&& cache.tableDispatch == context.profile.nativeReflectionDispatch
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectable ?? [])
@@ -963,12 +975,12 @@ class IrPipeline {
 				}
 				memos.stageFacts.markStageLive(db, IrObjectReflection.STAGE + ":helpers");
 				if (dirty != null) {
-					var keep = context.options.keepSession, builder = context.passScratch.bodyBuilder;
+					// The session's memo (`memos`) keeps them: frozen.
+					var builder = context.passScratch.bodyBuilder;
 					for (idx in dirty) {
 						var fn = functions[idx];
 						cache.functionsIn[idx] = fn;
-						if (keep)
-							fn.freeze(builder);
+						fn.freeze(builder);
 					}
 				}
 				assembly.generatedStart = functions.length;
@@ -986,7 +998,7 @@ class IrPipeline {
 			functionsIn = canCache ? functions.copy() : null;
 		assembly.generatedStart = start;
 		assembly.natives = IrObjectReflection.generate(generator.facts, natives, objects,
-			reflectable, functions, generator.profile.nativeReflectionDispatch,
+			reflectable, functions, context.profile.nativeReflectionDispatch,
 			assembly.reachedNatives, context.options.checkReuse,
 			derivedHelpers(IrObjectReflection.STAGE, context));
 		freezeKept(functions, context);
@@ -1017,7 +1029,7 @@ class IrPipeline {
 				nativesIn: nativesIn,
 				objectsIn: objectsIn,
 				reflectableIn: reflectableIn,
-				tableDispatch: generator.profile.nativeReflectionDispatch,
+				tableDispatch: context.profile.nativeReflectionDispatch,
 				reachedIn: assembly.reachedNatives == null ? null : assembly.reachedNatives.copy(),
 				functionsIn: functionsIn,
 				sensitiveMethodNames: sensitiveMethodNames,
@@ -1033,9 +1045,9 @@ class IrPipeline {
 	static function derivedHelpers(stage:String, context:IrPipelineContext):IrDerivedHelpers
 		return new IrDerivedHelpers(stage, context.stageMemos, context.passScratch.bodyBuilder);
 
-	/** Freezes the bodies of `functions` in a session, where the database keeps them. */
+	/** Freezes the bodies of `functions` in a session (`IrPipelineContext.stageMemos`), where the database keeps them. */
 	static function freezeKept(functions:Array<IrFunction>, context:IrPipelineContext):Void {
-		if (!context.options.keepSession)
+		if (context.stageMemos == null)
 			return;
 		var builder = context.passScratch.bodyBuilder;
 		for (fn in functions)
@@ -1052,7 +1064,7 @@ class IrPipeline {
 			var existing = functions.slice(0, start);
 			assembly.functions = existing.concat(IrCheckedDynamicCasts.rewriteBodies("reflection-casts",
 				functions.slice(start), IrProgramIndex.ofAssembly(assembly),
-				assembly.generator.profile.nativeReflectionDispatch,
+				context.profile.nativeReflectionDispatch,
 				existing,
 				true,
 				true, assembly.natives, context.passScratch.bodyBuilder, context.stageMemos));
@@ -1170,13 +1182,13 @@ class IrPipeline {
 	static function inliner(program:IrProgram, context:IrPipelineContext):IrProgram {
 		var cache = context.inlineCache;
 		if (cache == null)
-			throw new InternalError("The inliner stage needs the session's inline cache");
+			throw new InternalError("The inliner stage needs an inline cache");
 		context.inlinerChanged = IrInliner.run(program, cache, context.profile, context.options,
 			context.instrumentScope, context.stageMemos, context.passScratch);
 		compiler.ir.tools.IrAllocationReport.report(program, context.sources);
 		var memos = context.stageMemos;
 		// `--check-reuse`: what the session keeps for the next compile is frozen, so no stage of this one changed it in place.
-		if (context.options.checkReuse && context.options.keepSession) {
+		if (context.options.checkReuse && memos != null) {
 			var unfrozen = cache.unfrozen();
 			if (unfrozen == null && memos != null)
 				unfrozen = memos.inliner().unfrozen();

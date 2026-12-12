@@ -110,7 +110,7 @@ class InlineEnumCarrierArrayMain {
 		entry.returnValue(entry.constVoid());
 		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.entryPoint = target == HashLink ? "entry" : "main";
-		var targetBackend:compiler.backend.Backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
+		var targetBackend:compiler.backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
 			? Wasm32 : WasmGc;
 		var bytes = target == HashLink ? new compiler.backend.hl.HlBackend().compile(p, {
 			target: targetBackend,

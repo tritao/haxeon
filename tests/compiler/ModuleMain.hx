@@ -243,10 +243,10 @@ class ModuleMain {
 			throw "Unchanged captured lambda build reported changes";
 		var methodCompiler = new Compiler("stdlib");
 		methodCompiler.update("Main.hx",
-			"class Editor { public function get():Int { return 20; } } function main():Int { var editor = new Editor(); return editor.get() + 22; }");
+			"class Editor { public function new() {} public function get():Int { return 20; } } function main():Int { var editor = new Editor(); return editor.get() + 22; }");
 		methodCompiler.compile("Main");
 		methodCompiler.update("Main.hx",
-			"class Editor { public function get():Int { return 21; } } function main():Int { var editor = new Editor(); return editor.get() + 21; }");
+			"class Editor { public function new() {} public function get():Int { return 21; } } function main():Int { var editor = new Editor(); return editor.get() + 21; }");
 		var methodBuild = methodCompiler.compile("Main");
 		if (methodBuild.artifact.hashLink().patchBytes == null)
 			throw "Dynamic method body edit did not emit HLP bytes";

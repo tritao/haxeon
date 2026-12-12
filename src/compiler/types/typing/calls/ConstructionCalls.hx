@@ -1,5 +1,8 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.ArgumentFlags;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
@@ -14,7 +17,6 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
@@ -54,7 +56,7 @@ class ConstructionCalls {
 	 * evaluated once, first, then the replacements in the order written, which names fields in their declared order. Null
 	 * when the value is no such struct.
 	 */
-	public function typeStructWith(receiver:TypedExpression, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeStructWith(receiver:TypedExpression, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
 		var typeName = switch receiver.type {
 			case TInstance(_, name, _): name.name;
@@ -65,10 +67,10 @@ class ConstructionCalls {
 			return null;
 		if (!compiler.semantic.ImplicitConstructors.isMemberwise(constructor))
 			return null;
-		for (argument in arguments)
-			if (!argument.match(NamedArgument(_, _, _)))
+		for (index in 0...arguments.length)
+			if (arguments.kind(index) != KNamedArgument)
 				fail(DiagnosticCode.CALL_FORM, '`with` on "$typeName" takes the fields it replaces by name',
-					compiler.syntax.Parser.expressionSpan(argument));
+					arguments.span(index));
 		// Every field may be left as it is.
 		var fields:Array<AstArgument> = [
 			for (argument in constructor.arguments)
@@ -81,7 +83,7 @@ class ConstructionCalls {
 		var passed:Array<AstExpression> = [
 			for (index in 0...fields.length)
 				index < bound.length
-				&& !NamedArguments.isDefault(bound[index]) ? bound[index] : Member(TemporaryVariable(held,
+				&& !NamedArguments.isDefault(bound, index) ? bound.syntax(index) : Member(TemporaryVariable(held,
 				span), fields[index].name, span)
 		];
 		var made = bodyTyper.typeExpression(New(typeName, passed, span), inner, receiver.type);
@@ -94,7 +96,7 @@ class ConstructionCalls {
 			|| (decl != null && decl.isStruct == true
 			&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl));
 
-	public function typeInferredClassConstruction(typeName:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeInferredClassConstruction(typeName:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
 		var declaration = session.classDecls.required(typeName),
@@ -142,7 +144,7 @@ class ConstructionCalls {
 			// Parameters skipped before a named one: their defaults are typed once the arguments have fixed the types.
 			skipped:Array<Int> = [];
 		for (index in 0...arguments.length) {
-			if (NamedArguments.isDefault(arguments[index])) {
+			if (NamedArguments.isDefault(arguments, index)) {
 				skipped.push(index);
 				typed.push(new TypedExpression(TNullLiteral, TNull, span));
 				continue;
@@ -151,7 +153,7 @@ class ConstructionCalls {
 			if (CallArguments.allTypeParametersBound(parameters, substitutions) && constructor != null)
 				expectedArgument = genericInstantiation.expectedArgumentType(constructor, index,
 					constructor.arguments[index], substitutions);
-			var argument = calls.callArguments.typeExpressionValue(arguments[index], scope, expectedArgument);
+			var argument = calls.callArguments.typeCallArgument(arguments, index, scope, expectedArgument);
 			if (constructor != null)
 				genericInstantiation.inferArgumentTypeParameters(constructor, index, constructor.arguments[index],
 					argument.type, parameters, substitutions, argument.span);
@@ -184,7 +186,7 @@ class ConstructionCalls {
 			}
 			typed = calls.callArguments.coerceArguments(typed, semanticExpected, constructorName);
 			bodyTyper.recordBorrowedArguments(typed, semanticExpected,
-				FunctionTypes.ofArguments(constructor.arguments));
+				ArgumentFlags.ofArguments(constructor.arguments));
 		}
 		if (declaration.isExtern != true)
 			ConversionResolver.recordTypeParameterInstantiations(session, typeName, parameters, substitutions);
@@ -197,14 +199,14 @@ class ConstructionCalls {
 	}
 
 	/** Resolves explicit and inferred class construction, including abstract constructors. */
-	public function typeConstruction(typeName:String, typeArguments:Array<AstType>, arguments:Array<AstExpression>,
+	public function typeConstruction(typeName:String, typeArguments:Array<AstType>, arguments:AstExprList,
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, hasExplicitTypeArguments:Bool):TypedExpression {
 		var alias = session.declarations.aliases.get(typeName);
 		if (alias != null) {
 			if (compiler.types.DeclarationIndex.isPlaceholderAliasDecl(alias)) {
-				for (argument in arguments)
-					bodyTyper.typeExpression(argument, scope, TDynamic);
+				for (index in 0...arguments.length)
+					bodyTyper.typeArgument(arguments, index, scope, TDynamic);
 				return new TypedExpression(TNullLiteral, TDynamic, span);
 			}
 			return typeAliasConstruction(alias, typeArguments, arguments, span, scope, expectedType,
@@ -282,7 +284,7 @@ class ConstructionCalls {
 	 * target; when a generic typedef is written without them, the target's are inferred as for the target itself.
 	 */
 	function typeAliasConstruction(alias:compiler.syntax.Ast.AstTypeAlias, typeArguments:Array<AstType>,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>,
+			arguments:AstExprList, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>,
 			hasExplicitTypeArguments:Bool):TypedExpression {
 		var target = alias.type, inferred = !hasExplicitTypeArguments && alias.typeParameters.length > 0;
 		if (hasExplicitTypeArguments) {
@@ -306,7 +308,7 @@ class ConstructionCalls {
 		};
 	}
 
-	function typeAbstractConstruction(name:String, typeArguments:Array<AstType>, arguments:Array<AstExpression>,
+	function typeAbstractConstruction(name:String, typeArguments:Array<AstType>, arguments:AstExprList,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var decl = session.declarations.abstracts.required(name),
 			constructorName = name + ".new",
@@ -336,8 +338,8 @@ class ConstructionCalls {
 		if (table != null)
 			table.alias(normalized, constructor);
 		var typedArguments = inferred != null ? inferred.arguments : [
-			for (argument in arguments)
-				bodyTyper.typeExpression(argument, scope)
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgument(arguments, index, scope)
 		],
 			constructed:TypedExpression;
 		try {
@@ -357,7 +359,7 @@ class ConstructionCalls {
 	 * error, as in Haxe.
 	 */
 	function inferAbstractConstruction(decl:compiler.syntax.Ast.AstAbstract, constructor:AstFunction,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):{
 				type:CompilerType,
 				arguments:Array<TypedExpression>
@@ -370,7 +372,7 @@ class ConstructionCalls {
 					&& CallArguments.allTypeParametersBound(parameters, substitutions)
 					? genericInstantiation.expectedArgumentType(constructor,
 					index, declared, substitutions) : null,
-				argument = bodyTyper.typeExpression(arguments[index], scope, expectedArgument);
+				argument = bodyTyper.typeArgument(arguments, index, scope, expectedArgument);
 			if (declared != null)
 				genericInstantiation.inferArgumentTypeParameters(constructor, index, declared, argument.type,
 					parameters,

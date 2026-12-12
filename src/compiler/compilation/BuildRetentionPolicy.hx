@@ -2,11 +2,14 @@ package compiler.compilation;
 
 /**
  * Immutable retention and memory-release policy computed once per build from the build's mode flags
- * (`keepSession`, `releaseSyntaxAfterTyping`, `livePatching`, `checkReuse`, `indexSemantics`, `lowerToIr`,
- * `describesRuntimeAbi`).
+ * (`keepSession`, which is whether the build has a `CompilationContext.session`, `releaseSyntaxAfterTyping`, `livePatching`,
+ * `checkReuse`, `indexSemantics`, `lowerToIr`, `describesRuntimeAbi`).
  *
  * Centralizes every phase-boundary release decision so frontend and pipeline stages do not duplicate
- * ad-hoc boolean combinations of session, live-patching, reuse-checking and store flags.
+ * ad-hoc boolean combinations of session, live-patching, reuse-checking and store flags. What it releases is build data: the
+ * state every build reads (`SessionState`), which a session also keeps for its next build, let go as soon as the phases that read
+ * it are over when nothing will build on it again, so the peak stays low. The memos only a next build reads are in the session
+ * scope (`SessionScope`), which a build without a session never writes, so none of them has a release here.
  */
 final class BuildRetentionPolicy {
 	/**

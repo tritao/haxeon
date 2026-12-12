@@ -6,7 +6,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.ir.model.Ir.IrProgram;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir.IrType;
 import compiler.syntax.ConditionalCompilation;
@@ -272,6 +272,12 @@ class Compiler {
 	/** Last successfully assembled typed program; failed edits never replace it. */
 	public var lastTypedProgram(get, never):Null<TypedProgram>;
 
+	/**
+	 * What this compiler keeps for its next build (`SessionScope`), as its last taken build left it: empty when its compiles keep no
+	 * session (`CompileOptions.keepSession` off), as those never reach it (`CompilationContext.session`).
+	 */
+	public var sessionScope(get, never):compiler.compilation.SessionScope;
+
 	public var inlineCache(get, never):compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 	public var pipelineSnapshot(get, never):Null<compiler.compilation.PipelineSnapshot>;
 	public var backend(get, never):BackendSession;
@@ -366,6 +372,12 @@ class Compiler {
 	public final ffi:FfiRegistry;
 
 	final publication = new CompilerPublication();
+
+	/**
+	 * The module sources of the states the session could return to when it last took a build (`heldSourcesNow`). Spans name a
+	 * file by a process-wide id (`SourceSpan`), so a version of a file nothing holds any more keeps its text until it is retired.
+	 */
+	var heldSources = new haxe.ds.ObjectMap<SourceFile, Bool>();
 	/** The input revision (`BuildInputs`) the cached result was built at. */
 	var cachedCompileRevision = -1;
 	var cachedCompileEntry:Null<String>;
@@ -1098,8 +1110,9 @@ class Compiler {
 	function adoptCandidate(candidate:SessionState):Void {
 		var oldest = publication.oldestSnapshot();
 		// A computed memo the taken build did not use, of a kind it used, is of a function its program no longer has.
-		if (candidate.pipelineSnapshot != null)
-			candidate.storedPipelineSnapshot.record(candidate.pipelineSnapshot);
+		var session = candidate.sessionScope, snapshot = session.pipelineSnapshot;
+		if (snapshot != null)
+			session.storedPipelineSnapshot.record(snapshot);
 		candidate.queries.sweep();
 		candidate.committed = candidate.queries.commit();
 		// Only live-patching publications roll back to an earlier snapshot; plain sessions only need rollback to the adopted commit.
@@ -1108,6 +1121,41 @@ class Compiler {
 		candidate.queries.keepRollbackTo(keepTo);
 		state = candidate;
 		graph.rebuild(modules);
+		var held = heldSourcesNow();
+		for (file in heldSources.keys())
+			if (!held.exists(file))
+				file.releaseText(true);
+		heldSources = held;
+	}
+
+	/**
+	 * Releases the text of every source the session holds, once it lets this compiler go (`CompilerSession.reset`): nothing reads
+	 * it again, while the process-wide table of files would keep it.
+	 */
+	public function retireSources():Void {
+		for (file in heldSources.keys())
+			file.releaseText(true);
+		for (file in heldSourcesNow().keys())
+			file.releaseText(true);
+		heldSources = new haxe.ds.ObjectMap();
+	}
+
+	/**
+	 * The source of each module of the current state, of the modules it removed, and of the states a rejected or retracted
+	 * publication returns to.
+	 */
+	function heldSourcesNow():haxe.ds.ObjectMap<SourceFile, Bool> {
+		var held = new haxe.ds.ObjectMap<SourceFile, Bool>();
+		function hold(modules:Map<String, ModuleState>):Void
+			for (module in modules)
+				held.set(module.source.origin, true);
+		hold(state.modules);
+		hold(state.removedModules);
+		for (snapshot in publication.snapshots()) {
+			hold(snapshot.modules);
+			hold(snapshot.removedModules);
+		}
+		return held;
 	}
 
 	function get_modules():Map<String, ModuleState>
@@ -1122,11 +1170,14 @@ class Compiler {
 	function get_lastTypedProgram():Null<TypedProgram>
 		return state.lastTypedProgram;
 
+	function get_sessionScope():compiler.compilation.SessionScope
+		return state.sessionScope;
+
 	function get_inlineCache():compiler.ir.passes.inlining.IrInliner.IrInlineCache
-		return state.inlineCache;
+		return state.sessionScope.inlineCache;
 
 	function get_pipelineSnapshot():Null<compiler.compilation.PipelineSnapshot>
-		return state.pipelineSnapshot;
+		return state.sessionScope.pipelineSnapshot;
 
 	function get_backend():BackendSession
 		return state.backend;

@@ -59,7 +59,7 @@ class DevCommand {
 	public static function run(arguments:Array<String>, sdk:String):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		if (command == "hl-stat")
-			return tools.HlStatCommand.run(arguments);
+			return tools.HaxeonCli.runCompilerRole("hl-stat", "tools.HlStatCommand", arguments);
 		var home = build.HaxeonSdk.source(sdk);
 		if (home == null)
 			throw new compiler.core

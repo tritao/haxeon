@@ -690,7 +690,7 @@ class HlcFunctionLower {
 				var type = typeOf(output);
 				switch types.kind(type) {
 					case Obj if (module.inlineAllocation): assign(row,
-						'hlc_new(&${allocationOf(type)},${typeAddress(type)})', module.dyn);
+						'hlc_new_sized(&${allocationOf(type)},${typeAddress(type)},sizeof(${structNameOf(type)}))', module.dyn);
 					case Obj | Struct: assign(row, 'hl_alloc_obj(${typeAddress(type)})', module.dyn);
 					case DynObj: assign(row, 'hl_alloc_dynobj()', module.dyn);
 					default: throw unsupported('allocation of ${types.typeName(type)}');
@@ -969,6 +969,10 @@ class HlcFunctionLower {
 		// The runtime reads the value through a pointer: a named copy gives it one.
 		var source = '(${cTypeOf(from)}[]){$expression}';
 		return switch types.kind(to) {
+			// Mirror hl_dyn_castp's exact object shortcut. Nulls and other types still go through the runtime.
+			case Obj if (types.kind(from) == Dyn):
+				var type = typeAddress(to);
+				'($target)($expression && $expression->t == $type ? (void*)$expression : hl_dyn_castp($source,${typeAddress(from)},$type))';
 			case F64: 'hl_dyn_castd($source,${typeAddress(from)})';
 			case F32: 'hl_dyn_castf($source,${typeAddress(from)})';
 			case I64, Guid: 'hl_dyn_casti64($source,${typeAddress(from)})';
@@ -1117,6 +1121,10 @@ class HlcFunctionLower {
 				// The hash the String keeps, else the runtime's, which computes and keeps it.
 				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));
 				line('{ vstring *s = (vstring*)$value; ${v(output)} = s && s->hash ? s->hash : $slow; }');
+			case StringCharCodeAt:
+				var value = valueOrNull(body.operand(row, 0)), index = v(body.operand(row, 1));
+				line('{ vstring *s = (vstring*)$value; int i = $index; '
+					+ '${v(output)} = s && (unsigned)i < (unsigned)s->length ? (int)s->bytes[i] : -1; }');
 			case ReferenceIdentity:
 				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
 			case ObjectClassId:

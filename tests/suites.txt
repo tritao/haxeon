@@ -45,6 +45,7 @@ gc-lines                         ci          -- bash tests/integration/test-gc-l
 gc-move-prereqs                  ci          -- bash tests/integration/test-gc-move-prereqs.sh
 gc-move-stress                   ci          -- bash tests/integration/test-gc-move-stress.sh
 gc-concurrent-mark               ci          -- bash tests/integration/test-gc-concurrent-mark.sh
+map-compaction                   ci          -- bash tests/integration/test-map-compaction.sh
 string-map-hash                  ci          -- bash tests/integration/test-string-map-hash.sh
 float-text                       ci          -- bash tests/integration/test-float-text.sh
 code-link                        ci          -- bash tests/integration/test-code-link.sh
@@ -68,6 +69,9 @@ haxe-command-line                ci          -- scripts/haxeon tests/integration
 # The project CLI as a user meets it: create, doctor, platforms, host and wasm32 builds, run, Android assets without a toolchain.
 # CI runs it on Windows as a step of its own, where scripts/test.sh does not run.
 haxeon-cli                       ci          -- scripts/haxeon tests/integration/test-haxeon-cli.hx
+# The CLI's bytecode holds none of the compiler's pipeline (compiler.ir, types.typing, semantic, query, compilation), which the
+# VM would compile at every start of the CLI.
+cli-boundary                     quick,ci    -- bash tests/integration/test-cli-boundary.sh
 # haxeon heap allocations: an allocation census ranked by site and type, and a compiler's by phase.
 heap-allocations                 ci          -- scripts/haxeon tests/integration/test-heap-allocations.hx
 # haxeon check, test and clean on a project.

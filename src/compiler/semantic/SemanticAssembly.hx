@@ -482,7 +482,7 @@ class SemanticAssembly {
 			state.canonicalProgramFunctions = built.programFunctions;
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			if (context.options.keepSession
+			if (context.session != null
 				&& (context.options.checkReuse || !sameRestoredUniverse || before == null
 				|| state.lastGoodRevision != state.revision)) {
 				var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
@@ -1105,13 +1105,13 @@ class SemanticAssembly {
 		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
 		var purity = context.state.purity;
 		if (!stayLazy) {
-			purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
+			purity.update(modules, names, derivedClasses, derived, owners, context.session != null);
 			if (context.options.checkReuse)
 				checkPurity(purity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
 		}
 
 		var invalid:Map<String, Bool> = [],
-			recordInvalidations = context.options.keepSession || context.options.checkReuse
+			recordInvalidations = context.session != null || context.options.checkReuse
 				|| Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null,
 			invalidationReasons:Null<Map<String, Array<InvalidationReason>>> = recordInvalidations ? [] : null,
 			initialBuild = true;
@@ -1310,7 +1310,15 @@ class SemanticAssembly {
 		// dropped is typed again when typed code reaches it (`ProgramTyper.typeReachedBodies`).
 		function kept(name:String):Bool {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-			return state != null && state.units.hasTyped(name);
+			if (state == null)
+				return false;
+			if (state.units.hasTyped(name))
+				return true;
+			// On a warm restart, a module skipped by `StoredModules.restore` (e.g. edited before restart,
+			// `lastGoodRevision == 0`) or a unit restored `irPending` from a check-only build has `hasTyped == false`,
+			// yet `DeclarationFacts` still records whether the previous build kept it.
+			return !initialBuild && (state.lastGoodRevision == 0 || (lowers && state.units.irPending(name)))
+				&& hasUnitRecord(facts, name, owner);
 		}
 		function typedBody(name:String):Bool {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
@@ -1318,7 +1326,7 @@ class SemanticAssembly {
 				return false;
 			return !(lowers && state.units.irPending(name) && !state.units.hasTyped(name));
 		}
-		var retainScanned = context.options.keepSession || context.options.checkReuse;
+		var retainScanned = context.session != null || context.options.checkReuse;
 		var hasPendingIr = false;
 		if (lowers)
 			for (moduleName in names) {
@@ -1330,12 +1338,22 @@ class SemanticAssembly {
 			}
 		var settledWarm = canReuseSnap && prevSnap != null && !initialBuild && !hasPendingIr
 			&& prevSnap.demandRoots == demandRoots;
-		var changedKept = [for (name in invalid.keys()) if (kept(name)) name],
-			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
-				programNames,
-				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
-				invalidModules,
-				false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
+		var changedKept = [for (name in invalid.keys()) if (kept(name)) name];
+		if (lowers && hasPendingIr)
+			for (moduleName in names) {
+				var state = modules.get(moduleName);
+				if (state != null && state.units.anyPending())
+					for (fnName in state.units.pendingNames())
+						if (!invalid.exists(fnName) && owners.get(fnName) == moduleName
+							&& !state.units.hasTyped(fnName)
+							&& hasUnitRecord(facts, fnName, moduleName))
+							changedKept.push(fnName);
+			}
+		var walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
+			programNames,
+			entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
+			invalidModules,
+			false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		if (roots != session.demandRoots) {
 			reachMayDrop = reachMayDrop || session.demandRoots != "";
@@ -1413,7 +1431,7 @@ class SemanticAssembly {
 						defaultUnits.set(declaration.name + "." + method.name,
 							interfaceModules.get(declaration.name));
 			indexClassMetadata();
-			purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
+			purity.update(modules, names, derivedClasses, derived, owners, context.session != null);
 			canonicalProgram = {
 				packageName: null,
 				imports: [],
@@ -1656,7 +1674,7 @@ class SemanticAssembly {
 					materializeLazyModule(semantic, mod);
 			};
 		}
-		if (context.options.keepSession && !stayLazy) {
+		if (context.session != null && !stayLazy) {
 			session.assemblySnapshot = {
 				builtAt: facts.revision,
 				entryModule: entryModule,

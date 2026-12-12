@@ -34,7 +34,9 @@ import compiler.ir.model.Ir;
  * A class call that more than one function answers and that carries a value (a struct, or an enum, which may be inline) calls the
  * class's entry the same way, `$class-call:C:m`, over the classes that extend C: its arms call the implementations directly, so the
  * scalar call ABI carries the values by lanes through it, where a method table would take them as heap objects. Every entry checks
- * its receiver first, as the method call it replaces did.
+ * its receiver first, as the method call it replaces did. A nullable scalar is such a value too (`IrInterfaceCalls`): a method with a
+ * value default is reached through its dispatch entry, which takes the default nullable, and a method table would take it boxed,
+ * where the entry's specialization (`IrNullableScalarFlow`) takes its flag and payload and passes them to each override's own.
  */
 @:nullSafety(Strict)
 class IrInterfaceDispatch {
@@ -983,7 +985,9 @@ typedef DispatchMember = {
 
 /**
  * `IrInterfaceDispatch.rewriteBody` per function (`IrFunctionPass`). Beside the body, a class call's rewrite reads whether the objects
- * its types name are values (`VALUE`) and whether more than one function answers its method (`DISPATCHED`).
+ * its types name are values (`VALUE`) and whether more than one function answers its method (`DISPATCHED`). A call that passes or
+ * returns a nullable scalar goes through the entry as well (`nullableScalars`), except where the entry may be handed a foreign object
+ * (a live HashLink build): it calls that object's method as a closure, which takes the scalar boxed, so the method table costs less.
  */
 @:nullSafety(Strict)
 class IrInterfaceCalls extends IrFunctionPass {
@@ -997,8 +1001,12 @@ class IrInterfaceCalls extends IrFunctionPass {
 	final objects:Map<String, IrObject>;
 	final resolution:compiler.ir.analysis.IrMethodResolution;
 
-	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
+	/** Whether a call that carries a nullable scalar calls the class's entry, which `IrNullableScalarFlow` splits. */
+	final nullableScalars:Bool;
+
+	public function new(declarations:IrProgramIndex, nullableScalars:Bool, ?builder:IrBodyBuilder) {
 		this.declarations = declarations;
+		this.nullableScalars = nullableScalars;
 		this.builder = builder;
 		objects = declarations.objectsByName();
 		resolution = compiler.ir.analysis.IrMethodResolution.of(declarations);
@@ -1053,12 +1061,12 @@ class IrInterfaceCalls extends IrFunctionPass {
 	final declarations:IrProgramIndex;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline.
+		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline, or a nullable scalar.
 		function carries(type:IrType):Bool
 			return switch type {
 				case Obj(name): reader.read(VALUE, name) == 1;
 				case Enum(_): true;
-				case Nullable(inner): carries(inner);
+				case Nullable(inner): nullableScalars && IrNullableScalarFlow.inner(type) != null || carries(inner);
 				default: false;
 			};
 		function dispatched(body:IrBody, row:Int, owner:String):Bool {

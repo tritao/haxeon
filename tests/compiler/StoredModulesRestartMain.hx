@@ -47,6 +47,7 @@ class StoredModulesRestartMain {
 		mixedStaticInitializerChunkEditAfterRestart();
 		structureFlipWithStrippedStaticInitAfterRestart();
 		unkeptFlatStructEmbeddingKeptFlatStructAfterRestart();
+		packageCodeStaticClosureEditAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
@@ -464,6 +465,42 @@ class StoredModulesRestartMain {
 		var built2 = restarted.compile("Main");
 		expect(run(built2) == 16, "unkept flat struct embedding kept flat struct returns 16");
 		matchesFresh(restarted, built2, sourcesV2, "unkept flat struct embedding kept flat struct after restart");
+	}
+
+	/**
+	 * When a `packageCode` caller keeps its restored IR referencing a `packageCode` static-only callee as a closure target,
+	 * editing the callee before a warm restart (so `StoredModules.restore` skips it) must still select and retype the callee
+	 * instead of failing IR verification with `Unknown IR closure target`.
+	 */
+	static function packageCodeStaticClosureEditAfterRestart():Void {
+		var protoV1 = "class Proto { public static function decode(x:Int):Int return x + 1; }";
+		var protoV2 = "class Proto { public static function decode(x:Int):Int return x + 2; }";
+		var clientSrc = "class Client { public static function apply(fn:Int->Int, x:Int):Int return fn(x); "
+			+ "public static function run(x:Int):Int return apply(Proto.decode, x); }";
+		var mainSrc = "function main():Int return Client.run(40);";
+
+		var first = new Compiler("stdlib");
+		first.update("Proto.hx", protoV1, null, null, true);
+		first.update("Client.hx", clientSrc, null, null, true);
+		first.update("Main.hx", mainSrc);
+		var built1 = first.compile("Main");
+		expect(run(built1) == 41, "packageCode static closure initial build returns 41");
+		var whole = save(first, true);
+
+		var restarted = loaded([whole], false);
+		restarted.update("Proto.hx", protoV2, null, null, true);
+		restarted.update("Client.hx", clientSrc, null, null, true);
+		restarted.update("Main.hx", mainSrc);
+		var built2 = restarted.compile("Main");
+		expect(run(built2) == 42, "packageCode static closure warm-restart edit returns 42");
+		expect(built2.metrics.retypedFunctions == 1,
+			'packageCode static closure warm-restart expected 1 retyped function, got ${built2.metrics.retypedFunctions}');
+		var checked = loaded([whole], true);
+		checked.update("Proto.hx", protoV2, null, null, true);
+		checked.update("Client.hx", clientSrc, null, null, true);
+		checked.update("Main.hx", mainSrc);
+		var checkedBuilt = checked.compile("Main");
+		expect(run(checkedBuilt) == 42, "packageCode static closure --check-reuse warm-restart returns 42");
 	}
 
 	/**

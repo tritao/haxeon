@@ -569,7 +569,7 @@ class FrontendCompilation {
 		else
 			FrontendIrAssemblyPhase.skipObjects(build);
 		PeakProbe.mark("objects-done");
-		var oneShot = lowerToIr && !context.options.keepSession && !build.indexSemantics
+		var oneShot = lowerToIr && context.session == null && !build.indexSemantics
 			&& !context.options.checkReuse && !context.options.reverseTypingOrder && !context.state.compiledOnce;
 		if (oneShot) {
 			FrontendLoweringPhase.publishFunctionsOneShot(build);
@@ -657,7 +657,6 @@ class FrontendCompilation {
 				context.options.checkReuse || Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null);
 			// What the objects were made from holds the typed program.
 			context.state.irObjects.clear();
-			context.state.objectPublication.clear();
 			for (state in context.state.modules) {
 				state.units.releaseTyped();
 				if (!context.livePatching) {

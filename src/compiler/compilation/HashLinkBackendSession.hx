@@ -17,7 +17,7 @@ import compiler.core.CancellationToken;
 import haxe.io.Bytes;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlWriter;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
@@ -194,7 +194,7 @@ class HashLinkBackendSession implements BackendSession {
 		PeakProbe.mark("backend-start");
 		compiler.ir.analysis.IrReachability.IrReachabilityReport.report("final program", ir);
 		// A compile that keeps no session builds once: nothing it would keep of each function is read again.
-		var queries = context.options.keepSession ? context.state.hlFunctions : null;
+		var session = context.session, queries = session == null ? null : session.hlFunctions;
 		var previousAbi = context.state.publishedAbi,
 			nextAbi = context.describesRuntimeAbi() ? RuntimeAbi.describe(ir,
 				queries == null ? null : queries.abi, previousAbi) : null,
@@ -360,7 +360,7 @@ class HashLinkBackendSession implements BackendSession {
 		// keeps no session memoizes none for a next build.
 		var written = compiler.backend.hl.HlSectionWriter.write(assembly.module, modules, declarations,
 			portable.Lz4.FAST,
-			context.options.checkReuse, previousSections, context.livePatching || context.options.keepSession,
+			context.options.checkReuse, previousSections, context.livePatching || session != null,
 			context.livePatching, manifestPlan, assembly.manifestDigests);
 		if (plainBuild && queries != null) {
 			loweredTables = candidateAssembler.loweredTables;
@@ -408,13 +408,13 @@ class HashLinkBackendSession implements BackendSession {
 			}
 		}
 		// Linked as the sections the last indices were made from, they are those indices again.
-		var kept = context.options.keepSession ? this.functionIndices : null,
+		var kept = session != null ? this.functionIndices : null,
 			relinked = kept == null || written.relinked || previousSections == null
 				|| linkedSections != previousSections,
 			sectionsEncoded = written.encoded + " of " + written.sections + " (" + written.changed + " changed)",
 			sections = written.bytes,
 			functionIndices = relinked ? linkedIndices(assembly.functionIndices, written.linkedIndices, kept) : kept;
-		if (context.options.keepSession) {
+		if (session != null) {
 			this.functionIndices = functionIndices;
 			linkedSections = written.cache;
 		}

@@ -160,7 +160,8 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	// The collector describes its allocation fast path for each type the code allocates inline; an empty descriptor allocates
 	// through hl_alloc_obj.
 	for(int i=0;i<hlc_alloc_count;i++)
-		if( !hl_jit_alloc_supported() || !hl_jit_alloc_prepare(hlc_types + hlc_alloc_types[i], hlc_alloc_refs[i]) )
+		if( !hl_jit_alloc_supported() || !hl_jit_alloc_prepare(hlc_types + hlc_alloc_types[i], hlc_alloc_refs[i])
+			|| !hlc_alloc_layout(hlc_alloc_refs[i]) )
 			memset(hlc_alloc_refs[i], 0, sizeof(hl_jit_alloc_data));
 	vclosure cl = { 0 };
 	cl.t = code->functions[m->functions_indexes[hlc_entry]].type;

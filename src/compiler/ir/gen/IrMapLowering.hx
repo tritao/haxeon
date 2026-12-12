@@ -67,28 +67,10 @@ class IrMapLowering {
 		if (RuntimeType.hasScalarValues(name))
 			return lowerScalarMapGet(gen, builder, localTypes, name, map, lowerMapKey(gen, builder, key, keyType),
 				target);
-		var value = builder.call('__${name}_get', [map, lowerMapKey(gen, builder, key, keyType)], Dyn);
-		var box = mapValueBox(gen, valueType);
-		if (box == null)
-			return gen.abiBoundaryCast(builder, value, target);
-		var storedLocal = new TypedLocal('$' + 'map-box:${value.id}'),
-			resultLocal = new TypedLocal('$' + 'map-box-value:${value.id}'),
-			presentBlock = builder.createBlock(),
-			missingBlock = builder.createBlock(),
-			afterBlock = builder.createBlock();
-		localTypes.set(storedLocal, Dyn);
-		localTypes.set(resultLocal, target);
-		builder.store(storedLocal, value);
-		builder.branch(builder.equal(builder.load(storedLocal, Dyn), builder.constNull(Dyn)), missingBlock,
-			presentBlock);
-		builder.select(missingBlock);
-		builder.store(resultLocal, builder.constNull(target));
-		builder.jump(afterBlock);
-		builder.select(presentBlock);
-		builder.store(resultLocal, unboxMapValue(gen, builder, builder.load(storedLocal, Dyn), box, target));
-		builder.jump(afterBlock);
-		builder.select(afterBlock);
-		return builder.load(resultLocal, target);
+		// A target whose value classes have no header stores them boxed (`IrTargetLowering`).
+		return gen.abiBoundaryCast(builder,
+			builder.call('__${name}_get', [map, lowerMapKey(gen, builder, key, keyType)],
+			Dyn), target);
 	}
 
 	/**
@@ -129,9 +111,7 @@ class IrMapLowering {
 				valueType, Void);
 		var name = RuntimeType.requireMapName(keyType, valueType);
 		var stored = value;
-		if (mapValueBox(gen, valueType) != null)
-			stored = boxMapValue(gen, builder, value, valueType);
-		else if (StringTools.endsWith(name, "_ref") && gen.requiresDynamicBox(value.type))
+		if (StringTools.endsWith(name, "_ref") && gen.requiresDynamicBox(value.type))
 			stored = gen.abiBoundaryCast(builder, value, Dyn);
 		return builder.call('__${name}_set', [map, lowerMapKey(gen, builder, key, keyType), stored], Void);
 	}
@@ -163,53 +143,6 @@ class IrMapLowering {
 				default: operation;
 			};
 		return builder.call(owner + "." + operation, [map].concat(arguments), result);
-	}
-
-	/**
-	 * True for a value class compiled as a HashLink struct, which has no `hl_type *` header. Such a value never passes
-	 * through a checked cast from `Dyn`: the cast would read the header it does not have. Runtime storage that holds it
-	 * as a reference hands back the stored pointer, which is typed directly (`lowerArrayNativeCall`), and storage that
-	 * holds dynamic values boxes it (`mapValueBox`).
-	 */
-	static function isHeaderlessValueClass(gen:IrGenerator, type:CompilerType):Bool
-		return switch type {
-			case TAbstract(_, _, representation): isHeaderlessValueClass(gen, representation);
-			case TInstance(NominalKind.Class, name, _): gen.profile.headerlessValueClasses
-				&& gen.facts.valueClassIds.exists(name.symbol);
-			default: false;
-		};
-
-	/**
-	 * The box a map stores `valueType` entries in, or null when they are stored directly. A headerless value class can
-	 * neither be boxed into the map runtime's dynamic value slot nor cast back from it, so each entry is stored as a
-	 * one-element array of the value class instead.
-	 */
-	static function mapValueBox(gen:IrGenerator, valueType:CompilerType):Null<CompilerType>
-		return switch valueType {
-			case TAbstract(_, _, representation): mapValueBox(gen, representation);
-			default: isHeaderlessValueClass(gen, valueType) ? TArray(valueType) : null;
-		};
-
-	static function boxMapValue(gen:IrGenerator, builder:IrLocalsBuilder, value:IrValue,
-			valueType:CompilerType):IrValue {
-		var element = switch mapValueBox(gen, valueType) {
-			case TArray(element): element;
-			default: throw new InternalError('Map value ${valueType} is not boxed');
-		};
-		var box = IrValueAndArrayLowering.lowerArrayAllocation(gen, builder, element, builder.constInt(1));
-		IrValueAndArrayLowering.elementSet(gen, builder, box, builder.constInt(0), value);
-		return builder.toDyn(box);
-	}
-
-	static function unboxMapValue(gen:IrGenerator, builder:IrLocalsBuilder, stored:IrValue, box:CompilerType,
-			target:IrType):IrValue {
-		var array = gen.abiBoundaryCast(builder, stored, gen.lowerType(box));
-		var elementType = switch box {
-			case TArray(element): gen.lowerType(element);
-			default: throw new InternalError('Map value box $box is not an array');
-		};
-		var value = IrValueAndArrayLowering.elementGet(gen, builder, array, builder.constInt(0), elementType);
-		return gen.sameIrType(value.type, target) ? value : gen.abiBoundaryCast(builder, value, target);
 	}
 
 	static function mapEnumName(gen:IrGenerator, type:CompilerType):Null<String>
@@ -305,12 +238,9 @@ class IrMapLowering {
 			return gen.abiBoundaryCast(builder,
 				lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position], target), target);
 		var name = RuntimeType.requireMapName(keyType, valueType);
-		if (StringTools.endsWith(name, "_ref")) {
-			var stored = lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position], Dyn),
-				box = mapValueBox(gen, valueType);
-			return box == null ? gen.abiBoundaryCast(builder, stored, target) : unboxMapValue(gen, builder, stored, box,
-				target);
-		}
+		if (StringTools.endsWith(name, "_ref"))
+			return gen.abiBoundaryCast(builder,
+				lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position], Dyn), target);
 		var payload = lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position],
 			gen.lowerType(RuntimeType.mapValueType(name)));
 		return gen.sameIrType(payload.type, target) ? payload : gen.abiBoundaryCast(builder, payload, target);

@@ -20,17 +20,18 @@ class HlOpcodeSchema {
 	public static function arity(opcode:Int):Int
 		return switch opcode {
 			case HlOpcode.Label: 0;
-			case HlOpcode.NullCheck, HlOpcode.Null, HlOpcode.JAlways, HlOpcode.Ret, HlOpcode.Throw, HlOpcode.Rethrow,
-				HlOpcode.EndTrap, HlOpcode.EndCleanupTrap, HlOpcode.New: 1;
-			case HlOpcode.Mov, HlOpcode.Int, HlOpcode.Float, HlOpcode.Bool, HlOpcode.String, HlOpcode.StaticClosure,
-				HlOpcode.GetGlobal, HlOpcode.SetGlobal,
+			case HlOpcode.NullCheck, HlOpcode.Null, HlOpcode.Incr, HlOpcode.Decr, HlOpcode.JAlways, HlOpcode.Ret,
+				HlOpcode.Throw, HlOpcode.Rethrow, HlOpcode.EndTrap, HlOpcode.EndCleanupTrap, HlOpcode.New: 1;
+			case HlOpcode.Mov, HlOpcode.Int, HlOpcode.Float, HlOpcode.Bool, HlOpcode.String, HlOpcode.Neg, HlOpcode.Not,
+				HlOpcode.StaticClosure,
+				HlOpcode.GetGlobal, HlOpcode.SetGlobal, HlOpcode.GetThis, HlOpcode.SetThis,
 				HlOpcode.ToDyn, HlOpcode.ToSFloat, HlOpcode.ToUFloat, HlOpcode.ToInt, HlOpcode.SafeCast,
 				HlOpcode.UnsafeCast, HlOpcode.Ref, HlOpcode.Unref, HlOpcode.Setref,
-				HlOpcode.ToVirtual, HlOpcode.Trap, HlOpcode.CleanupTrap, HlOpcode.ArraySize, HlOpcode.RefData,
+				HlOpcode.Trap, HlOpcode.CleanupTrap, HlOpcode.ArraySize, HlOpcode.RefData,
 				HlOpcode.Type, HlOpcode.GetType, HlOpcode.GetTID, HlOpcode.JTrue, HlOpcode.JNull, HlOpcode.JFalse,
 				HlOpcode.JNotNull,
 				HlOpcode.Call0,
-				HlOpcode.EnumAlloc, HlOpcode.EnumIndex, HlOpcode.StackArea: 2;
+				HlOpcode.EnumIndex, HlOpcode.StackArea: 2;
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.UDiv, HlOpcode.UMod,
 				HlOpcode.Shl, HlOpcode.SShr, HlOpcode.UShr, HlOpcode.And,
 				HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1, HlOpcode.InstanceClosure, HlOpcode.Field, HlOpcode.SetField,
@@ -40,7 +41,8 @@ class HlOpcodeSchema {
 				HlOpcode.JULt, HlOpcode.JEq, HlOpcode.JNotEq, HlOpcode.JNotLt, HlOpcode.JNotGte, HlOpcode.JSGte,
 				HlOpcode.JSGt, HlOpcode.JUGte, HlOpcode.RefOffset: 3;
 			case HlOpcode.Call2, HlOpcode.EnumField: 4;
-			case HlOpcode.StructGet, HlOpcode.StructSet: 6;
+			case HlOpcode.Call3: 5;
+			case HlOpcode.Call4, HlOpcode.StructGet, HlOpcode.StructSet: 6;
 			case HlOpcode.CallN, HlOpcode.CallMethod, HlOpcode.CallThis, HlOpcode.CallClosure,
 				HlOpcode.MakeEnum: VARIABLE_ARITY;
 			case HlOpcode.Switch: SWITCH_ARITY;

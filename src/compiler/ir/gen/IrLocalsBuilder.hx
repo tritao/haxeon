@@ -6,6 +6,7 @@ import compiler.ir.gen.IrIteratorReplacement.IrIteratorStore;
 import compiler.ir.gen.IrSsaVariables;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBlockId;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrDebugBinding;
@@ -15,6 +16,7 @@ import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
@@ -776,14 +778,22 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		};
 	}
 
-	public function arrayGet(array:IrValue, index:IrValue, type:IrType):IrValue {
+	public function arrayGet(array:IrValue, index:IrValue, type:IrType, storageAux = 0):IrValue {
 		var out = temporary(type);
-		writable().binary(IrOpcode.ArrayGet, out, array, index, here());
+		writable().binary(IrOpcode.ArrayGet, out, array, index, here(),
+			storageAux != 0 && IrTypeTools.mayViewOtherStorage(array.type) ? storageAux : 0);
 		return out;
 	}
 
-	public function arraySet(array:IrValue, index:IrValue, value:IrValue):Void
-		writable().store(IrOpcode.ArraySet, [array, index, value], 0, here());
+	/**
+	 * Stores `value` at `index`; `ownStorage` for an array the function has just made, which the row records where an array
+	 * of its type may be a view of other storage (`IrBody.OWN_STORAGE`), or `storageAux` for `IrBody.SHARED_REFERENCE_STORAGE`.
+	 */
+	public function arraySet(array:IrValue, index:IrValue, value:IrValue, ownStorage = false, storageAux = 0):Void {
+		var aux = ownStorage ? IrBody.OWN_STORAGE : storageAux;
+		writable().store(IrOpcode.ArraySet, [array, index, value],
+			aux != 0 && IrTypeTools.mayViewOtherStorage(array.type) ? aux : 0, here());
+	}
 
 	public function arraySize(array:IrValue):IrValue {
 		var out = temporary(I32);

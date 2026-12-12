@@ -43,7 +43,8 @@ import compiler.ir.model.IrFunction;
  * have, and no value is boxed again. The rewrite of a function reads, for each function it calls, whether it is a candidate and
  * what its specialization splits (`CANDIDATE`), and asks for the helpers it calls. A method call whose receiver's class and every subclass run one method
  * (`RESOLVE`) calls it as a function does: a method with value defaults is reached through its dispatch entry, which takes
- * them nullable (`DefaultArguments`), and an explicit argument there would otherwise be boxed. The candidates' specializations and the helpers are made in `finish`
+ * them nullable (`DefaultArguments`), and an explicit argument there would otherwise be boxed. A call of an overridden one is
+ * a call of its class's entry by now (`IrInterfaceDispatch`), a function like any other. The candidates' specializations and the helpers are made in `finish`
  * (`IrFunctionStages.derived`), so a session reuses them too.
  */
 /** The candidates `IrNullableScalarFlow` chose, by name, and the helpers their analysis called for. */

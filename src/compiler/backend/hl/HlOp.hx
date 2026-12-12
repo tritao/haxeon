@@ -53,7 +53,6 @@ enum abstract HlOp(Int) from Int to Int {
 	public static inline final InstanceClosure:HlOp = 42;
 	public static inline final CallClosure:HlOp = 43;
 	public static inline final NullCheck:HlOp = 44;
-	public static inline final ToVirtual:HlOp = 45;
 	public static inline final CallMethod:HlOp = 46;
 	public static inline final New:HlOp = 47;
 	public static inline final FieldGet:HlOp = 48;
@@ -97,6 +96,10 @@ enum abstract HlOp(Int) from Int to Int {
 	public static inline final StructGet:HlOp = 83;
 
 	public static inline final StructSet:HlOp = 84;
+	public static inline final Neg:HlOp = 85;
+	public static inline final Not:HlOp = 86;
+	public static inline final Incr:HlOp = 87;
+	public static inline final Decr:HlOp = 88;
 
 	/** Whether this opcode stores a variadic slice `(poolStart, poolCount)` in `(c, d)`. */
 	public inline function hasPool():Bool

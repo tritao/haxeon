@@ -257,7 +257,6 @@ class HlBody {
 			case HlOp.InstanceClosure: InstanceClosure(f0, f1, f2);
 			case HlOp.CallClosure: CallClosure(f0, f1, slicePool(f2, f3));
 			case HlOp.NullCheck: NullCheck(f0);
-			case HlOp.ToVirtual: ToVirtual(f0, f1);
 			case HlOp.CallMethod: CallMethod(f0, f1, slicePool(f2, f3));
 			case HlOp.New: New(f0, f1, f2);
 			case HlOp.FieldGet: FieldGet(f0, f1, f2);
@@ -297,6 +296,10 @@ class HlBody {
 			case HlOp.Rethrow: Rethrow(f0);
 			case HlOp.StructGet: StructGet(f0, f1, pool[f2], pool[f2 + 1], pool[f2 + 2], pool[f2 + 3]);
 			case HlOp.StructSet: StructSet(f0, f1, pool[f2], pool[f2 + 1], pool[f2 + 2], pool[f2 + 3]);
+			case HlOp.Neg: Neg(f0, f1);
+			case HlOp.Not: Not(f0, f1);
+			case HlOp.Incr: Incr(f0);
+			case HlOp.Decr: Decr(f0);
 			default: throw new InternalError('Unknown HlOp $op');
 		};
 	}
@@ -498,8 +501,6 @@ class HlBodyBuilder {
 				emitPool(HlOp.CallClosure, dst, closure, args);
 			case NullCheck(reg):
 				emit(HlOp.NullCheck, reg);
-			case ToVirtual(dst, src):
-				emit(HlOp.ToVirtual, dst, src);
 			case CallMethod(dst, method, args):
 				emitPool(HlOp.CallMethod, dst, method, args);
 			case New(dst, type, extra):
@@ -578,6 +579,14 @@ class HlBodyBuilder {
 				emitStructure(HlOp.StructGet, dst, obj, reader, record, field, name);
 			case StructSet(obj, value, writer, record, field, name):
 				emitStructure(HlOp.StructSet, obj, value, writer, record, field, name);
+			case Neg(dst, src):
+				emit(HlOp.Neg, dst, src);
+			case Not(dst, src):
+				emit(HlOp.Not, dst, src);
+			case Incr(reg):
+				emit(HlOp.Incr, reg);
+			case Decr(reg):
+				emit(HlOp.Decr, reg);
 		}
 	}
 

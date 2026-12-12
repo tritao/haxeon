@@ -154,9 +154,9 @@ class SemanticSignature {
 
 	/** An argument's flags as they are written: `@:escaping` and `@:scoped` before `?`. */
 	static function flagMark(flags:Array<Int>, index:Int):String
-		return (compiler.types.FunctionTypes.isEscaping(flags, index) ? "@:escaping " : "")
-			+ (compiler.types.FunctionTypes.isScoped(flags, index) ? "@:scoped " : "")
-			+ (compiler.types.FunctionTypes.isOptional(flags, index) ? "?" : "");
+		return (compiler.syntax.ArgumentFlags.isEscaping(flags, index) ? "@:escaping " : "")
+			+ (compiler.syntax.ArgumentFlags.isScoped(flags, index) ? "@:scoped " : "")
+			+ (compiler.syntax.ArgumentFlags.isOptional(flags, index) ? "?" : "");
 
 	static function displayApplied(name:String, arguments:Array<CompilerType>):String {
 		var shown = StdlibNames.displayName(name);

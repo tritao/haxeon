@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.semantic.LambdaName;
 import compiler.core.DiagnosticCode;
@@ -7,13 +8,13 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstReference;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.ClosureEffects;
@@ -146,7 +147,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var expected = TFunction([
 			for (index in 1...types.length)
 				DefaultArguments.dispatchType(fn.arguments[index], types[index], session.relations)
-		], result, FunctionTypes.ofArguments(arguments)),
+		], result, ArgumentFlags.ofArguments(arguments)),
 			call = makeCall(passed),
 			bound = bodyTyper.typeExpression(Lambda(arguments, [switch result {
 				case TVoid: Expression(call, span);
@@ -156,7 +157,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			span);
 	}
 
-	public function typeFunctionFieldCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeFunctionFieldCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
 		var callableFieldType = bodyTyper.findFieldType(receiver.type, name);
@@ -174,7 +175,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		};
 	}
 
-	public function typeImplicitFunctionFieldCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeImplicitFunctionFieldCall(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope):Null<TypedExpression> {
 		var thisType = scope.receiverType(),
 			callableFieldType = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
@@ -201,7 +202,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		};
 	}
 
-	public function typeClosureCall(callee:AstExpression, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+	public function typeClosureCall(callee:AstExpression, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			callableName:Null<String> = null,
 			invalidateAllExpressions:Bool = true, ?expectedType:CompilerType):TypedExpression {
 		// A `try` expression is an immediately called lambda; where its value is discarded, its branches may differ in type.
@@ -227,8 +228,8 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			default: false;
 		})) {
 			var typedArguments = [
-				for (argument in arguments)
-					bodyTyper.coerce(bodyTyper.typeExpression(argument, scope, TDynamic), TDynamic,
+				for (index in 0...arguments.length)
+					bodyTyper.coerce(bodyTyper.typeArgument(arguments, index, scope, TDynamic), TDynamic,
 					"argument to dynamic function")
 			];
 			session.invalidateUnknownCall(scope);
@@ -278,7 +279,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 	}
 
 	public function typeLocalGenericCall(local:LocalGenericFunction, callee:TypedExpression,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expected:Null<CompilerType>):TypedExpression {
 		var name = local.signature.name, preset = local.enclosing.copy(), declaration = local.signature.span;
 		if (local.signature.isInline == true && span.file.origin == declaration.file.origin
@@ -294,7 +295,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var declared = local.signature.arguments,
 			count = declared.length,
 			rest = count > 0 && RestArguments.isRest(declared[count - 1].type),
-			required = FunctionTypes.requiredCount(FunctionTypes.ofArguments(declared), rest ? count - 1 : count);
+			required = ArgumentFlags.requiredCount(ArgumentFlags.ofArguments(declared), rest ? count - 1 : count);
 		if (arguments.length < required || arguments.length > count && !rest)
 			fail(DiagnosticCode.CALL_FORM, 'Incorrect number of arguments to "$name"', span);
 		var prepared = calls.callArguments.typeGenericCallArguments(local.signature, arguments, scope, span, null,
@@ -317,7 +318,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 
 	/** A call of the local inline function `local`: its body, where the call is (`LocalInlineFunctions.call`). */
 	public function typeInlineCall(name:String, local:compiler.types.analysis.Scope.LocalFunction,
-			arguments:Array<AstExpression>,
+			arguments:AstExprList,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var declared = local.span;
 		if (declared != null && declared.file.origin == span.file.origin && span.start >= declared.start
@@ -328,7 +329,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 				'Function value "$name" expects ${local.arguments.length} arguments, got ${arguments.length}',
 				span);
 		return bodyTyper.typeExpression(compiler.types.analysis.LocalInlineFunctions.call(local.arguments, local.body,
-			local.result, arguments, span), scope, expectedType);
+			local.result, arguments.toSyntax(), span), scope, expectedType);
 	}
 
 	public function invalidateClosureWrites(callee:AstExpression, callableName:Null<String>, scope:Scope):Void {
@@ -371,7 +372,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			this, [known]);
 	}
 
-	public function callDynamicMethod(callee:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function callDynamicMethod(callee:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope, ?method:AstFunction, ?expectedType:CompilerType,
 			?ownerSubstitutions:Map<String, CompilerType>):TypedExpression {
 		if (method != null && BodyTyper.functionTypeParameters(method).length > 0) {
@@ -380,7 +381,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 				parameters = BodyTyper.functionTypeParameters(method),
 				arity = method.arguments.length,
 				rest = arity > 0 && RestArguments.isRest(method.arguments[arity - 1].type),
-				required = FunctionTypes.requiredCount(FunctionTypes.ofArguments(method.arguments),
+				required = ArgumentFlags.requiredCount(ArgumentFlags.ofArguments(method.arguments),
 					rest ? arity - 1 : arity);
 			if (arguments.length < required || arguments.length > arity && !rest)
 				fail(DiagnosticCode.CALL_FORM, 'Wrong number of arguments to "$name"', span);

@@ -33,6 +33,18 @@ class VoidArguments {
 		return any ? positions : null;
 	}
 
+	/** `fill` for a call's arguments as written, with `unit` built at each `Void` parameter it leaves out. */
+	public static function fillWritten(written:compiler.syntax.AstExprList, types:Array<CompilerType>,
+			unit:compiler.syntax.Ast.AstExpression):compiler.syntax.AstExprList {
+		var positions = unitPositions(written.length, types);
+		if (positions == null)
+			return written;
+		var syntax = written.toSyntax(), filled:Array<compiler.syntax.Ast.AstExpression> = [], next = 0;
+		for (isUnit in positions)
+			filled.push(isUnit ? unit : syntax[next++]);
+		return compiler.syntax.AstExprList.ofSyntax(filled);
+	}
+
 	/**
 	 * What is written for parameters of `types` (a call's arguments, a lambda's arguments or a pattern's bindings), with
 	 * `unit` at each `Void` parameter it leaves out. One rule serves all three, so a case is matched as it is made.

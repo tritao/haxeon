@@ -11,6 +11,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.TemporaryLocal;
+import compiler.syntax.AstExprList;
 import compiler.syntax.RpcServiceDeclaration;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -25,7 +26,7 @@ import compiler.types.typing.TypingSession;
 @:access(compiler.types.typing.BodyTyper)
 class RpcServiceTyping {
 	public static function typeCall(session:TypingSession, body:BodyTyping, receiver:TypedExpression, methodKey:String,
-			operation:String, serviceType:Null<CompilerType>, arguments:Array<AstExpression>, span:SourceSpan,
+			operation:String, serviceType:Null<CompilerType>, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var serving = operation == "serve";
 		var owner = switch serviceType {
@@ -75,7 +76,7 @@ class RpcServiceTyping {
 			argumentValue = TemporaryVariable(argument, span),
 			bindings:Array<AstStatement> = [
 				TemporaryDeclaration(argument, serving ? NamedType(owner) : IntType,
-					arguments.length == 1 ? arguments[0] : IntegerLiteral(1000, span), span)
+					arguments.length == 1 ? arguments.syntax(0) : IntegerLiteral(1000, span), span)
 			],
 			fields:Array<compiler.syntax.Ast.AstObjectField> = [],
 			routes:Array<AstExpression> = [];

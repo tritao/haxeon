@@ -33,7 +33,7 @@ class ModuleAnalyzer {
 	final defines:Map<String, String>;
 
 	/** The target the build is for: what `@:only` keeps (`TargetOnly`). */
-	final target:compiler.backend.Backend.BackendTarget;
+	final target:compiler.backend.BackendTarget;
 	final sourceLoader:ModuleSourceLoader;
 	final declarationOwners:DeclarationOwners;
 	// Import resolution reads the declarations of modules that are not parsed yet, once per imported declaration. Each such
@@ -56,7 +56,7 @@ class ModuleAnalyzer {
 	var resolutionReads:Null<Map<Int, Bool>> = null;
 
 	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry,
-			defines:Map<String, String>, target:compiler.backend.Backend.BackendTarget,
+			defines:Map<String, String>, target:compiler.backend.BackendTarget,
 			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
 			?keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions,
 			?ffi:compiler.ffi.FfiRegistry) {

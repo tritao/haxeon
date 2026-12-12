@@ -1,6 +1,8 @@
 package compiler.backend.hl;
 
 import compiler.backend.hl.lower.HlLoweringDecisions;
+import compiler.ir.analysis.IrLoopForest;
+import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBodyBuilder;
@@ -14,9 +16,8 @@ import compiler.ir.model.IrTypeIds;
 /**
  * On HashLink the lowering writes a fast path in place of a call to some runtime functions (an array push, a byte read or write; see
  * `HlLower.lowerRuntimeFastPath`): a dozen instructions where stock Haxe writes one call, at every call site. HashLink compiles every
- * instruction of a module when it loads it, so that is start-up time paid for each site. Here each such call, but the one in its
- * helper, goes through one helper per runtime function and signature, whose body is the call: the fast path is written once, in the
- * helper, and a call site is one call into compiled code, cheaper than the native call the slow path makes.
+ * instruction of a module when it loads it, so that is start-up time paid for each site. Calls normally share a helper per runtime
+ * function and signature. Byte writes inside loops keep their checked fast path at the call site to avoid a call per byte.
  *
  * It is a HashLink lowering decision, so the HashLink module assembler applies it to its own copy of the final IR (`HlModuleAssembler`):
  * the IR every backend shares keeps the runtime calls. The helpers are named under `__`, which the inliner would never inline.
@@ -89,8 +90,9 @@ class IrSharedRuntimeCalls {
 		}
 		if (consumes && queries != null)
 			throw new compiler.core.InternalError("A session's program cannot be consumed: its caches read it again");
+		var graph = new IrBodyGraph();
 		var sole = consumes ? IrFunction.soleBodies(program.functions) : null;
-		// A helper's own call is the one that keeps the fast path.
+		// A helper's own call always keeps the fast path.
 		var result = program.copy(),
 			builder = new IrBodyBuilder(),
 			rows:Array<Int> = [],
@@ -113,12 +115,21 @@ class IrSharedRuntimeCalls {
 				claimed = sole != null && sole.get(own) == true ? own.claim() : null,
 				body = claimed ?? fn.freezeBody(builder),
 				calls:Array<SharedCall> = [];
+			var loops:Null<IrLoopForest> = null;
 			rows.truncate(0);
 			targets.truncate(0);
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
 					if (body.opcode(row) == IrOpcode.Call && shared(body.symbol(row).name)) {
+						if (body.symbol(row).name == "__bytes_try_set") {
+							if (loops == null)
+								loops = new IrLoopForest(body, graph.reset(body));
+							if (loops.loopOf(body.blockId(block)) >= 0) {
+								row = body.nextRow(row);
+								continue;
+							}
+						}
 						var call:SharedCall = {
 							name: body.symbol(row).name,
 							signature: IrTypeIds.id(IrType.Function([

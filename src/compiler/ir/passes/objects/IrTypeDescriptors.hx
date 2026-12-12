@@ -132,7 +132,7 @@ class IrTypeDescriptors {
 	 * The function that implements `ENUM_CREATE` when `natives` declare it, with the natives left; null when no code makes a
 	 * value of a held enum. It compares the held descriptor with each enum of `descriptors`, the types the program has as values,
 	 * and calls the creator of the one it is (`EnumEqualityGenerator.creatorName` of its `typeOf`), which `functions` has for
-	 * every enum a program can hold: one named as a value, or whose values reach `Dynamic`. Any other descriptor throws.
+	 * every enum of a program whose code calls the native (`EnumEqualityGenerator.requestCreators`). Any other descriptor throws.
 	 */
 	public static function enumCreate(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
 			typeOf:String->Null<CompilerType>, functions:Array<IrFunction>):Null<{
@@ -313,7 +313,8 @@ class IrTypeDescriptors {
 	/**
 	 * `functions` without the readers of enum arguments when `natives` do not declare `ENUM_PARAMETERS`, and without the enum
 	 * creators when they do not declare `ENUM_CREATE`, as each native's function alone calls them: typed for every enum whose
-	 * values reach `Dynamic`, they are part of a program that reads or makes such values, and of no other.
+	 * values reach `Dynamic`, or for every enum of a program whose code calls the native that makes them, they are part of a
+	 * program that reads or makes such values, and of no other.
 	 */
 	public static function withoutUnusedReflection(natives:Array<IrNative>,
 			functions:Array<IrFunction>):Array<IrFunction> {

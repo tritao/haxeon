@@ -11,6 +11,7 @@ import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
+import compiler.syntax.AstExprRef;
 import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.NominalInheritance;
@@ -233,7 +234,7 @@ class StatementTyper {
 		var result = session.monomorphs.create('the result of local function "$name"', span);
 		if (result == null)
 			return null;
-		return CompilerTypes.fn(parameters, result, compiler.types.FunctionTypes.ofArguments(arguments));
+		return CompilerTypes.fn(parameters, result, compiler.syntax.ArgumentFlags.ofArguments(arguments));
 	}
 
 	/**
@@ -582,7 +583,7 @@ class StatementTyper {
 			|| (current == null && root != null && sameType(root, TDynamic))) {
 			// Adding keeps an Int an Int; subtracting would give a Float, as `target -= 1` does.
 			var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
-			return typeAssignment(name, Add(Variable(name, span, reference), step, span), span, reference, scope);
+			return incrementStore(name, step, span, reference, scope);
 		}
 		if (binding != null && !scope.isAssignedBinding(binding))
 			fail(DiagnosticCode.DEFINITE_ASSIGNMENT, 'Local "$name" may be used before assignment', span);
@@ -598,7 +599,7 @@ class StatementTyper {
 				|| ClassProperties.staticAccessor(session, staticField.owner, fieldName, true) != null
 				|| ClassProperties.staticAccessor(session, staticField.owner, fieldName, false) != null)) {
 				var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
-				return typeAssignment(name, Add(Variable(name, span, reference), step, span), span, reference, scope);
+				return incrementStore(name, step, span, reference, scope);
 			}
 			if (staticField == null || (!sameType(staticField.type, TInt) && !sameType(staticField.type, TFloat)))
 				fail(DiagnosticCode.INCREMENT_TARGET, 'Increment requires a numeric local or static field "$name"',
@@ -643,55 +644,34 @@ class StatementTyper {
 		return name;
 	}
 
-	/**
-	 * An assignment used as a value (`AssignmentValue`): the store `assignment`, then its value, the setter's result where a
-	 * setter stores it, else the value stored (`AssignedValue`).
-	 */
-	/**
-	 * A write from syntax the typer built, to a temporary or to a source local it names by declaration, typed with that
-	 * binding; null for any other statement.
-	 */
-	public function typeGeneratedAssignment(statement:AstStatement, scope:Scope,
-			?assigned:AssignedValue):TypedStmtId
-		return switch statement {
-			case TemporaryAssignment(local, value, span):
-				typeAssignment(local.name, value, span, null, scope, assigned,
-					requiredBinding(scope.bindingOfTemporary(local),
-					local.name, span));
-			case DeclaredAssignment(name, declaration, value, span):
-				typeAssignment(name, value, span, null, scope, assigned,
-					requiredBinding(scope.bindingOf(declaration), name, span));
-			default: TypedStmtId.NONE;
-		};
-
-	static function requiredBinding(binding:Null<LocalBinding>, name:String, span:SourceSpan):LocalBinding {
-		if (binding == null)
-			throw new InternalError('Generated syntax writes "$name" before its declaration', span);
-		return binding;
+	/** `name = name + step`: an increment that reads and writes through the general store. */
+	function incrementStore(name:String, step:AstExpression, span:SourceSpan, reference:Null<AstReference>,
+			scope:Scope):TypedStmtId {
+		var body = AstBody.encode([
+			Assignment(name, Add(Variable(name, span, reference), step, span), span, null, reference)
+		]);
+		return typeColumnarAssignment(body, body.rootStmtId(0), scope);
 	}
 
-	public function typeAssignmentValue(assignment:AstStatement, span:SourceSpan, scope:Scope):TypedExpression {
-		switch assignment {
-			case Assignment(name, _, _) if (name == DISCARD):
-				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
-					'"_ = value" drops a value, so it is a statement, not a value',
-					span);
-			default:
-		}
+	/**
+	 * An assignment used as a value (`AssignmentValue`), the store `id` of `body`: the store, then its value, the setter's
+	 * result where a setter stores it, else the value stored (`AssignedValue`).
+	 */
+	public function typeAssignmentValue(body:AstBody, id:AstStmtId, span:SourceSpan, scope:Scope):TypedExpression {
+		var kind = body.stmtKindAt(id);
+		if (kind == SAssignment && body.strings[body.stmtArg0At(id)] == DISCARD)
+			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+				'"_ = value" drops a value, so it is a statement, not a value',
+				span);
 		var assigned = new AssignedValue(session, span);
 		var builder = bodyTyper.pushBuilder();
 		var statement:TypedStatement;
 		try {
-			var generated = typeGeneratedAssignment(assignment, scope, assigned);
-			var stmtId = if (generated != TypedStmtId.NONE) generated else switch assignment {
-				case Assignment(name, expression, storeSpan, _,
-					reference): typeAssignment(name, expression, storeSpan, reference, scope, assigned);
-				case FieldAssignment(receiver, fieldName, expression, storeSpan):
-					typeFieldAssignmentOnReceiver(bodyTyper.typeReceiver(receiver, scope), fieldName, expression,
-						storeSpan, scope, assigned);
-				case IndexAssignment(array, offset, expression, storeSpan):
-					typeIndexAssignmentOnArray(bodyTyper.typeExpression(array, scope), array, offset, expression,
-						storeSpan, scope, assigned);
+			var stmtId = switch kind {
+				case SAssignment: typeColumnarAssignment(body, id, scope, assigned);
+				case SFieldAssignment: typeColumnarFieldAssignment(body, id, scope, assigned);
+				case SIndexAssignment: typeColumnarIndexAssignment(body, id, scope, assigned);
+				case STemporaryAssignment | SDeclaredAssignment: typeGeneratedAssignment(body, id, scope, assigned);
 				default: throw new InternalError("An assignment value holds an assignment");
 			};
 			statement = builder.decodeBuilderStmt(stmtId);
@@ -701,6 +681,22 @@ class StatementTyper {
 			throw e;
 		}
 		return assigned.value(statement);
+	}
+
+	/**
+	 * A write from syntax the typer built (`id` of `body`), to a temporary or to a source local it names by declaration, typed
+	 * with that binding.
+	 */
+	public function typeGeneratedAssignment(body:AstBody, id:AstStmtId, scope:Scope,
+			?assigned:AssignedValue):TypedStmtId {
+		var span = body.stmtSpanAt(id);
+		if (body.stmtKindAt(id) == STemporaryAssignment) {
+			var local = body.decodeTemporaryAt(body.stmtArg0At(id));
+			return typeAssignment(local.name, new AstExprRef(body, body.stmtArg1At(id)), span, null, scope, assigned,
+				scope.bindingOfTemporary(local));
+		}
+		return typeAssignment(body.strings[body.stmtArg0At(id)], new AstExprRef(body, body.stmtArg2At(id)), span, null,
+			scope, assigned, scope.bindingOf(body.stmtArg1At(id)));
 	}
 
 	/**
@@ -715,52 +711,22 @@ class StatementTyper {
 	static inline function setterStore(assigned:Null<AssignedValue>, call:TypedExpression):TypedExpression
 		return assigned == null ? call : assigned.setter(call);
 
-	public function typeColumnarAssignment(body:AstBody, id:AstStmtId, scope:Scope):TypedStmtId {
-		var name = body.strings[body.stmtArg0At(id)];
-		var exprId:AstExprId = body.stmtArg1At(id);
-		var arg2 = body.stmtArg2At(id);
-		var span = body.stmtSpanAt(id);
-		if (name == DISCARD)
-			return b().emitExpressionStmtId(bodyTyper.typeColumnarExpressionId(body, exprId, scope), span);
-		var reference = body.decodeReference(arg2 >>> 2);
-		var written = name;
-		var resolvedName = sourceTarget(name, span, reference, scope);
-		var dot = resolvedName.lastIndexOf(".");
-		if (dot < 0) {
-			var binding = bodyTyper.referenceBinding(written, span, resolvedName, scope);
-			if (binding != null)
-				return typeColumnarLocalBindingAssignment(resolvedName, body, exprId, span, scope, binding);
-		}
-		return typeAssignment(name, body.decodeExpression(exprId), span, reference, scope);
-	}
+	public function typeColumnarAssignment(body:AstBody, id:AstStmtId, scope:Scope,
+			?assigned:AssignedValue):TypedStmtId
+		return typeAssignment(body.strings[body.stmtArg0At(id)], new AstExprRef(body, body.stmtArg1At(id)),
+			body.stmtSpanAt(id), body.decodeReference(body.stmtArg2At(id) >>> 2), scope, assigned);
 
-	public function typeColumnarLocalBindingAssignment(name:String, body:AstBody, exprId:AstExprId, span:SourceSpan,
-			scope:Scope, binding:Null<LocalBinding>):TypedStmtId {
-		if (binding == null)
-			return typeAssignment(name, body.decodeExpression(exprId), span, null, scope, null, binding);
-		if (binding.scoped)
-			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Cannot reassign scoped binding "$name"', span);
-		if (binding.localFunction != null && binding.localFunction.isInline == true)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Cannot set inline closure", span);
-		if (binding.localFunction != null && binding.localFunction.generic != null)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot access function $name for writing', span);
-		return storeLocal(name, binding,
-			bodyTyper.typeColumnarExpressionId(body, exprId, scope, scope.declaredTypeOf(binding)), span, scope);
-	}
-
-	/**
-	 * The store of `assignedId`, the value typed for the local `binding` (`name`) against its declared type, converted to that
-	 * type; the scope then knows the local holds it.
-	 */
-	function storeLocal(name:String, binding:LocalBinding, assignedId:TypedExprId, span:SourceSpan,
-			scope:Scope):TypedStmtId {
-		var builder = b(),
-			expected = scope.declaredTypeOf(binding),
-			assignedType = builder.exprTypeAt(assignedId),
-			valueId = bodyTyper.coerceId(assignedId, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
-				Assignment(span)),
-			valueType = builder.exprTypeAt(valueId),
-			statement:TypedStmtId;
+	/** `name = value` to the local `binding`, whose value is not used. */
+	function localAssignment(name:String, valueExpr:AstExprRef, span:SourceSpan, scope:Scope,
+			binding:LocalBinding):TypedStmtId {
+		var expected = scope.declaredTypeOf(binding);
+		var builder = b();
+		var assignedId = bodyTyper.typeWrittenId(valueExpr, scope, expected);
+		var assignedType = builder.exprTypeAt(assignedId);
+		var valueId = bodyTyper.coerceId(assignedId, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
+			Assignment(span));
+		var valueType = builder.exprTypeAt(valueId);
+		var statement:TypedStmtId;
 		if (scope.isCaptured(binding)) {
 			if (!scope.isCellCaptured(binding))
 				fail(DiagnosticCode.MUTABLE_CAPTURE, 'Captured variable "$name" requires mutable capture cells', span);
@@ -777,11 +743,11 @@ class StatementTyper {
 		return statement;
 	}
 
-	public function typeAssignment(name:String, expression:AstExpression, span:SourceSpan,
-			reference:Null<AstReference>, scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStmtId {
+	public function typeAssignment(name:String, valueExpr:AstExprRef, span:SourceSpan, reference:Null<AstReference>,
+			scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStmtId {
 		// `_ = value;` evaluates the value and drops it on purpose: `_` names no variable there.
 		if (name == DISCARD && bound == null)
-			return b().emitExpressionStmtId(bodyTyper.typeExpressionId(expression, scope), span);
+			return b().emitExpressionStmtId(bodyTyper.typeWrittenId(valueExpr, scope), span);
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
 		var dot = name.lastIndexOf(".");
@@ -798,26 +764,26 @@ class StatementTyper {
 					owner = session.currentContext.lexicalOwner;
 				var instanceOwner = thisType == null ? null : NominalInheritance.name(thisType);
 				if (instanceOwner != null && DynamicMethods.declaration(session, instanceOwner, name, false) != null)
-					return methodAssignment(bodyTyper.implicitReceiver(span, scope), name, expression, span, scope,
+					return methodAssignment(bodyTyper.implicitReceiver(span, scope), name, valueExpr, span, scope,
 						assigned);
 				if (owner != null && DynamicMethods.declaration(session, owner, name, true) != null)
 					return methodAssignment(TypeValues.classReference(owner, span),
-						name, expression, span, scope, assigned);
+						name, valueExpr, span, scope, assigned);
 				var instanceField = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 				if (instanceField != null) {
 					if (thisType == null)
 						throw new InternalError('Missing "this" type for field "$name"');
 					var propertyWrite = bodyTyper.accessorPropertyWrite(bodyTyper.implicitReceiver(span, scope), name,
-						expression, span, scope, assigned);
+						valueExpr, span, scope, assigned);
 					if (propertyWrite != null)
 						return b().emitExpressionStmt(propertyWrite, span);
 					PropertyWriteRules.rejectInstanceMutation(session, thisType, name, span);
-					var assignedValue = bodyTyper.typeExpression(expression, scope, instanceField),
+					var assignedValue = bodyTyper.typeWritten(valueExpr, scope, instanceField),
 						value = stored(assigned,
 							bodyTyper.coerce(assignedValue, instanceField, 'field "$name"',
 							DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)),
 							assignedValue);
-					var receiver = bodyTyper.typeExpression(Variable("this", span), scope),
+					var receiver = bodyTyper.typeVariable("this", span, null, scope),
 						propertySetter = ClassProperties.instanceAccessor(session, thisType, name, false, receiver,
 							span);
 					// `name = value` writes `this.name`, under the same rule as writing it through `this`.
@@ -847,7 +813,7 @@ class StatementTyper {
 						span));
 				PropertyWriteRules.rejectStaticMutation(session, staticField.owner, name, span);
 				bodyTyper.rejectInlineFieldMutation(staticField.owner, name, span);
-				var assignedValue = bodyTyper.typeExpression(expression, scope, staticField.type),
+				var assignedValue = bodyTyper.typeWritten(valueExpr, scope, staticField.type),
 					value = stored(assigned,
 						bodyTyper.coerce(assignedValue, staticField.type, 'field "$name"',
 						DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)),
@@ -855,10 +821,10 @@ class StatementTyper {
 				return staticStore(staticField.owner, name, value, assignedValue.type, staticField.type, span, scope,
 					assigned);
 			}
-			var expected = scope.declaredTypeOf(binding);
 			if (assigned == null)
-				return storeLocal(name, binding, bodyTyper.typeExpressionId(expression, scope, expected), span, scope);
-			var assignedValue = bodyTyper.typeExpression(expression, scope, expected),
+				return localAssignment(name, valueExpr, span, scope, binding);
+			var expected = scope.declaredTypeOf(binding);
+			var assignedValue = bodyTyper.typeWritten(valueExpr, scope, expected),
 				value = stored(assigned,
 					bodyTyper.coerce(assignedValue, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					Assignment(span)),
@@ -888,11 +854,11 @@ class StatementTyper {
 				fieldName,
 				span);
 		if (sameType(object.type, TDynamic))
-			return dynamicFieldAssignment(object, fieldName, expression, span, scope, assigned);
-		var methodStore = methodAssignment(object, fieldName, expression, span, scope, assigned);
+			return dynamicFieldAssignment(object, fieldName, valueExpr, span, scope, assigned);
+		var methodStore = methodAssignment(object, fieldName, valueExpr, span, scope, assigned);
 		if (methodStore != TypedStmtId.NONE)
 			return methodStore;
-		var propertyWrite = bodyTyper.accessorPropertyWrite(object, fieldName, expression, span, scope, assigned);
+		var propertyWrite = bodyTyper.accessorPropertyWrite(object, fieldName, valueExpr, span, scope, assigned);
 		if (propertyWrite != null)
 			return b().emitExpressionStmt(propertyWrite, span);
 		PropertyWriteRules.rejectInstanceMutation(session, object.type, fieldName, span);
@@ -906,7 +872,7 @@ class StatementTyper {
 				PropertyWriteRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
 				bodyTyper.rejectInlineFieldMutation(staticField.owner, fieldName, span);
 				FinalFieldRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
-				var assignedValue = bodyTyper.typeExpression(expression, scope, staticField.type),
+				var assignedValue = bodyTyper.typeWritten(valueExpr, scope, staticField.type),
 					value = stored(assigned,
 						bodyTyper.coerce(assignedValue, staticField.type, 'field "$name"',
 						DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)),
@@ -916,7 +882,7 @@ class StatementTyper {
 			default:
 				var platformField = PlatformAbi.field(object.type, fieldName),
 					expected = bodyTyper.fieldType(object.type, fieldName, span),
-					assignedValue = bodyTyper.typeExpression(expression, scope, expected),
+					assignedValue = bodyTyper.typeWritten(valueExpr, scope, expected),
 					value = stored(assigned,
 						bodyTyper.coerce(assignedValue, expected, 'field "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						Assignment(span)),
@@ -948,56 +914,57 @@ class StatementTyper {
 		};
 	}
 
-	public function typeColumnarIndexAssignment(body:AstBody, id:AstStmtId, scope:Scope):TypedStmtId {
+	public function typeColumnarIndexAssignment(body:AstBody, id:AstStmtId, scope:Scope,
+			?assigned:AssignedValue):TypedStmtId {
 		var builder = b();
 		var arrExprId:AstExprId = body.stmtArg0At(id);
 		var offsetExprId:AstExprId = body.stmtArg1At(id);
 		var valExprId:AstExprId = body.stmtArg2At(id);
 		var span = body.stmtSpanAt(id);
 		var arrId = bodyTyper.typeColumnarExpressionId(body, arrExprId, scope);
-		var arrType = builder.exprTypeAt(arrId);
-		switch arrType {
-			case TArray(element):
-				var idxId = bodyTyper.typeColumnarExpressionId(body, offsetExprId, scope);
-				if (builder.exprTypeAt(idxId).match(TInt)) {
-					var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope, element),
-						element, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
-					scope.invalidateRegion(FlowRegion.ArrayEntries);
-					return builder.emitIndexAssignId(arrId, idxId, valId, span);
-				}
-			case TMap(key, mapValue):
-				DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
-				var keyId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, offsetExprId, scope), key,
-					"map key", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "k"));
-				var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope, mapValue),
-					mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "v"));
-				var entry = FlowAnalysis.mapEntryPlaceId(builder, arrId, keyId, scope.places, true);
-				if (entry != null)
-					scope.refineExpression(entry, mapValue,
-						FlowAnalysis.entryFactsSurviveCallsId(scope, builder, arrId));
-				return builder.emitMapAssignId(arrId, keyId, valId, span);
-			default:
-		}
-		var declaredArray = builder.decodeExpr(arrId);
-		return typeIndexAssignmentOnArray(declaredArray, body.decodeExpression(arrExprId),
-			body.decodeExpression(offsetExprId), body.decodeExpression(valExprId), span, scope, null);
+		// A store whose value is used goes through the general path, which binds the value.
+		if (assigned == null)
+			switch builder.exprTypeAt(arrId) {
+				case TArray(element):
+					var idxId = bodyTyper.typeColumnarExpressionId(body, offsetExprId, scope);
+					if (builder.exprTypeAt(idxId).match(TInt)) {
+						var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope,
+							element),
+							element, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+						scope.invalidateRegion(FlowRegion.ArrayEntries);
+						return builder.emitIndexAssignId(arrId, idxId, valId, span);
+					}
+				case TMap(key, mapValue):
+					DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
+					var keyId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, offsetExprId, scope), key,
+						"map key", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "k"));
+					var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope, mapValue),
+						mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "v"));
+					var entry = FlowAnalysis.mapEntryPlaceId(builder, arrId, keyId, scope.places, true);
+					if (entry != null)
+						scope.refineExpression(entry, mapValue,
+							FlowAnalysis.entryFactsSurviveCallsId(scope, builder, arrId));
+					return builder.emitMapAssignId(arrId, keyId, valId, span);
+				default:
+			}
+		return typeIndexAssignmentOnArray(builder.decodeExpr(arrId), new AstExprRef(body, arrExprId),
+			new AstExprRef(body, offsetExprId), new AstExprRef(body, valExprId), span, scope, assigned);
 	}
 
-	function typeIndexAssignmentOnArray(declaredArray:TypedExpression, array:AstExpression, offset:AstExpression,
-			expression:AstExpression, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
+	function typeIndexAssignmentOnArray(declaredArray:TypedExpression, array:AstExprRef, offset:AstExprRef,
+			valueExpr:AstExprRef, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var typedArray = BodyTyper.unwrapNullable(declaredArray),
-			accessSpan = new SourceSpan(span.file, compiler.syntax.Parser.expressionSpan(array).start,
-				compiler.syntax.Parser.expressionSpan(offset).end + 1);
+			accessSpan = new SourceSpan(span.file, array.span().start, offset.span().end + 1);
 		session.nullSafety.checkArrayAccess(declaredArray, accessSpan);
-		var setter = bodyTyper.abstractIndexCall(typedArray, true, [offset, expression], span, scope);
+		var setter = bodyTyper.abstractIndexCall(typedArray, offset, valueExpr, span, scope);
 		if (setter != null)
 			return b().emitExpressionStmt(setterStore(assigned, setter), span);
-		var typedIndex = bodyTyper.typeExpression(offset, scope);
+		var typedIndex = bodyTyper.typeWritten(offset, scope);
 		return switch typedArray.type {
 			case TDynamic:
 				// `dynamicValue[i] = v`: stored when the program runs, as Haxe/HL stores into the array the value holds.
 				var index = bodyTyper.dynamicIndex(typedIndex),
-					assignedValue = bodyTyper.typeExpression(expression, scope),
+					assignedValue = bodyTyper.typeWritten(valueExpr, scope),
 					value = bodyTyper.coerce(stored(assigned, assignedValue, assignedValue), TDynamic, "array element",
 						DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				scope.invalidateRegion(FlowRegion.ArrayEntries);
@@ -1008,7 +975,7 @@ class StatementTyper {
 				DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
 				typedIndex = bodyTyper.coerce(typedIndex, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					ParameterOf("set", "k"));
-				var assignedValue = bodyTyper.typeExpression(expression, scope, mapValue),
+				var assignedValue = bodyTyper.typeWritten(valueExpr, scope, mapValue),
 					value = stored(assigned,
 						bodyTyper.coerce(assignedValue, mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						ParameterOf("set", "v")),
@@ -1032,7 +999,7 @@ class StatementTyper {
 				}))
 					fail(DiagnosticCode.INDEX_OR_ITERATION, "Array index must be Int", typedIndex.span);
 				var element = bodyTyper.arrayElementType(typedArray.type, span),
-					assignedValue = bodyTyper.typeExpression(expression, scope, element),
+					assignedValue = bodyTyper.typeWritten(valueExpr, scope, element),
 					value = stored(assigned,
 						bodyTyper.coerce(assignedValue, element, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						Assignment(span)), assignedValue);
@@ -1044,9 +1011,9 @@ class StatementTyper {
 	}
 
 	/** `dynamicValue.field = value`: the field is set when the program runs, and the value is boxed. */
-	function dynamicFieldAssignment(object:TypedExpression, fieldName:String, expression:AstExpression, span:SourceSpan,
+	function dynamicFieldAssignment(object:TypedExpression, fieldName:String, valueExpr:AstExprRef, span:SourceSpan,
 			scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
-		var assignedValue = bodyTyper.typeExpression(expression, scope),
+		var assignedValue = bodyTyper.typeWritten(valueExpr, scope),
 			value = stored(assigned, assignedValue, assignedValue);
 		scope.invalidateField(fieldName);
 		return dynamicFieldStore(object, fieldName, value, span);
@@ -1076,7 +1043,8 @@ class StatementTyper {
 			default:
 		}
 
-	public function typeColumnarFieldAssignment(body:AstBody, id:AstStmtId, scope:Scope):TypedStmtId {
+	public function typeColumnarFieldAssignment(body:AstBody, id:AstStmtId, scope:Scope,
+			?assigned:AssignedValue):TypedStmtId {
 		var builder = b();
 		var objExprId:AstExprId = body.stmtArg0At(id);
 		var fieldName = body.strings[body.stmtArg1At(id)];
@@ -1086,7 +1054,7 @@ class StatementTyper {
 		var objType = builder.exprTypeAt(objId);
 		switch objType {
 			case TInstance(NominalKind.Class, className, args)
-				if (args.length == 0 && builder.exprKindAt(objId) != KClassRef
+				if (assigned == null && args.length == 0 && builder.exprKindAt(objId) != KClassRef
 				&& PlatformAbi.field(objType, fieldName) == null
 				&& DynamicMethods.declarationById(session, className, fieldName, false) == null
 				&& ClassProperties.instanceField(session, objType, fieldName) == null
@@ -1121,11 +1089,11 @@ class StatementTyper {
 			default:
 		}
 		var declaredObject = builder.decodeExpr(objId);
-		return typeFieldAssignmentOnReceiver(declaredObject, fieldName, body.decodeExpression(valExprId), span, scope,
-			null);
+		return typeFieldAssignmentOnReceiver(declaredObject, fieldName, new AstExprRef(body, valExprId), span, scope,
+			assigned);
 	}
 
-	function typeFieldAssignmentOnReceiver(declaredObject:TypedExpression, fieldName:String, expression:AstExpression,
+	function typeFieldAssignmentOnReceiver(declaredObject:TypedExpression, fieldName:String, valueExpr:AstExprRef,
 			span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var object = TypeParameterMembers.receiver(session, bodyTyper,
 			bodyTyper.writeReceiver(declaredObject, fieldName,
@@ -1134,11 +1102,11 @@ class StatementTyper {
 			fieldName,
 			span);
 		if (sameType(object.type, TDynamic))
-			return dynamicFieldAssignment(object, fieldName, expression, span, scope, assigned);
-		var methodStore = methodAssignment(object, fieldName, expression, span, scope, assigned);
+			return dynamicFieldAssignment(object, fieldName, valueExpr, span, scope, assigned);
+		var methodStore = methodAssignment(object, fieldName, valueExpr, span, scope, assigned);
 		if (methodStore != TypedStmtId.NONE)
 			return methodStore;
-		var propertyWrite = bodyTyper.accessorPropertyWrite(object, fieldName, expression, span, scope, assigned);
+		var propertyWrite = bodyTyper.accessorPropertyWrite(object, fieldName, valueExpr, span, scope, assigned);
 		if (propertyWrite != null)
 			return b().emitExpressionStmt(propertyWrite, span);
 		PropertyWriteRules.rejectInstanceMutation(session, object.type, fieldName, span);
@@ -1152,7 +1120,7 @@ class StatementTyper {
 				PropertyWriteRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
 				bodyTyper.rejectInlineFieldMutation(staticField.owner, fieldName, span);
 				FinalFieldRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
-				var assignedValue = bodyTyper.typeExpression(expression, scope, staticField.type),
+				var assignedValue = bodyTyper.typeWritten(valueExpr, scope, staticField.type),
 					value = stored(assigned, bodyTyper.coerce(assignedValue, staticField.type, 'field "$fieldName"',
 						DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)), assignedValue);
 				staticStore(staticField.owner, fieldName, value, assignedValue.type, staticField.type, span, scope,
@@ -1160,7 +1128,7 @@ class StatementTyper {
 			default:
 				var platformField = PlatformAbi.field(object.type, fieldName),
 					expected = bodyTyper.fieldType(object.type, fieldName, span),
-					assignedValue = bodyTyper.typeExpression(expression, scope, expected),
+					assignedValue = bodyTyper.typeWritten(valueExpr, scope, expected),
 					value = stored(assigned, bodyTyper.coerce(assignedValue, expected, 'field "$fieldName"',
 						DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						Assignment(span)), assignedValue);
@@ -1193,7 +1161,7 @@ class StatementTyper {
 		};
 	}
 
-	function methodAssignment(object:TypedExpression, name:String, expression:AstExpression, span:SourceSpan,
+	function methodAssignment(object:TypedExpression, name:String, valueExpr:AstExprRef, span:SourceSpan,
 			scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var owner = TypeValues.memberOwner(object),
 			isStatic = object.expression.match(TClassRef(_));
@@ -1204,7 +1172,7 @@ class StatementTyper {
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				"Cannot rebind this method : please use 'dynamic' before method declaration",
 				AbstractProperties.nameSpan(span, name, false));
-		var source = bodyTyper.typeExpression(expression, scope, field.type),
+		var source = bodyTyper.typeWritten(valueExpr, scope, field.type),
 			value = stored(assigned, bodyTyper.coerce(source, field.type, 'field "$name"',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)),
 				source);
