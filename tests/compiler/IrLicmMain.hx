@@ -1235,6 +1235,76 @@ class IrLicmMain {
 		verifyAndRun(fn, [makeHelperOpaque()], driver.finish("main", I32, Ordinary), 8, "hoist_enum_idx");
 	}
 
+	/**
+	 * `ClassId` reads through its operand, so it traps on null: a read under a `!= null` test inside the loop stays there.
+	 * The pattern of `IrStageFacts.compactReaders`, whose `stage.holds(slot)` behind `stage != null` crashed the compile
+	 * server once its class id was hoisted above the test.
+	 */
+	static function testNoHoistGuardedClassIdOnNullable():Void {
+		function build(name:String, fromNewObject:Bool):{fn:IrFunction, entry:Int} {
+			var b = new IrBuilder();
+			var argument = b.argument("stage", Obj("Box"));
+			var n = b.argument("n", I32);
+			var entry = b.currentBlock();
+			var header = b.createBlock();
+			var bodyBlock = b.createBlock();
+			var thenBlock = b.createBlock();
+			var latch = b.createBlock();
+			var exit = b.createBlock();
+
+			var zero = b.constInt(0);
+			var one = b.constInt(1);
+			var stage = fromNewObject ? b.newObject("Box") : argument;
+			b.jump(header);
+
+			b.select(header);
+			var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, iInputs);
+			var sum = b.phi(I32, sumInputs);
+			b.branch(b.less(i, n), bodyBlock, exit);
+
+			b.select(bodyBlock);
+			b.branch(b.equal(stage, b.constNull(Obj("Box"))), latch, thenBlock);
+
+			b.select(thenBlock);
+			var added = b.add(sum, b.classId(stage));
+			b.jump(latch);
+
+			b.select(latch);
+			var mergedSum = b.phi(I32, [{block: bodyBlock.id, value: sum}, {block: thenBlock.id, value: added}]);
+			var nextI = b.add(i, one);
+			b.jump(header);
+
+			iInputs.push({block: latch.id, value: nextI});
+			sumInputs.push({block: latch.id, value: mergedSum});
+
+			b.select(exit);
+			b.returnValue(sum);
+			return {fn: runPass(b.finish(name, I32, Ordinary)), entry: entry.id};
+		}
+		function run(fn:IrFunction, stage:IrBuilder->IrValue, expected:Int, label:String):Void {
+			var driver = new IrBuilder();
+			driver.returnValue(driver.call(fn.name, [stage(driver), driver.constInt(3)], I32));
+			var prog = makeProgram([driver.finish("main", I32, Ordinary), fn]);
+			prog.classIds.ids.set("Box", 5);
+			IrVerifier.verify(prog);
+			var got:Dynamic = new IrInterpreter(prog).run("main", []);
+			expect(got == expected, '$label: expected $expected, got $got');
+		}
+
+		var guarded = build("no_hoist_class_id", false);
+		expect(countOpcodeInBlock(guarded.fn.encodedBody(), guarded.entry, IrOpcode.ClassId) == 0,
+			"ClassId under a null test on a possibly-null value must NOT be hoisted");
+		run(guarded.fn, driver -> driver.constNull(Obj("Box")), 0, "no_hoist_class_id null");
+		run(guarded.fn, driver -> driver.newObject("Box"), 15, "no_hoist_class_id object");
+
+		var allocated = build("hoist_class_id", true);
+		expect(countOpcodeInBlock(allocated.fn.encodedBody(), allocated.entry, IrOpcode.ClassId) == 1,
+			"ClassId of a new object should be hoisted");
+		run(allocated.fn, driver -> driver.constNull(Obj("Box")), 15, "hoist_class_id");
+	}
+
 	public static function main():Void {
 		testIntegerPressure();
 		testHoistProfitability();
@@ -1257,6 +1327,7 @@ class IrLicmMain {
 		testNoHoistNullableStringLengthInBody();
 		testHoistGlobalGetAndRespectWrite();
 		testHoistEnumIndexAcrossOpaqueCall();
+		testNoHoistGuardedClassIdOnNullable();
 		Sys.println("OK");
 	}
 }

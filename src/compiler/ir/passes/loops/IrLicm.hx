@@ -38,9 +38,10 @@ import compiler.ir.reuse.IrStageMemos;
  *    execution on non-loop paths).
  * 3. Only guaranteed non-trapping pure instructions (numeric `Add`/`Sub`/`Mul`, safe constant-divisor
  *    `Div`/`Mod`/`UnsignedDiv`/`UnsignedMod` and float `Div`/`Mod`, bitwise, shifts, non-branch-fused
- *    pure comparisons and `ExactTypeTest`, non-throwing numeric conversions, `Upcast`, `ClassId`, plus
+ *    pure comparisons and `ExactTypeTest`, non-throwing numeric conversions, `Upcast`, plus
  *    zero-operand constants like `Const*`/`TypeValue`/`TypeDescriptor`/`StaticDataAddress`/`StaticClosure`
- *    hoisted on demand when used by a hoisted instruction), immutable enum reads (`EnumIndex`/`EnumField`),
+ *    hoisted on demand when used by a hoisted instruction), immutable reads of an object's header (`EnumIndex`/`EnumField`,
+ *    and `ClassId`, which every backend reads through its operand, so it traps on null like them),
  *    pure runtime calls (`__string_length`/`__bytes_length`/`__string_equal`/scalar math), `ArraySize`,
  *    `FieldGet`, and `GlobalGet` are eligible. Potentially-trapping divisions, `FloatToInt`, `SafeCast`,
  *    `ExactCast`, `ToDyn`, `ToVirtual`, and all other calls/allocations are never hoisted.
@@ -681,11 +682,12 @@ class IrBodyLicm {
 			return KIND_PURE;
 		}
 
-		if (op == IrOpcode.EnumIndex || op == IrOpcode.EnumField) {
+		// Reads through operand 0, so it traps on null: hoisted only where that operand is known non-null or the read ran anyway.
+		if (op == IrOpcode.EnumIndex || op == IrOpcode.EnumField || op == IrOpcode.ClassId) {
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 				return KIND_NONE;
-			var enumVal = body.operand(row, 0);
-			if (isNonNullAtPreheader(body, graph, enumVal, preheader, isReceiver)
+			var object = body.operand(row, 0);
+			if (isNonNullAtPreheader(body, graph, object, preheader, isReceiver)
 				|| (blockId == header && isOriginalInBlock
 				&& isUnconditionalInHeader(body, graph, header, row)))
 				return KIND_PURE;
@@ -961,8 +963,7 @@ class IrBodyLicm {
 				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
-				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ClassId,
-				IrOpcode.ExactTypeTest:
+				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ExactTypeTest:
 				true;
 			default:
 				false;
