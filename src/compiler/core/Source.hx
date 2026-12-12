@@ -14,6 +14,9 @@ class SourceFile {
 	public final isStandardLibrarySource:Bool;
 	public var bytes(default, null):haxe.io.Bytes;
 
+	/** The length of the text in UTF-8 bytes, which stays when the text is let go of (`releaseText`): lines are found up to it. */
+	public final byteLength:Int;
+
 	static final EMPTY_BYTES = haxe.io.Bytes.alloc(0);
 
 	/**
@@ -64,6 +67,7 @@ class SourceFile {
 		if (viewOf != null) {
 			origin = viewOf;
 			bytes = viewOf.bytes;
+			byteLength = viewOf.byteLength;
 			lineStarts = viewOf.lineStarts;
 			hash = viewOf.hash;
 			secondHash = viewOf.secondHash;
@@ -71,6 +75,7 @@ class SourceFile {
 		}
 		origin = this;
 		bytes = haxe.io.Bytes.ofString(text);
+		byteLength = bytes.length;
 		lineStarts = [0];
 		var contentHash:Int = cast 0x811C9DC5;
 		var second:Int = cast 0x2545F491;
@@ -94,7 +99,11 @@ class SourceFile {
 	public inline function span(start:Int, end:Int):SourceSpan
 		return new SourceSpan(this, start, end);
 
-	/** Releases UTF-16 `text` (and optionally UTF-8 `bytes`) once parsing and typing no longer read source text. */
+	/**
+	 * Releases UTF-16 `text` (and optionally UTF-8 `bytes`) once parsing and typing no longer read source text, or once a session
+	 * holds another version of the file (`Compiler.retireSources`). Spans in this file still find their path, lines and
+	 * declarations, which stay.
+	 */
 	public function releaseText(releaseBytes:Bool = false):Void {
 		text = "";
 		if (releaseBytes)
@@ -291,7 +300,7 @@ class SourceFile {
 
 	/** One-based line containing an offset, found without rescanning source text. */
 	public function lineAt(offset:Int):Int {
-		if (offset < 0 || offset > bytes.length)
+		if (offset < 0 || offset > byteLength)
 			throw new InternalError('Source offset $offset is outside "$path"');
 		var low = 0, high = lineStarts.length;
 		while (low < high) {
@@ -309,7 +318,7 @@ class SourceFile {
 	 * single-line spans).
 	 */
 	public inline function lineAtFrom(offset:Int, hintLine:Int):Int
-		return offset >= 0 && offset <= bytes.length && hintLine > 0 && hintLine <= lineStarts.length
+		return offset >= 0 && offset <= byteLength && hintLine > 0 && hintLine <= lineStarts.length
 			&& offset >= lineStarts[hintLine - 1]
 			&& (hintLine == lineStarts.length || offset < lineStarts[hintLine]) ? hintLine : lineAt(offset);
 

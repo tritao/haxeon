@@ -106,6 +106,10 @@ class CompilerSession {
 		var unwritten = saveDeferredQueryStore();
 		if (unwritten != null)
 			Sys.stderr().writeString("query store not written: " + unwritten + "\n");
+		// Then its sources' texts go, which the process-wide table of files (`SourceSpan`) would keep past the compiler.
+		var discarded = compiler;
+		if (discarded != null)
+			discarded.retireSources();
 		clearSessionState();
 		queryStore = null;
 		queryStoreTip = 0;

@@ -484,13 +484,30 @@ typer's drain order) and 5 (live pruning).
   every lookup went through the fork. Paused behind signature-edit latency; if
   taken up again, share at publication granularity with no cost on the build's
   own lookups.
-- **The edit-replay server grows per edit.** `test-edit-replay.py 27` with
-  `--check-reuse` reached 5.9 to 6.6 GB resident (7.4 GB high-water) by edit
-  20 of the self-compile, rising each edit. Check-reuse holds two copies, so
-  part is expected; the rise is state kept from earlier builds. Take a heap
-  census between warm builds first: `IrSymbol`/`IrTypeIds` never compacting
-  and lambda renumbering (COMPILER_FOUNDATIONS.md) are the suspects, and a
-  fix there stands apart from the target-free IR work above.
+- **Edit-replay server memory, what is left.** The rise per edit was the
+  process-wide table of source files, not the session or `IrSymbol`: spans name
+  a file by a process-wide id (`SourceSpan`), so the table kept the text and
+  bytes of every version of every edited file, and a session that started over
+  kept the whole previous program's. A taken build now releases the text of the
+  module sources no state it can return to holds, and a reset its compiler's
+  (`Compiler.retireSources`); the slot, path, lines and declarations stay for
+  the spans that still name them. On an 8-edit replay of the self-compile
+  (census after each build, one IR thread) live data after edits 1 to 8 went
+  from 1255 to 1333 MB to flat (1248 to 1244 MB); with `--check-reuse` resident
+  memory after edit 7 went from 3.8 to 2.6 GB. Left over:
+  - Resident memory is mostly pages the collector keeps mapped: about 2.4 GB
+    for 1.25 GB live, and with `--check-reuse`, whose builds peak at 4.4 GB,
+    2.5 to 3.0 GB. Measure resident memory against the census, not alone.
+  - A retired version keeps its line table and declarations, about 8 KB a
+    file: a session that starts over leaves about 7 MB for the self-compile.
+  - Adding or removing a source file starts the session over (the request's
+    `paths` are part of its identity), a cold build of the whole program.
+  - A failed build leaves what it wrote to the stage memos (36 MB on the
+    self-compile) until the next build rolls the database back.
+  - On `origin/main` (2c30a298d) the replay's `--check-reuse` fails three of
+    the last six edits with "warm ProgramFacts differs from fresh
+    (enumConstructorCounts)", and `MultiEditRestartReplayMain` fails
+    "checked+shifted/settled-final: expected 0 stageRewrites, got 206".
 - **Signature edits.** perf-guard's signature edit retypes about 1,350
   functions, the callers of the edited constructor, which all change; the
   inliner now redoes only those (958 functions). Most of what is left is per

@@ -163,6 +163,17 @@ class CompilerPublication {
 		};
 	}
 
+	/** Every state a rejection or a retraction can return to, oldest first. */
+	public function snapshots():Array<SessionState> {
+		var states = [for (publication in acknowledged) publication.snapshot];
+		switch state {
+			case Pending(candidate):
+				states.push(candidate.snapshot);
+			case Untracked, Ready(_):
+		}
+		return states;
+	}
+
 	public function status():PublicationStatus
 		return switch state {
 			case Untracked: {
