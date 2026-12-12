@@ -21,6 +21,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
+import compiler.runtime.BuiltinMethods;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.GenericInstantiation;
 import compiler.types.typing.LocalGenericFunction;
@@ -80,7 +81,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 	 */
 	public function boundBuiltinMethod(receiver:TypedExpression, name:String, span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
-		var value = BodyTyper.unwrapNullable(receiver), library = builtinMethodModule(value.type);
+		var value = BodyTyper.unwrapNullable(receiver), library = builtinMethodModule(value.type, name);
 		if (library == null)
 			return null;
 		var fn = session.signatures.get(library + "." + name);
@@ -91,11 +92,11 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			passed -> MethodCall(passed[0], name, passed.slice(1), span));
 	}
 
-	/** The module declaring the methods of the built-in type `type`, or null for any other type. */
-	static function builtinMethodModule(type:CompilerType):Null<String>
+	/** The module declaring the method `name` of the built-in type `type`, or null for any other type. */
+	static function builtinMethodModule(type:CompilerType, name:String):Null<String>
 		return switch compiler.types.Monomorphs.resolve(type) {
 			case TArray(_): StdlibNames.ARRAY_METHODS;
-			case TString: StdlibNames.STRING_METHODS;
+			case TString: BuiltinMethods.moduleGiving("String", name) ?? StdlibNames.STRING_METHODS;
 			case TMap(_, _): StdlibNames.MAP_METHODS;
 			case TIterator(_): StdlibNames.ITERATOR_METHODS;
 			case TInt: StdlibNames.INT_METHODS;

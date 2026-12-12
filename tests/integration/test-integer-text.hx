@@ -8,7 +8,11 @@ import haxe.io.Path;
 import haxeon.Script;
 
 final ROOTS = ["stdlib/std", "packages/ui/src", "packages/editor/src"];
-final IMPLEMENTATION = ["stdlib/std/text/Storage.hx", "stdlib/std/builtin/StringMethods.hx"];
+final IMPLEMENTATION = [
+	"stdlib/std/text/Storage.hx",
+	"stdlib/std/builtin/StringMethods.hx",
+	"stdlib/std/builtin/StringSpanMethods.hx"
+];
 
 function main() {
 	Sys.setCwd(Path.directory(Path.directory(Script.directory())));

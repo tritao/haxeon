@@ -374,7 +374,9 @@ Decided 2026-11-30, so that `std` stops calling `StringTools`, and a method a bu
 - **A built-in type's methods the compiler does not implement are Haxe functions** in `std.builtin`: `StringMethods`,
   `ArrayMethods` and `MapMethods` (moved from `haxeon`). A call `text.startsWith(prefix)` is typed as
   `StringMethods.startsWith(text, prefix)`. Programs call the methods, never the classes. The compiler's table of them
-  (`BuiltinMethods`) is checked against the modules' functions by a compiler test.
+  (`BuiltinMethods`) is checked against the modules' functions by a compiler test. A type's methods may span modules: the
+  scanner loads a module where a source calls one of its methods, so `writeUtf8`, which takes a `Span`, is
+  `StringSpanMethods`', and the span types load only with a call of it, not with every program's String methods.
 - **`String` gains** `startsWith`, `endsWith`, `trim`, `trimStart`, `trimEnd`, `replace` (every occurrence), `padStart`,
   `padEnd`, `repeat`, `isEmpty` and `lines`. They count code units, as `length` does; padding cuts the last copy of its
   fill to reach the width exactly, as JavaScript's does, and `Format`'s own padding functions go. Whitespace is a space,

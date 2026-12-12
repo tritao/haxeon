@@ -10,7 +10,11 @@ import compiler.core.StdlibNames;
 	(`staticOf`). A compiler test checks each list against its module.
 **/
 class BuiltinMethods {
-	/** Each module, with the type it is for, the methods it gives the type, and the statics it gives it (`@:onType`). */
+	/**
+		Each module, with the type it is for, the methods it gives the type, and the statics it gives it (`@:onType`). A type's
+		methods may be split across modules, each loaded only where a source calls one of its methods; the type's first module
+		gives its statics and its Haxe compatibility class.
+	**/
 	public static final MODULES:Array<{
 		module:String,
 		type:String,
@@ -28,12 +32,19 @@ class BuiltinMethods {
 				"repeat", "lines", "startIndex", "endIndex", "indexAfter", "indexBefore", "codePointAt", "find",
 				"contains",
 				"findLast",
-				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "writeUtf8", "utf16Units",
+				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units",
 				"indices",
 				"graphemes",
 				"toLowerCase", "toUpperCase", "charAt", "charCodeAt", "indexOf", "lastIndexOf", "substr", "substring",
 				"split"
 			]
+		},
+		// Apart from the String methods every program calls, so that the span types load only with a call of one of these.
+		{
+			module: StdlibNames.STRING_SPAN_METHODS,
+			type: "String",
+			statics: [],
+			methods: ["writeUtf8"]
 		},
 		{
 			module: StdlibNames.ARRAY_METHODS,
@@ -178,6 +189,18 @@ class BuiltinMethods {
 				return entry.methods.indexOf(name) >= 0;
 		return false;
 	}
+
+	/** The module that gives the built-in type `type` the method `name`, or null when none does. */
+	public static function moduleGiving(type:String, name:String):Null<String> {
+		for (entry in MODULES)
+			if (entry.type == type && entry.methods.indexOf(name) >= 0)
+				return entry.module;
+		return null;
+	}
+
+	/** The modules that give the built-in type `type` its methods. */
+	public static function modulesOf(type:String):Array<String>
+		return [for (entry in MODULES) if (entry.type == type) entry.module];
 
 	/** The modules that give a method `name`, for a call the scanner cannot type yet. */
 	public static function modulesGiving(name:String):Array<String>
