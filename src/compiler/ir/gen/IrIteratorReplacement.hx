@@ -238,12 +238,19 @@ class IrIteratorReplacement {
 					if (slot != null) {
 						var array = readHere(slot.array, block),
 							index = readHere(slot.position, block),
-							one = variables.newValue(I32),
 							following = variables.newValue(I32);
 						body.removeRow(block, row);
 						link(block, next, IrOpcode.ArrayGet, null, 0, position, [array, index], body.output(row));
-						link(block, next, IrOpcode.ConstInt, one, 1, position);
-						link(block, next, IrOpcode.Add, following, 0, position, [index, one]);
+						// Keep straight-line positions constant so escape SRoA can replace the source array.
+						// A loop-carried position still needs the increment at runtime.
+						var def = body.definingRow(IrValueId.of(index.id));
+						if (def >= 0 && body.opcode(def) == IrOpcode.ConstInt)
+							link(block, next, IrOpcode.ConstInt, following, body.aux(def) + 1, position);
+						else {
+							var one = variables.newValue(I32);
+							link(block, next, IrOpcode.ConstInt, one, 1, position);
+							link(block, next, IrOpcode.Add, following, 0, position, [index, one]);
+						}
 						variables.write(slot.position, block, following);
 					}
 				default:
@@ -293,7 +300,7 @@ class IrIteratorReplacement {
 	}
 
 	/** Element types for which `array[position]` is exactly what the runtime iterator reads. */
-	static function replaceable(element:IrType):Bool
+	public static function replaceable(element:IrType):Bool
 		return switch element {
 			case I32, I64, F64, Bool, Bytes, Obj(_): true;
 			default: false;

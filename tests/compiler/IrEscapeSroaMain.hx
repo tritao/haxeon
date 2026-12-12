@@ -1,3 +1,4 @@
+import compiler.Frontend;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
@@ -761,6 +762,26 @@ class IrEscapeSroaMain {
 		expect(runPass(fnEscUpcast, false) == fnEscUpcast, "returned upcasted object must be preserved");
 	}
 
+	static function testTemporaryIterators():Void {
+		var program = Frontend.compile("function main():Int { "
+			+ "var first = [10, 11].iterator().next(); "
+			+ "var it = [15, 17, 19].iterator(); "
+			+ "return first + it.next() + it.next(); }");
+		for (fn in program.functions)
+			if (fn.name == "main") {
+				var out = runPass(fn, false);
+				expect(IrRows.count(out, IrOpcode.IteratorNew) == 0, "temporary iterators should not allocate");
+				expect(IrRows.count(out, IrOpcode.ArrayGet) == 0, "straight-line iterator reads should use scalar slots");
+				expect(IrRows.count(out, IrOpcode.Call, (body, row) -> StringTools.startsWith(body.symbol(row).name,
+					"__array_alloc_")) == 0, "temporary arrays should not allocate");
+				program.functions = [for (f in program.functions) f == fn ? out : f];
+				IrVerifier.verify(program);
+				expect(new IrInterpreter(program).run("main") == 42, "iterator positions should advance");
+				return;
+			}
+		throw "missing iterator test entry";
+	}
+
 	static function testFixedCountArrayPush():Void {
 		// 1. Single-block [] + push + ArrayGet + ArraySize + push return value.
 		var b = new IrBuilder();
@@ -1383,6 +1404,7 @@ class IrEscapeSroaMain {
 		testFixedSizeArraySroa();
 		testSparseArray();
 		testNullComparisonAndCastAliases();
+		testTemporaryIterators();
 		testFixedCountArrayPush();
 		testLocalObjectPhiScalarization();
 		testObjectPhiWebs();

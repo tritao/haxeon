@@ -1464,6 +1464,29 @@ class IrBodyLowering {
 		return id;
 	}
 
+	/** A fresh array consumed through a fresh iterator. Keep next() on the runtime path if it could be exhausted. */
+	static function immediateIteratorArray(gen:IrGenerator, body:TypedBody, iterator:TypedExprId, nextType:Null<IrType>):TypedExprId {
+		var source = arrayIteratorSourceInBody(body, iterator);
+		if (source == iterator)
+			return iterator;
+		var nonempty = switch body.exprKindAt(source) {
+			case KArrayLiteral: body.exprArg1At(source) > 0;
+			case KNewArray:
+				var length:TypedExprId = body.exprArg1At(source);
+				body.exprKindAt(length) == KIntLiteral && body.exprArg0At(length) > 0;
+			case KArrayComprehension: false;
+			default: return iterator;
+		};
+		if (nextType == null)
+			return source;
+		if (!nonempty || !IrIteratorReplacement.replaceable(nextType))
+			return iterator;
+		return switch body.types[body.exprTypeAt(source)] {
+			case TArray(element) if (compiler.ir.model.IrTypeIdentity.same(gen.lowerArrayElement(element), nextType)): source;
+			default: iterator;
+		};
+	}
+
 	static function lowerMapWalkLoopInBody(gen:IrGenerator, body:TypedBody, keyLocal:Null<TypedLocal>,
 			valueLocal:Null<TypedLocal>, mapExprId:TypedExprId, keyType:CompilerType, valueType:CompilerType,
 			bodyStart:Int, bodyCount:Int, span:compiler.core.Source.SourceSpan, builder:IrLocalsBuilder,
@@ -2971,12 +2994,19 @@ class IrBodyLowering {
 						var arrId:TypedExprId = body.exprKindAt(srcId) == KToDynamic ? body.exprArg0At(srcId) : srcId;
 						var targetId:TypedExprId = body.types[body.exprTypeAt(arrId)].match(TArray(_)) ? arrId : srcId;
 						handledCall = builder.iteratorNew(lowerExpr(gen, body, targetId, builder, localTypes));
-					} else if (name == "__iterator_has_next" && argsCount == 1) {
-						handledCall = builder.iteratorHasNext(lowerExpr(gen, body, body.poolAt(argsStart), builder,
-							localTypes));
-					} else if (name == "__iterator_next" && argsCount == 1) {
-						handledCall = builder.iteratorNext(lowerExpr(gen, body, body.poolAt(argsStart), builder,
-							localTypes), gen.lowerType(exprType));
+					} else if ((name == "__iterator_has_next" || name == "__iterator_next") && argsCount == 1) {
+						var iterator:TypedExprId = body.poolAt(argsStart);
+						var nextType:Null<IrType> = name == "__iterator_next" ? gen.lowerType(exprType) : null;
+						var source = immediateIteratorArray(gen, body, iterator, nextType);
+						// Lower the entire source once, including effects of elements after the first.
+						var value = lowerExpr(gen, body, source, builder, localTypes);
+						if (builder.isTerminated())
+							return value;
+						if (source == iterator)
+							handledCall = nextType == null ? builder.iteratorHasNext(value) : builder.iteratorNext(value, nextType);
+						else
+							handledCall = nextType == null ? builder.less(builder.constInt(0), builder.arraySize(value))
+								: gen.elementGet(builder, value, builder.constInt(0), nextType);
 					} else if (name == "__std_string" && argsCount == 1) {
 						// A target with natives that print an Int or a Float without boxing it calls them (`IrTargetLowering`).
 						handledCall = builder.call(name,

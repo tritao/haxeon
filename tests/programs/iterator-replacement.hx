@@ -156,7 +156,38 @@ function inLoopBody(rows:Array<Array<Int>>):Int {
 	return total;
 }
 
+function record(item:Item, digit:Int):Int {
+	item.weight = item.weight * 10 + digit;
+	return digit;
+}
+
+function temporaryReads():Bool {
+	var item = new Item(0);
+	var first = [record(item, 1), record(item, 2)].iterator().next();
+	if (first != 1 || item.weight != 12)
+		return false;
+	if (![record(item, 3)].iterator().hasNext() || item.weight != 123)
+		return false;
+	var iter = [10, 20, 12].iterator();
+	if (iter.next() + iter.next() + iter.next() != 42 || iter.hasNext())
+		return false;
+	if (new Array<Int>(0).iterator().hasNext() || new Array<Int>(2).iterator().next() != 0)
+		return false;
+	return true;
+}
+
+function emptyNextThrows():Bool {
+	try {
+		new Array<Int>(0).iterator().next();
+		return false;
+	} catch (_:Dynamic) {
+		return true;
+	}
+}
+
 function main():Int {
+	if (!temporaryReads() || !emptyNextThrows())
+		return 20;
 	var empty:Array<Int> = [];
 	var r:Array<Dynamic> = [
 		sumInts([3, 4, 5, 6]),
