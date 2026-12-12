@@ -18,14 +18,14 @@ class IrInlineEnumEscapes {
 
 	/**
 	 * The box and unbox adapters of each enum `enums` store inline, by name; each made through `derive` when given (a session's
-	 * `IrFunctionStages.derived`), which makes it only when what it reads changed.
+	 * `IrFunctionStages.derived`), with the enum it adapts, which makes it only when what it reads of that enum changed.
 	 */
 	public static function functions(enums:Array<IrEnum>, objects:IrObjectTable, planner:IrInlineEnumLayout,
-			?derive:(name:String, make:() -> IrFunction) -> IrFunction):Array<IrFunction> {
+			?derive:(name:String, enumName:String, make:() -> IrFunction) -> IrFunction):Array<IrFunction> {
 		var declarations = [for (declaration in enums) declaration.name => declaration], result:Array<IrFunction> = [];
 		var names = [for (declaration in enums) if (declaration.inlineStorage != null) declaration.name];
 		names.sort(Reflect.compare);
-		var made = derive ?? (_, make) -> make();
+		var made = derive ?? (_, _, make) -> make();
 		function converted(builder:IrBuilder, value:IrValue, logical:IrType, toStorage:Bool):IrValue {
 			var nested = switch logical {
 				case Enum(name), Nullable(Enum(name)): declarations.get(name);
@@ -50,7 +50,7 @@ class IrInlineEnumEscapes {
 				throw new InternalError('Invalid enum escape storage for "$name"');
 			IrInlineEnumStorage.validate(declaration, objects);
 			var storage:IrType = Obj(storageName), access = new IrInlineEnumCaseAccess(shape, objects);
-			result.push(made(boxName(name), () -> {
+			result.push(made(boxName(name), name, () -> {
 				var box = new IrBuilder(),
 					value = box.argument("value", storage),
 					tag = box.fieldGet(value, "tag", I32);
@@ -74,7 +74,7 @@ class IrInlineEnumEscapes {
 				box.finish(boxName(name), Dyn, Provider(Enum(name),
 					ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box")));
 			}));
-			result.push(made(unboxName(name), () -> {
+			result.push(made(unboxName(name), name, () -> {
 				var unbox = new IrBuilder(),
 					input = unbox.argument("value", Dyn),
 					absent = unbox.createBlock(),

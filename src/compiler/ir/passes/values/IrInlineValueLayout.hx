@@ -42,12 +42,16 @@ class IrInlineValueLayout {
 	public static function valueDeclarations(objects:Array<IrObject>):String {
 		var parts:Array<String> = [];
 		for (object in objects)
-			if (object.isValue) {
-				parts.push('value ${object.name} ${object.base} ${Std.string(object.nativeLayout)}');
-				for (field in object.fields)
-					parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
-			}
+			if (object.isValue)
+				valueDeclaration(object, parts);
 		return parts.join("\n");
+	}
+
+	/** The lines of `valueDeclarations` of the value object `object`, added to `parts`. */
+	public static function valueDeclaration(object:IrObject, parts:Array<String>):Void {
+		parts.push('value ${object.name} ${object.base} ${Std.string(object.nativeLayout)}');
+		for (field in object.fields)
+			parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
 	}
 
 	/** A fact's value naming `valueDeclarations(objects)` and `extra` in `stageMemos`'s session, computed when asked; 0 without one. */

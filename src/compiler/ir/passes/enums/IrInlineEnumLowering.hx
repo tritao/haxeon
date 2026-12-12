@@ -9,7 +9,6 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -20,9 +19,6 @@ import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses;
-import compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUsesScratch;
-import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
@@ -31,7 +27,6 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.reuse.IrWalkTables;
 
 /**
  * Select one program-wide representation, then lower eligible enum values to their lane packets. On IR bodies
@@ -56,6 +51,11 @@ class IrInlineEnumLowering {
 	final mapped:IrType->IrType;
 	final containsMapped:IrType->Bool;
 
+	/** The program's enums and objects by name, as the stage is given them: what an enum's layout is laid out from (`layoutText`). */
+	final declarations:Map<String, IrEnum>;
+
+	final objects:Map<String, IrObject>;
+
 	/** By type id: 1 when the type contains a selected enum, 0 when not, -1 not known yet. */
 	final mentions:Array<Int> = [];
 
@@ -64,9 +64,6 @@ class IrInlineEnumLowering {
 	 * (`IrStructureDemotion`); null when the stage runs on no pipeline's program.
 	 */
 	public var structures:Null<compiler.ir.passes.objects.IrStructureDemotion> = null;
-
-	/** How a shape's record stores a field, for `structures` (`IrStructureDemotion.storageCode`). */
-	public var structureStorage:(String, String) -> Int = (_, _) -> 0;
 
 	/** By type id: the id of the type with its selected enums as their value packets, or -1 not known yet. */
 	final mappedIds:Array<Int> = [];
@@ -81,7 +78,8 @@ class IrInlineEnumLowering {
 		reader:Null<IrFactReader>) -> String,
 			@:escaping make:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction,
 			values:Map<String, Bool>,
-			contracts:Map<String, Bool>, @:escaping mapped:IrType->IrType, @:escaping containsMapped:IrType->Bool) {
+			contracts:Map<String, Bool>, @:escaping mapped:IrType->IrType, @:escaping containsMapped:IrType->Bool,
+			declarations:Map<String, IrEnum>, objects:Map<String, IrObject>) {
 		this.planner = planner;
 		this.selectedShapes = selectedShapes;
 		this.eligibility = eligibility;
@@ -91,6 +89,8 @@ class IrInlineEnumLowering {
 		this.contracts = contracts;
 		this.mapped = mapped;
 		this.containsMapped = containsMapped;
+		this.declarations = declarations;
+		this.objects = objects;
 	}
 
 	/**
@@ -101,107 +101,12 @@ class IrInlineEnumLowering {
 			?reflectableObjects:Array<String>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos,
 			?scratch:compiler.ir.model.IrPassScratch, ?createdClasses:Map<String, Bool>,
 			?interfaceBoxes:Map<String, Bool>):IrProgram {
-		var usedReflection = IrObjectReflection.usedByProgram(program);
-		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.inlineEnumLoweringCache : null;
-		if (cache != null && stageMemos != null
-			&& cache.rollbacks == stageMemos.database.rollbacks
-			&& cache.entryPoint == program.entryPoint
-			&& cache.target == target
-			&& cache.hasScratch == (scratch != null)
-			&& cache.usedReflection == usedReflection
-			&& cache.functionsIn.length == program.functions.length
-			&& IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
-			&& IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
-			&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
-			&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
-			&& IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)
-			&& IrDeclarationEquality.sameCNatives(cache.cNativesIn, program.cNatives)
-			&& IrDeclarationEquality.sameObjects(cache.canonicalObjects, canonicalObjects)
-			&& IrDeclarationEquality.sameStringArrays(cache.reflectableObjects, reflectableObjects)
-			&& IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)
-			&& IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, interfaceBoxes)) {
-			var dirty = findPassthroughDirty(program.functions, cache.functionsIn, cache.allowedNames,
-				cache.sensitiveTypedNames);
-			if (dirty != null) {
-				if (Maps.isEmpty(cache.allowedNames))
-					return program;
-				var db = stageMemos.database;
-				if (cache.derivedSlots.length > 0) {
-					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
-					for (slot in cache.derivedSlots)
-						derivedKind.hold(db, slot);
-				}
-				stageMemos.stageFacts.markStageLive(db, IrInlineEnumLoweringPass.STAGE);
-				stageMemos.stageFacts.markStageLive(db, IrInlineEnumLoweringPass.STAGE + ":helpers");
-				if (cache.hasTypedDispatchAtLowering)
-					stageMemos.stageFacts.markStageLive(db, IrTypedDispatch.AT_LOWERING.name + ":helpers");
-				var outFunctions = cache.functionsOut.copy();
-				for (index in dirty)
-					outFunctions[index] = program.functions[index];
-				var cachedResult = new IrProgram(program.entryPoint);
-				cachedResult.enums = cache.enumsOut;
-				cachedResult.natives = cache.nativesOut.copy();
-				cachedResult.cNatives = program.cNatives;
-				cachedResult.keepFacts(program);
-				cachedResult.interfaces = cache.interfacesOut;
-				cachedResult.staticFields = cache.staticsOut;
-				cachedResult.objects = cache.objectsOut;
-				cachedResult.functions = outFunctions;
-				IrProgramIndex.of(cachedResult).adopt(cache.outputIndex);
-				return cachedResult;
-			}
-		}
-		var canCache = stageMemos != null && !stageMemos.checks;
-		var cacheEnumsIn = canCache ? program.enums.copy() : null;
-		var cacheObjectsIn = canCache ? program.objects.copy() : null;
-		var cacheInterfacesIn = canCache ? program.interfaces.copy() : null;
-		var cacheStaticsIn = canCache ? program.staticFields.copy() : null;
-		var cacheNativesIn = canCache ? program.natives.copy() : null;
-		var cacheCNativesIn = canCache ? program.cNatives.copy() : null;
-		var cacheCanonical = canCache ? canonicalObjects.copy() : null;
-		var cacheReflectable = canCache && reflectableObjects != null ? reflectableObjects.copy() : null;
-		var cacheFunctionsIn = canCache ? program.functions.copy() : null;
 		var objectsByName = IrProgramIndex.of(program).objectsByName();
 		var planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, null, stageMemos, objectsByName);
 		var eligibility = new IrInlineEnumEligibility(program, planner, reflectableObjects, builder, stageMemos);
-		if (Maps.isEmpty(eligibility.allowed)) {
-			if (canCache && stageMemos != null && cacheEnumsIn != null && cacheObjectsIn != null
-				&& cacheInterfacesIn != null && cacheStaticsIn != null && cacheNativesIn != null
-				&& cacheCNativesIn != null && cacheCanonical != null && cacheFunctionsIn != null) {
-				stageMemos.inlineEnumLoweringCache = {
-					rollbacks: stageMemos.database.rollbacks,
-					entryPoint: program.entryPoint,
-					target: target,
-					hasScratch: scratch != null,
-					enumsIn: cacheEnumsIn,
-					objectsIn: cacheObjectsIn,
-					interfacesIn: cacheInterfacesIn,
-					staticsIn: cacheStaticsIn,
-					nativesIn: cacheNativesIn,
-					cNativesIn: cacheCNativesIn,
-					canonicalObjects: cacheCanonical,
-					reflectableObjects: cacheReflectable,
-					usedReflection: usedReflection,
-					createdClasses: createdClasses == null ? null : createdClasses.copy(),
-					interfaceBoxes: interfaceBoxes == null ? null : interfaceBoxes.copy(),
-					functionsIn: cacheFunctionsIn,
-					allowedNames: [],
-					sensitiveTypedNames: [],
-					calledWordNatives: [],
-					enumsOut: program.enums,
-					objectsOut: program.objects,
-					interfacesOut: program.interfaces,
-					staticsOut: program.staticFields,
-					nativesOut: program.natives,
-					functionsOut: program.functions,
-					derivedSlots: [],
-					hasTypedDispatchAtLowering: false,
-					outputIndex: IrProgramIndex.of(program)
-				};
-			}
+		if (Maps.isEmpty(eligibility.allowed))
 			return program;
-		}
 		planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, eligibility.allowed, stageMemos, objectsByName, planner.sharedDecisionPlanner());
 		function storage(name:String):compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape {
@@ -408,34 +313,11 @@ class IrInlineEnumLowering {
 			},
 				helper,
 				[for (object in result.objects) if (object.isValue) object.name => true],
-				[for (entry in result.interfaces) entry.name => true], mapped, containsMapped);
-		if (scratch != null) {
+				[for (entry in result.interfaces) entry.name => true], mapped, containsMapped,
+				IrProgramIndex.of(program).enumsByName(), objectsByName);
+		if (scratch != null)
 			lowering.structures = new compiler.ir.passes.objects.IrStructureDemotion(scratch);
-			lowering.structureStorage = (shape,
-				field) -> compiler.ir.passes.objects.IrStructureDemotion.storageCode(false,
-				compiler.ir.passes.nullability.IrNullableScalarFlow.splitScalar(objectsByName, shape, field));
-		}
-		// What the lowering of a function and the helpers read of the program besides the enums a function names: the selected
-		// enums' declarations and storage, the value objects and the interfaces.
-		function layout():String {
-			var parts:Array<String> = [];
-			for (entry in program.enums)
-				if (eligibility.allowed.exists(entry.name)) {
-					var shape = storage(entry.name);
-					parts.push('enum ${entry.name} ${shape.valueObject.name}');
-					for (item in entry.cases)
-						parts.push('case ${item.name} '
-							+ [for (param in item.params) IrTypeIdentity.text(param)].join(","));
-					for (item in shape.cases)
-						parts.push('lanes ' + [for (param in item.parameters) IrTypeIdentity.text(param)].join(","));
-				}
-			parts.push(compiler.ir.passes.values.IrInlineValueLayout.valueDeclarations(result.objects));
-			for (entry in result.interfaces)
-				parts.push('interface ${entry.name}');
-			return parts.join("\n");
-		}
-		var lowered = new IrInlineEnumLoweringPass(lowering, builder, stageMemos, layout, helper,
-			eligibility.keptFromMemo);
+		var lowered = new IrInlineEnumLoweringPass(lowering, builder, stageMemos, helper);
 		pass = lowered;
 		result.functions = IrFunctionStages.run(IrInlineEnumLoweringPass.STAGE, lowered, program.functions, stageMemos,
 			builder);
@@ -451,8 +333,7 @@ class IrInlineEnumLowering {
 		IrTypedDispatch.generate(result.functions, IrProgramIndex.of(result), IrTypedDispatch.AT_LOWERING,
 			stageMemos, null, createdClasses, interfaceBoxes);
 		var extraStart = dispatched + made.length;
-		var hadTypedDispatchAtLowering = result.functions.length > extraStart;
-		if (hadTypedDispatchAtLowering)
+		if (result.functions.length > extraStart)
 			made = made.concat(result.functions.slice(extraStart));
 		// Lane-array reflection bridges use the logical enum adapter even when this source has no escape.
 		var escapes = IrInlineEnumEscapes.functions(result.enums, table, planner, lowered.derive);
@@ -470,209 +351,7 @@ class IrInlineEnumLowering {
 		for (native in IrInlineEnumWordAccess.natives())
 			if (lowered.called.exists(native.name) && !existing.exists(native.name))
 				result.natives.push(native);
-		var resultIndex = IrProgramIndex.of(result);
-		if (canCache && stageMemos != null && cacheEnumsIn != null && cacheObjectsIn != null
-			&& cacheInterfacesIn != null && cacheStaticsIn != null && cacheNativesIn != null
-			&& cacheCNativesIn != null && cacheCanonical != null && cacheFunctionsIn != null) {
-			var derivedQueries = stageMemos.sharedStage("ir-derived", true),
-				derivedKind = derivedQueries.functions,
-				derivedSlots:Array<Int> = [];
-			for (fn in lowered.helpers()) {
-				var slot = derivedKind.slotOf(derivedQueries.sharedKey(IrInlineEnumLoweringPass.STAGE,
-					fn.symbol.functionKey()));
-				if (slot >= 0)
-					derivedSlots.push(slot);
-			}
-			for (fn in escapes) {
-				var slot = derivedKind.slotOf(derivedQueries.sharedKey(IrInlineEnumLoweringPass.STAGE,
-					fn.symbol.functionKey()));
-				if (slot >= 0)
-					derivedSlots.push(slot);
-			}
-			var typedCache = stageMemos.typedDispatchCaches.get(IrTypedDispatch.AT_LOWERING.name),
-				sensitiveTypedNames:Map<String, Bool> = [];
-			if (typedCache != null) {
-				for (slot in typedCache.derivedSlots)
-					derivedSlots.push(slot);
-				for (name in typedCache.sensitiveNames.keys())
-					sensitiveTypedNames.set(name, true);
-			}
-			resultIndex.objectsByName();
-			resultIndex.interfacesByName();
-			resultIndex.enumsByName();
-			stageMemos.inlineEnumLoweringCache = {
-				rollbacks: stageMemos.database.rollbacks,
-				entryPoint: program.entryPoint,
-				target: target,
-				hasScratch: scratch != null,
-				enumsIn: cacheEnumsIn,
-				objectsIn: cacheObjectsIn,
-				interfacesIn: cacheInterfacesIn,
-				staticsIn: cacheStaticsIn,
-				nativesIn: cacheNativesIn,
-				cNativesIn: cacheCNativesIn,
-				canonicalObjects: cacheCanonical,
-				reflectableObjects: cacheReflectable,
-				usedReflection: usedReflection,
-				createdClasses: createdClasses == null ? null : createdClasses.copy(),
-				interfaceBoxes: interfaceBoxes == null ? null : interfaceBoxes.copy(),
-				functionsIn: cacheFunctionsIn,
-				allowedNames: eligibility.allowed.copy(),
-				sensitiveTypedNames: sensitiveTypedNames,
-				calledWordNatives: lowered.called.copy(),
-				enumsOut: result.enums,
-				objectsOut: result.objects,
-				interfacesOut: result.interfaces,
-				staticsOut: result.staticFields,
-				nativesOut: result.natives.copy(),
-				functionsOut: result.functions.copy(),
-				derivedSlots: derivedSlots,
-				hasTypedDispatchAtLowering: hadTypedDispatchAtLowering || typedCache != null,
-				outputIndex: resultIndex
-			};
-		}
 		return result;
-	}
-
-	static function typeContainsSelectedEnum(type:IrType, allowed:Map<String, Bool>):Bool
-		return switch type {
-			case Enum(name): allowed.exists(name);
-			case Array(inner), Iterator(inner), Nullable(inner): typeContainsSelectedEnum(inner, allowed);
-			case Function(arguments, result):
-				var found = typeContainsSelectedEnum(result, allowed);
-				if (!found)
-					for (argument in arguments)
-						if (typeContainsSelectedEnum(argument, allowed)) {
-							found = true;
-							break;
-						}
-				found;
-			default: false;
-		};
-
-	static function bodyMentionsAnySelected(body:IrBody, allowed:Map<String, Bool>, cache:Map<Int, Bool>):Bool {
-		if (Maps.isEmpty(allowed))
-			return false;
-		inline function idMentions(id:Int):Bool {
-			var found = false;
-			if (id >= 0) {
-				var known = cache.get(id);
-				if (known != null)
-					found = known;
-				else {
-					found = typeContainsSelectedEnum(IrTypeIds.type(id), allowed);
-					cache.set(id, found);
-				}
-			}
-			return found;
-		}
-		if (idMentions(body.result))
-			return true;
-		for (index in 0...body.argumentCount())
-			if (idMentions(body.valueTypeId(body.argument(index))))
-				return true;
-		for (index in 0...body.bindingCount())
-			if (idMentions(body.valueTypeId(body.bindingValue(index))))
-				return true;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				var out = body.output(row);
-				if (out.exists() && idMentions(body.valueTypeId(out)))
-					return true;
-				for (index in 0...body.operandCount(row))
-					if (idMentions(body.valueTypeId(body.operand(row, index))))
-						return true;
-				if (body.opcode(row) == IrOpcode.TypeValue && idMentions(body.aux(row)))
-					return true;
-				row = body.nextRow(row);
-			}
-		}
-		return false;
-	}
-
-	static function sameWordNativeCalls(left:IrBody, right:IrBody):Bool {
-		var leftCalls:Null<Array<String>> = null, rightCalls:Null<Array<String>> = null;
-		inline function collect(body:IrBody, out:Null<Array<String>>):Null<Array<String>> {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.Call) {
-						var name = body.symbol(row).name;
-						if (IrInlineEnumLoweringPass.isWordNative(name)) {
-							if (out == null)
-								out = [name];
-							else if (out.indexOf(name) < 0)
-								out.push(name);
-						}
-					}
-					row = body.nextRow(row);
-				}
-			}
-			return out;
-		}
-		leftCalls = collect(left, leftCalls);
-		rightCalls = collect(right, rightCalls);
-		if (leftCalls == null && rightCalls == null)
-			return true;
-		if (leftCalls == null || rightCalls == null)
-			return false;
-		if (leftCalls.length != rightCalls.length)
-			return false;
-		for (name in leftCalls)
-			if (rightCalls.indexOf(name) < 0)
-				return false;
-		return true;
-	}
-
-	static function sameTypedDispatchRequests(left:IrFunction, right:IrFunction):Bool {
-		var leftReqs = IrTypedDispatch.readRequests(left), rightReqs = IrTypedDispatch.readRequests(right);
-		if (leftReqs.length != rightReqs.length)
-			return false;
-		for (index in 0...leftReqs.length)
-			if (IrTypedDispatch.requestText(leftReqs[index]) != IrTypedDispatch.requestText(rightReqs[index]))
-				return false;
-		return true;
-	}
-
-	/**
-	 * Returns the dirty function indices when every changed function is passthrough-equivalent for inline enum
-	 * lowering (same declaration, same escape uses, mentions no selected enum, same word-native calls and same
-	 * `AT_LOWERING` typed dispatch requests), or null otherwise.
-	 */
-	static function findPassthroughDirty(functions:Array<IrFunction>, prevFunctions:Array<IrFunction>,
-			allowed:Map<String, Bool>, sensitiveTypedNames:Map<String, Bool>):Null<Array<Int>> {
-		var dirty:Array<Int> = [],
-			typeCache:Null<Map<Int, Bool>> = null,
-			usesScratch:Null<IrInlineEnumUsesScratch> = null;
-		for (index in 0...functions.length) {
-			var fn = functions[index], prev = prevFunctions[index];
-			if (fn == prev)
-				continue;
-			if (dirty.length >= 64)
-				return null;
-			if (fn.symbol.functionKey() != prev.symbol.functionKey()
-				|| !IrWalkTables.sameDeclaration(fn, prev)
-				|| sensitiveTypedNames.exists(fn.name))
-				return null;
-			if (usesScratch == null)
-				usesScratch = new IrInlineEnumUsesScratch();
-			var fnBody = fn.encodedBody(), prevBody = prev.encodedBody();
-			if (!IrInlineEnumUses.same(IrInlineEnumUses.read(fnBody, usesScratch),
-				IrInlineEnumUses.read(prevBody, usesScratch)))
-				return null;
-			if (!Maps.isEmpty(allowed)) {
-				if (typeCache == null)
-					typeCache = [];
-				if (bodyMentionsAnySelected(fnBody, allowed, typeCache)
-					|| bodyMentionsAnySelected(prevBody, allowed, typeCache))
-					return null;
-			}
-			if (!sameWordNativeCalls(fnBody, prevBody) || !sameTypedDispatchRequests(fn, prev))
-				return null;
-			dirty.push(index);
-		}
-		return dirty;
 	}
 
 	static function globalLeaf(name:String, field:String):String
@@ -703,25 +382,107 @@ class IrInlineEnumLowering {
 		frozenCaches = true;
 	}
 
-	/** `fn` (whose body is `body`) lowered: itself when no position of it mentions a selected enum. */
-	public function lower(fn:IrFunction, body:IrBody, builder:Null<IrBodyBuilder>,
-			?reader:IrFactReader):IrFunction {
+	/**
+	 * `fn` (whose body is `body`) lowered: itself when no position of it mentions a selected enum. `reader` takes the helpers it
+	 * asks for; `facts`, in a session, also the reads of the program it makes besides the enums (`IrInlineEnumLoweringPass`).
+	 */
+	public function lower(fn:IrFunction, body:IrBody, builder:Null<IrBodyBuilder>, reader:IrFactReader,
+			facts:Null<IrFactReader>):IrFunction {
 		if (!mentionsSelected(body))
 			return fn;
 		var structures = this.structures;
 		if (structures != null) {
 			var demoted = structures.demote(fn,
 				(body, row) -> mentionsId(IrTypeIds.id(compiler.ir.passes.objects.IrStructureDemotion.accessedType(body,
-				row))), structureStorage, builder != null);
+				row))), (shape, field) -> {
+					if (facts != null)
+						facts.read(IrInlineEnumLoweringPass.STORAGE, storageKey(shape, field));
+					return compiler.ir.passes.objects.IrStructureDemotion.storageCode(false, splitScalar(shape, field));
+				}, builder != null);
 			if (demoted != fn) {
 				fn = demoted;
 				body = demoted.encodedBody();
 			}
 		}
 		var edited = body.forEditing(builder);
-		rewrite(edited, reader);
+		rewrite(edited, reader, facts);
 		return IrFunction.ofOwnedBody(edited);
 	}
+
+	/** The key of the storage of `shape`'s field `field` (`IrInlineEnumLoweringPass.STORAGE`). */
+	static function storageKey(shape:String, field:String):String
+		return shape + "\u0001" + field;
+
+	/** The scalar a shape's record splits its field `field` into, when it does (`IrNullableScalarFlow.splitScalar`). */
+	function splitScalar(shape:String, field:String):Null<IrType>
+		return compiler.ir.passes.nullability.IrNullableScalarFlow.splitScalar(objects, shape, field);
+
+	/** The text of how the record of the structure shape and field `key` names (`storageKey`) stores the field. */
+	public function storageText(key:String):String {
+		var split = key.indexOf("\u0001"), scalar = splitScalar(key.substr(0, split), key.substr(split + 1));
+		return scalar == null ? "" : IrTypeIdentity.text(scalar);
+	}
+
+	/**
+	 * The text of what lowering a function that names the selected enum `name`, and making the enum's helpers and escape adapters,
+	 * reads of the program besides whether each enum it names is selected: the enum's storage and lanes, and the declarations its
+	 * payloads reach, which its lanes are laid out from: its cases and those of the enums they hold, with each one's storage, and
+	 * the value objects they hold, field by field.
+	 */
+	public function layoutText(name:String):String {
+		var shape = storage(name),
+			parts = ['storage ${shape.valueObject.name} ${shape.wordBits} ${shape.scalarWords} ${shape.references}'],
+			seen:Map<String, Bool> = [];
+		for (item in shape.cases)
+			parts.push('lanes ' + [for (param in item.parameters) IrTypeIdentity.text(param)].join(","));
+		function reach(type:IrType):Void
+			switch type {
+				case Enum(nested):
+					if (seen.exists('enum $nested'))
+						return;
+					seen.set('enum $nested', true);
+					var declaration = declarations.get(nested), nestedShape = selectedShapes.get(nested);
+					parts.push('enum $nested ' + (nestedShape == null ? "" : nestedShape.valueObject.name));
+					if (declaration != null)
+						for (item in declaration.cases) {
+							parts.push('case ${item.name} '
+								+ [for (param in item.params) IrTypeIdentity.text(param)].join(","));
+							for (param in item.params)
+								reach(IrTypeTools.valueType(param));
+						}
+				case Obj(object):
+					var declaration = objects.get(object);
+					if (declaration == null || !declaration.isValue || seen.exists('value $object'))
+						return;
+					seen.set('value $object', true);
+					compiler.ir.passes.values.IrInlineValueLayout.valueDeclaration(declaration, parts);
+					for (field in declaration.fields)
+						reach(IrTypeTools.valueType(field.type));
+				case Nullable(inner):
+					reach(inner);
+				default:
+			}
+		reach(Enum(name));
+		return parts.join("\n");
+	}
+
+	/** Whether `name` is a value object, read through `facts` in a session. */
+	function isValueObject(name:String, facts:Null<IrFactReader>):Bool {
+		if (facts != null)
+			facts.read(IrInlineEnumLoweringPass.VALUE, name);
+		return values.exists(name);
+	}
+
+	/** Whether `name` is an interface, read through `facts` in a session. */
+	function isContract(name:String, facts:Null<IrFactReader>):Bool {
+		if (facts != null)
+			facts.read(IrInlineEnumLoweringPass.CONTRACT, name);
+		return contracts.exists(name);
+	}
+
+	/** The fact of `kind` (`IrInlineEnumLoweringPass.VALUE` or `CONTRACT`) of `name`. */
+	public function declares(kind:Int, name:String):Bool
+		return kind == IrInlineEnumLoweringPass.VALUE ? values.exists(name) : contracts.exists(name);
 
 	function mentionsId(id:Int):Bool {
 		if (id < mentions.length && mentions[id] >= 0)
@@ -818,7 +579,6 @@ class IrInlineEnumLowering {
 		return found;
 	}
 
-	/** Whether the enum `name` is lowered to a value packet. */
 	/** The text of what the eligibility let the closures of the function `name` carry. */
 	public function callablePrint(name:String):String {
 		var callable = eligibility.callableDescriptors.get(name);
@@ -829,6 +589,7 @@ class IrInlineEnumLowering {
 		return values.join(",");
 	}
 
+	/** Whether the enum `name` is lowered to a value packet. */
 	public function isSelected(name:String):Bool
 		return selectedShapes.exists(name);
 
@@ -841,7 +602,7 @@ class IrInlineEnumLowering {
 	/**
 	 * Lowers `body` in place. The rows are read with their types as they were, which change last.
 	 */
-	function rewrite(body:IrBody, reader:Null<IrFactReader>):Void {
+	function rewrite(body:IrBody, reader:IrFactReader, facts:Null<IrFactReader>):Void {
 		var limit = body.valueLimit(), name = body.name;
 		var nulls:Map<Int, Bool> = [];
 		for (block in 0...body.blockCount()) {
@@ -1074,9 +835,9 @@ class IrInlineEnumLowering {
 		if (mappedId(body.result) != body.result)
 			body.setResult(mappedId(body.result));
 		IrTypedDispatch.rewriteBodyValueCalls(body, type -> switch type {
-			case Obj(name): values.exists(name);
+			case Obj(name): isValueObject(name, facts);
 			default: false;
-		}, name -> contracts.exists(name), true);
+		}, name -> isContract(name, facts), true);
 	}
 
 	/** The Dynamic and checked boundaries eligibility let through, which never carry a selected enum unadapted. */
@@ -1122,12 +883,16 @@ class IrInlineEnumLowering {
 }
 
 /**
- * The lowering of each function (`IrInlineEnumLowering.lower`), per function (`IrFunctionPass`). The rewrite reads, for each enum
- * its types name, whether it is lowered (`SELECTED`); one that names a lowered enum also reads the print of what a lowering reads
- * of the program (`LAYOUT`: the selected enums' declarations and storage, the value objects, the interfaces) and of what the
- * eligibility let its closures carry (`CALLABLE`). It asks for the enum helpers it calls, by name, and for the word access natives
- * the function it hands on calls (by their place in `IrInlineEnumWordAccess.natives`, with no name). The helpers and the escape
- * adapters are derived (`IrFunctionStages.derived`), reading `LAYOUT`.
+ * The lowering of each function (`IrInlineEnumLowering.lower`), per function (`IrFunctionPass`): a local rewrite that reads the
+ * summary of the enums the function names, per enum, so an edit that changes no enum's storage relowers only the changed
+ * functions. The summary is the eligibility's decision (`IrInlineEnumEligibility.STEP`) with each selected enum's layout. The
+ * rewrite reads, for each enum its types name, whether it is lowered (`SELECTED`); one that names a lowered enum also reads, for
+ * each such enum, the text of its layout (`LAYOUT`, `IrInlineEnumLowering.layoutText`), what the eligibility let its closures
+ * carry (`CALLABLE`), whether each object its method calls pass is a value object (`VALUE`) and each owner of a method it closes
+ * over an interface (`CONTRACT`), and how a structure record stores each field it accesses (`STORAGE`). It asks for the enum
+ * helpers it calls, by name, and for the word access natives the function it hands on calls (by their place in
+ * `IrInlineEnumWordAccess.natives`, with no name). The helpers and the escape adapters are derived (`IrFunctionStages.derived`),
+ * each reading its enum's `LAYOUT`.
  */
 @:nullSafety(Strict)
 class IrInlineEnumLoweringPass extends IrFunctionPass {
@@ -1139,17 +904,22 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	static inline final CALLABLE = 2;
 
+	public static inline final VALUE = 3;
+
+	public static inline final CONTRACT = 4;
+
+	public static inline final STORAGE = 5;
+
 	/** A helper request's kind is its constructor and its field, each plus 3, in this many bits and the rest. */
 	static inline final CONSTRUCTOR_BITS = 15;
 
 	final lowering:IrInlineEnumLowering;
 	final builder:Null<IrBodyBuilder>;
 	final stageMemos:Null<IrStageMemos>;
-	final layout:() -> String;
 	final helper:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction;
-	final eligibilityKept:Bool;
-	var cachedLayoutPrint:Null<String> = null;
-	var cachedLayoutFactId:Int = 0;
+
+	/** By selected enum, the fact of its `LAYOUT`, interned once per run. */
+	final layouts:Map<String, Int> = [];
 
 	/** By name, the helpers asked for: the enum, the constructor and the field. */
 	final wanted:Map<String, {enumName:String, constructor:Int, field:Int}> = [];
@@ -1157,10 +927,6 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	@:processWide("names of a fixed list, only ever read")
 	static final WORD_NATIVE_NAMES:Array<String> = [for (native in IrInlineEnumWordAccess.natives()) native.name];
-
-	/** Whether `name` is one of the word access natives inserted by inline enum lowering. */
-	public static inline function isWordNative(name:String):Bool
-		return WORD_NATIVE_NAMES.indexOf(name) >= 0;
 
 	/** The word access natives a function calls (`nativesOf`), by name, kept with the store. */
 	@:processWide("a contribution's declaration, only ever read")
@@ -1180,15 +946,11 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	public function new(lowering:IrInlineEnumLowering, builder:Null<IrBodyBuilder>,
 			stageMemos:Null<IrStageMemos>,
-			@:escaping layout:() -> String,
-			@:escaping helper:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction,
-			eligibilityKept:Bool = false) {
+			@:escaping helper:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction) {
 		this.lowering = lowering;
 		this.builder = builder;
 		this.stageMemos = stageMemos;
-		this.layout = layout;
 		this.helper = helper;
-		this.eligibilityKept = eligibilityKept;
 	}
 
 	/** The lowering asks for the helper `name` (`IrInlineEnumLowering.helper`); `constructor` and `field` are at least -3. */
@@ -1208,18 +970,19 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 			var found = wanted.get(name);
 			if (found != null) {
 				var wish:{enumName:String, constructor:Int, field:Int} = found;
-				made.push(derive(name, () -> helper(name, wish.enumName, wish.constructor, wish.field)));
+				made.push(derive(name, wish.enumName, () -> helper(name, wish.enumName, wish.constructor, wish.field)));
 			}
 		}
 		return made;
 	}
 
-	/** The helper `name`, which `make` makes from the program's layout alone: derived in a session. */
-	public function derive(name:String, make:() -> IrFunction):IrFunction {
+	/** The helper `name` of the enum `enumName`, which `make` makes from the enum's layout alone: derived in a session. */
+	public function derive(name:String, enumName:String, make:() -> IrFunction):IrFunction {
 		var known = stageMemos;
 		return IrFunctionStages.derived(STAGE, name, this, IrFunctionStages.FROM_NAME, known,
 			builder, reader -> {
-				reader.read(LAYOUT, "");
+				if (known != null)
+					reader.read(LAYOUT, enumName);
 				make();
 			});
 	}
@@ -1248,20 +1011,6 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
-			summariesChanged:Bool, signaturesChanged:Bool):Bool {
-		var print = layoutPrint();
-		var sameLayout = stage.sameLayoutPrint(print);
-		return eligibilityKept && sameLayout;
-	}
-
-	function layoutPrint():String {
-		var known = cachedLayoutPrint;
-		if (known == null)
-			cachedLayoutPrint = known = layout();
-		return known;
-	}
-
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
@@ -1271,17 +1020,23 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	}
 
 	override public function fact(kind:Int, key:String):Int {
-		if (kind == SELECTED)
-			return lowering.isSelected(key) ? 1 : 0;
 		var known = stageMemos;
 		if (known == null)
 			return 0;
-		if (kind == LAYOUT) {
-			if (cachedLayoutFactId == 0)
-				cachedLayoutFactId = known.stageFacts.intern(layoutPrint());
-			return cachedLayoutFactId;
-		}
-		return known.stageFacts.intern(lowering.callablePrint(key));
+		return switch kind {
+			case SELECTED: lowering.isSelected(key) ? 1 : 0;
+			case VALUE, CONTRACT: lowering.declares(kind, key) ? 1 : 0;
+			case LAYOUT:
+				// An enum no longer selected has no layout: its readers read `SELECTED` first.
+				if (!lowering.isSelected(key))
+					return 0;
+				var id = layouts.get(key);
+				if (id == null)
+					layouts.set(key, id = known.stageFacts.intern(lowering.layoutText(key)));
+				id;
+			case STORAGE: known.stageFacts.intern(lowering.storageText(key));
+			default: known.stageFacts.intern(lowering.callablePrint(key));
+		};
 	}
 
 	static function addEnums(type:IrType, names:Array<String>):Void
@@ -1298,47 +1053,56 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 			default:
 		}
 
-	function readEnums(id:Int, reader:IrFactReader):Void {
+	/** Adds the enums the type `id` names to `named`, reading whether each is lowered; nothing for no type (-1). */
+	function readEnums(id:Int, reader:IrFactReader, named:Array<String>):Void {
 		if (id < 0)
 			return;
+		var names:Array<String>;
+		// A recording reader runs on the workers of a parallel run, which must not grow the shared cache.
 		if (reader.isRecording()) {
-			var names:Array<String> = [];
-			addEnums(IrTypeIds.type(id), names);
-			for (name in names)
-				reader.read(SELECTED, name);
-			return;
-		}
-		var names = id < enumNames.length ? enumNames[id] : null;
-		if (names == null) {
 			names = [];
 			addEnums(IrTypeIds.type(id), names);
-			while (enumNames.length <= id)
-				enumNames.push(null);
-			enumNames[id] = names;
+		} else {
+			var known = id < enumNames.length ? enumNames[id] : null;
+			if (known == null) {
+				known = [];
+				addEnums(IrTypeIds.type(id), known);
+				while (enumNames.length <= id)
+					enumNames.push(null);
+				enumNames[id] = known;
+			}
+			names = known;
 		}
 		for (name in names)
-			reader.read(SELECTED, name);
+			if (named.indexOf(name) < 0) {
+				named.push(name);
+				reader.read(SELECTED, name);
+			}
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		var body = fn.encodedBody();
+		var body = fn.encodedBody(), named:Null<Array<String>> = null;
 		if (stageMemos != null) {
-			readEnums(body.result, reader);
+			var found:Array<String> = [];
+			readEnums(body.result, reader, found);
 			for (value in 0...body.valueLimit())
-				readEnums(body.valueTypeId(IrValueId.of(value)), reader);
+				readEnums(body.valueTypeId(IrValueId.of(value)), reader, found);
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
 					if (body.opcode(row) == IrOpcode.TypeValue)
-						readEnums(body.aux(row), reader);
+						readEnums(body.aux(row), reader, found);
 					row = body.nextRow(row);
 				}
 			}
+			named = found;
 		}
 		var result = lowering.lower(fn, body, stageMemos == null || reader.isRecording()
-			? IrBodyBuilder.worker() : builder, reader);
-		if (result != fn && stageMemos != null) {
-			reader.read(LAYOUT, "");
+			? IrBodyBuilder.worker() : builder, reader, named == null ? null : reader);
+		if (result != fn && named != null) {
+			for (name in named)
+				if (lowering.isSelected(name))
+					reader.read(LAYOUT, name);
 			reader.read(CALLABLE, fn.name);
 		}
 		scanNatives(result.encodedBody(), reader);

@@ -386,9 +386,6 @@ class IrStageMemos {
 	/** Cached per-site typed dispatchers (`IrTypedDispatch.generate`). */
 	public final typedDispatchCaches:Map<String, IrTypedDispatchCache> = [];
 
-	/** Cached whole-stage output of `IrInlineEnumLowering.run`. */
-	public var inlineEnumLoweringCache:Null<IrInlineEnumLoweringCache> = null;
-
 	/** Cached filtered program view of `IrPipeline.enumDynamicDispatchInput`. */
 	public var enumDynamicDispatchInputCache:Null<IrEnumDynamicDispatchInputCache> = null;
 
@@ -466,7 +463,6 @@ class IrStageMemos {
 		entryPruneCache = null;
 		dispatchWalkCache = null;
 		typedDispatchCaches.clear();
-		inlineEnumLoweringCache = null;
 		enumDynamicDispatchInputCache = null;
 		enumDynamicDispatchCache = null;
 		reflectableCache = null;
@@ -1520,37 +1516,6 @@ typedef IrTypedDispatchCache = {
 	final sensitiveNames:Map<String, Bool>;
 	final placements:Array<IrTypedDispatchPlacement>;
 	final derivedSlots:Array<Int>;
-}
-
-typedef IrInlineEnumLoweringCache = {
-	final rollbacks:Int;
-	final entryPoint:String;
-	final target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-	final hasScratch:Bool;
-	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
-	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
-	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
-	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
-	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
-	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
-	final canonicalObjects:Array<compiler.ir.model.Ir.IrObject>;
-	final reflectableObjects:Null<Array<String>>;
-	final usedReflection:Bool;
-	final createdClasses:Null<Map<String, Bool>>;
-	final interfaceBoxes:Null<Map<String, Bool>>;
-	final functionsIn:Array<IrFunction>;
-	final allowedNames:Map<String, Bool>;
-	final sensitiveTypedNames:Map<String, Bool>;
-	final calledWordNatives:Map<String, Bool>;
-	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
-	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
-	final interfacesOut:Array<compiler.ir.model.Ir.IrInterface>;
-	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
-	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
-	final functionsOut:Array<IrFunction>;
-	final derivedSlots:Array<Int>;
-	final hasTypedDispatchAtLowering:Bool;
-	final outputIndex:compiler.ir.model.IrProgramIndex;
 }
 
 typedef IrEnumDynamicDispatchInputCache = {
