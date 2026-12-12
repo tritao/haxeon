@@ -113,8 +113,13 @@ class ModuleFunctionEdges {
 			var fn = unit.typed, root = fn;
 			while (root != null && root.physicalOwner == null && writtenInOrigin(root))
 				root = state.units.typed(root.origin);
+			// A generic enum's creator is named after the specialization with `Dynamic` arguments it makes
+			// (`EnumEqualityGenerator.creatorType`), but code holding any specialization of the enum asks for it
+			// (`requestCreator`), not that specialization: it counts as the other helpers do, and retains the specialization,
+			// which often nothing else names.
 			var owner = root == null ? null : root.physicalOwner,
-				enumHash = compiler.types.typing.enums.EnumRuntimeType.helperHash(name),
+				enumHash = StringTools.startsWith(name, compiler.types.typing.enums.EnumEqualityGenerator.CREATE_PREFIX)
+					? null : compiler.types.typing.enums.EnumRuntimeType.helperHash(name),
 				specialization = fn == null || fn.physicalOwner != null
 					? null : fn.originKind == FunctionOriginKind.Specialization
 					? name : fn.origin == null
