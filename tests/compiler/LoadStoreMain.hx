@@ -140,14 +140,15 @@ class LoadStoreMain {
 			"exception regions do not propagate field facts across blocks");
 	}
 
-	static function nullInitializers():Void {
+	static function defaultInitializers():Void {
 		var objects:Map<String, IrObject> = [];
 		objects.set("Node", {
 			name: "Node", isValue: false, base: null, interfaces: [], methods: [],
-			fields: [{name: "left", type: Obj("Node")}, {name: "right", type: Obj("Node")}]
+			fields: [{name: "left", type: Obj("Node")}, {name: "right", type: Obj("Node")},
+				{name: "number", type: I32}, {name: "flag", type: Bool}]
 		});
 		var table = IrObjectTable.of(objects);
-		for (kind in 0...6) {
+		for (kind in 0...7) {
 			var b = new IrBuilder(), other = b.argument("other", Obj("Node")), node = b.newObject("Node");
 			switch kind {
 				case 0: b.fieldSet(node, "left", b.constNull(Obj("Node")));
@@ -159,12 +160,25 @@ class LoadStoreMain {
 					b.jump(next);
 					b.select(next);
 				case 5:
+				case 6: for (i in 0...40) b.constInt(i);
 			}
 			b.fieldSet(node, "right", b.constNull(Obj("Node")));
 			var fn = finish(b, node);
 			var result = forward(fn, kind == 5 ? null : table);
-			var expected = [0, 2, 1, 2, 1, 1];
+			var expected = [0, 2, 1, 2, 1, 1, 0];
 			expect(IrRows.count(result, IrOpcode.FieldSet) == expected[kind], 'null initializer case $kind');
+		}
+		for (overwrite in [false, true]) {
+			var b = new IrBuilder(), node = b.newObject("Node");
+			if (overwrite) {
+				b.fieldSet(node, "number", b.constInt(1));
+				b.fieldSet(node, "flag", b.constBool(true));
+			}
+			b.fieldSet(node, "number", b.constInt(0));
+			b.fieldSet(node, "flag", b.constBool(false));
+			var result = forward(finish(b, b.fieldGet(node, "number", I32)), table);
+			expect(IrRows.count(result, IrOpcode.FieldSet) == (overwrite ? 4 : 0), "only first stores use allocation defaults");
+			expect(loads(result) == 0, "an omitted default store still supplies a forwarding fact");
 		}
 	}
 
@@ -341,7 +355,7 @@ class LoadStoreMain {
 			notForwarding).indexOf("test") >= 0,
 			"switch changes published bytes");
 		expect(program.functions[0] == fn, "disabled pass identity");
-		nullInitializers();
+		defaultInitializers();
 		crossBlockCases();
 		Sys.println("PASS: load/store forwarding");
 	}
