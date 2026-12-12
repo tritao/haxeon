@@ -11,12 +11,12 @@ class AnonymousTypeRegistry {
 
 	/**
 	 * Registers the structures `type` reaches with the program, and attributes them to the unit being typed. A unit typed to be
-	 * checked and dropped adds no type to the program, and a shared unit's types wait for its merge.
+	 * checked and dropped adds no type to the program, and a shared unit's types wait for its merge. A type that names a type
+	 * parameter is registered by the elaboration pass, for each type it stands for (`TypingSession.deferParameterUse`).
 	 */
 	public function register(type:CompilerType):Void {
-		var representation = session.currentContext.localTypeRepresentation;
-		if (representation != null)
-			type = representation(type);
+		if (session.deferParameterUse(type, false))
+			return;
 		var uses = ProgramTypeUses.structuresOf(session, type);
 		if (uses == null)
 			return;

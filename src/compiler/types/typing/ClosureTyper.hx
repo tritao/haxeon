@@ -85,7 +85,8 @@ class ClosureTyper {
 			?variantSubstitutions:Map<String, CompilerType>):TypedExpression {
 		var lambdaSubstitutions = variantSubstitutions
 			?? (generic == null ? outerContext.typeSubstitutions : generic.own);
-		var elaborationMark = generic == null ? null : session.closureConversion.mark();
+		var elaborationMark = generic == null ? null : session.closureConversion.mark(),
+			usesMark = session.output.parameterUseCount();
 		var lambdaKey = '${outerContext.name}:${span.file.path}:${span.start}';
 		if (span.generatedReason != null)
 			lambdaKey += ':${span.end}:${span.generatedReason}';
@@ -494,6 +495,7 @@ class ClosureTyper {
 		if (generic != null && elaboration != null && elaborationMark != null) {
 			generic.finish(inferredResult, elaboration);
 			session.closureConversion.mapTypesSince(elaborationMark, elaboration);
+			session.elaborateParameterUses(usesMark, elaboration.type);
 			lambdaResult = elaboration.expression(lambdaResult);
 		}
 		session.leaveBody(lambdaContext);

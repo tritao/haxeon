@@ -131,48 +131,86 @@ class GenericInstantiation {
 				constantPolicies.push("keypath:" + index + "=" + definition.name);
 			}
 		}
-		var abstractDeclaration = receiver == null || owner == null ? null : session.declarations.abstracts.get(owner),
+		var call = new compiler.types.TypedAst.ParameterGenericCall(baseName, fn, owner, isStatic, receiver != null,
+			substitutions, concrete, constants, constantIndices, constantPolicies),
+			callArguments = receiver == null ? semanticArguments : [receiver].concat(semanticArguments),
+			made = if (mentionsTypeParameter(call, receiver)) {
+				var result = session.declarations.types.resultType(fn, substitutions);
+				new TypedExpression(TParameterOperation(GenericCall(call), [
+					new TypedExpression(TCall(baseName, callArguments), result, span)
+				]), result, span);
+			} else makeCall(call, callArguments, span, null);
+		session.invalidateCallEffects(baseName, scope);
+		return made;
+	}
+
+	/**
+	 * Whether the generic call `call` on `receiver` names a type parameter among its types: its callee's specialization is then the
+	 * elaboration pass's to choose (`GenericElaboration`), for the types the parameter stands for.
+	 */
+	function mentionsTypeParameter(call:compiler.types.TypedAst.ParameterGenericCall,
+			receiver:Null<TypedExpression>):Bool {
+		if (receiver != null && TypeRepresentation.mentionsTypeParameter(Monomorphs.resolve(receiver.type)))
+			return true;
+		for (type in call.substitutions)
+			if (TypeRepresentation.mentionsTypeParameter(Monomorphs.resolve(type)))
+				return true;
+		for (type in call.concrete)
+			if (TypeRepresentation.mentionsTypeParameter(Monomorphs.resolve(type)))
+				return true;
+		return false;
+	}
+
+	/**
+	 * The generic call `call` on `arguments` (the receiver first when it has one) made into a call of its callee's specialization,
+	 * which is requested and typed: `represent` gives the types the calling body stands for, where its own type parameters are
+	 * not themselves (`GenericElaboration`).
+	 */
+	public function makeCall(call:compiler.types.TypedAst.ParameterGenericCall, arguments:Array<TypedExpression>,
+			span:SourceSpan, represent:Null<CompilerType->CompilerType>):TypedExpression {
+		var fn = call.fn,
+			owner = call.owner,
+			receiver = call.hasReceiver ? arguments[0] : null,
+			semanticArguments = call.hasReceiver ? arguments.slice(1) : arguments,
+			abstractDeclaration = receiver == null || owner == null ? null : session.declarations.abstracts.get(owner),
 			ownerLayout = receiver == null
 				|| owner == null ? null : session.representation.ownerLayout(receiver.type, owner),
-			genericCall = session.representation.resolveGenericCall(fn, substitutions, semanticArguments,
-				(callee, calleeSubstitutions) -> bodyTyper.argumentTypesOf(callee, calleeSubstitutions),
+			genericCall = session.representation.resolveGenericCall(fn, call.substitutions, semanticArguments,
+				(callee, calleeSubstitutions) -> bodyTyper.argumentTypesOf(callee, calleeSubstitutions), represent,
 				abstractDeclaration == null ? null : abstractDeclaration.underlying, ownerLayout),
 			genericRepresentation = genericCall.representation,
 			representationSubstitutions = genericRepresentation.substitutions,
-			specializationPolicies = genericRepresentation.policies.concat(constantPolicies),
+			specializationPolicies = genericRepresentation.policies.concat(call.constantPolicies),
 			representationResult = genericCall.result.physical,
 			// The collections are named as the calling body represents them, as its type arguments are (`resolveGenericCall`):
 			// an elaborated `Map<K, V>.toString` passes `Iterator<K>` for `Iterator<String>`.
-			represent = session.currentContext.localTypeRepresentation,
-			representationArguments = genericCall.typeArguments.concat(represent == null ? concrete : [
-				for (collection in concrete) represent(collection)
+			representationArguments = genericCall.typeArguments.concat(represent == null ? call.concrete : [
+				for (collection in call.concrete) represent(collection)
 			]),
-			specialization = session.genericSpecializations.request(baseName, representationArguments,
+			specialization = session.genericSpecializations.request(call.baseName, representationArguments,
 				specializationPolicies),
 			result = genericCall.result.semantic,
 			typed = [
-				for (index in 0...genericCall.arguments.length) if (!constantIndices.exists(index))
+				for (index in 0...genericCall.arguments.length) if (!call.constantIndices.exists(index))
 					genericCall.arguments[index]
 			];
-		session.keyPaths.setConstants(specialization.name, constants);
+		session.keyPaths.setConstants(specialization.name, call.constants);
 		var representationReceiver:Null<CompilerType> = null;
 		if (receiver != null)
 			representationReceiver = session.declarations.abstracts.exists(requiredString(owner))
 				? abstractReceiverType(requiredString(owner),
 				representationSubstitutions) : ownerLayout ?? receiver.type;
 		session.useSharedUnit(specialization.name);
-		typeSpecializationBody(specialization.name, fn, owner, receiver == null ? isStatic : true,
-			representationReceiver, representationSubstitutions, representationArguments, specializationPolicies,
-			false);
+		typeSpecializationBody(specialization.name, fn, owner, receiver == null ? call.isStatic : true,
+			representationReceiver, representationSubstitutions, specializationPolicies, false);
 		if (receiver != null) {
 			var receiverType = representationReceiver;
 			if (receiverType == null)
 				throw new InternalError("Generic receiver representation was not resolved");
 			typed.unshift(session.representation.boundaryCast(receiver, receiverType));
 		}
-		var call = new TypedExpression(TCall(specialization.name, typed), representationResult, span);
-		session.invalidateCallEffects(baseName, scope);
-		return session.representation.boundaryCast(call, result);
+		var made = new TypedExpression(TCall(specialization.name, typed), representationResult, span);
+		return session.representation.boundaryCast(made, result);
 	}
 
 	/**
@@ -309,25 +347,19 @@ class GenericInstantiation {
 
 	/**
 	 * Types the body of the specialization `name` of `fn` once, as a shared unit of its own, unless it was typed already: the unit
-	 * is merged where its first user in declaration order used it (`TypingSession.useSharedUnit`). One for type parameters is met
-	 * only where a generic body is checked with its type parameters as themselves: it is checked as well, and is no code of the
-	 * program. With `unused`, no user has asked for it yet, so it is typed into an output of its own wherever typing is.
+	 * is merged where its first user in declaration order used it (`TypingSession.useSharedUnit`). With `unused`, no user has asked
+	 * for it yet, so it is typed into an output of its own wherever typing is.
 	 */
 	function typeSpecializationBody(name:String, fn:AstFunction, owner:Null<String>, isStatic:Bool,
-			receiver:Null<CompilerType>, substitutions:Map<String, CompilerType>,
-			representationArguments:Array<CompilerType>, policies:Array<String>, unused:Bool):Void {
+			receiver:Null<CompilerType>, substitutions:Map<String, CompilerType>, policies:Array<String>,
+			unused:Bool):Void {
 		if (session.emittedGenericBodies.exists(name))
 			return;
 		session.emittedGenericBodies.set(name, true);
-		var forParameters = false;
-		for (argument in representationArguments)
-			if (session.representation.containsTypeParameter(argument, []))
-				forParameters = true;
-		var elaborated = !forParameters && !typedForArguments(name, substitutions, policies);
+		var elaborated = !typedForArguments(name, substitutions, policies);
 		session.typeSharedUnit(name,
 			() -> session.closureConversion.addFunction(elaborated ? elaboratedBody(name, fn, owner, isStatic, receiver,
-			substitutions) : bodyTyper.typeFunction(fn, owner, isStatic, substitutions, name, receiver)),
-			forParameters, unused);
+			substitutions) : bodyTyper.typeFunction(fn, owner, isStatic, substitutions, name, receiver)), unused);
 	}
 
 	/**
@@ -396,7 +428,7 @@ class GenericInstantiation {
 		session.keyPaths.setConstants(specialization.name, constants);
 		typeSpecializationBody(specialization.name, fn, owner, true,
 			instanceMember ? abstractReceiverType(owner, representation.substitutions) : null,
-			representation.substitutions, [], representation.policies, true);
+			representation.substitutions, representation.policies, true);
 		session.recordMemberBody(baseName, specialization.name);
 	}
 

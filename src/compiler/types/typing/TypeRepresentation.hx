@@ -1206,16 +1206,15 @@ class TypeRepresentation {
 	 * Resolve and adapt one generic call across its shared-body ABI boundary. `receiver` is the underlying type of the abstract
 	 * whose instance method `fn` is (`GenericSpecializationPolicy.decide`). `owner` is the generic class whose instance method `fn`
 	 * is, as its body takes it (`ownerLayout`): the body is typed and named for the owner's parameters as that gives them, before
-	 * its own.
+	 * its own. `localRepresentation` gives the types the calling body stands for, where the elaboration pass makes the call.
 	 */
 	public function resolveGenericCall(fn:AstFunction, semanticSubstitutions:Map<String, CompilerType>,
 			arguments:Array<TypedExpression>,
-			argumentTypesOf:GenericArgumentTypesResolver, ?receiver:AstType,
-			?owner:CompilerType):GenericCallRepresentationResult {
-		// A generic call inside a local closure, or an elaborated body, uses the types its body is represented with.
-		var localRepresentation = session.currentContext.localTypeRepresentation,
-			physicalSubstitutions = localRepresentation == null ? copyMap(semanticSubstitutions)
-				: [for (parameter => type in semanticSubstitutions) parameter => localRepresentation(type)],
+			argumentTypesOf:GenericArgumentTypesResolver, localRepresentation:Null<CompilerType->CompilerType>,
+			?receiver:AstType, ?owner:CompilerType):GenericCallRepresentationResult {
+		// A generic call the elaboration pass makes uses the types its body is represented with (`localRepresentation`).
+		var physicalSubstitutions = localRepresentation == null ? copyMap(semanticSubstitutions)
+			: [for (parameter => type in semanticSubstitutions) parameter => localRepresentation(type)],
 			ownerParameters:Array<String> = [],
 			ownerArguments:Array<CompilerType> = [];
 		switch owner {

@@ -2248,6 +2248,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var own = BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters),
 			elaboration = new GenericElaboration([classDecl.name], representation, bodyTyper),
 			mark = session.closureConversion.mark(),
+			usesMark = session.output.parameterUseCount(),
 			context = bodyTyper.enterBody(unit, own, classDecl.name),
 			scope = new Scope();
 		context.memberInitializer = true;
@@ -2261,6 +2262,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				field.span);
 		var elaborated = elaboration.expression(initializer);
 		session.closureConversion.mapTypesSince(mark, elaboration);
+		session.elaborateParameterUses(usesMark, elaboration.type);
 		bodyTyper.leaveBody(context);
 		return {initializer: elaborated, warnings: context.warnings, type: initializer.type};
 	}

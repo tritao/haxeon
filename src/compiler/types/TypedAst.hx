@@ -176,6 +176,54 @@ enum ParameterOperation {
 	 * alignment and each field's place (`BytesStructCalls`).
 	 */
 	BytesStruct(name:String, type:CompilerType);
+
+	/**
+	 * A call of a generic function or method whose type arguments mention a type parameter: the callee's specialization is
+	 * named and requested for the substituted types (`GenericInstantiation.makeCall`). Its one argument is the call as the
+	 * analyses of the body read it, `TCall(baseName, arguments)`, the receiver first when it has one.
+	 */
+	GenericCall(call:ParameterGenericCall);
+}
+
+/**
+ * A generic call as typing it gives it, before its callee's specialization is chosen (`ParameterOperation.GenericCall`): the
+ * callee `fn` (its iteration parameters replaced, `GenericInstantiation.ITERATION_ARGUMENT`), named `baseName`, of `owner`, with
+ * the type arguments `substitutions`, the collections `concrete` passed for its iteration parameters, and the constant key paths
+ * passed (`constants` by parameter name, `constantIndices` by argument, `constantPolicies` for the name).
+ */
+@:lifetime(typed)
+final class ParameterGenericCall {
+	public final baseName:String;
+	public final fn:compiler.syntax.Ast.AstFunction;
+	public final owner:Null<String>;
+	public final isStatic:Bool;
+	public final hasReceiver:Bool;
+	public final substitutions:Map<String, CompilerType>;
+	public final concrete:Array<CompilerType>;
+	public final constants:Map<String, String>;
+	public final constantIndices:Map<Int, Bool>;
+	public final constantPolicies:Array<String>;
+
+	public function new(baseName:String, fn:compiler.syntax.Ast.AstFunction, owner:Null<String>, isStatic:Bool,
+			hasReceiver:Bool, substitutions:Map<String, CompilerType>, concrete:Array<CompilerType>,
+			constants:Map<String, String>, constantIndices:Map<Int, Bool>, constantPolicies:Array<String>) {
+		this.baseName = baseName;
+		this.fn = fn;
+		this.owner = owner;
+		this.isStatic = isStatic;
+		this.hasReceiver = hasReceiver;
+		this.substitutions = substitutions;
+		this.concrete = concrete;
+		this.constants = constants;
+		this.constantIndices = constantIndices;
+		this.constantPolicies = constantPolicies;
+	}
+
+	/** The call with each type passed through `map`. */
+	public function mapTypes(map:CompilerType->CompilerType):ParameterGenericCall
+		return new ParameterGenericCall(baseName, fn, owner, isStatic, hasReceiver,
+			[for (name => type in substitutions) name => map(type)], [for (type in concrete) map(type)], constants,
+			constantIndices, constantPolicies);
 }
 
 /** Which conversion a `TParameterConversion` stands for; the elaboration pass makes it for the substituted types. */

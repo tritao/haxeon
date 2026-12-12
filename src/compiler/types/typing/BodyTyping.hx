@@ -138,6 +138,9 @@ interface BodyTyping {
 	function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression;
 	function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation, arguments:Array<TypedExpression>,
 			span:compiler.core.Source.SourceSpan):TypedExpression;
+	function elaborateName(provisional:String, map:CompilerType->CompilerType):String;
+	function elaborateGenericCall(call:compiler.types.TypedAst.ParameterGenericCall, arguments:Array<TypedExpression>,
+			span:compiler.core.Source.SourceSpan, @:escaping represent:CompilerType->CompilerType):TypedExpression;
 	function typeDefaultExpression(argument:AstArgument, expected:CompilerType,
 			declarationName:String):TypedExpression;
 	function posInfosExpression(span:SourceSpan):AstExpression;

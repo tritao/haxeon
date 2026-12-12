@@ -349,7 +349,8 @@ class BodyTyper implements BodyTyping {
 			?abstractReceiver:CompilerType, ?physicalOwner:String,
 			?ownerTypeArguments:Array<CompilerType>,
 			?inference:DeclarationTypeTable.FunctionInference, ?elaboration:GenericElaboration):TypedFunction {
-		var elaborationMark = elaboration == null ? null : session.closureConversion.mark();
+		var elaborationMark = elaboration == null ? null : session.closureConversion.mark(),
+			usesMark = session.output.parameterUseCount();
 		var functionName = specializedName == null
 			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName;
 		// An interface's default as a class was given it (`InterfaceDefaults`): the interface's type parameters are what the class
@@ -629,6 +630,7 @@ class BodyTyper implements BodyTyping {
 				result = elaboration.type(result);
 				if (elaborationMark != null)
 					session.closureConversion.mapTypesSince(elaborationMark, elaboration);
+				session.elaborateParameterUses(usesMark, elaboration.type);
 			}
 			if (!session.keepsCheckedBodies && statements.length > 0)
 				compactBody = bodyBuilder.encode(statements);
@@ -714,7 +716,32 @@ class BodyTyper implements BodyTyping {
 			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);
 			case BytesStruct(name, type): callResolver.bytesStructs.operation(name, type, arguments, span);
 			case NullComparison: expressionTyper.nullComparison(arguments[0], arguments[1], span);
+			case GenericCall(_): throw new InternalError("The elaboration pass makes this operation itself");
 		};
+
+	/** The name the provisional `provisional` stands for where `map` substitutes the body's type parameters (`GenericElaboration`). */
+	public function elaborateName(provisional:String, map:CompilerType->CompilerType):String
+		return session.elaborateParameterName(provisional, map);
+
+	/**
+	 * The generic call `call` on `arguments`, as the body typed them, made for the types `represent` gives the body's own: its
+	 * callee's specialization requested and typed (`GenericElaboration`).
+	 */
+	public function elaborateGenericCall(call:compiler.types.TypedAst.ParameterGenericCall,
+			arguments:Array<TypedExpression>, span:SourceSpan,
+			@:escaping represent:CompilerType->CompilerType):TypedExpression {
+		// The callee's owner layout is the representation's too (`TypeRepresentation.ownerLayout`).
+		var context = session.currentContext, previous = context.localTypeRepresentation;
+		context.localTypeRepresentation = represent;
+		try {
+			var made = genericInstantiation.makeCall(call, arguments, span, represent);
+			context.localTypeRepresentation = previous;
+			return made;
+		} catch (error:haxe.Exception) {
+			context.localTypeRepresentation = previous;
+			throw error;
+		}
+	}
 
 	static function elaborated(elaboration:Null<GenericElaboration>, type:CompilerType):CompilerType
 		return elaboration == null ? type : elaboration.type(type);
