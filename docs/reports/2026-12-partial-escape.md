@@ -27,3 +27,49 @@ Read a mask from the command line. Sum `saveLast(i & 255, (i & mask) == mask)` o
 Times are whole-process medians of nine runs after one warm-up, alternating order on CPU 3. Both builds used release mode and IR verification. AOT used inline allocation. Load averaged about 19 on 16 logical CPUs, so small timing differences are inconclusive. The counts were identical across repetitions. This probe measures conditional publication only.
 
 `IrEscapeSroaMain` checks allocation placement and rejection cases. The `partial-escape` program checks mutation and distinct saved objects across calls.
+
+## Nested branches and read-only calls
+
+The next comparison uses `7c43c8a27` as its baseline. A helper reads the point before two nested conditions. The compiler specializes the call while the point is private to the allocating block. It can then move the allocation down one branch at a time. At each join the compiler reloads fields on the incoming edge from the publishing region, which may contain several blocks.
+
+Use the `score` function from `readers` in `tests/compiler/FreshArgumentClonesMain.hx` as a static function. It stays out of line. The generated C passes two scalar fields and the iteration count. The other helpers and loop are below.
+
+```haxe
+static var last:Point;
+
+@:noInline static function sum(p:Point):Int return p.x + p.y;
+
+@:noInline static function publish(p:Point):Void {
+    last = p;
+    p.x += 10;
+}
+
+@:noInline static function saveLast(x:Int, save:Bool, enabled:Bool):Int {
+    var point = new Point(x, x + 1);
+    var result = score(point, x & 1) & 255;
+    if (enabled) {
+        if (save) publish(point);
+    }
+    return sum(point) + result;
+}
+
+static function main() {
+    var mask = Std.parseInt(Sys.args()[0]) ?? 0;
+    var s = 0;
+    var before = std.memory.Collector.allocations();
+    for (i in 0...1000000)
+        s += saveLast(i & 255, (i & mask) == mask, (i & 1) == 1 || mask == 0);
+    var count = std.memory.Collector.allocations() - before;
+    Sys.println(s);
+    Sys.println(count);
+    Sys.println(last == null ? -1 : last.x);
+}
+```
+
+| Mask | Saves | Allocations before → after on both targets | HashLink ms | AOT ms |
+| --- | ---: | ---: | ---: | ---: |
+| 1048575 | 0 | 1,000,000 → 0 | 25.95 → 13.59 | 23.07 → 10.13 |
+| 1023 | 976 | 1,000,000 → 976 | 26.43 → 13.65 | 23.17 → 10.21 |
+| 0 | 1,000,000 | 1,000,000 → 1,000,000 | 26.95 → 28.20 | 23.99 → 24.07 |
+
+These are medians of 31 alternating runs after one warm-up, with the same VM, CPU and build settings as above. The load average was about 18. Every run returned 443093040 plus ten times the save count and the expected last coordinate. Saving every object cost 4.6% more on the JIT in this run. An earlier nine-run sample also showed a slowdown in that case (26.47 to 27.91 ms). A quiet-machine run would help quantify that cost.

@@ -358,7 +358,11 @@ class IrParameterReads {
  * passed on is read for is what the callee reads of it and what its callees read; the clone passes each callee's clone the values
  * that one reads (`passOn`), and asks for it.
  *
- * Sound: nothing but the caller holds the allocation, and the callee and every function it passes it on to only read it, so
+ * A fresh object can also escape in a later block. In that case only calls in its allocating block may take scalar
+ * arguments. The block starts with a new instance on every visit, and every use there must still pass the local checks.
+ * A subsequent publication cannot affect the earlier calls. Escape SRoA can move the allocation into the publishing arm.
+ *
+ * At each specialized call only the caller holds the allocation, and the callee and every function it passes it on to only read it, so
  * nothing can change a field between the caller's read and the callee's; a direct call runs the function it names, with no
  * dispatch, and a method, closure or native call is never a pass; a fresh allocation is never null, so the clone's null
  * comparisons are false and its receiver checks go. An enum's payload is immutable; the clone gets a zero for the fields of the
@@ -395,6 +399,10 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	static inline final FRESH = 1;
 	static inline final PASSED = 2;
 	static inline final REJECTED = 3;
+
+	// An object may escape in another block. Only specialize calls in its allocating
+	// block, where this instance is still fresh on every visit, including in loops.
+	static inline final HOME_ONLY = 4;
 
 	/** The only helper a rewrite asks for: the clone its name gives. */
 	static inline final CLONE = 0;
@@ -845,7 +853,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					}
 			}
 			at += count;
-			if (operands != null && !(callee == name && count == reads.arity && forwardsUnchanged(parameters, operands)))
+			if (operands != null
+				&& !(callee == name && count == reads.arity && forwardsUnchanged(parameters, operands)))
 				calls.push(new PassedCall(callee, operands));
 		}
 		return new LocalShape(reads.arity, parameters, calls);
@@ -1097,14 +1106,22 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	// Callers.
 
+	function rejectUse(body:IrBody, root:Int, block:Int):Int {
+		var home = allocationHomes[root];
+		return home != block && !body.mayContain(IrOpcode.BeginTry)
+			&& body.opcode(body.definingRow(IrValueId.of(root))) == IrOpcode.NewObject
+			&& body.opcode(body.terminatorRow(home)) == IrOpcode.Branch ? HOME_ONLY : REJECTED;
+	}
+
+	inline function eligible(root:Int, block:Int):Bool
+		return allocationStates[root] == PASSED || allocationStates[root] == HOME_ONLY
+			&& allocationHomes[root] == block;
+
 	/**
-	 * Plans the calls of `body` to redirect (`planRows`, `planMasks`, in row order); gives how many. A call is redirected for each
-	 * operand it passes a fresh allocation of `body` that escape SRoA takes apart once no call takes it whole: every use of the
-	 * allocation stays local (`IrArgEscapeSummary.escapes`) but direct calls that pass it for a parameter their callee only reads, at
-	 * least one such call exists, escape SRoA would take it apart (a class all of whose fields it keeps as scalars, an enum whose
-	 * payload is read only for its own constructor), and, in a function with exception handlers, an object's uses are all in its
-	 * block. The callees' facts are read only for allocations that stay local but for calls, so a constructor call of an object that
-	 * escapes reads nothing.
+	 * Plan direct calls whose arguments can be replaced by the fields the callee reads.
+	 * First check local uses, then object layouts and callee facts. A rejection outside the
+	 * allocating block can narrow eligibility to that block, never widen it. Build the final
+	 * masks only after checking every call, independent of block order.
 	 */
 	function planCalls(body:IrBody, reader:IrFactReader):Int {
 		var limit = body.valueLimit(), allocations = 0;
@@ -1118,7 +1135,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				var opcode = body.opcode(row), output:Int = body.output(row);
 				if (output >= 0 && (opcode == IrOpcode.NewObject || opcode == IrOpcode.MakeEnum
 					|| opcode == IrOpcode.Call && body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
-					&& IrArgEscapeSummary.freshAllocation(body, IrValueId.of(output), IrBodyEscapeSroa.MAX_SAFE_LENGTH).exists())) {
+					&& IrArgEscapeSummary.freshAllocation(body, IrValueId.of(output),
+					IrBodyEscapeSroa.MAX_SAFE_LENGTH).exists())) {
 					if (opcode == IrOpcode.Call && arrayLength(body, row) > IrEscapeSroa.MAX_ARRAY_LEN)
 						sparseReads.set(output, []);
 					states[output] = FRESH;
@@ -1130,7 +1148,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		}
 		if (allocations == 0)
 			return 0;
-		// Each use of an allocation: a direct call marks it passed, any other use that escapes rejects it.
+		// A direct call marks an allocation passed. Other escapes restrict where it can be specialized.
 		var receiverCheck = IrReceiverCheck.symbol(), handlers = body.mayContain(IrOpcode.BeginTry), passed = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -1148,13 +1166,13 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					else if (handlers && !isEnum && homes[root] != block)
 						states[root] = REJECTED;
 					else if (opcode == IrOpcode.Call && body.aux(row) != receiverCheck) {
-						if (states[root] == FRESH) {
+						if (states[root] == FRESH)
 							states[root] = PASSED;
+						if (eligible(root, block))
 							passed++;
-						}
 					} else if (IrArgEscapeSummary.escapes(body, row, opcode, index, count, receiverCheck)
 						|| isEnum && opcode == IrOpcode.EnumField && body.auxInt(row, 0) != body.auxInt(def, 1))
-						states[root] = REJECTED;
+						states[root] = rejectUse(body, root, block);
 				}
 				row = body.nextRow(row);
 			}
@@ -1166,7 +1184,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var output:Int = body.output(row);
-				if (body.opcode(row) == IrOpcode.NewObject && output >= 0 && states[output] == PASSED) {
+				if (body.opcode(row) == IrOpcode.NewObject && output >= 0 && eligible(output, block)) {
 					switch body.valueType(IrValueId.of(output)) {
 						case Obj(name):
 							reader.read(OBJECT, name);
@@ -1183,7 +1201,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (body.opcode(row) == IrOpcode.Call && body.aux(row) != receiverCheck)
-					checkCall(body, row, reader, states);
+					checkCall(body, block, row, reader, states);
 				row = body.nextRow(row);
 			}
 		}
@@ -1197,7 +1215,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					var mask = 0;
 					for (index in 0...body.operandCount(row)) {
 						var root:Int = IrArgEscapeSummary.rootOf(body, body.operand(row, index));
-						if (root >= 0 && root < limit && states[root] == PASSED)
+						if (root >= 0 && root < limit && eligible(root, block))
 							mask |= 1 << index;
 					}
 					if (mask != 0) {
@@ -1217,7 +1235,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * kind (an enum for an object), or past `IrArgEscapeSummary.MAX_ARGUMENTS`, or past `MaxArguments` arguments of the clone, in
 	 * operand order.
 	 */
-	function checkCall(body:IrBody, row:Int, reader:IrFactReader, states:Array<Int>):Void {
+	function checkCall(body:IrBody, block:Int, row:Int, reader:IrFactReader, states:Array<Int>):Void {
 		var shape:Null<ReadShape> = null,
 			read = false,
 			count = body.operandCount(row),
@@ -1225,7 +1243,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			width = count;
 		for (index in 0...count) {
 			var root:Int = IrArgEscapeSummary.rootOf(body, body.operand(row, index));
-			if (root < 0 || root >= limit || states[root] != PASSED)
+			if (root < 0 || root >= limit || !eligible(root, block))
 				continue;
 			if (!read) {
 				var callee = body.symbol(row).name;
@@ -1239,7 +1257,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				|| slots.isEnum != (body.opcode(body.definingRow(IrValueId.of(root))) == IrOpcode.MakeEnum)
 				|| !arrayReadsFit(body, IrValueId.of(root), slots)
 				|| width + slots.width() - 1 > MaxArguments)
-				states[root] = REJECTED;
+				states[root] = rejectUse(body, root, block);
 			else
 				width += slots.width() - 1;
 		}
@@ -1395,7 +1413,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			for (slot in 0...slots.keys.length) {
 				var value = IrValueId.of(next++);
 				builder.defineValue(value, base + "."
-					+ (slots.isEnum || slots.isArray ? slots.keys[slot] + "." + slots.fields[slot] : IrSymbol.at(slots.keys[slot])
+					+ (slots.isEnum
+					|| slots.isArray ? slots.keys[slot] + "." + slots.fields[slot] : IrSymbol.at(slots.keys[slot])
 					.name), slots.types[slot]);
 				builder.addArgument(value);
 				values.push((value:Int));
@@ -1440,7 +1459,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					switch opcode {
 						case IrOpcode.Equal:
 							falses.set(row, true);
-						case IrOpcode.FieldGet, IrOpcode.EnumField, IrOpcode.EnumIndex, IrOpcode.ArrayGet, IrOpcode.ArraySize:
+						case IrOpcode.FieldGet, IrOpcode.EnumField, IrOpcode.EnumIndex, IrOpcode.ArrayGet,
+							IrOpcode.ArraySize:
 							substitution[output] = read;
 							dropped.set(row, true);
 						default:

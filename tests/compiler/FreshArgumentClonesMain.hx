@@ -73,6 +73,7 @@ class FreshArgumentClonesMain {
 		classifiesParameters();
 		readsLocalArrays();
 		for (profile in [TargetProfile.hashLink, TargetProfile.portable, TargetProfile.wasm]) {
+			conditionalPublication(profile);
 			redirectsCallsOfFreshAllocations(profile);
 			followsCallsThatPassTheParameterOn(profile);
 		}
@@ -140,6 +141,48 @@ class FreshArgumentClonesMain {
 			expect(clonesCalled(fn) == 0 && allocations(fn) == 1, 'keep the original array in $name');
 		}
 		expect(new IrInterpreter(program).run("main") == 117, "a skipped out-of-bounds read must stay conditional");
+	}
+
+	static function conditionalPublication(profile:TargetProfile):Void {
+		var source = declarations + readers
+			+ "function nested(k:Int, enabled:Bool, save:Bool):Int { var p = new Point(k, k + 1); "
+			+ "var before = score(p, k); p.x = k + 2; var after = score(p, k); "
+			+ "if (enabled) { if (save) { Store.kept = p; p.y = 42; } } return p.y + before + after; } "
+			+ "function later(k:Int, save:Bool):Int { var p = new Point(k, 2); "
+			+ "var first = score(p, k); if (save) Store.kept = p; return first + score(p, k); } "
+			+ "function earlier(k:Int, save:Bool):Int { var p = new Point(k, 3); Store.kept = p; "
+			+ "var first = score(p, k); if (save) Store.kept = p; return first; } "
+			+ "function main():Int return nested(1, false, true) + nested(2, true, false) + nested(3, true, true) "
+			+ "+ later(2, true) + earlier(1, true);";
+		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var program = Frontend.compile(source);
+		IrInliner.run(program, new IrInlineCache(), profile);
+		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
+		IrVerifier.verify(program);
+		expect(clonesCalled(programFunction(program, Frontend.functionName("nested"))) == 2,
+			"specialize both fresh reads");
+		var later = programFunction(program, Frontend.functionName("later"));
+		expect(clonesCalled(later) == 1 && calls(later, Frontend.functionName("score")) == 1,
+			"only specialize the call before publication");
+		expect(clonesCalled(programFunction(program, Frontend.functionName("earlier"))) == 0,
+			"an earlier publication invalidates freshness");
+		runEscapeSroa(program);
+		IrVerifier.verify(program);
+		var nested = programFunction(program, Frontend.functionName("nested"));
+		var body = nested.encodedBody();
+		expect(allocations(nested) == 1, "keep one allocation for the publishing path");
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block), allocated = false, published = false;
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.NewObject)
+					allocated = true;
+				if (body.opcode(row) == IrOpcode.GlobalSet)
+					published = true;
+				row = body.nextRow(row);
+			}
+			expect(!allocated || published, "allocate only inside the inner publishing branch");
+		}
+		expect(new IrInterpreter(program).run("main") == expected, "field values across calls and joins");
 	}
 
 	static final callers = "function freshPoint(k:Int):Int { var p = new Point(k, k + 1); p.y = p.y * 2; "
@@ -572,9 +615,10 @@ class FreshArgumentClonesMain {
 		var objects = objectsOf(program), scratch = new IrPassScratch(), total = 0;
 		program.functions = [for (fn in program.functions) {
 			var body = fn.encodedBody().forEditing(scratch.bodyBuilder);
+			var before = body.edits;
 			var eliminated = IrEscapeSroa.runBody(body, objects, scratch, false);
 			total += eliminated;
-			eliminated > 0 ? IrFunction.ofOwnedBody(body) : fn;
+			body.edits != before ? IrFunction.ofOwnedBody(body) : fn;
 		}];
 		return total;
 	}
