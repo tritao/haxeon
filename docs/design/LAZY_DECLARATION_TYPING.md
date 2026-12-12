@@ -238,7 +238,7 @@ declaration on a difference.
   `packages/` and the test programs: `CfgBuilder.temporary(type)`, `IrVerifier.verifyInstruction(signatures)` and
   `IrVerifier.methodSignature(signatures)`, now annotated. The test mains' embedded programs needed none.
 - Warm builds seed function signatures (after slice 4): each module keeps the signature its unannotated functions were last
-  typed with (`ModuleState.inferredSignatures`, from `DeclarationTypeTable.typedSignatures`), and a warm build gives them to
+  typed with (`ModuleSessionRecord.inferredSignatures`, from `DeclarationTypeTable.typedSignatures`), and a warm build gives them to
   the functions it does not select (`seedFunctions`), whether or not it reuses the semantic program. A selected function
   the build does not type (a generic one nothing read) loses its entry. A seed whose shape does not match the function's
   unannotated parts is an internal error: the function changed without being selected. With `--check-reuse`, the first
@@ -294,7 +294,7 @@ As built (after slice 5):
 
 - The table's answers reach the editor through the semantic index, keyed by declaration: `SemanticIndex.inferredFieldTypes`
   and `inferredSignatures`. A successful build records each unannotated field's typed initializer type
-  (`indexTypedInitializer`) and each unannotated function's signature from its module's `ModuleState.inferredSignatures`
+  (`indexTypedInitializer`) and each unannotated function's signature from its module's `ModuleSessionRecord.inferredSignatures`
   (`recordInferredSignature`, which also gives a function whose body this build did not index its signature help, and a
   constructor's to its class). A module whose model shows an unannotated field with another type than typing gave is
   indexed again, so a class of static fields alone gets its types too.

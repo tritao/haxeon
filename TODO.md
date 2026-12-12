@@ -178,13 +178,18 @@ Design debt and levers left once the peak work lands:
   build reaches it only as `CompilationContext.session`, null without a
   session, so a one-shot build never writes it and the release hooks for it
   are gone; `context.options.keepSession` is read once, where the context is
-  made. Left: the session's records inside `ModuleState` (dependency edges,
-  declaration digests, inferred signatures, body references), which
-  `releaseIncrementalRecords` drops on a one-shot build, want a per-module
-  session record; the gate-only checks (`HashLinkBackendSession`'s kept
-  indices, `unitIrFacts`, purity's stored sync, reachability) could move into
-  the scope too; and the inliner still reads `options.keepSession` for its
-  memoizing mode rather than whether it has stage memos.
+  made. The scope also holds the HashLink backend's kept function indices,
+  the unit IR facts the prune and retention read, the stored purity nodes
+  (`ProgramPurity.update` takes them, null without a session) and the
+  reachability walks. Each module's part (declaration type digests,
+  inferred signatures, body references) is a `ModuleSessionRecord` on the
+  module, written only through `SessionScope.moduleRecord`, so it is copied
+  and rolled back with the module and a one-shot module has none. What
+  `releaseFrontendRecords` still drops on a one-shot build is build data
+  every build makes as it goes (dependencies and their resolution reads, key
+  path uses, structures, left-out bodies, canonicalization's records). Left:
+  the inliner still reads `options.keepSession` for its memoizing mode
+  rather than whether it has stage memos.
 - **Target-free IR, then representation decisions as summaries** (ADR 0003
   layers 4 to 6, M2). Our IR is already MIR-shaped; what it lacks is MIR's
   line between generic IR and layout decisions, so no new IR layer or type,

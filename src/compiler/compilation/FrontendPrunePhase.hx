@@ -113,7 +113,8 @@ class FrontendPrunePhase {
 		// makes live what its record says typing it asked for (the specializations and helpers it used), what its typed code
 		// reaches, the shared helpers it uses (as the prune keeps them, `ProgramUnits`), and what was
 		// made for it.
-		var facts = context.state.declarationFacts;
+		var facts = context.state.declarationFacts,
+			irFacts = context.session == null ? null : context.session.unitIrFacts;
 		var marked:Map<String, Bool> = [], queue:Array<String> = [];
 		function live(name:String):Void
 			if (!marked.exists(name)) {
@@ -193,7 +194,7 @@ class FrontendPrunePhase {
 			var fn = holder.units.typed(name);
 			if (fn == null)
 				continue;
-			var edge = ModuleFunctionEdges.helperEdge(holder, name, facts, context.state.unitIrFacts),
+			var edge = ModuleFunctionEdges.helperEdge(holder, name, facts, irFacts),
 				helpers = edge == null ? null : edge.uses;
 			if (helpers != null)
 				for (helper in helpers)
@@ -718,7 +719,9 @@ class FrontendPrunePhase {
 		for (cached in names) {
 			state.units.removeFunction(cached);
 			state.unindexedBodies.remove(cached);
-			state.bodyReferences.remove(cached);
+			var record = state.sessionRecord;
+			if (record != null)
+				record.bodyReferences.remove(cached);
 			var facts = session.declarationFacts,
 				unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, cached),
 				record = facts.unitRecord(unit);

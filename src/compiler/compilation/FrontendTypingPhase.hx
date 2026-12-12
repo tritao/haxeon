@@ -1299,7 +1299,7 @@ class FrontendTypingPhase {
 	/**
 	 * What the typer takes of the build's declarations from the session: the declaration keys of each module, put in the session's
 	 * database, the kept ones for a module that keeps its canonical declarations (`SessionState.declarationKeys`); and the signatures
-	 * of the unannotated functions earlier builds typed (`ModuleState.inferredSignatures`), read from the module that owns each, which
+	 * of the unannotated functions earlier builds typed (`ModuleSessionRecord.inferredSignatures`), read from the module that owns each, which
 	 * the typer gives the functions it does not type again.
 	 */
 	static function keptDeclarations(context:CompilationContext, names:Array<String>, owners:Map<String, String>,
@@ -1324,7 +1324,7 @@ class FrontendTypingPhase {
 		var modules = state.modules;
 		function signature(key:String):Null<compiler.types.DeclarationTypes.InferredSignature> {
 			var owner = owners.get(key), module = owner == null ? null : modules.get(owner);
-			return module == null ? null : module.inferredSignatures.get(key);
+			return module == null ? null : module.inferredSignature(key);
 		}
 		var session = context.session,
 			keepsSession = session != null,
@@ -1383,7 +1383,18 @@ class FrontendTypingPhase {
 							if (unit.typed != null && unit.typed.releasedReaches != null)
 								model.index.indexTypedSignature(unit.typed,
 									build.context.state.semanticWorkspace.resolveSymbolId);
-					for (key => signature in state.inferredSignatures)
+					var record = state.sessionRecord;
+					if (record != null)
+						for (key => signature in record.inferredSignatures)
+							recordInferredSignature(build.context, module, key, signature);
+				}
+			}
+			// A compile that keeps no session keeps no signatures in its modules: this build's are all they have.
+			if (build.context.session == null) {
+				var owners = build.semanticAssembly.owners;
+				for (key => signature in build.inferredSignatures) {
+					var module = owners.get(key);
+					if (module != null && build.reindexedModules.exists(module))
 						recordInferredSignature(build.context, module, key, signature);
 				}
 			}
@@ -1507,12 +1518,13 @@ class FrontendTypingPhase {
 				enumsByHash.set(hash, name);
 		}
 		var anySelected = !Maps.isEmpty(selected),
-			calledAgain = helpersMadeAgain(context.state, modules, selected, invalidated, owners);
+			irFacts = context.session == null ? null : context.session.unitIrFacts,
+			calledAgain = helpersMadeAgain(context.state, modules, selected, invalidated, owners, irFacts);
 		var pending:Array<RetentionEntry> = [];
 		for (module in modules) {
 			var state = context.state.modules.get(module);
 			if (state != null)
-				for (name => entry in ModuleFunctionEdges.retention(state, context.state.unitIrFacts)) {
+				for (name => entry in ModuleFunctionEdges.retention(state, irFacts)) {
 					if (anySelected && typedAgainIn(state, selected, name))
 						continue;
 					var helperOf = entry.enumHash == null ? null : enumsByHash.get(entry.enumHash);
@@ -1762,7 +1774,7 @@ class FrontendTypingPhase {
 				rootSpecs:Array<Int> = [],
 				seenRootSpec:Map<Int, Bool> = [];
 			if (hasKnown) {
-				for (_ => entry in ModuleFunctionEdges.retention(state, session.unitIrFacts)) {
+				for (_ => entry in ModuleFunctionEdges.retention(state, scope.unitIrFacts)) {
 					var helperOf = entry.enumHash == null ? null : target.enumsByHash.get(entry.enumHash);
 					if (entry.owner != null)
 						addModMember(target.membersByOwner, entry.owner, module, entry, ownerKeys, seenOwner);
@@ -2038,7 +2050,8 @@ class FrontendTypingPhase {
 						throw new InternalError('generated type "$name" is not named as one');
 
 		var anySelected = !Maps.isEmpty(selected),
-			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners, activeCache,
+			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners, scope.unitIrFacts,
+				activeCache,
 				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse),
 			pending:Array<RetentionEntry> = [],
 			reachedUnits:Map<String, Bool> = [];
@@ -2186,7 +2199,8 @@ class FrontendTypingPhase {
 	 * the modules of the functions typed again are read.
 	 */
 	static function helpersMadeAgain(session:SessionState, modules:Array<String>, selected:Map<String, Bool>,
-			invalidated:Map<String, Bool>, owners:Map<String, String>, ?cache:RetentionCache,
+			invalidated:Map<String, Bool>, owners:Map<String, String>,
+			irFacts:Null<compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>>, ?cache:RetentionCache,
 			?excludedModules:Map<String, Bool>, anySelected:Bool = false,
 			?refreshedHelperMods:Map<String, Bool>, checkReuse:Bool = false):Map<String, Bool> {
 		var result:Map<String, Bool> = [], holders:Map<String, Bool> = [];
@@ -2235,14 +2249,14 @@ class FrontendTypingPhase {
 			if (needsStillCalled) {
 				var called = cache != null ? ModuleFunctionEdges.stillCalledCached(session.modules, modules.copy(),
 					(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated,
-					session.declarationFacts, session.unitIrFacts, cache.helperCallsByModule,
+					session.declarationFacts, irFacts, cache.helperCallsByModule,
 					refreshedHelperMods) : ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
 					(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated,
-					session.declarationFacts, session.unitIrFacts);
+					session.declarationFacts, irFacts);
 				if (checkReuse && cache != null) {
 					var fresh = ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
 						(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated,
-						session.declarationFacts, session.unitIrFacts);
+						session.declarationFacts, irFacts);
 					for (key in called.keys())
 						if (!fresh.exists(key))
 							throw new InternalError('--check-reuse: cached stillCalled kept "$key" which fresh does not');

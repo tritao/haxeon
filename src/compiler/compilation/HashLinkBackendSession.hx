@@ -40,12 +40,6 @@ class HashLinkBackendSession implements BackendSession {
 	/** The module sections the last plain build wrote (`HlSectionWriter`). */
 	public var sections:Null<compiler.backend.hl.HlSectionWriter.HlSectionCache> = null;
 
-	/** The function indices of the last build, by name, as linked: a build whose indices read the same gives these again. */
-	var functionIndices:Null<Map<String, Int>> = null;
-
-	/** The sections `functionIndices` were linked as: a write from them that links the same gives them again. */
-	var linkedSections:Null<compiler.backend.hl.HlSectionWriter.HlSectionCache> = null;
-
 	/** The files the last module's debug locations are placed in (`HlCode.sources`): the module stays right while their texts do. */
 	var placedFiles:Map<String, Bool> = [];
 
@@ -78,8 +72,6 @@ class HashLinkBackendSession implements BackendSession {
 		var result = new HashLinkBackendSession(assembler);
 		result.loweredTables = loweredTables;
 		result.sections = sections;
-		result.functionIndices = functionIndices;
-		result.linkedSections = linkedSections;
 		result.placedFiles = placedFiles;
 		result.placedAnchors = placedAnchors;
 		result.buildIdsByContent = buildIdsByContent;
@@ -408,16 +400,15 @@ class HashLinkBackendSession implements BackendSession {
 			}
 		}
 		// Linked as the sections the last indices were made from, they are those indices again.
-		var kept = session != null ? this.functionIndices : null,
-			relinked = kept == null || written.relinked || previousSections == null
-				|| linkedSections != previousSections,
+		var last = session == null ? null : session.hlLinkedIndices,
+			kept = last == null ? null : last.indices,
+			relinked = last == null || written.relinked || previousSections == null
+				|| last.sections != previousSections,
 			sectionsEncoded = written.encoded + " of " + written.sections + " (" + written.changed + " changed)",
 			sections = written.bytes,
 			functionIndices = relinked ? linkedIndices(assembly.functionIndices, written.linkedIndices, kept) : kept;
-		if (session != null) {
-			this.functionIndices = functionIndices;
-			linkedSections = written.cache;
-		}
+		if (session != null)
+			session.hlLinkedIndices = {indices: functionIndices, sections: written.cache};
 		var allocationBeforePatch = AllocationMeter.sample();
 		// The assembler can also fall back to a fresh module on its own (a new runtime native moves every slot), and a patch is
 		// only meaningful against the layout the running module has.

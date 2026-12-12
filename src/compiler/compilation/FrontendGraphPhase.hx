@@ -62,11 +62,13 @@ class FrontendGraphPhase {
 					state;
 			}], context.options.parseThreads);
 		// What is reachable depends on the roots as much as on the entry (an analysis can add roots of its own).
-		var graphRoots = context.rootModules.concat(context.runtimeModules),
+		// A compile that keeps no session walks once, so has no walk to keep.
+		var scope = context.session,
+			graphRoots = context.rootModules.concat(context.runtimeModules),
 			reachabilityKey = entryModule + "\n" + graphRoots.join("\n"),
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
-			cachedReachability = context.state.cachedReachability(reachabilityKey),
+			cachedReachability = scope == null ? null : scope.reachability.get(reachabilityKey),
 			reuseGraph = cachedReachability != null,
 			// A module analyzed again since the graph was cached has dependencies of its own (`cacheReachability`), and may
 			// declare other classes.
@@ -97,12 +99,13 @@ class FrontendGraphPhase {
 					sameClasses = false;
 			if (sameClasses) {
 				initializationClasses = cachedReachability.initializationClasses.copy();
-				if (analyzedAgain.length > 0)
-					context.state.cacheReachability(reachabilityKey, names, initializationClasses, classes);
+				if (analyzedAgain.length > 0 && scope != null)
+					scope.cacheReachability(reachabilityKey, modules, names, initializationClasses, classes);
 			} else {
 				classes = [for (name in names) name => classesOf(modules, name)];
 				initializationClasses = initializationOrder(names, classes);
-				context.state.cacheReachability(reachabilityKey, names, initializationClasses, classes);
+				if (scope != null)
+					scope.cacheReachability(reachabilityKey, modules, names, initializationClasses, classes);
 			}
 			if (context.tolerateUnresolved)
 				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names,
@@ -156,7 +159,8 @@ class FrontendGraphPhase {
 			graph.rebuild(modules);
 			var classes = [for (name in names) name => classesOf(modules, name)];
 			initializationClasses = initializationOrder(names, classes);
-			context.state.cacheReachability(reachabilityKey, names, initializationClasses, classes);
+			if (scope != null)
+				scope.cacheReachability(reachabilityKey, modules, names, initializationClasses, classes);
 			build.graphInitializationMs = now() - initializationStartedAt;
 		}
 		build.names = names;

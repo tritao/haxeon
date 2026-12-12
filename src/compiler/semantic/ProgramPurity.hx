@@ -49,7 +49,6 @@ private class Contribution {
  */
 class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
 	final facts:DeclarationFacts;
-	final stored:Null<StoredPurity>;
 
 	/** The inferred-pure functions and constructions, and the value-class methods that write nothing of their receiver. */
 	public var pure(default, null):Map<String, Bool> = [];
@@ -123,10 +122,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** A node that stands for a set of functions. */
 	static inline final SET = 16;
 
-	public function new(facts:DeclarationFacts, ?stored:StoredPurity) {
+	public function new(facts:DeclarationFacts)
 		this.facts = facts;
-		this.stored = stored;
-	}
 
 	/** Forgets everything: the next update starts over. */
 	public function clear():Void {
@@ -206,10 +203,12 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/**
 	 * Brings the answers up to date with the program made of `names`' modules, and moves each answer a typed body read that
 	 * changed. `derived` maps each class given methods made from other declarations to the class with them, and `derivedMethods`
-	 * names those methods; `owners` gives each function's module (`Class.new` a class's).
+	 * names those methods; `owners` gives each function's module (`Class.new` a class's). `stored` is the kept session's store of
+	 * the nodes (`SessionScope.storedPurity`), which the update starts from and gives what changed; null when the compile keeps
+	 * no session, which infers the answers once.
 	 */
 	public function update(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
-			derivedMethods:Array<String>, owners:Map<String, String>, keepSession:Bool = true):Void {
+			derivedMethods:Array<String>, owners:Map<String, String>, stored:Null<StoredPurity>):Void {
 		walkedNodes = 0;
 		reusedNodes = 0;
 		var changes = solvedAt < 0 || !unique ? null : facts.changesSince(solvedAt);
@@ -217,7 +216,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		if (readers.full)
 			rebuildReaders();
 		if (changes == null) {
-			solveAnew(modules, names, derived, derivedMethods, owners, keepSession);
+			solveAnew(modules, names, derived, derivedMethods, owners, stored);
 			return;
 		}
 		var changed:Map<Int, Bool> = [for (id in changes) id => true];
@@ -280,7 +279,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			}
 		}
 		if (clash) {
-			solveAnew(modules, names, derived, derivedMethods, owners, keepSession);
+			solveAnew(modules, names, derived, derivedMethods, owners, stored);
 			return;
 		}
 		// A class whose made methods changed is held again: one given them or losing them, or one whose made method's signature
@@ -403,12 +402,12 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				if (id >= 0)
 					facts.changed(id);
 			}
-		syncStored(keepSession);
+		syncStored(stored);
 	}
 
 	/** Infers every answer anew (reusing persisted `StoredPurity` nodes whose recorded reads still hold), and moves each answer a typed body read that it changes. */
 	function solveAnew(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
-			derivedMethods:Array<String>, owners:Map<String, String>, keepSession:Bool = true):Void {
+			derivedMethods:Array<String>, owners:Map<String, String>, stored:Null<StoredPurity>):Void {
 		var previousPure = pure,
 			previousNoReturn = noReturn,
 			hadLive = contributed.iterator().hasNext(),
@@ -468,7 +467,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			for (fn in state.canonicalProgramFunctions)
 				claim(fn.name, fn);
 		inference = newInference();
-		if (!keepSession) {
+		if (stored == null) {
 			var currentInference = inference,
 				sigKeys:Array<String> = [],
 				sigFns:Array<AstFunction> = [];
@@ -571,7 +570,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		updateSets(null);
 		receivers(null, null);
 		publish(settle(null), null);
-		syncStored(keepSession);
+		syncStored(stored);
 		if (!moves)
 			return;
 		facts.forEach(FactAspect.Purity, (id, name) -> {
@@ -808,8 +807,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * Gives `stored` the nodes of each module whose nodes changed since it last took them (of every module when `storedStale`), when
 	 * the session is kept.
 	 */
-	function syncStored(keepSession:Bool):Void {
-		if (!keepSession || !unique || stored == null)
+	function syncStored(stored:Null<StoredPurity>):Void {
+		if (stored == null || !unique)
 			return;
 		var byModule:Map<String, Array<StoredPurity.StoredPurityNode>> = [];
 		if (storedStale) {
@@ -1143,7 +1142,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function check(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>,
 			interfaces:Map<String, AstInterface>, enums:Map<String, AstEnum>, abstracts:Map<String, AstAbstract>,
-			aliases:Map<String, AstTypeAlias>):Void {
+			aliases:Map<String, AstTypeAlias>, stored:Null<StoredPurity>):Void {
 		var found:Map<String, Null<Map<String, Bool>>> = [];
 		var fresh = PurityInference.infer(signatures, classes, abstracts, aliases, enums,
 			new DeclaredPurityNames(signatures, classes, interfaces, enums, abstracts), found);

@@ -41,7 +41,7 @@ class BodyReferences {
 }
 
 /**
- * A body's references as one scan found them, kept with its module (`ModuleState.bodyReferences`): a walk that has to know
+ * A body's references as one scan found them, kept with its module (`ModuleSessionRecord.bodyReferences`): a walk that has to know
  * everything the program reaches follows them in place of scanning the body again, and an edit that leaves out one of them is
  * what can stop the program reaching a library body (docs/design/DEMAND_TYPING.md, "Incremental builds").
  */

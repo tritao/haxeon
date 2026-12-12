@@ -103,7 +103,7 @@ class ModuleFunctionEdges {
 
 	/** Retention's view of `state`: one entry per IR function that has one, read from `state.units` and persisted `irFacts`. */
 	public static function retention(state:ModuleState,
-			irFacts:IrFunctionValues<UnitIrFacts>):compiler.core.ReadOnlyMap<String, RetentionEntry> {
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>):compiler.core.ReadOnlyMap<String, RetentionEntry> {
 		var made:Null<Map<String, RetentionEntry>> = null;
 		for (name => unit in state.units.all) {
 			var ir = unit.ir;
@@ -227,7 +227,7 @@ class ModuleFunctionEdges {
 
 	/** Computes the shared helpers and non-empty shared-helper callers of `state` once for cached `stillCalled` walks. */
 	public static function collectModuleHelperCalls(state:ModuleState, facts:compiler.semantic.DeclarationFacts,
-			irFacts:IrFunctionValues<UnitIrFacts>):ModuleHelperCalls {
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>):ModuleHelperCalls {
 		var sharedHelpers:Array<{name:String, origin:Null<String>, uses:Null<Array<String>>}> = [],
 			callerUses:Array<{caller:String, uses:Array<String>}> = [];
 		var hasShared = state.units.anySharedHelpers();
@@ -248,7 +248,7 @@ class ModuleFunctionEdges {
 	public static function stillCalledCached(modules:Map<String, ModuleState>, names:Array<String>,
 			typedAgain:(ModuleState, String) -> Bool, owners:Map<String, String>,
 			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts,
-			irFacts:IrFunctionValues<UnitIrFacts>, cache:Map<String, ModuleHelperCalls>,
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>, cache:Map<String, ModuleHelperCalls>,
 			?forceRefresh:Map<String, Bool>):Map<String, Bool> {
 		inline function entryFor(name:String, state:ModuleState):ModuleHelperCalls {
 			var known = cache.get(name);
@@ -336,7 +336,7 @@ class ModuleFunctionEdges {
 	public static function stillCalled(modules:Map<String, ModuleState>, names:Array<String>,
 			typedAgain:(ModuleState, String) -> Bool, owners:Map<String, String>,
 			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts,
-			irFacts:IrFunctionValues<UnitIrFacts>):Map<String, Bool> {
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Map<String, Bool> {
 		var reachable = [for (name in names) name => true];
 		var holders:Map<String, ModuleState> = [],
 			kept:Map<String, Bool> = [],
@@ -409,8 +409,8 @@ class ModuleFunctionEdges {
 	 * Check mode: every shared helper is named as `sharedPrefixes` say, so no call of one goes unrecorded, and every kept
 	 * `UnitIrFacts` entry agrees with the function's IR.
 	 */
-	public static function check(session:SessionState, names:Array<String>):Void {
-		var irFacts = session.unitIrFacts;
+	public static function check(session:SessionState, names:Array<String>,
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Void {
 		for (name in names) {
 			var state = session.modules.get(name);
 			if (state == null)

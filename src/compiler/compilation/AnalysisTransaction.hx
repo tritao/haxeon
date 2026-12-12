@@ -400,10 +400,12 @@ class AnalysisTransaction {
 			typingSession.usePureFunctions(snapshot.purity.pure, () -> snapshot.purity.currentInference(), false);
 			// Seed only unannotated signatures and unannotated fields from the warm session.
 			var inferredByKey:Map<String, compiler.types.DeclarationTypes.InferredSignature> = [];
-			for (modState in snapshot.modules)
-				if (!Maps.isEmpty(modState.inferredSignatures))
-					for (key => sig in modState.inferredSignatures)
+			for (modState in snapshot.modules) {
+				var record = modState.sessionRecord;
+				if (record != null)
+					for (key => sig in record.inferredSignatures)
 						inferredByKey.set(key, sig);
+			}
 			if (!Maps.isEmpty(inferredByKey))
 				typingSession.types.seedFunctions(key -> inferredByKey.get(key), [], false);
 			if (!Maps.isEmpty(programNames.inferredDeclarations))

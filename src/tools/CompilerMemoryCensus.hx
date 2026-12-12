@@ -91,7 +91,9 @@ class CompilerMemoryCensus {
 				release: () -> for (state in compiler.modules) {
 					state.units.releaseTyped();
 					state.units.clearTypedBodies();
-					state.bodyReferences = [];
+					var record = state.sessionRecord;
+					if (record != null)
+						record.bodyReferences = [];
 					state.units.clearKeyPathUses();
 					state.structures = null;
 				}
@@ -130,7 +132,7 @@ class CompilerMemoryCensus {
 			},
 				{name: "reachability and declaration owners",
 				release: () -> {
-					compiler.state.reachabilityCache = [];
+					compiler.sessionScope.reachability = [];
 					compiler.state.declarationOwners = new compiler.semantic.DeclarationOwners();
 				}
 			},

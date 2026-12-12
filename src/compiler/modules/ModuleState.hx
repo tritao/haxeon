@@ -71,18 +71,32 @@ class ModuleState {
 	public var diagnostics:Array<Diagnostic> = [];
 
 	/**
-	 * The type each unannotated declaration of the module was typed with when it was last typed, spelled by `SemanticSignature`: the
-	 * recorded answer that the readers of its type (its `DeclarationType` edges) were typed against. `--check-reuse` checks that
-	 * a declaration whose type changed had every such reader typed again.
+	 * What a kept session records of this module for its next build (`ModuleSessionRecord`): null in a compile that keeps no session,
+	 * which never writes one. Made by `SessionScope.moduleRecord` or restored from a query store (`StoredModules`).
 	 */
-	public var declarationTypeDigests:Map<String, String> = [];
+	public var sessionRecord(default, null):Null<ModuleSessionRecord> = null;
 
-	/**
-	 * The signature each unannotated function of the module was given by its body when it was last typed, by its key
-	 * (`DeclarationTypeTable.functionKey`): a warm build gives it to the functions it does not type again, instead of typing their
-	 * bodies to read their signatures (`DeclarationTypeTable.seedFunctions`).
-	 */
-	public var inferredSignatures:Map<String, InferredSignature> = [];
+	/** The session's record of this module, made when first written; only the session scope and a store's restore write one. */
+	@:allow(compiler.compilation.SessionScope)
+	@:allow(compiler.modules.StoredModules)
+	function writableSessionRecord():ModuleSessionRecord {
+		var record = sessionRecord;
+		if (record == null)
+			sessionRecord = record = new ModuleSessionRecord();
+		return record;
+	}
+
+	/** The signature the module's last typing gave unannotated function `key` (`ModuleSessionRecord.inferredSignatures`). */
+	public function inferredSignature(key:String):Null<InferredSignature> {
+		var record = sessionRecord;
+		return record == null ? null : record.inferredSignatures.get(key);
+	}
+
+	/** The references the last kept scan of body `name` found (`ModuleSessionRecord.bodyReferences`). */
+	public function bodyReferencesOf(name:String):Null<compiler.semantic.ScannedDependencies.StoredReferences> {
+		var record = sessionRecord;
+		return record == null ? null : record.bodyReferences.get(name);
+	}
 
 	/**
 	 * Typing warnings by the source function or field initializer that raised them (see TypingWarnings). A body typed again
@@ -112,15 +126,6 @@ class ModuleState {
 		which a query over every module indexes first (`LanguageService.indexLeftOutBodies`).
 	**/
 	public var unindexedBodies:Map<String, Bool> = [];
-
-	/**
-	 * What each body the demand walk scanned references, as that scan found it: a walk that has to know all the program reaches
-	 * follows these in place of scanning again, and comparing a changed body's with its new ones tells whether the edit can have
-	 * stopped the program reaching a library body (docs/design/DEMAND_TYPING.md).
-	 */
-	public var bodyReferences:Map<String, compiler.semantic.ScannedDependencies.StoredReferences> = [];
-
-
 
 	/** The structures each unit the module holds met (`ModuleStructures`), or null for none. */
 	public var structures:Null<compiler.compilation.ModuleStructures> = null;
@@ -294,11 +299,10 @@ class ModuleState {
 		result.parseWarnings = parseWarnings;
 		result.leftOut = leftOut;
 		result.warningSuppressions = warningSuppressions;
-		result.declarationTypeDigests = declarationTypeDigests.copy();
-		result.inferredSignatures = inferredSignatures.copy();
+		var record = sessionRecord;
+		result.sessionRecord = record == null ? null : record.copy();
 		result.units = units.copy();
 		result.unindexedBodies = unindexedBodies.copy();
-		result.bodyReferences = bodyReferences.copy();
 		result.structures = structures == null ? null : structures.copy();
 		result.canonicalAllFunctions = canonicalAllFunctions;
 		result.canonicalNamespaceUses = canonicalNamespaceUses;

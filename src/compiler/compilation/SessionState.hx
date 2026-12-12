@@ -24,16 +24,6 @@ import compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys;
 import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
 import haxe.io.Bytes;
 
-/** The modules an entry reached in its last build, with what each depended on then. */
-typedef ReachabilityCache = {
-	final names:Array<String>;
-	final dependencies:Map<String, Array<String>>;
-	final initializationClasses:Array<String>;
-
-	/** Each module's part of `initializationClasses`: the classes it declares, in order. */
-	final classes:Map<String, Array<String>>;
-}
-
 /**
  * Everything a build owns: the modules and what was derived from them, the types, the caches that define "the previous build" and
  * the backend. A build works on a copy (`copyForCandidate`), which the compiler takes on success; the state it was copied from is
@@ -84,7 +74,6 @@ class SessionState {
 	 * brought up to date from whatever program they were last over, and the facts they move only move forward.
 	 */
 	public var purity(default, null):compiler.semantic.ProgramPurity;
-	public var storedPurity(default, null):compiler.semantic.StoredPurity;
 
 	/**
 	 * When the units of `unitsCheckedIn`'s modules were last checked against what they read, as a count of the facts' changes
@@ -212,9 +201,6 @@ class SessionState {
 	@:allow(compiler.compilation.CompilationContext)
 	final sessionScope:SessionScope;
 
-	/** What the prune and retention read of each function's IR (`UnitIrFacts`), kept with the store; every copy shares it. */
-	public var unitIrFacts(default, null):compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>;
-
 	/**
 	 * What each function of `irGeneration` references for the static initialization order, by the same key: it holds while the
 	 * function does. Every copy shares it, as `irGeneration`.
@@ -250,8 +236,6 @@ class SessionState {
 	 */
 	public var backend:BackendSession;
 
-	public var reachabilityCache(default, null):Map<String, ReachabilityCache> = [];
-
 	/**
 	 * The names of the modules that entered or left the program (`Compiler.update`, `Compiler.remove`) since a build last resolved
 	 * again the modules whose dependencies read them (`ModuleState.resolutionReads`, `FrontendCompilation.resolveAgainAfterModuleSetChanges`).
@@ -279,7 +263,6 @@ class SessionState {
 		for (state in modules) {
 			state.units.releaseTyped();
 			state.units.clearTypedBodies();
-			state.bodyReferences = [];
 		}
 		lastTypedProgram = null;
 		lastProgramFacts = null;
@@ -288,7 +271,6 @@ class SessionState {
 		assemblySnapshot = null;
 		purity.clear();
 		programUnits = null;
-		reachabilityCache = [];
 	}
 
 	/**
@@ -324,10 +306,8 @@ class SessionState {
 		moduleNames.clear();
 		programNames.clear();
 		purity.clear();
-		for (state in modules) {
+		for (state in modules)
 			state.releaseParses();
-			state.bodyReferences = [];
-		}
 	}
 
 	/**
@@ -379,19 +359,19 @@ class SessionState {
 	}
 
 	/**
-	 * Releases the records only a next build reads to decide what to redo (dependency edges, the answers typed bodies
-	 * relied on, the inferred signatures and declaration types), for a compile that keeps no session once its frontend has assembled
-	 * the IR tables, with the facts the typed units' reads name. Changes the modules in place, as `releaseRetained` does.
+	 * Releases what the frontend recorded of the modules and the facts once it has assembled the IR tables, governed by
+	 * `BuildRetentionPolicy.releaseTypedAfterTables`: the facts the typed units' reads name, and each module's dependencies and what
+	 * resolving them read, key path uses, structures, left-out bodies, loaded text and what canonicalization recorded. Every build
+	 * makes these as it goes; what only a next build reads to decide what to redo is the session's (`ModuleSessionRecord`,
+	 * `SessionScope`), which such a build never writes, so it has none of that to release. Changes the modules in place, as
+	 * `releaseRetained` does.
 	 */
-	public function releaseIncrementalRecords():Void {
+	public function releaseFrontendRecords():Void {
 		assemblySnapshot = null;
 		declarationFacts.clear();
 		programUnits = null;
 		purity.clear();
 		for (state in modules) {
-			state.bodyReferences = [];
-			state.declarationTypeDigests = [];
-			state.inferredSignatures = [];
 			state.units.clearKeyPathUses();
 			state.structures = null;
 			state.resolutionReads = [];
@@ -412,8 +392,8 @@ class SessionState {
 		if (sharing == null) {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
-			storedPurity = queries.register(new compiler.semantic.StoredPurity());
-			purity = new compiler.semantic.ProgramPurity(declarationFacts, storedPurity);
+			var storedPurity = queries.register(new compiler.semantic.StoredPurity());
+			purity = new compiler.semantic.ProgramPurity(declarationFacts);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
 			var symbolKeys = compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName,
@@ -462,7 +442,7 @@ class SessionState {
 				(left, right) -> left == right, null, symbolName, true));
 			var stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions,
 				compiler.ir.pipeline.IrPipeline.memoDeclarations());
-			unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
+			var unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
 			storedModules = queries.register(new compiler.modules.StoredModules());
 			buildResults = queries.register(new BuildResults());
 			var storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions)),
@@ -475,7 +455,9 @@ class SessionState {
 			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos.stageFacts,
 				stageMemos.table);
 			sessionScope = new SessionScope(stageMemos, hlFunctions, objectPublication, ownerSpecializations,
-				storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits, storedWasmManifest);
+				storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits, storedWasmManifest,
+				storedPurity,
+				unitIrFacts);
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
@@ -483,7 +465,6 @@ class SessionState {
 			buildResults = sharing.buildResults;
 			sessionScope = sharing.sessionScope.forCandidate();
 			purity = sharing.purity;
-			storedPurity = sharing.storedPurity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;
 			storedFunctions = sharing.storedFunctions;
@@ -495,7 +476,6 @@ class SessionState {
 			moduleNames = sharing.moduleNames;
 			programNames = sharing.programNames;
 			modulePrunes = sharing.modulePrunes;
-			unitIrFacts = sharing.unitIrFacts;
 		}
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		programObjectOrder = sharing == null
@@ -545,7 +525,6 @@ class SessionState {
 		result.committed = committed;
 		result.rehydrationBaseline = rehydrationBaseline;
 		result.programUnits = programUnits;
-		result.reachabilityCache = reachabilityCache.copy();
 		result.moduleSetChanges = moduleSetChanges.copy();
 		result.removedModules = removedModules.copy();
 		result.declarationOwners = declarationOwners.copy();
@@ -642,10 +621,6 @@ class SessionState {
 		return first ?? new SourceSpan(state.source, 0, 0);
 	}
 
-	/** The modules reachable for `key`, the entry and the roots of a build (`FrontendCompilation`). */
-	public function cachedReachability(key:String):Null<ReachabilityCache>
-		return reachabilityCache.get(key);
-
 	/** Whether two lists of names are the same, in order: a module's dependencies as `cached` recorded them, or its classes. */
 	public static function sameDependencies(cached:Null<Array<String>>, dependencies:Array<String>):Bool {
 		if (cached == dependencies)
@@ -656,22 +631,5 @@ class SessionState {
 			if (cached[index] != dependencies[index])
 				return false;
 		return true;
-	}
-
-	public function cacheReachability(key:String, names:Array<String>, initializationClasses:Array<String>,
-			classes:Map<String, Array<String>>):Void {
-		var dependencies:Map<String, Array<String>> = [];
-		for (name in names) {
-			var state = modules.get(name);
-			// A module's dependencies are replaced whole when it is analyzed again, never changed in place.
-			if (state != null)
-				dependencies.set(name, state.dependencies);
-		}
-		reachabilityCache.set(key, {
-			names: names.copy(),
-			dependencies: dependencies,
-			initializationClasses: initializationClasses.copy(),
-			classes: classes
-		});
 	}
 }
