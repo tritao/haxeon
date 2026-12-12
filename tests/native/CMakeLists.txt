@@ -58,7 +58,7 @@ target_compile_definitions(gc_library_marked PRIVATE GC_LIBRARY_MARKED)
 # and takes the VM's API from it. They land in <build>/native-tests.
 set(HAXEON_NATIVE_TEST_DIR "${CMAKE_BINARY_DIR}/native-tests")
 set(HAXEON_NATIVE_TEST_PROGRAMS
-  gc_allocation_paths gc_census gc_empty_pages gc_owner_pages gc_owner_tlab gc_owner_classes gc_mark_completion
+  gc_allocation_paths gc_trigger gc_census gc_empty_pages gc_owner_pages gc_owner_tlab gc_owner_classes gc_mark_completion
   gc_stack_boundary gc_block_sizes gc_free_block
   map_compaction string_map_hash code_link float_text)
 set(HAXEON_NATIVE_TESTS)

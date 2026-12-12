@@ -44,6 +44,7 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 
 ## Results
 
+The [tree memory comparison](../../docs/reports/2026-12-tree-memory.md) measures the current collection policy on both tree workloads.
 The [December comparison](../../docs/reports/2026-12-null-initialization.md#five-way-comparison) includes
 Haxeon JIT and AOT, stock Haxe, C# and Dart on all six programs. The earlier four-way baseline follows.
 
@@ -118,12 +119,12 @@ Nine alternating pairs on core 0 measured spectral-norm at 0.258599s with the pa
 `App.eval_A`, disassembly changes the constant divide from `vdivsd` to `vmulsd`; the remaining data-dependent `vdivsd`
 is unchanged.
 
-Read the Haxe/HL column with care: both HashLink columns run on the same `.tools/hashlink` VM, which is the Haxeon
+Read the Haxe/HL column with care: both HashLink columns in this historical run used the same Haxeon
 fork (thread-local allocation buffers, a 64 MB minimum collection trigger, cheaper allocation zeroing, `hl_dyn_castp`,
 a `sqrtsd` intrinsic for `Math.sqrt`, constant operands as immediates and division or remainder by a constant as a
 multiply). With stock HashLink 1.16 the stock-Haxe column was binarytrees 2.75,
-nbody 0.79, spectral-norm 0.47, fasta 2.40, merkletrees 1.01 and lru 0.10. The larger collection trigger trades memory
-for speed: binarytrees peaks at 95 MiB instead of 55. `HL_GC_MIN_TRIGGER=<bytes>` lowers it.
+nbody 0.79, spectral-norm 0.47, fasta 2.40, merkletrees 1.01 and lru 0.10. The larger collection trigger traded memory
+for speed. Binarytrees peaked at 95 MiB instead of 55. An explicit `HL_GC_MIN_TRIGGER=<bytes>` fixes the floor.
 
 ### Native properties, intrinsics and fused array reads
 

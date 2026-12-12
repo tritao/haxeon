@@ -17,3 +17,14 @@ assert data['allocations']==128, data
 PY
 done
 printf '%s\n' 'PASS: allocation guards and census count with the fast entry disabled and enabled'
+trigger=$(haxeon_native_test gc_trigger)
+(
+	unset HL_GC_MIN_TRIGGER HL_GC_MARK_THRESHOLD HL_GC_STRESS HL_GC_CARDS HL_GC_MEASURE
+	export HL_GC_YOUNG=0 HL_GC_CONCURRENT_MARK=0
+	"$trigger"
+	HL_GC_MIN_TRIGGER=33554432 "$trigger" 32
+	HL_GC_MIN_TRIGGER=67108864 "$trigger" 64
+	HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=0 "$trigger" 64
+	HL_GC_CONCURRENT_MARK=1 "$trigger" concurrent
+)
+echo 'PASS: default collection pacing, heap growth, explicit floors and other collector policies'
