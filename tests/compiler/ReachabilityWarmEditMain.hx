@@ -4,6 +4,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.reuse.IrLiveness;
+import compiler.ir.reuse.IrStageMemos;
 
 /**
  * Each walk the prune reads publishes one liveness value per function (`IrLiveness`): reached, a declaration only, or unreached. A
@@ -11,16 +12,43 @@ import compiler.ir.reuse.IrLiveness;
  * liveness of no function, so the prune and the dispatch walk's unreached set are last build's objects; one after an edit that
  * leaves the body's edges walks nothing again; and one after an edit that makes functions live or dead changes the liveness of
  * those functions and of no other. Each warm module is a fresh build's, as it is and checking its reuse.
+ *
+ * An edit that makes a function of a loaded class live or dead, one that uses no enum, closure, value or nullable scalar, leaves the
+ * steps after the prune that read every function held (`IrWalkMemo.inertWhen`): they walk nothing again, and checking reuse walks
+ * each again once and finds what it held.
  */
 class ReachabilityWarmEditMain {
 	static final usedSource = "class Used { public static function one():Int return 1; "
 		+ "public static function two():Int return 2; public static function three():Int return 3; }";
 	static final spareSource = "class Spare { public static function run():Int return helper() + 1; "
 		+ "static function helper():Int return 4; }";
-	static final mainSource = "class Main { static function main():Int return Used.one() + Used.two(); }";
+	/** Gives each step after the prune that reads every function something to read: an enum, a closure, a nullable scalar. */
+	static final shapesSource = "enum Shape { Dot; Box(size:Int); }\n"
+		+ "class Shapes { var x:Null<Int>; public function new() x = 1; "
+		+ "public static function area(v:Int):Int { var s = v > 3 ? Box(v) : Dot; var g = (k:Int) -> k + v; "
+		+ "var o:Null<Int> = v > 2 ? v : null; return switch s { case Box(q): q + g(1) + (o == null ? 0 : o); case Dot: 1; }; } "
+		+ "public function get():Int return x == null ? 0 : x; }";
+
+	static final mainSource =
+		"class Main { static function main():Int return Shapes.area(4) + new Shapes().get() + Used.one() + Used.two(); }";
 
 	static function initialSources():Map<String, String>
-		return ["Used.hx" => usedSource, "Spare.hx" => spareSource, "Main.hx" => mainSource];
+		return [
+			"Used.hx" => usedSource,
+			"Spare.hx" => spareSource,
+			"Shapes.hx" => shapesSource,
+			"Main.hx" => mainSource
+		];
+
+	/** The steps after the prune that read every function and take a function that gives them nothing as inert. */
+	static function inertSteps(memos:IrStageMemos):Map<String, compiler.ir.reuse.IrWalkMemo<Dynamic, Dynamic>>
+		return [
+			"scalar-argument-choice" => cast compiler.ir.passes.scalars.IrScalarArguments.CHOICE.of(memos),
+			"inline-enum-eligibility" => cast compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(memos),
+			"enum-dispatch-reach" => cast compiler.ir.passes.enums.IrEnumDynamicDispatch.OBSERVED.of(memos),
+			"nullable-scalar-choice" => cast compiler.ir.passes.nullability.IrNullableScalarFlow.CHOICE.of(memos),
+			"optional-scalar-flow-choice" => cast compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE.of(memos)
+		];
 
 	static function main():Void {
 		var failures:Array<String> = [];
@@ -32,7 +60,10 @@ class ReachabilityWarmEditMain {
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Spare.run();")), Walked,
 			["Spare.run", "Spare.helper"]);
 		edit(failures, "a call removed that makes one function dead", files -> files.set("Main.hx",
-			StringTools.replace(mainSource, " + Used.two()", "")), Walked, ["Used.two"]);
+			StringTools.replace(mainSource, " + Used.two()", "")), Walked, ["Used.two"], true);
+		edit(failures, "a call that makes an unreached function of a loaded class live", files -> files.set("Main.hx",
+			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
+			true);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build changes the liveness of exactly the functions whose reach an edit changed");
@@ -41,17 +72,25 @@ class ReachabilityWarmEditMain {
 	/**
 	 * Builds the sources, applies `change` and builds again in the same session: each walk the prune reads is `walk` again, and the
 	 * liveness of exactly the functions of `flipped` changes. When none changes, the prune's result and the unreached set are last
-	 * build's objects. Then the same checking its reuse, where every walk publishes again and the caches are not kept.
+	 * build's objects. Then the same checking its reuse, where every walk publishes again and the caches are not kept. With
+	 * `unrelated`, the flipped functions give the steps after the prune nothing (`inertSteps`): each step held, and checking reuse
+	 * walked each again only to compare.
 	 */
 	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void, walk:WalkExpected,
-			flipped:Array<String>):Void {
+			flipped:Array<String>, unrelated = false):Void {
 		for (check in [false, true])
 			try {
 				var files = initialSources(), session = newCompiler(files, check);
 				session.compile("Main");
 				var memos = session.sessionScope.stageMemos,
 					pruned = memos.entryPruneCache,
-					unreached = memos.dispatchWalkCache;
+					unreached = memos.dispatchWalkCache,
+					steps = inertSteps(memos),
+					walks = [for (name => step in steps) name => step.walkCount],
+					checked = [for (name => step in steps) name => step.checkedJoins];
+				for (name => count in walks)
+					if (count == 0)
+						throw '$name did not run, so the edit tells nothing of it';
 				change(files);
 				for (path => text in files)
 					session.update(path, text);
@@ -81,6 +120,15 @@ class ReachabilityWarmEditMain {
 					if (liveness.stateOf("Used.one") != Reached)
 						throw '$where: Used.one is not reached';
 				}
+				if (unrelated)
+					for (name => step in steps) {
+						var walked = step.walkCount - (walks.get(name) ?? 0),
+							compared = step.checkedJoins - (checked.get(name) ?? 0);
+						if (!check && walked != 0)
+							throw '$name walked again, though the functions made live or dead give it nothing';
+						if (check && (compared != 1 || walked != 1))
+							throw '$name was walked $walked times and compared $compared times, not once and once';
+					}
 				if (!check && flipped.length == 0) {
 					var prunedNow = memos.entryPruneCache, unreachedNow = memos.dispatchWalkCache;
 					if (pruned == null || prunedNow == null || prunedNow.result != pruned.result)

@@ -134,7 +134,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		new IrStepKey<IrOptionalCandidateRead, Map<String, Bool>>("optional-scalar-flow-choice",
 		IrOptionalCandidateRead.same,
 		new IrStepCodec<IrOptionalCandidateRead, Map<String, Bool>>(IrOptionalCandidateRead.write,
-		IrOptionalCandidateRead.read, writeChoice, readChoice));
+		IrOptionalCandidateRead.read, writeChoice, readChoice), null, null, read -> read.candidate == null);
 
 	static function writeChoice(choice:Map<String, Bool>, _:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {

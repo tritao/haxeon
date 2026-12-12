@@ -289,7 +289,40 @@ the stages after it. The enum dispatch's per-function rewrite already read wheth
 With `--check-reuse` every walk publishes again, a held walk whose liveness changed is an error, and the readers keep nothing.
 `ReachabilityWarmEditMain` checks the three cases above, as built and checking reuse, each warm module equal to a fresh one.
 
-Left: the walks and steps after the prune read the set and order of the functions as one key (`IrWalkTables`), which an edit
-that changes some liveness changes, so they decide again on such an edit; reading the liveness of the functions they follow
-instead would make a flip cost only its readers, as Nimony's per-module live sets do.
+### Steps after the prune: a flip costs only the steps it gives something to
+
+The steps after the prune that read every function (`IrWalkMemo` kinds) had the set and order of their functions in key 0, so a
+function made live or dead, which joins or leaves their input, made each of them decide again. A step now declares which of its
+summaries of a function are **inert** (`IrStepKey`'s `inert`, `IrWalkMemo.inertWhen`): a function with such a summary gives the
+step nothing, so it finds the same with the function as without it. A function that joins or leaves with an inert summary changes
+only its own keys, not key 0, when it is also:
+
+- reached only (neither `@:keep` nor exposed), and serves no provider row: steps look those up by role, not by summary;
+- named by no class's method: steps reach methods by name through the class table;
+- a function whose signature the step did not read, when it leaves;
+
+and the functions both lists hold are in the same order. Its summary read is dropped from the memo with it. Otherwise key 0
+changes, as before. Inert summaries, each a step's own (the class doc of the step says what it reads of a function):
+
+| Step | Inert summary |
+|------|---------------|
+| `scalar-argument-choice` (`IrScalarArguments`) | may not be a candidate and takes no closure (`IrScalarChoiceRead.inert`) |
+| `inline-enum-eligibility` (`IrInlineEnumEligibility`) | no enum event, descriptor, closure or map store (`IrInlineEnumUses.inert`) |
+| `enum-dispatch-reach` (`IrEnumEscapeReach.storesStep`) | no closure and no map store |
+| `nullable-scalar-choice`, `optional-scalar-flow-choice` | may not be a candidate (`NONE`) |
+
+A step whose walk follows edges by name (the dispatch walk's `enum-dispatch-dropped`, the inliner's components, the scalar closure
+choice, which asks whether a scalar clone exists by name) declares none: a function that joins changes what a lookup of its name
+finds, whatever its own summary. The edit that made a function live changed a reached caller's edges anyway, so those decide again.
+
+With `--check-reuse` a step held across such a change is walked again and its result's digest compared with the held one's
+(`IrWalkMemo.checkedJoins` counts the comparisons). `ReachabilityWarmEditMain` makes a static function of a loaded class live and
+another dead, and checks that each step above walks nothing again, and checking reuse walks each once and finds the same.
+
+Left, by what a flip still costs there: the frontend verifier keeps its prepared program only while no function joins or leaves
+(`IrVerifyAnswers.reusedPrepare`; its signatures by name would have to forget the functions that left); a per-function stage
+whose input changed length takes its full run, which holds each function but reads every fact again (lining the last run up by
+function key and taking the O(changed) path measured no faster, since every fact is read again either way); the walks that follow
+edges by name would read the presence of each name they look up as a key of its own; and a method made live or dead changes its
+class's pruned entry, so the tables (key 0) change. Nimony's DCE, by contrast, writes one live set per module.
 

@@ -19,6 +19,14 @@ import compiler.query.QueryKind.QueryRead;
  * read its summary, its summary (`same`). The memo holds while none of its reads changed since it was verified, and a build then
  * takes its result without walking (`kept`): an edit of a signature only the walks that read it decide again.
  *
+ * A function that joins or leaves the walk's functions (one the prune made live or dead) changes key 0, unless the walk declares
+ * which summaries are inert (`inertWhen`): a summary that gives the walk nothing, so that the walk finds the same with the function
+ * as without it. Then a function that joins or leaves with an inert summary, that is reached only (neither kept nor exposed), serves
+ * no provider row and that no class's method names (walks look those up by name) changes only its own keys, while the functions
+ * both lists hold stay in the same order; a flip of liveness then costs only the walks the function gives something to
+ * (docs/design/REACHABILITY_WALK.md, "Liveness per function"). With `--check-reuse` a memo held across such a change is walked again
+ * and its result compared with the one held.
+ *
  * A step persisted (`persistAs`, ADR 0025 decision 9) writes its memo to a query store: a digest of the tables, what it was given,
  * the functions it settled through the function table (the store's own objects after a restart), their summaries, its reads and
  * its result. A restarted process takes the memo while the program's tables have that digest and it is given those functions, so
@@ -85,6 +93,29 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** The revision the memo last changed at (its tables, what it was given, a function settled, its result), for `save`. */
 	var changedIn = 0;
 
+	/** Which summaries give the walk nothing (`inertWhen`); null for a walk every function that joins or leaves changes. */
+	var inert:Null<S->Bool> = null;
+
+	/** Whether functions joined or left with inert summaries since the memo was last verified (`--check-reuse` walks it again). */
+	var joinedInert = false;
+
+	/** The result held across functions that joined or left, which `--check-reuse` walked again to compare (`end`). */
+	var heldAcrossJoins:Null<R> = null;
+
+	/** The functions the classes' methods name, and the tables they were read of (`settleMembership`). */
+	var methodNames:Null<Map<String, Bool>> = null;
+
+	var methodsOf:Null<IrWalkTables> = null;
+
+	/** How many times the walk ran (`begin`), for tests that tell a held walk from one walked again. */
+	public var walkCount(get, never):Int;
+
+	inline function get_walkCount():Int
+		return walks;
+
+	/** How many times `--check-reuse` walked again a memo held across functions that joined or left, and found the same. */
+	public var checkedJoins(default, null) = 0;
+
 	public function new(name:String, @:escaping same:(S, S) -> Bool) {
 		super(name);
 		this.same = same;
@@ -129,6 +160,16 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return this;
 	}
 
+	/**
+	 * Declares the summaries that give the walk nothing: with or without a function whose summary `inert` accepts, the walk finds the
+	 * same, reading nothing else of it but its signature where it records that (`signature`). Such a function joins or leaves the
+	 * walk's functions without changing key 0 (`settle`).
+	 */
+	public function inertWhen(@:escaping inert:S->Bool):IrWalkMemo<S, R> {
+		this.inert = inert;
+		return this;
+	}
+
 	override function supportsLazyLoad():Bool
 		return true;
 
@@ -166,8 +207,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			changedIn = revision;
 			whole = true;
 		}
-		var order = this.order, kept = this.functions, count = functions.length;
-		if (count != order.length)
+		var order = this.order,
+			kept = this.functions,
+			count = functions.length,
+			joins = inert != null && read != null,
+			membership = count != order.length;
+		if (membership && !joins)
 			whole = true;
 		var prev = lastFunctions;
 		if (!whole && prev != null && prev.length == count) {
@@ -225,8 +270,11 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		} else {
 			for (index in 0...count) {
 				var fn = functions[index], key = fn.symbol.functionKey();
-				if (!whole && order[index] != key)
-					whole = true;
+				if (!membership && order[index] != key) {
+					membership = true;
+					if (!joins)
+						whole = true;
+				}
 				if (key >= kept.length) {
 					// As long as the names numbered, with a little room: half again would leave a third of each column empty.
 					var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
@@ -241,9 +289,10 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				var last = kept[key];
 				if (last == fn)
 					continue;
-				if (last == null || !IrWalkTables.sameRole(fn, last))
+				// A function new to the walk joins it (`settleMembership`) when the walk declares inert summaries.
+				if (last == null ? !joins : !IrWalkTables.sameRole(fn, last))
 					whole = true;
-				else if (!IrWalkTables.sameSignature(fn, last)) {
+				else if (last != null && !IrWalkTables.sameSignature(fn, last)) {
 					changes[2 * key + 2] = revision;
 					if (revision > maxChangedRevision)
 						maxChangedRevision = revision;
@@ -272,6 +321,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				changedIn = revision;
 			}
 		}
+		if (!whole && membership)
+			whole = !settleMembership(program, functions, read, revision);
 		if (!whole)
 			return;
 		changes[0] = revision;
@@ -306,6 +357,117 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	}
 
 	/**
+	 * Takes the functions that joined or left the walk's `functions` since it was settled, each with a summary `inert` accepts, as
+	 * changing only their own keys; false, and nothing taken, when one does not, when one is kept, exposed, serves a provider row or
+	 * is named by a method, when the walk read the signature of one that left, or when the functions in both lists changed order.
+	 * The read of the summary of one that left is dropped: without it the walk finds what it found with it.
+	 */
+	function settleMembership(program:IrProgram, functions:Array<IrFunction>, read:Null<IrFunction->S>,
+			revision:Int):Bool {
+		var inert = this.inert, tables = this.tables, kept = this.functions, before = order;
+		if (inert == null || read == null || tables == null)
+			return false;
+		// The program's classes are the tables' (`settle`), so their method names are read once per tables.
+		var methods = methodNames;
+		if (methods == null || methodsOf != tables) {
+			methods = [];
+			for (object in program.objects)
+				for (method in object.methods)
+					methods.set(method.functionName.name, true);
+			methodNames = methods;
+			methodsOf = tables;
+		}
+		var now = [for (fn in functions) fn.symbol.functionKey()],
+			inBefore:Array<Int> = [],
+			inNow:Array<Int> = [];
+		QueryRead.extend(inBefore, kept.length);
+		QueryRead.extend(inNow, kept.length);
+		for (key in before) {
+			if (inBefore[key] != 0)
+				return false;
+			inBefore[key] = 1;
+		}
+		for (key in now) {
+			if (inNow[key] != 0)
+				return false;
+			inNow[key] = 1;
+		}
+		// The functions both lists hold, in the same order.
+		var left = 0, right = 0;
+		while (true) {
+			while (left < before.length && inNow[before[left]] == 0)
+				left++;
+			while (right < now.length && inBefore[now[right]] == 0)
+				right++;
+			if (left >= before.length || right >= now.length)
+				break;
+			if (before[left++] != now[right++])
+				return false;
+		}
+		inline function quiet(fn:IrFunction):Bool
+			return fn.retention == Reachable && fn.provides.match(None) && !methods.exists(fn.name);
+		var signatureReads:Null<Map<Int, Bool>> = null, leavers:Array<Int> = [];
+		for (key in before)
+			if (inNow[key] == 0) {
+				var last = kept[key];
+				if (last == null || !quiet(last))
+					return false;
+				var summary = key < summaries.length ? summaries[key] : null;
+				if (summary == null && lookupSummary != null)
+					summary = lookupSummary(last);
+				if (summary == null || !inert(summary))
+					return false;
+				if (signatureReads == null)
+					signatureReads = [for (key in reads) if (key != 0 && (key - 1) & 1 == 1) key => true];
+				if (signatureReads.exists(2 * key + 2))
+					return false;
+				leavers.push(key);
+			}
+		for (index in 0...now.length) {
+			var key = now[index];
+			if (inBefore[key] != 0)
+				continue;
+			var fn = functions[index];
+			if (!quiet(fn))
+				return false;
+			var summary = read(fn);
+			summaries[key] = summary;
+			if (!inert(summary))
+				return false;
+			changes[2 * key + 1] = revision;
+			changes[2 * key + 2] = revision;
+		}
+		if (leavers.length > 0) {
+			var gone:Map<Int, Bool> = [];
+			for (key in leavers) {
+				kept[key] = null;
+				summaries[key] = null;
+				changes[2 * key + 1] = revision;
+				changes[2 * key + 2] = revision;
+				gone.set(2 * key + 1, true);
+			}
+			var at = 0;
+			for (key in reads)
+				if (!gone.exists(key))
+					reads[at++] = key;
+			reads.resize(at);
+		}
+		if (revision > maxChangedRevision)
+			maxChangedRevision = revision;
+		order = now;
+		var distinct = true;
+		for (index in 0...now.length)
+			if (kept[now[index]] != functions[index]) {
+				distinct = false;
+				break;
+			}
+		lastFunctions = distinct ? functions.copy() : null;
+		changedIn = revision;
+		joinedInert = true;
+		return true;
+	}
+
+	/**
 	 * Settles the walk's reads (`settle`), and returns the memo's result when none of what its walk read changed since, verified now;
 	 * else null, and the caller walks between `begin` and `end`.
 	 */
@@ -319,10 +481,29 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			for (key in reads)
 				if (changes[key] > verified)
 					return null;
+		if (joinedInert && database.checkReuse && writeResult != null && table != null) {
+			// The walk again, whose result `end` compares with the one held.
+			heldAcrossJoins = known;
+			return null;
+		}
+		joinedInert = false;
 		verified = database.revision;
 		reader = null;
 		return known;
 	}
+
+	/** The digest of `value` as `write` writes it to a store. */
+	static function digestOf<R>(write:(R, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			value:R, table:compiler.ir.codec.IrFunctionTable):compiler.query.WideDigest {
+		var output = compiler.query.QueryStore.QueryStoreWriter.digesting();
+		write(value, table, output);
+		return output.takeDigest();
+	}
+
+	static function sameDigests(left:compiler.query.WideDigest, right:compiler.query.WideDigest):Bool
+		return left.first == right.first && left.second == right.second && left.third == right.third
+			&& left.fourth == right.fourth;
 
 	/** Whether `tables` have the digest `stored`. */
 	static function sameDigest(stored:Null<haxe.io.Bytes>, tables:IrWalkTables):Bool
@@ -333,6 +514,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		ensureLoaded();
 		checking = database.checkReuse;
 		walks++;
+		joinedInert = false;
 		reads.truncate(0);
 		reads.push(0);
 		recording = true;
@@ -340,6 +522,14 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/** Ends the walk `begin` started, with its result. */
 	public function end(database:QueryDatabase, value:R):Void {
+		var held = heldAcrossJoins, write = writeResult, table = this.table;
+		heldAcrossJoins = null;
+		if (held != null && write != null && table != null
+			&& !sameDigests(digestOf(write, held, table), digestOf(write, value, table)))
+			throw new InternalError('--check-reuse: the walk $kindName was held across functions that joined or left with summaries it'
+				+ ' takes as inert, yet walking it again finds another result');
+		if (held != null)
+			checkedJoins++;
 		result = value;
 		verified = database.revision;
 		changedIn = verified;

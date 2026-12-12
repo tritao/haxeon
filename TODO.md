@@ -65,12 +65,14 @@ Open items from the architecture plan's typer and service steps
 The repeated type test after `__exception_matches` and typed payloads for
 regular recursive generic enums are in the next section.
 
-- **Reachability: the walks after the prune read liveness per function.** Each function's liveness after the dispatch walk
-  and the prune's walk is a value of the session's database (`IrLiveness`,
-  [docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#liveness-per-function-on-the-query-engine)), and the prune
-  and the dispatch walk's readers keep what they made while no function's liveness changed. Left: the walks and steps after the
-  prune still read the set and order of the functions as one key (`IrWalkTables`), so an edit that makes a function live or dead
-  decides them all again; reading the liveness of the functions they follow would make a flip cost only its readers, as Nimony's
+- **Reachability: the rest of a liveness flip.** Each function's liveness after the dispatch walk and the prune's walk is a value
+  of the session's database (`IrLiveness`), the prune and the dispatch walk's readers keep what they made while no function's
+  liveness changed, and the steps after the prune that read every function hold when a function that gives them nothing (an inert
+  summary, `IrWalkMemo.inertWhen`) is made live or dead
+  ([docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#steps-after-the-prune-a-flip-costs-only-the-steps-it-gives-something-to)).
+  Left: the frontend verifier's prepared program, which holds only while no function joins or leaves; the walks that follow edges
+  by name (`enum-dispatch-dropped`, the inliner's components, the scalar closure choice), which would read the presence of each
+  name they look up; and a method made live or dead, which changes its class's entry and so the tables every step reads. Nimony's
   DCE writes one live set per module (`doc/internals/ic.md` there). The redo of the early prune still needs each helper recorded
   with what it serves (`docs/design/WARM_REBUILD_REUSE.md`).
 - **A persistent standard-library cache (low value for now).** Nimony builds

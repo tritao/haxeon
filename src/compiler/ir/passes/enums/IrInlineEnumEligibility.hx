@@ -57,7 +57,8 @@ class IrInlineEnumEligibility {
 	 */
 	@:processWide("a step's declaration, only ever read")
 	public static final STEP =
-		IrStepKey.withValues("inline-enum-eligibility", IrInlineEnumUses.same, USES, decisionCodec());
+		IrStepKey.withValues("inline-enum-eligibility", IrInlineEnumUses.same, USES, decisionCodec(),
+		IrInlineEnumUses.inert);
 
 	static function decisionCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>
 		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>((value, table, output) -> {
@@ -779,6 +780,11 @@ class IrInlineEnumUses {
 		this.closures = closures;
 		this.mapStores = mapStores;
 	}
+
+	/** Whether the function uses no enum the eligibility reads: no event, descriptor, closure or map store. */
+	public static function inert(uses:IrInlineEnumUses):Bool
+		return uses.events.length == 0 && uses.descriptors.length == 0 && uses.closures.length == 0
+			&& uses.mapStores.length == 0;
 
 	public static function same(left:IrInlineEnumUses, right:IrInlineEnumUses):Bool
 		return left == right

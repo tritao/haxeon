@@ -113,9 +113,13 @@ class IrEnumEscapeReach {
 		return result;
 	}
 
-	/** The declaration of a step that reaches by the closures and map stores of every function (`collectStores`). */
+	/**
+	 * The declaration of a step that reaches by the closures and map stores of every function (`collectStores`): a function with
+	 * neither gives it nothing (`IrWalkMemo.inertWhen`).
+	 */
 	public static function storesStep(name:String):IrStepKey<Array<Array<Int>>, Map<String, Bool>>
-		return IrStepKey.withValues(name, sameStores, STORES, compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
+		return IrStepKey.withValues(name, sameStores, STORES, compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(),
+			stores -> stores[0].length == 0 && stores[1].length == 0);
 
 	/** Codec for persisting `IrEscapeResults` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
 	public static function escapeResultsCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrEscapeResults>

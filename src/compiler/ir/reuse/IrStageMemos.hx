@@ -1273,21 +1273,28 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	final lookupFactory:Null<Map<String, compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>>;
 	final resultCodec:Null<IrResultCodec<R>>;
 
+	/** The summaries that give the step nothing (`IrWalkMemo.inertWhen`), or null. */
+	final inert:Null<S->Bool>;
+
 	public function new(kindName:String, @:escaping same:(S, S) -> Bool, ?codec:IrStepCodec<S, R>,
 			?lookupFactory:Map<String, compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>,
-			?resultCodec:IrResultCodec<R>) {
+			?resultCodec:IrResultCodec<R>, ?inert:S->Bool) {
 		this.kindName = kindName;
 		this.same = same;
 		this.codec = codec;
 		this.lookupFactory = lookupFactory;
 		this.resultCodec = resultCodec;
+		this.inert = inert;
 	}
 
-	/** A step whose per-function summaries are already persisted under `values`, persisting only its memo and result. */
+	/**
+	 * A step whose per-function summaries are already persisted under `values`, persisting only its memo and result; `inert`, when
+	 * given, tells the summaries that give it nothing (`IrWalkMemo.inertWhen`).
+	 */
 	public static function withValues<S, R>(kindName:String, @:escaping same:(S, S) -> Bool,
-			values:IrContributionLookup, resultCodec:IrResultCodec<R>):IrStepKey<S, R>
+			values:IrContributionLookup, resultCodec:IrResultCodec<R>, ?inert:S->Bool):IrStepKey<S, R>
 		return new IrStepKey<S, R>(kindName, same, null,
-			contributions -> cast values.lookupIn(contributions), resultCodec);
+			contributions -> cast values.lookupIn(contributions), resultCodec, inert);
 
 	public function name():String
 		return kindName;
@@ -1297,7 +1304,10 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made = database.register(new IrWalkMemo<S, R>(kindName, same)),
 			stored = codec,
-			res = resultCodec;
+			res = resultCodec,
+			quiet = inert;
+		if (quiet != null)
+			made.inertWhen(quiet);
 		if (stored != null)
 			made.persistAs(table, stored.writeSummary, stored.readSummary, stored.writeResult, stored.readResult);
 		else if (res != null) {

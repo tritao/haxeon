@@ -71,7 +71,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		new IrStepKey<IrScalarChoiceRead, ScalarArgumentChoice>("scalar-argument-choice",
 		IrScalarChoiceRead.same,
 		new IrStepCodec<IrScalarChoiceRead, ScalarArgumentChoice>(IrScalarChoiceRead.write,
-		IrScalarChoiceRead.read, writeChoice, readChoice));
+		IrScalarChoiceRead.read, writeChoice, readChoice), null, null, IrScalarChoiceRead.inert);
 
 	static function writeChoice(choice:ScalarArgumentChoice, _:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
@@ -1693,6 +1693,10 @@ class IrScalarChoiceRead {
 
 	public static function same(left:IrScalarChoiceRead, right:IrScalarChoiceRead):Bool
 		return left.whole == right.whole && IrObjectTools.sameNames(left.closures, right.closures);
+
+	/** Whether the choice reads nothing of the function: it may not be a candidate and takes no closure. */
+	public static function inert(value:IrScalarChoiceRead):Bool
+		return value.whole == null && value.closures.length == 0;
 
 	/** Writes the function the choice reads whole by its version: the store's own function after a restart (`read`). */
 	public static function write(value:IrScalarChoiceRead, table:compiler.ir.codec.IrFunctionTable,

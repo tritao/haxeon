@@ -96,7 +96,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		IrNullableCandidateRead.same,
 		new IrStepCodec<IrNullableCandidateRead, NullableScalarChoice>(IrNullableCandidateRead.write,
 		IrNullableCandidateRead.read,
-		writeChoice, readChoice));
+		writeChoice, readChoice), null, null, read -> read.candidate == null);
 
 	/** The summary of a function with a nullable scalar argument and another result, which may be a candidate. */
 	static inline final MAY_BE_CANDIDATE = 1;
