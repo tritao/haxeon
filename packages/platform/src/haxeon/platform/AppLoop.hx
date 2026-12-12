@@ -45,49 +45,52 @@ class AppLoop implements Disposable {
 
 	@:allow(haxeon.platform.Runtime)
 	private function new(events:EventPump, surface:Surface, app:App, recorder:Null<FrameRecorder>,
-			?poll:Void->Float, ?limit:FrameLimit) {
-		loop = new EventLoop(events);
-		this.surface = surface;
-		this.app = app;
-		this.recorder = recorder;
-		this.poll = poll;
-		this.limit = limit ?? new FrameLimit(0);
-		#if !wasm
-		publications = livePublications(events);
-		#end
-		afterPollWaiting = hadEvent -> afterPoll(hadEvent, true);
-		afterPollNotWaiting = hadEvent -> afterPoll(hadEvent, false);
-		readySubscription = surface.onReady(() -> {
-			var wasLost = surfaceLost;
-			surfaceLost = false;
-			startFrames();
-			if (wasLost && !stopped && !app.shouldQuit()) surface.requestFrame();
-		});
-		try {
-			lostSubscription = surface.onLost(() -> surfaceLost = true);
-			completionSubscription = surface.onFrameComplete((token, outcome) -> {
-				if (pending != null && token == pending) {
-					pending = null;
-					switch outcome {
-						case Ok(_):
-							presented();
-						// A frame cancelled or lost with its surface is drawn again; anything else stops the loop.
-						case Err(Cancelled | SurfaceLost):
-							if (!stopped && !app.shouldQuit()) surface.requestFrame();
-						case Err(error):
-							fail(new NativeKitException(error, "AppLoop.frame", 0));
-					}
-					requestRedraw();
+			?poll:Void->Float, ?limit:FrameLimit) {loop = new EventLoop(events);
+	this.surface = surface;
+	this.app = app;
+	this.recorder = recorder;
+	this.poll = poll;
+	this.limit = limit ?? new FrameLimit(0);
+	#if !wasm
+	publications = livePublications(events);
+	#end
+	afterPollWaiting = hadEvent -> afterPoll(hadEvent, true);
+	afterPollNotWaiting = hadEvent -> afterPoll(hadEvent, false);
+	readySubscription = surface.onReady(() -> {
+		var wasLost = surfaceLost;
+		surfaceLost = false;
+		startFrames();
+		if (wasLost && !stopped && !app.shouldQuit()) surface.requestFrame();
+	});
+	var lost:Null<EventSubscription> = null;
+	var completion:EventSubscription;
+	try {
+		lost = surface.onLost(() -> surfaceLost = true);
+		completion = surface.onFrameComplete((token, outcome) -> {
+			if (pending != null && token == pending) {
+				pending = null;
+				switch outcome {
+					case Ok(_):
+						presented();
+					// A frame cancelled or lost with its surface is drawn again; anything else stops the loop.
+					case Err(Cancelled | SurfaceLost):
+						if (!stopped && !app.shouldQuit()) surface.requestFrame();
+					case Err(error):
+						fail(new NativeKitException(error, "AppLoop.frame", 0));
 				}
-			});
-		} catch (error:haxe.Exception) {
-			#if !wasm
-			if (publications != null) publications.dispose();
-			#end
-			defer readySubscription.dispose();
-			if (lostSubscription != null) lostSubscription.dispose();
-			throw error;
-		}
+				requestRedraw();
+			}
+		});
+	} catch (error:haxe.Exception) {
+		#if !wasm
+		if (publications != null) publications.dispose();
+		#end
+		defer readySubscription.dispose();
+		if (lost != null) lost.dispose();
+		throw error;
+	}
+	lostSubscription = lost;
+	completionSubscription = completion;
 	}
 
 	#if !wasm

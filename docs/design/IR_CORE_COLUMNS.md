@@ -172,14 +172,14 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    which runs on every target whichever stages after it run, and moves up the list as stages are ported.
    A pass that changes how a type is represented edits the value types and the result in place (`setValueType`,
    `setResult`).
-5. The generator and `IrLocalsBuilder` emit bodies, with types given ids where they are lowered: no conversion is left.
+5. The generator and `IrBuilder` emit bodies, with types given ids where they are lowered: no conversion is left.
    Done right after 4b.
    *`IrBuilder` writes rows*: the helpers passes build are written into an `IrBodyBuilder` as they are emitted, block by
    block (`IrBlockId` is its block handle), phi inputs added after the phi are written at `finish`, and `finish` lays the
    rows out in block order, so the body equals the encoding of the objects it replaces. A builder may be finished more than
    once; each finish is a function of its own. Declaring one value id with two types is an internal error at the row that
    does it: a body has one type per value, and would otherwise keep the first silently.
-   *The generator writes rows* the same way (`IrLocalsBuilder`, into `IrBuilderScratch.rows`): finishing a function makes a
+   *The generator writes rows* the same way (`IrBuilder` with locals, into `IrBuilderScratch.rows`): finishing a function makes a
    body of them and edits it in place, the iterator replacement linking its rows where the iterator calls were and the SSA
    unlinking the rows of unreachable blocks, rewriting operands through its replacements and linking the phis at their
    blocks' heads; the body is then compacted with only the values its rows and bindings name

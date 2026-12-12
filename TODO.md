@@ -151,17 +151,6 @@ regular recursive generic enums are in the next section.
   real typer. Queued for the service lane after stage 2 items 1 to 3 of
   step 2.7.
 
-### Direct SSA follow-ups
-
-From [DIRECT_SSA.md](docs/design/DIRECT_SSA.md)'s trade-offs: the generator
-builds SSA as it emits, so there is no form over mutable locals to rebuild
-SSA from.
-
-- **One SSA builder.** `IrLocalsBuilder` (locals) and `IrBuilder` (explicit
-  phis, used by the passes) are separate. Merge them, locals as an option, so
-  passes that restructure control flow repair SSA through the same machinery
-  the generator uses.
-
 ### Structure after the memory work
 
 Design debt and levers left once the peak work lands:
@@ -345,26 +334,19 @@ Design debt and levers left once the peak work lands:
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
-- **Delete the transitional reuse paths.** `IrLineage.handedOn`, the
-  `stableGenerated`/`generatedSources` bridges and the static-check copies go
-  once static-null-checks and object reflection are per-function passes; then
-  a per-stage recording view (one code path for one-shot and session builds,
-  as `HlLoweringView` does) and one fact-print table in place of `IrFacts`,
-  `HlFactPrints`, the inliner's prints and `IrVerifyMemo`'s string compare.
 - **Null safety: maximum by default across Haxeon.**
-  1. `"strict-threaded"` is accepted in `haxeon.toml` (`PackageManifest`) and
-     `?.` safe navigation is implemented; next, close the remaining checker
-     holes (use `closureParameters`/`@:escaping` instead of assuming all lambda
-     arguments run synchronously, and report constructorless class field-init
-     findings in `warn` mode).
-  2. Roll out `nullSafety = "strict"` (or `"strict-threaded"`) across
-     `packages/*` (`ui`, `gpu`, `platform`, `audio`, `animation`, `editor`,
-     `agentkit`, `credentials`, `nativekit`), check `stdlib/std/*`, and finish
-     `@:nullSafety(Strict)` on the rest of `compiler.ir` (`compiler.ir.pipeline`
-     needs `IrAssembly`'s per-stage tables made non-null per phase,
-     `compiler.ir.gen` needs the SSA builder's null sentinels and the frontend
-     calls that return `Null` reworked, and `IrLoopBounds` keeps state set by
-     `reset()`).
+  1. `"strict-threaded"` in `haxeon.toml`, `?.` safe navigation, `@:escaping`
+     closure checking, constructorless-class `warn` reporting, and per-package
+     `CompilerInputs.ownPaths` scoping are landed; `packages/platform`,
+     `packages/gpu`, `packages/audio`, and `packages/editor` are on
+     `nullSafety = "strict"`.
+  2. Roll out `nullSafety = "strict"` across the remaining packages
+     (`packages/ui` — ~280 findings, `animation`, `credentials`, `agentkit`),
+     check `stdlib/std/*`, and finish `@:nullSafety(Strict)` on the rest of
+     `compiler.ir` (`compiler.ir.pipeline` needs `IrAssembly`'s per-stage
+     tables made non-null per phase, `compiler.ir.gen` needs the SSA builder's
+     null sentinels and the frontend calls that return `Null` reworked, and
+     `IrLoopBounds` keeps state set by `reset()`).
   3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
      default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
      explicit opt-outs for legacy Haxe/Haxelib ports).

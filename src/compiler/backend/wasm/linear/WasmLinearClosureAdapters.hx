@@ -1,5 +1,5 @@
 package compiler.backend.wasm.linear;
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrInstructions;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.enums.IrEnumTagStorage;

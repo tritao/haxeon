@@ -208,6 +208,7 @@ class CompilerInputs {
 	static function ownPaths(resolvedPackage:ResolvedPackage, scoped:Bool, unscopedRoots:Array<String>):Array<String> {
 		var paths:Array<String> = scoped ? [resolvedPackage.name] : [],
 			entries:Array<String> = [],
+			dirGroups:Map<String, Array<Array<String>>> = [],
 			roots = [for (root in unscopedRoots) Path.addTrailingSlash(Path.normalize(root))];
 		for (source in resolvedPackage.sources) {
 			var path = Path.normalize(source), owner:Null<String> = null;
@@ -218,11 +219,41 @@ class CompilerInputs {
 			if (owner == null)
 				continue;
 			var relative = path.substr(owner.length),
-				slash = relative.indexOf("/"),
-				entry = slash < 0 ? Path.withoutExtension(relative) : relative.substr(0, slash);
-			// A name that is no identifier holds no module the compiler could name.
-			if (entries.indexOf(entry) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(entry))
-				entries.push(entry);
+				slash = relative.indexOf("/");
+			if (slash < 0) {
+				var entry = Path.withoutExtension(relative);
+				if (entries.indexOf(entry) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(entry))
+					entries.push(entry);
+				continue;
+			}
+			var dirParts = relative.substr(0, relative.lastIndexOf("/")).split("/"),
+				valid = true;
+			for (part in dirParts)
+				if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)) {
+					valid = false;
+					break;
+				}
+			if (!valid)
+				continue;
+			var top = dirParts[0], group = dirGroups.get(top);
+			if (group == null) {
+				group = [];
+				dirGroups.set(top, group);
+			}
+			group.push(dirParts);
+		}
+		for (_ => group in dirGroups) {
+			var prefix = group[0].copy();
+			for (i in 1...group.length) {
+				var parts = group[i], limit = prefix.length < parts.length ? prefix.length : parts.length, common = 0;
+				while (common < limit && prefix[common] == parts[common])
+					common++;
+				if (common < prefix.length)
+					prefix = prefix.slice(0, common);
+			}
+			var dotted = prefix.join(".");
+			if (entries.indexOf(dotted) < 0)
+				entries.push(dotted);
 		}
 		entries.sort(Reflect.compare);
 		return paths.concat(entries);

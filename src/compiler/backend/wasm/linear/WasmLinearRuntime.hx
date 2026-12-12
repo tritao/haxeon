@@ -11,7 +11,7 @@ import compiler.backend.wasm.runtime.WasmFmod;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrInstructions;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmModule.WasmFunction;

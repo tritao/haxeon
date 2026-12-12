@@ -1,5 +1,6 @@
 package compiler.ir.gen;
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.model.IrFunction;
 import compiler.core.InternalError;
@@ -8,7 +9,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.runtime.RuntimeType;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
+import compiler.ir.model.IrSsaVariables.IrLocalTypes;
 import compiler.ir.model.IrBlockId;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
@@ -50,7 +51,7 @@ class IrMapLowering {
 		return owner;
 	}
 
-	static function lowerMapGet(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue,
+	static function lowerMapGet(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue,
 			key:IrValue,
 			keyType:CompilerType, valueType:CompilerType,
 			?resultType:CompilerType):IrValue {
@@ -78,7 +79,7 @@ class IrMapLowering {
 	 * gives null, or zero for a target that cannot hold null. The result joins the two as a nullable scalar, which stays in
 	 * presence/payload form where it does not escape (`IrNullableScalarFlow`).
 	 */
-	static function lowerScalarMapGet(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, name:String,
+	static function lowerScalarMapGet(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes, name:String,
 			map:IrValue,
 			key:IrValue, target:IrType):IrValue {
 		var index = builder.call('__${name}_index', [map, key], I32),
@@ -100,7 +101,7 @@ class IrMapLowering {
 		return builder.load(resultLocal, target);
 	}
 
-	static function lowerMapSet(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue,
+	static function lowerMapSet(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue,
 			key:IrValue,
 			value:IrValue,
 			keyType:CompilerType,
@@ -116,7 +117,7 @@ class IrMapLowering {
 		return builder.call('__${name}_set', [map, lowerMapKey(gen, builder, key, keyType), stored], Void);
 	}
 
-	static function lowerSpecializedMapAllocation(gen:IrGenerator, builder:IrLocalsBuilder, key:CompilerType,
+	static function lowerSpecializedMapAllocation(gen:IrGenerator, builder:IrBuilder, key:CompilerType,
 			value:CompilerType):IrValue {
 		var owner = specializedMapOwner(gen, key, value),
 			map = builder.newObject(owner);
@@ -124,12 +125,12 @@ class IrMapLowering {
 		return map;
 	}
 
-	static function lowerMapAllocation(gen:IrGenerator, builder:IrLocalsBuilder, key:CompilerType, value:CompilerType,
+	static function lowerMapAllocation(gen:IrGenerator, builder:IrBuilder, key:CompilerType, value:CompilerType,
 			result:IrType):IrValue
 		return isSpecializedMap(gen, key, value) ? lowerSpecializedMapAllocation(gen, builder, key, value)
 			: builder.call(RuntimeType.mapNative(key, value, "alloc"), [], result);
 
-	static function lowerSpecializedMapCall(gen:IrGenerator, builder:IrLocalsBuilder, map:IrValue, operation:String,
+	static function lowerSpecializedMapCall(gen:IrGenerator, builder:IrBuilder, map:IrValue, operation:String,
 			arguments:Array<IrValue>,
 			key:CompilerType, value:CompilerType,
 			result:IrType):IrValue {
@@ -163,7 +164,7 @@ class IrMapLowering {
 		return name != null && gen.facts.enumPayloadTypes.exists(name);
 	}
 
-	static function lowerMapKey(gen:IrGenerator, builder:IrLocalsBuilder, key:IrValue, keyType:CompilerType):IrValue
+	static function lowerMapKey(gen:IrGenerator, builder:IrBuilder, key:IrValue, keyType:CompilerType):IrValue
 		return mapEnumName(gen, keyType) == null || isPayloadEnumKey(gen, keyType) ? key : builder.enumIndex(key);
 
 	/** The walk over a map that a loop or comprehension over it is (ADR 0029), or null for any other iterable. */
@@ -173,7 +174,7 @@ class IrMapLowering {
 	 * entries, every map's loop translates its position through the record and takes the record's successor with the
 	 * runtime's walk record operations.
 	 */
-	static function lowerMapWalkCallByTypes(gen:IrGenerator, builder:IrLocalsBuilder, key:CompilerType,
+	static function lowerMapWalkCallByTypes(gen:IrGenerator, builder:IrBuilder, key:CompilerType,
 			value:CompilerType, operation:String,
 			arguments:Array<IrValue>, result:IrType):IrValue {
 		switch operation {
@@ -195,7 +196,7 @@ class IrMapLowering {
 	}
 
 	/** The key at an entry position of a walk, as the source sees it: an int-backed enum key becomes its constructor. */
-	static function lowerMapWalkKeyByTypes(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
+	static function lowerMapWalkKeyByTypes(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes,
 			keyType:CompilerType,
 			valueType:CompilerType, map:IrValue, position:IrValue):IrValue {
 		if (mapEnumName(gen, keyType) == null || isPayloadEnumKey(gen, keyType))
@@ -230,7 +231,7 @@ class IrMapLowering {
 	}
 
 	/** The value at an entry position of a walk. */
-	static function lowerMapWalkValueByTypes(gen:IrGenerator, builder:IrLocalsBuilder, keyType:CompilerType,
+	static function lowerMapWalkValueByTypes(gen:IrGenerator, builder:IrBuilder, keyType:CompilerType,
 			valueType:CompilerType,
 			map:IrValue, position:IrValue):IrValue {
 		var target = gen.lowerType(valueType);
@@ -252,7 +253,7 @@ class IrMapLowering {
 	 */
 	static function startMapWalkValue(gen:IrGenerator, keyType:CompilerType, valueType:CompilerType, mapType:IrType,
 			mapValue:IrValue,
-			names:MapWalkLocals, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+			names:MapWalkLocals, builder:IrBuilder, localTypes:IrLocalTypes):Void {
 		localTypes.set(names.map, mapType);
 		localTypes.set(names.record, MAP_WALK_TYPE);
 		localTypes.set(names.end, I32);
@@ -274,7 +275,7 @@ class IrMapLowering {
 	 */
 	static function stepMapWalkByTypes(gen:IrGenerator, keyType:CompilerType, valueType:CompilerType, mapType:IrType,
 			names:MapWalkLocals,
-			body:IrBlockId, after:IrBlockId, builder:IrLocalsBuilder):Void {
+			body:IrBlockId, after:IrBlockId, builder:IrBuilder):Void {
 		var lookBlock = builder.createOpenBlock(),
 			foundBlock = builder.createBlock(),
 			endedBlock = builder.createBlock(),
@@ -313,7 +314,7 @@ class IrMapLowering {
 	/** Binds the key and the value a walk's loop binds at the current entry. */
 	static function bindMapWalkEntryByTypes(gen:IrGenerator, keyType:CompilerType, valueType:CompilerType,
 			mapType:IrType, names:MapWalkLocals,
-			keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, builder:IrLocalsBuilder,
+			keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
 		if (keyLocal != null)
 			gen.initializeLocal(keyLocal,
@@ -327,7 +328,7 @@ class IrMapLowering {
 				builder, localTypes);
 	}
 
-	static function mapWalkNames(gen:IrGenerator, builder:IrLocalsBuilder):MapWalkLocals
+	static function mapWalkNames(gen:IrGenerator, builder:IrBuilder):MapWalkLocals
 		return {
 			map: builder.internalLocal('walk-map'),
 			record: builder.internalLocal('walk-record'),
@@ -337,7 +338,7 @@ class IrMapLowering {
 		};
 
 	/** Convert an int-backed enum key array back to source-level enum values. */
-	static function lowerMapKeys(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue,
+	static function lowerMapKeys(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue,
 			keyType:CompilerType,
 			valueType:CompilerType):IrValue {
 		var specialized = isSpecializedMap(gen, keyType, valueType),

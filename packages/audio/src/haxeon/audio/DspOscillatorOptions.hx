@@ -13,7 +13,7 @@ class DspOscillatorOptions {
 	public var level:Float = 1.0;
 
 	/** Optional immutable wavetable source; null selects the built-in waveform. */
-	public var wavetable:DspWavetable = null;
+	public var wavetable:Null<DspWavetable> = null;
 	/** Relative tuning in cents; zero preserves the note frequency. */
 	public var detuneCents:Float = 0.0;
 	/** Initial and automatable normalized phase offset. */

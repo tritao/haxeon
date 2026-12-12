@@ -4,9 +4,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.cleanup.IrPostInlineCleanup;
-import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
@@ -19,7 +17,6 @@ import compiler.ir.verify.IrVerifier;
  * they need. A structure merged by phis whose inputs are all such literals of one shape folds as well, on a phi of the records
  * (`IrExactValues.materializeRecord`), and SRoA then replaces a web of record phis read only for fields by phis of the fields.
  */
-@:access(compiler.ir.model.IrBuilder)
 class PostInlineStructureFoldMain {
 	static function main():Void {
 		foldsAndScalarizes();
@@ -345,20 +342,11 @@ class PostInlineStructureFoldMain {
 	static function structureOf(b:IrBuilder, record:IrValue):IrValue
 		return b.toVirtual(record, Structure("Point"));
 
-	static function get(b:IrBuilder, structure:IrValue, field:String, type:IrType):IrValue {
-		var out = b.temporary(type), rows = b.writable();
-		rows.unaryAux(IrOpcode.StructureGet, out, structure,
-			rows.symbolPair(IrSymbol.of(field), IrSymbol.of(IrStructureAccess.helperName(false, type))),
-			IrBuilder.position());
-		return out;
-	}
+	static function get(b:IrBuilder, structure:IrValue, field:String, type:IrType):IrValue
+		return b.fieldGet(structure, field, type);
 
-	static function set(b:IrBuilder, structure:IrValue, field:String, value:IrValue):Void {
-		var rows = b.writable();
-		rows.store(IrOpcode.StructureSet, [structure, value],
-			rows.symbolPair(IrSymbol.of(field), IrSymbol.of(IrStructureAccess.helperName(true, value.type))),
-			IrBuilder.position());
-	}
+	static function set(b:IrBuilder, structure:IrValue, field:String, value:IrValue):Void
+		b.fieldSet(structure, field, value);
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition)

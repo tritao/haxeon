@@ -7,7 +7,7 @@ import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;

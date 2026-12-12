@@ -22,7 +22,7 @@ The hottest callers (profile of 2026-11-19, before the hash cache), by what they
 | `DeclarationIndex.resolveNamedType`, `AliasTable.get` | qualified or bare type name |
 | `MemberAccess.classField`, `findMethods` | class name, then member name |
 | `IrFunctionIndex.new`, `FrontendCompilation.publishFunctions` | function name |
-| `IrLocalsBuilder.load`/`store`, `IrSsaVariables.variable` | local name |
+| `IrBuilder.load`/`store`, `IrSsaVariables.variable` | local name |
 | `LexicalStorageAnalysis.declared`, `FlowFacts.resolve` | binding key, binding id text |
 | `HlSymbolTable.internString`, `HlLower.requireFunction` | string constant, function name |
 
@@ -75,7 +75,7 @@ code touched; Wasm parity when a stage touches the typer or a pass the Wasm back
    program keeps functions and objects in arrays by id. Consumers move: `IrProgramIndex`, `IrObjectTable`,
    `IrFunctionIndex`, `HlLower.requireFunction`, `FrontendCompilation.publishFunctions`, the inliner, the reachability
    walks.
-2. **Function-local names as numbers.** The IR generator reads and writes locals by name (`IrLocalsBuilder.load`,
+2. **Function-local names as numbers.** The IR generator reads and writes locals by name (`IrBuilder.load`,
    `store`), and `IrSsaVariables` numbers each name at its first use; the generator would pass the binding's number
    instead, so no local is looked up by name. `BindingWalker` numbers
    bindings per body, and `LexicalStorageAnalysis`, `BindingStoragePlan`, `FlowFacts` and the scope's binding ids key

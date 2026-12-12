@@ -1,6 +1,7 @@
 package compiler.ir.gen;
 
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.semantic.GenericSpecializationPolicy;
@@ -27,8 +28,8 @@ import compiler.types.TypedBody.TypedBodySwitchArm;
 import compiler.types.TypedBody.TypedBodySwitchArrayElement;
 import compiler.types.TypedBody.TypedBodySwitchPredicate;
 import compiler.types.TypedBody.TypedExprId;
-import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
-import compiler.ir.gen.IrLocalsBuilder.IrBuilderScratch;
+import compiler.ir.model.IrSsaVariables.IrLocalTypes;
+import compiler.ir.model.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.gen.IrMapLowering.MapWalkLocals;
 import compiler.ir.model.IrBlockId;
 import compiler.ir.model.IrTypeIdentity;
@@ -132,7 +133,7 @@ private class FunctionScratch {
 }
 
 /**
- * Lowers typed syntax to SSA IR; `IrLocalsBuilder` turns the reads and writes of locals into SSA values (`DIRECT_SSA.md`).
+ * Lowers typed syntax to SSA IR; `IrBuilder` turns the reads and writes of locals into SSA values (`DIRECT_SSA.md`).
  * The IR is the same for every target (ADR 0003 layer 4): the generator reads no `TargetProfile`, and what a target makes of an
  * operation is the target lowering's (`IrTargetLowering`), the first stage of the IR passes.
  * When lowering control flow, a block whose predecessors are not all known when it is selected (loop headers, continue
@@ -143,12 +144,15 @@ private class FunctionScratch {
 class IrGenerator {
 	public final facts:ProgramFacts;
 
-	/** The working storage of building a function (`IrLocalsBuilder`), reused from one function to the next. */
+	/** The working storage of building a function with locals (`IrBuilder`), reused from one function to the next. */
 	var builderScratch = new IrBuilderScratch();
+
+	/** The lexical loop targets of the function being lowered, innermost last. */
+	final loopContexts:Array<IrLoopContext> = [];
 
 	/**
 	 * The program's objects by name, and those with a selected native layout (flat records copied as RawPtr aggregates); see
-	 * `withObjects`. A function's field accesses read its classes' layouts from them (`IrLocalsBuilder.fieldGet`).
+	 * `withObjects`. A function's field accesses read its classes' layouts from them (`IrBuilder.fieldGet`).
 	 */
 	var inlineValueObjects:Map<String, IrObject> = [];
 
@@ -391,14 +395,15 @@ class IrGenerator {
 
 	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
 			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
-		var builder = new IrLocalsBuilder(builderScratch, inlineValueObjects), localTypes = builder.localTypes;
+		var builder = new IrBuilder(builderScratch, inlineValueObjects, true), localTypes = builder.localTypes();
+		loopContexts.truncate(0);
 		// Arguments are defined at entry, before anything the body emits.
 		var receiverType = implicitReceiverType(fn),
 			hasCells = !compiler.core.Maps.isEmpty(fn.cells),
 			passed:Null<Array<TypedLocal>> = hasCells ? [] : null;
 		if (receiverType != null) {
 			localTypes.set(TypedLocal.RECEIVER, receiverType);
-			builder.argument(TypedLocal.RECEIVER, receiverType);
+			builder.localArgument(TypedLocal.RECEIVER, receiverType);
 		}
 		var units:Null<Array<TypedLocal>> = null;
 		for (argument in fn.arguments) {
@@ -411,7 +416,7 @@ class IrGenerator {
 					units = [];
 				units.push(local);
 			} else {
-				builder.argument(local, type);
+				builder.localArgument(local, type);
 				if (passed != null)
 					passed.push(local);
 			}
@@ -457,10 +462,10 @@ class IrGenerator {
 		}
 		return builder.finish(fn.name,
 			scratch.valueConstructor == null ? lowerResult(fn.result) : Obj(scratch.valueConstructor),
-			kind, fn.isInline == true, retention);
+			kind, null, fn.isInline == true, retention);
 	}
 
-	function initializeLocal(local:TypedLocal, value:IrValue, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+	function initializeLocal(local:TypedLocal, value:IrValue, builder:IrBuilder, localTypes:IrLocalTypes):Void {
 		localTypes.set(local, value.type);
 		if (builder.isTerminated())
 			return;
@@ -497,14 +502,14 @@ class IrGenerator {
 	 * A cast of a Dynamic to `target`. A cast to an array type checks the elements on a target whose arrays record their element
 	 * type (`IrTargetLowering`), not here.
 	 */
-	inline function checkedCast(builder:IrLocalsBuilder, value:IrValue, target:IrType):IrValue
+	inline function checkedCast(builder:IrBuilder, value:IrValue, target:IrType):IrValue
 		return builder.safeCast(value, target);
 
 	/**
 	 * A `Null` of the sized integer type `width` as a Dynamic: null, or a box of its width, as the sized value boxes (ADR
 	 * 0024 decision 5). Its own box is its compute type's.
 	 */
-	function boxNullableSized(value:IrValue, width:IrType, builder:IrLocalsBuilder,
+	function boxNullableSized(value:IrValue, width:IrType, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var result = builder.internalLocal('sized-box');
 		localTypes.set(result, Dyn);
@@ -519,7 +524,7 @@ class IrGenerator {
 		return builder.load(result, Dyn);
 	}
 
-	function abiBoundaryCast(builder:IrLocalsBuilder, value:IrValue, target:IrType):IrValue {
+	function abiBoundaryCast(builder:IrBuilder, value:IrValue, target:IrType):IrValue {
 		if (sameIrType(value.type, target))
 			return value;
 		// A shared reference is a reference held as a Dynamic: any reference, or a Dynamic holding one, becomes one unchecked.
@@ -540,7 +545,7 @@ class IrGenerator {
 		throw new InternalError('Unsupported ABI boundary cast from ${value.type} to $target');
 	}
 
-	function referenceResultCast(builder:IrLocalsBuilder, value:IrValue, target:IrType):IrValue {
+	function referenceResultCast(builder:IrBuilder, value:IrValue, target:IrType):IrValue {
 		if (sameIrType(value.type, target))
 			return value;
 		return abiBoundaryCast(builder, IrTypeTools.isDynamic(value.type) ? value : builder.toDyn(value), target);
@@ -644,7 +649,7 @@ class IrGenerator {
 	 * `lowered`, the value of an expression of type `type`, as a Dynamic. A sized value boxes from its width, not its
 	 * register's type (ADR 0024 step 6).
 	 */
-	function boxTyped(type:CompilerType, lowered:IrValue, builder:IrLocalsBuilder,
+	function boxTyped(type:CompilerType, lowered:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var nullable = nullableWidth(type);
 		return nullable != null ? boxNullableSized(lowered, nullable, builder,
@@ -730,7 +735,7 @@ class IrGenerator {
 	 * Whether `input`, a `Dynamic`, is of the runtime type `target` as `kind` tests: what `TTypeTest` lowers to, and each arm of
 	 * the test against a type held as a value (`IrTypeDescriptors.isInstance`), so the two agree.
 	 */
-	public function typeTest(builder:compiler.ir.model.IrInstructionBuilder, input:IrValue, target:CompilerType,
+	public function typeTest(builder:compiler.ir.model.IrBuilder, input:IrValue, target:CompilerType,
 			kind:TypeTestKind):IrValue {
 		var intrinsic = switch kind {
 			case Instance: "__std_is_of_type";
@@ -885,7 +890,7 @@ class IrGenerator {
 	function isRawPointer(declaration:compiler.types.DeclarationIndex.DeclarationId):Bool
 		return StringTools.endsWith(declaration.name, "RawPtr");
 
-	function unreachableValue(type:IrType, builder:IrLocalsBuilder):IrValue
+	function unreachableValue(type:IrType, builder:IrBuilder):IrValue
 		return switch type {
 			case I32: builder.constInt(0);
 			case Bool: builder.constBool(false);
@@ -895,14 +900,14 @@ class IrGenerator {
 		};
 
 	/** `value` after an increment (`delta` > 0) or a decrement by `one`, wrapped at the width of a narrow `type`. */
-	function stepped(type:CompilerType, value:IrValue, one:IrValue, delta:Int, builder:IrLocalsBuilder):IrValue
+	function stepped(type:CompilerType, value:IrValue, one:IrValue, delta:Int, builder:IrBuilder):IrValue
 		return wrapNarrow(delta > 0 ? builder.add(value, one) : builder.sub(value, one), type, builder);
 
 	/**
 	 * `value`, an Int that a narrow integer type's operation computed, wrapped at its width: sign-extended for Int8 and
 	 * Int16, masked for UInt8 and UInt16 (ADR 0024). Any other type's value is returned as it is.
 	 */
-	function wrapNarrow(value:IrValue, type:CompilerType, builder:IrLocalsBuilder):IrValue
+	function wrapNarrow(value:IrValue, type:CompilerType, builder:IrBuilder):IrValue
 		return switch type {
 			case TNativeScalar("i8"): builder.shiftRight(builder.shiftLeft(value, builder.constInt(24)),
 				builder.constInt(24));
@@ -935,7 +940,7 @@ class IrGenerator {
 	/** The program's native ABI, made the first time a C long asks for it. */
 	var nativeAbi:Null<compiler.ffi.hxi.HxiAbi> = null;
 
-	function incrementOne(type:CompilerType, builder:IrLocalsBuilder):IrValue
+	function incrementOne(type:CompilerType, builder:IrBuilder):IrValue
 		return switch type {
 			case TInt, TNativeScalar("i8" | "u8" | "i16" | "u16" | "u32"): builder.constInt(1);
 			case TInt64, TNativeScalar("u64"): builder.constInt(1, I64);
@@ -947,54 +952,54 @@ class IrGenerator {
 	inline function isSpecializedMap(key:CompilerType, value:CompilerType)
 		return IrMapLowering.isSpecializedMap(this, key, value);
 
-	inline function lowerMapGet(builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
+	inline function lowerMapGet(builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
 			keyType:CompilerType, valueType:CompilerType,
 			?resultType:CompilerType):IrValue
 		return IrMapLowering.lowerMapGet(this, builder, localTypes, map, key, keyType, valueType, resultType);
 
-	inline function lowerMapSet(builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
+	inline function lowerMapSet(builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
 			value:IrValue,
 			keyType:CompilerType,
 			valueType:CompilerType):IrValue
 		return IrMapLowering.lowerMapSet(this, builder, localTypes, map, key, value, keyType, valueType);
 
-	inline function lowerMapAllocation(builder:IrLocalsBuilder, key:CompilerType, value:CompilerType, result:IrType)
+	inline function lowerMapAllocation(builder:IrBuilder, key:CompilerType, value:CompilerType, result:IrType)
 		return IrMapLowering.lowerMapAllocation(this, builder, key, value, result);
 
-	inline function lowerSpecializedMapCall(builder:IrLocalsBuilder, map:IrValue, operation:String,
+	inline function lowerSpecializedMapCall(builder:IrBuilder, map:IrValue, operation:String,
 			arguments:Array<IrValue>,
 			key:CompilerType, value:CompilerType,
 			result:IrType):IrValue
 		return IrMapLowering.lowerSpecializedMapCall(this, builder, map, operation, arguments, key, value, result);
 
-	inline function lowerMapKey(builder:IrLocalsBuilder, key:IrValue, keyType:CompilerType)
+	inline function lowerMapKey(builder:IrBuilder, key:IrValue, keyType:CompilerType)
 		return IrMapLowering.lowerMapKey(this, builder, key, keyType);
 
-	inline function lowerMapWalkCallByTypes(builder:IrLocalsBuilder, key:CompilerType, value:CompilerType,
+	inline function lowerMapWalkCallByTypes(builder:IrBuilder, key:CompilerType, value:CompilerType,
 			operation:String,
 			arguments:Array<IrValue>, result:IrType):IrValue
 		return IrMapLowering.lowerMapWalkCallByTypes(this, builder, key, value, operation, arguments, result);
 
 	inline function startMapWalkValue(keyType:CompilerType, valueType:CompilerType, mapType:IrType, mapValue:IrValue,
-			names:MapWalkLocals, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
+			names:MapWalkLocals, builder:IrBuilder, localTypes:IrLocalTypes):Void
 		IrMapLowering.startMapWalkValue(this, keyType, valueType, mapType, mapValue, names, builder, localTypes);
 
 	inline function stepMapWalkByTypes(keyType:CompilerType, valueType:CompilerType, mapType:IrType,
 			names:MapWalkLocals,
-			body:IrBlockId, after:IrBlockId, builder:IrLocalsBuilder):Void
+			body:IrBlockId, after:IrBlockId, builder:IrBuilder):Void
 		IrMapLowering.stepMapWalkByTypes(this, keyType, valueType, mapType, names, body, after, builder);
 
 	inline function bindMapWalkEntryByTypes(keyType:CompilerType, valueType:CompilerType, mapType:IrType,
 			names:MapWalkLocals,
-			keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, builder:IrLocalsBuilder,
+			keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void
 		IrMapLowering.bindMapWalkEntryByTypes(this, keyType, valueType, mapType, names, keyLocal, valueLocal, builder,
 			localTypes);
 
-	inline function mapWalkNames(builder:IrLocalsBuilder)
+	inline function mapWalkNames(builder:IrBuilder)
 		return IrMapLowering.mapWalkNames(this, builder);
 
-	inline function lowerMapKeys(builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue, keyType:CompilerType,
+	inline function lowerMapKeys(builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue, keyType:CompilerType,
 			valueType:CompilerType):IrValue
 		return IrMapLowering.lowerMapKeys(this, builder, localTypes, map, keyType, valueType);
 
@@ -1023,40 +1028,40 @@ class IrGenerator {
 		return IrValueAndArrayLowering.optionalFieldOwner(this, type, field);
 
 	inline function prepareOptionalFieldPlaceFromOwner(owner:IrValue, field:String, pathParts:Array<String>,
-			checkedDepth:Int, builder:IrLocalsBuilder, localTypes:IrLocalTypes)
+			checkedDepth:Int, builder:IrBuilder, localTypes:IrLocalTypes)
 		return IrValueAndArrayLowering.prepareOptionalFieldPlaceFromOwner(this, owner, field, pathParts, checkedDepth,
 			builder, localTypes);
 
 	inline function flatFieldAtPath(recordName:String, path:Array<String>)
 		return IrValueAndArrayLowering.flatFieldAtPath(this, recordName, path);
 
-	inline function flatFieldPointer(pointer:IrValue, offset:Int, builder:IrLocalsBuilder)
+	inline function flatFieldPointer(pointer:IrValue, offset:Int, builder:IrBuilder)
 		return IrValueAndArrayLowering.flatFieldPointer(this, pointer, offset, builder);
 
-	inline function lowerFlatValueLoad(name:String, pointer:IrValue, builder:IrLocalsBuilder,
+	inline function lowerFlatValueLoad(name:String, pointer:IrValue, builder:IrBuilder,
 			visiting:Array<String>):IrValue
 		return IrValueAndArrayLowering.lowerFlatValueLoad(this, name, pointer, builder, visiting);
 
-	inline function lowerFlatValueStore(name:String, pointer:IrValue, value:IrValue, builder:IrLocalsBuilder,
+	inline function lowerFlatValueStore(name:String, pointer:IrValue, value:IrValue, builder:IrBuilder,
 			visiting:Array<String>):Void
 		IrValueAndArrayLowering.lowerFlatValueStore(this, name, pointer, value, builder, visiting);
 
-	inline function copyValue(builder:IrLocalsBuilder, source:IrValue, layout:ValueCopyLayout,
+	inline function copyValue(builder:IrBuilder, source:IrValue, layout:ValueCopyLayout,
 			localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.copyValue(this, builder, source, layout, localTypes);
 
 	inline function lowerArraySortValues(element:CompilerType, comparatorType:IrType, spanStart:Int, arrayValue:IrValue,
-			comparatorValue:IrValue, builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
+			comparatorValue:IrValue, builder:IrBuilder, localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.lowerArraySortValues(this, element, comparatorType, spanStart, arrayValue,
 			comparatorValue, builder, localTypes);
 
 	inline function lowerSwitchArrayPattern(body:TypedBody, elements:Array<TypedBodySwitchArrayElement>,
 			subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool, caseIndex:Int, checkBlock:IrBlockId,
-			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
+			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrBuilder, localTypes:IrLocalTypes):Void
 		IrSwitchLowering.lowerSwitchArrayPattern(this, body, elements, subjectLocal, subjectType, tuple, caseIndex,
 			checkBlock, matchBlock, nextBlock, builder, localTypes);
 
-	inline function throwUnmatchedNull(builder:IrLocalsBuilder)
+	inline function throwUnmatchedNull(builder:IrBuilder)
 		return IrSwitchLowering.throwUnmatchedNull(this, builder);
 
 	inline function tupleElementLocal(subject:TypedLocal, index:Int)
@@ -1064,21 +1069,21 @@ class IrGenerator {
 
 	inline function lowerSwitchArrayPatternBindings(body:TypedBody, elements:Array<TypedBodySwitchArrayElement>,
 			subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool, spanFile:compiler.core.Source.SourceFile,
-			spanStart:Int, spanEnd:Int, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
+			spanStart:Int, spanEnd:Int, builder:IrBuilder, localTypes:IrLocalTypes):Void
 		IrSwitchLowering.lowerSwitchArrayPatternBindings(this, body, elements, subjectLocal, subjectType, tuple,
 			spanFile, spanStart, spanEnd, builder, localTypes);
 
 	inline function lowerEnumPredicates(body:TypedBody, subjectLocal:TypedLocal, subjectType:IrType,
 			constructorIndex:Int, predicates:haxe.ds.ReadOnlyArray<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
-			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
+			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrBuilder, localTypes:IrLocalTypes):Void
 		IrSwitchLowering.lowerEnumPredicates(this, body, subjectLocal, subjectType, constructorIndex, predicates,
 			firstBlock, matchBlock, nextBlock, builder, localTypes);
 
-	inline function lowerEnumBinding(builder:IrLocalsBuilder, subject:IrValue, constructorIndex:Int,
+	inline function lowerEnumBinding(builder:IrBuilder, subject:IrValue, constructorIndex:Int,
 			binding:TypedSwitchBinding):IrValue
 		return IrSwitchLowering.lowerEnumBinding(this, builder, subject, constructorIndex, binding);
 
-	inline function enumPayload(builder:IrLocalsBuilder, subject:IrValue, constructor:Int, field:Int,
+	inline function enumPayload(builder:IrBuilder, subject:IrValue, constructor:Int, field:Int,
 			type:IrType):IrValue
 		return IrSwitchLowering.enumPayload(this, builder, subject, constructor, field, type);
 
@@ -1102,67 +1107,67 @@ class IrGenerator {
 		return IrSwitchLowering.isDirectEnumType(this, type);
 
 	inline function lowerNullableEnumEqualityFlags(leftNull:Bool, rightNull:Bool, left:IrValue, right:IrValue,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.lowerNullableEnumEqualityFlags(this, leftNull, rightNull, left, right, builder,
 			localTypes);
 
 	inline function lowerObservableFieldReadValue(receiverValue:IrValue, field:String, fieldBit:Int, resultType:IrType,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.lowerObservableFieldReadValue(this, receiverValue, field, fieldBit, resultType,
 			builder, localTypes);
 
-	inline function observableFieldChanged(type:CompilerType, before:IrValue, after:IrValue, builder:IrLocalsBuilder,
+	inline function observableFieldChanged(type:CompilerType, before:IrValue, after:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.observableFieldChanged(this, type, before, after, builder, localTypes);
 
 	inline function lowerObservableFieldWrite(receiver:IrValue, field:String, fieldBit:Int, fieldType:CompilerType,
 			before:IrValue, after:IrValue,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.lowerObservableFieldWrite(this, receiver, field, fieldBit, fieldType, before,
 			after, builder, localTypes);
 
 	inline function arrayValueElement(type:IrType)
 		return IrValueAndArrayLowering.arrayValueElement(this, type);
 
-	inline function lowerEmptyReadOnlyArray(builder:IrLocalsBuilder, element:CompilerType):IrValue
+	inline function lowerEmptyReadOnlyArray(builder:IrBuilder, element:CompilerType):IrValue
 		return IrValueAndArrayLowering.lowerEmptyReadOnlyArray(this, builder, element);
 
-	inline function lowerArrayAllocation(builder:IrLocalsBuilder, element:CompilerType, length:IrValue):IrValue
+	inline function lowerArrayAllocation(builder:IrBuilder, element:CompilerType, length:IrValue):IrValue
 		return IrValueAndArrayLowering.lowerArrayAllocation(this, builder, element, length);
 
 	inline function arrayElementType(array:IrValue)
 		return IrValueAndArrayLowering.arrayElementType(this, array);
 
-	inline function elementGet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, type:IrType):IrValue
+	inline function elementGet(builder:IrBuilder, array:IrValue, index:IrValue, type:IrType):IrValue
 		return IrValueAndArrayLowering.elementGet(this, builder, array, index, type);
 
-	inline function elementSet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, value:IrValue):Void
+	inline function elementSet(builder:IrBuilder, array:IrValue, index:IrValue, value:IrValue):Void
 		IrValueAndArrayLowering.elementSet(this, builder, array, index, value);
 
-	inline function lowerDynamicChangeEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
+	inline function lowerDynamicChangeEquality(left:IrValue, right:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.lowerDynamicChangeEquality(this, left, right, builder, localTypes);
 
-	inline function lowerFloatMapKeyEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
+	inline function lowerFloatMapKeyEquality(left:IrValue, right:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.lowerFloatMapKeyEquality(this, left, right, builder, localTypes);
 
-	inline function lowerNullableScalarEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
+	inline function lowerNullableScalarEquality(left:IrValue, right:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.lowerNullableScalarEquality(this, left, right, builder, localTypes);
 
 	inline function usesArraySearchEquality(element:CompilerType):Bool
 		return IrValueAndArrayLowering.usesArraySearchEquality(this, element);
 
-	inline function lowerValueArrayIndexOf(builder:IrLocalsBuilder, localTypes:IrLocalTypes, element:CompilerType,
+	inline function lowerValueArrayIndexOf(builder:IrBuilder, localTypes:IrLocalTypes, element:CompilerType,
 			arguments:Array<IrValue>):IrValue
 		return IrValueAndArrayLowering.lowerValueArrayIndexOf(this, builder, localTypes, element, arguments);
 
-	inline function lowerValueArrayRemove(builder:IrLocalsBuilder, localTypes:IrLocalTypes, element:CompilerType,
+	inline function lowerValueArrayRemove(builder:IrBuilder, localTypes:IrLocalTypes, element:CompilerType,
 			arguments:Array<IrValue>):IrValue
 		return IrValueAndArrayLowering.lowerValueArrayRemove(this, builder, localTypes, element, arguments);
 
-	inline function lowerArrayNativeCall(builder:IrLocalsBuilder, element:CompilerType, operation:String,
+	inline function lowerArrayNativeCall(builder:IrBuilder, element:CompilerType, operation:String,
 			arguments:Array<IrValue>,
 			resultType:IrType):IrValue
 		return IrValueAndArrayLowering.lowerArrayNativeCall(this, builder, element, operation, arguments, resultType);

@@ -1,5 +1,6 @@
 package compiler.ir.gen;
 import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
@@ -13,7 +14,7 @@ import compiler.types.TypedBody.TypedBodySwitchArm;
 import compiler.types.TypedBody.TypedBodySwitchArrayElement;
 import compiler.types.TypedBody.TypedBodySwitchPredicate;
 import compiler.types.TypedBody.TypedExprId;
-import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
+import compiler.ir.model.IrSsaVariables.IrLocalTypes;
 import compiler.ir.model.IrBlockId;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
@@ -30,7 +31,7 @@ class IrSwitchLowering {
 
 	static function lowerSwitchArrayPattern(gen:IrGenerator, body:TypedBody,
 			elements:Array<TypedBodySwitchArrayElement>, subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool,
-			caseIndex:Int, checkBlock:IrBlockId, matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder,
+			caseIndex:Int, checkBlock:IrBlockId, matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
 		builder.select(checkBlock);
 		var firstElement = elements.length == 0 ? matchBlock : builder.createBlock();
@@ -108,7 +109,7 @@ class IrSwitchLowering {
 	 * tuple element the decision starts from, gets here. Haxe's matcher reads its enum index, which fails with a null access,
 	 * so this throws the same.
 	 */
-	static function throwUnmatchedNull(gen:IrGenerator, builder:IrLocalsBuilder):Void
+	static function throwUnmatchedNull(gen:IrGenerator, builder:IrBuilder):Void
 		builder.throwValue(builder.toDyn(builder.constString("Null access")));
 
 	/** The local a tuple subject's element `index` is evaluated into. */
@@ -116,7 +117,7 @@ class IrSwitchLowering {
 		return gen.scratch.derivedLocal(subject, '${subject.text}:$index');
 
 	/** Element `index` of an array pattern's subject: read from the array, or from its local for a tuple. */
-	static function switchElement(gen:IrGenerator, builder:IrLocalsBuilder, subjectLocal:TypedLocal, subjectType:IrType,
+	static function switchElement(gen:IrGenerator, builder:IrBuilder, subjectLocal:TypedLocal, subjectType:IrType,
 			tuple:Bool, index:Int,
 			type:IrType):IrValue
 		return tuple ? builder.load(tupleElementLocal(gen, subjectLocal, index),
@@ -125,7 +126,7 @@ class IrSwitchLowering {
 
 	static function lowerSwitchArrayPatternBindings(gen:IrGenerator, body:TypedBody,
 			elements:Array<TypedBodySwitchArrayElement>, subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool,
-			spanFile:compiler.core.Source.SourceFile, spanStart:Int, spanEnd:Int, builder:IrLocalsBuilder,
+			spanFile:compiler.core.Source.SourceFile, spanStart:Int, spanEnd:Int, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
 		for (index in 0...elements.length) {
 			var elementPattern = elements[index],
@@ -149,7 +150,7 @@ class IrSwitchLowering {
 
 	static function lowerEnumPredicates(gen:IrGenerator, body:TypedBody, subjectLocal:TypedLocal, subjectType:IrType,
 			constructorIndex:Int, predicates:haxe.ds.ReadOnlyArray<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
-			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrBuilder, localTypes:IrLocalTypes):Void {
 		var checkBlock = firstBlock;
 		for (index in 0...predicates.length) {
 			var predicate = predicates[index],
@@ -194,7 +195,7 @@ class IrSwitchLowering {
 		}
 	}
 
-	static function lowerEnumBinding(gen:IrGenerator, builder:IrLocalsBuilder, subject:IrValue, constructorIndex:Int,
+	static function lowerEnumBinding(gen:IrGenerator, builder:IrBuilder, subject:IrValue, constructorIndex:Int,
 			binding:TypedSwitchBinding):IrValue {
 		var field = enumPayload(gen, builder, subject, constructorIndex, binding.index,
 			gen.lowerType(binding.fieldStorageType));
@@ -207,7 +208,7 @@ class IrSwitchLowering {
 		which a recursive generic enum erases to Dynamic, so it is cast back to the type the step reads from first.
 
 	**/
-	static function switchStepsValue(gen:IrGenerator, builder:IrLocalsBuilder, value:IrValue,
+	static function switchStepsValue(gen:IrGenerator, builder:IrBuilder, value:IrValue,
 			path:Array<TypedSwitchStep>):IrValue {
 		for (step in path)
 			value = switch step {
@@ -231,7 +232,7 @@ class IrSwitchLowering {
 	 * Payload `field` of `constructor` of the enum value `subject`. A payload of type `Void` has no storage
 	 * (`ProgramFacts.enumVoidPayloads`): it reads as the unit value, and the payloads after it are stored one place earlier.
 	 */
-	static function enumPayload(gen:IrGenerator, builder:IrLocalsBuilder, subject:IrValue, constructor:Int, field:Int,
+	static function enumPayload(gen:IrGenerator, builder:IrBuilder, subject:IrValue, constructor:Int, field:Int,
 			type:IrType):IrValue {
 		var units = switch subject.type {
 			case Enum(name): gen.facts.enumVoidPayloads.get(name);

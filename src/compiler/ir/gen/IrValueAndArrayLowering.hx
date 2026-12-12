@@ -3,6 +3,7 @@ import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
+import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.model.IrTypeTools;
@@ -15,7 +16,7 @@ import compiler.runtime.RuntimeType;
 import compiler.types.typing.generators.ValueEqualityGenerator;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
-import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
+import compiler.ir.model.IrSsaVariables.IrLocalTypes;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrObjectField;
@@ -105,7 +106,7 @@ class IrValueAndArrayLowering {
 	/** Evaluate and validate the receiver before evaluating a write's right-hand side. */
 	static function prepareOptionalFieldPlaceFromOwner(gen:IrGenerator, owner:IrValue, field:String,
 			pathParts:Array<String>,
-			checkedDepth:Int, builder:IrLocalsBuilder, localTypes:IrLocalTypes):{
+			checkedDepth:Int, builder:IrBuilder, localTypes:IrLocalTypes):{
 				local:TypedLocal,
 				type:IrType
 			} {
@@ -195,10 +196,10 @@ class IrValueAndArrayLowering {
 		return {offset: offset, field: selected};
 	}
 
-	static function flatFieldPointer(gen:IrGenerator, pointer:IrValue, offset:Int, builder:IrLocalsBuilder):IrValue
+	static function flatFieldPointer(gen:IrGenerator, pointer:IrValue, offset:Int, builder:IrBuilder):IrValue
 		return offset == 0 ? pointer : builder.pointerOffset(pointer, builder.constInt(offset));
 
-	static function lowerFlatValueLoad(gen:IrGenerator, name:String, pointer:IrValue, builder:IrLocalsBuilder,
+	static function lowerFlatValueLoad(gen:IrGenerator, name:String, pointer:IrValue, builder:IrBuilder,
 			visiting:Array<String>):IrValue {
 		if (visiting.indexOf(name) >= 0)
 			throw new InternalError('Recursive Flat value layout while loading "$name"');
@@ -228,7 +229,7 @@ class IrValueAndArrayLowering {
 	}
 
 	static function lowerFlatValueStore(gen:IrGenerator, name:String, pointer:IrValue, value:IrValue,
-			builder:IrLocalsBuilder,
+			builder:IrBuilder,
 			visiting:Array<String>):Void {
 		if (visiting.indexOf(name) >= 0)
 			throw new InternalError('Recursive Flat value layout while storing "$name"');
@@ -255,7 +256,7 @@ class IrValueAndArrayLowering {
 		}
 	}
 
-	static function copyValue(gen:IrGenerator, builder:IrLocalsBuilder, source:IrValue, layout:ValueCopyLayout,
+	static function copyValue(gen:IrGenerator, builder:IrBuilder, source:IrValue, layout:ValueCopyLayout,
 			localTypes:IrLocalTypes):IrValue {
 		var previous = builder.beginGenerated(IrGenerator.ValueCopyReason);
 		var copy = copyFields(gen, builder, source, layout, localTypes);
@@ -263,7 +264,7 @@ class IrValueAndArrayLowering {
 		return copy;
 	}
 
-	static function copyFields(gen:IrGenerator, builder:IrLocalsBuilder, source:IrValue, layout:ValueCopyLayout,
+	static function copyFields(gen:IrGenerator, builder:IrBuilder, source:IrValue, layout:ValueCopyLayout,
 			localTypes:IrLocalTypes):IrValue {
 		if (!copyMayBranch(gen, layout)) {
 			var direct = builder.valueInit(layout.name);
@@ -346,7 +347,7 @@ class IrValueAndArrayLowering {
 	 */
 	static function lowerArraySortValues(gen:IrGenerator, element:CompilerType, comparatorType:IrType, spanStart:Int,
 			arrayValue:IrValue,
-			comparatorValue:IrValue, builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			comparatorValue:IrValue, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var elementType = gen.lowerType(element),
 			suffix = Std.string(spanStart);
 		var arrayType:IrType = Array(gen.lowerArrayElement(element));
@@ -534,7 +535,7 @@ class IrValueAndArrayLowering {
 
 	static function lowerNullableEnumEqualityFlags(gen:IrGenerator, leftNull:Bool, rightNull:Bool, left:IrValue,
 			right:IrValue,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var leftLocal = new TypedLocal('$' + 'nullable-enum-left:${left.id}'),
 			rightLocal = new TypedLocal('$' + 'nullable-enum-right:${right.id}'),
 			resultLocal = new TypedLocal('$' + 'nullable-enum-equal:${left.id}'),
@@ -583,7 +584,7 @@ class IrValueAndArrayLowering {
 
 	static function lowerObservableFieldReadValue(gen:IrGenerator, receiverValue:IrValue, field:String, fieldBit:Int,
 			resultType:IrType,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var serial = gen.scratch.observableAccessSerial++,
 			receiverLocal = new TypedLocal('$' + 'observable-read-owner:$serial'),
 			sourceLocal = new TypedLocal('$' + 'observable-read-source:$serial'),
@@ -620,7 +621,7 @@ class IrValueAndArrayLowering {
 	}
 
 	static function observableFieldChanged(gen:IrGenerator, type:CompilerType, before:IrValue, after:IrValue,
-			builder:IrLocalsBuilder,
+			builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		if (switch before.type {
 			case F32 | F64 | Nullable(F32 | F64): true;
@@ -656,7 +657,7 @@ class IrValueAndArrayLowering {
 	static function lowerObservableFieldWrite(gen:IrGenerator, receiver:IrValue, field:String, fieldBit:Int,
 			fieldType:CompilerType,
 			before:IrValue, after:IrValue,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var serial = gen.scratch.observableAccessSerial++,
 			receiverLocal = new TypedLocal('$' + 'observable-write-owner:$serial'),
 			beforeLocal = new TypedLocal('$' + 'observable-write-before:$serial'),
@@ -730,14 +731,14 @@ class IrValueAndArrayLowering {
 		});
 
 	/** The empty `ReadOnlyArray` of `element`; a target whose arrays record their element type allocates it typed (`IrTargetLowering`). */
-	static function lowerEmptyReadOnlyArray(gen:IrGenerator, builder:IrLocalsBuilder, element:CompilerType):IrValue {
+	static function lowerEmptyReadOnlyArray(gen:IrGenerator, builder:IrBuilder, element:CompilerType):IrValue {
 		var elementIr = gen.lowerArrayElement(element);
 		return builder.call(IrArrayFactory.emptyHelperName(arrayAllocatorName(gen, element), elementIr), [],
 			Array(elementIr));
 	}
 
 	/** A new array of `element`; a target whose arrays record their element type allocates it typed (`IrTargetLowering`). */
-	static function lowerArrayAllocation(gen:IrGenerator, builder:IrLocalsBuilder, element:CompilerType,
+	static function lowerArrayAllocation(gen:IrGenerator, builder:IrBuilder, element:CompilerType,
 			length:IrValue):IrValue
 		return builder.call(arrayAllocatorName(gen, element), [length], Array(gen.lowerArrayElement(element)));
 
@@ -751,12 +752,12 @@ class IrValueAndArrayLowering {
 	 * Reads one element. A read of an array of Dynamic (or nullable) elements, which may be a view of an array of another
 	 * element type, dispatches on its storage where the target's arrays record their element type (`IrTargetLowering`).
 	 */
-	static inline function elementGet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
+	static inline function elementGet(gen:IrGenerator, builder:IrBuilder, array:IrValue, index:IrValue,
 			type:IrType):IrValue
 		return builder.arrayGet(array, index, type);
 
 	/** Writes one element; a target converts a write through an Array<Dynamic> view to its storage's element type (`IrTargetLowering`). */
-	static inline function elementSet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
+	static inline function elementSet(gen:IrGenerator, builder:IrBuilder, array:IrValue, index:IrValue,
 			value:IrValue):Void
 		builder.arraySet(array, index, value);
 
@@ -767,7 +768,7 @@ class IrValueAndArrayLowering {
 		};
 
 	/** Dynamic reactive values use ordinary dynamic equality, with a reflexive Float NaN case. */
-	static function lowerDynamicChangeEquality(gen:IrGenerator, left:IrValue, right:IrValue, builder:IrLocalsBuilder,
+	static function lowerDynamicChangeEquality(gen:IrGenerator, left:IrValue, right:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var id = gen.scratch.arrayValuePlaceSerial++,
 			leftLocal = new TypedLocal('$' + 'change-left:$id'),
@@ -811,7 +812,7 @@ class IrValueAndArrayLowering {
 	}
 
 	/** Map Float equivalence includes NaNs while preserving null and signed-zero behavior. */
-	static function lowerFloatMapKeyEquality(gen:IrGenerator, left:IrValue, right:IrValue, builder:IrLocalsBuilder,
+	static function lowerFloatMapKeyEquality(gen:IrGenerator, left:IrValue, right:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var id = gen.scratch.arrayValuePlaceSerial++,
 			resultLocal = new TypedLocal('$' + 'float-map-key-equality:$id'),
@@ -851,7 +852,7 @@ class IrValueAndArrayLowering {
 	}
 
 	/** Typed nullable scalar equality compares payloads, preserving IEEE float equality and null semantics. */
-	static function lowerNullableScalarEquality(gen:IrGenerator, left:IrValue, right:IrValue, builder:IrLocalsBuilder,
+	static function lowerNullableScalarEquality(gen:IrGenerator, left:IrValue, right:IrValue, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var inner = switch left.type {
 			case Nullable(value): value;
@@ -892,7 +893,7 @@ class IrValueAndArrayLowering {
 	}
 
 	/** Use the element's equality when its storage does not support a direct comparison. */
-	static function lowerValueArrayIndexOf(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
+	static function lowerValueArrayIndexOf(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes,
 			element:CompilerType,
 			arguments:Array<IrValue>):IrValue {
 		var array = arguments[0],
@@ -949,7 +950,7 @@ class IrValueAndArrayLowering {
 		return builder.load(resultLocal, I32);
 	}
 
-	static function lowerValueArrayRemove(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
+	static function lowerValueArrayRemove(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes,
 			element:CompilerType,
 			arguments:Array<IrValue>):IrValue {
 		var array = arguments[0],
@@ -999,7 +1000,7 @@ class IrValueAndArrayLowering {
 		return builder.load(resultLocal, Bool);
 	}
 
-	static function lowerArrayNativeCall(gen:IrGenerator, builder:IrLocalsBuilder, element:CompilerType,
+	static function lowerArrayNativeCall(gen:IrGenerator, builder:IrBuilder, element:CompilerType,
 			operation:String,
 			arguments:Array<IrValue>,
 			resultType:IrType):IrValue {

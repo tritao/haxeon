@@ -3,13 +3,14 @@ package compiler.ir.gen;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
-import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
-import compiler.ir.gen.IrLocalsBuilder;
+import compiler.ir.model.IrSsaVariables.IrLocalTypes;
+import compiler.ir.model.IrBuilder;
 import compiler.ir.gen.IrLoopContext;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrBlockId;
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrInstructions;
+import compiler.ir.model.IrIteratorReplacement;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
@@ -63,7 +64,7 @@ private typedef BodyFlatProjection = {
 }
 
 /**
- * Direct columnar lowering from `TypedBody` into `IrLocalsBuilder`, avoiding `TypedStatement` /
+ * Direct columnar lowering from `TypedBody` into `IrBuilder`, avoiding `TypedStatement` /
  * `TypedExpression` / `SourceSpan` re-allocation during IR generation.
  *
  * Every statement and expression kind lowers directly from `TypedBody`'s flat integer/byte columns
@@ -71,7 +72,7 @@ private typedef BodyFlatProjection = {
  */
 @:allow(compiler.ir.gen)
 class IrBodyLowering {
-	public static function lowerRoot(gen:IrGenerator, body:TypedBody, builder:IrLocalsBuilder,
+	public static function lowerRoot(gen:IrGenerator, body:TypedBody, builder:IrBuilder,
 			localTypes:IrLocalTypes, scopeEnd:Int):Void {
 		lowerStmts(gen, body, body.rootStart, body.rootCount, builder, localTypes, scopeEnd);
 	}
@@ -288,7 +289,7 @@ class IrBodyLowering {
 	}
 
 	static function prepareBodyOptionalFieldPlace(gen:IrGenerator, body:TypedBody, place:BodyOptionalFieldPlace,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):{
+			builder:IrBuilder, localTypes:IrLocalTypes):{
 				local:TypedLocal,
 				type:IrType
 			} {
@@ -367,7 +368,7 @@ class IrBodyLowering {
 
 	static function lowerWithArrayValueRoot(gen:IrGenerator, body:TypedBody, exprId:TypedExprId,
 			place:BodyArrayValuePlace, replacementLocal:TypedLocal, replacementType:CompilerType,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		if (exprId == place.root)
 			return builder.load(replacementLocal, gen.lowerType(replacementType));
 		return switch body.exprKindAt(exprId) {
@@ -398,7 +399,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerArrayValueReceiverInBody(gen:IrGenerator, body:TypedBody, exprId:TypedExprId,
-			place:BodyArrayValuePlace, builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			place:BodyArrayValuePlace, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var arrVal = lowerExpr(gen, body, place.array, builder, localTypes);
 		if (builder.isTerminated())
 			return arrVal;
@@ -562,9 +563,9 @@ class IrBodyLowering {
 		};
 	}
 
-	static function lowerStmts(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrLocalsBuilder,
+	static function lowerStmts(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrBuilder,
 			localTypes:IrLocalTypes, scopeEnd:Int):Void {
-		var loops = builder.loopContexts;
+		var loops = gen.loopContexts;
 		var ints = body.ints;
 		var bytes = body.bytes;
 		var files = body.files;
@@ -745,7 +746,7 @@ class IrBodyLowering {
 				case SThrow:
 					var thrown = builder.toDyn(lowerExpr(gen, body, sArg0, builder, localTypes));
 					if (isActiveCatchLocal(gen, body, sArg0))
-						builder.rethrowValue(thrown);
+						builder.rethrow(thrown);
 					else
 						builder.throwValue(thrown);
 				case STry:
@@ -920,7 +921,7 @@ class IrBodyLowering {
 
 	/** Protect the remaining statements from the registration point through block exit. */
 	static function lowerCleanupBody(gen:IrGenerator, typedBody:TypedBody, stmtsStart:Int, stmtsCount:Int,
-			span:compiler.core.Source.SourceSpan, scopedDisposal:Bool, builder:IrLocalsBuilder,
+			span:compiler.core.Source.SourceSpan, scopedDisposal:Bool, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
 		var previous = gen.scratch.loweringScopedDisposal;
 		gen.scratch.loweringScopedDisposal = scopedDisposal;
@@ -934,7 +935,7 @@ class IrBodyLowering {
 	}
 
 	/** Emit the applicable cleanups on a return or loop exit, closing only traps crossed by that exit. */
-	static function emitExitCleanups(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, loopDepth:Int,
+	static function emitExitCleanups(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes, loopDepth:Int,
 			destinationTrapDepth:Int):Void {
 		var original = gen.scratch.cleanupRegions,
 			depth = builder.trapDepth(),
@@ -959,23 +960,23 @@ class IrBodyLowering {
 
 	static function lowerCleanupRegionInBody(gen:IrGenerator, body:TypedBody, deferStart:Int, deferCount:Int,
 			remStart:Int, remCount:Int, span:compiler.core.Source.SourceSpan, scopedDisposal:Bool,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes, scopeEnd:Int):Void {
+			builder:IrBuilder, localTypes:IrLocalTypes, scopeEnd:Int):Void {
 		var handler = builder.createBlock(), after = builder.createBlock();
-		builder.beginTry(handler, after);
+		builder.enterTry(handler, after);
 		gen.scratch.cleanupRegions.push({
 			typedBody: body,
 			stmtsStart: deferStart,
 			stmtsCount: deferCount,
 			span: span,
 			trapDepth: builder.trapDepth(),
-			loopDepth: builder.loopContexts.length,
+			loopDepth: gen.loopContexts.length,
 			scopedDisposal: scopedDisposal
 		});
 		lowerStmts(gen, body, remStart, remCount, builder, localTypes, scopeEnd);
 		gen.scratch.cleanupRegions.pop();
 		var continues = !builder.isTerminated();
 		if (continues) {
-			builder.endTry();
+			builder.leaveTry();
 			lowerCleanupBody(gen, body, deferStart, deferCount, span, scopedDisposal, builder, localTypes);
 			continues = !builder.isTerminated();
 			if (continues)
@@ -986,28 +987,28 @@ class IrBodyLowering {
 		builder.select(handler);
 		var primary = new TypedLocal('$' + 'cleanup-exception:${handler.id}');
 		localTypes.set(primary, Dyn);
-		builder.store(primary, builder.catchValue());
+		builder.store(primary, builder.caught());
 		var suppressed = builder.createBlock(), rethrow = builder.createBlock();
-		builder.beginTry(suppressed, rethrow, true);
+		builder.enterTry(suppressed, rethrow, true);
 		lowerCleanupBody(gen, body, deferStart, deferCount, span, scopedDisposal, builder, localTypes);
 		if (builder.isTerminated())
 			builder.discardTry();
 		else {
-			builder.endTry();
+			builder.leaveTry();
 			builder.jump(rethrow);
 		}
 		builder.select(suppressed);
-		builder.catchValue();
+		builder.caught();
 		builder.jump(rethrow);
 		builder.select(rethrow);
-		builder.rethrowValue(builder.load(primary, Dyn));
+		builder.rethrow(builder.load(primary, Dyn));
 		builder.select(after);
 		if (!continues)
 			builder.markUnreachable();
 	}
 
 	static function lowerFieldAssignSpecial(gen:IrGenerator, body:TypedBody, objId:TypedExprId, objType:CompilerType,
-			name:String, valId:TypedExprId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+			name:String, valId:TypedExprId, builder:IrBuilder, localTypes:IrLocalTypes):Void {
 		var observableBit = gen.observableFieldBit(objType, name);
 		var valType = body.types[body.exprTypeAt(valId)];
 		if (gen.isErasedGenericOwner(objType) && observableBit == null) {
@@ -1331,7 +1332,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerTry(gen:IrGenerator, body:TypedBody, stmtId:TypedStmtId, spanEnd:Int,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+			builder:IrBuilder, localTypes:IrLocalTypes):Void {
 		var tryStart = body.stmtArg0At(stmtId), tryCount = body.stmtArg1At(stmtId);
 		var meta = body.stmtArg2At(stmtId);
 		var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
@@ -1339,18 +1340,18 @@ class IrBodyLowering {
 		var catchTable = cold == null ? null : cold.catches;
 		var catchBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		builder.beginTry(catchBlock, afterBlock);
+		builder.enterTry(catchBlock, afterBlock);
 		lowerStmts(gen, body, tryStart, tryCount, builder, localTypes,
 			stmtsScopeEnd(body, tryStart, tryCount, spanEnd));
 		var tryActive = !builder.isTerminated();
 		if (!tryActive)
 			builder.discardTry();
 		else {
-			builder.endTry();
+			builder.leaveTry();
 			builder.jump(afterBlock);
 		}
 		builder.select(catchBlock);
-		var exception = builder.catchValue(),
+		var exception = builder.caught(),
 			exceptionLocal = new TypedLocal('$' + 'exception:${catchBlock}'),
 			catchActive = false,
 			catchesEveryValue = false;
@@ -1362,7 +1363,7 @@ class IrBodyLowering {
 			if (c.stmtsCount > 1)
 				lowerStmts(gen, body, c.stmtsStart, c.stmtsCount - 1, builder, localTypes, c.spanEnd);
 			if (!builder.isTerminated())
-				builder.rethrowValue(builder.load(exceptionLocal, Dyn));
+				builder.rethrow(builder.load(exceptionLocal, Dyn));
 			builder.select(afterBlock);
 			if (!tryActive)
 				builder.markUnreachable();
@@ -1441,7 +1442,7 @@ class IrBodyLowering {
 			}
 		}
 		if (!catchesEveryValue && !builder.isTerminated())
-			builder.rethrowValue(builder.load(exceptionLocal, Dyn));
+			builder.rethrow(builder.load(exceptionLocal, Dyn));
 		builder.select(afterBlock);
 		if (!tryActive && !catchActive)
 			builder.markUnreachable();
@@ -1487,7 +1488,7 @@ class IrBodyLowering {
 
 	static function lowerMapWalkLoopInBody(gen:IrGenerator, body:TypedBody, keyLocal:Null<TypedLocal>,
 			valueLocal:Null<TypedLocal>, mapExprId:TypedExprId, keyType:CompilerType, valueType:CompilerType,
-			bodyStart:Int, bodyCount:Int, span:compiler.core.Source.SourceSpan, builder:IrLocalsBuilder,
+			bodyStart:Int, bodyCount:Int, span:compiler.core.Source.SourceSpan, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
 		var names = gen.mapWalkNames(builder),
 			breakFlag = builder.internalLocal('for-break'),
@@ -1521,9 +1522,9 @@ class IrBodyLowering {
 			trapDepth: builder.trapDepth(),
 			breakUsed: false
 		};
-		builder.loopContexts.push(loop);
+		gen.loopContexts.push(loop);
 		lowerStmts(gen, body, bodyStart, bodyCount, builder, localTypes, scopeEnd);
-		builder.loopContexts.pop();
+		gen.loopContexts.pop();
 		if (!builder.isTerminated())
 			builder.jump(conditionBlock);
 		lowerLoopHeader(builder, span, conditionBlock, checkBlock, afterBlock, loop);
@@ -1531,7 +1532,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerForIn(gen:IrGenerator, body:TypedBody, stmtId:TypedStmtId, spanEnd:Int,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes, scopeEnd:Int):Void {
+			builder:IrBuilder, localTypes:IrLocalTypes, scopeEnd:Int):Void {
 		var sourceIterId:TypedExprId = body.stmtArg0At(stmtId);
 		var meta = body.stmtArg1At(stmtId);
 		var kId = body.poolAt(meta), vId = body.poolAt(meta + 1);
@@ -1613,7 +1614,7 @@ class IrBodyLowering {
 				bodyIndex = builder.load(indexLocal, I32);
 			gen.initializeLocal(item, gen.elementGet(builder, bodyArray, bodyIndex, elementType), builder, localTypes);
 		}
-		var loops = builder.loopContexts;
+		var loops = gen.loopContexts;
 		var loop:IrLoopContext = {
 			breakBlock: afterBlock,
 			continueBlock: conditionBlock,
@@ -1632,7 +1633,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerSwitch(gen:IrGenerator, body:TypedBody, stmtId:TypedStmtId, spanEnd:Int,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+			builder:IrBuilder, localTypes:IrLocalTypes):Void {
 		var subjId:TypedExprId = body.stmtArg0At(stmtId);
 		var meta = body.stmtArg1At(stmtId);
 		var hasDefault = body.stmtArg2At(stmtId) != 0;
@@ -1824,7 +1825,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerSwitchExpression(gen:IrGenerator, body:TypedBody, id:TypedExprId, exprType:CompilerType,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var subjId:TypedExprId = body.exprArg0At(id);
 		var defId:TypedExprId = body.exprArg1At(id);
 		var meta = body.exprAuxAt(id);
@@ -2147,7 +2148,7 @@ class IrBodyLowering {
 
 	static function lowerBodyTableSwitch(gen:IrGenerator, body:TypedBody,
 			plan:compiler.ir.gen.IrGenerator.SwitchTablePlan, arms:Array<TypedBodySwitchArm>, subjectLocal:TypedLocal,
-			subjectType:IrType, defaultBlock:IrBlockId, debugBindings:Bool, builder:IrLocalsBuilder,
+			subjectType:IrType, defaultBlock:IrBlockId, debugBindings:Bool, builder:IrBuilder,
 			localTypes:IrLocalTypes, lowerArm:Int->Void):Void {
 		var entryBlocks = [for (_ in arms) builder.createBlock()],
 			matchBlocks = [for (index in 0...arms.length) arms[index].predicates.length == 0
@@ -2211,7 +2212,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerBranch(gen:IrGenerator, body:TypedBody, condId:TypedExprId, whenTrue:IrBlockId,
-			whenFalse:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Bool {
+			whenFalse:IrBlockId, builder:IrBuilder, localTypes:IrLocalTypes):Bool {
 		switch body.exprKindAt(condId) {
 			case KNot:
 				return lowerBranch(gen, body, body.exprArg0At(condId), whenFalse, whenTrue, builder, localTypes);
@@ -2237,7 +2238,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerLogical(gen:IrGenerator, body:TypedBody, leftId:TypedExprId, rightId:TypedExprId, and:Bool,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var resultLocal = builder.internalLocal('logical');
 		localTypes.set(resultLocal, Bool);
 		var sameKind:TypedExprKind = and ? KAnd : KOr;
@@ -2303,7 +2304,7 @@ class IrBodyLowering {
 		return builder.load(resultLocal, Bool);
 	}
 
-	static function lowerOwnerReceiver(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrLocalsBuilder,
+	static function lowerOwnerReceiver(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		if (body.exprKindAt(id) == KLocal) {
 			var local = body.locals[body.exprArg0At(id)];
@@ -2322,7 +2323,7 @@ class IrBodyLowering {
 		return values;
 	}
 
-	static function lowerOperands(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrLocalsBuilder,
+	static function lowerOperands(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrBuilder,
 			localTypes:IrLocalTypes, firstOwner:Bool = false):haxe.ds.ReadOnlyArray<IrValue> {
 		if (count == 0)
 			return IrGenerator.EMPTY_VALUES;
@@ -2338,7 +2339,7 @@ class IrBodyLowering {
 		return values;
 	}
 
-	static function lowerExpr(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrLocalsBuilder,
+	static function lowerExpr(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var ints = body.ints;
 		var base = (cast id:Int) * TypedBody.EXPR_STRIDE;
@@ -2419,7 +2420,7 @@ class IrBodyLowering {
 	}
 
 	static inline function emitArithmeticOp(gen:IrGenerator, kind:TypedExprKind, value:IrValue, right:IrValue,
-			nodeType:CompilerType, builder:IrLocalsBuilder):IrValue {
+			nodeType:CompilerType, builder:IrBuilder):IrValue {
 		return switch kind {
 			case KAdd: gen.wrapNarrow(builder.add(value, right), nodeType, builder);
 			case KSub: gen.wrapNarrow(builder.sub(value, right), nodeType, builder);
@@ -2440,7 +2441,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerArithmeticChain(gen:IrGenerator, body:TypedBody, rootId:TypedExprId, rootKind:TypedExprKind,
-			rootType:CompilerType, leftId:TypedExprId, rightId:TypedExprId, builder:IrLocalsBuilder,
+			rootType:CompilerType, leftId:TypedExprId, rightId:TypedExprId, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		// Fast path for non-chained binary arithmetic (~80% of all arithmetic ops): zero Array allocation.
 		var leftKind = body.exprKindAt(leftId);
@@ -2505,7 +2506,7 @@ class IrBodyLowering {
 		}
 	}
 
-	static function lowerStringConcat(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrLocalsBuilder,
+	static function lowerStringConcat(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var parts:Array<TypedExprId> = [], foldedTexts:Array<Null<String>> = [];
 		collectStringConcat(gen, body, id, parts, foldedTexts);
@@ -2544,7 +2545,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerExprAt(gen:IrGenerator, body:TypedBody, id:TypedExprId, base:Int, exprKind:TypedExprKind,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var ints = body.ints;
 		var exprType = body.types[ints[base]];
 		var a0 = ints[base + 2];
@@ -3171,7 +3172,7 @@ class IrBodyLowering {
 			case KThrowExpression:
 				var thrown = builder.toDyn(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes));
 				if (isActiveCatchLocal(gen, body, body.exprArg0At(id)))
-					builder.rethrowValue(thrown);
+					builder.rethrow(thrown);
 				else
 					builder.throwValue(thrown);
 				builder.select(builder.createBlock());
@@ -3614,7 +3615,7 @@ class IrBodyLowering {
 					compiler.semantic.SemanticSignature.type(exprType)) : name;
 				builder.instanceClosure(target, lowerExpr(gen, body, objId, builder, localTypes), closureType);
 			case KBreakExpression:
-				var loops = builder.loopContexts;
+				var loops = gen.loopContexts;
 				if (loops.length == 0)
 					throw new InternalError("break outside loop");
 				var loop = loops[loops.length - 1];
@@ -3627,7 +3628,7 @@ class IrBodyLowering {
 				builder.select(builder.createBlock());
 				gen.unreachableValue(gen.lowerType(exprType), builder);
 			case KContinueExpression:
-				var loops = builder.loopContexts;
+				var loops = gen.loopContexts;
 				if (loops.length == 0)
 					throw new InternalError("continue outside loop");
 				var loop = loops[loops.length - 1];
@@ -3710,7 +3711,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerCastValue(gen:IrGenerator, body:TypedBody, id:TypedExprId, valId:TypedExprId,
-			valType:CompilerType, targetType:CompilerType, isExplicitCast:Bool, builder:IrLocalsBuilder,
+			valType:CompilerType, targetType:CompilerType, isExplicitCast:Bool, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		if (isExplicitCast) {
 			if (TypeRelations.narrowIntegerRange(targetType) != null
@@ -3748,7 +3749,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerCastFromSource(gen:IrGenerator, body:TypedBody, id:TypedExprId, source:IrValue,
-			valType:CompilerType, targetType:CompilerType, isExplicitCast:Bool, builder:IrLocalsBuilder,
+			valType:CompilerType, targetType:CompilerType, isExplicitCast:Bool, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrValue {
 		var target = gen.lowerType(targetType);
 		if (isExplicitCast) {
@@ -3840,7 +3841,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerPostfixFieldInBody(gen:IrGenerator, body:TypedBody, objId:TypedExprId, name:String, delta:Int,
-			exprType:CompilerType, builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			exprType:CompilerType, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var objType = body.types[body.exprTypeAt(objId)];
 		var observableBit = gen.observableFieldBit(objType, name),
 			projection = flatRawPointerProjectionInBody(gen, body, objId),
@@ -3900,7 +3901,7 @@ class IrBodyLowering {
 	}
 
 	static function appendFlattenedComprehensionInBody(gen:IrGenerator, body:TypedBody, valId:TypedExprId,
-			resultLocal:TypedLocal, resultType:IrType, resultElement:CompilerType, builder:IrLocalsBuilder,
+			resultLocal:TypedLocal, resultType:IrType, resultElement:CompilerType, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
 		var sourceType = gen.lowerType(body.types[body.exprTypeAt(valId)]),
 			sourceLocal = builder.internalLocal('flattened-comprehension'),
@@ -3926,7 +3927,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerArrayComprehensionInBody(gen:IrGenerator, body:TypedBody, id:TypedExprId,
-			exprType:CompilerType, builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			exprType:CompilerType, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var meta = body.exprAuxAt(id);
 		var kId = body.poolAt(meta), vId = body.poolAt(meta + 1), condId:TypedExprId = body.poolAt(meta + 2);
 		var keyLocal:Null<TypedLocal> = kId < 0 ? null : body.locals[kId];
@@ -4042,7 +4043,7 @@ class IrBodyLowering {
 			builder.store(itemLocal, gen.elementGet(builder, builder.load(inputLocal, inputType),
 				builder.load(indexLocal, I32), gen.lowerType(keyType)));
 		if (loop != null)
-			builder.loopContexts.push(loop);
+			gen.loopContexts.push(loop);
 		if (condId == TypedExprId.NONE) {
 			if (flattened)
 				appendFlattenedComprehensionInBody(gen, body, valId, resultLocal, resultType, resultElement, builder,
@@ -4076,7 +4077,7 @@ class IrBodyLowering {
 			builder.select(nextBlock);
 		}
 		if (loop != null)
-			endComprehensionLoop(loop, body.decodeExprSpan(id), builder);
+			endComprehensionLoop(gen, loop, body.decodeExprSpan(id), builder);
 		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
@@ -4084,7 +4085,7 @@ class IrBodyLowering {
 	}
 
 	static function lowerMapComprehensionInBody(gen:IrGenerator, body:TypedBody, id:TypedExprId, exprType:CompilerType,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var meta = body.exprAuxAt(id);
 		var kId = body.poolAt(meta), vId = body.poolAt(meta + 1), condId:TypedExprId = body.poolAt(meta + 2);
 		var keyExprId:TypedExprId = body.exprArg1At(id), valExprId:TypedExprId = body.poolAt(meta + 3);
@@ -4166,7 +4167,7 @@ class IrBodyLowering {
 			builder.store(itemLocal, gen.elementGet(builder, builder.load(inputLocal, inputType),
 				builder.load(indexLocal, I32), gen.lowerType(itemType)));
 		if (loop != null)
-			builder.loopContexts.push(loop);
+			gen.loopContexts.push(loop);
 		if (condId == TypedExprId.NONE) {
 			var kVal = lowerExpr(gen, body, keyExprId, builder, localTypes);
 			if (!builder.isTerminated()) {
@@ -4194,7 +4195,7 @@ class IrBodyLowering {
 			builder.select(nextBlock);
 		}
 		if (loop != null)
-			endComprehensionLoop(loop, body.decodeExprSpan(id), builder);
+			endComprehensionLoop(gen, loop, body.decodeExprSpan(id), builder);
 		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
@@ -4205,7 +4206,7 @@ class IrBodyLowering {
 	 * The loop a comprehension whose body can `break` or `continue` is to them: a round's end is a block of its own,
 	 * `continueBlock`, which `endComprehensionLoop` closes; the comprehension goes on with its step from there.
 	 */
-	static function comprehensionLoop(breakFlag:TypedLocal, afterBlock:IrBlockId, builder:IrLocalsBuilder,
+	static function comprehensionLoop(breakFlag:TypedLocal, afterBlock:IrBlockId, builder:IrBuilder,
 			localTypes:IrLocalTypes):IrLoopContext {
 		localTypes.set(breakFlag, Bool);
 		builder.store(breakFlag, builder.constBool(false));
@@ -4222,9 +4223,9 @@ class IrBodyLowering {
 	 * Ends a round of `loop`'s body (the comprehension at `span`): on to its end block, which leaves after a `break` and
 	 * otherwise takes the step.
 	 */
-	static function endComprehensionLoop(loop:IrLoopContext, span:compiler.core.Source.SourceSpan,
-			builder:IrLocalsBuilder):Void {
-		builder.loopContexts.pop();
+	static function endComprehensionLoop(gen:IrGenerator, loop:IrLoopContext, span:compiler.core.Source.SourceSpan,
+			builder:IrBuilder):Void {
+		gen.loopContexts.pop();
 		if (!builder.isTerminated())
 			builder.jump(loop.continueBlock);
 		var step = builder.createBlock();
@@ -4238,7 +4239,7 @@ class IrBodyLowering {
 	 * `span`) ends: it is lowered after the body, but belongs to the loop itself, so a breakpoint on the body's last
 	 * line does not bind to it.
 	 */
-	static function lowerLoopHeader(builder:IrLocalsBuilder, span:compiler.core.Source.SourceSpan, header:IrBlockId,
+	static function lowerLoopHeader(builder:IrBuilder, span:compiler.core.Source.SourceSpan, header:IrBlockId,
 			check:IrBlockId, after:IrBlockId, loop:IrLoopContext):Void {
 		var previous = builder.enterSource(span);
 		builder.select(header);

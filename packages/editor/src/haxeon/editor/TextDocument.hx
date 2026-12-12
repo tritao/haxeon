@@ -17,9 +17,8 @@ class TextDocument implements Observable {
 	@:unobservable var buffer:TextDocumentBuffer;
 
 	/** A document holding `value`. */
-	public function new(value:String) {
-		buffer = new TextDocumentBuffer(value);
-		revision = buffer.revision;
+	public function new(value:String) {buffer = new TextDocumentBuffer(value);
+	revision = buffer.revision;
 	}
 
 	private function storage():TextDocumentBuffer return buffer;
@@ -81,7 +80,7 @@ class TextDocumentBuffer {
 	public var revision(default, null):Int;
 
 	/** Its length, in code points. */
-	public var codepointCount(default, null):Int;
+	public var codepointCount(default, null):Int = 0;
 
 
 	/** The whole text. */
@@ -94,13 +93,12 @@ class TextDocumentBuffer {
 	var lastEdit:Null<TextDocumentEdit>;
 
 	/** A buffer holding `value`. */
-	public function new(value:String) {
-		revision = 0;
-		segments = split(value == null ? "" : value);
-		codepointStarts = [];
-		paragraphStarts = [];
-		cachedText = value == null ? "" : value;
-		reindex();
+	public function new(value:String) {revision = 0;
+	segments = split(value == null ? "" : value);
+	codepointStarts = [];
+	paragraphStarts = [];
+	cachedText = value == null ? "" : value;
+	reindex();
 	}
 
 	/** The whole text, joined from its segments. */

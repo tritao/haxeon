@@ -61,8 +61,15 @@ input, and the output's size, in the commit. Later byte-identity checks use the 
 
 ## Decided while implementing
 
-- **The builder is `IrLocalsBuilder`, not a second `IrBuilder`.** `IrBuilder` already builds SSA helpers with explicit phis
-  for the IR passes (about 460 uses). Merging the two into one builder, with locals as an option, is a follow-up.
+- **One builder, locals an option.** The generator first built with a builder of its own, `IrLocalsBuilder`, beside the
+  passes' `IrBuilder` (explicit phis, about 460 uses). They are now one `IrBuilder`: made with an `IrBuilderScratch` it has
+  locals (`load`, `store`, open blocks, scoped tries, debug bindings, the iterator replacement), and made without one it has
+  none of their state, its terminators record no edges and it allocates nothing more than before. A pass that builds code
+  whose values merge across blocks can hold them in locals and get its phis from the same `IrSsaVariables` the generator
+  uses; explicit phis work in both modes. The instructions are one set: a unit value passes no argument, a cast to `Void`
+  is the unit value, and a structure value's fields are `StructureGet` and `StructureSet` rows, for every builder. Only
+  the generator's builder boxes a `Dyn` as itself (`sourceBoxing`): a pass's boxes are the rows it asks for, which the
+  passes' output depends on.
 - **Which blocks are open was found, not guessed.** The old builder was instrumented to report every block that got an
   edge after it was selected, over the self-compile and the full test driver: loop condition checks, do-while bodies,
   shared case bodies, the generated sort and comprehension loops, the enum-keyed map loop, 18 sites. They are made with
