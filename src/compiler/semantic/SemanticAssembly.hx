@@ -1310,7 +1310,15 @@ class SemanticAssembly {
 		// dropped is typed again when typed code reaches it (`ProgramTyper.typeReachedBodies`).
 		function kept(name:String):Bool {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-			return state != null && state.units.hasTyped(name);
+			if (state == null)
+				return false;
+			if (state.units.hasTyped(name))
+				return true;
+			// On a warm restart, a module skipped by `StoredModules.restore` (e.g. edited before restart,
+			// `lastGoodRevision == 0`) or a unit restored `irPending` from a check-only build has `hasTyped == false`,
+			// yet `DeclarationFacts` still records whether the previous build kept it.
+			return !initialBuild && (state.lastGoodRevision == 0 || (lowers && state.units.irPending(name)))
+				&& hasUnitRecord(facts, name, owner);
 		}
 		function typedBody(name:String):Bool {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
@@ -1330,12 +1338,22 @@ class SemanticAssembly {
 			}
 		var settledWarm = canReuseSnap && prevSnap != null && !initialBuild && !hasPendingIr
 			&& prevSnap.demandRoots == demandRoots;
-		var changedKept = [for (name in invalid.keys()) if (kept(name)) name],
-			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
-				programNames,
-				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
-				invalidModules,
-				false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
+		var changedKept = [for (name in invalid.keys()) if (kept(name)) name];
+		if (lowers && hasPendingIr)
+			for (moduleName in names) {
+				var state = modules.get(moduleName);
+				if (state != null && state.units.anyPending())
+					for (fnName in state.units.pendingNames())
+						if (!invalid.exists(fnName) && owners.get(fnName) == moduleName
+							&& !state.units.hasTyped(fnName)
+							&& hasUnitRecord(facts, fnName, moduleName))
+							changedKept.push(fnName);
+			}
+		var walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
+			programNames,
+			entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
+			invalidModules,
+			false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		if (roots != session.demandRoots) {
 			reachMayDrop = reachMayDrop || session.demandRoots != "";
