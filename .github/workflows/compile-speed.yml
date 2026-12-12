@@ -5,6 +5,10 @@ name: Compile speed
 on:
   workflow_dispatch:
     inputs:
+      self_build_baseline:
+        description: Optional trusted revision for a compiler self-build comparison (leave empty for synthetic projects)
+        type: string
+        default: ""
       sizes:
         description: Comma list of unit counts (about 80 lines each)
         default: '1000'
@@ -27,6 +31,7 @@ defaults:
 
 jobs:
   compile-speed:
+    if: inputs.self_build_baseline == ''
     name: compile speed
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -97,3 +102,31 @@ jobs:
           name: compile-speed
           path: out/compile-speed.json
           if-no-files-found: ignore
+
+  self-build:
+    if: inputs.self_build_baseline != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-host
+      - run: scripts/build-native.sh
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.self_build_baseline }}
+          path: out/self-build-baseline
+          persist-credentials: false
+      - name: Measure and profile compiler self-builds
+        env:
+          RUNS: ${{ inputs.runs || '3' }}
+        run: |
+          python3 -u benchmarks/compile-speed/self-build.py --baseline-root out/self-build-baseline --runs "$RUNS"
+          cat out/self-build-comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: self-build
+          path: out/self-build-comparison/
