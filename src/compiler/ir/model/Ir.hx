@@ -85,15 +85,6 @@ typedef IrPhiInput = {
 	final value:IrValue;
 }
 
-/** Compiler operations whose operands include semantic data rather than encoded linkage names. */
-enum IrIntrinsic {
-	/** Answered by ProviderOperation.BoxDynamic. */
-	EnumDynamicBox(type:IrType);
-
-	/** Answered by ProviderOperation.ViewDynamic. */
-	EnumDynamicView(type:IrType);
-}
-
 /** Runtime-native function required by an IR program. */
 typedef IrNative = {
 	final name:String;

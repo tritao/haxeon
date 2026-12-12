@@ -133,8 +133,6 @@ class IrBodyMain {
 			(rows, at) -> rows.makeEnum(value("none", Enum("Shape")), "Shape", 0, [], at),
 			(rows, at) -> rows.unary(IrOpcode.EnumIndex, value("index", I32), e, at),
 			(rows, at) -> rows.enumField(value("radius", F64), e, 1, 0, at),
-			(rows, at) -> rows.intrinsic(value("box", Dyn), EnumDynamicBox(Enum("Shape")), [e], at),
-			(rows, at) -> rows.intrinsic(value("view", Enum("Shape")), EnumDynamicView(Enum("Shape")), [d], at)
 		];
 		var terminators:Array<RowWriter> = [
 			(rows, at) -> rows.row(IrOpcode.Unreachable, -1, 0, at),

@@ -4,7 +4,6 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
@@ -18,16 +17,6 @@ import compiler.ir.verify.IrVerifier;
 class InlineRequestModelMain {
 	static function main():Void {
 		var logical:IrType = Enum("Payload");
-		var mappings:Array<{op:IrIntrinsic, subject:IrType, expected:ProviderOperation}> = [
-			{op: EnumDynamicBox(logical), subject: logical, expected: ProviderOperation.BoxDynamic},
-			{op: EnumDynamicView(logical), subject: logical, expected: ProviderOperation.ViewDynamic}
-		];
-		for (entry in mappings) {
-			var row = IrProviders.typedOperation(entry.op);
-			if (row == null || !IrTypeIdentity.same(row.subject, entry.subject)
-				|| row.operation != entry.expected)
-				throw 'Incorrect typed provider request: ${entry.op}';
-		}
 		var declaration:IrEnum = {name: "Payload", cases: [{name: "Value", params: [I32]}]},
 			planner = new IrInlineEnumLayout([declaration], [], 64, HashLink),
 			shape = planner.shape("Payload");

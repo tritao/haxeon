@@ -307,8 +307,6 @@ class IrInterpreter {
 				cursor.values.values[cursor.position++];
 			case IrOpcode.Call:
 				executeCall(body, row, body.symbol(row).name, outType, values);
-			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView if (body.operandCount(row) == 1):
-				input(0);
 			case IrOpcode.CNativeCall:
 				throw 'IR interpreter cannot execute ordinary C native "${body.symbol(row).name}" without a host binding';
 			case IrOpcode.StaticClosure:

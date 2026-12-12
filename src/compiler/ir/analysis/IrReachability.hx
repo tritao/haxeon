@@ -8,7 +8,6 @@ import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrIntrinsic;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrObjectTools;
 import compiler.ir.model.Ir.IrProgram;
@@ -170,7 +169,7 @@ class IrReachability {
 
 	/**
 	 * Every type the functions and tables of `program` name, as `visit(owner, type)`: the types of a function's arguments, result and instruction outputs;
-	 * the types an instruction names without producing a value of them (a type value, the type operand of an enum intrinsic, the record a structure access tests); the signatures of the
+	 * the types an instruction names without producing a value of them (a type value, the record a structure access tests); the signatures of the
 	 * natives and C natives; the globals; the payloads of the enums; the interface method signatures. The classes of `program.objects` are not listed
 	 * (`objectTypes`): the trim follows them from the classes named here, the check looks at every one.
 	 */
@@ -193,7 +192,7 @@ class IrReachability {
 				if (output.exists())
 					visit(fn.name, body.valueType(output));
 				switch body.opcode(row) {
-					case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView:
+					case IrOpcode.TypeValue:
 						visit(fn.name, body.typeOperand(row));
 					// A structure access tests its object against the shape's record, which a `Dynamic` alone may have reached.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:

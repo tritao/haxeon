@@ -32,7 +32,8 @@ private typedef EnumDynamicRequest = {
  * says which Dynamic enum operations it has (`BOXES`, `CALLS_EQUAL`, `CALLS_REFLECT`, `CASTS`), and the rewrite of one
  * with an operation to replace reads whether it is reached (`UNREACHED`), whether any enum registers (`REGISTERED`) and whether
  * a helper it calls kept its content name (`RENAMED`), and asks for the unboxes and type tests it calls. The helpers are named
- * by the enum type.
+ * by the enum type. A box or view of an enum is already a call of its helper (`boxName`, `viewName`), which generated IR makes
+ * before the helper exists: the stage reads its requests from those calls and makes the helpers they call.
  */
 @:nullSafety(Strict)
 class IrEnumDynamicDispatch extends IrFunctionPass {
@@ -59,8 +60,12 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	public static inline final EQUAL = "$enum-dynamic-equal";
 	public static inline final REFLECT = "$enum-dynamic-reflect";
 
-	static inline final BOX_PREFIX = "$enum-dynamic-box:";
-	static inline final VIEW_PREFIX = "$enum-dynamic-view:";
+	/** What the box helpers' names start with (`boxName`): reserved for them, as `IrSymbol.FLAG_ENUM_DYNAMIC_BOX` marks. */
+	public static inline final BOX_PREFIX = "$enum-dynamic-box:";
+
+	/** What the view helpers' names start with (`viewName`), as `IrSymbol.FLAG_ENUM_DYNAMIC_VIEW` marks. */
+	public static inline final VIEW_PREFIX = "$enum-dynamic-view:";
+
 	static inline final UNBOX_PREFIX = "$enum-dynamic-unbox:";
 
 	// Summary bits.
@@ -72,13 +77,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	static inline final CASTS = 16;
 
 	/** What the rewrite replaces: a function with none of it is left alone, without reading a fact. */
-	static inline final REWRITES = BOXES | CALLS_EQUAL | CASTS;
+	static inline final REWRITES = CALLS_EQUAL | CASTS;
 
 	// Facts.
 	static inline final UNREACHED = 0;
 	static inline final REGISTERED = 1;
 
-	/** Of a helper's content name: 0 while the helper has it, `IrStageFacts.UNKNOWN` when another function took it. */
+	/** Of an unbox helper's content name: 0 while the helper has it, `IrStageFacts.UNKNOWN` when another function took it. */
 	static inline final RENAMED = 2;
 
 	/** Of a type test or dispatcher, by its name: a print of what it is made of (`testCandidates`, `dispatcherInput`). */
@@ -129,9 +134,24 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The box and view helpers, in the order of `requested`. */
 	var made:Array<IrFunction> = [];
 
-	/** The box helper of `type`: what an `EnumDynamicBox` of it calls, unless a function of the program has the name. */
+	/**
+	 * The helper that boxes a value of the enum `type` as `Dynamic`, which a conversion calls (`TEnumDynamicBox`). Named by the
+	 * type alone, so the call names it before it exists and the stage reads the type back from the name (`helperType`).
+	 */
 	public static function boxName(type:IrType):String
 		return BOX_PREFIX + encoded(type);
+
+	/** The helper that views an array of the enum `type` as `Array<Dynamic>` (`TEnumDynamicView`), as `boxName` is named. */
+	public static function viewName(type:IrType):String
+		return VIEW_PREFIX + encoded(type);
+
+	/** The enum type a box or view helper's name names, or null for any other symbol. */
+	public static function helperType(symbol:IrSymbol):Null<IrType> {
+		if (!symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX | IrSymbol.FLAG_ENUM_DYNAMIC_VIEW))
+			return null;
+		var prefix = symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX) ? BOX_PREFIX : VIEW_PREFIX;
+		return compiler.ir.codec.IrTypeCodec.decode(haxe.crypto.Base64.decode(symbol.name.substr(prefix.length)));
+	}
 
 	static function encoded(type:IrType):String
 		return haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(type));
@@ -176,18 +196,17 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	override public function summarize(fn:IrFunction):Int {
 		var flags = 0, body = fn.encodedBody();
-		if (!body.mayContain(IrOpcode.EnumDynamicBox) && !body.mayContain(IrOpcode.EnumDynamicView)
-			&& !body.mayContain(IrOpcode.Call) && !body.mayContain(IrOpcode.SafeCast))
+		if (!body.mayContain(IrOpcode.Call) && !body.mayContain(IrOpcode.SafeCast))
 			return flags;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.EnumDynamicBox | IrOpcode.EnumDynamicView:
-						flags |= BOXES;
 					case IrOpcode.Call:
-						var callTarget = body.symbol(row).name;
-						if (callTarget == "__dynamic_equal")
+						var symbol = body.symbol(row), callTarget = symbol.name;
+						if (symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX | IrSymbol.FLAG_ENUM_DYNAMIC_VIEW))
+							flags |= BOXES;
+						else if (callTarget == "__dynamic_equal")
 							flags |= CALLS_EQUAL;
 						else if (callTarget == REFLECT)
 							flags |= CALLS_REFLECT;
@@ -214,21 +233,20 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	static final EMPTY_INTS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/**
-	 * What `fn` boxes and views of enums, pairs of 1 for a box or 0 for a view and the enum's type id, each instruction checked
+	 * What `fn` boxes and views of enums, pairs of 1 for a box or 0 for a view and the enum's type id, each call checked
 	 * against the signature it must have.
 	 */
 	static function boxesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<Int> {
 		var body = fn.encodedBody();
-		if (!body.mayContain(IrOpcode.EnumDynamicBox) && !body.mayContain(IrOpcode.EnumDynamicView))
+		if (!body.mayContain(IrOpcode.Call))
 			return EMPTY_INTS;
 		var found:Null<Array<Int>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				var opcode = body.opcode(row);
-				if (opcode == IrOpcode.EnumDynamicBox || opcode == IrOpcode.EnumDynamicView) {
-					var type = body.typeOperand(row),
-						box = opcode == IrOpcode.EnumDynamicBox,
+				var type = body.opcode(row) == IrOpcode.Call ? helperType(body.symbol(row)) : null;
+				if (type != null) {
+					var box = body.symbol(row).hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX),
 						carried = box ? type : Array(Dyn),
 						result = box ? Dyn : Array(Dyn);
 					if (!isEnum(type) || body.operandCount(row) != 1
@@ -456,12 +474,12 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		}];
 		requested.sort((a, b) -> Reflect.compare(a.id, b.id));
 		// Named by the enum type, not by its place among the requests: an enum that starts or stops being requested renames no
-		// other helper, so the callers of the others keep their code.
+		// other helper, so the callers of the others keep their code. The box and view helpers keep the names their callers call.
 		var named = [for (request in requested) {
 			var id = request.id,
 				type = request.type,
-				box = claim(helperName(BOX_PREFIX, type, id)),
-				view = claim(helperName(VIEW_PREFIX, type, id)),
+				box = reserve(helperName(BOX_PREFIX, type, id)),
+				view = reserve(helperName(VIEW_PREFIX, type, id)),
 				unboxName = claim(helperName(UNBOX_PREFIX, type, id));
 			boxNames.set(id, box);
 			viewNames.set(id, view);
@@ -592,11 +610,6 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			while (row >= 0) {
 				var next = body.nextRow(row);
 				switch change(body, row, reader) {
-					case BOX:
-						body.setOperation(row, IrOpcode.Call, helper(boxNames.get(key(body.typeOperand(row))), reader));
-					case VIEW:
-						body.setOperation(row, IrOpcode.Call,
-							helper(viewNames.get(key(body.typeOperand(row))), reader));
 					case EQUAL_CALL:
 						body.setOperation(row, IrOpcode.Call, IrSymbol.of(EQUAL).id);
 					case UNBOX_CAST:
@@ -625,18 +638,14 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	static inline final KEEP = 0;
-	static inline final BOX = 1;
-	static inline final VIEW = 2;
-	static inline final EQUAL_CALL = 3;
-	static inline final UNBOX_CAST = 4;
-	static inline final TEST_ROW = 5;
-	static inline final EXACT_TEST_ROW = 6;
+	static inline final EQUAL_CALL = 1;
+	static inline final UNBOX_CAST = 2;
+	static inline final TEST_ROW = 3;
+	static inline final EXACT_TEST_ROW = 4;
 
 	/** What the rewrite makes of row `row`: one of the row kinds above. */
 	function change(body:IrBody, row:Int, reader:IrFactReader):Int
 		return switch body.opcode(row) {
-			case IrOpcode.EnumDynamicBox: BOX;
-			case IrOpcode.EnumDynamicView: VIEW;
 			case IrOpcode.SafeCast if (castsToEnum(body, row)): UNBOX_CAST;
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;
@@ -657,7 +666,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return defining >= 0 && body.opcode(defining) == IrOpcode.TypeValue ? body.typeOperand(defining) : null;
 	}
 
-	/** The symbol id of helper `name`, which a reached enum Dynamic operation must have. */
+	/** The symbol id of unbox helper `name`, which a reached enum Dynamic cast must have. */
 	function helper(name:Null<String>, reader:IrFactReader):Int {
 		if (name == null)
 			throw new InternalError("An enum Dynamic operation of a reached function has no registered helper");
@@ -833,6 +842,14 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	function occupied(name:String):Bool {
 		var index = functionNames;
 		return taken.exists(name) || index != null && index.exists(name);
+	}
+
+	/** `name`, a helper's name its callers call, taken for it: a function of the program that has it is an internal error. */
+	function reserve(name:String):String {
+		if (occupied(name))
+			throw new InternalError('A function of the program has the name of the enum Dynamic helper "$name"');
+		taken.set(name, true);
+		return name;
 	}
 
 	/** `base`, or the first name after it that nothing has, taken for a helper. */

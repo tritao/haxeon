@@ -1252,10 +1252,6 @@ class IrVerifier {
 						default: false;
 					})))
 						throw new InternalError('IR equality requires matching primitive or reference values');
-			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView:
-				if (body.operandCount(row) != 1)
-					throw new InternalError("IR enum Dynamic intrinsic requires one argument");
-				verifyIntrinsic(opcode, body.typeOperand(row), body.valueType(body.operand(row, 0)), outType);
 			case IrOpcode.Call, IrOpcode.CNativeCall:
 				verifyCall(body, row, opcode == IrOpcode.CNativeCall, outType, signatures, objects, interfaces);
 			case IrOpcode.StaticClosure:
@@ -1503,24 +1499,6 @@ class IrVerifier {
 
 	static inline function isInteger(type:IrType):Bool
 		return sameType(type, I32) || sameType(type, I64);
-
-	static function verifyIntrinsic(opcode:IrOpcode, type:IrType, argument:IrType, out:IrType):Void
-		switch opcode {
-			case IrOpcode.EnumDynamicBox:
-				switch type {
-					case Enum(_):
-					default: throw new InternalError("IR enum Dynamic box requires an enum type");
-				}
-				if (!sameType(argument, type) || !sameType(out, Dyn))
-					throw new InternalError("Invalid IR enum Dynamic box signature");
-			default:
-				switch type {
-					case Enum(_):
-					default: throw new InternalError("IR enum Dynamic view requires an enum type");
-				}
-				if (!sameType(argument, Array(Dyn)) || !sameType(out, Array(Dyn)))
-					throw new InternalError("Invalid IR enum Dynamic view signature");
-		}
 
 	/** A call names its target with a symbol and a C native with its name; both are verified by name. */
 	static function verifyCall(body:IrBody, row:Int, native:Bool, out:IrType, signatures:IrVerifyTable<IrSignature>,

@@ -665,12 +665,6 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function intrinsic(operation:IrIntrinsic, args:Array<IrValue>, result:IrType):IrValue {
-		var out = temporary(result);
-		writable().intrinsic(out, operation, args, here());
-		return out;
-	}
-
 	public function staticClosure(name:String, type:IrType):IrValue {
 		var out = temporary(type);
 		writable().plain(IrOpcode.StaticClosure, out, rows.symbolId(name), here());

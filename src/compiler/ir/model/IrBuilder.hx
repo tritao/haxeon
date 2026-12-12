@@ -180,12 +180,6 @@ class IrBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function intrinsic(operation:IrIntrinsic, args:Array<IrValue>, result:IrType):IrValue {
-		var out = temporary(result);
-		writable().intrinsic(out, operation, args, position());
-		return out;
-	}
-
 	/** A call of method `name` on `receiver`; a `terminal` one dispatches to no override. */
 	public function methodCall(receiver:IrValue, name:String, args:haxe.ds.ReadOnlyArray<IrValue>, result:IrType,
 			terminal = false):IrValue {

@@ -1,7 +1,7 @@
 package compiler.ir.model;
 
 /**
- * The operation of an `IrBody` row: one per operation, one per `IrIntrinsic` operation, and the terminators,
+ * The operation of an `IrBody` row: one per operation, and the terminators,
  * which come last so a row is a terminator when its opcode is at least `Unreachable`. What each row's auxiliary field holds
  * is listed at `IrBody`.
  */
@@ -73,26 +73,24 @@ enum abstract IrOpcode(Int) from Int to Int {
 	var MakeEnum = 59;
 	var EnumIndex = 60;
 	var EnumField = 61;
-	var EnumDynamicBox = 62;
-	var EnumDynamicView = 63;
-	var TypeDescriptor = 64;
-	var UnsignedLess = 65;
-	var UnsignedLessEqual = 66;
-	var UnsignedDiv = 67;
-	var UnsignedMod = 68;
-	var UnsignedToFloat = 69;
+	var TypeDescriptor = 62;
+	var UnsignedLess = 63;
+	var UnsignedLessEqual = 64;
+	var UnsignedDiv = 65;
+	var UnsignedMod = 66;
+	var UnsignedToFloat = 67;
 
 	/**
 	 * Element `index` of a `runtime.memory.Span`: its base read at `index` times the size, after an unsigned check of `index`
 	 * against its length that raises as an array read does. Operands span, index; aux as `MemoryLoad`'s.
 	 */
-	var SpanGet = 70;
+	var SpanGet = 68;
 
 	/**
 	 * A 64-bit integer constant beyond Int's range (`TInt64Literal`): its high and low 32 bits, a run of two in the int pool.
 	 * A constant within the range is a `ConstInt` of type I64.
 	 */
-	var ConstInt64 = 71;
+	var ConstInt64 = 69;
 
 	/**
 	 * Field aux (a symbol, as `FieldGet`'s) of a structure value (`Structure(S)`, docs/design/STRUCTURE_VALUES.md): the field as
@@ -100,24 +98,24 @@ enum abstract IrOpcode(Int) from Int to Int {
 	 * that is not of the field's type. It stays one row until `IrStructureAccess` expands it while types are still logical:
 	 * the exact record of `S` reads its field in place, any other object by name.
 	 */
-	var StructureGet = 72;
+	var StructureGet = 70;
 
 	/** Field aux of a structure value set to operand 1, as `StructureGet` reads it. */
-	var StructureSet = 73;
+	var StructureSet = 71;
 
 	/** Whether operand 0 is a plain object whose class is exactly the `TypeRef` in operand 1 (`Bool`). */
-	var ExactTypeTest = 74;
+	var ExactTypeTest = 72;
 
-	var Unreachable = 75;
-	var Return = 76;
-	var Throw = 77;
-	var Rethrow = 78;
-	var Jump = 79;
-	var Branch = 80;
-	var Switch = 81;
+	var Unreachable = 73;
+	var Return = 74;
+	var Throw = 75;
+	var Rethrow = 76;
+	var Jump = 77;
+	var Branch = 78;
+	var Switch = 79;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 82;
+	public static inline final COUNT = 80;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -197,8 +195,6 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"MakeEnum",
 		"EnumIndex",
 		"EnumField",
-		"EnumDynamicBox",
-		"EnumDynamicView",
 		"TypeDescriptor",
 		"UnsignedLess",
 		"UnsignedLessEqual",
@@ -228,7 +224,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		return switch opcode {
 			case IrOpcode.ConstFloat: FloatIndex;
 			case IrOpcode.ConstString: StringIndex;
-			case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView: TypeId;
+			case IrOpcode.TypeValue: TypeId;
 			case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 				IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet, IrOpcode.TypeDescriptor, IrOpcode.NewObject, IrOpcode.FieldGet,

@@ -7,6 +7,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.verify.IrVerifier;
 
@@ -200,16 +201,13 @@ class AuditVerifierMain {
 		verifyStaleDebugBindings();
 		verifyValueConstructionShape();
 		verifyLaneArrayInvariant();
-		var intrinsicBuilder = new IrBuilder(),
-			invalidInput = intrinsicBuilder.argument("value", I32);
-		intrinsicBuilder.returnValue(intrinsicBuilder.intrinsic(EnumDynamicBox(Enum("Example")), [invalidInput], Dyn));
-		var intrinsicProgram = new IrProgram("main");
-		var intrinsicMain = intrinsicBuilder.finish("main", Dyn, Ordinary);
-		intrinsicProgram.functions.push(intrinsicMain);
-		rejected(intrinsicProgram, "Invalid IR enum Dynamic box signature");
+		var boxBuilder = new IrBuilder(),
+			invalidInput = boxBuilder.argument("value", I32);
+		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));
+		var boxMain = boxBuilder.finish("main", Dyn, Ordinary);
 		var dispatchRejected = false;
 		try
-			compiler.ir.passes.enums.IrEnumDynamicDispatch.rewrite(intrinsicProgram.functions)
+			IrEnumDynamicDispatch.rewrite([boxMain])
 		catch (error:InternalError) {
 			if (error.message.indexOf("Invalid enum Dynamic box signature") < 0)
 				throw error;
@@ -219,18 +217,24 @@ class AuditVerifierMain {
 			throw "Enum Dynamic dispatch accepted an invalid typed box";
 		var validBox = new IrBuilder(),
 			enumInput = validBox.argument("value", Enum("Example"));
-		validBox.returnValue(validBox.intrinsic(EnumDynamicBox(Enum("Example")), [enumInput], Dyn));
+		validBox.returnValue(validBox.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [enumInput], Dyn));
 		var reserved = new IrBuilder();
 		reserved.returnValue(reserved.constVoid());
-		var collision = new IrProgram("main");
-		collision.enums = [{name: "Example", cases: [{name: "Only", params: []}]}];
-		collision.functions = compiler.ir.passes.enums.IrEnumDynamicDispatch.rewrite([
-			validBox.finish("main", Dyn, Ordinary),
-			reserved.finish(compiler.ir.passes.enums.IrEnumDynamicDispatch.boxName(Enum("Example")), Void, Ordinary)
-		]);
-		IrVerifier.verify(collision);
+		var collisionRejected = false;
+		try
+			IrEnumDynamicDispatch.rewrite([
+				validBox.finish("main", Dyn, Ordinary),
+				reserved.finish(IrEnumDynamicDispatch.boxName(Enum("Example")), Void, Ordinary)
+			])
+		catch (error:InternalError) {
+			if (error.message.indexOf("has the name of the enum Dynamic helper") < 0)
+				throw error;
+			collisionRejected = true;
+		}
+		if (!collisionRejected)
+			throw "Enum Dynamic dispatch renamed around a function with its helper's name";
 		var invalidAdapter = new IrProgram("main");
-		invalidAdapter.functions.push(intrinsicMain.copyAs("main", EnumTagAdapter(EnumTag("Example"), true), Dyn));
+		invalidAdapter.functions.push(boxMain.copyAs("main", EnumTagAdapter(EnumTag("Example"), true), Dyn));
 		rejected(invalidAdapter, "Invalid enum tag adapter signature");
 		var areaBuilder = new IrBuilder(),
 			area = areaBuilder.call(IrHlFrameStorage.RESULT_AREA, [areaBuilder.constInt(IrHlFrameStorage.SLOT_BYTES)],

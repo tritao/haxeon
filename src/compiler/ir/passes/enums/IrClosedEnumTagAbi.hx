@@ -902,7 +902,7 @@ class IrTagEscapeRecord {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.EnumDynamicBox | IrOpcode.EnumDynamicView | IrOpcode.TypeValue:
+					case IrOpcode.TypeValue:
 						escapeType(body.aux(row));
 					case IrOpcode.ToDyn | IrOpcode.ToVirtual | IrOpcode.EnumIndex | IrOpcode.Throw | IrOpcode.Rethrow:
 						escapeType(body.valueTypeId(body.operand(row, 0)));
@@ -953,7 +953,7 @@ class IrTagEscapeRecord {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.EnumDynamicBox | IrOpcode.EnumDynamicView | IrOpcode.TypeValue:
+					case IrOpcode.TypeValue:
 						record.escapeType(body.aux(row));
 					case IrOpcode.ToDyn | IrOpcode.ToVirtual | IrOpcode.EnumIndex | IrOpcode.Throw | IrOpcode.Rethrow:
 						record.escape(body, body.operand(row, 0));
