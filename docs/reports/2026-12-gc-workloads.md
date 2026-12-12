@@ -153,3 +153,40 @@ generated application returned 595104.
 Mixed lifetimes and binarytrees showed the clearest cycle reductions. Transient
 allocation and compilation each used 0.6% more cycles. The results support keeping
 the tracing changes and leaving the collector policy unchanged.
+
+## Inline allocation in generated C
+
+The binarytrees node fits its 24-byte class exactly on Linux x86-64. Its type
+pointer and two child pointers leave no padding to remove. The generated allocation
+code did load a mask from the runtime descriptor for every guard on every object.
+HashLink ea31cafc validates each mask against the shared policy at startup and
+uses constants for those masks in generated C. Each allocation still reads the
+current flags, callback and safepoint state. A descriptor mismatch disables
+inline allocation for that type.
+
+The comparison used release AOT with inline allocation enabled, the default
+collector and identical generated C for each pair. The baseline used the
+2537230a header. Linux perf counted user-space cycles and instructions on CPU 4.
+Each build ran once to warm up and six more times in alternating order. The
+first three rows use size index 0 from the cross-language runner. The remaining
+rows use Workloads.hx. Each percentage compares the two medians. Negative
+values indicate a reduction. The host was shared and small differences are
+inconclusive.
+
+| Workload | Previous M cycles | Updated M cycles | Cycles | Instructions |
+|---|---:|---:|---:|---:|
+| binarytrees | 2034.2 | 1929.7 | -5.1% | -5.3% |
+| merkletrees | 586.0 | 582.6 | -0.6% | -1.5% |
+| lru | 246.2 | 248.0 | +0.7% | 0.0% |
+| transient | 372.4 | 352.9 | -5.3% | -2.6% |
+| persistent | 455.5 | 437.2 | -4.0% | -1.9% |
+| mixed | 500.9 | 482.7 | -3.6% | -1.5% |
+| requests | 385.8 | 361.8 | -6.2% | -2.5% |
+| frames | 401.9 | 366.0 | -8.9% | -1.8% |
+
+The five cell workloads exercise variations of the same allocation pattern.
+Results for other object layouts may differ. The two x86-64 JIT experiments
+tested flags directly in memory, with separate or shared base addresses.
+Both reduced instruction counts but increased cycles for binarytrees,
+merkletrees and mixed lifetimes. We dropped both. The final VM executable
+matched the baseline byte for byte, including the JIT used to run the compiler.

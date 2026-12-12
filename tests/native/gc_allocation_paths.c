@@ -46,6 +46,11 @@ int main(int argc, char **argv) {
 		descriptor.nguards--;
 		if(!check(!hl_inline_alloc_layout(&descriptor),"reject missing guard")) goto done;
 		descriptor.nguards++;
+		for(int i=0;i<descriptor.nguards;i++) {
+			descriptor.guards[i].mask ^= 1;
+			if(!check(!hl_inline_alloc_layout(&descriptor),"reject incompatible guard mask")) goto done;
+			descriptor.guards[i].mask ^= 1;
+		}
 		descriptor.guards[0].bytes = 0;
 		if(!check(!hl_inline_alloc_layout(&descriptor),"reject incompatible guard width")) goto done;
 	}
