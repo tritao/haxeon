@@ -368,7 +368,7 @@ class BreakAnalyzer {
 			|| leftKind == TokenKind.PercentAssign
 			|| leftKind == TokenKind.AndAssign || leftKind == TokenKind.OrAssign || leftKind == TokenKind.XorAssign) {
 			return 40;
-		} else if (rightKind == TokenKind.Dot && !loneReceiver(tokens, index)) {
+		} else if ((rightKind == TokenKind.Dot || rightKind == TokenKind.QuestionDot) && !loneReceiver(tokens, index)) {
 			return 50;
 		}
 		// `try x catch (e) y` and `if (c) x else y` may break before `catch` and `else`, after `try`, after a `catch (...)`,
@@ -539,10 +539,12 @@ class BreakAnalyzer {
 		if (left == null || right == null)
 			return 0;
 		if (right == TokenKind.Comma || right == TokenKind.Semicolon || right == TokenKind.Dot
+			|| right == TokenKind.QuestionDot
 			|| right == TokenKind.RightParen
 			|| right == TokenKind.RightBracket || right == TokenKind.RightBrace)
 			return 0;
-		if (left == TokenKind.LeftParen || left == TokenKind.LeftBracket || left == TokenKind.Dot)
+		if (left == TokenKind.LeftParen || left == TokenKind.LeftBracket || left == TokenKind.Dot
+			|| left == TokenKind.QuestionDot)
 			return 0;
 		if (right == TokenKind.Less && opensTypeArguments(tokens, index + 1, syntax))
 			return 0;
@@ -563,6 +565,7 @@ class BreakAnalyzer {
 		if (left == TokenKind.Greater
 			&& closesTypeArguments(tokens, index, syntax)
 			&& (right == TokenKind.LeftParen || right == TokenKind.LeftBracket || right == TokenKind.Dot
+			|| right == TokenKind.QuestionDot
 			|| right == TokenKind.Comma
 			|| right == TokenKind.Semicolon || right == TokenKind.RightParen || right == TokenKind.RightBracket
 			|| right == TokenKind.RightBrace

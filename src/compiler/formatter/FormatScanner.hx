@@ -194,7 +194,15 @@ class FormatScanner {
 			case ".": TokenKind.Dot;
 			case "[": TokenKind.LeftBracket;
 			case "]": TokenKind.RightBracket;
-			case "?": consume("?") ? TokenKind.NullCoalesce : TokenKind.Question;
+			case "?":
+				if (consume("?"))
+					TokenKind.NullCoalesce;
+				else if (position < source.length && source.get(position) == ".".code
+					&& !(position + 1 < source.length && isDigit(source.get(position + 1)))) {
+					position++;
+					TokenKind.QuestionDot;
+				} else
+					TokenKind.Question;
 			case "@": TokenKind.At;
 			case "\\": TokenKind.Backslash;
 			case "$": TokenKind.Dollar;

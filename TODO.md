@@ -351,10 +351,25 @@ Design debt and levers left once the peak work lands:
   a per-stage recording view (one code path for one-shot and session builds,
   as `HlLoweringView` does) and one fact-print table in place of `IrFacts`,
   `HlFactPrints`, the inliner's prints and `IrVerifyMemo`'s string compare.
-- **Null safety on the rest of `compiler.ir`.** `compiler.ir.pipeline` needs
-  `IrAssembly`'s per-stage tables made non-null per phase, `compiler.ir.gen`
-  needs the SSA builder's null sentinels and the frontend calls that return
-  `Null` reworked, and `IrLoopBounds` keeps state set by `reset()`.
+- **Null safety: maximum by default across Haxeon.**
+  1. `"strict-threaded"` is accepted in `haxeon.toml` (`PackageManifest`) and
+     `?.` safe navigation is implemented; next, close the remaining checker
+     holes (use `closureParameters`/`@:escaping` instead of assuming all lambda
+     arguments run synchronously, and report constructorless class field-init
+     findings in `warn` mode).
+  2. Roll out `nullSafety = "strict"` (or `"strict-threaded"`) across
+     `packages/*` (`ui`, `gpu`, `platform`, `audio`, `animation`, `editor`,
+     `agentkit`, `credentials`, `nativekit`), check `stdlib/std/*`, and finish
+     `@:nullSafety(Strict)` on the rest of `compiler.ir` (`compiler.ir.pipeline`
+     needs `IrAssembly`'s per-stage tables made non-null per phase,
+     `compiler.ir.gen` needs the SSA builder's null sentinels and the frontend
+     calls that return `Null` reworked, and `IrLoopBounds` keeps state set by
+     `reset()`).
+  3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
+     default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
+     explicit opt-outs for legacy Haxe/Haxelib ports).
+  4. Let IR / HL (`IrNonNullFacts`, `HlLower`) trust proven non-null parameters
+     and `final` fields from checked code to elide `NullCheck`s.
 - **One scripted reorganization commit** at a quiet point: `ir/model` into the
   `ir` root, `compiler.tools` to `compiler.driver`, `src/tools` to `src/cli`
   (`scripts/apply-ir-layout.py`, removed after

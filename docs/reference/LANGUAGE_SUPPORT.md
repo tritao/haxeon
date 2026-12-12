@@ -527,7 +527,8 @@ Where Haxeon differs from Haxe's checker:
   the declaration that takes them.
 - `@:nullSafety(Off)` on a local's declaration leaves that declaration unchecked, but not the local's later assignments.
 - With `warn`, the field-initialization findings of a class that has no constructor are not reported.
-- Haxe's `?.` is not parsed yet.
+- Safe navigation (`a?.b`, `a?.f(args)`, chained `a?.b?.c`, and `a?.b ?? fallback`) evaluates the receiver once and yields
+  `null` when it is null, narrowing under `@:nullSafety(Strict)`.
 
 ## Not yet supported
 
