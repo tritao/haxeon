@@ -3482,15 +3482,31 @@ class HlLower {
 					instructions.emit(HlOp.NullCheck, header);
 				instructions.emit(HlOp.FieldGet, defineRegister(output, registers, registerTypes), header, 1);
 			case StringEqual:
-				// Equal Strings are often one object (a map key looked up with the String it was stored with): compare the
-				// pointers before the call.
+				// What `__string_equal` decides without reading the text, inline: one object (a map key looked up with the String
+				// it was stored with) is equal; null against another String, or two lengths that differ, is not. Only Strings
+				// of one length call the runtime.
 				var pointers = identityPointers(row, instructions, registers, registerTypes),
+					left = requireRegister(body.operand(row, 0), registers),
+					right = requireRegister(body.operand(row, 1), registers),
 					result = defineRegister(output, registers, registerTypes),
+					leftHeader = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					rightHeader = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					leftLength = temporaryRegister(IrType.I32, registerTypes),
+					rightLength = temporaryRegister(IrType.I32, registerTypes),
 					done = freshLabel();
 				instructions.emit(HlOp.LoadBool, result, 1);
 				instructions.emit(HlOp.JumpEqual, pointers[0], pointers[1], done);
-				instructions.emit(HlOp.Call2, result, requireFunction(functionName),
-					requireRegister(body.operand(row, 0), registers), requireRegister(body.operand(row, 1), registers));
+				instructions.emit(HlOp.LoadBool, result, 0);
+				instructions.emit(HlOp.JumpNull, left, done);
+				instructions.emit(HlOp.JumpNull, right, done);
+				instructions.emit(HlOp.UnsafeCast, leftHeader, left);
+				instructions.emit(HlOp.UnsafeCast, rightHeader, right);
+				instructions.emit(HlOp.FieldGet, leftLength, leftHeader,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
+				instructions.emit(HlOp.FieldGet, rightLength, rightHeader,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
+				instructions.emit(HlOp.JumpNotEqual, leftLength, rightLength, done);
+				instructions.emit(HlOp.Call2, result, requireFunction(functionName), left, right);
 				instructions.emit(HlOp.Label, done);
 			case StringHash:
 				// The hash the string keeps (`HlSymbolTable.internStringObject`), read in place; when it has none yet, or for null,
