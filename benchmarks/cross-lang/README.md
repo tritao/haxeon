@@ -8,6 +8,28 @@ Compare Haxeon JIT and AOT with stock Haxe/HashLink, .NET and Dart on the same a
 ./benchmarks/cross-lang/run.py --langs haxeon,haxeon-aot --problems nbody
 ```
 
+## GitHub Actions
+
+[Runtime speed](../../.github/workflows/runtime-speed.yml) runs weekly on Tuesday and on demand.
+Choose the candidate branch in **Run workflow**. Leave the baseline blank for the five-way table,
+or enter a commit SHA to compare Haxeon JIT and AOT against an earlier revision. For example,
+
+```sh
+gh workflow run runtime-speed.yml --ref main -f baseline=41c68debd236d9f75a2e9bc0dae5e50d25eeac06 -f runs=15 -f size=0
+```
+
+Each checkout builds its own compiler, SDK and pinned VM. All targets use the candidate's programs
+and expected outputs. The two extra baseline targets join the same rotation on the same CPU.
+To reproduce locally, build both checkouts first and pass `--baseline-root ../other-checkout`.
+
+The job summary shows median times, ratios, variability and memory. Download the `runtime-speed`
+artifact for individual samples and host information. The default is 15 samples at size 0.
+A change of 5% or more is highlighted for review. Shared runner timings can vary, so timing
+changes never fail the job. CI requires every requested target to build, agree on output and
+complete all samples on a pinned CPU.
+
+## Local results
+
 Results go to `out/cross-lang.json`. The default run includes all five configurations.
 
 | Option for `--langs` | Build and execution |

@@ -23,10 +23,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 TOOLS = ROOT / ".tools"
-# The checkout's own VM (scripts/hashlink-path.sh), where scripts/build-native.sh puts it.
-HASHLINK_DIR = Path(subprocess.run([str(ROOT / "scripts" / "hashlink-path.sh")], capture_output=True, text=True).stdout.strip()
-                    or TOOLS / "hashlink")
-HL = HASHLINK_DIR / "hl"
+
+
+def vm(root):
+    directory = subprocess.check_output([root / "scripts/hashlink-path.sh"], text=True).strip()
+    return Path(directory) / "hl"
+
+
 HAXE = TOOLS / "haxe" / "haxe"
 DOTNET = TOOLS / "dotnet" / "dotnet"
 DART = TOOLS / "dart-sdk" / "bin" / "dart"
@@ -96,25 +99,26 @@ def sh(cmd, cwd, env=None):
         raise RuntimeError((r.stdout + r.stderr).strip()[-600:])
 
 
-def build(lang, problem, spec, work):
+def build(lang, problem, spec, work, root=ROOT):
+    hl = vm(root)
     src = HERE / problem / source_name(lang, spec)
     work.mkdir(parents=True, exist_ok=True)
     if lang == "haxe-hl":
-        if not HAXE.exists() or not HL.exists():
+        if not HAXE.exists() or not hl.exists():
             raise Skip("run scripts/bootstrap-tools.sh and scripts/build-native.sh")
         shutil.copy(src, work / "App.hx")
         env = dict(os.environ, HAXE_STD_PATH=str(TOOLS / "haxe" / "std"))
         sh([str(HAXE), "-m", "App", "--hl", "app.hl"], work, env)
-        return [str(HL), str(work / "app.hl")], hl_env()
+        return [str(hl), str(work / "app.hl")], hl_env(root, hl)
     if lang in ("haxeon", "haxeon-aot"):
-        if not HL.exists():
+        if not hl.exists():
             raise Skip("run scripts/bootstrap-tools.sh and scripts/build-native.sh")
         (work / "src").mkdir(exist_ok=True)
         shutil.copy(src, work / "src" / "App.hx")
         (work / "haxeon.json").write_text(json.dumps(dict(
             version=1, package=dict(name="bench"), entry="App", sources=["src/App.hx"],
             sourceRoots=["src"], target="host", defines=[], outputDir="build")))
-        build_cmd = [str(ROOT / "scripts" / "haxeon"), "build"]
+        build_cmd = [str(root / "scripts" / "haxeon"), "build"]
         if lang == "haxeon-aot":
             if not shutil.which("cmake"):
                 raise Skip("CMake is required for Haxeon AOT")
@@ -125,7 +129,7 @@ def build(lang, problem, spec, work):
                 raise RuntimeError(f"release build did not produce {exe}")
             return [str(exe)], None
         sh(build_cmd, work)
-        return [str(HL), str(work / "build" / "host" / "main.hl")], hl_env(ROOT / "out")
+        return [str(hl), str(work / "build" / "host" / "main.hl")], hl_env(root, hl)
     if lang == "csharp":
         dotnet = find(DOTNET, "dotnet")
         if not dotnet:
@@ -149,8 +153,8 @@ def build(lang, problem, spec, work):
     raise ValueError(lang)
 
 
-def hl_env(*extra):
-    paths = [str(HASHLINK_DIR), str(ROOT / "out"), *map(str, extra), os.environ.get("LD_LIBRARY_PATH", "")]
+def hl_env(root, hl):
+    paths = [str(hl.parent), str(root / "out"), os.environ.get("LD_LIBRARY_PATH", "")]
     return dict(os.environ, LD_LIBRARY_PATH=":".join(paths))
 
 
@@ -192,14 +196,30 @@ def summarize(samples):
                 p95=sorted(times)[math.ceil(.95 * len(times)) - 1], rss_mib=max(m for _, m in samples))
 
 
-def measure(problem, langs, tmp, size, runs, test_only):
+def check_sdk(root):
+    # The CLI resolves compiler sources through the manifest, even in a copied SDK.
+    manifest = root / "out/sdk/haxeon-sdk.toml"
+    if not manifest.is_file() or f'source = "{root.as_posix()}"' not in manifest.read_text().splitlines():
+        raise ValueError(f"build the SDK in {root} before comparing revisions (check {manifest})")
+
+
+def metadata(root):
+    hl = vm(root)
+    return dict(revision=revision(root), vm_revision=revision(root / "vendor/hashlink"),
+                vm_sha256=hashlib.sha256(hl.read_bytes()).hexdigest() if hl.is_file() else None)
+
+
+def measure(problem, langs, tmp, size, runs, test_only, baseline=None):
     spec = PROBLEMS[problem]
     rows, ready = [], []
-    for lang in langs:
-        row = dict(problem=problem, lang=lang, source=source_name(lang, spec))
+    targets = [(lang, ROOT, lang) for lang in langs]
+    if baseline:
+        targets.extend((lang, baseline, "base-" + lang) for lang in langs if lang in ("haxeon", "haxeon-aot"))
+    for lang, root, label in targets:
+        row = dict(problem=problem, lang=label, source=source_name(lang, spec))
         rows.append(row)
         try:
-            cmd, env = build(lang, problem, spec, tmp / f"{problem}-{lang}")
+            cmd, env = build(lang, problem, spec, tmp / f"{problem}-{label}", root)
         except Skip as e:
             row.update(status="skip", detail=str(e))
             continue
@@ -255,6 +275,7 @@ def main():
     ap.add_argument("--test-only", action="store_true")
     ap.add_argument("--cpu", type=int, default=None, help="core to pin timed runs to (default: first performance core)")
     ap.add_argument("--no-pin", action="store_true", help="do not pin timed runs to a core")
+    ap.add_argument("--baseline-root", type=Path, help="also measure JIT and AOT from another built checkout")
     ap.add_argument("--json", default=str(ROOT / "out" / "cross-lang.json"))
     a = ap.parse_args()
 
@@ -265,6 +286,15 @@ def main():
         ap.error("unknown language or problem")
     if any(not 0 <= a.size < len(PROBLEMS[p]["bench"]) for p in problems):
         ap.error("invalid --size")
+    baseline = a.baseline_root.resolve() if a.baseline_root else None
+    if baseline and not (baseline / "scripts/hashlink-path.sh").is_file():
+        ap.error("invalid --baseline-root")
+    if baseline:
+        try:
+            check_sdk(ROOT)
+            check_sdk(baseline)
+        except ValueError as e:
+            ap.error(str(e))
     PIN.clear()
     if not a.no_pin and shutil.which("taskset"):
         cpu = a.cpu if a.cpu is not None else default_cpu()
@@ -275,24 +305,22 @@ def main():
         print(f"warning: load average {load_before:.1f} on {cores} cpus; other work may skew timings", file=sys.stderr)
     print(f"pinned to: {PIN[-1] if PIN else 'none'}   load: {load_before:.2f}")
     results = []
-    print(f"{'problem':14}{'lang':12}{'status':12}{'median s':>10}{'MAD s':>9}{'p95 s':>9}{'rss MiB':>9}")
+    print(f"{'problem':14}{'lang':18}{'status':12}{'median s':>10}{'MAD s':>9}{'p95 s':>9}{'rss MiB':>9}")
     with tempfile.TemporaryDirectory(prefix="xlang-") as tmp:
         for problem in problems:
-            for row in measure(problem, langs, Path(tmp), a.size, a.runs, a.test_only):
+            for row in measure(problem, langs, Path(tmp), a.size, a.runs, a.test_only, baseline):
                 results.append(row)
                 values = (f"{row['median']:10.3f}{row['mad']:9.3f}{row['p95']:9.3f}{row['rss_mib']:9.0f}"
                           if "median" in row else row.get("detail", "")[:80].partition("\n")[0])
-                print(f"{problem:14}{row['lang']:12}{row['status']:12}{values}")
+                print(f"{problem:14}{row['lang']:18}{row['status']:12}{values}")
     load_after = os.getloadavg()[0]
     print(f"load: {load_after:.2f} (before {load_before:.2f})")
     Path(a.json).parent.mkdir(parents=True, exist_ok=True)
     Path(a.json).write_text(json.dumps(dict(runs=a.runs, size=a.size, test_only=a.test_only,
                                             order="rotating", langs=langs, system=platform.platform(), cpus=cores,
-                                            revision=revision(ROOT), vm_revision=revision(ROOT / "vendor/hashlink"),
-                                            vm_sha256=hashlib.sha256(HL.read_bytes()).hexdigest() if HL.is_file() else None,
+                                            **metadata(ROOT), baseline=metadata(baseline) if baseline else None,
                                             pinned_cpu=int(PIN[-1]) if PIN else None, load_before=load_before,
                                             load_after=load_after, results=results), indent=2))
-    shutil.rmtree(tmp, ignore_errors=True)
     # A missing toolchain is a skip; a program that does not build or gives the wrong output fails the run.
     failed = [f"{row['problem']}/{row['lang']}" for row in results if row["status"] in ("build-fail", "fail")]
     if failed:
