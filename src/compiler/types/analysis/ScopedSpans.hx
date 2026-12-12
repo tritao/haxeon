@@ -189,7 +189,8 @@ class ScopedSpans {
 	/** `value` where a scoped span may be: bound to a local, dropped, compared, read from, or passed to a borrowing parameter. */
 	function flow(value:TypedExpression):Void
 		switch value.expression {
-			case TCast(inner), TAbiCast(inner), TNullableWrap(inner), TParameterConversion(inner, _):
+			case TCast(inner), TAbiCast(inner), TNullableWrap(inner), TParameterConversion(inner, _),
+				TParameterOperation(Represented(_), [inner]):
 				flow(inner);
 			case TConditional(condition, whenTrue, whenFalse):
 				expression(condition);

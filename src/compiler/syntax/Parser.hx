@@ -2480,6 +2480,10 @@ class Parser {
 		return (peekKind(1) == TokenKind.Identifier || peekKind(1) == TokenKind.StringLiteral)
 			&& peekKind(2) == TokenKind.Colon;
 
+	function startsObjectInitializerFields():Bool
+		return peekKind(1) == TokenKind.RightBrace
+			|| (peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Assign);
+
 	function parseVoidIf():AstStmtId {
 		var b = activeBuilder;
 		var start = spanOf(advance());
@@ -3262,11 +3266,51 @@ class Parser {
 			}
 			var typeName = parseQualifiedName();
 			var typeArguments = parseTypeArguments();
-			consume(TokenKind.LeftParen);
-			var argCount = parseCallArguments(typeName), argStart = lastSliceStart;
-			var end = spanOf(consume(TokenKind.RightParen));
-			return parsePostfix(typeArguments.length == 0 ? b.emitNew(typeName, argStart, argCount,
-				start.merge(end)) : b.emitNewGeneric(typeName, typeArguments, argStart, argCount, start.merge(end)));
+			var argCount = 0, argStart = 0, newEnd:SourceSpan;
+			var hasInitializer = false;
+			if (match(TokenKind.LeftParen)) {
+				argCount = parseCallArguments(typeName);
+				argStart = lastSliceStart;
+				newEnd = spanOf(consume(TokenKind.RightParen));
+				hasInitializer = check(TokenKind.LeftBrace) && startsObjectInitializerFields();
+			} else if (check(TokenKind.LeftBrace)) {
+				newEnd = spanOf(previous());
+				hasInitializer = true;
+			} else {
+				consume(TokenKind.LeftParen);
+				argCount = parseCallArguments(typeName);
+				argStart = lastSliceStart;
+				newEnd = spanOf(consume(TokenKind.RightParen));
+			}
+			var constructed = typeArguments.length == 0 ? b.emitNew(typeName, argStart, argCount,
+				start.merge(newEnd)) : b.emitNewGeneric(typeName, typeArguments, argStart, argCount,
+				start.merge(newEnd));
+			if (hasInitializer) {
+				consume(TokenKind.LeftBrace);
+				var fieldNames:Array<Int> = [], fieldVals:Array<AstExprId> = [], fieldSpans:Array<Int> = [];
+				if (!check(TokenKind.RightBrace)) {
+					while (true) {
+						var name = consume(TokenKind.Identifier), fieldName = textOf(name);
+						consume(TokenKind.Assign);
+						var value = parseAnchoredExpr("{" + fieldName + "}");
+						fieldNames.push(b.internString(fieldName));
+						fieldVals.push(value);
+						fieldSpans.push(b.pushExtraSpan(spanOf(name).merge(b.exprSpanAt(value))));
+						if (!match(TokenKind.Comma) || check(TokenKind.RightBrace))
+							break;
+					}
+				}
+				var braceEnd = spanOf(consume(TokenKind.RightBrace));
+				var fCount = fieldNames.length;
+				var fStart = b.reservePool(fCount * 3);
+				for (i in 0...fCount) {
+					b.setPool(fStart + i * 3, fieldNames[i]);
+					b.setPool(fStart + i * 3 + 1, fieldVals[i]);
+					b.setPool(fStart + i * 3 + 2, fieldSpans[i]);
+				}
+				constructed = b.emitObjectInitializer(constructed, fStart, fCount, start.merge(braceEnd));
+			}
+			return parsePostfix(constructed);
 		}
 		if (check(TokenKind.LeftParen)) {
 			var saved = position,
@@ -4880,7 +4924,7 @@ class Parser {
 				TextOf(_, span),
 				Capture(_, _, span), Extractor(_, _, span), Spread(_, span), NamedArgument(_, _, span),
 				DefaultArgument(span): span;
-			case ObjectLiteral(_, span), ArrayLiteral(_, span), MapLiteral(_, span),
+			case ObjectLiteral(_, span), ObjectInitializer(_, _, span), ArrayLiteral(_, span), MapLiteral(_, span),
 				ArrayComprehension(_, _, _, _, _, _, span, _, _),
 				MapComprehension(_, _, _, _, _, _, span, _, _), Range(_, _, span): span;
 		}

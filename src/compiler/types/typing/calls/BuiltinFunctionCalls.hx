@@ -192,9 +192,7 @@ class BuiltinFunctionCalls {
 			var value = calls.callArguments.typeCallArgument(arguments, 0, scope, named == null ? null : named[0]);
 			if (named != null)
 				value = bodyTyper.coerceArgument(value, named[0], name, 1);
-			var keyed = json ? WireCodecGenerator.requestJson(session, value.type, session.currentContext.name, span)
-				: WireCodecGenerator.request(session, value.type, session.currentContext.name, span),
-				encoder = json ? WireCodecGenerator.jsonEncodeName(keyed) : WireCodecGenerator.encodeName(keyed);
+			var encoder = codecName(value.type, span, json, true);
 			return new TypedExpression(TCall(encoder, [value]), json ? TString : TBytes, span, false, null, null, name);
 		}
 		// The decoded type is the written one, or the expected `Result`'s value type: `var user:Result<User, WireError> =
@@ -208,9 +206,7 @@ class BuiltinFunctionCalls {
 			source = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), inputType,
 				'$format.decode input',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING),
-			keyed = json ? WireCodecGenerator.requestJson(session, valueType, session.currentContext.name, span)
-				: WireCodecGenerator.request(session, valueType, session.currentContext.name, span),
-			decoder = json ? WireCodecGenerator.jsonDecodeName(keyed) : WireCodecGenerator.decodeName(keyed);
+			decoder = codecName(valueType, span, json, false);
 		// The generated decoder throws a `WireFailure`, which `WireFailure.settle` returns as the `Err`.
 		var inner = new Scope(scope), statements:Array<TypedStatement> = [];
 		function hold(name:String, value:TypedExpression):AstExpression {
@@ -226,6 +222,20 @@ class BuiltinFunctionCalls {
 			settled = bodyTyper.typeExpression(AnnotatedExpression(PrivateAccess,
 				Call(StdlibNames.WIRE_FAILURE_SETTLE, [decode, input], span), span), inner, expectedType);
 		return new TypedExpression(TBlockExpression(statements, settled), settled.type, span, false, null, null, name);
+	}
+
+	/**
+	 * The name of the MessagePack, or with `json` the JSON, encoder (`encode`) or decoder of `type`, whose codec is requested for
+	 * the type the code being typed stands for (`TypingSession.representedName`).
+	 */
+	function codecName(type:CompilerType, span:SourceSpan, json:Bool, encode:Bool):String {
+		var origin = session.currentContext.name;
+		return session.representedName(type, known -> {
+			var keyed = json ? WireCodecGenerator.requestJson(session, known, origin,
+				span) : WireCodecGenerator.request(session, known, origin, span);
+			return json ? (encode ? WireCodecGenerator.jsonEncodeName(keyed) : WireCodecGenerator.jsonDecodeName(keyed))
+				: (encode ? WireCodecGenerator.encodeName(keyed) : WireCodecGenerator.decodeName(keyed));
+		}, true);
 	}
 
 	/** The value type of the `Result` a decode is expected to give, or null where nothing is expected. */
@@ -251,13 +261,13 @@ class BuiltinFunctionCalls {
 					1);
 				var constructorArguments = [id], inner = new Scope(scope), statements:Array<TypedStatement> = [];
 				for (type in [request, response]) {
-					var keyed = WireCodecGenerator.request(session, type, session.currentContext.name, span);
-					constructorArguments.push(new TypedExpression(TFunctionRef(WireCodecGenerator.encodeName(keyed)),
+					var keyed = session.helperType(type);
+					constructorArguments.push(new TypedExpression(TFunctionRef(codecName(keyed, span, false, true)),
 						TFunction([keyed], TBytes, []), span));
 					// The generated decoder throws a `WireFailure`; the method's decoder returns it as the `Err`.
 					var decoder =
 						session.temporary("__haxeon_rpc_decoder" + constructorArguments.length + "_" + span.start),
-						value = new TypedExpression(TFunctionRef(WireCodecGenerator.decodeName(keyed)),
+						value = new TypedExpression(TFunctionRef(codecName(keyed, span, false, false)),
 							TFunction([TBytes], keyed, []), span),
 						binding = inner.define(decoder.name, value.type, span, true, null, false, null, decoder);
 					bodyTyper.bindCell(binding, value.type);

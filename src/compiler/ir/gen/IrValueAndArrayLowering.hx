@@ -4,8 +4,7 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.model.IrFunction;
-import compiler.ir.passes.values.IrInlineValueLayout;
-import compiler.ir.passes.nullability.IrOptionalFieldStorage;
+import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
@@ -58,7 +57,7 @@ class IrValueAndArrayLowering {
 			default: false;
 		};
 
-	/** A logical optional field that will be represented by inline slots. */
+	/** The class along `type`'s bases that declares `field` as an optional value (`Null` of a value class), or null. */
 	static function optionalStoredFieldOwner(gen:IrGenerator, type:IrType, field:String):Null<String> {
 		var name = switch type {
 			case Obj(value): value;
@@ -103,38 +102,6 @@ class IrValueAndArrayLowering {
 		throw new InternalError('Unknown optional field "$field"');
 	}
 
-	static function optionalPlaceGetterByPath(gen:IrGenerator, fieldName:String, path:Array<String>, declaring:String,
-			requested:IrType):String {
-		if (path.length == 0)
-			return IrOptionalFieldStorage.placeGetterName(declaring, fieldName, []);
-		var owner = gen.inlineValueObjects.get(declaring),
-			type:Null<IrType> = null;
-		if (owner == null)
-			throw new InternalError('Missing optional field owner "$declaring"');
-		for (field in owner.fields)
-			if (field.name == fieldName)
-				type = field.type;
-		for (part in path) {
-			var name = switch type {
-				case Obj(value), Nullable(Obj(value)): value;
-				default: throw new InternalError('Invalid optional place path');
-			}, object = gen.inlineValueObjects.get(name), next:Null<IrType> = null;
-			if (object == null)
-				throw new InternalError('Missing optional place value "$name"');
-			for (field in object.fields)
-				if (field.name == part)
-					next = field.type;
-			if (next == null)
-				throw new InternalError('Missing optional place field "$name.$part"');
-			type = next;
-		}
-		return switch [type, requested] {
-			case [Nullable(Obj(name)), Obj(other)] if (name == other):
-				IrOptionalFieldStorage.placeUnwrappedGetterName(declaring, fieldName, path);
-			default: IrOptionalFieldStorage.placeGetterName(declaring, fieldName, path);
-		};
-	}
-
 	/** Evaluate and validate the receiver before evaluating a write's right-hand side. */
 	static function prepareOptionalFieldPlaceFromOwner(gen:IrGenerator, owner:IrValue, field:String,
 			pathParts:Array<String>,
@@ -160,7 +127,7 @@ class IrValueAndArrayLowering {
 				case Nullable(Obj(name)) if (gen.facts.valueClasses.exists(name)):
 					if (checkedDepth < 0 || index >= checkedDepth) {
 						var flag = builder.fieldGet(builder.load(ownerLocal, owner.type),
-							IrInlineValueLayout.slotName(field, path, true), Bool),
+							IrOptionalFieldPlaces.present(field, path), Bool),
 							present = builder.createBlock(),
 							missing = builder.createBlock();
 						builder.branch(flag, present, missing);

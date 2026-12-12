@@ -275,14 +275,20 @@ class EnumCalls {
 			];
 			typeArguments = [for (parameter in parameters) CallArguments.requiredMapValue(substitutions, parameter)];
 		}
-		// The instance is named for the types the body stands for, as its receiver's enum is (`TypingSession.helperType`).
-		typeArguments = [for (argument in typeArguments) session.helperType(argument)];
+		// The instance is named for the types the body stands for, as its receiver's enum is (`TypingSession.representedName`).
 		var result = session.declarations.types.resultType(method, substitutions),
-			keyed = EnumConformanceMethods.request(session, type, method.name, session.currentContext.name, span,
-				typeArguments);
+			origin = session.currentContext.name,
+			methodName = method.name,
+			helper = session.representedName(compiler.types.CompilerTypes.fn(typeArguments, type, []),
+				instance -> switch instance {
+					case TFunction(arguments, enumType, _):
+						EnumConformanceMethods.name(EnumConformanceMethods.request(session, enumType, methodName,
+							origin, span,
+							arguments), methodName, arguments);
+					default: throw new InternalError("An enum method's instance is no function type");
+				}, true);
 		session.invalidateUnknownCall(scope);
-		return new TypedExpression(TCall(EnumConformanceMethods.name(keyed, method.name, typeArguments),
-			receiver == null ? typed : [receiver].concat(typed)), result, span);
+		return new TypedExpression(TCall(helper, receiver == null ? typed : [receiver].concat(typed)), result, span);
 	}
 
 	public function typeEnumConstructor(name:String, arguments:AstExprList, expectedType:Null<CompilerType>,

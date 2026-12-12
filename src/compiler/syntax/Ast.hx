@@ -567,6 +567,8 @@ enum AstExpression {
 	GenericCall(call:AstExpression, typeArguments:Array<AstType>, span:SourceSpan);
 	New(typeName:String, arguments:Array<AstExpression>, span:SourceSpan);
 	NewGeneric(typeName:String, typeArguments:Array<AstType>, arguments:Array<AstExpression>, span:SourceSpan);
+	/** `new T(args) { field = value, ... }` or `new T { field = value, ... }` (docs/design/OBJECT_INITIALIZERS.md). */
+	ObjectInitializer(target:AstExpression, fields:Array<AstObjectField>, span:SourceSpan);
 	NewArray(element:AstType, length:AstExpression, span:SourceSpan);
 	NewMap(key:AstType, value:AstType, span:SourceSpan);
 	Index(array:AstExpression, index:AstExpression, span:SourceSpan);

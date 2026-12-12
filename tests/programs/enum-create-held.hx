@@ -77,6 +77,12 @@ function main():Int {
 		default: failures |= 2048;
 	}
 	if (all(Box).length != 1 || Type.enumIndex(all(Box)[0]) != 1) failures |= 4096;
+	// A generic enum of the standard library, held as a value.
+	var options:Enum<Dynamic> = haxe.ds.Option;
+	if ('${Type.createEnum(options, "Some", [42])}' != "Some(42)"
+		|| '${Type.createEnumIndex(options, 0, [7])}' != "Some(7)"
+		|| '${Type.allEnums(options)}' != "[None]")
+		failures |= 16384;
 
 	// An enum read from a value in `Dynamic`.
 	var shape:Dynamic = Circle(2.5);

@@ -6,6 +6,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.syntax.AstExprList;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
+import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
@@ -107,37 +108,50 @@ class KeyPathOperations {
 					ValuePlaceRules.requireWritable(session, target, span);
 					var last = definition.fields[definition.fields.length - 1],
 						assigned = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, value), value,
-							"key path value"),
-						physical = session.representation.resolveField(target.type, last.field.name, span).physical;
+							"key path value");
 					new TypedExpression(TBlockExpression([TFieldAssign(target, last.field.name,
-						session.representation.boundaryCast(assigned, physical), span)],
+						session.representation.storedField(target.type, last.field.name, assigned, span), span)],
 						new TypedExpression(TVoidLiteral, TVoid, span)), TVoid, span);
 				} else {
 					ValuePlaceRules.requireWritable(session, target, span);
-					// A root of a type parameter is written back when the body's representation of it is a struct.
-					var valueRoot = session.relations.isValueClass(session.represented(root)),
-						statements:Array<TypedStatement> = [],
-						path = hold(session, receiver, "path", span, statements),
-						place = valueRoot ? capturePlace(session, target, span, statements)
-							: hold(session, target, "root", span, statements),
-						assigned = hold(session,
-							bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, value), value,
-							"key path value"), "value", span, statements),
-						rootValue = valueRoot ? hold(session,
-							ValueCopy.bind(session, place, root), "root", span, statements) : place;
+					var assigned = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, value), value,
+						"key path value");
 					new AnonymousTypeRegistry(session).register(receiver.type);
-					var setter = new TypedExpression(TField(path, "$set"), TFunction([root, value], root, []), span),
-						updated = new TypedExpression(TClosureCall(setter, [rootValue, assigned]), root, span);
-					if (valueRoot) {
-						var result = hold(session, updated, "updated", span, statements),
-							writesRoot = new TypedExpression(TField(path, "$writeback"), TBool, span);
-						statements.push(TIf(writesRoot, storePlace(session, place, result, span), [], span));
-					} else statements.push(TExpression(updated, span));
-					new TypedExpression(TBlockExpression(statements, new TypedExpression(TVoidLiteral, TVoid, span)),
-						TVoid, span);
+					// A root of a type parameter is written back where what it stands for is a struct.
+					session.namesParameter(root) ? session.represent([root, value], [receiver, target, assigned],
+						SetsPath,
+						TVoid, span,
+						(types, made) -> writeThrough(session, made[0], made[1], made[2], types[0], types[1],
+						span)) : writeThrough(session, receiver, target, assigned, root, value, span);
 				}
 			default: null;
 		};
+	}
+
+	/**
+	 * `target`, a place of type `root`, set to `assigned`, of type `value`, through the path `receiver`, whose fields are not
+	 * known here: a struct root is written back once the path's setter returns it changed.
+	 */
+	static function writeThrough(session:TypingSession, receiver:TypedExpression, target:TypedExpression,
+			assigned:TypedExpression, root:CompilerType, value:CompilerType, span:SourceSpan):TypedExpression {
+		var valueRoot = session.relations.isValueClass(session.represented(root)),
+			statements:Array<TypedStatement> = [],
+			path = hold(session, receiver, "path", span, statements),
+			place = valueRoot ? capturePlace(session, target, span, statements) : hold(session, target, "root", span,
+				statements),
+			held = hold(session, assigned, "value", span, statements),
+			rootValue = valueRoot ? hold(session, ValueCopy.bind(session, place, root), "root", span,
+				statements) : place;
+		var setter = new TypedExpression(TField(path, "$set"), TFunction([root, value], root, []), span),
+			updated = new TypedExpression(TClosureCall(setter, [rootValue, held]), root, span);
+		if (valueRoot) {
+			var result = hold(session, updated, "updated", span, statements),
+				writesRoot = new TypedExpression(TField(path, "$writeback"), TBool, span);
+			statements.push(TIf(writesRoot, storePlace(session, place, result, span), [], span));
+		} else
+			statements.push(TExpression(updated, span));
+		return new TypedExpression(TBlockExpression(statements, new TypedExpression(TVoidLiteral, TVoid, span)), TVoid,
+			span);
 	}
 
 	public static function hold(session:TypingSession, value:TypedExpression, purpose:String, span:SourceSpan,

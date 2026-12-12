@@ -2,6 +2,7 @@ package compiler.types.typing;
 
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.ParameterConversionKind;
+import compiler.types.TypedAst.ParameterDecision;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedTypeMap;
 
@@ -37,6 +38,31 @@ class GenericElaboration extends TypedTypeMap {
 	override public function expression(item:TypedExpression):TypedExpression
 		return switch item.expression {
 			case TParameterConversion(value, conversionKind): conversion(item, expression(value), conversionKind);
+			case TParameterOperation(GenericCall(call), [view]):
+				var substituted = call.mapTypes(type),
+					arguments = switch view.expression {
+						case TCall(_, values): values;
+						default: throw new compiler.core.InternalError("A generic call's view is not a call");
+					};
+				// A call that still names a type parameter is an enclosing elaboration's to make (a local generic function's in a
+				// generic body).
+				mentionsParameter(substituted)
+					|| substituted.hasReceiver && TypeRepresentation.mentionsTypeParameter(type(arguments[0].type))
+					? new TypedExpression(TParameterOperation(GenericCall(substituted), [expression(view)]),
+					type(item.type), item.span)
+					: expression(typer.elaborateGenericCall(call, arguments, item.span, type));
+			case TCall(name, arguments) if (StringTools.startsWith(name, TypingSession.PARAMETER_NAME_PREFIX)):
+				super.expression(withKind(item, TCall(typer.elaborateName(name, type), arguments)));
+			case TFunctionRef(name) if (StringTools.startsWith(name, TypingSession.PARAMETER_NAME_PREFIX)):
+				super.expression(withKind(item, TFunctionRef(typer.elaborateName(name, type))));
+			case TParameterOperation(Represented(decision), [view]):
+				var mapped = decision.mapTypes(type);
+				// A decision that still depends on a type parameter is an enclosing elaboration's to make.
+				Lambda.exists(mapped.types, TypeRepresentation.mentionsTypeParameter)
+					? new TypedExpression(TParameterOperation(Represented(mapped), [expression(view)]), type(item.type),
+					item.span)
+					: expression(typer.elaborateDecision(decision, ParameterDecision.values(decision.shape, view),
+					type));
 			case TParameterOperation(operation, arguments):
 				typer.elaborateOperation(switch operation {
 					case LayoutQuery(kind, queried, field): LayoutQuery(kind, type(queried), field);
@@ -45,6 +71,11 @@ class GenericElaboration extends TypedTypeMap {
 				}, [for (argument in arguments) expression(argument)], item.span);
 			default: super.expression(item);
 		};
+
+	static function withKind(item:TypedExpression, kind:compiler.types.TypedAst.TypedExpressionKind):TypedExpression
+		return new TypedExpression(kind, item.type, item.span, item.stableFlowValue, item.mapKeySource,
+			item.storageType,
+			item.semanticReference, item.parameterSource);
 
 	function conversion(item:TypedExpression, value:TypedExpression, kind:ParameterConversionKind):TypedExpression {
 		var source = switch item.expression {
@@ -62,6 +93,16 @@ class GenericElaboration extends TypedTypeMap {
 		return new TypedExpression(made.expression, made.type, made.span, made.stableFlowValue, made.mapKeySource,
 			made.storageType, made.semanticReference,
 			{source: source, target: item.type, substitutions: substitutions});
+	}
+
+	static function mentionsParameter(call:compiler.types.TypedAst.ParameterGenericCall):Bool {
+		for (type in call.substitutions)
+			if (TypeRepresentation.mentionsTypeParameter(type))
+				return true;
+		for (type in call.concrete)
+			if (TypeRepresentation.mentionsTypeParameter(type))
+				return true;
+		return false;
 	}
 
 	/** `type` with each type parameter of `owners` replaced by its representation in `substitutions`. */

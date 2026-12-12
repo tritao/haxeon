@@ -6,6 +6,18 @@ import compiler.types.Type.CompilerType;
 import compiler.types.analysis.ClosureConversion;
 import compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 
+/** A type that names a type parameter, met where a structure or (`isEnum`) an enum it reaches is registered. */
+typedef ParameterTypeUse = {
+	final type:CompilerType;
+	final isEnum:Bool;
+}
+
+/** A name given to a type that names a type parameter, by the function that gives it (`TypingSession.representedName`). */
+typedef DeferredParameterName = {
+	final type:CompilerType;
+	final name:CompilerType->String;
+}
+
 /** A shared unit a unit used, and how much of each of the user's lists came before the use. */
 private typedef UnitUse = {
 	final name:String;
@@ -65,6 +77,15 @@ class TypingOutput {
 	/** Anonymous types a shared unit's bodies use before any of their own body contexts is open: its user's. */
 	var userAnonymousUses:Null<Map<String, Array<AnonymousField>>> = null;
 
+	/**
+	 * The types the unit's code met that name a type parameter, each a structure use or, with `isEnum`, an enum use: what the
+	 * elaboration pass registers for the types it substitutes (`TypingSession.deferParameterUse`).
+	 */
+	var parameterUses:Null<Array<ParameterTypeUse>> = null;
+
+	/** The names given provisionally to types that name a type parameter, by provisional name (`TypingSession.representedName`). */
+	var parameterNames:Null<Map<String, DeferredParameterName>> = null;
+
 	/** Whether this unit's output has already been merged into the program output. */
 	public var closed(default, null):Bool = false;
 
@@ -92,6 +113,41 @@ class TypingOutput {
 		if (made == null)
 			discovered = made = new UnitDiscoveries();
 		return made;
+	}
+
+	/** Records a use of `type`, which names a type parameter, for the elaboration pass (`parameterUses`). */
+	public function deferParameterUse(type:CompilerType, isEnum:Bool):Void {
+		var made = parameterUses;
+		if (made == null)
+			parameterUses = made = [];
+		made.push({type: type, isEnum: isEnum});
+	}
+
+	/** Records that `provisional` stands for the name `name` gives `type`, which names a type parameter. */
+	public function deferParameterName(provisional:String, type:CompilerType,
+			@:escaping name:CompilerType->String):Void {
+		var made = parameterNames;
+		if (made == null)
+			parameterNames = made = [];
+		made.set(provisional, {type: type, name: name});
+	}
+
+	/** What `provisional` stands for (`deferParameterName`), or null when this unit did not give it. */
+	public function deferredParameterName(provisional:String):Null<DeferredParameterName> {
+		var made = parameterNames;
+		return made == null ? null : made.get(provisional);
+	}
+
+	/** How many uses `deferParameterUse` recorded. */
+	public function parameterUseCount():Int {
+		var made = parameterUses;
+		return made == null ? 0 : made.length;
+	}
+
+	/** Removes and returns the uses recorded since the first `from`. */
+	public function takeParameterUses(from:Int):Array<ParameterTypeUse> {
+		var made = parameterUses;
+		return made == null || made.length <= from ? [] : made.splice(from, made.length - from);
 	}
 
 	/** Adds a generic owner to be typed, unless it was requested before. */

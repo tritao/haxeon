@@ -39,10 +39,10 @@ class EnumTextGenerator {
 
 	/**
 	 * Requests the helper printing values of `type` and returns its name: once the type variables `type` mentions are filled
-	 * (`MonomorphFrames.knownName`), so the helper is the one for the type the values end with.
+	 * (`TypingSession.representedName`), so the helper is the one for the type the values end with.
 	 */
 	static function requestName(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):String
-		return session.monomorphs.knownName(type, known -> session.helperNames.named(PREFIX, request(session, known,
+		return session.representedName(type, known -> session.helperNames.named(PREFIX, request(session, known,
 			origin, span)));
 
 	/** Requests the helper printing values of `type`, and returns the type it is keyed by. */

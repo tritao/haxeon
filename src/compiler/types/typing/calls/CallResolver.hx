@@ -20,6 +20,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.IterationProtocol;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
+import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypeRelations;
@@ -514,14 +515,8 @@ class CallResolver {
 		}
 		var semanticArguments = callArguments.typeDeclaredCallArguments(arguments, method, scope, methodKey, span,
 			substitutions, method.isExtern != true),
-			physicalArguments = session.representation.adaptMethodArguments(methodOwnerType, methodInfo.owner, method,
-				semanticArguments, method.isExtern != true),
-			methodResult = session.representation.resolveMethodResult(methodOwnerType, methodInfo.owner, method),
-			call = new TypedExpression(TMethodCall(receiver, methodKey, physicalArguments), methodResult.physical,
-				span),
-			castCall = session.representation.memberResultBoundary(call, methodResult, methodOwnerType,
-				methodInfo.owner,
-				method);
+			castCall = methodCall(receiver, methodOwnerType, methodInfo.owner, methodKey, method, semanticArguments,
+				method.isExtern != true, span);
 		if (scope != null)
 			session.invalidateCallEffects(methodKey, scope);
 		return session.isNoReturnCall(methodKey) ? new TypedExpression(TNoReturn(castCall), TNever,
@@ -772,14 +767,30 @@ class CallResolver {
 			methodOwnerType = projectNominal(receiver.type, methodInfo.owner),
 			substitutions = session.representation.nominalSubstitutions(methodOwnerType),
 			semanticArguments = callArguments.typeDeclaredCallArguments(arguments, method, scope, methodKey, span,
-				substitutions, method.isExtern != true),
-			physicalArguments = session.representation.adaptMethodArguments(methodOwnerType, methodInfo.owner, method,
-				semanticArguments, method.isExtern != true),
-			methodResult = session.representation.resolveMethodResult(methodOwnerType, methodInfo.owner, method),
-			call = new TypedExpression(TMethodCall(receiver, methodKey, physicalArguments), methodResult.physical,
-				span);
-		return applyCallEffect(session.representation.memberResultBoundary(call, methodResult, methodOwnerType,
-			methodInfo.owner, method), methodKey, scope);
+				substitutions, method.isExtern != true);
+		return applyCallEffect(methodCall(receiver, methodOwnerType, methodInfo.owner, methodKey, method,
+			semanticArguments, method.isExtern != true, span), methodKey, scope);
+	}
+
+	/**
+	 * The call of instance method `method` (`methodKey`, of `owner`) on `receiver`, as an `ownerType`, with `semanticArguments`, as
+	 * its body takes them, or its dispatch entry with `dispatch` (`TypeRepresentation.adaptMethodArguments`).
+	 */
+	function methodCall(receiver:TypedExpression, ownerType:CompilerType, owner:String, methodKey:String,
+			method:AstFunction, semanticArguments:Array<TypedExpression>, dispatch:Bool,
+			span:SourceSpan):TypedExpression {
+		var representation = session.representation;
+		return representation.throughOwner(ownerType, [receiver].concat(semanticArguments),
+			representation.resolveMethodResult(ownerType, owner, method).semantic, Calls(methodKey), span,
+			(ownerType, values) -> {
+				var physicalArguments = representation.adaptMethodArguments(ownerType, owner, method, values.slice(1),
+					dispatch),
+					methodResult = representation.resolveMethodResult(ownerType, owner, method),
+					call = new TypedExpression(TMethodCall(values[0], methodKey, physicalArguments),
+						methodResult.physical,
+						span);
+				representation.memberResultBoundary(call, methodResult, ownerType, owner, method);
+			});
 	}
 
 	public function typeNamedCall(name:String, arguments:AstExprList, span:SourceSpan,
@@ -1134,19 +1145,25 @@ class CallResolver {
 		if (BodyTyper.functionTypeParameters(method).length > 0)
 			fail(DiagnosticCode.RUNTIME_SUPPORT, 'super.$name() cannot call a generic method yet', span);
 		var receiver = typeThis(span, scope),
+			representation = session.representation,
 			methodOwnerType = projectNominal(receiver.type, methodInfo.owner),
-			physicalOwner = session.representation.representedOwner(methodOwnerType),
-			substitutions = session.representation.nominalSubstitutions(methodOwnerType),
+			substitutions = representation.nominalSubstitutions(methodOwnerType),
 			semanticArguments = callArguments.typeDeclaredCallArguments(arguments, method, scope, methodKey, span,
 				substitutions),
-			physicalArguments = session.representation.adaptMethodArguments(methodOwnerType, methodInfo.owner, method,
-				semanticArguments),
-			methodResult = session.representation.resolveMethodResult(methodOwnerType, methodInfo.owner, method),
-			call = new TypedExpression(TCall(physicalOwner == null ? methodKey : physicalOwner.name + "." + name,
-				[receiver].concat(physicalArguments)),
-				methodResult.physical, span);
-		return applyCallEffect(session.representation.memberResultBoundary(call, methodResult, methodOwnerType,
-			methodInfo.owner, method), methodKey, scope);
+			owner = methodInfo.owner;
+		// The base method's body is its owner specialization's where the base is specialized for what the class's are.
+		var call = representation.throughOwner(methodOwnerType, [receiver].concat(semanticArguments),
+			representation.resolveMethodResult(methodOwnerType, owner, method).semantic, Calls(methodKey), span,
+			(ownerType, values) -> {
+				var physicalOwner = representation.representedOwner(ownerType),
+					physicalArguments = representation.adaptMethodArguments(ownerType, owner, method, values.slice(1)),
+					methodResult = representation.resolveMethodResult(ownerType, owner, method),
+					call =
+						new TypedExpression(TCall(physicalOwner == null ? methodKey : physicalOwner.name + "." + name,
+						[values[0]].concat(physicalArguments)), methodResult.physical, span);
+				representation.memberResultBoundary(call, methodResult, ownerType, owner, method);
+			});
+		return applyCallEffect(call, methodKey, scope);
 	}
 
 	/** Whether walking up the superclass chain from `baseInstance` reaches a tolerated missing supertype. */

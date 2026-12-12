@@ -1,9 +1,10 @@
 # Typing generic code once (design note)
 
 Status: stage 1 landed (2026-11-18); stage 2 landed with [ADR 0032](../adr/0032-class-type-parameters-are-themselves.md)
-(2026-12-09): the elaboration pass makes all generic code, and this note is its design note. Typing each body once is
-left: the TODO.md item "Generic code is typed per representation" (below, the switch). It belongs with step 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)) and step 2.6
-([STRUCTURE_VALUES.md](STRUCTURE_VALUES.md)).
+(2026-12-09): the elaboration pass makes all generic code, and this note is its design note. Since 2026-12-12 typing
+makes no choice from what a body's type parameters stand for (below, typing without the representation). Keeping one
+typing per body is left: the TODO.md item "Generic code is typed per representation". It belongs with step 2.5
+([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)) and step 2.6 ([STRUCTURE_VALUES.md](STRUCTURE_VALUES.md)).
 
 ## Problem
 
@@ -282,3 +283,43 @@ output stays byte-identical. They go to the service lane.
   `localTypeRepresentation`: a nested generic call's callee specialization, a lambda's name, and the structures it
   registers. Once the pass makes those, one typing per body can be kept and elaborated for each representation, and
   paths 1, 2 and 5 go.
+
+### As built (stage 2, typing without the representation)
+
+Typing no longer sets `TypingContext.localTypeRepresentation`. Where a choice depends on what a type parameter stands for,
+the typer records it and the pass makes it for each representation, as it makes conversions:
+
+- **Nested generic calls.** A call whose type arguments name a type parameter is `TParameterOperation(GenericCall)`,
+  the call as typing gives it (`ParameterGenericCall`). The pass names and requests the callee's specialization for the
+  substituted types (`GenericInstantiation.makeCall`). A call made at the caller's type parameters is no longer typed
+  check-only (path 5 and `typeSharedUnit(checkOnly)` are gone).
+- **Registered structures and enum representations.** A use that names a type parameter is recorded in the body's
+  output and registered for the substituted types (`TypingSession.deferParameterUse`, `elaborateParameterUses`).
+- **Helper names.** A helper for a type that names a type parameter gets a provisional name the pass resolves
+  (`TypingSession.representedName`).
+- **Members of other generic owners.** A read, store or call of a member of a generic class at the body's parameters
+  (`HashMap<T, Bool>` in `Set<T>`), and the super, setter, dynamic-method, iteration-protocol, key-path and local
+  generic function variant forms, are `TParameterOperation(Represented)`: a `ParameterDecision` that makes the code for
+  each representation's owner specialization (`TypeRepresentation.throughOwner`, `TypingSession.represent`). The pass
+  makes it in the body's typing context with `localTypeRepresentation` set to the substitution, the only place it is
+  set.
+- **Analyses read the deferred code as code.** Null-safety narrowing, scoped spans, closure escapes, value places and
+  purity run on the body as the typer builds it, before the pass. A deferred operation's one argument is an ordinary node
+  over its values (`DecisionShape`: a field read, a method call, the converted value, a key path's `$set`; a generic call
+  is its `TCall`), and the analyses look through the operation as through a conversion.
+- **Lambda names** hash their captures' types as the body has them, own parameters unsubstituted (contract point 4):
+  the enclosing specialization's name already tells the elaborations apart. This renamed such lambdas once.
+
+Against the previous commit with only the lambda rename applied, every test program builds to the same bytes (in live
+mode one differs only in its random module identity), and the self-compile reaches a fixed point.
+
+What keeps a body typed once per representation is now only its name. Each specialization still types the AST again
+(`GenericInstantiation.elaboratedBody`, `ProgramTyper.elaboratedMethod`; a specialization typed for its arguments is meant
+to be, ADR 0032 decision 2), and those typings differ only where the typer
+writes the body's name into what it makes: the names of the lambdas, environments and cells it makes
+(`LambdaName.of(context.name, ...)`), the closures it registers with closure conversion under those names, the origin of
+the helpers it requests, the typing context a deferred decision holds, and the unit its reads are recorded for, which a
+warm build invalidates by specialization name. Keeping one typing means typing the body once under its declaration's
+name and, per elaboration, copying those closures under the specialization's names, replaying its requests and parameter
+uses into the specialization's unit, and making its decisions in the specialization's context. Then the check units
+(`checkGeneric`, `checkAbstractMember`'s generic case, `checkEnumMethods`) and `TypingOutput.checkOnly` can go.

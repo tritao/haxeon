@@ -85,7 +85,8 @@ class ClosureTyper {
 			?variantSubstitutions:Map<String, CompilerType>):TypedExpression {
 		var lambdaSubstitutions = variantSubstitutions
 			?? (generic == null ? outerContext.typeSubstitutions : generic.own);
-		var elaborationMark = generic == null ? null : session.closureConversion.mark();
+		var elaborationMark = generic == null ? null : session.closureConversion.mark(),
+			usesMark = session.output.parameterUseCount();
 		var lambdaKey = '${outerContext.name}:${span.file.path}:${span.start}';
 		if (span.generatedReason != null)
 			lambdaKey += ':${span.end}:${span.generatedReason}';
@@ -301,20 +302,14 @@ class ClosureTyper {
 		}
 		// A lambda that captures is named after what it captures too, so an edit that changes its environment makes a new
 		// function with a new environment type: closures made before the edit keep the code that reads their environment. The
-		// environment holds the captures as the body represents them (`localTypeRepresentation`).
-		var capturedRepresentation = outerContext.localTypeRepresentation;
+		// captures' types are the body's own: an elaborated body's lambda is told apart by the body's name, which names its
+		// representation (docs/design/GENERIC_TYPING_ONCE.md, contract point 4).
 		var capturedIdentity = LambdaName.withCaptures(identity, [for (capture in captures)
-			capture.field + ":" + compiler.types.DeclarationIndex.typeKey(capturedRepresentation == null
-			? capture.storageType : capturedRepresentation(capture.storageType))]);
+			capture.field + ":" + compiler.types.DeclarationIndex.typeKey(capture.storageType)]);
 		var lambdaName = LambdaName.of(outerContext.name, capturedIdentity),
 			lambdaContext = session.enterBody(lambdaName, lambdaSubstitutions, null),
 			context = session.currentContext,
-			elaboration = generic == null ? null : new GenericElaboration([generic.owner], generic.erased, bodyTyper),
-			enclosingRepresentation = outerContext.localTypeRepresentation;
-		context.localTypeRepresentation = elaboration == null ? enclosingRepresentation : type -> {
-			var erased = elaboration.type(type);
-			return enclosingRepresentation == null ? erased : enclosingRepresentation(erased);
-		};
+			elaboration = generic == null ? null : new GenericElaboration([generic.owner], generic.erased, bodyTyper);
 		if (session.immediateLambda != span)
 			context.nullSafetyClosure = true;
 		session.immediateLambda = null;
@@ -494,6 +489,7 @@ class ClosureTyper {
 		if (generic != null && elaboration != null && elaborationMark != null) {
 			generic.finish(inferredResult, elaboration);
 			session.closureConversion.mapTypesSince(elaborationMark, elaboration);
+			session.elaborateParameterUses(usesMark, elaboration.type);
 			lambdaResult = elaboration.expression(lambdaResult);
 		}
 		session.leaveBody(lambdaContext);

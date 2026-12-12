@@ -455,12 +455,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	/**
 	 * Types the shared unit `name` with `type`, into an output of its own when a unit is being typed. Call `useSharedUnit` first:
 	 * the shared unit's output is merged where its first user in declaration order used it, whichever body typed it. With
-	 * `checkOnly`, the unit is typed for its errors alone (`beginCheckUnit`): a specialization for type parameters of a body
-	 * being checked, which no program code can call. With `unused`, no code has used it yet, so it is typed into an output of its
-	 * own even outside any unit: it is merged only if code uses it.
+	 * `unused`, no code has used it yet, so it is typed into an output of its own even outside any unit: it is merged only if code
+	 * uses it.
 	 */
-	public function typeSharedUnit(name:String, type:() -> Void, checkOnly:Bool = false, unused:Bool = false):Void {
-		if (output == programOutput && !checkOnly && !unused) {
+	public function typeSharedUnit(name:String, type:() -> Void, unused:Bool = false):Void {
+		if (output == programOutput && !unused) {
 			var recording = beginSharedReads(name);
 			try {
 				type();
@@ -471,7 +470,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			endSharedReads(recording);
 			return;
 		}
-		var unit = new TypingOutput(true, bodyContexts.length, checkOnly);
+		var unit = new TypingOutput(true, bodyContexts.length);
 		sharedOutputs.set(name, unit);
 		if (addedSharedOutputs != null)
 			addedSharedOutputs.push({name: name, output: unit});
@@ -1226,6 +1225,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			case New(name, _,
 				_) if (classDecls.exists(name)): relations.isValueClass(TInstance(NominalKind.Class,
 				DeclarationId.of(name), []));
+			case ObjectInitializer(target, _, _): mayHoldValue(null, target);
 			case ArrayLiteral(_, _), ObjectLiteral(_, _), Lambda(_, _, _, _): false;
 			default: true;
 		};
@@ -1256,7 +1256,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				return true;
 		}
 		return switch initializer {
-			case New(_, _, _), ArrayLiteral(_, _), ObjectLiteral(_, _), Lambda(_, _, _, _): false;
+			case New(_, _, _), ObjectInitializer(_, _, _), ArrayLiteral(_, _), ObjectLiteral(_, _),
+				Lambda(_, _, _, _): false;
 			default: true;
 		};
 	}
@@ -1459,22 +1460,121 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			default: false;
 		};
 
+	/**
+	 * Records the use of `type` (a structure use, or with `isEnum` an enum use) for the elaboration pass when it names a type
+	 * parameter, and returns whether it did: what such a type reaches is registered for the types the pass substitutes
+	 * (`elaborateParameterUses`), not for the parameter.
+	 */
+	public function deferParameterUse(type:CompilerType, isEnum:Bool):Bool {
+		var resolved = compiler.types.Monomorphs.resolve(type);
+		if (!TypeRepresentation.mentionsTypeParameter(resolved))
+			return false;
+		output.deferParameterUse(resolved, isEnum);
+		return true;
+	}
+
+	/**
+	 * Registers the uses recorded since `from` (`deferParameterUse`) for the types `map` gives them: one that still names a type
+	 * parameter is an enclosing elaboration's (a local generic function's in a generic body), recorded again.
+	 */
+	public function elaborateParameterUses(from:Int, map:CompilerType->CompilerType):Void
+		for (use in output.takeParameterUses(from)) {
+			var type = map(use.type);
+			if (use.isEnum)
+				enumRepresentations.discover(type);
+			else
+				anonymousTypeRegistry.register(type);
+		}
+
 	public function enterBody(name:String, ?typeSubstitutions:Map<String, CompilerType>, ?ownerOverride:String,
 			?sourceFunctionName:String):TypingContext
 		return enter(name, typeSubstitutions, ownerOverride, sourceFunctionName, true);
 
-	/**
-	 * The type a generated helper for values of `type` is named and keyed by: closed (`MonomorphFrames.closeReached`), and as
-	 * the body being typed represents it. An elaborated `Channel<Int>` body, typed with its own `T`, calls `isOk` of
-	 * `Result<Int, ChannelError>`, as typing it for `Int` does (`TypingContext.localTypeRepresentation`).
-	 */
+	/** The type a generated helper for values of `type` is named and keyed by: closed (`MonomorphFrames.closeReached`). */
 	public function helperType(type:CompilerType):CompilerType
-		return represented(monomorphs.closeReached(type));
+		return monomorphs.closeReached(type);
 
 	/**
-	 * `type` as the body being typed represents it (`TypingContext.localTypeRepresentation`): an elaborated body typed with its
-	 * own `T` stands for its specialization, so what depends on the representation (whether a value is a struct, the name of a
-	 * helper) is decided for the representation's type. `type` itself elsewhere.
+	 * Whether `type`, as the code being typed stands for it (`represented`), names a type parameter: code whose form depends on it
+	 * is then the elaboration pass's to make (`represent`).
+	 */
+	public function namesParameter(type:CompilerType):Bool
+		return TypeRepresentation.mentionsTypeParameter(represented(compiler.types.Monomorphs.resolve(type)));
+
+	/**
+	 * Code of type `type`, at `span`, that the elaboration pass makes of `values` (as typed) and `types` (what its form depends
+	 * on) for each representation of the body's type parameters: `make` makes it in this body's context as typing it there with
+	 * those types stood for would (`elaborateDecision`). Until then the analyses read it as `shape` gives (`DecisionShape`).
+	 */
+	public function represent(types:Array<CompilerType>, values:Array<compiler.types.TypedAst.TypedExpression>,
+			shape:compiler.types.TypedAst.DecisionShape, type:CompilerType, span:compiler.core.Source.SourceSpan,
+			@:escaping make:(Array<CompilerType>,
+		Array<compiler.types.TypedAst.TypedExpression>) -> compiler.types.TypedAst.TypedExpression):compiler.types
+		.TypedAst.TypedExpression {
+		var decision = new compiler.types.TypedAst.ParameterDecision(types, currentContext, shape, make);
+		return new compiler.types.TypedAst.TypedExpression(TParameterOperation(Represented(decision),
+			[compiler.types.TypedAst.ParameterDecision.view(shape, values, type, span)]), type, span);
+	}
+
+	/**
+	 * What `decision` makes of `values` (`represent`) where `map` gives what the body's type parameters stand for: made in the
+	 * body's context, whose types are then `map`'s (`TypingContext.localTypeRepresentation`).
+	 */
+	public function elaborateDecision(decision:compiler.types.TypedAst.ParameterDecision,
+			values:Array<compiler.types.TypedAst.TypedExpression>,
+			@:escaping map:CompilerType->CompilerType):compiler.types.TypedAst.TypedExpression {
+		var context = decision.context, previous = context.localTypeRepresentation;
+		context.localTypeRepresentation = map;
+		try {
+			var made = withLexicalContext(context, () -> decision.make(decision.types, values));
+			context.localTypeRepresentation = previous;
+			return made;
+		} catch (error:haxe.Exception) {
+			context.localTypeRepresentation = previous;
+			throw error;
+		}
+	}
+
+	/** What a provisional name of `representedName` starts with. */
+	public static inline final PARAMETER_NAME_PREFIX = "$parameter-name:";
+
+	/** Numbers the provisional names of `representedName`. */
+	var parameterNames = 0;
+
+	/**
+	 * The name `name` gives `type` (a helper's, which it requests), as the code being typed stands for it: once the type
+	 * variables `type` mentions are filled (`MonomorphFrames.knownName`) unless `now`, and closed (`helperType`). Where `type`
+	 * names a type parameter, the name is the elaboration pass's to give, for each type the parameter stands for: a provisional
+	 * name until then (`elaborateParameterName`). An elaborated `Channel<Int>` body, typed with its own `T`, calls `isOk` of
+	 * `Result<Int, ChannelError>`.
+	 */
+	public function representedName(type:CompilerType, @:escaping name:CompilerType->String, now:Bool = false):String {
+		function represented(known:CompilerType):String {
+			var closed = helperType(known);
+			if (!TypeRepresentation.mentionsTypeParameter(closed))
+				return name(closed);
+			var provisional = PARAMETER_NAME_PREFIX + parameterNames++;
+			output.deferParameterName(provisional, closed, name);
+			return provisional;
+		}
+		return now ? represented(type) : monomorphs.knownName(type, represented);
+	}
+
+	/**
+	 * The name the provisional `provisional` (`representedName`) stands for in a body whose type parameters `map` substitutes:
+	 * provisional again where the substituted type still names one, which an enclosing elaboration substitutes.
+	 */
+	public function elaborateParameterName(provisional:String, map:CompilerType->CompilerType):String {
+		var deferred = output.deferredParameterName(provisional);
+		if (deferred == null)
+			throw new InternalError('Unknown provisional name "$provisional"');
+		return representedName(map(deferred.type), deferred.name, true);
+	}
+
+	/**
+	 * `type` as the elaboration pass stands for it while it makes a decision of a body typed with its own `T`
+	 * (`TypingContext.localTypeRepresentation`): what depends on the representation (whether a value is a struct, a member's
+	 * owner specialization) is decided for the representation's type. `type` itself while typing.
 	 */
 	public function represented(type:CompilerType):CompilerType {
 		var representation = currentContext.localTypeRepresentation;

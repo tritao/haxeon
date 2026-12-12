@@ -202,6 +202,11 @@ class LambdaCollector {
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
 					collectColumnarExpr(body, body.poolAt(start + i * 3 + 1), functionName, module, generatedByModule);
+			case KObjectInitializer:
+				collectColumnarExpr(body, body.exprArg0At(id), functionName, module, generatedByModule);
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count)
+					collectColumnarExpr(body, body.poolAt(start + i * 3 + 1), functionName, module, generatedByModule);
 			case KArrayLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
@@ -372,6 +377,10 @@ class LambdaCollector {
 				if (fallbackExpression != null)
 					collectLambdaExpression(fallbackExpression, functionName, module, generatedByModule);
 			case ObjectLiteral(fields, _):
+				for (field in fields)
+					collectLambdaExpression(field.value, functionName, module, generatedByModule);
+			case ObjectInitializer(target, fields, _):
+				collectLambdaExpression(target, functionName, module, generatedByModule);
 				for (field in fields)
 					collectLambdaExpression(field.value, functionName, module, generatedByModule);
 			case ArrayLiteral(values, _):

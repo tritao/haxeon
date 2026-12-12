@@ -74,6 +74,50 @@ class IrInlineValueLayout {
 				};
 			}
 
+	/**
+	 * The text of the layout of the value object `name`: its lines of `valueDeclarations` and those of each value object its
+	 * fields hold, by value or optional, transitively, each once in the order first reached; "" when `name` is no value object.
+	 * What a rewrite reads of the declarations for a value of type `name` (`slots`, whether it is a value), so a memoized rewrite
+	 * states it as one fact per object its types name (`layoutFacts`): an edit of a value object changes only the facts of the
+	 * objects that reach it, where `declarationsFact` changes with any.
+	 */
+	public function layoutText(name:String):String {
+		var parts:Array<String> = [], seen:Map<String, Bool> = [];
+		function reach(type:IrType):Void
+			switch type {
+				case Obj(object):
+					var declaration = objects.get(object);
+					if (declaration == null || !declaration.isValue || seen.exists(object))
+						return;
+					seen.set(object, true);
+					valueDeclaration(declaration, parts);
+					for (field in declaration.fields)
+						reach(field.type);
+				case Nullable(inner):
+					reach(inner);
+				default:
+			}
+		reach(Obj(name));
+		return parts.join("\n");
+	}
+
+	/**
+	 * The facts' values of the layouts by object name (`layoutText` of the table `layouts` gives) in `stageMemos`'s session, each
+	 * computed once when first asked for; 0 without a session, where nothing checks a fact again. Asked for on one thread only.
+	 */
+	public static function layoutFacts(@:escaping layouts:() -> IrInlineValueLayout,
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):String->Int {
+				if (stageMemos == null)
+					return _ -> 0;
+				var facts = stageMemos.stageFacts, made:Map<String, Int> = [];
+				return name -> {
+					var id = made.get(name);
+					if (id == null)
+						made.set(name, id = facts.intern(layouts().layoutText(name)));
+					id;
+				};
+			}
+
 	public function slots(type:IrType):Array<IrInlineValueSlot> {
 		var result:Array<IrInlineValueSlot> = [];
 		append(type, [], [], null, result);

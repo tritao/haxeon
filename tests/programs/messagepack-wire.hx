@@ -16,6 +16,8 @@ class WireNumbers {
 	public var values:Array<Int64>;
 	@:id(4)
 	public var byName:Map<String, Int64>;
+
+	public function new() {}
 }
 
 class OpaqueValue {

@@ -1,3 +1,4 @@
+import compiler.Frontend;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
@@ -400,6 +401,45 @@ class IrEscapeSroaMain {
 		expect(runPass(fEnumCmp) == fEnumCmp, "compared MakeEnum must be preserved");
 	}
 
+	static function testReadAcrossHandler():Void {
+		function build(writeInside:Bool):IrFunction {
+			var b = new IrBuilder();
+			var x = b.argument("x", I32), fail = b.argument("fail", Bool);
+			var obj = b.newObject("Pair");
+			b.fieldSet(obj, "x", x);
+			var handler = b.createBlock(), after = b.createBlock(), protectedBlock = b.createBlock();
+			var raise = b.createBlock(), done = b.createBlock();
+			b.beginTry(handler, after);
+			b.jump(protectedBlock);
+			b.select(protectedBlock);
+			if (writeInside)
+				b.fieldSet(obj, "y", x);
+			b.branch(fail, raise, done);
+			b.select(raise);
+			b.throwValue(b.toDyn(x));
+			b.select(done);
+			b.endTry(handler);
+			b.jump(after);
+			b.select(handler);
+			b.caught();
+			b.returnValue(b.fieldGet(obj, "y", I32));
+			b.select(after);
+			b.returnValue(b.fieldGet(obj, "x", I32));
+			return b.finish("readAcrossHandler", I32, Ordinary);
+		}
+		var mutable = build(true);
+		IrVerifier.verify(makeProgram([mutable]));
+		expect(runPass(mutable, false) == mutable, "a protected write can reach the catch and must be preserved");
+		var out = runPass(build(false), false);
+		expect(IrRows.count(out, IrOpcode.NewObject) == 0, "read-only object across a handler should be eliminated");
+		expect(IrRows.count(out, IrOpcode.FieldGet) == 0, "both normal and catch reads should be forwarded");
+		var program = makeProgram([out]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("readAcrossHandler", [42, false]) == 42, "wrong field after try");
+		expect(interp.run("readAcrossHandler", [42, true]) == 0, "wrong field default in catch");
+	}
+
 	static function testReleaseBindingPruning():Void {
 		var b = new IrBuilder();
 		var arg = b.argument("arg", I32);
@@ -720,6 +760,26 @@ class IrEscapeSroaMain {
 		eb2.returnValue(eb2.upcast(escSub, Obj("Pair")));
 		var fnEscUpcast = eb2.finish("escUpcast", Obj("Pair"), Ordinary);
 		expect(runPass(fnEscUpcast, false) == fnEscUpcast, "returned upcasted object must be preserved");
+	}
+
+	static function testTemporaryIterators():Void {
+		var program = Frontend.compile("function main():Int { "
+			+ "var first = [10, 11].iterator().next(); "
+			+ "var it = [15, 17, 19].iterator(); "
+			+ "return first + it.next() + it.next(); }");
+		for (fn in program.functions)
+			if (fn.name == "main") {
+				var out = runPass(fn, false);
+				expect(IrRows.count(out, IrOpcode.IteratorNew) == 0, "temporary iterators should not allocate");
+				expect(IrRows.count(out, IrOpcode.ArrayGet) == 0, "straight-line iterator reads should use scalar slots");
+				expect(IrRows.count(out, IrOpcode.Call, (body, row) -> StringTools.startsWith(body.symbol(row).name,
+					"__array_alloc_")) == 0, "temporary arrays should not allocate");
+				program.functions = [for (f in program.functions) f == fn ? out : f];
+				IrVerifier.verify(program);
+				expect(new IrInterpreter(program).run("main") == 42, "iterator positions should advance");
+				return;
+			}
+		throw "missing iterator test entry";
 	}
 
 	static function testFixedCountArrayPush():Void {
@@ -1339,10 +1399,12 @@ class IrEscapeSroaMain {
 		testMultiBlockDiamondAndLoop();
 		testNonEscapingEnumAndCascade();
 		testEscapingCasesPreserved();
+		testReadAcrossHandler();
 		testReleaseBindingPruning();
 		testFixedSizeArraySroa();
 		testSparseArray();
 		testNullComparisonAndCastAliases();
+		testTemporaryIterators();
 		testFixedCountArrayPush();
 		testLocalObjectPhiScalarization();
 		testObjectPhiWebs();

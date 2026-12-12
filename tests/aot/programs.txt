@@ -193,6 +193,7 @@ flattened-subtype-comprehension
 float-div-pow2
 flow-join-expressions
 for-in
+fresh-object-result
 function-call
 function-global-null
 function-value
@@ -471,6 +472,7 @@ reactive-write-scope
 readonly-anonymous-array
 readonly-array-context
 receiver-check-elision
+recursive-fresh-arguments
 recursive-typedef
 reflect-compare-sort
 reflect-copy-object-layout

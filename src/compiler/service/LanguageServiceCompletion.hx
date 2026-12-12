@@ -583,6 +583,7 @@ class LanguageServiceCompletion {
 			case BoolLiteral(_, _): TBool;
 			case New(name, _, _),
 				NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
+			case ObjectInitializer(target, _, _): recoveredExpressionType(target);
 			case ArrayLiteral(_, _): TArray(TDynamic);
 			case MapLiteral(_, _): TMap(TDynamic, TDynamic);
 			default: TDynamic;

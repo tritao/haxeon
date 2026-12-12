@@ -118,6 +118,10 @@ class TypeRelations {
 				return UnwrapNullable;
 			default:
 		}
+		// The same descriptor typed as the wider type value, as a class reference upcast is: a local declared `Enum<Dynamic>`
+		// holds any enum, and a generic call on it is made at `Dynamic`.
+		if (widensTypeValue(actual, expected))
+			return ReferenceCast;
 		return switch expected {
 			case TDynamic: ToDynamic;
 			// Dropping a path's write grant changes its semantic type while keeping
@@ -165,6 +169,24 @@ class TypeRelations {
 			default: false;
 		};
 
+	/**
+	 * Whether the type value `actual` is also one of `expected`: a class or enum value is its declaration's descriptor whatever
+	 * its type argument, which only the typer knows, so any one is a `Class<Dynamic>` (`Enum<Dynamic>`), as in Haxe; and every
+	 * type value is a `TypeValue` of its type (or of `Dynamic`).
+	 */
+	static function widensTypeValue(actual:CompilerType, expected:CompilerType):Bool
+		return switch [actual, expected] {
+			case [TAbstract(name, [_], _), TAbstract(expectedName, [TDynamic], _)]
+				if (name == expectedName && compiler.types.typing.TypeValues.isTypeValueKind(name.name)):
+				true;
+			case [TAbstract(name, [argument], _), TAbstract(expectedName, [expectedArgument], _)]
+				if (expectedName.name == compiler.core.StdlibNames.TYPE_VALUE
+				&& compiler.types.typing.TypeValues.isTypeValueKind(name.name)
+				&& (expectedArgument.match(TDynamic) || equals(argument, expectedArgument))):
+				true;
+			default: false;
+		};
+
 	public function isAssignable(actual:CompilerType, expected:CompilerType):Bool {
 		actual = Monomorphs.follow(actual);
 		expected = Monomorphs.follow(expected);
@@ -196,19 +218,10 @@ class TypeRelations {
 		switch [actual, expected] {
 			case [TKeyPath(root, value, true), TKeyPath(otherRoot, otherValue, false)]:
 				return equals(root, otherRoot) && equals(value, otherValue);
-			// A class or enum value is its declaration's descriptor whatever its type argument, which only the typer knows: any
-			// one is a `Class<Dynamic>` (`Enum<Dynamic>`), as in Haxe.
-			case [TAbstract(name, [_], _), TAbstract(expectedName, [TDynamic], _)]
-				if (name == expectedName && compiler.types.typing.TypeValues.isTypeValueKind(name.name)):
-				return true;
-			// Every type value is a `TypeValue` of its type (or of `Dynamic`): the same descriptor.
-			case [TAbstract(name, [argument], _), TAbstract(expectedName, [expectedArgument], _)]
-				if (expectedName.name == compiler.core.StdlibNames.TYPE_VALUE
-				&& compiler.types.typing.TypeValues.isTypeValueKind(name.name)
-				&& (expectedArgument.match(TDynamic) || equals(argument, expectedArgument))):
-				return true;
 			default:
 		}
+		if (widensTypeValue(actual, expected))
+			return true;
 		if ((switch (actual) {
 			case TDynamic: true;
 			default: false;

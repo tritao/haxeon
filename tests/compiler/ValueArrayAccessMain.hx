@@ -43,8 +43,9 @@ class ValueArrayAccessMain {
 		var program = compiler.Frontend.compile(source);
 		function calling(name:String):Bool
 			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
+		var declarations = [for (object in program.objects) object.name => object];
 		for (fn in program.functions)
-			IrVerifier.verifyTargetFree(fn);
+			IrVerifier.verifyTargetFree(fn, declarations);
 		if (!calling(IrValueArrayElementRewrite.CLEAR_SLOT) || !calling(IrValueArrayElementRewrite.REMOVE_AT))
 			throw "A value array's element made empty and a removal must reach the value array rewrite as logical operations";
 		IrValueArrayProgramRewrite.rewriteAll(program, 64, HashLink);

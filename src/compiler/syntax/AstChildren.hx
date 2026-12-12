@@ -56,6 +56,10 @@ class AstChildren {
 			case ObjectLiteral(fields, _):
 				for (field in fields)
 					visitor.visitChild(field.value);
+			case ObjectInitializer(target, fields, _):
+				visitor.visitChild(target);
+				for (field in fields)
+					visitor.visitChild(field.value);
 			case MapLiteral(entries, _):
 				for (entry in entries) {
 					visitor.visitChild(entry.key);
@@ -145,6 +149,7 @@ class AstChildren {
 			case ClosureCall(callee, arguments, _): [callee].concat(arguments);
 			case MethodCall(receiver, _, arguments, _): [receiver].concat(arguments);
 			case ObjectLiteral(fields, _): [for (field in fields) field.value];
+			case ObjectInitializer(target, fields, _): [target].concat([for (field in fields) field.value]);
 			case MapLiteral(entries, _):
 				var result:Array<AstExpression> = [];
 				for (entry in entries) {

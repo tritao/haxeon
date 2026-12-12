@@ -2248,10 +2248,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var own = BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters),
 			elaboration = new GenericElaboration([classDecl.name], representation, bodyTyper),
 			mark = session.closureConversion.mark(),
+			usesMark = session.output.parameterUseCount(),
 			context = bodyTyper.enterBody(unit, own, classDecl.name),
 			scope = new Scope();
 		context.memberInitializer = true;
-		context.localTypeRepresentation = elaboration.type;
 		scope.defineReceiver(session.representation.receiverType(classDecl.name, own), field.span);
 		var initializer = type == null ? bodyTyper.typeInferredFieldInitializer(field, scope, classDecl.name,
 			provisional) : bodyTyper.typeFieldInitializer(field, scope, type, initializerLabel(classDecl, field));
@@ -2261,6 +2261,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				field.span);
 		var elaborated = elaboration.expression(initializer);
 		session.closureConversion.mapTypesSince(mark, elaboration);
+		session.elaborateParameterUses(usesMark, elaboration.type);
 		bodyTyper.leaveBody(context);
 		return {initializer: elaborated, warnings: context.warnings, type: initializer.type};
 	}

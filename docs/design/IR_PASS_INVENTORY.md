@@ -200,7 +200,7 @@ reruns only the functions whose operations or recorded reads changed. `--verify-
 | target storage and runtime natives (TODO step 1) | n-ary `__string_concat`, boxed number text, `runtime.DynamicObject`, `$frame-bytes`, untyped allocators, plain element access | `IrTargetLowering` | done |
 | value-array shapes | plain element access and array natives; `$array:clear-slot`, `$array:remove-at` for what no native does for every storage | `IrValueArrayElementRewrite`, per element type | done; the generator still skips the empty `ReadOnlyArray` singleton for value elements |
 | inline enum storage | enum values and arrays as declared | `IrInlineEnumLowering`, per enum | done: a function reads the layout of each selected enum it names |
-| optional fields | `IrOptionalFieldStorage` and `IrOptionalValueFlow` helper names | `IrOptionalFieldStorage` | queued |
+| optional fields | places in an optional value field (`$optional-place:`: presence, value, read and write whole, method call, copy) | `IrOptionalFieldPlaces` right after the target lowering, per declared place type; the copy at `IrOptionalFieldStorage` | done; the passes before the storage stage still read its slots and helpers, so the places are resolved first |
 
 ## Per pass
 
@@ -210,12 +210,12 @@ The "label" of a measured span can cover two passes where the code runs them bac
 | pass | class | summary (what it is a function of) | the rewrite may read | edit cost | share |
 |---|---|---|---|---|---|
 | IrInliner | (c), memoized | per callee: what the caller read of it (`FORM`, `CANDIDATE`, `COMPONENT` facts) | callee forms, object table | 31.2M | 25.4% |
-| IrScalarClosures | (b) | set of scalar closure function types, from all bodies and natives, minus excluded | existence of the `$scalar-arguments:` clone of a closure target | 11.2M | 9.1% |
+| IrScalarClosures | (b), per-function memo, helpers derived, done | candidate closure types (`CHOICE`, from each function's closure uses and exposed signatures, minus the natives' and excluded); per type, the text of its ABI | per function type its types name: its ABI (`CANDIDATE`); per object: the inline enum stored as it; a declaration is mapped on its own | 11.2M | 9.1% |
 | IrEnumRuntimeSpecializations + IrInlineEnumLowering (+Eligibility, Escapes) | (b), per-function memo, helpers derived, done | concrete enum specializations; `allowed` enums = union of per-function escape facts, closed over the type graph (`IrInlineEnumEligibility.STEP`); per selected enum, the text of its layout (storage, lanes and the declarations its payloads reach) | per enum it names: selected, its layout; by name: value objects, interfaces, structure storage | 11.2M | 9.1% |
-| IrScalarArguments | (c) | `candidates`: functions whose value arguments/results travel as scalars; greatest fixpoint over the call graph | callee candidacy, signatures | 9.2M | 7.5% |
+| IrScalarArguments | (c), per-function memo, clones derived; rewrite done, fixpoint whole | `candidates`: functions whose value arguments/results travel as scalars; greatest fixpoint over the call graph, a session step (`CHOICE`) kept from what it reads of each function | per function it names: whether a candidate and as what, with its signature (`CANDIDATE`); per method name, whether a candidate implements it (`METHOD_NAME`) and the call's target (`METHOD`); per object its types and the called candidates' signatures name, its layout with the value objects it holds (`LAYOUT`) | 9.2M | 7.5% |
 | IrValueArrayProgramRewrite | (b), per-function memos, done | concrete value-array element types (objects, enums, interfaces, statics, natives, all bodies); per element, the print of its layout | place-method bodies (cloned), helper bodies inlined by `ScalarLowering` (by their versions) | 8.7M | 7.1% |
 | IrScalarReplacement | (a) | none | none | 7.6M | 6.1% |
-| IrNullableScalarFlow | (c) | `candidates`, pruned by trial rewrite until stable | callee candidacy | 5.7M | 4.7% |
+| IrNullableScalarFlow | (c), per-function memo, specializations and helpers derived; rewrite done, fixpoint whole by choice | `candidates` with what each one's specialization splits, pruned by each one's analysis until stable; a session step (`CHOICE`) kept from the functions that may be one | whether there is any candidate (`ANY`); per function it calls, whether a candidate, with its arity, shape and result type (`CANDIDATE`); per method call, its target (`RESOLVE`) | 5.7M | 4.7% |
 | IrVerifier (verification, not a rewrite) | per-function memo, done | reads recorded through `IrVerifyTable`s | tables | 4.2M | 3.5% |
 | IrValueConstructors | (b), bounded | small `.new` value constructors (<= 16 blocks, <= 64 instructions) | the bodies of those constructors (inlines them) | 3.7M | 3.0% |
 | IrEnumDynamicDispatch | (b) | enum box descriptors; `needsEqual/Reflect/Compare` flags merged from per-function call names | bodies only for reachability pruning of `$enum-reflect-equals:*` | 3.5M | 2.8% |
@@ -289,12 +289,35 @@ By edit cost, with what must come first:
    (union plus one closure over the type graph, from the per-function escape contributions) with each selected enum's layout, and
    each function's rewrite reads them per enum it names, so a warm edit that changes no enum relowers only the edited functions;
    the whole-stage cache in front of it is deleted.
-4. **IrScalarClosures** (b): 11.2M. Depends on `IrScalarArguments` clones existing: its read of "the clone exists" is the first use of a
-   per-key summary read.
+4. **IrScalarClosures** (b): 11.2M. Done: the summary is the candidate closure types (`CHOICE`, kept from each function's closure
+   uses, `USES`), and each function's rewrite reads the ABI of each function type its types name (`CANDIDATE`), so a warm edit that
+   changes no closure type's ABI rewrites only the edited functions; the adapters are derived from the type their name digests. The
+   declarations are mapped one by one, a declaration that names no candidate type kept as it is, so the whole-table cache in front
+   of the mapping (`IrStageMemos.scalarClosuresTableCache`) is deleted.
 5. **IrScalarArguments** (c): 9.2M. The first cone fixpoint; the hardest port. Done after 2 to 4 so its re-clone and re-SROA loop can
-   call ported passes.
+   call ported passes. Done for the rewrite: each function reads, per function it names (itself, what it calls or takes as a
+   closure, the target of a method call), whether that one is a candidate and as what (`CANDIDATE`), and per method name whether a
+   candidate implements it (`METHOD_NAME`), instead of the whole candidate set as one fact; so a change of the candidates rewrites
+   again only the functions that name one that changed (`ScalarArgumentsWarmEditMain`), and the clones read the same. The value
+   layouts are read per object the rewrite's types and its callees' signatures name (`LAYOUT`, `IrInlineValueLayout.layoutText`:
+   the object's declaration and those of the value objects it holds, transitively), not as one fact of every value object
+   (`declarationsFact`), so an edit of a value object rewrites again only the functions that name it or one that holds it. Left:
+   the fixpoint is still decided whole (the `CHOICE` step, kept while what it reads of every function holds), not by the cone of
+   the changed functions.
 6. **IrValueArrayProgramRewrite** (b): 8.7M.
-7. **IrNullableScalarFlow, IrOptionalScalarFlow** (c): 5.7M + 1.0M; they reuse the mechanism of step 5.
+7. **IrNullableScalarFlow, IrOptionalScalarFlow** (c): 5.7M + 1.0M; they reuse the mechanism of step 5. Done for the nullable
+   scalar flow's rewrite: each function reads whether there is any candidate (`ANY`), and only then, per function it calls or
+   method call it makes, its target (`RESOLVE`) and whether that one is a candidate with its arity, shape and result type
+   (`CANDIDATE`); so an edit that changes one candidate rewrites again only its callers (`NullableScalarFlowWarmEditMain`), and
+   the specializations read the same. The fixpoint stays whole and exact, behind the `CHOICE` step, by choice rather than as
+   work left: the step is kept while the functions that may be candidates (those with a nullable scalar argument or result)
+   are the same, so an edit of any other function decides nothing again, and when it does run it re-analyzes only those
+   functions. A cone (rule 3 (c)) would re-decide fewer of them, but for a greatest fixpoint it has to record each decision's
+   reads, re-decide the readers of a flip transitively and start a cycle whose candidates come back from the optimistic set
+   again, which is a second, harder to check implementation of the same answer (`--check-reuse` compares the kept choice with
+   choosing now). What scales with the program is the rewrite of every function, and the per-callee facts already bound that
+   by the callers of what changed, however the choice is made. A cone is worth building only once a profile shows the
+   choice's own run, not the rewrites, in an edit's cost.
 8. **The dispatch and helper-generating passes** (b): `ValueConstructors`, `EnumDynamicDispatch`, `ValueInterfaceBoxes`,
    `TypedInterfaceDispatch`, `CheckedDynamicCasts`, `ValueDynamicDispatch`, `OptionalFieldStorage`, `IrObjectReflection`,
    `IrGenericOwnerErasure`, runtime-surface detection, `StaticNullChecks`: 2% to 3% each; their gain is that the helpers become derived from

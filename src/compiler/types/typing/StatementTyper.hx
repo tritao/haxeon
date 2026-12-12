@@ -800,9 +800,8 @@ class StatementTyper {
 						scope.invalidateExpression(fieldPlace);
 						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, instanceField));
 					}
-					return b().emitFieldAssign(receiver, name, session.representation.boundaryCast(value,
-						session.representation.resolveField(thisType, name, span).physical),
-						span);
+					return b().emitFieldAssign(receiver, name,
+						session.representation.storedField(thisType, name, value, span), span);
 				}
 				var staticField:Null<StaticFieldInfo> = null;
 				if (owner != null)
@@ -895,8 +894,8 @@ class StatementTyper {
 							propertySetter != null
 								? b().emitExpressionStmt(setterStore(assigned, bodyTyper.propertySetterCall(object,
 								propertySetter, value, span)),
-								span) : {value = session.representation.boundaryCast(value,
-								session.representation.resolveField(object.type, fieldName, span).physical);
+								span)
+								: {value = session.representation.storedField(object.type, fieldName, value, span);
 							b().emitFieldAssign(object, fieldName, value, span);
 							};
 						};
@@ -1142,8 +1141,7 @@ class StatementTyper {
 								bodyTyper.propertySetterCall(object, propertySetter, value,
 								span)), span)
 								else {
-								value = session.representation.boundaryCast(value,
-									session.representation.resolveField(object.type, fieldName, span).physical);
+								value = session.representation.storedField(object.type, fieldName, value, span);
 								b().emitFieldAssign(object, fieldName, value, span);
 							}
 					};

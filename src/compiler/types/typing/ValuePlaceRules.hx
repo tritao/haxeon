@@ -32,6 +32,8 @@ class ValuePlaceRules {
 			case TCast(value), TAbiCast(value), TParameterConversion(value, _):
 				if (session.relations.isValueClass(value.type) || session.relations.isNullableValueClass(value.type))
 					rejectObservableMutation(session, value, span);
+			// What the elaboration pass makes is read as its view.
+			case TParameterOperation(Represented(_), [view]): rejectObservableMutation(session, view, span);
 			default:
 		}
 	}
@@ -43,6 +45,7 @@ class ValuePlaceRules {
 			case TField(parent, name):
 				FinalFieldRules.rejectInstanceMutation(session, parent, name, span);
 				requireWritable(session, parent, span);
+			case TParameterOperation(Represented(_), [view]): checkPlace(session, view, span);
 			case TCast(value), TAbiCast(value), TParameterConversion(value, _):
 				if (session.relations.isValueClass(value.type) || session.relations.isNullableValueClass(value.type))
 					checkPlace(session, value, span);

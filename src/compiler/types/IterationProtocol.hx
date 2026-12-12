@@ -8,6 +8,7 @@ import compiler.types.Type.NominalKind;
 import compiler.semantic.SemanticSignature;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
+import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.typing.TypingSession;
 
@@ -279,14 +280,18 @@ class IterationProtocol {
 				expression = new TypedExpression(TCall(name == "next" ? "__iterator_next" : "__iterator_has_next",
 					[receiver]), result, span);
 			case _ if (found.owner == null):
-				var representation = session.representation.resolveField(receiver.type, name, span);
-				var physicalResult = switch representation.physical {
-					case TFunction([], result, _): result;
-					default: throw new InternalError("Expected callable iteration field");
-				};
-				var field = new TypedExpression(TField(receiver, name), representation.physical, span);
-				expression = session.representation.boundaryCast(new TypedExpression(TClosureCall(field, []),
-					physicalResult, span), result);
+				var representation = session.representation;
+				expression = representation.throughOwner(receiver.type, [receiver], result, Calls(name), span,
+					(ownerType, values) -> {
+						var stored = representation.resolveField(ownerType, name, span).physical,
+							physicalResult = switch stored {
+								case TFunction([], result, _): result;
+								default: throw new InternalError("Expected callable iteration field");
+							};
+						var field = new TypedExpression(TField(values[0], name), stored, span);
+						representation.boundaryCast(new TypedExpression(TClosureCall(field, []), physicalResult, span),
+							result);
+					});
 			default:
 				var signature = session.signatures.get(found.owner + "." + name);
 				if (signature == null)
@@ -295,11 +300,12 @@ class IterationProtocol {
 				// A loop calls the iterable's methods as source would, and reaches a private one only where source could (Haxe
 				// reports a private `iterator()` at the iterated expression).
 				compiler.types.typing.MemberAccess.method(session, found.owner, name, span);
-				var physical = session.representation.resolveMethodResult(receiver.type, found.owner,
-					signature).physical;
-				expression = session.representation.boundaryCast(new TypedExpression(TMethodCall(receiver,
-					found.owner + "." + name, []), physical, span),
-					result);
+				var owner = found.owner, representation = session.representation;
+				expression = representation.throughOwner(receiver.type, [receiver], result, Calls(owner + "." + name),
+					span,
+					(ownerType, values) -> representation.boundaryCast(new TypedExpression(TMethodCall(values[0],
+					owner + "." + name, []), representation.resolveMethodResult(ownerType, owner, signature).physical,
+					span), result));
 		}
 		return expression;
 	}

@@ -41,10 +41,10 @@ class CompareGenerator {
 
 	/**
 	 * Requests the helper ordering values of `type` and returns its name, for a call of it: once the type variables `type`
-	 * mentions are filled (`MonomorphFrames.knownName`), so the helper is the one for the type the values end with.
+	 * mentions are filled (`TypingSession.representedName`), so the helper is the one for the type the values end with.
 	 */
 	public static function requestName(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):String
-		return session.monomorphs.knownName(type,
+		return session.representedName(type,
 			known -> session.helperNames.named(COMPARE_PREFIX, request(session, known, origin, span)));
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {

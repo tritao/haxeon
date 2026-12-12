@@ -26,14 +26,13 @@ class EnumRuntimeRepresentations {
 	public function count():Int return session.programOutput.enumCount();
 
 	/**
-	 * Asks for the enum specializations `type` reaches (`ProgramTypeUses`), as the body being typed represents it: an
-	 * elaborated `Channel<Int>.receive`, typed with its own `T`, makes a `Result<Int, ChannelError>`
-	 * (`TypingContext.localTypeRepresentation`, as `AnonymousTypeRegistry` registers structures).
+	 * Asks for the enum specializations `type` reaches (`ProgramTypeUses`). One that names a type parameter is asked for by the
+	 * elaboration pass, for each type it stands for: an elaborated `Channel<Int>.receive`, typed with its own `T`, makes a
+	 * `Result<Int, ChannelError>` (`TypingSession.deferParameterUse`, as `AnonymousTypeRegistry` registers structures).
 	 */
 	public function discover(type:CompilerType):Void {
-		var representation = session.currentContext.localTypeRepresentation;
-		if (representation != null)
-			type = representation(type);
+		if (session.deferParameterUse(type, true))
+			return;
 		var uses = ProgramTypeUses.enumsOf(session, type);
 		if (uses != null)
 			uses.registerEnums(session);
@@ -65,7 +64,8 @@ class EnumRuntimeRepresentations {
 			specializationOrigin: origin.name,
 			specializationArguments: arguments,
 			isRecursive: isRecursive(origin.name),
-			equatable: DeclaredConformance.hasId(session, type, compiler.types.DeclarationIndex.DeclarationId.EQUATABLE),
+			equatable: DeclaredConformance.hasId(session, type,
+				compiler.types.DeclarationIndex.DeclarationId.EQUATABLE),
 			hashable: DeclaredConformance.has(session, type, StdlibNames.HASHABLE),
 			metadata: source.metadata,
 			cases: [for (constructor in source.cases) {

@@ -91,18 +91,20 @@ regular recursive generic enums are in the next section.
   across `SemanticProgram.replaceBodies` is the suspect.
 - **Generic code is typed per representation** (plan step 2.7). Stage 2
   of [GENERIC_TYPING_ONCE.md](docs/design/GENERIC_TYPING_ONCE.md) landed
-  with ADR 0032: every generic body is typed with its own type parameters
-  and its code is made by the elaboration pass. A called body is still
-  typed once per representation, the pass inside that typing, because the
-  typing makes three choices from the represented types
-  (`TypingContext.localTypeRepresentation`): a nested generic call's callee
-  specialization, a lambda's name and the structures it registers. Make
-  those decisions of the pass, keep one typing per body, elaborate it for
-  each representation, and delete the check units that are the only typing
-  of a body nothing calls (`checkGeneric`, `checkAbstractMember`'s generic
-  case, `checkEnumMethods`, `typeSharedUnit(checkOnly)`,
-  `TypingOutput.checkOnly`). Measure typing on the UI showcase, where the
-  check units were most of the repeated typing. Service lane, after it:
+  with ADR 0032, and typing no longer reads what a body's type parameters
+  stand for: nested generic calls, registered structures, helper names and
+  members of other generic owners are decisions of the elaboration pass,
+  and lambda names hash the body's own types (2026-12-12). A called body is
+  still typed once per representation, each typing the same but for the
+  body's name, which it writes into its lambdas, environments and cells,
+  the closures it registers, its helper requests' origin, its deferred
+  decisions' context and its unit's reads (the note's last section). Type
+  each body once under its declaration's name, copy and rename that per
+  elaboration, then delete the check units that are the only typing of a
+  body nothing calls (`checkGeneric`, `checkAbstractMember`'s generic case,
+  `checkEnumMethods`, `TypingOutput.checkOnly`). Measure typing on the UI
+  showcase, where the check units were most of the repeated typing.
+  Service lane, after it:
   1. Finish step 2.4: type the parser's repaired syntax with the real typer,
      then delete the language service's approximate typer (the item below).
   2. The Android reload crash (below).
@@ -210,10 +212,9 @@ Design debt and levers left once the peak work lands:
        bodies are copied once more. When a summary pass moves to layer 6,
        measure merging this rewrite into the first rewrite that already
        copies those bodies.
-     - Generated IR still names representation helpers: typed empty arrays
-       (`$array:empty:`) and the optional-field helpers that
-       `IrOptionalValueFlow` matches. They move with their summaries (the
-       value-array family moved in step 2).
+     - Generated IR still names one representation helper, typed empty
+       arrays (`$array:empty:`); it moves with its summary (the value-array
+       family and the optional fields moved in step 2).
      - Map `values()` of boxed values calls `__array_check_cast` explicitly,
        and stdlib's `JsonParser` calls `__reflect_dynamic_object`, so the
        verifier allows both names.
@@ -249,13 +250,76 @@ Design debt and levers left once the peak work lands:
        that changes an enum relowers only that enum's readers
        (`InlineEnumWarmEditMain`). The whole-stage cache
        (`IrStageMemos.inlineEnumLoweringCache`) and its program-wide layout
-       print are gone. Output is byte-identical. Left: the cache also
-       skipped the stage itself when no enum changed, so a body edit now
-       pays the stage's per-function walk (the engine's visits, the
-       eligibility memo's check, the tables): the engine should visit only
-       the changed functions of a stage whose summary held, rather than each
-       stage keeping its own whole-program cache.
-     - Next, by edit cost: scalar closures and arguments.
+       print are gone. Output is byte-identical. The per-function stage
+       (`IrFunctionStages.run`) already visits only the changed functions;
+       what a body edit paid around it was the declaration setup (both
+       layout planners, the selected shapes, the mapped enum, interface,
+       static and object tables and their object table), made again every
+       build. That setup is now a declaration-level memo
+       (`IrInlineEnumSetup`, `IrStageMemos.inlineEnumSetup`), kept while
+       the enum, object, interface and static tables, the target, its
+       canonical objects and the eligibility's selection are the same, and
+       made again and compared under `--check-reuse`. Left: the
+       eligibility memo's check (which settles every function and the
+       tables) and the escape adapters' derivation still run each build.
+     - Done: scalar closures. The summary is the candidate closure types
+       (`IrScalarClosures.CHOICE`, from each function's closure uses and
+       exposed signatures) and, per type, the text of its ABI; each
+       function's rewrite reads the ABI of each function type its types
+       name, and the adapters are derived from the type their name digests.
+       The declaration tables are mapped one declaration at a time, keeping
+       one that names no candidate type as it is, so the whole-table cache
+       (`IrStageMemos.scalarClosuresTableCache`) is gone. Output is
+       byte-identical.
+     - Done for the rewrite: scalar arguments. The candidates are still
+       chosen whole (`IrScalarArguments.CHOICE`, the greatest fixpoint, kept
+       while what it reads of each function holds), but a function's rewrite
+       and a clone read only, per function they name, whether it is a
+       candidate and as what with its signature (`CANDIDATE`), and per
+       method name whether a candidate implements it (`METHOD_NAME`), not
+       the whole set as one text: a change of one candidate rewrites again
+       only the functions that name it (`ScalarArgumentsWarmEditMain`). The
+       value layouts are read per object a rewrite's types name (`LAYOUT`,
+       its declaration and the value objects it holds), not as one fact of
+       every value object, so an edit of a value object no candidate call
+       names rewrites no caller again. Output is byte-identical. Left:
+       re-deciding the fixpoint by the cone of the changed functions (rule 3
+       (c) of IR_PASS_INVENTORY.md).
+     - Done for the rewrite: the nullable scalar flow. Its choice stays the
+       whole, exact fixpoint (`IrNullableScalarFlow.CHOICE`, kept while the
+       functions that may be candidates are the same); each rewrite and
+       specialization reads whether there is any candidate (`ANY`) and then,
+       per function it calls, whether that one is a candidate with its
+       arity, shape and result type (`CANDIDATE`), so a change of one
+       candidate rewrites again only its callers
+       (`NullableScalarFlowWarmEditMain`). Output is byte-identical. A cone
+       over the choice is not planned for it: the step reruns only when a
+       function that may be a candidate changes and then re-analyzes only
+       those, the rewrites are already bounded by the callers of what
+       changed, and an incremental greatest fixpoint would be a second
+       implementation of the same answer (IR_PASS_INVENTORY.md, step 7).
+     - Done: optional fields. The generator names no optional field storage
+       (`IrOptionalFieldPlaces`): a place in an optional value field is the
+       declaring class, the field and the path in it, as the `FieldGet`s
+       `$optional-place:present:` and `$optional-place:value:` (also a
+       `FieldSet`) and the calls `$optional-place:get:`, `set:`, `call:`
+       and `copy:`. A per-function stage right after the target lowering
+       gives each the slot or helper `IrOptionalFieldStorage` names, as the
+       passes up to the storage stage read those, reading per read whole the
+       declared type at its place (`UNWRAPPED`); the copy stays for the
+       storage stage, which makes it slot by slot. `--verify-ir` rejects
+       optional field helpers, optional value boxes and undeclared inline
+       slots in generated IR, and any place operation left at the end.
+       Output is byte-identical. Left: the passes between the two stages
+       (the optional scalar flow, the static null checks, reflection) still
+       read the slots and helpers, so the resolution runs first rather than
+       at the storage stage; a nullable scalar field's slots are declared
+       (ADR 0023), and generated IR keeps naming them; `$optional-value:copy:`
+       is a logical copy by value class, which the optional scalar flow
+       resolves or makes a helper for.
+     - Next: the optional scalar flow's rewrite per callee the same way;
+       the fixpoints by cone only where a profile shows the choice's own
+       run in an edit's cost.
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.
@@ -370,27 +434,6 @@ The Haxe code Haxeon rejects or runs differently is listed in
   Haxeon-built program (watch-event JSON: alphabetical against declaration
   order). Haxe leaves it unspecified; decide what Haxeon guarantees and match
   stock HashLink where users see it (`haxe.Json`).
-- **`@:structInit` classes (next typer batch).** Haxe builds an instance of a
-  `@:structInit` class from an object literal wherever the class is the
-  expected type: a typed local, an argument, a return or a field. Fields with an
-  initializer may be left out; a declared constructor takes the literal's
-  fields as its parameters by name. Haxeon has no `@:structInit`. Lower the
-  literal to `new` plus the field stores, through the expected-type path that
-  object literals already use. Then convert the UI style classes
-  (`packages/ui/src/haxeon/ui/LayoutStyle.hx` and similar: their
-  defaults move from `new()` to field initializers; check the generated
-  `Diffable` field masks) and the guides that write `new LayoutStyle()`
-  followed by field sets.
-- **C#-style object initializers, only if `@:structInit` leaves real gaps.**
-  `new T(args) { field = value, ... }` would add constructor arguments plus
-  fields, sets through property setters, and nested updates of an existing
-  object, but it is a Haxeon-only dialect: code using it no longer builds with
-  stock Haxe, and the parser, formatter, language service and lint all need
-  it. Decide after the UI conversion above shows what `@:structInit` cannot
-  express. If it goes ahead, write a design note first: the exact syntax (not
-  valid Haxe today), lowering to `new` plus ordinary assignments, and where
-  Haxeon-only syntax is allowed (apps and Haxeon-only packages, not packages
-  meant to build with stock Haxe).
 - **A class, interface or `Dynamic` value where a structure is expected.**
   `var o:{} = new Thing();`, `var p:{x:Int} = thing;` and
   `var m:{function f():Int;} = thing;` are `E1002`; Haxe accepts all three,
@@ -442,10 +485,6 @@ machine; re-measure on a quiet one before acting on a ratio.
   so `"a\0x"` and `"a\0y"` are one key in stock Haxe's `StringMap`. Haxeon
   rejects NUL in a String, so only code built by stock Haxe (the compiler,
   tools) can hit it: never put NUL in a map key there.
-- **`haxe.ds.ObjectMap` is a linear search on Wasm.** Wasm references have no
-  stable identity hash, so the Wasm `ObjectMap` keeps parallel key and value
-  arrays and compares keys one by one: every lookup is O(n). Give both Wasm
-  targets an identity-hashed map, as HashLink has.
 
 - **Erased generic owners with a specialized receiver take the slow path.**
   The inlined fast path (`8c18d84d2`) tests only the owner's own class, so

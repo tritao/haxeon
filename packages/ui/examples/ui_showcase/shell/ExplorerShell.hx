@@ -25,23 +25,26 @@ class ExplorerShell {
 		return explorer.buildPage();
 
 	public static function build(explorer:UiExplorer):View {
-		var mainStyle = new LayoutStyle();
-		mainStyle.width = LayoutAxis.grow();
-		mainStyle.height = LayoutAxis.grow();
 		// The right padding is the page's own (`buildPage`), inside the scroll view: the overlay scrollbar draws in it, beside
 		// the content rather than over its edge.
-		mainStyle.padding = new Insets(22.0, 18.0, 0.0, 18.0);
-		var scrollStyle = new LayoutStyle();
-		scrollStyle.width = LayoutAxis.grow();
-		scrollStyle.height = LayoutAxis.grow();
-		scrollStyle.clipVertical = true;
+		var mainStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(22.0, 18.0, 0.0, 18.0),
+		};
+		var scrollStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			clipVertical = true,
+		};
 		var pageScroll = new ScrollView("page-scroll", new PageView(explorer), scrollStyle,
 			ScrollAxis.Vertical);
 		var main:View = new Column("main-content", [explorer.keyed("page", pageScroll)], mainStyle);
 		if (explorer.state.inspector.open && explorer.width >= 880.0) {
-			var dividerStyle = new LayoutStyle();
-			dividerStyle.background = explorer.state.lightTheme
-				? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24);
+			var dividerStyle = new LayoutStyle {
+				background = explorer.state.lightTheme
+					? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24),
+			};
 			main = new SplitView("main-inspector", main, explorer.buildInspector(), resizableSide: SplitSide.Trailing,
 				extent: explorer.state.inspector.width, minimumExtent: 220.0, maximumExtent: 420.0, dividerExtent: 8.0,
 				dividerStyle:, onResize: value -> {
@@ -49,9 +52,10 @@ class ExplorerShell {
 				});
 		}
 
-		var catalogDividerStyle = new LayoutStyle();
-		catalogDividerStyle.background = explorer.state.lightTheme
-			? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24);
+		var catalogDividerStyle = new LayoutStyle {
+			background = explorer.state.lightTheme
+				? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24),
+		};
 		var shellContent:View = new SplitView("catalog-content",
 			new CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
 			extent: explorer.state.catalogWidth > 0.0
@@ -61,10 +65,11 @@ class ExplorerShell {
 				explorer.state.catalogWidth = value;
 			});
 
-		var shellStyle = new LayoutStyle();
-		shellStyle.width = LayoutAxis.grow();
-		shellStyle.height = LayoutAxis.grow();
-		shellStyle.background = explorer.paletteBackground();
+		var shellStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			background = explorer.paletteBackground(),
+		};
 		var shell = new AppShell("app-shell", shellContent, TopBar.build(explorer),
 			null, null, shellStyle);
 		return new DefaultTextStyle(shell, TextStyleOverride.text(15.0));

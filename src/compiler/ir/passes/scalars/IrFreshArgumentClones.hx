@@ -11,6 +11,7 @@ import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrReceiverCheck;
@@ -32,6 +33,7 @@ private class ReadSlots {
 	public final parameter:Int;
 
 	public final isEnum:Bool;
+	public final isArray:Bool;
 
 	/** The type id of the parameter. */
 	public final typeId:Int;
@@ -39,7 +41,7 @@ private class ReadSlots {
 	/** The type id of the enum's tag when the function reads it, else -1 (always -1 for an object). */
 	public var tagType = -1;
 
-	/** Per slot: the field's symbol for an object; the constructor for an enum. */
+	/** Per slot: the field's symbol for an object; the constructor for an enum, or the index for an array (-1 for length). */
 	public final keys:Array<Int> = [];
 
 	/** Per slot of an enum: the payload field's index (0 for an object). */
@@ -54,6 +56,10 @@ private class ReadSlots {
 	public function new(parameter:Int, isEnum:Bool, typeId:Int) {
 		this.parameter = parameter;
 		this.isEnum = isEnum;
+		this.isArray = switch IrTypeIds.type(typeId) {
+			case Array(_): true;
+			default: false;
+		};
 		this.typeId = typeId;
 	}
 
@@ -174,7 +180,7 @@ private class ShapeMemo {
 }
 
 /**
- * What a function's body says of the object and enum parameters it only reads or passes on to direct calls
+ * What a function's body says of the object, enum and array parameters it only reads or passes on to direct calls
  * (`IrArgEscapeSummary.readOrPassArgMask`): what it reads of each, and the calls it passes them to. It is the part of
  * `IrFreshArgumentClones`' shapes the body alone decides, kept per function version (`IrFreshArgumentClones.READS`), so a build
  * works out the shapes of the functions it did not change without reading their bodies; the object table decides the rest.
@@ -236,7 +242,7 @@ class IrParameterReads {
 			for (read in first...first + parameters[entry + 4]) {
 				var at = read * 3;
 				text.add(",");
-				text.add(isEnum(typeId) ? Std.string(reads[at]) : IrSymbol.at(reads[at]).name);
+				text.add(numericKeys(typeId) ? Std.string(reads[at]) : IrSymbol.at(reads[at]).name);
 				text.add(".");
 				text.add(reads[at + 1]);
 				text.add("=");
@@ -264,9 +270,9 @@ class IrParameterReads {
 			&& IrTypeIds.sameList(left.reads, right.reads) && IrTypeIds.sameList(left.operands, right.operands)
 			&& left.callees.join(",") == right.callees.join(",");
 
-	static function isEnum(typeId:Int):Bool
+	static function numericKeys(typeId:Int):Bool
 		return switch IrTypeIds.type(typeId) {
-			case Enum(_): true;
+			case Enum(_), Array(_): true;
 			default: false;
 		}
 
@@ -285,7 +291,7 @@ class IrParameterReads {
 			output.count(parameters[entry + 4]);
 			for (read in first...first + parameters[entry + 4]) {
 				var at = read * 3;
-				if (isEnum(typeId))
+				if (numericKeys(typeId))
 					output.int(reads.reads[at]);
 				else
 					output.text(IrSymbol.at(reads.reads[at]).name);
@@ -316,7 +322,7 @@ class IrParameterReads {
 			var tag = tagIndex < 0 ? -1 : IrTypeIds.id(table.typeAt(tagIndex));
 			var length = input.count(), first = Std.int(reads.reads.length / 3);
 			for (_ in 0...length) {
-				var key = isEnum(typeId) ? input.int() : IrSymbol.of(input.text()).id;
+				var key = numericKeys(typeId) ? input.int() : IrSymbol.of(input.text()).id;
 				var field = input.int();
 				var type = IrTypeIds.id(table.typeAt(input.int()));
 				reads.reads.push(key);
@@ -340,16 +346,15 @@ class IrParameterReads {
 
 /**
  * Calls that pass a fresh allocation to a function that only reads it, redirected to a copy of the function that takes what it
- * reads instead: escape SRoA (`IrEscapeSroa`, in `IrPostInlineCleanup`, the next stage) then removes the allocation. A `NewObject` or
- * `MakeEnum` that stays local to its function (`IrArgEscapeSummary.escapes`) but for calls that pass it for a parameter the callee
- * only reads still needs a heap object while those calls take it; no backend allocates a reference object on the stack. Such a
+ * reads instead: escape SRoA (`IrEscapeSroa`, in `IrPostInlineCleanup`, the next stage) then removes the allocation. A `NewObject`,
+ * `MakeEnum` or fixed-size array can stay local to its function except for calls that only read it. Each such
  * call goes instead to the clone `$fresh-arguments:MASK:NAME` of its callee, which takes, in place of each parameter of `MASK`, the
- * fields it reads of the object, or the tag and payload fields it reads of the enum; the caller reads them of its allocation just
+ * object fields, enum tag and payloads, or array length and constant-index elements it reads. The caller reads them just
  * before the call. The callee itself stays for every other caller; one clone serves every call that takes the same parameters apart.
  *
  * A callee only reads a parameter when every use reads it (`IrArgEscapeSummary.readOrPassArgMask`) or passes it on to a direct call
- * of a function that only reads it in turn, through at most `MaxPassDepth` calls (`shapeAt`): a cycle of calls never ends, so it
- * is never read-only, and every function's shape is the same whatever order the shapes are worked out in. What a parameter
+ * of a function that only reads it in turn, through at most `MaxPassDepth` calls (`shapeAt`). Direct recursion preserving all
+ * candidate arguments adds no reads (`forwardsUnchanged`). Other cycles exhaust the budget. What a parameter
  * passed on is read for is what the callee reads of it and what its callees read; the clone passes each callee's clone the values
  * that one reads (`passOn`), and asks for it.
  *
@@ -403,7 +408,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** The most arguments a clone takes. */
 	static inline final MaxArguments = 32;
 
-	/** The most calls a parameter is passed on through: past that, or around a cycle of calls, the allocation stays. */
+	/** The most calls a parameter is passed on through: past that, or around a remaining cycle, the allocation stays. */
 	static inline final MaxPassDepth = 4;
 
 	/** The largest callee cloned, in instructions: a clone is a copy of all of it. */
@@ -460,6 +465,9 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** By allocation of the function being planned: the block that makes it. */
 	final allocationHomes:Array<Int> = [];
 
+	// Larger arrays must fit the same distinct-read budget across the caller and every callee together.
+	final sparseReads:Map<Int, Array<Int>> = [];
+
 	/** The calls `planCalls` planned, in row order, and the mask of the operands each takes apart. */
 	final planRows:Array<Int> = [];
 
@@ -478,7 +486,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	}
 
 	override public function rewrites():Null<Array<IrOpcode>>
-		return [IrOpcode.NewObject, IrOpcode.MakeEnum];
+		return [IrOpcode.NewObject, IrOpcode.MakeEnum, IrOpcode.Call];
 
 	override public function hasSummary():Bool
 		return false;
@@ -539,7 +547,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		if (!fn.mayContain(IrOpcode.Call))
+		if (!fn.mayContain(IrOpcode.Call) || !fn.mayContain(IrOpcode.NewObject)
+			&& !fn.mayContain(IrOpcode.MakeEnum) && !fn.mayContain(IrOpcode.ConstInt))
 			return fn;
 		var body = fn.encodedBody();
 		if (planCalls(body, reader) == 0)
@@ -671,7 +680,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * What the function `name` reads of the parameters a clone may take apart when a parameter may be passed on through at most
 	 * `budget` calls: those its body only reads or passes on (`localOf`) whose every call passes it to a parameter its callee reads
 	 * within `budget - 1`, with what the body reads of each and what those callees read. A parameter read through more calls,
-	 * or around a cycle, is left out, whatever the order the shapes are asked for in: each is a function of the bodies alone. One
+	 * or around a remaining cycle, is left out, whatever the order the shapes are asked for in: each is a function of the bodies alone. One
 	 * left out at a budget is left out at every smaller one, and one in at a budget has the same slots at every larger one.
 	 */
 	function shapeAt(name:String, budget:Int):Null<ReadShape> {
@@ -769,7 +778,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	/** Adds what `taken` reads of the parameter passed on to `slots`; false when it reads the value as another kind or type. */
 	function takeOn(slots:ReadSlots, taken:ReadSlots):Bool {
-		if (taken.isEnum != slots.isEnum || slots.isEnum && taken.typeId != slots.typeId)
+		if (taken.isEnum != slots.isEnum || taken.isArray != slots.isArray
+			|| (slots.isEnum || slots.isArray) && taken.typeId != slots.typeId)
 			return false;
 		if (taken.tagType >= 0) {
 			if (slots.tagType >= 0 && slots.tagType != taken.tagType)
@@ -794,7 +804,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	function localOf(name:String):Null<LocalShape> {
 		if (locals.exists(name))
 			return locals.get(name);
-		var fn = functionNamed(name), local = fn == null ? null : localShape(readsOf(fn));
+		var fn = functionNamed(name), local = fn == null ? null : localShape(name, readsOf(fn));
 		locals.set(name, local);
 		return local;
 	}
@@ -811,7 +821,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * keep as a scalar (`IrBodyEscapeSroa.supportedFieldType`), or a field its class does not have, or when it reads more than
 	 * `MaxSlots` values.
 	 */
-	function localShape(reads:IrParameterReads):Null<LocalShape> {
+	function localShape(name:String, reads:IrParameterReads):Null<LocalShape> {
 		var parameters:Array<ReadSlots> = [], entry = 0;
 		while (entry < reads.parameters.length) {
 			var slots = ownSlots(reads, entry);
@@ -835,10 +845,25 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					}
 			}
 			at += count;
-			if (operands != null)
+			if (operands != null && !(callee == name && count == reads.arity && forwardsUnchanged(parameters, operands)))
 				calls.push(new PassedCall(callee, operands));
 		}
 		return new LocalShape(reads.arity, parameters, calls);
+	}
+
+	/**
+	 * A self-call that passes each candidate exactly once in its original position needs the same slots for
+	 * every clone mask. Its reads are already in this body, including reads through other callees. Omit just
+	 * this dependency from the analysis. `passOn` still emits the call, targeting the same clone.
+	 */
+	static function forwardsUnchanged(parameters:Array<ReadSlots>, operands:Array<Int>):Bool {
+		for (slots in parameters)
+			if (operands[slots.parameter] != slots.parameter)
+				return false;
+		for (index in 0...operands.length)
+			if (operands[index] >= 0 && operands[index] != index)
+				return false;
+		return true;
 	}
 
 	/** The slots of the parameter at `entry` of `reads` (`localShape`), or null when a clone may not take it apart. */
@@ -852,6 +877,10 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				className = name;
 			case Enum(_):
 				isEnum = true;
+			case Array(element):
+				// A dynamic or nullable view can require a storage conversion at the original read.
+				if (IrTypeTools.isDynamic(element) || !IrBodyEscapeSroa.supportedFieldType(element, objects))
+					return null;
 			default:
 				return null;
 		}
@@ -874,7 +903,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	}
 
 	/**
-	 * What `fn`'s body reads of the object and enum parameters it only reads or passes on (`IrArgEscapeSummary.readOrPassArgMask`),
+	 * What `fn`'s body reads of the object, enum and array parameters it only reads or passes on (`IrArgEscapeSummary.readOrPassArgMask`),
 	 * and the calls it passes them to (`IrParameterReads`), when it is small enough to copy and its signature is an ordinary one.
 	 * A parameter is left out when the body reads it as a value of another kind, or one of its values as two types.
 	 */
@@ -899,11 +928,13 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	/** Adds what `body` reads itself of its parameter `index` to `reads`, unless it reads it as another kind or a value as two types. */
 	static function readParameter(body:IrBody, index:Int, reads:IrParameterReads):Void {
-		var parameter = body.argument(index), isEnum = false;
+		var parameter = body.argument(index), isEnum = false, isArray = false;
 		switch body.valueType(parameter) {
 			case Obj(_):
 			case Enum(_):
 				isEnum = true;
+			case Array(_):
+				isArray = true;
 			default:
 				return;
 		}
@@ -912,14 +943,23 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row);
-				if ((opcode == IrOpcode.FieldGet || opcode == IrOpcode.EnumIndex || opcode == IrOpcode.EnumField)
+				if (isArray && (opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast)
+					&& IrArgEscapeSummary.rootOf(body, body.operand(row, 0)) == parameter) {
+					reads.reads.truncate(first * 3);
+					return;
+				}
+				if ((opcode == IrOpcode.FieldGet || opcode == IrOpcode.EnumIndex || opcode == IrOpcode.EnumField
+					|| opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySize)
 					&& IrArgEscapeSummary.rootOf(body, body.operand(row, 0)) == parameter) {
 					var type = body.valueTypeId(body.output(row)), kept = switch opcode {
 						case IrOpcode.EnumIndex if (isEnum):
 							var same = tag < 0 || tag == type;
 							tag = type;
 							same;
-						case IrOpcode.FieldGet if (!isEnum): addRead(reads, first, body.aux(row), 0, type);
+						case IrOpcode.ArraySize if (isArray): addRead(reads, first, -1, 0, type);
+						case IrOpcode.ArrayGet if (isArray):
+							addRead(reads, first, IrArgEscapeSummary.constantIndex(body, row), 0, type);
+						case IrOpcode.FieldGet if (!isEnum && !isArray): addRead(reads, first, body.aux(row), 0, type);
 						case IrOpcode.EnumField if (isEnum): addRead(reads, first, body.auxInt(row, 0),
 							body.auxInt(row, 1),
 							type);
@@ -987,8 +1027,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	static function addSlotsText(text:StringBuf, slots:ReadSlots):Void {
 		text.add("|");
 		text.add(slots.parameter);
-		if (slots.isEnum) {
-			text.add(":e=");
+		if (slots.isEnum || slots.isArray) {
+			text.add(slots.isArray ? ":a=" : ":e=");
 			text.add(TypeKey.of(IrTypeIds.type(slots.typeId)).toString());
 			if (slots.tagType >= 0) {
 				text.add(":tag=");
@@ -998,7 +1038,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			text.add(":o");
 		for (slot in 0...slots.keys.length) {
 			text.add(",");
-			if (slots.isEnum) {
+			if (slots.isEnum || slots.isArray) {
 				text.add(slots.keys[slot]);
 				text.add(".");
 				text.add(slots.fields[slot]);
@@ -1025,7 +1065,9 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** Orders `slots` by field name (an object's) or by constructor and payload index (an enum's), the same in every process. */
 	static function sortSlots(slots:ReadSlots):Void {
 		var order = [for (index in 0...slots.keys.length) index];
-		if (slots.isEnum)
+		if (slots.isArray)
+			order.sort((a, b) -> Reflect.compare(slots.keys[a], slots.keys[b]));
+		else if (slots.isEnum)
 			order.sort((a, b) -> slots.keys[a] != slots.keys[b]
 				? slots.keys[a] - slots.keys[b] : slots.fields[a] - slots.fields[b]);
 		else
@@ -1066,6 +1108,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 */
 	function planCalls(body:IrBody, reader:IrFactReader):Int {
 		var limit = body.valueLimit(), allocations = 0;
+		sparseReads.clear();
 		var states = IrPassScratch.filledInts(allocationStates, limit, NONE), homes = allocationHomes;
 		if (homes.length < limit)
 			homes.resize(limit);
@@ -1073,7 +1116,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row), output:Int = body.output(row);
-				if ((opcode == IrOpcode.NewObject || opcode == IrOpcode.MakeEnum) && output >= 0) {
+				if (output >= 0 && (opcode == IrOpcode.NewObject || opcode == IrOpcode.MakeEnum
+					|| opcode == IrOpcode.Call && body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+					&& IrArgEscapeSummary.freshAllocation(body, IrValueId.of(output), IrBodyEscapeSroa.MAX_SAFE_LENGTH).exists())) {
+					if (opcode == IrOpcode.Call && arrayLength(body, row) > IrEscapeSroa.MAX_ARRAY_LEN)
+						sparseReads.set(output, []);
 					states[output] = FRESH;
 					homes[output] = block;
 					allocations++;
@@ -1094,7 +1141,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					if (root < 0 || root >= limit || states[root] == NONE || states[root] == REJECTED)
 						continue;
 					var def = body.definingRow(IrValueId.of(root)), isEnum = body.opcode(def) == IrOpcode.MakeEnum;
-					if (handlers && !isEnum && homes[root] != block)
+					if (body.opcode(def) == IrOpcode.Call && (opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast
+						|| (opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
+						&& !localAccessFits(body, row, root, def)))
+						states[root] = REJECTED;
+					else if (handlers && !isEnum && homes[root] != block)
 						states[root] = REJECTED;
 					else if (opcode == IrOpcode.Call && body.aux(row) != receiverCheck) {
 						if (states[root] == FRESH) {
@@ -1186,11 +1237,39 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				|| index >= IrArgEscapeSummary.MAX_ARGUMENTS ? null : shape.of(index);
 			if (slots == null
 				|| slots.isEnum != (body.opcode(body.definingRow(IrValueId.of(root))) == IrOpcode.MakeEnum)
+				|| !arrayReadsFit(body, IrValueId.of(root), slots)
 				|| width + slots.width() - 1 > MaxArguments)
 				states[root] = REJECTED;
 			else
 				width += slots.width() - 1;
 		}
+	}
+
+	// The allocation scan admitted only calls with a constant length.
+	static inline function arrayLength(body:IrBody, def:Int):Int
+		return body.aux(body.definingRow(body.resolve(body.operand(def, 0))));
+
+	function localAccessFits(body:IrBody, row:Int, root:Int, def:Int):Bool {
+		var index = IrArgEscapeSummary.constantIndex(body, row);
+		if (index < 0 || index >= arrayLength(body, def))
+			return false;
+		var reads = sparseReads.get(root);
+		return reads == null || body.opcode(row) == IrOpcode.ArraySet || IrBodyEscapeSroa.trackRead(reads, index);
+	}
+
+	// Moving a conditional read before the call must never introduce a bounds exception.
+	// Only fresh constant-length arrays get here. All calls using one must be read-only.
+	function arrayReadsFit(body:IrBody, root:IrValueId, slots:ReadSlots):Bool {
+		var def = body.definingRow(root);
+		if (body.opcode(def) != IrOpcode.Call)
+			return !slots.isArray;
+		if (!slots.isArray || body.valueTypeId(root) != slots.typeId)
+			return false;
+		var length = arrayLength(body, def), reads = sparseReads.get(root);
+		for (index in slots.keys)
+			if (index >= length || index >= 0 && reads != null && !IrBodyEscapeSroa.trackRead(reads, index))
+				return false;
+		return true;
 	}
 
 	/** Replaces each planned call of `body` (`planRows`) by a call of its clone, reading what the clone takes of each allocation just before it. */
@@ -1219,6 +1298,25 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var slots = mask & (1 << index) != 0 ? shape.of(index) : null;
 			if (slots == null) {
 				operands.push(value);
+				continue;
+			}
+			if (slots.isArray) {
+				for (slot in 0...slots.keys.length) {
+					var key = slots.keys[slot];
+					var read = body.newValue("$element", slots.types[slot]);
+					var offset = IrValueId.of(-1);
+					if (key >= 0) {
+						offset = body.newValue("$index", body.typeId(I32));
+						body.beginRow();
+						emit(body.endRow(IrOpcode.ConstInt, offset, key, where));
+					}
+					body.beginRow();
+					body.pushOperand(value);
+					if (key >= 0)
+						body.pushOperand(offset);
+					emit(body.endRow(key < 0 ? IrOpcode.ArraySize : IrOpcode.ArrayGet, read, 0, where));
+					operands.push(read);
+				}
 				continue;
 			}
 			if (!slots.isEnum) {
@@ -1297,7 +1395,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			for (slot in 0...slots.keys.length) {
 				var value = IrValueId.of(next++);
 				builder.defineValue(value, base + "."
-					+ (slots.isEnum ? slots.keys[slot] + "." + slots.fields[slot] : IrSymbol.at(slots.keys[slot])
+					+ (slots.isEnum || slots.isArray ? slots.keys[slot] + "." + slots.fields[slot] : IrSymbol.at(slots.keys[slot])
 					.name), slots.types[slot]);
 				builder.addArgument(value);
 				values.push((value:Int));
@@ -1326,6 +1424,9 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					if (slots == null)
 						continue;
 					var output = source.output(row), read = switch opcode {
+						case IrOpcode.ArraySize: slotValue(slotValues, root, slots.slot(-1, 0));
+						case IrOpcode.ArrayGet: slotValue(slotValues, root,
+							slots.slot(IrArgEscapeSummary.constantIndex(source, row), 0));
 						case IrOpcode.FieldGet: slotValue(slotValues, root, slots.slot(source.aux(row), 0));
 						case IrOpcode.EnumField: slotValue(slotValues, root,
 							slots.slot(source.auxInt(row, 0), source.auxInt(row, 1)));
@@ -1339,7 +1440,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					switch opcode {
 						case IrOpcode.Equal:
 							falses.set(row, true);
-						case IrOpcode.FieldGet, IrOpcode.EnumField, IrOpcode.EnumIndex:
+						case IrOpcode.FieldGet, IrOpcode.EnumField, IrOpcode.EnumIndex, IrOpcode.ArrayGet, IrOpcode.ArraySize:
 							substitution[output] = read;
 							dropped.set(row, true);
 						default:

@@ -39,6 +39,8 @@ class ScopedEscapeChecker extends BindingWalker {
 					rejectDirect(item.value, "stored in a map");
 				}
 			case ObjectLiteral(fields, _): for (field in fields) rejectDirect(field.value, "stored in an object");
+			case ObjectInitializer(_, fields, _):
+				for (field in fields) rejectDirect(field.value, "stored in an object");
 			case ArrayComprehension(keyName, valueName, _, _, item, _, span, keySpan, valueSpan):
 				var scope = enterScope();
 				declare(keyName, keySpan, Comprehension);

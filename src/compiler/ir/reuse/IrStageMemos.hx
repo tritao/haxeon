@@ -338,6 +338,12 @@ class IrStageMemos {
 		return known;
 	}
 
+	/**
+	 * The last build's inline enum setup (`IrInlineEnumSetup`): what the lowering reads of the declarations, kept while they and
+	 * the eligibility's selection are the same.
+	 */
+	public var inlineEnumSetup:Null<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup> = null;
+
 	/** Cached output of `IrEnumRuntimeSpecializations.materialize`, keyed by mention site. */
 	public final enumRuntimeSpecCaches:Map<String, IrEnumRuntimeSpecCache> = [];
 
@@ -413,9 +419,6 @@ class IrStageMemos {
 	/** Cached lowered tables of `IrClosedEnumTagAbi`. */
 	public var closedEnumTagTableCache:Null<IrClosedEnumTagTableCache> = null;
 
-	/** Cached mapped tables of `IrScalarClosures`. */
-	public var scalarClosuresTableCache:Null<IrScalarClosuresTableCache> = null;
-
 	/** Cached joined reflectable object names for `IrClosedEnumTagAbi.prepare`. */
 	public var lastClosedReflectable:Null<Array<String>> = null;
 
@@ -447,6 +450,7 @@ class IrStageMemos {
 		staticInitialization.clear();
 		declarationTables.clear();
 		prevStartFunctions = null;
+		inlineEnumSetup = null;
 		enumRuntimeSpecCaches.clear();
 		valueDynamicDispatchCache = null;
 		overrideBridgesCache = null;
@@ -472,7 +476,6 @@ class IrStageMemos {
 		fieldHelpersCache = null;
 		valueDeclarationsCache = null;
 		closedEnumTagTableCache = null;
-		scalarClosuresTableCache = null;
 		lastClosedReflectable = null;
 		lastClosedReflectableJoined = "";
 		closedTagNames.truncate(0);
@@ -1639,21 +1642,6 @@ typedef IrClosedEnumTagTableCache = {
 	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
 	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
 	final cNativesOut:Array<compiler.ir.model.Ir.IrCNative>;
-	final outputIndex:compiler.ir.model.IrProgramIndex;
-}
-
-typedef IrScalarClosuresTableCache = {
-	final rollbacks:Int;
-	final candidateKeys:Array<String>;
-	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
-	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
-	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
-	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
-	final generatedObjectsIn:Array<compiler.ir.model.Ir.IrObject>;
-	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
-	final interfacesOut:Array<compiler.ir.model.Ir.IrInterface>;
-	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
-	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
 	final outputIndex:compiler.ir.model.IrProgramIndex;
 }
 

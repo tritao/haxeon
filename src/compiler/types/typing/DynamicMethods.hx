@@ -11,6 +11,7 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedLocal;
@@ -208,7 +209,12 @@ class DynamicMethods {
 		var substitutions = session.representation.methodSubstitutions(receiver.type, storageOwner),
 			storageType = functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.physical));
 		return {
-			storage: new TypedExpression(TField(receiver, name), storageType, span),
+			storage: session.representation.throughOwner(receiver.type, [receiver], storageType, Reads(name, false),
+				span,
+				(ownerType, values) -> new TypedExpression(TField(values[0], name), functionType(session, storageMethod,
+				eraseParameters(storageMethod,
+				session.representation.methodSubstitutions(ownerType, storageOwner).physical)),
+				span)),
 			type: functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.semantic)),
 			method: method,
 			substitutions: semantic

@@ -1105,11 +1105,54 @@ class ExpressionTyper {
 				constructed;
 			case GenericCall(written, typeArguments, span):
 				callResolver.callArguments.typeGenericCall(written, typeArguments, span, scope, expectedType);
+			case ObjectInitializer(target, fields, span):
+				typeObjectInitializer(target, fields, span, scope, expectedType);
 			case other:
 				throw new InternalError("Expression typing has no rule for this form",
 					compiler.syntax.Parser.expressionSpan(other));
 		};
 		return bodyTyper.activeBuilder.encodeExpr(typedValue(result));
+	}
+
+	function typeObjectInitializer(target:AstExpression, fields:Array<AstObjectField>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExpression {
+		var seen:Map<String, Bool> = [];
+		for (field in fields) {
+			if (seen.exists(field.name))
+				fail(DiagnosticCode.DUPLICATE_PARAMETER_OR_FIELD,
+					'Duplicate field "${field.name}" in object initializer', field.span);
+			seen.set(field.name, true);
+		}
+		if (fields.length == 0)
+			return bodyTyper.typeExpression(target, scope, expectedType);
+		// Forward expectedType when constructing the same generic class (`var b:Box<String> = new Box { ... }`),
+		// never when expectedType is a base class or interface (where `held` must keep the concrete subclass type).
+		var targetExpected:Null<CompilerType> = null;
+		if (expectedType != null)
+			switch [target, expectedType] {
+				case [New(typeName, _, _), TInstance(NominalKind.Class, expectedName, typeArgs)]
+					if (typeArgs.length > 0 && typeName == expectedName.name):
+					targetExpected = expectedType;
+				default:
+			}
+		var constructed = bodyTyper.typeExpression(target, scope, targetExpected);
+		var held = session.temporary("__haxeon_init" + span.start);
+		var blockScope = new Scope(scope);
+		var binding = blockScope.define(held.name, constructed.type, span, true, null, false, null, held);
+		var b = bodyTyper.activeBuilder;
+		var mark = b.markStmts();
+		b.pushStmt(b.emitVar(binding.local, constructed, span));
+		var tempRef = AstExpression.TemporaryVariable(held, span);
+		var assignStmts:Array<AstStatement> = [
+			for (field in fields)
+				AstStatement.FieldAssignment(tempRef, field.name, field.value, field.span)
+		];
+		bodyTyper.typeBuiltStatements(assignStmts, blockScope, session.currentContext.expectedReturnType);
+		var count = b.stmtStack.length - mark;
+		var start = b.commitStmts(mark);
+		var resultId = b.emitLocal(binding.local, constructed.type, span);
+		scope.join([blockScope]);
+		return b.decodeExpr(b.emitBlockExpr(start, count, resultId, constructed.type, span));
 	}
 
 	/** `result`, an expression's typed value, as its use reads it. */
@@ -3890,7 +3933,8 @@ class ExpressionTyper {
 			default: false;
 		}) || switch expression.expression {
 			case TNullLiteral: true;
-			case TNullableWrap(value), TCast(value), TParameterConversion(value, _): isNullOperand(value);
+			case TNullableWrap(value), TCast(value), TParameterConversion(value, _),
+				TParameterOperation(Represented(_), [value]): isNullOperand(value);
 			default: false;
 		};
 
@@ -4384,6 +4428,7 @@ class ExpressionTyper {
 		return switch call.expression {
 			case TCall(name, _), TCNativeCall(name, _), TMethodCall(_, name, _): session.isPureCall(name);
 			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _),
+				TParameterOperation(Represented(_), [inner]),
 				TNoReturn(inner): isPureCallExpression(inner);
 			default: false;
 		};

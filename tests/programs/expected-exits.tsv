@@ -434,6 +434,7 @@ array-fused-boundaries	42
 array-fused-elements	42
 array-fused-shrink	42
 jit-call-save	42
+jit-loop-constants	42
 jit-phi-coalescing	42
 thread-stand-ins	42
 captured-receiver-reassigned	42
@@ -718,6 +719,7 @@ uncaught-inlined-stack	1
 package-stack-trace	42
 array-nullable-scalar-search	42
 array-read-out-of-range	42
+array-readonly-call	42
 null-check-facts	42
 null-access-throws	42
 anonymous-local-null	42
@@ -886,3 +888,4 @@ structure-enum-tag-dynamic-set	42
 structure-generic-dynamic-open	42
 structure-generic-null-cast	42
 string-equality-fast-path	42
+object-initializers	42

@@ -8,8 +8,12 @@ nested loops using an outer value, and a two-way loop-carried update.
 Run paired measurements:
 
 ```sh
-python3 benchmarks/jit-regalloc/run.py --modes 0,4
+python3 benchmarks/jit-regalloc/run.py --modes 5,117
 ```
+
+On SysV x86-64, `5` selects the October allocator and `117` selects the current
+default. The [loop register report](../../docs/reports/2026-12-jit-loop-registers.md)
+describes the individual bits. Use `0,4` to isolate the original loop phi change.
 
 The micros are compiled with the compiler `scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler` gives (stock Haxe builds
 it from this checkout); `--compiler` or `HAXEON_COMPILER_HL` names another compiler bytecode. `bootstrap/compiler.hl` only

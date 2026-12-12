@@ -525,6 +525,11 @@ class CanonicalDigest {
 				digest.int(52);
 				array(v0, astObjectField);
 				span(v1);
+			case ObjectInitializer(v0, v1, v2):
+				digest.int(71);
+				astExpression(v0);
+				array(v1, astObjectField);
+				span(v2);
 			case ArrayLiteral(v0, v1):
 				digest.int(53);
 				array(v0, astExpression);
@@ -1486,6 +1491,18 @@ class CanonicalDigest {
 			case KObjectLiteral:
 				digest.int(52);
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				digest.int(count);
+				for (i in 0...count) {
+					var base = start + i * 3;
+					string(body.strings[body.poolAt(base)]);
+					columnarExpression(body, body.poolAt(base + 1));
+					span(body.extraSpanAt(body.poolAt(base + 2)));
+				}
+				span(sp);
+			case KObjectInitializer:
+				digest.int(71);
+				columnarExpression(body, body.exprArg0At(id));
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				digest.int(count);
 				for (i in 0...count) {
 					var base = start + i * 3;
