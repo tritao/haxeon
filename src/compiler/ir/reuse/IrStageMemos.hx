@@ -338,6 +338,12 @@ class IrStageMemos {
 		return known;
 	}
 
+	/**
+	 * The last build's inline enum setup (`IrInlineEnumSetup`): what the lowering reads of the declarations, kept while they and
+	 * the eligibility's selection are the same.
+	 */
+	public var inlineEnumSetup:Null<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup> = null;
+
 	/** Cached output of `IrEnumRuntimeSpecializations.materialize`, keyed by mention site. */
 	public final enumRuntimeSpecCaches:Map<String, IrEnumRuntimeSpecCache> = [];
 
@@ -444,6 +450,7 @@ class IrStageMemos {
 		staticInitialization.clear();
 		declarationTables.clear();
 		prevStartFunctions = null;
+		inlineEnumSetup = null;
 		enumRuntimeSpecCaches.clear();
 		valueDynamicDispatchCache = null;
 		overrideBridgesCache = null;

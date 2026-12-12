@@ -10,7 +10,9 @@ import compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass;
  * Inline enum storage is a summary (which enums are stored inline, and each one's layout) and a rewrite of each function that
  * reads the summary of the enums it names, one by one (`IrInlineEnumLoweringPass`). So a warm build after an edit that changes no
  * enum's storage lowers only the edited function again, and one after an edit of one enum's cases lowers again the functions
- * that name that enum but not those that name only another. Each warm module is a fresh build's, as it is and checking its reuse.
+ * that name that enum but not those that name only another. What the lowering reads of the declarations (`IrInlineEnumSetup`) is
+ * last build's after the first edit, and made again after the second. Each warm module is a fresh build's, as it is and checking
+ * its reuse.
  */
 class InlineEnumWarmEditMain {
 	static final shapeSource = "enum Shape { Circle(radius:Int); Square(side:Int); }";
@@ -39,29 +41,33 @@ class InlineEnumWarmEditMain {
 			StringTools.replace(plainSource, "n + 1", "n + 2")), ["Plain.next"], [
 				"Area.of",
 				"Volume.of"
-			]);
+			], true);
 		edit(failures, "an edit of one enum's cases", files -> {
 			files.set("Tone.hx", StringTools.replace(toneSource, "echo:Int); }", "echo:Int); Muted(echo:Int); }"));
 			files.set("Volume.hx",
 				StringTools.replace(volumeSource, "level + echo; }", "level + echo; case Muted(echo): echo; }"));
-		}, ["Volume.of"], ["Area.of", "Plain.next"]);
+		}, ["Volume.of"], ["Area.of", "Plain.next"], false);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build lowers again only the functions that read an inline enum summary that changed");
+		Sys.println("PASS: a warm build lowers again only the functions that read an inline enum summary that changed, against last build's setup while the declarations are the same");
 	}
 
 	/**
 	 * Builds the sources, applies `change` and builds again in the same session: the lowering of each function of `lowered` is
-	 * made again, and that of each of `kept` is last build's. Then the same checking its reuse, comparing only the bytes.
+	 * made again, and that of each of `kept` is last build's, and the setup is last build's when `keepsSetup`. Then the same
+	 * checking its reuse, comparing only the bytes.
 	 */
 	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void, lowered:Array<String>,
-			kept:Array<String>):Void {
+			kept:Array<String>, keepsSetup:Bool):Void {
 		for (check in [false, true])
 			try {
 				var files = initialSources(), session = newCompiler(files, check), first = session.compile("Main");
 				for (name in ["Shape", "Tone"])
 					if (!Lambda.exists(first.ir.enums, entry -> entry.name == name && entry.inlineStorage != null))
 						throw 'the enum $name is not stored inline';
+				var setup = session.sessionScope.stageMemos.inlineEnumSetup;
+				if (setup == null)
+					throw 'the session keeps no inline enum setup';
 				change(files);
 				for (path => text in files)
 					session.update(path, text);
@@ -74,6 +80,9 @@ class InlineEnumWarmEditMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				if (!check) {
+					if ((session.sessionScope.stageMemos.inlineEnumSetup == setup) != keepsSetup)
+						throw keepsSetup ? 'the inline enum setup was made again, though no declaration changed'
+							: 'the inline enum setup was kept, though an enum changed';
 					for (name in lowered)
 						if (!loweredSince(session, warm, name, before))
 							throw '$name was not lowered again';

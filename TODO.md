@@ -250,12 +250,18 @@ Design debt and levers left once the peak work lands:
        that changes an enum relowers only that enum's readers
        (`InlineEnumWarmEditMain`). The whole-stage cache
        (`IrStageMemos.inlineEnumLoweringCache`) and its program-wide layout
-       print are gone. Output is byte-identical. Left: the cache also
-       skipped the stage itself when no enum changed, so a body edit now
-       pays the stage's per-function walk (the engine's visits, the
-       eligibility memo's check, the tables): the engine should visit only
-       the changed functions of a stage whose summary held, rather than each
-       stage keeping its own whole-program cache.
+       print are gone. Output is byte-identical. The per-function stage
+       (`IrFunctionStages.run`) already visits only the changed functions;
+       what a body edit paid around it was the declaration setup (both
+       layout planners, the selected shapes, the mapped enum, interface,
+       static and object tables and their object table), made again every
+       build. That setup is now a declaration-level memo
+       (`IrInlineEnumSetup`, `IrStageMemos.inlineEnumSetup`), kept while
+       the enum, object, interface and static tables, the target, its
+       canonical objects and the eligibility's selection are the same, and
+       made again and compared under `--check-reuse`. Left: the
+       eligibility memo's check (which settles every function and the
+       tables) and the escape adapters' derivation still run each build.
      - Done: scalar closures. The summary is the candidate closure types
        (`IrScalarClosures.CHOICE`, from each function's closure uses and
        exposed signatures) and, per type, the text of its ABI; each
