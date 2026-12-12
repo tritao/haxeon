@@ -185,6 +185,96 @@ static wchar_t *realtime_child_quote(wchar_t *out, const wchar_t *value) {
 	return out;
 }
 
+/* Puts `c` at `out[*size]` unless `out` is NULL (a measuring pass), and counts it. */
+static void realtime_child_put(wchar_t *out, size_t *size, wchar_t c) {
+	if (out != NULL) out[*size] = c;
+	(*size)++;
+}
+
+/* Whether `c` needs quotes on cmd.exe's command line: every ASCII character but letters, digits and the few cmd.exe
+   reads as text, and the control characters. */
+static bool realtime_child_batch_special(wchar_t c) {
+	if (c >= 0x80) return c <= 0x9F;
+	if ((c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z')) return false;
+	return c == 0 || wcschr(L"#$*+-./:?@\\_", c) == NULL;
+}
+
+/*
+ * `value` as an argument of a batch script on cmd.exe's command line, written at `out` unless it is NULL; answers
+ * its length. cmd.exe runs `& | < > ( ) ^` outside quotes as its own syntax and expands `%NAME%` anywhere, before the
+ * script sees its arguments, so the C runtime's quoting does not keep them literal (BatBadBut). The value is quoted
+ * unless it is only plain characters, with a `"` doubled so cmd.exe's own idea of what is quoted stays in step with the
+ * script's, and each `%` written `%%cd:~,%`: `%cd:~,%` is an empty part of the current directory, which leaves the `%`
+ * itself and keeps cmd.exe from reading a variable name across it. The rules of Rust's standard library. A value
+ * holding `\r` or `\n`, which cmd.exe cannot carry, is refused before.
+ */
+static size_t realtime_child_batch_argument(wchar_t *out, const wchar_t *value) {
+	size_t length = wcslen(value), size = 0, slashes = 0;
+	/* Quoted when empty, which would vanish, or ending in `\`, which `"%~1"` in the script would read as escaping. */
+	bool quote = length == 0 || value[length - 1] == L'\\';
+	for (size_t i = 0; i < length && !quote; i++) quote = realtime_child_batch_special(value[i]);
+	if (quote) realtime_child_put(out, &size, L'"');
+	for (size_t i = 0; i < length; i++) {
+		wchar_t c = value[i];
+		if (c == L'\\') slashes++;
+		else {
+			if (c == L'"') {
+				for (size_t j = 0; j < slashes; j++) realtime_child_put(out, &size, L'\\');
+				realtime_child_put(out, &size, L'"');
+			} else if (c == L'%') {
+				for (const wchar_t *at = L"%%cd:~,"; *at != 0; at++) realtime_child_put(out, &size, *at);
+			}
+			slashes = 0;
+		}
+		realtime_child_put(out, &size, c);
+	}
+	if (quote) {
+		for (size_t j = 0; j < slashes; j++) realtime_child_put(out, &size, L'\\');
+		realtime_child_put(out, &size, L'"');
+	}
+	return size;
+}
+
+/* `path` made whole as Windows opens it (relative to this process's directory, a trailing `.` or space dropped), or
+   NULL when it cannot be. */
+static wchar_t *realtime_child_full_path(const wchar_t *path) {
+	DWORD size = GetFullPathNameW(path, 0, NULL, NULL);
+	while (size > 0) {
+		wchar_t *full = malloc((size_t)size * sizeof(wchar_t));
+		if (full == NULL) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return NULL; }
+		DWORD written = GetFullPathNameW(path, size, full, NULL);
+		if (written > 0 && written < size) return full;
+		free(full);
+		size = written;
+	}
+	return NULL;
+}
+
+/* Whether `path` (made whole) names a batch script, which Windows would run through cmd.exe. */
+static bool realtime_child_is_batch(const wchar_t *path) {
+	const wchar_t *extension = wcsrchr(path, L'.');
+	return extension != NULL && wcspbrk(extension, L"\\/") == NULL &&
+		(_wcsicmp(extension, L".bat") == 0 || _wcsicmp(extension, L".cmd") == 0);
+}
+
+/* The path of System32's cmd.exe, which runs a batch script rather than whatever `ComSpec` or the PATH name. */
+static wchar_t *realtime_child_command_interpreter(void) {
+	UINT size = GetSystemDirectoryW(NULL, 0);
+	if (size == 0) return NULL;
+	wchar_t *path = malloc(((size_t)size + 8) * sizeof(wchar_t));
+	if (path == NULL) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return NULL; }
+	UINT written = GetSystemDirectoryW(path, size);
+	if (written == 0 || written >= size) { free(path); return NULL; }
+	wcscpy(path + written, L"\\cmd.exe");
+	return path;
+}
+
+/* This thread's last error, or `otherwise` when a failed call left none. */
+static DWORD realtime_child_last_error(DWORD otherwise) {
+	DWORD error = GetLastError();
+	return error != ERROR_SUCCESS ? error : otherwise;
+}
+
 /* Whether the child has exited, recording how; false while it runs, or after recording a failure to ask. */
 static bool realtime_child_reap(realtime_child_process *p, DWORD milliseconds) {
 	if (p->exited) return true;
@@ -748,8 +838,7 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 	if (program == NULL || (realtime_string_length(cwd) > 0 && directory == NULL) || argv == NULL) {
 		free(program); free(directory); free(argv); hl_error("Could not allocate process launch configuration");
 	}
-	/* The program's own path when it is looked up on the PATH. Its command line keeps the name as given, but for a batch
-	   script, which Windows runs as `cmd /c` with the command line, where cmd.exe would look the name up again itself. */
+	/* The program's own path when it is looked up on the PATH; its command line keeps the name as given. */
 	wchar_t *application;
 	DWORD located = realtime_child_locate(program, keys, values, &application);
 	if (located != ERROR_SUCCESS) {
@@ -758,17 +847,46 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 		realtime_child_fail(located);
 		return NULL;
 	}
-	const wchar_t *extension = application == NULL ? NULL : wcsrchr(application, L'.');
-	const wchar_t *named = extension != NULL && (_wcsicmp(extension, L".bat") == 0 || _wcsicmp(extension, L".cmd") == 0)
-		? application : program;
-	size_t command_size = realtime_child_quote_size(named) + 1;
-	for (int i = 0; i < count; i++) {
+	/* Windows runs a batch script as `cmd.exe /c` with the command line, where cmd.exe would read its syntax and expand
+	   variables in the arguments. It starts here as Rust's standard library starts one: System32's cmd.exe, without
+	   AutoRun commands or `!` expansion, as `/e:ON /v:OFF /d /s /c ""script" arguments"` with each argument escaped for
+	   cmd.exe. The script is named by its whole path, as cmd.exe would look a bare name up again and resolve a relative
+	   one in the child's directory. */
+	static const wchar_t interpreter_prefix[] = L"cmd.exe /e:ON /v:OFF /d /s /c \"\"";
+	wchar_t *script = realtime_child_full_path(application != NULL ? application : program);
+	/* Why the start is refused: a system error, or ERROR_BAD_ARGUMENTS for an argument a batch script cannot take. */
+	DWORD refusal = script != NULL ? ERROR_SUCCESS : realtime_child_last_error(ERROR_INVALID_NAME);
+	if (script != NULL && !realtime_child_is_batch(script)) { free(script); script = NULL; }
+	else if (script != NULL) {
+		free(application);
+		application = realtime_child_command_interpreter();
+		/* A file name holds no `"`, which would end the quoted name early. */
+		if (wcschr(script, L'"') != NULL) refusal = ERROR_INVALID_NAME;
+		else if (application == NULL) refusal = realtime_child_last_error(ERROR_FILE_NOT_FOUND);
+	}
+	size_t command_size = script != NULL ? wcslen(interpreter_prefix) + wcslen(script) + 2
+		: realtime_child_quote_size(program);
+	command_size++;
+	for (int i = 0; i < count && refusal == ERROR_SUCCESS; i++) {
 		argv[i] = realtime_child_wide(hl_aptr(arguments, vstring *)[i]);
 		if (argv[i] == NULL) {
 			for (int j = 0; j < i; j++) free(argv[j]);
-			free(program); free(application); free(directory); free(argv); hl_error("Invalid UTF-8 process argument");
+			free(program); free(application); free(script); free(directory); free(argv);
+			hl_error("Invalid UTF-8 process argument");
 		}
-		command_size += (verbatim ? wcslen(argv[i]) : realtime_child_quote_size(argv[i])) + 1;
+		if (verbatim) command_size += wcslen(argv[i]) + 1;
+		else if (script == NULL) command_size += realtime_child_quote_size(argv[i]) + 1;
+		/* cmd.exe ends its command at a line break, and the rest would run as a command of its own. */
+		else if (wcspbrk(argv[i], L"\r\n") != NULL) refusal = ERROR_BAD_ARGUMENTS;
+		else command_size += realtime_child_batch_argument(NULL, argv[i]) + 1;
+	}
+	if (refusal != ERROR_SUCCESS) {
+		for (int i = 0; i < count; i++) free(argv[i]);
+		free(program); free(application); free(script); free(directory); free(argv);
+		if (refusal == ERROR_NOT_ENOUGH_MEMORY) hl_error("Could not allocate process launch configuration");
+		if (refusal == ERROR_BAD_ARGUMENTS) realtime_child_refuse(REALTIME_CHILD_UNSUPPORTED, (int)refusal);
+		else realtime_child_fail(refusal);
+		return NULL;
 	}
 	wchar_t *command_line = calloc(command_size, sizeof(wchar_t));
 	bool environment_failed;
@@ -776,21 +894,33 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 		&environment_failed);
 	if (command_line == NULL || environment_failed) {
 		for (int i = 0; i < count; i++) free(argv[i]);
-		free(program); free(application); free(directory); free(argv); free(command_line); free(environment);
+		free(program); free(application); free(script); free(directory); free(argv); free(command_line);
+		free(environment);
 		hl_error("Could not allocate process launch configuration");
 	}
-	wchar_t *cursor = realtime_child_quote(command_line, named);
+	wchar_t *cursor = command_line;
+	if (script != NULL) {
+		size_t length = wcslen(interpreter_prefix);
+		memcpy(cursor, interpreter_prefix, length * sizeof(wchar_t));
+		cursor += length;
+		length = wcslen(script);
+		memcpy(cursor, script, length * sizeof(wchar_t));
+		cursor += length;
+		*cursor++ = L'"';
+	} else cursor = realtime_child_quote(cursor, program);
 	for (int i = 0; i < count; i++) {
 		*cursor++ = L' ';
 		if (verbatim) {
 			size_t length = wcslen(argv[i]);
 			memcpy(cursor, argv[i], length * sizeof(wchar_t));
 			cursor += length;
-		} else cursor = realtime_child_quote(cursor, argv[i]);
+		} else if (script != NULL) cursor += realtime_child_batch_argument(cursor, argv[i]);
+		else cursor = realtime_child_quote(cursor, argv[i]);
 	}
+	if (script != NULL) *cursor++ = L'"';
 	*cursor = 0;
 	for (int i = 0; i < count; i++) free(argv[i]);
-	free(argv); free(program);
+	free(argv); free(program); free(script);
 	/* The child's ends of its three streams, and the parent's ends of the piped ones. */
 	HANDLE child_ends[3] = {NULL, NULL, NULL}, parent_stdin = NULL;
 	realtime_child_stream *outputs[2] = {NULL, NULL};
