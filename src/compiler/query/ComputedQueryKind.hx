@@ -854,8 +854,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * the new one. A stage puts the same object again most of the time, which is found without calling `same`.
 	 *
 	 * Given `reads` (`QueryRead`s), the value was made again from those as well as from what the stage was given, which become the
-	 * memo's reads, so it does not hold once one of them changes (`current`): what the IR generator read of the structure facts
-	 * (`compiler.compilation.StructureOpenness`). Without, a memo put again the same keeps the reads it had. A memo put again the
+	 * memo's reads, so it does not hold once one of them changes (`current`): what the IR generator read of the program's facts
+	 * (`compiler.compilation.LoweringFacts`). Without, a memo put again the same keeps the reads it had. A memo put again the
 	 * same with the reads it had, none of which changed after it was last verified, was made of nothing new: it keeps the revision
 	 * it was computed at, so a store holds it as it was (a settled restart writes no segment).
 	 */

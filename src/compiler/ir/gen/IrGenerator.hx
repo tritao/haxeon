@@ -159,10 +159,10 @@ class IrGenerator {
 	var flatValueObjects:Map<String, IrObject> = [];
 
 	/**
-	 * `facts.genericOwnerAlias` by type, "" for none: generation asks per map operation and per type it lowers. The generator's own,
-	 * so the facts stay read-only while functions are lowered (ADR 0036).
+	 * The owner `facts.genericOwnerAliases` names for each type, by type: generation asks per map operation and per type it lowers.
+	 * The generator's own, so the facts stay read-only while functions are lowered (ADR 0036).
 	 */
-	var ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
+	var ownerAliases = new compiler.semantic.SemanticTypeMap<KnownOwner>();
 
 	/** The state of the function being generated; a fresh one per function (see `generateBody`). */
 	var scratch = new FunctionScratch(false);
@@ -170,30 +170,38 @@ class IrGenerator {
 	/** Lazily created encoder for synthesized functions that only carry `TypedStatement` trees (`fn.body == null`). */
 	var bodyEncoder:Null<TypedBodyBuilder> = null;
 
+	/** Whether lowering records the facts it reads (`reads`), for a session that keeps what it makes. */
+	var recordsReads = false;
+
 	/**
-	 * The structure shapes whose openness lowering asked (`facts.isOpenStructure`) since `takeStructureReads`, or null when the
-	 * generator records none: what is made from them reads their facts (`compiler.compilation.StructureOpenness`).
+	 * The program's facts lowering read since `takeReads` (`compiler.compilation.LoweringFacts`), null for none or when the generator
+	 * records none: what is made from them reads those facts.
 	 */
-	var structureReads:Null<Map<String, Bool>> = null;
+	var reads:Null<LoweringReads> = null;
 
-	/** Records the shapes whose openness lowering asks from here on, for a session that keeps what it makes. */
-	public function recordStructureReads():Void
-		if (structureReads == null)
-			structureReads = [];
+	/** Records the facts lowering reads from here on, for a session that keeps what it makes. */
+	public function recordReads():Void
+		recordsReads = true;
 
-	/** The shapes whose openness lowering asked since the last call, null for none; recording goes on from none. */
-	public function takeStructureReads():Null<Map<String, Bool>> {
-		var reads = structureReads;
-		if (reads == null || !reads.keys().hasNext())
-			return null;
-		structureReads = [];
-		return reads;
+	/** The facts lowering read since the last call, null for none; recording goes on from none. */
+	public function takeReads():Null<LoweringReads> {
+		var taken = reads;
+		reads = null;
+		return taken;
+	}
+
+	function readsNow():LoweringReads {
+		var current = reads;
+		if (current == null) {
+			current = new LoweringReads();
+			reads = current;
+		}
+		return current;
 	}
 
 	inline function isOpenStructure(name:String):Bool {
-		var reads = structureReads;
-		if (reads != null)
-			reads.set(name, true);
+		if (recordsReads)
+			readsNow().readShape(name);
 		return facts.isOpenStructure(name);
 	}
 
@@ -202,8 +210,7 @@ class IrGenerator {
 		var clone = new IrGenerator(facts);
 		clone.inlineValueObjects = inlineValueObjects;
 		clone.flatValueObjects = flatValueObjects;
-		if (structureReads != null)
-			clone.structureReads = [];
+		clone.recordsReads = recordsReads;
 		return clone;
 	}
 
@@ -211,7 +218,7 @@ class IrGenerator {
 	public function releaseScratch():Void {
 		builderScratch = new IrBuilderScratch();
 		scratch = new FunctionScratch(false);
-		ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
+		ownerAliases = new compiler.semantic.SemanticTypeMap<KnownOwner>();
 		if (bodyEncoder != null) {
 			bodyEncoder.release();
 			bodyEncoder = null;
@@ -242,8 +249,7 @@ class IrGenerator {
 	 */
 	public function withObjects(objects:Array<IrObject>):IrGenerator {
 		var result = new IrGenerator(facts, objects);
-		if (structureReads != null)
-			result.structureReads = [];
+		result.recordsReads = recordsReads;
 		return result;
 	}
 
@@ -251,17 +257,19 @@ class IrGenerator {
 	function ownerAlias(type:CompilerType):Null<String> {
 		var known = ownerAliases.get(type);
 		if (known == null) {
-			known = facts.genericOwnerAlias(type) ?? "";
+			var signature = compiler.semantic.SemanticSignature.type(type);
+			known = new KnownOwner(signature, facts.genericOwnerAliases.get(signature));
 			ownerAliases.set(type, known);
 		}
-		return known == "" ? null : known;
+		if (recordsReads)
+			readsNow().readOwner(known.signature);
+		return known.owner;
 	}
 
 	/** The same generator with `objects` known besides its own: those a build makes once it has pruned (`publishKeptStructures`). */
 	public function withObjectsAdded(objects:Array<IrObject>):IrGenerator {
 		var result = new IrGenerator(facts);
-		if (structureReads != null)
-			result.structureReads = [];
+		result.recordsReads = recordsReads;
 		for (name => object in inlineValueObjects)
 			result.inlineValueObjects.set(name, object);
 		for (name => object in flatValueObjects)
@@ -1187,6 +1195,46 @@ class IrGenerator {
 }
 
 /** A switch on an enum or dense `Int` as a jump table (`IrBodyLowering.bodySwitchTablePlan`). Arms are by index; -1 is none (the default). */
+/**
+ * The facts of the program lowering read beyond the typed code (`compiler.compilation.LoweringFacts`): the structure shapes whose
+ * openness it asked, by name, and the types whose owner it asked, by signature.
+ */
+class LoweringReads {
+	public var shapes(default, null):Null<Map<String, Bool>> = null;
+	public var owners(default, null):Null<Map<String, Bool>> = null;
+
+	public function new() {}
+
+	public function readShape(name:String):Void {
+		var names = shapes;
+		if (names == null) {
+			names = [];
+			shapes = names;
+		}
+		names.set(name, true);
+	}
+
+	public function readOwner(signature:String):Void {
+		var signatures = owners;
+		if (signatures == null) {
+			signatures = [];
+			owners = signatures;
+		}
+		signatures.set(signature, true);
+	}
+}
+
+/** The owner a type lowers to (`IrGenerator.ownerAlias`), null for none, with the signature it is asked by. */
+private class KnownOwner {
+	public final signature:String;
+	public final owner:Null<String>;
+
+	public function new(signature:String, owner:Null<String>) {
+		this.signature = signature;
+		this.owner = owner;
+	}
+}
+
 typedef SwitchTablePlan = {
 	/** Per arm, the arm to run when its argument patterns or guard fail. */
 	final fallbacks:Array<Int>;

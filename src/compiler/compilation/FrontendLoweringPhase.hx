@@ -163,8 +163,8 @@ class FrontendLoweringPhase {
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
 			queries = context.state.queries,
-			openness = context.state.structureOpenness,
-			structuresFlipped = build.structuresFlipped,
+			lowering = context.state.loweringFacts,
+			loweringFactsChanged = build.loweringFactsChanged,
 			closureObjects = build.closureObjects,
 			modules = context.state.modules,
 			typedUnits = build.typedUnits,
@@ -183,7 +183,7 @@ class FrontendLoweringPhase {
 		}
 		var preGenerated:Null<Array<Null<IrFunction>>> = null,
 			generatedFlags:Array<Bool> = [],
-			preReads:Null<Array<Null<Map<String, Bool>>>> = null,
+			preReads:Null<Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>>> = null,
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		generatedFlags.resize(publishOrder.length);
 		for (pos in 0...publishOrder.length)
@@ -202,7 +202,8 @@ class FrontendLoweringPhase {
 				pending.push(pos);
 			}
 			if (pending.length >= 512) {
-				var generatedIr:Array<Null<IrFunction>> = [], generatedReads:Array<Null<Map<String, Bool>>> = [];
+				var generatedIr:Array<Null<IrFunction>> = [],
+					generatedReads:Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>> = [];
 				generatedIr.resize(publishOrder.length);
 				generatedReads.resize(publishOrder.length);
 				var workers:Array<IrGenerator> = [],
@@ -217,7 +218,7 @@ class FrontendLoweringPhase {
 					checkCancelled(token);
 					var pos = pending[index];
 					generatedIr[pos] = worker.generateFunction(publishOrder[pos]);
-					generatedReads[pos] = worker.takeStructureReads();
+					generatedReads[pos] = worker.takeReads();
 				}, 16);
 				for (worker in workers)
 					worker.releaseScratch();
@@ -246,7 +247,7 @@ class FrontendLoweringPhase {
 				unit = current == null ? null : current.units.get(fn.name),
 				semanticOrigin = fn.origin;
 			if (unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr && !unit.irPending
-				&& unit.ir != null && !structuresFlipped && !typedUnits.exists(fn.name)
+				&& unit.ir != null && !loweringFactsChanged && !typedUnits.exists(fn.name)
 				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& (!hasInvalidated || (!invalidated.exists(fn.name)
@@ -256,10 +257,11 @@ class FrontendLoweringPhase {
 				|| (semanticOrigin != null && typedUnits.exists(semanticOrigin)),
 				keyPathRecord = wasTyped ? keyPathUses.get(fn.name) : (unit == null ? null : unit.keyPathUses),
 				openedRecord = wasTyped ? openedStructures.get(fn.name) : (unit == null ? null : unit.openedStructures),
-				// IR made over the openness of a shape that flipped since (ADR 0040) is made again, though its function is the same.
+				// IR made over a lowering fact that changed since (a shape's openness, a type's owner) is made again, though its
+				// function is the same.
 				heldIr = unit == null || unit.irPending ? null : unit.ir,
-				structureChanged = structuresFlipped && heldIr != null
-					&& openness.staleIr(queries, generation, heldIr.symbol.id, heldIr),
+				factsChanged = loweringFactsChanged && heldIr != null
+					&& lowering.staleIr(queries, generation, heldIr.symbol.id, heldIr),
 				semanticallyInvalidated = hasInvalidated && (invalidated.exists(fn.name)
 					|| semanticOrigin != null && invalidated.exists(semanticOrigin));
 			if (semanticallyInvalidated)
@@ -267,7 +269,7 @@ class FrontendLoweringPhase {
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
 			if (unit != null && unit.typed == fn && unit.typedAt == current.revision
-				&& unit.keyPathUses == keyPathRecord && unit.openedStructures == openedRecord && !structureChanged
+				&& unit.keyPathUses == keyPathRecord && unit.openedStructures == openedRecord && !factsChanged
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& lowerToIr && !unit.irPending && unit.ir != null)
 				continue;
@@ -292,18 +294,18 @@ class FrontendLoweringPhase {
 			if (lowerToIr) {
 				var previous = state.units.irPending(fn.name) ? null : state.units.ir(fn.name);
 				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
-				if (held == fn && previous != null && !structureChanged)
+				if (held == fn && previous != null && !factsChanged)
 					continue;
 				var pre = preGenerated == null ? null : preGenerated[pos],
 					reads:Null<Array<Int>> = null,
 					ir:IrFunction;
 				if (pre != null) {
 					ir = pre;
-					reads = openness.readsOf(queries, preReads[pos], generator.facts);
+					reads = lowering.readsOf(queries, preReads[pos], generator.facts);
 				} else if (fn.releasedReaches == null) {
-					generator.takeStructureReads();
+					generator.takeReads();
 					ir = generator.generateFunction(fn);
-					reads = openness.readsOf(queries, generator.takeStructureReads(), generator.facts);
+					reads = lowering.readsOf(queries, generator.takeReads(), generator.facts);
 				} else {
 					// Kept as the database holds it, with what it read.
 					ir = releasedIr(generation, fn);
@@ -409,10 +411,11 @@ class FrontendLoweringPhase {
 				}
 			}
 			var preGenerated:Null<Array<Null<IrFunction>>> = null,
-				preReads:Null<Array<Null<Map<String, Bool>>>> = null,
+				preReads:Null<Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>>> = null,
 				threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 			if (threads > 1 && pendingEntries.length >= 512) {
-				var generatedIr:Array<Null<IrFunction>> = [], generatedReads:Array<Null<Map<String, Bool>>> = [];
+				var generatedIr:Array<Null<IrFunction>> = [],
+					generatedReads:Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>> = [];
 				generatedIr.resize(pendingEntries.length);
 				generatedReads.resize(pendingEntries.length);
 				var workers:Array<IrGenerator> = [],
@@ -426,7 +429,7 @@ class FrontendLoweringPhase {
 				}, (index, worker) -> {
 					checkCancelled(build.token);
 					generatedIr[index] = worker.generateFunction(pendingEntries[index].fn);
-					generatedReads[index] = worker.takeStructureReads();
+					generatedReads[index] = worker.takeReads();
 				}, 16);
 				for (worker in workers)
 					worker.releaseScratch();
@@ -445,19 +448,19 @@ class FrontendLoweringPhase {
 					currentState = state;
 				}
 				var pre = preGenerated == null ? null : preGenerated[index],
-					shapes:Null<Map<String, Bool>>,
+					loweringReads:Null<compiler.ir.gen.IrGenerator.LoweringReads>,
 					ir:IrFunction;
 				if (pre != null) {
 					ir = pre;
-					shapes = preReads[index];
+					loweringReads = preReads[index];
 				} else {
-					generator.takeStructureReads();
+					generator.takeReads();
 					ir = generator.generateFunction(entry.fn);
-					shapes = generator.takeStructureReads();
+					loweringReads = generator.takeReads();
 				}
 				var queries = context.state.queries;
 				ir = context.state.irGeneration.put(queries, ir.symbol.id, ir,
-					context.state.structureOpenness.readsOf(queries, shapes, generator.facts));
+					context.state.loweringFacts.readsOf(queries, loweringReads, generator.facts));
 				state.units.setIr(entry.functionName, ir);
 				keepIrFacts(context, ir);
 				if (state.units.typedAt(entry.functionName) == 0)

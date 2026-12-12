@@ -339,7 +339,7 @@ class StaticInitializers {
  *
  * The boot functions as a whole are a memo at key 0 in the session's database (`boot`, `static-initializers`), read of the
  * generation memo (`SessionState.irGeneration`) of every function made from typed fields: the probes the walk reads and the
- * functions it returns. Each of those reads the openness of the structures it lowers (`StructureOpenness`), so a shape that flips
+ * functions it returns. Each of those reads the facts the types it lowers read (`LoweringFacts`), so a fact that changes
  * makes the whole again only when a boot function read it, and a rollback that dropped one drops it too.
  */
 class StaticInitializationKept {
