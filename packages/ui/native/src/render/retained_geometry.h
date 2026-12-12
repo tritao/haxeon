@@ -86,7 +86,12 @@ class RetainedGeometry {
         uint32_t stride = 0;
         std::vector<uint8_t> bytes;
         std::vector<Range> free;
-        bool dirty = true;
+        /* The bytes written since its last upload, [begin, end); a new page uploads whole when its buffer is made. */
+        uint32_t dirty_begin = 0, dirty_end = page_bytes;
+        void mark(uint32_t offset, uint32_t size) {
+            if (dirty_begin == dirty_end) { dirty_begin = offset; dirty_end = offset + size; return; }
+            dirty_begin = std::min(dirty_begin, offset); dirty_end = std::max(dirty_end, offset + size);
+        }
     };
     explicit RetainedGeometry(uint64_t budget) : budget_(budget) {}
 
@@ -182,18 +187,20 @@ class RetainedGeometry {
         owner_ = renderer;
         last_result = NKGPU_OK;
         for (auto &page : pages_) {
-            if (!page.dirty) continue;
+            if (page.dirty_begin == page.dirty_end) continue;
             if (!page.buffer.id) {
                 nkgpu_buffer_desc desc{};
                 desc.struct_size = sizeof(desc); desc.size = page.bytes.size();
                 desc.usage = page.usage; desc.dynamic_update = 1;
                 desc.data = page.bytes.data(); desc.data_size = page.bytes.size();
                 if ((last_result = nkgpu_buffer_create_desc(renderer, &desc, &page.buffer)) != NKGPU_OK) return false;
-            } else if ((last_result = nkgpu_buffer_update(renderer, page.buffer, 0, page.bytes.data(), page.bytes.size())) != NKGPU_OK)
+            } else if ((last_result = nkgpu_buffer_update(renderer, page.buffer, page.dirty_begin,
+                                                          page.bytes.data() + page.dirty_begin,
+                                                          page.dirty_end - page.dirty_begin)) != NKGPU_OK)
                 return false;
-            // Coalesce dirty ranges into one whole-page update. The adapter's
-            // partial-update path copies its full shadow and can replace an object on a second update.
-            page.dirty = false;
+            // One update per page a frame, of the span its writes cover: a backend that takes only whole-buffer
+            // updates replaces its object on a second update in a frame.
+            page.dirty_begin = page.dirty_end = 0;
         }
         return true;
     }
@@ -309,9 +316,9 @@ class RetainedGeometry {
                     if (free->size < aligned) continue;
                     range = {index, free->offset, static_cast<uint32_t>(size)};
                     std::memcpy(page.bytes.data() + free->offset, data, size);
+                    page.mark(free->offset, static_cast<uint32_t>(size));
                     free->offset += aligned; free->size -= aligned;
                     if (!free->size) page.free.erase(free);
-                    page.dirty = true;
                     return true;
                 }
             }
