@@ -151,6 +151,11 @@ For an HXI interface that calls an ordinary CMake shared library directly,
 declare `native.cmake.library` with that target's library name. Haxeon places
 the resulting library on the dependent program's runtime search path.
 
+A recipe whose `library` is the name of its own package, in a package that
+builds `[native]` `sources`, calls the library those sources link
+(`<package>.hdll`, not `lib<package>.so`): the build passes that file name to
+the importer, and the runtime loads it from the same search path.
+
 ### Library names
 
 HXI `@library` values without a path separator or filename extension are

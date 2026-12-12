@@ -44,6 +44,12 @@ class FfiProvider {
 			arguments.push("--library=" + context.layout.ffiNativeLibraryPath(resolvedPackage.name, ffi.config.name));
 			arguments.push("--cxx-thunks=" + thunkSource);
 			outputs.push(thunkSource);
+		} else if (ffi.config.library == resolvedPackage.name && resolvedPackage.nativeSources.length > 0) {
+			// A recipe naming its own package calls the library the package's `[native] sources` link, whose file name is
+			// not the `lib<name>` a logical library name maps to. Its file name, without the directory, is loaded from the
+			// runtime library path `haxeon run` sets, as a logical name is.
+			arguments.push("--library="
+				+ Path.withoutDirectory(context.layout.haxeonNativeLibraryPath(resolvedPackage.name)));
 		}
 		if (ffi.config.projection) {
 			arguments.push("--haxe-output-dir=" + projectionDirectory);
