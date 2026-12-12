@@ -46,7 +46,9 @@ done
 root_dir=$root
 source "$root/scripts/lib/haxeon-compiler.sh"
 ninja=ninja
-[[ -x $root/.tools/ninja/ninja ]] && ninja=$root/.tools/ninja/ninja
+for pinned in "$root/.tools/ninja/ninja" "$root/.tools/ninja/ninja.exe"; do
+	if [[ -x $pinned ]]; then ninja=$pinned; fi
+done
 (cd "$root" && haxeon_compile --target=hlc --build-mode=release --output="$work/aot/main" --entry=Main \
 	--root=tests/fixtures/gc-card-stores --root=stdlib tests/fixtures/gc-card-stores/Main.hx) >"$work/aot.log" 2>&1 &&
 	cmake -S "$root/cmake/aot" -B "$work/aot/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" \
