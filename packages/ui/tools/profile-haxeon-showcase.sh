@@ -82,8 +82,8 @@ profile_dir="$result_dir/profiled"
 mkdir "$profile_dir"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 start=$(date +%s.%N)
-HAXEON_COMPILER_SERVER=once HAXEON_COMPILER_PROFILE_PORT="$port" \
-	"$haxeon" "${compile_arguments[@]}" --output "$profile_dir/main.wasm" >"$profile_dir/build.log" 2>&1 &
+HAXEON_COMPILER_SERVER=once "$haxeon" "${compile_arguments[@]}" --compiler-profile-port "$port" \
+	--output "$profile_dir/main.wasm" >"$profile_dir/build.log" 2>&1 &
 compiler_pid=$!
 cleanup() {
 	kill "$compiler_pid" 2>/dev/null || true

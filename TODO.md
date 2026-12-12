@@ -626,10 +626,6 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   phis past the builder's pool of 128.
 - **Cached compilation units** are ADR 0005 (parallel typing, IR passes, and
   HL lowering/relocation are landed).
-- **Drop `haxeon dev hl-stat`.** `hl-stat` is a user command now (`haxeon
-  hl-stat`); the dev name stays, unlisted, only because
-  `tests/integration/test-module-sections.sh` and
-  `test-build-mode-metadata.py` still call it. Move them and remove the alias.
 
 Waiting on the user:
 

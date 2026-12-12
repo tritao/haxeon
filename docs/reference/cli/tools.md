@@ -46,8 +46,6 @@ haxeon hl-stat out/app.hl --ops 20 --top 10
 haxeon hl-stat out/app.hl --dump Main.main
 ```
 
-`haxeon dev hl-stat` runs the same command, for the checkout's scripts that still call it.
-
 ## identity-path
 
 ## dev

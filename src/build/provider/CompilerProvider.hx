@@ -232,7 +232,7 @@ class CompilerProvider {
 				// Only a resident worker can keep what it compiles; with none there is nothing to warm.
 				return CompilerClient.run(command, compilerDigest, reported, context.environment.buildRoot,
 					project.root,
-					output, target, () -> 0, session, true);
+					output, target, () -> 0, session, true, context.compilerProfilePort);
 			};
 		var invoke = function():Int {
 			var running = context.session;
@@ -242,7 +242,8 @@ class CompilerProvider {
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 			return context.selfHosted ? ProcessRunner.run(command, argumentsWithLauncher, directory,
 				environment) : CompilerClient.compile(command, compilerDigest, reported,
-				context.environment.buildRoot, project.root, output, target, context.session);
+				context.environment.buildRoot, project.root, output, target, context.session,
+				context.compilerProfilePort);
 		};
 		if (aheadOfTime && live)
 			throw new UsageError("A program compiled ahead of time cannot be patched live; build it in development mode");

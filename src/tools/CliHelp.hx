@@ -132,7 +132,8 @@ class CliHelp {
 						"                               of (.hlp and .live.* beside it), for a host that applies them itself",
 						"  --gradle-inputs FILE         Android: prepare the Gradle runner and describe its inputs in FILE",
 						"  --wasm-memory-stats          wasm32: export the allocator's statistics (haxeon.memory.*)",
-						"  --wasm-gc-allocation-count   wasm-gc: count allocations and export the count (__allocation_count)"
+						"  --wasm-gc-allocation-count   wasm-gc: count allocations and export the count (__allocation_count)",
+						"  --compiler-profile-port PORT Compile in a worker on the VM that serves hlprof-live on PORT"
 					])
 				},
 				{

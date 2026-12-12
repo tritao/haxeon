@@ -2,7 +2,6 @@
 """Measure repeated body edits in an existing Haxeon project."""
 
 import argparse
-import os
 import pathlib
 import re
 import signal
@@ -42,20 +41,20 @@ def main() -> None:
         raise SystemExit("source must contain exactly one benchmark token")
     current = args.token_a if args.token_a in original else args.token_b
     samples = []
-    environment = os.environ.copy()
     profiler = None
     profile_path = pathlib.Path(args.profile_output).resolve() if args.profile_output else None
+    profile_arguments = []
     if profile_path:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             profile_port = listener.getsockname()[1]
-        environment["HAXEON_COMPILER_PROFILE_PORT"] = str(profile_port)
+        profile_arguments = [f"--compiler-profile-port={profile_port}"]
 
     def build() -> str:
         completed = subprocess.run([
             str(repo / "scripts/haxeon"), "build", "--project", str(pathlib.Path(args.project).resolve()),
-            f"--output={pathlib.Path(args.output).resolve()}", "--compiler-only", "--timings",
-        ], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
+            f"--output={pathlib.Path(args.output).resolve()}", "--compiler-only", "--timings", *profile_arguments,
+        ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
         if completed.returncode != 0:
             raise SystemExit(f"build exited {completed.returncode}:\n{completed.stdout}")
         return completed.stdout

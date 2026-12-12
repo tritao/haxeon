@@ -50,16 +50,11 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *   haxeon dev check-host-bindings
  *       Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and the
  *       bindings themselves): the host is reached through std or lib/portable (HostBindings).
- *
- * `haxeon dev hl-stat` still runs `haxeon hl-stat` (tools.HlStatCommand), unlisted, until the checkout's scripts that call
- * it move to the user command.
  */
 class DevCommand {
-	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from: every command but hl-stat needs one. */
+	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from. */
 	public static function run(arguments:Array<String>, sdk:String):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
-		if (command == "hl-stat")
-			return tools.HaxeonCli.runCompilerRole("hl-stat", "tools.HlStatCommand", arguments);
 		var home = build.HaxeonSdk.source(sdk);
 		if (home == null)
 			throw new compiler.core

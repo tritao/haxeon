@@ -374,7 +374,7 @@ says where it is and whether it is current, and each place that would start the 
   bytecode while the executable is current (to debug the CLI on the VM), remove or rename the executable.
 - `CompilerClient.run` starts `haxeon-aot serve STATE` instead of `hl worker.hl STATE`, under a worker version of its own
   (`compiler-session-v9:aot`), so a bytecode worker of the same sources is not reused once the executable is installed. A worker
-  profiled with `HAXEON_COMPILER_PROFILE_PORT` stays on the VM, whose diagnostics port it is.
+  profiled with `haxeon build --compiler-profile-port` stays on the VM, whose diagnostics port it is.
 - `CompilerClient.runOneShot` runs `haxeon-aot ARGUMENTS` instead of `hl compiler.hl ARGUMENTS`, on every platform.
 - `haxeon lsp`, the typed rules of `haxeon lint` and `haxeon ffi` run `haxeon-aot lsp`, `lint`, `ffi-import` or `ffi-audit`
   (`HaxeonCli.runCompilerRole`).
