@@ -1,4 +1,4 @@
-#include <hl.h>
+#include <gc_inline.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -32,6 +32,22 @@ int main(int argc, char **argv) {
 		int index=part*2+kind;
 		anchors[index]=hl_gc_alloc_gen(NULL,(part+1)*(int)sizeof(void*),(kind ? MEM_KIND_NOPTR : MEM_KIND_RAW)|MEM_ZERO);
 		hl_add_root(&anchors[index]);
+	}
+	hl_jit_alloc_data descriptor;
+	if(hl_jit_box_prepare(&hlt_i32,&descriptor)) {
+		hl_runtime_obj runtime = {0};
+		if(!check(!hl_inline_alloc_layout(&descriptor),"reject box as object")) goto done;
+		descriptor.runtime = &runtime;
+		descriptor.line_bitmap_bytes = 0;
+		if(!check(hl_inline_alloc_layout(&descriptor),"matching guard layout")) goto done;
+		descriptor.line_bitmap_bytes = 1;
+		if(!check(!hl_inline_alloc_layout(&descriptor),"reject line pages")) goto done;
+		descriptor.line_bitmap_bytes = 0;
+		descriptor.nguards--;
+		if(!check(!hl_inline_alloc_layout(&descriptor),"reject missing guard")) goto done;
+		descriptor.nguards++;
+		descriptor.guards[0].bytes = 0;
+		if(!check(!hl_inline_alloc_layout(&descriptor),"reject incompatible guard width")) goto done;
 	}
 	for(int round=0;round<4;round++) {
 		for(int size=1;size<=40;size++) {

@@ -467,7 +467,8 @@ table prologue of dispatch functions; ordinary C function calls (`CNativeCall`) 
 checks are inline compares, dropped where an earlier check in the block still holds (`IrLoopBounds.keepsArrays`) or the loop
 proves the index in range (`IrLoopBounds`).
 Linux release builds of native programs enable `CompileOptions.inlineAllocation` (`--inline-allocation`). At startup
-`hl_jit_alloc_prepare` describes each eligible type. The SDK checks the guard widths once, then `hlc_new_sized` reads the live
+`hl_jit_alloc_prepare` describes each eligible type. The VM header `gc_inline.h` defines the ordered allocation guards for JIT objects,
+boxed integers and generated C. The SDK checks their count and widths once, then `hlc_new_sized` reads the live
 guards at every allocation before using the thread's allocation buffer. A pending collection, instrumentation or an
 exhausted buffer takes the slow path. Line pages require bitmap updates, so they use `hl_alloc_obj`, as do unknown
 descriptor layouts and unsupported targets. The generated call supplies the C struct size. When it matches the
