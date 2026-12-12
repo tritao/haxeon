@@ -87,9 +87,18 @@ class Initialized {
 				return false;
 		}
 	}
-	for (item in keep)
-		if (item.untouched.text != "alive")
+	// A cursor that reuses a live slot can still return a correctly initialized
+	// object. Check distinct payloads and the full chain after refills and resets.
+	std.memory.Collector.collect();
+	for (i in 0...keep.length) {
+		var index = keep.length - 1 - i;
+		var item = keep[index];
+		if (item.partial != index || item.untouched != head || head == null || head.text != "alive")
 			return false;
+		head = head.next;
+	}
+	if (head != null)
+		return false;
 	return true;
 }
 
