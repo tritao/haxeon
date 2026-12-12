@@ -1,4 +1,4 @@
-/* Exercise shift/division block lookup through exact roots, and heap edges that
+/* Exercise block lookup through exact roots, and heap edges that
  * point inside a block, which keep nothing. Sizes cover fixed/variable classes and
  * dedicated large allocations. */
 #ifdef _WIN32
@@ -51,6 +51,17 @@ static void worker(void *(*fn)(void*)) {
  hl_blocking(true); pthread_join(t,NULL); hl_blocking(false);
 #endif
 }
+/* Allocate over 64 KiB for each small size. Check every byte, including
+ * aligned interior addresses and the last byte before the next block. */
+static void check_starts(int size, int count) {
+ for(int n=0;n<count;n++) {
+  unsigned char *ptr=hl_gc_alloc_gen(NULL,size,MEM_KIND_NOPTR|MEM_ZERO);
+  for(int offset=0;offset<size;offset++) {
+   if(hl_is_gc_ptr(ptr+offset)!=(offset==0))
+    hl_fatal2("incorrect block start for size %d at offset %d",size,offset);
+  }
+ }
+}
 int main(void) {
  int marker; hl_global_init(); hl_register_thread(&marker); hl_gc_enable(false);
  for(int i=0;i<COUNT;i++) hl_add_root(&roots[i]);
@@ -64,7 +75,12 @@ int main(void) {
  for(int i=0;i<6;i++) hl_gc_major();
  if(finalized!=COUNT+1) return 6;
  for(int i=0;i<COUNT;i++) hl_remove_root(&roots[i]);
- hl_remove_root(&invalid_holder); hl_unregister_thread(); hl_global_free();
+ hl_remove_root(&invalid_holder);
+ for(int size=8;size<=256;size+=8) check_starts(size,65536/size+1);
+ check_starts(513,128);
+ check_starts(8193,8);
+ check_starts(1114112,1);
+ hl_unregister_thread(); hl_global_free();
  puts("PASS: block lookup across size classes, exact roots and heap edges");
  return 0;
 }

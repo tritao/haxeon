@@ -116,3 +116,40 @@ precision. Median young card scanning across the mixed workload fell from 53.39 
 more CPU and pause time than the default collector, so keep delayed promotion
 opt-in. Tracing reachable blocks now accounts for most of the young pause time
 in both the mixed and frame workloads.
+
+## Tracing reachable objects
+
+HashLink 2537230a carries a child's page address through the prefetch queue.
+The marker can skip a stack round trip and a second page-map lookup when a
+queue slot is free. To find an exact block start the allocator multiplies by a
+reciprocal computed once per page, then checks the slot bound and multiplies
+back to reject interior addresses. Interior root lookup keeps its existing rules.
+Both changes apply to the ordinary marker without enabling young collection.
+
+The comparison used Linux x86-64, HashLink 04e8757d as the baseline, one warmup
+per VM and six measured runs per VM in alternating order. Linux perf counted
+user-space cycles and instructions for the whole process. The table shows median
+cycles in millions and the change in each median. A negative value means less work.
+The shared machine was busy, so small changes are inconclusive.
+
+| Workload | Previous M cycles | Updated M cycles | Cycles | Instructions |
+|---|---:|---:|---:|---:|
+| binarytrees | 2129.7 | 2044.2 | -4.0% | -1.7% |
+| merkletrees | 688.6 | 679.9 | -1.3% | -0.5% |
+| lru | 276.5 | 275.4 | -0.4% | +0.0% |
+| mixed | 595.8 | 555.9 | -6.7% | -5.4% |
+| frames | 560.6 | 544.2 | -2.9% | -2.2% |
+| persistent | 433.1 | 429.9 | -0.7% | -1.4% |
+| transient | 387.8 | 390.3 | +0.6% | -0.1% |
+| requests | 411.3 | 407.5 | -0.9% | -0.6% |
+| compiler | 6344.0 | 6385.0 | +0.6% | -0.2% |
+
+CPU 4 ran the three cross-language programs with Haxeon JIT bytecode at size
+index 0 under the default collector. It also ran the five GC workloads with
+delayed promotion and young logging enabled. CPU 2 ran the 300-unit compile
+under the default collector. All paired program outputs matched and each
+generated application returned 595104.
+
+Mixed lifetimes and binarytrees showed the clearest cycle reductions. Transient
+allocation and compilation each used 0.6% more cycles. The results support keeping
+the tracing changes and leaving the collector policy unchanged.
