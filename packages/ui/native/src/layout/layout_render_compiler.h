@@ -125,6 +125,9 @@ class LayoutRenderFrame {
      */
     bool keepable_ = false;
     std::vector<ListedKey> listed_keys_;
+    /* The items and keys a merge replaced, emptied and kept for their capacity: the next merge fills them. */
+    std::vector<RenderPassItem> merged_items_;
+    std::vector<ListedKey> merged_keys_;
     /* The slots whose custom paint is an item of the kept pass. */
     std::vector<uint32_t> custom_slots_;
     /* The commands of the main pass's runs, kept with its items. */

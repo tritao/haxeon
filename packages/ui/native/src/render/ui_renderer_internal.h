@@ -231,6 +231,13 @@ struct UiRendererImpl::State {
         std::vector<uint64_t> serials;
         /* What it draws in order, shifted beyond its anchor's whole pixels. */
         std::vector<DrawMesh> meshes;
+        /* Its meshes drawn from kept entries, as a geometry cache hit each when it is drawn as kept. */
+        uint32_t kept_meshes = 0;
+        /* Whether every mesh is placed and none drawn directly, so `reach` bounds all it can paint: the union of the
+           meshes' covers moved by their shifts, before its anchor's whole pixels. A run whose reach falls outside the
+           target paints nothing, and is passed over without visiting its meshes. */
+        bool bounded = false;
+        std::array<double, 4> reach{};
     };
     /* An item of a prepared pass: its run, or none for the pass's own commands, and what the run draws. */
     struct ItemRecord {

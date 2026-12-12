@@ -660,8 +660,33 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         std::sort(leaving.begin(), leaving.end());
         std::sort(arriving.begin(), arriving.end(),
                   [](const auto &left, const auto &right) { return left.first < right.first; });
-        std::vector<RenderPassItem> next_items;
-        std::vector<LayoutRenderFrame::ListedKey> next_keys;
+        // Items that arrive in the places others leave (a node's run made again) replace them in place: the others
+        // stay where they are, and the edits are those the merge below would make. An arrival takes a place when it
+        // sorts between the items beside it.
+        const bool in_place = leaving.size() == arriving.size() &&
+            std::equal(leaving.begin(), leaving.end(), arriving.begin(), [&](std::size_t at, const auto &arrival) {
+                return (at == 0 || keys[at - 1] < arrival.first) &&
+                    (at + 1 == keys.size() || arrival.first < keys[at + 1]);
+            });
+        if (in_place) {
+            for (std::size_t index = 0; index < leaving.size(); ++index) {
+                const std::size_t at = leaving[index];
+                keys[at] = arriving[index].first;
+                items[at] = std::move(arriving[index].second);
+                if (index && leaving[index - 1] + 1 == at) {
+                    ++edits.back().erased;
+                    ++edits.back().inserted;
+                } else
+                    edits.push_back({static_cast<uint32_t>(at), 1, 1});
+            }
+            leaving.clear();
+            arriving.clear();
+            return;
+        }
+        auto &next_items = out.merged_items_;
+        auto &next_keys = out.merged_keys_;
+        next_items.clear();
+        next_keys.clear();
         next_items.reserve(items.size() + arriving.size());
         next_keys.reserve(items.size() + arriving.size());
         std::size_t from = 0, left = 0, come = 0;
@@ -693,6 +718,7 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         }
         items.swap(next_items);
         keys.swap(next_keys);
+        next_items.clear();
         leaving.clear();
         arriving.clear();
     };

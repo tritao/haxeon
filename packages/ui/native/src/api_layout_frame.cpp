@@ -450,12 +450,13 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     std::vector<nkui::RenderPass> session_row_rasters;
     std::vector<nkui::RenderDependency> session_row_dependencies;
     std::unordered_set<uint32_t> occupied_row_targets;
-    for (const auto &existing_pass : plan.passes) {
+    // Only a pass's own commands composite targets; a run draws paths and glyphs, so its commands are not read.
+    for (auto &existing_pass : plan.passes) {
         occupied_row_targets.insert(existing_pass.target.value);
-        nkui::visit_commands(existing_pass, [&](const nkui::RenderCommand &existing_command, const std::array<float, 2> &) {
-            if (existing_command.kind == nkui::RenderCommandKind::CompositeTarget)
-                occupied_row_targets.insert(existing_command.resource.value);
-            return true;
+        nkui::visit_own_commands(existing_pass, [&](const std::vector<nkui::RenderCommand> &commands) {
+            for (const auto &existing_command : commands)
+                if (existing_command.kind == nkui::RenderCommandKind::CompositeTarget)
+                    occupied_row_targets.insert(existing_command.resource.value);
         });
     }
     uint32_t next_row_target_slot = UINT16_MAX;
@@ -975,8 +976,9 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         render_cost.mark(5);
         nkui::RenderPlanSealError seal_error;
         // A copy is sealed: the frame keeps its plan, whose main pass the next compile edits rather than makes again.
+        // The last plan sealed is replaced below, so its storage takes the copy once the renderer is done with it.
         auto sealed = nkui::SealedRenderPlan::seal(session_state->frame.plan(), std::move(owned_resources),
-                                                  &seal_error);
+                                                  session_state->reusable_plan.plan, &seal_error);
         if (!sealed) return NKUI_ERROR_OUT_OF_MEMORY;
         render_cost.mark(6);
         if (session_text_engine) text_engines.push_back(session_text_engine);

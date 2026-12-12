@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <limits>
 
 namespace nkui {
 
@@ -370,7 +371,20 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             const bool continues = pass.continues && pass.continues == out.revision && out.width == pass_width &&
                 out.height == pass_height && out.atlas_epoch == state_->atlas_epoch;
             bool applied = continues;
-            if (continues && !pass.edits.empty()) {
+            // Edits that each put back as many items as they take leave every other record where it is: theirs are
+            // made below, in place.
+            const bool in_place = continues && records.size() == pass.items.size() &&
+                std::all_of(pass.edits.begin(), pass.edits.end(), [&](const auto &edit) {
+                    return edit.erased == edit.inserted && edit.position <= records.size() &&
+                        edit.erased <= records.size() - edit.position;
+                });
+            if (in_place)
+                for (const auto &edit : pass.edits)
+                    for (uint32_t index = edit.position; index < edit.position + edit.erased; ++index) {
+                        release(records[index].kept);
+                        records[index].run = nullptr;
+                    }
+            else if (continues && !pass.edits.empty()) {
                 // The edits in one pass, in increasing position: each record kept is moved once.
                 auto &next = state_->next_records;
                 next.clear();
@@ -852,6 +866,16 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             const std::array<float, 2> within{offset[0] - whole[0], offset[1] - whole[1]};
             const uint32_t first = command_index;
             const auto draw_kept = [&](const KeptRun &kept) {
+                // Every mesh of a run wholly outside the target is clipped away by `add`, so none is visited. The
+                // margin takes in the rounding between this sum and each mesh's own.
+                constexpr double margin = 2.0;
+                const auto &reach = kept.reach;
+                if (kept.bounded &&
+                    (reach[2] + whole[0] + margin <= target[0] || reach[0] + whole[0] - margin >= target[2] ||
+                     reach[3] + whole[1] + margin <= target[1] || reach[1] + whole[1] - margin >= target[3])) {
+                    command_index = first + static_cast<uint32_t>(run->commands.size());
+                    return true;
+                }
                 for (const auto &mesh : kept.meshes) {
                     if (mesh.generic >= 0) {
                         if (!direct(run->commands[mesh.generic], offset, first + mesh.generic)) return false;
@@ -865,7 +889,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             const bool current =
                 record.valid && std::bit_cast<uint64_t>(record.within) == std::bit_cast<uint64_t>(within);
             if (current && !verify) {
-                for (const auto &mesh : record.meshes) geometry.hits += mesh.generic < 0;
+                geometry.hits += record.kept_meshes;
                 return draw_kept(record);
             }
             KeptRun kept;
@@ -893,6 +917,17 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 }
                 kept.entries.push_back(entry);
                 kept.serials.push_back(entry ? entry->serial : 0);
+            }
+            kept.bounded = true;
+            kept.reach = {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(),
+                          -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+            for (const auto &mesh : kept.meshes) {
+                kept.kept_meshes += mesh.generic < 0;
+                kept.bounded = kept.bounded && mesh.generic < 0 && mesh.placed;
+                for (std::size_t edge = 0; edge < 4; ++edge) {
+                    const double at = double(mesh.cover[edge]) + mesh.shift[edge % 2];
+                    kept.reach[edge] = edge < 2 ? std::min(kept.reach[edge], at) : std::max(kept.reach[edge], at);
+                }
             }
             // Under verification the kept run, still current, must be what making it afresh made.
             if (current && verify && !same_kept(kept, record)) {
