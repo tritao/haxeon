@@ -256,6 +256,8 @@ class SyntaxAnnotator {
 	static function isBlockOpen(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, position:Int):Bool {
 		if (isDeclarationList(tokens, syntaxIndexes, position))
 			return true;
+		if (startsObjectInitializer(tokens, syntaxIndexes, position))
+			return false;
 		var previous = previousKind(tokens, syntaxIndexes, position);
 		if (previous == null || previous == TokenKind.Try || previous == TokenKind.Catch
 			|| previous == TokenKind.Final)
@@ -335,6 +337,60 @@ class SyntaxAnnotator {
 		return (first == TokenKind.Identifier || first == TokenKind.StringLiteral)
 			&& open + 2 < syntaxIndexes.length
 			&& FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 2]]) == TokenKind.Colon;
+	}
+
+	/** Whether the `{` at syntax position `open` opens an object initializer (`new T { a = 1 }` or `new T(x) { a = 1 }`). */
+	static function startsObjectInitializer(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, open:Int):Bool {
+		if (open <= 1 || open + 1 >= syntaxIndexes.length)
+			return false;
+		var first = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 1]]);
+		var looksLikeInitializer = first == TokenKind.RightBrace
+			|| (first == TokenKind.Identifier && open + 2 < syntaxIndexes.length
+			&& FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 2]]) == TokenKind.Assign);
+		if (!looksLikeInitializer)
+			return false;
+		var cursor = open - 1;
+		if (FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]) == TokenKind.RightParen) {
+			var depth = 0;
+			while (cursor >= 0) {
+				var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
+				if (kind == TokenKind.RightParen)
+					depth++;
+				else if (kind == TokenKind.LeftParen) {
+					depth--;
+					if (depth == 0) {
+						cursor--;
+						break;
+					}
+				}
+				cursor--;
+			}
+		}
+		if (cursor >= 0 && FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]) == TokenKind.Greater) {
+			var depth = 0;
+			while (cursor >= 0) {
+				var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
+				if (kind == TokenKind.Greater)
+					depth++;
+				else if (kind == TokenKind.Less) {
+					depth--;
+					if (depth == 0) {
+						cursor--;
+						break;
+					}
+				}
+				cursor--;
+			}
+		}
+		while (cursor >= 0) {
+			var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
+			if (kind == TokenKind.Identifier || kind == TokenKind.Dot) {
+				cursor--;
+				continue;
+			}
+			return kind == TokenKind.New;
+		}
+		return false;
 	}
 
 	static function previousKind(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, position:Int):Null<TokenKind> {

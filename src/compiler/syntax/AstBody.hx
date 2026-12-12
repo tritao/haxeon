@@ -93,6 +93,7 @@ enum abstract AstExprKind(Int) from Int to Int {
 	var KPostfixIncrement = 69;
 	var KAssignmentValue = 70;
 	var KLambda = 71;
+	var KObjectInitializer = 72;
 }
 
 /** Compact 1-byte discriminant for `AstStatement`. */
@@ -746,6 +747,11 @@ final class AstBody {
 				var start = exprArg0At(id), count = exprArg1At(id);
 				for (i in 0...count)
 					onExpr(poolAt(start + i * 3 + 1));
+			case KObjectInitializer:
+				onExpr(exprArg0At(id));
+				var start = exprArg1At(id), count = exprAuxAt(id);
+				for (i in 0...count)
+					onExpr(poolAt(start + i * 3 + 1));
 			case KArrayLiteral:
 				var start = exprArg0At(id), count = exprArg1At(id);
 				for (i in 0...count)
@@ -1225,6 +1231,20 @@ final class AstBody {
 					});
 				}
 				ObjectLiteral(fields, span);
+			case KObjectInitializer:
+				var target = decodeExpression(exprArg0At(id)),
+					start = exprArg1At(id),
+					count = exprAuxAt(id);
+				var fields:Array<AstObjectField> = [];
+				for (i in 0...count) {
+					var base = start + i * 3;
+					fields.push({
+						name: strings[poolAt(base)],
+						value: decodeExpression(poolAt(base + 1)),
+						span: extraSpanAt(poolAt(base + 2))
+					});
+				}
+				ObjectInitializer(target, fields, span);
 			case KArrayLiteral:
 				ArrayLiteral(decodeExpressions(exprArg0At(id), exprArg1At(id)), span);
 			case KMapLiteral:
@@ -1763,6 +1783,10 @@ final class AstBodyBuilder {
 
 	public inline function emitObjectLiteral(fieldsStart:Int, fieldsCount:Int, span:SourceSpan):AstExprId
 		return emitExprRow(KObjectLiteral, span, fieldsStart, fieldsCount, 0);
+
+	public inline function emitObjectInitializer(target:AstExprId, fieldsStart:Int, fieldsCount:Int,
+			span:SourceSpan):AstExprId
+		return emitExprRow(KObjectInitializer, span, target, fieldsStart, fieldsCount);
 
 	public inline function emitMapLiteral(entriesStart:Int, entriesCount:Int, span:SourceSpan):AstExprId
 		return emitExprRow(KMapLiteral, span, entriesStart, entriesCount, 0);
@@ -2501,6 +2525,19 @@ final class AstBodyBuilder {
 					}
 				}
 				emitExprRow(KObjectLiteral, span, start, count, 0);
+			case ObjectInitializer(target, fields, span):
+				var targetId = encodeExpression(target), count = fields.length, start = 0;
+				if (count > 0) {
+					start = intPool.length;
+					intPool.resize(start + count * 3);
+					for (i in 0...count) {
+						var f = fields[i];
+						intPool[start + i * 3] = internString(f.name);
+						intPool[start + i * 3 + 1] = encodeExpression(f.value);
+						intPool[start + i * 3 + 2] = pushExtraSpan(f.span);
+					}
+				}
+				emitExprRow(KObjectInitializer, span, targetId, start, count);
 			case ArrayLiteral(values, span):
 				emitArrayLiteral(encodeExpressions(values), values.length, span);
 			case MapLiteral(entries, span):

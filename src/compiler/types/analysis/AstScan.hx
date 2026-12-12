@@ -170,6 +170,14 @@ class AstScan {
 					if (exprReturnsColumnar(body, body.poolAt(start + i * 3 + 1), valueOnly))
 						return true;
 				false;
+			case KObjectInitializer:
+				if (exprReturnsColumnar(body, body.exprArg0At(id), valueOnly))
+					return true;
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count)
+					if (exprReturnsColumnar(body, body.poolAt(start + i * 3 + 1), valueOnly))
+						return true;
+				false;
 			case KArrayLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
@@ -573,6 +581,14 @@ class AstScan {
 					if (exprHasJumpColumnar(body, body.poolAt(start + i * 3 + 1), jump))
 						return true;
 				false;
+			case KObjectInitializer:
+				if (exprHasJumpColumnar(body, body.exprArg0At(eId), jump))
+					return true;
+				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i * 3 + 1), jump))
+						return true;
+				false;
 			case KMapLiteral:
 				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
 				for (i in 0...count)
@@ -792,6 +808,14 @@ class AstScan {
 				false;
 			case KObjectLiteral:
 				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i * 3 + 1), visitedKey))
+						return true;
+				false;
+			case KObjectInitializer:
+				if (exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey))
+					return true;
+				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);
 				for (i in 0...count)
 					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i * 3 + 1), visitedKey))
 						return true;

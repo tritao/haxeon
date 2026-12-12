@@ -689,6 +689,10 @@ class SemanticIndex {
 			case ObjectLiteral(fields, _):
 				for (field in fields)
 					indexRecoveredExpression(field.value);
+			case ObjectInitializer(target, fields, _):
+				indexRecoveredExpression(target);
+				for (field in fields)
+					indexRecoveredExpression(field.value);
 			case MapLiteral(entries, _):
 				for (entry in entries) {
 					indexRecoveredExpression(entry.key);

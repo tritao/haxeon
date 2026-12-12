@@ -220,6 +220,11 @@ class DependencyScanner {
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
 					scanColumnarExpr(body, body.poolAt(start + i * 3 + 1), dependencies, typeParameters);
+			case KObjectInitializer:
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count)
+					scanColumnarExpr(body, body.poolAt(start + i * 3 + 1), dependencies, typeParameters);
 			case KArrayLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
@@ -548,6 +553,10 @@ class DependencyScanner {
 				if (fallbackExpression != null)
 					scanExpression(fallbackExpression, dependencies, typeParameters);
 			case ObjectLiteral(fields, _):
+				for (field in fields)
+					scanExpression(field.value, dependencies, typeParameters);
+			case ObjectInitializer(target, fields, _):
+				scanExpression(target, dependencies, typeParameters);
 				for (field in fields)
 					scanExpression(field.value, dependencies, typeParameters);
 			case ArrayLiteral(values, _):

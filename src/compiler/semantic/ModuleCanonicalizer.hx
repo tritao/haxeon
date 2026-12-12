@@ -1489,6 +1489,28 @@ class ModuleCanonicalizer {
 					});
 				}
 				nextFields == null ? e : ObjectLiteral(nextFields, s);
+			case ObjectInitializer(target, fields, s):
+				var mark = changes.count,
+					nextTarget = rewriteExpression(target, module, entry, locals, aliases, changes);
+				var nextFields:Null<Array<compiler.syntax.Ast.AstObjectField>> = null;
+				for (i in 0...fields.length) {
+					var field = fields[i],
+						fieldMark = changes.count,
+						nextValue = rewriteExpression(field.value, module, entry, locals, aliases, changes);
+					if (changes.count == fieldMark) {
+						if (nextFields != null)
+							nextFields.push(field);
+						continue;
+					}
+					if (nextFields == null)
+						nextFields = fields.slice(0, i);
+					nextFields.push({
+						name: field.name,
+						value: nextValue,
+						span: field.span
+					});
+				}
+				changes.count == mark ? e : ObjectInitializer(nextTarget, nextFields == null ? fields : nextFields, s);
 			case ArrayLiteral(values, s):
 				var mark = changes.count,
 					nextValues = rewriteExpressions(values, module, entry, locals, aliases, changes);
@@ -2254,6 +2276,11 @@ class ModuleCanonicalizer {
 					patchColumnarExpr(p, def, module, entry, locals, aliases, changes);
 			case KObjectLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, entry, locals, aliases, changes);
+			case KObjectInitializer:
+				patchColumnarExpr(p, body.exprArg0At(id), module, entry, locals, aliases, changes);
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)
 					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, entry, locals, aliases, changes);
 			case KArrayLiteral:

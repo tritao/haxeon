@@ -1225,6 +1225,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			case New(name, _,
 				_) if (classDecls.exists(name)): relations.isValueClass(TInstance(NominalKind.Class,
 				DeclarationId.of(name), []));
+			case ObjectInitializer(target, _, _): mayHoldValue(null, target);
 			case ArrayLiteral(_, _), ObjectLiteral(_, _), Lambda(_, _, _, _): false;
 			default: true;
 		};
@@ -1255,7 +1256,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				return true;
 		}
 		return switch initializer {
-			case New(_, _, _), ArrayLiteral(_, _), ObjectLiteral(_, _), Lambda(_, _, _, _): false;
+			case New(_, _, _), ObjectInitializer(_, _, _), ArrayLiteral(_, _), ObjectLiteral(_, _),
+				Lambda(_, _, _, _): false;
 			default: true;
 		};
 	}
