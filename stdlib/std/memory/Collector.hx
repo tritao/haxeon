@@ -4,7 +4,10 @@ package std.memory;
 #error "std.memory.Collector is not available on Wasm GC, which leaves collection to the engine"
 #end
 import haxe.Int64;
+#if !wasm
+// Only the HashLink presets read it, and the module is not available on Wasm.
 import std.process.Environment;
+#end
 
 /**
  * The garbage collector: collecting, what it has counted, how it decides when to collect, and its censuses. Counts and
