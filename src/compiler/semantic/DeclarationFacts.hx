@@ -248,6 +248,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		unitGroups = [];
 		unitGroupCount = 0;
 		recordsWrittenAt = [];
+		ownerDecisionsVersion++;
 	}
 
 	/** Starts a build, which checks its reuse or not: facts changed from here on change at the new revision. */
@@ -265,7 +266,24 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** A body a signature is left to changed (`DeclarationPrints.SIGNATURE_SOURCE`): that signature may be another now. */
 	public function signatureSourceChanged():Void
+		declarationChanged();
+
+	/**
+	 * Moves whenever what a generic owner is decided from may have changed (`TypeRepresentation.genericOwner`): a declaration, as
+	 * `declarationsChangedAt` does, or the body of a generic class's instance method, which the decision walks for the generic
+	 * enums the class holds (`ownerBodyChanged`). The owners a type resolved to at one value are the owners it resolves to while
+	 * the value stays (`ProgramTypeUses.register`).
+	 */
+	public var ownerDecisionsVersion(default, null) = 0;
+
+	/** A body an owner decision reads changed (`DeclarationPrints.OWNER_BODY`): the owners a type resolves to may be others now. */
+	public function ownerBodyChanged():Void
+		ownerDecisionsVersion++;
+
+	function declarationChanged():Void {
 		declarationsChangedAt = revision;
+		ownerDecisionsVersion++;
+	}
 
 	static function declares(aspect:FactAspect):Bool
 		return switch aspect {
@@ -356,7 +374,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		ensureLoaded();
 		logChange(id);
 		if (declares(cast aspects[id]))
-			declarationsChangedAt = revision;
+			declarationChanged();
 		printChangedAt[id] = revision;
 		stateChangedAt[id] = revision;
 		lastChange = revision;
@@ -366,7 +384,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function kindChanged(id:Int):Void {
 		ensureLoaded();
 		logChange(id);
-		declarationsChangedAt = revision;
+		declarationChanged();
 		kindChangedAt[id] = revision;
 		stateChangedAt[id] = revision;
 		lastChange = revision;

@@ -155,7 +155,7 @@ class TypedProgramAssembler {
 						structure.fields);
 		}
 		if (uses != null)
-			uses.register(session, fn.name);
+			uses.register(session, fn.name, checkUses);
 		return uses;
 	}
 
@@ -172,7 +172,7 @@ class TypedProgramAssembler {
 			for (index in 0...methods.length) {
 				var uses = kept.methodUses[index];
 				keepAgain(methods[index].name, uses);
-				uses.register(session, methods[index].name);
+				uses.register(session, methods[index].name, checkUses);
 			}
 			requestValueEquality(specialized, origin);
 			keepAgain(specialized.name, kept.classUses);
@@ -248,7 +248,8 @@ class TypedProgramAssembler {
 	function registerClassUses(classDecl:TypedClass, uses:Null<ProgramTypeUses>):Void {
 		if (uses != null) {
 			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX
-				+ (classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin));
+				+ (classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin),
+				checkUses);
 			if (uses.settled && uses.source == classDecl.fields)
 				usesByClass.set(classDecl.name, uses);
 		} else
@@ -267,7 +268,7 @@ class TypedProgramAssembler {
 		if (trackingActive && index >= 0 && uses != null && !uses.isEmpty())
 			activeEnumIndices.push(index);
 		if (uses != null)
-			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + enumDecl.name);
+			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + enumDecl.name, checkUses);
 	}
 
 	public function registerInterface(interfaceDecl:TypedInterface, index:Int = -1):Void {
@@ -284,7 +285,7 @@ class TypedProgramAssembler {
 		if (trackingActive && index >= 0 && uses != null && !uses.isEmpty())
 			activeInterfaceIndices.push(index);
 		if (uses != null)
-			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + interfaceDecl.name);
+			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + interfaceDecl.name, checkUses);
 	}
 
 	public function registerNatives(natives:Array<TypedNative>):Void {
@@ -300,7 +301,7 @@ class TypedProgramAssembler {
 				uses = keptOrMade(NATIVES, natives, kept, made, true);
 			}
 			if (uses != null) {
-				uses.register(session, null);
+				uses.register(session, null, checkUses);
 				if (uses.settled && uses.source == natives)
 					cachedNativesUses = uses;
 			} else

@@ -374,6 +374,16 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return declarations == null ? null : declarations.reads;
 
 	/**
+	 * The state of what generic owners are decided from (`DeclarationFacts.ownerDecisionsVersion`): the owners a type resolved to
+	 * at the same state are the owners it resolves to now (`ProgramTypeUses.register`). -1 where that is not known, and while a unit
+	 * records what it reads, which deciding an owner records into it.
+	 */
+	public function ownerDecisionsVersion():Int {
+		var recorder = reads();
+		return recorder == null || recorder.isWorker || recorder.recording ? -1 : recorder.facts.ownerDecisionsVersion;
+	}
+
+	/**
 	 * Starts recording the reads of `unit`, which reads what it is made from: its own signature and body, a field's initializer,
 	 * or the body and signature of the generic function a specialization is made from. `checkOnly` when the unit is typed for its
 	 * errors alone (`beginCheckUnit`).

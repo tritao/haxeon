@@ -5,6 +5,7 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedAnonymous;
+import compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 import compiler.types.typing.enums.EnumRuntimeType;
 
 /**
@@ -18,7 +19,8 @@ import compiler.types.typing.enums.EnumRuntimeType;
  * declarations, so that is decided when the uses are registered.
  *
  * The walk makes the uses when it first meets something to register, so types that reach nothing (most of them) give null and
- * cost no allocation.
+ * cost no allocation. Settled uses keep the owners they resolved to while nothing owners are decided from changes
+ * (`ResolvedOwners`), so a declaration a build keeps asks for its owners again without deciding them.
  */
 typedef ReflectedEnumUse = {
 	final type:CompilerType;
@@ -39,6 +41,9 @@ class ProgramTypeUses {
 
 	/** Each class instance with arguments, and each map, in the order the walk for generic owners meets it. */
 	var owners:Null<Array<CompilerType>> = null;
+
+	/** What `owners` last resolved to (`register`), and at which state of what owners are decided from; null for none. */
+	var resolved:Null<ResolvedOwners> = null;
 
 	/** Structures and enum instances that still hold a type variable: registered once typing settles them. */
 	var waitingStructures:Null<Array<CompilerType>> = null;
@@ -202,26 +207,50 @@ class ProgramTypeUses {
 		return true;
 	}
 
-	/** Registers all of the uses with `session`; `origin` is what a map's owner is recorded as a runtime dependency of. */
-	public function register(session:TypingSession, origin:Null<String>):Void {
+	/**
+	 * Registers all of the uses with `session`; `origin` is what a map's owner is recorded as a runtime dependency of. Settled uses
+	 * ask again for the owners they resolved to while what owners are decided from is as it was then
+	 * (`TypingSession.ownerDecisionsVersion`); with `check` (`--check-reuse`) they decide them again, which must give the same.
+	 */
+	public function register(session:TypingSession, origin:Null<String>, check:Bool):Void {
 		if (isEmpty())
 			return;
 		registerStructures(session);
 		registerEnums(session);
 		var owners = this.owners;
-		if (owners != null)
-			for (type in owners)
-				switch type {
-					case TMap(key, value):
-						var owner = session.mapOwner(key, value);
-						if (owner != null) {
-							if (origin != null)
-								session.runtimeDependencyTracker.record(origin, owner);
-							session.representation.specializedMapOwner(owner, key, value);
-						}
-					default:
-						session.representation.genericOwner(type);
-				}
+		if (owners == null)
+			return;
+		var version = settled ? session.ownerDecisionsVersion() : -1, kept = resolved;
+		if (kept != null && (version < 0 || kept.version != version))
+			kept = null;
+		if (kept != null && !check) {
+			kept.askAgain(session, origin);
+			return;
+		}
+		var made = version < 0 ? null : new ResolvedOwners(version),
+			aliases = made == null ? null : made.aliases;
+		for (type in owners)
+			switch type {
+				case TMap(key, value):
+					var owner = session.mapOwner(key, value);
+					if (owner != null) {
+						if (origin != null)
+							session.runtimeDependencyTracker.record(origin, owner);
+						var specialized = session.representation.specializedMapOwner(owner, key, value, aliases);
+						if (made != null)
+							made.add(owner, specialized);
+					}
+				default:
+					var specialized = session.representation.genericOwner(type, aliases);
+					if (made != null && specialized != null)
+						made.add(null, specialized);
+			}
+		if (kept != null && made != null && !kept.same(made))
+			throw new compiler.core
+				.InternalError('--check-reuse: the owners kept for the types of "${origin ?? "the natives"}" '
+				+ 'are not those they resolve to');
+		if (made != null)
+			resolved = made;
 	}
 
 	/** Gives the program each of the structures it does not have yet. */
@@ -411,5 +440,65 @@ class ProgramTypeUses {
 		var result = list == null ? [] : list;
 		result.push(value);
 		return result;
+	}
+}
+
+/**
+ * What registering a `ProgramTypeUses`' owners asked for (`ProgramTypeUses.register`) while what owners are decided from was at
+ * `version` (`TypingSession.ownerDecisionsVersion`): in order, each map's class and each owner, with the signatures it was named
+ * by. Asking for them again does what deciding them again at the same version does.
+ */
+private class ResolvedOwners {
+	public final version:Int;
+
+	/** The signatures the owners were named by, all in order (`TypeRepresentation.genericOwner`). */
+	public final aliases:Array<String> = [];
+
+	/** Per request, the class a map is an instance of (`TypingSession.mapOwner`); null for a class instance. */
+	final classes:Array<Null<String>> = [];
+
+	/** Per request, its owner; null for a map whose class needs none. */
+	final owners:Array<Null<GenericOwnerRepresentation>> = [];
+
+	/** Per request, where its signatures end in `aliases`. */
+	final aliasEnds:Array<Int> = [];
+
+	public function new(version:Int)
+		this.version = version;
+
+	/** Adds a request that asked for `owner` (a map's of `mapClass`), named by the signatures `aliases` got since the last. */
+	public function add(mapClass:Null<String>, owner:Null<GenericOwnerRepresentation>):Void {
+		classes.push(mapClass);
+		owners.push(owner);
+		aliasEnds.push(aliases.length);
+	}
+
+	/** Asks `session` again for each owner, and records each map's class as a runtime dependency of `origin`, in order. */
+	public function askAgain(session:TypingSession, origin:Null<String>):Void {
+		var from = 0;
+		for (index in 0...owners.length) {
+			var mapClass = classes[index], owner = owners[index], to = aliasEnds[index];
+			if (mapClass != null && origin != null)
+				session.runtimeDependencyTracker.record(origin, mapClass);
+			if (owner != null)
+				session.representation.askAgain(owner, aliases, from, to);
+			from = to;
+		}
+	}
+
+	/** `--check-reuse`: whether `other`, resolved afresh from the same uses, asks for what these do, in the same order. */
+	public function same(other:ResolvedOwners):Bool {
+		if (other.owners.length != owners.length || other.aliases.length != aliases.length)
+			return false;
+		for (index in 0...owners.length) {
+			var owner = owners[index], otherOwner = other.owners[index];
+			if (classes[index] != other.classes[index] || aliasEnds[index] != other.aliasEnds[index]
+				|| (owner == null ? otherOwner != null : otherOwner == null || owner.name != otherOwner.name))
+				return false;
+		}
+		for (index in 0...aliases.length)
+			if (aliases[index] != other.aliases[index])
+				return false;
+		return true;
 	}
 }

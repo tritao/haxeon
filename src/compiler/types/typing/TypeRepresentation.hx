@@ -409,8 +409,9 @@ class TypeRepresentation {
 	 * Discover the physical owner for a class instance with a value or constrained argument.
 	 * The queue belongs to this typing session, independently of the persistent naming
 	 * registry: a known name still needs its body emitted in a fresh compilation.
+	 * `aliases`, when given, gets each signature the owner is known by from here on (`askAgain`).
 	 */
-	public function genericOwner(type:CompilerType):Null<GenericOwnerRepresentation> {
+	public function genericOwner(type:CompilerType, ?aliases:Array<String>):Null<GenericOwnerRepresentation> {
 		var owner:DeclarationId, arguments:Array<CompilerType>;
 		switch type {
 			case TInstance(NominalKind.Class, id, values): owner = id;
@@ -486,37 +487,58 @@ class TypeRepresentation {
 			representations, policies),
 			existing = ownerRequests.get(specialization.name);
 		var aliasKey = SemanticSignature.type(type);
-		ownerAliases.set(aliasKey, specialization.name);
-		if (addedOwnerAliases != null)
-			addedOwnerAliases.push({key: aliasKey, name: specialization.name});
+		alias(aliasKey, specialization.name, aliases);
 		// The class's own type in a shared body is its representation (`Slot<SharedReference>`), which names the same class.
 		if (GenericSpecializationPolicy.isGeneric(declaration) && policies.indexOf("shape") >= 0) {
 			var representationKey = SemanticSignature.type(CompilerTypes.instance(NominalKind.Class, owner,
 				representations));
-			if (representationKey != aliasKey) {
-				ownerAliases.set(representationKey, specialization.name);
-				if (addedOwnerAliases != null)
-					addedOwnerAliases.push({key: representationKey, name: specialization.name});
-			}
+			if (representationKey != aliasKey)
+				alias(representationKey, specialization.name, aliases);
 		}
-		if (existing != null) {
-			session.output.requestOwner(existing);
-			requestShape(existing);
-			return existing;
-		}
-		var result:GenericOwnerRepresentation = {
+		return existing != null ? requeue(existing) : request({
 			origin: name,
 			name: specialization.name,
 			typeArguments: representations,
 			substitutions: substitutions,
 			policies: policies
-		};
-		ownerRequests.set(result.name, result);
+		});
+	}
+
+	/**
+	 * Asks again for `owner`, which a type resolved to at the same declarations (`ProgramTypeUses.register`), known by the
+	 * signatures `aliases` (`genericOwner`'s): what `genericOwner` asking for it then did, without deciding it again.
+	 */
+	public function askAgain(owner:GenericOwnerRepresentation, aliases:Array<String>, from:Int, to:Int):Void {
+		for (index in from...to)
+			alias(aliases[index], owner.name, null);
+		request(owner);
+	}
+
+	/** Names owner `name` by signature `key`, which `into` gets too when given. */
+	function alias(key:String, name:String, into:Null<Array<String>>):Void {
+		ownerAliases.set(key, name);
+		if (addedOwnerAliases != null)
+			addedOwnerAliases.push({key: key, name: name});
+		if (into != null)
+			into.push(key);
+	}
+
+	/** Queues `owner` and its shape, unless this session has an owner of its name already, which is queued again instead. */
+	function request(owner:GenericOwnerRepresentation):GenericOwnerRepresentation {
+		var existing = ownerRequests.get(owner.name);
+		if (existing != null)
+			return requeue(existing);
+		ownerRequests.set(owner.name, owner);
 		if (addedOwners != null)
-			addedOwners.push(result);
-		session.output.requestOwner(result);
-		requestShape(result);
-		return result;
+			addedOwners.push(owner);
+		return requeue(owner);
+	}
+
+	/** Queues `owner`, which this session has, and its shape for the unit being typed. */
+	function requeue(owner:GenericOwnerRepresentation):GenericOwnerRepresentation {
+		session.output.requestOwner(owner);
+		requestShape(owner);
+		return owner;
 	}
 
 	/**
@@ -840,18 +862,19 @@ class TypeRepresentation {
 				ownerAliases.set(signature, owner);
 	}
 
-	/** Record the typer's selected map representation under the source Map type as well as its generic owner. */
-	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType):Void {
+	/**
+	 * Record the typer's selected map representation under the source Map type as well as its generic owner; returns the owner, or
+	 * null for none. `aliases`, when given, gets each signature the owner is known by from here on (`genericOwner`).
+	 */
+	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType,
+			?aliases:Array<String>):Null<GenericOwnerRepresentation> {
 		var owner = genericOwner(TInstance(NominalKind.Class, DeclarationId.of(className), [
 			className == StdlibNames.OBJECT_MAP ? key : session.specializedMapKey(key),
 			value
-		]));
-		if (owner != null) {
-			var mapKey = SemanticSignature.type(TMap(key, value));
-			ownerAliases.set(mapKey, owner.name);
-			if (addedOwnerAliases != null)
-				addedOwnerAliases.push({key: mapKey, name: owner.name});
-		}
+		]), aliases);
+		if (owner != null)
+			alias(SemanticSignature.type(TMap(key, value)), owner.name, aliases);
+		return owner;
 	}
 
 	public function containsTypeParameter(type:CompilerType,
