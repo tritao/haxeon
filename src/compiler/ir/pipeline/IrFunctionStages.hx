@@ -966,7 +966,11 @@ class IrFunctionStages {
 			made.encodedBody();
 			made.freezeBody(builder);
 		}
-		var kept = same ? kind.end(database, slot, made) : kind.endChanged(database, slot, made);
+		// A function made anew is kept as the memo's when the same, even of another input: the stage settles what it makes against
+		// last build's (`IrStageMemos.settle`, `run`'s `finish`), so the memo holds the function the stages after it are given, or
+		// each of them makes its form of it again in the next build. A function handed on as it was given is its input itself.
+		var compared = same || made.version != input,
+			kept = compared ? kind.end(database, slot, made) : kind.endChanged(database, slot, made);
 		queries.made(slot, input, 0, reader.requests());
 		return kept;
 	}
