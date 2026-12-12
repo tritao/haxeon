@@ -140,7 +140,7 @@ class NativeRegistry {
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
-			case TMap(_, _): Abstract("map_string_i32");
+			case TMap(_, _): throw new InternalError("Map is not a runtime ABI type");
 			case TKeyPath(root, value, _): Obj(compiler.types.KeyPathType.descriptorName(root, value));
 			case TNull: Void;
 			case TNullable(element): irType(element);
@@ -154,7 +154,6 @@ class NativeRegistry {
 	static function isReserved(name:String):Bool
 		return name == "__exit"
 			|| StringTools.startsWith(name, "__array_")
-			|| StringTools.startsWith(name, "__map_")
 			|| name == "__string_concat"
 			|| name == "__string_length"
 			|| name == "__string_equal"

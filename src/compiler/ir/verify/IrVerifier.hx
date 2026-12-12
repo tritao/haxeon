@@ -2109,10 +2109,8 @@ class IrVerifier {
 	 * native of references (or of any storage) gives an element or an array at the receiver's own reference type.
 	 */
 	static function trustedNativeResult(name:String, actual:IrType, expected:IrType):Bool
-		return (StringTools.startsWith(name, "__array_")
+		return StringTools.startsWith(name, "__array_")
 			&& (StringTools.endsWith(name, "_ref") || StringTools.endsWith(name, "_any"))
-			|| StringTools.startsWith(name, "__map_")
-			&& (name.indexOf("_ref_values") >= 0 || name.indexOf("_ref_get") >= 0))
 			&& abiCompatible(actual, expected);
 
 	public static function compatibleType(actual:IrType, expected:IrType, objects:Map<String, IrObject>,

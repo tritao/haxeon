@@ -381,15 +381,7 @@ class WasmLinearGc {
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
 		builder.localSet(header);
-		var mapNames:Array<String> = [];
-		for (native in program.natives) {
-			var parts = WasmModuleSupport.mapNativeParts(native.name);
-			if (parts != null && parts.operation == "alloc" && mapNames.indexOf(parts.mapName) < 0)
-				mapNames.push(parts.mapName);
-		}
-		mapNames.sort(Reflect.compare);
-
-		// Array and map backing blocks keep their owner in the auxiliary block
+		// Array backing blocks keep their owner in the auxiliary block
 		// link while allocated. Trace only the active logical entries.
 		builder.localGet(header);
 		builder.emit(I32Load(WasmLayout.GC_BLOCK_LINK_OFFSET));
@@ -400,11 +392,6 @@ class WasmLinearGc {
 				builder -> {
 					appendGcArrayContents(builder, value, backingOwner, entryCount, entryIndex, mark);
 				});
-			for (mapName in mapNames)
-				appendGcBackingTraceCase(builder, backingOwner, context.module.runtimeTypeId(Abstract(mapName)),
-					builder -> {
-						appendGcMapContents(builder, value, backingOwner, entryCount, entryIndex, mark, mapName);
-					});
 			appendGcConservativeTrace(builder, value, header, entryCount, entryIndex, mark);
 			builder.return_();
 		});
@@ -478,20 +465,12 @@ class WasmLinearGc {
 				builder.return_();
 			});
 		}
-		for (mapName in mapNames)
-			appendGcTraceCase(builder, value, context.module.runtimeTypeId(Abstract(mapName)), builder -> {
-				for (offset in [WasmLayout.MAP_ENTRIES_OFFSET, WasmLayout.MAP_WALK_OFFSET]) {
-					builder.localGet(value);
-					builder.emit(I32Load(offset));
-					builder.call(builder.functionRef(mark));
-				}
-			});
-		var walks = mapNames.length > 0;
+		var walks = false;
 		for (native in program.natives)
 			if (RuntimeType.walkOperation(native.symbol) != null)
 				walks = true;
 		if (walks)
-			appendGcTraceCase(builder, value, context.module.runtimeTypeId(WasmLinearMaps.MAP_WALK_TYPE),
+			appendGcTraceCase(builder, value, context.module.runtimeTypeId(WasmLinearWalkRecords.MAP_WALK_TYPE),
 				builder -> {
 					for (offset in [WasmLayout.MAP_WALK_NEXT_OFFSET, WasmLayout.MAP_WALK_DROPS_OFFSET]) {
 						builder.localGet(value);
@@ -594,52 +573,6 @@ class WasmLinearGc {
 					builder.i32Add();
 					builder.emit(I32Load(0));
 					builder.call(builder.functionRef(mark));
-					builder.localGet(entryIndex);
-					builder.i32Const(1);
-					builder.i32Add();
-					builder.localSet(entryIndex);
-					builder.emit(Br(1));
-				}, builder -> builder.emit(Br(2)));
-			});
-		});
-	}
-
-	static function appendGcMapContents(builder:WasmFunctionBuilder, backing:WasmLocalRef, owner:WasmLocalRef,
-			entryCount:WasmLocalRef,
-			entryIndex:WasmLocalRef, mark:Int, mapName:String):Void {
-		var keyType = WasmLinearMaps.keyTypeOf(mapName),
-			valueType = WasmLinearMaps.valueTypeOf(mapName),
-			entrySize = WasmLinearMaps.entrySizeOf(valueType),
-			valueOffset = WasmLinearMaps.valueOffsetOf(valueType);
-		builder.localGet(owner);
-		builder.emit(I32Load(WasmLayout.MAP_USED_OFFSET));
-		builder.localSet(entryCount);
-		builder.i32Const(0);
-		builder.localSet(entryIndex);
-		builder.block(builder -> {
-			builder.loop(builder -> {
-				builder.localGet(entryIndex);
-				builder.localGet(entryCount);
-				builder.emit(I32LtS);
-				builder.ifElse(builder -> {
-					if (WasmTarget.isReference(keyType)) {
-						builder.localGet(backing);
-						builder.localGet(entryIndex);
-						builder.i32Const(entrySize);
-						builder.emit(I32Mul);
-						builder.i32Add();
-						builder.emit(I32Load(0));
-						builder.call(builder.functionRef(mark));
-					}
-					if (WasmTarget.isReference(valueType)) {
-						builder.localGet(backing);
-						builder.localGet(entryIndex);
-						builder.i32Const(entrySize);
-						builder.emit(I32Mul);
-						builder.i32Add();
-						builder.emit(I32Load(valueOffset));
-						builder.call(builder.functionRef(mark));
-					}
 					builder.localGet(entryIndex);
 					builder.i32Const(1);
 					builder.i32Add();

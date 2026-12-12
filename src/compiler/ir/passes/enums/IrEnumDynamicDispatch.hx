@@ -47,9 +47,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	/** Read-only: no type values in a function. */
 
-	/** The escape reach of the reflection decision, a session's step (`IrEnumEscapeReach.collectStores`). */
+	/** The escape reach of the reflection decision, a session's step (`IrEnumEscapeReach.collectClosures`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final OBSERVED = compiler.ir.analysis.IrEnumEscapeReach.storesStep("enum-dispatch-reach");
+	public static final OBSERVED = compiler.ir.analysis.IrEnumEscapeReach.closuresStep("enum-dispatch-reach");
 
 	/** The reflective equality helpers something reaches, a session's walk (`IrTypeAwareWalk.referenced`). */
 	@:processWide("a step's declaration, only ever read")
@@ -348,7 +348,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 							|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
 							|| ((summaries[i] & BOXES != 0) && reached(fn)
 							&& !compiler.ir.model.IrTypeIds.sameList(boxesOf(fn), boxesOf(prev)))
-							|| (program != null && reached(fn) && !IrEnumEscapeReach.sameFunctionStores(fn, prev))
+							|| (program != null && reached(fn) && !IrEnumEscapeReach.sameFunctionClosures(fn, prev))
 							|| (hasReflectiveTargets
 							&& !compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, helperTargets))) {
 						ok = false;
@@ -448,7 +448,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				for (argument in native.arguments) IrEnumEscapeReach.addNativeRoot(roots, argument);
 				IrEnumEscapeReach.addNativeRoot(roots, native.result);
 			}
-			var observed = IrEnumEscapeReach.collectStores(OBSERVED, program, roots, stageMemos);
+			var observed = IrEnumEscapeReach.collectClosures(OBSERVED, program, roots, stageMemos);
 			for (fn in functions) switch fn.kind {
 				case EnumEquality(_) if (fn.arguments.length == 2):
 					switch fn.arguments[0].type {

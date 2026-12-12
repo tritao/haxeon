@@ -951,10 +951,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, TypeRef, plan.boxedPrimitiveType(TypeRef));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bytes, plan.bytesTypeIndex);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, ManagedBytes, plan.managedBytesTypeIndex);
-		var mapNames = [for (name in plan.mapTypes.keys()) name];
-		mapNames.sort(Reflect.compare);
-		for (name in mapNames)
-			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract(name), plan.mapType(name));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract("native_pointer"),
 			plan.nativePointerTypeIndex);
 		var iteratorTypes:Map<String, Bool> = [];

@@ -386,8 +386,6 @@ class IrInlineEnumEligibility {
 			switch kind {
 				case IrInlineEnumUses.ESCAPE:
 					escape(type, reason);
-				case IrInlineEnumUses.ESCAPE_MAP:
-					escapeMapReference(type, reason);
 				case IrInlineEnumUses.DYNAMIC:
 					if (!supportsCallableEscape(type))
 						escape(type, reason);
@@ -653,17 +651,6 @@ class IrInlineEnumEligibility {
 		if (enumNodes.exists(name)) mark(enumNodes.get(name), reason);
 	}
 
-	/** Map reference slots retain managed object pointers; only boxed value packets cross this boundary. */
-	function escapeMapReference(type:IrType, reason:String):Void
-		switch type {
-			case Enum(_): escapeType(type, reason);
-			case Nullable(inner): escapeMapReference(inner, reason);
-			case Obj(name):
-				var object = objects.get(name);
-				if (object != null && object.isValue) escapeType(type, reason);
-			case Function(_, _): escapeType(type, reason);
-			default:
-		}
 
 	function escape(type:IrType, reason:String):Void escapeType(type, reason);
 
@@ -730,30 +717,29 @@ class IrInlineEnumEligibility {
 /**
  * What one function's rows let escape or keep in value form, for the inline enum eligibility (`IrInlineEnumEligibility`), by type
  * ids of the body's table: a list of uses, each a kind, a type and a reason (`REASONS`), kept once each in the order the rows give
- * them; its type descriptors with their uses by kind; and the closures it makes and its map stores, which the escape reach follows.
+ * them; its type descriptors with their uses by kind; and the closures it makes, which the escape reach follows.
  * It depends on the body alone, so a session's eligibility reads it again only of a function that is not the object it was.
  */
 @:nullSafety(Strict)
 class IrInlineEnumUses {
 	public static inline final ESCAPE = 0;
-	public static inline final ESCAPE_MAP = 1;
 
 	/** A value turned `Dyn`: an escape unless a callable the enum escape adapters support. */
-	public static inline final DYNAMIC = 2;
+	public static inline final DYNAMIC = 1;
 
 	/** A checked cast, from the type to the next one (four entries): an escape of both unless a callable out of `Dyn`. */
-	public static inline final CAST = 3;
+	public static inline final CAST = 2;
 
-	public static inline final VALUE = 4;
-	public static inline final CALLABLE_VALUE = 5;
-	public static inline final CONTAINER = 6;
+	public static inline final VALUE = 3;
+	public static inline final CALLABLE_VALUE = 4;
+	public static inline final CONTAINER = 5;
 
 	/** The entries of a descriptor: its value id, its type, its closure tests, type tests, array allocations, other uses, escape. */
 	public static inline final DESCRIPTOR = 7;
 
 	@:processWide("the reasons a use names, by number, only ever read")
 	public static final REASONS = [
-		"exception escape", "native reference map storage", "Dynamic escape", "checked escape",
+		"exception escape", "Dynamic escape", "checked escape",
 		"ordinary method receiver", "bound value receiver", "bound value method",
 		"unlowered enum comparison", ""
 	];
@@ -762,7 +748,7 @@ class IrInlineEnumUses {
 	static final EMPTY_INTS:Array<Int> = [];
 
 	@:processWide("shared empty summary, never mutated")
-	public static final EMPTY = new IrInlineEnumUses(EMPTY_INTS, EMPTY_INTS, EMPTY_INTS, EMPTY_INTS);
+	public static final EMPTY = new IrInlineEnumUses(EMPTY_INTS, EMPTY_INTS, EMPTY_INTS);
 
 	public final events:Array<Int>;
 	public final descriptors:Array<Int>;
@@ -770,20 +756,16 @@ class IrInlineEnumUses {
 	/** Pairs of a closure's type and its receiver's. */
 	public final closures:Array<Int>;
 
-	/** Triples of a map's type, the key's and the value's. */
-	public final mapStores:Array<Int>;
-
-	function new(events:Array<Int>, descriptors:Array<Int>, closures:Array<Int>, mapStores:Array<Int>) {
+	function new(events:Array<Int>, descriptors:Array<Int>, closures:Array<Int>) {
 		this.events = events;
 		this.descriptors = descriptors;
 		this.closures = closures;
-		this.mapStores = mapStores;
 	}
 
 	public static function same(left:IrInlineEnumUses, right:IrInlineEnumUses):Bool
 		return left == right
 			|| IrTypeIds.sameList(left.events, right.events) && IrTypeIds.sameList(left.descriptors, right.descriptors)
-			&& IrTypeIds.sameList(left.closures, right.closures) && IrTypeIds.sameList(left.mapStores, right.mapStores);
+			&& IrTypeIds.sameList(left.closures, right.closures);
 
 	/** Writes `uses` for the query store, each type through the segment's identities. */
 	public static function write(uses:IrInlineEnumUses, table:compiler.ir.codec.IrFunctionTable,
@@ -809,7 +791,6 @@ class IrInlineEnumUses {
 			index += DESCRIPTOR;
 		}
 		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(uses.closures, table, output);
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(uses.mapStores, table, output);
 	}
 
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
@@ -834,24 +815,17 @@ class IrInlineEnumUses {
 		}
 		var rawClosures = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
 			closures = rawClosures.length == 0 ? EMPTY_INTS : rawClosures;
-		var rawMapStores = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
-			mapStores = rawMapStores.length == 0 ? EMPTY_INTS : rawMapStores;
-		if (events == EMPTY_INTS && descriptors == EMPTY_INTS && closures == EMPTY_INTS && mapStores == EMPTY_INTS)
+		if (events == EMPTY_INTS && descriptors == EMPTY_INTS && closures == EMPTY_INTS)
 			return EMPTY;
-		return new IrInlineEnumUses(events, descriptors, closures, mapStores);
+		return new IrInlineEnumUses(events, descriptors, closures);
 	}
 
-	/** Gives `reach` the closures and map stores of the function. */
+	/** Gives `reach` the closures of the function. */
 	public function follow(reach:IrEnumEscapeReach):Void {
 		var index = 0;
 		while (index < closures.length) {
 			reach.closureEnvironment(closures[index], closures[index + 1]);
 			index += 2;
-		}
-		index = 0;
-		while (index < mapStores.length) {
-			reach.mapContent(mapStores[index], mapStores[index + 1], mapStores[index + 2]);
-			index += 3;
 		}
 	}
 
@@ -878,7 +852,6 @@ class IrInlineEnumUses {
 			events = work.events,
 			descriptors = work.descriptors,
 			closures = work.closures,
-			mapStores = work.mapStores,
 			keptKeys = work.keptKeys,
 			keptMap:Null<Map<Int, Bool>> = null,
 			descriptorValues = work.descriptorValues,
@@ -963,35 +936,19 @@ class IrInlineEnumUses {
 						descriptors.push(0);
 						descriptors.push(0);
 						descriptors.push(0);
-					case IrOpcode.Call:
-						var name = body.symbol(row).name, count = body.operandCount(row);
-						if (count >= 3 && IrEnumEscapeReach.mapSetter(name)) {
-							mapStores.push(body.valueTypeId(body.operand(row, 0)));
-							mapStores.push(body.valueTypeId(body.operand(row, 1)));
-							mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
-						}
-						if (StringTools.startsWith(name, "__map_") && StringTools.contains(name, "_ref_")) {
-							switch name.substr(name.lastIndexOf("_ref_") + 5) {
-								case "set" if (count >= 3):
-									addUse(ESCAPE_MAP, body.valueTypeId(body.operand(row, count - 1)), 1);
-								case "get" | "values" | "handles":
-									addUse(ESCAPE_MAP, body.valueTypeId(body.output(row)), 1);
-								default:
-							}
-						}
 					case IrOpcode.ToDyn:
-						addUse(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 2);
+						addUse(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 1);
 					case IrOpcode.SafeCast if (!foreignMethodCast(body, row)):
 						// A value cast out of Dyn came from Dynamic: its escape is a Dynamic escape, however the program reached it.
 						var input = body.valueTypeId(body.operand(row, 0));
 						events.push(CAST);
 						events.push(input);
-						events.push(input == dynamicType ? 2 : 3);
+						events.push(input == dynamicType ? 1 : 2);
 						events.push(body.valueTypeId(body.output(row)));
 					case IrOpcode.MethodCall:
 						// An enum has no method table. A value a class or interface call carries goes by value: typed interface
 						// dispatch, or a class's dispatch entry where its subclasses differ (`IrInterfaceDispatch`).
-						addUse(VALUE, body.valueTypeId(body.operand(row, 0)), 4);
+						addUse(VALUE, body.valueTypeId(body.operand(row, 0)), 3);
 					case IrOpcode.InstanceClosure:
 						var outType = body.valueTypeId(body.output(row)),
 							recvType = body.valueTypeId(body.operand(row, 0));
@@ -1002,22 +959,22 @@ class IrInlineEnumUses {
 							case Obj(name) if (StringTools.startsWith(name,
 								compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)):
 							default:
-								addUse(VALUE, recvType, 5);
-								addUse(CALLABLE_VALUE, outType, 6);
+								addUse(VALUE, recvType, 4);
+								addUse(CALLABLE_VALUE, outType, 5);
 						}
 					case IrOpcode.Equal:
 						var left = body.operand(row, 0), right = body.operand(row, 1);
 						var leftRow = body.definingRow(left), rightRow = body.definingRow(right);
 						if ((leftRow < 0 || body.opcode(leftRow) != IrOpcode.ConstNull)
 							&& (rightRow < 0 || body.opcode(rightRow) != IrOpcode.ConstNull)) {
-							addUse(VALUE, body.valueTypeId(left), 7);
-							addUse(VALUE, body.valueTypeId(right), 7);
+							addUse(VALUE, body.valueTypeId(left), 6);
+							addUse(VALUE, body.valueTypeId(right), 6);
 						}
 					default:
 				}
 				var out = body.output(row);
 				if (out.exists() && container(body.valueType(out)))
-					addUse(CONTAINER, body.valueTypeId(out), 8);
+					addUse(CONTAINER, body.valueTypeId(out), 7);
 				row = body.nextRow(row);
 			}
 		}
@@ -1060,12 +1017,11 @@ class IrInlineEnumUses {
 		if (descriptorMap != null)
 			for (value in descriptorValues)
 				descriptorMap.remove(value);
-		if (events.length == 0 && descriptors.length == 0 && closures.length == 0 && mapStores.length == 0)
+		if (events.length == 0 && descriptors.length == 0 && closures.length == 0)
 			return EMPTY;
 		return new IrInlineEnumUses(events.length == 0 ? EMPTY_INTS : events.copy(),
 			descriptors.length == 0 ? EMPTY_INTS : descriptors.copy(),
-			closures.length == 0 ? EMPTY_INTS : closures.copy(),
-			mapStores.length == 0 ? EMPTY_INTS : mapStores.copy());
+			closures.length == 0 ? EMPTY_INTS : closures.copy());
 	}
 }
 
@@ -1077,7 +1033,6 @@ class IrInlineEnumUsesScratch {
 	public final events:Array<Int> = [];
 	public final descriptors:Array<Int> = [];
 	public final closures:Array<Int> = [];
-	public final mapStores:Array<Int> = [];
 	public final keptKeys:Array<Int> = [];
 	public final keptMap:Map<Int, Bool> = [];
 	public final descriptorValues:Array<Int> = [];
@@ -1090,7 +1045,6 @@ class IrInlineEnumUsesScratch {
 		events.truncate(0);
 		descriptors.truncate(0);
 		closures.truncate(0);
-		mapStores.truncate(0);
 		keptKeys.truncate(0);
 		descriptorValues.truncate(0);
 		descriptorOffsets.truncate(0);

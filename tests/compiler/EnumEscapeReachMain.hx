@@ -34,12 +34,9 @@ class EnumEscapeReachMain {
 		];
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", Obj("Capture")),
-			closure = builder.freshValue("v", Function([], Void)),
-			map = builder.argument("map", Abstract("probe-map"));
+			closure = builder.freshValue("v", Function([], Void));
 		builder.rowsIn(builder.currentBlock()).unaryAux(IrOpcode.InstanceClosure, closure, receiver,
 			IrSymbol.of("capture").id, IrPosition.generated("test"));
-		builder.call("__map_string_ref_set", [map, builder.constString("key"), builder.constNull(EnumTag("Tag"))],
-			Void);
 		builder.returnValue(builder.constVoid());
 		program.functions = [builder.finish("capture", Void, Ordinary)];
 		program.staticFields = [{name: "Branch.staticPayload", type: Enum("StaticPayload")}];
@@ -53,8 +50,6 @@ class EnumEscapeReachMain {
 			throw "Lost derived-class field reach";
 		if (!reach.collect([IrTypeIds.id(Virtual("Contract"))], _ -> false).exists("StaticPayload"))
 			throw "Lost inherited static layout";
-		if (!reach.collect([IrTypeIds.id(Abstract("probe-map"))], _ -> false).exists("Tag"))
-			throw "Lost erased map contents";
 		if (compiler.ir.passes.enums.IrArrayRuntimeNatives.isStorage("__array_user_extension"))
 			throw "Array classification must fail closed";
 		program.enums = [
@@ -75,9 +70,9 @@ class EnumEscapeReachMain {
 			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type, EnumTag("Tag")))
 			throw "Closed-tag ABI ignored the same transitive escape";
 		var nativeRoots:Array<Int> = [];
-		IrEnumEscapeReach.addNativeRoot(nativeRoots, Abstract("probe-map"));
+		IrEnumEscapeReach.addNativeRoot(nativeRoots, Abstract("probe-handle"));
 		if (nativeRoots.length != 0)
-			throw "An opaque native handle exposed map contents";
+			throw "An opaque native handle became a reach root";
 		checkSharedValueGraph();
 		checkUnknownArrayNative();
 		checkFactory();

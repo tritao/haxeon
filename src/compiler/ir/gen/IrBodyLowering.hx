@@ -17,7 +17,6 @@ import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
-import compiler.runtime.RuntimeType;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -723,7 +722,7 @@ class IrBodyLowering {
 						if (!builder.isTerminated()) {
 							var v2 = lowerExpr(gen, body, sArg2, builder, localTypes);
 							if (!builder.isTerminated())
-								gen.lowerMapSet(builder, localTypes, v0, v1, v2, mapType.key, mapType.value);
+								gen.lowerMapSet(builder, v0, v1, v2, mapType.key, mapType.value);
 						}
 					}
 				case SReturn:
@@ -3089,15 +3088,6 @@ class IrBodyLowering {
 					default: written;
 				};
 				var recType = body.types[body.exprTypeAt(recId)];
-				var customMap = switch recType {
-					case TMap(key, value): gen.isSpecializedMap(key, value);
-					default: false;
-				}, nativeName = switch recType {
-					case TArray(element): RuntimeType.arrayNative(element, operation);
-					case TMap(key, value) if (!customMap): RuntimeType.mapNative(key, value, operation);
-					case TMap(_, _): "";
-					default: throw new InternalError("Collection operation requires an Array or Map receiver");
-				};
 				var meta = body.exprAuxAt(id);
 				var argsStart = meta < 0 ? 0 : body.poolAt(meta), argsCount = meta < 0 ? 0 : body.poolAt(meta + 1);
 				var lowered:Array<IrValue> = [];
@@ -3124,28 +3114,16 @@ class IrBodyLowering {
 					case TArray(element):
 						gen.lowerArrayNativeCall(builder, element, operation, lowered, gen.lowerType(exprType));
 					case TMap(key, value) if (operation == "set"):
-						gen.lowerMapSet(builder, localTypes, lowered[0], lowered[1], lowered[2], key, value);
+						gen.lowerMapSet(builder, lowered[0], lowered[1], lowered[2], key, value);
 					case TMap(key, value) if (operation == "keys"):
 						gen.lowerMapKeys(builder, localTypes, lowered[0], key, value);
-					case TMap(key, value)
-						if (operation == "values" && !customMap
-						&& StringTools.endsWith(RuntimeType.requireMapName(key, value), "_ref")
-						&& gen.requiresDynamicBox(gen.lowerType(value))):
-						var element = gen.lowerType(value),
-							raw = builder.call(nativeName, lowered, Array(Dyn));
-						var checked = builder.call("__array_check_cast", [raw, builder.typeValue(element)], Array(Dyn));
-						builder.safeCast(builder.toDyn(checked), Array(element));
-					case TMap(key, value) if (customMap):
+					case TMap(key, value):
 						var arguments = lowered.slice(1);
 						if ((operation == "exists" || operation == "remove") && arguments.length > 0)
 							arguments[0] = gen.lowerMapKey(builder, arguments[0], key);
 						gen.lowerSpecializedMapCall(builder, lowered[0], operation, arguments, key, value,
 							gen.lowerType(exprType));
-					case TMap(key, _) if (operation == "exists" || operation == "remove"):
-						lowered[1] = gen.lowerMapKey(builder, lowered[1], key);
-						builder.call(nativeName, lowered, gen.lowerType(exprType));
-					default:
-						builder.call(nativeName, lowered, gen.lowerType(exprType));
+					default: throw new InternalError("Collection operation requires an Array or Map receiver");
 				}
 			case KConditional:
 				var yesBlock = builder.createBlock(),
@@ -3324,8 +3302,8 @@ class IrBodyLowering {
 				var types = switch exprType {
 					case TMap(key, value): {key: key, value: value};
 					default: throw new InternalError("Map literal requires a map type");
-				}, resultType = gen.lowerType(exprType), map = gen.lowerMapAllocation(builder, types.key, types.value,
-					resultType), mapLocal = builder.internalLocal('map-literal');
+				}, resultType = gen.lowerType(exprType), map = gen.lowerMapAllocation(builder, types.key, types.value),
+					mapLocal = builder.internalLocal('map-literal');
 				localTypes.set(mapLocal, resultType);
 				builder.store(mapLocal, map);
 				var eStart = body.exprArg0At(id), eCount = body.exprArg1At(id);
@@ -3336,7 +3314,7 @@ class IrBodyLowering {
 					var vVal = lowerExpr(gen, body, body.poolAt(eStart + i * 2 + 1), builder, localTypes);
 					if (builder.isTerminated())
 						break;
-					gen.lowerMapSet(builder, localTypes, builder.load(mapLocal, resultType), kVal, vVal, types.key,
+					gen.lowerMapSet(builder, builder.load(mapLocal, resultType), kVal, vVal, types.key,
 						types.value);
 				}
 				builder.load(mapLocal, resultType);
@@ -3344,8 +3322,7 @@ class IrBodyLowering {
 				gen.lowerArrayAllocation(builder, body.types[body.exprArg0At(id)],
 					lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes));
 			case KNewMap:
-				gen.lowerMapAllocation(builder, body.types[body.exprArg0At(id)], body.types[body.exprArg1At(id)],
-					gen.lowerType(exprType));
+				gen.lowerMapAllocation(builder, body.types[body.exprArg0At(id)], body.types[body.exprArg1At(id)]);
 			case KField:
 				var objId:TypedExprId = a0;
 				var name = body.strings[a1];
@@ -3511,7 +3488,7 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.lowerMapGet(builder, localTypes, v0, v1, mapType.key, mapType.value, exprType);
+				gen.lowerMapGet(builder, v0, v1, mapType.key, mapType.value, exprType);
 			case KArrayLength:
 				builder.arraySize(lowerExpr(gen, body, a0, builder, localTypes));
 			case KStringLength:
@@ -4144,7 +4121,7 @@ class IrBodyLowering {
 				walkNames, builder, localTypes);
 		else
 			builder.store(inputLocal, lowerExpr(gen, body, iterableId, builder, localTypes));
-		builder.store(resultLocal, gen.lowerMapAllocation(builder, resultKey, resultVal, resultType));
+		builder.store(resultLocal, gen.lowerMapAllocation(builder, resultKey, resultVal));
 		builder.store(indexLocal, builder.constInt(0));
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
@@ -4179,7 +4156,7 @@ class IrBodyLowering {
 			if (!builder.isTerminated()) {
 				var vVal = lowerExpr(gen, body, valExprId, builder, localTypes);
 				if (!builder.isTerminated())
-					gen.lowerMapSet(builder, localTypes, builder.load(resultLocal, resultType), kVal, vVal, resultKey,
+					gen.lowerMapSet(builder, builder.load(resultLocal, resultType), kVal, vVal, resultKey,
 						resultVal);
 			}
 		} else {
@@ -4194,7 +4171,7 @@ class IrBodyLowering {
 			if (!builder.isTerminated()) {
 				var vVal = lowerExpr(gen, body, valExprId, builder, localTypes);
 				if (!builder.isTerminated())
-					gen.lowerMapSet(builder, localTypes, builder.load(resultLocal, resultType), kVal, vVal, resultKey,
+					gen.lowerMapSet(builder, builder.load(resultLocal, resultType), kVal, vVal, resultKey,
 						resultVal);
 			}
 			builder.jump(nextBlock);

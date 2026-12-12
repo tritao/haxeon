@@ -110,7 +110,7 @@ class LoopBoundsMain {
 		expect(count(pure, "scan") == 1, "known scalar math native cannot resize an array");
 		expect(count(StringTools.replace(pure, '"haxeon_runtime"', '"foreign"'), "scan") == 0,
 			"purity requires the actual ABI binding");
-		// Expanded non-shrinking loop operations: string compare/equal, array push, null check, map lookup.
+		// Expanded non-shrinking loop operations: string compare/equal, array push, null check.
 		expect(count('function scan(a:Array<String>, target:String):Int { var n = 0; for (i in 0...a.length) if (a[i] == target) n++; return n; }',
 			"scan") == 1,
 			"string equality inside a counted loop cannot shrink arrays");
@@ -121,10 +121,6 @@ class LoopBoundsMain {
 			+ 'function scan(a:Array<Null<Box>>):Int { var n = 0; for (i in 0...a.length) { var b = a[i]; if (b != null) n += b.v; } return n; }',
 			"scan") == 1,
 			"null check on object reference cannot invoke user __compare");
-		expect(count('@:hlNative("haxeon_runtime", "__map_string_i32_exists") extern function mapHas(m:Dynamic, k:String):Bool; '
-			+ 'function scan(a:Array<String>, m:Dynamic):Int { var n = 0; for (i in 0...a.length) if (mapHas(m, a[i])) n++; return n; }',
-			"scan") == 1,
-			"runtime map lookup inside a counted loop cannot shrink arrays");
 		// Descending loops (post-decrement and pre-decrement).
 		expect(count('function scan(a:Array<Int>):Int { var n = 0; var i = a.length - 1; while (i >= 0) { n += a[i]; i--; } return n; }',
 			"scan") == 1,

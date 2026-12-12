@@ -10,7 +10,6 @@ enum WasmRuntimeOperation {
 	GetField;
 	SetField;
 	AllocateArray;
-	MapOperation;
 	GetArray;
 	SetArray;
 	ArraySize;
@@ -77,8 +76,6 @@ class WasmRuntimeAbi {
 		return if (StringTools.startsWith(name, "__array_alloc_")) AllocateArray;
 	else if (StringTools.startsWith(name,
 		"__array_") || name == "__haxeon_alloc") Allocate;
-	else if (StringTools.startsWith(name,
-		"__map_")) MapOperation;
 	else if (StringTools.startsWith(name, "__string_")) StringOperation;
 	else null;
 }

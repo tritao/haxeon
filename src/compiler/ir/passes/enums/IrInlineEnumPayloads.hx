@@ -283,13 +283,11 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 
 	public static function isOpaqueStorageNative(name:String):Bool
 		return IrArrayRuntimeNatives.isStorage(name)
-			|| StringTools.startsWith(name, "__map_")
 			|| name == "__reference_equal";
 
 	/** Same as `isOpaqueStorageNative`, using `IrSymbol.flags` to avoid probing the array-storage string map. */
 	public static inline function isOpaqueStorageSymbol(symbol:IrSymbol):Bool
 		return symbol.hasFlag(IrSymbol.FLAG_ARRAY_STORAGE)
-			|| StringTools.startsWith(symbol.name, "__map_")
 			|| symbol.name == "__reference_equal";
 
 	static function isExternalNative(native:IrNative):Bool
@@ -358,12 +356,6 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			while (index < closures.length) {
 				reach.closureEnvironment(closures[index], closures[index + 1]);
 				index += 2;
-			}
-			var stores = record.mapStores;
-			index = 0;
-			while (index < stores.length) {
-				reach.mapContent(stores[index], stores[index + 1], stores[index + 2]);
-				index += 3;
 			}
 		}
 		if (roots.length > 0)
@@ -924,7 +916,6 @@ class IrEnumPayloadEscapeRecord {
 	public final callees:Array<String> = [];
 	public final arguments:Array<Int> = [];
 	public final closures:Array<Int> = [];
-	public final mapStores:Array<Int> = [];
 	public final kindTypes:Array<Int> = [];
 
 	function new() {}
@@ -953,7 +944,6 @@ class IrEnumPayloadEscapeRecord {
 			output.int(table.typeIndex(IrTypeIds.type(record.arguments[index * 2 + 1])));
 		}
 		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(record.closures, table, output);
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(record.mapStores, table, output);
 		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(record.kindTypes, table, output);
 	}
 
@@ -969,9 +959,8 @@ class IrEnumPayloadEscapeRecord {
 			arguments.push(IrTypeIds.id(table.typeAt(input.int())));
 		}
 		var closures = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
-			mapStores = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
 			kindTypes = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input);
-		if (escaped.length + callees.length + closures.length + mapStores.length + kindTypes.length == 0)
+		if (escaped.length + callees.length + closures.length + kindTypes.length == 0)
 			return NONE;
 		var record = new IrEnumPayloadEscapeRecord();
 		for (id in escaped)
@@ -982,8 +971,6 @@ class IrEnumPayloadEscapeRecord {
 			record.arguments.push(arg);
 		for (id in closures)
 			record.closures.push(id);
-		for (id in mapStores)
-			record.mapStores.push(id);
 		for (id in kindTypes)
 			record.kindTypes.push(id);
 		return record;
@@ -993,7 +980,6 @@ class IrEnumPayloadEscapeRecord {
 		return left == right
 			|| IrTypeIds.sameList(left.escaped, right.escaped) && IrObjectTools.sameNames(left.callees, right.callees)
 			&& IrTypeIds.sameList(left.arguments, right.arguments) && IrTypeIds.sameList(left.closures, right.closures)
-			&& IrTypeIds.sameList(left.mapStores, right.mapStores)
 			&& IrTypeIds.sameList(left.kindTypes, right.kindTypes);
 
 	function hasArgument(name:String, index:Int, type:Int):Bool {
@@ -1055,8 +1041,7 @@ class IrEnumPayloadEscapeRecord {
 					case IrOpcode.Call:
 						var sym = body.symbol(row), name = sym.name, count = body.operandCount(row);
 						var isStorage = IrInlineEnumPayloads.isOpaqueStorageSymbol(sym);
-						var isMapSet = count >= 3 && IrEnumEscapeReach.mapSetter(name);
-						if (!isStorage && !isMapSet)
+						if (!isStorage)
 							for (index in 0...count) {
 								var type = operandTypeId(body.operand(row, index));
 								if (!leads(IrTypeIds.type(type)))
@@ -1067,11 +1052,6 @@ class IrEnumPayloadEscapeRecord {
 									record.arguments.push(type);
 								}
 							}
-						if (isMapSet) {
-							record.mapStores.push(body.valueTypeId(body.operand(row, 0)));
-							record.mapStores.push(body.valueTypeId(body.operand(row, 1)));
-							record.mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
-						}
 					case IrOpcode.CNativeCall:
 						for (index in 0...body.operandCount(row))
 							record.escapeType(operandTypeId(body.operand(row, index)));
@@ -1083,7 +1063,7 @@ class IrEnumPayloadEscapeRecord {
 				row = body.nextRow(row);
 			}
 		}
-		return record.escaped.length + record.callees.length + record.closures.length + record.mapStores.length == 0
+		return record.escaped.length + record.callees.length + record.closures.length == 0
 			? NONE : record;
 	}
 }

@@ -436,6 +436,49 @@ class ProgramTypeUses {
 			default: uses;
 		};
 
+	/**
+	 * Adds each map `type` holds to `uses`' owners, for the types of a function's body: a map the body holds without operating on
+	 * it (a null, a local it only passes on, an omitted optional argument) still lowers to the class it is an instance of.
+	 */
+	public static function addBodyMaps(session:TypingSession, uses:Null<ProgramTypeUses>,
+			type:CompilerType):Null<ProgramTypeUses>
+		return addMaps(session, uses, type, null);
+
+	static function addMaps(session:TypingSession, uses:Null<ProgramTypeUses>, type:CompilerType,
+			explored:Null<Array<Array<AnonymousField>>>):Null<ProgramTypeUses>
+		return switch type {
+			case TMap(key, value):
+				var into = uses ?? new ProgramTypeUses();
+				into.owners = pushed(into.owners, type);
+				if (Monomorphs.contains(type) || session.monomorphs.mentionsOpen(type))
+					into.settled = false;
+				addMaps(session, addMaps(session, into, key, explored), value, explored);
+			case TMonomorph(cell) if (cell.bound != null): addMaps(session, uses, cell.bound, explored);
+			case TInstance(_, _, arguments):
+				for (argument in arguments)
+					uses = addMaps(session, uses, argument, explored);
+				uses;
+			case TAbstract(_, arguments, representation):
+				for (argument in arguments)
+					uses = addMaps(session, uses, argument, explored);
+				addMaps(session, uses, representation, explored);
+			case TNullable(inner), TArray(inner), TIterator(inner): addMaps(session, uses, inner, explored);
+			case TKeyPath(root, value, _): addMaps(session, addMaps(session, uses, root, explored), value, explored);
+			case TFunction(arguments, result, _):
+				for (argument in arguments)
+					uses = addMaps(session, uses, argument, explored);
+				addMaps(session, uses, result, explored);
+			case TAnonymous(_, fields):
+				var seen = explored == null ? [] : explored;
+				if (seen.indexOf(fields) < 0) {
+					seen.push(fields);
+					for (field in fields)
+						uses = addMaps(session, uses, field.type, seen);
+				}
+				uses;
+			default: uses;
+		};
+
 	static function pushed<T>(list:Null<Array<T>>, value:T):Array<T> {
 		var result = list == null ? [] : list;
 		result.push(value);

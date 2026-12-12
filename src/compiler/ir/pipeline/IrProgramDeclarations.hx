@@ -410,10 +410,6 @@ class IrProgramDeclarations {
 	static function lastSeparator(value:String):Int
 		return lastSeparatorCode(value, 46);
 
-	/** The index of the last `_` in `value`, or -1. */
-	public static inline function lastUnderscore(value:String):Int
-		return lastSeparatorCode(value, 95);
-
 	static function lastSeparatorCode(value:String, separator:Int):Int {
 		var index = value.length - 1;
 		while (index >= 0 && value.charCodeAt(index) != separator)

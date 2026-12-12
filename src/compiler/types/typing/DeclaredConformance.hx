@@ -195,7 +195,7 @@ class DeclaredConformance {
 			EnumEqualityGenerator.request(session, type, session.currentContext.name, span);
 			return;
 		}
-		if (RuntimeType.mapName(type, TInt) == null) {
+		if (!RuntimeType.isBuiltinMapKey(type)) {
 			if (has(session, type, StdlibNames.HASHABLE)) {
 				HashGenerator.request(session, type, session.currentContext.name, span);
 				if (usesEquality(session, type))

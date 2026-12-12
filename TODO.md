@@ -453,11 +453,8 @@ The Haxe code Haxeon rejects or runs differently is listed in
   fields instead of its name (`Point`): `TFunction` carries no argument names
   and a typedef resolves to its structure. Needs a decision on carrying
   display names in `CompilerType`.
-- **Maps.** A `Map` typed as `Dynamic` still prints its runtime handle
-  (`~map_string_i32:...`), since its key and value types are gone. An explicit
-  cast of a map of maps to `Map<String, Dynamic>` crashes in the runtime cast.
-  Enum keys iterate in insertion order where Haxe on HashLink prints them in
-  declaration order.
+- **Maps.** Enum keys iterate in insertion order where Haxe on HashLink
+  prints them in declaration order.
 - **Generic owners specialized only from annotated members.** An owner whose
   member holds its parameter inside a structure is specialized (`3c1041b09`),
   but only when the member's type is written; one inferred from the body is not
@@ -687,26 +684,21 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
      references, so a shared generic body's `Map<String, T>` is its callers'
      map (no E1009). A box (a `Dynamic` number, a nullable scalar, an enum
      tag) is a shared reference there too: the map's arrays are its own, never
-     a view. Done on `feat/maps-stageb2-rebase`, not landed: on 2026-12-12
-     perf-guard `--quick` against its base (aa9d6c035), same machine, measured
-     no-op 45.0M -> 44.9M instructions, body edit 395M -> 446M (+51M), per
-     generated unit 308k -> 332k. Gets and walks beat the C map in small
-     programs; the compiler's own maps do not. Per frozen body edit, on the
-     compile thread (perf record): `HashMap` methods +73M and the string
-     equal/hash natives they call +7M against `maps.c` -54M; array push and
-     mem natives +9M; allocation and the collector +8M; the rest of the
-     compiler +18M, spread thin. The map time is the per-build whole-program
-     passes' string-keyed lookups (`FrontendPrunePhase.pruneModule`,
-     `HashLinkBackendSession.notePlacedFiles`, `IrNameTable.over`,
-     `HlLoweringView.factOf`, `FrontendLoweringPhase.publishFunctions`): per
-     operation more instructions than `maps.c` (`get`, `exists`, `set`,
-     `rebuild`), and seven allocations for a one-entry map (each array is two
-     blocks), against about half that.
-  3. Delete the runtime map ABI: `RuntimeType.mapName` and the
-     `map_string_*`/`map_int_*` names, the scalar and boxed paths of
-     `IrMapLowering`, `rejectMapStorageChange`, the interpreter's
-     `InterpStringMap`, `WasmLinearMaps` and the Wasm GC map helpers. The
-     string and int maps in `maps.c` stay for stock Haxe bytecode.
+     a view. Done. Per body edit this costs more instructions than the C
+     maps did: the per-build whole-program passes' string-keyed lookups
+     (`FrontendPrunePhase.pruneModule`, `HashLinkBackendSession.notePlacedFiles`,
+     `IrNameTable.over`, `HlLoweringView.factOf`,
+     `FrontendLoweringPhase.publishFunctions`) take more instructions per
+     operation than `maps.c`, and a one-entry map makes about twice its
+     allocations. Gets and walks beat the C map in small programs.
+  3. Done: the runtime map ABI is gone. `RuntimeType.mapName` and the
+     `map_string_*`/`map_int_*` natives, the scalar and boxed paths of
+     `IrMapLowering`, the interpreter's `InterpStringMap`, `WasmLinearMaps`,
+     the Wasm GC map helpers and the runtime's `__map_*` primitives. What is
+     left of them is the walk record (`__walk_*`, ADR 0029). The fork's string
+     and int maps in `std/maps.c` stay for stock Haxe bytecode.
+     `rejectMapStorageChange` (E1009) stays: a map of scalars passed where an
+     erased owner expects a map of shared references is a different `HashMap`.
   4. Gates: self-compile time (the compiler is map-heavy), perf-guard, the full
      driver, Wasm parity and AOT.
   `ObjectMap` stays on `hl_obj_map` (HL) and a linear scan (Wasm) until there

@@ -153,38 +153,6 @@ class RuntimeType {
 		return name;
 	}
 
-	public static function mapName(key:CompilerType, value:CompilerType):Null<String>
-		return switch key {
-			case TAbstract(_, _, representation): mapName(representation, value);
-			case TString: mapValueName("map_string_", value);
-			case TInt: mapValueName("map_int_", value);
-			case TInstance(NominalKind.Enum, _, _): mapValueName("map_int_", value);
-			default: null;
-		};
-
-	static function mapValueName(prefix:String, value:CompilerType):Null<String>
-		return switch value {
-			case TAbstract(_, _, representation): mapValueName(prefix, representation);
-			case TNullable(element): nullableMapValueName(prefix, element);
-			case TInt: prefix + "i32";
-			case TInt64: prefix + "i64";
-			case TBool: prefix + "bool";
-			case TFloat: prefix + "f64";
-			case TString: prefix + "bytes";
-			default: isRuntimeReference(value) ? prefix + "ref" : null;
-		};
-
-	static function nullableMapValueName(prefix:String, element:CompilerType):Null<String>
-		return switch element {
-			case TAbstract(_, _, representation): nullableMapValueName(prefix, representation);
-			case TString: prefix + "bytes";
-			case TInt, TInt64, TBool, TFloat: prefix + "ref";
-			default: isRuntimeReference(element) ? prefix + "ref" : null;
-		};
-
-	public static function mapKeyType(name:String):Null<CompilerType>
-		return StringTools.startsWith(name, "map_int_") ? CompilerType.TInt : CompilerType.TString;
-
 	/**
 	 * The walk record of a loop over a map (ADR 0029), an opaque runtime value every map keeps the same way: the IR type
 	 * `Abstract(MAP_WALK)`, `std.collections.MapWalkRecord` to the standard library's own maps.
@@ -205,43 +173,6 @@ class RuntimeType {
 	/** The walk record operation `symbol` names, or null. */
 	public static function walkOperation(symbol:String):Null<String>
 		return StringTools.startsWith(symbol, WALK_PREFIX) ? symbol.substr(WALK_PREFIX.length) : null;
-
-	public static function mapNative(key:CompilerType, value:CompilerType, operation:String):String {
-		var name = requireMapName(key, value);
-		return '__${name}_$operation';
-	}
-
-	public static function requireMapName(key:CompilerType, value:CompilerType):String {
-		var name = mapName(key, value);
-		if (name == null)
-			throw new InternalError('Unsupported compiler map ABI for ${key} -> ${value}');
-		return name;
-	}
-
-	public static function mapValueType(name:String):Null<CompilerType>
-		return switch name {
-			case "map_string_i32": CompilerType.TInt;
-			case "map_string_i64": CompilerType.TInt64;
-			case "map_string_bool": CompilerType.TBool;
-			case "map_string_f64": CompilerType.TFloat;
-			case "map_string_bytes": CompilerType.TString;
-			case "map_int_i32": CompilerType.TInt;
-			case "map_int_i64": CompilerType.TInt64;
-			case "map_int_bool": CompilerType.TBool;
-			case "map_int_f64": CompilerType.TFloat;
-			case "map_int_bytes": CompilerType.TString;
-			default: null;
-		};
-
-	/**
-	 * True for a map of Int, Int64, Bool or Float values, which the runtime keeps unboxed. Such a map has no `get`
-	 * native for compiled code: a lookup is `index` (the entry holding the key, or -1), then `value` of that entry.
-	 */
-	public static function hasScalarValues(name:String):Bool
-		return switch mapValueType(name) {
-			case TInt, TInt64, TBool, TFloat: true;
-			default: false;
-		};
 
 	static function isRuntimeReference(type:CompilerType):Bool
 		return switch type {

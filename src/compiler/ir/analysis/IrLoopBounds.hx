@@ -166,7 +166,7 @@ class IrLoopBounds {
 
 	/**
 	 * Runtime symbols in `haxeon_runtime` guaranteed to run no user code and shrink no existing array:
-	 * string operations, bytes operations, map operations, and array allocation / append-only push.
+	 * string operations, bytes operations, and array allocation / append-only push.
 	 */
 	public static function isNonShrinkingRuntimeSymbol(symbol:String):Bool {
 		switch symbol {
@@ -181,8 +181,7 @@ class IrLoopBounds {
 				return true;
 			default:
 		}
-		return StringTools.startsWith(symbol, "__array_push_") || StringTools.startsWith(symbol, "__array_alloc_")
-			|| StringTools.startsWith(symbol, "__map_");
+		return StringTools.startsWith(symbol, "__array_push_") || StringTools.startsWith(symbol, "__array_alloc_");
 	}
 
 	/** Whether values of `type` are numbers, booleans or enum tags, held in place. */
