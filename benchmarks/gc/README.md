@@ -6,12 +6,15 @@ taskset and Python 3.10 or later. It writes raw samples to `out/gc.json`.
 ```sh
 python3 -B benchmarks/gc/run.py --runs 4 --verify
 python3 -B benchmarks/gc/run.py --runs 10 --baseline-vm /path/to/previous/hl
+python3 -B benchmarks/gc/run.py --runs 5 --verify --baseline-vm /path/to/previous/hl --baseline-mode age-two
 python3 -B -m unittest discover -s benchmarks/gc
 ```
 
 The runner compares the default collector, young collection (`HL_GC_YOUNG=1`), delayed
 promotion (`HL_GC_YOUNG_AGE=2`) and young collection with experimental feedback (`HL_GC_YOUNG_TARGET_PCT=10`). The optional baseline
-runs the same bytecode in young mode on another VM. Use a matching bytecode ABI. Set
+runs the same bytecode on another VM. It defaults to young mode. Use
+`--baseline-mode age-two` to compare delayed promotion across two VMs that support it.
+Use a matching bytecode ABI. Set
 `--vm` and `--compiler` to select the current VM and compiler bytecode. The runner clears
 inherited HL_GC_ and HAXEON_GC_ settings. The default CPU is the first allowed by the
 process affinity mask. Use `--cpu` to choose another.
@@ -44,6 +47,10 @@ maximum RSS in MiB, median minor faults, median total paused milliseconds and th
 of each process's longest pause. The VM timeline measures stop-the-world intervals,
 including shutdown. Logging adds overhead, particularly to modes that collect often.
 The JSON includes all samples, VM and compiler hashes, checksums and controller limits.
+Each sample's `young_stages` sums the VM's reported milliseconds per stage over young
+collections only. For example, `cards_ms` measures scanning dirty cards and `prepare_ms`
+includes preparing the survivor and mark bitmaps. These exclude full collections.
+Use `total_pause_ms` for the overall cost.
 
 ## Experimental delayed promotion
 

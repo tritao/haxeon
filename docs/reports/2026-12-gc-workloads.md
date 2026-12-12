@@ -80,3 +80,39 @@ Each mixed run promoted only 9,112 bytes across six young collections with delay
 promotion. Frame updates promoted 23.6 MiB over 64 collections. The timed 300-unit
 compiler runs had zero young collections. A separate correctness run with a 32 MiB
 compiler minimum exercised six young collections with full-mark verification.
+
+## Cost of tracing first survivors
+
+HashLink 04e8757d keeps the promotion rule from eb09577b. When a page has no
+remaining marks after clearing first survivors, the collector can skip searching
+its dirty cards for old blocks. It still saves the page's writes for the next
+collection, when a newly promoted parent may be the only reference to a young
+child. The logged dirty card count now excludes cards skipped this way. Fixed-size
+pages also count marks in whole words with a separate loop for the last few bytes.
+
+The [runner](../../benchmarks/gc/README.md) used `--baseline-mode age-two` on CPU 5
+with five rotating rounds after warmup and a separate verification pass. Both
+columns for delayed promotion use the same settings. The default column uses
+04e8757d. CPU figures are median process seconds and pauses are median total
+milliseconds per process, including full collections.
+
+| Workload | Previous CPU s | Updated CPU s | Previous ms | Updated ms | Default ms |
+|---|---:|---:|---:|---:|---:|
+| Short-lived | 0.27 | 0.25 | 39.7 | 15.5 | 8.0 |
+| Persistent graph | 0.28 | 0.27 | 83.4 | 45.7 | 95.9 |
+| Mixed lifetimes | 0.43 | 0.38 | 242.8 | 149.6 | 141.7 |
+| Request simulation | 0.28 | 0.26 | 56.9 | 25.3 | 18.9 |
+| Frame simulation | 0.42 | 0.34 | 353.5 | 174.4 | 108.3 |
+| Compiler | 3.48 | 3.63 | 76.8 | 79.0 | 65.2 |
+
+The one-minute load average went from 35.0 to 38.9 on 16 CPUs. Scheduling noise
+affects pauses especially. The timed compiler had zero young collections and its
+CPU time increased by 0.15 s. It provides no evidence of a compile speedup.
+
+Every allocation workload produced identical per-collection survivor and promotion
+records across both builds. Peak RSS differed by at most 0.1 MiB at the displayed
+precision. Median young card scanning across the mixed workload fell from 53.39 to
+0.49 ms. Frame preparation fell from 55.08 to 13.42 ms. Frame updates still spent
+more CPU and pause time than the default collector, so keep delayed promotion
+opt-in. Tracing reachable blocks now accounts for most of the young pause time
+in both the mixed and frame workloads.

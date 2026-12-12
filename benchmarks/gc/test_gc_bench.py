@@ -26,3 +26,10 @@ class BenchmarkTest(unittest.TestCase):
     def test_checksums(self):
         self.assertEqual([bench.expected(c) for c in bench.CASES[:-1]],
                          [139095026, 205941746, 272788466, 272788466, 147450866])
+
+    def test_young_stages(self):
+        lines = ["GC-YOUNG,n=1,full=1,pause_ms=5",
+                 "GC-YOUNG-STAGES,n=2,prepare_ms=0.25,cards_ms=2",
+                 "GC-YOUNG-STAGES,n=3,prepare_ms=0.5,cards_ms=1.5"]
+        self.assertEqual(bench.young_stages(lines), {"prepare_ms": 0.75, "cards_ms": 3.5})
+        self.assertEqual(bench.young_stages([]), {})
