@@ -13,4 +13,8 @@ HL_GC_KEEP_EMPTY=1 HL_GC_EMPTY_BUDGET=0 PATH="$library:$PATH" LD_LIBRARY_PATH="$
 # Sweep synchronously so the explicit major follows a completed automatic sweep.
 if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
  HL_GC_SWEEPER=0 HL_GC_MIN_TRIGGER=1048576 HL_GC_KEEP_EMPTY=1 HL_GC_EMPTY_BUDGET=4194304 "$guards" 2
+ HL_GC_SWEEPER=0 HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=1048576 HL_GC_MIN_TRIGGER=67108864 \
+  HL_GC_YOUNG_LOG="$work/young" HL_GC_KEEP_EMPTY=1 HL_GC_EMPTY_BUDGET=4194304 "$guards" 3
+ grep -q '^GC-YOUNG,n=1,full=0' "$work/young"
+ grep -q '^GC-YOUNG,n=2,full=0' "$work/young"
 fi

@@ -1,6 +1,7 @@
 #include <hl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 HL_API void hl_gc_enable(bool);
 HL_API double hl_gc_heap_bytes(void);
@@ -23,7 +24,11 @@ int main(int argc, char **argv) {
 	int marker = 0;
 	hl_global_init();
 	hl_register_thread(&marker);
-	if(argc == 2) {
+	if(argc == 2 && !strcmp(argv[1],"feedback")) {
+		for(int i=0;i<8192;i++) hl_gc_alloc_noptr(4096);
+		hl_gc_major();
+		if(!check(4*MIB,getenv("HL_GC_YOUNG_TRIGGER") ? MIB : 4*MIB)) return 10;
+	} else if(argc == 2) {
 		double floor = atoi(argv[1]) * MIB;
 		if(!check(floor,floor)) return 1;
 	} else {

@@ -82,16 +82,17 @@ int main(int argc, char **argv) {
 	mode=atoi(argv[1]);
 	hl_global_init(); hl_register_thread(&marker); hl_gc_enable(false);
 	if(!run(0)) return 3;
-	/* Start with an allocation-triggered collection on the dirty heap. The following explicit major must
+	/* Start with an allocation-triggered collection on the dirty heap. The following explicit collection must
 	   discard even the pages the automatic sweep offered to Linux for lazy reclamation. */
-	if(mode == 2) {
+	if(mode == 2 || mode == 3) {
 		double before = hl_gc_collections();
 		hl_gc_enable(true);
 		hl_gc_alloc_noptr(1024);
 		hl_gc_enable(false);
-		if(hl_gc_collections() <= before) { fprintf(stderr,"automatic collection did not run\n"); return 17; }
+		if(mode == 2 && hl_gc_collections() <= before) { fprintf(stderr,"automatic collection did not run\n"); return 17; }
 	}
-	hl_gc_major();
+	if(mode == 3) hl_gc_collect();
+	else hl_gc_major();
 	double heap=hl_gc_heap_bytes();
 	if(heap > (8+4+2)*(double)(1<<20)) { fprintf(stderr,"budget exceeded: %.0f\n",heap); return 4; }
 	if(mode && heap <= 9*(double)(1<<20)) { fprintf(stderr,"no empty-page retention: %.0f\n",heap); return 5; }
@@ -103,6 +104,7 @@ int main(int argc, char **argv) {
 		if( mincore((void*)at,os_page,&resident) == 0 && (resident & 1) ) { fprintf(stderr,"empty page still resident: %p\n",(void*)at); return 10; }
 	}
 #endif
+	if(mode == 3) hl_gc_major();
 	if(finalizers != 1024 || !run(1)) return 6;
 	if(failures || (mode && !reused)) { fprintf(stderr,"zeroing/reuse failure: %d %d\n",failures,reused); return 7; }
 	hl_gc_major(); hl_gc_major();

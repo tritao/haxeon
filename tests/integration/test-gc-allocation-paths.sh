@@ -19,12 +19,29 @@ done
 printf '%s\n' 'PASS: allocation guards and census count with the fast entry disabled and enabled'
 trigger=$(haxeon_native_test gc_trigger)
 (
-	unset HL_GC_MIN_TRIGGER HL_GC_MARK_THRESHOLD HL_GC_STRESS HL_GC_CARDS HL_GC_MEASURE
+	unset HL_GC_MIN_TRIGGER HL_GC_MARK_THRESHOLD HL_GC_STRESS HL_GC_CARDS HL_GC_MEASURE HL_GC_YOUNG_TRIGGER HL_GC_YOUNG_TARGET_PCT
 	export HL_GC_YOUNG=0 HL_GC_CONCURRENT_MARK=0
 	"$trigger"
 	HL_GC_MIN_TRIGGER=33554432 "$trigger" 32
 	HL_GC_MIN_TRIGGER=67108864 "$trigger" 64
 	HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=0 "$trigger" 64
 	HL_GC_CONCURRENT_MARK=1 "$trigger" 64
+	export HL_GC_YOUNG=1 HL_GC_MIN_TRIGGER=4194304 HL_GC_YOUNG_TARGET_PCT=10
+	HL_GC_YOUNG_LOG="$work/feedback" "$trigger" feedback
+	HL_GC_YOUNG_LOG="$work/fixed" HL_GC_YOUNG_TRIGGER=1048576 "$trigger" feedback
+	HL_GC_YOUNG_LOG="$work/invalid" HL_GC_YOUNG_TARGET_PCT=100 "$trigger" feedback
+	python3 - "$work" <<'PY'
+from pathlib import Path
+import sys
+def samples(name):
+    for line in (Path(sys.argv[1]) / name).read_text().splitlines():
+        if line.startswith("GC-YOUNG-PACING,"):
+            yield dict(pair.split("=") for pair in line.split(",")[1:])
+rows = list(samples("feedback"))
+assert rows and not list(samples("fixed")) and not list(samples("invalid"))
+for row in rows:
+    floor = max(int(row["allocated"]) // 2, 2 * int(row["survived"]), 65536)
+    assert min(floor, 4194304) <= int(row["limit"]) <= 4194304, row
+PY
 )
 echo 'PASS: default collection pacing, heap growth, explicit floors and other collector policies'
