@@ -68,6 +68,7 @@ Project:
 - [WEBSITE.md](design/WEBSITE.md): the public site and the user documentation it publishes.
 - [PROJECT_BUILDS.md](design/PROJECT_BUILDS.md): runner projects per platform and one native graph per app.
 - [SDK_LAYOUT.md](design/SDK_LAYOUT.md): one SDK layout for releases and checkouts, and the `haxeon` registry in it.
+- [PROJECT_TOOLS.md](design/PROJECT_TOOLS.md): commands from packages, pinned per project and restored into a content-addressed cache (proposal).
 
 Language:
 

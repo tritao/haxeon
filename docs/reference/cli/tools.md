@@ -24,6 +24,30 @@ recipes run it during the build.
 ranks where a program allocates, from an allocation census: the sites of its own code by sampled bytes and by samples, and
 each type by exact count and bytes. A census of the compiler is also summed by compile phase.
 
+## hl-stat
+
+`haxeon hl-stat MODULE` reports what a HashLink module (`.hl`) is made of: the bytes of each part (strings, types,
+globals and natives, function instructions, debug lines, debug sections) and its function, instruction and register
+counts. It answers "why is my module big or slow to load": HashLink compiles every instruction of a module when it loads
+it, so instruction counts are start-up time. It reads modules stock Haxe wrote too, and a module of sections (HLB 9) as
+the loader links it.
+
+| Option | Prints |
+| --- | --- |
+| `--ops [N]` | The N most frequent opcodes (30) |
+| `--top N` | The N largest functions, with instruction and register counts |
+| `--dump NAME [--index I]` | One function's instructions, NAME as `--top` prints it; `--index` picks one of several |
+| `--around OPCODE` | The opcodes before and after OPCODE (`OSwitch` or `Switch`), by count |
+| `--sections` | The debug sections and their sizes |
+| `--link OUT` | Writes the HLB 11 module a module of sections links into, instead of a report |
+
+```sh
+haxeon hl-stat out/app.hl --ops 20 --top 10
+haxeon hl-stat out/app.hl --dump Main.main
+```
+
+`haxeon dev hl-stat` runs the same command, for the checkout's scripts that still call it.
+
 ## identity-path
 
 ## dev

@@ -1,18 +1,22 @@
-package tools.dev;
+package tools;
 
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlModuleReader;
 import compiler.backend.hl.HlModuleReader.HlModule;
 import compiler.backend.hl.HlModuleReader.HlModuleFunction;
 import compiler.backend.hl.HlOpcodeSchema;
+import compiler.backend.hl.HlStaticLink;
 import compiler.backend.hl.HlWriter;
+import compiler.core.UsageError;
+import sys.FileSystem;
 import sys.io.File;
 
 /**
- * `haxeon dev hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]`: what a
- * HashLink module is made of, read with HlModuleReader. Two modules side by side (one stock Haxe wrote, one this compiler
- * wrote) answer most "why is ours bigger or slower to load" questions; HashLink compiles every instruction when it loads a
- * module, so instruction counts are start-up time.
+ * `haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]`: what a
+ * HashLink module is made of, read with HlModuleReader. It answers "why is this module big or slow to load" for anyone
+ * shipping a HashLink program: HashLink compiles every instruction when it loads a module, so instruction counts are
+ * start-up time. Two modules side by side (say one stock Haxe wrote and one this compiler wrote) answer most "why is this one
+ * bigger" questions. A module of sections (HLB 9) reads as the loader links it.
  *
  *   (no option)          the bytes of each part of the module, and its function, instruction and register counts
  *   --ops [N]            the N most frequent opcodes (30)
@@ -20,28 +24,72 @@ import sys.io.File;
  *   --dump NAME          one function's instructions, NAME as --top prints it; --index I picks one of several
  *   --around OPCODE      the opcodes before and after OPCODE (OSwitch or Switch), by count
  *   --sections           the debug sections and their sizes
- *   --link OUT           write the HLB 8 module the loader links a module of sections (HLB 9) into (HlStaticLink), which
+ *   --link OUT           write the HLB 11 module the loader links a module of sections (HLB 9) into (HlStaticLink), which
  *                        `code_link --compare` checks against the VM's own link
  */
 class HlStatCommand {
+	/** The usage line, shared with `haxeon help hl-stat` (CliHelp). */
+	public static final USAGE =
+		"Usage: haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]";
+
+	/** Prints what `arguments` ask for about one module; a usage error for an unknown option or a missing value. */
 	public static function run(arguments:Array<String>):Int {
-		if (arguments.length == 0 || StringTools.startsWith(arguments[0], "-")) {
-			Sys.stderr()
-				.writeString("usage: haxeon dev hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]\n");
-			return 2;
+		var path:Null<String> = null,
+			ops:Null<Int> = null,
+			top:Null<Int> = null,
+			dump:Null<String> = null,
+			index:Null<Int> = null,
+			around:Null<String> = null,
+			sections = false,
+			link:Null<String> = null;
+		function value(option:String):String {
+			if (arguments.length == 0 || StringTools.startsWith(arguments[0], "-"))
+				throw new UsageError('$option requires a value');
+			return arguments.shift();
 		}
-		var path = arguments[0], bytes = File.getBytes(path);
-		function option(name:String):Null<String> {
-			var at = arguments.indexOf(name);
-			return at < 0 ? null : (at + 1 < arguments.length ? arguments[at + 1] : "");
+		function count(option:String):Int {
+			var text = value(option), parsed = Std.parseInt(text);
+			if (parsed == null || parsed <= 0 || Std.string(parsed) != text)
+				throw new UsageError('$option requires a positive count, not "$text"');
+			return parsed;
 		}
-		var link = option("--link");
+		while (arguments.length > 0) {
+			var argument = arguments.shift();
+			switch argument {
+				case "--ops":
+					var parsed = arguments.length == 0 ? null : Std.parseInt(arguments[0]);
+					ops = 30;
+					if (parsed != null && Std.string(parsed) == arguments[0])
+						ops = count(argument);
+				case "--top": top = count(argument);
+				case "--dump": dump = value(argument);
+				case "--index":
+					var text = value(argument);
+					index = Std.parseInt(text);
+					if (index == null || index < 0 || Std.string(index) != text)
+						throw new UsageError('--index requires a function index, not "$text"');
+				case "--around": around = value(argument);
+				case "--sections": sections = true;
+				case "--link": link = value(argument);
+				case _ if (StringTools.startsWith(argument, "-")):
+					throw new UsageError('Unknown hl-stat option "$argument"\n$USAGE');
+				case _ if (path == null): path = argument;
+				case _: throw new UsageError('hl-stat reads one module; "$argument" is a second\n$USAGE');
+			}
+		}
+		if (path == null)
+			throw new UsageError(USAGE);
+		if (index != null && dump == null)
+			throw new UsageError("--index picks one of the functions --dump names; give --dump NAME");
+		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+			throw new UsageError('Module not found: $path');
+		var bytes = File.getBytes(path);
 		if (link != null) {
-			if (!compiler.backend.hl.HlStaticLink.isSectioned(bytes)) {
-				Sys.stderr().writeString('hl-stat: $path is not a module of sections (HLB 9)\n');
+			if (!HlStaticLink.isSectioned(bytes)) {
+				Sys.stderr().writeString('haxeon hl-stat: $path is not a module of sections (HLB 9)\n');
 				return 1;
 			}
-			File.saveBytes(link, compiler.backend.hl.HlStaticLink.link(bytes));
+			File.saveBytes(link, HlStaticLink.link(bytes));
 			return 0;
 		}
 		var module = HlModuleReader.read(bytes), names = functionNames(module);
@@ -57,8 +105,8 @@ class HlStatCommand {
 			+ '${module.functions.length} functions, $instructions instructions, $registers registers');
 		for (part in module.sizes)
 			Sys.println('  ${pad(part.name, 40)} ${leftPad(part.bytes, 10)}');
-		if (arguments.indexOf("--ops") >= 0) {
-			var count = Std.parseInt(option("--ops") ?? "") ?? 30, counts:Map<Int, Int> = [];
+		if (ops != null) {
+			var counts:Map<Int, Int> = [];
 			for (fn in module.functions)
 				for (instruction in fn.instructions)
 					counts.set(instruction.opcode, (counts.get(instruction.opcode) ?? 0) + 1);
@@ -66,22 +114,20 @@ class HlStatCommand {
 				opcode: opcode, n: n
 			}];
 			ranked.sort((a, b) -> b.n - a.n);
-			for (entry in ranked.slice(0, count))
+			for (entry in ranked.slice(0, ops))
 				Sys.println('  ${pad(opcodeName(entry.opcode), 18)} ${leftPad(entry.n, 9)}');
 		}
-		var top = option("--top");
 		if (top != null) {
 			var sorted = module.functions.copy();
 			sorted.sort((a, b) -> b.bytes - a.bytes);
-			for (fn in sorted.slice(0, Std.parseInt(top) ?? 10))
+			for (fn in sorted.slice(0, top))
 				Sys.println('  ${leftPad(fn.bytes, 8)} bytes ${leftPad(fn.instructions.length, 6)} instructions '
 					+ '${leftPad(fn.registers.length, 5)} registers  ${name(names, fn)}');
 		}
-		var dump = option("--dump");
 		if (dump != null) {
-			var index = option("--index"), found = false;
+			var found = false;
 			for (fn in module.functions)
-				if (name(names, fn) == dump && (index == null || Std.string(fn.functionIndex) == index)) {
+				if (name(names, fn) == dump && (index == null || fn.functionIndex == index)) {
 					found = true;
 					Sys.println('function $dump (index ${fn.functionIndex}): ${fn.registers.length} registers, '
 						+ '${fn.instructions.length} instructions');
@@ -91,11 +137,11 @@ class HlStatCommand {
 					}
 				}
 			if (!found) {
-				Sys.stderr().writeString('No function named $dump\n');
+				Sys.stderr().writeString('haxeon hl-stat: no function named $dump'
+					+ (index == null ? '' : ' with index $index') + ' (--top lists names)\n');
 				return 1;
 			}
 		}
-		var around = option("--around");
 		if (around != null) {
 			var wanted = StringTools.startsWith(around, "O") ? around : "O" + around,
 				before:Map<Int, Int> = [],
@@ -113,7 +159,7 @@ class HlStatCommand {
 			Sys.println('  before $wanted: ${ranking(before)}');
 			Sys.println('  after  $wanted: ${ranking(after)}');
 		}
-		if (arguments.indexOf("--sections") >= 0)
+		if (sections)
 			for (section in module.sections)
 				Sys.println('  ${pad(sectionName(section.kind), 22)} version ${section.version}, flags ${section.flags}: '
 					+ '${section.payload.length} bytes'

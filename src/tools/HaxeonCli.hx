@@ -249,6 +249,7 @@ class HaxeonCli {
 				case "heap" if (arguments.length > 0 && arguments[0] == "allocations"):
 					AllocationReport.run(arguments.slice(1));
 				case "heap": HeapInspector.run(arguments);
+				case "hl-stat": HlStatCommand.run(arguments);
 				case "lsp": languageServer(arguments);
 				case "ffi": ffi(arguments);
 				case "dev": tools.dev.DevCommand.run(arguments, haxeonHome());

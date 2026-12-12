@@ -339,6 +339,21 @@ class CliHelp {
 					details: [HEAP_INSPECT_USAGE, AllocationReport.USAGE]
 				},
 				{
+					name: "hl-stat",
+					summary: "What a HashLink module is made of: part sizes, opcodes, largest functions, one function's code",
+					details: [
+						HlStatCommand.USAGE,
+						"",
+						"  (no option)                  The bytes of each part, and the function, instruction and register counts",
+						"  --ops [N]                    The N most frequent opcodes (30)",
+						"  --top N                      The N largest functions, with instruction and register counts",
+						"  --dump NAME [--index I]      One function's instructions, NAME as --top prints it; I picks one of several",
+						"  --around OPCODE              The opcodes before and after OPCODE, by count",
+						"  --sections                   The debug sections and their sizes",
+						"  --link OUT                   Write the HLB 11 module a module of sections (HLB 9) links into"
+					]
+				},
+				{
 					name: "identity-path",
 					summary: "Why the code identity of one module depends on another",
 					details: ["Usage: haxeon identity-path [--project PATH] FROM TO"]
