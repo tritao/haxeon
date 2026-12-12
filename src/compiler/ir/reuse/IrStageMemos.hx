@@ -383,6 +383,19 @@ class IrStageMemos {
 	/** Cached whole-stage output of `IrGenericOwnerErasure.generate` + `IrMethodReferences.generate`. */
 	public var genericOwnerErasureCache:Null<IrGenericOwnerErasureCache> = null;
 
+	/** The liveness of each function after each walk that publishes it (`IrLiveness`), by the walk's declaration. */
+	final livenessByWalk:Map<String, IrLiveness> = [];
+
+	/** The liveness the walk declared as `key` publishes (`IrLiveness.declaration`). */
+	public function liveness(key:IrKeptKey<IrLiveness.IrLivenessState>):IrLiveness {
+		var known = livenessByWalk.get(key.name());
+		if (known == null) {
+			known = new IrLiveness(this, key);
+			livenessByWalk.set(key.name(), known);
+		}
+		return known;
+	}
+
 	/** Cached output of `IrEntryPrune.run`. */
 	public var entryPruneCache:Null<IrEntryPruneCache> = null;
 
@@ -465,6 +478,7 @@ class IrStageMemos {
 		interfaceDispatchCache = null;
 		genericOwnerErasureCache = null;
 		entryPruneCache = null;
+		livenessByWalk.clear();
 		dispatchWalkCache = null;
 		typedDispatchCaches.clear();
 		enumDynamicDispatchInputCache = null;
@@ -1482,7 +1496,11 @@ typedef IrGenericOwnerErasureCache = {
 typedef IrEntryPruneCache = {
 	final rollbacks:Int;
 	final declaredMethods:Bool;
-	final walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+
+	/** The walk last pruned by, and the revision of the liveness it published (`IrLiveness.changedIn`). */
+	var walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+
+	final liveness:Int;
 	final roots:Array<String>;
 	final initializers:Array<String>;
 	final initializerSet:Map<String, Bool>;
@@ -1498,7 +1516,10 @@ typedef IrEntryPruneCache = {
 }
 
 typedef IrDispatchWalkCache = {
-	final walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+	/** The walk the unreached set was made from, and the revision of the liveness it published (`IrLiveness.changedIn`). */
+	var walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+
+	final liveness:Int;
 	final functions:Array<IrFunction>;
 	final unreached:Map<String, Bool>;
 }
@@ -1523,7 +1544,9 @@ typedef IrTypedDispatchCache = {
 
 typedef IrEnumDynamicDispatchInputCache = {
 	final rollbacks:Int;
-	final walked:Null<compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult>;
+
+	/** The revision of the dispatch walk's liveness the filtered functions were made from (`IrLiveness.changedIn`). */
+	final liveness:Int;
 	final pruneFromEntry:Bool;
 	final entryPoint:Null<String>;
 	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;

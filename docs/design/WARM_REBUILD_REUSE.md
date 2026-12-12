@@ -24,6 +24,9 @@ makes from the same sources, and its work is proportional to the edit.
   walk read changed: a function it did not reach adds nothing through its body. The type-aware walks summarize a function as
   `IrWalkSummary`, the HashLink plain build's walk and table trim as `IrBodyEdges` (`HlFunctionQueries.plainReach`); the enum
   escape reaches follow no function's edges and give the closures and map stores they read as inputs.
+- **Liveness per function:** what the prune and the readers of the dispatch walk read of a walk is each function's liveness, a
+  value per function of the database (`IrLiveness`); a walk that ran again and reached the same functions changes none, so they
+  keep what they made ([REACHABILITY_WALK.md](REACHABILITY_WALK.md#liveness-per-function-on-the-query-engine)).
 - **Steps over the final IR:** what the HashLink backend's whole-program steps read of each function alone (its ABI signature,
   the natives its rows call, its field stores, its form with shared runtime calls, the enums it may box) is a kind of the
   database kept while the function is the same object (`HlFunctionQueries`).

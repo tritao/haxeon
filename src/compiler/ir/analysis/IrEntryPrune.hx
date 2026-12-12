@@ -14,6 +14,7 @@ import compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkRoots;
 import compiler.ir.model.Ir;
+import compiler.ir.reuse.IrLiveness;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /**
@@ -86,6 +87,14 @@ class IrEntryPrune {
 	@:processWide("a step's declaration, only ever read")
 	public static final PRUNE_WALK = new IrWalkKey<IrWalkResult>("entry-prune-walk", IrTypeAwareWalk.resultCodec());
 
+	/** Each function's liveness after the dispatch walk (`IrLiveness`), which the unreached set and the enum dispatch read. */
+	@:processWide("a step's declaration, only ever read")
+	public static final DISPATCH_LIVENESS = IrLiveness.declaration("dispatch-walk");
+
+	/** Each function's liveness after the walk the prune removes by (`IrLiveness`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final PRUNE_LIVENESS = IrLiveness.declaration("entry-prune-walk");
+
 	/**
 	 * The walk `run` prunes by, without removing anything: what `roots` (and `@:keep`) reach in `program`. In a session the walk is
 	 * the session's walk `key`; the result is the caller's to change.
@@ -122,11 +131,21 @@ class IrEntryPrune {
 		// keeps are the provider rows a dynamic site reaches over the created types (the equality helper of a struct that only `__dynamic_equal`
 		// uses), which nothing calls by name until a later pass writes the call.
 		var walked = walk(program, roots, PRUNE_WALK, classDependencies, stageMemos);
+		// What the prune reads of the walk per function is each one's liveness; besides it, the statics reached code reads (the
+		// initializers' stores) and the natives it calls (the result). A walk that ran again and changed none of them prunes as
+		// last build did.
+		var liveness = stageMemos == null ? null : stageMemos.liveness(PRUNE_LIVENESS);
+		if (liveness != null)
+			liveness.publish(program.functions, walked);
 		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.entryPruneCache : null;
-		if (cache != null && stageMemos != null
+		if (cache != null && stageMemos != null && liveness != null
 			&& cache.rollbacks == stageMemos.database.rollbacks
 			&& cache.declaredMethods == declaredMethods
-			&& cache.walked == walked
+			&& cache.liveness == liveness.changedIn
+			&& (cache.walked == walked
+			|| (compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.walked.readGlobals, walked.readGlobals)
+			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.walked.calledNatives,
+			walked.calledNatives)))
 			&& IrObjectTools.sameNames(cache.roots, roots)
 			&& IrObjectTools.sameNames(cache.initializers, initializers)
 			&& cache.functionsIn.length == program.functions.length
@@ -151,6 +170,7 @@ class IrEntryPrune {
 				}
 			}
 			if (ok) {
+				cache.walked = walked;
 				var db = stageMemos.database;
 				if (cache.stubSlots.length > 0) {
 					var stubsKind = STUBS.of(stageMemos);
@@ -218,6 +238,9 @@ class IrEntryPrune {
 				if (removed.exists(method.functionName.name))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
 		IrReachability.prune(program, reachable, hasStubs ? stubbed : null);
+		if (cache != null && stageMemos != null && cacheInputObjs != null
+			&& cache.rollbacks == stageMemos.database.rollbacks)
+			keepPrunedObjects(program.objects, cacheInputObjs, cache);
 		var uninitialized:Map<String, Bool> = [],
 			initDerivedNames:Array<String> = [],
 			named:Map<String, Bool> = [];
@@ -307,6 +330,7 @@ class IrEntryPrune {
 				rollbacks: stageMemos.database.rollbacks,
 				declaredMethods: declaredMethods,
 				walked: walked,
+				liveness: liveness == null ? 0 : liveness.changedIn,
 				roots: roots.copy(),
 				initializers: initializers.copy(),
 				initializerSet: named,
@@ -322,6 +346,32 @@ class IrEntryPrune {
 			};
 		}
 		return result;
+	}
+
+	/**
+	 * After a prune that ran again, each class whose input is last build's and keeps the same method entries as then is last build's
+	 * pruned class, so a later stage that compares classes finds the object it saw: only the classes a method of which became live or
+	 * dead are new. `pruned` is changed in place; it and `input` are in the same order, as the prune keeps every class.
+	 */
+	static function keepPrunedObjects(pruned:Array<IrObject>, input:Array<IrObject>,
+			cache:compiler.ir.reuse.IrStageMemos.IrEntryPruneCache):Void {
+		var keptIn = cache.objectsIn, keptOut = cache.objectsOut;
+		if (keptIn.length != input.length || keptOut.length != keptIn.length || pruned.length != input.length)
+			return;
+		for (index in 0...pruned.length) {
+			var object = pruned[index], before = keptOut[index];
+			if (object == before || object == input[index] || keptIn[index] != input[index]
+				|| object.methods.length != before.methods.length)
+				continue;
+			var same = true;
+			for (method in 0...object.methods.length)
+				if (object.methods[method] != before.methods[method]) {
+					same = false;
+					break;
+				}
+			if (same)
+				pruned[index] = before;
+		}
 	}
 
 	/**

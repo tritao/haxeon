@@ -74,6 +74,7 @@ class TestCatalog {
 		"IrReducibilityMain",
 		"TypedRuntimeModulesMain",
 		"ReachabilityPruneMain",
+		"ReachabilityWarmEditMain",
 		"TypedMetadataMergeMain",
 		"WarmRebuildReuseMain",
 		"WarmEditCatalogueMain",

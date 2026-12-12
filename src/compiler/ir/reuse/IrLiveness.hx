@@ -1,0 +1,139 @@
+package compiler.ir.reuse;
+
+import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+import compiler.ir.model.IrFunction;
+import compiler.ir.reuse.IrStageMemos.IrKeptKey;
+
+/** What a walk found of one function. */
+enum IrLivenessState {
+	/** Nothing the walk follows reaches the function: the prune removes it. */
+	Unreached;
+
+	/** The walk reaches the function, which keeps its body. */
+	Reached;
+
+	/**
+	 * Only a call on a class nothing creates names the method: it keeps its class-table entry with a stub body
+	 * (`IrEntryPrune.declarationStub`).
+	 */
+	DeclarationOnly;
+}
+
+/**
+ * Whether each function is live after one whole-program walk, one value per function of the session's database
+ * (docs/design/REACHABILITY_WALK.md, "Liveness per function"). The walk stays exact and whole-program (`IrTypeAwareWalk`, a kind
+ * of its own, `IrWalkMemo`); what the stages after it read of it per function is this value: reached, kept as a declaration only,
+ * or unreached. A walk that ran again puts every function's value (`publish`), and the database keeps last build's value and the
+ * revision it changed at for each one put the same (early cutoff), so a walk that ran again because a reached body's edges
+ * changed changes the liveness of no function, and an edit that makes a function live or dead changes the liveness of the
+ * functions whose reach it changed and of no other.
+ *
+ * The whole-program readers (the entry prune, the dispatch walk's unreached set, the enum dispatch's filtered input) keep what they
+ * made while no function's liveness changed since (`changedIn`), not while the walk's result is the same object.
+ */
+@:nullSafety(Strict)
+class IrLiveness {
+	/** The declaration of the liveness after the walk `walkName`, a kind of the session's database. */
+	public static function declaration(walkName:String):IrKeptKey<IrLivenessState>
+		return new IrKeptKey<IrLivenessState>("ir-liveness " + walkName, (left, right) -> left == right,
+			(state, _, output) -> output.int(switch state {
+				case Unreached: 0;
+				case Reached: 1;
+				case DeclarationOnly: 2;
+			}), (_, input) -> switch input.int() {
+			case 1: Reached;
+			case 2: DeclarationOnly;
+			default: Unreached;
+		});
+
+	/** The liveness of the function `name` in `walk`. */
+	public static function of(walk:IrWalkResult, name:String):IrLivenessState
+		return walk.reached.exists(name) ? Reached : walk.declarationOnly.exists(name) ? DeclarationOnly : Unreached;
+
+	final memos:IrStageMemos;
+	final key:IrKeptKey<IrLivenessState>;
+
+	/** The walk result and the functions' keys, in order, last published, and the database's rollbacks then. */
+	var walk:Null<IrWalkResult> = null;
+
+	var keys:Array<Int> = [];
+	var rollbacks = -1;
+
+	/**
+	 * The revision of the last publish that changed the liveness of a function, or the functions it is of: a reader that kept what it
+	 * made from the liveness at this revision keeps it while it is the same.
+	 */
+	public var changedIn(default, null) = 0;
+
+	/** The functions whose liveness the last publish changed, made live or dead, or that joined or left the program, in order. */
+	public var changed(default, null):Array<String> = [];
+
+	/** Whether the last publish put the functions' liveness, rather than finding the walk held over the same functions. */
+	public var put(default, null) = false;
+
+	public function new(memos:IrStageMemos, key:IrKeptKey<IrLivenessState>) {
+		this.memos = memos;
+		this.key = key;
+	}
+
+	/**
+	 * Puts the liveness of each of `functions` (the walk's input, in order) that `walk` found. A walk held over the same functions
+	 * puts nothing: its result is last build's, and so is every function's liveness.
+	 */
+	public function publish(functions:Array<IrFunction>, walk:IrWalkResult):Void {
+		var database = memos.database, kind = key.of(memos), count = functions.length;
+		var sameKeys = rollbacks == database.rollbacks && keys.length == count;
+		if (sameKeys)
+			for (index in 0...count)
+				if (keys[index] != functions[index].symbol.functionKey()) {
+					sameKeys = false;
+					break;
+				}
+		if (sameKeys && walk == this.walk && !memos.checks) {
+			put = false;
+			changed = [];
+			return;
+		}
+		// The functions published last, when this process published them over the database as it is: a function that joins the
+		// program is new to its readers even when the kind still holds a value of it from before.
+		var previous:Null<Map<Int, Bool>> = null;
+		if (!sameKeys && rollbacks == database.rollbacks)
+			previous = [for (known in keys) known => true];
+		var made:Array<String> = [], now:Array<Int> = [];
+		now.resize(count);
+		for (index in 0...count) {
+			var fn = functions[index], id = fn.symbol.functionKey(), state = of(walk, fn.name), before = kind.kept(id);
+			now[index] = id;
+			var known = sameKeys || (previous == null ? before != null : previous.exists(id));
+			if (!known || before == null || before != state)
+				made.push(fn.name);
+			kind.put(database, id, state);
+		}
+		if (previous != null) {
+			var present:Map<Int, Bool> = [for (id in now) id => true];
+			for (id in keys)
+				if (!present.exists(id))
+					made.push(IrStageMemos.functionName(id));
+		}
+		if (memos.checks && sameKeys && walk == this.walk && made.length > 0)
+			throw new compiler.core.InternalError('--check-reuse: the walk ${key.name()} was held, yet the liveness of '
+				+ made.join(", ") + ' changed');
+		if (made.length > 0 || !sameKeys)
+			changedIn = database.revision;
+		this.walk = walk;
+		keys = now;
+		rollbacks = database.rollbacks;
+		put = true;
+		changed = made;
+	}
+
+	/** The liveness last put for the function `name`, or `Unreached` for one never put. */
+	public function stateOf(name:String):IrLivenessState
+		return key.of(memos).kept(compiler.ir.model.IrSymbol.of(name).functionKey()) ?? Unreached;
+
+	/** The revision the liveness of the function `name` last changed at, 0 for one never put. */
+	public function changedAt(name:String):Int {
+		var kind = key.of(memos);
+		return kind.valueChangedRevision(kind.slotOf(compiler.ir.model.IrSymbol.of(name).functionKey()));
+	}
+}
