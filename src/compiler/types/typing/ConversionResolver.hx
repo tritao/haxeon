@@ -4,6 +4,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
+import compiler.types.NominalInheritance;
 
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
@@ -566,11 +567,11 @@ class ConversionResolver {
 			case UnwrapNullableDefault:
 				nullableWithDefault(value, expected, context, position, code);
 			case Incompatible:
-				var closed = closedLiteralMismatch(value.type, expected);
-				fail(code,
-					closed
-					?? 'Type mismatch for ${subject(context, position)}: expected ${SemanticSignature.display(expected)}, got ${SemanticSignature.display(value.type)}',
-					value.span);
+				var closed = closedLiteralMismatch(value.type, expected),
+					mismatch =
+						'Type mismatch for ${subject(context, position)}: expected ${SemanticSignature.display(expected)}, got ${SemanticSignature.display(value.type)}',
+					generic = genericInstanceMismatch(value.type, expected);
+				fail(code, closed ?? (generic == null ? mismatch : '$mismatch; $generic'), value.span);
 				value;
 		};
 	}
@@ -605,6 +606,24 @@ class ConversionResolver {
 			annotate = origin.isField
 				? 'the type of field "${origin.declaration}"' : 'the result of "${origin.declaration}"';
 		return '$spelled has no field ${missing[0]}; the structure comes from a literal in "${origin.declaration}", which closed its type; annotate $annotate';
+	}
+
+	/**
+	 * Why `actual` does not convert to `expected` when it would for a class without `@:generic`: `expected` is an instance of a
+	 * `@:generic` class with a `Dynamic` argument that `actual`'s instance of the class does not have. Each instance of the class is a
+	 * class of its own, so `Dynamic` does not stand for another argument there (`NominalInheritance.isGenericClass`). Null otherwise.
+	 */
+	function genericInstanceMismatch(actual:CompilerType, expected:CompilerType):Null<String> {
+		var inheritance = session.declarations.inheritance;
+		expected = nonNullable(expected);
+		if (!inheritance.isGenericClass(expected))
+			return null;
+		var name = NominalInheritance.name(expected),
+			instance = inheritance.project(nonNullable(actual), name);
+		if (instance == null || !TypeRelations.equalsWithDynamicArguments(instance, expected))
+			return null;
+		return '$name is @:generic, so each of its instances is a class of its own and a Dynamic type argument does not stand for '
+			+ 'another one; use an interface the class implements, or Dynamic';
 	}
 
 	/**

@@ -1,6 +1,7 @@
 package compiler.types;
 
 import compiler.core.InternalError;
+import compiler.semantic.GenericSpecializationPolicy;
 import compiler.types.Type.CompilerType;
 
 /** Resolves instantiated class and interface inheritance through one canonical traversal. */
@@ -89,13 +90,28 @@ class NominalInheritance {
 	}
 
 	public function reaches(actual:CompilerType, expected:CompilerType):Bool {
-		if (TypeRelations.equals(actual, expected) || TypeRelations.equalsWithDynamicArguments(actual, expected))
+		if (TypeRelations.equals(actual, expected)
+			|| TypeRelations.equalsWithDynamicArguments(actual, expected) && !isGenericClass(expected))
 			return true;
 		for (parent in parents(actual))
 			if (reaches(parent, expected))
 				return true;
 		return false;
 	}
+
+	/**
+	 * Whether `type` is an instance of a `@:generic` class. Each of its instances is a class of its own
+	 * (`GenericSpecializationPolicy.decideOwner`), `G<Dynamic>` included, so a `Dynamic` argument does not stand for another one
+	 * there (`TypeRelations.equalsWithDynamicArguments`), as in Haxe: the value would be cast to an unrelated class. An interface it
+	 * implements, or `Dynamic` itself, still holds any of them.
+	 */
+	public function isGenericClass(type:CompilerType):Bool
+		return switch type {
+			case TInstance(Class, name, _):
+				var decl = declarations.classes.getById(name.symbol);
+				decl != null && GenericSpecializationPolicy.isGeneric(decl);
+			default: false;
+		};
 
 	public function inheritedInterfaces(type:CompilerType):Array<CompilerType> {
 		var result:Array<CompilerType> = [];
