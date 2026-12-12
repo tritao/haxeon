@@ -8,25 +8,8 @@ Longer-term direction is in `ROADMAP.md`.
   sources and no `[native.cmake]` cannot join a runner's graph. Under
   `--watch`, an edit to native code needs a restart.
 - **Rough edges met writing the user guides** (`docs/guides/03` to `05`).
-  - `--capture` takes `frame.png` with `import -window TITLE`, which matches
-    names without case and can pick GTK's hidden 10x10 leader window, named
-    after the executable: an app whose title is its executable's name in
-    another case (`haxeon create hello` makes "Hello" in `hello`) gets no
-    `frame.png` ("Resource temporarily unavailable"). Capture by window id.
   - `--frames=N` counts drawn frames, and an idle window draws none, so an
     app run with a large N (`--frames=400`) never stops.
-  - A package's CMake configure prints a warning that `HAXEON_NATIVE_OUTPUT_DIR`
-    and `HAXEON_TARGET` were not used, when its project does not read them.
-  - Naming an FFI record without importing its interface module
-    (`new geo_point()` without `import Geometry;`) reports `Missing module
-    "geo_point"` at line 1, column 1, with no hint about the import.
-  - An `ffi.imports` recipe cannot call a package's own `[native] sources`:
-    they link `<package>.hdll`, while the importer's `library` resolves to
-    `lib<name>.so`, so the call fails at run time ("Could not open ordinary
-    C library"). Only `[native.cmake]` with `library` works for it.
-  - `TextField` with a style loses its whole default style (height, padding,
-    corner radius), and the default is private, so a field cannot change only
-    its width.
   - Nothing installs the Android SDK and NDK into `.tools/android-sdk`, which
     the Android build requires; `docs/reference/ANDROID.md` says they live
     there but not how they get there.
