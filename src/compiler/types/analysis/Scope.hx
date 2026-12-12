@@ -952,16 +952,14 @@ class Scope {
 		var values = visibleValues(),
 			result:LoopLocals = {
 				innermost: [],
-				names: [],
+				names: [for (value in values) value.source],
 				privateMaps: [],
 				arrays: [],
 				primitiveMaps: []
 			};
-		for (value in values) {
-			result.names.push(value.source);
+		for (value in values)
 			if (isPrivateMap(value))
 				result.privateMaps.push(value.source);
-		}
 		var index = values.length;
 		if (index <= 8) {
 			while (index > 0) {

@@ -333,3 +333,52 @@ A separate prototype routed resolved locals directly to the object
 form of variable typing. It saved about 30,000 allocations in a trial
 build and introduced another decision about name resolution. We kept
 the existing variable dispatcher.
+
+## Array growth in name resolution and loop analysis
+
+We grouped the shared integer and bytes array push helpers by caller in
+the previous diagnostic profile at cdaccecd5. The bytes helper includes
+arrays of strings. The table counts fixed-size allocations attributed
+to these helpers that did not reach their first mark. Each profile
+covered nine marks on CPU 4 with the same frozen 294ae549d input.
+
+| Short-lived allocation volume | Before | After |
+|---|---:|---:|
+| Integer array push, MiB | 37.12 | 29.20 |
+| Bytes array push, MiB | 23.81 | 21.59 |
+| Combined, MiB | 60.93 | 50.79 |
+
+Three callers had enough information to avoid repeated growth.
+
+* BodyResolution.declarationAt sizes the position index to the number
+  of recorded references, fills it in recording order and truncates it
+  before sorting. Place writes and path sets are excluded as before.
+* IrLoopForest sizes its block ownership table once. Visiting outer
+  headers first lets the traversal read a header's parent before claiming
+  its blocks. Marking each block when it enters the worklist removes
+  the separate visited array and the list of blocks awaiting assignment.
+  One worklist handles all back edges and loops in the function.
+* Scope.loopLocals uses a comprehension to collect exactly one source
+  name per visible binding. The compiler already preallocates this form.
+  Finding private maps takes a separate pass over the same bindings.
+
+The largest remaining caller, BodyResolution.recordReference, appends
+to four columns while walking the syntax. Their combined short-lived
+growth was about 12.5 MiB. The number of references is unknown before
+the walk. Using the expression count as a capacity estimate would
+require measuring how much unused storage it retains.
+
+| Release VM metric, median of three runs each | Before | After |
+|---|---:|---:|
+| Allocations | 56,730,628 | 56,579,075 |
+| Allocated MiB | 3,668.88 | 3,655.84 |
+| Peak RSS MiB | 934.19 | 932.47 |
+| Major collections | 9 | 9 |
+| Elapsed seconds | 26.91 | 27.13 |
+
+The release runs alternated which compiler ran first in each pair on
+CPU 3. All six builds and both diagnostic profiles produced identical
+bytecode. The median fell by 151,553 allocations and 13.04 MiB across
+the whole process. The two push helpers accounted for 10.14 MiB less
+short-lived allocation in the separate diagnostic profiles. Elapsed
+times overlapped on the shared machine, with no demonstrated speedup.

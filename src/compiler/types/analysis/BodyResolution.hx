@@ -465,11 +465,14 @@ class BodyResolution {
 		var order = byPosition;
 		if (order == null) {
 			order = [];
+			order.resize(codes.length);
+			var count = 0;
 			for (entry in 0...codes.length) {
 				var kind = referenceAt(entry);
 				if (kind != PlaceWrite && kind != PathSet)
-					order.push(entry);
+					order[count++] = entry;
 			}
+			order.truncate(count);
 			var at = positions;
 			order.sort((left, right) -> at[left] != at[right] ? at[left] - at[right] : left - right);
 			byPosition = order;

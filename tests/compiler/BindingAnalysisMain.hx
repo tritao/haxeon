@@ -18,7 +18,24 @@ import compiler.types.analysis.StorageRequirements;
  * shadowed by a loop, catch, lambda or pattern variable, is a different variable each time.
  */
 class BindingAnalysisMain {
+	static function checkReferenceOrder():Void {
+		var body = BodyResolution.empty();
+		var first = body.recordDeclaration(10, "x", Local, null, null, 0);
+		var last = body.recordDeclaration(20, "x", Local, null, null, 0);
+		body.recordReference(PlaceWrite, "x", first, 3, null, 0, 0);
+		body.recordReference(Use, "x", first, 9, null, 0, 0);
+		body.recordReference(PathSet, "x", first, 4, null, 0, 0);
+		body.recordReference(Use, "x", first, 2, null, 0, 0);
+		body.recordReference(Use, "x.field", last, 9, null, 0, 0);
+		expect(body.declarationAt(2, "x") == 10 && body.declarationAt(9, "x") == 20,
+			"lookup preserves position and recording order");
+		expect(body.declarationAt(3, "x") == BodyResolution.UNSEEN
+			&& body.declarationAt(4, "x") == BodyResolution.UNSEEN,
+			"lookup excludes writes to places and path sets");
+	}
+
 	static function main():Void {
+		checkReferenceOrder();
 		var span = new SourceFile("PrivateAccess.hx", "binding").span(0, 7);
 		var inner:AstExpression = Variable("binding", span);
 		var wrapped:AstExpression = AnnotatedExpression(PrivateAccess, inner, span);

@@ -17,51 +17,47 @@ class IrLoopForest {
 	final depths:Array<Int> = [];
 
 	/** By block id, the innermost loop that holds it, or -1. */
-	final innermost:Array<Int> = [];
+	final innermost:Array<Int>;
 
 	public function new(body:IrBody, graph:IrBodyGraph) {
 		var size = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= size)
 				size = body.blockId(block) + 1;
-		for (_ in 0...size)
-			innermost.push(-1);
-		// Headers in reverse postorder are outer before inner: a loop's header dominates the headers of the loops inside it.
-		var claimed = [for (_ in 0...size) -1];
+		innermost = [for (_ in 0...size) -1];
+		var pending:Array<Int> = [];
+		// Reverse postorder visits outer headers first. A header's current owner is its parent.
 		for (header in graph.order) {
-			var blocks:Null<Array<Int>> = null, loop = headers.length;
+			var loop = headers.length;
 			for (index in 0...graph.predecessorCount(header)) {
 				var tail = graph.predecessor(header, index);
 				if (!graph.dominates(header, tail))
 					continue;
-				if (blocks == null) {
-					blocks = [header];
-					claimed[header] = loop;
+				if (loop == headers.length) {
+					var parent = innermost[header];
+					headers.push(header);
+					parents.push(parent);
+					depths.push(parent < 0 ? 1 : depths[parent] + 1);
+					innermost[header] = loop;
 				}
-				var pending = [tail];
-				while (pending.length > 0) {
-					var id = pending.pop();
-					if (id == null)
-						break;
-					if (claimed[id] == loop)
-						continue;
-					claimed[id] = loop;
-					blocks.push(id);
-					for (edge in 0...graph.predecessorCount(id))
-						if (graph.isReachable(graph.predecessor(id, edge)))
-							pending.push(graph.predecessor(id, edge));
+				// Claim on discovery so shared predecessors and multiple back edges enqueue each block once.
+				if (innermost[tail] != loop) {
+					innermost[tail] = loop;
+					pending.push(tail);
 				}
 			}
-			if (blocks == null)
-				continue;
-			headers.push(header);
-			// The loops around this one came first, so the innermost loop holding its header so far is its parent; its blocks
-			// are now its own innermost loop's until a loop inside it claims them.
-			var parent = innermost[header];
-			parents.push(parent);
-			depths.push(parent < 0 ? 1 : depths[parent] + 1);
-			for (id in blocks)
-				innermost[id] = loop;
+			while (pending.length > 0) {
+				var id = pending.pop();
+				if (id == null)
+					break;
+				for (edge in 0...graph.predecessorCount(id)) {
+					var pred = graph.predecessor(id, edge);
+					if (innermost[pred] != loop && graph.isReachable(pred)) {
+						innermost[pred] = loop;
+						pending.push(pred);
+					}
+				}
+			}
 		}
 	}
 
