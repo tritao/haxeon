@@ -1,6 +1,8 @@
 package compiler.ir.passes.loops;
 
 import compiler.core.InternalError;
+import compiler.ir.analysis.IrLoopBounds;
+import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.analysis.IrLoopForest;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.cfg.IrBodyGraph;
@@ -304,6 +306,8 @@ class IrBodyLicm {
 	var seen = new IrValueMarks();
 	var reads:Array<Int> = [];
 	var liveInts = 0;
+	var products:Array<Int> = [];
+	final loopTables = new IrLoopBoundsTables([]);
 
 	var dirtyStamp = 0;
 
@@ -316,6 +320,8 @@ class IrBodyLicm {
 	}
 
 	public function releaseLargeBuffers():Void {
+		if (products.length > MAX_RETAINED_LEN)
+			products = [];
 		if (reads.length > MAX_RETAINED_LEN) {
 			reads = [];
 			seen = new IrValueMarks();
@@ -414,9 +420,11 @@ class IrBodyLicm {
 
 		// Process loops innermost to outermost so values hoisted to an inner preheader
 		// can cascade into an enclosing outer loop's preheader.
+		var bounds = new IrLoopBounds(loopTables, body, graph, loops);
 		var loopIdx = loops.count() - 1;
 		while (loopIdx >= 0) {
-			processLoop(body, graph, loops, loopIdx, entryId, objects, isReceiver);
+			if (!bounds.atMostOneIteration(loopIdx))
+				processLoop(body, graph, loops, loopIdx, entryId, objects, isReceiver);
 			loopIdx--;
 		}
 
@@ -472,6 +480,7 @@ class IrBodyLicm {
 			if (loops.contains(loop, id))
 				loopBlocks.push(id);
 
+		products.truncate(0);
 		seen.clear();
 		liveInts = 0;
 		// Summarize loop memory effects across all rows currently in the loop.
@@ -506,6 +515,17 @@ class IrBodyLicm {
 					}
 				}
 			}
+		}
+
+		// Give independent integer multiplies first use of scarce slots. Their
+		// latency is generally higher than a shift, add or bitwise operation.
+		// The normal scan below still finds products exposed by later hoists.
+		for (row in products) {
+			var id = currentBlock[row];
+			var kind = classifyHoistable(body, graph, loops, loop, header, preheader, id, row, true,
+				arraysStable, hasUnknownFieldWrite, objects, isReceiver);
+			if (kind != KIND_NONE)
+				hoistWithConstOperands(body, loops, loop, row, preheader, kind);
 		}
 
 		// Fixpoint: hoisting an instruction may make dependent instructions loop-invariant.
@@ -555,6 +575,8 @@ class IrBodyLicm {
 
 	/** Count each integer live-in once. Header phis replace their initial inputs on the back edge. */
 	function countLoopInputs(body:IrBody, loops:IrLoopForest, loop:Int, row:Int, header:Bool):Void {
+		if (body.opcode(row) == IrOpcode.Mul && integerValue(body, body.output(row)))
+			products.push(row);
 		if (header && body.opcode(row) == IrOpcode.Phi) {
 			if (integerValue(body, body.output(row)))
 				liveInts++;

@@ -34,10 +34,14 @@ class IrLoopBounds {
 	var startOffset = 0;
 
 	/** Starts reading `body`, whose graph `graph` is, with the tables `tables` the previous body's proofs left. */
-	public function new(tables:IrLoopBoundsTables, body:IrBody, graph:IrBodyGraph) {
+	public function new(tables:IrLoopBoundsTables, body:IrBody, graph:IrBodyGraph, ?loops:IrLoopForest) {
 		this.tables = tables;
 		this.body = body;
 		this.graph = graph;
+		if (loops != null) {
+			this.loops = loops;
+			IrPassScratch.filledInts(tables.stableLoops, loops.count(), 0);
+		}
 	}
 
 	/** The body's loops, found the first time they are asked for. */
@@ -49,6 +53,55 @@ class IrLoopBounds {
 		loops = known;
 		IrPassScratch.filledInts(tables.stableLoops, known.count(), 0);
 		return known;
+	}
+
+	/**
+	 * A profitability hint for a unit-step loop whose true edge enters the body.
+	 * An exclusive constant bound or a nonnegative mask can rule out a second
+	 * iteration. Unknown bounds leave normal loop optimizations enabled.
+	 */
+	public function atMostOneIteration(loop:Int):Bool {
+		var loops = forest(), branch = body.terminatorRow(graph.indexOf(loops.header(loop)));
+		// Counted for-in loops put the increment and test in a separate block.
+		if (branch >= 0 && body.opcode(branch) == IrOpcode.Jump) {
+			var guard = body.successor(branch, 0);
+			if (!loops.contains(loop, guard) || graph.predecessorCount(guard) != 1)
+				return false;
+			branch = body.terminatorRow(graph.indexOf(guard));
+		}
+		if (branch < 0 || body.opcode(branch) != IrOpcode.Branch || !loops.contains(loop, body.successor(branch, 0))
+			|| loops.contains(loop, body.successor(branch, 1)))
+			return false;
+		var test = body.definingRow(body.operand(branch, 0));
+		if (test < 0 || body.opcode(test) != IrOpcode.Less)
+			return false;
+		var bound = body.definingRow(body.operand(test, 1));
+		if (bound < 0)
+			return false;
+		var limit:Int;
+		switch body.opcode(bound) {
+			case IrOpcode.ConstInt:
+				limit = body.aux(bound);
+			case IrOpcode.BitAnd:
+				var mask = body.definingRow(body.operand(bound, 1));
+				if (mask < 0 || body.opcode(mask) != IrOpcode.ConstInt)
+					mask = body.definingRow(body.operand(bound, 0));
+				if (mask < 0 || body.opcode(mask) != IrOpcode.ConstInt || body.aux(mask) < 0)
+					return false;
+				limit = body.aux(mask);
+			default:
+				return false;
+		}
+		if (!inductionStart(body.operand(test, 0), loop))
+			return false;
+		var first = body.definingRow(startValue);
+		if (first < 0 || body.opcode(first) != IrOpcode.ConstInt)
+			return false;
+		var start = body.aux(first);
+		if (startOffset != 0 && start == 0x7FFFFFFF)
+			return false;
+		start += startOffset;
+		return limit <= start || limit == start + 1;
 	}
 
 	/** The id of the block that links `row`, or -1; the blocks of every row are found the first time one is asked for. */

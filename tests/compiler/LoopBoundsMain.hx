@@ -36,7 +36,24 @@ class LoopBoundsMain {
 		return result;
 	}
 
+	static function testCountedLoopTrips():Void {
+		for (limit in ["1", "(n & 1)", "(1 & n)", "2", "n"]) {
+			var source = 'function scan(n:Int):Int { var s = 0; for (i in 0...$limit) s += i; return s; }';
+			var program = Frontend.compile(source + " function main():Int return scan(2);");
+			var checked = false;
+			for (fn in program.functions)
+				if (fn.name == Frontend.functionName("scan")) {
+					var body = fn.body;
+					var bounds = new IrLoopBounds(new IrLoopBoundsTables([]), body, new IrBodyGraph().reset(body));
+					expect(bounds.atMostOneIteration(0) == (limit != "2" && limit != "n"), 'trip bound for $limit');
+					checked = true;
+				}
+			expect(checked, "missing scan");
+		}
+	}
+
 	static function main():Void {
+		testCountedLoopTrips();
 		expect(count("function scan(a:Array<Int>):Int { var n = 0; for (i in 0...a.length) n += a[i]; return n; }",
 			"scan") == 1,
 			"recognize the pre-increment induction and separate guard block of counted loops");

@@ -155,6 +155,54 @@ class IrLicmMain {
 		}
 	}
 
+	static function testHoistProfitability():Void {
+		for (mode in ["zero", "one", "masked", "two", "unknown"]) {
+			var b = new IrBuilder();
+			var n = b.argument("n", I32), x = b.argument("x", I32);
+			var entry = b.currentBlock(), header = b.createBlock(), step = b.createBlock(), exit = b.createBlock();
+			var zero = b.constInt(0), one = b.constInt(1);
+			var limit = switch mode {
+				case "zero": zero;
+				case "one": one;
+				case "masked": b.bitAnd(n, one);
+				case "two": b.constInt(2);
+				default: n;
+			};
+			b.jump(header);
+			b.select(header);
+			var indices:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var sums:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, indices), sum = b.phi(I32, sums);
+			b.branch(b.less(i, limit), step, exit);
+			b.select(step);
+			var next = sum;
+			// Earlier cheap expressions would otherwise consume every available slot.
+			for (k in 1...13)
+				next = b.add(next, b.add(x, b.constInt(k)));
+			next = b.add(next, b.mul(x, b.constInt(7)));
+			indices.push({block: step.id, value: b.add(i, one)});
+			sums.push({block: step.id, value: next});
+			b.jump(header);
+			b.select(exit);
+			b.returnValue(sum);
+			var fn = runPass(b.finish("profit", I32, Ordinary));
+			var trips = switch mode {
+				case "zero": 0;
+				case "two": 2;
+				case "unknown": 3;
+				default: 1;
+			};
+			var body = fn.encodedBody();
+			expect(countOpcodeInBlock(body, entry.id, IrOpcode.Mul) == (trips > 1 ? 1 : 0),
+				'product priority in $mode');
+			if (trips <= 1)
+				expect(countOpcodeInBlock(body, entry.id, IrOpcode.Add) == 0, 'speculative add in $mode');
+			var driver = new IrBuilder();
+			driver.returnValue(driver.call("profit", [driver.constInt(3), driver.constInt(2)], I32));
+			verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), trips * 116, mode);
+		}
+	}
+
 	static function testHoistPureArithmetic():Void {
 		var b = new IrBuilder();
 		var n = b.argument("n", I32);
@@ -766,6 +814,7 @@ class IrLicmMain {
 
 	public static function main():Void {
 		testIntegerPressure();
+		testHoistProfitability();
 		testHoistPureArithmetic();
 		testHoistArraySizeAndCascade();
 		testHoistFieldGetNonMutating();

@@ -98,3 +98,22 @@ Allocation counts remained unchanged from the nested optimization. A longer JIT 
 All six cross-language programs and the register allocator microbenchmarks produced identical release HashLink bytecode with and without the pressure check. The measurements above apply only to the focused probes.
 
 After rebasing onto `4c75acda8`, the JIT emitted identical machine code for the specialized helper. A fresh 41-run always-save comparison measured 27.17 ms for the original, 28.45 ms for nested specialization, 27.35 ms with the pressure check and 27.36 ms after rebasing.
+
+## Choosing which operations to move
+
+An integer multiply can cost more to repeat than an add, shift or bitwise operation. The compiler now considers invariant integer products first, using the same safety checks and register budget. It reuses the counted-loop analysis to skip code motion when an exclusive constant bound or a bit mask limits a unit-step loop to zero or one iterations. It handles both a direct header test and the separate guard generated for a range.
+
+The helper in this probe takes its iteration count as an argument. The compiler cannot see the caller's mask inside the helper, so the change here comes from instruction priority. In the JIT assembly, three integer products replace three shifts before the loop. The helper still has one stack value and emits 224 bytes.
+
+The following medians compare `0ccb4a9d6` with the revised pass on the same baseline. The short probe ran 31 times after warm-up in randomized order on CPU 3. The longer probe ran 61 times. The VM remained at `55613863`. Load averaged about 22 on 16 logical CPUs. Small differences in the short runs are inconclusive.
+
+| Workload | Saves | JIT ms before → after | AOT ms before → after |
+| --- | ---: | ---: | ---: |
+| Short | 0 | 12.83 → 12.81 | 10.02 → 9.72 |
+| Short | 976 | 13.04 → 12.88 | 9.93 → 9.68 |
+| Short | 1,000,000 | 26.98 → 26.95 | 23.47 → 23.63 |
+| Longer | 200,000 | 57.53 → 56.62 | 41.41 → 41.55 |
+
+Every run preserved its expected checksum, last coordinate and allocation count. The six cross-language programs and the register allocator microbenchmarks produced identical release HashLink bytecode on both builds.
+
+A separate 61-run JIT comparison after rebasing onto `3493aee50` measured 56.26 ms before the pressure limit (`48f00839c`), 57.37 ms with the original limit and 56.59 ms with product priority. That leaves a 0.6% gap on this longer loop.
