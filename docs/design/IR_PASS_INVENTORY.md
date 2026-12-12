@@ -227,7 +227,7 @@ The "label" of a measured span can cover two passes where the code runs them bac
 | IrValuePhiScalarization (twice) | (a) | none | none | 2.4M + 0.9M | 2.6% |
 | runtime-surface detection and the rest of `assemble` | (b) | which runtime helpers any call needs (a union of per-function facts) | none | 2.2M | 1.8% |
 | IrObjectReflection.generate | (b) generator, helpers derived, done | helper set = f(declared natives, reflectable objects); each helper reads the prints of its native and layouts | signatures | 1.9M | 1.5% |
-| IrOptionalScalarFlow + IrOptionalValueFlow.addHelpers | (c) fixpoint + (a) generator, per-function memo, scalar forms and helpers derived, done | `candidates` = greatest set such that each `eligible(fn)` holds given the others; a rewrite reads candidacy, classes, slots, resolved methods and the callees it passes a place to as facts | callee bodies (`snapshotOnlyReceiver`, as a fact per callee), method resolution | 1.0M | 0.8% |
+| IrOptionalScalarFlow + IrOptionalValueFlow.addHelpers | (c) fixpoint + (a) generator, per-function memo, scalar forms and helpers derived; rewrite done, fixpoint whole by choice | `candidates` = greatest set such that each `eligible(fn)` holds given the others; a session step (`CHOICE`) kept from the functions that may be one | whether there is any candidate (`ANY`); per function it calls, whether a candidate, with its argument and result types (`CANDIDATE`); per class, value and method, its declaration (`OBJECT`, `VALUE`), slots (`LAYOUT`) and resolution (`METHOD`, `UNIQUE`); per callee it passes a place to, what that reads (`CALLEE`, `snapshotOnlyReceiver`) | 1.0M | 0.8% |
 | IrStaticNullChecks | (b), per-function memo, done | functions reachable from `__init` (call graph of per-function summaries) | none | 0.4M | 0.3% |
 | IrGenericOwnerErasure.generate (+ IrMethodReferences) | (b) generator, helpers derived, done | helper set = f(call names, objects); an operation reads the text of what it dispatches to, a type test its classes, a method reference the method it calls | callee signatures | 0.01M | 0.0% |
 
@@ -301,23 +301,26 @@ By edit cost, with what must come first:
    again only the functions that name one that changed (`ScalarArgumentsWarmEditMain`), and the clones read the same. The value
    layouts are read per object the rewrite's types and its callees' signatures name (`LAYOUT`, `IrInlineValueLayout.layoutText`:
    the object's declaration and those of the value objects it holds, transitively), not as one fact of every value object
-   (`declarationsFact`), so an edit of a value object rewrites again only the functions that name it or one that holds it. Left:
-   the fixpoint is still decided whole (the `CHOICE` step, kept while what it reads of every function holds), not by the cone of
-   the changed functions.
+   (`declarationsFact`), so an edit of a value object rewrites again only the functions that name it or one that holds it. The
+   fixpoint is decided whole (the `CHOICE` step, kept while what it reads of every function holds), not by the cone of the
+   changed functions, for the reasons step 7 gives.
 6. **IrValueArrayProgramRewrite** (b): 8.7M.
-7. **IrNullableScalarFlow, IrOptionalScalarFlow** (c): 5.7M + 1.0M; they reuse the mechanism of step 5. Done for the nullable
-   scalar flow's rewrite: each function reads whether there is any candidate (`ANY`), and only then, per function it calls or
+7. **IrNullableScalarFlow, IrOptionalScalarFlow** (c): 5.7M + 1.0M; they reuse the mechanism of step 5. Done for both rewrites. In
+   the nullable scalar flow each function reads whether there is any candidate (`ANY`), and only then, per function it calls or
    method call it makes, its target (`RESOLVE`) and whether that one is a candidate with its arity, shape and result type
    (`CANDIDATE`); so an edit that changes one candidate rewrites again only its callers (`NullableScalarFlowWarmEditMain`), and
-   the specializations read the same. The fixpoint stays whole and exact, behind the `CHOICE` step, by choice rather than as
-   work left: the step is kept while the functions that may be candidates (those with a nullable scalar argument or result)
-   are the same, so an edit of any other function decides nothing again, and when it does run it re-analyzes only those
-   functions. A cone (rule 3 (c)) would re-decide fewer of them, but for a greatest fixpoint it has to record each decision's
-   reads, re-decide the readers of a flip transitively and start a cycle whose candidates come back from the optimistic set
-   again, which is a second, harder to check implementation of the same answer (`--check-reuse` compares the kept choice with
-   choosing now). What scales with the program is the rewrite of every function, and the per-callee facts already bound that
-   by the callers of what changed, however the choice is made. A cone is worth building only once a profile shows the
-   choice's own run, not the rewrites, in an edit's cost.
+   the specializations read the same. The optional scalar flow is the same: a function with an optional value reads `ANY`, and
+   only then, per function it calls, takes as a closure or resolves a method call to, whether that one is a candidate with its
+   argument and result types (`CANDIDATE`), and it reads the slots of each value it names (`LAYOUT`), never every value object as
+   one fact (`OptionalScalarFlowWarmEditMain`); the scalar forms read the same. In both, the fixpoint stays whole and exact,
+   behind the `CHOICE` step, by choice rather than as work left: the step is kept while the functions that may be candidates
+   (those with a nullable scalar, or an optional value, argument or result) are the same, so an edit of any other function decides
+   nothing again, and when it does run it re-analyzes only those functions. A cone (rule 3 (c)) would re-decide fewer of them, but
+   for a greatest fixpoint it has to record each decision's reads, re-decide the readers of a flip transitively and start a cycle
+   whose candidates come back from the optimistic set again, which is a second, harder to check implementation of the same answer
+   (`--check-reuse` compares the kept choice with choosing now). What scales with the program is the rewrite of every function,
+   and the per-callee facts already bound that by the callers of what changed, however the choice is made. A cone is worth
+   building only once a profile shows the choice's own run, not the rewrites, in an edit's cost.
 8. **The dispatch and helper-generating passes** (b): `ValueConstructors`, `EnumDynamicDispatch`, `ValueInterfaceBoxes`,
    `TypedInterfaceDispatch`, `CheckedDynamicCasts`, `ValueDynamicDispatch`, `OptionalFieldStorage`, `IrObjectReflection`,
    `IrGenericOwnerErasure`, runtime-surface detection, `StaticNullChecks`: 2% to 3% each; their gain is that the helpers become derived from

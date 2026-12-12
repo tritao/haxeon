@@ -85,6 +85,7 @@ class TestCatalog {
 		"InlineEnumWarmEditMain",
 		"ScalarArgumentsWarmEditMain",
 		"NullableScalarFlowWarmEditMain",
+		"OptionalScalarFlowWarmEditMain",
 		"StructureOpeningsMain",
 		"PostInlineStructureFoldMain",
 		"EnumTextWarmEditMain",
