@@ -139,7 +139,7 @@ Then turn the capture into a trace:
 
 ## Bytecode size
 
-`haxeon dev hl-stat MODULE` reads a HashLink module (with `compiler.backend.hl.HlModuleReader`, which follows the VM's loader and
+`haxeon hl-stat MODULE` ([Tools](../reference/cli/tools.md#hl-stat)) reads a HashLink module (with `compiler.backend.hl.HlModuleReader`, which follows the VM's loader and
 reads stock Haxe's modules too) and reports what it is made of: the bytes of each part (strings, types, globals and natives,
 function instructions, debug lines, debug sections), function, instruction and register counts, and on request the most
 frequent opcodes (`--ops`), the largest functions (`--top N`), one function's instructions (`--dump NAME`), the opcodes
@@ -148,8 +148,8 @@ it loads it, so instruction counts are start-up time; `HL_JIT_REGSTATS=1 hl MODU
 Comparing a module the stock-Haxe-built compiler wrote with one the Haxeon-built compiler wrote shows where ours is bigger:
 
 ```sh
-scripts/haxeon dev hl-stat out/server-stock.hl --ops 20 --top 10
-scripts/haxeon dev hl-stat out/server-haxeon.hl --ops 20 --top 10
+scripts/haxeon hl-stat out/server-stock.hl --ops 20 --top 10
+scripts/haxeon hl-stat out/server-haxeon.hl --ops 20 --top 10
 ```
 
 ## Recorder cost

@@ -12,10 +12,6 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *       (ToolArtifacts).
  *       Build diagnostics go to stderr; stdout is only the path.
  *
- *   haxeon dev hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]
- *       What a HashLink module is made of: part sizes, opcode counts, the largest functions, one function's instructions
- *       (HlStatCommand, reading with compiler.backend.hl.HlModuleReader); a module of sections reads as the loader links it.
- *
  *   haxeon dev tool-build-mode
  *       Print the build mode tool artifacts are built in (ToolArtifacts.BUILD_MODE), for scripts that build them.
  *
@@ -54,13 +50,16 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *   haxeon dev check-host-bindings
  *       Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and the
  *       bindings themselves): the host is reached through std or lib/portable (HostBindings).
+ *
+ * `haxeon dev hl-stat` still runs `haxeon hl-stat` (tools.HlStatCommand), unlisted, until the checkout's scripts that call
+ * it move to the user command.
  */
 class DevCommand {
 	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from: every command but hl-stat needs one. */
 	public static function run(arguments:Array<String>, sdk:String):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		if (command == "hl-stat")
-			return HlStatCommand.run(arguments);
+			return tools.HlStatCommand.run(arguments);
 		var home = build.HaxeonSdk.source(sdk);
 		if (home == null)
 			throw new compiler.core
@@ -199,10 +198,6 @@ class DevCommand {
 		{
 			usage: "tool-path [--cp DIR]... [--define NAME[=VALUE]]... MAIN",
 			summary: "Print the path of a cached HashLink build of the entry point MAIN (built with the checked-in compiler)"
-		},
-		{
-			usage: "hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]",
-			summary: "What a HashLink module is made of: part sizes, opcodes, largest functions, one function's code"
 		},
 		{
 			usage: "tool-build-mode",
