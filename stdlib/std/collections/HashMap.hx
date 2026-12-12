@@ -6,11 +6,23 @@ import std.text.StringBuilder;
 /**
  * The bucket hash of a key's `Hashing.hash`: multiplied by the golden ratio and folded, so keys whose hashes differ only
  * in their high bits (multiples of a power of two, or a hash that does not mix) still spread over the buckets. Its top
- * bit is set, so it is never 0, which marks a removed entry; the bucket comes from the low bits.
+ * bit is set, so it is never 0, which marks a removed entry, and a bucket holding it is negative; the bucket comes from
+ * the low bits.
  */
 internal inline function bucketHash(hash:Int):Int {
 	var mixed = hash * -1640531535;
-	return (mixed ^ (mixed >>> 16)) | (1 << 31);
+	return (mixed ^ (mixed >>> 16)) | 0x80000000;
+}
+
+/**
+ * Puts entry `entry`, of bucket hash `hash`, in the first empty bucket of its probe in `buckets`, a table of `mask + 1`
+ * buckets.
+ */
+internal inline function placeEntry(buckets:Array<Int>, mask:Int, hash:Int, entry:Int):Void {
+	var at = hash & mask;
+	while (buckets[at] != 0)
+		at = (at + 1) & mask;
+	buckets[at] = (hash & ~mask) | (entry + 1);
 }
 
 /**
@@ -41,18 +53,19 @@ class HashMap<K:Hashable, V> {
 	var valueSlots:Null<Array<V>>;
 
 	/**
-	 * The buckets, then the entries' hashes. A bucket is two `Int`s: its entry's position plus one (0 for an empty
-	 * bucket, -1 for a removed entry's), then the entry's bucket hash, so a probe rejects a different key without reading
-	 * the entries. After the buckets, at `mask + 2`, each entry's bucket hash, or 0 once it is removed: a walk reads
-	 * which entries are live there, and a rebuild reads the hashes. A table has room for half as many entries as it has
-	 * buckets, tombstones included, so a probe always reaches an empty bucket. Null until the map outgrows
-	 * `SMALL_ENTRIES`.
+	 * The buckets, then the entries' hashes. A bucket is one `Int`: 0 while empty; its entry's position plus one in the
+	 * bits `mask` covers, with the bits of the entry's bucket hash above them, so a probe rejects almost every other key
+	 * in the one read, without reading the entries; `mask` once its entry is removed. (A live bucket is negative, as its
+	 * bucket hash is, and `mask` is not.) After the buckets, at `mask + 1`, each entry's bucket hash, or 0 once it is
+	 * removed: a walk reads which entries are live there, and a rebuild reads the hashes. A table has room for half as many
+	 * entries as it has buckets, tombstones included, so a probe always reaches an empty bucket, and an entry's position
+	 * plus one never fills `mask`'s bits. Null until the map outgrows `SMALL_ENTRIES`.
 	 */
 	var table:Null<Array<Int>>;
 
 	/**
-	 * With a table, twice the number of buckets, less 2: masks an `Int` index into the buckets to a bucket. Without one, a
-	 * bit per entry, set while the entry is live; a removed entry's bit is clear.
+	 * With a table, the number of buckets, less 1: masks an index or a hash to a bucket. Without one, a bit per entry, set
+	 * while the entry is live; a removed entry's bit is clear.
 	 */
 	var mask:Int;
 
@@ -71,16 +84,20 @@ class HashMap<K:Hashable, V> {
 		walk = null;
 	}
 
-	/** The bucket of `key` in `buckets`, the table, or -1. A bucket is the index of its first `Int`. */
-	inline function bucketFor(buckets:Array<Int>, key:K):Int {
+	/** The position of `key`'s entry in a map with a table, `buckets`, or -1. */
+	inline function entryFor(buckets:Array<Int>, key:K):Int {
 		var keys = keySlots;
 		if (keys == null) return -1;
-		var hash = bucketHash(Hashing.hash(key));
-		var mask = this.mask, at = (hash << 1) & mask, slot = buckets[at];
-		while (slot != 0) {
-			if (slot > 0 && buckets[at + 1] == hash && Hashing.keyEquals(keys[slot - 1], key)) return at;
-			at = (at + 2) & mask;
-			slot = buckets[at];
+		var hash = bucketHash(Hashing.hash(key)), mask = this.mask;
+		// With `mask`'s bits set, a bucket whose entry's bucket hash has `hash`'s bits above them is `tag`.
+		var tag = hash | mask, at = hash & mask, bucket = buckets[at];
+		while (bucket != 0) {
+			if (bucket | mask == tag) {
+				var entry = (bucket & mask) - 1;
+				if (Hashing.keyEquals(keys[entry], key)) return entry;
+			}
+			at = (at + 1) & mask;
+			bucket = buckets[at];
 		}
 		return -1;
 	}
@@ -98,16 +115,20 @@ class HashMap<K:Hashable, V> {
 	/** Whether the entry at `position` is live, not a tombstone. */
 	inline function liveAt(position:Int):Bool {
 		var buckets = table;
-		return buckets == null ? (mask >> position) & 1 != 0 : buckets[mask + 2 + position] != 0;
+		return buckets == null ? (mask >> position) & 1 != 0 : buckets[mask + 1 + position] != 0;
 	}
 
 	/** Gives a map without a table, whose `SMALL_ENTRIES` entries are all live, its first table. */
 	function addTable(keys:Array<K>):Array<Int> {
-		var hashesAt = FIRST_BUCKETS * 2, buckets = new Array<Int>(hashesAt + (FIRST_BUCKETS >> 1));
-		for (entry in 0...keys.length) buckets[hashesAt + entry] = bucketHash(Hashing.hash(keys[entry]));
+		var buckets = new Array<Int>(FIRST_BUCKETS + (FIRST_BUCKETS >> 1)), mask = FIRST_BUCKETS - 1;
+		for (entry in 0...keys.length) {
+			var hash = bucketHash(Hashing.hash(keys[entry]));
+			buckets[FIRST_BUCKETS + entry] = hash;
+			placeEntry(buckets, mask, hash, entry);
+		}
 		table = buckets;
-		mask = hashesAt - 2;
-		return rebuild(buckets, keys.length, FIRST_BUCKETS);
+		this.mask = mask;
+		return buckets;
 	}
 
 	/**
@@ -115,24 +136,18 @@ class HashMap<K:Hashable, V> {
 	 * one. `entries` entries are in `current`'s hashes.
 	 */
 	function rebuild(current:Array<Int>, entries:Int, buckets:Int):Array<Int> {
-		var from = mask + 2, next = current, hashesAt = buckets * 2;
-		if (hashesAt == from)
-			for (index in 0...from) next[index] = 0;
+		var from = mask + 1, next = current, mask = buckets - 1;
+		if (buckets == from)
+			for (index in 0...buckets) next[index] = 0;
 		else {
-			next = new Array<Int>(hashesAt + (buckets >> 1));
-			for (entry in 0...entries) next[hashesAt + entry] = current[from + entry];
+			next = new Array<Int>(buckets + (buckets >> 1));
 			table = next;
-			mask = hashesAt - 2;
+			this.mask = mask;
 		}
-		var bucketMask = hashesAt - 2;
 		for (entry in 0...entries) {
-			var hash = next[hashesAt + entry];
-			if (hash != 0) {
-				var at = (hash << 1) & bucketMask;
-				while (next[at] != 0) at = (at + 2) & bucketMask;
-				next[at] = entry + 1;
-				next[at + 1] = hash;
-			}
+			var hash = current[from + entry];
+			next[buckets + entry] = hash;
+			if (hash != 0) placeEntry(next, mask, hash, entry);
 		}
 		return next;
 	}
@@ -142,7 +157,7 @@ class HashMap<K:Hashable, V> {
 	 * loop may be walking the map: the walk record keeps the dropped positions.
 	 */
 	function compact(keys:Array<K>, values:Array<V>, current:Null<Array<Int>>):Void {
-		var kept = 0, dropped = 0, record = walk, hashesAt = mask + 2, entries = keys.length;
+		var kept = 0, dropped = 0, record = walk, hashesAt = mask + 1, entries = keys.length;
 		if (record != null)
 			walk = record.moved(entries - count);
 		for (entry in 0...entries) {
@@ -191,38 +206,32 @@ class HashMap<K:Hashable, V> {
 			buckets = addTable(keys);
 		}
 		// One probe finds the key, or where it goes: the first removed entry's bucket on the way, else the empty one.
-		var hash = bucketHash(Hashing.hash(key)),
-			mask = this.mask,
-			at = (hash << 1) & mask,
-			vacant = -1,
-			slot = buckets[at];
-		while (slot != 0) {
-			if (slot > 0) {
-				if (buckets[at + 1] == hash && Hashing.keyEquals(keys[slot - 1], key)) {
-					values[slot - 1] = value;
+		var hash = bucketHash(Hashing.hash(key)), mask = this.mask, at = hash & mask, vacant = -1, bucket = buckets[at];
+		while (bucket != 0) {
+			if (bucket | mask == hash | mask) {
+				var entry = (bucket & mask) - 1;
+				if (Hashing.keyEquals(keys[entry], key)) {
+					values[entry] = value;
 					return;
 				}
-			} else if (vacant < 0)
+			} else if (bucket == mask && vacant < 0)
 				vacant = at;
-			at = (at + 2) & mask;
-			slot = buckets[at];
+			at = (at + 1) & mask;
+			bucket = buckets[at];
 		}
-		var entries = keys.length, capacity = (mask + 2) >> 1, tombstones = entries - count > count;
+		var entries = keys.length, capacity = (mask + 1) >> 1, tombstones = entries - count > count;
 		// The entries, tombstones included, fill at most half the buckets.
-		if (tombstones || (entries + 1) * 2 > capacity) {
+		if (tombstones || entries + 1 > capacity) {
 			if (tombstones) {
 				compact(keys, values, buckets);
 				entries = count;
 			}
-			buckets = rebuild(buckets, entries, (entries + 1) * 2 <= capacity ? capacity : capacity * 2);
+			buckets = rebuild(buckets, entries, entries + 1 <= capacity ? mask + 1 : (mask + 1) * 2);
 			mask = this.mask;
-			at = (hash << 1) & mask;
-			while (buckets[at] != 0) at = (at + 2) & mask;
-		} else if (vacant >= 0)
-			at = vacant;
-		buckets[at] = entries + 1;
-		buckets[at + 1] = hash;
-		buckets[mask + 2 + entries] = hash;
+			placeEntry(buckets, mask, hash, entries);
+		} else
+			buckets[vacant >= 0 ? vacant : at] = (hash & ~mask) | (entries + 1);
+		buckets[mask + 1 + entries] = hash;
 		keys.push(key);
 		values.push(value);
 		count++;
@@ -236,14 +245,14 @@ class HashMap<K:Hashable, V> {
 			var entry = smallEntry(key);
 			return entry < 0 ? null : values[entry];
 		}
-		var at = bucketFor(buckets, key);
-		return at < 0 ? null : values[buckets[at] - 1];
+		var entry = entryFor(buckets, key);
+		return entry < 0 ? null : values[entry];
 	}
 
 	/** Whether `key` maps to a value. */
 	public function exists(key:K):Bool {
 		var buckets = table;
-		return buckets == null ? smallEntry(key) >= 0 : bucketFor(buckets, key) >= 0;
+		return buckets == null ? smallEntry(key) >= 0 : entryFor(buckets, key) >= 0;
 	}
 
 	/** Removes `key`. Returns whether it mapped to a value. Its entry stays in place as a tombstone. */
@@ -256,11 +265,14 @@ class HashMap<K:Hashable, V> {
 			if (entry < 0) return false;
 			mask &= ~(1 << entry);
 		} else {
-			var at = bucketFor(buckets, key);
-			if (at < 0) return false;
-			entry = buckets[at] - 1;
-			buckets[at] = -1;
-			buckets[mask + 2 + entry] = 0;
+			entry = entryFor(buckets, key);
+			if (entry < 0) return false;
+			// The entry's bucket is the one on its hash's probe that holds its position.
+			var mask = this.mask, hashesAt = mask + 1, at = buckets[hashesAt + entry] & mask;
+			while (buckets[at] & mask != entry + 1)
+				at = (at + 1) & mask;
+			buckets[at] = mask;
+			buckets[hashesAt + entry] = 0;
 		}
 		__array_clear_slot(keys, entry);
 		__array_clear_slot(values, entry);
@@ -329,7 +341,7 @@ class HashMap<K:Hashable, V> {
 			}
 			return -1;
 		}
-		var hashesAt = mask + 2;
+		var hashesAt = mask + 1;
 		while (from < end) {
 			if (buckets[hashesAt + from] != 0) return from;
 			from++;
@@ -402,7 +414,7 @@ class HashMap<K:Hashable, V> {
 	public function new(map:HashMap<K, V>) {
 		this.map = map;
 		record = map.walkRecord();
-		var keys = map.keySlots, buckets = map.table, hashesAt = map.mask + 2;
+		var keys = map.keySlots, buckets = map.table, hashesAt = map.mask + 1;
 		if (keys == null) {
 			this.keys = [];
 			hashes = [];
@@ -428,7 +440,7 @@ class HashMap<K:Hashable, V> {
 		var at = position++, key = keys[at], buckets = map.table, values = map.valueSlots;
 		if (__reference_equal(record, map.walk) && values != null) {
 			if (buckets != null) {
-				if (buckets[map.mask + 2 + at] != 0)
+				if (buckets[map.mask + 1 + at] != 0)
 					return {key: key, value: values[at]};
 			} else if ((map.mask >> at) & 1 != 0)
 				return {key: key, value: values[at]};
