@@ -345,12 +345,6 @@ Design debt and levers left once the peak work lands:
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
-- **Delete the transitional reuse paths.** `IrLineage.handedOn`, the
-  `stableGenerated`/`generatedSources` bridges and the static-check copies go
-  once static-null-checks and object reflection are per-function passes; then
-  a per-stage recording view (one code path for one-shot and session builds,
-  as `HlLoweringView` does) and one fact-print table in place of `IrFacts`,
-  `HlFactPrints`, the inliner's prints and `IrVerifyMemo`'s string compare.
 - **Null safety: maximum by default across Haxeon.**
   1. `"strict-threaded"` is accepted in `haxeon.toml` (`PackageManifest`) and
      `?.` safe navigation is implemented; next, close the remaining checker
