@@ -323,8 +323,8 @@ The Haxe code Haxeon rejects or runs differently is listed in
   another class's field slots (on Wasm GC the cast traps), and copying into a
   record (tried in `c618c16d8`, reverted) breaks identity and loses writes.
   It is slice 4 of [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md),
-  after slices 2a (an IR structure type, `dyn` on HashLink) and 2b (per-field
-  dispatch). Haxe's rules there, checked with `--interp`: a method fits
+  now unblocked (slices 2a `IrType.Structure` and 2b `StructGet`/`StructSet`
+  guards are landed). Haxe's rules there, checked with `--interp`: a method fits
   `{function f():Int;}` but not `{f:()->Int}`; `final y` fits
   `{final y:Int;}` but not `{y:Int}`; a `(get,never)` property fits only a
   structure field with the same access; a var fits `{var x(default,null):Int;}`;
@@ -397,13 +397,9 @@ machine; re-measure on a quiet one before acting on a ratio.
   `COUNT - 1`), and a loop reloads a captured value, with its null check,
   every iteration (no loop-invariant load hoisting). The by-name read is
   every dispatcher's last arm.
-- **Structure values, the rest of the representation track**
-  (`docs/design/STRUCTURE_VALUES.md`): slice 2a, `IrType.Structure`,
-  physically `dyn` on HashLink, with development debug metadata keeping the
-  logical type; then slice 2b, the guards, gated on the self-compile staying
-  within noise and nbody within 3% (if missed, first skip `OGetType`'s null
-  test in the JIT after a null check). The guard-miss counter comes with 2b.
-  In 2a, make the exact object test an IR instruction: today
+- **Make `__object_has_exact_type` a real IR instruction** (remaining cleanup
+  from [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md); slices 2a
+  `IrType.Structure` and 2b `StructGet`/`StructSet` guards are landed). Today
   `__object_has_exact_type` is a runtime call that passes recognize by name
   (`IrExactTypeFacts.TEST`).
 - **The Wasm targets call a runtime function for the exact object test** and
