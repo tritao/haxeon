@@ -1,4 +1,4 @@
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.hl.HlBackend;
 import compiler.backend.wasm.WasmBackend;
 import compiler.ir.model.Ir.IrProgram;

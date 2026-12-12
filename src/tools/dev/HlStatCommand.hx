@@ -24,6 +24,10 @@ import sys.io.File;
  *                        `code_link --compare` checks against the VM's own link
  */
 class HlStatCommand {
+	/** The entry `haxeon dev hl-stat` builds in a checkout whose compiler's program is not current (`HaxeonCli.runCompilerRole`). */
+	static function main():Void
+		Sys.exit(run(Sys.args()));
+
 	public static function run(arguments:Array<String>):Int {
 		if (arguments.length == 0 || StringTools.startsWith(arguments[0], "-")) {
 			Sys.stderr()

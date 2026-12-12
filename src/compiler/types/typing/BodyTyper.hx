@@ -8,6 +8,7 @@ import compiler.semantic.LambdaName;
 import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.TypeStatics;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstArgument;
 import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
@@ -26,7 +27,6 @@ import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.InlineConstantEvaluator;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -451,10 +451,10 @@ class BodyTyper implements BodyTyping {
 				rejectUnscopable(argument.name, type, argument.span);
 				scopedParameters.push({local: parameter.local, name: argument.name, span: argument.span});
 			}
-			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
+			if (ClosureEscapes.isBorrowedParameter(type, ArgumentFlags.ofArgument(argument)))
 				closureParameters.push({local: parameter.local, name: argument.name, span: argument.span});
 			else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
-				&& ClosureEscapes.isBorrowedParameter(type, FunctionTypes.NONE)) {
+				&& ClosureEscapes.isBorrowedParameter(type, ArgumentFlags.NONE)) {
 				// Kept by its package's default, but standing for a method whose callers may pass a closure that lives only as long
 				// as the call (ADR 0015).
 				var contract = session.declarations.contractBorrowed(owner, fn.name, index);
@@ -2866,7 +2866,7 @@ class BodyTyper implements BodyTyping {
 							}];
 						var result = session.declarations.resolve(resultType, span, context.typeSubstitutions);
 						var valueId = typeColumnarExpressionId(body, body.stmtArg1At(declaration), scope,
-							CompilerTypes.fn(resolved, result, FunctionTypes.canonical(flags)));
+							CompilerTypes.fn(resolved, result, ArgumentFlags.canonical(flags)));
 						// An unbound generic result uses Dynamic as an inference hint.
 						return expectedResult.match(TDynamic) ? valueId : coerceId(valueId, expectedType,
 							"annotated lambda", DiagnosticCode.TYPE_CONSTRAINT);
@@ -3406,7 +3406,7 @@ class BodyTyper implements BodyTyping {
 					return new TypedExpression(TMethodRef(typedObject, DefaultArguments.dispatchName(methodKey)),
 						dispatchFunctionType(method, arguments, result), span);
 				return new TypedExpression(TMethodRef(typedObject, methodKey),
-					CompilerTypes.fn(arguments, result, FunctionTypes.ofArguments(method.arguments)), span);
+					CompilerTypes.fn(arguments, result, ArgumentFlags.ofArguments(method.arguments)), span);
 			}
 		}
 		if (nominalOwnerId != null && property == null)
@@ -4140,7 +4140,7 @@ class BodyTyper implements BodyTyping {
 		return CompilerTypes.fn([
 			for (index in 0...fn.arguments.length)
 				DefaultArguments.dispatchType(fn.arguments[index], types[index], session.relations)
-		], result, FunctionTypes.ofArguments(fn.arguments));
+		], result, ArgumentFlags.ofArguments(fn.arguments));
 
 	/**
 	 * `fn`'s argument types through the declaration query, in `substitutions` or, when none are given, the current body's: the
@@ -4312,8 +4312,8 @@ class BodyTyper implements BodyTyping {
 		var borrowed = session.currentContext.borrowedArguments();
 		for (index in 0...arguments.length)
 			if (index < types.length
-				&& (ClosureEscapes.isBorrowedParameter(types[index], FunctionTypes.flag(flags, index))
-				|| FunctionTypes.isScoped(flags, index)))
+				&& (ClosureEscapes.isBorrowedParameter(types[index], ArgumentFlags.flag(flags, index))
+				|| ArgumentFlags.isScoped(flags, index)))
 				borrowed.set(ClosureEscapes.core(arguments[index]), true);
 	}
 
@@ -4539,7 +4539,7 @@ class BodyTyper implements BodyTyping {
 			expected = CompilerTypes.fn([
 				for (parameter in enumCase.params)
 					enumParameterType(declaration.typeParameters, parameter, instance)
-			], instance, FunctionTypes.ofArguments(arguments));
+			], instance, ArgumentFlags.ofArguments(arguments));
 		}
 		var call = Call(written + "." + enumCase.name, passed, span, reference);
 		return typeExpression(Lambda(arguments, [Return(call, span)],

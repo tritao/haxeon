@@ -1,5 +1,5 @@
 import compiler.CompileOptions;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule;
 import compiler.backend.wasm.WasmTypeIdPlan;

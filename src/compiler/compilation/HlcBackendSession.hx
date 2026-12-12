@@ -1,7 +1,7 @@
 package compiler.compilation;
 
 import compiler.abi.RuntimeAbi;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.c.HlcBuildManifest;
 import compiler.backend.c.HlcModule;
 import compiler.backend.c.HlcModule.HlcFile;

@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.DiagnosticCode;
 import compiler.semantic.LambdaName;
 import compiler.core.InternalError;
+import compiler.syntax.ArgumentFlags;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Diagnostic;
@@ -14,7 +15,6 @@ import compiler.syntax.AstPredicates;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
-import compiler.types.FunctionTypes;
 import compiler.types.analysis.ClosureEscapes;
 import compiler.types.analysis.ClosureEscapes.CheckedParameter;
 import compiler.types.analysis.ScopedSpans;
@@ -365,7 +365,7 @@ class ClosureTyper {
 			checkedParameters:Array<CheckedParameter> = [
 				for (index in 0...arguments.length)
 					if (ClosureEscapes.isBorrowedParameter(lambdaArguments[index].type,
-					FunctionTypes.flag(flags, index)))
+					ArgumentFlags.flag(flags, index)))
 					{local: lambdaArguments[index].local, name: arguments[index].name, span: arguments[index].span}
 			],
 			capturedClosures = [
@@ -375,7 +375,7 @@ class ClosureTyper {
 			scopedParameters:Array<CheckedParameter> = [],
 			capturedSpans = [for (capture in captures) if (bodyTyper.isSpanType(capture.type)) capture.field];
 		for (index in 0...arguments.length)
-			if (FunctionTypes.isScoped(flags, index)) {
+			if (ArgumentFlags.isScoped(flags, index)) {
 				bodyTyper.rejectUnscopable(arguments[index].name, lambdaArguments[index].type, arguments[index].span);
 				scopedParameters.push({
 					local: lambdaArguments[index].local,
@@ -536,15 +536,15 @@ class ClosureTyper {
 	 * closures its callers made under that type's rule, so the lambda follows it.
 	 */
 	static function lambdaFlags(arguments:Array<AstArgument>, expected:Null<Array<Int>>):Array<Int>
-		return FunctionTypes.canonical([for (index in 0...arguments.length) {
+		return ArgumentFlags.canonical([for (index in 0...arguments.length) {
 			var argument = arguments[index],
-				own = FunctionTypes.ofArgument(argument);
+				own = ArgumentFlags.ofArgument(argument);
 			if (expected != null && AstPredicates.escapesOnlyByDefault(argument))
-				own &= ~FunctionTypes.ESCAPING;
+				own &= ~ArgumentFlags.ESCAPING;
 			own | (expected != null
-				&& FunctionTypes.isEscaping(expected, index) ? FunctionTypes.ESCAPING : FunctionTypes.NONE)
+				&& ArgumentFlags.isEscaping(expected, index) ? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
 				| (expected != null
-				&& FunctionTypes.isScoped(expected, index) ? FunctionTypes.SCOPED : FunctionTypes.NONE);
+				&& ArgumentFlags.isScoped(expected, index) ? ArgumentFlags.SCOPED : ArgumentFlags.NONE);
 		}]);
 
 	static function expectedFunctionType(type:Null<CompilerType>):Null<{

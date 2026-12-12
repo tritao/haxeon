@@ -1,6 +1,6 @@
 package compiler.semantic;
 
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;

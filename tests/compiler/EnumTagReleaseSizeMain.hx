@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.ir.model.Ir;
 
 /** One paired release program: fields, scalar calls, closures and arrays have no tag representation cost. */

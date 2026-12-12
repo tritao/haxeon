@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.ArgumentFlags;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
@@ -14,7 +15,6 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
@@ -184,7 +184,7 @@ class ConstructionCalls {
 			}
 			typed = calls.callArguments.coerceArguments(typed, semanticExpected, constructorName);
 			bodyTyper.recordBorrowedArguments(typed, semanticExpected,
-				FunctionTypes.ofArguments(constructor.arguments));
+				ArgumentFlags.ofArguments(constructor.arguments));
 		}
 		if (declaration.isExtern != true)
 			ConversionResolver.recordTypeParameterInstantiations(session, typeName, parameters, substitutions);

@@ -7,11 +7,11 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.runtime.BuiltinMethods;
 import compiler.runtime.RuntimeType;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
@@ -587,7 +587,7 @@ class BuiltinMethodCalls {
 		];
 		// A callback the declaration does not mark @:escaping is only called while the method runs.
 		bodyTyper.recordBorrowedArguments(typed, expected.slice(1),
-			FunctionTypes.ofArguments(method.arguments).slice(1));
+			ArgumentFlags.ofArguments(method.arguments).slice(1));
 		return {
 			receiver: receiver,
 			arguments: typed,

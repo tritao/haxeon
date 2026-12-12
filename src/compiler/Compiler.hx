@@ -6,7 +6,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.ir.model.Ir.IrProgram;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir.IrType;
 import compiler.syntax.ConditionalCompilation;

@@ -234,7 +234,7 @@ class InlineEnumPayloadMain {
 			result: Void
 		});
 		p.entryPoint = target == HashLink ? "entry" : "main";
-		var backendTarget:compiler.backend.Backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
+		var backendTarget:compiler.backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
 			? Wasm32 : WasmGc;
 		var bytes = target == HashLink ? new compiler.backend.hl.HlBackend().compile(p, {
 			target: backendTarget,

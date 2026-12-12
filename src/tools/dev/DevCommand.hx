@@ -15,6 +15,7 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *   haxeon dev hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]
  *       What a HashLink module is made of: part sizes, opcode counts, the largest functions, one function's instructions
  *       (HlStatCommand, reading with compiler.backend.hl.HlModuleReader); a module of sections reads as the loader links it.
+ *       It reads modules with the compiler's backend, so it runs as a role of the compiler's program (`HaxeonCli.runCompilerRole`).
  *
  *   haxeon dev tool-build-mode
  *       Print the build mode tool artifacts are built in (ToolArtifacts.BUILD_MODE), for scripts that build them.
@@ -60,7 +61,7 @@ class DevCommand {
 	public static function run(arguments:Array<String>, sdk:String):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		if (command == "hl-stat")
-			return HlStatCommand.run(arguments);
+			return tools.HaxeonCli.runCompilerRole("hl-stat", "tools.dev.HlStatCommand", arguments);
 		var home = build.HaxeonSdk.source(sdk);
 		if (home == null)
 			throw new compiler.core

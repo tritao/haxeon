@@ -233,7 +233,7 @@ class StatementTyper {
 		var result = session.monomorphs.create('the result of local function "$name"', span);
 		if (result == null)
 			return null;
-		return CompilerTypes.fn(parameters, result, compiler.types.FunctionTypes.ofArguments(arguments));
+		return CompilerTypes.fn(parameters, result, compiler.syntax.ArgumentFlags.ofArguments(arguments));
 	}
 
 	/**

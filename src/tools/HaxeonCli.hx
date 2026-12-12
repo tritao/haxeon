@@ -27,7 +27,7 @@ import compiler.core.TextDigest;
 import compiler.core.UsageError;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
-import compiler.tools.DiagnosticPrinter.DiagnosticFormat;
+import compiler.tools.DiagnosticFormat;
 import compiler.tools.ReportStyle;
 import compiler.tools.Verbosity;
 import haxe.Json;
@@ -841,13 +841,13 @@ class HaxeonCli {
 	}
 
 	/**
-	 * Runs a tool that carries the compiler with it (the language server, the typed lint rules, the FFI tools), with the
+	 * Runs a tool that carries the compiler with it (the language server, the typed lint rules, the FFI tools, hl-stat), with the
 	 * command's standard streams and directory, and returns its status. This CLI does not contain them, which would make
 	 * every command's start several times slower. It runs `role` of the compiler's program (`tools.CompilerExecutable`) when
 	 * one is current (`build.AotCompiler.program`: the executable built ahead of time, or a release's compiler bytecode);
 	 * else, in a checkout, the entry point `main` as a HashLink build of its own, from the tool cache (`haxeon dev tool-path`).
 	 */
-	static function runCompilerRole(role:String, main:String, arguments:Array<String>):Int {
+	public static function runCompilerRole(role:String, main:String, arguments:Array<String>):Int {
 		var home = haxeonHome(), program = AotCompiler.program(home);
 		if (program != null)
 			return Sys.command(program.command[0], program.command.slice(1).concat([role]).concat(arguments));

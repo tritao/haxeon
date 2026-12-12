@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;

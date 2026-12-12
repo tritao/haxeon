@@ -2221,7 +2221,7 @@ class ValueArrayAccessMain {
 					compiler.ir.passes.inlining.IrInliner.run(rangeProgram, new compiler.ir.passes.inlining.IrInliner
 						.IrInlineCache(),
 						compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
-					var backendTarget:compiler.backend.Backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
+					var backendTarget:compiler.backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
 					var bytes = new compiler.backend.wasm.WasmBackend().compile(rangeProgram, {
 						target: backendTarget,
 						debugNames: true,
@@ -2438,7 +2438,7 @@ class ValueArrayAccessMain {
 							IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 					];
 					compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(nestedCensus);
-					var backendTarget:compiler.backend.Backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
+					var backendTarget:compiler.backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
 					var bytes = new compiler.backend.wasm.WasmBackend().compile(nestedCensus, {
 						target: backendTarget,
 						debugNames: true,
@@ -2513,7 +2513,7 @@ class ValueArrayAccessMain {
 				census.functions = [for (fn in census.functions) IrScalarReplacement.rewriteBody(fn, table,
 					scalarScratch, false, true)];
 				compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(census);
-				var backendTarget:compiler.backend.Backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
+				var backendTarget:compiler.backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
 				var bytes = new compiler.backend.wasm.WasmBackend().compile(census, {
 					target: backendTarget,
 					debugNames: true,
@@ -2566,7 +2566,7 @@ class ValueArrayAccessMain {
 						scalarScratch, false,
 						true)];
 					compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(census);
-					var backendTarget:compiler.backend.Backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
+					var backendTarget:compiler.backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
 					var bytes = new compiler.backend.wasm.WasmBackend().compile(census, {
 						target: backendTarget,
 						debugNames: true,

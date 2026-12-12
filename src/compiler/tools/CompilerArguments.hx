@@ -1,12 +1,12 @@
 package compiler.tools;
 
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.core.UsageError;
 import compiler.tools.CompilerRequest.CompileSessionMode;
 import compiler.tools.CompilerRequest.PackageSourceRoot;
 import compiler.tools.CompilerRequest.QueryStoreMode;
-import compiler.tools.DiagnosticPrinter.DiagnosticFormat;
+import compiler.tools.DiagnosticFormat;
 import sys.io.File;
 
 /** Parses and validates the stable command-line build interface. */

@@ -142,9 +142,9 @@ class InlineEnumReferenceMain {
 		if (new IrInterpreter(p).run() != 42)
 			throw "reference interpreter";
 		for (target in [
-			compiler.backend.Backend.BackendTarget.HashLink,
-			compiler.backend.Backend.BackendTarget.Wasm32,
-			compiler.backend.Backend.BackendTarget.WasmGc
+			compiler.backend.BackendTarget.HashLink,
+			compiler.backend.BackendTarget.Wasm32,
+			compiler.backend.BackendTarget.WasmGc
 		]) {
 			p.entryPoint = target == HashLink ? "entry" : "main";
 			var bytes = target == HashLink ? new compiler.backend.hl.HlBackend().compile(p, {
@@ -180,9 +180,9 @@ class InlineEnumReferenceMain {
 
 	static function checkCollectedRoots():Void {
 		for (target in [
-			compiler.backend.Backend.BackendTarget.HashLink,
-			compiler.backend.Backend.BackendTarget.Wasm32,
-			compiler.backend.Backend.BackendTarget.WasmGc
+			compiler.backend.BackendTarget.HashLink,
+			compiler.backend.BackendTarget.Wasm32,
+			compiler.backend.BackendTarget.WasmGc
 		]) {
 			var p = new IrProgram("checkRoot");
 			p.objects = [

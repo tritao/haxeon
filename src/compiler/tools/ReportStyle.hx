@@ -1,6 +1,6 @@
 package compiler.tools;
 
-import compiler.tools.DiagnosticPrinter.DiagnosticFormat;
+import compiler.tools.DiagnosticFormat;
 
 /**
  * How a compile presents what it says (`--verbosity=`, `--diagnostic-format=`, `--color=`, `--diagnostic-directory=`). A build

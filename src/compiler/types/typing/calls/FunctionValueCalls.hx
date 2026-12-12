@@ -7,13 +7,13 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstReference;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.ClosureEffects;
@@ -146,7 +146,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var expected = TFunction([
 			for (index in 1...types.length)
 				DefaultArguments.dispatchType(fn.arguments[index], types[index], session.relations)
-		], result, FunctionTypes.ofArguments(arguments)),
+		], result, ArgumentFlags.ofArguments(arguments)),
 			call = makeCall(passed),
 			bound = bodyTyper.typeExpression(Lambda(arguments, [switch result {
 				case TVoid: Expression(call, span);
@@ -294,7 +294,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var declared = local.signature.arguments,
 			count = declared.length,
 			rest = count > 0 && RestArguments.isRest(declared[count - 1].type),
-			required = FunctionTypes.requiredCount(FunctionTypes.ofArguments(declared), rest ? count - 1 : count);
+			required = ArgumentFlags.requiredCount(ArgumentFlags.ofArguments(declared), rest ? count - 1 : count);
 		if (arguments.length < required || arguments.length > count && !rest)
 			fail(DiagnosticCode.CALL_FORM, 'Incorrect number of arguments to "$name"', span);
 		var prepared = calls.callArguments.typeGenericCallArguments(local.signature, arguments, scope, span, null,
@@ -380,7 +380,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 				parameters = BodyTyper.functionTypeParameters(method),
 				arity = method.arguments.length,
 				rest = arity > 0 && RestArguments.isRest(method.arguments[arity - 1].type),
-				required = FunctionTypes.requiredCount(FunctionTypes.ofArguments(method.arguments),
+				required = ArgumentFlags.requiredCount(ArgumentFlags.ofArguments(method.arguments),
 					rest ? arity - 1 : arity);
 			if (arguments.length < required || arguments.length > arity && !rest)
 				fail(DiagnosticCode.CALL_FORM, 'Wrong number of arguments to "$name"', span);

@@ -1,7 +1,7 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.hl.HlBackend;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlCode.HlTypeDef;

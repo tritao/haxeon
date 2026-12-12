@@ -1,7 +1,7 @@
 package compiler.tools;
 
 import compiler.Compiler;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.compilation.BackendArtifact.HlArtifact;
 import compiler.compilation.BuildResults;

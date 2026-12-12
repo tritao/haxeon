@@ -4,6 +4,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
+import compiler.syntax.ArgumentFlags;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedExpression;
@@ -136,11 +137,11 @@ class ClosureEscapes {
 	}
 
 	/**
-	 * Whether a parameter of type `type` declared with `flag` (`FunctionTypes`) may not be kept: a function type, neither
+	 * Whether a parameter of type `type` declared with `flag` (`ArgumentFlags`) may not be kept: a function type, neither
 	 * nullable, optional nor `@:escaping`.
 	 */
 	public static function isBorrowedParameter(type:CompilerType, flag:Int):Bool
-		return (flag & (FunctionTypes.OPTIONAL | FunctionTypes.ESCAPING)) == 0
+		return (flag & (ArgumentFlags.OPTIONAL | ArgumentFlags.ESCAPING)) == 0
 			&& Monomorphs.follow(type).match(TFunction(_, _, _));
 
 	/**

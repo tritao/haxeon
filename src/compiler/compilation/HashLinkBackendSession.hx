@@ -17,7 +17,7 @@ import compiler.core.CancellationToken;
 import haxe.io.Bytes;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlWriter;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;

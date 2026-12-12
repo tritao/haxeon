@@ -4,7 +4,7 @@ import portable.Lz4;
 import compiler.backend.Backend;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.Backend.BackendResult;
-import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTarget;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.ir.model.Ir.IrProgram;

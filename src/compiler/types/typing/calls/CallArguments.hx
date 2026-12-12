@@ -5,12 +5,12 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.syntax.ArgumentFlags;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstPredicates;
-import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.TypedExpression;
@@ -204,7 +204,7 @@ class CallArguments {
 			typed.push(typeOmittedCallArgument(parameters, declared, types, scope, name, span, virtualCall, i));
 		for (i in 0...typed.length)
 			typed[i] = bodyTyper.coerceArgument(typed[i], types[i], name, i + 1);
-		bodyTyper.recordBorrowedArguments(typed, types, FunctionTypes.ofArguments(parameters));
+		bodyTyper.recordBorrowedArguments(typed, types, ArgumentFlags.ofArguments(parameters));
 		return typed;
 	}
 
@@ -416,7 +416,7 @@ class CallArguments {
 					mentionsUnbound(result, parameters, substitutions) ? openResult(result, span, argumentSpan,
 					parameters, substitutions, opened, fallbacks) : session.declarations.resolve(result, span,
 					substitutions),
-					FunctionTypes.canonical(flags));
+					ArgumentFlags.canonical(flags));
 			default: null;
 		};
 	}
@@ -532,7 +532,7 @@ class CallArguments {
 			span) : RestArguments.packAt(-1, arguments, span);
 		if (localParameters != null && localParameters.length != parameters.length)
 			localParameters = null;
-		var required = FunctionTypes.requiredCount(flags, parameters.length);
+		var required = ArgumentFlags.requiredCount(flags, parameters.length);
 		if (localParameters != null)
 			while (required > 0 && AstPredicates.isOptionalArgument(localParameters[required - 1]))
 				required--;

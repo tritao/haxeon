@@ -2,6 +2,7 @@ package compiler.types;
 
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.syntax.ArgumentFlags;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.StructProperties;
 import compiler.types.Type.CompilerType;
@@ -294,7 +295,7 @@ class TypeRelations {
 						// A function whose argument is required cannot stand for one a call may omit it from (Haxe's `Cant_force_optional`),
 						// nor one that keeps an argument for one that does not.
 						if (actualArguments.length != expectedArguments.length
-							|| !FunctionTypes.accepts(FunctionTypes.escapingOnFunctions(actualArguments, actualFlags),
+							|| !ArgumentFlags.accepts(FunctionTypes.escapingOnFunctions(actualArguments, actualFlags),
 							FunctionTypes.escapingOnFunctions(expectedArguments, expectedFlags))
 							|| !resultConverts(actualResult, expectedResult)) false;
 						else {
@@ -757,10 +758,10 @@ class TypeRelations {
 				var actualMarks = FunctionTypes.escapingOnFunctions(actualKept.arguments, actualKept.flags),
 					expectedMarks = FunctionTypes.escapingOnFunctions(expectedKept.arguments, expectedKept.flags);
 				if (actualKept.arguments.length != expectedKept.arguments.length
-					|| !FunctionTypes.accepts(actualMarks, expectedMarks))
+					|| !ArgumentFlags.accepts(actualMarks, expectedMarks))
 					return false;
 				for (index in 0...actualKept.arguments.length)
-					if (FunctionTypes.isOptional(actualMarks, index) != FunctionTypes.isOptional(expectedMarks, index)
+					if (ArgumentFlags.isOptional(actualMarks, index) != ArgumentFlags.isOptional(expectedMarks, index)
 						|| !standsInSignature(expectedKept.arguments[index], actualKept.arguments[index]))
 						return false;
 				standsInSignature(actualResult, expectedResult);
@@ -950,7 +951,7 @@ class TypeRelations {
 					otherFlags = otherKept.flags;
 				}
 				if (arguments.length != otherArguments.length
-					|| !FunctionTypes.sameFlags(FunctionTypes.escapingOnFunctions(arguments, flags),
+					|| !ArgumentFlags.sameFlags(FunctionTypes.escapingOnFunctions(arguments, flags),
 					FunctionTypes.escapingOnFunctions(otherArguments, otherFlags))) false;
 				else {
 					var same = true;

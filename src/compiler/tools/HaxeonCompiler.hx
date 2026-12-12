@@ -2,7 +2,7 @@ package compiler.tools;
 
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.UsageError;
-import compiler.tools.DiagnosticPrinter.DiagnosticFormat;
+import compiler.tools.DiagnosticFormat;
 import sys.io.File;
 
 /** Normal command-line entry point for Haxeon compilation. */
