@@ -785,7 +785,8 @@ class TypeRelations {
 	/**
 	 * `G<A>` is accepted where `G<Dynamic>` is expected, as in Haxe. Every instantiation of a generic class or interface shares
 	 * one erased layout, so a `Dynamic` type argument stands for any argument; only the expected side may be `Dynamic`, and only
-	 * as a whole argument. The other direction (`G<Dynamic>` where `G<A>` is expected) still needs a cast.
+	 * as a whole argument. The other direction (`G<Dynamic>` where `G<A>` is expected) still needs a cast. A `@:generic` class has
+	 * no erased layout, so `NominalInheritance.reaches` does not ask this for one (`NominalInheritance.isGenericClass`).
 	 */
 	public static function equalsWithDynamicArguments(actual:CompilerType, expected:CompilerType):Bool {
 		switch actual {
