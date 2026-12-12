@@ -39,30 +39,25 @@ class IrEnumTagLowering {
 	public static function escapes(program:IrProgram):Void
 		IrTagEscapesPass.rewriteProgram(program, null);
 
-	/** Resolve only the operations a late producer has just added, without rescanning earlier functions. */
-	public static function resolveGenerated(program:IrProgram, generated:Array<IrFunction>):Void {
-		for (fn in generated)
-			if (hasUnresolvedEnumOp(fn)) {
-				IrTagEscapesPass.rewriteProgram(program, generated);
-				return;
-			}
-	}
-
-	/** Resolves enum tag/inline-enum box & unbox ops in a single newly generated function, adding any needed adapters. */
+	/**
+	 * `fn`, a function a late producer has just made, with its escapes rewritten and the adapters it calls added to `program`, when
+	 * it crosses an enum boundary: when it calls a tag adapter or an inline enum's box or unbox provider.
+	 */
 	public static function resolveGeneratedFunction(program:IrProgram, fn:IrFunction,
 			builder:IrBodyBuilder):IrFunction
-		return hasUnresolvedEnumOp(fn) ? IrTagEscapesPass.rewriteFunction(program, fn, builder) : fn;
+		return crossesEnumBoundary(fn) ? IrTagEscapesPass.rewriteFunction(program, fn, builder) : fn;
 
-	static function hasUnresolvedEnumOp(fn:IrFunction):Bool {
+	static function crossesEnumBoundary(fn:IrFunction):Bool {
 		var body = fn.encodedBody();
+		if (!body.mayContain(IrOpcode.Call))
+			return false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox | IrOpcode.EnumTagBox
-						| IrOpcode.EnumTagUnbox:
+				if (body.opcode(row) == IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if (IrEnumTagStorage.adaptedBy(name) != null || IrInlineEnumEscapes.converted(name) != null)
 						return true;
-					default:
 				}
 				row = body.nextRow(row);
 			}
@@ -155,8 +150,8 @@ class IrEnumTagLowering {
 
 /**
  * What the escape rewrite of a body reads (`IrBodyTagEscapes`) in a per-function stage (`IrFunctionPass`): the signatures, fields
- * and globals where a tag leaves the function, which callees are tag adapters, the adapters' names, whether the program has any
- * (`TAGS`) and the provider of each inline-enum request. While a function is rewritten each is read through the stage's fact
+ * and globals where a tag leaves the function, which callees are tag adapters, the adapters' names and whether the program has any
+ * (`TAGS`). While a function is rewritten each is read through the stage's fact
  * reader (`begin`), which records it, and the adapters it needs are asked for; in the whole-program steps the tables are read
  * directly and the adapters recorded as needed. The stage fills the tables in its `prepare` (`prepareEscapes`); its own facts are
  * numbered from `FIRST_OWN`. A class, not an interface, as `IrFunctionPass` is.
@@ -171,18 +166,20 @@ class IrTagEscapeReader extends IrFunctionPass {
 	static inline final GLOBAL = 4;
 	static inline final ADAPTER = 5;
 	static inline final ADAPTER_NAMES = 6;
-	static inline final PROVIDER = 7;
 
 	/** The first fact kind of a stage's own. */
-	public static inline final FIRST_OWN = 8;
+	public static inline final FIRST_OWN = 7;
 
 	/** The helper kind of an enum's adapters (`request`). */
 	static inline final ADAPTERS = 0;
 
-	final providers:IrInlineEnumProviders;
 	final readerMemos:Null<compiler.ir.reuse.IrStageMemos>;
 	final readerStageKey:String;
 	var adapterEnums:Map<String, String> = [];
+
+	/** The eligible enums by their adapters' names, the adapters that are not functions yet included (`adapterOf`). */
+	var adapterNameEnums:Map<String, String> = [];
+
 	var boxNames:Map<String, String> = [];
 	var unboxNames:Map<String, String> = [];
 	final required:Map<String, Bool> = [];
@@ -197,7 +194,6 @@ class IrTagEscapeReader extends IrFunctionPass {
 	var asked:Map<String, Bool> = [];
 
 	function new(program:IrProgram, ?memos:compiler.ir.reuse.IrStageMemos, stageKey:String = "tag-escapes") {
-		providers = new IrInlineEnumProviders(program);
 		this.readerMemos = memos;
 		this.readerStageKey = stageKey;
 	}
@@ -209,19 +205,18 @@ class IrTagEscapeReader extends IrFunctionPass {
 		var tables = lookups;
 		if (tables != null)
 			tables.enableConcurrent();
-		providers.prepare(true, escapeIndex);
 	}
 
 	/** The tables: the adapters' names by enum (`IrEnumTagStorage.adapterNames`), the adapters among `functions`, the signatures. */
 	function prepareEscapes(adapterNames:Map<String, {box:String, unbox:String}>, functions:Array<IrFunction>,
 			lookups:IrTagEscapeSignatures, ?names:IrFunctionIndex, concurrent:Bool = false):Void {
 		escapeIndex = names;
-		providers.prepare(concurrent, names);
 		for (name => pair in adapterNames) {
 			boxNames.set(name, pair.box);
 			unboxNames.set(name, pair.unbox);
 			tags = true;
 		}
+		adapterNameEnums = adaptedByName(boxNames, unboxNames);
 		for (fn in functions)
 			switch fn.kind {
 				case EnumTagAdapter(EnumTag(name), _):
@@ -235,9 +230,9 @@ class IrTagEscapeReader extends IrFunctionPass {
 			adapterEnums:Map<String, String>, tags:Bool, lookups:IrTagEscapeSignatures,
 			?names:IrFunctionIndex):Void {
 		escapeIndex = names;
-		providers.prepare(false, names);
 		this.boxNames = boxNames;
 		this.unboxNames = unboxNames;
+		adapterNameEnums = adaptedByName(boxNames, unboxNames);
 		this.adapterEnums = adapterEnums;
 		this.tags = tags;
 		this.lookups = lookups;
@@ -252,12 +247,14 @@ class IrTagEscapeReader extends IrFunctionPass {
 	function end():Void
 		reader = null;
 
-	/** The key of a provider fact: box or unbox, then the type ids of the request's type, argument and output, and its count. */
-	static function providerKey(box:Bool, type:IrType, count:Int, argument:Null<IrType>, output:IrType):String
-		return (box ? "B" : "U") + IrTypeIds.id(type) + ":" + count + ":"
-			+ (argument == null ? -1 : IrTypeIds.id(argument))
-			+ ":"
-			+ IrTypeIds.id(output);
+	static function adaptedByName(boxNames:Map<String, String>, unboxNames:Map<String, String>):Map<String, String> {
+		var result:Map<String, String> = [];
+		for (name => adapter in boxNames)
+			result.set(adapter, name);
+		for (name => adapter in unboxNames)
+			result.set(adapter, name);
+		return result;
+	}
 
 	override public function fact(kind:Int, key:String):Int {
 		var tables = lookups;
@@ -272,24 +269,12 @@ class IrTagEscapeReader extends IrFunctionPass {
 				var split = key.indexOf("\u0001");
 				tables != null && isDyn(tables.fieldType(keyType(key.substr(0, split)), key.substr(split + 1))) ? 1 : 0;
 			case GLOBAL: tables != null && isDyn(tables.global(key)) ? 1 : 0;
-			case ADAPTER: adapterEnums.exists(key) ? 1 : 0;
+			case ADAPTER: adapterEnums.exists(key) || adapterNameEnums.exists(key) ? 1 : 0;
 			case ADAPTER_NAMES:
 				boxNames.get(key) == "$enum-tag-box:" + key
 					&& unboxNames.get(key) == "$enum-tag-unbox:" + key ? 0 : IrStageFacts.UNKNOWN;
-			case PROVIDER: providerFact(key);
 			default: IrStageFacts.UNKNOWN;
 		};
-	}
-
-	/** The symbol of the provider a request's key names (`providerKey`), or `IrStageFacts.UNKNOWN` when it has none that fits. */
-	function providerFact(key:String):Int {
-		var parts = [for (part in key.substr(1).split(":")) Std.parseInt(part) ?? -1], argument = parts[2];
-		try {
-			return IrSymbol.of(providers.provider(key.charAt(0) == "B", IrTypeIds.type(parts[0]), parts[1],
-				argument < 0 ? null : IrTypeIds.type(argument), IrTypeIds.type(parts[3]))).id;
-		} catch (_:InternalError) {
-			return IrStageFacts.UNKNOWN;
-		}
 	}
 
 	/** Encodes the positions of `Dyn` in `types` for a fact: -1 for none at all, `IrStageFacts.UNKNOWN` past 30 arguments. */
@@ -333,15 +318,6 @@ class IrTagEscapeReader extends IrFunctionPass {
 		return tags;
 	}
 
-	/** The provider an inline-enum request resolves to (`IrInlineEnumProviders.provider`). */
-	public function provider(box:Bool, type:IrType, count:Int, argument:Null<IrType>, output:IrType,
-			?current:IrFactReader):String {
-		var active = current != null ? current : reader;
-		if (active != null)
-			active.read(PROVIDER, providerKey(box, type, count, argument, output));
-		return providers.provider(box, type, count, argument, output);
-	}
-
 	public function signature(name:String, ?current:IrFactReader):Null<Array<IrType>> {
 		var active = current != null ? current : reader, tables = lookups;
 		if (active != null)
@@ -377,11 +353,13 @@ class IrTagEscapeReader extends IrFunctionPass {
 		return tables == null ? null : tables.global(name);
 	}
 
+	/** The enum whose tag adapter `name` is, whether the adapter is a function yet or only called (`IrEnumTagStorage.boxName`). */
 	public function adapterOf(name:String, ?current:IrFactReader):Null<String> {
 		var active = current != null ? current : reader;
 		if (active != null)
 			active.read(ADAPTER, name);
-		return adapterEnums.get(name);
+		var adapted = adapterEnums.get(name);
+		return adapted != null ? adapted : adapterNameEnums.get(name);
 	}
 
 	public function boxName(enumName:String, ?current:IrFactReader):Null<String> {
@@ -776,8 +754,8 @@ class IrTagEscapeSignatures {
 }
 
 /**
- * `IrEnumTagLowering.finishEscapes` on a body: inline-enum requests become calls of their providers, and, when the program has
- * tag adapters, a tag that escapes where a `Dyn` is expected is boxed by its adapter, as the object version does. Everything it
+ * `IrEnumTagLowering.finishEscapes` on a body: when the program has tag adapters, a tag that escapes where a `Dyn` is expected is
+ * boxed by its adapter, as the object version does, and a call of an adapter asks for it. Everything it
  * reads of the program is read through `reads` (`IrTagEscapeReader`), which records it, and so are the adapters it needs. A walk
  * that does not `edit` only says whether one that does would change the body.
  */
@@ -898,25 +876,16 @@ class IrBodyTagEscapes {
 		return tags == 1;
 	}
 
-	/** Whether a tag is among `row`'s operands, its output or the type it names: the rows the tag escapes rewrite. */
+	/** Whether a tag is among `row`'s operands or is its output: the rows the tag escapes rewrite. */
 	function involvesTag(row:Int):Bool {
 		var body = requireBody();
 		var output = body.output(row);
-		if (hasTag(row, 0) || output.exists() && isTag(output))
-			return true;
-		var opcode = body.opcode(row);
-		return (opcode == IrOpcode.EnumTagBox || opcode == IrOpcode.EnumTagUnbox)
-			&& tagName(body.typeOperand(row)) != null;
+		return hasTag(row, 0) || output.exists() && isTag(output);
 	}
 
 	function visit(block:Int, row:Int):Void {
 		var body = requireBody();
 		switch body.opcode(row) {
-			case IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
-				var count = body.operandCount(row);
-				call(row, reads.provider(body.opcode(row) == IrOpcode.InlineEnumBox, body.typeOperand(row), count,
-					count == 1 ? body.valueType(body.operand(row, 0)) : null, body.valueType(body.output(row)),
-					reader));
 			case _ if (!involvesTag(row) || !hasTags()):
 			case IrOpcode.ToDyn:
 				var name = tagName(body.valueType(body.operand(row, 0)));
@@ -927,28 +896,6 @@ class IrBodyTagEscapes {
 			case IrOpcode.SafeCast:
 				var name = tagName(body.valueType(body.output(row)));
 				if (name != null) {
-					reads.require(name, reader, asked);
-					call(row, IrEnumTagLowering.unboxAdapter(reads, name, reader));
-				}
-			case IrOpcode.EnumTagBox:
-				var name = tagName(body.typeOperand(row));
-				if (name != null) {
-					if (reads.boxName(name, reader) == null
-						|| body.operandCount(row) != 1
-						|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), EnumTag(name))
-						|| !IrVerifier.sameType(body.valueType(body.output(row)), Dyn))
-						throw new InternalError("Invalid enum tag box signature");
-					reads.require(name, reader, asked);
-					call(row, IrEnumTagLowering.boxAdapter(reads, name, reader));
-				}
-			case IrOpcode.EnumTagUnbox:
-				var name = tagName(body.typeOperand(row));
-				if (name != null) {
-					if (reads.unboxName(name, reader) == null
-						|| body.operandCount(row) != 1
-						|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), Dyn)
-						|| !IrVerifier.sameType(body.valueType(body.output(row)), EnumTag(name)))
-						throw new InternalError("Invalid enum tag unbox signature");
 					reads.require(name, reader, asked);
 					call(row, IrEnumTagLowering.unboxAdapter(reads, name, reader));
 				}
@@ -1046,16 +993,16 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
 
 	// Facts, after the escapes' (`IrTagEscapeReader.FIRST_OWN`).
-	static inline final ELIGIBLE = 8;
-	static inline final TAG_EQUALITY = 9;
-	static inline final WRAPPER = 10;
-	static inline final UNBOX = 11;
+	static inline final ELIGIBLE = 7;
+	static inline final TAG_EQUALITY = 8;
+	static inline final WRAPPER = 9;
+	static inline final UNBOX = 10;
 
 	/**
 	 * Whether any enum is eligible (1 or 0), by the empty key: a function transformed when none is reads only this. One transformed
 	 * otherwise reads what it meets of each enum (`ELIGIBLE`), which moves when none is eligible any more.
 	 */
-	static inline final ANY_ELIGIBLE = 12;
+	static inline final ANY_ELIGIBLE = 11;
 
 	// Summary bits.
 
@@ -1518,13 +1465,13 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				physical = mapped(logical),
 				value = b.argument('argument$index', physical);
 			converted.push(switch physical {
-				case EnumTag(enumName): b.safeCast(b.intrinsic(EnumTagBox(EnumTag(enumName)), [value], Dyn), logical);
+				case EnumTag(enumName): b.safeCast(b.call(IrEnumTagStorage.boxName(enumName), [value], Dyn), logical);
 				default: value;
 			});
 		}
 		var called = cNative ? b.cNativeCall(name, converted, result) : b.call(name, converted, result);
 		var returned = switch mapped(result) {
-			case EnumTag(enumName): b.intrinsic(EnumTagUnbox(EnumTag(enumName)), [b.toDyn(called)], mapped(result));
+			case EnumTag(enumName): b.call(IrEnumTagStorage.unboxName(enumName), [b.toDyn(called)], mapped(result));
 			default: called;
 		};
 		b.returnValue(returned);
@@ -1855,7 +1802,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	 * `fn`'s body with its eligible enums carried as tags, edited in place when no cache holds it, else on a copy; null when none of
 	 * its values, calls or type values involves one. The rows are rewritten while the values have their own types, then the types
 	 * change: a tag equality call becomes an `Equal` of the tags, an `Equal` of two tags' indices compares the tags (and an index
-	 * nothing else reads goes), a native with a wrapper is called through it, a Dynamic unbox to a tag becomes `EnumTagUnbox`.
+	 * nothing else reads goes), a native with a wrapper is called through it, a Dynamic unbox to a tag calls the tag's unbox adapter.
 	 */
 	function lower(fn:IrFunction, ?current:IrFactReader):Null<IrBody> {
 		var source = fn.encodedBody();
@@ -1895,7 +1842,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 									case EnumTag(enumName):
 										if (!IrVerifier.sameType(unboxed, body.valueType(output)))
 											throw new InternalError("Malformed enum unbox signature");
-										body.setOperation(row, IrOpcode.EnumTagUnbox, IrTypeIds.id(EnumTag(enumName)));
+										body.setOperation(row, IrOpcode.Call,
+											IrSymbol.of(IrEnumTagStorage.unboxName(enumName)).id);
 									default:
 								}
 						}

@@ -30,9 +30,10 @@ class EnumTagStorageMain {
 			b.equal(b.call(IrScalarWordBits.PACK, [first], I32), b.constInt(1)),
 			b.equal(b.call(IrScalarWordBits.PACK, [b.constNull(EnumTag("Mode"))], I32), b.constInt(0))
 		];
+		// The adapters are called before they exist: the escape rewrite adds what is called.
 		for (value in [first, second, b.constNull(EnumTag("Mode"))]) {
-			var boxed = b.intrinsic(EnumTagBox(EnumTag("Mode")), [value], Dyn),
-				roundtrip = b.intrinsic(EnumTagUnbox(EnumTag("Mode")), [boxed], EnumTag("Mode"));
+			var boxed = b.call(IrEnumTagStorage.boxName("Mode"), [value], Dyn),
+				roundtrip = b.call(IrEnumTagStorage.unboxName("Mode"), [boxed], EnumTag("Mode"));
 			checks.push(b.equal(value, roundtrip));
 		}
 		var failed = b.createBlock();
@@ -56,8 +57,11 @@ class EnumTagStorageMain {
 			}
 		];
 		p.functions = [b.finish("main", I32, Ordinary)];
-		if (new compiler.ir.tools.IrInterpreter(p).run() != 42) throw "Interpreter failed typed enum tag roundtrip";
 		IrEnumTagLowering.escapes(p);
+		if (!Lambda.exists(p.functions, fn -> fn.name == IrEnumTagStorage.boxName("Mode"))
+			|| !Lambda.exists(p.functions, fn -> fn.name == IrEnumTagStorage.unboxName("Mode")))
+			throw "A call of a tag adapter did not add it";
+		if (new compiler.ir.tools.IrInterpreter(p).run() != 42) throw "Interpreter failed enum tag roundtrip";
 		return p;
 	}
 
@@ -195,23 +199,31 @@ class EnumTagStorageMain {
 	static function main():Void {
 		var expanded = program(),
 			original = Needed.present(IrEnumTagStorage.adapterNames(expanded).get("Mode"), "original");
+		if (original.box != IrEnumTagStorage.boxName("Mode") || original.unbox != IrEnumTagStorage.unboxName("Mode"))
+			throw "Tag adapters are named by their enum";
 		expanded.enums.push({name: "Earlier", cases: [{name: "Only", params: []}]});
-		var occupied = Needed.present(IrEnumTagStorage.adapterNames(expanded).get("Earlier"),
-			"IrEnumTagStorage.adapterNames(expanded).get(\"Earlier\")").box,
-			main = expanded.functions[0];
-		expanded.functions.push(main.copyAs(occupied, Ordinary));
 		var additional = IrEnumTagStorage.request(expanded, "Earlier"),
 			preserved = Needed.present(IrEnumTagStorage.adapterNames(expanded).get("Mode"), "preserved");
 		if (preserved.box != original.box
 			|| preserved.unbox != original.unbox || additional.box == original.box
-			|| additional.unbox == original.unbox
-			|| additional.box == occupied)
+			|| additional.unbox == original.unbox)
 			throw "Adding an enum must preserve existing tag adapter linkage";
 		IrEnumTagLowering.escapes(expanded);
 		var afterEscape = Needed.present(IrEnumTagStorage.adapterNames(expanded).get("Mode"), "afterEscape");
 		if (afterEscape.box != original.box || afterEscape.unbox != original.unbox)
 			throw "Finishing later escapes changed existing tag adapter linkage";
 		IrVerifier.verify(expanded);
+		// The adapters' prefix is theirs: another function with an adapter's name is an internal error, not a renamed adapter.
+		var occupied = program();
+		occupied.enums.push({name: "Taken", cases: [{name: "Only", params: []}]});
+		occupied.functions.push(occupied.functions[0].copyAs(IrEnumTagStorage.boxName("Taken"), Ordinary));
+		var occupiedMessage = "";
+		try
+			IrEnumTagStorage.adapterNames(occupied)
+		catch (error:Dynamic)
+			occupiedMessage = Std.string(error);
+		if (occupiedMessage.indexOf("has the name of an enum tag adapter") < 0)
+			throw "A function with a tag adapter's name was accepted";
 		var logical = new IrProgram("logical"),
 			body = new IrBuilder(),
 			nominal = body.freshValue("v", Enum("Mode"));

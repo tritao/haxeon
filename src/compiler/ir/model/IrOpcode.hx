@@ -75,28 +75,24 @@ enum abstract IrOpcode(Int) from Int to Int {
 	var EnumField = 61;
 	var EnumDynamicBox = 62;
 	var EnumDynamicView = 63;
-	var EnumTagBox = 64;
-	var EnumTagUnbox = 65;
-	var InlineEnumBox = 66;
-	var InlineEnumUnbox = 67;
-	var TypeDescriptor = 68;
-	var UnsignedLess = 69;
-	var UnsignedLessEqual = 70;
-	var UnsignedDiv = 71;
-	var UnsignedMod = 72;
-	var UnsignedToFloat = 73;
+	var TypeDescriptor = 64;
+	var UnsignedLess = 65;
+	var UnsignedLessEqual = 66;
+	var UnsignedDiv = 67;
+	var UnsignedMod = 68;
+	var UnsignedToFloat = 69;
 
 	/**
 	 * Element `index` of a `runtime.memory.Span`: its base read at `index` times the size, after an unsigned check of `index`
 	 * against its length that raises as an array read does. Operands span, index; aux as `MemoryLoad`'s.
 	 */
-	var SpanGet = 74;
+	var SpanGet = 70;
 
 	/**
 	 * A 64-bit integer constant beyond Int's range (`TInt64Literal`): its high and low 32 bits, a run of two in the int pool.
 	 * A constant within the range is a `ConstInt` of type I64.
 	 */
-	var ConstInt64 = 75;
+	var ConstInt64 = 71;
 
 	/**
 	 * Field aux (a symbol, as `FieldGet`'s) of a structure value (`Structure(S)`, docs/design/STRUCTURE_VALUES.md): the field as
@@ -104,24 +100,24 @@ enum abstract IrOpcode(Int) from Int to Int {
 	 * that is not of the field's type. It stays one row until `IrStructureAccess` expands it while types are still logical:
 	 * the exact record of `S` reads its field in place, any other object by name.
 	 */
-	var StructureGet = 76;
+	var StructureGet = 72;
 
 	/** Field aux of a structure value set to operand 1, as `StructureGet` reads it. */
-	var StructureSet = 77;
+	var StructureSet = 73;
 
 	/** Whether operand 0 is a plain object whose class is exactly the `TypeRef` in operand 1 (`Bool`). */
-	var ExactTypeTest = 78;
+	var ExactTypeTest = 74;
 
-	var Unreachable = 79;
-	var Return = 80;
-	var Throw = 81;
-	var Rethrow = 82;
-	var Jump = 83;
-	var Branch = 84;
-	var Switch = 85;
+	var Unreachable = 75;
+	var Return = 76;
+	var Throw = 77;
+	var Rethrow = 78;
+	var Jump = 79;
+	var Branch = 80;
+	var Switch = 81;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 86;
+	public static inline final COUNT = 82;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -203,10 +199,6 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"EnumField",
 		"EnumDynamicBox",
 		"EnumDynamicView",
-		"EnumTagBox",
-		"EnumTagUnbox",
-		"InlineEnumBox",
-		"InlineEnumUnbox",
 		"TypeDescriptor",
 		"UnsignedLess",
 		"UnsignedLessEqual",
@@ -236,8 +228,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		return switch opcode {
 			case IrOpcode.ConstFloat: FloatIndex;
 			case IrOpcode.ConstString: StringIndex;
-			case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox,
-				IrOpcode.EnumTagUnbox, IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox: TypeId;
+			case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView: TypeId;
 			case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 				IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet, IrOpcode.TypeDescriptor, IrOpcode.NewObject, IrOpcode.FieldGet,

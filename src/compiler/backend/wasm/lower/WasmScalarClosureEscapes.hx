@@ -13,6 +13,8 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
+import compiler.ir.passes.enums.IrEnumTagStorage;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 
@@ -173,7 +175,7 @@ class WasmScalarClosureEscapes {
 			boxesSized = true;
 		switch type {
 			case EnumTag(name):
-				return builder.intrinsic(EnumTagBox(EnumTag(name)), [value], Dyn);
+				return builder.call(IrEnumTagStorage.boxName(name), [value], Dyn);
 			default:
 		}
 		var enumName = switch type {
@@ -181,15 +183,13 @@ class WasmScalarClosureEscapes {
 			default: null;
 		};
 		return enumName == null ? IrInstructions.toDynSized(builder, value,
-			type) : builder.intrinsic(InlineEnumBox(Enum(enumName)),
-			[value],
-			Dyn);
+			type) : builder.call(IrInlineEnumEscapes.boxName(enumName), [value], Dyn);
 	}
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
 		switch type {
 			case EnumTag(name):
-				return builder.intrinsic(EnumTagUnbox(EnumTag(name)), [value], type);
+				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);
 			default:
 		}
 		var enumName = switch type {
@@ -197,8 +197,7 @@ class WasmScalarClosureEscapes {
 			default: null;
 		};
 		return enumName == null ? builder.safeCast(value,
-			IrTypeTools.valueType(type)) : builder.intrinsic(InlineEnumUnbox(Enum(enumName)),
-			[value], type);
+			IrTypeTools.valueType(type)) : builder.call(IrInlineEnumEscapes.unboxName(enumName), [value], type);
 	}
 
 	/**

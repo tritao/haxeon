@@ -752,13 +752,8 @@ class IrBodyBuilder {
 		var opcode = switch operation {
 			case EnumDynamicBox(_): IrOpcode.EnumDynamicBox;
 			case EnumDynamicView(_): IrOpcode.EnumDynamicView;
-			case EnumTagBox(_): IrOpcode.EnumTagBox;
-			case EnumTagUnbox(_): IrOpcode.EnumTagUnbox;
-			case InlineEnumBox(_): IrOpcode.InlineEnumBox;
-			case InlineEnumUnbox(_): IrOpcode.InlineEnumUnbox;
 		}, type = switch operation {
-			case EnumDynamicBox(type), EnumDynamicView(type), EnumTagBox(type), EnumTagUnbox(type), InlineEnumBox(type),
-				InlineEnumUnbox(type): type;
+			case EnumDynamicBox(type), EnumDynamicView(type): type;
 		};
 		row(opcode, value(output), typeId(type), where);
 	}

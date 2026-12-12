@@ -193,9 +193,7 @@ class IrReachability {
 				if (output.exists())
 					visit(fn.name, body.valueType(output));
 				switch body.opcode(row) {
-					case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView,
-						IrOpcode.EnumTagBox,
-						IrOpcode.EnumTagUnbox, IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
+					case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView:
 						visit(fn.name, body.typeOperand(row));
 					// A structure access tests its object against the shape's record, which a `Dynamic` alone may have reached.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:

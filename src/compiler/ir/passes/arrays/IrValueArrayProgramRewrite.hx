@@ -935,7 +935,6 @@ class IrValueArrayProgramRewrite {
 						recordDerived(program.functions[i]);
 						shared.noteFunction(program.functions[i]);
 					}
-					IrVerifier.verifyResolvedEnumOperations([made]);
 					made;
 				}, part);
 			recordDerived(fn);

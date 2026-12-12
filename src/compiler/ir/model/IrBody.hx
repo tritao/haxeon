@@ -1047,10 +1047,6 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return switch opcode(row) {
 			case IrOpcode.EnumDynamicBox: EnumDynamicBox(typeOperand(row));
 			case IrOpcode.EnumDynamicView: EnumDynamicView(typeOperand(row));
-			case IrOpcode.EnumTagBox: EnumTagBox(typeOperand(row));
-			case IrOpcode.EnumTagUnbox: EnumTagUnbox(typeOperand(row));
-			case IrOpcode.InlineEnumBox: InlineEnumBox(typeOperand(row));
-			case IrOpcode.InlineEnumUnbox: InlineEnumUnbox(typeOperand(row));
 			default: null;
 		};
 

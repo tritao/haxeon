@@ -1782,8 +1782,7 @@ class WasmFunctionLower {
 					right,
 					requiredLocal(values, left.id),
 					requiredLocal(values, right.id)));
-			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
-				IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
+			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView:
 				throw new InternalError("Unlowered IR intrinsic reached Wasm");
 			case IrOpcode.Call:
 				var output = ir.value(ir.output(row)), name = ir.symbol(row), arguments = ir.operandValues(row, 0);

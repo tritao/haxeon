@@ -110,6 +110,8 @@ class IrBodyMain {
 			(rows, at) -> rows.unary(IrOpcode.ToVirtual, value("virtual", Virtual("V")), o, at),
 			(rows, at) -> rows.unary(IrOpcode.Upcast, value("upcast", Obj("Base")), o, at),
 			(rows, at) -> rows.unary(IrOpcode.ClassId, value("classId", I32), o, at),
+			(rows, at) -> rows.binary(IrOpcode.ExactTypeTest, value("exactType", Bool), o, value("pointType", TypeRef),
+				at),
 			(rows, at) -> rows.unary(IrOpcode.ExactCast, value("exactCast", Obj("Base")), o, at),
 			(rows, at) -> rows.methodCall(value("method", I32), o, "get", [a], false, at),
 			(rows, at) -> rows.methodCall(value("terminal", I32), o, "take", [], true, at),
@@ -132,12 +134,7 @@ class IrBodyMain {
 			(rows, at) -> rows.unary(IrOpcode.EnumIndex, value("index", I32), e, at),
 			(rows, at) -> rows.enumField(value("radius", F64), e, 1, 0, at),
 			(rows, at) -> rows.intrinsic(value("box", Dyn), EnumDynamicBox(Enum("Shape")), [e], at),
-			(rows, at) -> rows.intrinsic(value("view", Enum("Shape")), EnumDynamicView(Enum("Shape")), [d], at),
-			(rows, at) -> rows.intrinsic(value("tagBox", Dyn), EnumTagBox(EnumTag("Color")), [a], at),
-			(rows, at) -> rows.intrinsic(value("tagUnbox", EnumTag("Color")), EnumTagUnbox(EnumTag("Color")), [d], at),
-			(rows, at) -> rows.intrinsic(value("inlineBox", Enum("Shape")), InlineEnumBox(Enum("Shape")), [o], at),
-			(rows, at) -> rows.intrinsic(value("inlineUnbox", Obj("ShapeValue")), InlineEnumUnbox(Enum("Shape")), [e],
-				at)
+			(rows, at) -> rows.intrinsic(value("view", Enum("Shape")), EnumDynamicView(Enum("Shape")), [d], at)
 		];
 		var terminators:Array<RowWriter> = [
 			(rows, at) -> rows.row(IrOpcode.Unreachable, -1, 0, at),

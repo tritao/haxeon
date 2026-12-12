@@ -92,18 +92,6 @@ enum IrIntrinsic {
 
 	/** Answered by ProviderOperation.ViewDynamic. */
 	EnumDynamicView(type:IrType);
-
-	/** Answered by ProviderOperation.EnumTagBox. */
-	EnumTagBox(type:IrType);
-
-	/** Answered by ProviderOperation.EnumTagUnbox. */
-	EnumTagUnbox(type:IrType);
-
-	/** Answered by ProviderOperation.InlineEnumHelper(box); type is the logical enum and the operand uses its inline storage. */
-	InlineEnumBox(type:IrType);
-
-	/** Answered by ProviderOperation.InlineEnumHelper(unbox); type is the logical enum and the result uses its inline storage. */
-	InlineEnumUnbox(type:IrType);
 }
 
 /** Runtime-native function required by an IR program. */

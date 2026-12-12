@@ -2,6 +2,8 @@ package compiler.backend.wasm.linear;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
+import compiler.ir.passes.enums.IrEnumTagStorage;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
 
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
@@ -512,27 +514,28 @@ class WasmLinearClosureAdapters {
 	function toDynamic(builder:IrBuilder, value:IrValue):IrValue {
 		switch value.type {
 			case EnumTag(name):
-				return builder.intrinsic(EnumTagBox(EnumTag(name)), [value], Dyn);
+				return builder.call(IrEnumTagStorage.boxName(name), [value], Dyn);
 			default:
 		}
 		var enumName = switch value.type {
 			case Obj(name): inlineEnums.get(name);
 			default: null;
 		};
-		return enumName == null ? builder.toDyn(value) : builder.intrinsic(InlineEnumBox(Enum(enumName)), [value], Dyn);
+		return enumName == null ? builder.toDyn(value) : builder.call(IrInlineEnumEscapes.boxName(enumName), [value],
+			Dyn);
 	}
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
 		switch type {
 			case EnumTag(name):
-				return builder.intrinsic(EnumTagUnbox(EnumTag(name)), [value], type);
+				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);
 			default:
 		}
 		var enumName = switch type {
 			case Obj(name): inlineEnums.get(name);
 			default: null;
 		};
-		return enumName == null ? builder.safeCast(value, type) : builder.intrinsic(InlineEnumUnbox(Enum(enumName)),
+		return enumName == null ? builder.safeCast(value, type) : builder.call(IrInlineEnumEscapes.unboxName(enumName),
 			[value], type);
 	}
 

@@ -1238,7 +1238,6 @@ class IrBodyBoundsCheckElimination {
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize, IrOpcode.MakeEnum,
 				IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView,
-				IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox, IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox,
 				IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return,
 				IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				true;

@@ -909,8 +909,7 @@ class IrWalkSummary {
 								site(name, body.symbol(row).name, true);
 							default:
 						}
-					case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
-						IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
+					case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView:
 						var operation = IrProviders.typedOpcodeOperation(op);
 						if (operation != null) {
 							intrinsicOperations.push(operation);

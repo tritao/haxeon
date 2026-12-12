@@ -48,19 +48,6 @@ class IrVerifier {
 			lanes.check(fn);
 	}
 
-	/** A producer boundary must not pass typed enum conversions to a backend without resolution. */
-	public static function verifyResolvedEnumOperations(functions:Array<IrFunction>):Void {
-		for (fn in functions) {
-			var body = fn.encodedBody();
-			for (row in body.rows())
-				switch body.opcode(row) {
-					case IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox:
-						throw new InternalError('IR verification failed for ${fn.name}: unresolved typed enum conversion');
-					default:
-				}
-		}
-	}
-
 	/**
 	 * Generated IR is the same for every target (ADR 0003 layer 4): it calls nothing the target lowering makes in a target's
 	 * place (`IrTargetLowering.isTargetName`: typed array allocation, the runtime's concatenations of several strings and
@@ -1265,11 +1252,10 @@ class IrVerifier {
 						default: false;
 					})))
 						throw new InternalError('IR equality requires matching primitive or reference values');
-			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
-				IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
+			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView:
 				if (body.operandCount(row) != 1)
 					throw new InternalError("IR enum Dynamic intrinsic requires one argument");
-				verifyIntrinsic(opcode, body.typeOperand(row), body.valueType(body.operand(row, 0)), outType, enums);
+				verifyIntrinsic(opcode, body.typeOperand(row), body.valueType(body.operand(row, 0)), outType);
 			case IrOpcode.Call, IrOpcode.CNativeCall:
 				verifyCall(body, row, opcode == IrOpcode.CNativeCall, outType, signatures, objects, interfaces);
 			case IrOpcode.StaticClosure:
@@ -1518,8 +1504,7 @@ class IrVerifier {
 	static inline function isInteger(type:IrType):Bool
 		return sameType(type, I32) || sameType(type, I64);
 
-	static function verifyIntrinsic(opcode:IrOpcode, type:IrType, argument:IrType, out:IrType,
-			enums:IrVerifyTable<IrEnum>):Void
+	static function verifyIntrinsic(opcode:IrOpcode, type:IrType, argument:IrType, out:IrType):Void
 		switch opcode {
 			case IrOpcode.EnumDynamicBox:
 				switch type {
@@ -1528,33 +1513,13 @@ class IrVerifier {
 				}
 				if (!sameType(argument, type) || !sameType(out, Dyn))
 					throw new InternalError("Invalid IR enum Dynamic box signature");
-			case IrOpcode.EnumDynamicView:
+			default:
 				switch type {
 					case Enum(_):
 					default: throw new InternalError("IR enum Dynamic view requires an enum type");
 				}
 				if (!sameType(argument, Array(Dyn)) || !sameType(out, Array(Dyn)))
 					throw new InternalError("Invalid IR enum Dynamic view signature");
-			case IrOpcode.EnumTagBox:
-				switch type {
-					case EnumTag(_):
-					default: throw new InternalError("IR enum tag box requires a tag type");
-				}
-				if (!sameType(argument, type) || !sameType(out, Dyn))
-					throw new InternalError("Invalid IR enum tag box signature");
-			case IrOpcode.EnumTagUnbox:
-				switch type {
-					case EnumTag(_):
-					default: throw new InternalError("IR enum tag unbox requires a tag type");
-				}
-				if (!sameType(argument, Dyn) || !sameType(out, type))
-					throw new InternalError("Invalid IR enum tag unbox signature");
-			case IrOpcode.InlineEnumBox:
-				if (!sameType(argument, inlineEnumStorage(type, enums)) || !sameType(out, Dyn))
-					throw new InternalError("Invalid IR inline enum box signature");
-			default:
-				if (!sameType(argument, Dyn) || !sameType(out, inlineEnumStorage(type, enums)))
-					throw new InternalError("Invalid IR inline enum unbox signature");
 		}
 
 	/** A call names its target with a symbol and a C native with its name; both are verified by name. */
@@ -1671,17 +1636,6 @@ class IrVerifier {
 			case Obj(value): value == name;
 			default: false;
 		};
-
-	static function inlineEnumStorage(type:IrType, enums:IrVerifyTable<IrEnum>):IrType {
-		var name = switch type {
-			case Enum(name): name;
-			default: throw new InternalError("IR inline enum intrinsic requires a nominal enum type");
-		};
-		var declaration = enums.get(name);
-		if (declaration == null || declaration.inlineStorage == null)
-			throw new InternalError("IR inline enum intrinsic requires declared inline storage");
-		return Obj(declaration.inlineStorage);
-	}
 
 	static function isEnumType(type:IrType, name:String, enums:IrVerifyTable<IrEnum>):Bool
 		return switch type {
