@@ -24,6 +24,18 @@ class LifetimeTest(unittest.TestCase):
         self.assertEqual((site["slack_bytes_mean"], site["mixed_old"]), (80, 2))
         self.assertEqual(report["summarize"](io.StringIO(data))["sites"][0]["eligible"], 4)
 
+    def test_frame_totals_weight_each_size_and_keep_final_cohort_separate(self):
+        data = (HEADER + 'S\t2\t1\t64\t"make"\t"other"\n'
+                'D\t1\t5\t2\t0\t2\t0\t0\t0\t100\n'
+                'D\t2\t3\t1\t0\t1\t0\t0\t0\t50\nC\t1\n'
+                'D\t2\t1\t1\t1\t2\t0\t0\t0\t10\nC\t2\n')
+        sites = report["summarize"](io.StringIO(data))["sites"]
+        self.assertEqual(sorted(s["unmarked_bytes"] for s in sites), [72, 128])
+        frame, = report["summarize"](io.StringIO(data), by_frame=True)["sites"]
+        self.assertEqual((frame["frame"], frame["size"], frame["caller"]), ("make", None, None))
+        self.assertEqual((frame["allocated_bytes"], frame["unmarked_bytes"]), (376, 200))
+        self.assertEqual((frame["first"], frame["eligible"], frame["slack_bytes_mean"]), (4, 3, 80))
+
     def test_reject_incomplete_or_out_of_order(self):
         for data in ("", HEADER + "C\t2\n", HEADER + "D\t1\t1\t0\t0\t0\t0\t0\t0\t0\n"):
             with self.assertRaises(ValueError):

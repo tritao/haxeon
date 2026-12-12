@@ -179,6 +179,12 @@ formatter, which can truncate names and replace non-ASCII characters.
   charge describes where survivors sit. It cannot establish how much memory
   relocating an object would save.
 
+Use `--sort unmarked_bytes --by-frame` to find allocation frames producing
+the most short-lived data. This sums `(allocated - first) * size` across
+callers, page kinds and size classes, including explicit frees before the
+first mark. Grouped JSON rows have null kind, size and caller. Omit
+`--by-frame` to inspect individual callers within each size class.
+
 Sort by `--sort allocated_bytes`, `mixed_dead` or `mixed_old` to investigate
 other costs. The default ranks by mean slack. The raw TSV contains site
 definitions (S), per-site deltas (D) and numbered end-of-collection records
