@@ -27,3 +27,34 @@ are uncertain, and these comparisons include intervening standard library change
 FASTA's difference did not repeat in 11 alternating runs of the two AOT binaries.
 Their medians were 585.1 and 585.5 ms. Peak RSS for the new AOT binaries stayed within 1 MiB of
 the previous AOT results on all six problems.
+
+## Follow-up on tree allocation and marking
+
+HashLink 3b442992 checks the calling thread's affinity at collector startup on Linux x86-64.
+With just one available CPU, the collector marks on the collecting thread and can claim bits without
+atomic operations. Workers would inherit the same affinity. Explicit `HL_GC_THREADS` settings take
+precedence, and `HL_GC_MARK_SERIAL=0` keeps atomic claims. Multiple available CPUs and failed affinity
+queries retain the previous defaults. The AOT backend also supplies the object size to the allocator.
+GCC 13 clears the two pointer fields of the binary tree node with one 16-byte store.
+
+Nine rotating runs on CPU 0 after warmup, first input, elapsed time in milliseconds, load around 13 on
+16 CPUs. Both configurations used the same bytecode for JIT. AOT used 07dd2ebc4 before and that revision
+with the sized allocation change after. The VM changed from acb9cac4 to 3b442992 in both comparisons.
+
+| Problem | Previous AOT | New AOT | Previous JIT | New JIT |
+|---|---:|---:|---:|---:|
+| binarytrees | 1181.0 | 1104.1 | 1168.5 | 1122.8 |
+| merkletrees | 391.0 | 371.5 | 385.4 | 390.2 |
+
+Peak RSS changed by less than 0.3 MiB in every comparison. All output hashes matched.
+
+Five alternating diagnostic pairs with `HL_GC_MEASURE=1` isolated the worker change with identical
+generated C. On CPU 0, median total marking time per invocation fell from 318.7 to 261.9 ms on
+binarytrees and from 35.3 to 30.4 ms on merkletrees. With CPUs 0–3 available, both versions used
+four workers. These diagnostics are separate from the elapsed times above.
+
+JIT merkletrees showed a small whole-process regression despite shorter marking. In 15 additional alternating
+pairs, the median rose from 383.0 to 388.5 ms. A separate 13-pair control using the new VM for both
+configurations measured 398.7 ms with `HL_GC_THREADS=4` and 422.6 ms with automatic selection under
+higher load (18 on 16 CPUs). The size of this cost remains uncertain. The single-CPU policy favors the
+larger measured savings on binarytrees.

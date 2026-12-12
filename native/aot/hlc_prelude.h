@@ -74,9 +74,9 @@ static inline unsigned char *hlc_thread_pointer( void ) {
 	return p;
 }
 #endif
-static inline void *hlc_new( hl_jit_alloc_data *d, hl_type *t ) {
+static inline void *hlc_new_sized( hl_jit_alloc_data *d, hl_type *t, size_t block ) {
 #ifdef HLC_INLINE_ALLOC
-	if( !d->type ) return hl_alloc_obj(t);
+	if( !d->type || block != (size_t)d->block || block < HL_WSIZE ) return hl_alloc_obj(t);
 	const hl_jit_alloc_guard *g = d->guards;
 #define HLC_GUARD(i, T) (*(volatile T*)g[i].address & g[i].mask)
 	if( HLC_GUARD(0,unsigned int) || HLC_GUARD(1,unsigned char) || HLC_GUARD(2,uint64)
@@ -89,14 +89,19 @@ static inline void *hlc_new( hl_jit_alloc_data *d, hl_type *t ) {
 	if( !tlab ) return hl_jit_alloc_slow(t);
 	unsigned char **slot = (unsigned char**)(tlab + d->slot_offset);
 	unsigned char *p = slot[0];
-	if( !p || (uintptr_t)p + d->block > (uintptr_t)slot[1] ) return hl_jit_alloc_slow(t);
-	slot[0] = p + d->block;
-	for(int o=HL_WSIZE;o<d->block;o+=HL_WSIZE) *(void**)(p + o) = NULL;
+	if( !p || (uintptr_t)p + block > (uintptr_t)slot[1] ) return hl_jit_alloc_slow(t);
+	slot[0] = p + block;
+	// Only clear a compile-time size when it matches the collector's actual size class.
+	memset(p + HL_WSIZE,0,block - HL_WSIZE);
 	*(hl_type**)p = d->type;
 	return p;
 #else
 	return hl_alloc_obj(t);
 #endif
+}
+// Older generated units do not supply a static size.
+static inline void *hlc_new( hl_jit_alloc_data *d, hl_type *t ) {
+	return hlc_new_sized(d,t,d->block);
 }
 #endif
 

@@ -95,7 +95,7 @@ The sources go to `OUTPUT.c/`:
 - `hlc.h`: what every file shares, and only that. What is the same for every program is a real header of the SDK,
   `hlc_prelude.h` (`native/aot/hlc_prelude.h`, copied into the SDK's `include/` by the `haxeon-sdk` target): `#include <hl.h>`,
   the warning pragmas, the section and inlining macros (`HLC_FUNCTION`), `hlc_signature`, `hlc_f64`, the native symbol
-  macros (`HLC_SYMBOL`) and the inline allocation helper `hlc_new`. The generated `hlc.h` defines the program's options
+  macros (`HLC_SYMBOL`) and the inline allocation helper `hlc_new_sized`. The generated `hlc.h` defines the program's options
   before it includes the prelude (`HLC_INLINE_ALLOCATION` with `CompileOptions.inlineAllocation`) and adds only what
   depends on the program after it: the value array view, which calls the program's own functions. The entry point
   (`hlc_main.c`) includes the prelude for `hlc_signature`. The C build recompiles every file when the prelude is newer
@@ -217,7 +217,7 @@ from. Whether it inlines generated functions into each other follows the build m
 - **release** lets the C compiler inline. A return address can then lie in code inlined from other generated functions,
   and naming a stack restores their frames from the DWARF inline records (`.debug_info`: each
   `DW_TAG_inlined_subroutine` with its address ranges, abstract origin and call file and line): a physical frame becomes the chain of generated functions inlined at its call, innermost first, each named at the line
-  where its caller calls it. Inlined runtime helpers (`hl.h`, `hlc_new`) are not frames: the generated function around
+  where its caller calls it. Inlined runtime helpers (`hl.h`, `hlc_new_sized`) are not frames: the generated function around
   them is named at the line of the helper's call. Clones the C compiler makes (`.part`, `.constprop`) are named by their
   abstract origin.
 
@@ -467,10 +467,13 @@ table prologue of dispatch functions; ordinary C function calls (`CNativeCall`) 
 checks are inline compares, dropped where an earlier check in the block still holds (`IrLoopBounds.keepsArrays`) or the loop
 proves the index in range (`IrLoopBounds`).
 Linux release builds of native programs enable `CompileOptions.inlineAllocation` (`--inline-allocation`). At startup
-`hl_jit_alloc_prepare` describes each eligible type. The SDK checks the guard widths once, then `hlc_new` reads the live
+`hl_jit_alloc_prepare` describes each eligible type. The SDK checks the guard widths once, then `hlc_new_sized` reads the live
 guards at every allocation before using the thread's allocation buffer. A pending collection, instrumentation or an
 exhausted buffer takes the slow path. Line pages require bitmap updates, so they use `hl_alloc_obj`, as do unknown
-descriptor layouts and unsupported targets. The standalone compiler still requires the flag.
+descriptor layouts and unsupported targets. The generated call supplies the C struct size. When it matches the
+collector's block size, the C compiler can clear the payload with constant-size stores. A mismatch falls back to
+`hl_alloc_obj` so padding and allocation classes stay under the collector's control. The standalone compiler
+still requires the flag.
 
 For a cast from `Dynamic` to an object, the generated C checks for an exact type match before calling `hl_dyn_castp`.
 The runtime handles nulls, subclasses and failed casts. A cast from `Null<T>` to `T` reads the box inline, as the JIT's

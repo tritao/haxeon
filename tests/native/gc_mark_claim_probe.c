@@ -2,6 +2,8 @@
 /* Tests the actual private bitmap helper exported only by the scratch test library. */
 #include <hl.h>
 #include <pthread.h>
+#include <stdlib.h>
+HL_API bool hl_gc_mark_serial_test(void);
 HL_API bool hl_gc_mark_claim_test(unsigned char *,unsigned char);
 HL_API int hl_gc_get_mark_threads(hl_thread **);
 static pthread_barrier_t start,done;
@@ -18,6 +20,8 @@ static void *worker(void *arg) {
  return NULL;
 }
 HL_PRIM int HL_NAME(run)(void) {
+ const char *expected=getenv("HL_TEST_SERIAL");
+ if(expected && hl_gc_mark_serial_test() != (atoi(expected)!=0)) return 3;
  if(hl_gc_get_mark_threads(NULL)==0) {
   for(int round=0;round<10000;round++) {
    unsigned char bitmap=0;
