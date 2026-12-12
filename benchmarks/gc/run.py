@@ -90,6 +90,10 @@ def measure(vm, compiler, case, settings, tmp, cpu, env, units):
     lines = log.read_text().splitlines() if log.exists() else []
     young = sum(line.startswith("GC-YOUNG,") and ",full=0," in line for line in lines)
     limits = [int(line.split("limit=")[1]) for line in lines if line.startswith("GC-YOUNG-PACING,")]
+    age = [dict(pair.split("=") for pair in line.split(",")[1:])
+           for line in lines if line.startswith("GC-YOUNG-AGE,")]
+    if "HL_GC_YOUNG_AGE" in settings and len(age) != young:
+        raise ValueError("VM did not report delayed promotion")
     if "HL_GC_YOUNG" in settings and not any(line.startswith("GC-YOUNG,") for line in lines):
         raise ValueError("no young collector log")
     if case != "compiler" and "HL_GC_YOUNG" in settings and not young:
@@ -98,7 +102,8 @@ def measure(vm, compiler, case, settings, tmp, cpu, env, units):
         raise ValueError("VM did not report adaptive pacing")
     return dict(wall_s=wall, cpu_s=user + system, rss_mib=rss / 1024, minor_faults=int(faults),
                 young=young, stops=len(stops), total_pause_ms=sum(stops), worst_pause_ms=max(stops, default=0),
-                pauses_ms=stops, limits=limits, checksum=want)
+                pauses_ms=stops, limits=limits, checksum=want,
+                age=[{k: int(v) for k, v in entry.items()} for entry in age])
 
 
 def main():
@@ -120,6 +125,7 @@ def main():
     vm = args.vm.resolve()
     young = {"HL_GC_YOUNG": "1"}
     modes = {"default": (vm, {}), "young": (vm, young),
+             "age-two": (vm, dict(young, HL_GC_YOUNG_AGE="2")),
              "adaptive": (vm, dict(young, HL_GC_YOUNG_TARGET_PCT="10"))}
     if args.baseline_vm:
         modes["previous-young"] = (args.baseline_vm.resolve(), young)

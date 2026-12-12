@@ -52,3 +52,31 @@ also ran with `HAXEON_GC_MIN_TRIGGER_MB=32`, `HL_GC_YOUNG=1`, `HL_GC_YOUNG_TARGE
 and `HL_GC_YOUNG_VERIFY=2`. It completed five young collections without a missed block
 and the generated program returned the expected checksum of 595104. The lower trigger
 was used only for that check.
+
+## Delayed promotion
+
+Keep delayed promotion opt-in. It brings mixed-lifetime memory use close to the
+default collector's, at a cost in tracing and pause time. It does less for frame
+updates whose objects often survive twice.
+
+The [runner](../../benchmarks/gc/README.md) compared all four modes in rotating
+order on CPU 0 with four measured runs per mode after warmup. The one-minute load
+average fell from 47.9 to 37.1 on 16 CPUs. Treat timing differences as provisional.
+The measured build of the change in HashLink eb09577b preceded a flag reset on VM
+reinitialization. Each sample ran in a fresh process. Values below give maximum
+RSS, median process CPU seconds and median total milliseconds paused. Young promotes
+after one survival and age two after two. Neither mode used feedback here.
+
+| Workload | Default MiB | Young MiB | Age two MiB | Young CPU s | Age two CPU s | Young ms | Age two ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Short-lived | 72.2 | 72.8 | 72.9 | 0.26 | 0.27 | 20.4 | 31.0 |
+| Persistent graph | 84.4 | 85.6 | 85.1 | 0.26 | 0.29 | 30.1 | 47.8 |
+| Mixed lifetimes | 96.5 | 145.1 | 97.4 | 0.40 | 0.42 | 125.6 | 176.3 |
+| Request simulation | 73.8 | 81.2 | 74.3 | 0.26 | 0.29 | 36.1 | 45.6 |
+| Frame simulation | 15.5 | 43.8 | 38.2 | 0.33 | 0.39 | 130.6 | 188.3 |
+| Compiler | 330.2 | 330.6 | 330.5 | 3.82 | 3.92 | 109.5 | 92.0 |
+
+Each mixed run promoted only 9,112 bytes across six young collections with delayed
+promotion. Frame updates promoted 23.6 MiB over 64 collections. The timed 300-unit
+compiler runs had zero young collections. A separate correctness run with a 32 MiB
+compiler minimum exercised six young collections with full-mark verification.

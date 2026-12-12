@@ -4,13 +4,13 @@ Run from the checkout after building the release SDK. The runner needs Linux, GN
 taskset and Python 3.10 or later. It writes raw samples to `out/gc.json`.
 
 ```sh
-python3 -B benchmarks/gc/run.py --runs 6 --verify
-python3 -B benchmarks/gc/run.py --runs 8 --baseline-vm /path/to/previous/hl
+python3 -B benchmarks/gc/run.py --runs 4 --verify
+python3 -B benchmarks/gc/run.py --runs 10 --baseline-vm /path/to/previous/hl
 python3 -B -m unittest discover -s benchmarks/gc
 ```
 
-The runner compares the default collector, young collection (`HL_GC_YOUNG=1`) and young
-collection with experimental feedback (`HL_GC_YOUNG_TARGET_PCT=10`). The optional baseline
+The runner compares the default collector, young collection (`HL_GC_YOUNG=1`), delayed
+promotion (`HL_GC_YOUNG_AGE=2`) and young collection with experimental feedback (`HL_GC_YOUNG_TARGET_PCT=10`). The optional baseline
 runs the same bytecode in young mode on another VM. Use a matching bytecode ABI. Set
 `--vm` and `--compiler` to select the current VM and compiler bytecode. The runner clears
 inherited HL_GC_ and HAXEON_GC_ settings. The default CPU is the first allowed by the
@@ -44,6 +44,19 @@ maximum RSS in MiB, median minor faults, median total paused milliseconds and th
 of each process's longest pause. The VM timeline measures stop-the-world intervals,
 including shutdown. Logging adds overhead, particularly to modes that collect often.
 The JSON includes all samples, VM and compiler hashes, checksums and controller limits.
+
+## Experimental delayed promotion
+
+The `age-two` mode sets both `HL_GC_YOUNG=1` and `HL_GC_YOUNG_AGE=2`. Each young
+collection traces first survivors again, so objects that die before the next collection
+can be reclaimed then. Only promotions count toward the next full collection. Finalizer
+blocks promote on first survival. A full collection promotes all live blocks.
+
+This option adds a bit per block and a byte per 512-byte card on pointer pages,
+excluding finalizer pages. The collector rescans the previous dirty cards to follow
+unchanged references into the surviving generation. Each sample's `age` list records
+collection number `n`, first-survivor bytes `survivors` and promoted bytes `promoted`.
+See [measurements and costs](../../docs/reports/2026-12-gc-workloads.md#delayed-promotion).
 
 ## Experimental feedback
 
