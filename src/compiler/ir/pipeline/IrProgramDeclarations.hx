@@ -169,7 +169,7 @@ class IrProgramDeclarations {
 	public static function classObject(generator:IrGenerator, classDecl:compiler.types.TypedAst.TypedClass,
 			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
 		var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
-			planner = new IrObjectLayout(!classDecl.isValue && nativeLayout == null);
+			planner = new IrObjectLayout(!classDecl.isValue && nativeLayout == null, classDecl.base != null);
 		for (field in classDecl.fields)
 			if (!field.isStatic && hasPhysicalStorage(field)) {
 				var layout = nativeFieldLayout(nativeLayout, field.name),
@@ -183,7 +183,7 @@ class IrProgramDeclarations {
 				var type = declaredType(generator, field.type, abiTarget);
 				planner.add(field.name, type, fieldLayout);
 			}
-		var fields = planner.fields;
+		var fields = planner.finish();
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
 			fields.push({
 				name: "$haxeonObservableState",

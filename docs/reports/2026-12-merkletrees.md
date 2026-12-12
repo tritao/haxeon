@@ -69,3 +69,35 @@ The machine was shared, with a load around 11 on 16 CPUs. Times are local median
 Merkletrees still needs 40 bytes per node. The two flags and two integers take 12 bytes together, and
 the first child pointer requires four bytes of alignment padding. The unchanged benchmark therefore
 shows no measurable gain. The 32-byte prototype above remains a separate experiment.
+
+## Mixed nullable scalar fields
+
+The compiler can also share the space before the first payload across different widths.
+At a known four-byte boundary, one presence byte before an Int or Float leaves room
+for at least three more flags. The planner moves only complete adjacent groups into
+that space and retains payload order for reflection. It starts conservatively after
+an inherited layout because a derived field can reuse its base class's trailing padding.
+Native layouts and value classes keep their ABI.
+
+[NullableRecords.hx](../../benchmarks/gc/NullableRecords.hx) retains a million linked
+records, then checks each temperature, count and nullable boolean. On Linux x86-64
+the record previously occupied 48 bytes. With the three flags together it occupies
+40 bytes. This also brings it within the VM's five-word inline allocation limit.
+The timing includes both effects.
+
+| Backend | Previous ms | Revised ms | Previous peak MiB | Revised peak MiB |
+|---|---:|---:|---:|---:|
+| JIT | 60.39 | 52.91 | 53.11 | 45.48 |
+| AOT | 57.61 | 48.07 | 52.79 | 45.18 |
+
+The comparison used ac1fa0337 with and without the planner change, HashLink 79629642,
+release builds, and inline allocation enabled for C. After one warmup, eleven rounds
+rotated all four configurations on CPU 3 of an Intel Core Ultra 9 285H. Times are median
+process wall times and memory is the maximum reported by GNU time. The machine was
+busy (load 17–20 on 16 logical CPUs), so treat the timings as local estimates.
+
+C size assertions confirmed both record sizes. The generated C for binarytrees and
+merkletrees was identical across the two builds. Binarytrees needs all 24 bytes for
+the type and two links. Merkletrees needs at least 34 bytes for those three pointers,
+two full integers and two flags, rounded to 40. Reordering alone cannot remove another
+word from either node.

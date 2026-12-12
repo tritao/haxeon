@@ -68,6 +68,8 @@ function main():Int {
 		return 15;
 
 	var reading = new Reading();
+	if (Reflect.fields(reading).join(",") != "time,count,ready,token,label")
+		return 16;
 	if (reading.time != null || reading.count != 3 || reading.ready != null || reading.token != null)
 		return 1;
 	reading.time = 1.5;

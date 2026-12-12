@@ -2,6 +2,7 @@ import compiler.Frontend;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
+import compiler.ir.pipeline.IrObjectLayout;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
@@ -29,8 +30,33 @@ class NullableScalarFlowMain {
 		throw "Missing nullable field layout";
 	}
 
+	static function checkMixedLayout():Void {
+		// In a derived class the parent's last byte may leave no spare alignment padding.
+		for (hasBase in [false, true]) {
+			var layout = new IrObjectLayout(true, hasBase);
+			layout.add("time", Nullable(F64), null);
+			layout.add("count", Nullable(I32), null);
+			layout.add("ready", Nullable(Bool), null);
+			layout.add("stamp", Nullable(I64), null);
+			layout.add("end", Nullable(I64), null);
+			var groups = hasBase ? [["time"], ["count", "ready", "stamp", "end"]] : [
+				["time", "count", "ready"],
+				["stamp", "end"]
+			];
+			var expected = [];
+			for (group in groups)
+				for (presence in [true, false])
+					for (name in group)
+						expected.push(IrInlineValueLayout.fieldSlot(name, presence));
+			var actual = [for (field in layout.finish()) field.name];
+			if (actual.join(",") != expected.join(","))
+				throw 'Unexpected mixed nullable field layout $actual';
+		}
+	}
+
 	static function main():Void {
 		checkLayout();
+		checkMixedLayout();
 		var program = Frontend.compile('function identity(value:Null<Int>):Int return value == null ? 7 : value; '
 			+ 'function sum(a:Null<Int>, b:Null<Int>):Int return a != null && b != null ? a + b : -1; '
 			+ 'function other(a:Null<Int>, b:Null<Int>):Int return a == null ? 7 : b; '

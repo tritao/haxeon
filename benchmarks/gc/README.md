@@ -86,3 +86,20 @@ young collection and feedback opt-in.
 AOT builds with inline allocation. It prints 68702699520. The [initialization
 measurements](../../docs/reports/2026-12-gc-workloads.md#redundant-initialization-stores)
 compare both backends.
+
+## Mixed nullable records
+
+`NullableRecords.hx` is a standalone compiler layout probe. Build it with each compiler
+revision under comparison, using the same VM and CPU. It prints `1000000` after checking
+the retained list. The collector comparison runner reuses one bytecode file across VMs,
+so it does not run this probe.
+
+```sh
+compiler=$(scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler)
+hl=$(scripts/hashlink-path.sh)/hl
+"$hl" "$compiler" --target=hl --build-mode=release --entry=NullableRecords \
+  --root=benchmarks/gc --root=stdlib --output=out/nullable-records.hl benchmarks/gc/NullableRecords.hx
+/usr/bin/time -f '%e seconds, %M KiB peak RSS' taskset -c 0 "$hl" out/nullable-records.hl
+```
+
+See the [layout measurements](../../docs/reports/2026-12-merkletrees.md#mixed-nullable-scalar-fields).
