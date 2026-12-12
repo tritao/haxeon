@@ -1,11 +1,11 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.Maps;
-import compiler.core.Symbol.SymbolId;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
+import compiler.ir.passes.scalars.IrStoreNormalization;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
@@ -33,11 +33,12 @@ class IrLoadStoreForwarding {
 		return IrBodyLoadStoreForwarding.run(body, objects, scratch);
 
 	/** A native-width store may change its input before a later load observes it. */
-	public static function storeNeedsNormalization(type:IrType, field:String, objects:Null<IrObjectTable>,
-			?objectId:SymbolId):Bool {
+	public static function storeNeedsNormalization(body:IrBody, receiver:IrValueId, field:String, value:IrValueId,
+			objects:Null<IrObjectTable>):Bool {
+		var type = body.valueType(receiver), objectId = body.valueSymbolId(receiver);
 		if (objects == null)
 			return false;
-		var object:Null<IrObject> = if (objectId != null && !objectId.isNone()) {
+		var object:Null<IrObject> = if (!objectId.isNone()) {
 			switch type {
 				case Obj(_): objects.getById(objectId);
 				default: null;
@@ -58,7 +59,7 @@ class IrLoadStoreForwarding {
 					if (native == null)
 						return false;
 					return switch IrTypeTools.valueType(entry.type) {
-						case I32: native.size > 0 && native.size < 4;
+						case I32: native.size > 0 && native.size < 4 && !IrStoreNormalization.fitsInt(body, value, native);
 						case I64: native.size > 0 && native.size < 8;
 						default: false;
 					};
@@ -143,9 +144,7 @@ private class IrBodyLoadStoreForwarding {
 								forwarded = true;
 							}
 							tables.dropFields(-1, field);
-							if (!IrLoadStoreForwarding.storeNeedsNormalization(body.valueType(object),
-								IrSymbol.at(field).name,
-								objects, body.valueSymbolId(object)))
+							if (!IrLoadStoreForwarding.storeNeedsNormalization(body, object, IrSymbol.at(field).name, value, objects))
 								tables.pushField(object, field, value);
 						}
 					case IrOpcode.FieldGet:

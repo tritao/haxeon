@@ -281,6 +281,25 @@ class LoadStoreMain {
 				}
 			]
 		});
+		objects.set("ByteBox", {
+			name: "ByteBox", isValue: false, base: null, interfaces: [], methods: [],
+			fields: [{name: "small", type: U8}]
+		});
+		for (owner in ["ByteBox", "Narrow"]) {
+			var low = owner == "ByteBox" ? 0 : -32768, high = owner == "ByteBox" ? 255 : 32767;
+			for (n in [low - 1, low, high, high + 1]) {
+				var test = new IrBuilder(), box = test.argument("box", Obj(owner));
+				test.fieldSet(box, "small", test.constInt(n));
+				var result = forward(finish(test, test.fieldGet(box, "small", I32)), IrObjectTable.of(objects));
+				expect(loads(result) == (n >= low && n <= high ? 0 : 1), 'constant range $owner $n');
+			}
+			for (mask in [-1, high, high + 1]) {
+				var test = new IrBuilder(), box = test.argument("box", Obj(owner)), arg = test.argument("x", I32);
+				test.fieldSet(box, "small", test.bitAnd(arg, test.constInt(mask)));
+				var result = forward(finish(test, test.fieldGet(box, "small", I32)), IrObjectTable.of(objects));
+				expect(loads(result) == (mask == high ? 0 : 1), 'masked range $owner $mask');
+			}
+		}
 		b = new IrBuilder();
 		o = b.argument("narrow", Obj("Narrow"));
 		stored = b.constInt(65535);

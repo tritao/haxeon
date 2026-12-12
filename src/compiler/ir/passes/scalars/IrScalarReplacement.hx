@@ -5,7 +5,6 @@ import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody.IrBodyTrial;
 import compiler.ir.model.IrBody;
 import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -769,51 +768,8 @@ class IrBodyScalarReplacement {
 		};
 	}
 
-	/** `IrScalarReplacement.normalizeStore`, its rows linked before `row`. */
-	function normalizeStore(block:Int, row:Int, value:IrValueId, field:IrObjectField):IrValueId {
-		var body = requireBody();
-		var provenance = body.position(row),
-			native = IrFieldStorage.scalar(field.type, field.nativeLayout),
-			width = native == null ? 0 : native.size,
-			type = body.valueType(value),
-			bits = switch type {
-				case I32: 32;
-				case I64: 64;
-				default: 0;
-			};
-		if (native != null && bits > 0 && width > 0 && width * 8 < bits) {
-			var typeId = body.valueTypeId(value),
-				shift = body.newValue("$scalar-shift", body.typeId(I32)),
-				shifted = body.newValue("$scalar-truncate", typeId),
-				result = body.newValue("$scalar-extend", typeId);
-			body.beginRow();
-			body.linkBefore(block, row, body.endRow(IrOpcode.ConstInt, shift, bits - width * 8, provenance));
-			body.beginRow();
-			body.pushOperand(value);
-			body.pushOperand(shift);
-			body.linkBefore(block, row, body.endRow(IrOpcode.ShiftLeft, shifted, 0, provenance));
-			body.beginRow();
-			body.pushOperand(shifted);
-			body.pushOperand(shift);
-			body.linkBefore(block, row,
-				body.endRow(native.signed ? IrOpcode.ShiftRight : IrOpcode.UnsignedShiftRight, result, 0, provenance));
-			return result;
-		}
-		switch type {
-			case F32:
-				var wide = body.newValue("$scalar-f64", body.typeId(F64)),
-					result = body.newValue("$scalar-f32", body.typeId(F32));
-				body.beginRow();
-				body.pushOperand(value);
-				body.linkBefore(block, row, body.endRow(IrOpcode.FloatToFloat, wide, 0, provenance));
-				body.beginRow();
-				body.pushOperand(wide);
-				body.linkBefore(block, row, body.endRow(IrOpcode.FloatToFloat, result, 0, provenance));
-				return result;
-			default:
-				return value;
-		}
-	}
+	function normalizeStore(block:Int, row:Int, value:IrValueId, field:IrObjectField):IrValueId
+		return IrStoreNormalization.normalize(requireBody(), block, row, value, field.type, field.nativeLayout);
 
 	/** `IrScalarReplacement.constructInPlace`. */
 	function constructInPlace():Bool {

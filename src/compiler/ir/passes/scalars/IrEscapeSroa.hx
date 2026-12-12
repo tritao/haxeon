@@ -3316,48 +3316,6 @@ class IrBodyEscapeSroa {
 		return normalizeStoreType(block, row, value, field.type, field.nativeLayout);
 
 	function normalizeStoreType(block:Int, row:Int, value:IrValueId, declared:IrType,
-			nativeLayout:Null<IrObjectFieldNativeLayout>):IrValueId {
-		var body = requireBody();
-		var provenance = body.position(row),
-			native = IrFieldStorage.scalar(declared, nativeLayout),
-			width = native == null ? 0 : native.size,
-			type = body.valueType(value),
-			bits = switch type {
-				case I32: 32;
-				case I64: 64;
-				default: 0;
-			};
-		if (native != null && bits > 0 && width > 0 && width * 8 < bits) {
-			var typeId = body.valueTypeId(value),
-				shift = body.newValue("$sroa-shift", body.typeId(I32)),
-				shifted = body.newValue("$sroa-truncate", typeId),
-				result = body.newValue("$sroa-extend", typeId);
-			body.beginRow();
-			body.linkBefore(block, row, body.endRow(IrOpcode.ConstInt, shift, bits - width * 8, provenance));
-			body.beginRow();
-			body.pushOperand(value);
-			body.pushOperand(shift);
-			body.linkBefore(block, row, body.endRow(IrOpcode.ShiftLeft, shifted, 0, provenance));
-			body.beginRow();
-			body.pushOperand(shifted);
-			body.pushOperand(shift);
-			body.linkBefore(block, row,
-				body.endRow(native.signed ? IrOpcode.ShiftRight : IrOpcode.UnsignedShiftRight, result, 0, provenance));
-			return result;
-		}
-		switch type {
-			case F32:
-				var wide = body.newValue("$sroa-f64", body.typeId(F64)),
-					result = body.newValue("$sroa-f32", body.typeId(F32));
-				body.beginRow();
-				body.pushOperand(value);
-				body.linkBefore(block, row, body.endRow(IrOpcode.FloatToFloat, wide, 0, provenance));
-				body.beginRow();
-				body.pushOperand(wide);
-				body.linkBefore(block, row, body.endRow(IrOpcode.FloatToFloat, result, 0, provenance));
-				return result;
-			default:
-				return value;
-		}
-	}
+			nativeLayout:Null<IrObjectFieldNativeLayout>):IrValueId
+		return IrStoreNormalization.normalize(requireBody(), block, row, value, declared, nativeLayout);
 }
