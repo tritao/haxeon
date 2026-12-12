@@ -815,6 +815,31 @@ class TypeRepresentation {
 	public function restoreGenericOwnerAliases(previous:Map<String, String>, retained:Map<String, Bool>):Void
 		for (signature => name in previous) if (retained.exists(name)) ownerAliases.set(signature, name);
 
+	/**
+	 * The signatures `previous` (a build's `genericOwnerAliases`) names each owner by, by the owner's name: what an owner a kept
+	 * unit asked for is restored with (`restoreOwnerAliases`), found alone rather than by walking every alias for each unit.
+	 */
+	public static function aliasesByOwner(previous:Map<String, String>):Map<String, Array<String>> {
+		var byOwner:Map<String, Array<String>> = [];
+		for (signature => name in previous) {
+			var signatures = byOwner.get(name);
+			if (signatures == null) {
+				signatures = [];
+				byOwner.set(name, signatures);
+			}
+			signatures.push(signature);
+		}
+		return byOwner;
+	}
+
+	/** Restores the aliases of `owner` that `byOwner` (`aliasesByOwner`) names. */
+	public function restoreOwnerAliases(byOwner:Map<String, Array<String>>, owner:String):Void {
+		var signatures = byOwner.get(owner);
+		if (signatures != null)
+			for (signature in signatures)
+				ownerAliases.set(signature, owner);
+	}
+
 	/** Record the typer's selected map representation under the source Map type as well as its generic owner. */
 	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType):Void {
 		var owner = genericOwner(TInstance(NominalKind.Class, DeclarationId.of(className), [

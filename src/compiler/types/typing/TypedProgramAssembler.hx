@@ -137,7 +137,8 @@ class TypedProgramAssembler {
 			uses.registerStructures(session);
 	}
 
-	public function registerFunction(fn:TypedFunction):Void {
+	/** Registers the uses of `fn`'s signature; returns them, or null when it has none to keep. */
+	public function registerFunction(fn:TypedFunction):Null<ProgramTypeUses> {
 		// Only a generated class's method is registered again as the same function (a generic owner's specialization a build
 		// keeps); the uses of any other would be kept for nothing.
 		var keeps = fn.physicalOwner != null, kept = keeps ? kept(fn.name, fn) : null, uses = kept;
@@ -155,14 +156,78 @@ class TypedProgramAssembler {
 		}
 		if (uses != null)
 			uses.register(session, fn.name);
+		return uses;
 	}
 
-	public function registerClass(classDecl:TypedClass, ?fallbackOrigin:String, index:Int = -1):Void {
-		// A struct can reach Dynamic through reflection or a shape-erased generic
-		// owner, without any source-level conversion naming its concrete type.
-		// Register its declared conformance with its runtime type, independently
-		// of which escape the source happened to use. Unused helpers are pruned.
+	/**
+	 * Registers a generic owner's specialization: each of its methods, then its class. `kept` is what registering the same
+	 * specialization gave an earlier build (`OwnerSpecialization.registration`): for the same `TypedClass` its uses are kept and
+	 * registered again as they are, rather than each method's and the class's found again by name. Returns what this
+	 * registration gave, to keep with the specialization; null when some of it is not settled, which a later build makes again.
+	 */
+	public function registerSpecialization(specialized:TypedClass,
+			kept:Null<SpecializationRegistration>):Null<SpecializationRegistration> {
+		var methods = specialized.methods, origin = methods.length > 0 ? methods[0].name : null;
+		if (kept != null && kept.typed == specialized && !checkUses) {
+			for (index in 0...methods.length) {
+				var uses = kept.methodUses[index];
+				keepAgain(methods[index].name, uses);
+				uses.register(session, methods[index].name);
+			}
+			requestValueEquality(specialized, origin);
+			keepAgain(specialized.name, kept.classUses);
+			registerClassUses(specialized, kept.classUses);
+			return kept;
+		}
+		var methodUses:Array<ProgramTypeUses> = [], settled = true;
+		for (method in methods) {
+			var uses = registerFunction(method);
+			// A registration keeps each method's uses again (`keepAgain`), which `registerFunction` does only with a physical owner.
+			settled = settled && method.physicalOwner != null && uses != null && uses.settled;
+			if (uses != null)
+				methodUses.push(uses);
+		}
+		var classUses = registerClass(specialized, origin);
+		var made = settled && classUses != null && classUses.settled
+			? new SpecializationRegistration(specialized, methodUses, classUses) : null;
+		if (kept != null && kept.typed == specialized && (made == null || !kept.same(made)))
+			throw new compiler.core
+				.InternalError('--check-reuse: the registration kept for specialization "${specialized.name}" '
+				+ 'is not the one its methods and class give');
+		return made;
+	}
+
+	/** Keeps `uses` for later builds under `name`, as finding them again (`kept`) does. */
+	function keepAgain(name:String, uses:ProgramTypeUses):Void {
+		var keep = keepUses;
+		if (keep != null)
+			keep(name, uses);
+	}
+
+	/** Registers `classDecl`'s value equality and the uses of its fields; returns those uses, or null when it has none. */
+	public function registerClass(classDecl:TypedClass, ?fallbackOrigin:String, index:Int = -1):Null<ProgramTypeUses> {
 		var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : fallbackOrigin;
+		var isEquatableValue = requestValueEquality(classDecl, origin);
+		var kept = kept(classDecl.name, classDecl.fields), uses = kept;
+		if (uses == null || checkUses) {
+			var made:Null<ProgramTypeUses> = null;
+			for (field in classDecl.fields)
+				made = ProgramTypeUses.add(session, made, field.type);
+			uses = keptOrMade(classDecl.name, classDecl.fields, kept, made, true);
+		}
+		if (trackingActive && index >= 0 && (isEquatableValue || (uses != null && !uses.isEmpty())))
+			activeClassIndices.push(index);
+		registerClassUses(classDecl, uses);
+		return uses;
+	}
+
+	/**
+	 * Asks for the value equality of `classDecl` when it is a value class, whose `origin` asks for it; returns whether it is one.
+	 * A struct can reach Dynamic through reflection or a shape-erased generic owner, without any source-level conversion naming its
+	 * concrete type: its declared conformance is registered with its runtime type, independently of which escape the source
+	 * happened to use. Unused helpers are pruned.
+	 */
+	function requestValueEquality(classDecl:TypedClass, origin:Null<String>):Bool {
 		var isEquatableValue = classDecl.isValue && !classDecl.isNativeValue && origin != null;
 		if (isEquatableValue) {
 			// A generic struct's own declaration is of its own type parameters. All its instantiations share one
@@ -176,15 +241,11 @@ class TypedProgramAssembler {
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
 				ValueEqualityGenerator.request(session, type, origin, classDecl.span);
 		}
-		var kept = kept(classDecl.name, classDecl.fields), uses = kept;
-		if (uses == null || checkUses) {
-			var made:Null<ProgramTypeUses> = null;
-			for (field in classDecl.fields)
-				made = ProgramTypeUses.add(session, made, field.type);
-			uses = keptOrMade(classDecl.name, classDecl.fields, kept, made, true);
-		}
-		if (trackingActive && index >= 0 && (isEquatableValue || (uses != null && !uses.isEmpty())))
-			activeClassIndices.push(index);
+		return isEquatableValue;
+	}
+
+	/** Registers the uses of `classDecl`'s fields, and keeps them for its reflection (`settledClassUses`). */
+	function registerClassUses(classDecl:TypedClass, uses:Null<ProgramTypeUses>):Void {
 		if (uses != null) {
 			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX
 				+ (classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin));
@@ -333,5 +394,32 @@ class TypedProgramAssembler {
 		return [for (name in names) {
 			name: name, fields: session.anonymousTypes.get(name)
 		}];
+	}
+}
+
+/**
+ * What registering a generic owner's specialization gave the program (`TypedProgramAssembler.registerSpecialization`), kept with
+ * it (`OwnerSpecialization.registration`): the uses of each of its methods, in order, and of its class's fields. All are settled, so
+ * registering them again gives the program what registering the same `typed` gave it.
+ */
+class SpecializationRegistration {
+	public final typed:TypedClass;
+	public final methodUses:Array<ProgramTypeUses>;
+	public final classUses:ProgramTypeUses;
+
+	public function new(typed:TypedClass, methodUses:Array<ProgramTypeUses>, classUses:ProgramTypeUses) {
+		this.typed = typed;
+		this.methodUses = methodUses;
+		this.classUses = classUses;
+	}
+
+	/** `--check-reuse`: whether `other`, made afresh for the same specialization, registers what this does, in the same order. */
+	public function same(other:SpecializationRegistration):Bool {
+		if (other.methodUses.length != methodUses.length || !ProgramTypeUses.same(classUses, other.classUses))
+			return false;
+		for (index in 0...methodUses.length)
+			if (!ProgramTypeUses.same(methodUses[index], other.methodUses[index]))
+				return false;
+		return true;
 	}
 }

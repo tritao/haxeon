@@ -42,6 +42,7 @@ class TyperStateMain {
 		notTaken(failures);
 		rejected(failures);
 		editedGenericClass(failures);
+		carriedRegistration(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("typer state: rollback ok");
@@ -193,6 +194,86 @@ class TyperStateMain {
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
 				failures.push('a generic class, after ${step.label}: ${Std.string(error)}');
+			}
+	}
+
+	/** `Holder` with a method whose signature names a specialization, so registering `Holder<Int>` registers uses of it. */
+	static final pairedHolderSource = StringTools.replace(holderSource,
+		"public function get():Null<V> return kind.last; }",
+		"public function get():Null<V> return kind.last; public function both(other:Kind<V>):Array<Kind<V>> return [kind, other]; }");
+
+	static final bumpedUsesSource = "import Kind; class Uses { public static function all():Int "
+		+ "return (new Holder<Int>().get() == null ? 1 : 0) + bump(1); public static function bump(n:Int):Int return n + 1; }";
+
+	/**
+	 * Edits a warm session builds, in which a kept specialization is registered as the build that typed it registered it
+	 * (`TypedProgramAssembler.registerSpecialization`): a body beside `Holder<Int>` keeps it and its registration, an edit of the
+	 * generic class or of a class it holds types it again and registers it afresh. Each build gives a fresh build's module; with
+	 * `--check-reuse`, each kept registration is also the one registering the specialization again gives.
+	 */
+	static function carriedRegistration(failures:Array<String>):Void {
+		carriedRegistrationIn(failures, false);
+		carriedRegistrationIn(failures, true);
+	}
+
+	static function carriedRegistrationIn(failures:Array<String>, checkReuse:Bool):Void {
+		var mode = checkReuse ? "with --check-reuse" : "without --check-reuse";
+		var bumped = StringTools.replace(bumpedUsesSource, "n + 1", "n + 2");
+		var steps:Array<{label:String, path:String, text:String, carried:Bool}> = [
+			{label: "a body beside the specialization", path: "Uses.hx", text: bumped, carried: true},
+			{label: "that body back", path: "Uses.hx", text: bumpedUsesSource, carried: true},
+			{
+				label: "a method body of the generic class",
+				path: "Holder.hx",
+				text: StringTools.replace(pairedHolderSource, "return [kind, other];", "return [other, kind, other];"),
+				carried: false
+			},
+			{label: "a body after the generic class changed", path: "Uses.hx", text: bumped, carried: true},
+			{
+				label: "a field added to a class the specialization holds",
+				path: "Kind.hx",
+				text: StringTools.replace(kindSource, "public var last:Null<V> = null;",
+					"public var last:Null<V> = null; public var spare:Int = 2;"),
+				carried: false
+			},
+			{label: "a body after the held class changed", path: "Uses.hx", text: bumpedUsesSource, carried: true}
+		];
+		var files = [
+			"Kind.hx" => kindSource,
+			"Holder.hx" => pairedHolderSource,
+			"Uses.hx" => bumpedUsesSource,
+			"Main.hx" => holderMainSource
+		];
+		var compiler = compilerOf(files);
+		if (checkReuse)
+			compiler.options = new CompileOptions({checkReuse: true});
+		try
+			compiler.compile("Main")
+		catch (error:Dynamic) {
+			failures.push('a carried registration $mode, first build: ${Std.string(error)}');
+			return;
+		}
+		for (step in steps)
+			try {
+				var before = compiler.sessionScope.ownerSpecializations.kept(IrSymbol.of(holderInt).id);
+				if (before == null || before.registration == null)
+					throw 'the session keeps no registration of $holderInt';
+				files.set(step.path, step.text);
+				compiler.update(step.path, step.text);
+				var warm = compiler.compile("Main"),
+					after = compiler.sessionScope.ownerSpecializations.kept(IrSymbol.of(holderInt).id);
+				if (after == null || after.registration == null)
+					throw 'the build left no registration of $holderInt';
+				if (step.carried && (after != before || after.registration != before.registration))
+					throw 'the build registered $holderInt afresh';
+				if (!step.carried && (after == before || after.registration == before.registration))
+					throw 'the build kept the registration of $holderInt';
+				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+					warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+				if (warmBytes.compare(freshBytes) != 0)
+					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+			} catch (error:Dynamic) {
+				failures.push('a carried registration $mode, after ${step.label}: ${Std.string(error)}');
 			}
 	}
 
