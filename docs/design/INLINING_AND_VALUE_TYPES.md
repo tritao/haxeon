@@ -143,17 +143,19 @@ retarget the caller's successor phi inputs from the original block to the contin
 block. Critical edges do not need splitting here (`PhiEdges.split` handles it at lowering). `IrVerifier` re-checks
 phis, dominance and types after the rewrite and is the safety net.
 
-## Block-local load/store forwarding
+## Load/store forwarding
 
-`IrLoadStoreForwarding` removes repeated field and array reads within each basic block, including reloads after a store.
-It leaves every store in place and carries no memory facts across blocks. Calls, exception boundaries, raw stores and
-unknown effects clear the known values. A store through a possibly aliased object or array invalidates the affected
-entries. Only identical IR types can be forwarded; inline value-class fields are excluded, and storing an inline value
-clears all facts because earlier interior pointers may observe that copy.
+`IrLoadStoreForwarding` removes repeated field and array reads, including reloads after a store. Array facts
+stay within a block. Field facts can cross a block boundary when every incoming path agrees. Calls, exception
+boundaries, raw stores and unknown effects invalidate facts. A store through a possibly aliased object or array
+invalidates the affected entries. Only identical IR types can be forwarded. Storing an inline value clears all
+facts because earlier interior pointers may observe that copy.
 
-The pass returns the original function when no load is removed. Changed functions have fresh blocks and rewritten
-instruction operands, phi inputs, terminators and debug bindings, with surviving provenance preserved. Object layouts
-are supplied by the inliner solely to identify value-class fields; unknown object-valued fields are excluded too.
+`NewObject` initializes managed reference fields to null. The pass can omit an explicit null store when it finds
+the allocation within the previous 16 instructions in the same block. It crosses only integer, boolean and null
+constants, primitive equality checks and stores to other fields of that object. The receiver and declared field
+must have known managed layouts. This preserves stores after calls that might populate a field and stores that
+clear an earlier reference. Removing the store also removes its write barrier in both native backends.
 
 Forwarding runs on each function's final form inside `IrInliner.inlinedVersion`, before memoization and the encoded-byte
 publication comparison. It also runs with `--no-inline`. `--no-load-store-forwarding` disables it independently; both switches

@@ -17,16 +17,17 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 
 /**
- * Cross-block field and block-local array reload elimination, on a body in place. Stores are never changed.
+ * Cross-block field and block-local array reload elimination, on a body in place.
+ * Also skips redundant null initialization on fresh reference objects.
  * Runtime array-cast checks enforce concrete storage types; differently typed arrays cannot alias
  * the same elements. Erased dynamic array accesses use calls, which invalidate all known loads.
- * Object layouts are needed only to exclude inline value fields; unknown Obj fields are excluded too.
+ * Object layouts distinguish managed reference fields from inline values and native storage.
  */
 @:nullSafety(Strict)
 class IrLoadStoreForwarding {
 	/**
-	 * A forwarded load is unlinked and its output made an alias of the value it was forwarded from;
-	 * whether any was.
+	 * Unlinks forwarded loads and aliases their outputs to known values. Returns true if any load or
+	 * redundant null initializer was removed.
 	 */
 	public static function runBody(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool
 		return IrBodyLoadStoreForwarding.run(body, objects, scratch);
@@ -76,7 +77,9 @@ private class IrBodyLoadStoreForwarding {
 	public static function run(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool {
 		var hasFieldGet = body.mayContain(IrOpcode.FieldGet),
 			hasArrayGet = body.mayContain(IrOpcode.ArrayGet);
-		if (!hasFieldGet && !hasArrayGet)
+		var hasInitializers = objects != null && body.mayContain(IrOpcode.NewObject) && body.mayContain(IrOpcode.ConstNull)
+			&& body.mayContain(IrOpcode.FieldSet);
+		if (!hasFieldGet && !hasArrayGet && !hasInitializers)
 			return false;
 		var tables = scratch.bodyLoadStore, constants = tables.constants, constantValues = tables.constantValues;
 		constants.clear();
@@ -129,6 +132,10 @@ private class IrBodyLoadStoreForwarding {
 							// An inline struct store can overwrite fields reached through earlier interior pointers.
 							tables.forgetAll();
 						else {
+							if (hasInitializers && objects != null && redundantNull(body, row, object, value, field, objects)) {
+								body.removeRow(block, row);
+								forwarded = true;
+							}
 							tables.dropFields(-1, field);
 							if (!IrLoadStoreForwarding.storeNeedsNormalization(body.valueType(object),
 								IrSymbol.at(field).name,
@@ -199,6 +206,43 @@ private class IrBodyLoadStoreForwarding {
 		if (forwarded)
 			body.sweepAliases();
 		return forwarded;
+	}
+
+	// NewObject clears managed reference fields. Walk only a short straight-line initializer, never
+	// crossing a call, another receiver's store, a write to this field, or a block boundary.
+	static function redundantNull(body:IrBody, row:Int, object:IrValueId, value:IrValueId, field:Int,
+			objects:IrObjectTable):Bool {
+		var source = body.definingRow(value);
+		if (source < 0 || body.opcode(source) != IrOpcode.ConstNull)
+			return false;
+		var allocation = body.definingRow(object);
+		if (allocation < 0 || body.opcode(allocation) != IrOpcode.NewObject)
+			return false;
+		var cursor = body.previousRow(row);
+		for (_ in 0...16) {
+			if (cursor < 0)
+				return false;
+			if (cursor == allocation) {
+				var layout = objects.getById(body.valueSymbolId(object));
+				if (layout == null || layout.isValue || layout.nativeLayout != null)
+					return false;
+				for (entry in layout.fields)
+					if (entry.name == IrSymbol.at(field).name && entry.nativeLayout == null)
+						return switch entry.type {
+							case Obj(name): var target = objects.get(name); target != null && !target.isValue;
+							default: false;
+						};
+				return false;
+			}
+			switch body.opcode(cursor) {
+				case IrOpcode.ConstNull, IrOpcode.ConstBool, IrOpcode.ConstInt:
+				case IrOpcode.Equal if (primitiveOperand(body, cursor, 0, true) && primitiveOperand(body, cursor, 1, true)):
+				case IrOpcode.FieldSet if (body.resolve(body.operand(cursor, 0)) == object && body.aux(cursor) != field):
+				default: return false;
+			}
+			cursor = body.previousRow(cursor);
+		}
+		return false;
 	}
 
 	/**
