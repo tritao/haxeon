@@ -3,6 +3,7 @@
 
     scripts/gc-measure-report.py FILE...          one summary per file
     scripts/gc-measure-report.py --json FILE...   the same as JSON
+    scripts/gc-measure-report.py --drop-last FILE...   omit a known shutdown collection
 
 A file holds one process's major collections. The first collection is left out of the young/old figures, since
 every block is young at it, and so is a collection that allocated nothing since the one before (a forced one).
@@ -42,6 +43,22 @@ def percentile(values, fraction):
 
 def ratio(top, bottom):
     return top / bottom if bottom else 0.0
+
+
+def page_utilization(rows):
+    # Bucket zero contains only completely empty pages. The next two buckets
+    # cover (0, 20%] of usable space. Weight by bytes across all snapshots.
+    total = sum(row["page_bytes"] for row in rows)
+    empty = sum(row["hist_bytes"][0] for row in rows)
+    occupied = total - empty
+    live = sum(row["live_bytes"] for row in rows)
+    sparse = sum(sum(row["hist_bytes"][1:3]) for row in rows)
+    return {
+        "empty_page_share": ratio(empty, total),
+        "live_share_of_nonempty": ratio(live, occupied),
+        "sparse_share_of_nonempty": ratio(sparse, occupied),
+        "nonempty_slack_bytes_mean": ratio(occupied - live, len(rows)),
+    }
 
 
 def summarise(rows):
@@ -147,6 +164,7 @@ def summarise(rows):
             kinds[str(index)] = ratio(size, live_bytes)
     out["word_by_word_other_kinds_bytes_share"] = kinds
     page_bytes = sum(sum(row["hist_bytes"]) for row in rows)
+    out["page_utilization"] = page_utilization(rows)
     out["page_space_by_live_tenth"] = [ratio(sum(row["hist_bytes"][bucket] for row in rows), page_bytes) for bucket in range(11)]
     return out
 
@@ -172,7 +190,12 @@ def main():
     if not paths:
         print(__doc__)
         return 2
-    summaries = {path: summarise(parse(path)) for path in paths}
+    summaries = {}
+    for path in paths:
+        rows = parse(path)
+        if "--drop-last" in arguments:
+            rows = rows[:-1]
+        summaries[path] = summarise(rows)
     if as_json:
         json.dump(summaries, sys.stdout, indent=2)
         print()

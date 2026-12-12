@@ -113,3 +113,24 @@ the entry and the source file. Rebuild the program with each compiler because th
 physical layout is chosen when the compiler emits object declarations.
 
 See the [layout and memory measurements](../../docs/reports/2026-12-merkletrees.md#separated-nullable-fields).
+
+## Page utilization
+
+Collect a separate diagnostic run. The measurement walk affects timing.
+
+```sh
+HL_GC_MEASURE=1 out/sdk/bin/hl path/to/work.hl requests 2>requests.log
+python3 scripts/gc-measure-report.py --json --drop-last requests.log
+```
+
+Use `--drop-last` only when the last major collection is known to run at shutdown.
+The threaded JIT runs one when the entry point returns normally. Programs that
+call `Sys.exit` can skip it. The default retains all collections.
+
+Under `page_utilization`, `empty_page_share` measures the fraction of page bytes
+with no live blocks. For the remaining pages, `live_share_of_nonempty` measures
+the fraction occupied by live blocks and `sparse_share_of_nonempty` measures the
+fraction on pages with at most 20% of usable space live. These ratios weight
+snapshots by bytes. A zero denominator returns zero. `nonempty_slack_bytes_mean`
+averages nonempty page bytes minus live block bytes across collections. This
+includes reusable space and layout overhead. See the [measurements and limitations](../../docs/reports/2026-12-page-utilization.md).
