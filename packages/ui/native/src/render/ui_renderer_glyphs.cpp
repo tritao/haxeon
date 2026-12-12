@@ -254,21 +254,27 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         const float mode = batch.mode == GlyphMode::Color ? kQuadColorGlyph
                            : batch.mode == GlyphMode::Sdf ? kQuadSdfGlyph
                                                           : kQuadAlphaGlyph;
-        const auto quad_vertex = [mode](const GlyphVertex &vertex) {
-            return QuadVertex{vertex.x, vertex.y, vertex.u, vertex.v,
-                              {vertex.red / 255.0f, vertex.green / 255.0f, vertex.blue / 255.0f,
-                               vertex.alpha / 255.0f},
-                              {0.0f, 0.0f, mode, 0.0f}, {}, {}, kNoClip};
+        // One instance a glyph: its corners as its quad's vertices, its color as its first's (a glyph's vertices
+        // share one).
+        const auto quad_instance = [mode](const std::array<GlyphVertex, 4> &corners) {
+            QuadInstance quad{};
+            for (std::size_t corner = 0; corner < 4; ++corner) {
+                quad.corners[corner * 2] = corners[corner].x; quad.corners[corner * 2 + 1] = corners[corner].y;
+                quad.uv[corner * 2] = corners[corner].u; quad.uv[corner * 2 + 1] = corners[corner].v;
+            }
+            const auto &first = corners[0];
+            quad.color = {first.red / 255.0f, first.green / 255.0f, first.blue / 255.0f, first.alpha / 255.0f};
+            quad.params = {0.0f, 0.0f, mode, 0.0f};
+            quad.clip = kNoClip;
+            return quad;
         };
         // A retained paragraph can contain millions of offscreen glyphs.
         // Cull transformed quads before appending to the bounded GPU streams.
         // A prepared mesh is not culled: it is kept in its own space and
         // placed by each draw's translation, which can bring any of it into
         // view; the compiler windows a line to its clip instead.
-        std::vector<QuadVertex> vertices;
-        std::vector<uint32_t> indices;
-        vertices.reserve(batch.vertex_count);
-        indices.reserve(batch.vertex_count / 4 * 6);
+        std::vector<QuadInstance> quads;
+        quads.reserve(batch.vertex_count / 4);
         for (uint32_t quad = 0; quad + 3 < batch.vertex_count; quad += 4) {
             std::array<GlyphVertex, 4> corners;
             float left = INFINITY, top = INFINITY;
@@ -301,16 +307,12 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
             if (!state_->preparing &&
                 (right <= 0.0f || bottom <= 0.0f || left >= state_->width || top >= state_->height))
                 continue;
-            const uint32_t base = static_cast<uint32_t>(vertices.size());
-            for (const auto &corner : corners) vertices.push_back(quad_vertex(corner));
-            const uint32_t quad_indices[] = {base, base + 1, base + 2, base, base + 2, base + 3};
-            indices.insert(indices.end(), std::begin(quad_indices), std::end(quad_indices));
+            quads.push_back(quad_instance(corners));
         }
         // Linear sampling is exact at aligned texel centers and also handles
         // transformed glyphs correctly; integer zoom alone cannot choose it.
         if (state_->preparing) state_->prepare_atlas = {batch.atlas, batch.atlas_generation};
-        if (!draw_mesh(*state_, state_->ui_quad_pipeline, vertices, indices, nullptr, 0, atlas->second.image,
-                       state_->glyph_sampler, state_->solid_vertices))
+        if (!draw_quads(*state_, quads, atlas->second.image, state_->glyph_sampler))
             return false;
     }
     return true;

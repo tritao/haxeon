@@ -1,34 +1,42 @@
 // Canonical NativeKit UI primitive shaders: solid-paint fills and strokes, rectangular borders, box shadows
-// and text glyphs, drawn from their vertices alone (ADR 0010, section 6). Color, shadow and clip values
-// travel with every vertex and glyphs sample the one bound atlas page, so primitives of any color, shadow,
-// glyph mode or clip share one pipeline and a batch of them is one draw. The only uniform is the placement
-// every kept mesh has: value.xy is the target's size and value.zw moves the geometry.
+// and text glyphs, drawn as instances of one unit quad (ADR 0010, section 6). Each instance is a primitive
+// whose color, shadow and clip values it carries once, and glyphs sample the one bound atlas page, so
+// primitives of any color, shadow, glyph mode or clip share one pipeline and a batch of them is one draw.
+// The only uniform is the placement every kept mesh has: value.xy is the target's size and value.zw moves
+// the geometry.
 //
-// Per-primitive values are flat: every vertex of a primitive carries the same ones, and flat inputs reach
-// the fragment stage as written, as the uniforms they replace did.
-//   color   fill: premultiplied paint color; shadow: straight color, its alpha with the opacity applied;
-//           glyph: the glyph's straight color (a color glyph's, premultiplied)
-//   params  fill: (fringe stroke multiplier, 0, -1, 0); shadow: (offset x, offset y, sigma, spread);
-//           glyph: (0, 0, -2 alpha mask | -3 distance field | -4 color, 0)
-//   shape   shadow: casting box (x, y, width, height)
-//   radii   shadow: casting box corner radii
-//   clip    the target pixels it may paint (left, top, right, bottom; right and bottom exclusive), as a
-//           scissor lets them through; a mesh no clip cuts carries one far outside any target
+// An instance is two triangles, (c0, c1, c2) and (c0, c2, c3), of its four corners as given: a glyph, a
+// shadow or a border's side is one quad, and a path's triangles go two to an instance where one continues
+// the other (a fan's or a strip's neighbours) and alone otherwise, its last corner repeating its third.
+// Corners are selected, never computed, so each vertex the GPU sees is the one the CPU made.
+//   corners  c0.xy, c1.xy | c2.xy, c3.xy, before placement
+//   uv       fill and glyph: each corner's uv, as the corners; shadow: its uv rectangle (left, top, right,
+//            bottom; c0 is left top, c2 right bottom) then its casting box (x, y, width, height)
+//   color    fill: premultiplied paint color; shadow: straight color, its alpha with the opacity applied;
+//            glyph: the glyph's straight color (a color glyph's, premultiplied)
+//   params   fill: (fringe stroke multiplier, 0, -1, 0); shadow: (offset x, offset y, sigma, spread);
+//            glyph: (0, 0, -2 alpha mask | -3 distance field | -4 color, 0)
+//   radii    shadow: casting box corner radii
+//   clip     the target pixels it may paint (left, top, right, bottom; right and bottom exclusive), as a
+//            scissor lets them through: whole pixels as signed normalized 16-bit values (pixels / 32767),
+//            one no clip cuts carrying one beyond any target
 // uv is a fill's antialiasing fringe coordinate, a shadow's position before placement, or a glyph's atlas
 // coordinate, so moving a mesh never changes what it paints. The clip is in the target's pixels, compared
-// with the placed position, so moving a mesh by its shift leaves its clip where it was.
+// with the placed position, so moving a mesh by its shift leaves its clip where it was. Per-primitive
+// values reach the fragment stage flat, as written.
 
 @vs ui_quad_vs
 layout(binding=0) uniform ui_quad_vs_params {
     vec4 value;
 };
-layout(location=0) in vec2 position;
-layout(location=1) in vec2 uv0;
-layout(location=2) in vec4 color0;
-layout(location=3) in vec4 params0;
-layout(location=4) in vec4 shape0;
-layout(location=5) in vec4 radii0;
-layout(location=6) in vec4 clip0;
+layout(location=0) in vec4 corners01;
+layout(location=1) in vec4 corners23;
+layout(location=2) in vec4 uv01;
+layout(location=3) in vec4 uv23;
+layout(location=4) in vec4 color0;
+layout(location=5) in vec4 params0;
+layout(location=6) in vec4 radii0;
+layout(location=7) in vec4 clip0;
 layout(location=0) out vec2 uv;
 layout(location=1) flat out vec4 color;
 layout(location=2) flat out vec4 params;
@@ -37,12 +45,23 @@ layout(location=4) flat out vec4 radii;
 layout(location=5) flat out vec4 clip;
 layout(location=6) out vec2 placed;
 void main() {
-    uv = uv0;
+    // Six vertices an instance: corners 0, 1, 2, then 0, 2, 3.
+    int corner = gl_VertexIndex < 3 ? gl_VertexIndex : (gl_VertexIndex == 3 ? 0 : gl_VertexIndex - 2);
+    vec2 position = corner == 0 ? corners01.xy
+                  : (corner == 1 ? corners01.zw : (corner == 2 ? corners23.xy : corners23.zw));
+    bool shadow = params0.z >= 0.0;
+    if (shadow) {
+        uv = vec2(corner == 0 || corner == 3 ? uv01.x : uv01.z, corner < 2 ? uv01.y : uv01.w);
+        shape = uv23;
+    } else {
+        uv = corner == 0 ? uv01.xy : (corner == 1 ? uv01.zw : (corner == 2 ? uv23.xy : uv23.zw));
+        shape = vec4(0.0);
+    }
     color = color0;
     params = params0;
-    shape = shape0;
     radii = radii0;
-    clip = clip0;
+    // Whole pixels as signed normalized 16-bit values: rounded back, exactly.
+    clip = floor(clip0 * 32767.0 + 0.5);
     placed = position + value.zw;
     gl_Position = vec4(((placed.x / value.x) * 2.0) - 1.0,
                        1.0 - ((placed.y / value.y) * 2.0), 0.0, 1.0);

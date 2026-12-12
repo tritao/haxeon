@@ -187,8 +187,42 @@ bool batch_storage() {
         return false;
     cache.release(range);
     std::vector<uint8_t> oversized(nkui::RetainedGeometry::page_bytes + 80);
-    return check(!cache.keep_vertices(oversized.data(), oversized.size(), 80, range),
-                 "batch storage: a copy larger than a page was kept");
+    if (!check(!cache.keep_vertices(oversized.data(), oversized.size(), 80, range),
+               "batch storage: a copy larger than a page was kept"))
+        return false;
+
+    // ui_quad meshes are instances: no indices, a count of instances, and bounds over each instance's four corners.
+    nkui::GeometryMesh quads;
+    quads.stride = 120;
+    quads.instanced = true;
+    quads.vertices.resize(3 * 120);
+    for (uint32_t instance = 0; instance < 3; ++instance) {
+        const float corners[8]{float(instance), 0.0f, 10.0f, -5.0f, 10.0f, 7.0f, -2.0f, 7.0f};
+        std::memcpy(quads.vertices.data() + std::size_t{instance} * 120, corners, sizeof(corners));
+    }
+    key.generation = 200;
+    const auto *instanced = cache.insert(key, {quads});
+    if (!check(instanced && cache.matches(*instanced, {quads}), "batch storage: instanced mesh round trip"))
+        return false;
+    const auto &kept_quads = instanced->meshes.front();
+    if (!check(kept_quads.instanced && kept_quads.count == 3 && kept_quads.indices.size == 0 &&
+                   kept_quads.bounds == std::array<float, 4>{-2.0f, -5.0f, 10.0f, 7.0f},
+               "batch storage: an instanced mesh is not kept as its instances"))
+        return false;
+    quads.instanced = false;
+    if (!check(!cache.matches(*instanced, {quads}), "batch storage: instancing was not compared")) return false;
+
+    // A kept copy is rewritten in place where a member changed, and that span is what its page uploads next.
+    if (!check(cache.keep_vertices(copy.vertices.data(), copy.vertices.size(), 80, range),
+               "batch storage: keep a copy to rewrite"))
+        return false;
+    const std::vector<uint8_t> member(80, 0x5a);
+    cache.write(range, 2 * 80, member.data(), 80);
+    auto expected = copy.vertices;
+    std::fill_n(expected.begin() + 2 * 80, 80, uint8_t{0x5a});
+    const bool rewritten = !std::memcmp(cache.data(range), expected.data(), expected.size());
+    cache.release(range);
+    return check(rewritten, "batch storage: a kept copy was not rewritten in place");
 }
 
 bool raster_reuse(nk_surface surface, bool recorded, bool encoded = false) {

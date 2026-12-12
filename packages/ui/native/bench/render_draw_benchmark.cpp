@@ -408,6 +408,9 @@ int run(nk_surface surface, int width, int height, const Options &options) {
                 (last.passes - first.passes) / count);
     std::printf("  per frame: gpu_upload_bytes=%.0f\n",
                 static_cast<double>(last.gpu.upload_bytes - first.gpu.upload_bytes) / count);
+    // Kept geometry pages (kept meshes, kept batch indices and copies), whole 64 KB pages.
+    std::printf("  kept_geometry_bytes=%llu\n",
+                static_cast<unsigned long long>(renderer->geometryCacheStats()[2]));
     std::printf("  framebuffer_checksum=%016llx\n", static_cast<unsigned long long>(checksum));
     return last.draws > first.draws ? 0 : 7;
 }

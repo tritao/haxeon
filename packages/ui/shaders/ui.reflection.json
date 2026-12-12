@@ -3835,8 +3835,8 @@
           "glsl300es": {
             "attributes": [
               {
-                "format": "float2",
-                "name": "position",
+                "format": "float4",
+                "name": "corners01",
                 "semantic": {
                   "index": 0,
                   "name": "TEXCOORD"
@@ -3844,8 +3844,8 @@
                 "slot": 0
               },
               {
-                "format": "float2",
-                "name": "uv0",
+                "format": "float4",
+                "name": "corners23",
                 "semantic": {
                   "index": 1,
                   "name": "TEXCOORD"
@@ -3854,7 +3854,7 @@
               },
               {
                 "format": "float4",
-                "name": "color0",
+                "name": "uv01",
                 "semantic": {
                   "index": 2,
                   "name": "TEXCOORD"
@@ -3863,7 +3863,7 @@
               },
               {
                 "format": "float4",
-                "name": "params0",
+                "name": "uv23",
                 "semantic": {
                   "index": 3,
                   "name": "TEXCOORD"
@@ -3872,7 +3872,7 @@
               },
               {
                 "format": "float4",
-                "name": "shape0",
+                "name": "color0",
                 "semantic": {
                   "index": 4,
                   "name": "TEXCOORD"
@@ -3881,7 +3881,7 @@
               },
               {
                 "format": "float4",
-                "name": "radii0",
+                "name": "params0",
                 "semantic": {
                   "index": 5,
                   "name": "TEXCOORD"
@@ -3890,12 +3890,21 @@
               },
               {
                 "format": "float4",
-                "name": "clip0",
+                "name": "radii0",
                 "semantic": {
                   "index": 6,
                   "name": "TEXCOORD"
                 },
                 "slot": 6
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 7,
+                  "name": "TEXCOORD"
+                },
+                "slot": 7
               }
             ],
             "image_sampler_pairs": [
@@ -3965,8 +3974,8 @@
           "glsl410": {
             "attributes": [
               {
-                "format": "float2",
-                "name": "position",
+                "format": "float4",
+                "name": "corners01",
                 "semantic": {
                   "index": 0,
                   "name": "TEXCOORD"
@@ -3974,8 +3983,8 @@
                 "slot": 0
               },
               {
-                "format": "float2",
-                "name": "uv0",
+                "format": "float4",
+                "name": "corners23",
                 "semantic": {
                   "index": 1,
                   "name": "TEXCOORD"
@@ -3984,7 +3993,7 @@
               },
               {
                 "format": "float4",
-                "name": "color0",
+                "name": "uv01",
                 "semantic": {
                   "index": 2,
                   "name": "TEXCOORD"
@@ -3993,7 +4002,7 @@
               },
               {
                 "format": "float4",
-                "name": "params0",
+                "name": "uv23",
                 "semantic": {
                   "index": 3,
                   "name": "TEXCOORD"
@@ -4002,7 +4011,7 @@
               },
               {
                 "format": "float4",
-                "name": "shape0",
+                "name": "color0",
                 "semantic": {
                   "index": 4,
                   "name": "TEXCOORD"
@@ -4011,7 +4020,7 @@
               },
               {
                 "format": "float4",
-                "name": "radii0",
+                "name": "params0",
                 "semantic": {
                   "index": 5,
                   "name": "TEXCOORD"
@@ -4020,12 +4029,21 @@
               },
               {
                 "format": "float4",
-                "name": "clip0",
+                "name": "radii0",
                 "semantic": {
                   "index": 6,
                   "name": "TEXCOORD"
                 },
                 "slot": 6
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 7,
+                  "name": "TEXCOORD"
+                },
+                "slot": 7
               }
             ],
             "image_sampler_pairs": [
@@ -4095,8 +4113,8 @@
           "hlsl5": {
             "attributes": [
               {
-                "format": "float2",
-                "name": "position",
+                "format": "float4",
+                "name": "corners01",
                 "semantic": {
                   "index": 0,
                   "name": "TEXCOORD"
@@ -4104,8 +4122,8 @@
                 "slot": 0
               },
               {
-                "format": "float2",
-                "name": "uv0",
+                "format": "float4",
+                "name": "corners23",
                 "semantic": {
                   "index": 1,
                   "name": "TEXCOORD"
@@ -4114,7 +4132,7 @@
               },
               {
                 "format": "float4",
-                "name": "color0",
+                "name": "uv01",
                 "semantic": {
                   "index": 2,
                   "name": "TEXCOORD"
@@ -4123,7 +4141,7 @@
               },
               {
                 "format": "float4",
-                "name": "params0",
+                "name": "uv23",
                 "semantic": {
                   "index": 3,
                   "name": "TEXCOORD"
@@ -4132,7 +4150,7 @@
               },
               {
                 "format": "float4",
-                "name": "shape0",
+                "name": "color0",
                 "semantic": {
                   "index": 4,
                   "name": "TEXCOORD"
@@ -4141,7 +4159,7 @@
               },
               {
                 "format": "float4",
-                "name": "radii0",
+                "name": "params0",
                 "semantic": {
                   "index": 5,
                   "name": "TEXCOORD"
@@ -4150,12 +4168,21 @@
               },
               {
                 "format": "float4",
-                "name": "clip0",
+                "name": "radii0",
                 "semantic": {
                   "index": 6,
                   "name": "TEXCOORD"
                 },
                 "slot": 6
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 7,
+                  "name": "TEXCOORD"
+                },
+                "slot": 7
               }
             ],
             "image_sampler_pairs": [
@@ -4219,8 +4246,8 @@
           "metal_ios": {
             "attributes": [
               {
-                "format": "float2",
-                "name": "position",
+                "format": "float4",
+                "name": "corners01",
                 "semantic": {
                   "index": 0,
                   "name": "TEXCOORD"
@@ -4228,8 +4255,8 @@
                 "slot": 0
               },
               {
-                "format": "float2",
-                "name": "uv0",
+                "format": "float4",
+                "name": "corners23",
                 "semantic": {
                   "index": 1,
                   "name": "TEXCOORD"
@@ -4238,7 +4265,7 @@
               },
               {
                 "format": "float4",
-                "name": "color0",
+                "name": "uv01",
                 "semantic": {
                   "index": 2,
                   "name": "TEXCOORD"
@@ -4247,7 +4274,7 @@
               },
               {
                 "format": "float4",
-                "name": "params0",
+                "name": "uv23",
                 "semantic": {
                   "index": 3,
                   "name": "TEXCOORD"
@@ -4256,7 +4283,7 @@
               },
               {
                 "format": "float4",
-                "name": "shape0",
+                "name": "color0",
                 "semantic": {
                   "index": 4,
                   "name": "TEXCOORD"
@@ -4265,7 +4292,7 @@
               },
               {
                 "format": "float4",
-                "name": "radii0",
+                "name": "params0",
                 "semantic": {
                   "index": 5,
                   "name": "TEXCOORD"
@@ -4274,12 +4301,21 @@
               },
               {
                 "format": "float4",
-                "name": "clip0",
+                "name": "radii0",
                 "semantic": {
                   "index": 6,
                   "name": "TEXCOORD"
                 },
                 "slot": 6
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 7,
+                  "name": "TEXCOORD"
+                },
+                "slot": 7
               }
             ],
             "image_sampler_pairs": [
@@ -4343,8 +4379,8 @@
           "metal_macos": {
             "attributes": [
               {
-                "format": "float2",
-                "name": "position",
+                "format": "float4",
+                "name": "corners01",
                 "semantic": {
                   "index": 0,
                   "name": "TEXCOORD"
@@ -4352,8 +4388,8 @@
                 "slot": 0
               },
               {
-                "format": "float2",
-                "name": "uv0",
+                "format": "float4",
+                "name": "corners23",
                 "semantic": {
                   "index": 1,
                   "name": "TEXCOORD"
@@ -4362,7 +4398,7 @@
               },
               {
                 "format": "float4",
-                "name": "color0",
+                "name": "uv01",
                 "semantic": {
                   "index": 2,
                   "name": "TEXCOORD"
@@ -4371,7 +4407,7 @@
               },
               {
                 "format": "float4",
-                "name": "params0",
+                "name": "uv23",
                 "semantic": {
                   "index": 3,
                   "name": "TEXCOORD"
@@ -4380,7 +4416,7 @@
               },
               {
                 "format": "float4",
-                "name": "shape0",
+                "name": "color0",
                 "semantic": {
                   "index": 4,
                   "name": "TEXCOORD"
@@ -4389,7 +4425,7 @@
               },
               {
                 "format": "float4",
-                "name": "radii0",
+                "name": "params0",
                 "semantic": {
                   "index": 5,
                   "name": "TEXCOORD"
@@ -4398,12 +4434,21 @@
               },
               {
                 "format": "float4",
-                "name": "clip0",
+                "name": "radii0",
                 "semantic": {
                   "index": 6,
                   "name": "TEXCOORD"
                 },
                 "slot": 6
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 7,
+                  "name": "TEXCOORD"
+                },
+                "slot": 7
               }
             ],
             "image_sampler_pairs": [

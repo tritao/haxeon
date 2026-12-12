@@ -41,6 +41,8 @@ struct GeometryMesh {
     std::vector<uint32_t> indices;
     /* Its vertex uniform is the target size and an offset (`value.zw`), which a draw sets to move the mesh. */
     bool placed = false;
+    /* ui_quad instances, `stride` bytes each with four corners first, and no indices. */
+    bool instanced = false;
     /* A rectangle inside its vertices' bounds it leaves as it is, as a border's inside (empty when none). */
     std::array<float, 4> hole{};
 };
@@ -64,6 +66,8 @@ class RetainedGeometry {
         /* Its uniforms, interned: equal blocks have equal IDs, and 0 is none. */
         uint32_t vertex_block = 0, fragment_block = 0;
         bool placed = false;
+        /* Drawn as ui_quad instances: `count` is its instances, and `indices` is empty. */
+        bool instanced = false;
         /* Its atlas page's image, as looked up in the renderer's atlases when they were at `atlas_epoch`. */
         nkgpu_image atlas_image{};
         uint64_t atlas_epoch = 0;
@@ -144,7 +148,8 @@ class RetainedGeometry {
         while (entries_.size() >= 4096 && !entries_.contains(key))
             if (!evict()) { full_ = true; return nullptr; }
         for (const auto &mesh : source)
-            if (mesh.vertices.size() > page_bytes || mesh.indices.size() * sizeof(uint32_t) > page_bytes)
+            if (mesh.vertices.size() > page_bytes || mesh.indices.size() * sizeof(uint32_t) > page_bytes ||
+                (mesh.instanced && (!mesh.stride || mesh.vertices.size() % mesh.stride)))
                 return nullptr;
         Entry entry;
         entry.used = frame_;
@@ -154,9 +159,11 @@ class RetainedGeometry {
             Mesh mesh;
             mesh.pipeline = source_mesh.pipeline; mesh.sampler = source_mesh.sampler; mesh.image = source_mesh.image;
             mesh.atlas = source_mesh.atlas; mesh.stride = source_mesh.stride; mesh.placed = source_mesh.placed;
-            mesh.count = static_cast<uint32_t>(source_mesh.indices.size());
+            mesh.instanced = source_mesh.instanced;
+            mesh.count = count(source_mesh);
             mesh.hole = source_mesh.hole;
-            mesh.bounds = vertex_bounds(source_mesh.vertices.data(), source_mesh.vertices.size(), source_mesh.stride);
+            mesh.bounds = vertex_bounds(source_mesh.vertices.data(), source_mesh.vertices.size(), source_mesh.stride,
+                                        source_mesh.instanced ? 4 : 1);
             mesh.cover = {std::floor(mesh.bounds[0]), std::floor(mesh.bounds[1]), std::ceil(mesh.bounds[2]),
                           std::ceil(mesh.bounds[3])};
             mesh.inside = {std::ceil(mesh.hole[0]), std::ceil(mesh.hole[1]), std::floor(mesh.hole[2]),
@@ -165,7 +172,8 @@ class RetainedGeometry {
                           source_mesh.stride)) {
                 release(entry); return nullptr;
             }
-            if (!allocate(NKGPU_BUFFER_INDEX, reinterpret_cast<const uint8_t *>(source_mesh.indices.data()),
+            if (!source_mesh.instanced &&
+                !allocate(NKGPU_BUFFER_INDEX, reinterpret_cast<const uint8_t *>(source_mesh.indices.data()),
                           source_mesh.indices.size() * sizeof(uint32_t), mesh.indices)) {
                 release(mesh.vertices); release(entry); return nullptr;
             }
@@ -204,6 +212,12 @@ class RetainedGeometry {
         }
         return true;
     }
+    /** Rewrites `size` bytes `offset` into a kept range; uploaded with its page, as the span its writes cover. */
+    void write(const Range &range, uint32_t offset, const uint8_t *data, uint32_t size) {
+        auto &page = pages_[range.page];
+        std::memcpy(page.bytes.data() + range.offset + offset, data, size);
+        page.mark(range.offset + offset, size);
+    }
     nkgpu_buffer buffer(const Range &range) const { return pages_[range.page].buffer; }
     nkgpu_buffer page_buffer(std::size_t page) const { return pages_[page].buffer; }
     /** The CPU copy of a range's bytes, as uploaded. */
@@ -217,7 +231,8 @@ class RetainedGeometry {
             if (a.pipeline.id != b.pipeline.id || a.sampler.id != b.sampler.id ||
                 (!a.atlas.texture.value && a.image.id != b.image.id) ||
                 a.atlas.texture.value != b.atlas.texture.value || a.atlas.generation != b.atlas.generation ||
-                a.stride != b.stride || a.count != b.indices.size() || a.vertices.size != b.vertices.size() ||
+                a.stride != b.stride || a.instanced != b.instanced || a.count != count(b) ||
+                a.vertices.size != b.vertices.size() ||
                 a.hole != b.hole ||
                 a.indices.size != b.indices.size() * sizeof(uint32_t) ||
                 block(a.vertex_block) != b.vertex_uniforms || block(a.fragment_block) != b.fragment_uniforms ||
@@ -240,21 +255,32 @@ class RetainedGeometry {
         return size <= page_bytes && allocate(NKGPU_BUFFER_VERTEX, vertices, size, range, stride);
     }
     static constexpr uint32_t page_bytes = 64 * 1024;
-    /** The rectangle (left, top, right, bottom) of the positions, the first two floats of each vertex. */
-    static std::array<float, 4> vertex_bounds(const uint8_t *vertices, std::size_t size, uint32_t stride) {
+    /** What a mesh draws: its indices, or its instances. */
+    static uint32_t count(const GeometryMesh &mesh) {
+        return static_cast<uint32_t>(mesh.instanced ? mesh.vertices.size() / mesh.stride : mesh.indices.size());
+    }
+    /**
+     * The rectangle (left, top, right, bottom) of the positions: the first `points` pairs of floats of each vertex (an
+     * instance's corners).
+     */
+    static std::array<float, 4> vertex_bounds(const uint8_t *vertices, std::size_t size, uint32_t stride,
+                                              uint32_t points = 1) {
         std::array<float, 4> bounds{0, 0, 0, 0};
-        if (!stride || size < stride) return bounds;
+        if (!stride || size < stride || stride < points * 2 * sizeof(float)) return bounds;
         bool first = true;
-        for (std::size_t offset = 0; offset + 2 * sizeof(float) <= size; offset += stride) {
-            float position[2];
-            std::memcpy(position, vertices + offset, sizeof(position));
-            if (first) { bounds = {position[0], position[1], position[0], position[1]}; first = false; continue; }
-            bounds[0] = std::min(bounds[0], position[0]); bounds[1] = std::min(bounds[1], position[1]);
-            bounds[2] = std::max(bounds[2], position[0]); bounds[3] = std::max(bounds[3], position[1]);
+        for (std::size_t at = 0; at + stride <= size; at += stride) {
+            for (uint32_t point = 0; point < points; ++point) {
+                float position[2];
+                std::memcpy(position, vertices + at + point * sizeof(position), sizeof(position));
+                if (first) { bounds = {position[0], position[1], position[0], position[1]}; first = false; continue; }
+                bounds[0] = std::min(bounds[0], position[0]); bounds[1] = std::min(bounds[1], position[1]);
+                bounds[2] = std::max(bounds[2], position[0]); bounds[3] = std::max(bounds[3], position[1]);
+            }
         }
         return bounds;
     }
     void release(Range range) {
+        if (!range.size) return;
         auto &free = pages_[range.page].free;
         range.size = (range.size + 3) & ~uint32_t{3};
         const auto position = std::lower_bound(free.begin(), free.end(), range.offset,

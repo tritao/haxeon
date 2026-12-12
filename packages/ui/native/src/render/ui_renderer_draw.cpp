@@ -214,10 +214,34 @@ bool quad_paint(const PreparedPathOperation &operation) {
         paint.inner_color.a == paint.outer_color.a;
 }
 
-/* A fill-mode ui_quad vertex: `color` premultiplied, fringe coverage `uv` scaled by `multiplier`. */
-QuadVertex quad_fill_vertex(float x, float y, float u, float v, const std::array<float, 4> &color,
-                            float multiplier) {
-    return {x, y, u, v, color, {multiplier, 0.0f, kQuadFill, 0.0f}, {}, {}, kNoClip};
+/*
+ * A fill-mode mesh as ui_quad instances: `color` premultiplied, fringe coverage `uv` scaled by `multiplier`. A triangle
+ * and the next one, when that one is (its first corner, its third, another), make one instance, as a fan's and a
+ * strip's neighbours do; any other is an instance alone, its last corner its third again, which covers nothing. Each
+ * triangle keeps its corners in order, and the triangles theirs.
+ */
+void append_fill_quads(std::vector<QuadInstance> &out, std::span<const PathVertex> vertices,
+                       std::span<const uint32_t> indices, const std::array<float, 4> &color, float multiplier) {
+    for (std::size_t at = 0; at + 2 < indices.size();) {
+        const uint32_t a = indices[at], b = indices[at + 1], c = indices[at + 2];
+        uint32_t d = c;
+        if (at + 5 < indices.size() && indices[at + 3] == a && indices[at + 4] == c) {
+            d = indices[at + 5];
+            at += 6;
+        } else
+            at += 3;
+        QuadInstance quad{};
+        const uint32_t corners[4] = {a, b, c, d};
+        for (std::size_t corner = 0; corner < 4; ++corner) {
+            const auto &vertex = vertices[corners[corner]];
+            quad.corners[corner * 2] = vertex.x; quad.corners[corner * 2 + 1] = vertex.y;
+            quad.uv[corner * 2] = vertex.u; quad.uv[corner * 2 + 1] = vertex.v;
+        }
+        quad.color = color;
+        quad.params = {multiplier, 0.0f, kQuadFill, 0.0f};
+        quad.clip = kNoClip;
+        out.push_back(quad);
+    }
 }
 
 PathMesh make_paint_mesh(const PreparedPathData &path, const PreparedPathOperation &operation,
@@ -470,13 +494,10 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
         return fail(*state_, "empty prepared path");
     if (quad_paint(operation)) {
         // The path shader's solid paint is its color under the fringe coverage, which ui_quad computes the same way.
-        std::vector<QuadVertex> vertices;
-        vertices.reserve(mesh.vertices.size());
-        for (const auto &vertex : mesh.vertices)
-            vertices.push_back(quad_fill_vertex(vertex.x, vertex.y, vertex.u, vertex.v, paint.inner_color,
-                                                paint.coverage[1]));
-        return draw_mesh(*state_, state_->ui_quad_pipeline, vertices, mesh.indices, nullptr, 0, {}, {},
-                         state_->solid_vertices);
+        std::vector<QuadInstance> quads;
+        quads.reserve(mesh.indices.size() / 6 + 1);
+        append_fill_quads(quads, mesh.vertices, mesh.indices, paint.inner_color, paint.coverage[1]);
+        return draw_quads(*state_, quads);
     }
     return draw_mesh(*state_, state_->path_pipeline, mesh.vertices, mesh.indices, &paint,
                      sizeof(paint), paint_image, paint_sampler, state_->solid_vertices);
@@ -553,16 +574,18 @@ bool UiRendererImpl::drawRectBorder(float x, float y, float width, float height,
     const std::array<float, 4> color{border.color[0] * alpha, border.color[1] * alpha,
                                    border.color[2] * alpha, alpha};
     // Fully covered: the fringe coordinate's center at full depth, so ui_quad paints the color as it is.
-    const auto corner = [&](float px, float py) { return quad_fill_vertex(px, py, 0.5f, 1.0f, color, 1.0f); };
-    const std::array<QuadVertex, 8> vertices{corner(left, top), corner(right, top), corner(right, bottom),
+    const auto corner = [&](float px, float py) { return PathVertex{px, py, 0.5f, 1.0f}; };
+    const std::array<PathVertex, 8> vertices{corner(left, top), corner(right, top), corner(right, bottom),
                                              corner(left, bottom), corner(inner_left, inner_top),
                                              corner(inner_right, inner_top), corner(inner_right, inner_bottom),
                                              corner(inner_left, inner_bottom)};
-    // One nonoverlapping ring: translucent corners are shaded exactly once.
+    // One nonoverlapping ring, a side an instance: translucent corners are shaded exactly once.
     static constexpr std::array<uint32_t, 24> ring{0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
                                                    2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7};
-    if (!draw_mesh(*state_, state_->ui_quad_pipeline, vertices, ring, nullptr, 0, {}, {}, state_->solid_vertices))
-        return false;
+    std::vector<QuadInstance> quads;
+    quads.reserve(4);
+    append_fill_quads(quads, vertices, ring, color, 1.0f);
+    if (!draw_quads(*state_, quads)) return false;
     // Kept, the ring's inside is a hole: what it leaves as it is, which batching may draw across.
     if (state_->preparing && !state_->preparing->empty() && inner_right > inner_left && inner_bottom > inner_top)
         state_->preparing->back().hole = {inner_left, inner_top, inner_right, inner_bottom};
@@ -630,19 +653,20 @@ bool UiRendererImpl::drawBoxShadow(float x, float y, float width, float height,
     if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) ||
         !std::isfinite(bottom))
         return fail(*state_, "box-shadow bounds overflow");
-    // Shadow mode: uv is the position before the transform, in the frame of the casting box `shape`.
-    const std::array<float, 4> color{shadow.color[0], shadow.color[1], shadow.color[2], shadow.color[3] * opacity};
-    const std::array<float, 4> params{shadow.offset_x, shadow.offset_y, shadow.blur_sigma, shadow.spread};
-    const std::array<float, 4> shape{x, y, width, height};
-    const auto point = [&](float px, float py) {
-        return QuadVertex{px * transform[0] + py * transform[2] + transform[4],
-                          px * transform[1] + py * transform[3] + transform[5], px, py, color, params, shape,
-                          shadow.radii, kNoClip};
-    };
-    const std::array<QuadVertex, 4> vertices{point(left, top), point(right, top),
-                                             point(right, bottom), point(left, bottom)};
-    return draw_mesh(*state_, state_->ui_quad_pipeline, vertices, kQuadIndices, nullptr, 0, {}, {},
-                     state_->solid_vertices);
+    // Shadow mode: uv is the position before the transform, in the frame of the casting box: the instance carries
+    // its rectangle, then the box.
+    QuadInstance quad{};
+    std::size_t at = 0;
+    for (const auto &[px, py] : {std::pair{left, top}, {right, top}, {right, bottom}, {left, bottom}}) {
+        quad.corners[at++] = px * transform[0] + py * transform[2] + transform[4];
+        quad.corners[at++] = px * transform[1] + py * transform[3] + transform[5];
+    }
+    quad.uv = {left, top, right, bottom, x, y, width, height};
+    quad.color = {shadow.color[0], shadow.color[1], shadow.color[2], shadow.color[3] * opacity};
+    quad.params = {shadow.offset_x, shadow.offset_y, shadow.blur_sigma, shadow.spread};
+    quad.radii = shadow.radii;
+    quad.clip = kNoClip;
+    return draw_quads(*state_, std::span<const QuadInstance>(&quad, 1));
 }
 
 } // namespace nkui
