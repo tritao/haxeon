@@ -79,7 +79,7 @@ class WasmBackendSession implements BackendSession {
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
 		var opts = options(context);
-		var manifestStore = context.options.keepSession ? context.state.storedWasmManifest : null;
+		var session = context.session, manifestStore = session == null ? null : session.storedWasmManifest;
 		var manifestDigest = manifestStore != null ? WasmBuildManifest.computeDigest(ir, opts,
 			opts.sources != null ? context.sourcesKey() : "") : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
@@ -121,7 +121,7 @@ class WasmBackendSession implements BackendSession {
 			};
 		}
 		var compiled = new WasmBackend().compileWithCache(ir, opts,
-			context.options.keepSession ? context.state.storedWasmUnits : null),
+			session == null ? null : session.storedWasmUnits),
 			bytes = compiled.artifact.bytes;
 		if (manifestHit != null && context.options.checkReuse) {
 			var cachedBytes = manifestHit.bytes();

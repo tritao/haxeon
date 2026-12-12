@@ -19,6 +19,13 @@ class CompilationContext {
 	/** What the build owns and changes; the compiler's own state stays as it was until it adopts this one. */
 	public final state:SessionState;
 
+	/**
+	 * What the session keeps for its next build (`SessionScope`), or null when the compile keeps none (`CompileOptions.keepSession`
+	 * off): the one test of whether a build keeps a session. A build without one writes no memo a next build would read, so it has
+	 * none to release; what it keeps of its own build data for later phases, `retention` lets go as early as it can.
+	 */
+	public final session:Null<SessionScope>;
+
 	/** Parsing, dependency loading and import resolution over `state.modules`. */
 	public final moduleAnalyzer:ModuleAnalyzer;
 
@@ -113,6 +120,7 @@ class CompilationContext {
 		this.lowers = lowers;
 		this.buildSemanticModels = buildSemanticModels;
 		this.state = state;
+		session = owner.options.keepSession ? state.sessionScope : null;
 		defines = owner.defines;
 		rootModules = owner.rootModules.copy();
 		moduleId = owner.moduleId;
@@ -128,7 +136,7 @@ class CompilationContext {
 		backendOptions = owner.backendOptions;
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;
-		retention = BuildRetentionPolicy.compute(options.keepSession, releaseSyntaxAfterTyping, livePatching,
+		retention = BuildRetentionPolicy.compute(session != null, releaseSyntaxAfterTyping, livePatching,
 			options.checkReuse, buildSemanticModels, lowers, describesRuntimeAbi());
 		// A copy: the loader remembers the names no root holds, and each build probes again for those.
 		// Only builds that construct semantic models (IDE/language service) read retained token tables after parsing.
@@ -143,7 +151,7 @@ class CompilationContext {
 	 */
 	public function retentionPolicy(lowerToIr:Bool, indexSemantics:Bool):BuildRetentionPolicy
 		return lowerToIr == lowers
-			&& indexSemantics == buildSemanticModels ? retention : BuildRetentionPolicy.compute(options.keepSession,
+			&& indexSemantics == buildSemanticModels ? retention : BuildRetentionPolicy.compute(session != null,
 			releaseSyntaxAfterTyping, livePatching, options.checkReuse, indexSemantics, lowerToIr,
 			describesRuntimeAbi());
 

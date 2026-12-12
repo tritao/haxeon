@@ -62,7 +62,7 @@ class StructureStorageWarmEditMain {
 		edits("Pair beside statics that do not read it", ["Reader.hx" => otherSource, "Main.hx" => otherMains[0]],
 			"Main.hx",
 			[otherMains[1], otherMains[0]], (session, warm, index, check, before) -> {
-				var boot = session.state.stageMemos.staticInitialization.boot, slot = boot.slotOf(0);
+				var boot = session.sessionScope.stageMemos.staticInitialization.boot, slot = boot.slotOf(0);
 				if (slot < 0)
 					throw 'the session keeps no boot functions as a whole after edit $index (check: $check)';
 				if (boot.computedIn(slot) > before)

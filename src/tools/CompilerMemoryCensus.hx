@@ -47,7 +47,10 @@ class CompilerMemoryCensus {
 					compiler.cachedCompileEntry = null;
 				}
 			},
-				{name: "pipeline snapshot (final IR, module)", release: () -> compiler.state.pipelineSnapshot = null},
+				{
+					name: "pipeline snapshot (final IR, module)",
+					release: () -> compiler.sessionScope.pipelineSnapshot = null
+				},
 				{name: "lowered function cache",
 				release: () -> {
 					var hashLink = compiler.backend.hashLink();
@@ -55,7 +58,7 @@ class CompilerMemoryCensus {
 						hashLink.loweredTables = null;
 						hashLink.sections = null;
 					}
-					compiler.state.hlFunctions.lowered.clear();
+					compiler.sessionScope.hlFunctions.lowered.clear();
 				}
 			},
 				{name: "last assembler (function cache, symbols)",
@@ -67,7 +70,7 @@ class CompilerMemoryCensus {
 			},
 				{
 					name: "inline cache",
-					release: () -> compiler.state.inlineCache = new IrInlineCache()
+					release: () -> compiler.sessionScope.inlineCache = new IrInlineCache()
 				},
 				{name: "objects",
 				release: () -> {

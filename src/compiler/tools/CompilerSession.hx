@@ -508,7 +508,7 @@ class CompilerSession {
 		state.declarationKeys.clear();
 		state.moduleNames.clear();
 		state.programNames.clear();
-		state.ownerSpecializations.clear();
+		current.sessionScope.ownerSpecializations.clear();
 		var named = storeIdentity(identity);
 		var tip = store == queryStore ? queryStoreTip : 0;
 		// Drop every reference to the compiler, its SessionState and the session's caches before streaming, leaving only

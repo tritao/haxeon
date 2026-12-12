@@ -164,7 +164,7 @@ class FrontendTypingPhase {
 			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`); a compile
 			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
 			var reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
-				!context.options.keepSession && !context.options.checkReuse),
+				context.session == null && !context.options.checkReuse),
 				typeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [],
 				nextRegistrationSummary:Null<compiler.types.typing.TypedProgramAssembler.KeptRegistrationSummary> =
 					null;
@@ -240,7 +240,7 @@ class FrontendTypingPhase {
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
 				keepCheckedBodies: build.indexSemantics,
-				previousSpecialization: name -> context.state.ownerSpecializations.kept(IrSymbol.of(name).id),
+				previousSpecialization: previousSpecialization(context.session),
 				invalidated: semanticAssembly.invalidated
 			}) catch (error:Dynamic) {
 				semantic.declarations.bindTolerated(null, null);
@@ -306,7 +306,7 @@ class FrontendTypingPhase {
 			// Each shape's openness is a fact of its own (ADR 0040): a flip changes what read that fact alone. A unit this build does
 			// not type keeps its IR, so one whose IR read a flipped fact is typed again before IR generation, and any restored
 			// class with stripped static initializers whose boot IR became stale is evicted from `keptTyped`.
-			var openness = context.state.structureOpenness, keepsSession = context.options.keepSession;
+			var openness = context.state.structureOpenness, keepsSession = context.session != null;
 			if (keepsSession)
 				openness.publish(context.state.queries, programFacts);
 			build.structuresFlipped = keepsSession && openness.flippedAt > context.state.structureFlipsSeen;
@@ -348,7 +348,7 @@ class FrontendTypingPhase {
 				toleratedFrom = semantic;
 				semantic.staticExtensions = semanticAssembly.staticExtensions;
 				reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
-					!context.options.keepSession && !context.options.checkReuse);
+					context.session == null && !context.options.checkReuse);
 				typeUses = [];
 				nextRegistrationSummary = null;
 				build.reads = reads;
@@ -408,23 +408,24 @@ class FrontendTypingPhase {
 			build.openedStructures = typedResult.openedStructures;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
-			if (!settledLazy && context.options.keepSession) {
+			var session = context.session;
+			if (!settledLazy && session != null) {
 				if (nextRegistrationSummary != null) {
-					context.state.registrationSummary = nextRegistrationSummary;
-					context.state.programTypeUses = typeUses;
-				} else if (!canReuseSemantic || context.state.registrationSummary == null) {
-					context.state.registrationSummary = null;
-					context.state.programTypeUses = typeUses;
+					session.registrationSummary = nextRegistrationSummary;
+					session.programTypeUses = typeUses;
+				} else if (!canReuseSemantic || session.registrationSummary == null) {
+					session.registrationSummary = null;
+					session.programTypeUses = typeUses;
 				} else if (!Maps.isEmpty(typeUses)) {
-					var merged = context.state.programTypeUses.copy();
+					var merged = session.programTypeUses.copy();
 					for (k => v in typeUses)
 						merged.set(k, v);
-					context.state.programTypeUses = merged;
+					session.programTypeUses = merged;
 				}
 			}
-			if (context.options.keepSession)
+			if (session != null)
 				for (specialization in typedResult.ownerSpecializations)
-					context.state.ownerSpecializations.put(context.state.queries,
+					session.ownerSpecializations.put(context.state.queries,
 						IrSymbol.of(specialization.typed.name).id, specialization);
 			build.inferredSignatures = typedResult.inferredSignatures;
 			build.checkedBodies = typedResult.checkedBodies;
@@ -1325,12 +1326,13 @@ class FrontendTypingPhase {
 			var owner = owners.get(key), module = owner == null ? null : modules.get(owner);
 			return module == null ? null : module.inferredSignatures.get(key);
 		}
-		var previous = state.programTypeUses, keepsSession = context.options.keepSession;
-		var parallelCache = keepsSession ? {
-			if (state.parallelSafetyCache == null)
-				state.parallelSafetyCache = new compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache();
-			state.parallelSafetyCache;
-		} : null;
+		var session = context.session,
+			keepsSession = session != null,
+			previous = session == null ? null : session.programTypeUses;
+		if (session != null && session.parallelSafetyCache == null)
+			session.parallelSafetyCache = new compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache();
+		var parallelCache = session == null ? null : session.parallelSafetyCache,
+			keptSummary = session == null || context.options.checkReuse ? null : session.registrationSummary;
 		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,
@@ -1342,7 +1344,7 @@ class FrontendTypingPhase {
 			},
 				declares: name -> owners.exists(name),
 				parallelCache: parallelCache,
-				registrationSummary: keepsSession && !context.options.checkReuse ? state.registrationSummary : null,
+				registrationSummary: keptSummary,
 				keepRegistrationSummary: keepsSession && !context.options.checkReuse ? keepRegistrationSummary : null};
 	}
 
@@ -1399,8 +1401,10 @@ class FrontendTypingPhase {
 		if (previous == null)
 			return null;
 		var facts = context.state.declarationFacts;
-		if (lowerToIr && context.options.keepSession) {
-			var cached = retainedFromPreviousCached(context, previous, modules, selected, invalidated, owners, facts);
+		var session = context.session;
+		if (lowerToIr && session != null) {
+			var cached = retainedFromPreviousCached(context, session, previous, modules, selected, invalidated, owners,
+				facts);
 			if (cached != null)
 				return cached;
 		}
@@ -1426,22 +1430,24 @@ class FrontendTypingPhase {
 		// is typed as a whole, its methods with it, and each method keeps a record of its own: one of them invalidated (a function
 		// specialization it calls was) types the owner again, which asks again for what its methods call.
 		var specializations:Map<String, compiler.types.typing.RetainedFromPrevious.OwnerSpecialization> = [],
-			kept = context.state.ownerSpecializations;
+			kept = session == null ? null : session.ownerSpecializations;
 		function methodInvalidated(entry:compiler.types.TypedAst.TypedClass):Bool {
 			for (method in entry.methods)
 				if (invalidated.exists(method.name))
 					return true;
 			return false;
 		}
-		for (entry in previous.classes)
-			if (entry.specializationOrigin != null) {
-				var specialization = kept.kept(IrSymbol.of(entry.name).id),
-					record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
-						entry.name));
-				if (specialization != null && specialization.typed == entry && record != null
-					&& !invalidated.exists(entry.name) && !methodInvalidated(entry))
-					specializations.set(entry.name, specialization);
-			}
+		// Only a session keeps the specializations it typed.
+		if (kept != null)
+			for (entry in previous.classes)
+				if (entry.specializationOrigin != null) {
+					var specialization = kept.kept(IrSymbol.of(entry.name).id),
+						record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
+							entry.name));
+					if (specialization != null && specialization.typed == entry && record != null
+						&& !invalidated.exists(entry.name) && !methodInvalidated(entry))
+						specializations.set(entry.name, specialization);
+				}
 		// A generated class is named as one (`ModuleFunctionEdges.generatedTypeName`): a source declaration removed by this edit is
 		// absent from the new program too, and is not one.
 		var known:Map<String, Bool> = [
@@ -1601,16 +1607,25 @@ class FrontendTypingPhase {
 		};
 	}
 
+	/** The specializations the session kept, for the typer to take while nothing they read changed; null without a session. */
+	static function previousSpecialization(session:Null<SessionScope>):Null<String->Null<compiler.types.typing.RetainedFromPrevious.OwnerSpecialization>> {
+		if (session == null)
+			return null;
+		var kept = session.ownerSpecializations;
+		return name -> kept.kept(IrSymbol.of(name).id);
+	}
+
 	/**
 	 * Incremental version of `retainedFromPrevious` for warm sessions: caches per-module helper/retention summaries and
-	 * reference-counted root retained types on `SessionState.retentionCache`, refreshing only modules whose `ModuleState`
+	 * reference-counted root retained types on `SessionScope.retentionCache`, refreshing only modules whose `ModuleState`
 	 * changed since the cache was last updated. Returns null if an excluded unit's owning module cannot be resolved.
 	 */
-	static function retainedFromPreviousCached(context:CompilationContext, previous:compiler.types.TypedDeclarations,
-			modules:Array<String>, selected:Map<String, Bool>, invalidated:Map<String, Bool>,
-			owners:Map<String, String>, facts:compiler.semantic.DeclarationFacts):Null<RetainedFromPrevious> {
+	static function retainedFromPreviousCached(context:CompilationContext, scope:SessionScope,
+			previous:compiler.types.TypedDeclarations, modules:Array<String>, selected:Map<String, Bool>,
+			invalidated:Map<String, Bool>, owners:Map<String, String>,
+			facts:compiler.semantic.DeclarationFacts):Null<RetainedFromPrevious> {
 		var session = context.state,
-			cache = session.retentionCache,
+			cache = scope.retentionCache,
 			unitAspect = compiler.semantic.DeclarationFacts.FactAspect.Unit;
 		function resolveExcludedModules():Null<Map<String, Bool>> {
 			var excluded:Map<String, Bool> = [];
@@ -1911,7 +1926,7 @@ class FrontendTypingPhase {
 					indexModule(next, module, state, initialSpecIds.get(module), hasKnown);
 			}
 			activeCache = next;
-			session.retentionCache = activeCache;
+			scope.retentionCache = activeCache;
 		} else {
 			activeCache = cache;
 			var hasKnown = !Maps.isEmpty(activeCache.known) || !Maps.isEmpty(activeCache.knownEnums);
@@ -1991,7 +2006,7 @@ class FrontendTypingPhase {
 				helpers.set(name, fn);
 
 		var specializations:Map<String, compiler.types.typing.RetainedFromPrevious.OwnerSpecialization> = [],
-			kept = session.ownerSpecializations;
+			kept = scope.ownerSpecializations;
 		function methodInvalidated(entry:compiler.types.TypedAst.TypedClass):Bool {
 			for (method in entry.methods)
 				if (invalidated.exists(method.name))

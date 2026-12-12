@@ -482,7 +482,7 @@ class SemanticAssembly {
 			state.canonicalProgramFunctions = built.programFunctions;
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			if (context.options.keepSession
+			if (context.session != null
 				&& (context.options.checkReuse || !sameRestoredUniverse || before == null
 				|| state.lastGoodRevision != state.revision)) {
 				var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
@@ -1105,13 +1105,13 @@ class SemanticAssembly {
 		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
 		var purity = context.state.purity;
 		if (!stayLazy) {
-			purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
+			purity.update(modules, names, derivedClasses, derived, owners, context.session != null);
 			if (context.options.checkReuse)
 				checkPurity(purity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
 		}
 
 		var invalid:Map<String, Bool> = [],
-			recordInvalidations = context.options.keepSession || context.options.checkReuse
+			recordInvalidations = context.session != null || context.options.checkReuse
 				|| Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null,
 			invalidationReasons:Null<Map<String, Array<InvalidationReason>>> = recordInvalidations ? [] : null,
 			initialBuild = true;
@@ -1326,7 +1326,7 @@ class SemanticAssembly {
 				return false;
 			return !(lowers && state.units.irPending(name) && !state.units.hasTyped(name));
 		}
-		var retainScanned = context.options.keepSession || context.options.checkReuse;
+		var retainScanned = context.session != null || context.options.checkReuse;
 		var hasPendingIr = false;
 		if (lowers)
 			for (moduleName in names) {
@@ -1431,7 +1431,7 @@ class SemanticAssembly {
 						defaultUnits.set(declaration.name + "." + method.name,
 							interfaceModules.get(declaration.name));
 			indexClassMetadata();
-			purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
+			purity.update(modules, names, derivedClasses, derived, owners, context.session != null);
 			canonicalProgram = {
 				packageName: null,
 				imports: [],
@@ -1674,7 +1674,7 @@ class SemanticAssembly {
 					materializeLazyModule(semantic, mod);
 			};
 		}
-		if (context.options.keepSession && !stayLazy) {
+		if (context.session != null && !stayLazy) {
 			session.assemblySnapshot = {
 				builtAt: facts.revision,
 				entryModule: entryModule,

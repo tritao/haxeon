@@ -170,10 +170,21 @@ SSA from.
 
 Design debt and levers left once the peak work lands:
 
-- **Ownership by lifetime instead of one-shot switches.** Several "when no
-  session is kept, release X" points exist; build data should live in a build
-  scope and session data in a session scope, so a one-shot compile just drops
-  the build scope and the two modes cannot drift.
+- **Ownership by lifetime instead of one-shot switches.** Partly done: what
+  only a next build reads is in `SessionScope` (stage memos, HashLink function
+  queries, published objects, owner specializations, the pipeline snapshot and
+  its stored form, the stored HLC/Wasm units, the inline cache, the pipeline
+  inputs, type uses, registration, parallel-safety and retention caches). A
+  build reaches it only as `CompilationContext.session`, null without a
+  session, so a one-shot build never writes it and the release hooks for it
+  are gone; `context.options.keepSession` is read once, where the context is
+  made. Left: the session's records inside `ModuleState` (dependency edges,
+  declaration digests, inferred signatures, body references), which
+  `releaseIncrementalRecords` drops on a one-shot build, want a per-module
+  session record; the gate-only checks (`HashLinkBackendSession`'s kept
+  indices, `unitIrFacts`, purity's stored sync, reachability) could move into
+  the scope too; and the inliner still reads `options.keepSession` for its
+  memoizing mode rather than whether it has stage memos.
 - **Target-free IR, then representation decisions as summaries** (ADR 0003
   layers 4 to 6, M2). Our IR is already MIR-shaped; what it lacks is MIR's
   line between generic IR and layout decisions, so no new IR layer or type,

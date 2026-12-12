@@ -716,7 +716,7 @@ class WarmRebuildReuseMain {
 	 * and the build adds those of the units it kept (`FrontendCompilation.publishKeptStructures`).
 	 */
 	static function anonymousTypes(compiler:Compiler):String {
-		var snapshot = compiler.state.pipelineSnapshot;
+		var snapshot = compiler.sessionScope.pipelineSnapshot;
 		if (snapshot == null)
 			throw "no lowered program";
 		var names = [

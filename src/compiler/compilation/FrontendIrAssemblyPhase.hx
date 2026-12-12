@@ -14,6 +14,7 @@ import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
@@ -182,29 +183,35 @@ class FrontendIrAssemblyPhase {
 		var context = build.context,
 			state = context.state,
 			queries = state.queries,
-			publication = state.objectPublication,
-			typedNew = build.typed(),
-			keepsSession = context.options.keepSession;
+			session = context.session,
+			typedNew = build.typed();
 		build.retyped = [];
 		build.regenerated = [];
 		var semantic = state.semanticProgram;
 		if (semantic == null)
 			throw new InternalError("the objects are made before the program is typed");
-		// Last build's inputs while these are the same, so what was made under them holds by identity.
-		var inputs = publication.inputs.put(queries, 0,
-			new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, typedNew.nativeAbiTarget,
-			printsStructures(context)));
-		build.objectInputs = inputs;
-		var held = keepsSession ? heldPublishedObjects(build, inputs) : null, objects:PublishedObjects;
-		if (held != null && !context.options.checkReuse)
-			objects = held;
-		else {
-			var reads = [publication.inputsRead()], made = makePublishedObjects(build, inputs, reads);
-			if (held != null) {
-				checkPublishedObjects(held, made);
+		var current = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, typedNew.nativeAbiTarget,
+			printsStructures(context)),
+			objects:PublishedObjects;
+		if (session == null) {
+			// Nothing reads what this build publishes but itself: the objects are its own.
+			build.objectInputs = current;
+			objects = makePublishedObjects(build, current, []);
+		} else {
+			// Last build's inputs while these are the same, so what was made under them holds by identity.
+			var publication = session.objectPublication, inputs = publication.inputs.put(queries, 0, current);
+			build.objectInputs = inputs;
+			var held = heldPublishedObjects(build, session, inputs);
+			if (held != null && !context.options.checkReuse)
 				objects = held;
-			} else
-				objects = keepsSession ? publication.published.put(queries, 0, made, reads) : made;
+			else {
+				var reads = [publication.inputsRead()], made = makePublishedObjects(build, inputs, reads);
+				if (held != null) {
+					checkPublishedObjects(held, made);
+					objects = held;
+				} else
+					objects = publication.published.put(queries, 0, made, reads);
+			}
 		}
 		build.currentSpecializedOwners = objects.specializedOwners;
 		build.declaredObjects = objects.declaredObjects.copy();
@@ -219,9 +226,10 @@ class FrontendIrAssemblyPhase {
 	 * closure objects, and the same classes but a few typed again, whose objects are kept again here (`classObject`): the memo
 	 * holds when none of the objects and printers it read changed, so a class typed again that makes the same object keeps it.
 	 */
-	static function heldPublishedObjects(build:FrontendBuild, inputs:ObjectInputs):Null<PublishedObjects> {
+	static function heldPublishedObjects(build:FrontendBuild, session:SessionScope,
+			inputs:ObjectInputs):Null<PublishedObjects> {
 		var state = build.context.state,
-			kind = state.objectPublication.published,
+			kind = session.objectPublication.published,
 			held = kind.kept(0),
 			typedNew = build.typed(),
 			generator = build.generator;
@@ -453,13 +461,13 @@ class FrontendIrAssemblyPhase {
 	 * and the modules met the same structures (`heldKeptStructures`); `--check-reuse` makes them again and compares.
 	 */
 	public static function publishKeptStructures(build:FrontendBuild):Void {
-		var inputs = build.objectInputs;
+		var inputs = build.objectInputs, session = build.context.session;
 		build.keptStructures = [];
-		if (inputs == null || !build.context.options.keepSession)
+		if (inputs == null || session == null)
 			return;
 		var state = build.context.state,
-			publication = state.objectPublication,
-			held = heldKeptStructures(build),
+			publication = session.objectPublication,
+			held = heldKeptStructures(build, session),
 			structures:KeptStructureObjects;
 		if (held != null && !build.context.options.checkReuse)
 			structures = held;
@@ -484,9 +492,9 @@ class FrontendIrAssemblyPhase {
 	 * same structures and canonical classes, and the typed program the same structures: the memo holds when none of the objects
 	 * and printers it read changed.
 	 */
-	static function heldKeptStructures(build:FrontendBuild):Null<KeptStructureObjects> {
+	static function heldKeptStructures(build:FrontendBuild, session:SessionScope):Null<KeptStructureObjects> {
 		var state = build.context.state,
-			kind = state.objectPublication.kept,
+			kind = session.objectPublication.kept,
 			held = kind.kept(0),
 			anonymousTypes = build.typed().anonymousTypes,
 			names = build.names;
@@ -719,7 +727,8 @@ class FrontendIrAssemblyPhase {
 		var context = build.context,
 			generator = build.generator,
 			typedNew = build.typed(),
-			keptTables = context.options.keepSession ? context.state.stageMemos.declarationTables : null,
+			session = context.session,
+			keptTables = session == null ? null : session.stageMemos.declarationTables,
 			checkReuse = context.options.checkReuse;
 		var irNatives = context.natives.irNatives(),
 			nativeNames:Map<String, Bool> = [for (native in irNatives) native.name => true];
@@ -778,8 +787,9 @@ class FrontendIrAssemblyPhase {
 			}
 			return generation.put(queries, fn.symbol.id, fn);
 		}
+		// Without a session the references are this build's alone: kept for its own reads, not in the session's kind.
 		var oneShotStaticRefs:Null<Map<Int, compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences>> =
-			context.options.keepSession ? null : [];
+			session == null ? [] : null;
 		function refsOf(fn:IrFunction):compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences {
 			if (oneShotStaticRefs == null)
 				return staticReferencesOf(state, fn);
@@ -790,7 +800,7 @@ class FrontendIrAssemblyPhase {
 			}
 			return cached;
 		}
-		var keptDescriptors = context.options.keepSession ? state.stageMemos.typeDescriptors : null;
+		var keptDescriptors = session == null ? null : session.stageMemos.typeDescriptors;
 		build.irNatives = keptDescriptors != null ? keptDescriptors.withoutUncalled(build.irNatives, build.cached,
 			refsOf, checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(build.irNatives,
 			build.cached, refsOf);
@@ -925,8 +935,8 @@ class FrontendIrAssemblyPhase {
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, refsOf,
 			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
-			context.options.keepSession ? state.stageMemos.functions : null,
-			context.options.keepSession ? state.stageMemos.staticInitialization : null,
+			session == null ? null : session.stageMemos.functions,
+			session == null ? null : session.stageMemos.staticInitialization,
 			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
@@ -979,21 +989,22 @@ class FrontendIrAssemblyPhase {
 			irNatives = build.irNatives,
 			irCNatives = build.irCNatives,
 			objects = build.objects,
-			entryPoint = build.semanticAssembly.entryPoint;
+			entryPoint = build.semanticAssembly.entryPoint,
+			session = context.session;
 		// A plain build whose pipeline inputs equal the last build's gets that build's final IR: no pass runs. With `--check-reuse`
 		// the passes run anyway and the result is compared with the reused one.
 		// A live build never matches a `PipelineSnapshot` and skips `checkFrontendReuse`, so it needs no `PipelineInputs`.
-		var inputs = context.options.keepSession && !context.livePatching ? inputsOf(build) : null,
-			previousPipeline = context.state.pipelineSnapshot,
+		var inputs = session != null && !context.livePatching ? inputsOf(build) : null,
+			previousPipeline = session == null ? null : session.pipelineSnapshot,
 			reuseMiss:Null<String>;
 		if (context.livePatching)
 			reuseMiss = "live patching";
-		else if (inputs == null)
+		else if (session == null || inputs == null)
 			reuseMiss = "no earlier build";
 		else if (previousPipeline != null)
 			reuseMiss = previousPipeline.mismatch(inputs, build.context.targetProfile());
 		else {
-			var matched = context.state.storedPipelineSnapshot.match(inputs, build.context.targetProfile());
+			var matched = session.storedPipelineSnapshot.match(inputs, build.context.targetProfile());
 			previousPipeline = matched.snapshot;
 			reuseMiss = matched.mismatch;
 		}
@@ -1013,12 +1024,14 @@ class FrontendIrAssemblyPhase {
 		if (reusedPipeline != null && !checkingReuse) {
 			ir = reusedPipeline.ir;
 			inlinerChanged = [];
-			if (context.state.pipelineSnapshot == null && inputs != null && !context.livePatching)
-				context.state.pipelineSnapshot = new PipelineSnapshot(inputs, ir, build.context.targetProfile());
+			if (session != null && session.pipelineSnapshot == null && inputs != null && !context.livePatching)
+				session.pipelineSnapshot = new PipelineSnapshot(inputs, ir, build.context.targetProfile());
 		} else {
 			var canonicalObjects = build.canonicalObjects;
 			var meter = context.meterPasses ? new compiler.core.IrPassMeter() : null;
 			var assembleInput = cached;
+			// Without a session the inliner's published forms are this build's alone, and go with it.
+			var inlineCache = session == null ? new IrInlineCache() : session.inlineCache;
 			var retention = context.retentionPolicy(build.lowerToIr, build.indexSemantics);
 			// On a one-shot plain build, nothing reads the pre-pipeline generated IR after `assemble` consumes it:
 			// release `build.cached`, `cached`, and `state.irFunctions` before running the 30 assembly stages so
@@ -1050,9 +1063,9 @@ class FrontendIrAssemblyPhase {
 				build.interfaces,
 				build.enums, build.staticFields,
 				build.initializers, entryPoint, irCNatives, build.reflectable,
-				context.state.inlineCache, context.valueArrayTarget(),
+				inlineCache, context.valueArrayTarget(),
 				context.exportedFunctions(), context.livePatching ? Live : Plain,
-				canonicalList, context.options, meter, context.options.keepSession ? context.state.stageMemos : null,
+				canonicalList, context.options, meter, session == null ? null : session.stageMemos,
 				context.state.classIds);
 			assembleInput = [];
 			if (retention.releasePipelineTablesAfterAssemble) {
@@ -1073,7 +1086,7 @@ class FrontendIrAssemblyPhase {
 			if (context.describesRuntimeAbi()) {
 				var cNativeNames = [for (native in irCNatives) native.name].join(","),
 					ownPrints:Map<String, String> = [];
-				var memos = context.options.keepSession ? context.state.stageMemos : null;
+				var memos = session == null ? null : session.stageMemos;
 				for (fn in cached)
 					if (PositionalName.is(fn.name))
 						ownPrints.set(fn.name, PositionalName.fingerprint(fn, cNativeNames, memos));
@@ -1083,7 +1096,7 @@ class FrontendIrAssemblyPhase {
 				var texts:Map<String, String> =
 					[for (state in context.state.modules) state.source.path => state.source.text],
 					sources = context.sourceAnchors(),
-					abi = context.options.keepSession ? context.state.hlFunctions.abi : null,
+					abi = session == null ? null : session.hlFunctions.abi,
 					found:Map<String, compiler.abi.PositionalName.PositionalPlace> = [];
 				for (fn in cached)
 					if (PositionalName.is(fn.name)) {
@@ -1107,12 +1120,12 @@ class FrontendIrAssemblyPhase {
 			passes.developmentMetadata = context.developmentMetadata;
 			passes.sources = context.sourceAnchors();
 			passes.reflectable = build.reflectable;
-			passes.inlineCache = context.state.inlineCache;
+			passes.inlineCache = inlineCache;
 			passes.options = context.options;
 			passes.meter = meter;
 			passes.instrumentScope = build.instrumentScope;
 			// The stages over bodies keep their memos in the session too.
-			passes.stageMemos = context.options.keepSession ? context.state.stageMemos : null;
+			passes.stageMemos = session == null ? null : session.stageMemos;
 			// The generator's functions are the pipeline's input and only a next build reads them again: a build that keeps no
 			// session lets them go while the passes run, which then hold the only copy of the program.
 			if (retention.releaseCachedBeforeTargetPasses) {
@@ -1141,8 +1154,9 @@ class FrontendIrAssemblyPhase {
 				compiler.ir.analysis.IrEntryPrune.checkRemoved("the pipeline", ir.functions, ir.prunedFunctions);
 			if (checkingReuse && context.livePatching && context.state.compiledOnce && !context.isWasmTarget())
 				checkLiveAfresh(build, ir);
-			context.state.pipelineSnapshot = context.livePatching
-				|| inputs == null ? null : new PipelineSnapshot(inputs, ir, build.context.targetProfile());
+			if (session != null)
+				session.pipelineSnapshot = context.livePatching
+					|| inputs == null ? null : new PipelineSnapshot(inputs, ir, build.context.targetProfile());
 		}
 		build.ir = ir;
 		build.inlinerChanged = inlinerChanged;
@@ -1275,8 +1289,8 @@ class FrontendIrAssemblyPhase {
 		tables.interfaces = interfaces.copy();
 		tables.enums = enums.copy();
 		tables.staticFields = staticFields.copy();
-		var state = context.state, cache = context.options.keepSession ? state.pipelineInputsCache : null;
-		var nextReflCache:Null<SessionState.PipelineReflectableCache> = cache == null ? null : cache.reflectable;
+		var session = context.session, cache = session == null ? null : session.pipelineInputsCache;
+		var nextReflCache:Null<SessionScope.PipelineReflectableCache> = cache == null ? null : cache.reflectable;
 		var rPart:String;
 		if (reflectable == null)
 			rPart = "-";
@@ -1290,7 +1304,7 @@ class FrontendIrAssemblyPhase {
 			// Reflection ignores a name that has no object (a typed program can list an empty anonymous type no function uses), and no
 			// pass gives such a name an object later.
 			rPart = [for (name in reflectable) if (objectNames.exists(name)) name].join(";");
-			if (context.options.keepSession)
+			if (session != null)
 				nextReflCache = {
 					objects: objects.copy(),
 					reflectable: reflectable.copy(),
@@ -1306,7 +1320,7 @@ class FrontendIrAssemblyPhase {
 			instrument = instrumentScope == null ? "-" : Std.string(instrumentScope),
 			exported = context.rawExportedFunctions(),
 			profile = context.targetProfile();
-		var nextStaticCache:Null<SessionState.PipelineStaticEnvCache> = cache == null ? null : cache.staticEnv;
+		var nextStaticCache:Null<SessionScope.PipelineStaticEnvCache> = cache == null ? null : cache.staticEnv;
 		var prefix:String, profileLine:String;
 		if (nextStaticCache != null && nextStaticCache.defines == defines && nextStaticCache.valueTarget == valueTarget
 			&& nextStaticCache.wasm == wasm && nextStaticCache.live == live
@@ -1327,7 +1341,7 @@ class FrontendIrAssemblyPhase {
 				"exports:" + exported.join(",")
 			].join("\n");
 			profileLine = "profile:" + profile.key();
-			if (context.options.keepSession)
+			if (session != null)
 				nextStaticCache = {
 					defines: defines,
 					valueTarget: valueTarget,
@@ -1342,9 +1356,9 @@ class FrontendIrAssemblyPhase {
 					profileLine: profileLine
 				};
 		}
-		if (context.options.keepSession
+		if (session != null
 			&& (cache == null || cache.reflectable != nextReflCache || cache.staticEnv != nextStaticCache))
-			state.pipelineInputsCache = {
+			session.pipelineInputsCache = {
 				reflectable: nextReflCache,
 				staticEnv: nextStaticCache
 			};
@@ -1427,7 +1441,8 @@ class FrontendIrAssemblyPhase {
 			checkReuse = build.context.options.checkReuse,
 			state = build.context.state,
 			queries = state.queries,
-			publication = build.context.options.keepSession ? state.objectPublication : null,
+			session = build.context.session,
+			publication = session == null ? null : session.objectPublication,
 			order = publication != null ? state.programObjectOrder : null;
 		build.declaredObjects = null;
 		build.closureObjects = null;

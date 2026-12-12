@@ -975,12 +975,12 @@ class IrPipeline {
 				}
 				memos.stageFacts.markStageLive(db, IrObjectReflection.STAGE + ":helpers");
 				if (dirty != null) {
-					var keep = context.options.keepSession, builder = context.passScratch.bodyBuilder;
+					// The session's memo (`memos`) keeps them: frozen.
+					var builder = context.passScratch.bodyBuilder;
 					for (idx in dirty) {
 						var fn = functions[idx];
 						cache.functionsIn[idx] = fn;
-						if (keep)
-							fn.freeze(builder);
+						fn.freeze(builder);
 					}
 				}
 				assembly.generatedStart = functions.length;
@@ -1045,9 +1045,9 @@ class IrPipeline {
 	static function derivedHelpers(stage:String, context:IrPipelineContext):IrDerivedHelpers
 		return new IrDerivedHelpers(stage, context.stageMemos, context.passScratch.bodyBuilder);
 
-	/** Freezes the bodies of `functions` in a session, where the database keeps them. */
+	/** Freezes the bodies of `functions` in a session (`IrPipelineContext.stageMemos`), where the database keeps them. */
 	static function freezeKept(functions:Array<IrFunction>, context:IrPipelineContext):Void {
-		if (!context.options.keepSession)
+		if (context.stageMemos == null)
 			return;
 		var builder = context.passScratch.bodyBuilder;
 		for (fn in functions)
@@ -1182,13 +1182,13 @@ class IrPipeline {
 	static function inliner(program:IrProgram, context:IrPipelineContext):IrProgram {
 		var cache = context.inlineCache;
 		if (cache == null)
-			throw new InternalError("The inliner stage needs the session's inline cache");
+			throw new InternalError("The inliner stage needs an inline cache");
 		context.inlinerChanged = IrInliner.run(program, cache, context.profile, context.options,
 			context.instrumentScope, context.stageMemos, context.passScratch);
 		compiler.ir.tools.IrAllocationReport.report(program, context.sources);
 		var memos = context.stageMemos;
 		// `--check-reuse`: what the session keeps for the next compile is frozen, so no stage of this one changed it in place.
-		if (context.options.checkReuse && context.options.keepSession) {
+		if (context.options.checkReuse && memos != null) {
 			var unfrozen = cache.unfrozen();
 			if (unfrozen == null && memos != null)
 				unfrozen = memos.inliner().unfrozen();

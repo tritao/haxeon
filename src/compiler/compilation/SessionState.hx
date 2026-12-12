@@ -7,7 +7,6 @@ import compiler.core.Source.SourceSpan;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
 import compiler.modules.ModuleState;
 import compiler.query.ComputedQueryKind;
@@ -33,34 +32,6 @@ typedef ReachabilityCache = {
 
 	/** Each module's part of `initializationClasses`: the classes it declares, in order. */
 	final classes:Map<String, Array<String>>;
-}
-
-/** Cached `reflectable:...` input segment for `FrontendIrAssemblyPhase.pipelineInputs`. */
-typedef PipelineReflectableCache = {
-	final objects:Array<compiler.ir.model.Ir.IrObject>;
-	final reflectable:Array<String>;
-	final part:String;
-}
-
-/** Cached static environment segments for `FrontendIrAssemblyPhase.pipelineInputs`. */
-typedef PipelineStaticEnvCache = {
-	final defines:Map<String, String>;
-	final valueTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-	final wasm:Bool;
-	final live:Bool;
-	final development:Bool;
-	final options:compiler.CompileOptions;
-	final instrument:String;
-	final exported:Array<String>;
-	final profile:compiler.ir.pipeline.TargetProfile;
-	final prefix:String;
-	final profileLine:String;
-}
-
-/** Cached derived string pieces of `FrontendIrAssemblyPhase.pipelineInputs`. */
-typedef PipelineInputsCache = {
-	final reflectable:Null<PipelineReflectableCache>;
-	final staticEnv:Null<PipelineStaticEnvCache>;
 }
 
 /**
@@ -96,23 +67,11 @@ class SessionState {
 
 	public var semanticProgram:Null<SemanticProgram> = null;
 
-	/** Cached non-empty registration indices for `TypedProgramAssembler` / `ProgramTyper` across pure body edits. */
-	public var registrationSummary:Null<compiler.types.typing.TypedProgramAssembler.KeptRegistrationSummary> = null;
-
-	/** Cached derived string segments for `FrontendIrAssemblyPhase.pipelineInputs`. */
-	public var pipelineInputsCache:Null<PipelineInputsCache> = null;
-
 	/**
 	 * The last committed non-lazy build's assembled declarations, owners and derived methods (`SemanticAssembly`): reused on
 	 * warm body-only edits by patching only the rebuilt module(s) instead of sweeping all modules.
 	 */
 	public var assemblySnapshot:Null<compiler.semantic.SemanticAssembly.AssemblySnapshot> = null;
-
-	/**
-	 * Incremental cache for `FrontendTypingPhase.retainedFromPrevious`: per-module retention/helper summaries and reference-counted
-	 * root retained generated types, refreshed only for modules whose state changed.
-	 */
-	public var retentionCache:Null<FrontendTypingPhase.RetentionCache> = null;
 
 	/**
 	 * The facts' revision `semanticProgram` was made at: a build reuses it while no declaration changed since
@@ -194,21 +153,6 @@ class SessionState {
 	/** The last build's root result, as a query store keeps it to answer the same build after a restart (`BuildResults`). */
 	public var buildResults(default, null):BuildResults;
 
-	/** The last plain build's `PipelineSnapshot`, persisted in the query store so an unchanged restart skips the IR stages. */
-	public var storedPipelineSnapshot(default, null):StoredPipelineSnapshot;
-
-	/** Persisted per-function lowered C units (`hlc-units`), loaded lazily only when the C backend runs. */
-	public var storedHlcUnits(default, null):compiler.query.StoredBackendUnits;
-
-	/** Persisted build-level HLC manifest (`hlc-manifest`), loaded lazily only when the C backend runs. */
-	public var storedHlcManifest(default, null):compiler.backend.c.StoredHlcManifest;
-
-	/** Persisted per-function encoded Wasm bodies (`wasm-units`), loaded lazily only when the Wasm backend runs. */
-	public var storedWasmUnits(default, null):compiler.query.StoredBackendUnits;
-
-	/** Persisted build-level Wasm manifest (`wasm-manifest`), loaded lazily only when the Wasm backend runs. */
-	public var storedWasmManifest(default, null):compiler.backend.wasm.incremental.StoredWasmManifest;
-
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
 	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
@@ -222,8 +166,6 @@ class SessionState {
 
 	/** The functions of a resumed live module, as it was published, until the first build replaces them. */
 	public var rehydrationBaseline:Null<Map<String, Bytes>> = null;
-
-	public var inlineCache(default, null):IrInlineCache = new IrInlineCache();
 
 	/**
 	 * The IR of each function the assembly starts from, by its name's symbol (`IrSymbol`), in the session's database: what the
@@ -246,12 +188,6 @@ class SessionState {
 	public var irObjects(default, null):ComputedQueryKind<KeptObject>;
 
 	/**
-	 * The program's objects as wholes (`FrontendIrAssemblyPhase.ObjectPublication`): what they are made under, those of the typed
-	 * program and of the structures kept units met, and all of them in order. Every copy shares it, as `irObjects`.
-	 */
-	public var objectPublication(default, null):FrontendIrAssemblyPhase.ObjectPublication;
-
-	/**
 	 * What each boot function (`IrProgramAssembler.staticInitializersFrom`) is made from, the typed fields it initializes, by the
 	 * function's key: the same while each field is the same object, which it is while its initializer's unit is current.
 	 */
@@ -268,19 +204,16 @@ class SessionState {
 	public var structureFlipsSeen = 0;
 
 	/**
-	 * What the IR stages made of each function (`IrStageMemos`), mostly in the session's database; every copy shares it, as a memo
-	 * holds only for the function object it was made from and the facts it read.
+	 * What only the session's next build reads (`SessionScope`). Builds reach it through `CompilationContext.session`, which is null
+	 * when the compile keeps no session, so they cannot write it then; the compiler that owns the session reads it as
+	 * `Compiler.sessionScope`.
 	 */
-	public var stageMemos(default, null):compiler.ir.reuse.IrStageMemos;
+	@:allow(compiler.Compiler)
+	@:allow(compiler.compilation.CompilationContext)
+	final sessionScope:SessionScope;
 
 	/** What the prune and retention read of each function's IR (`UnitIrFacts`), kept with the store; every copy shares it. */
 	public var unitIrFacts(default, null):compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>;
-
-	/**
-	 * What the HashLink backend's steps over the final IR work out from each function (`HlFunctionQueries`), in the session's
-	 * database; every copy shares it, as `stageMemos`.
-	 */
-	public var hlFunctions(default, null):compiler.backend.hl.incremental.HlFunctionQueries;
 
 	/**
 	 * What each function of `irGeneration` references for the static initialization order, by the same key: it holds while the
@@ -308,30 +241,6 @@ class SessionState {
 	 */
 	public var modulePrunes(default, null):ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>;
 
-	/**
-	 * The generic owner specializations the last builds typed, with what typing each produced (`OwnerSpecialization`), by the
-	 * specialization's symbol: put every build by the typer, the kept one while nothing it read changed (`RetainedFromPrevious`).
-	 * Every copy shares it.
-	 */
-	public var ownerSpecializations(default, null):ComputedQueryKind<OwnerSpecialization>;
-
-
-	/**
-	 * What the last successful plain build made its final IR and module from (see `PipelineSnapshot`). A build whose inputs are equal
-	 * reuses both.
-	 */
-	public var pipelineSnapshot:Null<PipelineSnapshot> = null;
-
-	/**
-	 * What each declaration's types gave the program's registries in the last build that typed (`ProgramTypeUses`), by the
-	 * declaration's name: the next build keeps the uses of a declaration that is the object they were made of. A value of the state
-	 * the build made, replaced by each such build, so a build that is not taken leaves the one before it.
-	 */
-	public var programTypeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [];
-
-	/** Cached `@:parallel` closure scan results per immutable `TypedFunction` identity. */
-	public var parallelSafetyCache:Null<compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache> = null;
-
 	/** The program's units as the last build's prune found them (`ProgramUnits`), which the next build extends; null before one. */
 	public var programUnits:Null<ProgramUnits.ProgramUnitsMark> = null;
 
@@ -358,10 +267,11 @@ class SessionState {
 	public var declarationOwners(default, null):DeclarationOwners = new DeclarationOwners();
 
 	/**
-	 * Releases what only a next build would reuse, governed by `BuildRetentionPolicy.releaseTypedAfterTables`, before the
-	 * backend: the modules' tokens, syntax trees, semantic models, typed and IR bodies and canonical declarations, the pipeline
-	 * snapshot, the typed and semantic programs and the caches. Diagnostics and warnings stay. The modules are changed in place, even
-	 * where the state they were copied from shares them: such a compile never returns to that state.
+	 * Releases the build data only a next build would read again, governed by `BuildRetentionPolicy.releaseTypedAfterTables`,
+	 * before the backend: the modules' tokens, syntax trees, semantic models, typed and IR bodies and canonical declarations, and
+	 * the typed and semantic programs. Diagnostics and warnings stay. The session scope (`SessionScope`) has nothing to release, as
+	 * such a build never reaches it. The modules are changed in place, even where the state they were copied from shares them:
+	 * such a compile never returns to that state.
 	 */
 	public function releaseRetained():Void {
 		releaseSyntax();
@@ -376,16 +286,7 @@ class SessionState {
 		typedDeclarations = null;
 		semanticProgram = null;
 		assemblySnapshot = null;
-		retentionCache = null;
 		purity.clear();
-		inlineCache = new IrInlineCache();
-		stageMemos.clear();
-		pipelineSnapshot = null;
-		programTypeUses = [];
-		registrationSummary = null;
-		pipelineInputsCache = null;
-		if (parallelSafetyCache != null)
-			parallelSafetyCache.clear();
 		programUnits = null;
 		reachabilityCache = [];
 	}
@@ -394,7 +295,8 @@ class SessionState {
 	 * Releases the modules' generated IR functions, governed by `BuildRetentionPolicy.releaseGeneratedIrBeforePipeline` and
 	 * `BuildRetentionPolicy.releaseCachedBeforeTargetPasses`: the passes then hold the only copy of the program. The memos keyed
 	 * by those functions are emptied with them, as their keys would keep the functions alive, and so are the printers and boot
-	 * functions kept with their inputs. Changes the modules and the memos in place, as `releaseRetained` does.
+	 * functions kept with their inputs. Changes the modules and the memos in place, as `releaseRetained` does. The objects a session
+	 * publishes as wholes (`SessionScope.objectPublication`) are not among them: a build that releases this keeps no session.
 	 */
 	public function releaseGeneratedIr():Void {
 		for (state in modules)
@@ -402,7 +304,6 @@ class SessionState {
 		modulePrunes.clear();
 		irGeneration.clear();
 		irObjects.clear();
-		objectPublication.clear();
 		initializerInputs.clear();
 		staticReferences.clear();
 	}
@@ -484,7 +385,6 @@ class SessionState {
 	 */
 	public function releaseIncrementalRecords():Void {
 		assemblySnapshot = null;
-		retentionCache = null;
 		declarationFacts.clear();
 		programUnits = null;
 		purity.clear();
@@ -535,7 +435,7 @@ class SessionState {
 				symbolName)
 				.persistByFingerprint(symbolKeys,
 				kept -> compiler.ir.codec.CanonicalIrCodec.encodeObject(kept.object)));
-			objectPublication = new FrontendIrAssemblyPhase.ObjectPublication(queries);
+			var objectPublication = new FrontendIrAssemblyPhase.ObjectPublication(queries);
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",
 				sameFields, null,
 				symbolName));
@@ -557,35 +457,37 @@ class SessionState {
 				(left, right) -> left == right, null, null, true));
 			modulePrunes = queries.register(new ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>("module-prunes",
 				(left, right) -> left == right, null, moduleInputs.moduleName, true));
-			ownerSpecializations = queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
+			var ownerSpecializations =
+				queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
 				(left, right) -> left == right, null, symbolName, true));
-			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions,
+			var stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions,
 				compiler.ir.pipeline.IrPipeline.memoDeclarations());
 			unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
 			storedModules = queries.register(new compiler.modules.StoredModules());
 			buildResults = queries.register(new BuildResults());
-			storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions));
-			storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true));
-			storedHlcManifest = queries.register(new compiler.backend.c.StoredHlcManifest(functions));
-			storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true));
-			storedWasmManifest = queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions));
+			var storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions)),
+				storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true)),
+				storedHlcManifest = queries.register(new compiler.backend.c.StoredHlcManifest(functions)),
+				storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true)),
+				storedWasmManifest =
+					queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions));
+			// Registered last, as it always was: the database numbers its kinds in order.
+			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos.stageFacts,
+				stageMemos.table);
+			sessionScope = new SessionScope(stageMemos, hlFunctions, objectPublication, ownerSpecializations,
+				storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits, storedWasmManifest);
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
 			storedModules = sharing.storedModules;
 			buildResults = sharing.buildResults;
-			storedPipelineSnapshot = sharing.storedPipelineSnapshot;
-			storedHlcUnits = sharing.storedHlcUnits;
-			storedHlcManifest = sharing.storedHlcManifest;
-			storedWasmUnits = sharing.storedWasmUnits;
-			storedWasmManifest = sharing.storedWasmManifest;
+			sessionScope = sharing.sessionScope.forCandidate();
 			purity = sharing.purity;
 			storedPurity = sharing.storedPurity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;
 			storedFunctions = sharing.storedFunctions;
 			irObjects = sharing.irObjects;
-			objectPublication = sharing.objectPublication;
 			initializerInputs = sharing.initializerInputs;
 			structureOpenness = sharing.structureOpenness;
 			staticReferences = sharing.staticReferences;
@@ -593,15 +495,11 @@ class SessionState {
 			moduleNames = sharing.moduleNames;
 			programNames = sharing.programNames;
 			modulePrunes = sharing.modulePrunes;
-			ownerSpecializations = sharing.ownerSpecializations;
-			stageMemos = sharing.stageMemos;
 			unitIrFacts = sharing.unitIrFacts;
 		}
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		programObjectOrder = sharing == null
 			? new FrontendCompilation.ProgramObjectOrder() : sharing.programObjectOrder;
-		hlFunctions = sharing == null ? new compiler.backend.hl.incremental.HlFunctionQueries(queries,
-			stageMemos.stageFacts, stageMemos.table) : sharing.hlFunctions;
 		this.types = types;
 		this.genericSpecializations = genericSpecializations;
 		this.backend = backend;
@@ -626,7 +524,6 @@ class SessionState {
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;
 		result.assemblySnapshot = assemblySnapshot;
-		result.retentionCache = retentionCache;
 		result.semanticProgramAt = semanticProgramAt;
 		result.unitsCheckedAt = unitsCheckedAt;
 		result.unitsCheckedIn = unitsCheckedIn;
@@ -647,12 +544,6 @@ class SessionState {
 		result.classIds = classIds;
 		result.committed = committed;
 		result.rehydrationBaseline = rehydrationBaseline;
-		result.inlineCache = inlineCache.copy();
-		result.pipelineSnapshot = pipelineSnapshot;
-		result.programTypeUses = programTypeUses;
-		result.registrationSummary = registrationSummary;
-		result.pipelineInputsCache = pipelineInputsCache;
-		result.parallelSafetyCache = parallelSafetyCache;
 		result.programUnits = programUnits;
 		result.reachabilityCache = reachabilityCache.copy();
 		result.moduleSetChanges = moduleSetChanges.copy();

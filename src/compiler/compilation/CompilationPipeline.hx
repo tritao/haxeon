@@ -99,14 +99,14 @@ class CompilationPipeline {
 			if (difference != null)
 				throw new InternalError('--check-reuse: the module reused for equal pipeline inputs differs from a fresh assembly ($difference)');
 		}
-		var snapshot = context.state.pipelineSnapshot;
-		if (snapshot != null && !backendReused) {
+		var sessionScope = context.session, snapshot = sessionScope == null ? null : sessionScope.pipelineSnapshot;
+		if (sessionScope != null && snapshot != null && !backendReused) {
 			// A new object: the one in the compiler is the last successful build's, and a build that fails must leave it as it is.
 			var next = new PipelineSnapshot(snapshot.inputs, snapshot.ir, snapshot.profile);
 			next.backend = backend;
 			// Read again: what the assembly read can depend on the module it made (the files it placed positions in).
 			next.backendEnvironment = session.environmentKey(context);
-			context.state.pipelineSnapshot = next;
+			sessionScope.pipelineSnapshot = next;
 		}
 		var nextAbi = backend.abi,
 			reloadReasons = backend.reloadReasons,
@@ -120,11 +120,11 @@ class CompilationPipeline {
 		var previousDeclarations = context.state.typedDeclarations;
 		context.state.typedDeclarations = typedNew == null ? null
 			: previousDeclarations != null
-				&& previousDeclarations.classes == typedNew.classes
-				&& previousDeclarations.enums == typedNew.enums
-				&& previousDeclarations.interfaces == typedNew.interfaces
-				&& previousDeclarations.natives == typedNew.natives
-				&& previousDeclarations.genericOwnerAliases == typedNew.genericOwnerAliases
+			&& previousDeclarations.classes == typedNew.classes
+			&& previousDeclarations.enums == typedNew.enums
+			&& previousDeclarations.interfaces == typedNew.interfaces
+			&& previousDeclarations.natives == typedNew.natives
+			&& previousDeclarations.genericOwnerAliases == typedNew.genericOwnerAliases
 			? previousDeclarations : compiler.types.TypedDeclarations.of(typedNew);
 		context.state.publishedAbi = nextAbi;
 		context.state.rehydrationBaseline = null;
@@ -232,7 +232,7 @@ class CompilationPipeline {
 				movedFunctions: backend.movedFunctions,
 				// A build that reused the last one's IR ran no stage, unless `--check-reuse` ran them to verify.
 				stageRewrites: (reusedFrom == null || checkingReuse)
-					&& context.options.keepSession ? context.state.stageMemos.rewrites : 0,
+					&& sessionScope != null ? sessionScope.stageMemos.rewrites : 0,
 				sectionsEncoded: backend.sectionsEncoded,
 				storedBodiesDecoded: storedBodiesDecoded(context),
 				storedModulesRestored: context.state.storedModules.restoredReport()

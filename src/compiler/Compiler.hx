@@ -272,6 +272,12 @@ class Compiler {
 	/** Last successfully assembled typed program; failed edits never replace it. */
 	public var lastTypedProgram(get, never):Null<TypedProgram>;
 
+	/**
+	 * What this compiler keeps for its next build (`SessionScope`), as its last taken build left it: empty when its compiles keep no
+	 * session (`CompileOptions.keepSession` off), as those never reach it (`CompilationContext.session`).
+	 */
+	public var sessionScope(get, never):compiler.compilation.SessionScope;
+
 	public var inlineCache(get, never):compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 	public var pipelineSnapshot(get, never):Null<compiler.compilation.PipelineSnapshot>;
 	public var backend(get, never):BackendSession;
@@ -1104,8 +1110,9 @@ class Compiler {
 	function adoptCandidate(candidate:SessionState):Void {
 		var oldest = publication.oldestSnapshot();
 		// A computed memo the taken build did not use, of a kind it used, is of a function its program no longer has.
-		if (candidate.pipelineSnapshot != null)
-			candidate.storedPipelineSnapshot.record(candidate.pipelineSnapshot);
+		var session = candidate.sessionScope, snapshot = session.pipelineSnapshot;
+		if (snapshot != null)
+			session.storedPipelineSnapshot.record(snapshot);
 		candidate.queries.sweep();
 		candidate.committed = candidate.queries.commit();
 		// Only live-patching publications roll back to an earlier snapshot; plain sessions only need rollback to the adopted commit.
@@ -1163,11 +1170,14 @@ class Compiler {
 	function get_lastTypedProgram():Null<TypedProgram>
 		return state.lastTypedProgram;
 
+	function get_sessionScope():compiler.compilation.SessionScope
+		return state.sessionScope;
+
 	function get_inlineCache():compiler.ir.passes.inlining.IrInliner.IrInlineCache
-		return state.inlineCache;
+		return state.sessionScope.inlineCache;
 
 	function get_pipelineSnapshot():Null<compiler.compilation.PipelineSnapshot>
-		return state.pipelineSnapshot;
+		return state.sessionScope.pipelineSnapshot;
 
 	function get_backend():BackendSession
 		return state.backend;
