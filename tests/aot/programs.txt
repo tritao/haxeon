@@ -471,6 +471,7 @@ reactive-write-scope
 readonly-anonymous-array
 readonly-array-context
 receiver-check-elision
+recursive-fresh-arguments
 recursive-typedef
 reflect-compare-sort
 reflect-copy-object-layout

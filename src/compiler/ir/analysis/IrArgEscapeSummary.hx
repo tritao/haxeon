@@ -67,7 +67,7 @@ class IrArgEscapeSummary {
 	/**
 	 * `readOnlyArgMask`'s parameters and those whose other uses pass them on: operands of direct calls (`passesOn`). Such a
 	 * parameter is read only when every callee it is passed to only reads it in turn, which the caller of this checks callee by
-	 * callee (`IrFreshArgumentClones`, which follows the calls a bounded number of steps, so a cycle of calls is never read-only).
+	 * callee (`IrFreshArgumentClones`, which bounds forwarding depth and handles unchanged arguments of self-calls locally).
 	 */
 	public static function readOrPassArgMask(body:IrBody):Int
 		return onlyReadArgMask(body, true);

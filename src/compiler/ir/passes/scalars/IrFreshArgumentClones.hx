@@ -353,8 +353,8 @@ class IrParameterReads {
  * before the call. The callee itself stays for every other caller; one clone serves every call that takes the same parameters apart.
  *
  * A callee only reads a parameter when every use reads it (`IrArgEscapeSummary.readOrPassArgMask`) or passes it on to a direct call
- * of a function that only reads it in turn, through at most `MaxPassDepth` calls (`shapeAt`): a cycle of calls never ends, so it
- * is never read-only, and every function's shape is the same whatever order the shapes are worked out in. What a parameter
+ * of a function that only reads it in turn, through at most `MaxPassDepth` calls (`shapeAt`). Direct recursion preserving all
+ * candidate arguments adds no reads (`forwardsUnchanged`). Other cycles exhaust the budget. What a parameter
  * passed on is read for is what the callee reads of it and what its callees read; the clone passes each callee's clone the values
  * that one reads (`passOn`), and asks for it.
  *
@@ -408,7 +408,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** The most arguments a clone takes. */
 	static inline final MaxArguments = 32;
 
-	/** The most calls a parameter is passed on through: past that, or around a cycle of calls, the allocation stays. */
+	/** The most calls a parameter is passed on through: past that, or around a remaining cycle, the allocation stays. */
 	static inline final MaxPassDepth = 4;
 
 	/** The largest callee cloned, in instructions: a clone is a copy of all of it. */
@@ -680,7 +680,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * What the function `name` reads of the parameters a clone may take apart when a parameter may be passed on through at most
 	 * `budget` calls: those its body only reads or passes on (`localOf`) whose every call passes it to a parameter its callee reads
 	 * within `budget - 1`, with what the body reads of each and what those callees read. A parameter read through more calls,
-	 * or around a cycle, is left out, whatever the order the shapes are asked for in: each is a function of the bodies alone. One
+	 * or around a remaining cycle, is left out, whatever the order the shapes are asked for in: each is a function of the bodies alone. One
 	 * left out at a budget is left out at every smaller one, and one in at a budget has the same slots at every larger one.
 	 */
 	function shapeAt(name:String, budget:Int):Null<ReadShape> {
@@ -804,7 +804,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	function localOf(name:String):Null<LocalShape> {
 		if (locals.exists(name))
 			return locals.get(name);
-		var fn = functionNamed(name), local = fn == null ? null : localShape(readsOf(fn));
+		var fn = functionNamed(name), local = fn == null ? null : localShape(name, readsOf(fn));
 		locals.set(name, local);
 		return local;
 	}
@@ -821,7 +821,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * keep as a scalar (`IrBodyEscapeSroa.supportedFieldType`), or a field its class does not have, or when it reads more than
 	 * `MaxSlots` values.
 	 */
-	function localShape(reads:IrParameterReads):Null<LocalShape> {
+	function localShape(name:String, reads:IrParameterReads):Null<LocalShape> {
 		var parameters:Array<ReadSlots> = [], entry = 0;
 		while (entry < reads.parameters.length) {
 			var slots = ownSlots(reads, entry);
@@ -845,10 +845,25 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					}
 			}
 			at += count;
-			if (operands != null)
+			if (operands != null && !(callee == name && count == reads.arity && forwardsUnchanged(parameters, operands)))
 				calls.push(new PassedCall(callee, operands));
 		}
 		return new LocalShape(reads.arity, parameters, calls);
+	}
+
+	/**
+	 * A self-call that passes each candidate exactly once in its original position needs the same slots for
+	 * every clone mask. Its reads are already in this body, including reads through other callees. Omit just
+	 * this dependency from the analysis. `passOn` still emits the call, targeting the same clone.
+	 */
+	static function forwardsUnchanged(parameters:Array<ReadSlots>, operands:Array<Int>):Bool {
+		for (slots in parameters)
+			if (operands[slots.parameter] != slots.parameter)
+				return false;
+		for (index in 0...operands.length)
+			if (operands[index] >= 0 && operands[index] != index)
+				return false;
+		return true;
 	}
 
 	/** The slots of the parameter at `entry` of `reads` (`localShape`), or null when a clone may not take it apart. */
