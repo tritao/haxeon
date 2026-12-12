@@ -134,3 +134,52 @@ fraction on pages with at most 20% of usable space live. These ratios weight
 snapshots by bytes. A zero denominator returns zero. `nonempty_slack_bytes_mean`
 averages nonempty page bytes minus live block bytes across collections. This
 includes reusable space and layout overhead. See the [measurements and limitations](../../docs/reports/2026-12-page-utilization.md).
+
+## Allocation lifetimes
+
+Use a separate diagnostic VM on Linux x86-64. The normal VM has no lifetime
+hooks. This build disables thread-local allocation buffers and inline allocation
+to observe every fixed-class allocation under the collector lock. It stores a
+slot per block outside the heap and captures two managed stack frames per
+allocation. Use the default nonmoving collector and one output file per process.
+Timing, RSS and exact page placement will differ from a production build.
+
+```sh
+cmake -S . -B out/lifetime -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-DHL_GC_LIFETIME
+cmake --build out/lifetime --target hl
+export LIFETIME_VM="$PWD/out/lifetime/hashlink-staging/hl"
+export LIFETIME_WORK="$PWD/out/lifetime/work.hl"
+out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=Workloads --build-mode=release \
+  --output="$LIFETIME_WORK" --root=benchmarks/gc --root=stdlib benchmarks/gc/Workloads.hx
+HL_GC_LIFETIME_FILE=out/lifetime/frames.tsv "$LIFETIME_VM" "$LIFETIME_WORK" frames
+python3 scripts/gc-lifetime-report.py --drop-last out/lifetime/frames.tsv
+python3 scripts/gc-lifetime-report.py --drop-last --json out/lifetime/frames.tsv > out/lifetime/frames.json
+python3 -B -m unittest discover -s benchmarks/gc
+```
+
+The report covers intervals ending in a full collection. It excludes later
+allocations and variable-size and large pages. As above, use `--drop-last`
+only for a known shutdown collection. No collection means no lifetime data.
+Reports combine equal frame and caller labels within a size and page kind.
+Unresolved frames appear as `?`. Frame labels use the existing census symbol
+formatter, which can truncate names and replace non-ASCII characters.
+
+* `allocated` counts blocks and `allocated_bytes` includes size-class rounding.
+  Kinds 0 through 3 are dynamic, raw, pointer-free and finalizer pages.
+* `first` counts objects reaching their first mark. Of these, `eligible` had
+  another collection in the profile and `second` survived it. Explicitly
+  freed objects lose their slot immediately.
+* `live` counts appearances at marks. A block can contribute repeatedly.
+  `mixed_live` counts appearances on pages with blocks that died before
+  their first mark. `mixed_old` restricts those appearances to objects also
+  live at the previous mark. `mixed_dead` counts first-mark deaths on pages
+  with survivors. Explicit frees are excluded from these death counts.
+* `slack_bytes_mean` splits each nonempty page's unused bytes equally across
+  its live blocks and averages those charges across all collections. The
+  charge describes where survivors sit. It cannot establish how much memory
+  relocating an object would save.
+
+Sort by `--sort allocated_bytes`, `mixed_dead` or `mixed_old` to investigate
+other costs. The default ranks by mean slack. The raw TSV contains site
+definitions (S), per-site deltas (D) and numbered end-of-collection records
+(C). See the [compiler and workload profiles](../../docs/reports/2026-12-allocation-lifetimes.md).
