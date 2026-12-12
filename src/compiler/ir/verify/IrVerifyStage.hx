@@ -417,6 +417,8 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			]);
 			case ClosureCast(target): "cast " + IrTypeIdentity.text(target);
 			case ClosureVarargs(target): "varargs " + IrTypeIdentity.text(target);
+			case ScalarClosure(type,
+				role): "scalar-closure " + scalarClosureRolePrint(role) + " " + IrTypeIdentity.text(type);
 			case ValueArraySlot(namespace, element, operation):
 				"slot " + namespace + " " + parts([IrTypeIdentity.text(element), switch operation {
 					case Read(slot, path, carrier): "read " + slot + " " + carrier + " " + parts(path);
@@ -425,6 +427,15 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 					case OptionalWrite(path, type): "optional " + parts(path.concat([IrTypeIdentity.text(type)]));
 					case RequireScalar(type): "scalar " + IrTypeIdentity.text(type);
 				}]);
+		};
+
+	static function scalarClosureRolePrint(role:IrScalarClosureRole):String
+		return switch role {
+			case SignatureCheck: "signature-check";
+			case Erase: "erase";
+			case Restore: "restore";
+			case ErasedCall: "erased-call";
+			case RestoredCall: "restored-call";
 		};
 
 	static function parts(values:Array<String>):String {

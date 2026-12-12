@@ -533,6 +533,9 @@ class IrVerifier {
 		for (field in program.staticFields)
 			if (globals.get(field.name) != field)
 				throw new InternalError('Duplicate IR static field "${field.name}"');
+		for (position in 0...functions.length)
+			if (flagsOf[position] & SCALAR_CLOSURE != 0)
+				verifyScalarClosure(functions[position], objects);
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		var carrierSlots:Map<String, Bool> = [];
 		var laneValues = new IrInlineValueLayout(objectTable);
@@ -621,6 +624,71 @@ class IrVerifier {
 				new IrVerifyTable<Int>(IrVerifyProgram.CLASS_IDS,
 				(key:String) -> classIds == null ? null : classIds.get(key),
 				(key:String) -> false), materializeSignatures);
+	}
+
+	/**
+	 * A scalar closure helper's declared closure type and role (`IrScalarClosureRole`) against its signature: what each role takes
+	 * and returns as `Dynamic` and `Bool` exactly, the erased closure type exactly, and the closures it takes or returns in the scalar
+	 * call ABI by their shape, nullable only for the roles that serve a nullable closure type.
+	 */
+	static function verifyScalarClosure(fn:IrFunction, objects:Map<String, IrObject>):Void {
+		function invalid(why:String):InternalError
+			return new InternalError('Invalid scalar closure helper "${fn.name}": $why');
+		var declared = switch fn.kind {
+			case ScalarClosure(type, role): {type: type, role: role};
+			default: throw invalid("it is not declared as one");
+		};
+		var nullable = declared.type.match(Nullable(_)),
+			callable = switch declared.type {
+				case Nullable(inner): inner;
+				default: declared.type;
+			},
+				arity = switch callable {
+			case Function(arguments, _): arguments.length;
+			default: throw invalid("its closure type is not a function type");
+		};
+		if (nullable && !declared.role.match(Erase | Restore))
+			throw invalid("only erasures and restorations serve a nullable closure type");
+		var erasedCallable:IrType = Function([for (_ in 0...arity) Dyn], Dyn),
+			erased = nullable ? Nullable(erasedCallable) : erasedCallable;
+		function isClosure(type:IrType):Bool
+			return switch type {
+				case Nullable(Function(_, _)): nullable;
+				case Function(_, _): !nullable;
+				default: false;
+			};
+		function environmentClosure(type:IrType):Null<IrType> {
+			var object = switch type {
+				case Obj(name): objects.get(name);
+				default: null;
+			};
+			if (object == null || object.isValue || object.fields.length != 1 || object.fields[0].name != "closure")
+				return null;
+			return object.fields[0].type;
+		}
+		var arguments = fn.arguments;
+		switch declared.role {
+			case SignatureCheck:
+				if (arguments.length != 1 || !sameType(arguments[0].type, Dyn) || !sameType(fn.result, Bool))
+					throw invalid("a signature check takes a Dynamic closure and returns Bool");
+			case Erase:
+				if (arguments.length != 1 || !isClosure(arguments[0].type) || !sameType(fn.result, erased))
+					throw invalid("an erasure takes the closure and returns it erased");
+			case Restore:
+				if (arguments.length != 1 || !sameType(arguments[0].type, Dyn) || !isClosure(fn.result))
+					throw invalid("a restoration takes a Dynamic closure and returns the closure");
+			case ErasedCall:
+				var held = arguments.length == 0 ? null : environmentClosure(arguments[0].type);
+				if (arguments.length != arity + 1 || held == null || !isClosure(held) || !sameType(fn.result, Dyn))
+					throw invalid("an erased call takes the environment holding the closure, then each argument as Dynamic");
+				for (index in 1...arguments.length)
+					if (!sameType(arguments[index].type, Dyn))
+						throw invalid("an erased call takes each argument as Dynamic");
+			case RestoredCall:
+				var held = arguments.length == 0 ? null : environmentClosure(arguments[0].type);
+				if (held == null || !sameType(held, erased))
+					throw invalid("a restored call takes the environment holding the erased closure first");
+		}
 	}
 
 	/**
@@ -1827,14 +1895,15 @@ class IrVerifier {
 	/**
 	 * What `prepare` reads of a function besides its signature, as the flags of the verification stage's summary of it
 	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
-	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, and a provider, which may be an inline
-	 * enum's escape helper.
+	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, a provider, which may be an inline
+	 * enum's escape helper, and a scalar closure helper, whose declaration `prepare` checks against its signature.
 	 */
 	public static inline final CLOSURE_CAST = 1;
 
 	public static inline final SCALAR_FUNCTION = 2;
 	public static inline final LANE_CHECKED = 4;
 	public static inline final PROVIDER = 8;
+	public static inline final SCALAR_CLOSURE = 16;
 
 	public static function functionFlags(fn:IrFunction):Int {
 		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
@@ -1842,6 +1911,7 @@ class IrVerifier {
 			case ClosureCast(_): CLOSURE_CAST;
 			case EnumTagAdapter(_, _), ValueArraySlot(_, _, _): LANE_CHECKED;
 			case Provider(_, _): PROVIDER;
+			case ScalarClosure(_, _): SCALAR_CLOSURE;
 			default: 0;
 		};
 	}

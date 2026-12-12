@@ -23,8 +23,12 @@ interpolation are not markers.
 - [ ] Other value-array element, factory, bridge and place-method names (`$value-array:`). Deferred: do when this code is next touched.
 - [ ] Scalar word and lane pack/unpack, lane runtime/storage and HL scalar references (`$word:`, `$lane:`, `$lane-runtime:`,
   `$lane-storage:`, `$hl:scalar-*`); receiver and reference checks. Deferred: do when this code is next touched.
-- [ ] Scalar arguments/closures and Wasm scalar return, result, rethrow, function and closure-restore markers.
-  Deferred: do when this code is next touched.
+- [x] HashLink scalar closure helpers (`$scalar-closure:`): each helper declares `ScalarClosure(type, role)`, the logical
+  closure type and what it does for it (signature check, erase, restore, erased call, restored call), and the verifier checks
+  each role's signature against it. The receiver-query natives keep an opaque name per closure type; HashLink lowering and the
+  interpreter recognize them by their runtime symbol (`IrScalarClosures.RECEIVER_QUERY`), as the Wasm builders do.
+- [ ] Scalar arguments (including the restored call's `IrScalarArguments.PREFIX` name) and Wasm scalar return, result, rethrow,
+  function and closure-restore markers. Deferred: do when this code is next touched.
 - [x] Enum box/view/unbox/tag markers: typed operations carry the enum or tag type; checked adapter roles carry the
   tag type and direction, and opaque linkage IDs replace the encoded descriptors. Array bridges request their tag
   adapters when they are created.
@@ -63,6 +67,13 @@ float and native counts are unchanged. Function identity, opcode span and source
 1,079,960/23,437,284/5,337,080 bytes to 1,078,070/23,484,210/5,348,579 bytes respectively, reflecting renamed helpers,
 changed instructions and the edited compiler sources.
 
+The scalar closure migration changes no output. Compiled with `--verify-ir` by the compiler before and after it, the
+compiler's sources before the migration give the same bytes (SHA-256
+`054eae41a76fefe717519dd1c4114e15b0205749015af302e2bf6c733f77bb90`), and so do its sources after it
+(`87c9da0ed2493b6b2a5a3e126c71fbe4f0e0343d4703ff74f4c01df8a35533e1`); so do the `scalar-closure-*` and
+`sized-scalar-closure-results` fixtures. Helper names, objects and natives are unchanged; the declarations live in the function
+kinds, which the IR body codec writes (version 9, canonical IR version 29, query store version 35).
+
 ## Roadmap and ownership (2026-11-11)
 
 One list for the marker migration above and the work of ADR 0003 section 13. Owner is the driver; branch is where the work is
@@ -74,7 +85,7 @@ committed; status is `done`, `active` or `queued`. The declaration model it rest
 | Item | Owner | Branch | Status |
 | --- | --- | --- | --- |
 | Closure adapter and cast signatures; function origins and scalar-ABI roles; value-array slot declarations; enum box, view, unbox and tag operations | a1 (Codex, driver dev-18) | `a1-internals` | done (checked above) |
-| The five deferred marker families in the checklist above: other value-array names (`$value-array:`), scalar word/lane and HL scalar references, scalar arguments/closures and Wasm scalar markers, other enum/inline-enum/specialization markers, value dynamic/interface/typed-interface/checked-cast/generic-erasure markers; plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
+| The five deferred marker families in the checklist above: other value-array names (`$value-array:`), scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures done), other enum/inline-enum/specialization markers, value dynamic/interface/typed-interface/checked-cast/generic-erasure markers; plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
 | Value-array names and the runtime-array native registry | a1 | `a1-internals` | queued |
 | Enum-pass consolidation: a phase-order document first (reviewed by dev-71 before code), adapter escapes expressed as typed operations | a1 | `a1-internals` | active: phase-order proposal for dev-71 review |
 | Typed dynamic sites: producer and backend boundary proposal | a1 | `a1-internals` | active (claimed 2026-11-12) |

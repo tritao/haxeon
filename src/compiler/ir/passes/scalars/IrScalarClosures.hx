@@ -44,6 +44,12 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				output.int(table.typeIndex(type));
 		}, (table, input) -> [for (_ in 0...input.count()) table.typeAt(input.int())]));
 
+	/**
+	 * The runtime symbol of every closure receiver query: whether a closure's target is a probe's, and then its receiver. Each closure
+	 * type declares its own native for it (with its own argument types and an opaque name); consumers recognize one by this symbol.
+	 */
+	public static inline final RECEIVER_QUERY = "__closure_receiver_if_match";
+
 	static inline final STAGE = "scalar-closures";
 
 	/** The stages the adapters' interface boxes and checked casts are derived in. */
@@ -931,7 +937,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				probe = b.staticClosure(wrapper, probeType),
 				found = b.call(query, [closure, probe], Dyn);
 			b.returnValue(b.equal(b.equal(found, b.constNull(Dyn)), b.constBool(false)));
-			b.finish(name, Bool, GeneratedHelper);
+			b.finish(name, Bool, ScalarClosure(callable, SignatureCheck));
 		}));
 		return name;
 	}
@@ -967,7 +973,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					b.select(present);
 					b.returnValue(b.safeCast(b.call(innerErasure.maker, [b.safeCast(source, inner)], erasedType(inner)),
 						outputType));
-					b.finish(maker, outputType, GeneratedHelper);
+					b.finish(maker, outputType, ScalarClosure(type, Erase));
 				}));
 				return result;
 			case Function(_, _):
@@ -1020,7 +1026,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			make.fieldSet(captured, "closure", source);
 			make.returnValue(make.instanceClosure("$scalar-closure:erased-call:" + suffix, captured,
 				erasedType(type)));
-			make.finish(maker, erasedType(type), GeneratedHelper);
+			make.finish(maker, erasedType(type), ScalarClosure(type, Erase));
 		}));
 		return result;
 	}
@@ -1051,7 +1057,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				case Dyn: true;
 				default: false;
 			}) ? call : toDynamic(body, call, logical.result, reader));
-			var fn = body.finish(wrapper, Dyn, GeneratedHelper);
+			var fn = body.finish(wrapper, Dyn, ScalarClosure(type, ErasedCall));
 			rewriteFunction(fn, bodyOf(fn), reader);
 		});
 	}
@@ -1061,7 +1067,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			program.natives.push({
 				name: name,
 				library: "haxeon_runtime",
-				symbol: "__closure_receiver_if_match",
+				symbol: RECEIVER_QUERY,
 				arguments: [first, second],
 				result: Dyn
 			});
@@ -1101,7 +1107,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					b.returnValue(b.constNull(type));
 					b.select(present);
 					b.returnValue(b.safeCast(b.call(innerMaker, [original], inner), type));
-					b.finish(maker, type, GeneratedHelper);
+					b.finish(maker, type, ScalarClosure(type, Restore));
 				}));
 				return maker;
 			case Function(_, _):
@@ -1157,7 +1163,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				captured = make.newObject(environment);
 			make.fieldSet(captured, "closure", decoded);
 			make.returnValue(make.instanceClosure(wrapper, captured, physical));
-			make.finish(maker, physical, GeneratedHelper);
+			make.finish(maker, physical, ScalarClosure(type, Restore));
 		}));
 		return maker;
 	}
@@ -1247,7 +1253,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			call.returnValue(leaves[0]);
 		}
 		return call.finish(wrapper, resultSlots.length == 0 ? mapType(logical.result) : mapType(resultSlots[0].type),
-			ScalarArguments);
+			ScalarClosure(type, RestoredCall));
 	}
 
 	function isValue(type:IrType):Bool

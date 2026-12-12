@@ -41,6 +41,27 @@ enum IrValueArraySlotOperation {
 }
 
 /**
+ * What a HashLink scalar closure boundary helper (`IrScalarClosures`) does for the closure type its kind carries. `Erase` and `Restore`
+ * also serve a nullable closure type, through the helper of its function type; the other roles serve a function type only.
+ */
+enum IrScalarClosureRole {
+	/** `(Dynamic) -> Bool`: whether a Dynamic closure is the erased form of a closure of this type, so its original type holds. */
+	SignatureCheck;
+
+	/** `(closure) -> erased`: the closure as one taking and returning `Dynamic`, for a Dynamic escape. */
+	Erase;
+
+	/** `(Dynamic) -> closure`: a closure arriving from Dynamic, in this type's scalar call ABI. */
+	Restore;
+
+	/** The erased closure's call: its environment, then each argument as `Dynamic`, returning `Dynamic`. */
+	ErasedCall;
+
+	/** The restored closure's call: its environment, then the arguments in this type's scalar call ABI. */
+	RestoredCall;
+}
+
+/**
  * What a function is, declared by the generator that made it. A function that serves an operation on a type is a `Provider` (the
  * provider table, `IrProviders`, is an index over these); the others are copies or boundary functions of another function, and a
  * function with no declaration is `Ordinary`. Every `$`-named function in the final IR must be something other than `Ordinary`
@@ -92,6 +113,9 @@ enum IrFunctionKind {
 
 	ClosureCast(target:IrType);
 	ClosureVarargs(target:IrType);
+
+	/** A HashLink scalar closure boundary helper: the logical closure type it serves and what it does for it. */
+	ScalarClosure(type:IrType, role:IrScalarClosureRole);
 }
 
 /**

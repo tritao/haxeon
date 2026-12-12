@@ -315,6 +315,20 @@ Design debt and levers left once the peak work lands:
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.
+     - Done: `$scalar-closure`. Each helper `IrScalarClosures` makes declares
+       `ScalarClosure(type, role)`: the logical closure type and its role
+       (signature check, erase, restore, erased call, restored call; erase
+       and restore also of a nullable closure type). `--verify-ir` checks
+       each role's signature against the declaration (`AuditVerifierMain`
+       rejects the malformed ones). The receiver-query natives keep one
+       opaque name per closure type; HashLink lowering and the interpreter
+       recognize them by their runtime symbol
+       (`IrScalarClosures.RECEIVER_QUERY`), as the Wasm builders already
+       did. Nothing parses a `$scalar-closure:` name. IR body codec 9,
+       canonical IR 29, query store 35. Output is byte-identical. Left: the
+       restored call keeps its `IrScalarArguments.PREFIX` name, which belongs
+       to the scalar-arguments family; `$value-array`, `$lane-*`, `$hl`,
+       `$wasm`.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar
