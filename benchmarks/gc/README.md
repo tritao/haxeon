@@ -1,0 +1,63 @@
+# Collector comparisons
+
+Run from the checkout after building the release SDK. The runner needs Linux, GNU time,
+taskset and Python 3.10 or later. It writes raw samples to `out/gc.json`.
+
+```sh
+python3 -B benchmarks/gc/run.py --runs 6 --verify
+python3 -B benchmarks/gc/run.py --runs 8 --baseline-vm /path/to/previous/hl
+python3 -B -m unittest discover -s benchmarks/gc
+```
+
+The runner compares the default collector, young collection (`HL_GC_YOUNG=1`) and young
+collection with experimental feedback (`HL_GC_YOUNG_TARGET_PCT=10`). The optional baseline
+runs the same bytecode in young mode on another VM. Use a matching bytecode ABI. Set
+`--vm` and `--compiler` to select the current VM and compiler bytecode. The runner clears
+inherited HL_GC_ and HAXEON_GC_ settings. The default CPU is the first allowed by the
+process affinity mask. Use `--cpu` to choose another.
+
+## What runs
+
+The five allocation workloads use the same linked cells and allocation loop so changes in
+survival and mutation are easier to compare. They simulate particular allocation patterns.
+The request and frame cases do no network I/O or rendering.
+
+| Case | Work |
+|---|---|
+| transient | Build, traverse and discard batches of 4,096 cells. |
+| persistent | Keep a 524,288-cell chain across the same churn, then traverse it. |
+| mixed | Keep the last 256 batches in a rotating set of slots. |
+| requests | Keep a small result per slot and reread cached results while discarding request data. |
+| frames | Retain scene updates and ask the collector to run every 64 batches. |
+| compiler | Run the checkout's compiler on a generated project using the compile-speed generator. The default is 300 units. |
+
+Every child runs in a new process. The runner checks each workload's numeric result
+against an independent calculation. For the compiler case it runs the emitted program
+outside the timer and checks the generator's expected result. The compiler keeps its own
+GC settings, so a small compile may never run a young collection. See the young counts
+in the JSON. `--verify` adds untimed runs with `HL_GC_YOUNG_VERIFY=2` to check young
+marks against full marks.
+
+One warmup per mode precedes rotating rounds. Pick a multiple of the mode count for
+equal turns in each position. The table shows median wall and process CPU seconds,
+maximum RSS in MiB, median minor faults, median total paused milliseconds and the median
+of each process's longest pause. The VM timeline measures stop-the-world intervals,
+including shutdown. Logging adds overhead, particularly to modes that collect often.
+The JSON includes all samples, VM and compiler hashes, checksums and controller limits.
+
+## Experimental feedback
+
+Only the opt-in young collector reads `HL_GC_YOUNG_TARGET_PCT`. An integer from 1 to 99
+sets a target share of time spent in automatic young pauses. A positive fixed
+`HL_GC_YOUNG_TRIGGER` takes precedence. A full collection resets feedback. A host-requested
+collection starts a new timing interval without adjusting the budget.
+
+For an observed allocation rate R, young pause P and target fraction F, the controller
+requests R × P × (1 − F) / F bytes before the next pause. It allows at least twice the
+surviving bytes, half the previous interval's allocation and one page, subject to the
+ordinary byte trigger as an upper bound. The block count and full collection rules still
+apply. The target is a heuristic, with no bound on individual pauses. It uses elapsed
+time, so scheduling delays and idle time can change its decisions.
+
+The [initial measurements](../../docs/reports/2026-12-gc-workloads.md) support keeping
+young collection and feedback opt-in.
