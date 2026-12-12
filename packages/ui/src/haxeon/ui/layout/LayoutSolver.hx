@@ -237,7 +237,7 @@ internal class LayoutSolver {
 		if (parent != null) ensureWorld(parent);
 		box.composeWorld(parent);
 		box.worldEpoch = worldEpoch;
-		var style = box.node.style;
+		var style = box.node.storedStyle;
 		ensureVisible(box);
 		if (parent == null) box.setClip(0.0, 0.0, viewportWidth, viewportHeight);
 		else if (style.positioning == LayoutPositioning.Absolute) {
@@ -262,7 +262,7 @@ internal class LayoutSolver {
 		if (box.visibleEpoch == worldEpoch) return;
 		var parent = box.parentBox;
 		if (parent != null) ensureVisible(parent);
-		box.visible = (parent == null || parent.visible) && box.node.style.visible && !box.hidden;
+		box.visible = (parent == null || parent.visible) && box.node.storedStyle.visible && !box.hidden;
 		box.visibleEpoch = worldEpoch;
 	}
 
@@ -317,7 +317,7 @@ internal class LayoutSolver {
 		ensureWorld(box);
 		var previous = box.item;
 		if (previous != null && box.itemEpoch == worldEpoch) return previous;
-		var style = box.node.style;
+		var style = box.node.storedStyle;
 		var left = 0.0, top = 0.0, right = 0.0, bottom = 0.0, any = false;
 		var originX = box.x + style.padding.left, originY = box.y + style.padding.top;
 		for (childBox in box.children) {
@@ -539,7 +539,7 @@ internal class LayoutSolver {
 		box.id = node.id;
 		box.hitSelf = node.hitSelf;
 		box.hitChildren = node.hitChildren;
-		var style = node.style;
+		var style = node.storedStyle;
 		box.zIndex = style.zIndex;
 		box.absolute = style.positioning == LayoutPositioning.Absolute;
 		box.overlay = style.overlay;
@@ -902,13 +902,13 @@ internal class LayoutSolver {
 		while (true) {
 			var parent = at.parentBox;
 			if (parent == null) return null;
-			var style = at.node.style;
+			var style = at.node.storedStyle;
 			if (style.positioning == LayoutPositioning.Absolute) {
 				if (!style.clipToParent) return null;
 				clippedToSource = true;
 				return parent;
 			}
-			var parentStyle = parent.node.style;
+			var parentStyle = parent.node.storedStyle;
 			if (parentStyle.clipHorizontal || parentStyle.clipVertical) return parent;
 			at = parent;
 		}
@@ -922,7 +922,7 @@ internal class LayoutSolver {
 
 	static function isAnchorNode(node:LayoutNode, hasParent:Bool):Bool {
 		if (node.scroll != null && hasParent) return true;
-		var transform = node.style.transform;
+		var transform = node.storedStyle.transform;
 		return transform.a != 1.0 || transform.b != 0.0 || transform.c != 0.0 || transform.d != 1.0
 			|| transform.tx != 0.0
 			|| transform.ty != 0.0;
@@ -952,7 +952,8 @@ internal class LayoutSolver {
 		gatherFitted(top, retain);
 		var index = fitted.length - 1;
 		while (index >= 0) fitAxis(fitted[index--], true);
-		top.width = width >= 0.0 ? width : rootSize(top.node.style.width, top.fitWidth, top.minWidth, viewportWidth);
+		top.width = width >= 0.0 ? width : rootSize(top.node.storedStyle.width, top.fitWidth, top.minWidth,
+			viewportWidth);
 		widthsAssigned.truncate(0);
 		assignWidths(top, retain);
 		for (box in widthsAssigned) {
@@ -961,7 +962,7 @@ internal class LayoutSolver {
 		}
 		index = widthsAssigned.length - 1;
 		while (index >= 0) fitAxis(widthsAssigned[index--], false);
-		top.height = height >= 0.0 ? height : rootSize(top.node.style.height, top.fitHeight, top.minHeight,
+		top.height = height >= 0.0 ? height : rootSize(top.node.storedStyle.height, top.fitHeight, top.minHeight,
 			viewportHeight);
 		heightsAssigned.truncate(0);
 		assignHeights(top, false);
@@ -1130,7 +1131,7 @@ internal class LayoutSolver {
 		// siblings swapped have their keys out of order); the others are stacked after the solve, where the list puts them.
 		var keptKey = box.paintKey, floats = 0, lastFlow = 0;
 		for (child in node.children) {
-			if (child.style.positioning != LayoutPositioning.Absolute) box.flowChildren++;
+			if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
 			signature = signature * 31 + child.id;
 			var childBox = visit(child, box);
 			childBox.attachStamp = solveStamp;
@@ -1167,7 +1168,7 @@ internal class LayoutSolver {
 		// change there changes the references and flags every record below holds; how much it clips, where it is and its
 		// transform do not, as the records refer to it.
 		if (ownsNodes) {
-			var style = node.style;
+			var style = node.storedStyle;
 			var passed = (style.clipHorizontal || style.clipVertical ? 1 : 0) | (style.visible ? 2 : 0)
 				| (style.positioning == LayoutPositioning.Absolute ? 4 : 0) | (style.clipToParent ? 8 : 0)
 				| (isAnchorNode(node, parent != null) ? 16 : 0);
@@ -1176,7 +1177,7 @@ internal class LayoutSolver {
 		}
 		// What hit testing reads of the node, copied as it is laid out. What makes or orders a stacking context changing,
 		// or a new one, rebuilds the stacking order; a new box in no new context is stacked where its parent puts it.
-		var style = node.style, absolute = style.positioning == LayoutPositioning.Absolute;
+		var style = node.storedStyle, absolute = style.positioning == LayoutPositioning.Absolute;
 		if (box.stacked ? box.zIndex != style.zIndex || box.absolute != absolute
 			|| box.overlay != style.overlay : absolute
 			|| parent == null) stackingChanged = true;
@@ -1287,7 +1288,7 @@ internal class LayoutSolver {
 	/** Lays the text out at the width its node gives it, for its height and baseline. */
 	function layoutText(box:LayoutBox):Void {
 		var node = box.node;
-		var style = node.style;
+		var style = node.storedStyle;
 		var inner = (box.width - style.padding.left - style.padding.right).max(0.0);
 		var size = box.text;
 		if (size == null) return;
@@ -1357,7 +1358,7 @@ internal class LayoutSolver {
 		var content = node.intrinsicContent;
 		var fallback = this.fallbackMeasure;
 		if (content == null && (fallback == null || node.visualKind != LayoutVisualKind.Custom)) return;
-		var style = node.style;
+		var style = node.storedStyle;
 		// Unconstrained by a parent, content is still bounded by the viewport, so content that takes all the room it is
 		// given reports a width it can have.
 		var minWidth = width > 0.0 ? width : limit(style.width, true, viewportWidth);
@@ -1412,7 +1413,7 @@ internal class LayoutSolver {
 
 	function fitAxis(box:LayoutBox, horizontal:Bool):Void {
 		var node = box.node;
-		var style = node.style;
+		var style = node.storedStyle;
 		var axis = horizontal ? style.width : style.height;
 		var main = horizontal == (style.direction == LayoutDirection.LeftToRight);
 		var wraps = style.wrapMode == LayoutWrapMode.Wrap;
@@ -1424,7 +1425,7 @@ internal class LayoutSolver {
 			minimum = content;
 		} else {
 			for (childBox in box.children) {
-				if (childBox.node.style.positioning != LayoutPositioning.Absolute) {
+				if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute) {
 					var size = horizontal ? childBox.fitWidth : childBox.fitHeight;
 					var least = horizontal ? childBox.minWidth : childBox.minHeight;
 					if (main) {
@@ -1484,7 +1485,7 @@ internal class LayoutSolver {
 	function assignAxis(box:LayoutBox, horizontal:Bool):Void {
 		var node = box.node;
 		if (node.children.length == 0) return;
-		var style = node.style;
+		var style = node.storedStyle;
 		var main = horizontal == (style.direction == LayoutDirection.LeftToRight);
 		var outer = horizontal ? box.width : box.height;
 		var inner = (horizontal ? box.width - style.padding.left - style.padding.right : box.height
@@ -1492,7 +1493,7 @@ internal class LayoutSolver {
 		var clips = horizontal ? style.clipHorizontal : style.clipVertical;
 		var used = 0.0, weights = 0.0;
 		for (childBox in box.children) {
-			var childStyle = childBox.node.style;
+			var childStyle = childBox.node.storedStyle;
 			var axis = horizontal ? childStyle.width : childStyle.height;
 			var fit = horizontal ? childBox.fitWidth : childBox.fitHeight;
 			var least = horizontal ? childBox.minWidth : childBox.minHeight;
@@ -1537,7 +1538,7 @@ internal class LayoutSolver {
 		while (remaining > 0.01 && weights > 0.0) {
 			var share = remaining / weights, given = 0.0, capped = 0.0;
 			for (childBox in box.children) {
-				var childStyle = childBox.node.style;
+				var childStyle = childBox.node.storedStyle;
 				var axis = horizontal ? childStyle.width : childStyle.height;
 				if (childStyle.positioning != LayoutPositioning.Absolute && axis.sizing == LayoutSizing.Grow
 					&& (line < 0 || childBox.line == line)) {
@@ -1598,7 +1599,7 @@ internal class LayoutSolver {
 	}
 
 	static function shrinkable(box:LayoutBox, horizontal:Bool):Bool {
-		var style = box.node.style;
+		var style = box.node.storedStyle;
 		if (style.positioning == LayoutPositioning.Absolute) return false;
 		var axis = horizontal ? style.width : style.height;
 		var size = horizontal ? box.width : box.height;
@@ -1609,10 +1610,10 @@ internal class LayoutSolver {
 	/** Breaks a wrapping node's flow children into lines that fit `available`, then grows each line's children. */
 	function breakLines(box:LayoutBox, horizontal:Bool, available:Float):Void {
 		var node = box.node;
-		var gap = gapAlong(node.style, horizontal);
+		var gap = gapAlong(node.storedStyle, horizontal);
 		var line = -1, lineSize = 0.0, lineCount = 0;
 		for (childBox in box.children) {
-			if (childBox.node.style.positioning != LayoutPositioning.Absolute) {
+			if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute) {
 				var size = horizontal ? childBox.width : childBox.height;
 				if (line < 0 || (lineCount > 0 && lineSize + gap + size > available)) {
 					line++;
@@ -1628,7 +1629,7 @@ internal class LayoutSolver {
 		for (each in 0...box.lines) {
 			var used = 0.0, weights = 0.0, members = 0;
 			for (childBox in box.children) {
-				var childStyle = childBox.node.style;
+				var childStyle = childBox.node.storedStyle;
 				if (childStyle.positioning != LayoutPositioning.Absolute && childBox.line == each) {
 					used += horizontal ? childBox.width : childBox.height;
 					var axis = horizontal ? childStyle.width : childStyle.height;
@@ -1643,7 +1644,7 @@ internal class LayoutSolver {
 
 	/** The extent across the flow of a wrapping node's lines, stacked with their gaps. */
 	function wrappedCross(box:LayoutBox):Float {
-		var style = box.node.style;
+		var style = box.node.storedStyle;
 		var horizontal = style.direction == LayoutDirection.LeftToRight;
 		var total = 0.0;
 		for (each in 0...box.lines) {
@@ -1657,7 +1658,7 @@ internal class LayoutSolver {
 	function lineCross(box:LayoutBox, line:Int, horizontal:Bool, fitting:Bool):Float {
 		var cross = 0.0;
 		for (childBox in box.children) {
-			if (childBox.node.style.positioning != LayoutPositioning.Absolute && childBox.line == line) {
+			if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute && childBox.line == line) {
 				var size = horizontal
 					? (fitting ? childBox.fitHeight : childBox.height) : (fitting ? childBox.fitWidth : childBox.width);
 				if (size > cross) cross = size;
@@ -1674,7 +1675,7 @@ internal class LayoutSolver {
 	 */
 	function arrange(box:LayoutBox):Void {
 		var node = box.node;
-		var style = node.style;
+		var style = node.storedStyle;
 		var horizontal = style.direction == LayoutDirection.LeftToRight;
 		var innerWidth = (box.width - style.padding.left - style.padding.right).max(0.0);
 		var innerHeight = (box.height - style.padding.top - style.padding.bottom).max(0.0);
@@ -1717,13 +1718,13 @@ internal class LayoutSolver {
 
 	function arrangeFlow(box:LayoutBox, horizontal:Bool, innerWidth:Float, innerHeight:Float):Void {
 		var node = box.node;
-		var style = node.style;
+		var style = node.storedStyle;
 		var used = 0.0, baseline = 0.0;
 		for (childBox in box.children) {
-			if (childBox.node.style.positioning != LayoutPositioning.Absolute) {
+			if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute) {
 				used += horizontal ? childBox.width : childBox.height;
 				if (horizontal
-					&& alignmentY(childBox.node.style.alignSelf, style.childAlignY) == LayoutAlignmentY.Baseline)
+					&& alignmentY(childBox.node.storedStyle.alignSelf, style.childAlignY) == LayoutAlignmentY.Baseline)
 					baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
 			}
 		}
@@ -1735,7 +1736,7 @@ internal class LayoutSolver {
 		var cursor = spread.leading;
 		gap += spread.gap;
 		for (childBox in box.children) {
-			var childStyle = childBox.node.style;
+			var childStyle = childBox.node.storedStyle;
 			if (childStyle.positioning == LayoutPositioning.Absolute) {
 				childBox.relX = childStyle.positionX;
 				childBox.relY = childStyle.positionY;
@@ -1758,7 +1759,7 @@ internal class LayoutSolver {
 
 	function arrangeLines(box:LayoutBox, innerWidth:Float, innerHeight:Float):Void {
 		var node = box.node;
-		var style = node.style;
+		var style = node.storedStyle;
 		var horizontal = style.direction == LayoutDirection.LeftToRight;
 		var mainGap = gapAlong(style, horizontal), crossGap = gapAlong(style, !horizontal);
 		var total = 0.0;
@@ -1769,7 +1770,7 @@ internal class LayoutSolver {
 		var crossFree = ((horizontal ? innerHeight : innerWidth) - total).max(0.0);
 		var crossOffset = horizontal ? alignY(style.childAlignY, crossFree) : alignX(style.childAlignX, crossFree);
 		for (childBox in box.children) {
-			var childStyle = childBox.node.style;
+			var childStyle = childBox.node.storedStyle;
 			if (childStyle.positioning == LayoutPositioning.Absolute) {
 				childBox.relX = childStyle.positionX;
 				childBox.relY = childStyle.positionY;
@@ -1779,7 +1780,7 @@ internal class LayoutSolver {
 			var cross = lineCross(box, each, horizontal, false);
 			var used = 0.0, members = 0, baseline = 0.0;
 			for (childBox in box.children) {
-				if (childBox.node.style.positioning != LayoutPositioning.Absolute && childBox.line == each) {
+				if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute && childBox.line == each) {
 					used += (members > 0 ? mainGap : 0.0) + (horizontal ? childBox.width : childBox.height);
 					if (horizontal) baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
 					members++;
@@ -1789,7 +1790,7 @@ internal class LayoutSolver {
 				((horizontal ? innerWidth : innerHeight) - used).max(0.0));
 			var cursor = spread.leading, gap = mainGap + spread.gap;
 			for (childBox in box.children) {
-				var childStyle = childBox.node.style;
+				var childStyle = childBox.node.storedStyle;
 				if (childStyle.positioning != LayoutPositioning.Absolute && childBox.line == each) {
 					if (horizontal) {
 						childBox.relX = style.padding.left + cursor;
@@ -1838,7 +1839,7 @@ internal class LayoutSolver {
 			|| box.arrangedStamp == solveStamp;
 		box.laidOut = true;
 		for (childBox in box.children) {
-			if (childBox.node.placer != null && childBox.node.style.positioning == LayoutPositioning.Absolute)
+			if (childBox.node.placer != null && childBox.node.storedStyle.positioning == LayoutPositioning.Absolute)
 				placedLater.push(childBox);
 			else if (moved || childBox.visitStamp == solveStamp || isDirty(childBox)) placeTree(childBox, all);
 		}
@@ -1881,7 +1882,7 @@ internal class LayoutSolver {
 		box.hidden = parent != null && parent.hidden;
 		box.x = box.relX;
 		box.y = box.relY;
-		if (placer != null && parent != null && box.node.style.positioning == LayoutPositioning.Absolute) {
+		if (placer != null && parent != null && box.node.storedStyle.positioning == LayoutPositioning.Absolute) {
 			placement.x = placement.y = placement.width = placement.height = 0.0;
 			placement.shown = true;
 			placer.place(parent.outWidth, parent.outHeight, placement);
@@ -1900,7 +1901,7 @@ internal class LayoutSolver {
 		var scroll = box.node.scroll;
 		if (scroll != null && parent != null) {
 			// The content's extent: its own size, or as far as its children reach past it; they are still relative to it.
-			var style = box.node.style;
+			var style = box.node.storedStyle;
 			var right = box.outWidth, bottom = box.outHeight;
 			for (childBox in box.children) {
 				right = right.max(childBox.relX - style.padding.left + childBox.outWidth);
@@ -2015,8 +2016,8 @@ internal class LayoutSolver {
 			x = vertical ? across : along;
 			y = vertical ? along : across;
 		}
-		x += box.node.style.positionX;
-		y += box.node.style.positionY;
+		x += box.node.storedStyle.positionX;
+		y += box.node.storedStyle.positionY;
 		// Kept inside the region; one larger than it keeps its start edge inside. A node that does not flip stays on its
 		// side, so the region holds it on the cross axis only.
 		if (anchor.side == AnchorSide.Overlap || vertical || anchor.flip) x = left.max(x.min(right - w));
@@ -2424,7 +2425,7 @@ internal class LayoutBox {
 
 	/** Its own transform, from its style transform about its origin and its scroll offset. */
 	public function composeLocal():Void {
-		var style = node.style;
+		var style = node.storedStyle;
 		var transform = style.transform;
 		var originX = x + outWidth * style.transformOriginX, originY = y + outHeight * style.transformOriginY;
 		la = transform.a;
