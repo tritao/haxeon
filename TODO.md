@@ -65,14 +65,14 @@ Open items from the architecture plan's typer and service steps
 The repeated type test after `__exception_matches` and typed payloads for
 regular recursive generic enums are in the next section.
 
-- **Reachability on the query engine: one liveness result per function.**
-  When pruning moves onto the engine (`docs/design/QUERY_ENGINE.md`,
-  whole-program steps), whether a function is live should be its own query
-  read by the stages after it, so a whole-program walk changes only the
-  functions whose liveness changed, as Nimony's DCE writes one live set per
-  module (`doc/internals/ic.md` there). The redo of the early prune still
-  needs each helper recorded with what it serves
-  (`docs/design/WARM_REBUILD_REUSE.md`).
+- **Reachability: the walks after the prune read liveness per function.** Each function's liveness after the dispatch walk
+  and the prune's walk is a value of the session's database (`IrLiveness`,
+  [docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#liveness-per-function-on-the-query-engine)), and the prune
+  and the dispatch walk's readers keep what they made while no function's liveness changed. Left: the walks and steps after the
+  prune still read the set and order of the functions as one key (`IrWalkTables`), so an edit that makes a function live or dead
+  decides them all again; reading the liveness of the functions they follow would make a flip cost only its readers, as Nimony's
+  DCE writes one live set per module (`doc/internals/ic.md` there). The redo of the early prune still needs each helper recorded
+  with what it serves (`docs/design/WARM_REBUILD_REUSE.md`).
 - **A persistent standard-library cache (low value for now).** Nimony builds
   its standard library once per compiler build and options key and shares it
   between builds. Haxeon loads only the standard-library modules a program

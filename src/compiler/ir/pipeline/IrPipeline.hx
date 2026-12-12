@@ -171,6 +171,8 @@ class IrPipeline {
 			compiler.abi.PositionalName.PRINTS,
 			IrClassTypeTests.PLANS,
 			IrEntryPrune.STUBS,
+			IrEntryPrune.DISPATCH_LIVENESS,
+			IrEntryPrune.PRUNE_LIVENESS,
 			compiler.ir.passes.objects.IrInterfaceDispatch.PLANS,
 			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.WORD_NATIVES,
 			compiler.ir.analysis.IrEnumEscapeReach.STORES,
@@ -356,9 +358,15 @@ class IrPipeline {
 		assembly.reachedNatives = walk.calledNatives;
 		if (context.pruneFromEntry) {
 			var memos = context.stageMemos;
+			// The functions' liveness is what the stages after the walk read of it: a walk that ran again and reached the same
+			// functions changes none, so the unreached set stays last build's object.
+			var liveness = memos == null ? null : memos.liveness(IrEntryPrune.DISPATCH_LIVENESS);
+			if (liveness != null)
+				liveness.publish(functions, walk);
 			var walkCache = memos != null && !memos.checks ? memos.dispatchWalkCache : null;
 			var reusedUnreached:Null<Map<String, Bool>> = null;
-			if (walkCache != null && walkCache.walked == walk && walkCache.functions.length == functions.length) {
+			if (walkCache != null && liveness != null && walkCache.liveness == liveness.changedIn
+				&& walkCache.functions.length == functions.length) {
 				var ok = true;
 				for (i in 0...functions.length)
 					if (functions[i] != walkCache.functions[i]
@@ -369,14 +377,16 @@ class IrPipeline {
 				if (ok)
 					reusedUnreached = walkCache.unreached;
 			}
-			if (reusedUnreached != null) {
+			if (walkCache != null && reusedUnreached != null) {
+				walkCache.walked = walk;
 				assembly.unreached = reusedUnreached;
 			} else {
 				var unreached = [for (fn in functions) if (!walk.reached.exists(fn.name)) fn.name => true];
 				assembly.unreached = unreached;
-				if (memos != null && !memos.checks)
+				if (memos != null && liveness != null && !memos.checks)
 					memos.dispatchWalkCache = {
 						walked: walk,
+						liveness: liveness.changedIn,
 						functions: functions.copy(),
 						unreached: unreached
 					};
@@ -407,10 +417,11 @@ class IrPipeline {
 		// The reflection decisions of the enum dispatch read what reached code does, not what every loaded module declares.
 		reflectionInput.reachedNatives = assembly.reachedNatives;
 		if (walk != null && context.pruneFromEntry) {
-			var cache = memos != null && !memos.checks ? memos.enumDynamicDispatchInputCache : null;
+			var cache = memos != null && !memos.checks ? memos.enumDynamicDispatchInputCache : null,
+				liveness = memos == null ? 0 : memos.liveness(IrEntryPrune.DISPATCH_LIVENESS).changedIn;
 			if (cache != null && memos != null
 				&& cache.rollbacks == memos.database.rollbacks
-				&& cache.walked == walk
+				&& cache.liveness == liveness
 				&& cache.pruneFromEntry
 				&& cache.entryPoint == entryPoint
 				&& cache.functionsIn.length == functions.length
@@ -480,7 +491,7 @@ class IrPipeline {
 			if (memos != null && !memos.checks)
 				memos.enumDynamicDispatchInputCache = {
 					rollbacks: memos.database.rollbacks,
-					walked: walk,
+					liveness: liveness,
 					pruneFromEntry: true,
 					entryPoint: entryPoint,
 					objectsIn: objects.copy(),

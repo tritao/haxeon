@@ -262,3 +262,34 @@ exception on both backends).
 - **Whole-tree type check in the gate.** The gate runs `type-check-all` (every module of `compiler` and `build`) from `quick` up, so a switch over
   an IR enum in a module that only tests compile cannot break a wave again. (`EnumAbstractHints.hx`, an orphan that did not compile, was deleted on
   main in f33ec9256, so the stage keeps no name list.)
+
+## Liveness per function (on the query engine)
+
+The walks stay exact and whole-program: the dispatch walk and the prune's walk are each a kind of the session's database
+(`IrWalkMemo`), held while none of the keys they read changed. What the stages after a walk read of it per function is one value
+per function, its **liveness** (`IrLiveness`): `Reached`, `DeclarationOnly` (a class-table entry with a stub body) or `Unreached`.
+Each walk that ran again puts every function's liveness into a kind of its own (`IrEntryPrune.DISPATCH_LIVENESS`,
+`PRUNE_LIVENESS`, keyed by the function's name number and kept in the query store like the stubs), and the database keeps last
+build's value and the revision it changed at for a value put the same. So:
+
+- a walk held (no reached body's edges changed) puts nothing;
+- a walk that ran again because a reached body's edges changed (it calls another reached function) changes no function's
+  liveness;
+- an edit that makes functions live or dead changes the liveness of those functions, and of functions that join or leave the
+  program, and of no other (`IrLiveness.changed`, `changedAt`).
+
+The whole-program readers keep what they made while no function's liveness changed since (`IrLiveness.changedIn`), not while the
+walk's result is the same object: the entry prune (with the statics reached code reads and the natives it calls, the two other
+parts of the walk it reads), the dispatch walk's unreached set, which the enum and value Dynamic dispatches compare, and the enum
+dispatch's filtered input. A prune that runs again because some liveness changed keeps last build's pruned class for every class
+whose input and kept method entries are the same, so only the classes a method of which became live or dead are new objects to
+the stages after it. The enum dispatch's per-function rewrite already read whether its function is reached as a fact of its own
+(`IrEnumDynamicDispatch.UNREACHED`), which changes only with that function's liveness.
+
+With `--check-reuse` every walk publishes again, a held walk whose liveness changed is an error, and the readers keep nothing.
+`ReachabilityWarmEditMain` checks the three cases above, as built and checking reuse, each warm module equal to a fresh one.
+
+Left: the walks and steps after the prune read the set and order of the functions as one key (`IrWalkTables`), which an edit
+that changes some liveness changes, so they decide again on such an edit; reading the liveness of the functions they follow
+instead would make a flip cost only its readers, as Nimony's per-module live sets do.
+
