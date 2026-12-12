@@ -371,6 +371,28 @@ Design debt and levers left once the peak work lands:
        unchanged. Output is byte-identical. Left: the four
        `readsValueArray` lists (one in `IrLicm`) still match the word
        transports by name; `$wasm`.
+     - Done for the helpers: value Dynamic, value interface, typed dispatch,
+       checked cast and generic erasure. Each helper already declared its
+       operation as a provider of its subject; `--verify-ir` now checks each
+       operation's signature against it (`CheckedCast`, `InterfaceUnbox`,
+       `InterfaceCast`, `InterfaceTypeTest`, `InterfaceBox`,
+       `TypedDispatchEntry`, the typed dispatcher's `DynamicDispatch`,
+       `GenericErased`, `GenericTypeTest`; `AuditVerifierMain` rejects
+       malformed ones). The value Dynamic equality finds each struct's
+       equality by its declared `Equals` rather than the `$value$equality:`
+       name, and the value-array rewrite recognizes a checked removal's cast
+       or interface unbox by its declaration, and the Dynamic equality's
+       arms go in type order. No wire format changes; the compiler's output
+       is byte-identical, and of the fixtures only
+       `struct-array-dynamic-equality` changes: the arms of its two
+       colliding type ids swap. Left: the request names `$typed-dispatch:`,
+       `$generic-erased:` and `$generic-type-test:`, which a later stage
+       parses for the contract and method or owner and member, need a call
+       that names a helper by its declaration (a declared callee the body
+       codec writes) or a typed operation; the typed dispatch tables and the
+       inliner read entry names, also of scalar-ABI copies, which do not
+       carry the original's declaration; value interface box objects are
+       recognized by name, as an object has no declaration.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

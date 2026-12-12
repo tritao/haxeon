@@ -1685,8 +1685,7 @@ typedef IrValueDynamicDispatchCache = {
 	final createdClasses:Null<Map<String, Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
-	final requests:Map<String, compiler.ir.model.Ir.IrType>;
-	final requested:Array<{suffix:String, type:compiler.ir.model.Ir.IrType}>;
+	final requested:Array<compiler.ir.passes.values.IrValueDynamicDispatch.IrValueDynamicRequest>;
 	final needsEqual:Bool;
 	var hasEqualOut:Bool;
 	var generatedEqual:Null<IrFunction>;

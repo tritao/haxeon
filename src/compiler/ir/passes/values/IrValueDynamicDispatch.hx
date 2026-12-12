@@ -21,7 +21,6 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkTables;
-import compiler.ir.verify.IrVerifier;
 
 /**
  * Select a boxed struct's declared equality at a Dynamic boundary. Per function (`IrFunctionPass`): a function's summary says
@@ -34,7 +33,6 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	public static inline final STAGE = "value-dynamic-dispatch";
 
 	static inline final EQUAL = "$value-dynamic-equal";
-	static inline final EQUALITY_PREFIX = "$value$equality:";
 
 	/** The summary of a function that calls `__dynamic_equal`. */
 	static inline final CALLS_EQUAL = 1;
@@ -48,9 +46,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	final objects:Array<IrObject>;
 	final unreached:Null<Map<String, Bool>>;
 	final createdClasses:Null<Map<String, Bool>>;
-	var requests:Map<String, IrType> = [];
-	/** The requests in the order of their suffixes. */
-	var requested:Array<{suffix:String, type:IrType}> = [];
+	/** Each struct a Dynamic equality can meet, in type order, with the equality it declares. */
+	var requested:Array<IrValueDynamicRequest> = [];
 	var needsEqual = false;
 	var names:Null<IrFunctionIndex> = null;
 	var objectsByName:Null<Map<String, IrObject>> = null;
@@ -130,7 +127,6 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				if (dirty != null)
 					for (idx in dirty)
 						cache.functionsIn[idx] = functions[idx];
-				requests = cache.requests;
 				requested = cache.requested;
 				needsEqual = cache.needsEqual;
 				cacheHit = cache;
@@ -144,18 +140,16 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			case Obj(name) if (values.exists(name)): type;
 			default: null;
 		};
-		function register(suffix:String, type:IrType):Void {
-			var value = valueType(type);
-			if (value == null) throw new InternalError('Dynamic struct boundary "$suffix" has no value type');
-			var previous = requests.get(suffix);
-			if (previous != null
-				&& !IrVerifier.sameType(previous, value))
-				throw new InternalError('Conflicting Dynamic struct descriptor "$suffix"');
-			requests.set(suffix, value);
-			switch value {
-				case Obj(name): registeredValues.set(name, true);
-				default:
-			}
+		// A request per equality a struct declares (`isValueEquality`; two source types can lower to one struct), or one with none,
+		// for a struct only reflection boxes.
+		var found:Array<IrValueDynamicRequest> = [];
+		function register(type:IrType, equality:Null<String>):Void {
+			var name = switch valueType(type) {
+				case Obj(name): name;
+				default: throw new InternalError('Dynamic struct boundary "${IrTypeIdentity.text(type)}" has no value type');
+			};
+			found.push({type: Obj(name), equality: equality});
+			registeredValues.set(name, true);
 		}
 		// Reflection can box a field without a source-level conversion. Its requested
 		// equality function still carries the concrete value type in its signature.
@@ -165,7 +159,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				case Obj(name): values.exists(name);
 				default: false;
 			}))
-				register(fn.name.substr(EQUALITY_PREFIX.length), fn.arguments[0].type);
+				register(fn.arguments[0].type, fn.name);
 		for (index in 0...functions.length)
 			if (summaries[index] == CALLS_EQUAL && (unreached == null || !unreached.exists(functions[index].name)))
 				needsEqual = true;
@@ -173,11 +167,13 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		// Still reject equality for a nonconforming reflected struct.
 		for (object in objects) if (object.isValue && !registeredValues.exists(object.name)
 			&& (createdClasses == null || createdClasses.exists(object.name)))
-			register("$reflected:" + object.name, Obj(object.name));
-		requested = [for (suffix => type in requests) {
-			suffix: suffix, type: type
-		}];
-		requested.sort((a, b) -> Reflect.compare(a.suffix, b.suffix));
+			register(Obj(object.name), null);
+		// In type order; a struct's equalities in the order of their names, which only keeps the order fixed (the first is called).
+		found.sort((a, b) -> {
+			var order = Reflect.compare(IrTypeIdentity.text(a.type), IrTypeIdentity.text(b.type));
+			return order != 0 ? order : Reflect.compare(a.equality ?? "", b.equality ?? "");
+		});
+		requested = found;
 		if (memos != null && !memos.checks) {
 			pendingCache = {
 				rollbacks: memos.database.rollbacks,
@@ -186,7 +182,6 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				createdClasses: createdClasses,
 				functionsIn: functions.copy(),
 				summariesIn: summaries.copy(),
-				requests: requests,
 				requested: requested,
 				needsEqual: needsEqual,
 				hasEqualOut: false,
@@ -249,19 +244,17 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			result.push(equalFn);
 			return result;
 		}
-		var known = names;
-		if (needsEqual && requested.length > 0 && known != null) {
-			final index:IrFunctionIndex = known;
+		if (needsEqual && requested.length > 0 && names != null) {
 			var helperSet = helpers ?? new IrDerivedHelpers(STAGE, memos, builder);
-			helperSet.print = (_, _) -> [for (request in requested) {
-				var equality = EQUALITY_PREFIX + request.suffix;
-				'${request.suffix} ${IrTypeIdentity.text(request.type)} ${index.exists(equality)} ${declaredEquatable(request.type)}';
-			}].join("\n");
+			helperSet.print = (_, _) -> [
+				for (request in requested)
+					'${IrTypeIdentity.text(request.type)} ${request.equality ?? "-"} ${declaredEquatable(request.type)}'
+			].join("\n");
 			// The array may be the one the stage was given.
 			var result = functions.copy();
 			var equalFn = helperSet.make(EQUAL, reader -> {
 				reader.read(DISPATCH, "");
-				dispatcher(requested, index, declaredEquatable);
+				dispatcher(requested, declaredEquatable);
 			});
 			result.push(equalFn);
 			var pending = pendingCache;
@@ -304,10 +297,9 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		return false;
 	}
 
-	static function dispatcher(requested:Array<{suffix:String, type:IrType}>, names:IrFunctionIndex,
-			declaredEquatable:IrType->Bool):IrFunction {
+	static function dispatcher(requested:Array<IrValueDynamicRequest>, declaredEquatable:IrType->Bool):IrFunction {
 		var builder = new IrBuilder(), left = builder.argument("left", Dyn), right = builder.argument("right", Dyn);
-		var byId:Map<Int, Array<{suffix:String, type:IrType}>> = [];
+		var byId:Map<Int, Array<IrValueDynamicRequest>> = [];
 		for (request in requested) {
 			var id = IrTypeIdentity.id(request.type), group = byId.get(id);
 			if (group == null) byId.set(id, group = []);
@@ -323,7 +315,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 					next = builder.createBlock(),
 					same = builder.createBlock(),
 					different = builder.createBlock(),
-					equality = EQUALITY_PREFIX + request.suffix;
+					equality = request.equality;
 				builder.branch(builder.call("__std_is_exact_type", [left, builder.typeValue(type)], Bool), matched,
 					next);
 				builder.select(matched);
@@ -332,12 +324,12 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				builder.select(different);
 				builder.returnValue(builder.constBool(false));
 				builder.select(same);
-				if (names.exists(equality)) builder.returnValue(builder.call(equality, [
+				if (equality != null) builder.returnValue(builder.call(equality, [
 					builder.safeCast(left, type),
 					builder.safeCast(right, type)
 				], Bool));
 				else if (declaredEquatable(type))
-					throw new InternalError('internal error: struct "${Std.string(type)}" declares Equatable but has no equality provider ($equality)');
+					throw new InternalError('internal error: struct "${Std.string(type)}" declares Equatable but has no reached equality provider');
 				else builder.throwValue(builder.toDyn(builder.constString("Struct value does not conform to Equatable")));
 				builder.select(next);
 			}
@@ -347,4 +339,10 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		builder.returnValue(builder.call("__dynamic_equal", [left, right], Bool));
 		return builder.finish(EQUAL, Bool, GeneratedHelper);
 	}
+}
+
+/** A struct a Dynamic equality can meet (`IrValueDynamicDispatch`): its type, and the equality it declares, or null for none. */
+typedef IrValueDynamicRequest = {
+	final type:IrType;
+	final equality:Null<String>;
 }

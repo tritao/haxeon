@@ -810,6 +810,11 @@ class IrValueArrayProgramRewrite {
 				builder = scratch.bodyBuilder,
 				uses = scratch.firstInts,
 				rewritten:Null<Array<IrFunction>> = null;
+		// The conversions a checked removal's result may go through, which give the element's storage.
+		var dynamicCasts:Map<String, Bool> = [
+			for (name => type in shared.dynamicCasts)
+				if (IrVerifier.sameType(type, elements.storage)) name => true
+		];
 		var optional:Null<IrValueArrayOptionalComponents> = switch element {
 			case Nullable(Obj(name)) if (declarations.exists(IrOptionalScalarFlow.wrapperName(name))):
 				new IrValueArrayOptionalComponents(objects, element, factory.helpers);
@@ -835,7 +840,8 @@ class IrValueArrayProgramRewrite {
 					var components = optional;
 					if (components != null)
 						changed = IrValueArrayOptionalRewrite.rewriteBody(body, element, components, uses) || changed;
-					changed = IrValueArrayElementRewrite.rewriteBody(body, element, elements, tagUnboxes, uses)
+					changed = IrValueArrayElementRewrite.rewriteBody(body, element, elements, tagUnboxes, dynamicCasts,
+						uses)
 						|| changed;
 				}
 				changed = rewriteDynamicViews(body) || changed;
@@ -870,6 +876,10 @@ class IrValueArrayProgramRewrite {
 				var type = tagUnboxes.get(name);
 				parts.push('unbox $name ${type == null ? "" : IrTypeIdentity.text(type)}');
 			}
+			var casts = [for (name in dynamicCasts.keys()) name];
+			casts.sort(Reflect.compare);
+			for (name in casts)
+				parts.push('cast $name');
 			return parts.join("\n");
 		}
 		// One stage for every element type, each element its part: the count of element types a program has is not limited.
@@ -1336,6 +1346,9 @@ class IrValueArrayRequests {
 private class ValueArrayProgramState {
 	public var nextSlotNamespace = 0;
 	public final tagUnboxes:Map<String, IrType> = [];
+
+	/** The checked casts and interface unboxes, by name, with the type each converts a Dynamic to (`IrValueArrayElementRewrite.castsTo`). */
+	public final dynamicCasts:Map<String, IrType> = [];
 	public final tagAdaptersPresent:Map<String, Int> = [];
 	public final nativeNames:Map<String, Bool> = [];
 
@@ -1351,6 +1364,9 @@ private class ValueArrayProgramState {
 	}
 
 	public function noteFunction(fn:IrFunction):Void {
+		var castTo = IrValueArrayElementRewrite.castsTo(fn);
+		if (castTo != null)
+			dynamicCasts.set(fn.name, castTo);
 		switch fn.kind {
 			case ValueArraySlot(namespace, _, _):
 				if (namespace >= nextSlotNamespace)

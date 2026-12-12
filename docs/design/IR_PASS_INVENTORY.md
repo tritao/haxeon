@@ -48,7 +48,19 @@ interpolation are not markers.
   tag type and direction, and opaque linkage IDs replace the encoded descriptors. Array bridges request their tag
   adapters when they are created.
 - [ ] Other enum test, equality/reflection, inline enum and specialization markers. Deferred: do when this code is next touched.
-- [ ] Value dynamic and interface box/unbox/type-test, typed interface dispatch, checked casts and generic erasure markers.
+- [x] Value dynamic and interface box/unbox/type-test, typed interface dispatch, checked cast and generic erasure helpers: each
+  declares its operation as a provider of its subject (`CheckedCast`, `InterfaceUnbox`, `InterfaceCast`, `InterfaceTypeTest`,
+  `InterfaceBox`, `TypedDispatchEntry`, the typed dispatcher's `DynamicDispatch`, `GenericErased`, `GenericTypeTest`), and the
+  verifier checks each operation's signature against it (as declared, or as Wasm's Dynamic erasure or the closed enum tag ABI
+  rewrites it). The value Dynamic equality finds each struct's equality by its declared `Equals`, not by the `$value$equality:`
+  name, and orders its arms by type; the value-array rewrite recognizes the checked cast or interface unbox after a checked removal
+  by its declaration.
+- [ ] The request names and box objects of that family. `$typed-dispatch:`, `$generic-erased:` and `$generic-type-test:` are
+  requests: a call names a helper a later stage makes, which reads the contract and method, or the owner and member, back from the
+  name. They need a call that names a helper by its declaration (a declared callee the body codec writes) or a typed operation. The
+  typed dispatch tables (`HlTypedMethodTables`, `WasmTypedInterfaceTables`) and the inliner read entry names, also of scalar-ABI
+  copies, whose kind does not carry the original's declaration (the scalar-arguments family above). Value interface box objects are
+  recognized by `$value-interface-box:`: an object has no declaration to carry it, and passes rebuild objects from literals.
   Deferred: do when this code is next touched.
 - [ ] Optional field/value/scalar and nullable scalar helper markers, including wrappers and call boundaries.
 - [ ] Typing-generated flags, raw-value enum, equality/hash, wire/JSON, key-path and receiver-readonly markers; runtime
@@ -100,7 +112,7 @@ committed; status is `done`, `active` or `queued`. The declaration model it rest
 | Item | Owner | Branch | Status |
 | --- | --- | --- | --- |
 | Closure adapter and cast signatures; function origins and scalar-ABI roles; value-array slot declarations; enum box, view, unbox and tag operations | a1 (Codex, driver dev-18) | `a1-internals` | done (checked above) |
-| The deferred marker families in the checklist above: scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures and value-array names done), other enum/inline-enum/specialization markers, value dynamic/interface/typed-interface/checked-cast/generic-erasure markers; plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
+| The deferred marker families in the checklist above: scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures and value-array names done), other enum/inline-enum/specialization markers, the value dynamic/interface/typed-dispatch/generic-erasure request names and box objects (their helpers done); plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
 | The runtime-array native registry (value-array names done) | a1 | `a1-internals` | queued |
 | Enum-pass consolidation: a phase-order document first (reviewed by dev-71 before code), adapter escapes expressed as typed operations | a1 | `a1-internals` | active: phase-order proposal for dev-71 review |
 | Typed dynamic sites: producer and backend boundary proposal | a1 | `a1-internals` | active (claimed 2026-11-12) |

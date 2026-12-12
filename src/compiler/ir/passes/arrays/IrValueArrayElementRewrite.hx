@@ -1,14 +1,13 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
+import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
-import compiler.ir.passes.objects.IrCheckedDynamicCasts;
-import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.verify.IrVerifier;
 
 /** Lower plain array element reads and writes after element-place operations have been separated, on a body edited in place. */
@@ -39,15 +38,29 @@ class IrValueArrayElementRewrite {
 
 	/** `fn` rewritten on a copy, or `fn` when nothing changes: for a pass run on its own (a test). */
 	public static function rewrite(fn:IrFunction, element:IrType, helpers:IrValueArrayElements,
-			tagUnboxes:Map<String, IrType>):IrFunction {
+			tagUnboxes:Map<String, IrType>, dynamicCasts:Map<String, Bool>):IrFunction {
 		var body = IrValueArrayRows.standaloneBody(fn);
-		return rewriteBody(body, element, helpers, tagUnboxes, []) ? IrFunction.ofOwnedBody(body) : fn;
+		return rewriteBody(body, element, helpers, tagUnboxes, dynamicCasts, []) ? IrFunction.ofOwnedBody(body) : fn;
 	}
 
-	/** Whether `body` changed; `uses` is a table this reuses. */
+	/**
+	 * The type `fn` converts a Dynamic to when it does nothing else, a checked cast (`IrCheckedDynamicCasts`) or a value's interface
+	 * unbox (`IrValueInterfaceBoxes`), as it declares; null for any other function.
+	 */
+	public static function castsTo(fn:IrFunction):Null<IrType>
+		return switch fn.kind {
+			case Provider(subject, ProviderOperation.CheckedCast | ProviderOperation.InterfaceUnbox): subject;
+			default: null;
+		};
+
+	/**
+	 * Whether `body` changed; `uses` is a table this reuses. `tagUnboxes` are the element's tag unbox adapters, by name with the
+	 * type each declares, and `dynamicCasts` the names of the checked casts and interface unboxes that give the element's storage
+	 * (`castsTo`).
+	 */
 	public static function rewriteBody(body:IrBody, element:IrType, helpers:IrValueArrayElements,
-			tagUnboxes:Map<String, IrType>, uses:Array<Int>):Bool {
-		var changed = rewriteCheckedSplice(body, element, helpers, tagUnboxes, uses);
+			tagUnboxes:Map<String, IrType>, dynamicCasts:Map<String, Bool>, uses:Array<Int>):Bool {
+		var changed = rewriteCheckedSplice(body, element, helpers, tagUnboxes, dynamicCasts, uses);
 		var arrayType = body.typeId(Array(element)),
 			iteratorType = body.typeId(Iterator(element)),
 			storage = body.typeId(helpers.storage),
@@ -138,7 +151,7 @@ class IrValueArrayElementRewrite {
 
 	/** Checked removals and splices: a dynamic result converted back at once becomes the element helper's typed result. */
 	static function rewriteCheckedSplice(body:IrBody, element:IrType, helpers:IrValueArrayElements,
-			tagUnboxes:Map<String, IrType>, uses:Array<Int>):Bool {
+			tagUnboxes:Map<String, IrType>, dynamicCasts:Map<String, Bool>, uses:Array<Int>):Bool {
 		var arrayType = body.typeId(Array(element)),
 			storage = body.typeId(helpers.storage),
 			dynType = body.typeId(Dyn),
@@ -168,8 +181,7 @@ class IrValueArrayElementRewrite {
 								case IrOpcode.SafeCast: true;
 								case IrOpcode.Call:
 									var converter = body.symbol(conversion).name, unboxed = tagUnboxes.get(converter);
-									StringTools.startsWith(converter, IrCheckedDynamicCasts.PREFIX)
-										|| StringTools.startsWith(converter, IrValueInterfaceBoxes.UNBOX_PREFIX)
+									dynamicCasts.exists(converter)
 										|| (unboxed != null && IrVerifier.sameType(element, unboxed));
 								default: false;
 							};

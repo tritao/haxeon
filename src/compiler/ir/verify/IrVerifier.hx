@@ -554,6 +554,8 @@ class IrVerifier {
 				verifyValueArrayHelper(functions[position]);
 			if (flagsOf[position] & VALUE_LANE_RUNTIME != 0)
 				verifyValueLaneRuntime(functions[position]);
+			if (flagsOf[position] & DYNAMIC_HELPER != 0)
+				verifyDynamicHelper(functions[position]);
 		}
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		var carrierSlots:Map<String, Bool> = [];
@@ -808,6 +810,69 @@ class IrVerifier {
 	 * A portable lane-array runtime helper's declared role (`IrValueLaneRole`) against its signature: every role operates on
 	 * `Array(Dyn)` and scalar arguments/results with an exact signature shared by Wasm and the native-runtime C generator.
 	 */
+	/**
+	 * A Dynamic boundary helper's declared operation (`isDynamicOperation`) against its signature: a checked cast, an interface unbox
+	 * and an interface cast take a `Dynamic` and give their subject, a value object for the unbox and an interface for the cast; an
+	 * interface or generic owner type test takes a `Dynamic` and gives a `Bool`; a box's method takes the box, a typed dispatch entry
+	 * and an erased generic owner's operation take their receiver as a `Dynamic`, and a typed dispatcher takes the interface it
+	 * serves. A type matches as declared, or as Wasm's Dynamic erasure or the closed enum tag ABI rewrites it.
+	 */
+	static function verifyDynamicHelper(fn:IrFunction):Void {
+		function invalid(why:String):InternalError
+			return new InternalError('Invalid Dynamic boundary helper "${fn.name}": $why');
+		var declared = switch fn.kind {
+			case Provider(subject, operation) if (isDynamicOperation(IrProviders.base(operation))):
+				{subject: subject, operation: IrProviders.base(operation)};
+			default: throw invalid("it is not declared as one");
+		};
+		var subject = declared.subject, operation = declared.operation;
+		// Wasm's Dynamic erasure (`IrDynamicErasure`) and the closed enum tag ABI, which carries an enum as its tag
+		// (`IrClosedEnumTagAbi`), rewrite signatures and keep the declarations.
+		function represents(declared:IrType, type:IrType):Bool
+			return sameType(declared, type) || sameType(IrTypeTools.erase(declared), type) || switch [declared, type] {
+				case [Enum(name), EnumTag(tag)]: name == tag;
+				default: false;
+			};
+		function takes(first:IrType, count:Int):Bool
+			return (count < 0 ? fn.arguments.length >= -count : fn.arguments.length == count)
+				&& represents(first, fn.arguments[0].type);
+		var valid = switch operation {
+			case ProviderOperation.CheckedCast: takes(Dyn, 1) && represents(subject, fn.result);
+			case ProviderOperation.InterfaceUnbox: subject.match(Obj(_)) && takes(Dyn, 1)
+				&& represents(subject, fn.result);
+			case ProviderOperation.InterfaceCast: subject.match(Virtual(_)) && takes(Dyn, 1)
+				&& represents(subject, fn.result);
+			case ProviderOperation.InterfaceTypeTest,
+				ProviderOperation.GenericTypeTest: subject.match(Obj(_)) && takes(Dyn, 1)
+				&& sameType(fn.result, Bool);
+			case ProviderOperation.InterfaceBox: subject.match(Obj(_)) && fn.arguments.length >= 1
+				&& fn.arguments[0].type.match(Obj(_));
+			case ProviderOperation.TypedDispatchEntry,
+				ProviderOperation.GenericErased: subject.match(Obj(_)) && takes(Dyn, -1);
+			case ProviderOperation.DynamicDispatch: subject.match(Virtual(_)) && takes(subject, -1);
+			default: false;
+		};
+		if (!valid)
+			throw invalid('its signature does not fit its operation "$operation" on ${IrTypeIdentity.text(subject)}: ('
+				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
+				+ IrTypeIdentity.text(fn.result));
+	}
+
+	/**
+	 * Whether `operation` (without its detail) is one a Dynamic boundary helper declares, which `prepare` checks against its
+	 * signature (`verifyDynamicHelper`): the value interface boxes' (`IrValueInterfaceBoxes`), the checked casts'
+	 * (`IrCheckedDynamicCasts`), the typed interface dispatch's (`IrTypedDispatch`) and the generic owner erasure's
+	 * (`IrGenericOwnerErasure`).
+	 */
+	public static function isDynamicOperation(operation:String):Bool
+		return switch operation {
+			case ProviderOperation.CheckedCast, ProviderOperation.InterfaceUnbox, ProviderOperation.InterfaceCast,
+				ProviderOperation.InterfaceTypeTest, ProviderOperation.InterfaceBox, ProviderOperation.GenericTypeTest,
+				ProviderOperation.TypedDispatchEntry, ProviderOperation.GenericErased,
+				ProviderOperation.DynamicDispatch: true;
+			default: false;
+		};
+
 	static function verifyValueLaneRuntime(fn:IrFunction):Void {
 		function invalid(why:String):InternalError
 			return new InternalError('Invalid value-lane runtime helper "${fn.name}": $why');
@@ -2053,8 +2118,8 @@ class IrVerifier {
 	 * What `prepare` reads of a function besides its signature, as the flags of the verification stage's summary of it
 	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
 	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, a provider, which may be an inline
-	 * enum's escape helper, and a scalar closure helper, a value array helper and a lane runtime function, whose declarations `prepare`
-	 * checks against their signatures.
+	 * enum's escape helper, and a scalar closure helper, a value array helper, a value-lane runtime helper and a Dynamic boundary
+	 * helper, whose declarations `prepare` checks against their signatures.
 	 */
 	public static inline final CLOSURE_CAST = 1;
 
@@ -2064,6 +2129,7 @@ class IrVerifier {
 	public static inline final SCALAR_CLOSURE = 16;
 	public static inline final VALUE_ARRAY_HELPER = 32;
 	public static inline final VALUE_LANE_RUNTIME = 64;
+	public static inline final DYNAMIC_HELPER = 128;
 
 	public static function functionFlags(fn:IrFunction):Int {
 		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
@@ -2072,6 +2138,7 @@ class IrVerifier {
 			case EnumTagAdapter(_, _), ValueArraySlot(_, _, _): LANE_CHECKED;
 			case Provider(_,
 				operation) if (isValueArrayOperation(IrProviders.base(operation))): PROVIDER | VALUE_ARRAY_HELPER;
+			case Provider(_, operation) if (isDynamicOperation(IrProviders.base(operation))): PROVIDER | DYNAMIC_HELPER;
 			case Provider(_, _): PROVIDER;
 			case ScalarClosure(_, _): SCALAR_CLOSURE;
 			case ValueLaneRuntime(_): VALUE_LANE_RUNTIME;

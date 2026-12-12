@@ -480,6 +480,121 @@ class AuditVerifierMain {
 			rejected(program(malformed.build), malformed.expected);
 	}
 
+	/**
+	 * The declared Dynamic boundary helpers (checked casts, value interface boxes, typed dispatch, generic owner erasure): a
+	 * program of each operation verifies, and each malformed declaration is rejected.
+	 */
+	static function verifyDynamicHelperDeclarations():Void {
+		var value:IrType = Obj("P"), box:IrType = Obj("Box"), contract:IrType = Virtual("I");
+		function helper(name:String, arguments:Array<IrType>, result:IrType, subject:IrType,
+				operation:ProviderOperation):IrFunction {
+			var builder = new IrBuilder();
+			for (index in 0...arguments.length)
+				builder.argument('argument$index', arguments[index]);
+			builder.returnValue(switch result {
+				case Void: builder.constVoid();
+				case Bool: builder.constBool(false);
+				case I32: builder.constInt(0);
+				default: builder.constNull(result);
+			});
+			return builder.finish(name, result, Provider(subject, operation));
+		}
+		function program(helpers:Array<IrFunction>):IrProgram {
+			var made = new IrProgram("main");
+			made.objects.push({
+				name: "P",
+				isValue: true,
+				base: null,
+				interfaces: ["I"],
+				methods: [],
+				fields: []
+			});
+			made.objects.push({
+				name: "Box",
+				isValue: false,
+				base: null,
+				interfaces: ["I"],
+				methods: [],
+				fields: [{name: "$value", type: value}]
+			});
+			made.interfaces.push({name: "I", bases: [], methods: []});
+			for (name in ["E", "F"])
+				made.enums.push({name: name, cases: [{name: "A", params: []}]});
+			var main = new IrBuilder();
+			main.returnValue(main.constInt(0));
+			made.functions.push(main.finish("main", I32, Ordinary));
+			for (extra in helpers)
+				made.functions.push(extra);
+			return made;
+		}
+		IrVerifier.verify(program([
+			helper("cast", [Dyn], I32, I32, ProviderOperation.CheckedCast),
+			// The closed enum tag ABI carries the enum as its tag and keeps the declaration.
+			helper("enum-cast", [Dyn], EnumTag("E"), Enum("E"), ProviderOperation.CheckedCast),
+			helper("unbox", [Dyn], value, value, ProviderOperation.InterfaceUnbox),
+			helper("interface-cast", [Dyn], contract, contract, ProviderOperation.InterfaceCast),
+			helper("test", [Dyn], Bool, value,
+				ProviderOperations.detailed(ProviderOperation.InterfaceTypeTest, "exact")),
+			helper("box-method", [box, I32], I32, value,
+				ProviderOperations.detailed(ProviderOperation.InterfaceBox, "m")),
+			helper("generic-test", [Dyn], Bool, box,
+				ProviderOperations.detailed(ProviderOperation.GenericTypeTest, "instance")),
+			helper("erased", [Dyn, I32], Void, box,
+				ProviderOperations.detailed(ProviderOperation.GenericErased, "set:x")),
+			helper("entry", [Dyn], I32, box,
+				ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, "entry")),
+			helper("dispatch", [contract, I32], I32, contract,
+				ProviderOperations.detailed(ProviderOperation.DynamicDispatch, "dispatch"))
+		]));
+		final misfit = "its signature does not fit its operation";
+		for (malformed in [
+			{helper: helper("cast", [Dyn], Bool, I32, ProviderOperation.CheckedCast), expected: misfit},
+			{helper: helper("cast", [I32], I32, I32, ProviderOperation.CheckedCast), expected: misfit},
+			{
+				helper: helper("enum-cast", [Dyn], EnumTag("F"), Enum("E"), ProviderOperation.CheckedCast),
+				expected: misfit
+			},
+			{helper: helper("unbox", [Dyn], value, contract, ProviderOperation.InterfaceUnbox), expected: misfit},
+			{helper: helper("unbox", [Dyn, Dyn], value, value, ProviderOperation.InterfaceUnbox), expected: misfit},
+			{
+				helper: helper("interface-cast", [Dyn], value, contract, ProviderOperation.InterfaceCast),
+				expected: misfit
+			},
+			{
+				helper: helper("test", [Dyn], I32, value,
+					ProviderOperations.detailed(ProviderOperation.InterfaceTypeTest, "exact")),
+				expected: misfit
+			},
+			{
+				helper: helper("box-method", [], I32, value,
+					ProviderOperations.detailed(ProviderOperation.InterfaceBox, "m")),
+				expected: misfit
+			},
+			{
+				helper: helper("generic-test", [value], Bool, box,
+					ProviderOperations.detailed(ProviderOperation.GenericTypeTest, "instance")),
+				expected: misfit
+			},
+			{
+				helper: helper("erased", [box, I32], Void, box,
+					ProviderOperations.detailed(ProviderOperation.GenericErased, "set:x")),
+				expected: misfit
+			},
+			{
+				helper: helper("entry", [], I32, box,
+					ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, "entry")),
+				expected: misfit
+			},
+			{
+				helper: helper("dispatch", [Dyn, I32], I32, contract,
+					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, "dispatch")),
+				expected: misfit
+			}
+		])
+			rejected(program([malformed.helper]), "Invalid Dynamic boundary helper \"" + malformed.helper.name + "\": "
+				+ malformed.expected);
+	}
+
 	static function rejected(program:IrProgram, expected:String):Void {
 		try {
 			IrVerifier.verify(program);
@@ -606,6 +721,7 @@ class AuditVerifierMain {
 		verifyValueLaneRuntimeDeclarations();
 		verifyLaneRuntimeDeclarations();
 		verifyIntrinsicDeclarations();
+		verifyDynamicHelperDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
 		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));
