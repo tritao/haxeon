@@ -4294,6 +4294,39 @@ class Parser {
 					expression = b.emitMember(expression, name, spanTo(b.exprSpanAt(expression), nameToken));
 				continue;
 			}
+			if (match(TokenKind.QuestionDot)) {
+				var opSpan = spanOf(previous()),
+					nameToken = consumeName(),
+					name = textOf(nameToken),
+					exprSpan = b.exprSpanAt(expression),
+					localName = '$' + 'safe-nav:${opSpan.start}',
+					local = b.emitVariable(localName, opSpan),
+					decl = b.emitVarDeclaration(localName, null, expression, exprSpan, opSpan),
+					stmtStart = b.pushPool1(decl);
+				var access:AstExprId, fullSpan:SourceSpan;
+				if (check(TokenKind.Less) && typeArgumentsAhead()) {
+					var typeArguments = parseTypeArguments();
+					consume(TokenKind.LeftParen);
+					var argCount = parseCallArguments(name), argStart = lastSliceStart;
+					var end = spanOf(consume(TokenKind.RightParen));
+					fullSpan = exprSpan.merge(end);
+					var call = b.emitMethodCall(local, name, argStart, argCount, fullSpan);
+					access = b.emitGenericCall(call, typeArguments, fullSpan);
+				} else if (match(TokenKind.LeftParen)) {
+					var argCount = name == "match" ? parseMatchPattern(name) : parseCallArguments(name),
+						argStart = lastSliceStart;
+					var end = spanOf(consume(TokenKind.RightParen));
+					fullSpan = exprSpan.merge(end);
+					access = b.emitMethodCall(local, name, argStart, argCount, fullSpan);
+				} else {
+					fullSpan = spanTo(exprSpan, nameToken);
+					access = b.emitMember(local, name, fullSpan);
+				}
+				var cond = b.emitBinary(KEqual, local, b.emitNullLiteral(exprSpan), exprSpan),
+					res = b.emitConditional(cond, b.emitNullLiteral(fullSpan), access, fullSpan);
+				expression = b.emitBlockExpression(stmtStart, 1, res, fullSpan);
+				continue;
+			}
 			if (match(TokenKind.Increment) || match(TokenKind.Decrement)) {
 				var end = spanOf(previous()),
 					delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1;

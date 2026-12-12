@@ -683,8 +683,8 @@ class PackageManifest {
 	static function isAsciiLetter(code:Int):Bool
 		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
-	/** The modes a manifest's `nullSafety` names; `strict-threaded` stays a compiler option, for metadata and command lines. */
-	public static final NULL_SAFETY_VALUES = ["strict", "loose", "off", "warn"];
+	/** The modes a manifest's `nullSafety` names. */
+	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "loose", "off", "warn"];
 
 	static function parseNullSafety(raw:Dynamic, path:String):NullSafetyMode {
 		var value:Dynamic = Reflect.field(raw, "nullSafety");

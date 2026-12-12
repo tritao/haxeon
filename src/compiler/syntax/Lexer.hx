@@ -266,6 +266,10 @@ class Lexer {
 					if (position < source.length && source.get(position) == "?".code) {
 						position++;
 						TokenKind.NullCoalesce;
+					} else if (position < source.length && source.get(position) == ".".code
+						&& !(position + 1 < source.length && isDigit(source.get(position + 1)))) {
+						position++;
+						TokenKind.QuestionDot;
 					} else TokenKind.Question;
 				case "@": TokenKind.At;
 				case "\\": TokenKind.Backslash;
