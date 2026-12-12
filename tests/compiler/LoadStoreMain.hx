@@ -140,6 +140,34 @@ class LoadStoreMain {
 			"exception regions do not propagate field facts across blocks");
 	}
 
+	static function nullInitializers():Void {
+		var objects:Map<String, IrObject> = [];
+		objects.set("Node", {
+			name: "Node", isValue: false, base: null, interfaces: [], methods: [],
+			fields: [{name: "left", type: Obj("Node")}, {name: "right", type: Obj("Node")}]
+		});
+		var table = IrObjectTable.of(objects);
+		for (kind in 0...6) {
+			var b = new IrBuilder(), other = b.argument("other", Obj("Node")), node = b.newObject("Node");
+			switch kind {
+				case 0: b.fieldSet(node, "left", b.constNull(Obj("Node")));
+				case 1: b.fieldSet(node, "right", other);
+				case 2: b.call("mutate", [node], Void);
+				case 3: b.fieldSet(other, "left", node);
+				case 4:
+					var next = b.createBlock();
+					b.jump(next);
+					b.select(next);
+				case 5:
+			}
+			b.fieldSet(node, "right", b.constNull(Obj("Node")));
+			var fn = finish(b, node);
+			var result = forward(fn, kind == 5 ? null : table);
+			var expected = [0, 2, 1, 2, 1, 1];
+			expect(IrRows.count(result, IrOpcode.FieldSet) == expected[kind], 'null initializer case $kind');
+		}
+	}
+
 	static function main():Void {
 		var b = new IrBuilder(),
 			o = b.argument("o", Obj("Box")),
@@ -313,6 +341,7 @@ class LoadStoreMain {
 			notForwarding).indexOf("test") >= 0,
 			"switch changes published bytes");
 		expect(program.functions[0] == fn, "disabled pass identity");
+		nullInitializers();
 		crossBlockCases();
 		Sys.println("PASS: load/store forwarding");
 	}

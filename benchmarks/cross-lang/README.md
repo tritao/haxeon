@@ -37,6 +37,9 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 
 ## Results
 
+The [December comparison](../../docs/reports/2026-12-null-initialization.md#five-way-comparison) includes
+Haxeon JIT and AOT, stock Haxe, C# and Dart on all six programs. The earlier four-way baseline follows.
+
 Median of 9 whole-process runs (startup included), pinned to core 0, `--size 0` inputs, load average 3.96 at the start and 6.88 at the end on
 20 CPUs (expect roughly ±5% noise). Seconds; peak RSS in MiB in parentheses.
 
