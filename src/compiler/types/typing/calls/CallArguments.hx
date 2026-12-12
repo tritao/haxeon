@@ -156,8 +156,8 @@ class CallArguments {
 	 * call, as Haxe's null safety takes a callback the callee does not store (`TypingContext.nullSafetyClosure`).
 	 */
 	public function typeCallArgument(arguments:AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression {
-		session.immediateLambda = arguments.kind(index) == KLambda ? arguments.span(index) : null;
+			inferDynamicLambdaResult:Bool = false, escaping:Bool = false):TypedExpression {
+		session.immediateLambda = !escaping && arguments.kind(index) == KLambda ? arguments.span(index) : null;
 		return bodyTyper.typeArgument(arguments, index, scope, expectedType, inferDynamicLambdaResult);
 	}
 
@@ -201,7 +201,8 @@ class CallArguments {
 				continue;
 			}
 			var supplied = types[i + offset],
-				value = typeCallArgument(arguments, i, scope, supplied);
+				escaping = compiler.syntax.AstPredicates.isEscapingArgument(parameters[i + offset]),
+				value = typeCallArgument(arguments, i, scope, supplied, false, escaping);
 			typed.push(bodyTyper.coerceArgument(value, supplied, name, i + 1 + offset));
 		}
 		for (i in arguments.length + offset...parameters.length)

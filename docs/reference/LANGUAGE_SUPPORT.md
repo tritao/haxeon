@@ -519,14 +519,14 @@ Where Haxeon differs from Haxe's checker:
 - Haxeon narrows more, so it accepts code Haxe rejects: `map.exists(k)` makes `map.get(k)` and `map[k]` present, a type test
   narrows, a pure call keeps a field's narrowing in `Strict`, and Haxe's checker misses a null test that is not the first
   operand of a chain of `||` (`a || b == null || b.f`), which Haxeon reads.
-- A lambda written as an argument of any call to a function or method is taken to run during the call; Haxe looks at whether
-  the callee stores it. A local a closure assigns keeps losing its narrowing at calls that may run the closure, where Haxe's
-  `Strict` never narrows it again.
+- A lambda written as an argument to a parameter not marked `@:escaping` is taken to run during the call; one passed to an
+  `@:escaping` parameter is checked as an escaping closure (`Strict` does not trust outer narrowing of captured mutable
+  locals). A local a closure assigns keeps losing its narrowing at calls that may run the closure, where Haxe's `Strict`
+  never narrows it again.
 - `Std.downcast` is `Null<T>` in Haxeon, where Haxe types it `T`, so its result needs a check.
 - A null field of an object literal and a null branch of a `switch` or `? :` are reported at that value, where Haxe points at
   the declaration that takes them.
 - `@:nullSafety(Off)` on a local's declaration leaves that declaration unchecked, but not the local's later assignments.
-- With `warn`, the field-initialization findings of a class that has no constructor are not reported.
 - Safe navigation (`a?.b`, `a?.f(args)`, chained `a?.b?.c`, and `a?.b ?? fallback`) evaluates the receiver once and yields
   `null` when it is null, narrowing under `@:nullSafety(Strict)`.
 

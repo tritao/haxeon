@@ -280,6 +280,8 @@ class NullSafety {
 			findings.push(new Diagnostic(ERROR, "Null safety: " + message, span));
 		else if (warnings != null)
 			warnings.push(new Diagnostic(WARNING, "Null safety: " + message, span, Warning));
+		else
+			session.warn(new Diagnostic(WARNING, "Null safety: " + message, span, Warning));
 	}
 
 	/** The findings from `from` on, once each, for the typing's failure. */

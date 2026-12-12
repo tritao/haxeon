@@ -346,19 +346,18 @@ Design debt and levers left once the peak work lands:
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
 - **Null safety: maximum by default across Haxeon.**
-  1. `"strict-threaded"` is accepted in `haxeon.toml` (`PackageManifest`) and
-     `?.` safe navigation is implemented; next, close the remaining checker
-     holes (use `closureParameters`/`@:escaping` instead of assuming all lambda
-     arguments run synchronously, and report constructorless class field-init
-     findings in `warn` mode).
-  2. Roll out `nullSafety = "strict"` (or `"strict-threaded"`) across
-     `packages/*` (`ui`, `gpu`, `platform`, `audio`, `animation`, `editor`,
-     `agentkit`, `credentials`, `nativekit`), check `stdlib/std/*`, and finish
-     `@:nullSafety(Strict)` on the rest of `compiler.ir` (`compiler.ir.pipeline`
-     needs `IrAssembly`'s per-stage tables made non-null per phase,
-     `compiler.ir.gen` needs the SSA builder's null sentinels and the frontend
-     calls that return `Null` reworked, and `IrLoopBounds` keeps state set by
-     `reset()`).
+  1. `"strict-threaded"` in `haxeon.toml`, `?.` safe navigation, `@:escaping`
+     closure checking, constructorless-class `warn` reporting, and per-package
+     `CompilerInputs.ownPaths` scoping are landed; `packages/platform`,
+     `packages/gpu`, `packages/audio`, and `packages/editor` are on
+     `nullSafety = "strict"`.
+  2. Roll out `nullSafety = "strict"` across the remaining packages
+     (`packages/ui` — ~280 findings, `animation`, `credentials`, `agentkit`),
+     check `stdlib/std/*`, and finish `@:nullSafety(Strict)` on the rest of
+     `compiler.ir` (`compiler.ir.pipeline` needs `IrAssembly`'s per-stage
+     tables made non-null per phase, `compiler.ir.gen` needs the SSA builder's
+     null sentinels and the frontend calls that return `Null` reworked, and
+     `IrLoopBounds` keeps state set by `reset()`).
   3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
      default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
      explicit opt-outs for legacy Haxe/Haxelib ports).
