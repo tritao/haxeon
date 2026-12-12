@@ -35,9 +35,7 @@ private class Counted implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		runs++;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(20 + own.value);
-		style.height = LayoutAxis.fixed(20);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(20 + own.value), height = LayoutAxis.fixed(20)};
 		var node = context.createNode(context.rootId("counted"), LayoutVisualKind.Box, style);
 		node.styleType = "counted-" + label;
 		return node;
@@ -55,9 +53,7 @@ private class Parent implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		builds++;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(200 + outer.value);
-		style.height = LayoutAxis.fixed(100);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("parent"), LayoutVisualKind.Box, style);
 		root.add(new Counted(label, own).build(context));
 		return root;
@@ -74,9 +70,7 @@ private class ClickParent implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var run = ++generation;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(200 + outer.value);
-		style.height = LayoutAxis.fixed(100);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("click-parent"), LayoutVisualKind.Box, style);
 		root.add(new IconButton("go", IconName.Check, "Go", () -> clicked = run).build(context));
 		return root;

@@ -42,11 +42,12 @@ class PropertyEditor implements View implements Observable {
 	}
 
 	static function makeNumericRowStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.direction = LayoutDirection.LeftToRight;
-		result.childAlignY = LayoutAlignmentY.Center;
-		result.childGap = 6.0;
+		var result = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6.0
+		};
 		return result;
 	}
 
@@ -379,11 +380,12 @@ class PropertyEditor implements View implements Observable {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fit();
-		result.direction = LayoutDirection.TopToBottom;
-		result.childGap = 6.0;
+		var result = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.TopToBottom,
+			childGap = 6.0
+		};
 		return result;
 	}
 }
@@ -437,12 +439,13 @@ private class PropertyEditorRowContent implements View {
 	static final DetailColumnStyle:LayoutStyle = makeDetail(true);
 
 	static function makeRow(stacked:Bool, custom:Bool):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fit();
-		result.direction = stacked ? LayoutDirection.TopToBottom : LayoutDirection.LeftToRight;
-		result.childAlignY = custom ? LayoutAlignmentY.Start : LayoutAlignmentY.Center;
-		result.childGap = 8.0;
+		var result = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = stacked ? LayoutDirection.TopToBottom : LayoutDirection.LeftToRight,
+			childAlignY = custom ? LayoutAlignmentY.Start : LayoutAlignmentY.Center,
+			childGap = 8.0
+		};
 		return result;
 	}
 

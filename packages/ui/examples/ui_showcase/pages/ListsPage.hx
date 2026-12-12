@@ -17,10 +17,11 @@ import haxeon.ui.widgets.text.Text;
 /** Model-backed virtualized scrolling and visible-range reporting. */
 class ListsPage {
 	public static function createListView(explorer:UiExplorer):ListView {
-		var listStyle = new LayoutStyle();
-		listStyle.width = LayoutAxis.grow();
-		listStyle.height = LayoutAxis.fixed(350.0);
-		listStyle.clipVertical = true;
+		var listStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(350.0),
+			clipVertical = true
+		};
 		return new ListView("ten-thousand-rows", new ShowcaseListModel(explorer),
 			listStyle, explorer.state.listController, 350.0);
 	}
@@ -79,15 +80,16 @@ private class ShowcaseListModel implements ListViewModel {
 		return UiExplorer.LIST_COUNT * UiExplorer.LIST_ROW_HEIGHT;
 
 	public function buildItem(index:Int):View {
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.height = LayoutAxis.fixed(UiExplorer.LIST_ROW_HEIGHT);
-		rowStyle.padding = new Insets(8.0, 7.0, 8.0, 7.0);
-		rowStyle.background = explorer.state.lightTheme
-			? (index % 2 == 0 ? UiExplorer.color(0.98, 0.99, 1.0)
-			: UiExplorer.color(0.91, 0.94, 0.98))
-			: (index % 2 == 0 ? UiExplorer.color(0.11, 0.14, 0.20)
-			: UiExplorer.color(0.13, 0.16, 0.23));
+		var rowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(UiExplorer.LIST_ROW_HEIGHT),
+			padding = new Insets(8.0, 7.0, 8.0, 7.0),
+			background = explorer.state.lightTheme
+				? (index % 2 == 0 ? UiExplorer.color(0.98, 0.99, 1.0)
+				: UiExplorer.color(0.91, 0.94, 0.98))
+				: (index % 2 == 0 ? UiExplorer.color(0.11, 0.14, 0.20)
+				: UiExplorer.color(0.13, 0.16, 0.23))
+		};
 		return new Text('ROW ${index + 1}  ·  virtual item', rowStyle);
 	}
 

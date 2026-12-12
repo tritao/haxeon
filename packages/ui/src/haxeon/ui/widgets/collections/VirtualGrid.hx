@@ -191,9 +191,10 @@ class VirtualGrid implements View {
 				new Spacer("after-spacer", LayoutAxis.grow(), LayoutAxis.fixed(afterHeight))));
 		}
 
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.fixed(contentWidth);
-		contentStyle.height = LayoutAxis.fixed(rowCount * rowHeight);
+		var contentStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(contentWidth),
+			height = LayoutAxis.fixed(rowCount * rowHeight)
+		};
 		var content = new Column("virtual-grid-content", rowViews, contentStyle);
 		// The rows built depend on the offset.
 		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Both, controller,
@@ -203,10 +204,11 @@ class VirtualGrid implements View {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.layout.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Grid);
-		semantics.rowCount = rowCount;
-		semantics.columnCount = columnCount;
-		semantics.setSize = rowCount * columnCount;
+		var semantics = new Semantics(AccessibilityRole.Grid) {
+			rowCount = rowCount,
+			columnCount = columnCount,
+			setSize = rowCount * columnCount
+		};
 		root.semantics = semantics;
 		var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
 		root.add(viewport);
@@ -214,9 +216,7 @@ class VirtualGrid implements View {
 	}
 
 	static function defaultViewportStyle(width:Float, height:Float):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(width);
-		result.height = LayoutAxis.fixed(height);
+		var result = new LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -308,13 +308,12 @@ private class VirtualGridRow implements View {
 			}
 			children.push(new KeyedView("after",
 				new Spacer("after-spacer", LayoutAxis.fixed(afterWidth), LayoutAxis.grow())));
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(contentWidth);
-			style.height = LayoutAxis.fixed(rowHeight);
-			var semantics = new Semantics(AccessibilityRole.Row);
-			semantics.rowCount = rowCount;
-			semantics.columnCount = columnCount;
-			semantics.rowIndex = rowIndex;
+			var style = new LayoutStyle {width = LayoutAxis.fixed(contentWidth), height = LayoutAxis.fixed(rowHeight)};
+			var semantics = new Semantics(AccessibilityRole.Row) {
+				rowCount = rowCount,
+				columnCount = columnCount,
+				rowIndex = rowIndex
+			};
 			var rowModifier = new haxeon.ui.core.RootModifier();
 			rowModifier.semantics = semantics;
 			return context.build(new Row("row", children, style), rowModifier);
@@ -364,16 +363,15 @@ private class VirtualGridCell implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(columnWidth);
-			style.height = LayoutAxis.fixed(rowHeight);
+			var style = new LayoutStyle {width = LayoutAxis.fixed(columnWidth), height = LayoutAxis.fixed(rowHeight)};
 			var node = context.createNode(context.rootId("grid-cell"), LayoutVisualKind.Box, style);
 			node.focusable = onCellActivate != null || onCellKeyDown != null;
-			var semantics = new Semantics(AccessibilityRole.Cell);
-			semantics.rowCount = rowCount;
-			semantics.columnCount = columnCount;
-			semantics.rowIndex = rowIndex;
-			semantics.columnIndex = columnIndex;
+			var semantics = new Semantics(AccessibilityRole.Cell) {
+				rowCount = rowCount,
+				columnCount = columnCount,
+				rowIndex = rowIndex,
+				columnIndex = columnIndex
+			};
 			if (cellSelected != null
 				&& cellSelected(rowIndex, columnIndex)) semantics.states |= AccessibilityState.Selected;
 			if (onCellActivate != null) {

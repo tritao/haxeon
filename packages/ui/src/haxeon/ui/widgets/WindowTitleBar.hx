@@ -37,11 +37,12 @@ class WindowTitleBar implements View {
 		this.height = height;
 	}
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(height);
-		style.childAlignY = LayoutAlignmentY.Center;
-		style.background = context.theme.tokens.surfaceRaised;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(height),
+			childAlignY = LayoutAlignmentY.Center,
+			background = context.theme.tokens.surfaceRaised
+		};
 		// The toolbar is the shrinkable viewport; fixed window controls never
 		// compete with the toolbar's intrinsic content width.
 		var clip = new LayoutStyle();
@@ -69,10 +70,11 @@ class WindowTitleBar implements View {
 	static function client(key:String, view:View):View
 		return new WindowChrome(key, WindowDecorationRegionKind.Client, view);
 	function control(label:String, icon:IconName, @:escaping action:Void->Void):Button {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(CONTROL_WIDTH);
-		style.height = LayoutAxis.fixed(height);
-		style.padding = new Insets(14, 0, 14, 0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(CONTROL_WIDTH),
+			height = LayoutAxis.fixed(height),
+			padding = new Insets(14, 0, 14, 0)
+		};
 		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 0;
 		var button = new Button("",
 			style,

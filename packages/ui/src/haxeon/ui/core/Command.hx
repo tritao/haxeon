@@ -78,10 +78,11 @@ class Command {
 			checked:CommandContext->Bool = null):Command {
 		if (action == null)
 			throw "Contextual commands require an action";
-		var result = new Command(id, label, () -> {}, shortcut);
-		result.contextualAction = action;
-		result.contextualEnabledPredicate = enabled;
-		result.contextualCheckedPredicate = checked;
+		var result = new Command(id, label, () -> {}, shortcut) {
+			contextualAction = action,
+			contextualEnabledPredicate = enabled,
+			contextualCheckedPredicate = checked
+		};
 		return result;
 	}
 
@@ -132,8 +133,7 @@ class CommandParameters {
 	final values:Map<String, Dynamic>;
 
 	/** No parameters. */
-	public function new() {
-		values = new Map();
+	public function new() {values = new Map();
 	}
 
 	/** Whether a value named `name` is set. */

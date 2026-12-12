@@ -30,9 +30,7 @@ class Main implements App {
 		var initialized = false;
 		defer if (!initialized) dispose();
 		view = new AudioLabView(lab);
-		var options = new WindowOptions(width, height);
-		options.title = "NativeKit Audio Lab";
-		options.flags = WindowFlags.Resizable;
+		var options = new WindowOptions(width, height) {title = "NativeKit Audio Lab", flags = WindowFlags.Resizable};
 		var window = runtime.createWindow(options);
 		var surface = window.createSurface(SurfaceOptions.forGpu(width, height));
 		overlay = UiOverlay.attach(window, surface, runtime.events);

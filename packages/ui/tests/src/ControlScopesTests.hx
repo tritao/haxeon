@@ -25,10 +25,11 @@ private class PlainPanel implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		builds++;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(300);
-		style.height = LayoutAxis.fixed(200);
-		style.direction = LayoutDirection.TopToBottom;
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(300),
+			height = LayoutAxis.fixed(200),
+			direction = LayoutDirection.TopToBottom
+		};
 		var root = context.createNode(context.rootId("panel"), LayoutVisualKind.Box, style);
 		root.add(new Slider("level", "", level, 0.0, 1.0, 0.1, next -> level = next).build(context));
 		root.add(new Checkbox("advanced", "", advanced, next -> advanced = next).build(context));

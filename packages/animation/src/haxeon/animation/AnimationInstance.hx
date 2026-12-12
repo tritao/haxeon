@@ -47,11 +47,12 @@ class AnimationInstance {
 	 */
 	public function setIk(chain:Int, start:Int, mid:Int, end:Int, target:Array<Float>, pole:Array<Float>,
 			weight:Float = 1.0, soften:Float = 1.0, keepEnd:Float = 0.0):Void {
-		var ik = new ak_two_bone_ik();
-		ik.struct_size = ak_two_bone_ik.byteSize();
-		ik.start_joint = start;
-		ik.mid_joint = mid;
-		ik.end_joint = end;
+		var ik = new ak_two_bone_ik {
+			struct_size = ak_two_bone_ik.byteSize(),
+			start_joint = start,
+			mid_joint = mid,
+			end_joint = end
+		};
 		for (axis in 0...3) {
 			ik.set_target(axis, target[axis]);
 			ik.set_pole(axis, pole[axis]);

@@ -104,12 +104,13 @@ class TextPage {
 	}
 
 	static function editorStyle(explorer:UiExplorer, height:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(height);
-		style.padding = new Insets(11.0, 8.0, 11.0, 8.0);
-		style.background = explorer.state.lightTheme
-			? UiExplorer.color(0.92, 0.94, 0.98) : UiExplorer.color(0.09, 0.12, 0.18);
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(height),
+			padding = new Insets(11.0, 8.0, 11.0, 8.0),
+			background = explorer.state.lightTheme
+				? UiExplorer.color(0.92, 0.94, 0.98) : UiExplorer.color(0.09, 0.12, 0.18)
+		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		return style;

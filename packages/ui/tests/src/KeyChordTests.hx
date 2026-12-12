@@ -82,9 +82,7 @@ class KeyChordTests {
 
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(240.0);
-		style.height = LayoutAxis.fixed(120.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(120.0)};
 		var items = new ChordItems();
 		var tree = new TreeView("items", items, style);
 		var frame = new LayoutFrame(240.0, 120.0);

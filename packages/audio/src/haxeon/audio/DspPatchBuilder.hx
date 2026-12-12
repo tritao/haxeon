@@ -99,9 +99,10 @@ class DspPatchBuilder {
 			throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch components must not be null");
 		if (oscillators.length > NativeKitAudioConstants.NK_AUDIO_DSP_MAX_OSCILLATORS)
 			throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch oscillator limit exceeded");
-		var options = new NativeDspPatchOptions();
-		options.struct_size = NativeDspPatchOptions.byteSize();
-		options.oscillator_count = oscillators.length;
+		var options = new NativeDspPatchOptions {
+			struct_size = NativeDspPatchOptions.byteSize(),
+			oscillator_count = oscillators.length
+		};
 		for (index in 0...oscillators.length) {
 			if (oscillators[index] == null)
 				throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch oscillators must not be null");
@@ -115,11 +116,12 @@ class DspPatchBuilder {
 		for (index in 0...routes.length)
 			options.set_routes(index, routes[index].nativeValue());
 		options.route_count = routes.length;
-		var voice = new NativeDspVoiceOptions();
-		voice.struct_size = NativeDspVoiceOptions.byteSize();
-		voice.unison_count = unison.count;
-		voice.unison_detune_cents = unison.detuneCents;
-		voice.unison_stereo_spread = unison.stereoSpread;
+		var voice = new NativeDspVoiceOptions {
+			struct_size = NativeDspVoiceOptions.byteSize(),
+			unison_count = unison.count,
+			unison_detune_cents = unison.detuneCents,
+			unison_stereo_spread = unison.stereoSpread
+		};
 		voice.set_filter_envelope(filterEnvelope.nativeValue());
 		voice.filter_envelope_amount_semitones = filterEnvelopeAmountSemitones;
 		voice.filter_drive = filter.drive;

@@ -196,13 +196,14 @@ class Renderer implements Disposable {
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || size <= 0 || sourceOffset < 0
 			|| destinationOffset < 0)
 			throw BindingError.invalidArgument("Renderer.copyBuffer", "GPU buffer-copy arguments are invalid");
-		var desc = new nkgpu_buffer_copy_desc();
-		desc.struct_size = nkgpu_buffer_copy_desc.byteSize();
-		desc.source = source.nativeHandle();
-		desc.source_offset = sourceOffset;
-		desc.destination = destination.nativeHandle();
-		desc.destination_offset = destinationOffset;
-		desc.size = size;
+		var desc = new nkgpu_buffer_copy_desc {
+			struct_size = nkgpu_buffer_copy_desc.byteSize(),
+			source = source.nativeHandle(),
+			source_offset = sourceOffset,
+			destination = destination.nativeHandle(),
+			destination_offset = destinationOffset,
+			size = size
+		};
 		GpuResult.check(NativeKitGpu.nkgpu_buffer_copy(value, desc), "renderer.copyBuffer");
 	}
 
@@ -215,20 +216,21 @@ class Renderer implements Disposable {
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || width <= 0 || height <= 0
 			|| sourceX < 0 || sourceY < 0 || destinationX < 0 || destinationY < 0)
 			throw BindingError.invalidArgument("Renderer.copyImage", "GPU image-copy arguments are invalid");
-		var desc = new nkgpu_image_copy_desc();
-		desc.struct_size = nkgpu_image_copy_desc.byteSize();
-		desc.source = source.nativeHandle();
-		desc.source_mip = 0;
-		desc.source_layer = 0;
-		desc.source_x = sourceX;
-		desc.source_y = sourceY;
-		desc.destination = destination.nativeHandle();
-		desc.destination_mip = 0;
-		desc.destination_layer = 0;
-		desc.destination_x = destinationX;
-		desc.destination_y = destinationY;
-		desc.width = width;
-		desc.height = height;
+		var desc = new nkgpu_image_copy_desc {
+			struct_size = nkgpu_image_copy_desc.byteSize(),
+			source = source.nativeHandle(),
+			source_mip = 0,
+			source_layer = 0,
+			source_x = sourceX,
+			source_y = sourceY,
+			destination = destination.nativeHandle(),
+			destination_mip = 0,
+			destination_layer = 0,
+			destination_x = destinationX,
+			destination_y = destinationY,
+			width = width,
+			height = height
+		};
 		GpuResult.check(NativeKitGpu.nkgpu_image_copy(value, desc), "renderer.copyImage");
 	}
 
@@ -242,18 +244,19 @@ class Renderer implements Disposable {
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || width <= 0 || height <= 0
 			|| rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0 || layer < 0)
 			throw BindingError.invalidArgument("Renderer.bufferToImage", "GPU buffer-to-image arguments are invalid");
-		var desc = new nkgpu_buffer_image_copy_desc();
-		desc.struct_size = nkgpu_buffer_image_copy_desc.byteSize();
-		desc.buffer = source.nativeHandle();
-		desc.buffer_offset = bufferOffset;
-		desc.row_pitch = rowPitch;
-		desc.image = destination.nativeHandle();
-		desc.mip_level = mipLevel;
-		desc.layer = layer;
-		desc.x = x;
-		desc.y = y;
-		desc.width = width;
-		desc.height = height;
+		var desc = new nkgpu_buffer_image_copy_desc {
+			struct_size = nkgpu_buffer_image_copy_desc.byteSize(),
+			buffer = source.nativeHandle(),
+			buffer_offset = bufferOffset,
+			row_pitch = rowPitch,
+			image = destination.nativeHandle(),
+			mip_level = mipLevel,
+			layer = layer,
+			x = x,
+			y = y,
+			width = width,
+			height = height
+		};
 		GpuResult.check(NativeKitGpu.nkgpu_buffer_to_image(value, desc), "renderer.bufferToImage");
 	}
 
@@ -267,18 +270,19 @@ class Renderer implements Disposable {
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || width <= 0 || height <= 0
 			|| rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0 || layer < 0)
 			throw BindingError.invalidArgument("Renderer.imageToBuffer", "GPU image-to-buffer arguments are invalid");
-		var desc = new nkgpu_buffer_image_copy_desc();
-		desc.struct_size = nkgpu_buffer_image_copy_desc.byteSize();
-		desc.buffer = destination.nativeHandle();
-		desc.buffer_offset = bufferOffset;
-		desc.row_pitch = rowPitch;
-		desc.image = source.nativeHandle();
-		desc.mip_level = mipLevel;
-		desc.layer = layer;
-		desc.x = x;
-		desc.y = y;
-		desc.width = width;
-		desc.height = height;
+		var desc = new nkgpu_buffer_image_copy_desc {
+			struct_size = nkgpu_buffer_image_copy_desc.byteSize(),
+			buffer = destination.nativeHandle(),
+			buffer_offset = bufferOffset,
+			row_pitch = rowPitch,
+			image = source.nativeHandle(),
+			mip_level = mipLevel,
+			layer = layer,
+			x = x,
+			y = y,
+			width = width,
+			height = height
+		};
 		GpuResult.check(NativeKitGpu.nkgpu_image_to_buffer(value, desc), "renderer.imageToBuffer");
 	}
 

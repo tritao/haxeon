@@ -104,9 +104,7 @@ class CanvasView implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(160.0);
-		result.height = LayoutAxis.fixed(100.0);
+		var result = new LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(100.0)};
 		return result;
 	}
 }

@@ -269,9 +269,7 @@ class PropertyInspector implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.grow();
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 }

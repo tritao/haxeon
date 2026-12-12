@@ -51,10 +51,11 @@ function main():Int {
 	if (!direction.sameAs(genericDirection)) return 9;
 	StyleValue.boolean(StyleProperty.Visible, true).applyTo(applying, null);
 	if (!applying.build().getBoolean(StyleProperty.Visible)) return 10;
-	var local = new LayoutStyle();
-	local.padding = new Insets(1, 2, 3, 4);
-	local.background = Color.rgba(0.1, 0.2, 0.3, 1);
-	local.transform = Transform2D.translation(5, 6);
+	var local = new LayoutStyle {
+		padding = new Insets(1, 2, 3, 4),
+		background = Color.rgba(0.1, 0.2, 0.3, 1),
+		transform = Transform2D.translation(5, 6)
+	};
 	var resolver = new StyleResolver();
 	var computed = resolver.resolve(new StyleTarget("value"), null, null, null, local);
 	var fork = computed.edit().build();

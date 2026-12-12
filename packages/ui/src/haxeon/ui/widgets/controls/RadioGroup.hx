@@ -113,9 +113,7 @@ class RadioGroup implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.childGap = 2.0;
+		var result = new LayoutStyle {width = LayoutAxis.grow(), childGap = 2.0};
 		return result;
 	}
 }

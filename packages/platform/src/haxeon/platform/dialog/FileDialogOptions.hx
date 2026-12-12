@@ -26,12 +26,13 @@ class FileDialogOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeFileDialogOptions {
-		var value = new NativeFileDialogOptions();
-		value.struct_size = NativeFileDialogOptions.byteSize();
-		value.title = title;
-		value.initial_path = initialPath;
-		value.suggested_name = suggestedName;
-		value.flags = flags;
+		var value = new NativeFileDialogOptions {
+			struct_size = NativeFileDialogOptions.byteSize(),
+			title = title,
+			initial_path = initialPath,
+			suggested_name = suggestedName,
+			flags = flags
+		};
 		value.set_filters([for (filter in filters) filter.nativeValue()]);
 		return value;
 	}

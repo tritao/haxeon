@@ -31,14 +31,15 @@ class WebViewOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeWebViewOptions {
-		var value = new NativeWebViewOptions();
-		value.struct_size = NativeWebViewOptions.byteSize();
-		value.width = width;
-		value.height = height;
-		value.x = x;
-		value.y = y;
-		value.flags = flags;
-		value.initial_url = initialUrl;
+		var value = new NativeWebViewOptions {
+			struct_size = NativeWebViewOptions.byteSize(),
+			width = width,
+			height = height,
+			x = x,
+			y = y,
+			flags = flags,
+			initial_url = initialUrl
+		};
 		return value;
 	}
 }

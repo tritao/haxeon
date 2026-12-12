@@ -201,12 +201,13 @@ class SettingsPanel implements View implements Observable implements Disposable 
 
 	public function body(context:BuildContext):ViewRoot {
 		if (storeRevision != catalog.store.revision) refresh();
-		var headerStyle = new LayoutStyle();
-		headerStyle.width = LayoutAxis.grow();
-		headerStyle.height = LayoutAxis.fit();
-		headerStyle.direction = LayoutDirection.LeftToRight;
-		headerStyle.childAlignY = LayoutAlignmentY.Center;
-		headerStyle.childGap = 12.0;
+		var headerStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 12.0
+		};
 		var searchStyle = new LayoutStyle();
 		searchStyle.width = LayoutAxis.grow();
 		var searchNode:Null<ViewRoot> = null,
@@ -378,10 +379,11 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	function changed():Void if (onChanged != null) onChanged();
 
 	static function fill():LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.direction = LayoutDirection.TopToBottom;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom
+		};
 		return style;
 	}
 }
@@ -399,10 +401,9 @@ private class SettingsTreeModel implements TreeViewModel {
 	var query:String = "";
 	var contentKey:String = "";
 
-	public function new() {
-		categories = [];
-		roots = [];
-		children = new Map();
+	public function new() {categories = [];
+	roots = [];
+	children = new Map();
 	}
 
 	public function update(next:Array<String>, nextCounts:Map<String, Int>, filter:String):Void {

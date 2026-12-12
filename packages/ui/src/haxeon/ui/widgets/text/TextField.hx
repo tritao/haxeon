@@ -417,23 +417,22 @@ class TextField implements View {
 		if (multiline) semantics.states |= AccessibilityState.Multiline;
 		node.semantics = semantics;
 
-		var textNodeStyle = new LayoutStyle();
-		textNodeStyle.width = LayoutAxis.grow();
-		textNodeStyle.height = LayoutAxis.grow();
-		textNodeStyle.zIndex = 1;
-		var editorContentStyle = new LayoutStyle();
-		editorContentStyle.width = LayoutAxis.grow();
-		editorContentStyle.height = LayoutAxis.grow();
-		editorContentStyle.clipHorizontal = true;
-		editorContentStyle.clipVertical = multiline;
+		var textNodeStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), zIndex = 1};
+		var editorContentStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			clipHorizontal = true,
+			clipVertical = multiline
+		};
 		var editorContent = context.createNode(context.rootId("editor-content"), LayoutVisualKind.Box,
 			editorContentStyle);
 		if (decorationProvider != null) {
-			var backgroundStyle = new LayoutStyle();
-			backgroundStyle.width = LayoutAxis.grow();
-			backgroundStyle.height = LayoutAxis.grow();
-			backgroundStyle.positioning = LayoutPositioning.Absolute;
-			backgroundStyle.zIndex = 0;
+			var backgroundStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 0
+			};
 			var backgroundNode = context.createNode(context.rootId("editor-background"),
 				LayoutVisualKind.Custom,
 				backgroundStyle);
@@ -458,11 +457,12 @@ class TextField implements View {
 			&& !editor.focused && editor.documentLength() > 0 && colorRangeProvider == null
 			&& decorationProvider == null;
 		if (!showEllipsis && (editor.selectionStart != editor.selectionEnd || additionalSelections.length > 0)) {
-			var selectionStyle = new LayoutStyle();
-			selectionStyle.width = LayoutAxis.grow();
-			selectionStyle.height = LayoutAxis.grow();
-			selectionStyle.positioning = LayoutPositioning.Absolute;
-			selectionStyle.zIndex = 0;
+			var selectionStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 0
+			};
 			var selectionNode = context.createNode(context.rootId("editor-selection"),
 				LayoutVisualKind.Custom,
 				selectionStyle);
@@ -484,11 +484,12 @@ class TextField implements View {
 		if (renderWhitespace != "off") {
 			// The painter retains the value independently of the rebuilt node.
 			var fieldBackground = node.layout.style.background;
-			var whitespaceStyle = new LayoutStyle();
-			whitespaceStyle.width = LayoutAxis.grow();
-			whitespaceStyle.height = LayoutAxis.grow();
-			whitespaceStyle.positioning = LayoutPositioning.Absolute;
-			whitespaceStyle.zIndex = 3;
+			var whitespaceStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 3
+			};
 			var whitespaceNode = context.createNode(context.rootId("editor-whitespace"),
 				LayoutVisualKind.Custom,
 				whitespaceStyle);
@@ -563,9 +564,7 @@ class TextField implements View {
 		}
 		editorContent.add(textNode);
 		if (!useTextNode) {
-			var measureStyle = new LayoutStyle();
-			measureStyle.width = LayoutAxis.grow();
-			measureStyle.height = LayoutAxis.grow();
+			var measureStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var measureNode = context.createNode(context.rootId("editor-measure"), LayoutVisualKind.Custom,
 				measureStyle);
 			measureNode.hitTestSelf = false;
@@ -573,11 +572,12 @@ class TextField implements View {
 			editorContent.add(measureNode);
 		}
 		if (editor.focused) {
-			var paintStyle = new LayoutStyle();
-			paintStyle.width = LayoutAxis.grow();
-			paintStyle.height = LayoutAxis.grow();
-			paintStyle.positioning = LayoutPositioning.Absolute;
-			paintStyle.zIndex = 2;
+			var paintStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 2
+			};
 			var paintNode = context.createNode(context.rootId("editor-paint"), LayoutVisualKind.Custom, paintStyle);
 			paintNode.hitTestSelf = false;
 			paintNode.onPaint((canvas, _) -> {
@@ -1305,10 +1305,11 @@ class TextField implements View {
 	 * with rounded corners and clipped across. A caller changes what it means and passes the result as the field's `style`.
 	 */
 	public static function defaultStyle(multiline:Bool = false):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(240.0);
-		result.height = LayoutAxis.fixed(multiline ? 120.0 : 40.0);
-		result.padding = new Insets(10.0, 8.0, 10.0, 8.0);
+		var result = new LayoutStyle {
+			width = LayoutAxis.fixed(240.0),
+			height = LayoutAxis.fixed(multiline ? 120.0 : 40.0),
+			padding = new Insets(10.0, 8.0, 10.0, 8.0)
+		};
 		result.radiusTopLeft = result.radiusTopRight = 5.0;
 		result.radiusBottomLeft = result.radiusBottomRight = 5.0;
 		result.clipHorizontal = true;

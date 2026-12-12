@@ -42,16 +42,17 @@ class SurfaceOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeSurfaceOptions {
-		var value = new NativeSurfaceOptions();
-		value.struct_size = NativeSurfaceOptions.byteSize();
-		value.width = width;
-		value.height = height;
-		value.x = x;
-		value.y = y;
-		value.flags = flags;
-		value.api = api;
-		value.major_version = majorVersion;
-		value.minor_version = minorVersion;
+		var value = new NativeSurfaceOptions {
+			struct_size = NativeSurfaceOptions.byteSize(),
+			width = width,
+			height = height,
+			x = x,
+			y = y,
+			flags = flags,
+			api = api,
+			major_version = majorVersion,
+			minor_version = minorVersion
+		};
 		if (shareSurface != null) value.share_surface = shareSurface.nativeHandle();
 		return value;
 	}

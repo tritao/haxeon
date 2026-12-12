@@ -110,11 +110,12 @@ class BottomSheet implements View {
 			}
 		});
 
-		var scrimStyle = new LayoutStyle();
-		scrimStyle.width = LayoutAxis.grow();
-		scrimStyle.height = LayoutAxis.grow();
-		scrimStyle.positioning = LayoutPositioning.Absolute;
-		scrimStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.4 * progress);
+		var scrimStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			positioning = LayoutPositioning.Absolute,
+			background = Color.rgba(0.0, 0.0, 0.0, 0.4 * progress)
+		};
 		var scrim = NavUi.child(context, "scrim", "bottom-sheet-scrim", scrimStyle);
 		var scrimSemantics = new Semantics(AccessibilityRole.Button, "Dismiss");
 		scrimSemantics.actions = AccessibilityAction.Activate;
@@ -125,33 +126,33 @@ class BottomSheet implements View {
 		});
 		root.add(scrim);
 
-		var holderStyle = new LayoutStyle();
-		holderStyle.width = LayoutAxis.grow();
-		holderStyle.height = LayoutAxis.grow();
-		holderStyle.positioning = LayoutPositioning.Absolute;
-		holderStyle.zIndex = 1;
-		holderStyle.direction = LayoutDirection.TopToBottom;
-		holderStyle.childDistribution = LayoutDistribution.End;
+		var holderStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			positioning = LayoutPositioning.Absolute,
+			zIndex = 1,
+			direction = LayoutDirection.TopToBottom,
+			childDistribution = LayoutDistribution.End
+		};
 		var holder = NavUi.child(context, "holder", "bottom-sheet-holder", holderStyle);
 		holder.hitTestSelf = false;
 
-		var panelStyle = new LayoutStyle();
-		panelStyle.width = LayoutAxis.grow();
-		panelStyle.height = LayoutAxis.fit(0.0, maxHeight);
-		panelStyle.direction = LayoutDirection.TopToBottom;
-		panelStyle.background = NavUi.surface;
-		panelStyle.radiusTopLeft = 16.0;
-		panelStyle.radiusTopRight = 16.0;
-		panelStyle.clipVertical = true;
-		panelStyle.clipHorizontal = true;
-		panelStyle.transform = Transform2D.translation(0.0, (1.0 - progress) * maxHeight + motion.dragY.value);
+		var panelStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(0.0, maxHeight),
+			direction = LayoutDirection.TopToBottom,
+			background = NavUi.surface,
+			radiusTopLeft = 16.0,
+			radiusTopRight = 16.0,
+			clipVertical = true,
+			clipHorizontal = true,
+			transform = Transform2D.translation(0.0, (1.0 - progress) * maxHeight + motion.dragY.value)
+		};
 		var panel = NavUi.child(context, "panel", "bottom-sheet-panel", panelStyle);
 
 		panel.add(buildHeader(context, motion));
 		if (!title.isEmpty()) {
-			var titleRow = new LayoutStyle();
-			titleRow.width = LayoutAxis.grow();
-			titleRow.padding = new Insets(16.0, 0.0, 16.0, 10.0);
+			var titleRow = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 0.0, 16.0, 10.0)};
 			var row = NavUi.child(context, "title-row", "bottom-sheet-title", titleRow);
 			var heading = NavUi.label(context, "title", title, 17.0, NavUi.text);
 			heading.semantics = new Semantics(AccessibilityRole.Heading, title);
@@ -168,12 +169,13 @@ class BottomSheet implements View {
 
 	/** The grab handle; dragging it down past a threshold dismisses the sheet. */
 	function buildHeader(context:BuildContext, motion:SheetMotion):RenderNode {
-		var headerStyle = new LayoutStyle();
-		headerStyle.width = LayoutAxis.grow();
-		headerStyle.height = LayoutAxis.fixed(24.0);
-		headerStyle.direction = LayoutDirection.TopToBottom;
-		headerStyle.childAlignX = LayoutAlignmentX.Center;
-		headerStyle.childDistribution = LayoutDistribution.Center;
+		var headerStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(24.0),
+			direction = LayoutDirection.TopToBottom,
+			childAlignX = LayoutAlignmentX.Center,
+			childDistribution = LayoutDistribution.Center
+		};
 		var header = NavUi.child(context, "handle-area", "bottom-sheet-handle-area", headerStyle);
 		// First in the sheet's focus trap, so opening a sheet focuses the handle, not a search field: a touch device would
 		// otherwise raise its keyboard over the sheet. Tab still reaches the field.
@@ -199,14 +201,15 @@ class BottomSheet implements View {
 			motion.dragging = false;
 			motion.dragY.value = 0.0;
 		});
-		var barStyle = new LayoutStyle();
-		barStyle.width = LayoutAxis.fixed(36.0);
-		barStyle.height = LayoutAxis.fixed(4.0);
-		barStyle.background = NavUi.rgb(0xd0d3da);
-		barStyle.radiusTopLeft = 2.0;
-		barStyle.radiusTopRight = 2.0;
-		barStyle.radiusBottomLeft = 2.0;
-		barStyle.radiusBottomRight = 2.0;
+		var barStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(36.0),
+			height = LayoutAxis.fixed(4.0),
+			background = NavUi.rgb(0xd0d3da),
+			radiusTopLeft = 2.0,
+			radiusTopRight = 2.0,
+			radiusBottomLeft = 2.0,
+			radiusBottomRight = 2.0
+		};
 		header.add(NavUi.child(context, "bar", "bottom-sheet-handle", barStyle));
 		return header;
 	}

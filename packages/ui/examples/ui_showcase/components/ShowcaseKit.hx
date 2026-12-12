@@ -20,11 +20,12 @@ import haxeon.ui.widgets.text.TextField;
 /** Showcase-only styling and small compositions built from framework widgets. */
 @:allow(UiExplorer) class ShowcaseKit {
 	static function textField(explorer:UiExplorer):TextField {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(42.0);
-		style.padding = new Insets(11.0, 8.0, 11.0, 8.0);
-		style.background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18);
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(42.0),
+			padding = new Insets(11.0, 8.0, 11.0, 8.0),
+			background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18)
+		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		return new TextField("demo-name", explorer.state.controls.nameValue, value -> {
@@ -33,11 +34,12 @@ import haxeon.ui.widgets.text.TextField;
 	}
 
 	static function textArea(explorer:UiExplorer):TextField {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(146.0);
-		style.padding = new Insets(11.0, 8.0, 11.0, 8.0);
-		style.background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18);
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(146.0),
+			padding = new Insets(11.0, 8.0, 11.0, 8.0),
+			background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18)
+		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		return new TextField("demo-notes", explorer.state.controls.notesValue, value -> {
@@ -46,9 +48,7 @@ import haxeon.ui.widgets.text.TextField;
 	}
 
 	static function slider(explorer:UiExplorer):Slider {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(36.0);
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(36.0)};
 		return new Slider("volume-slider", "Volume", explorer.state.controls.volume, 0.0, 1.0, 0.01, value -> {
 			explorer.state.controls.volume = value;
 		}, style);
@@ -70,9 +70,7 @@ import haxeon.ui.widgets.text.TextField;
 		leadingIcon:);
 
 	public static function buttonStyle():LayoutStyle {
-		var style = new LayoutStyle();
-		style.height = LayoutAxis.fixed(38.0);
-		style.padding = new Insets(12.0, 9.0, 12.0, 9.0);
+		var style = new LayoutStyle {height = LayoutAxis.fixed(38.0), padding = new Insets(12.0, 9.0, 12.0, 9.0)};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		return style;
@@ -88,50 +86,52 @@ import haxeon.ui.widgets.text.TextField;
 		panelStyle(explorer));
 
 	static function panelStyle(explorer:UiExplorer, ?fixedWidth:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = fixedWidth == null ? LayoutAxis.grow() : LayoutAxis.fixed(fixedWidth);
-		style.height = LayoutAxis.fit();
-		style.padding = new Insets(16.0, 14.0, 16.0, 14.0);
-		style.childGap = 10.0;
-		style.background = explorer.state.lightTheme ? color(0.97, 0.98, 1.0) : color(0.10, 0.14, 0.22);
+		var style = new LayoutStyle {
+			width = fixedWidth == null ? LayoutAxis.grow() : LayoutAxis.fixed(fixedWidth),
+			height = LayoutAxis.fit(),
+			padding = new Insets(16.0, 14.0, 16.0, 14.0),
+			childGap = 10.0,
+			background = explorer.state.lightTheme ? color(0.97, 0.98, 1.0) : color(0.10, 0.14, 0.22)
+		};
 		style.radiusTopLeft = style.radiusTopRight = 7.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 7.0;
 		return style;
 	}
 
 	static function columnStyle(explorer:UiExplorer, width:Float, height:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(width);
-		style.height = LayoutAxis.fixed(height);
-		style.padding = new Insets(20.0, 18.0, 20.0, 18.0);
-		style.childGap = 12.0;
-		style.background = panelStyle(explorer).background;
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(width),
+			height = LayoutAxis.fixed(height),
+			padding = new Insets(20.0, 18.0, 20.0, 18.0),
+			childGap = 12.0,
+			background = panelStyle(explorer).background
+		};
 		return style;
 	}
 
 	static function rowStyle(gap:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.direction = LayoutDirection.LeftToRight;
-		style.childGap = gap;
+		var style = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.LeftToRight,
+			childGap = gap};
 		return style;
 	}
 
 	static function fixedBoxStyle(explorer:UiExplorer, width:Float, height:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(width);
-		style.height = LayoutAxis.fixed(height);
-		style.padding = new Insets(10.0, 10.0, 10.0, 10.0);
-		style.background = explorer.state.lightTheme ? color(0.88, 0.91, 0.96) : color(0.07, 0.10, 0.16);
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(width),
+			height = LayoutAxis.fixed(height),
+			padding = new Insets(10.0, 10.0, 10.0, 10.0),
+			background = explorer.state.lightTheme ? color(0.88, 0.91, 0.96) : color(0.07, 0.10, 0.16)
+		};
 		return style;
 	}
 
 	static function colorTile(label:String, background:Color, growWeight:Float = 1.0):View {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow(0.0, 0.0, growWeight);
-		style.height = LayoutAxis.fixed(50.0);
-		style.padding = new Insets(10.0, 10.0, 10.0, 10.0);
-		style.background = background;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(0.0, 0.0, growWeight),
+			height = LayoutAxis.fixed(50.0),
+			padding = new Insets(10.0, 10.0, 10.0, 10.0),
+			background = background
+		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		return new Padding("tile-padding",

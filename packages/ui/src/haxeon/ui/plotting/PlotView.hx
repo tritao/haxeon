@@ -149,9 +149,7 @@ class PlotView implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.stretch();
-		result.height = LayoutAxis.stretch();
+		var result = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.stretch()};
 		return result;
 	}
 

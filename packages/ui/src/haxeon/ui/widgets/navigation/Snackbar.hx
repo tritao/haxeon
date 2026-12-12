@@ -71,11 +71,12 @@ class Snackbar implements View {
 		message.layout.style = messageStyle;
 		node.add(message);
 		if (actionLabel != null && !actionLabel.isEmpty()) {
-			var actionStyle = new LayoutStyle();
-			actionStyle.height = LayoutAxis.fixed(NavUi.touchTarget);
-			actionStyle.padding = new Insets(12.0, 0.0, 12.0, 0.0);
-			actionStyle.childAlignY = LayoutAlignmentY.Center;
-			actionStyle.direction = LayoutDirection.LeftToRight;
+			var actionStyle = new LayoutStyle {
+				height = LayoutAxis.fixed(NavUi.touchTarget),
+				padding = new Insets(12.0, 0.0, 12.0, 0.0),
+				childAlignY = LayoutAlignmentY.Center,
+				direction = LayoutDirection.LeftToRight
+			};
 			var action = context.withScope(new Key("action"), () -> {
 				var button = NavUi.box(context, context.rootId("snackbar-action"), "snackbar-action", "action",
 					actionStyle, ["snackbar-action"]);

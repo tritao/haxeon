@@ -1425,12 +1425,13 @@ class UiContext implements Disposable {
 	/** A final retained paint plane shares the application's frame acquisition and presentation. */
 	function appendInspectionOverlay(tree:RenderNode, frame:LayoutFrame):Void {
 		if (submitted.inspectionNode != null && submitted.inspectionNode.parent == tree) return;
-		var style = new haxeon.ui.LayoutStyle();
-		style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-		style.width = haxeon.ui.LayoutAxis.fixed(frame.width);
-		style.height = haxeon.ui.LayoutAxis.fixed(frame.height);
-		style.zIndex = 32767;
-		style.clipToParent = false;
+		var style = new haxeon.ui.LayoutStyle {
+			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
+			width = haxeon.ui.LayoutAxis.fixed(frame.width),
+			height = haxeon.ui.LayoutAxis.fixed(frame.height),
+			zIndex = 32767,
+			clipToParent = false
+		};
 		var id = buildContext.withScope(new haxeon.ui.core.Key("__devtools_inspection"),
 			() -> buildContext.id("overlay"));
 		var node = new RenderNode(id, haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);

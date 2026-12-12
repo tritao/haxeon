@@ -136,9 +136,10 @@ internal class SelectionPopup implements View {
 			canvas.fillRectIfPositive(new Rect(0.0, 1.0, 1.0, geometry.height - 2.0), border);
 			canvas.fillRectIfPositive(new Rect(geometry.width - 1.0, 1.0, 1.0, geometry.height - 2.0), border);
 		}, "selection-popup-surface");
-		var listSemantics = new Semantics(AccessibilityRole.List, "Options");
-		listSemantics.orientation = AccessibilityOrientation.Vertical;
-		listSemantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
+		var listSemantics = new Semantics(AccessibilityRole.List, "Options") {
+			orientation = AccessibilityOrientation.Vertical,
+			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
+		};
 		dropdown.semantics = listSemantics;
 		// A menu owns wheel input even at its limits or when all options fit.
 		// Otherwise its enclosing scroll view moves underneath the open popup.
@@ -158,15 +159,17 @@ internal class SelectionPopup implements View {
 			}
 			scrollController = scrollState.controller;
 			var controller:ScrollController = scrollController;
-			var viewportStyle = new LayoutStyle();
-			viewportStyle.width = LayoutAxis.grow();
-			viewportStyle.height = LayoutAxis.grow();
-			viewportStyle.clipVertical = true;
-			var contentStyle = new LayoutStyle();
-			contentStyle.width = LayoutAxis.grow();
-			contentStyle.height = LayoutAxis.fit();
-			contentStyle.direction = LayoutDirection.TopToBottom;
-			contentStyle.childGap = 2.0;
+			var viewportStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				clipVertical = true
+			};
+			var contentStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fit(),
+				direction = LayoutDirection.TopToBottom,
+				childGap = 2.0
+			};
 			optionParent = context.createNode(context.rootId("option-content"), LayoutVisualKind.Box, contentStyle);
 			var scroll = new ScrollView("option-viewport",
 				new SelectionPopupContent(optionParent),
@@ -190,18 +193,17 @@ internal class SelectionPopup implements View {
 		for (position in 0...visibleIndices.length) {
 			var originalIndex = visibleIndices[position];
 			var option:SelectOption<Dynamic> = options[originalIndex];
-			var optionStyle = new LayoutStyle();
-			optionStyle.width = LayoutAxis.grow();
-			optionStyle.height = LayoutAxis.fixed(rowHeight);
+			var optionStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(rowHeight)};
 			// The selection check is painted in the first 20 px of the row; the label starts after it
 			// on every row, so the text lines up whether or not that row is the selected one.
 			optionStyle.padding = new Insets(26.0, 5.0, 9.0, 5.0);
 			var optionEnabled = isEnabled(originalIndex);
 			var optionSelected = sameValue(option.value, selectedValue);
-			var optionSemantics = new Semantics(AccessibilityRole.ListItem, option.label);
-			optionSemantics.actions = optionEnabled ? AccessibilityAction.Select : AccessibilityAction.empty();
-			optionSemantics.setSize = visibleIndices.length;
-			optionSemantics.positionInSet = position + 1;
+			var optionSemantics = new Semantics(AccessibilityRole.ListItem, option.label) {
+				actions = optionEnabled ? AccessibilityAction.Select : AccessibilityAction.empty(),
+				setSize = visibleIndices.length,
+				positionInSet = position + 1
+			};
 			var optionButton = new Button(option.label, optionStyle, () -> {
 				var handler = latest().onSelect;
 				if (handler != null) handler(originalIndex);

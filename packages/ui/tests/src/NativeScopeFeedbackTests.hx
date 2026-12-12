@@ -36,9 +36,7 @@ class FeedbackGeometry implements View {
 	final revision:Signal<Int>;
 	public function new(revision:Signal<Int>) this.revision = revision;
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(100);
-		style.height = LayoutAxis.fixed(100);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("viewport"), LayoutVisualKind.Box, style);
 		root.states = context.interactionStates.get(root.id);
 		var barStyle = new LayoutStyle();

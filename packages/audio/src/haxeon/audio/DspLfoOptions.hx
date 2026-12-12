@@ -24,12 +24,13 @@ class DspLfoOptions {
 
 	@:allow(haxeon.audio.DspPatchBuilder)
 	private function nativeValue():NativeDspLfoOptions {
-		var result = new NativeDspLfoOptions();
-		result.struct_size = NativeDspLfoOptions.byteSize();
-		result.waveform = waveform;
-		result.mode = mode;
-		result.rate_hz = rateHz;
-		result.phase = phase;
+		var result = new NativeDspLfoOptions {
+			struct_size = NativeDspLfoOptions.byteSize(),
+			waveform = waveform,
+			mode = mode,
+			rate_hz = rateHz,
+			phase = phase
+		};
 		return result;
 	}
 }

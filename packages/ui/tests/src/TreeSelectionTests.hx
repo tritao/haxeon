@@ -60,9 +60,7 @@ class TreeSelectionTests {
 		var ui = new UiContext(null, fonts);
 		ui.diagnose(Verified.everyFrame());
 		ui.buildContext.environment.reducedMotion = true;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(240.0);
-		style.height = LayoutAxis.fixed(320.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(320.0)};
 		var opened:Array<String> = [];
 		var menus:Array<String> = [];
 		var items = new SelectionItems();

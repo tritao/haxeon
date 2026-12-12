@@ -54,9 +54,7 @@ class TreeHoverTests {
 		fonts.addDefaultFonts();
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(320.0);
-		style.height = LayoutAxis.fixed(320.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(320.0), height = LayoutAxis.fixed(320.0)};
 		var tree = new TreeView("files", new Files(), style);
 		var frame = new LayoutFrame(320.0, 320.0);
 		var builds = 0;

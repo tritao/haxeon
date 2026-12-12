@@ -104,13 +104,14 @@ import std.test.Expect;
 		context.endPatchFrame();
 		var width = new Signal<Float>(80);
 		var elementComponent = new NativeScopeFixture("element", build -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(width.value);
-			style.height = LayoutAxis.fixed(24);
-			style.padding = new Insets(4, 4, 4, 4);
-			style.positioning = LayoutPositioning.Absolute;
-			style.positionX = 7;
-			style.zIndex = 2;
+			var style = new LayoutStyle {
+				width = LayoutAxis.fixed(width.value),
+				height = LayoutAxis.fixed(24),
+				padding = new Insets(4, 4, 4, 4),
+				positioning = LayoutPositioning.Absolute,
+				positionX = 7,
+				zIndex = 2
+			};
 			return build.createNode(build.rootId("body"), LayoutVisualKind.Box, style);
 		});
 		var placement = new RootModifier();

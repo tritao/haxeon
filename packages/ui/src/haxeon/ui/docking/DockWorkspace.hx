@@ -246,11 +246,12 @@ class DockWorkspace implements View {
 			var tabPreview = interaction.preview;
 			if (tabPreview == null || tabPreview.targetPanelId != panelId
 				|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter)) return;
-			var indicatorStyle = new LayoutStyle();
-			indicatorStyle.width = LayoutAxis.grow();
-			indicatorStyle.height = LayoutAxis.grow();
-			indicatorStyle.positioning = LayoutPositioning.Absolute;
-			indicatorStyle.zIndex = 2;
+			var indicatorStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 2
+			};
 			var indicator = context.createNode(context.rootId("tab-drop-indicator:" + panelId),
 				LayoutVisualKind.Custom,
 				indicatorStyle);
@@ -269,11 +270,12 @@ class DockWorkspace implements View {
 			node.add(indicator);
 		};
 		// The panel follows its split pane even when the active content has a larger intrinsic width.
-		var tabsStyle = new LayoutStyle();
-		tabsStyle.width = LayoutAxis.stretch();
-		tabsStyle.height = LayoutAxis.grow();
-		tabsStyle.direction = LayoutDirection.TopToBottom;
-		tabsStyle.childGap = 0.0;
+		var tabsStyle = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom,
+			childGap = 0.0
+		};
 		return new haxeon.ui.widgets.controls.Tabs(nodeKey, items, activePanelId, next -> model.activate(next),
 			tabsStyle,
 			onTabDragStart: (panelId, event) -> interaction.beginTabDrag(panelId, event.pointerId, event.x, event.y),
@@ -458,9 +460,7 @@ class DockWorkspace implements View {
 		targetPanelId);
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.grow();
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 
@@ -635,11 +635,10 @@ private class DockPanelCache implements Disposable {
 	var model:Null<DockWorkspaceModel> = null;
 	var interaction:Null<DockWorkspaceInteraction> = null;
 
-	public function new(maxEntries:Int = 0, checkTopology:Bool = false) {
-		entries = new Map();
-		this.maxEntries = maxEntries;
-		this.checkTopology = checkTopology;
-		recent = [];
+	public function new(maxEntries:Int = 0, checkTopology:Bool = false) {entries = new Map();
+	this.maxEntries = maxEntries;
+	this.checkTopology = checkTopology;
+	recent = [];
 	}
 
 	/** Cached callbacks and drop targets belong to this model and interaction, even if another has the same revision. */
@@ -850,11 +849,12 @@ private class DockDropTargetView implements View {
 		var modifier = new RootModifier();
 		var activePreview = interaction.preview;
 		if (activePreview != null && activePreview.targetPanelId == targetPanelId) {
-			var previewStyle = new LayoutStyle();
-			previewStyle.width = LayoutAxis.grow();
-			previewStyle.height = LayoutAxis.grow();
-			previewStyle.positioning = LayoutPositioning.Absolute;
-			previewStyle.zIndex = 2;
+			var previewStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 2
+			};
 			var previewNode = context.createNode(context.rootId("drop-preview:" + targetPanelId),
 				LayoutVisualKind.Custom,
 				previewStyle);
@@ -925,10 +925,9 @@ private class DockTextWidthCache {
 	final buckets:Map<Int, Array<DockTextWidthEntry>>;
 	var entryCount:Int;
 
-	public function new() {
-		fonts = null;
-		buckets = new Map();
-		entryCount = 0;
+	public function new() {fonts = null;
+	buckets = new Map();
+	entryCount = 0;
 	}
 
 	public function measure(fonts:FontCollection,

@@ -33,9 +33,10 @@ class Main implements App {
 	function new(runtime:Runtime) {
 		var initialized = false;
 		defer if (!initialized) dispose();
-		var options = new WindowOptions(CircuitRenderer.width, CircuitRenderer.surfaceHeight);
-		options.title = "Circuit Run | Arrows to steer, R to restart, M to mute";
-		options.flags = WindowFlags.Resizable;
+		var options = new WindowOptions(CircuitRenderer.width, CircuitRenderer.surfaceHeight) {
+			title = "Circuit Run | Arrows to steer, R to restart, M to mute",
+			flags = WindowFlags.Resizable
+		};
 		var window = runtime.createWindow(options);
 		surface = window.createSurface(SurfaceOptions.forGpu(CircuitRenderer.width, CircuitRenderer.surfaceHeight));
 		hud = UiOverlay.attach(window, surface, runtime.events, CircuitRenderer.width);

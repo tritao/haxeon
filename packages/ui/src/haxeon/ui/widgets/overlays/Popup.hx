@@ -126,12 +126,13 @@ class Popup implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
-			var rootStyle = new LayoutStyle();
-			rootStyle.width = LayoutAxis.grow();
-			rootStyle.height = LayoutAxis.grow();
-			rootStyle.positioning = LayoutPositioning.Absolute;
-			rootStyle.overlay = true;
-			rootStyle.zIndex = layerZIndex;
+			var rootStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				overlay = true,
+				zIndex = layerZIndex
+			};
 			var rootId = context.rootId("popup-layer");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
 				new StyleIdentity("popup", key.rawValue, key.rawValue, null, ["popup"]), rootStyle);
@@ -139,12 +140,13 @@ class Popup implements View {
 			root.focusTrap = modal;
 			if (label != null) root.semantics = new Semantics(AccessibilityRole.Group, label);
 
-			var backdropStyle = new LayoutStyle();
-			backdropStyle.width = LayoutAxis.grow();
-			backdropStyle.height = LayoutAxis.grow();
-			backdropStyle.positioning = LayoutPositioning.Absolute;
-			backdropStyle.zIndex = layerZIndex;
-			backdropStyle.visible = modal || dismissOnOutside;
+			var backdropStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = layerZIndex,
+				visible = modal || dismissOnOutside
+			};
 			var color = backdropColor == null ? context.theme.tokens.overlayBackdrop : cast backdropColor;
 			backdropStyle.background = modal && dimBackdrop ? color : Color.rgba(0.0, 0.0, 0.0, 0.0);
 			var backdropId = context.id("backdrop");
@@ -188,12 +190,13 @@ class Popup implements View {
 			var panel = context.createResolvedNode(panelId, LayoutVisualKind.Box, panelComputed.toNodeStyle());
 			context.applyStyled(panel, panelIdentity, panelComputed);
 			if (menuSurface) {
-				var surfaceStyle = new LayoutStyle();
-				surfaceStyle.width = LayoutAxis.grow();
-				surfaceStyle.height = LayoutAxis.grow();
-				surfaceStyle.positioning = LayoutPositioning.Absolute;
-				surfaceStyle.zIndex = -1;
-				surfaceStyle.clipToParent = false;
+				var surfaceStyle = new LayoutStyle {
+					width = LayoutAxis.grow(),
+					height = LayoutAxis.grow(),
+					positioning = LayoutPositioning.Absolute,
+					zIndex = -1,
+					clipToParent = false
+				};
 				var surface = context.createNode(context.rootId("popup-surface"), LayoutVisualKind.Custom,
 					surfaceStyle);
 				surface.hitTestSelf = false;
@@ -207,11 +210,12 @@ class Popup implements View {
 					canvas.fillRoundedRect(new Rect(1.0, 1.0, width - 2.0, height - 2.0), 5.0, background);
 				});
 				panel.add(surface);
-				var shadowStyle = new LayoutStyle();
-				shadowStyle.width = LayoutAxis.grow();
-				shadowStyle.height = LayoutAxis.grow();
-				shadowStyle.positioning = LayoutPositioning.Absolute;
-				shadowStyle.zIndex = layerZIndex + 1;
+				var shadowStyle = new LayoutStyle {
+					width = LayoutAxis.grow(),
+					height = LayoutAxis.grow(),
+					positioning = LayoutPositioning.Absolute,
+					zIndex = layerZIndex + 1
+				};
 				var shadowLayer = context.createNode(context.rootId("popup-shadow"), LayoutVisualKind.Custom,
 					shadowStyle);
 				shadowLayer.hitTestSelf = false;

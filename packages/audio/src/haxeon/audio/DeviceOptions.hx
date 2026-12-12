@@ -31,15 +31,16 @@ class DeviceOptions {
 
 	@:allow(haxeon.audio.Mixer)
 	private function nativeValue():NativeDeviceOptions {
-		var result = new NativeDeviceOptions();
-		result.struct_size = NativeDeviceOptions.byteSize();
-		result.playback_device_index = playbackDeviceIndex;
-		result.sample_rate = sampleRate;
-		result.channels = channels;
-		result.period_size_in_frames = periodSizeInFrames;
-		result.period_size_in_milliseconds = periodSizeInMilliseconds;
-		result.no_auto_start = noAutoStart;
-		result.resource_loading = resourceLoading;
+		var result = new NativeDeviceOptions {
+			struct_size = NativeDeviceOptions.byteSize(),
+			playback_device_index = playbackDeviceIndex,
+			sample_rate = sampleRate,
+			channels = channels,
+			period_size_in_frames = periodSizeInFrames,
+			period_size_in_milliseconds = periodSizeInMilliseconds,
+			no_auto_start = noAutoStart,
+			resource_loading = resourceLoading
+		};
 		return result;
 	}
 }

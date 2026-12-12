@@ -124,9 +124,10 @@ class BinaryControl implements View implements Observable {
 		if (!enabled) semantics.states |= AccessibilityState.Disabled;
 		node.semantics = semantics;
 
-		var indicatorStyle = new LayoutStyle();
-		indicatorStyle.width = LayoutAxis.fixed(toggle ? 34.0 : 19.0);
-		indicatorStyle.height = LayoutAxis.fixed(toggle ? 19.0 : 19.0);
+		var indicatorStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(toggle ? 34.0 : 19.0),
+			height = LayoutAxis.fixed(toggle ? 19.0 : 19.0)
+		};
 		if (!toggle) {
 			indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 4.0;
 			indicatorStyle.radiusBottomLeft = indicatorStyle.radiusBottomRight = 4.0;
@@ -144,9 +145,7 @@ class BinaryControl implements View implements Observable {
 			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		if (toggle) {
-			var thumbStyle = new LayoutStyle();
-			thumbStyle.width = LayoutAxis.fixed(15.0);
-			thumbStyle.height = LayoutAxis.fixed(15.0);
+			var thumbStyle = new LayoutStyle {width = LayoutAxis.fixed(15.0), height = LayoutAxis.fixed(15.0)};
 			thumbStyle.radiusTopLeft = thumbStyle.radiusTopRight = 7.5;
 			thumbStyle.radiusBottomLeft = thumbStyle.radiusBottomRight = 7.5;
 			var thumbIdentity = new StyleIdentity("toggle-thumb", key + ":thumb", null, null, ["toggle"]);
@@ -206,9 +205,7 @@ class BinaryControl implements View implements Observable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle();
-		result.padding = tokens.choicePadding;
-		result.height = LayoutAxis.fixed(tokens.choiceHeight);
+		var result = new LayoutStyle {padding = tokens.choicePadding, height = LayoutAxis.fixed(tokens.choiceHeight)};
 		return result;
 	}
 }

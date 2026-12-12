@@ -21,9 +21,7 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 	public var trapSecond = false;
 	public function new() {}
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(120);
-		style.height = LayoutAxis.fixed(40);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
 		var children:Array<KeyedView> = [];
 		if (showFirst) children.push(new KeyedView("first",
 			new CanvasView("first", (_, _) -> {}, style, "First")));

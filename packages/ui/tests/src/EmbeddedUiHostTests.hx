@@ -31,22 +31,19 @@ private class EmbeddedApp implements UiApplication {
 	public var submits = 0;
 	final ui:UiContext;
 
-	public function new(host:UiHostContext) {
-		ui = new UiContext(null, host.fonts);
-		host.onBack = () -> {
-			backs++;
-			return true;
-		};
-		host.onPoll = () -> polls++;
+	public function new(host:UiHostContext) {ui = new UiContext(null, host.fonts);
+	host.onBack = () -> {
+		backs++;
+		return true;
+	};
+	host.onPoll = () -> polls++;
 	}
 
 	public function context():UiContext return ui;
 
 	public function submit(frame:LayoutFrame):RenderNode {
 		submits++;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(200);
-		style.height = LayoutAxis.fixed(100);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(100)};
 		return ui.submit(new Button("Press", style, () -> clicks++), frame);
 	}
 
@@ -67,9 +64,7 @@ private class EmbeddedApp implements UiApplication {
  */
 @:test function embeddedHostOnAnOwnedSurface():Void {
 	scoped var runtime = Runtime.start();
-	var windowOptions = new WindowOptions(320, 192);
-	windowOptions.title = "Embedded UI host";
-	windowOptions.flags = WindowFlags.Hidden;
+	var windowOptions = new WindowOptions(320, 192) {title = "Embedded UI host", flags = WindowFlags.Hidden};
 	var window = runtime.createWindow(windowOptions);
 	var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192, SurfaceFlags.Hidden));
 	var fonts = FontCollection.create();
@@ -182,9 +177,7 @@ private class EmbeddedApp implements UiApplication {
  */
 @:test function embeddedHostMakesItsPump():Void {
 	scoped var runtime = Runtime.start();
-	var windowOptions = new WindowOptions(320, 192);
-	windowOptions.title = "Embedded UI host pump";
-	windowOptions.flags = WindowFlags.Hidden;
+	var windowOptions = new WindowOptions(320, 192) {title = "Embedded UI host pump", flags = WindowFlags.Hidden};
 	var window = runtime.createWindow(windowOptions);
 	var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192, SurfaceFlags.Hidden));
 	var fonts = FontCollection.create();

@@ -240,21 +240,21 @@ class WindowChromeDemo implements Disposable {
 		var activeContext = context;
 		if (activeContext == null) throw "Window chrome demo UI context is unavailable";
 		var theme = activeContext.buildContext.theme;
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.grow();
-		rootStyle.height = LayoutAxis.grow();
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.grow();
-		contentStyle.height = LayoutAxis.grow();
-		contentStyle.background = theme.tokens.surface;
-		var titleStyle = new LayoutStyle();
-		titleStyle.width = LayoutAxis.grow();
-		titleStyle.height = LayoutAxis.fixed(62.0);
-		titleStyle.padding = new Insets(18.0, 18.0, 18.0, 18.0);
-		titleStyle.direction = LayoutDirection.LeftToRight;
-		titleStyle.childAlignY = LayoutAlignmentY.Center;
-		titleStyle.childDistribution = LayoutDistribution.SpaceBetween;
-		titleStyle.background = theme.tokens.accent;
+		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var contentStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			background = theme.tokens.surface
+		};
+		var titleStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(62.0),
+			padding = new Insets(18.0, 18.0, 18.0, 18.0),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childDistribution = LayoutDistribution.SpaceBetween,
+			background = theme.tokens.accent
+		};
 
 		var controls = new Row("demo-controls",
 			[new KeyedView("action", new WindowChrome("action-client", WindowDecorationRegionKind.Client,
@@ -273,11 +273,12 @@ class WindowChromeDemo implements Disposable {
 			],
 			titleStyle));
 
-		var bodyStyle = new LayoutStyle();
-		bodyStyle.width = LayoutAxis.grow();
-		bodyStyle.height = LayoutAxis.grow();
-		bodyStyle.padding = new Insets(34.0, 34.0, 34.0, 34.0);
-		bodyStyle.childGap = 14.0;
+		var bodyStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(34.0, 34.0, 34.0, 34.0),
+			childGap = 14.0
+		};
 		var body = new Column("demo-body",
 			[
 				new KeyedView("heading", new Text("Haxe owns the window frame", null, theme.heading.color)),
@@ -305,17 +306,17 @@ class WindowChromeDemo implements Disposable {
 
 	function buildWindowResizeZones():Column {
 		var edge = 7.0;
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.height = LayoutAxis.fixed(edge);
-		rowStyle.direction = LayoutDirection.LeftToRight;
-		var middleStyle = new LayoutStyle();
-		middleStyle.width = LayoutAxis.grow();
-		middleStyle.height = LayoutAxis.grow();
-		middleStyle.direction = LayoutDirection.LeftToRight;
-		var columnStyle = new LayoutStyle();
-		columnStyle.width = LayoutAxis.grow();
-		columnStyle.height = LayoutAxis.grow();
+		var rowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(edge),
+			direction = LayoutDirection.LeftToRight
+		};
+		var middleStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.LeftToRight
+		};
+		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var north = new Row("resize-north",
 			[
 				new KeyedView("northwest",
@@ -377,11 +378,12 @@ class WindowChromeDemo implements Disposable {
 		new SizedBox(key + "-box", new Text(""), width, height));
 
 	static function chromeButton(label:String, key:String, @:escaping action:Void->Void, theme:Theme):Button {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fit();
-		style.height = LayoutAxis.fixed(32.0);
-		style.padding = new Insets(9.0, 10.0, 9.0, 10.0);
-		style.background = theme.tokens.accent;
+		var style = new LayoutStyle {
+			width = LayoutAxis.fit(),
+			height = LayoutAxis.fixed(32.0),
+			padding = new Insets(9.0, 10.0, 9.0, 10.0),
+			background = theme.tokens.accent
+		};
 		style.radiusTopLeft = style.radiusTopRight = 4.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 4.0;
 		var button = new Button(label, style, action, key, variant: ButtonVariant.Primary);
@@ -389,11 +391,12 @@ class WindowChromeDemo implements Disposable {
 	}
 
 	static function buttonRowStyle(gap:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fit();
-		style.height = LayoutAxis.fit();
-		style.direction = LayoutDirection.LeftToRight;
-		style.childGap = gap;
+		var style = new LayoutStyle {
+			width = LayoutAxis.fit(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childGap = gap
+		};
 		return style;
 	}
 

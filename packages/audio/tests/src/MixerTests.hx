@@ -242,10 +242,7 @@ class MixerTests {
 			if (Mixer.deviceName(0).length == 0)
 				throw "Haxe audio device enumeration returned an empty device name";
 			Mixer.deviceIsDefault(0);
-			var deviceOptions = new DeviceOptions();
-			deviceOptions.sampleRate = 48000;
-			deviceOptions.channels = 2;
-			deviceOptions.noAutoStart = true;
+			var deviceOptions = new DeviceOptions {sampleRate = 48000, channels = 2, noAutoStart = true};
 			Mixer.configureDevice(deviceOptions).unwrap();
 			if (Mixer.deviceState() != DeviceState.Uninitialized)
 				throw "Haxe audio device did not remain uninitialized before start";
@@ -397,9 +394,7 @@ class MixerTests {
 				throw "Haxe dynamics controls did not round-trip";
 			dynamics.reset();
 			dynamics.dispose();
-			var liveOptions = new haxeon.audio.DspEngineOptions();
-			liveOptions.sampleRate = sampleRate;
-			liveOptions.channels = Mixer.channels();
+			var liveOptions = new haxeon.audio.DspEngineOptions {sampleRate = sampleRate, channels = Mixer.channels()};
 			var live = haxeon.audio.DspEngine.create(liveOptions);
 			live.attachToDevice().unwrap();
 			live.setBus(bus);
@@ -491,22 +486,24 @@ class MixerTests {
 			concurrency.virtualize = false;
 			bus.setConcurrency(concurrency);
 			second.stop();
-			var cueOptions = new AudioCueOptions();
-			cueOptions.maxVoices = 2;
-			cueOptions.selection = haxeon.audio.Enums.AudioCueSelection.RoundRobin;
-			cueOptions.volumeMin = 0.5;
-			cueOptions.volumeMax = 0.5;
-			cueOptions.pitchMin = 1.25;
-			cueOptions.pitchMax = 1.25;
-			cueOptions.priority = 1;
+			var cueOptions = new AudioCueOptions {
+				maxVoices = 2,
+				selection = haxeon.audio.Enums.AudioCueSelection.RoundRobin,
+				volumeMin = 0.5,
+				volumeMax = 0.5,
+				pitchMin = 1.25,
+				pitchMax = 1.25,
+				priority = 1
+			};
 			cue = AudioCue.fromClips([clip, clip], runtime.events, bus, cueOptions);
 			if (cue.variantCount() != 2 || cue.variant(0) != clip || cue.variant(1) != clip)
 				throw "Haxe audio cue did not retain its clip variants";
-			var playOverrides = new AudioPlayOptions();
-			playOverrides.volume = 0.25;
-			playOverrides.pitch = 1.5;
-			playOverrides.priority = 3;
-			playOverrides.position = new Vector3(1.0, 2.0, -3.0);
+			var playOverrides = new AudioPlayOptions {
+				volume = 0.25,
+				pitch = 1.5,
+				priority = 3,
+				position = new Vector3(1.0, 2.0, -3.0)
+			};
 			cueVoice = cue.play(playOverrides);
 			if (cueVoice == null || cue.activeVoiceCount() != 1 || cue.voiceCount() != 1 || cue.variantIndex(cueVoice)
 				!= 0 || cueVoice.volume() != 0.25 || cueVoice.pitch() != 1.5 || cueVoice.priority() != 3)
@@ -601,9 +598,7 @@ class MixerTests {
 			var firstTrackVoice = trackPlayer.play(firstTrack);
 			if (firstTrackVoice == null || trackPlayer.currentTrack() != firstTrack || trackStarted != 1)
 				throw "Haxe audio track player did not start its current track";
-			var transitionOptions = new AudioTransitionOptions();
-			transitionOptions.fadeInSeconds = 0.01;
-			transitionOptions.fadeOutSeconds = 0.01;
+			var transitionOptions = new AudioTransitionOptions {fadeInSeconds = 0.01, fadeOutSeconds = 0.01};
 			var secondTrackVoice = trackPlayer.transitionTo(secondTrack, transitionOptions);
 			if (secondTrackVoice == null || trackPlayer.currentTrack() != secondTrack || !trackPlayer.isTransitioning()
 				|| !transitionStarted)

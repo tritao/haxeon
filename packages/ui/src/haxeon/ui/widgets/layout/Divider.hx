@@ -25,10 +25,11 @@ class Divider implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot return context.withScope(key, () -> {
-		var style = new LayoutStyle();
-		style.width = vertical ? LayoutAxis.fixed(thickness) : LayoutAxis.grow();
-		style.height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(thickness);
-		style.background = color ?? context.theme.tokens.border;
+		var style = new LayoutStyle {
+			width = vertical ? LayoutAxis.fixed(thickness) : LayoutAxis.grow(),
+			height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(thickness),
+			background = color ?? context.theme.tokens.border
+		};
 		return context.createNode(context.rootId("divider"), LayoutVisualKind.Box, style);
 	});
 }

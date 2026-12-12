@@ -99,10 +99,11 @@ class DecorationsPage {
 	}
 
 	static function preview(explorer:UiExplorer, key:String, label:String):CanvasView {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed(126.0);
-		style.clipToParent = false;
+		var style = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.fixed(126.0),
+			clipToParent = false
+		};
 		return new CanvasView(key, (canvas:Canvas, geometry) -> {
 			var inset = 18.0;
 			var width = (geometry.width - inset * 2.0).max(30.0);

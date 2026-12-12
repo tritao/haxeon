@@ -29,9 +29,7 @@ import std.reactive.Signal;
 		this.shade = shade;
 
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(40.0);
-		style.height = LayoutAxis.fixed(20.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(40.0), height = LayoutAxis.fixed(20.0)};
 		var node = context.createNode(context.rootId("shaded"), LayoutVisualKind.Box, style);
 		context.bindStyle(node, bound -> bound.value.background = Color.rgba(shade.value, 0.3, 0.3, 1.0));
 		return node;
@@ -52,10 +50,11 @@ class IdleApp implements UiApplication {
 		var theme = Theme.light();
 		ui = new UiContext(null, host.fonts, theme);
 		root = new TrackedScope("app", () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.grow();
-			style.background = theme.tokens.surface;
+			var style = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				background = theme.tokens.surface
+			};
 			new Column("root", [
 				new KeyedView("label", new Text("Nothing changes here")),
 				new KeyedView("button", new Button("Press", null, () -> {})),
@@ -113,13 +112,11 @@ class HostIdleFrames {
 	static function main():Int {
 		var counts:Array<Float> = [for (_ in 0...4096) 0.0];
 		var frames = 0;
-		var options = new UiHostOptions();
-		options.title = "Host idle frames";
-		options.width = 320;
-		options.height = 160;
-		options.onFrameRendered = () -> {
-			if (frames < counts.length) counts[frames] = Collector.allocations().toFloat();
-			frames++;
+		var options = new UiHostOptions {title = "Host idle frames", width = 320, height = 160,
+			onFrameRendered = () -> {
+				if (frames < counts.length) counts[frames] = Collector.allocations().toFloat();
+				frames++;
+			}
 		};
 		UiHost.run(host -> new IdleApp(host), options);
 		var presented = frames.min(counts.length);

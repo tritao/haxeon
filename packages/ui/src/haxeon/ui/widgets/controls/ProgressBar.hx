@@ -121,9 +121,10 @@ class ProgressBar implements View implements Observable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(tokens.progressWidth);
-		result.height = LayoutAxis.fixed(tokens.progressThickness);
+		var result = new LayoutStyle {
+			width = LayoutAxis.fixed(tokens.progressWidth),
+			height = LayoutAxis.fixed(tokens.progressThickness)
+		};
 		result.radiusTopLeft = result.radiusTopRight = tokens.progressThickness / 2;
 		result.radiusBottomLeft = result.radiusBottomRight = tokens.progressThickness / 2;
 		return result;

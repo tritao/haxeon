@@ -26,9 +26,10 @@ class SizedBox implements View {
 		if (child == null) throw "SizedBox requires a child view";
 		this.key = new Key(key);
 		this.child = child;
-		var box = new LayoutStyle();
-		box.width = width == null ? LayoutAxis.grow() : width;
-		box.height = height == null ? LayoutAxis.fit() : height;
+		var box = new LayoutStyle {
+			width = width == null ? LayoutAxis.grow() : width,
+			height = height == null ? LayoutAxis.fit() : height
+		};
 		this.style = box.overriddenBy(style);
 	}
 

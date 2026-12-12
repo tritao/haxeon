@@ -23,20 +23,22 @@ class BusConcurrencyOptions {
 		if (maxVoices < 0)
 			throw BindingError.invalidArgument("BusConcurrencyOptions.nativeValue",
 				"Audio bus maxVoices must be non-negative");
-		var result = new NativeBusConcurrencyOptions();
-		result.struct_size = NativeBusConcurrencyOptions.byteSize();
-		result.max_voices = maxVoices;
-		result.steal_policy = stealPolicy;
-		result.virtualize = virtualize;
+		var result = new NativeBusConcurrencyOptions {
+			struct_size = NativeBusConcurrencyOptions.byteSize(),
+			max_voices = maxVoices,
+			steal_policy = stealPolicy,
+			virtualize = virtualize
+		};
 		return result;
 	}
 
 	@:allow(haxeon.audio.Bus)
 	private static function fromNative(value:NativeBusConcurrencyOptions):BusConcurrencyOptions {
-		var result = new BusConcurrencyOptions();
-		result.maxVoices = value.max_voices;
-		result.stealPolicy = value.steal_policy;
-		result.virtualize = value.virtualize;
+		var result = new BusConcurrencyOptions {
+			maxVoices = value.max_voices,
+			stealPolicy = value.steal_policy,
+			virtualize = value.virtualize
+		};
 		return result;
 	}
 }

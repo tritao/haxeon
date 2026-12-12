@@ -52,9 +52,7 @@ class MiddleEllipsisText implements View {
 	/** The text node itself, for a widget that shows it as its own text, as an unfocused text field does. */
 	public function makeNode(context:BuildContext):RenderNode {
 		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.clipHorizontal = true;
+			var style = new LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true};
 			var labelOverride = TextStyleOverride.combine(textStyle, TextStyleOverride.paragraph(TextWrap.None));
 			var built = new Text(value, style, null, labelOverride).makeNode(context);
 			built.layout.truncation = middle ? TextTruncation.Middle : TextTruncation.End;

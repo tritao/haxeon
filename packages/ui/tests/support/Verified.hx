@@ -7,9 +7,7 @@ import haxeon.ui.core.UiDiagnostics;
 class Verified {
 	/** Diagnostics verifying every frame's retention and layout, for `UiContext.diagnose`. */
 	public static function everyFrame():UiDiagnostics {
-		var diagnostics = new UiDiagnostics();
-		diagnostics.verifyLayout = true;
-		diagnostics.verifyRetentionEvery = 1;
+		var diagnostics = new UiDiagnostics {verifyLayout = true, verifyRetentionEvery = 1};
 		return diagnostics;
 	}
 }

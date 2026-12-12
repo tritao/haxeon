@@ -230,10 +230,11 @@ class TableView implements View {
 			}, sortColumn, sortAscending);
 			var children:Array<KeyedView> = [new KeyedView("header", header), new KeyedView("body", body)];
 			// The table root owns the grid semantics; the nested body remains a scroll region.
-			var semantics = new Semantics(AccessibilityRole.Grid);
-			semantics.rowCount = rowCount;
-			semantics.columnCount = columns.length;
-			semantics.setSize = rowCount * columns.length;
+			var semantics = new Semantics(AccessibilityRole.Grid) {
+				rowCount = rowCount,
+				columnCount = columns.length,
+				setSize = rowCount * columns.length
+			};
 			var grid = new haxeon.ui.core.RootModifier();
 			grid.semantics = semantics;
 			return context.build(new Column("table-content", children, viewportStyle), grid);
@@ -286,9 +287,7 @@ class TableView implements View {
 	}
 
 	static function defaultViewportStyle(width:Float, height:Float):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(width);
-		result.height = LayoutAxis.fixed(height);
+		var result = new LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -328,16 +327,18 @@ private class TableHeader implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var viewportStyle = new LayoutStyle();
-			viewportStyle.width = LayoutAxis.grow();
-			viewportStyle.height = LayoutAxis.fixed(headerHeight);
-			viewportStyle.clipHorizontal = true;
-			viewportStyle.clipVertical = true;
+			var viewportStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fixed(headerHeight),
+				clipHorizontal = true,
+				clipVertical = true
+			};
 			var viewport = context.createNode(context.rootId("header-viewport"), LayoutVisualKind.Box, viewportStyle);
-			var contentStyle = new LayoutStyle();
-			contentStyle.width = LayoutAxis.fixed(totalWidth);
-			contentStyle.height = LayoutAxis.fixed(headerHeight);
-			contentStyle.transform = Transform2D.identity().translated(-controller.offsetX, 0.0);
+			var contentStyle = new LayoutStyle {
+				width = LayoutAxis.fixed(totalWidth),
+				height = LayoutAxis.fixed(headerHeight),
+				transform = Transform2D.identity().translated(-controller.offsetX, 0.0)
+			};
 			var headerCells:Array<KeyedView> = [];
 			for (index in 0...columns.length) {
 				var column = columns[index];
@@ -387,15 +388,17 @@ private class TableHeaderCell implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(column.width);
-			style.height = LayoutAxis.fixed(headerHeight);
-			style.background = context.theme.tokens.borderStrong;
+			var style = new LayoutStyle {
+				width = LayoutAxis.fixed(column.width),
+				height = LayoutAxis.fixed(headerHeight),
+				background = context.theme.tokens.borderStrong
+			};
 			var node = context.createNode(context.rootId("table-header-cell"), LayoutVisualKind.Box, style);
 			node.focusable = true;
-			var semantics = new Semantics(AccessibilityRole.ColumnHeader, column.label);
-			semantics.columnIndex = columnIndex;
-			semantics.actions = AccessibilityAction.Activate;
+			var semantics = new Semantics(AccessibilityRole.ColumnHeader, column.label) {
+				columnIndex = columnIndex,
+				actions = AccessibilityAction.Activate
+			};
 			node.semantics = semantics;
 			var resizing = false;
 			var didResize = false;
@@ -455,10 +458,11 @@ private class TableSelectionCell implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.grow();
-			style.background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0);
+			var style = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0)
+			};
 			var node = context.createNode(context.rootId("table-selection"), LayoutVisualKind.Box, style);
 			node.add(context.withScope(new Key("content"), () -> child.build(context)));
 			return node;

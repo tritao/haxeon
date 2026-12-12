@@ -24,11 +24,12 @@ class WindowChromePage {
 				explorer.keyed("status", explorer.caption(explorer.windowChromeStatus()))],
 				explorer.rowStyle(14.0)))])));
 
-		var cardsStyle = new LayoutStyle();
-		cardsStyle.width = LayoutAxis.grow();
-		cardsStyle.height = LayoutAxis.fit();
-		cardsStyle.direction = LayoutDirection.LeftToRight;
-		cardsStyle.childGap = 14.0;
+		var cardsStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childGap = 14.0
+		};
 		items.push(explorer.keyed("window-chrome-regions", new Row("window-chrome-regions", [
 			explorer.keyed("drag", explorer.panel("drag-region", [
 				explorer.keyed("title", explorer.heading("Drag region")),

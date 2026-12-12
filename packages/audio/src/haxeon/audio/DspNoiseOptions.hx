@@ -13,9 +13,7 @@ class DspNoiseOptions {
 
 	@:allow(haxeon.audio.DspPatchBuilder)
 	private function nativeValue():NativeDspNoiseOptions {
-		var result = new NativeDspNoiseOptions();
-		result.struct_size = NativeDspNoiseOptions.byteSize();
-		result.level = level;
+		var result = new NativeDspNoiseOptions {struct_size = NativeDspNoiseOptions.byteSize(), level = level};
 		return result;
 	}
 }

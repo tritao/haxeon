@@ -295,9 +295,7 @@ class GpuViewport implements View {
 
 	/** Fills the space its parent leaves, beside other views in a row or column or alone. */
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.grow();
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 

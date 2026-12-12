@@ -19,15 +19,16 @@ class CountBadge implements View {
 	/** A badge showing `count`, for a control whose own accessible label already says it. */
 	public function new(count:Int) this.count = count;
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fit(22);
-		style.height = LayoutAxis.fixed(18);
-		style.direction = LayoutDirection.LeftToRight;
-		style.childDistribution = LayoutDistribution.Center;
-		style.padding = new Insets(6, 0, 6, 0);
-		style.childAlignX = LayoutAlignmentX.Center;
-		style.childAlignY = LayoutAlignmentY.Center;
-		style.background = context.theme.tokens.surfaceHover;
+		var style = new LayoutStyle {
+			width = LayoutAxis.fit(22),
+			height = LayoutAxis.fixed(18),
+			direction = LayoutDirection.LeftToRight,
+			childDistribution = LayoutDistribution.Center,
+			padding = new Insets(6, 0, 6, 0),
+			childAlignX = LayoutAlignmentX.Center,
+			childAlignY = LayoutAlignmentY.Center,
+			background = context.theme.tokens.surfaceHover
+		};
 		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 9;
 		var node = context.createNode(context.rootId("count-badge"), LayoutVisualKind.Box, style);
 		node.setStyleIdentity(new StyleIdentity("count-badge", "count-badge"));

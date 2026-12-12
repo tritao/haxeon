@@ -39,11 +39,12 @@ class ShowcaseDesktop {
 				println('nativekit_ui_showcase: $message');
 				return 2;
 		};
-		var options = new UiHostOptions();
-		options.title = "Haxeon UI Explorer";
-		options.width = config.graphics ? 900 : UiExplorer.INITIAL_WIDTH;
-		options.height = config.graphics ? 650 : UiExplorer.INITIAL_HEIGHT;
-		options.eventQueueCapacity = 64;
+		var options = new UiHostOptions {
+			title = "Haxeon UI Explorer",
+			width = config.graphics ? 900 : UiExplorer.INITIAL_WIDTH,
+			height = config.graphics ? 650 : UiExplorer.INITIAL_HEIGHT,
+			eventQueueCapacity = 64
+		};
 		var app:Null<ShowcaseApp> = null;
 		options.onFrameRendered = () -> if (app != null) app.frameRendered();
 		options.continuousFrames = () -> app != null && app.needsFrames();

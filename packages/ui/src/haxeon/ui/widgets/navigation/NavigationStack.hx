@@ -274,12 +274,13 @@ class NavigationStack implements View {
 	function layer(context:BuildContext, entry:NavigationEntry, sliding:Bool,
 			bind:Null<RenderNode->Void>):RenderNode {
 		return context.withScope(new Key("entry:" + entry.id), () -> {
-			var layerStyle = new LayoutStyle();
-			layerStyle.width = LayoutAxis.stretch();
-			layerStyle.height = LayoutAxis.stretch();
-			layerStyle.background = context.theme.tokens.surface;
-			layerStyle.clipHorizontal = true;
-			layerStyle.clipVertical = true;
+			var layerStyle = new LayoutStyle {
+				width = LayoutAxis.stretch(),
+				height = LayoutAxis.stretch(),
+				background = context.theme.tokens.surface,
+				clipHorizontal = true,
+				clipVertical = true
+			};
 			if (sliding) layerStyle.positioning = LayoutPositioning.Absolute;
 			var node = NavUi.box(context, context.rootId("navigation-entry"), "navigation-entry", entry.id, layerStyle,
 				["navigation-entry"]);

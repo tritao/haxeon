@@ -103,21 +103,20 @@ private class CommandPaletteModel implements SearchPickerModel {
 
 	public function new(registry:CommandRegistry, context:CommandContext, query:String, selected:Int,
 			@:escaping onQuery:String->Void, @:escaping onSelection:Int->Void, onResult:Null<CommandResult->Void>,
-			onDismiss:Null<Void->Void>) {
-		commands = [];
-		this.context = context == null ? new CommandContext() : context;
-		this.queryValue = query;
-		this.selected = selected;
-		this.onQuery = onQuery;
-		this.onSelection = onSelection;
-		this.onResult = onResult;
-		this.onDismiss = onDismiss;
-		var needle = query == null ? "" : query.toLowerCase();
-		for (id in registry.ids()) {
-			var command = registry.get(id);
-			if (command != null && (needle.isEmpty() || matches(command, needle))) commands.push(command);
-		}
-		this.registry = registry;
+			onDismiss:Null<Void->Void>) {commands = [];
+	this.context = context == null ? new CommandContext() : context;
+	this.queryValue = query;
+	this.selected = selected;
+	this.onQuery = onQuery;
+	this.onSelection = onSelection;
+	this.onResult = onResult;
+	this.onDismiss = onDismiss;
+	var needle = query == null ? "" : query.toLowerCase();
+	for (id in registry.ids()) {
+		var command = registry.get(id);
+		if (command != null && (needle.isEmpty() || matches(command, needle))) commands.push(command);
+	}
+	this.registry = registry;
 	}
 	public function query():String return queryValue;
 	public function selectedIndex():Int
@@ -178,21 +177,20 @@ private class CommandPaletteItem implements View {
 	public function body(context:BuildContext):ViewRoot {
 		var color = !enabled ? context.theme.tokens.textDisabled : selected
 			? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary;
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.height = LayoutAxis.fixed(36.0);
-		rowStyle.padding = new Insets(12.0, 0.0, 12.0, 0.0);
-		rowStyle.childGap = 8.0;
-		rowStyle.background = selected ? context.theme.tokens.accent : hovered
-			? context.theme.tokens.surfaceHover : context.theme.tokens.surfaceRaised;
-		rowStyle.childAlignY = LayoutAlignmentY.Center;
+		var rowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(36.0),
+			padding = new Insets(12.0, 0.0, 12.0, 0.0),
+			childGap = 8.0,
+			background = selected ? context.theme.tokens.accent : hovered
+				? context.theme.tokens.surfaceHover : context.theme.tokens.surfaceRaised,
+			childAlignY = LayoutAlignmentY.Center
+		};
 		var children:Array<KeyedView> = [
 			new KeyedView("label", new Text(label, null, color))
 		];
 		if (checked) {
-			var checkStyle = new LayoutStyle();
-			checkStyle.width = LayoutAxis.grow();
-			checkStyle.height = LayoutAxis.fixed(16.0);
+			var checkStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(16.0)};
 			children.push(new KeyedView("check", new Align("check", new Text("✓", null,
 				color), LayoutAlignmentX.End,
 				LayoutAlignmentY.Center, checkStyle)));

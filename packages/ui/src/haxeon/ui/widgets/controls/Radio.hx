@@ -90,9 +90,7 @@ class Radio implements View {
 		if (selected) semantics.states |= AccessibilityState.Selected;
 		node.semantics = semantics;
 
-		var indicatorStyle = new LayoutStyle();
-		indicatorStyle.width = LayoutAxis.fixed(18.0);
-		indicatorStyle.height = LayoutAxis.fixed(18.0);
+		var indicatorStyle = new LayoutStyle {width = LayoutAxis.fixed(18.0), height = LayoutAxis.fixed(18.0)};
 		indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 9.0;
 		indicatorStyle.radiusBottomLeft = indicatorStyle.radiusBottomRight = 9.0;
 		indicatorStyle.childAlignX = LayoutAlignmentX.Center;
@@ -104,9 +102,7 @@ class Radio implements View {
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
-		var dotStyle = new LayoutStyle();
-		dotStyle.width = LayoutAxis.fixed(12.0);
-		dotStyle.height = LayoutAxis.fixed(12.0);
+		var dotStyle = new LayoutStyle {width = LayoutAxis.fixed(12.0), height = LayoutAxis.fixed(12.0)};
 		dotStyle.radiusTopLeft = dotStyle.radiusTopRight = 6.0;
 		dotStyle.radiusBottomLeft = dotStyle.radiusBottomRight = 6.0;
 		dotStyle.childAlignX = LayoutAlignmentX.Center;
@@ -116,9 +112,7 @@ class Radio implements View {
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
 		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
-		var markStyle = new LayoutStyle();
-		markStyle.width = LayoutAxis.fixed(6.0);
-		markStyle.height = LayoutAxis.fixed(6.0);
+		var markStyle = new LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
 		markStyle.radiusTopLeft = markStyle.radiusTopRight = 3.0;
 		markStyle.radiusBottomLeft = markStyle.radiusBottomRight = 3.0;
 		var markIdentity = new StyleIdentity("radio-mark", key.rawValue + ":mark", null, null, ["radio"]);
@@ -152,13 +146,14 @@ class Radio implements View {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle();
-		result.direction = LayoutDirection.LeftToRight;
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(tokens.choiceHeight);
-		result.padding = tokens.choicePadding;
-		result.childGap = tokens.choiceLabelGap;
-		result.childAlignY = LayoutAlignmentY.Center;
+		var result = new LayoutStyle {
+			direction = LayoutDirection.LeftToRight,
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(tokens.choiceHeight),
+			padding = tokens.choicePadding,
+			childGap = tokens.choiceLabelGap,
+			childAlignY = LayoutAlignmentY.Center
+		};
 		return result;
 	}
 }

@@ -104,12 +104,13 @@ class Slider implements View implements Observable {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(AccessibilityRole.Slider, accessibleName, '$value');
-		semantics.actions = AccessibilityAction.SetValue | AccessibilityAction.Increment
-			| AccessibilityAction.Decrement;
-		semantics.numericValue = value;
-		semantics.numericMinimum = minimum;
-		semantics.numericMaximum = maximum;
+		var semantics = new Semantics(AccessibilityRole.Slider, accessibleName, '$value') {
+			actions = AccessibilityAction.SetValue | AccessibilityAction.Increment
+				| AccessibilityAction.Decrement,
+			numericValue = value,
+			numericMinimum = minimum,
+			numericMaximum = maximum
+		};
 		if (!enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
 		node.semantics = semantics;
 
@@ -196,9 +197,10 @@ class Slider implements View implements Observable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(tokens.sliderWidth);
-		result.height = LayoutAxis.fixed(tokens.choiceHeight);
+		var result = new LayoutStyle {
+			width = LayoutAxis.fixed(tokens.sliderWidth),
+			height = LayoutAxis.fixed(tokens.choiceHeight)
+		};
 		return result;
 	}
 

@@ -94,35 +94,30 @@ class ChoiceList implements View {
 		var query = context.lazyState(context.id("query"), () -> new Signal<String>("")).value;
 		var needle = query.value.toLowerCase();
 
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.grow();
-		rootStyle.direction = LayoutDirection.TopToBottom;
+		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
 		var root = NavUi.box(context, id, "choice-list", key, rootStyle, ["choice-list"]);
 		root.semantics = new Semantics(AccessibilityRole.Group, searchPlaceholder);
 
-		var searchBox = new LayoutStyle();
-		searchBox.width = LayoutAxis.grow();
-		searchBox.padding = new Insets(16.0, 4.0, 16.0, 8.0);
+		var searchBox = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 4.0, 16.0, 8.0)};
 		var searchWrap = NavUi.child(context, "search-wrap", "choice-list-search", searchBox);
-		var fieldStyle = new LayoutStyle();
-		fieldStyle.width = LayoutAxis.grow();
-		fieldStyle.height = LayoutAxis.fixed(NavUi.touchTarget);
-		fieldStyle.padding = new Insets(12.0, 0.0, 8.0, 0.0);
-		fieldStyle.childGap = 8.0;
-		fieldStyle.background = NavUi.chipFill;
-		fieldStyle.radiusTopLeft = 10.0;
-		fieldStyle.radiusTopRight = 10.0;
-		fieldStyle.radiusBottomLeft = 10.0;
-		fieldStyle.radiusBottomRight = 10.0;
+		var fieldStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(NavUi.touchTarget),
+			padding = new Insets(12.0, 0.0, 8.0, 0.0),
+			childGap = 8.0,
+			background = NavUi.chipFill,
+			radiusTopLeft = 10.0,
+			radiusTopRight = 10.0,
+			radiusBottomLeft = 10.0,
+			radiusBottomRight = 10.0
+		};
 		var search = new SearchField("search", query.value, (next:String) -> {
 			query.value = next;
 		}, fieldStyle, searchPlaceholder);
 		searchWrap.add(context.withScope(new Key("search-field"), () -> search.build(context)));
 		root.add(searchWrap);
 
-		var listStyle = new LayoutStyle();
-		listStyle.width = LayoutAxis.grow();
-		listStyle.direction = LayoutDirection.TopToBottom;
+		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
 		var list = NavUi.child(context, "rows", "choice-list-rows", listStyle);
 		list.semantics = new Semantics(AccessibilityRole.List, "Choices");
 		var shown = 0;
@@ -134,16 +129,15 @@ class ChoiceList implements View {
 			list.add(context.withScope(new Key("item:" + item.id), () -> buildRow(context, item, shown)));
 		}
 		if (shown == 0) {
-			var emptyStyle = new LayoutStyle();
-			emptyStyle.width = LayoutAxis.grow();
-			emptyStyle.padding = new Insets(16.0, 16.0, 16.0, 16.0);
+			var emptyStyle = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 16.0, 16.0, 16.0)};
 			var empty = NavUi.child(context, "empty", "choice-list-empty", emptyStyle);
 			empty.add(NavUi.label(context, "text", "No matches", 14.0, NavUi.secondary));
 			list.add(empty);
 		}
-		var scrollStyle = new LayoutStyle();
-		scrollStyle.width = LayoutAxis.grow();
-		scrollStyle.height = LayoutAxis.fit(0.0, (context.viewportHeight * 0.55).max(160.0));
+		var scrollStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(0.0, (context.viewportHeight * 0.55).max(160.0))
+		};
 		root.add(new ScrollView("scroll", new RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
 		return root;
 	}
@@ -151,13 +145,14 @@ class ChoiceList implements View {
 	function buildRow(context:BuildContext, item:ChoiceItem, position:Int):RenderNode {
 		var chosen = isSelected(item.id);
 		var depth = item.depth == null || item.depth < 0 ? 0 : item.depth;
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.height = LayoutAxis.fit(RowHeight, 0.0);
-		rowStyle.direction = LayoutDirection.LeftToRight;
-		rowStyle.childAlignY = LayoutAlignmentY.Center;
-		rowStyle.childGap = 12.0;
-		rowStyle.padding = new Insets(16.0 + IndentPerDepth * depth, 6.0, 16.0, 6.0);
+		var rowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(RowHeight, 0.0),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 12.0,
+			padding = new Insets(16.0 + IndentPerDepth * depth, 6.0, 16.0, 6.0)
+		};
 		var row = NavUi.box(context, context.rootId("choice-row"), "choice-row", item.id, rowStyle, ["choice-row"]);
 		row.focusable = true;
 		row.enabled = true;
@@ -171,10 +166,11 @@ class ChoiceList implements View {
 
 		if (multi) row.add(buildCheckbox(context, chosen));
 
-		var textStyle = new LayoutStyle();
-		textStyle.width = LayoutAxis.grow();
-		textStyle.direction = LayoutDirection.TopToBottom;
-		textStyle.childGap = 2.0;
+		var textStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom,
+			childGap = 2.0
+		};
 		var texts = NavUi.child(context, "texts", "choice-row-text", textStyle);
 		texts.add(NavUi.label(context, "label", item.label, 16.0, chosen && !multi ? NavUi.accent : NavUi.text));
 		if (item.detail != null && !item.detail.isEmpty())
@@ -188,30 +184,32 @@ class ChoiceList implements View {
 	}
 
 	function buildCheckbox(context:BuildContext, checked:Bool):RenderNode {
-		var boxStyle = new LayoutStyle();
-		boxStyle.width = LayoutAxis.fixed(20.0);
-		boxStyle.height = LayoutAxis.fixed(20.0);
-		boxStyle.childAlignX = LayoutAlignmentX.Center;
-		boxStyle.childAlignY = LayoutAlignmentY.Center;
-		boxStyle.childDistribution = LayoutDistribution.Center;
-		boxStyle.background = checked ? NavUi.accent : NavUi.rgb(0xd0d3da);
-		boxStyle.padding = new Insets(checked ? 0.0 : 2.0, checked ? 0.0 : 2.0, checked ? 0.0 : 2.0,
-			checked ? 0.0 : 2.0);
-		boxStyle.radiusTopLeft = 5.0;
-		boxStyle.radiusTopRight = 5.0;
-		boxStyle.radiusBottomLeft = 5.0;
-		boxStyle.radiusBottomRight = 5.0;
+		var boxStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(20.0),
+			height = LayoutAxis.fixed(20.0),
+			childAlignX = LayoutAlignmentX.Center,
+			childAlignY = LayoutAlignmentY.Center,
+			childDistribution = LayoutDistribution.Center,
+			background = checked ? NavUi.accent : NavUi.rgb(0xd0d3da),
+			padding = new Insets(checked ? 0.0 : 2.0, checked ? 0.0 : 2.0, checked ? 0.0 : 2.0,
+				checked ? 0.0 : 2.0),
+			radiusTopLeft = 5.0,
+			radiusTopRight = 5.0,
+			radiusBottomLeft = 5.0,
+			radiusBottomRight = 5.0
+		};
 		var node = NavUi.child(context, "checkbox", "choice-checkbox", boxStyle);
 		if (checked) node.add(new Icon("tick", IconName.Check, 14.0, NavUi.white).build(context));
 		else {
-			var innerStyle = new LayoutStyle();
-			innerStyle.width = LayoutAxis.grow();
-			innerStyle.height = LayoutAxis.grow();
-			innerStyle.background = NavUi.surface;
-			innerStyle.radiusTopLeft = 3.0;
-			innerStyle.radiusTopRight = 3.0;
-			innerStyle.radiusBottomLeft = 3.0;
-			innerStyle.radiusBottomRight = 3.0;
+			var innerStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				background = NavUi.surface,
+				radiusTopLeft = 3.0,
+				radiusTopRight = 3.0,
+				radiusBottomLeft = 3.0,
+				radiusBottomRight = 3.0
+			};
 			node.add(NavUi.child(context, "inner", "choice-checkbox-inner", innerStyle));
 		}
 		return node;

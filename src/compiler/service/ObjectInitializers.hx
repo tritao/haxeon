@@ -36,7 +36,7 @@ typedef ObjectInitializerCandidate = {
 class ObjectInitializers {
 	/** `code` is a file's code tokens (`FormatTokenTools.code`); `source` is the raw file text. */
 	public static function find(code:Array<FormatToken>, source:String):Array<ObjectInitializerCandidate> {
-		var found:Array<ObjectInitializerCandidate> = [], i = 0;
+		var bytes = haxe.io.Bytes.ofString(source), found:Array<ObjectInitializerCandidate> = [], i = 0;
 		while (i < code.length - 8) {
 			var kw = kindOf(code[i]);
 			if (kw != TokenKind.Var && kw != TokenKind.Final) {
@@ -141,10 +141,10 @@ class ObjectInitializers {
 				if (referencesName(code, valStart, valEnd, varName))
 					break;
 				// Skip if there is a comment between the previous semicolon and this statement's semicolon.
-				if (hasComment(source, code[lastSemi].end, code[valEnd].end))
+				if (hasComment(bytes, code[lastSemi].end, code[valEnd].end))
 					break;
 				seen.set(fieldName, true);
-				var valText = source.substring(code[valStart].start, code[valEnd - 1].end);
+				var valText = sliceBytes(bytes, code[valStart].start, code[valEnd - 1].end);
 				fields.push({name: fieldName, value: valText});
 				lastSemi = valEnd;
 				stmtStart = valEnd + 1;
@@ -221,8 +221,11 @@ class ObjectInitializers {
 		return false;
 	}
 
-	static function hasComment(source:String, start:Int, end:Int):Bool {
-		var slice = source.substring(start, end);
+	static function sliceBytes(bytes:haxe.io.Bytes, start:Int, end:Int):String
+		return end > start ? bytes.getString(start, end - start) : "";
+
+	static function hasComment(bytes:haxe.io.Bytes, start:Int, end:Int):Bool {
+		var slice = sliceBytes(bytes, start, end);
 		return slice.indexOf("//") >= 0 || slice.indexOf("/*") >= 0;
 	}
 }

@@ -36,7 +36,7 @@ typedef RedundantBoolean = {
 class RedundantBooleans {
 	/** `code` is a file's code tokens (`FormatTokenTools.code`); `source` is the raw file text. */
 	public static function find(code:Array<FormatToken>, source:String):Array<RedundantBoolean> {
-		var found:Array<RedundantBoolean> = [], i = 0;
+		var bytes = haxe.io.Bytes.ofString(source), found:Array<RedundantBoolean> = [], i = 0;
 		while (i < code.length) {
 			// Pattern 1: `if (cond) return true; else return false;` (and vice versa).
 			if (kindOf(code[i]) == TokenKind.If && i + 1 < code.length
@@ -53,8 +53,8 @@ class RedundantBooleans {
 					&& kindOf(code[closeParen + 7]) == TokenKind.Semicolon) {
 					var thenVal = kindOf(code[closeParen + 2]) == TokenKind.BoolTrue;
 					var elseVal = kindOf(code[closeParen + 6]) == TokenKind.BoolTrue;
-					if (thenVal != elseVal && !hasComment(source, code[i].start, code[closeParen + 7].end)) {
-						var condText = source.substring(code[i + 2].start, code[closeParen - 1].end);
+					if (thenVal != elseVal && !hasComment(bytes, code[i].start, code[closeParen + 7].end)) {
+						var condText = sliceBytes(bytes, code[i + 2].start, code[closeParen - 1].end);
 						var expr = thenVal ? condText : negate(code, i + 2, closeParen, condText);
 						found.push({
 							start: code[i].start,
@@ -75,7 +75,7 @@ class RedundantBooleans {
 				&& isBoolLiteral(code[i + 3])) {
 				var thenVal = kindOf(code[i + 1]) == TokenKind.BoolTrue;
 				var elseVal = kindOf(code[i + 3]) == TokenKind.BoolTrue;
-				if (thenVal != elseVal && !hasComment(source, code[i].start, code[i + 3].end)) {
+				if (thenVal != elseVal && !hasComment(bytes, code[i].start, code[i + 3].end)) {
 					if (thenVal) {
 						// `cond ? true : false` -> drop ` ? true : false`.
 						found.push({
@@ -126,8 +126,11 @@ class RedundantBooleans {
 		return '!($text)';
 	}
 
-	static function hasComment(source:String, start:Int, end:Int):Bool {
-		var slice = source.substring(start, end);
+	static function sliceBytes(bytes:haxe.io.Bytes, start:Int, end:Int):String
+		return end > start ? bytes.getString(start, end - start) : "";
+
+	static function hasComment(bytes:haxe.io.Bytes, start:Int, end:Int):Bool {
+		var slice = sliceBytes(bytes, start, end);
 		return slice.indexOf("//") >= 0 || slice.indexOf("/*") >= 0;
 	}
 }

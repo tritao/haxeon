@@ -65,10 +65,11 @@ class UiHost {
 		if (options == null || create == null)
 			throw BindingError.invalidArgument("UiHost.run", "UI options and an application factory are required");
 		options.validate();
-		var runtimeOptions = new RuntimeOptions();
-		runtimeOptions.applicationId = options.applicationId;
-		runtimeOptions.applicationName = options.title;
-		runtimeOptions.eventQueueCapacity = options.eventQueueCapacity;
+		var runtimeOptions = new RuntimeOptions {
+			applicationId = options.applicationId,
+			applicationName = options.title,
+			eventQueueCapacity = options.eventQueueCapacity
+		};
 		return runtimeOptions;
 	}
 }
@@ -113,9 +114,10 @@ internal class HostedUiApp implements App {
 		this.create = create;
 		logicalWidth = options.width;
 		logicalHeight = options.height;
-		var windowOptions = new WindowOptions(options.width, options.height);
-		windowOptions.title = options.title;
-		windowOptions.flags = WindowFlags.Resizable;
+		var windowOptions = new WindowOptions(options.width, options.height) {
+			title = options.title,
+			flags = WindowFlags.Resizable
+		};
 		#if !wasm
 		hostDiagnostics = switch options.diagnostics.withArguments(runtime.arguments) {
 			case Ok(applied): applied;

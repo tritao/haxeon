@@ -127,9 +127,10 @@ class VirtualList implements View {
 		rowViews.push(new KeyedView("after",
 			new Spacer("after-spacer", LayoutAxis.grow(), LayoutAxis.fixed(afterHeight))));
 
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.grow();
-		contentStyle.height = LayoutAxis.fixed(itemCount * itemHeight);
+		var contentStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(itemCount * itemHeight)
+		};
 		var content = new Column("virtual-content", rowViews, contentStyle);
 		// The rows built depend on the offset.
 		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
@@ -139,9 +140,10 @@ class VirtualList implements View {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.layout.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Collection);
-		semantics.setSize = itemCount;
-		semantics.orientation = AccessibilityOrientation.Vertical;
+		var semantics = new Semantics(AccessibilityRole.Collection) {
+			setSize = itemCount,
+			orientation = AccessibilityOrientation.Vertical
+		};
 		root.semantics = semantics;
 		var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
 		root.add(viewport);
@@ -149,9 +151,7 @@ class VirtualList implements View {
 	}
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(height);
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -185,13 +185,12 @@ private class VirtualCollectionRow implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.fixed(height);
+			var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 			var node = context.createNode(context.rootId("collection-item"), LayoutVisualKind.Box, style);
-			var semantics = new Semantics(AccessibilityRole.CollectionItem);
-			semantics.setSize = setSize;
-			semantics.positionInSet = index + 1;
+			var semantics = new Semantics(AccessibilityRole.CollectionItem) {
+				setSize = setSize,
+				positionInSet = index + 1
+			};
 			if (metadata != null) {
 				semantics.label = metadata.labelAt(index);
 				node.enabled = metadata.enabledAt(index);

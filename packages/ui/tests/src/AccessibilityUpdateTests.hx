@@ -115,10 +115,11 @@ class AccessibilityUpdateTests {
 	}
 
 	public static function columnStyle(width:Float, height:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.direction = LayoutDirection.TopToBottom;
-		style.width = LayoutAxis.fixed(width);
-		style.height = height > 0 ? LayoutAxis.fixed(height) : LayoutAxis.fit();
+		var style = new LayoutStyle {
+			direction = LayoutDirection.TopToBottom,
+			width = LayoutAxis.fixed(width),
+			height = height > 0 ? LayoutAxis.fixed(height) : LayoutAxis.fit()
+		};
 		return style;
 	}
 
@@ -130,9 +131,7 @@ class AccessibilityUpdateTests {
 	}
 
 	public static function item(context:BuildContext, label:String):RenderNode {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(160);
-		style.height = LayoutAxis.fixed(20);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fixed(20)};
 		var result = new RenderNode(context.id("item " + label), LayoutVisualKind.Box, style);
 		result.semantics = new Semantics(AccessibilityRole.ListItem, label);
 		return result;
@@ -154,9 +153,10 @@ class AccessibilityUpdateTests {
 		scoped var runtime = Runtime.start();
 		var fonts = FontCollection.create();
 		fonts.addDefaultFonts();
-		var ui = new UiContext(null, fonts);
-		ui.verifyRetentionEvery = 1;
-		ui.onRetentionMismatch = difference -> throw difference;
+		var ui = new UiContext(null, fonts) {
+			verifyRetentionEvery = 1,
+			onRetentionMismatch = difference -> throw difference
+		};
 		var frame = new LayoutFrame(640.0, 480.0);
 		var scene = new Scene();
 		function step(name:String, change:Void->Void):Void {

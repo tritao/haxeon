@@ -41,10 +41,9 @@ class RenderPassDesc {
 	public var depthStencilAction:AttachmentAction;
 
 	/** A pass with no attachments yet. */
-	public function new() {
-		colors = [];
-		depthStencil = null;
-		depthStencilAction = new AttachmentAction();
+	public function new() {colors = [];
+	depthStencil = null;
+	depthStencilAction = new AttachmentAction();
 	}
 
 	/** Adds a colour attachment. Returns this description. */
@@ -67,15 +66,17 @@ class RenderPassDesc {
 	@:allow(haxeon.gpu.Renderer)
 	@:allow(haxeon.gpu.Batch)
 	function nativeValue():nkgpu_render_pass_desc {
-		var value = new nkgpu_render_pass_desc();
-		value.struct_size = nkgpu_render_pass_desc.byteSize();
-		value.color_count = colors.length;
+		var value = new nkgpu_render_pass_desc {
+			struct_size = nkgpu_render_pass_desc.byteSize(),
+			color_count = colors.length
+		};
 		for (index in 0...colors.length) {
 			var source = colors[index];
-			var attachment = new nkgpu_color_attachment();
-			attachment.image = source.image.nativeHandle();
-			attachment.resolve_image = source.resolveImage == null
-				? nkgpu_image.invalid() : source.resolveImage.nativeHandle();
+			var attachment = new nkgpu_color_attachment {
+				image = source.image.nativeHandle(),
+				resolve_image = source.resolveImage == null
+					? nkgpu_image.invalid() : source.resolveImage.nativeHandle()
+			};
 			attachment.set_action(source.action.nativeValue());
 			value.set_colors(index, attachment);
 		}

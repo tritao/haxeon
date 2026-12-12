@@ -57,9 +57,7 @@ class Toolbar implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.childGap = 4.0;
+		var result = new LayoutStyle {width = LayoutAxis.grow(), childGap = 4.0};
 		return result;
 	}
 }

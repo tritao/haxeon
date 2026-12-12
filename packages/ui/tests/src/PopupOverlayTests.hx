@@ -41,9 +41,7 @@ class PopupOverlayTests {
 			changes++;
 		};
 		// The control is 160 wide, at its default height.
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(160);
-		style.height = LayoutAxis.fixed(40);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fixed(40)};
 		var control:View;
 		if (useSelect)
 			control = new Select<String>("overlay-select", options, "one", onChange, style);
@@ -119,15 +117,14 @@ private class PopupDockScene implements View {
 		this.control = control;
 
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var root = new RenderNode(context.id("dock-root"), LayoutVisualKind.Box, style);
-		var dockStyle = new LayoutStyle();
-		dockStyle.positioning = LayoutPositioning.Absolute;
-		dockStyle.width = LayoutAxis.fixed(250);
-		dockStyle.height = LayoutAxis.fixed(60);
-		dockStyle.clipVertical = true;
+		var dockStyle = new LayoutStyle {
+			positioning = LayoutPositioning.Absolute,
+			width = LayoutAxis.fixed(250),
+			height = LayoutAxis.fixed(60),
+			clipVertical = true
+		};
 		var dock = new RenderNode(context.id("dock"), LayoutVisualKind.Box, dockStyle);
 		var clipStyle = dockStyle;
 		clipStyle.positioning = LayoutPositioning.Flow;
@@ -135,13 +132,14 @@ private class PopupDockScene implements View {
 		clipped.add(control.build(context));
 		dock.add(clipped);
 		root.add(dock);
-		var consoleStyle = new LayoutStyle();
-		consoleStyle.positioning = LayoutPositioning.Absolute;
-		consoleStyle.positionY = 60;
-		consoleStyle.zIndex = 1000;
-		consoleStyle.width = LayoutAxis.fixed(400);
-		consoleStyle.height = LayoutAxis.fixed(220);
-		consoleStyle.background = Color.rgba(0.8, 0.8, 0.8, 1);
+		var consoleStyle = new LayoutStyle {
+			positioning = LayoutPositioning.Absolute,
+			positionY = 60,
+			zIndex = 1000,
+			width = LayoutAxis.fixed(400),
+			height = LayoutAxis.fixed(220),
+			background = Color.rgba(0.8, 0.8, 0.8, 1)
+		};
 		root.add(new RenderNode(context.id("console"), LayoutVisualKind.Box, consoleStyle));
 		if (modal)
 			root.add(new Dialog("overlay-modal", "Modal", new Text("Modal content"), null, 200).build(context));

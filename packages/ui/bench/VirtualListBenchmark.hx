@@ -42,9 +42,10 @@ class VirtualListBenchmark {
 	static function runSubmitComparison(fonts:FontCollection, itemCount:Int):Bool {
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
 		var fullController = new ScrollController();
-		var fullStyle = new LayoutStyle();
-		fullStyle.width = LayoutAxis.fixed(viewportWidth);
-		fullStyle.height = LayoutAxis.fixed(viewportHeight);
+		var fullStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(viewportWidth),
+			height = LayoutAxis.fixed(viewportHeight)
+		};
 		var fullRows:Array<Int> = [];
 		var fullContext = new UiContext(LayoutSession.create(), fonts);
 		// A new key and a new list with a new item builder each submit, so the whole list is built again where an
@@ -74,9 +75,10 @@ class VirtualListBenchmark {
 		fullContext.dispose();
 
 		var retainedController = new ScrollController();
-		var retainedStyle = new LayoutStyle();
-		retainedStyle.width = LayoutAxis.fixed(viewportWidth);
-		retainedStyle.height = LayoutAxis.fixed(viewportHeight);
+		var retainedStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(viewportWidth),
+			height = LayoutAxis.fixed(viewportHeight)
+		};
 		var retainedRows:Array<Int> = [];
 		var retainedContext = new UiContext(LayoutSession.create(), fonts);
 		var retainedList = new VirtualList('submit-retained-$itemCount', itemCount, itemHeight,
@@ -113,9 +115,8 @@ class VirtualListBenchmark {
 
 	static function run(fonts:FontCollection, itemCount:Int):Bool {
 		var controller = new ScrollController();
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(viewportWidth);
-		style.height = LayoutAxis.fixed(viewportHeight);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(viewportWidth),
+			height = LayoutAxis.fixed(viewportHeight)};
 		var builtRows:Array<Int> = [];
 		var context = new UiContext(LayoutSession.create(), fonts);
 		var list = new VirtualList('benchmark-$itemCount', itemCount, itemHeight,
@@ -178,9 +179,8 @@ class VirtualListBenchmark {
 
 	static function runModel(fonts:FontCollection, itemCount:Int):Bool {
 		var controller = new ScrollController();
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(viewportWidth);
-		style.height = LayoutAxis.fixed(viewportHeight);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(viewportWidth),
+			height = LayoutAxis.fixed(viewportHeight)};
 		var builtRows:Array<Int> = [];
 		var model = new BenchmarkListModel(itemCount, builtRows);
 		var context = new UiContext(LayoutSession.create(), fonts);
@@ -248,9 +248,8 @@ class VirtualListBenchmark {
 
 	static function runTree(fonts:FontCollection, itemCount:Int):Bool {
 		var controller = new ScrollController();
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(viewportWidth);
-		style.height = LayoutAxis.fixed(viewportHeight);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(viewportWidth),
+			height = LayoutAxis.fixed(viewportHeight)};
 		var builtKeys:Array<String> = [];
 		var model = new BenchmarkTreeModel(itemCount, builtKeys);
 		var context = new UiContext(LayoutSession.create(), fonts);

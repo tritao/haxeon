@@ -31,9 +31,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
 	public var handler:UiEvent->Void;
 	public function new(@:escaping handler:UiEvent->Void) this.handler = handler;
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(120);
-		style.height = LayoutAxis.fixed(40);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
 		var root = new Column("buttons", [
 			new KeyedView("first", new CanvasView("first", (_, _) -> {}, style, "First")),
 			new KeyedView("second", new CanvasView("second", (_, _) -> {}, style, "Second"))
@@ -179,12 +177,8 @@ class LiveUiHooksTests {
 		// 2. ScrollbarVisibilityController must resume and settle instead of freezing mid-fade across release.
 		var scrollContext = new UiContext();
 		scrollContext.buildContext.environment.scrollbarVisibility = ScrollbarVisibility.Auto;
-		var scrollStyle = new LayoutStyle();
-		scrollStyle.width = LayoutAxis.fixed(180);
-		scrollStyle.height = LayoutAxis.fixed(80);
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.fixed(180);
-		contentStyle.height = LayoutAxis.fixed(600);
+		var scrollStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(80)};
+		var contentStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(600)};
 		var scrollController = new ScrollController();
 		var scrollView = new ScrollView("live-scroll",
 			new Column("content", [], contentStyle),
@@ -270,9 +264,7 @@ private class TransitionBoxView implements View {
 		this.selected = selected;
 
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(100);
-		style.height = LayoutAxis.fixed(40);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(40)};
 		return context.styled(context.rootId("box"), LayoutVisualKind.Box,
 			new StyleIdentity("button", "live-box", "live-box"), style,
 			selected ? StyleState.Selected : StyleState.empty());

@@ -47,19 +47,16 @@ class ShortcutKeycaps implements View {
 						new Text("+", null, color, TextStyleOverride.text(11.0))));
 					caps.push(new KeyedView("key-" + caps.length, new ShortcutKeycap(key, selected)));
 				}
-				var chordStyle = new LayoutStyle();
-				chordStyle.childGap = 4.0;
-				chordStyle.childAlignY = LayoutAlignmentY.Center;
+				var chordStyle = new LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
 				children.push(new KeyedView("chord-" + children.length, new Row("shortcut-chord", caps, chordStyle)));
 			}
 		}
-		var style = new LayoutStyle();
-		style.childGap = 10.0;
-		style.childAlignY = LayoutAlignmentY.Center;
-		var modifier = new RootModifier();
-		modifier.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text,
-			shortcut);
-		modifier.hitTestSelf = false;
+		var style = new LayoutStyle {childGap = 10.0, childAlignY = LayoutAlignmentY.Center};
+		var modifier = new RootModifier {
+			semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text,
+				shortcut),
+			hitTestSelf = false
+		};
 		return context.build(new Row("shortcut-keycaps", children, style), modifier);
 	}
 }
@@ -74,10 +71,11 @@ private class ShortcutKeycap implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fit(24.0);
-		style.height = LayoutAxis.fixed(24.0);
-		style.padding = new Insets(5.0, 0.0, 5.0, 0.0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.fit(24.0),
+			height = LayoutAxis.fixed(24.0),
+			padding = new Insets(5.0, 0.0, 5.0, 0.0)
+		};
 		// A Row distributes spare horizontal space through childDistribution.
 		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		style.childAlignY = LayoutAlignmentY.Center;
@@ -108,10 +106,11 @@ private class ShortcutKeycap implements View {
 			arrow,
 			14.0,
 			foreground);
-		var surfaceStyle = new LayoutStyle();
-		surfaceStyle.width = LayoutAxis.grow();
-		surfaceStyle.height = LayoutAxis.grow();
-		surfaceStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+		var surfaceStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute
+		};
 		var surface = context.createNode(context.rootId("keycap-surface"), haxeon.ui.LayoutNode.LayoutVisualKind.Custom,
 			surfaceStyle);
 		surface.hitTestSelf = false;

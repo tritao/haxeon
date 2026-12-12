@@ -206,13 +206,14 @@ class HostDiagnostics {
 	}
 
 	function copy():HostDiagnostics {
-		var result = new HostDiagnostics();
-		result.capture = capture;
-		result.recordPath = recordPath;
-		result.recordMetadata = recordMetadata;
-		result.inputScriptPath = inputScriptPath;
-		result.eventHistoryLimit = eventHistoryLimit;
-		result.frameCollection = frameCollection;
+		var result = new HostDiagnostics {
+			capture = capture,
+			recordPath = recordPath,
+			recordMetadata = recordMetadata,
+			inputScriptPath = inputScriptPath,
+			eventHistoryLimit = eventHistoryLimit,
+			frameCollection = frameCollection
+		};
 		return result;
 	}
 }

@@ -160,9 +160,10 @@ class Smoke {
 		share.set_resources([resource("file:///tmp/nativekit.txt", "text/plain", "nativekit.txt")]);
 		if (share.get_resource_count() != 1 || share.get_flags() != 0)
 			return 13;
-		var notification = new haxeon.platform.NotificationOptions("NativeKit smoke");
-		notification.silent = true;
-		notification.timeoutSeconds = 1.5;
+		var notification = new haxeon.platform.NotificationOptions("NativeKit smoke") {
+			silent = true,
+			timeoutSeconds = 1.5
+		};
 		var nativeNotification = notification.nativeValue();
 		if (nativeNotification.get_flags() != NotificationFlags.Silent
 			|| nativeNotification.get_title() != "NativeKit smoke"
@@ -173,14 +174,15 @@ class Smoke {
 		windowOptions.set_title(null);
 		if (windowOptions.get_title() != null)
 			return 10;
-		var textState = new haxeon.platform.input.TextInputState("olá 👋", 200, 23, 25);
-		textState.textStart = 20;
-		textState.compositionStart = 21;
-		textState.compositionEnd = 24;
-		textState.cursorX = 4;
-		textState.cursorY = 5;
-		textState.cursorWidth = 6;
-		textState.cursorHeight = 7;
+		var textState = new haxeon.platform.input.TextInputState("olá 👋", 200, 23, 25) {
+			textStart = 20,
+			compositionStart = 21,
+			compositionEnd = 24,
+			cursorX = 4,
+			cursorY = 5,
+			cursorWidth = 6,
+			cursorHeight = 7
+		};
 		var nativeText = textState.nativeValue();
 		textState.text = "changed";
 		if (nativeText.get_text() != "olá 👋" || nativeText.get_struct_size() != NativeTextInputState.byteSize()
@@ -229,9 +231,10 @@ class Smoke {
 			}
 
 			{
-				var options = new haxeon.platform.dialog.MessageDialogOptions("Cancel through the future");
-				options.title = "Cancellation smoke";
-				options.buttons = MessageButtons.Yes | MessageButtons.No;
+				var options = new haxeon.platform.dialog.MessageDialogOptions("Cancel through the future") {
+					title = "Cancellation smoke",
+					buttons = MessageButtons.Yes | MessageButtons.No
+				};
 				var completed = false, cancelled = false;
 				var future = requests.messageDialog(window, options);
 				future.onComplete(outcome -> {

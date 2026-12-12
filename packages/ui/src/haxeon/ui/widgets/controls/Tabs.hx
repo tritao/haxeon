@@ -147,11 +147,12 @@ class Tabs implements View {
 		var strip = scrollStrip(buildStrip(context, rootComputed, active, select, latest), context, active,
 			trailing == null ? LayoutAxis.stretch() : LayoutAxis.grow());
 		if (trailing != null) {
-			var headerStyle = new LayoutStyle();
-			headerStyle.width = LayoutAxis.grow();
-			headerStyle.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
-			headerStyle.direction = LayoutDirection.LeftToRight;
-			headerStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+			var headerStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
+				direction = LayoutDirection.LeftToRight,
+				childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center
+			};
 			var header = context.createNode(context.rootId("header-with-actions"), LayoutVisualKind.Box, headerStyle);
 			header.hitTestSelf = false;
 			header.add(strip);
@@ -167,10 +168,11 @@ class Tabs implements View {
 		if (selectedItem != null) {
 			var item:TabItem = cast selectedItem;
 			var panel = context.withScope(new Key("panel:" + item.key), () -> {
-				var panelStyle = new LayoutStyle();
-				panelStyle.width = LayoutAxis.stretch();
-				panelStyle.height = LayoutAxis.grow();
-				panelStyle.direction = LayoutDirection.TopToBottom;
+				var panelStyle = new LayoutStyle {
+					width = LayoutAxis.stretch(),
+					height = LayoutAxis.grow(),
+					direction = LayoutDirection.TopToBottom
+				};
 				var node = context.createNode(context.rootId("tab-panel"), LayoutVisualKind.Box, panelStyle);
 				node.semantics = new Semantics(AccessibilityRole.TabPanel, item.label);
 				var contentModifier = new RootModifier();
@@ -180,10 +182,11 @@ class Tabs implements View {
 						contentModifier));
 				});
 				// A quiet content boundary is independent of the active-tab accent.
-				var dividerStyle = new LayoutStyle();
-				dividerStyle.width = LayoutAxis.stretch();
-				dividerStyle.height = LayoutAxis.fixed(1.0);
-				dividerStyle.background = context.theme.tokens.border;
+				var dividerStyle = new LayoutStyle {
+					width = LayoutAxis.stretch(),
+					height = LayoutAxis.fixed(1.0),
+					background = context.theme.tokens.border
+				};
 				var divider = context.createNode(context.rootId("tab-content-divider"), LayoutVisualKind.Box,
 					dividerStyle);
 				divider.hitTestSelf = false;
@@ -201,11 +204,12 @@ class Tabs implements View {
 			active:String,
 			@:escaping select:String->Void,
 			@:escaping latest:Void->Tabs):RenderNode {
-		var stripStyle = new LayoutStyle();
-		stripStyle.width = LayoutAxis.fit();
-		stripStyle.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
-		stripStyle.direction = LayoutDirection.LeftToRight;
-		stripStyle.childGap = 4.0;
+		var stripStyle = new LayoutStyle {
+			width = LayoutAxis.fit(),
+			height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
+			direction = LayoutDirection.LeftToRight,
+			childGap = 4.0
+		};
 		var strip = context.createNode(context.rootId("tab-strip"), LayoutVisualKind.Box, stripStyle);
 		var buttonNodes:Array<ViewRoot> = [];
 		var drag = dragged() ? context.lazyState(context.id("tab-drag"),
@@ -269,9 +273,10 @@ class Tabs implements View {
 			var buttonNode = context.withStyleParent(rootComputed, () -> {
 				return context.withScope(new Key(tabKey), () -> context.build(button, buttonModifier));
 			});
-			var headerStyle = new LayoutStyle();
-			headerStyle.direction = LayoutDirection.TopToBottom;
-			headerStyle.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
+			var headerStyle = new LayoutStyle {
+				direction = LayoutDirection.TopToBottom,
+				height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)
+			};
 			var header = context.createNode(context.rootId("tab-header:" + tabKey), LayoutVisualKind.Box, headerStyle);
 			header.hitTestSelf = false;
 			if (item.enabled && item.onClose != null) header.on(UiEventKind.Click, event -> {
@@ -285,13 +290,14 @@ class Tabs implements View {
 			header.add(headerContent);
 			// Inactive accents are fully transparent and have no layout or hit-test effect.
 			if (tabKey == active) {
-				var indicatorStyle = new LayoutStyle();
-				indicatorStyle.width = LayoutAxis.grow();
-				indicatorStyle.height = LayoutAxis.fixed(2.0);
-				indicatorStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-				indicatorStyle.zIndex = 1;
-				indicatorStyle.clipToParent = true;
-				indicatorStyle.background = context.theme.tokens.accent;
+				var indicatorStyle = new LayoutStyle {
+					width = LayoutAxis.grow(),
+					height = LayoutAxis.fixed(2.0),
+					positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
+					zIndex = 1,
+					clipToParent = true,
+					background = context.theme.tokens.accent
+				};
 				var indicator = context.createNode(context.rootId("tab-indicator:" + tabKey),
 					LayoutVisualKind.Box,
 					indicatorStyle);
@@ -309,9 +315,7 @@ class Tabs implements View {
 	/** Keep intrinsic header widths; overflow belongs to a clipped viewport, not the labels. */
 	function scrollStrip(strip:RenderNode, context:BuildContext, active:String, width:LayoutAxis):ViewRoot {
 		var state = context.lazyState(context.id("tab-scroll-state"), () -> new TabsScrollState()).value;
-		var style = new LayoutStyle();
-		style.width = width;
-		style.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
+		var style = new LayoutStyle {width = width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
 		var scroll = new ScrollView("tab-viewport",
 			new TabsStripView(strip),
 			style,
@@ -340,24 +344,24 @@ class Tabs implements View {
 	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, focused:Signal<Bool>,
 			@:escaping latest:Void->Tabs):RenderNode {
 		var tabKey = item.key;
-		var rowStyle = new LayoutStyle();
-		rowStyle.direction = LayoutDirection.LeftToRight;
-		rowStyle.childAlignY = LayoutAlignmentY.Center;
-		rowStyle.background = buttonNode.background;
+		var rowStyle = new LayoutStyle {
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			background = buttonNode.background
+		};
 		var row = context.createNode(context.rootId("tab-actions:" + tabKey), LayoutVisualKind.Box, rowStyle);
 		row.hitTestSelf = false;
 		row.add(buttonNode);
 		var hover = context.lazyState(context.id("tab-close-hover:" + tabKey),
 			() -> new Signal(false)).value;
-		var slotStyle = new LayoutStyle();
-		slotStyle.width = LayoutAxis.fixed(28);
-		slotStyle.height = LayoutAxis.fixed(24);
+		var slotStyle = new LayoutStyle {width = LayoutAxis.fixed(28), height = LayoutAxis.fixed(24)};
 		var slot = context.createNode(context.rootId("tab-close-slot:" + tabKey), LayoutVisualKind.Box, slotStyle);
 		slot.hitTestSelf = true;
-		var closeStyle = new LayoutStyle();
-		closeStyle.width = LayoutAxis.fixed(24);
-		closeStyle.height = LayoutAxis.fixed(24);
-		closeStyle.padding = new Insets(4, 4, 4, 4);
+		var closeStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(24),
+			height = LayoutAxis.fixed(24),
+			padding = new Insets(4, 4, 4, 4)
+		};
 		var close = new Button("",
 			closeStyle,
 			key: "tab-close:" + tabKey,
@@ -418,10 +422,11 @@ class Tabs implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.direction = LayoutDirection.TopToBottom;
-		result.childGap = 0.0;
+		var result = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom,
+			childGap = 0.0
+		};
 		return result;
 	}
 

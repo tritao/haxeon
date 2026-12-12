@@ -49,11 +49,7 @@ import nativekit.ffi.NativeKitAudioTypes;
 	var instrument:DspInstrument = null;
 	var wavetable:DspWavetable = null;
 	try {
-		var options = new DspEngineOptions();
-		options.sampleRate = 48000;
-		options.channels = 1;
-		options.blockSize = 64;
-		options.maxVoices = 4;
+		var options = new DspEngineOptions {sampleRate = 48000, channels = 1, blockSize = 64, maxVoices = 4};
 		engine = DspEngine.create(options);
 		var samples:Array<Float> = [];
 		for (index in 0...32)
@@ -62,10 +58,7 @@ import nativekit.ffi.NativeKitAudioTypes;
 		var builder = DspPatch.builder();
 		builder.oscillators[0].wavetable = wavetable;
 		builder.oscillators[0].phase = 0.125;
-		var detuned = new DspOscillatorOptions();
-		detuned.waveform = DspWaveform.Triangle;
-		detuned.level = 0.25;
-		detuned.detuneCents = 7.0;
+		var detuned = new DspOscillatorOptions {waveform = DspWaveform.Triangle, level = 0.25, detuneCents = 7.0};
 		builder.addOscillator(detuned);
 		builder.gain = 0.75;
 		builder.lfo.rateHz = 5.0;
@@ -164,16 +157,11 @@ function reject(action:Void->Void):Void {
 		bank.spectrum([0, 0, 0, 0, 0, 0, 0]);
 	});
 	bank.spectrum([1, 1, 1, 1, 1, 1, 1]);
-	var options = new DspEngineOptions();
-	options.channels = 1;
-	options.blockSize = 256;
-	options.maxVoices = 2;
+	var options = new DspEngineOptions {channels = 1, blockSize = 256, maxVoices = 2};
 	var engine = DspEngine.create(options);
 	try {
 		for (kind in 1...25) {
-			var builder = new DspPatchBuilder();
-			builder.source = new DspSourceOptions(cast kind);
-			builder.gain = 0.2;
+			var builder = new DspPatchBuilder {source = new DspSourceOptions(cast kind), gain = 0.2};
 			if (kind == 24) builder.source.samples = [for (i in 0...97) 0.5 * (i * 0.1).sin()];
 			var patch = builder.build();
 			var instrument = engine.createInstrument(patch);

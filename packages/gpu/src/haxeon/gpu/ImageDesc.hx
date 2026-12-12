@@ -57,19 +57,20 @@ class ImageDesc {
 
 	@:allow(haxeon.gpu.Image)
 	function nativeValue():nkgpu_image_desc {
-		var value = new nkgpu_image_desc();
-		value.struct_size = nkgpu_image_desc.byteSize();
-		value.width = width;
-		value.height = height;
-		value.format = format;
-		value.usage = usage;
-		value.mip_count = mipCount;
-		value.sample_count = sampleCount;
-		value.layer_count = layerCount;
-		value.data_size = 0;
-		value.row_pitch = rowPitch;
-		value.dynamic_update = dynamicUpdate ? 1 : 0;
-		value.type = type;
+		var value = new nkgpu_image_desc {
+			struct_size = nkgpu_image_desc.byteSize(),
+			width = width,
+			height = height,
+			format = format,
+			usage = usage,
+			mip_count = mipCount,
+			sample_count = sampleCount,
+			layer_count = layerCount,
+			data_size = 0,
+			row_pitch = rowPitch,
+			dynamic_update = dynamicUpdate ? 1 : 0,
+			type = type
+		};
 		return value;
 	}
 }

@@ -44,11 +44,12 @@ private class SelectionIndicatorView implements View {
 	}
 
 	static function overlay(context:BuildContext, key:String):RenderNode {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.positioning = LayoutPositioning.Absolute;
-		style.zIndex = 2;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			positioning = LayoutPositioning.Absolute,
+			zIndex = 2
+		};
 		var result = context.createNode(context.rootId(key), LayoutVisualKind.Custom, style);
 		result.hitTestSelf = false;
 		return result;
