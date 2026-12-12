@@ -34,6 +34,8 @@ test -s "$project_dir/app/build/host/main.hl"
 test -s "$project_dir/app/build/host/native/foo/foo.hdll"
 test -s "$project_dir/app/build/host/native/foo/foo.o"
 test -s "$project_dir/app/build/host/native/foo/extra.o"
+# foo's own FFI import names the library its sources link, not the libfoo a logical name would load.
+grep -q '@library("foo.hdll")' "$project_dir/app/build/host/native/foo/ffi/extra/extra.hxi"
 
 set +e
 run_cli run --verbosity normal --project "$project_dir/app/haxeon.toml"

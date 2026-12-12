@@ -53,6 +53,10 @@ class MissingImportMain {
 				throw 'Unexpected unresolved name for ${fixture.body}: $unresolved';
 			if (compiler.modules.exists("haxe.io.Bytes") || compiler.modules.exists("hl.Bytes"))
 				throw "The import search retained a standard-library candidate";
+			// A missing module is reported at the name, not at the start of the file.
+			if (fixture.code == "E2001"
+				&& failure.diagnostic.span.start != failure.diagnostic.span.file.text.indexOf(fixture.name))
+				throw 'Diagnostic for ${fixture.body} is not at "${fixture.name}": ${failure.diagnostic.format()}';
 			var lines = failure.formatAll().split("\n");
 			if (lines[0] != failure.diagnostic.format() || lines.slice(1).join("\n")
 				!= [for (path in fixture.imports) '  help: import $path;'].join("\n"))
@@ -146,7 +150,8 @@ class MissingImportMain {
 		// An imported enum's constructor keeps its name in an expression though a root module the build loads declares a type of
 		// that name beside its own, which this module does not see.
 		var compiler = new Compiler("stdlib");
-		compiler.update("Tools.hx", "class Tools {} class Circle { public function new() {} }");
+		compiler.update("Tools.hx",
+			"class Tools { public function new() {} } class Circle { public function new() {} }");
 		compiler.update("pack/Shape.hx", "package pack; enum Shape { Circle(r:Int); Square; }");
 		compiler.update("Main.hx", "import pack.Shape;\n\nfunction main():Int {\n\tvar tools = new Tools();\n"
 			+ "\tvar shape:Shape = Circle(3);\n\treturn tools == null ? 0 : switch shape {\n\t\tcase Circle(r): r;\n"
@@ -179,6 +184,20 @@ class MissingImportMain {
 		try compiler.compile("Main") catch (error:CompileError) failure = error;
 		if (failure == null || failure.formatAll().indexOf("help: import") >= 0)
 			throw 'A private interface was suggested as an import: ${failure == null ? null : failure.formatAll()}';
+		// A C type named without its interface's import, by the name its projection renames, is offered by its Haxe name, at
+		// the line that names it.
+		var compiler = new Compiler("stdlib");
+		compiler.addFfiProjection("geometry.hxmap", '{"interface":"Geometry","typeNames":{"geo_point":"Point"}}');
+		compiler.addFfiInterface("geometry.hxi", 'interface Geometry @target("portable-abi64") @library("geometry") { '
+			+ 'extern fn geo_translate(point: ptr<geo_point>, dx: f64, dy: f64) -> void; struct geo_point { x: f64; y: f64; } }');
+		compiler.update("Main.hx", "function main():Int {\n\tvar point = new geo_point();\n\treturn 0;\n}\n");
+		var failure:Null<CompileError> = null;
+		try compiler.compile("Main") catch (error:CompileError) failure = error;
+		if (failure == null || failure.diagnostic.message != 'Missing module "geo_point"'
+			|| failure.diagnostic.span.file.lineColumnAt(failure.diagnostic.span.start).line != 2
+			|| failure.formatAll().split("\n").slice(1).join("\n")
+			!= '  help: the FFI interface Geometry names the C type "geo_point" Point\n  help: import Geometry.Point;')
+			throw 'Unexpected diagnostic for an FFI C type named without its import: ${failure == null ? null : failure.formatAll()}';
 		// The prelude's declarations live in `std` (ADR 0007, section 2): an import of the old root name names a module that
 		// does not exist, which no fallback to the prelude hides.
 		var compiler = new Compiler("stdlib");

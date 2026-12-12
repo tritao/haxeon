@@ -78,7 +78,7 @@ class IrProgramAssembler {
 			natives.push(native);
 		}
 		natives = compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(natives, functions);
-		functions = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(natives, functions);
+		functions = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnusedReflection(natives, functions);
 		var classOf = compiler.ir.passes.objects.IrTypeDescriptors.ofValues(natives, objects,
 			() -> classDeclarations(typed), () -> enumDeclarations(typed), functions,
 			() -> enumsFrom(generator, typed));
@@ -95,6 +95,12 @@ class IrProgramAssembler {
 		if (isInstance != null) {
 			natives = isInstance.natives;
 			functions = functions.concat([isInstance.fn]);
+		}
+		var enumCreate = compiler.ir.passes.objects.IrTypeDescriptors.enumCreate(natives, descriptors,
+			name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name), functions);
+		if (enumCreate != null) {
+			natives = enumCreate.natives;
+			functions = functions.concat([enumCreate.fn]);
 		}
 		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),
@@ -272,10 +278,9 @@ class IrProgramAssembler {
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
 			checks:Bool = false,
-			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept,
-			flipped:Bool = false):Array<IrFunction>
+			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept):Array<IrFunction>
 		return IrProgramInitializers.staticInitializersFrom(generator, typed, classOrder, program, descriptors,
-			warnings, references, generated, column, kept, checks, typeDescriptors, flipped);
+			warnings, references, generated, column, kept, checks, typeDescriptors);
 
 	public static function liveInitializersFrom(generator:IrGenerator, typed:TypedProgram, published:String->Bool,
 			publishedField:(String, String) -> Bool):Array<IrFunction>

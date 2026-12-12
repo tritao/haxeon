@@ -1,9 +1,5 @@
 package std.text;
 
-import runtime.memory.Span;
-import std.RuntimeError;
-import std.RuntimeErrorKind;
-
 // Reading a String at its storage offsets, which are what a `TextIndex` holds (ADR 0012): bytes of UTF-8 on Wasm, which
 // stores strings as UTF-8, and UTF-16 units on HashLink until it does too, when only this module changes. Every offset given
 // is at a code point boundary, as `isBoundary` checks. A byte that starts no UTF-8 sequence, or a surrogate without its pair,
@@ -125,20 +121,6 @@ internal function unitsOfOffset(text:String, offset:Int, fromUnits:Int, fromOffs
 	}
 	return count;
 }
-
-/**
-	Writes the UTF-8 of `text` into `into` from `offset` and returns how many bytes it took: its bytes as they are stored,
-	with one bounds check before them.
-**/
-internal function writeUtf8(text:String, @:scoped into:Span<UInt8>, offset:Int):Int {
-	var length = utf8Length(text);
-	if (offset < 0 || offset > into.length || length > into.length - offset)
-		utf8Overflow(offset, length, into.length);
-	var out = into.base.offset(offset);
-	for (index in 0...length)
-		out.offset(index).store(cast byteAt(text, index));
-	return length;
-}
 #else
 @:hlNative("haxeon_runtime", "__string_utf8_length")
 internal extern function utf8Length(text:String):Int;
@@ -222,41 +204,4 @@ internal inline function offsetOfUnits(text:String, units:Int, fromUnits:Int, fr
 /** How many UTF-16 units come before the storage offset `offset` in `text`: the offset itself on HashLink. */
 internal inline function unitsOfOffset(text:String, offset:Int, fromUnits:Int, fromOffset:Int):Int
 	return offset;
-
-/**
-	Writes the UTF-8 of `text` into `into` from `offset` and returns how many bytes it took: each code point encoded from its
-	UTF-16 units, checked against `into` before it is written. A surrogate without its pair takes the three bytes of itself.
-**/
-internal function writeUtf8(text:String, @:scoped into:Span<UInt8>, offset:Int):Int {
-	var capacity = into.length;
-	if (offset < 0 || offset > capacity)
-		utf8Overflow(offset, 0, capacity);
-	var out = into.base, written = offset, unit = 0, end = text.length;
-	while (unit < end) {
-		var code = codePointAt(text, unit);
-		unit += code >= 0x10000 ? 2 : 1;
-		var size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-		if (size > capacity - written)
-			utf8Overflow(offset, written - offset + size, capacity);
-		var at = out.offset(written);
-		if (size == 1)
-			at.store(cast code);
-		else {
-			var shift = 6 * (size - 1);
-			at.store(cast((size == 2 ? 0xC0 : size == 3 ? 0xE0 : 0xF0) | (code >> shift)));
-			for (index in 1...size) {
-				shift -= 6;
-				at.offset(index).store(cast(0x80 | ((code >> shift) & 0x3F)));
-			}
-		}
-		written += size;
-	}
-	return written - offset;
-}
 #end
-
-/** Raises the out-of-bounds error of at least `bytes` bytes of UTF-8 written from `offset` into a span of `capacity`. */
-@:noReturn
-internal function utf8Overflow(offset:Int, bytes:Int, capacity:Int):Void
-	throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
-		'UTF-8 range $offset+$bytes is out of bounds for length $capacity');

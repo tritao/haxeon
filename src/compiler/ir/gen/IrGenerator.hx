@@ -53,6 +53,7 @@ private class FunctionScratch {
 	static final EMPTY_CELLS:compiler.core.ReadOnlyMap<TypedLocal, String> = new Map();
 
 	public var cleanupRegions:Array<CleanupRegion> = [];
+	public var catchLocals:Array<TypedLocal> = [];
 	public var loweringScopedDisposal = false;
 	public final bodyLocalOptionalPlaces =
 		new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyLowering.BodyOptionalFieldPlace>();
@@ -78,6 +79,7 @@ private class FunctionScratch {
 	/** Resets every scratch field for the next top-level function without reallocating the scratch object or maps. */
 	public function reset(isConstructor:Bool):Void {
 		cleanupRegions.truncate(0);
+		catchLocals.truncate(0);
 		loweringScopedDisposal = false;
 		if (hasOptionalPlaces) {
 			bodyLocalOptionalPlaces.clear();
@@ -98,6 +100,7 @@ private class FunctionScratch {
 	/** Releases references held by the scratch after a top-level function finishes. */
 	public function release():Void {
 		cleanupRegions.truncate(0);
+		catchLocals.truncate(0);
 		valueConstructor = null;
 		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
@@ -790,7 +793,8 @@ class IrGenerator {
 							? null : ownerAlias(type);
 						physical == null
 							&& isErasedGenericOwner(type) ? Dyn : Obj(physical == null ? name.name : physical);
-					case NominalKind.Interface: Virtual(name.name);
+					// `EnumValue` is an enum value boxed as for `Dynamic` (`TypeRelations.isEnumValueType`).
+					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE ? Dyn : Virtual(name.name);
 					case NominalKind.Enum: Enum(compiler.types.typing.enums.EnumRuntimeType.name(type));
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');

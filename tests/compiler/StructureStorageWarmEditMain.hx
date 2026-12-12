@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.ir.model.IrSymbol;
 
 /**
  * A structure field's access is read or written in place only when the shape's record stores the field as one slot of the
@@ -19,18 +20,26 @@ class StructureStorageWarmEditMain {
 	static function main():Void {
 		edits("Inner", ["Inner.hx" => innerClass, "Main.hx" => mainSource], "Inner.hx", [innerStruct, innerClass]);
 		// ADR 0040: flipping a structure between closed and open in another module must relower its unchanged readers, and only
-		// them: each shape's openness is a fact of its own, which `other` (another shape) and `plain` (none) never read.
-		var readerSource = "typedef Pair = {x:Int, y:Int};\ntypedef Other = {a:Int};\n"
+		// them: each shape's openness is a fact of its own, which `other` (another shape) and `plain` (none) never read. So with the
+		// boot functions: the probe of a static initialized with a Pair is made again, that of one initialized with an Int is not.
+		var readers = "typedef Pair = {x:Int, y:Int};\ntypedef Other = {a:Int};\n"
 			+ "function sum(p:Pair):Int return p.x + p.y;\n"
 			+ "function other(o:Other):Int return o.a;\n"
 			+ "function plain(v:Int):Int return v + 1;\n";
-		var closedMain = "import Reader.Pair;\n"
-			+ "function main():Int return Reader.sum({x: 20, y: 22}) + Reader.other({a: 1}) + Reader.plain(1);\n";
-		var openMain = "import Reader.Pair;\n"
-			+ "function main():Int { var d:Dynamic = {x: 20, y: 22}; var p:Pair = d; "
-			+ "return Reader.sum(p) + Reader.other({a: 1}) + Reader.plain(1); }\n";
-		edits("Pair", ["Reader.hx" => readerSource, "Main.hx" => closedMain], "Main.hx", [openMain, closedMain],
-			(warm, index, check) -> {
+		var readerSource = readers + "class Statics { public static var origin:Pair = {x: 1, y: 2}; "
+			+ "public static var count:Int = plain(2); }\n";
+		function mains(statics:String):Array<String>
+			return [
+				"import Reader.Pair;\nimport Reader.Statics;\n"
+					+ "function main():Int return Reader.sum({x: 20, y: 22}) + Reader.other({a: 1}) + Reader.plain(1) + "
+					+ statics + ";\n",
+				"import Reader.Pair;\nimport Reader.Statics;\n"
+					+ "function main():Int { var d:Dynamic = {x: 20, y: 22}; var p:Pair = d; "
+					+ "return Reader.sum(p) + Reader.other({a: 1}) + Reader.plain(1) + " + statics + "; }\n"
+			];
+		var pairMains = mains("Statics.origin.x + Statics.count");
+		edits("Pair", ["Reader.hx" => readerSource, "Main.hx" => pairMains[0]], "Main.hx", [pairMains[1], pairMains[0]],
+			(compiler, warm, index, check, before) -> {
 				var state = index == 0 ? "open" : "closed";
 				if (warm.regenerated.indexOf("Reader.sum") < 0)
 					throw 'Reader.sum reads Pair\'s openness but was not lowered again after Pair became $state: ${warm.regenerated}';
@@ -38,6 +47,27 @@ class StructureStorageWarmEditMain {
 					if (warm.retyped.indexOf(name) >= 0 || warm.regenerated.indexOf(name) >= 0)
 						throw '$name never reads Pair\'s openness but was made again after Pair became $state '
 							+ '(retyped ${warm.retyped}, regenerated ${warm.regenerated}, check: $check)';
+				var statics = staticsClass(compiler);
+				if (!madeSince(compiler, "__init$probe:" + statics + ".origin", before))
+					throw 'the boot probe of Statics.origin reads Pair\'s openness but was not made again after Pair became $state '
+						+ '(check: $check)';
+				if (madeSince(compiler, "__init$probe:" + statics + ".count", before))
+					throw 'the boot probe of Statics.count never reads Pair\'s openness but was made again after Pair became $state '
+						+ '(check: $check)';
+			});
+		// Boot functions none of which reads Pair are kept as a whole (`StaticInitializationKept.boot`) when Pair flips.
+		var otherSource = readers + "class Statics { public static var other:Other = {a: 3}; "
+			+ "public static var count:Int = plain(2); }\n";
+		var otherMains = mains("Statics.other.a + Statics.count");
+		edits("Pair beside statics that do not read it", ["Reader.hx" => otherSource, "Main.hx" => otherMains[0]],
+			"Main.hx",
+			[otherMains[1], otherMains[0]], (compiler, warm, index, check, before) -> {
+				var boot = compiler.state.stageMemos.staticInitialization.boot, slot = boot.slotOf(0);
+				if (slot < 0)
+					throw 'the session keeps no boot functions as a whole after edit $index (check: $check)';
+				if (boot.computedIn(slot) > before)
+					throw 'no boot function reads Pair\'s openness but they were made again as a whole after edit $index '
+						+ '(check: $check)';
 			});
 		// A helper taking a structure, inlined where a literal is passed, reads and writes the literal's record in place after
 		// inlining (`IrPostInlineCleanup`) only for a field the record stores as one slot: an edit making the held class a value
@@ -58,7 +88,8 @@ class StructureStorageWarmEditMain {
 	 * in one checking its reuse.
 	 */
 	static function edits(what:String, files:Map<String, String>, path:String, texts:Array<String>,
-			?after:(warm:compiler.Compiler.CompileResult, index:Int, check:Bool) -> Void):Void {
+			?after:(compiler:Compiler, warm:compiler.Compiler.CompileResult, index:Int, check:Bool,
+		before:Int) -> Void):Void {
 		var initial = files.get(path);
 		for (check in [false, true]) {
 			files.set(path, initial);
@@ -67,6 +98,7 @@ class StructureStorageWarmEditMain {
 			for (index in 0...texts.length) {
 				files.set(path, texts[index]);
 				compiler.update(path, texts[index]);
+				var before = compiler.state.queries.revision;
 				var warm = compiler.compile("Main"), fresh = newCompiler(files, false).compile("Main");
 				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
@@ -74,10 +106,28 @@ class StructureStorageWarmEditMain {
 					throw 'the warm module differs from a fresh one after edit $index of $what '
 						+ '(${warmBytes.length} and ${freshBytes.length} bytes, check: $check)';
 				if (after != null)
-					after(warm, index, check);
+					after(compiler, warm, index, check, before);
 			}
 		}
 		files.set(path, initial);
+	}
+
+	/** The name of the typed class `Statics`. */
+	static function staticsClass(compiler:Compiler):String {
+		var typed = compiler.state.lastTypedProgram;
+		if (typed != null)
+			for (classDecl in typed.classes)
+				if (classDecl.name == "Statics" || StringTools.endsWith(classDecl.name, ".Statics"))
+					return classDecl.name;
+		throw "the program has no class Statics";
+	}
+
+	/** Whether the boot function `name` was made (not taken from its memo) after revision `before`. */
+	static function madeSince(compiler:Compiler, name:String, before:Int):Bool {
+		var generation = compiler.state.irGeneration, slot = generation.slotOf(IrSymbol.of(name).id);
+		if (slot < 0)
+			throw 'the session holds no boot function $name';
+		return generation.computedIn(slot) > before;
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {

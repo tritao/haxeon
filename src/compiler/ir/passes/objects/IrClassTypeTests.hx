@@ -40,6 +40,19 @@ class IrClassTypeTests extends IrFunctionPass {
 		IrClassTypeTestPlan.same, IrClassTypeTestPlan.write, IrClassTypeTestPlan.read);
 
 	public static inline final PREFIX = "$type-test:";
+	static inline final INSTANCE_CLASS_PREFIX = "$type-test:__std_is_of_type:class:";
+	static inline final CATCH_CLASS_PREFIX = "$type-test:__exception_matches:class:";
+
+	/** If `symbol` is a class-id helper for an instance or catch class test, returns the tested class name; else null. */
+	public static function matchedClass(symbol:String):Null<String> {
+		if (!StringTools.startsWith(symbol, PREFIX))
+			return null;
+		if (StringTools.startsWith(symbol, CATCH_CLASS_PREFIX))
+			return symbol.substr(CATCH_CLASS_PREFIX.length);
+		if (StringTools.startsWith(symbol, INSTANCE_CLASS_PREFIX))
+			return symbol.substr(INSTANCE_CLASS_PREFIX.length);
+		return null;
+	}
 
 	/** The class id of a value, or -1 when it is no object of a class (null, a number, an enum, a closure); each backend lowers it. */
 	public static inline final CLASS_ID = "__object_class_id";

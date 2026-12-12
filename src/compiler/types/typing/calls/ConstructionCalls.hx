@@ -90,7 +90,9 @@ class ConstructionCalls {
 
 	public static inline function hasRuntimeConstructor(hasExplicit:Bool,
 			decl:Null<compiler.syntax.Ast.AstClass>):Bool
-		return hasExplicit || (decl != null && compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl));
+		return hasExplicit
+			|| (decl != null && decl.isStruct == true
+			&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl));
 
 	public function typeInferredClassConstruction(typeName:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope,
@@ -118,6 +120,8 @@ class ConstructionCalls {
 			constructor = session.signatures.get(constructorName),
 			hasRuntimeCtor = hasRuntimeConstructor(constructor != null, declaration);
 		if (constructor == null) {
+			if (declaration.isStruct != true)
+				fail(DiagnosticCode.CALL_FORM, 'Class "$typeName" does not have a constructor', span);
 			if (arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
 					span);
@@ -227,9 +231,14 @@ class ConstructionCalls {
 				ConversionResolver.recordTypeParameterInstantiations(session, typeName, classDecl.typeParameters,
 					substitutions);
 			new AnonymousTypeRegistry(session).register(valueType);
-			if (constructor == null && arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
-					span);
+			if (constructor == null) {
+				if (classDecl.isStruct != true)
+					fail(DiagnosticCode.CALL_FORM, 'Class "$typeName" does not have a constructor', span);
+				if (arguments.length != 0)
+					fail(DiagnosticCode.CALL_FORM,
+						'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
+						span);
+			}
 			var semanticArguments = constructor == null ? [] : calls.callArguments.typeDeclaredCallArguments(arguments,
 				constructor, scope, constructorName, span,
 				substitutions),
@@ -252,6 +261,8 @@ class ConstructionCalls {
 			resolvedExpected:Array<CompilerType> = [];
 		if (expected != null)
 			resolvedExpected = expected;
+		if (!hasConstructor && expected == null && (classDecl == null || classDecl.isStruct != true))
+			fail(DiagnosticCode.CALL_FORM, 'Class "$typeName" does not have a constructor', span);
 		if (!hasConstructor && arguments.length != resolvedExpected.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'Constructor "$typeName" expects ${resolvedExpected.length} arguments, got ${arguments.length}', span);

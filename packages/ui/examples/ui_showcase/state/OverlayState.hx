@@ -11,4 +11,6 @@ class OverlayState implements Observable {
 	public var menuAnchorX:Float = -1.0;
 	public var menuAnchorTop:Float = -1.0;
 	public var menuAnchorBottom:Float = -1.0;
+
+	public function new() {}
 }

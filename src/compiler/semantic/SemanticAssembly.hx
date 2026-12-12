@@ -552,10 +552,12 @@ class SemanticAssembly {
 						stayLazy = false;
 						break;
 					}
-					dynamicMethodCount += compiler.compilation.FrontendTypingPhase.countDynamicMethods(keptDecls.classes);
+					dynamicMethodCount +=
+						compiler.compilation.FrontendTypingPhase.countDynamicMethods(keptDecls.classes);
 				} else if (!lazySet.exists(name) && !anyEagerStaticInit) {
 					if (state.typedDeclarations != null
-						&& compiler.compilation.FrontendTypingPhase.hasAnyStaticInitializer(state.typedDeclarations.classes))
+						&& compiler.compilation.FrontendTypingPhase
+						.hasAnyStaticInitializer(state.typedDeclarations.classes))
 						anyEagerStaticInit = true;
 					else if (state.canonicalClasses != null)
 						for (cls in state.canonicalClasses) {
@@ -577,7 +579,7 @@ class SemanticAssembly {
 			}
 			if (stayLazy && dynamicMethodCount > 0
 				&& compiler.compilation.FrontendTypingPhase.hasMissingDynamicMethodCount(context.state,
-					dynamicMethodCount))
+				dynamicMethodCount))
 				stayLazy = false;
 			if (stayLazy && anyEagerStaticInit)
 				for (name in names)
@@ -896,7 +898,8 @@ class SemanticAssembly {
 						declaredConstructor = true;
 						break;
 					}
-				if (!declaredConstructor && ImplicitConstructors.hasInstanceInitializers(classDecl)) {
+				if (!declaredConstructor && classDecl.isStruct == true
+					&& ImplicitConstructors.hasInstanceInitializers(classDecl)) {
 					var constructorName = classDecl.name + ".new";
 					var owner = owners.get(constructorName);
 					if (owner != null)
@@ -1741,7 +1744,7 @@ class SemanticAssembly {
 			facts: {
 				pure: purity.pure,
 				noReturn: purity.noReturn,
-				inference: purity.currentInference
+				inference: stayLazy ? null : purity.currentInference
 			},
 			aliasSetupMs: aliasesPreparedAt - startedAt,
 			canonicalizationMs: canonicalizedAt - aliasesPreparedAt,

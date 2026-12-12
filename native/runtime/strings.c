@@ -130,16 +130,6 @@ vstring *realtime_string_of_ustr( const uchar *data ) {
 	return data == NULL ? NULL : realtime_string_copy(data,(int)ustrlen(data));
 }
 
-varray *realtime_string_array( varray *buffers ) {
-	if( buffers == NULL ) return NULL;
-	varray *result = hl_alloc_array(hl_string_type, buffers->size);
-	uchar **source = hl_aptr(buffers, uchar *);
-	vstring **target = hl_aptr(result, vstring *);
-	for( int i = 0; i < buffers->size; i++ )
-		hl_gc_store_ref(&target[i],realtime_string_of_ustr(source[i]),hl_string_type);
-	return result;
-}
-
 HL_PRIM vstring *HL_NAME(__string_concat)( vstring *left, vstring *right ) {
 	int left_length = realtime_text_length(left);
 	int right_length = realtime_text_length(right);
@@ -749,15 +739,25 @@ HL_PRIM vstring *HL_NAME(__string_substring)( vstring *value, int start, int end
 }
 DEFINE_PRIM(_STRING,__string_substring,_STRING _I32 _I32);
 
-extern varray *hl_exception_stack( void );
+/*
+ * What restores the frames a capture leaves out, before frames are named: a program compiled ahead of time captures only the
+ * return addresses of its generated functions, and the functions the C compiler inlined at each call are found in the
+ * executable's DWARF (native/aot/hlc_stack.c), which only a stack someone names reads. Unset on the VM, whose captures are
+ * complete.
+ */
+static int (*frame_expander)( void **frames, int count, void **out, int size ) = NULL;
 
-HL_PRIM varray *HL_NAME(__exception_stack)( void ) {
-	return realtime_string_array(hl_exception_stack());
+void realtime_set_frame_expander( int (*expand)( void **frames, int count, void **out, int size ) ) {
+	frame_expander = expand;
 }
-DEFINE_PRIM(_ARR,__exception_stack,_NO_ARG);
 
-/* The symbols of `count` frame addresses, in order; a frame with no symbol is left out. */
+/* The symbols of `count` captured frame addresses, in order; a frame with no symbol is left out. */
 static varray *frame_symbols( void **frames, int count ) {
+	void *expanded[0x400];
+	if( frame_expander != NULL ) {
+		count = frame_expander(frames, count, expanded, 0x400);
+		frames = expanded;
+	}
 	int size = 0;
 	varray *result = hl_alloc_array(hl_string_type, count);
 	vstring **target = hl_aptr(result, vstring *);
@@ -771,6 +771,13 @@ static varray *frame_symbols( void **frames, int count ) {
 	result->size = size;
 	return result;
 }
+
+/* The symbols of the frames of the last throw, innermost first, as hl_exception_stack names them. */
+HL_PRIM varray *HL_NAME(__exception_stack)( void ) {
+	hl_thread_info *thread = hl_get_thread();
+	return frame_symbols(thread->exc_stack_trace, thread->exc_stack_count);
+}
+DEFINE_PRIM(_ARR,__exception_stack,_NO_ARG);
 
 /* The symbols of the HashLink frames now on the stack, innermost first, as hl_exception_stack names the frames of a throw. */
 HL_PRIM varray *HL_NAME(__call_stack)( void ) {

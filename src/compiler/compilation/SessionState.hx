@@ -99,15 +99,6 @@ class SessionState {
 	/** Cached non-empty registration indices for `TypedProgramAssembler` / `ProgramTyper` across pure body edits. */
 	public var registrationSummary:Null<compiler.types.typing.TypedProgramAssembler.KeptRegistrationSummary> = null;
 
-	/** Cached whole-program IR object publication output for `FrontendIrAssemblyPhase.publishObjects`. */
-	public var publishedObjectsCache:Null<FrontendIrAssemblyPhase.PublishedObjectsCache> = null;
-
-	/** Cached kept-structures objects/printers for `FrontendIrAssemblyPhase.publishKeptStructures`. */
-	public var keptStructuresCache:Null<FrontendIrAssemblyPhase.KeptStructuresCache> = null;
-
-	/** Cached sorted program objects and anonymous-structure printers when published objects and kept structures both hit. */
-	public var programObjectsCache:Null<FrontendIrAssemblyPhase.ProgramObjectsCache> = null;
-
 	/** Cached derived string segments for `FrontendIrAssemblyPhase.pipelineInputs`. */
 	public var pipelineInputsCache:Null<PipelineInputsCache> = null;
 
@@ -255,6 +246,12 @@ class SessionState {
 	public var irObjects(default, null):ComputedQueryKind<KeptObject>;
 
 	/**
+	 * The program's objects as wholes (`FrontendIrAssemblyPhase.ObjectPublication`): what they are made under, those of the typed
+	 * program and of the structures kept units met, and all of them in order. Every copy shares it, as `irObjects`.
+	 */
+	public var objectPublication(default, null):FrontendIrAssemblyPhase.ObjectPublication;
+
+	/**
 	 * What each boot function (`IrProgramAssembler.staticInitializersFrom`) is made from, the typed fields it initializes, by the
 	 * function's key: the same while each field is the same object, which it is while its initializer's unit is current.
 	 */
@@ -386,9 +383,6 @@ class SessionState {
 		pipelineSnapshot = null;
 		programTypeUses = [];
 		registrationSummary = null;
-		publishedObjectsCache = null;
-		keptStructuresCache = null;
-		programObjectsCache = null;
 		pipelineInputsCache = null;
 		if (parallelSafetyCache != null)
 			parallelSafetyCache.clear();
@@ -408,6 +402,7 @@ class SessionState {
 		modulePrunes.clear();
 		irGeneration.clear();
 		irObjects.clear();
+		objectPublication.clear();
 		initializerInputs.clear();
 		staticReferences.clear();
 	}
@@ -540,6 +535,7 @@ class SessionState {
 				symbolName)
 				.persistByFingerprint(symbolKeys,
 				kept -> compiler.ir.codec.CanonicalIrCodec.encodeObject(kept.object)));
+			objectPublication = new FrontendIrAssemblyPhase.ObjectPublication(queries);
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",
 				sameFields, null,
 				symbolName));
@@ -589,6 +585,7 @@ class SessionState {
 			irGeneration = sharing.irGeneration;
 			storedFunctions = sharing.storedFunctions;
 			irObjects = sharing.irObjects;
+			objectPublication = sharing.objectPublication;
 			initializerInputs = sharing.initializerInputs;
 			structureOpenness = sharing.structureOpenness;
 			staticReferences = sharing.staticReferences;
@@ -654,9 +651,6 @@ class SessionState {
 		result.pipelineSnapshot = pipelineSnapshot;
 		result.programTypeUses = programTypeUses;
 		result.registrationSummary = registrationSummary;
-		result.publishedObjectsCache = publishedObjectsCache;
-		result.keptStructuresCache = keptStructuresCache;
-		result.programObjectsCache = programObjectsCache;
 		result.pipelineInputsCache = pipelineInputsCache;
 		result.parallelSafetyCache = parallelSafetyCache;
 		result.programUnits = programUnits;

@@ -718,7 +718,11 @@ class IrBodyLowering {
 							builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(gen.scratch.valueConstructor)));
 					}
 				case SThrow:
-					builder.throwValue(builder.toDyn(lowerExpr(gen, body, sArg0, builder, localTypes)));
+					var thrown = builder.toDyn(lowerExpr(gen, body, sArg0, builder, localTypes));
+					if (isActiveCatchLocal(gen, body, sArg0))
+						builder.rethrowValue(thrown);
+					else
+						builder.throwValue(thrown);
 				case STry:
 					lowerTry(gen, body, stmtId, spanEnd, builder, localTypes);
 				case SBreak:
@@ -1175,6 +1179,62 @@ class IrBodyLowering {
 		return found;
 	}
 
+	static function isActiveCatchLocal(gen:IrGenerator, body:TypedBody, id:TypedExprId):Bool {
+		var active = gen.scratch.catchLocals;
+		for (i in 0...active.length)
+			if (isCatchLocalRefInBody(body, id, active[i]))
+				return true;
+		return false;
+	}
+
+	static function isLocalReassignedInBody(body:TypedBody, start:Int, count:Int, target:TypedLocal):Bool {
+		var mutated = false;
+		var checkExpr:TypedExprId->Void = null;
+		var checkStmts:Int->Int->Void = null;
+		checkExpr = (eid:TypedExprId) -> {
+			if (mutated)
+				return;
+			switch body.exprKindAt(eid) {
+				case KPostfixLocal if (body.locals[body.exprArg0At(eid)] == target):
+					mutated = true;
+					return;
+				case KLambda:
+					var meta = body.exprAuxAt(eid);
+					var coldData = body.cold;
+					var capTable = coldData == null ? null : coldData.captures;
+					if (meta >= 0 && capTable != null) {
+						var capStart = body.poolAt(meta), capCount = body.poolAt(meta + 1);
+						for (ci in 0...capCount) {
+							var cap = capTable[capStart + ci];
+							if (cap.sourceKind == TypedBodyCapture.SRC_CELL_LOCAL
+								&& body.locals[cap.sourceArg0] == target) {
+								mutated = true;
+								return;
+							}
+						}
+					}
+				default:
+			}
+			body.forEachExprChild(eid, checkExpr, checkStmts);
+		};
+		checkStmts = (sStart:Int, sCount:Int) -> {
+			for (i in 0...sCount) {
+				if (mutated)
+					return;
+				var sid:TypedStmtId = body.poolAt(sStart + i);
+				switch body.stmtKindAt(sid) {
+					case SAssign | SIncrement if (body.locals[body.stmtArg0At(sid)] == target):
+						mutated = true;
+						return;
+					default:
+				}
+				body.forEachStmtChild(sid, checkExpr, checkStmts);
+			}
+		};
+		checkStmts(start, count);
+		return mutated;
+	}
+
 	static function isCatchLocalRefInBody(body:TypedBody, id:TypedExprId, target:TypedLocal):Bool {
 		return switch body.exprKindAt(id) {
 			case KLocal: body.locals[body.exprArg0At(id)] == target;
@@ -1340,7 +1400,13 @@ class IrBodyLowering {
 					case TDynamic: true;
 					default: false;
 				}) ? caught : builder.safeCast(caught, catchIrType), builder, localTypes);
+				var canRethrow = !gen.scratch.cells.exists(cLocal)
+					&& !isLocalReassignedInBody(body, c.stmtsStart, c.stmtsCount, cLocal);
+				if (canRethrow)
+					gen.scratch.catchLocals.push(cLocal);
 				lowerStmts(gen, body, c.stmtsStart, c.stmtsCount, builder, localTypes, c.spanEnd);
+				if (canRethrow)
+					gen.scratch.catchLocals.pop();
 				if (!builder.isTerminated()) {
 					catchActive = true;
 					builder.jump(afterBlock);
@@ -2727,7 +2793,7 @@ class IrBodyLowering {
 							right = builder.enumIndex(right);
 						}
 						if (!aIsNull && !bIsNull && gen.isIdentityReference(aType) && gen.isIdentityReference(bType))
-							builder.call(IrReferenceIdentity.NAME, [left, right], Bool);
+							builder.callSymbol(IrReferenceIdentity.symbol(), [left, right], Bool);
 						else if (aIsNull || bIsNull)
 							builder.equal(left, right);
 						else {
@@ -2756,7 +2822,7 @@ class IrBodyLowering {
 					} else if (name == "$receiver.checked" && argsCount == 1) {
 						var checked = lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 						if (!builder.isTerminated())
-							builder.call(compiler.ir.names.IrReceiverCheck.NAME, [checked], Void);
+							builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [checked], Void);
 						handledCall = checked;
 					} else if (name == "$rawptr.isNull" && argsCount == 1) {
 						handledCall = builder.equal(lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes),
@@ -2929,7 +2995,7 @@ class IrBodyLowering {
 							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element));
 						handledCall = builder.constVoid();
 					} else if (name == "__reference_equal" && argsCount == 2) {
-						handledCall = builder.call(IrReferenceIdentity.NAME,
+						handledCall = builder.callSymbol(IrReferenceIdentity.symbol(),
 							lowerOperands(gen, body, argsStart, argsCount, builder, localTypes), Bool);
 					}
 				} else if (argsCount == 1 && (firstChar == "s".code || firstChar == "r".code)
@@ -3083,7 +3149,11 @@ class IrBodyLowering {
 				if (builder.isTerminated()) placeholder;
 				else lowerExpr(gen, body, body.exprAuxAt(id), builder, localTypes);
 			case KThrowExpression:
-				builder.throwValue(builder.toDyn(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)));
+				var thrown = builder.toDyn(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes));
+				if (isActiveCatchLocal(gen, body, body.exprArg0At(id)))
+					builder.rethrowValue(thrown);
+				else
+					builder.throwValue(thrown);
 				builder.select(builder.createBlock());
 				gen.unreachableValue(gen.lowerType(exprType), builder);
 			case KCast | KAbiCast:

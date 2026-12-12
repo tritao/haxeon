@@ -14,4 +14,6 @@ class ControlsDemoState implements Observable {
 	public var comboValue:String = "comfortable";
 	public var selectedTab:String = "preview";
 	public var menuSelection:String = "No command selected";
+
+	public function new() {}
 }

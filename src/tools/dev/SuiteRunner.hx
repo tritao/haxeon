@@ -54,6 +54,7 @@ class SuiteRunner {
 	final consoleMutex = new Mutex();
 	final launchMutex = new Mutex();
 	final started = Sys.time();
+	final bash = bashPath();
 	var failed = false;
 	var haveWasmtime:Null<Bool> = null;
 
@@ -301,8 +302,12 @@ class SuiteRunner {
 
 	/** Runs `command` with bash from the repository root, stdout and stderr together into `log` (and the console when streaming). */
 	function runScript(command:String, log:String, stream:Bool):Int {
+		if (bash == null) {
+			File.saveContent(log, "No bash: on Windows the suites need Git Bash's bash.exe on the PATH\n");
+			return 127;
+		}
 		launchMutex.acquire();
-		var process = try new Process("bash", ["-c", 'exec 2>&1\n$command']) catch (error:Dynamic) {
+		var process = try new Process(bash, ["-c", 'exec 2>&1\n$command']) catch (error:Dynamic) {
 			launchMutex.release();
 			File.saveContent(log, 'Could not start bash: $error\n');
 			return 127;
@@ -448,13 +453,38 @@ class SuiteRunner {
 	}
 
 	static function onPath(name:String):Bool {
-		var path = Sys.getEnv("PATH");
-		if (path == null)
-			return false;
-		for (entry in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
-			if (entry != "" && FileSystem.exists(Path.join([entry, name])))
+		for (entry in pathEntries())
+			if (FileSystem.exists(Path.join([entry, name])))
 				return true;
 		return false;
+	}
+
+	static function pathEntries():Array<String> {
+		var path = Sys.getEnv("PATH");
+		return path == null ? [] : path.split(Sys.systemName() == "Windows" ? ";" : ":").filter(entry -> entry != "");
+	}
+
+	/**
+	 * The bash the suites run on. On Windows the PATH may list System32 or Microsoft\WindowsApps before Git Bash (a
+	 * PowerShell session's does), and their bash.exe is WSL's launcher, so the first bash.exe on the PATH is taken
+	 * passing over WSL's launchers; null when only those are there.
+	 */
+	static function bashPath():Null<String> {
+		if (Sys.systemName() != "Windows")
+			return "bash";
+		var comparable = (directory:String) -> Path.addTrailingSlash(Path.normalize(directory)).toLowerCase(),
+			systemRoot = Sys.getEnv("SystemRoot"),
+			windows = systemRoot == null || systemRoot == "" ? null : comparable(systemRoot);
+		for (entry in pathEntries()) {
+			var directory = comparable(entry);
+			if ((windows != null && StringTools.startsWith(directory, windows))
+				|| StringTools.endsWith(directory, "/microsoft/windowsapps/"))
+				continue;
+			var candidate = Path.addTrailingSlash(entry) + "bash.exe";
+			if (FileSystem.exists(candidate))
+				return candidate;
+		}
+		return null;
 	}
 
 	static function quote(text:String):String

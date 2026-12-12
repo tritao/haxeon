@@ -9,6 +9,7 @@ class PathObserved implements Observable {
 	public var count:Int = 0;
 	public var other:Int = 0;
 	public var point:PathObservedPoint = new PathObservedPoint(0);
+	public function new() {}
 }
 function observePath(path:KeyPath<PathObserved, Int>, root:PathObserved):Int return path.get(root);
 function updateObserved(path:WritableKeyPath<PathObserved, Int>, root:PathObserved, value:Int):Void path.set(root,

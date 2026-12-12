@@ -1,0 +1,8 @@
+{
+	"version": 1,
+	"name": "extra",
+	"language": "c",
+	"header": "../native/include/extra.h",
+	"library": "foo",
+	"interface": "FooExtra"
+}

@@ -46,6 +46,7 @@ import compiler.types.TypedAst.TypedSwitchCoverageCase;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedBodyCatch;
 import compiler.types.TypedBody.TypedBodySwitchCase;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.analysis.Scope.LocalBinding;
 import compiler.types.typing.NullSafety.NullSafetyUse;
@@ -119,22 +120,66 @@ class StatementTyper {
 
 	/**
 	 * A local inline function (`LocalInlineFunctions`): a local with no value whose calls the typer replaces by its body
-	 * (`FunctionValueCalls.typeInlineCall`); as in Haxe, it cannot be assigned (`typeAssignment`).
+	 * (`FunctionValueCalls.typeInlineCall`); as in Haxe, it cannot be assigned (`typeAssignment`). Its body is also
+	 * type-checked once at its declaration (and discarded) so errors in uncalled inline functions are still reported.
 	 */
 	function declareInlineFunction(name:String, declared:Null<AstType>,
-			arguments:Array<AstArgument>,
-			body:Array<AstStatement>, lambdaSpan:SourceSpan, declaration:Int, scope:Scope):Void {
-		scope.defineAs(declaration, name, TDynamic, true, null, false, {arguments: arguments,
-			body: body,
+			arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int,
+			statements:Array<AstStatement>, lambdaSpan:SourceSpan, declaration:Int, scope:Scope):Void {
+		var resultType = switch declared {
+			case FunctionType(_, result, _): result;
+			default: null;
+		};
+		scope.defineAs(declaration, name, TDynamic, true, null, false, {
+			arguments: arguments,
+			body: statements,
 			outerLocals: scope.visibleLocalNames(),
 			declaredIn: scope,
 			isInline: true,
 			span: lambdaSpan,
-			result: switch declared {
-				case FunctionType(_, result, _): result;
-				default: null;
-			}
+			result: resultType
 		});
+		if (count > 0 && !session.output.checkOnly)
+			checkInlineFunctionBody(arguments, body, start, count, resultType, lambdaSpan, scope);
+	}
+
+	function checkInlineFunctionBody(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int,
+			declaredResult:Null<AstType>, lambdaSpan:SourceSpan, scope:Scope):Void {
+		var context = session.currentContext,
+			savedExpectedReturn = context.expectedReturnType,
+			savedInferredResult = context.inferredResult,
+			savedContextualVoid = context.contextualVoidLambda;
+		var checkScope = scope.captureSnapshot();
+		for (argument in arguments) {
+			var argType:CompilerType = switch argument.type {
+				case InferredType: TDynamic;
+				default: session.declarations.resolve(argument.type, argument.span, context.typeSubstitutions);
+			};
+			checkScope.defineAs(argument.span.start, argument.name, argType, true, null, false, null);
+		}
+		var expectedReturn:Null<CompilerType> = declaredResult == null
+			? null : session.declarations.resolve(declaredResult,
+			lambdaSpan, context.typeSubstitutions);
+		var checkUnit = session.beginCheckUnit();
+		context.expectedReturnType = expectedReturn;
+		context.inferredResult = null;
+		context.contextualVoidLambda = false;
+		bodyTyper.pushBuilder();
+		try {
+			bodyTyper.typeColumnarBlock(body, start, count, checkScope, expectedReturn);
+		} catch (error:haxe.Exception) {
+			bodyTyper.abortBuilder();
+			context.expectedReturnType = savedExpectedReturn;
+			context.inferredResult = savedInferredResult;
+			context.contextualVoidLambda = savedContextualVoid;
+			session.endUnit(checkUnit);
+			throw error;
+		}
+		bodyTyper.abortBuilder();
+		context.expectedReturnType = savedExpectedReturn;
+		context.inferredResult = savedInferredResult;
+		context.contextualVoidLambda = savedContextualVoid;
+		session.endUnit(checkUnit);
 	}
 
 	/**
@@ -262,7 +307,8 @@ class StatementTyper {
 					return;
 				case Lambda(arguments, statements, _, lambdaSpan, true) if (LocalInlineFunctions.expands(initializer)
 					&& !callsThroughClosure(declaration)):
-					declareInlineFunction(name, declared, arguments, statements, lambdaSpan, declaration, scope);
+					declareInlineFunction(name, declared, arguments, body, body.exprArg1At(initId),
+						body.exprAuxAt(initId), statements, lambdaSpan, declaration, scope);
 					return;
 				default:
 			}
@@ -641,9 +687,11 @@ class StatementTyper {
 				case Assignment(name, expression, storeSpan, _,
 					reference): typeAssignment(name, expression, storeSpan, reference, scope, assigned);
 				case FieldAssignment(receiver, fieldName, expression, storeSpan):
-					typeFieldAssignment(receiver, fieldName, expression, storeSpan, scope, assigned);
+					typeFieldAssignmentOnReceiver(bodyTyper.typeReceiver(receiver, scope), fieldName, expression,
+						storeSpan, scope, assigned);
 				case IndexAssignment(array, offset, expression, storeSpan):
-					typeIndexAssignment(array, offset, expression, storeSpan, scope, assigned);
+					typeIndexAssignmentOnArray(bodyTyper.typeExpression(array, scope), array, offset, expression,
+						storeSpan, scope, assigned);
 				default: throw new InternalError("An assignment value holds an assignment");
 			};
 			statement = builder.decodeBuilderStmt(stmtId);
@@ -696,14 +744,23 @@ class StatementTyper {
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Cannot set inline closure", span);
 		if (binding.localFunction != null && binding.localFunction.generic != null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot access function $name for writing', span);
-		var expected = scope.declaredTypeOf(binding);
-		var builder = b();
-		var assignedId = bodyTyper.typeColumnarExpressionId(body, exprId, scope, expected);
-		var assignedType = builder.exprTypeAt(assignedId);
-		var valueId = bodyTyper.coerceId(assignedId, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
-			Assignment(span));
-		var valueType = builder.exprTypeAt(valueId);
-		var statement:TypedStmtId;
+		return storeLocal(name, binding,
+			bodyTyper.typeColumnarExpressionId(body, exprId, scope, scope.declaredTypeOf(binding)), span, scope);
+	}
+
+	/**
+	 * The store of `assignedId`, the value typed for the local `binding` (`name`) against its declared type, converted to that
+	 * type; the scope then knows the local holds it.
+	 */
+	function storeLocal(name:String, binding:LocalBinding, assignedId:TypedExprId, span:SourceSpan,
+			scope:Scope):TypedStmtId {
+		var builder = b(),
+			expected = scope.declaredTypeOf(binding),
+			assignedType = builder.exprTypeAt(assignedId),
+			valueId = bodyTyper.coerceId(assignedId, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
+				Assignment(span)),
+			valueType = builder.exprTypeAt(valueId),
+			statement:TypedStmtId;
 		if (scope.isCaptured(binding)) {
 			if (!scope.isCellCaptured(binding))
 				fail(DiagnosticCode.MUTABLE_CAPTURE, 'Captured variable "$name" requires mutable capture cells', span);
@@ -712,10 +769,7 @@ class StatementTyper {
 			statement = builder.emitAssignId(binding.local, valueId, span);
 		scope.markAssignedBinding(binding);
 		var mapKeyId = builder.exprMapKeySourceAt(valueId);
-		if (mapKeyId != compiler.types.TypedBody.TypedExprId.NONE)
-			scope.setMapKeySourceOf(binding, builder.decodeExpr(mapKeyId));
-		else
-			scope.setMapKeySourceOf(binding, null);
+		scope.setMapKeySourceOf(binding, mapKeyId == TypedExprId.NONE ? null : builder.decodeExpr(mapKeyId));
 		scope.invalidateExpressionsForBinding(binding);
 		var flowType = assignmentFlowType(assignedType, valueType);
 		scope.recordAssignmentOf(binding, flowType);
@@ -802,33 +856,8 @@ class StatementTyper {
 					assigned);
 			}
 			var expected = scope.declaredTypeOf(binding);
-			if (assigned == null) {
-				var builder = b();
-				var assignedId = bodyTyper.typeExpressionId(expression, scope, expected);
-				var assignedType = builder.exprTypeAt(assignedId);
-				var valueId = bodyTyper.coerceId(assignedId, expected, 'local "$name"',
-					DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
-				var valueType = builder.exprTypeAt(valueId);
-				var statement:TypedStmtId;
-				if (scope.isCaptured(binding)) {
-					if (!scope.isCellCaptured(binding))
-						fail(DiagnosticCode.MUTABLE_CAPTURE,
-							'Captured variable "$name" requires mutable capture cells', span);
-					statement = builder.emitCapturedAssignId(name, valueId, span);
-				} else
-					statement = builder.emitAssignId(binding.local, valueId, span);
-				scope.markAssignedBinding(binding);
-				var mapKeyId = builder.exprMapKeySourceAt(valueId);
-				if (mapKeyId != compiler.types.TypedBody.TypedExprId.NONE)
-					scope.setMapKeySourceOf(binding, builder.decodeExpr(mapKeyId));
-				else
-					scope.setMapKeySourceOf(binding, null);
-				scope.invalidateExpressionsForBinding(binding);
-				var flowType = assignmentFlowType(assignedType, valueType);
-				scope.recordAssignmentOf(binding, flowType);
-				scope.refineBinding(binding, flowType);
-				return statement;
-			}
+			if (assigned == null)
+				return storeLocal(name, binding, bodyTyper.typeExpressionId(expression, scope, expected), span, scope);
 			var assignedValue = bodyTyper.typeExpression(expression, scope, expected),
 				value = stored(assigned,
 					bodyTyper.coerce(assignedValue, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
@@ -952,42 +981,6 @@ class StatementTyper {
 		var declaredArray = builder.decodeExpr(arrId);
 		return typeIndexAssignmentOnArray(declaredArray, body.decodeExpression(arrExprId),
 			body.decodeExpression(offsetExprId), body.decodeExpression(valExprId), span, scope, null);
-	}
-
-	public function typeIndexAssignment(array:AstExpression, offset:AstExpression, expression:AstExpression,
-			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):TypedStmtId {
-		var builder = b();
-		if (assigned == null) {
-			var arrId = bodyTyper.typeExpressionId(array, scope);
-			var arrType = builder.exprTypeAt(arrId);
-			switch arrType {
-				case TArray(element):
-					var idxId = bodyTyper.typeExpressionId(offset, scope);
-					if (builder.exprTypeAt(idxId).match(TInt)) {
-						var valId = bodyTyper.coerceId(bodyTyper.typeExpressionId(expression, scope, element), element,
-							"array element", DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
-						scope.invalidateRegion(FlowRegion.ArrayEntries);
-						return builder.emitIndexAssignId(arrId, idxId, valId, span);
-					}
-				case TMap(key, mapValue):
-					DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
-					var keyId = bodyTyper.coerceId(bodyTyper.typeExpressionId(offset, scope), key, "map key",
-						DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "k"));
-					var valId = bodyTyper.coerceId(bodyTyper.typeExpressionId(expression, scope, mapValue), mapValue,
-						"map value", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "v"));
-					var entry = FlowAnalysis.mapEntryPlaceId(builder, arrId, keyId, scope.places, true);
-					if (entry != null)
-						scope.refineExpression(entry, mapValue,
-							FlowAnalysis.entryFactsSurviveCallsId(scope, builder, arrId));
-					return builder.emitMapAssignId(arrId, keyId, valId, span);
-				default:
-			}
-			// Fallback using already-typed array expression to avoid double-typing.
-			var declaredArray = builder.decodeExpr(arrId);
-			return typeIndexAssignmentOnArray(declaredArray, array, offset, expression, span, scope, assigned);
-		}
-		var declaredArray = bodyTyper.typeExpression(array, scope);
-		return typeIndexAssignmentOnArray(declaredArray, array, offset, expression, span, scope, assigned);
 	}
 
 	function typeIndexAssignmentOnArray(declaredArray:TypedExpression, array:AstExpression, offset:AstExpression,
@@ -1130,56 +1123,6 @@ class StatementTyper {
 		var declaredObject = builder.decodeExpr(objId);
 		return typeFieldAssignmentOnReceiver(declaredObject, fieldName, body.decodeExpression(valExprId), span, scope,
 			null);
-	}
-
-	public function typeFieldAssignment(receiverExpression:AstExpression, fieldName:String, expression:AstExpression,
-			span:SourceSpan,
-			scope:Scope, ?assigned:AssignedValue):TypedStmtId {
-		var builder = b();
-		if (assigned == null) {
-			var objId = bodyTyper.typeReceiverId(receiverExpression, scope);
-			var objType = builder.exprTypeAt(objId);
-			switch objType {
-				case TInstance(NominalKind.Class, className, args)
-					if (args.length == 0 && builder.exprKindAt(objId) != KClassRef
-					&& PlatformAbi.field(objType, fieldName) == null
-					&& DynamicMethods.declarationById(session, className, fieldName, false) == null
-					&& ClassProperties.instanceField(session, objType, fieldName) == null
-					&& !session.relations.isStruct(objType)):
-					var expected = bodyTyper.fieldType(objType, fieldName, span);
-					if (expected != null && !session.relations.isStruct(expected)
-						&& !TypeRepresentation.mentionsTypeParameter(expected)) {
-						var ownerDecl = session.classDecls.getById(className.symbol);
-						var isFinal = false;
-						if (ownerDecl != null)
-							for (f in ownerDecl.fields)
-								if (!f.isStatic && f.name == fieldName) {
-									isFinal = f.isFinal;
-									break;
-								}
-						if (!isFinal && ownerDecl != null && ownerDecl.base == null) {
-							PropertyWriteRules.rejectInstanceMutation(session, objType, fieldName, span);
-							var assignedId = bodyTyper.typeExpressionId(expression, scope, expected);
-							var assignedType = builder.exprTypeAt(assignedId);
-							var valId = bodyTyper.coerceId(assignedId, expected, 'field "$fieldName"',
-								DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
-							scope.invalidateField(fieldName);
-							var objPlace = FlowAnalysis.accessPlaceId(builder, objId, scope.places, true);
-							if (objPlace != null) {
-								var fieldPlace = objPlace.field(fieldName, true);
-								scope.invalidateExpression(fieldPlace);
-								scope.refineExpression(fieldPlace, assignmentFlowType(assignedType, expected));
-							}
-							return builder.emitFieldAssignId(objId, fieldName, valId, span);
-						}
-					}
-				default:
-			}
-			var declaredObject = builder.decodeExpr(objId);
-			return typeFieldAssignmentOnReceiver(declaredObject, fieldName, expression, span, scope, assigned);
-		}
-		var declaredObject = bodyTyper.typeReceiver(receiverExpression, scope);
-		return typeFieldAssignmentOnReceiver(declaredObject, fieldName, expression, span, scope, assigned);
 	}
 
 	function typeFieldAssignmentOnReceiver(declaredObject:TypedExpression, fieldName:String, expression:AstExpression,

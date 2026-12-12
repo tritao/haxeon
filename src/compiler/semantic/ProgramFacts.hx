@@ -16,5 +16,5 @@ typedef ProgramFacts = {
 	 * takes for the local functions and loop bodies it judges, as they are of the same declarations. Asked for while typing only,
 	 * so a compile that keeps no session does not hold the inference past it.
 	 */
-	final inference:() -> compiler.types.analysis.PurityInference;
+	final inference:Null<() -> Null<compiler.types.analysis.PurityInference>>;
 }

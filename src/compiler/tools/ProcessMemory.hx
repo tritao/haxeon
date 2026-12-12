@@ -16,13 +16,12 @@ import portable.CollectorMode;
  * fraction of what that collection found alive: a small edit then runs without a collection, and the peak stays a bounded
  * multiple of the session. A heap-sized trigger would instead grow with the garbage the heap keeps pages for.
  *
- * A language server shares the compile server's bounded live ratio while keeping a tighter evacuation copy budget per pause
- * for interactive responsiveness.
- *
- * Concurrent marking stays off in every profile: `HAXEON_GC_CONCURRENT_MARK=1` turns it on, the full collections then
- * pausing twice and briefly while worker threads mark, for a write barrier while they do. The server and interactive
- * profiles are to turn it on once the macOS and Windows runtimes pass the suites Linux does; the throughput profile keeps
- * marking with the world stopped, which costs a one-shot compile fewer instructions (docs/design/COLLECTOR_PLAN.md).
+ * A language server answers while the user types, so it takes the `Interactive` preset: concurrent marking, the full
+ * collections pausing only twice and briefly while worker threads mark, for a write barrier while they do; with the
+ * compile server's trigger floor, as it keeps a session as large. The throughput profile, and so a one-shot compile, keeps
+ * marking with the world stopped, which costs it fewer instructions; the compile server does too for now
+ * (docs/design/COLLECTOR_PLAN.md). `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` set either way wins in every
+ * profile.
  *
  * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
  * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
@@ -36,7 +35,6 @@ class ProcessMemory {
 	static inline final SERVER_LIVE_RATIO = 0.75;
 
 	static inline final DEFAULT_EVAC_BUDGET = 0.20;
-	static inline final INTERACTIVE_EVAC_BUDGET = 0.15;
 	static inline final DEFAULT_EVAC_SPARSITY = 0.25;
 
 	/** Sets the policy of a process that compiles once and exits. */
@@ -70,9 +68,8 @@ class ProcessMemory {
 			case "throughput", "one-shot", "batch":
 				applyCollectorMode(Throughput);
 			case "interactive", "lsp":
+				applyCollectorMode(Interactive);
 				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
-				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
-				applyEvacuationDefaults(true, INTERACTIVE_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
 			case "low-memory", "compact":
 				applyCollectorMode(LowMemory);
 			case _:
@@ -84,12 +81,12 @@ class ProcessMemory {
 	}
 
 	/**
-	 * Applies a `CollectorMode` preset while leaving any explicitly pinned `HL_GC_EVAC*` or `HL_GC_CONCURRENT_MARK`
-	 * VM environment variables untouched.
+	 * Applies a `CollectorMode` preset while leaving any explicitly pinned `HL_GC_EVAC*` VM environment variables
+	 * untouched; the preset itself leaves a pinned `HL_GC_CONCURRENT_MARK` alone.
 	 */
 	static function applyCollectorMode(mode:CollectorMode):Void {
 		if (Sys.getEnv("HL_GC_EVAC") == null && Sys.getEnv("HL_GC_EVAC_BUDGET_PCT") == null
-			&& Sys.getEnv("HL_GC_EVAC_SPARSITY_PCT") == null && Sys.getEnv("HL_GC_CONCURRENT_MARK") == null) {
+			&& Sys.getEnv("HL_GC_EVAC_SPARSITY_PCT") == null) {
 			Collector.setMode(mode);
 			return;
 		}

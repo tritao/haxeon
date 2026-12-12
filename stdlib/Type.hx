@@ -1,8 +1,9 @@
 /**
  * Haxe's `Type` API, for code written for Haxe: each function reads the class's or enum's descriptor (`Class<T>`,
- * `Enum<T>`). The compiler still provides the functions that need more than a descriptor: `createInstance`,
- * `createEmptyInstance`, `createEnum`, `createEnumIndex` and `allEnums`, and `enumIndex`, `enumConstructor`, `enumParameters`
- * and `enumEq` of a value whose enum it knows; `resolveClass` and `resolveEnum` are not supported yet.
+ * `Enum<T>`). The compiler writes out `createEnum`, `createEnumIndex` and `allEnums` on an enum named where they are called,
+ * and `enumIndex`, `enumConstructor`, `enumParameters` and `enumEq` of a value whose enum it knows; it provides
+ * `createInstance` and `createEmptyInstance` on a class named where they are called. `resolveClass` and `resolveEnum` are
+ * not supported yet.
  */
 class Type {
 	/** The class `o` is an object of, `String` for a string; null for null and for a value of no class. */
@@ -41,6 +42,36 @@ class Type {
 	 */
 	public static function enumEq(a:Dynamic, b:Dynamic):Bool
 		return runtime.EnumOf.enumEq(a, b);
+
+	/**
+	 * The case `index` of the enum `e`, made with `params`. Throws for an index out of range, for a case with arguments given
+	 * none, and for a count of arguments the case does not take. A generic enum held as a value is made at `Dynamic` arguments.
+	 */
+	public static function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T {
+		var value = runtime.EnumOf.create(cast e, index, params);
+		if (value == null)
+			throw 'Constructor ${e.name}.${e.cases()[index]} takes parameters';
+		return cast value;
+	}
+
+	/** The case of the enum `e` named `constr`, made with `params`, as `createEnumIndex` makes it; throws for an unknown name. */
+	public static function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T {
+		var index = e.cases().indexOf(constr);
+		if (index < 0)
+			throw 'Unknown enum constructor ${e.name}.$constr';
+		return createEnumIndex(e, index, params);
+	}
+
+	/** The values of the enum `e`'s cases without arguments, in declaration order. */
+	public static function allEnums<T>(e:Enum<T>):Array<T> {
+		var all:Array<T> = [];
+		for (index in 0...e.cases().length) {
+			var value = runtime.EnumOf.create(cast e, index, null);
+			if (value != null)
+				all.push(cast value);
+		}
+		return all;
+	}
 
 	/** What kind of value `v` is, with its class or enum when it has one. */
 	public static function typeof(v:Dynamic):ValueType {

@@ -20,8 +20,8 @@ import compiler.types.typing.calls.VoidArguments;
  *
  * Both are written out where they are called, as a choice on the value's constructor index, so they need no runtime type
  * information and are the same on every backend; inside a generic function an argument of the enum's type parameter is boxed
- * as its representation is, by the elaboration pass. A value of `Dynamic` (or Haxe's `EnumValue`) needs the enum's runtime
- * descriptor, which is the Type API's next step (`docs/design/TYPE_VALUES.md`).
+ * as its representation is, by the elaboration pass. A value of `Dynamic` or `EnumValue` is read at run time, through the
+ * enum it holds (`runtime.EnumOf`, `docs/design/TYPE_VALUES.md`).
  */
 class EnumReflection {
 	/** The enum type of `value`, or null when it is not an enum value; a `Null<E>` value reads as `E`. */

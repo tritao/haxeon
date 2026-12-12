@@ -1,6 +1,7 @@
 # program\texpected exit
 abstract-array-iterator	42
 defer-exception-stack	42
+rethrow-exception-stack	42
 add	42
 json-decoded-object-array	42
 json-typed-object-array	42
@@ -709,6 +710,7 @@ bytes-bounds	42
 bytes-encoding	42
 conditional-lambda-dynamic-argument	42
 nested-call-stack	42
+uncaught-inlined-stack	1
 package-stack-trace	42
 array-nullable-scalar-search	42
 array-read-out-of-range	42
@@ -722,6 +724,8 @@ float-to-int-range	42
 loop-bounds-replaced-array	42
 type-class-reflection	42
 type-values-held	42
+enum-create-held	42
+enum-value-type	42
 enum-abstract-value-scope	42
 key-value-iteration	42
 generic-structure-member	42

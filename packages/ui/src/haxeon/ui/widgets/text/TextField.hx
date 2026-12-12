@@ -89,7 +89,11 @@ class TextField implements View {
 	/** What the on-screen keyboard's action key is (NativeKit text-input action: 0 default, 5 send); Enter reaches the field as a key either way. */
 	public final imeAction:Int;
 
-	/** The field's box. */
+	/**
+	 * The field's box: `defaultStyle(multiline)` when none is given. A given style replaces the default rather than refining it,
+	 * so what it leaves unset comes from the theme, whose classes (`search-input`, `property-input`) size and pad the field; to
+	 * change only some of the defaults, such as the width, start from `defaultStyle`.
+	 */
 	public final style:LayoutStyle;
 
 	/** Its typography; the theme's body style when null. */
@@ -1296,7 +1300,11 @@ class TextField implements View {
 	static function buildAccessory(context:BuildContext, computed:ComputedStyle, slot:String, view:View):ViewRoot
 		return context.withStyleParent(computed, () -> context.withScope(new Key(slot), () -> view.build(context)));
 
-	static function defaultStyle(multiline:Bool):LayoutStyle {
+	/**
+	 * The box a field has when it is given no style, a new one each call: 240 wide, 40 high (120 when `multiline`), padded,
+	 * with rounded corners and clipped across. A caller changes what it means and passes the result as the field's `style`.
+	 */
+	public static function defaultStyle(multiline:Bool = false):LayoutStyle {
 		var result = new LayoutStyle();
 		result.width = LayoutAxis.fixed(240.0);
 		result.height = LayoutAxis.fixed(multiline ? 120.0 : 40.0);

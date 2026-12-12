@@ -632,8 +632,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	/** As `IrBuilder.call`: a call's value is held in its result's compute type. */
 	public function call(name:String, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
+		return callSymbol(rows.symbolId(name), args, result);
+	}
+
+	/** `call` with a pre-interned `IrSymbol` id, avoiding string hashing and map lookup. */
+	public function callSymbol(symbolId:Int, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
-		writable().call(IrOpcode.Call, out, null, withoutUnits(args), rows.symbolId(name), here());
+		writable().call(IrOpcode.Call, out, null, withoutUnits(args), symbolId, here());
 		return out;
 	}
 

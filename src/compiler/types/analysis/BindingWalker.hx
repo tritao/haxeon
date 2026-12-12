@@ -318,6 +318,13 @@ class BindingWalker implements AstChildVisitor {
 										height: bindingNames.length,
 										lambdaDepth: lambdaDepth
 									});
+									// Resolve references in the body at declaration too so uncalled inline functions can be type-checked.
+									var inlineScope = enterScope();
+									for (argument in lamArgs)
+										declare(argument.name, argument.span, Local, argument.type, null,
+											argument.span);
+									statements(lamBody);
+									leaveScope(inlineScope);
 									handled = true;
 								default:
 							}
@@ -740,6 +747,12 @@ class BindingWalker implements AstChildVisitor {
 							height: bindingNames.length,
 							lambdaDepth: lambdaDepth
 						});
+						// Resolve references in the body at declaration too so uncalled inline functions can be type-checked.
+						var inlineScope = enterScope();
+						for (argument in arguments)
+							declare(argument.name, argument.span, Local, argument.type, null, argument.span);
+						statements(body);
+						leaveScope(inlineScope);
 					case Lambda(_, _, _, _, _, true):
 						// A named local function can call itself, so its name is visible in its own body.
 						declare(name, nameSpan, Local, type, initializer, nameSpan);

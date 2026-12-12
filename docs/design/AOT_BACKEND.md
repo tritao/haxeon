@@ -215,16 +215,19 @@ from. Whether it inlines generated functions into each other follows the build m
 - **development** compiles with `HLC_EXACT_FRAMES`: generated functions are `noinline`, so every frame is a real one, as
   the JIT's are (the IR's inliner has already inlined what it decided to). The parity runner compiles in this mode.
 - **release** lets the C compiler inline. A return address can then lie in code inlined from other generated functions,
-  and the stack capture restores their frames from the DWARF inline records (`.debug_info`: each
+  and naming a stack restores their frames from the DWARF inline records (`.debug_info`: each
   `DW_TAG_inlined_subroutine` with its address ranges, abstract origin and call file and line): a physical frame becomes the chain of generated functions inlined at its call, innermost first, each named at the line
   where its caller calls it. Inlined runtime helpers (`hl.h`, `hlc_new`) are not frames: the generated function around
   them is named at the line of the helper's call. Clones the C compiler makes (`.part`, `.constprop`) are named by their
   abstract origin.
 
-  A capture happens at every throw, caught or not, so it reads little: the first indexes the compilation units by address
-  (one DIE each), and a unit's scopes are read the first time a frame lies in it. The line table is read only when a frame
-  is named. Reading all of `.debug_info` at the first throw cost the AOT-built compiler half a second at start-up, as it
-  throws early and catches.
+  A capture happens at every throw, caught or not, and every `haxe.Exception` takes one, so it reads no DWARF: it keeps the
+  return addresses, and the inline chains are restored when a stack is named (`haxe.CallStack`, an uncaught exception's
+  report), through the expander the runtime names frames with (`realtime_set_frame_expander`). The first such stack inflates
+  the inline records' sections and indexes the compilation units by address (one DIE each), and a unit's scopes are read the
+  first time a frame lies in it. The line table is read only when a frame is named. Restoring the chains at capture made the
+  first throw of each AOT-built process (the CLI's and the compile server's, which throw early and catch) inflate and index
+  `.debug_info`.
 
 **Compression.** Haxeon's own formats use LZ4: the HL debug sections (`docs/internals/HLB_DEBUG_SECTIONS.md`) are written on
 every development rebuild and decoded at every load, where speed matters. Platform formats use the platform's standard codec, so
@@ -233,7 +236,8 @@ gdb, perf and addr2line read; a PDB stays as the linker writes it, uncompressed 
 release archive compresses it), and macOS will follow dSYM conventions when that build comes. Both libraries are already
 vendored in the fork, so no other codec (zstd) is added. A release build on Linux links with `--compress-debug-sections=zlib`;
 the stack capture inflates the sections it reads with the fork's zlib (linked into the SDK's `libhl.a` with prefixed, hidden
-symbols): the inline records' sections at the first capture, the line table when a frame is first named.
+symbols): the inline records' sections when a stack's inline chains are first restored, the line table when a frame is first
+named.
 
 **What a release executable keeps.** The generated C is compiled with `-fvisibility=hidden`, so the dynamic symbol table
 lists only what the loader needs, libhl's natives (it resolves them by name in the executable). A release build on Linux then
@@ -272,15 +276,16 @@ Platforms:
   `.text$hlc.1` and `.text$hlc.3`; link.exe and lld-link sort `.text$` groups as GNU ld does), and the frames come from
   `RtlCaptureStackBackTrace`. The link folds no identical functions (`/OPT:NOICF`) and is not incremental, so each
   generated function keeps an address of its own, with no jump thunk in place of it. Frames are named through DbgHelp
-  (`HLC_STACK_PDB` in `hlc_stack.c`), under a lock, as it is single-threaded: `SymInitialize` at the first capture, with the
+  (`HLC_STACK_PDB` in `hlc_stack.c`), under a lock, as it is single-threaded: `SymInitialize` when a stack is first expanded or named, with the
   executable's directory as the search path (the link also records the PDB's absolute path); a frame's function by
   `SymFromAddr`, mapped to a slot by `hlc_function_names`, and its file and line by `SymGetLineFromAddr64`. In a release
   build, `SymAddrIncludeInlineTrace` and `SymQueryInlineTrace` give the inline chain at a return address, whose contexts
   are consecutive from the innermost inlined function out to the function the code is in; `SymFromInlineContext` and
   `SymGetLineFromInlineContext` name each level, and each level that is a generated function is a frame, named at the line
   where it calls the level inside it, as with DWARF. A captured frame of an inlined level is its return address with the
-  depth in the top byte, which no user-space address has, so a capture allocates nothing. A development build captures
-  without DbgHelp (no inlining, so a return address is one frame) and loads it when a frame is first named. clang-cl may
+  depth in the top byte, which no user-space address has, so an expansion allocates nothing. A capture never uses DbgHelp;
+  a development build has no inline chains to expand (no inlining, so a return address is one frame) and loads it when a
+  frame is first named. clang-cl may
   make a relative `#line` path absolute from its working directory, so a PDB file is matched to the longest directive path
   that ends it by component, with either separator and in any case. Without the PDB a frame is still named, from the module
   image, with no file and line, and a release build loses its inlined frames.

@@ -48,8 +48,8 @@ class Exception {
 
 	var fromThrow:Bool;
 
-	/** Making an exception changes nothing anyone can see: it takes the call stack, so construction keeps flow facts. */
-	@:pure public function new(message:String, ?previous:Exception, ?native:Dynamic) {
+	/** Takes the call stack and initializes fields; purity is inferred from `CallStack`'s pure stack-capture natives. */
+	public function new(message:String, ?previous:Exception, ?native:Dynamic) {
 		this.message = message;
 		this.previous = previous;
 		fromThrow = native != null;

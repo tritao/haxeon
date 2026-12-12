@@ -31,7 +31,29 @@ HL_PRIM void HL_NAME(__collector_collect)( void ) {
 }
 DEFINE_PRIM(_VOID,__collector_collect,_NO_ARG);
 
+#if defined(_MSC_VER)
+#	define DEAD_STACK_NOINLINE __declspec(noinline)
+#else
+#	define DEAD_STACK_NOINLINE __attribute__((noinline))
+#endif
+
+/* How much of the stack below its caller realtime_clear_dead_stack clears: the frames a program enters after a phase of its
+   work returns lie near where the phase was called from, well within this. */
+#define DEAD_STACK_BYTES (64 << 10)
+
+/* Zeroes the stack below the caller's frame. Calls that returned left values there, and a frame entered later keeps them in
+   any slot it has not written yet, where the collector's conservative stack scan finds them: it keeps what they point to,
+   and brings back what an earlier collection found dead, as long as its memory was not reused. Volatile stores, which no
+   compiler drops as dead, as it may a memset of a buffer nothing reads. */
+REALTIME_INTERNAL DEAD_STACK_NOINLINE void realtime_clear_dead_stack( void ) {
+	void *volatile words[DEAD_STACK_BYTES / sizeof(void*)];
+	for( size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++ )
+		words[i] = NULL;
+}
+
+/* An explicit full collection is where a program asks for only what is alive: the stack its caller has left is cleared first. */
 HL_PRIM void HL_NAME(__collector_collect_fully)( void ) {
+	realtime_clear_dead_stack();
 	hl_gc_major();
 }
 DEFINE_PRIM(_VOID,__collector_collect_fully,_NO_ARG);

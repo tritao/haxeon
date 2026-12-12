@@ -246,6 +246,7 @@ class StdlibNames {
 	public static inline final ARRAY_METHODS = "std.builtin.ArrayMethods";
 	public static inline final MAP_METHODS = "std.builtin.MapMethods";
 	public static inline final STRING_METHODS = "std.builtin.StringMethods";
+	public static inline final STRING_SPAN_METHODS = "std.builtin.StringSpanMethods";
 	public static inline final ITERATOR_METHODS = "std.builtin.IteratorMethods";
 	public static inline final INT_METHODS = "std.builtin.IntMethods";
 	public static inline final FLOAT_METHODS = "std.builtin.FloatMethods";
@@ -498,6 +499,7 @@ class StdlibNames {
 		DYNAMIC_OPS_SET_INDEX,
 		ARRAY_METHODS,
 		STRING_METHODS,
+		STRING_SPAN_METHODS,
 		ITERATOR_METHODS,
 		INT_METHODS,
 		FLOAT_METHODS,

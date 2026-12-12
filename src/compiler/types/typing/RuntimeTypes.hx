@@ -61,9 +61,13 @@ class RuntimeTypes {
 		if (session.classDecls.exists(declaration))
 			return TInstance(NominalKind.Class, DeclarationId.of(declaration),
 				[for (_ in session.classDecls.required(declaration).typeParameters) TDynamic]);
-		if (session.interfaceDecls.exists(declaration))
+		if (session.interfaceDecls.exists(declaration)) {
+			var found = session.interfaceDecls.required(declaration);
+			if (found.name == StdlibNames.ENUM_VALUE)
+				throw enumValueError(span);
 			return TInstance(NominalKind.Interface, DeclarationId.of(declaration),
-				[for (_ in session.interfaceDecls.required(declaration).typeParameters) TDynamic]);
+				[for (_ in found.typeParameters) TDynamic]);
+		}
 		if (session.enumDecls.exists(declaration))
 			return TInstance(NominalKind.Enum, DeclarationId.of(declaration),
 				[for (_ in session.enumDecls.required(declaration).typeParameters) TDynamic]);
@@ -80,7 +84,7 @@ class RuntimeTypes {
 			case TInstance(NominalKind.Class, declaration, _): TypeValues.classReference(declaration.name, span);
 			case TInstance(NominalKind.Interface, declaration, _): TypeValues.interfaceReference(declaration.name,
 				span);
-			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumReference(declaration.name, span);
+			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumValue(session, declaration.name, span);
 			case TString: TypeValues.stringReference(span);
 			case TInt: coreValue("Int", span);
 			case TFloat: coreValue("Float", span);
@@ -121,6 +125,15 @@ class RuntimeTypes {
 			of(session, name, CHECK_SPAN);
 			true;
 		} catch (_:CompileError) false;
+
+	/**
+	 * The error for `EnumValue` written as a test's type or as a value: it is the type of every enum's values, no runtime type
+	 * of its own, as in Haxe.
+	 */
+	public static function enumValueError(span:SourceSpan):CompileError
+		return new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+			'"EnumValue" is the type of every enum\'s values, which has no runtime type of its own: test Type.getEnum(value) != null',
+			span));
 
 	/** Fails for the abstract `name` written where a value goes: its name stands only for its statics. */
 	public static function rejectAbstract(name:String, span:SourceSpan):Void

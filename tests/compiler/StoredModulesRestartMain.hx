@@ -227,7 +227,7 @@ class StoredModulesRestartMain {
 		var model = "interface Named { public function label():String; } "
 			+ "interface Described extends Named { public function weight():Int; } "
 			+ "enum Shape { Circle(r:Int); Rect(w:Int, h:Int); } "
-			+ "class Counter { public var n:Int = 1; } "
+			+ "class Counter { public var n:Int = 1; public function new() {} } "
 			+ "class Item implements Described { public var count:Int = 1; public function new() {} "
 			+ "public function label():String return \"item\"; "
 			+ "public function weight():Int return count * 2; }";

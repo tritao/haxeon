@@ -137,9 +137,13 @@ function main():Int {
 
 class PathBase {
 	public var base:Int = 4;
+	public function new() {}
 }
 class PathDerived extends PathBase {
 	public var own:Int = 5;
+	public function new() {
+		super();
+	}
 }
 struct PathRect {
 	public var point:PathPoint;

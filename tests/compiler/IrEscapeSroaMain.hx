@@ -867,6 +867,156 @@ class IrEscapeSroaMain {
 			"unguarded FieldGet on nullable Phi must be preserved");
 	}
 
+	/** A `Pair` made with its two fields set, as a loop's or a branch's literal is. */
+	static function pairOf(b:IrBuilder, x:IrValue, y:IrValue, type:String = "Pair"):IrValue {
+		var made = b.newObject(type);
+		b.fieldSet(made, "x", x);
+		b.fieldSet(made, "y", y);
+		return made;
+	}
+
+	/**
+	 * Object phi webs (`IrExactValues`): phis that merge only allocations of one class and each other, read only for fields,
+	 * become a phi per field, and their allocations then go. A web written through, one whose allocation is used past its own
+	 * block, one merging another value, or one merging two classes keeps its objects.
+	 */
+	static function testObjectPhiWebs():Void {
+		// 1. A loop's phi of the pair made before it and the one its body makes: (x, y) = (x + y, i + 1) n times.
+		var b = new IrBuilder(), n = b.argument("n", I32), entry = b.currentBlock();
+		var header = b.createBlock(), body = b.createBlock(), exit = b.createBlock();
+		var start = pairOf(b, b.constInt(0), b.constInt(1));
+		var counts:Array<IrPhiInput> = [{block: entry.id, value: b.constInt(0)}],
+			pairs:Array<IrPhiInput> = [{block: entry.id, value: start}];
+		b.jump(header);
+		b.select(header);
+		var counted = b.phi(I32, counts), current = b.phi(Obj("Pair"), pairs);
+		b.branch(b.less(counted, n), body, exit);
+		b.select(body);
+		b.call(IrReceiverCheck.NAME, [current], Void);
+		var step = b.add(counted, b.constInt(1));
+		var next = pairOf(b, b.add(b.fieldGet(current, "x", I32), b.fieldGet(current, "y", I32)), step);
+		counts.push({block: body.id, value: step});
+		pairs.push({block: body.id, value: next});
+		b.jump(header);
+		b.select(exit);
+		var missing = b.createBlock(), present = b.createBlock();
+		b.branch(b.equal(current, b.constNull(Obj("Pair"))), missing, present);
+		b.select(missing);
+		b.returnValue(b.constInt(-1));
+		b.select(present);
+		b.returnValue(b.fieldGet(current, "x", I32));
+		var loop = runPass(b.finish("pairLoop", I32, Ordinary), false);
+		for (opcode in [IrOpcode.NewObject, IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.Call])
+			expect(IrRows.count(loop, opcode) == 0, 'a loop\'s read-only pair web keeps no ${opcode.name()} row');
+
+		// 2. A web of two phis: a diamond's phi merged again with a third pair, read through both.
+		var b2 = new IrBuilder(), c1 = b2.argument("c1", Bool), c2 = b2.argument("c2", Bool);
+		var left = b2.createBlock(),
+			right = b2.createBlock(),
+			join = b2.createBlock(),
+			third = b2.createBlock(),
+			end = b2.createBlock();
+		b2.branch(c1, left, right);
+		b2.select(left);
+		var a = pairOf(b2, b2.constInt(1), b2.constInt(2));
+		b2.jump(join);
+		b2.select(right);
+		var c = pairOf(b2, b2.constInt(10), b2.constInt(20));
+		b2.jump(join);
+		b2.select(join);
+		var inner = b2.phi(Obj("Pair"), [{block: left.id, value: a}, {block: right.id, value: c}]);
+		var firstX = b2.fieldGet(inner, "x", I32);
+		b2.branch(c2, third, end);
+		b2.select(third);
+		var d = pairOf(b2, b2.constInt(100), b2.constInt(200));
+		b2.jump(end);
+		b2.select(end);
+		var outer = b2.phi(Obj("Pair"), [{block: join.id, value: inner}, {block: third.id, value: d}]);
+		b2.returnValue(b2.add(firstX, b2.fieldGet(outer, "y", I32)));
+		var nested = runPass(b2.finish("pairWeb", I32, Ordinary), false);
+		expect(IrRows.count(nested, IrOpcode.NewObject) == 0, "a web of two pair phis loses its three pairs");
+		expect(IrRows.count(nested, IrOpcode.FieldGet) == 0, "a web of two pair phis is read through field phis");
+
+		var program = makeProgram([loop, nested]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		// (0, 1), then (x + y, i + 1) five times: (1, 1), (2, 2), (4, 3), (7, 4), (11, 5).
+		expect(interp.run("pairLoop", [5]) == 11, "the scalarized pair loop computes the same");
+		expect(interp.run("pairLoop", [0]) == 0, "the scalarized pair loop reads the first pair when it never runs");
+		expect(interp.run("pairWeb", [true, false]) == 3 && interp.run("pairWeb", [false, false]) == 30
+			&& interp.run("pairWeb", [true, true]) == 201 && interp.run("pairWeb", [false, true]) == 210,
+			"the scalarized pair web reads each pair's fields");
+
+		// 3. Written through the phi: the pairs alias it, so they stay.
+		var written = diamondWeb("writtenWeb", (b, merged, first) -> {
+			b.fieldSet(merged, "x", b.constInt(5));
+			return b.add(b.fieldGet(merged, "x", I32), b.fieldGet(merged, "y", I32));
+		});
+		// 4. A pair read again after the join through its own value, which the web's phi would not carry.
+		var reused = diamondWeb("reusedLeaf", (b, merged, first) -> b.add(b.fieldGet(merged, "x", I32),
+			b.fieldGet(first, "y", I32)), true);
+		// 5. A phi merging a pair with an argument, and one merging two classes, are not exact.
+		var b5 = new IrBuilder(), c5 = b5.argument("cond", Bool), given = b5.argument("given", Obj("Pair"));
+		var made5 = b5.createBlock(), passed5 = b5.createBlock(), merge5 = b5.createBlock();
+		b5.branch(c5, made5, passed5);
+		b5.select(made5);
+		var own = pairOf(b5, b5.constInt(3), b5.constInt(4));
+		b5.jump(merge5);
+		b5.select(passed5);
+		b5.jump(merge5);
+		b5.select(merge5);
+		var mixed = b5.phi(Obj("Pair"), [{block: made5.id, value: own}, {block: passed5.id, value: given}]);
+		b5.returnValue(b5.fieldGet(mixed, "x", I32));
+		var mixedFn = b5.finish("mixedWeb", I32, Ordinary);
+		var b6 = new IrBuilder(), c6 = b6.argument("cond", Bool);
+		var sub6 = b6.createBlock(), base6 = b6.createBlock(), merge6 = b6.createBlock();
+		b6.branch(c6, sub6, base6);
+		b6.select(sub6);
+		var sub = b6.upcast(pairOf(b6, b6.constInt(7), b6.constInt(8), "SubPair"), Obj("Pair"));
+		b6.jump(merge6);
+		b6.select(base6);
+		var base = pairOf(b6, b6.constInt(9), b6.constInt(10));
+		b6.jump(merge6);
+		b6.select(merge6);
+		var classes = b6.phi(Obj("Pair"), [{block: sub6.id, value: sub}, {block: base6.id, value: base}]);
+		b6.returnValue(b6.fieldGet(classes, "x", I32));
+		var classesFn = b6.finish("twoClassWeb", I32, Ordinary);
+		for (fn in [written, reused, mixedFn, classesFn])
+			expect(runPass(fn, false) == fn, 'the pairs of ${fn.name} stay');
+		var kept = makeProgram([written, reused, classesFn]);
+		IrVerifier.verify(kept);
+		var keptInterp = new IrInterpreter(kept);
+		expect(keptInterp.run("writtenWeb", [true]) == 7 && keptInterp.run("writtenWeb", [false]) == 25,
+			"a pair web written through keeps its result");
+		expect(keptInterp.run("reusedLeaf", [true]) == 3 && keptInterp.run("reusedLeaf", [false]) == 22,
+			"a pair read again after the join keeps its result");
+		expect(keptInterp.run("twoClassWeb", [true]) == 7, "a web of two classes keeps its result");
+	}
+
+	/**
+	 * `var first = new Pair(1, 2); var merged = cond ? first : new Pair(20, 20)` (with `firstBeforeBranch`, made before the
+	 * branch; else in the left branch), then `read(b, merged, first)` returned.
+	 */
+	static function diamondWeb(name:String, read:(IrBuilder, IrValue, IrValue) -> IrValue,
+			firstBeforeBranch:Bool = false):IrFunction {
+		var b = new IrBuilder(), cond = b.argument("cond", Bool);
+		var left = b.createBlock(), right = b.createBlock(), merge = b.createBlock();
+		var first = firstBeforeBranch ? pairOf(b, b.constInt(1), b.constInt(2)) : null;
+		b.branch(cond, left, right);
+		b.select(left);
+		if (first == null)
+			first = pairOf(b, b.constInt(1), b.constInt(2));
+		var leftValue:IrValue = first;
+		b.jump(merge);
+		b.select(right);
+		var second = pairOf(b, b.constInt(20), b.constInt(20));
+		b.jump(merge);
+		b.select(merge);
+		var merged = b.phi(Obj("Pair"), [{block: left.id, value: leftValue}, {block: right.id, value: second}]);
+		b.returnValue(read(b, merged, leftValue));
+		return b.finish(name, I32, Ordinary);
+	}
+
 	/** `cond ? Some(a, c) : None`, merged in a phi and matched: the web's two `MakeEnum`s become scalar phis. */
 	static function enumDiamond(name:String, read:(IrBuilder, IrValue) -> IrValue, result:IrType = I32):IrFunction {
 		var b = new IrBuilder();
@@ -1140,6 +1290,7 @@ class IrEscapeSroaMain {
 		testNullComparisonAndCastAliases();
 		testFixedCountArrayPush();
 		testLocalObjectPhiScalarization();
+		testObjectPhiWebs();
 		testEnumPhiWebs();
 		testEnumPhiWebsPreserved();
 		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and preserves all escaping cases");

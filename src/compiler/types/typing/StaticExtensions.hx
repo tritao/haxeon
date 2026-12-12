@@ -6,7 +6,6 @@ import compiler.core.StdlibNames;
 import compiler.semantic.StaticExtensionTable.StaticExtensionOwner;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
-import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -69,20 +68,16 @@ class StaticExtensions {
 		}, receiver, name, span, seen) : null;
 	}
 
-	/** Whether every value of `type` is an enum value, which Haxe's `EnumValueTools` extend: an enum, or a type parameter bound by `EnumValue`. */
+	/**
+	 * Whether every value of `type` is an enum value, which Haxe's `EnumValueTools` extend: an enum, an `EnumValue`, or a type
+	 * parameter bound by `EnumValue`.
+	 */
 	function isEnumValue(type:CompilerType):Bool
 		return switch type {
 			case TNullable(inner): isEnumValue(inner);
 			case TInstance(NominalKind.Enum, _, _): true;
-			case TTypeParameter(_, _):
-				var bounded = false;
-				for (bound in session.declarations.typeParameterBounds(type))
-					switch bound {
-						case TInstance(NominalKind.Interface, nominal,
-							_) if (nominal == DeclarationId.ENUM_VALUE): bounded = true;
-						default: if (isEnumValue(bound)) bounded = true;
-					}
-				bounded;
+			case TInstance(NominalKind.Interface, _, _): TypeRelations.isEnumValueType(type);
+			case TTypeParameter(_, _): Lambda.exists(session.declarations.typeParameterBounds(type), isEnumValue);
 			default: false;
 		};
 

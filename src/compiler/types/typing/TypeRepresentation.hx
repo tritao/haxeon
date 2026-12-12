@@ -87,11 +87,22 @@ private class ParameterEnumUsage extends compiler.types.analysis.GenericEnumUsag
 		return representation.enumContainsParameter(type, parameter, walk);
 }
 
-/** Whether an owner's parameter reaches a generic enum (`ownerUsesGenericEnum`), and the methods that decided it. */
-private typedef OwnerEnumUse = {
-	final found:Bool;
-	final methods:Array<String>;
-};
+/**
+ * An answer a session works out once (`TypeRepresentation.kept`), with the facts working it out read: each unit that asks records
+ * them again, as working it out again would, so what a unit reads does not depend on which unit asked first. The reads are fact ids
+ * of `recorder`, the recorder of the units that asked first; null when nothing recorded then.
+ */
+private class KeptAnswer {
+	public final found:Bool;
+	public final reads:Array<Int>;
+	public final recorder:Null<compiler.semantic.DeclarationReads>;
+
+	public function new(found:Bool, reads:Array<Int>, recorder:Null<compiler.semantic.DeclarationReads>) {
+		this.found = found;
+		this.reads = reads;
+		this.recorder = recorder;
+	}
+}
 
 /**
  * Owns the boundary between source-level types and emitted representations.
@@ -107,11 +118,12 @@ class TypeRepresentation {
 	static inline var MAX_OWNER_TYPE_DEPTH:Int = 64;
 	static inline var MAX_OWNER_TYPE_NODES:Int = 4096;
 	final session:TypingSession;
-	final enumBodyUses:Map<String, Bool> = [];
+	/** `functionUsesGenericEnum` by function and parameter. */
+	final enumBodyUses:Map<String, KeptAnswer> = [];
 	/** `ownerSignaturesHold` by question, owner and parameter. */
-	final signatureUses:Map<String, Bool> = [];
+	final signatureUses:Map<String, KeptAnswer> = [];
 	/** `ownerUsesGenericEnum` by owner and parameter. */
-	final ownerEnumUses:Map<String, OwnerEnumUse> = [];
+	final ownerEnumUses:Map<String, KeptAnswer> = [];
 	/** The body typer's conversions, which adapt a function value (`useConversions`). */
 	var conversions:Null<ConversionResolver> = null;
 	final ownerRequests:Map<String, GenericOwnerRepresentation> = [];
@@ -339,17 +351,40 @@ class TypeRepresentation {
 		return {substitutions: substitutions, policies: policies};
 	}
 
-	function functionUsesGenericEnum(fn:AstFunction, parameter:String):Bool {
-		var key =
-			fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":" + parameter;
-		var uses = enumBodyUses.get(key);
-		if (uses == null) {
+	function functionUsesGenericEnum(fn:AstFunction, parameter:String):Bool
+		return kept(enumBodyUses, fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":" + parameter, () -> {
 			var walk = new EnumUseWalk();
-			uses = new ParameterEnumUsage(this, parameter, walk).uses(fn);
-			enumBodyUses.set(key, uses);
+			var uses = new ParameterEnumUsage(this, parameter, walk).uses(fn);
 			readMethods(walk.methods);
+			uses;
+		});
+
+	/**
+	 * The answer `table` keeps under `key`, worked out by `work` the first time it is asked for. A unit that asks records what
+	 * working it out read (`KeptAnswer`); one kept where nothing recorded, or by another recorder (a parallel worker's, whose fact
+	 * ids are its own), is worked out again for a unit that records.
+	 */
+	function kept(table:Map<String, KeptAnswer>, key:String, work:() -> Bool):Bool {
+		var declarations = session.declarations,
+			reads = declarations == null ? null : declarations.reads,
+			recorder = reads != null && reads.recording ? reads : null,
+			known = table.get(key);
+		if (known != null && (recorder == null || known.recorder == recorder)) {
+			if (recorder != null)
+				recorder.replay(known.reads, 0, known.reads.length);
+			return known.found;
 		}
-		return uses;
+		if (recorder == null || !recorder.collect()) {
+			var found = work();
+			table.set(key, new KeptAnswer(found, [], null));
+			return found;
+		}
+		var found = try work() catch (error:haxe.Exception) {
+			recorder.collected();
+			throw error;
+		}
+		table.set(key, new KeptAnswer(found, recorder.collected(), recorder));
+		return found;
 	}
 
 	/**
@@ -764,11 +799,11 @@ class TypeRepresentation {
 	 * Whether `holds` is true of an annotated instance member's type of `owner` (a field's, or a method's argument or result), with
 	 * the owner's type parameters as themselves; answered once per question (`kind`), owner and parameter.
 	 */
-	function ownerSignaturesHold(owner:AstClass, parameter:String, kind:String, holds:CompilerType->Bool):Bool {
-		var key = kind + ":" + owner.name + ":" + parameter;
-		var known = signatureUses.get(key);
-		if (known != null)
-			return known;
+	function ownerSignaturesHold(owner:AstClass, parameter:String, kind:String, holds:CompilerType->Bool):Bool
+		return kept(signatureUses, kind + ":" + owner.name + ":" + parameter,
+			() -> signaturesHold(owner, parameter, holds));
+
+	function signaturesHold(owner:AstClass, parameter:String, holds:CompilerType->Bool):Bool {
 		var own = ownParameters(owner.name, owner.typeParameters), found = false;
 		// An unannotated member's type is its body's, which this does not type: such a member is not looked at.
 		function check(type:Null<AstType>, span:SourceSpan, parameters:Map<String, CompilerType>):Void
@@ -793,7 +828,6 @@ class TypeRepresentation {
 				check(argument.type, method.span, parameters);
 			check(method.result, method.span, parameters);
 		}
-		signatureUses.set(key, found);
 		return found;
 	}
 
@@ -910,16 +944,13 @@ class TypeRepresentation {
 	 * A boxed generic enum needs its concrete descriptor throughout an owner's ABI. Asked at every use of the owner's
 	 * specialization, it is worked out once per build, and each unit that asks reads the methods that decided it.
 	 */
-	function ownerUsesGenericEnum(owner:AstClass, parameter:String):Bool {
-		var key = owner.name + ":" + parameter, known = ownerEnumUses.get(key);
-		if (known == null) {
+	function ownerUsesGenericEnum(owner:AstClass, parameter:String):Bool
+		return kept(ownerEnumUses, owner.name + ":" + parameter, () -> {
 			var walk = new EnumUseWalk();
-			known = {found: ownerWalksToGenericEnum(owner, parameter, walk), methods: walk.methods};
-			ownerEnumUses.set(key, known);
-		}
-		readMethods(known.methods);
-		return known.found;
-	}
+			var found = ownerWalksToGenericEnum(owner, parameter, walk);
+			readMethods(walk.methods);
+			found;
+		});
 
 	/** Records that the unit being typed read the signature and body of each of `methods`. */
 	function readMethods(methods:Array<String>):Void
@@ -1457,7 +1488,7 @@ class TypeRepresentation {
 				else {
 					var specialization = declaration.typeParameters.length == 0 ? null : representedOwner(type),
 						substitutions = specialization != null ? specialization.substitutions
-						: erasedTypeParameters(declaration.typeParameters),
+							: erasedTypeParameters(declaration.typeParameters),
 						result:Null<CompilerType> = null;
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)

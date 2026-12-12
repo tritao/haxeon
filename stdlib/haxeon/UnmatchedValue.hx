@@ -6,6 +6,6 @@ package haxeon;
  */
 class UnmatchedValue extends Exception {
 	/** An error saying what was unmatched, such as "Unmatched Kind value". */
-	@:pure public function new(message:String)
+	public function new(message:String)
 		super(message);
 }

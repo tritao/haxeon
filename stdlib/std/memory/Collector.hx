@@ -4,6 +4,7 @@ package std.memory;
 #error "std.memory.Collector is not available on Wasm GC, which leaves collection to the engine"
 #end
 import haxe.Int64;
+import std.process.Environment;
 
 /**
  * The garbage collector: collecting, what it has counted, how it decides when to collect, and its censuses. Counts and
@@ -19,7 +20,10 @@ class Collector {
 	 */
 	@:hlNative("haxeon_runtime", "__collector_collect") public static extern function collect():Void;
 
-	/** Collects everything now, and gives empty pages back. */
+	/**
+	 * Collects everything now, and gives empty pages back. Values that returned calls left on the stack below the caller keep
+	 * nothing alive, as they might in a collection the runtime starts.
+	 */
 	@:hlNative("haxeon_runtime", "__collector_collect_fully") public static extern function collectFully():Void;
 
 	/** Unmaps any remaining empty collector pages and returns free C-heap memory to the OS. */
@@ -125,12 +129,14 @@ class Collector {
 	/**
 	 * Applies a high-level tuning preset (`Throughput`, `Interactive` or `LowMemory`), configuring the trigger floor,
 	 * live-data ratio, evacuation and concurrent marking together. Individual controls may be called afterwards to
-	 * refine the preset.
+	 * refine the preset. `Interactive` turns concurrent marking on and the others turn it off, unless
+	 * `HAXEON_GC_CONCURRENT_MARK` (`1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off`) or else `HL_GC_CONCURRENT_MARK`
+	 * (on only when `1`, as the runtime reads it at startup) is set: then that setting applies in every preset.
 	 */
 	@:only(hl) public static function setMode(mode:CollectorMode):Void {
 		switch mode {
 			case Throughput:
-				setConcurrentMark(false);
+				setConcurrentMark(presetConcurrentMark(false));
 				setMinimumTriggerBytes(Int64.ofInt(384 * 1024 * 1024));
 				setLiveTriggerRatio(0.0);
 				setEvacuation(true);
@@ -142,15 +148,31 @@ class Collector {
 				setEvacuation(false);
 				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
 				setLiveTriggerRatio(0.75);
-				setConcurrentMark(true);
+				setConcurrentMark(presetConcurrentMark(true));
 			case LowMemory:
-				setConcurrentMark(false);
+				setConcurrentMark(presetConcurrentMark(false));
 				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
 				setLiveTriggerRatio(0.50);
 				setEvacuation(true);
 				setEvacuationBudget(0.30);
 				setEvacuationSparsity(0.15);
 		}
+	}
+
+	/** Concurrent marking for a preset that wants `preset`: what the environment pins, else `preset` (see `setMode`). */
+	@:only(hl) static function presetConcurrentMark(preset:Bool):Bool {
+		var requested = Environment.variable("HAXEON_GC_CONCURRENT_MARK");
+		if (requested != null) {
+			switch requested.trim().toLowerCase() {
+				case "1", "true", "yes", "on":
+					return true;
+				case "0", "false", "no", "off":
+					return false;
+				case _:
+			}
+		}
+		var runtime = Environment.variable("HL_GC_CONCURRENT_MARK");
+		return runtime != null ? runtime == "1" : preset;
 	}
 
 	/** Seconds spent marking, in total. */

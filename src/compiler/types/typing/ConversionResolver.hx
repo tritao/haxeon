@@ -298,6 +298,9 @@ class ConversionResolver {
 				}
 			case IntegerWidening | FromDynamic | UnwrapNullable:
 				b.emitCastId(valueId, expected, b.exprSpanAt(valueId));
+			// To `EnumValue`, a box typed as it: converted as the typed tree is.
+			case ToDynamic if (!expected.match(TDynamic)):
+				b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
 			case ToDynamic:
 				var owned = ValueCopy.bindId(session, b, valueId, actual);
 				var enumType = EnumDynamicBox.enumType(actual);
@@ -533,7 +536,7 @@ class ConversionResolver {
 			case ToDynamic:
 				// A dynamic box stores a pointer, not an inline copy. Own a value-class payload before boxing it.
 				var owned = ValueCopy.bind(session, value, value.type), enumType = EnumDynamicBox.enumType(value.type);
-				if (enumType != null) EnumDynamicBox.box(session, owned, enumType, value.span);
+				if (enumType != null) EnumDynamicBox.box(session, owned, enumType, value.span, expected);
 				else switch value.type {
 					case TArray(element):
 						var arrayEnum = EnumDynamicBox.enumType(element);

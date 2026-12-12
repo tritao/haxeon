@@ -195,8 +195,8 @@ class BuiltinMethodCalls {
 	}
 
 	/**
-	 * `receiver.name(arguments)` on a String: as `typeArrayMethod`, by `STRING_INTRINSICS` and `std.builtin.StringMethods`;
-	 * null when `receiver` is no String.
+	 * `receiver.name(arguments)` on a String: as `typeArrayMethod`, by `STRING_INTRINSICS` and the String methods' modules
+	 * (`std.builtin.StringMethods`, `std.builtin.StringSpanMethods`); null when `receiver` is no String.
 	 */
 	public function typeStringMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
 			span:SourceSpan, scope:Scope):Null<TypedExpression> {
@@ -207,7 +207,9 @@ class BuiltinMethodCalls {
 			return build(this,
 				declaredBuiltinCall(StdlibNames.STRING_METHODS, "String", name, receiver, arguments, span,
 				scope));
-		var library = typeBuiltinMethod(StdlibNames.STRING_METHODS, "String", receiver, name, arguments, span, scope);
+		var library = typeBuiltinMethod(BuiltinMethods.moduleGiving("String", name) ?? StdlibNames.STRING_METHODS,
+			"String",
+			receiver, name, arguments, span, scope);
 		if (library != null)
 			return library;
 		throw MissingMember.field("String", name, span);

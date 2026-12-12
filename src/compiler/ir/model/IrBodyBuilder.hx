@@ -674,9 +674,15 @@ class IrBodyBuilder {
 	public function methodCall(output:IrValue, object:IrValue, name:String, arguments:ReadOnlyArray<IrValue>,
 			terminal:Bool,
 			where:IrPosition):Void {
+		methodCallSymbol(output, object, symbol(name), arguments, terminal, where);
+	}
+
+	/** `methodCall` with a pre-interned `IrSymbol` id, avoiding string hashing and map lookup. */
+	public function methodCallSymbol(output:IrValue, object:IrValue, symbolId:Int, arguments:ReadOnlyArray<IrValue>,
+			terminal:Bool, where:IrPosition):Void {
 		operand(object);
 		operandList(arguments);
-		row(IrOpcode.MethodCall, value(output), symbol(name) << 1 | (terminal ? 1 : 0), where);
+		row(IrOpcode.MethodCall, value(output), symbolId << 1 | (terminal ? 1 : 0), where);
 	}
 
 	public function phi(output:IrValue, inputs:Array<IrPhiInput>, where:IrPosition):Void {

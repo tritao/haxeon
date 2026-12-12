@@ -287,14 +287,8 @@ class Sys {
 	 * The standard input, to read from as a stream: `std.io.Stdio.stdin()` as Haxe's API has it. It is one stream for the
 	 * whole program, since it holds what it has read ahead.
 	 */
-	public static function stdin():haxe.io.Input {
-		var stream = stdinStream;
-		if (stream == null) {
-			stream = new sys.io.FileInput(std.io.Stdio.stdin(), null);
-			stdinStream = stream;
-		}
-		return stream;
-	}
+	public static function stdin():haxe.io.Input
+		return stdinStream;
 
-	static var stdinStream:Null<sys.io.FileInput>;
+	static final stdinStream:sys.io.FileInput = new sys.io.FileInput(std.io.Stdio.stdin(), null);
 }

@@ -13,4 +13,6 @@ class GestureDemoState implements Observable {
 	public var dragOriginX:Float = 18.0;
 	public var dragOriginY:Float = 18.0;
 	public var message:String = "Tap, double-tap, hold, or drag the card.";
+
+	public function new() {}
 }

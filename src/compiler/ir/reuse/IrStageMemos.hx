@@ -84,8 +84,11 @@ class IrStageMemos {
 	 */
 	public final functions = new compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn();
 
-	/** The last static initialization order, kept while what it was worked out from is the same (`StaticInitializationKept`). */
-	public final staticInitialization = new compiler.ir.pipeline.StaticInitializationOrder.StaticInitializationKept();
+	/**
+	 * The last static initialization order, kept while what it was worked out from is the same, and the boot functions as a whole
+	 * (`StaticInitializationKept`).
+	 */
+	public final staticInitialization:compiler.ir.pipeline.StaticInitializationOrder.StaticInitializationKept;
 
 	/** The natives a function's calls were last read against (`runtimeNatives`), and their generation. */
 	var runtimeNativesKey:Null<String> = null;
@@ -126,6 +129,8 @@ class IrStageMemos {
 		this.database = database;
 		this.inputs = inputs;
 		this.table = table;
+		staticInitialization = new compiler.ir.pipeline.StaticInitializationOrder.StaticInitializationKept(database,
+			inputs);
 		stageFacts = database.register(new IrStageFacts(table));
 		namedHelpers = new IrNamedHelpers(database, table, "ir-helpers");
 		walkSummaries = new IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>(database,
@@ -442,6 +447,7 @@ class IrStageMemos {
 		for (walk in walks)
 			walk.clear();
 		typeDescriptors.clear();
+		staticInitialization.clear();
 		declarationTables.clear();
 		prevStartFunctions = null;
 		enumRuntimeSpecCaches.clear();

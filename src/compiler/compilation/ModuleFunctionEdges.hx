@@ -62,6 +62,7 @@ class ModuleFunctionEdges {
 		compiler.types.typing.enums.EnumEqualityGenerator.EQUALS_PREFIX,
 		compiler.types.typing.enums.EnumEqualityGenerator.REFLECTIVE_PREFIX,
 		compiler.types.typing.enums.EnumEqualityGenerator.PARAMETERS_PREFIX,
+		compiler.types.typing.enums.EnumEqualityGenerator.CREATE_PREFIX,
 		compiler.types.typing.enums.EnumTextGenerator.PREFIX,
 		compiler.types.typing.generators.HashGenerator.HASH_PREFIX,
 		compiler.types.typing.generators.CompareGenerator.COMPARE_PREFIX,
@@ -108,10 +109,9 @@ class ModuleFunctionEdges {
 			var ir = unit.ir;
 			if (ir == null)
 				continue;
-			// A lambda belongs to the method it is written in: one in a generated class's method names that class as the method does.
+			// A function written in a method belongs to it: one in a generated class's method names that class as the method does.
 			var fn = unit.typed, root = fn;
-			while (root != null && root.physicalOwner == null && root.originKind == FunctionOriginKind.Lambda
-				&& root.origin != null)
+			while (root != null && root.physicalOwner == null && writtenInOrigin(root))
 				root = state.units.typed(root.origin);
 			var owner = root == null ? null : root.physicalOwner,
 				enumHash = compiler.types.typing.enums.EnumRuntimeType.helperHash(name),
@@ -134,6 +134,22 @@ class ModuleFunctionEdges {
 		}
 		return made == null ? noRetention : made;
 	}
+
+	/**
+	 * Whether `fn` is written in its origin's body and goes with it: a lambda, or an adapter the body makes for one of its values
+	 * (an iteration or function adapter). A helper that serves every function asking for it (a provider, or a method of an enum's
+	 * interface adapter) names only its first requester as its origin, and belongs to none.
+	 */
+	static function writtenInOrigin(fn:TypedFunction):Bool
+		return fn.origin != null && switch fn.originKind {
+			case FunctionOriginKind.Lambda: true;
+			case FunctionOriginKind.Helper: switch fn.role {
+					case ProviderFunction(_, _): false;
+					default: fn.owner == null
+						|| !StringTools.startsWith(fn.owner, compiler.types.typing.enums.EnumInterfaceAdapter.PREFIX);
+				}
+			default: false;
+		};
 
 	/**
 	 * The generated helpers the module holds (`FunctionOriginKind.Helper`): those a build may keep as the last one made them

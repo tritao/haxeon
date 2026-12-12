@@ -106,10 +106,11 @@ class EnumDynamicBox {
 		return new TypedExpression(TEnumDynamicView(array, type), array.type, span);
 	}
 
-	public static function box(session:TypingSession, value:TypedExpression, type:CompilerType,
-			span:SourceSpan):TypedExpression {
+	/** `value`, of the enum `type`, boxed as `Dynamic`; typed `as` where that is another type the box is (`EnumValue`). */
+	public static function box(session:TypingSession, value:TypedExpression, type:CompilerType, span:SourceSpan,
+			?as:CompilerType):TypedExpression {
 		requestEscaped(session, type, span);
-		return new TypedExpression(TEnumDynamicBox(value, type), TDynamic, span);
+		return new TypedExpression(TEnumDynamicBox(value, type), as ?? TDynamic, span);
 	}
 
 	/**

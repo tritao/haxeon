@@ -3,6 +3,7 @@ package compiler.ir.passes.objects;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.StdlibNames;
+import compiler.ir.analysis.IrExactValues;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -229,134 +230,30 @@ class IrStructureAccess extends IrFunctionPass {
 	}
 
 	/**
-	 * The record `structure` is exactly, when a row of `body` converts a record of `shape` it makes (`NewObject`, `ValueInit`) to the
-	 * structure (`ToVirtual`, as IR generation makes a literal's value); else a value that does not exist. An access to a field
-	 * the record stores as one slot of the access's type reads or writes it in place on that record.
+	 * Whether `structure` is exactly a record of `shape` (`IrExactValues.isExactly` on `exact`, reset to `body`): a non-null
+	 * record of the shape made in `body` under views (`ToVirtual`, as IR generation makes a literal's value), or a web of phis
+	 * that merge only such records, which a structure literal made in each branch of a join leaves. An access to a field the
+	 * record stores as one slot of the access's type reads or writes it in place on that record.
 	 */
-	public static function exactRecord(body:IrBody, structure:IrValueId, shape:String):IrValueId {
-		var def = body.definingRow(body.resolve(structure));
-		if (def < 0 || body.opcode(def) != IrOpcode.ToVirtual)
-			return IrValueId.of(-1);
-		var record = body.resolve(body.operand(def, 0));
-		switch body.valueType(record) {
-			case Obj(name) if (name == shape):
-			default:
-				return IrValueId.of(-1);
-		}
-		var made = body.definingRow(record);
-		if (made < 0)
-			return IrValueId.of(-1);
-		var opcode = body.opcode(made);
-		return opcode == IrOpcode.NewObject || opcode == IrOpcode.ValueInit ? record : IrValueId.of(-1);
-	}
-
-	/**
-	 * Whether `structure` is exactly a record of `shape` made in `body`: one record (`exactRecord`), or a `Phi` of a web of phis
-	 * that read only each other and such records, which a structure literal made in each branch of a join leaves.
-	 */
-	public static function isExact(body:IrBody, structure:IrValueId, shape:String):Bool
-		return exactRecord(body, structure, shape).exists() || exactWeb(body, structure, shape) != null;
-
-	/**
-	 * The phis of the web `structure` heads, the first being its own, when every phi of the web is read by the others or only
-	 * merges exact records of `shape` (`exactRecord`) and phis of the web; else null.
-	 */
-	static function exactWeb(body:IrBody, structure:IrValueId, shape:String):Null<Array<Int>> {
-		var head = body.definingRow(body.resolve(structure));
-		if (head < 0 || body.opcode(head) != IrOpcode.Phi)
-			return null;
-		var web = [head], at = 0;
-		while (at < web.length) {
-			var phi = web[at++], count = body.operandCount(phi);
-			if (count == 0)
-				return null;
-			for (index in 0...count) {
-				var input = body.resolve(body.operand(phi, index)), def = body.definingRow(input);
-				if (def >= 0 && body.opcode(def) == IrOpcode.Phi) {
-					if (web.indexOf(def) < 0)
-						web.push(def);
-				} else if (!exactRecord(body, input, shape).exists()) {
-					return null;
-				}
-			}
-		}
-		return web;
-	}
-
-	/**
-	 * The record `structure` is exactly (`isExact`), which for a phi web is a phi of the records next to each phi of the web, made
-	 * the first time one is asked for (`records`, by structure phi value); else a value that does not exist.
-	 */
-	static function recordOf(body:IrBody, structure:IrValueId, shape:String, records:Map<Int, Int>):IrValueId {
-		var direct = exactRecord(body, structure, shape);
-		if (direct.exists())
-			return direct;
-		var resolved:Int = body.resolve(structure), known = records.get(resolved);
-		if (known != null)
-			return IrValueId.of(known);
-		var web = exactWeb(body, structure, shape);
-		if (web == null)
-			return IrValueId.of(-1);
-		// Every phi of the web gets its record phi first, so that one reading another names it.
-		var type = body.typeId(Obj(shape));
-		for (phi in web) {
-			var out = body.output(phi);
-			if (!records.exists(out))
-				records.set(out, body.newValue(body.valueName(out) + ".record", type));
-		}
-		for (phi in web) {
-			var out = body.output(phi), record:Int = records.get(out) ?? -1;
-			if (body.definingRow(IrValueId.of(record)) >= 0)
-				continue;
-			var count = body.operandCount(phi);
-			body.beginRow();
-			for (index in 0...count) {
-				var input = body.resolve(body.operand(phi, index)), merged = records.get(input);
-				body.pushOperand(merged != null ? IrValueId.of(merged) : exactRecord(body, input, shape));
-			}
-			var start = 0;
-			for (index in 0...count) {
-				var at = body.pushInt(body.auxInt(phi, index));
-				if (index == 0)
-					start = at;
-			}
-			body.linkBefore(blockOf(body, phi), phi,
-				body.endRow(IrOpcode.Phi, IrValueId.of(record), start, body.position(phi)));
-		}
-		return IrValueId.of(records.get(resolved) ?? -1);
-	}
-
-	/** The index of the block holding `row`, a phi, which leads its block. */
-	static function blockOf(body:IrBody, row:Int):Int {
-		for (block in 0...body.blockCount()) {
-			var at = body.firstRow(block);
-			while (at >= 0 && body.opcode(at) == IrOpcode.Phi) {
-				if (at == row)
-					return block;
-				at = body.nextRow(at);
-			}
-		}
-		throw new compiler.core.InternalError('IR row $row is no phi of a block');
-	}
+	public static inline function isExact(exact:IrExactValues, structure:IrValueId, shape:String):Bool
+		return exact.isExactly(structure, shape);
 
 	/**
 	 * Makes each access of `body` whose object is exactly a record (`isExact`) and that `folds` holds for a `FieldGet` or
-	 * `FieldSet` on the record (`recordOf`), then drops the conversions to the structure and the structure phis no row or binding
-	 * reads any more, so a record that reaches nothing else is one `IrEscapeSroa` replaces by its fields. How many accesses it
-	 * folded.
+	 * `FieldSet` on the record (`IrExactValues.materializeRecord`, which writes a phi of the records next to each phi of a web),
+	 * then drops the conversions to the structure and the structure phis no row or binding reads any more, so a record that
+	 * reaches nothing else is one `IrEscapeSroa` replaces by its fields. How many accesses it folded.
 	 */
 	public static function foldExactAccesses(body:IrBody, folds:(IrBody, Int) -> Bool):Int {
-		var folded = 0, structures:Null<Map<Int, Bool>> = null, records:Null<Map<Int, Int>> = null;
+		var exact = IrExactValues.worker().reset(body), folded = 0, structures:Null<Map<Int, Bool>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (IrStructureDemotion.isAccess(body.opcode(row))) {
 					var structure = body.resolve(body.operand(row, 0)), shape = IrStructureDemotion.shape(body, row);
-					if (isExact(body, structure, shape) && folds(body, row)) {
-						if (records == null)
-							records = [];
+					if (isExact(exact, structure, shape) && folds(body, row)) {
 						var write = body.opcode(row) == IrOpcode.StructureSet;
-						body.setOperand(row, 0, recordOf(body, structure, shape, records));
+						body.setOperand(row, 0, exact.materializeRecord(structure));
 						body.setOperation(row, write ? IrOpcode.FieldSet : IrOpcode.FieldGet, body.auxInt(row, 0));
 						folded++;
 						if (structures == null)
@@ -367,6 +264,7 @@ class IrStructureAccess extends IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
+		exact.release();
 		if (structures != null)
 			dropUnread(body, structures);
 		return folded;
@@ -450,14 +348,17 @@ class IrStructureAccess extends IrFunctionPass {
 		function storage(shape:String, field:String):Int
 			return reader.read(FIELD_STORAGE, shape + "\u0001" + field);
 		// Every non-folded access asks for its helper, once per field type and kind.
-		var source = fn.encodedBody(), hasFoldable = false, asked:Null<Array<Int>> = null;
+		var source = fn.encodedBody(),
+			hasFoldable = false,
+			asked:Null<Array<Int>> = null,
+			exact = IrExactValues.worker().reset(source);
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
 				if (IrStructureDemotion.isAccess(source.opcode(row))) {
 					var shape = IrStructureDemotion.shape(source, row),
 						field = fieldName(source, row);
-					if (isExact(source, source.operand(row, 0), shape)
+					if (isExact(exact, source.operand(row, 0), shape)
 						&& IrStructureDemotion.isPlain(storage(shape, field))) {
 						hasFoldable = true;
 					} else {
@@ -476,6 +377,7 @@ class IrStructureAccess extends IrFunctionPass {
 				row = source.nextRow(row);
 			}
 		}
+		exact.release();
 		function plain(body:IrBody, row:Int):Bool
 			return IrStructureDemotion.isPlain(storage(IrStructureDemotion.shape(body, row), fieldName(body, row)));
 		var demotion = demotionFor(reader);

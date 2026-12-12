@@ -8,25 +8,8 @@ Longer-term direction is in `ROADMAP.md`.
   sources and no `[native.cmake]` cannot join a runner's graph. Under
   `--watch`, an edit to native code needs a restart.
 - **Rough edges met writing the user guides** (`docs/guides/03` to `05`).
-  - `--capture` takes `frame.png` with `import -window TITLE`, which matches
-    names without case and can pick GTK's hidden 10x10 leader window, named
-    after the executable: an app whose title is its executable's name in
-    another case (`haxeon create hello` makes "Hello" in `hello`) gets no
-    `frame.png` ("Resource temporarily unavailable"). Capture by window id.
   - `--frames=N` counts drawn frames, and an idle window draws none, so an
     app run with a large N (`--frames=400`) never stops.
-  - A package's CMake configure prints a warning that `HAXEON_NATIVE_OUTPUT_DIR`
-    and `HAXEON_TARGET` were not used, when its project does not read them.
-  - Naming an FFI record without importing its interface module
-    (`new geo_point()` without `import Geometry;`) reports `Missing module
-    "geo_point"` at line 1, column 1, with no hint about the import.
-  - An `ffi.imports` recipe cannot call a package's own `[native] sources`:
-    they link `<package>.hdll`, while the importer's `library` resolves to
-    `lib<name>.so`, so the call fails at run time ("Could not open ordinary
-    C library"). Only `[native.cmake]` with `library` works for it.
-  - `TextField` with a style loses its whole default style (height, padding,
-    corner radius), and the default is private, so a field cannot change only
-    its width.
   - Nothing installs the Android SDK and NDK into `.tools/android-sdk`, which
     the Android build requires; `docs/reference/ANDROID.md` says they live
     there but not how they get there.
@@ -38,22 +21,12 @@ Longer-term direction is in `ROADMAP.md`.
   its GNU ABI mixes with the MSVC-built VM and runtime. macOS keeps the Xcode
   tools (Apple's SDK is not redistributable) and Android the NDK either way.
 
-- **Most of Haxe's `Type` API is missing.** Haxeon has the enum-value part, on a value of a known enum type:
-  `Type.enumIndex`, `Type.enumEq`, `Type.enumConstructor`, `Type.enumParameters` and Haxe's global
-  `haxe.EnumTools.EnumValueTools` (`getName`, `getParameters`, `getIndex`, `equals`), which the typer provides
-  (`EnumReflection`, `StaticExtensions.enumValueTool`). On a class or enum named at the call, `getClassName`,
-  `getEnumName`, `getEnumConstructs`, `getInstanceFields`, `getClassFields`, `createInstance` and `createEmptyInstance`
-  are written out by the typer (`TypeReflection`). The rest (E1009, "needs classes and enums as runtime values") needs
-  classes and enums as runtime values; the design is `docs/design/TYPE_VALUES.md` (reviewed by haxeon-e4, decisions
-  for the user listed at its end). Haxe libraries that serialize, log or load plugins need it. In phases:
-  2. `Class<T>`, `Enum<T>` and `EnumValue` on HashLink, wasm32 and wasm-gc: one `TypeDescriptor` per declaration,
-     `getClass`, `getEnum`, `getSuperClass`, `getClassName`, `getEnumName`, `getInstanceFields`, `getClassFields`,
-     `getEnumConstructs`, `allEnums`, `typeof`, a class named as a value (`Main.twice()` with a `Dynamic` first
-     argument), Haxe's `EnumTools` on an enum, and `enumConstructor`/`enumParameters` on `Dynamic`. Slice 3 needs
-     `ClassId` lowered on every backend (`INTERFACE_VALUES.md`).
-  3. `resolveClass`, `resolveEnum`, `createInstance`, `createEmptyInstance`, and `createEnum`, `createEnumIndex` and
-     `allEnums` on an enum held as a value (on an enum named at the call they are written out by `EnumCreation`), once
-     a port needs them. A type named only by a string defeats pruning: the note proposes Haxe's `-dce std` rule.
+- **Haxe's `Type` API: phase 3 is left** (`docs/design/TYPE_VALUES.md`). Phases 1 and 2 have landed: classes and enums
+  are runtime values (`Class<T>`, `Enum<T>`, one descriptor per declaration), `EnumValue` is a type a value has, and
+  `getClass`, `getEnum`, `typeof`, the name and field lists, `createEnum`, `createEnumIndex` and `allEnums` work on held
+  values on HashLink, wasm32 and wasm-gc. Left, once a port needs them: `resolveClass` and `resolveEnum` (E1009 today; the
+  note takes Haxe's `-dce std` retention, decision 4), and `createInstance` and `createEmptyInstance` on a class held as a
+  value (today only on a class named where they are called, with `createInstance`'s arguments an array literal).
 - **Overridden methods with value defaults box their explicit arguments on Wasm.** A method with a value
   default (`x:Bool = false`) is called through its dispatch entry, which takes the argument as `Null<T>`, a box
   on wasm32 and wasm-gc. `IrNullableScalarFlow` calls the unboxed specialization instead when every receiver of
@@ -67,10 +40,6 @@ Longer-term direction is in `ROADMAP.md`.
   mismatch" when the array holds records of another anonymous type; Haxe
   accepts it unchecked. The array is kept as a storage view, and only an array
   inside a record is copied (`ConversionResolver.structuralCopyTarget`).
-- **Warm builds still track subclasses' reads of base-class statics.**
-  Statics are no longer inherited (`f1e69062`), so a base class adding or
-  changing a static cannot change a name in its subclasses. The dependency
-  edges that link them can go, so such an edit no longer retypes them.
 - **No HTTP server.** NativeKit has the `nk_http` client and `nk_transport`
   listeners, but nothing serves HTTP. Beartooth needs one for the game
   server's asset endpoint and for its asset service (Beartooth
@@ -104,12 +73,6 @@ Open items from the architecture plan's typer and service steps
 The repeated type test after `__exception_matches` and typed payloads for
 regular recursive generic enums are in the next section.
 
-- **`new C()` on a class with no constructor compiles.** Haxe rejects it
-  ("C does not have a constructor"), even when the instance fields have
-  initializers; an inherited constructor, even a private one, is accepted.
-  `CallResolver.typeConstruction` should fail with E1008 when neither the
-  class nor a base class gives it one, and the implicit-constructor path it
-  falls into then goes.
 - **Reachability on the query engine: one liveness result per function.**
   When pruning moves onto the engine (`docs/design/QUERY_ENGINE.md`,
   whole-program steps), whether a function is live should be its own query
@@ -158,12 +121,6 @@ regular recursive generic enums are in the next section.
   C backend, wasm32, Wasm GC), so making them throw is a change to each, measured on the
   byte-heavy perf inputs; `tests/programs/bytes-bounds.hx` and the differential pair then
   change with it.
-- **A rethrown exception is reported where it was rethrown.** Catching a value
-  as `haxe.Exception` and throwing it again keeps the original frames in
-  `error.stack`, but an uncaught one is printed with the stack of the rethrow,
-  where stock Haxe prints where it was first thrown. `std.thread.Thread`
-  rethrows a failed thread's exception so the runtime prints it, and the trace
-  points at `Thread.body`.
 - **Packages still on `sys.thread`.** `std.thread` landed with `sys.thread` as
   adapters (ADR 0007, step 3); moving the users is step 4. The audio and
   platform packages (`AudioPreparation`, `SoundFontCache`, `EventPump`,
@@ -171,13 +128,21 @@ regular recursive generic enums are in the next section.
   move needs its Wasm path without threads. `std.reactive.ReactiveRuntime`'s
   Wasm owner check exists for `sys.thread`'s stand-in threads; it moves with
   `std.reactive`.
-- **Lint rules cannot type many stdlib modules.** `tools.TypedLint` types
-  each file through the language service, which fails on many stdlib modules
-  with "Duplicate type name". Run the typed rules (`unbound-local`,
-  `throw-non-exception`) on the build's own compilation instead.
-- **`@:pure` is written by hand on `haxe.Exception`.** Its constructor and its
-  caching `stack` getter carry it (`stdlib/haxe/Exception.hx`, `0db84ca90`).
-  Natives should declare their effects, so purity inference derives this.
+- **Unify `tools.TypedLint` onto project compilation (and later the compile server).**
+  `tools.TypedLint` currently drives most rules (`unbound-local`,
+  `throw-non-exception`, `module-namespace`) file-by-file through
+  `editor.lsp.ProjectWorkspace` + `LanguageService.analyze`, which double-loads
+  `stdlib/` modules ("Duplicate type name") and re-analyzes per file instead of
+  once per project (only `integer-text` uses `analyzeTogether`).
+  1. Unify all read-only typed rules (`unbound-local`, `throw-non-exception`,
+     `module-namespace`, `integer-text`, `unreachable`) onto one grouped project
+     `Compiler.analyze` pass per configuration without injecting `stdlib/` files
+     as duplicate workspace documents, keeping iterative codemods
+     (`function-lambda --fix`, `missing-import --fix`) separate from project
+     checks.
+  2. Longer term: share the compile-server / query-engine session across
+     `haxeon build`, the LSP, and `haxeon lint` so typed lint runs on the warm
+     project compilation.
 - **Android: a body patch after a domain reload crashes.** The app gets SIGSEGV
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in
@@ -213,19 +178,17 @@ SSA from.
 
 Design debt and levers left once the peak work lands:
 
-- **Finish moving the IR stages onto bodies.** The decision is a full
-  migration to bodies edited in place ([IR_CORE_COLUMNS.md](docs/design/IR_CORE_COLUMNS.md)),
-  and several passes run on bodies already; the stages before the encode
-  point still work on objects.
 - **Ownership by lifetime instead of one-shot switches.** Several "when no
   session is kept, release X" points exist; build data should live in a build
   scope and session data in a session scope, so a one-shot compile just drops
   the build scope and the two modes cannot drift.
 - **Finish integer identities** (ADR 0003 M3,
-  [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): binding and
-  symbol ids everywhere rather than one string key at a time.
-- **Parallel compilation** (ADR 0005): typing per class and lowering per
-  function are natural units; the largest wall-time lever left.
+  [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
+  `IrSymbol` unification (`SymbolTable`), and `IrBuilder` symbol caching are
+  done; migrate remaining cold string-keyed maps and binding ids.
+- **Cached compilation units** (ADR 0005): class-body typing, memoized IR
+  passes, HL lowering/relocation, and `DigestStore` are parallelized; persistent
+  compilation-unit caching remains.
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
@@ -305,14 +268,6 @@ The Haxe code Haxeon rejects or runs differently is listed in
   fields instead of its name (`Point`): `TFunction` carries no argument names
   and a typedef resolves to its structure. Needs a decision on carrying
   display names in `CompilerType`.
-- **Function type syntax.** The parser rejects Haxe's `?Int->Int` (an
-  optional argument in the old syntax) and a parenthesized result
-  (`Int->(Int->Int)`).
-- **A local inline function nothing calls is not type-checked.** Its body is
-  typed only where it is called (`LocalInlineFunctions`), so an error in one
-  that is never called goes unreported; Haxe types the body at the declaration
-  and reports it. Typing it once at the declaration too, and discarding the
-  result, would report it.
 - **Maps.** A `Map` typed as `Dynamic` still prints its runtime handle
   (`~map_string_i32:...`), since its key and value types are gone. An explicit
   cast of a map of maps to `Map<String, Dynamic>` crashes in the runtime cast.
@@ -358,8 +313,8 @@ The Haxe code Haxeon rejects or runs differently is listed in
   another class's field slots (on Wasm GC the cast traps), and copying into a
   record (tried in `c618c16d8`, reverted) breaks identity and loses writes.
   It is slice 4 of [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md),
-  after slices 2a (an IR structure type, `dyn` on HashLink) and 2b (per-field
-  dispatch). Haxe's rules there, checked with `--interp`: a method fits
+  now unblocked (slices 2a `IrType.Structure` and 2b `StructGet`/`StructSet`
+  guards are landed). Haxe's rules there, checked with `--interp`: a method fits
   `{function f():Int;}` but not `{f:()->Int}`; `final y` fits
   `{final y:Int;}` but not `{y:Int}`; a `(get,never)` property fits only a
   structure field with the same access; a var fits `{var x(default,null):Int;}`;
@@ -383,14 +338,6 @@ The Haxe code Haxeon rejects or runs differently is listed in
 Planned in this order unless noted. Timings so far were taken on a loaded
 machine; re-measure on a quiet one before acting on a ratio.
 
-- **Intermittent SIGSEGV in the CLI's stderr-forwarding thread.** Once in three
-  runs, `haxeon lint --only missing-import FILE` crashed while the CLI rebuilt
-  the `LintMain` tool: `SIGSEGV` in `std.io.Stdio.stderr` (`Stdio.hx:54`),
-  called from the lambda `tools.dev.ToolArtifacts.runForwardingToStderr`
-  creates (`Sys.hx:281`), run on a `std.thread.Thread`. The retries passed. The
-  likely cause is the forwarding thread's first use of `Stdio.stderr` racing the
-  main thread's initialisation of it. Reproduce by looping a tool rebuild,
-  with the tool's sources touched between runs.
 - **Drop the shared host heap once the web uses wasm-gc.** On the web,
   NativeKit's Emscripten host and Haxeon's `wasm32` guest share one linear
   memory, so the host's `malloc` is replaced by dlmalloc confined to a fixed
@@ -440,27 +387,33 @@ machine; re-measure on a quiet one before acting on a ratio.
   `COUNT - 1`), and a loop reloads a captured value, with its null check,
   every iteration (no loop-invariant load hoisting). The by-name read is
   every dispatcher's last arm.
-- **Structure values, the rest of the representation track**
-  (`docs/design/STRUCTURE_VALUES.md`): slice 2a, `IrType.Structure`,
-  physically `dyn` on HashLink, with development debug metadata keeping the
-  logical type; then slice 2b, the guards, gated on the self-compile staying
-  within noise and nbody within 3% (if missed, first skip `OGetType`'s null
-  test in the JIT after a null check). The guard-miss counter comes with 2b.
-  In 2a, make the exact object test an IR instruction: today
-  `__object_has_exact_type` is a runtime call that passes recognize by name
-  (`IrExactTypeFacts.TEST`).
-- **A catch clause repeats its type test.** Each clause calls
-  `__exception_matches`, then a `SafeCast` that checks again. An unchecked
-  cast after a successful match drops the second check, as
-  `IrExactTypeFacts` does for erased owners.
+- **IR opcodes: promote magic-name runtime calls to real instructions.**
+  1. Make `__object_has_exact_type` (`IrExactTypeFacts.TEST`) a real
+     `IrOpcode.ExactTypeTest` instruction (remaining cleanup from
+     [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md); slices 2a/2b are
+     landed), removing string/flag matching across `IrExactTypeFacts`, `IrLicm`,
+     `IrInlineEnumEligibility`, `HlLower`, and Wasm.
+  2. Unify `IrClassTypeTests.CLASS_ID` (`__object_class_id` call) onto the
+     existing `IrOpcode.ClassId` instruction.
+  (Keep `Sub(0, x)` and `Equal(b, false)` canonical in IR — no need for unary
+  `Neg`/`Not` or `Select` in IR; lower them in `HlLower`.)
 - **The Wasm targets call a runtime function for the exact object test** and
   keep their checked casts after it. Lower it inline (a type id compare on
   Wasm32, `ref.test` on Wasm GC) and use `IrExactTypeFacts` there too.
 - **Register allocation uses conservative live ranges.** Each register's range
   is the hull of its live points; exact live intervals would let more values
   share a register.
-- **Code size, smaller items:** `OIncr`/`ODecr` for `+= 1` (stock uses them),
-  shorter anonymous-structure names, and a size-aware inlining budget.
+- **Emit standard compact HL opcodes already supported by the VM** (`HlLower`,
+  no VM changes): `OCall3`/`OCall4` (instead of `OCallN`), `OGetThis`/`OSetThis`
+  (instead of `OField`/`OSetField` on `r0`), `OIncr`/`ODecr` for `±1`,
+  `ONeg`/`ONot` (pattern-matched from `0 - x` / `b == false`), and
+  `OUDiv`/`OUMod` for unsigned div/mod. Also fix stale "does not emit" comments
+  in `HlOpcode.hx` (`ToUFloat` is already emitted).
+- **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
+  4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
+  fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
+- **Code size, smaller items:** shorter anonymous-structure names and a
+  size-aware inlining budget.
 - **Hand-built test programs declare runtime natives themselves.** A pass
   that starts calling a new runtime function breaks them
   (`IteratorTypeDescriptorMain`, fixed in `aefdb62c5`). Give
@@ -531,11 +484,12 @@ typer's drain order) and 5 (live pruning).
   their baseline (`vm_build_allocated_bytes`, `vm_check_allocated_bytes`);
   their instructions are at it. Not yet investigated.
 
-The 2026-11-18 profile of a self-compile (Haxeon-built release compiler,
-29 s on one thread) is flat: compiler code 48%, string-keyed maps 18.5%,
-allocation and GC 17.6%, string operations 7%, int-keyed maps 5%, dynamic
-casts 3.6%. No caller of hashing or allocation is above 0.5%, so the
-allocation work planned in `BindingWalker` and `CallResolver` is dropped
+Historical reference — the 2026-11-18 single-thread self-compile profile
+(29 s; now ~9.0 s on multi-core after parallel typing/IR/HL lowering and
+`SymbolId`/`IrSymbol` work) was flat: compiler code 48%, string-keyed maps
+18.5%, allocation and GC 17.6%, string operations 7%, int-keyed maps 5%,
+dynamic casts 3.6%. No caller of hashing or allocation was above 0.5%, so the
+allocation work planned in `BindingWalker` and `CallResolver` was dropped
 (about 0.3%). By phase: IR passes 39% (inliner 12%), typing 17%, HashLink
 lowering 17%, IR generation and SSA 11%, parsing 5.5%.
 
@@ -601,7 +555,8 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   (`IrBodyCallExpansion`) keep their storage across functions. What a function
   still allocates is mostly its output; left: a record per debug local and
   phis past the builder's pool of 128.
-- **Parallel and cached compilation** are ADR 0005 (compilation units).
+- **Cached compilation units** are ADR 0005 (parallel typing, IR passes, and
+  HL lowering/relocation are landed).
 
 Waiting on the user:
 

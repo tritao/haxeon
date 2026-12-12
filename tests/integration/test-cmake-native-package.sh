@@ -25,8 +25,12 @@ plan_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeo
 [[ "$plan_output" == *"Configure CMake package foo"* ]]
 [[ "$plan_output" == *"Build CMake target foo"* ]]
 [[ "$plan_output" == *"foo:NativeSharedLibrary"* ]]
-run_cli build --verbosity normal --project "$project_dir/app/haxeon.json"
+first_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.json" 2>&1)
+printf '%s\n' "$first_output"
 test -s "$project_dir/app/build/host/native/foo/foo.hdll"
+# The project reads HAXEON_NATIVE_OUTPUT_DIR but not HAXEON_TARGET; the configure does not warn about the one it leaves.
+[[ "$first_output" == *"Configuring done"* ]]
+[[ "$first_output" != *"Manually-specified variables were not used"* ]]
 second_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.json")
 [[ "$second_output" == *"native-cmake-configure:foo"*"clean (fingerprint match)"* ]]
 grep -Eq '^\[native-cmake-build:[^]]+\] Build CMake target foo -> ' <<<"$second_output"

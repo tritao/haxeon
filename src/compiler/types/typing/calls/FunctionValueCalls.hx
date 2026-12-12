@@ -21,6 +21,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
+import compiler.runtime.BuiltinMethods;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.GenericInstantiation;
 import compiler.types.typing.LocalGenericFunction;
@@ -80,7 +81,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 	 */
 	public function boundBuiltinMethod(receiver:TypedExpression, name:String, span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
-		var value = BodyTyper.unwrapNullable(receiver), library = builtinMethodModule(value.type);
+		var value = BodyTyper.unwrapNullable(receiver), library = builtinMethodModule(value.type, name);
 		if (library == null)
 			return null;
 		var fn = session.signatures.get(library + "." + name);
@@ -91,11 +92,11 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			passed -> MethodCall(passed[0], name, passed.slice(1), span));
 	}
 
-	/** The module declaring the methods of the built-in type `type`, or null for any other type. */
-	static function builtinMethodModule(type:CompilerType):Null<String>
+	/** The module declaring the method `name` of the built-in type `type`, or null for any other type. */
+	static function builtinMethodModule(type:CompilerType, name:String):Null<String>
 		return switch compiler.types.Monomorphs.resolve(type) {
 			case TArray(_): StdlibNames.ARRAY_METHODS;
-			case TString: StdlibNames.STRING_METHODS;
+			case TString: BuiltinMethods.moduleGiving("String", name) ?? StdlibNames.STRING_METHODS;
 			case TMap(_, _): StdlibNames.MAP_METHODS;
 			case TIterator(_): StdlibNames.ITERATOR_METHODS;
 			case TInt: StdlibNames.INT_METHODS;
@@ -178,7 +179,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var thisType = scope.receiverType(),
 			callableFieldType = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 		if (callableFieldType == null) {
-			// A static field of the class (or a base) that holds a function (`static var twice:Int->Int`), called by its bare name:
+			// A static field of the class that holds a function (`static var twice:Int->Int`), called by its bare name:
 			// read the field, then call what it holds as any function value is called, as the qualified form `C.twice(4)` is.
 			var owner = session.currentContext.lexicalOwner,
 				staticField = owner == null ? null : bodyTyper.findStaticFieldNullable(owner, name);

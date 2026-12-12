@@ -5,6 +5,7 @@ enum abstract ProviderOperation(String) to String {
 	var Equals = "equals";
 	var ReflectEquals = "reflect-equals";
 	var ReflectParameters = "reflect-parameters";
+	var ReflectCreate = "reflect-create";
 	var Hash = "hash";
 	var Compare = "compare";
 	var CustomMethod = "custom-method";
@@ -63,6 +64,7 @@ class ProviderOperations {
 		return base == ProviderOperation.Equals
 			|| base == ProviderOperation.ReflectEquals
 			|| base == ProviderOperation.ReflectParameters
+			|| base == ProviderOperation.ReflectCreate
 			|| base == ProviderOperation.CustomMethod
 			|| base == ProviderOperation.Hash
 			|| base == ProviderOperation.EnumText

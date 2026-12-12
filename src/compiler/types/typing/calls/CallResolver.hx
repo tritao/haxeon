@@ -987,7 +987,7 @@ class CallResolver {
 			return null;
 		var value:Null<TypedExpression> = null;
 		if (session.declarations.enums.exists(owner))
-			value = TypeValues.enumReference(owner, span);
+			value = TypeValues.enumValue(session, owner, span);
 		else if (session.interfaceDecls.exists(owner))
 			value = TypeValues.interfaceReference(owner, span);
 		else if (session.classDecls.exists(owner))

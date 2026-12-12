@@ -307,11 +307,40 @@ class IrStaticReferences {
 }
 
 /**
+ * The boot functions a build made (`IrProgramInitializers.staticInitializersFrom`) as a whole, and what besides queries they were
+ * made of, which a later build compares: the classes in the order they were walked in, the program's functions, those the walk
+ * reached, and the type descriptors. The classes of the loops are places in that class list.
+ */
+class StaticInitializers {
+	public final ordered:Array<TypedClass>;
+	public final functions:Array<IrFunction>;
+	public final walked:Map<String, Bool>;
+	public final descriptors:Array<compiler.types.TypeDescriptorContents>;
+	public final loops:Array<Int>;
+	public final result:Array<IrFunction>;
+
+	public function new(ordered:Array<TypedClass>, functions:Array<IrFunction>, walked:Map<String, Bool>,
+			descriptors:Array<compiler.types.TypeDescriptorContents>, loops:Array<Int>, result:Array<IrFunction>) {
+		this.ordered = ordered;
+		this.functions = functions;
+		this.walked = walked;
+		this.descriptors = descriptors;
+		this.loops = loops;
+		this.result = result;
+	}
+}
+
+/**
  * A session's last static initialization order (`IrProgramAssembler.staticInitializersFrom`), with what it was worked out from: the
  * classes in module order, the initializers and the program's functions. The walk reads nothing else, and every input that is the
  * same object reads the same (a function's references are kept by the function), so the order holds while each is. A class made
  * again each build holds while what the walk reads of it is the same (`sameForOrder`); the order is kept as places in the class
  * list, so a build that takes it gets its own class objects.
+ *
+ * The boot functions as a whole are a memo at key 0 in the session's database (`boot`, `static-initializers`), read of the
+ * generation memo (`SessionState.irGeneration`) of every function made from typed fields: the probes the walk reads and the
+ * functions it returns. Each of those reads the openness of the structures it lowers (`StructureOpenness`), so a shape that flips
+ * makes the whole again only when a boot function read it, and a rollback that dropped one drops it too.
  */
 class StaticInitializationKept {
 	var classes:Array<TypedClass> = [];
@@ -326,22 +355,44 @@ class StaticInitializationKept {
 
 	var kept = false;
 
-	// Full result cache for `IrProgramInitializers.staticInitializersFrom`.
+	// The places of the classes in module order (`orderedClassesOf`), kept while the classes and the module order are.
 	var orderedCacheValid = false;
 	var rawClassesIn:Array<TypedClass> = [];
 	var rawClassOrder:Null<Array<String>> = null;
 	var orderedPlaces:Array<Int> = [];
 
-	var fullKept = false;
-	var fullOrdered:Array<TypedClass> = [];
-	var fullFunctions:Array<IrFunction> = [];
-	var fullWalked:Map<String, Bool> = [];
-	var fullDescriptors:Array<compiler.types.TypeDescriptorContents> = [];
-	var fullLoops:Array<Int> = [];
-	var fullResult:Array<IrFunction> = [];
+	final database:compiler.query.QueryDatabase;
 
-	public function new() {}
+	/** The functions the boot functions are kept in (`SessionState.irGeneration`), which the whole reads. */
+	final generation:compiler.query.ComputedQueryKind<IrFunction>;
 
+	/** The boot functions as a whole, at key 0. */
+	public final boot:compiler.query.ComputedQueryKind<StaticInitializers>;
+
+	public function new(database:compiler.query.QueryDatabase,
+			generation:compiler.query.ComputedQueryKind<IrFunction>) {
+		this.database = database;
+		this.generation = generation;
+		boot = database.register(new compiler.query.ComputedQueryKind<StaticInitializers>("static-initializers",
+			(left, right) -> left == right));
+	}
+
+	/** Drops the order, the places and the memo: they hold the typed program and its functions. */
+	public function clear():Void {
+		classes = [];
+		initializerNames = [];
+		initializers = [];
+		functions = [];
+		order = [];
+		loops = [];
+		inits = [];
+		kept = false;
+		orderedCacheValid = false;
+		rawClassesIn = [];
+		rawClassOrder = null;
+		orderedPlaces = [];
+		boot.clear();
+	}
 	static function sameStringList(left:Null<Array<String>>, right:Null<Array<String>>):Bool {
 		if (left == right)
 			return true;
@@ -412,61 +463,75 @@ class StaticInitializationKept {
 		}
 	}
 
-	public function fullHolds(ordered:Array<TypedClass>, functions:Array<IrFunction>,
+	/**
+	 * The boot functions kept as a whole, when they were made from these classes, functions and descriptors and none of the boot
+	 * functions they read changed; else null. A function other than the one walked before holds while it references what that one
+	 * did, or the walk never reached it.
+	 */
+	public function heldBoot(ordered:Array<TypedClass>, functions:Array<IrFunction>,
 			descriptors:Array<compiler.types.TypeDescriptorContents>,
-			references:IrFunction->IrStaticReferences, flipped:Bool):Bool {
-		if (!fullKept || flipped)
-			return false;
-		if (!((descriptors.length == 0 && fullDescriptors.length == 0) || descriptors == fullDescriptors))
-			return false;
-		if (ordered.length != fullOrdered.length || functions.length != fullFunctions.length)
-			return false;
+			references:IrFunction->IrStaticReferences):Null<StaticInitializers> {
+		var held = boot.kept(0);
+		if (held == null || held.loops.contains(-1))
+			return null;
+		if (!((descriptors.length == 0 && held.descriptors.length == 0) || descriptors == held.descriptors))
+			return null;
+		if (ordered.length != held.ordered.length || functions.length != held.functions.length)
+			return null;
 		for (i in 0...ordered.length)
-			if (ordered[i] != fullOrdered[i]
-				&& (!sameForOrder(ordered[i], fullOrdered[i]) || !sameInitializedFields(ordered[i], fullOrdered[i])))
-				return false;
+			if (ordered[i] != held.ordered[i]
+				&& (!sameForOrder(ordered[i], held.ordered[i]) || !sameInitializedFields(ordered[i], held.ordered[i])))
+				return null;
 		for (i in 0...functions.length) {
-			var fn = functions[i], prev = fullFunctions[i];
+			var fn = functions[i], prev = held.functions[i];
 			if (fn != prev) {
 				if (fn.name != prev.name)
-					return false;
-				if (fullWalked.exists(fn.name) && !sameWalkReferences(references(fn), references(prev)))
-					return false;
+					return null;
+				if (held.walked.exists(fn.name) && !sameWalkReferences(references(fn), references(prev)))
+					return null;
 			}
 		}
-		return true;
+		return boot.current(database, boot.slotOf(0)) ? held : null;
 	}
 
-	public function reuseFull(ordered:Array<TypedClass>, warnings:Null<Array<Diagnostic>>):Array<IrFunction> {
+	/** The boot functions `held` keeps (`heldBoot`), with the loops' warnings added to `warnings`. */
+	public function reuseBoot(held:StaticInitializers, ordered:Array<TypedClass>,
+			warnings:Null<Array<Diagnostic>>):Array<IrFunction> {
 		if (warnings != null)
-			for (idx in fullLoops)
+			for (idx in held.loops)
 				warnings.push(StaticInitializationOrder.loopWarning(ordered[idx]));
-		return fullResult.copy();
+		return held.result.copy();
 	}
 
-	public function keepFull(ordered:Array<TypedClass>, functions:Array<IrFunction>, walked:Map<String, Bool>,
-			descriptors:Array<compiler.types.TypeDescriptorContents>, loops:Array<TypedClass>,
-			result:Array<IrFunction>):Void {
+	/**
+	 * Keeps the boot functions `result` as a whole, made from `ordered`, `functions` and `descriptors`, with the generation memos of
+	 * `made`, the functions made from typed fields, as its reads.
+	 */
+	public function keepBoot(ordered:Array<TypedClass>, functions:Array<IrFunction>, walked:Map<String, Bool>,
+			descriptors:Array<compiler.types.TypeDescriptorContents>, loops:Array<TypedClass>, result:Array<IrFunction>,
+			made:Array<IrFunction>):Void {
 		var places:Map<String, Int> = [];
 		for (i in 0...ordered.length)
 			places.set(ordered[i].name, i);
-		fullOrdered = ordered.copy();
-		fullFunctions = functions.copy();
-		fullWalked = walked;
-		fullDescriptors = descriptors;
-		fullLoops = [for (c in loops) places.get(c.name) ?? -1];
-		fullResult = result.copy();
-		fullKept = !fullLoops.contains(-1);
+		var reads = [
+			for (fn in made)
+				compiler.query.QueryKind.QueryRead.of(generation.index, generation.slotFor(fn.symbol.id))
+		];
+		reads.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
+		boot.put(database, 0,
+			new StaticInitializers(ordered.copy(), functions.copy(), walked, descriptors,
+			[for (c in loops) places.get(c.name) ?? -1], result.copy()), reads);
 	}
 
-	public function checkFull(fresh:Array<IrFunction>):Void {
-		if (fullResult.length != fresh.length)
+	/** `--check-reuse`: the boot functions kept as a whole (`held`) are the ones made again (`fresh`). */
+	public static function checkBoot(held:StaticInitializers, fresh:Array<IrFunction>):Void {
+		if (held.result.length != fresh.length)
 			throw new compiler.core
 				.InternalError("--check-reuse: the kept static initializers count differs from fresh");
 		for (i in 0...fresh.length)
-			if (!compiler.ir.codec.IrFunctionStateEquality.same(fullResult[i], fresh[i]))
+			if (!compiler.ir.codec.IrFunctionStateEquality.same(held.result[i], fresh[i]))
 				throw new compiler.core
-					.InternalError('--check-reuse: the kept static initializer "${fullResult[i].name}" differs from fresh');
+					.InternalError('--check-reuse: the kept static initializer "${held.result[i].name}" differs from fresh');
 	}
 
 	/** Whether the order kept was worked out from these inputs. */

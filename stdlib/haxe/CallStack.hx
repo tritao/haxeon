@@ -145,32 +145,32 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 		};
 
 	/** Takes the stack and gives its names' UTF-8 length, one frame a line; 0 without host stacks. */
-	@:hlNative("haxeon_host", "stack_capture")
+	@:pure @:hlNative("haxeon_host", "stack_capture")
 	static extern function hostStackCapture():Int;
 
 	/** Byte `index` of the stack `hostStackCapture` took last. */
-	@:hlNative("haxeon_host", "stack_byte")
+	@:pure @:hlNative("haxeon_host", "stack_byte")
 	static extern function hostStackByte(index:Int):Int;
 	#else
 	/** HashLink's stacks end with a frame of the program's entry, which a stack leaves out. */
 	static inline final ENTRY_FRAMES = 1;
 
-	@:hlNative("haxeon_runtime", "__exception_stack")
+	@:pure @:hlNative("haxeon_runtime", "__exception_stack")
 	static extern function nativeExceptionStack():Array<String>;
 
-	@:hlNative("haxeon_runtime", "__call_stack")
+	@:pure @:hlNative("haxeon_runtime", "__call_stack")
 	static extern function nativeCallStack():Array<String>;
 
 	/** The frames now on the stack, innermost first, unnamed. */
-	@:hlNative("haxeon_runtime", "__call_stack_frames")
+	@:pure @:hlNative("haxeon_runtime", "__call_stack_frames")
 	static extern function callStackFrames():StackFrames;
 
 	/** The frames of the last throw, unnamed. */
-	@:hlNative("haxeon_runtime", "__exception_stack_frames")
+	@:pure @:hlNative("haxeon_runtime", "__exception_stack_frames")
 	static extern function exceptionStackFrames():StackFrames;
 
 	/** The symbols of frames `callStackFrames` or `exceptionStackFrames` took, as `nativeCallStack` names them. */
-	@:hlNative("haxeon_runtime", "__stack_frame_symbols")
+	@:pure @:hlNative("haxeon_runtime", "__stack_frame_symbols")
 	static extern function stackFrameSymbols(frames:StackFrames):Array<String>;
 	#end
 

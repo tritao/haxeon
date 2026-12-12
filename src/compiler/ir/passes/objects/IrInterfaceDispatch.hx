@@ -558,7 +558,7 @@ class IrInterfaceDispatch {
 				signature.arguments[index])],
 			invalid = builder.createBlock();
 		// A null receiver fails as the method call did, before its class id is read.
-		builder.call(compiler.ir.names.IrReceiverCheck.NAME, [receiver], Void);
+		builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [receiver], Void);
 		var classId = targets.length > 1 ? builder.classId(receiver) : null;
 		function search(low:Int, high:Int):Void {
 			if (high - low == 1) {

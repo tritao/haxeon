@@ -137,9 +137,8 @@ class ModuleReachability {
 				continue;
 			for (dependency in state.dependencies)
 				if (!modules.exists(dependency)) {
-					var span = state.source.span(0, state.source.bytes.length);
 					var diagnostic = Diagnostic.unresolved(DiagnosticCode.MISSING_MODULE,
-						UnresolvedNameKind.WantedModule, dependency, span);
+						UnresolvedNameKind.WantedModule, dependency, spanNaming(state, dependency));
 					var target = writable == null ? state : writable(name);
 					target.diagnostics.push(diagnostic);
 					throw new CompileError(diagnostic);

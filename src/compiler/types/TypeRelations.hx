@@ -97,6 +97,9 @@ class TypeRelations {
 			default: false;
 		}) && acceptsNull(expected))
 			return WrapNullable;
+		// An enum value, or a type parameter's of an enum, is an `EnumValue` boxed as it is for `Dynamic`, which the abstract holds.
+		if (isEnumValueType(expected) && convertsToEnumValue(actual))
+			return ToDynamic;
 		if (abstractConversion(actual, expected))
 			return AbstractCast;
 		// Reading a nullable number as the number is a conversion toward an expected type, never part of assignability: a
@@ -138,6 +141,28 @@ class TypeRelations {
 			default: Identity;
 		};
 	}
+
+	/**
+	 * Whether `type` is `EnumValue`, Haxe's value of some enum (`std.EnumValue`): declared as an interface, which no type
+	 * implements, it is a value boxed as for `Dynamic`, and lowers to one.
+	 */
+	public static function isEnumValueType(type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Interface, nominal, _): nominal == DeclarationId.ENUM_VALUE;
+			default: false;
+		};
+
+	/**
+	 * Whether a value of `actual` converts to `EnumValue`: an enum's, or a type parameter's bound by `EnumValue`; a `Null` of
+	 * either, as `Null<T>` is a `T` (null safety checks the null).
+	 */
+	function convertsToEnumValue(actual:CompilerType):Bool
+		return switch actual {
+			case TNullable(inner): convertsToEnumValue(inner);
+			case TInstance(NominalKind.Enum, _, _): true;
+			case TTypeParameter(_, _): Lambda.exists(declarations.typeParameterBounds(actual), isEnumValueType);
+			default: false;
+		};
 
 	public function isAssignable(actual:CompilerType, expected:CompilerType):Bool {
 		actual = Monomorphs.follow(actual);
@@ -205,6 +230,9 @@ class TypeRelations {
 		}
 		if (abstractConversion(actual, expected))
 			return true;
+		// Only an enum value is an `EnumValue`, whatever else declares it.
+		if (isEnumValueType(expected))
+			return convertsToEnumValue(actual);
 		switch actual {
 			case TTypeParameter(_, _):
 				// A type parameter's value is a value of each of its constraints (`T:Res` where a `Res` is expected), as Haxe unifies it.
@@ -546,7 +574,7 @@ class TypeRelations {
 			// Every enum is a value of one, without declaring it; nothing else is, whatever it declares.
 			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.ENUM_VALUE):
 				return actual.match(TDynamic | TInstance(NominalKind.Enum, _,
-					_) | TNullable(TInstance(NominalKind.Enum, _, _)));
+					_) | TNullable(TInstance(NominalKind.Enum, _, _))) || isEnumValueType(actual);
 			case _:
 		}
 		var valueCapability = switch expected {

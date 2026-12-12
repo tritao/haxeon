@@ -2997,13 +2997,14 @@ class HlLower {
 					instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
 						requireRegister(IrValueId.of(array), registers));
 				else if (switch body.valueType(output) {
-					case Obj(name): exactTypes.exactType(block, value) == name;
+					case Obj(name): exactTypes.exactType(block, value) == name
+						|| exactTypes.isInstance(block, value, name);
 					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object. A
 					// `Dynamic` becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.
 					case Virtual(_), Structure(_): true;
 					default: false;
 				})
-					// A dominating exact-class test proved the value an object of exactly this class.
+					// A dominating class test proved the value an instance of this class, so the cast cannot fail.
 					instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
 					requireRegister(value, registers));
 				else

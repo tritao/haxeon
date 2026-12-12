@@ -11,9 +11,10 @@ import std.process.ChildNatives;
  * `spawn` starts it and answers the `Child`; `output` runs it to its end and answers what it wrote; `status` runs it
  * to its end with this program's streams. A command can be run any number of times.
  *
- * The program is found as the system finds it: a path, or a name looked up on the `PATH`. Its arguments reach it
- * exactly as given, each as one argument, with no shell in between (on Windows they are quoted into its command line
- * as the C runtime reads it). `Command.shell` runs a command line through the system's shell instead.
+ * The program is a path, or a name looked up on the `PATH` in its order (on Windows with each `PATHEXT` extension,
+ * and not in System32 first as Windows itself looks). Its arguments reach it exactly as given, each as one argument,
+ * with no shell in between (on Windows they are quoted into its command line as the C runtime reads it).
+ * `Command.shell` runs a command line through the system's shell instead.
  */
 class Command {
 	final program:String;

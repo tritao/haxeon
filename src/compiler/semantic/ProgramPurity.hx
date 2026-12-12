@@ -731,8 +731,13 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function newInference():PurityInference
 		return PurityInference.create(signatures, classes, enums, this);
 
-	/** The inference over the program the last update was over, made when first asked for after it was let go. */
-	public function currentInference():PurityInference {
+	/**
+	 * The inference over the program the last update was over, made when first asked for after it was let go; null when this
+	 * purity only holds answers restored from a store and has no loaded declaration tables.
+	 */
+	public function currentInference():Null<PurityInference> {
+		if (!contributed.iterator().hasNext())
+			return null;
 		var current = inference;
 		if (current == null) {
 			current = newInference();

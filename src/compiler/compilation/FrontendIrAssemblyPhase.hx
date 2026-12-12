@@ -15,41 +15,114 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.pipeline.IrProgramAssembler;
+import compiler.query.ComputedQueryKind;
+import compiler.query.QueryDatabase;
+import compiler.query.QueryKind.QueryRead;
 import compiler.types.TypedAst.TypedProgram;
 
-typedef PublishedObjectsCache = {
-	final inputs:ObjectInputs;
-	final classes:Array<compiler.types.TypedAst.TypedClass>;
-	final anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>;
-	final specializedOwners:Map<String, Bool>;
-	final declaredObjects:Array<IrObject>;
-	final typedObjects:Array<IrObject>;
-	final closureObjects:Map<String, IrObject>;
-	final canonicalObjects:Map<String, IrObject>;
-	final objectSlots:Array<Int>;
-	final printerSlots:Array<Int>;
+/**
+ * The objects `publishObjects` gives the typed program, and what besides queries they were made of, which a later build compares:
+ * its classes, by identity, its structures and the objects its typing made for closures.
+ */
+class PublishedObjects {
+	public final classes:Array<compiler.types.TypedAst.TypedClass>;
+	public final anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>;
+	public final closureObjects:Map<String, IrObject>;
+	public final specializedOwners:Map<String, Bool>;
+	public final declaredObjects:Array<IrObject>;
+	public final typedObjects:Array<IrObject>;
+	public final canonicalObjects:Map<String, IrObject>;
+
+	public function new(classes:Array<compiler.types.TypedAst.TypedClass>,
+			anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>, closureObjects:Map<String, IrObject>,
+			specializedOwners:Map<String, Bool>, declaredObjects:Array<IrObject>, typedObjects:Array<IrObject>,
+			canonicalObjects:Map<String, IrObject>) {
+		this.classes = classes;
+		this.anonymousTypes = anonymousTypes;
+		this.closureObjects = closureObjects;
+		this.specializedOwners = specializedOwners;
+		this.declaredObjects = declaredObjects;
+		this.typedObjects = typedObjects;
+		this.canonicalObjects = canonicalObjects;
+	}
 }
 
-typedef KeptStructuresCache = {
-	final names:Array<String>;
-	final structures:Array<Null<ModuleStructures>>;
-	final classes:Array<Null<Array<compiler.syntax.Ast.AstClass>>>;
-	final anonymousNames:Array<String>;
-	final inputs:ObjectInputs;
-	final kept:Array<compiler.types.TypedAst.TypedAnonymous>;
-	final objects:Array<IrObject>;
-	final objectSlots:Array<Int>;
-	final printerSlots:Array<Int>;
+/**
+ * The structures only kept units met and their objects (`publishKeptStructures`), and what besides queries they were found from,
+ * which a later build compares: the program's modules, each module's structures and canonical classes, and the typed program's
+ * structures.
+ */
+class KeptStructureObjects {
+	public final names:Array<String>;
+	public final structures:Array<Null<ModuleStructures>>;
+	public final classes:Array<Null<Array<compiler.syntax.Ast.AstClass>>>;
+	public final anonymousNames:Array<String>;
+	public final kept:Array<compiler.types.TypedAst.TypedAnonymous>;
+	public final objects:Array<IrObject>;
+
+	public function new(names:Array<String>, structures:Array<Null<ModuleStructures>>,
+			classes:Array<Null<Array<compiler.syntax.Ast.AstClass>>>, anonymousNames:Array<String>,
+			kept:Array<compiler.types.TypedAst.TypedAnonymous>, objects:Array<IrObject>) {
+		this.names = names;
+		this.structures = structures;
+		this.classes = classes;
+		this.anonymousNames = anonymousNames;
+		this.kept = kept;
+		this.objects = objects;
+	}
 }
 
-typedef ProgramObjectsCache = {
-	final published:PublishedObjectsCache;
-	final kept:KeptStructuresCache;
-	final sorted:Array<IrObject>;
-	var canonicalList:Null<Array<IrObject>>;
-	var printers:Null<Array<IrFunction>>;
-	var printsStructures:Bool;
-	var printerRollbacks:Int;
+/**
+ * The program's objects in name order (`programObjects`), and what the assembly derives from them, each made once while the memo
+ * holds: their canonical layouts (`runIrPipeline`) and the structures' printers (`assembleTables`).
+ */
+class ProgramObjects {
+	public final sorted:Array<IrObject>;
+	public var canonicalList:Null<Array<IrObject>> = null;
+	public var printers:Null<Array<IrFunction>> = null;
+
+	public function new(sorted:Array<IrObject>)
+		this.sorted = sorted;
+}
+
+/**
+ * The program's objects as wholes, each a memo at key 0 in the session's database, so a build that changes none of them takes
+ * them without visiting every class: what objects are made under (`ObjectInputs`), a fact kept as last build's instance while it
+ * is the same; the typed program's objects (`publishObjects`) and those of the structures kept units met
+ * (`publishKeptStructures`), each read of the inputs and of the objects and printers it holds (`SessionState.irObjects`,
+ * `SessionState.irGeneration`); and all of them in order (`programObjects`), a read of those two. A whole holds while nothing it
+ * read changed: an object or a printer made again different, which a structure whose openness flipped makes
+ * (`StructureOpenness`), or one a rollback dropped. What it was made of besides queries, the typed program, it compares itself.
+ */
+class ObjectPublication {
+	public final inputs:ComputedQueryKind<ObjectInputs>;
+	public final published:ComputedQueryKind<PublishedObjects>;
+	public final kept:ComputedQueryKind<KeptStructureObjects>;
+	public final program:ComputedQueryKind<ProgramObjects>;
+
+	public function new(queries:QueryDatabase) {
+		inputs = queries.register(new ComputedQueryKind<ObjectInputs>("object-inputs",
+			(left, right) -> left.same(right)));
+		published = queries.register(new ComputedQueryKind<PublishedObjects>("published-objects",
+			(left, right) -> left == right));
+		kept = queries.register(new ComputedQueryKind<KeptStructureObjects>("kept-structure-objects",
+			(left, right) -> left == right));
+		program = queries.register(new ComputedQueryKind<ProgramObjects>("program-objects",
+			(left, right) -> left == right));
+	}
+
+	/** Drops every memo, as `SessionState.irObjects` is dropped: the values hold the typed program and its objects. */
+	public function clear():Void {
+		inputs.clear();
+		published.clear();
+		kept.clear();
+		program.clear();
+	}
+
+	/** The read of the inputs (`QueryRead`), which `publishObjects` put in this build. */
+	public inline function inputsRead():Int
+		return QueryRead.of(inputs.index, inputs.slotOf(0));
+
 }
 
 /**
@@ -101,116 +174,108 @@ class FrontendIrAssemblyPhase {
 	/**
 	 * The objects of the typed program: those of its classes and structures, each made again only when what it is made from changed
 	 * (`KeptObject`) and otherwise the one the session keeps, with each structure's printer; and those its typing made for closures.
-	 * Also the generator that lowers against them.
+	 * Also the generator that lowers against them. A session keeps them as a whole (`ObjectPublication.published`), which a build
+	 * takes while it holds and the typed program is the one it was made of (`heldPublishedObjects`); `--check-reuse` makes them
+	 * again and compares.
 	 */
 	public static function publishObjects(build:FrontendBuild):Void {
 		var context = build.context,
 			state = context.state,
-			kept = state.irObjects,
+			queries = state.queries,
+			publication = state.objectPublication,
 			typedNew = build.typed(),
-			generator = build.generator,
-			prints = printsStructures(context),
-			abiTarget = typedNew.nativeAbiTarget;
+			keepsSession = context.options.keepSession;
 		build.retyped = [];
 		build.regenerated = [];
 		var semantic = state.semanticProgram;
 		if (semantic == null)
 			throw new InternalError("the objects are made before the program is typed");
-		// A kept object takes this build's inputs, so last build's go with it.
-		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints);
+		// Last build's inputs while these are the same, so what was made under them holds by identity.
+		var inputs = publication.inputs.put(queries, 0,
+			new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, typedNew.nativeAbiTarget,
+			printsStructures(context)));
 		build.objectInputs = inputs;
-		var flipped = build.structuresFlipped;
-		var cached = context.options.keepSession && !context.options.checkReuse
-			&& !flipped ? state.publishedObjectsCache : null;
-		if (cached != null && cached.inputs.holds(inputs)
-			&& cached.classes.length == typedNew.classes.length
-			&& sameAnonymousList(cached.anonymousTypes, typedNew.anonymousTypes)) {
-			var nextClosureList = IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan);
-			if (sameClosureMap(cached.closureObjects, nextClosureList)) {
-				var dirtyClasses:Array<Int> = [];
-				for (i in 0...typedNew.classes.length)
-					if (typedNew.classes[i] != cached.classes[i]) {
-						dirtyClasses.push(i);
-						if (dirtyClasses.length > 8)
-							break;
-					}
-				if (dirtyClasses.length <= 8) {
-					var objectsMatch = true;
-					if (dirtyClasses.length > 0) {
-						var classesByName = IrProgramAssembler.classesByName(typedNew);
-						var byName:Null<Map<String, IrObject>> = null;
-						for (idx in dirtyClasses) {
-							var classDecl = typedNew.classes[idx], prevClass = cached.classes[idx];
-							if (classDecl.name != prevClass.name || classDecl.isNativeValue != prevClass.isNativeValue
-								|| classDecl.specializationOrigin != prevClass.specializationOrigin) {
-								objectsMatch = false;
-								break;
-							}
-							if (!classDecl.isNativeValue) {
-								var madeObj = IrProgramAssembler.classObject(generator, classDecl, classesByName,
-									abiTarget);
-								if (byName == null)
-									byName = [for (o in cached.declaredObjects) o.name => o];
-								var prevObj = byName.get(classDecl.name);
-								if (prevObj == null
-									|| !compiler.ir.model.IrDeclarationEquality.sameObject(prevObj, madeObj)) {
-									objectsMatch = false;
-									break;
-								}
-							}
-						}
-					}
-					if (objectsMatch) {
-						var queries = state.queries;
-						for (slot in cached.objectSlots)
-							if (slot >= 0)
-								kept.hold(queries, slot);
-						if (prints) {
-							var gen = state.irGeneration;
-							for (slot in cached.printerSlots)
-								if (slot >= 0)
-									gen.hold(queries, slot);
-						}
-						build.currentSpecializedOwners = cached.specializedOwners;
-						build.reusedPublishedObjects = cached;
-						build.declaredObjects = cached.declaredObjects.copy();
-						build.closureObjects = cached.closureObjects;
-						build.canonicalObjects = cached.canonicalObjects;
-						build.generator = generator.withObjects(cached.typedObjects);
-						build.allocationAfterObjects = AllocationMeter.sample();
-						return;
-					}
-				}
+		var held = keepsSession ? heldPublishedObjects(build, inputs) : null, objects:PublishedObjects;
+		if (held != null && !context.options.checkReuse)
+			objects = held;
+		else {
+			var reads = [publication.inputsRead()], made = makePublishedObjects(build, inputs, reads);
+			if (held != null) {
+				checkPublishedObjects(held, made);
+				objects = held;
+			} else
+				objects = keepsSession ? publication.published.put(queries, 0, made, reads) : made;
+		}
+		build.currentSpecializedOwners = objects.specializedOwners;
+		build.declaredObjects = objects.declaredObjects.copy();
+		build.closureObjects = objects.closureObjects;
+		build.canonicalObjects = objects.canonicalObjects;
+		build.generator = build.generator.withObjects(objects.typedObjects);
+		build.allocationAfterObjects = AllocationMeter.sample();
+	}
+
+	/**
+	 * Last build's objects of the typed program (`ObjectPublication.published`), when the program has the same structures and
+	 * closure objects, and the same classes but a few typed again, whose objects are kept again here (`classObject`): the memo
+	 * holds when none of the objects and printers it read changed, so a class typed again that makes the same object keeps it.
+	 */
+	static function heldPublishedObjects(build:FrontendBuild, inputs:ObjectInputs):Null<PublishedObjects> {
+		var state = build.context.state,
+			kind = state.objectPublication.published,
+			held = kind.kept(0),
+			typedNew = build.typed(),
+			generator = build.generator;
+		if (held == null || held.classes.length != typedNew.classes.length
+			|| !sameAnonymousList(held.anonymousTypes, typedNew.anonymousTypes)
+			|| !sameClosureMap(held.closureObjects,
+			IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan)))
+			return null;
+		var typedAgain = 0, classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
+		for (index in 0...typedNew.classes.length) {
+			var classDecl = typedNew.classes[index], before = held.classes[index];
+			if (classDecl == before)
+				continue;
+			if (++typedAgain > 8 || classDecl.name != before.name || classDecl.isNativeValue != before.isNativeValue
+				|| classDecl.specializationOrigin != before.specializationOrigin)
+				return null;
+			if (!classDecl.isNativeValue && keptClassObject(state, classDecl, inputs) == null) {
+				if (classesByName == null)
+					classesByName = IrProgramAssembler.classesByName(typedNew);
+				makeClassObject(state, generator, classDecl, classesByName, inputs);
 			}
 		}
-		build.currentSpecializedOwners = [
-			for (classDecl in typedNew.classes)
-				if (classDecl.specializationOrigin != null) classDecl.name => true
-		];
+		return kind.current(state.queries, kind.slotOf(0)) ? held : null;
+	}
+
+	/** The objects of the typed program made from its classes and structures (`publishObjects`), with what they read in `reads`. */
+	static function makePublishedObjects(build:FrontendBuild, inputs:ObjectInputs, reads:Array<Int>):PublishedObjects {
+		var context = build.context,
+			state = context.state,
+			kept = state.irObjects,
+			typedNew = build.typed(),
+			generator = build.generator,
+			prints = inputs.printsStructures,
+			abiTarget = inputs.abiTarget,
+			specializedOwners = [
+				for (classDecl in typedNew.classes)
+					if (classDecl.specializationOrigin != null) classDecl.name => true
+			];
 		var declaredObjects:Array<IrObject> = [],
-			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null,
-			objectSlots:Array<Int> = [];
+			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 		for (classDecl in typedNew.classes)
 			if (!classDecl.isNativeValue) {
-				var key = IrSymbol.of(classDecl.name).id, entry = kept.kept(key);
-				if (entry != null && entry.declaration == classDecl && inputs.holds(entry.inputs)
-					&& kept.current(state.queries, kept.slotOf(key)))
-					keepAgain(state, key, entry, inputs);
-				else {
+				var object = keptClassObject(state, classDecl, inputs);
+				if (object == null) {
 					if (classesByName == null)
 						classesByName = IrProgramAssembler.classesByName(typedNew);
-					generator.takeStructureReads();
-					entry = keepObject(state, generator, key,
-						IrProgramAssembler.classObject(generator, classDecl, classesByName, abiTarget), classDecl,
-						inputs);
+					object = makeClassObject(state, generator, classDecl, classesByName, inputs);
 				}
-				objectSlots.push(kept.slotOf(key));
-				declaredObjects.push(entry.object);
+				declaredObjects.push(object);
+				reads.push(QueryRead.of(kept.index, kept.slotOf(IrSymbol.of(classDecl.name).id)));
 			}
 		for (anonymous in typedNew.anonymousTypes) {
-			var obj = structureObject(state, generator, anonymous, inputs);
-			objectSlots.push(kept.slotOf(IrSymbol.of(anonymous.name).id));
-			declaredObjects.push(obj);
+			declaredObjects.push(structureObject(state, generator, anonymous, inputs));
+			reads.push(QueryRead.of(kept.index, kept.slotOf(IrSymbol.of(anonymous.name).id)));
 		}
 		// A closure's objects are kept with the function that made them (`keepMadeObjects`).
 		var closureObjects:Map<String, IrObject> = [], typedObjects = declaredObjects.copy();
@@ -226,14 +291,11 @@ class FrontendIrAssemblyPhase {
 				if (entry == null || !compiler.ir.model.IrDeclarationEquality.sameObject(entry.object, object))
 					throw new InternalError('the object kept for "${object.name}" is not the one its declaration makes');
 			}
-		build.declaredObjects = declaredObjects;
-		build.closureObjects = closureObjects;
-		var printerSlots:Array<Int> = [];
 		if (prints) {
-			var gen = state.irGeneration;
+			var generation = state.irGeneration;
 			for (anonymous in typedNew.anonymousTypes) {
 				var fn = structurePrinter(build, generator, anonymous);
-				printerSlots.push(gen.slotOf(fn.symbol.id));
+				reads.push(QueryRead.of(generation.index, generation.slotOf(fn.symbol.id)));
 			}
 		}
 		var canonicalAbi = compiler.ir.passes.enums.IrInlineEnumLayout.CANONICAL_ABI,
@@ -272,22 +334,79 @@ class FrontendIrAssemblyPhase {
 				for (object in IrProgramAssembler.objectsFrom(generator, typedNew, canonicalAbi, true))
 					canonicalObjects.set(object.name, object);
 		}
-		build.canonicalObjects = canonicalObjects;
-		build.generator = generator.withObjects(typedObjects);
-		if (context.options.keepSession && !context.options.checkReuse)
-			state.publishedObjectsCache = {
-				inputs: inputs,
-				classes: typedNew.classes.copy(),
-				anonymousTypes: typedNew.anonymousTypes,
-				specializedOwners: build.currentSpecializedOwners,
-				declaredObjects: declaredObjects.copy(),
-				typedObjects: typedObjects,
-				closureObjects: closureObjects,
-				canonicalObjects: canonicalObjects,
-				objectSlots: objectSlots,
-				printerSlots: printerSlots
-			};
-		build.allocationAfterObjects = AllocationMeter.sample();
+		return new PublishedObjects(typedNew.classes.copy(), typedNew.anonymousTypes, closureObjects, specializedOwners,
+			declaredObjects, typedObjects, canonicalObjects);
+	}
+
+	/** `--check-reuse`: the objects of the typed program kept as a whole (`held`) are the ones made again (`made`). */
+	static function checkPublishedObjects(held:PublishedObjects, made:PublishedObjects):Void {
+		checkSameObjects("declared object", held.declaredObjects, made.declaredObjects);
+		checkSameObjects("typed object", held.typedObjects, made.typedObjects);
+		checkSameObjectMap("closure object", held.closureObjects, made.closureObjects);
+		checkSameObjectMap("canonical object", held.canonicalObjects, made.canonicalObjects);
+		var owners = [for (name in held.specializedOwners.keys()) name],
+			madeOwners = [for (name in made.specializedOwners.keys()) name];
+		owners.sort(Reflect.compare);
+		madeOwners.sort(Reflect.compare);
+		if (owners.join(",") != madeOwners.join(","))
+			throw new InternalError("--check-reuse: the kept specialized owners differ from the ones the typed program has");
+	}
+
+	/** `--check-reuse`: each of `held`, kept by the session, is the object of `made`, made again, at its index. */
+	static function checkSameObjects(what:String, held:Array<IrObject>, made:Array<IrObject>):Void {
+		if (held.length != made.length)
+			throw new InternalError('--check-reuse: the kept ${what}s are ${held.length}, made again ${made.length}');
+		for (index in 0...held.length)
+			if (!compiler.ir.model.IrDeclarationEquality.sameObject(held[index], made[index]))
+				throw new InternalError('--check-reuse: the kept $what "${held[index].name}" differs from the one made again');
+	}
+
+	/** `--check-reuse`: `held`, kept by the session, holds the very objects of `made`, in its order. */
+	static function checkSameOrder(what:String, held:Array<IrObject>, made:Array<IrObject>):Void {
+		if (held.length != made.length)
+			throw new InternalError('--check-reuse: $what differ in count');
+		for (index in 0...held.length)
+			if (held[index] != made[index])
+				throw new InternalError('--check-reuse: $what differ at "${held[index].name}" ($index)');
+	}
+
+	/** `--check-reuse`: `held` and `made` have the same objects by name. */
+	static function checkSameObjectMap(what:String, held:Map<String, IrObject>, made:Map<String, IrObject>):Void {
+		var count = 0;
+		for (name => object in made) {
+			var kept = held.get(name);
+			if (kept == null || !compiler.ir.model.IrDeclarationEquality.sameObject(kept, object))
+				throw new InternalError('--check-reuse: the kept $what "$name" differs from the one made again');
+			count++;
+		}
+		for (_ in held)
+			count--;
+		if (count != 0)
+			throw new InternalError('--check-reuse: the session keeps ${what}s the program no longer has');
+	}
+
+	/**
+	 * The session's object of class `classDecl`, kept again (`keepObject`) when it was made from this declaration under `inputs` and
+	 * nothing it read changed; else null.
+	 */
+	static function keptClassObject(state:SessionState, classDecl:compiler.types.TypedAst.TypedClass,
+			inputs:ObjectInputs):Null<IrObject> {
+		var kept = state.irObjects, key = IrSymbol.of(classDecl.name).id, entry = kept.kept(key);
+		if (entry == null || entry.declaration != classDecl || entry.inputs != inputs
+			|| !kept.current(state.queries, kept.slotOf(key)))
+			return null;
+		kept.put(state.queries, key, entry);
+		return entry.object;
+	}
+
+	/** The object of class `classDecl` made now, of the typed program's classes (`classesByName`), and kept (`keepObject`). */
+	static function makeClassObject(state:SessionState, generator:IrGenerator,
+			classDecl:compiler.types.TypedAst.TypedClass,
+			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs):IrObject {
+		generator.takeStructureReads();
+		return keepObject(state, generator, IrSymbol.of(classDecl.name).id,
+			IrProgramAssembler.classObject(generator, classDecl, classesByName, inputs.abiTarget), classDecl,
+			inputs).object;
 	}
 
 	/**
@@ -305,23 +424,17 @@ class FrontendIrAssemblyPhase {
 		return entry;
 	}
 
-	/** Keeps `entry`, which holds under `inputs`, as the session's object of `key` in this build. */
-	static inline function keepAgain(state:SessionState, key:Int, entry:KeptObject, inputs:ObjectInputs):Void {
-		entry.inputs = inputs;
-		state.irObjects.put(state.queries, key, entry);
-	}
-
 	/**
-	 * The object of structure `anonymous`, kept by the session: last build's while it holds under `inputs` and has the structure's
-	 * field order, which its name does not tell (a structure's name is made from its fields' names and types).
+	 * The object of structure `anonymous`, kept by the session: last build's while it was made under `inputs` and has the
+	 * structure's field order, which its name does not tell (a structure's name is made from its fields' names and types).
 	 */
 	public static function structureObject(state:SessionState, generator:IrGenerator,
 			anonymous:compiler.types.TypedAst.TypedAnonymous, inputs:ObjectInputs):IrObject {
-		var key = IrSymbol.of(anonymous.name).id, entry = state.irObjects.kept(key);
-		if (entry != null && entry.declaration == null && inputs.holds(entry.inputs)
+		var kept = state.irObjects, key = IrSymbol.of(anonymous.name).id, entry = kept.kept(key);
+		if (entry != null && entry.declaration == null && entry.inputs == inputs
 			&& sameFieldOrder(entry.object, anonymous)
-			&& state.irObjects.current(state.queries, state.irObjects.slotOf(key)))
-			keepAgain(state, key, entry, inputs);
+			&& kept.current(state.queries, kept.slotOf(key)))
+			kept.put(state.queries, key, entry);
 		else {
 			generator.takeStructureReads();
 			entry = keepObject(state, generator, key,
@@ -336,7 +449,8 @@ class FrontendIrAssemblyPhase {
 	 * The structures only units this build did not type met, given the units the prune kept: the program has each while a unit that
 	 * met it stays, as a fresh build, which types every unit, lists them (`ModuleStructures.listed`). Makes their objects and
 	 * printers beside the typed program's (`publishObjects`), and gives the generator their objects for the functions lowered from
-	 * here on (`generatePendingIr`).
+	 * here on (`generatePendingIr`). A session keeps them as a whole (`ObjectPublication.kept`), which a build takes while it holds
+	 * and the modules met the same structures (`heldKeptStructures`); `--check-reuse` makes them again and compares.
 	 */
 	public static function publishKeptStructures(build:FrontendBuild):Void {
 		var inputs = build.objectInputs;
@@ -344,135 +458,100 @@ class FrontendIrAssemblyPhase {
 		if (inputs == null || !build.context.options.keepSession)
 			return;
 		var state = build.context.state,
+			publication = state.objectPublication,
+			held = heldKeptStructures(build),
+			structures:KeptStructureObjects;
+		if (held != null && !build.context.options.checkReuse)
+			structures = held;
+		else {
+			var reads = [publication.inputsRead()], made = makeKeptStructures(build, inputs, reads);
+			if (held != null) {
+				checkSameObjects("kept structure object", held.objects, made.objects);
+				structures = held;
+			} else
+				structures = publication.kept.put(state.queries, 0, made, reads);
+		}
+		build.keptStructures = structures.kept;
+		if (structures.objects.length == 0)
+			return;
+		for (object in structures.objects)
+			build.declaredObjects.push(object);
+		build.generator = build.generator.withObjectsAdded(structures.objects);
+	}
+
+	/**
+	 * Last build's structures of the kept units (`ObjectPublication.kept`), when the program has the same modules, each with the
+	 * same structures and canonical classes, and the typed program the same structures: the memo holds when none of the objects
+	 * and printers it read changed.
+	 */
+	static function heldKeptStructures(build:FrontendBuild):Null<KeptStructureObjects> {
+		var state = build.context.state,
+			kind = state.objectPublication.kept,
+			held = kind.kept(0),
+			anonymousTypes = build.typed().anonymousTypes,
+			names = build.names;
+		if (held == null || held.names.length != names.length || held.anonymousNames.length != anonymousTypes.length)
+			return null;
+		for (index in 0...anonymousTypes.length)
+			if (held.anonymousNames[index] != anonymousTypes[index].name)
+				return null;
+		var modules = state.modules;
+		for (index in 0...names.length) {
+			var name = names[index];
+			if (name != held.names[index])
+				return null;
+			var moduleState = modules.get(name),
+				structures = moduleState == null ? null : moduleState.structures;
+			if (structures != held.structures[index]
+				|| (structures != null && moduleState != null && moduleState.canonicalClasses != held.classes[index]))
+				return null;
+		}
+		return kind.current(state.queries, kind.slotOf(0)) ? held : null;
+	}
+
+	/** The structures of the kept units, their objects and printers made (`publishKeptStructures`), with what they read in `reads`. */
+	static function makeKeptStructures(build:FrontendBuild, inputs:ObjectInputs,
+			reads:Array<Int>):KeptStructureObjects {
+		var state = build.context.state,
 			typedNew = build.typed(),
 			owners = build.semanticAssembly.owners,
-			checkReuse = build.context.options.checkReuse,
-			flipped = build.structuresFlipped,
-			cached = !checkReuse && !flipped ? state.keptStructuresCache : null;
-		if (cached != null && cached.inputs.holds(inputs) && cached.names.length == build.names.length
-			&& cached.anonymousNames.length == typedNew.anonymousTypes.length) {
-			var ok = true;
-			for (i in 0...typedNew.anonymousTypes.length)
-				if (cached.anonymousNames[i] != typedNew.anonymousTypes[i].name) {
-					ok = false;
-					break;
-				}
-			if (ok)
-				for (i in 0...build.names.length) {
-					var name = build.names[i];
-					if (name != cached.names[i]) {
-						ok = false;
-						break;
-					}
-					var moduleState = state.modules.get(name);
-					var ms = moduleState == null ? null : moduleState.structures;
-					if (ms != cached.structures[i]
-						|| (ms != null && moduleState != null && moduleState.canonicalClasses != cached.classes[i])) {
-						ok = false;
-						break;
-					}
-				}
-			if (ok) {
-				build.reusedKeptStructures = cached;
-				if (cached.kept.length == 0)
-					return;
-				var queries = state.queries;
-				for (slot in cached.objectSlots)
-					if (slot >= 0)
-						state.irObjects.hold(queries, slot);
-				if (inputs.printsStructures)
-					for (slot in cached.printerSlots)
-						if (slot >= 0)
-							state.irGeneration.hold(queries, slot);
-				build.keptStructures = cached.kept;
-				for (object in cached.objects)
-					build.declaredObjects.push(object);
-				build.generator = build.generator.withObjectsAdded(cached.objects);
-				return;
-			}
-		}
-		var modules = state.modules,
-			cachedStructures:Array<Null<ModuleStructures>> = [],
-			cachedClasses:Array<Null<Array<compiler.syntax.Ast.AstClass>>> = [],
-			anyStructures = false;
-		for (module in build.names) {
-			var moduleState = modules.get(module);
-			var ms = moduleState == null ? null : moduleState.structures;
-			cachedStructures.push(ms);
-			cachedClasses.push(ms != null && moduleState != null ? moduleState.canonicalClasses : null);
-			if (ms != null)
-				anyStructures = true;
-		}
-		var anonNames = [for (anonymous in typedNew.anonymousTypes) anonymous.name];
-		if (!anyStructures) {
-			if (!checkReuse)
-				state.keptStructuresCache = {
-					names: build.names.copy(),
-					structures: cachedStructures,
-					classes: cachedClasses,
-					anonymousNames: anonNames,
-					inputs: inputs,
-					kept: [],
-					objects: [],
-					objectSlots: [],
-					printerSlots: []
-				};
-			return;
-		}
-		var listed:Map<String, Bool> = [for (name in anonNames) name => true],
+			modules = state.modules,
+			names = build.names.copy(),
+			structures:Array<Null<ModuleStructures>> = [],
+			classes:Array<Null<Array<compiler.syntax.Ast.AstClass>>> = [],
+			anonymousNames = [for (anonymous in typedNew.anonymousTypes) anonymous.name],
+			listed:Map<String, Bool> = [for (name in anonymousNames) name => true],
 			kept:Array<compiler.types.TypedAst.TypedAnonymous> = [];
-		for (i in 0...build.names.length)
-			if (cachedStructures[i] != null) {
-				var moduleState = modules.get(build.names[i]);
-				if (moduleState != null)
-					for (structure in ModuleStructures.listed(moduleState, owners))
-						if (!listed.exists(structure.name)) {
-							listed.set(structure.name, true);
-							kept.push(structure);
-						}
-			}
-		if (kept.length == 0) {
-			if (!checkReuse)
-				state.keptStructuresCache = {
-					names: build.names.copy(),
-					structures: cachedStructures,
-					classes: cachedClasses,
-					anonymousNames: anonNames,
-					inputs: inputs,
-					kept: [],
-					objects: [],
-					objectSlots: [],
-					printerSlots: []
-				};
-			return;
+		for (module in names) {
+			var moduleState = modules.get(module),
+				moduleStructures = moduleState == null ? null : moduleState.structures;
+			structures.push(moduleStructures);
+			classes.push(moduleStructures != null && moduleState != null ? moduleState.canonicalClasses : null);
+			if (moduleStructures != null && moduleState != null)
+				for (structure in ModuleStructures.listed(moduleState, owners))
+					if (!listed.exists(structure.name)) {
+						listed.set(structure.name, true);
+						kept.push(structure);
+					}
 		}
+		var objects:Array<IrObject> = [];
+		if (kept.length == 0)
+			return new KeptStructureObjects(names, structures, classes, anonymousNames, kept, objects);
 		kept.sort((left, right) -> Reflect.compare(left.name, right.name));
-		build.keptStructures = kept;
 		// Objects and printers are made by a generator that has no objects yet, as `publishObjects` makes them.
-		var generator = build.generator.withObjects([]),
-			objects = [for (structure in kept) structureObject(state, generator, structure, inputs)],
-			objectSlots = [for (structure in kept) state.irObjects.slotOf(IrSymbol.of(structure.name).id)],
-			printerSlots:Array<Int> = [];
-		for (object in objects)
-			build.declaredObjects.push(object);
-		if (inputs.printsStructures)
+		var generator = build.generator.withObjects([]), irObjects = state.irObjects;
+		for (structure in kept) {
+			objects.push(structureObject(state, generator, structure, inputs));
+			reads.push(QueryRead.of(irObjects.index, irObjects.slotOf(IrSymbol.of(structure.name).id)));
+		}
+		if (inputs.printsStructures) {
+			var generation = state.irGeneration;
 			for (structure in kept) {
 				var fn = structurePrinter(build, generator, structure);
-				printerSlots.push(state.irGeneration.slotOf(fn.symbol.id));
+				reads.push(QueryRead.of(generation.index, generation.slotOf(fn.symbol.id)));
 			}
-		build.generator = build.generator.withObjectsAdded(objects);
-		if (!checkReuse)
-			state.keptStructuresCache = {
-				names: build.names.copy(),
-				structures: cachedStructures,
-				classes: cachedClasses,
-				anonymousNames: anonNames,
-				inputs: inputs,
-				kept: kept,
-				objects: objects,
-				objectSlots: objectSlots,
-				printerSlots: printerSlots
-			};
+		}
+		return new KeptStructureObjects(names, structures, classes, anonymousNames, kept, objects);
 	}
 
 	/** Whether `object` has the fields of structure `anonymous` in its order. */
@@ -715,8 +794,8 @@ class FrontendIrAssemblyPhase {
 		build.irNatives = keptDescriptors != null ? keptDescriptors.withoutUncalled(build.irNatives, build.cached,
 			refsOf, checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(build.irNatives,
 			build.cached, refsOf);
-		build.cached = keptDescriptors != null ? keptDescriptors.withoutUnreadParameters(build.irNatives, build.cached,
-			checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(build.irNatives,
+		build.cached = keptDescriptors != null ? keptDescriptors.withoutUnusedReflection(build.irNatives, build.cached,
+			checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUnusedReflection(build.irNatives,
 			build.cached);
 		// `Type.getClass`'s and `Type.getEnum`'s natives, when the program calls them: kept while their inputs hold.
 		var classOf:Null<compiler.ir.passes.objects.IrTypeDescriptors.ClassOf>;
@@ -798,6 +877,12 @@ class FrontendIrAssemblyPhase {
 			if (!lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepStoredDescriptors(builtStored);
 		}
+		// The type a descriptor names, read from the stored descriptors a lazy build kept where it has them.
+		function runtimeTypeOf(name:String):Null<compiler.types.Type.CompilerType> {
+			if (lazySemantic && storedDescriptors != null && storedDescriptors.exists(name))
+				return compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors, name);
+			return compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name);
+		}
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
 		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
 		if (!lazySemantic && keptDescriptors != null
@@ -815,12 +900,7 @@ class FrontendIrAssemblyPhase {
 		} else {
 			var nativesBeforeIsInstance = build.irNatives;
 			isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(nativesBeforeIsInstance, descriptors,
-				!lazySemantic
-				? name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations,
-				name) : name -> storedDescriptors != null && storedDescriptors.exists(name)
-				? compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors, name)
-				: compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name),
-				generator.typeTest);
+				runtimeTypeOf, generator.typeTest);
 			if (isInstance != null) {
 				build.irNatives = isInstance.natives;
 				var keptFn = reuseOrPut(isInstance.fn);
@@ -831,6 +911,13 @@ class FrontendIrAssemblyPhase {
 				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
 					generator.facts, isInstance);
 		}
+		// Making a value of a held enum has an arm per enum descriptor the program has: few, and only in a program that calls it.
+		var enumCreate = compiler.ir.passes.objects.IrTypeDescriptors.enumCreate(build.irNatives, descriptors,
+			runtimeTypeOf, build.cached);
+		if (enumCreate != null) {
+			build.irNatives = enumCreate.natives;
+			build.cached.push(reuseOrPut(enumCreate.fn));
+		}
 		build.staticFields = keptTables != null ? keptTables.staticFieldsOf(generator, typedNew, descriptors,
 			checkReuse) : IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
@@ -838,24 +925,17 @@ class FrontendIrAssemblyPhase {
 			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
-			context.options.checkReuse, keptDescriptors, build.structuresFlipped).concat(liveInitializers);
+			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = reuseOrPut(initializers[index]);
 		build.initializers = initializers;
 		TypingWarnings.publishGeneration(context, build.names, generationWarnings, build.rollbackModules);
 		// The printers made with the objects (`structurePrinter`), for every structure the program has.
-		var printsAnon = printsStructures(context);
-		if (printsAnon) {
-			var objCache = !checkReuse && build.reusedPublishedObjects != null && build.reusedKeptStructures != null
-				? state.programObjectsCache : null;
-			if (objCache != null && objCache.published == build.reusedPublishedObjects
-				&& objCache.kept == build.reusedKeptStructures && objCache.printers != null
-				&& objCache.printsStructures && objCache.printerRollbacks == queries.rollbacks) {
-				for (fn in objCache.printers)
-					build.cached.push(fn);
-			} else {
-				var collectedPrinters:Array<IrFunction> = [];
+		if (printsStructures(context)) {
+			var memo = build.programObjects, printers = memo == null ? null : memo.printers;
+			if (printers == null || checkReuse) {
+				var made:Array<IrFunction> = [];
 				// Every object whose `__string` structureObject pointed at a generated printer.
 				for (object in build.objects)
 					if (object.methods.length == 1 && object.methods[0].name == "__string"
@@ -864,17 +944,22 @@ class FrontendIrAssemblyPhase {
 						var printer = generation.slotOf(object.methods[0].functionName.id);
 						if (!generation.current(queries, printer))
 							throw new InternalError('Anonymous structure "${object.name}" has no generated __string');
-						var fn = generation.value(printer);
-						build.cached.push(fn);
-						collectedPrinters.push(fn);
+						made.push(generation.value(printer));
 					}
-				if (objCache != null && objCache.published == build.reusedPublishedObjects
-					&& objCache.kept == build.reusedKeptStructures) {
-					objCache.printers = collectedPrinters;
-					objCache.printsStructures = true;
-					objCache.printerRollbacks = queries.rollbacks;
+				if (printers != null) {
+					var same = printers.length == made.length;
+					for (index in 0...made.length)
+						if (same && printers[index] != made[index])
+							same = false;
+					if (!same)
+						throw new InternalError("--check-reuse: the kept structure printers differ from the program's");
 				}
+				printers = made;
+				if (memo != null)
+					memo.printers = made;
 			}
+			for (fn in printers)
+				build.cached.push(fn);
 		}
 		build.reflectable = keptTables != null ? keptTables.reflectableOf(typedNew, build.keptStructures,
 			checkReuse) : IrProgramAssembler.reflectableObjectsFrom(typedNew, build.keptStructures);
@@ -941,13 +1026,9 @@ class FrontendIrAssemblyPhase {
 				cached = [];
 				context.state.releaseGeneratedIr();
 			}
-			var canonicalList:Array<IrObject>;
-			var objCache = !checkingReuse && build.reusedPublishedObjects != null && build.reusedKeptStructures != null
-				? context.state.programObjectsCache : null;
-			if (objCache != null && objCache.published == build.reusedPublishedObjects
-				&& objCache.kept == build.reusedKeptStructures && objCache.canonicalList != null) {
-				canonicalList = objCache.canonicalList;
-			} else {
+			var memo = build.programObjects,
+				canonicalList = memo == null || checkingReuse ? null : memo.canonicalList;
+			if (canonicalList == null) {
 				canonicalList = [for (object in objects) {
 					if (object.isValue && object.nativeLayout != null) {
 						var canonical = canonicalObjects.get(object.name);
@@ -956,9 +1037,12 @@ class FrontendIrAssemblyPhase {
 						canonical;
 					} else object;
 				}];
-				if (objCache != null && objCache.published == build.reusedPublishedObjects
-					&& objCache.kept == build.reusedKeptStructures)
-					objCache.canonicalList = canonicalList;
+				if (memo != null) {
+					var kept = memo.canonicalList;
+					if (kept != null)
+						checkSameObjects("canonical layout", kept, canonicalList);
+					memo.canonicalList = canonicalList;
+				}
 			}
 			ir = IrProgramAssembler.assemble(generator, assembleInput, irNatives, objects, build.interfaces,
 				build.enums, build.staticFields,
@@ -1330,7 +1414,8 @@ class FrontendIrAssemblyPhase {
 	 * The program's objects, by name: every object has an owner, and is the program's while its owner is. A class or structure of
 	 * the typed program gives its own, made this build (`publishObjects`), and so does a structure a kept unit met
 	 * (`publishKeptStructures`); a function of the program's modules gives those its typing
-	 * made, kept with it in its module while it is held (`ModuleUnit.made`), and gone with it.
+	 * made, kept with it in its module while it is held (`ModuleUnit.made`), and gone with it. A session keeps them
+	 * (`ObjectPublication.program`) while the two wholes they are made of hold; `--check-reuse` orders them again and compares.
 	 */
 	static function programObjects(build:FrontendBuild):Array<IrObject> {
 		var declared = build.declaredObjects,
@@ -1338,59 +1423,60 @@ class FrontendIrAssemblyPhase {
 			closureObjects = build.closureObjects,
 			checkReuse = build.context.options.checkReuse,
 			state = build.context.state,
-			order = build.context.options.keepSession ? state.programObjectOrder : null,
-			reusedPublished = build.reusedPublishedObjects,
-			reusedKept = build.reusedKeptStructures;
+			queries = state.queries,
+			publication = build.context.options.keepSession ? state.objectPublication : null,
+			order = publication != null ? state.programObjectOrder : null;
 		build.declaredObjects = null;
 		build.closureObjects = null;
-		if (!checkReuse && reusedPublished != null && reusedKept != null) {
-			var objCache = state.programObjectsCache;
-			if (objCache != null && objCache.published == reusedPublished && objCache.kept == reusedKept)
-				return objCache.sorted.copy();
+		var held:Null<ProgramObjects> = null;
+		if (publication != null) {
+			var kind = publication.program;
+			held = kind.kept(0);
+			if (held != null && !kind.current(queries, kind.slotOf(0)))
+				held = null;
 		}
-		var fast:Null<Array<IrObject>> = order != null ? order.arranged(declared, closureObjects, build.names,
-			modules) : null;
-		if (fast != null && !checkReuse) {
-			if (reusedPublished != null && reusedKept != null)
-				state.programObjectsCache = {
-					published: reusedPublished,
-					kept: reusedKept,
-					sorted: fast.copy(),
-					canonicalList: null,
-					printers: null,
-					printsStructures: false,
-					printerRollbacks: -1
-				};
-			return fast;
+		if (held != null && !checkReuse) {
+			build.programObjects = held;
+			return held.sorted.copy();
 		}
-		var byName:Map<String, IrObject> = [for (object in declared) object.name => object];
-		if (closureObjects != null) {
-			for (object in closureObjects)
-				byName.set(object.name, object);
-		} else {
-			for (name in build.names) {
-				var state = modules.get(name);
-				if (state != null && state.units.anyMade())
-					for (_ => unit in state.units.all) {
-						var made = unit.made;
-						if (made != null)
-							for (object in made)
-								byName.set(object.name, object);
-					}
+		var result = order != null ? order.arranged(declared, closureObjects, build.names, modules) : null;
+		if (result == null || checkReuse) {
+			var byName:Map<String, IrObject> = [for (object in declared) object.name => object];
+			if (closureObjects != null) {
+				for (object in closureObjects)
+					byName.set(object.name, object);
+			} else {
+				for (name in build.names) {
+					var state = modules.get(name);
+					if (state != null && state.units.anyMade())
+						for (_ => unit in state.units.all) {
+							var made = unit.made;
+							if (made != null)
+								for (object in made)
+									byName.set(object.name, object);
+						}
+				}
 			}
+			var names = [for (name in byName.keys()) name];
+			names.sort(Reflect.compare);
+			var sorted = [for (name in names) byName.get(name)];
+			if (result != null)
+				checkSameOrder("the kept program objects order", result, sorted);
+			else if (order != null && !checkReuse)
+				order.keep(names);
+			result = sorted;
 		}
-		var names = [for (name in byName.keys()) name];
-		names.sort(Reflect.compare);
-		var result = [for (name in names) byName.get(name)];
-		if (fast != null && checkReuse) {
-			if (fast.length != result.length)
-				throw new InternalError("--check-reuse: the kept program objects order differs in count");
-			for (i in 0...result.length)
-				if (fast[i] != result[i])
-					throw new InternalError('--check-reuse: the kept program object "${fast[i].name}" differs at $i');
+		if (held != null) {
+			checkSameOrder("the kept program objects", held.sorted, result);
+			build.programObjects = held;
+		} else if (publication != null && closureObjects != null) {
+			// What the objects are made of besides the two wholes, the modules' functions, is not read: no memo without closures.
+			var reads = [
+				QueryRead.of(publication.published.index, publication.published.slotOf(0)),
+				QueryRead.of(publication.kept.index, publication.kept.slotOf(0))
+			];
+			build.programObjects = publication.program.put(queries, 0, new ProgramObjects(result.copy()), reads);
 		}
-		if (order != null && !checkReuse)
-			order.keep(names);
 		return result;
 	}
 

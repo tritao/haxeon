@@ -1,6 +1,7 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.InternalError;
+import compiler.ir.analysis.IrExactValues;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
@@ -219,8 +220,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				localScratch = s;
 				var thawed = edited != null ? edited : acquireEditable(currentBody, s);
 				var before = thawed.edits;
-				var eliminated = sroa.runOn(thawed, objects, preserveBindings);
-				if (eliminated > 0 && thawed.edits != before) {
+				sroa.runOn(thawed, objects, preserveBindings);
+				// A phi web folded for a later round counts even when no allocation went with it: the body changed.
+				if (thawed.edits != before) {
 					edited = thawed;
 					currentBody = thawed;
 					mutated = true;
@@ -401,17 +403,18 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	/** Whether an access of `body` folds (`foldsStructureAccess`) on a record a row of `body` makes. */
 	function hasFoldableStructureAccess(body:IrBody, reader:IrFactReader):Bool {
+		var exact = IrExactValues.worker().reset(body), found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (IrStructureDemotion.isAccess(body.opcode(row))
-					&& IrStructureAccess.isExact(body, body.operand(row, 0), IrStructureDemotion.shape(body, row))
-					&& foldsStructureAccess(body, row, reader))
-					return true;
+			while (row >= 0 && !found) {
+				found = IrStructureDemotion.isAccess(body.opcode(row))
+					&& IrStructureAccess.isExact(exact, body.operand(row, 0), IrStructureDemotion.shape(body, row))
+					&& foldsStructureAccess(body, row, reader);
 				row = body.nextRow(row);
 			}
 		}
-		return false;
+		exact.release();
+		return found;
 	}
 
 	/**

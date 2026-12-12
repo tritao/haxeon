@@ -13,6 +13,10 @@
 #include <hlmodule.h>
 
 void hlc_stack_init( hl_module *m, void **functions, int count );
+void hlc_expand_exception_stack( void );
+
+/* The runtime names captured frames (native/runtime/strings.c); it restores the inlined ones through the expander set here. */
+void realtime_set_frame_expander( int (*expand)( void **frames, int count, void **out, int size ) );
 
 /* The names of the generated functions, sorted, with their slots (image.c): an inlined scope is a frame when its function is one. */
 typedef struct {
@@ -1175,7 +1179,7 @@ static const char *hlc_call_file( hlc_scope *s ) {
 }
 #endif
 
-/* Names a frame `hlc_capture_stack` captured, under the lock: a return address names the innermost generated function at the call, with the
+/* Names a frame `hlc_expand_frames` gave, under the lock: a return address names the innermost generated function at the call, with the
  * line of the call; an inlined scope names its caller, with the line where the caller calls it. */
 static uchar *hlc_resolve_symbol_unlocked( void *address, uchar *out, int *outSize ) {
 	if( !out ) return NULL;
@@ -1201,38 +1205,23 @@ static uchar *hlc_resolve_symbol_unlocked( void *address, uchar *out, int *outSi
 	return hlc_frame_name(slot, file, line, out, outSize);
 }
 
-/* The program's frames on the stack, innermost first, as the JIT captures its own: the return address of each generated
- * function's frame, preceded by the frames of the generated functions the C compiler inlined at the call (their scopes). */
-static int hlc_capture_stack_unlocked( void **stack, int size ) {
+/* The return address of each generated function's frame on the stack, innermost first. Nothing is read from the DWARF: every
+ * thrown exception and every haxe.Exception captures a stack, and few are named, so the inlined frames are restored only when
+ * a stack is named (hlc_expand_frames). */
+static int hlc_capture_stack( void **stack, int size ) {
 	void *frames[HL_EXC_MAX_STACK + 64];
 #ifdef HLC_STACK_ELF
 	int captured = backtrace(frames, HL_EXC_MAX_STACK + 64), count = 0;
 #else
 	int captured = RtlCaptureStackBackTrace(0, HL_EXC_MAX_STACK + 64, frames, NULL), count = 0;
 #endif
-	for(int i=0;i<captured;i++) {
-		if( !hlc_in_text(frames[i]) ) continue;
-#ifndef HLC_EXACT_FRAMES
-		int chain[64], depth = 0, pushed = 0;
-		for(int scope = hlc_scope_at(frames[i]);scope >= 0 && depth < 64;scope = HLC_SCOPE(scope)->parent)
-			chain[depth++] = scope;
-		// A level that is not a generated function (an inlined runtime helper) has no frame of its own: the generated level
-		// around it is named at the line where it calls the helper.
-		for(int level=0;level<depth;level++)
-			if( hlc_scope_slot(chain[level]) >= 0 ) {
-				hlc_push_frame(stack, size, &count, level == 0 ? frames[i] : (void*)HLC_SCOPE(chain[level - 1]));
-				pushed++;
-			}
-		if( pushed ) continue;
-#endif
-		hlc_push_frame(stack, size, &count, frames[i]);
-	}
+	for(int i=0;i<captured;i++)
+		if( hlc_in_text(frames[i]) ) hlc_push_frame(stack, size, &count, frames[i]);
 	return stack && count > size ? size : count;
 }
 
 /* The DWARF tables are read on first use, and units and scopes as frames in them are first met, into shared arrays; threads
- * capture and name frames concurrently (every thrown exception captures its stack), so one lock serializes both, as the lock
- * around DbgHelp does with MSVC. */
+ * expand and name frames concurrently, so one lock serializes both, as the lock around DbgHelp does with MSVC. */
 #ifdef HLC_STACK_ELF
 static pthread_mutex_t hlc_dwarf_lock = PTHREAD_MUTEX_INITIALIZER;
 #	define HLC_DWARF_LOCK() pthread_mutex_lock(&hlc_dwarf_lock)
@@ -1243,24 +1232,41 @@ static SRWLOCK hlc_dwarf_lock = SRWLOCK_INIT;
 #	define HLC_DWARF_UNLOCK() ReleaseSRWLockExclusive(&hlc_dwarf_lock)
 #endif
 
+/* The frames `hlc_capture_stack` captured as the JIT names its own, into `out`: each return address preceded by the frames of the
+ * generated functions the C compiler inlined at the call (their scopes). A level of the chain that is not a generated function
+ * (an inlined runtime helper) has no frame of its own: the generated level around it is named at the line where it calls the
+ * helper. */
+#ifndef HLC_EXACT_FRAMES
+static int hlc_expand_frames( void **frames, int count, void **out, int size ) {
+	int expanded = 0;
+	HLC_DWARF_LOCK();
+	for(int i=0;i<count;i++) {
+		int chain[64], depth = 0, pushed = 0;
+		for(int scope = hlc_scope_at(frames[i]);scope >= 0 && depth < 64;scope = HLC_SCOPE(scope)->parent)
+			chain[depth++] = scope;
+		for(int level=0;level<depth;level++)
+			if( hlc_scope_slot(chain[level]) >= 0 ) {
+				hlc_push_frame(out, size, &expanded, level == 0 ? frames[i] : (void*)HLC_SCOPE(chain[level - 1]));
+				pushed++;
+			}
+		if( !pushed ) hlc_push_frame(out, size, &expanded, frames[i]);
+	}
+	HLC_DWARF_UNLOCK();
+	return expanded > size ? size : expanded;
+}
+#endif
+
 static uchar *hlc_resolve_symbol( void *address, uchar *out, int *outSize ) {
 	HLC_DWARF_LOCK();
 	uchar *name = hlc_resolve_symbol_unlocked(address, out, outSize);
 	HLC_DWARF_UNLOCK();
 	return name;
 }
-
-static int hlc_capture_stack( void **stack, int size ) {
-	HLC_DWARF_LOCK();
-	int count = hlc_capture_stack_unlocked(stack, size);
-	HLC_DWARF_UNLOCK();
-	return count;
-}
 #endif
 
 #ifdef HLC_STACK_PDB
 /* MSVC writes no DWARF: the line tables and inline records are in the PDB the link writes beside the executable, read through
- * DbgHelp. It is initialized when first needed (a release build's first capture, a development build's first named frame), and
+ * DbgHelp. It is initialized when first needed (a release build's first expanded stack, a development build's first named frame), and
  * finds the PDB by the path the link recorded or in the executable's directory; without it, frames are named from the module
  * image alone (no file and line, no inlined frames). DbgHelp is single-threaded, so every use holds a lock. */
 extern const char *const hlc_source_paths[];
@@ -1359,7 +1365,7 @@ static const char *hlc_line_in_chain( DWORD64 pc, DWORD inlined, DWORD context, 
 	return hlc_directive_path(path);
 }
 
-/* Names a frame `hlc_capture_stack` captured: the generated function at its depth in the inline chain of its return address,
+/* Names a frame `hlc_expand_frames` gave: the generated function at its depth in the inline chain of its return address,
  * with the line of the call. */
 static uchar *hlc_resolve_symbol( void *frame, uchar *out, int *outSize ) {
 	if( !out ) return NULL;
@@ -1383,36 +1389,39 @@ static uchar *hlc_resolve_symbol( void *frame, uchar *out, int *outSize ) {
 	return hlc_frame_name(slot, file, line, out, outSize);
 }
 
-/* The program's frames on the stack, innermost first, as the JIT captures its own: the return address of each generated
- * function's frame, preceded by the frames of the generated functions the C compiler inlined at the call. A level of the chain
- * that is not a generated function (an inlined runtime helper) has no frame of its own. */
+/* The return address of each generated function's frame on the stack, innermost first; DbgHelp is not initialized for it (see
+ * the ELF variant): the inlined frames are restored when a stack is named (hlc_expand_frames). */
 static int hlc_capture_stack( void **stack, int size ) {
 	void *frames[HL_EXC_MAX_STACK + 64];
 	int captured = RtlCaptureStackBackTrace(0, HL_EXC_MAX_STACK + 64, frames, NULL), count = 0;
+	for(int i=0;i<captured;i++)
+		if( hlc_in_text(frames[i]) ) hlc_push_frame(stack, size, &count, frames[i]);
+	return stack && count > size ? size : count;
+}
+
 #ifndef HLC_EXACT_FRAMES
+/* The frames `hlc_capture_stack` captured as the JIT names its own, into `out`: each return address preceded by the frames of the
+ * generated functions the C compiler inlined at the call. A level of the chain that is not a generated function (an inlined
+ * runtime helper) has no frame of its own. */
+static int hlc_expand_frames( void **frames, int count, void **out, int size ) {
+	int expanded = 0;
 	AcquireSRWLockExclusive(&hlc_dbghelp_lock);
 	bool symbols = hlc_dbghelp();
-#endif
-	for(int i=0;i<captured;i++) {
-		if( !hlc_in_text(frames[i]) ) continue;
-#ifndef HLC_EXACT_FRAMES
+	for(int i=0;i<count;i++) {
 		DWORD64 pc = (DWORD64)(uintptr_t)frames[i] - 1;
 		DWORD context, inlined = symbols ? hlc_inline_chain(pc, &context) : 0;
 		int pushed = 0;
 		for(DWORD depth=0;inlined && depth<=inlined && depth<64;depth++)
 			if( hlc_slot_in_chain(pc, inlined, context, depth) >= 0 ) {
-				hlc_push_frame(stack, size, &count, (void*)((uintptr_t)frames[i] | ((uintptr_t)depth << HLC_DEPTH_SHIFT)));
+				hlc_push_frame(out, size, &expanded, (void*)((uintptr_t)frames[i] | ((uintptr_t)depth << HLC_DEPTH_SHIFT)));
 				pushed++;
 			}
-		if( pushed ) continue;
-#endif
-		hlc_push_frame(stack, size, &count, frames[i]);
+		if( !pushed ) hlc_push_frame(out, size, &expanded, frames[i]);
 	}
-#ifndef HLC_EXACT_FRAMES
 	ReleaseSRWLockExclusive(&hlc_dbghelp_lock);
-#endif
-	return stack && count > size ? size : count;
+	return expanded > size ? size : expanded;
 }
+#endif
 #endif
 
 void hlc_stack_init( hl_module *m, void **functions, int count ) {
@@ -1427,6 +1436,21 @@ void hlc_stack_init( hl_module *m, void **functions, int count ) {
 	qsort(hlc_starts, hlc_start_count, sizeof(hlc_function_start), hlc_compare_starts);
 	hl_setup.resolve_symbol = hlc_resolve_symbol;
 	hl_setup.capture_stack = hlc_capture_stack;
+#ifndef HLC_EXACT_FRAMES
+	realtime_set_frame_expander(hlc_expand_frames);
+#endif
+}
+
+/* Restores the inlined frames of the calling thread's last throw in place, for HashLink's report of an uncaught exception, which
+ * names the thread's frames one by one. Called once, as the program ends on that exception. */
+void hlc_expand_exception_stack( void ) {
+#ifndef HLC_EXACT_FRAMES
+	hl_thread_info *t = hl_get_thread();
+	void *raw[HL_EXC_MAX_STACK];
+	int count = t->exc_stack_count;
+	memcpy(raw, t->exc_stack_trace, sizeof(void*) * count);
+	t->exc_stack_count = hlc_expand_frames(raw, count, t->exc_stack_trace, HL_EXC_MAX_STACK);
+#endif
 }
 
 #else
@@ -1447,5 +1471,7 @@ void hlc_stack_init( hl_module *m, void **functions, int count ) {
 	hl_setup.resolve_symbol = hlc_resolve_symbol;
 	hl_setup.capture_stack = hlc_capture_stack;
 }
+
+void hlc_expand_exception_stack( void ) {}
 
 #endif

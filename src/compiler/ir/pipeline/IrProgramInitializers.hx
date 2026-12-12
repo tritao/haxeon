@@ -24,7 +24,8 @@ class IrProgramInitializers {
 	 *
 	 * With `generated`, a function made from typed fields is asked for by its key, with the fields it initializes, so a session can
 	 * give the one it made from the same fields (`FrontendCompilation.bootFunction`): a typed field is the same object while its
-	 * initializer's unit is current, and a field belongs to one class.
+	 * initializer's unit is current, and a field belongs to one class. With `kept`, the session's, the boot functions are kept as a
+	 * whole while what they were made of holds (`StaticInitializationKept.heldBoot`); `checks` makes them again and compares.
 	 */
 	public static function staticInitializersFrom(generator:IrGenerator, typed:TypedProgram,
 			classOrder:Null<Array<String>>,
@@ -35,16 +36,20 @@ class IrProgramInitializers {
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
 			checks:Bool = false,
-			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept,
-			flipped:Bool = false):Array<IrFunction> {
+			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept):Array<IrFunction> {
 		var ordered = kept != null ? kept.orderedClassesOf(typed.classes, classOrder,
 			() -> orderedClasses(typed.classes, classOrder)) : orderedClasses(typed.classes, classOrder);
 		var refFn = references ?? StaticInitializationOrder.IrStaticReferences.of;
-		var canFullReuse = kept != null && kept.fullHolds(ordered, program, descriptors, refFn, flipped);
-		if (canFullReuse && kept != null && !checks)
-			return kept.reuseFull(ordered, warnings);
-		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction
-			return generated == null ? make() : generated(key, from, make);
+		var held = kept != null ? kept.heldBoot(ordered, program, descriptors, refFn) : null;
+		if (held != null && kept != null && !checks)
+			return kept.reuseBoot(held, ordered, warnings);
+		// The functions made from typed fields, whose generation memos the whole reads (`StaticInitializationKept.keepBoot`).
+		var madeFunctions:Array<IrFunction> = [];
+		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction {
+			var fn = generated == null ? make() : generated(key, from, make);
+			madeFunctions.push(fn);
+			return fn;
+		}
 		function assign(classDecl:compiler.types.TypedAst.TypedClass,
 				field:compiler.types.TypedAst.TypedField):TypedStatement
 			return TStaticFieldAssign(classDecl.name, field.name, field.initializer, field.span);
@@ -118,13 +123,18 @@ class IrProgramInitializers {
 				checks) : compiler.ir.passes.objects.IrTypeDescriptors.initializers(descriptors);
 			functions = descriptorInits.concat(functions);
 		}
-		if (statements.length == 0 && inits.length == 0 && functions.length == 0) {
-			if (canFullReuse && checks && kept != null)
-				kept.checkFull([]);
-			else if (!checks && !flipped && kept != null)
-				kept.keepFull(ordered, program, walked, descriptors, loops, []);
-			return [];
+		// `--check-reuse` compares the whole made again with the one held, then goes on with the held one, as a plain build does.
+		function finish(result:Array<IrFunction>):Array<IrFunction> {
+			if (held != null) {
+				StaticInitializationOrder.StaticInitializationKept.checkBoot(held, result);
+				return held.result.copy();
+			}
+			if (kept != null)
+				kept.keepBoot(ordered, program, walked, descriptors, loops, result, madeFunctions);
+			return result;
 		}
+		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
+			return finish([]);
 		var bindingCount = functions.length;
 		for (offset in 0...Std.int((statements.length + 7) / 8)) {
 			var start = offset * 8, name = "__init$part" + offset;
@@ -140,11 +150,7 @@ class IrProgramInitializers {
 			bindings.call(name, [], Void);
 		bindings.returnValue(bindings.constVoid());
 		functions.unshift(bindings.finish("__init", Void, Ordinary));
-		if (canFullReuse && checks && kept != null)
-			kept.checkFull(functions);
-		else if (!checks && !flipped && kept != null)
-			kept.keepFull(ordered, program, walked, descriptors, loops, functions);
-		return functions;
+		return finish(functions);
 	}
 
 	/**

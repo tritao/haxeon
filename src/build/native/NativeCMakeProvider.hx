@@ -78,7 +78,10 @@ class NativeCMakeProvider {
 			publishScript = Path.join([scripts, "haxeon-publish.cmake"]),
 			publishId = publishAction(resolvedPackage.name, context),
 			configuration = context.environment.profile == BuildProfile.Debug ? "Debug" : "Release",
+			// HAXEON_NATIVE_OUTPUT_DIR and HAXEON_TARGET are offered to every project; one that does not read them is no
+			// reason for its configure to warn about them.
 			configureArguments = [
+				"--no-warn-unused-cli",
 				"-S",
 				source,
 				"-B",

@@ -101,14 +101,17 @@ class Collector {
 		#end
 	}
 
-	/** Applies a high-level garbage collector tuning preset (`std.memory.Collector.setMode`). */
+	/**
+	 * Applies a high-level garbage collector tuning preset (`std.memory.Collector.setMode`): `Interactive` turns concurrent
+	 * marking on unless `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` pins it.
+	 */
 	public static function setMode(mode:CollectorMode):Void {
 		#if haxeon
 		std.memory.Collector.setMode(mode);
 		#elseif hl
 		switch mode {
 			case Throughput:
-				Natives.setConcurrentMark(false);
+				Natives.setConcurrentMark(presetConcurrentMark(false));
 				Natives.setMinTrigger(384.0 * 1024.0 * 1024.0);
 				Natives.setLiveRatio(0.0);
 				Natives.setEvacuation(true);
@@ -118,9 +121,9 @@ class Collector {
 				Natives.setEvacuation(false);
 				Natives.setMinTrigger(32.0 * 1024.0 * 1024.0);
 				Natives.setLiveRatio(0.75);
-				Natives.setConcurrentMark(true);
+				Natives.setConcurrentMark(presetConcurrentMark(true));
 			case LowMemory:
-				Natives.setConcurrentMark(false);
+				Natives.setConcurrentMark(presetConcurrentMark(false));
 				Natives.setMinTrigger(32.0 * 1024.0 * 1024.0);
 				Natives.setLiveRatio(0.50);
 				Natives.setEvacuation(true);
@@ -129,6 +132,24 @@ class Collector {
 		}
 		#end
 	}
+
+	#if (hl && !haxeon)
+	/** Concurrent marking for a preset that wants `preset`: what the environment pins, else `preset` (as Haxeon's `setMode`). */
+	static function presetConcurrentMark(preset:Bool):Bool {
+		var requested = Sys.getEnv("HAXEON_GC_CONCURRENT_MARK");
+		if (requested != null) {
+			switch StringTools.trim(requested).toLowerCase() {
+				case "1", "true", "yes", "on":
+					return true;
+				case "0", "false", "no", "off":
+					return false;
+				case _:
+			}
+		}
+		var runtime = Sys.getEnv("HL_GC_CONCURRENT_MARK");
+		return runtime != null ? runtime == "1" : preset;
+	}
+	#end
 
 	/** Bytes allocated since the process started. */
 	public static function allocatedBytes():Float {

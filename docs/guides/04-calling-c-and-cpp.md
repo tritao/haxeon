@@ -116,8 +116,8 @@ library = "geometry"
 `library` is the name without the platform's prefix and suffix: `libgeometry.so` on Linux, `libgeometry.dylib` on macOS,
 `geometry.dll` on Windows. `haxeon build` configures and builds the project with your toolchain, keeps the build between
 runs, and puts the library where `haxeon run` finds it. For a library of a few files, `[native]` with `sources` and
-`includeDirs` compiles them without a CMake project of your own; [MANIFEST.md](../reference/MANIFEST.md) lists both
-forms.
+`includeDirs` compiles them without a CMake project of your own, and a recipe calls it with `library` set to the
+package's name; [MANIFEST.md](../reference/MANIFEST.md) lists both forms.
 
 ## Importing the header
 

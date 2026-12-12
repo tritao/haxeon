@@ -178,6 +178,7 @@ private class ListInputs implements Observable {
 
 private class EnabledInput implements Observable {
 	public var enabled:Bool = true;
+	public function new() {}
 }
 
 private class TextInput implements Observable {

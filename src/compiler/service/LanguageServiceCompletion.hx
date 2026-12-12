@@ -4,6 +4,7 @@ import compiler.core.CancellationToken;
 import compiler.core.StdlibNames;
 import compiler.modules.ModulePath;
 import compiler.modules.ModuleState;
+import compiler.runtime.BuiltinMethods;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.service.LanguageService.CompletionItem;
@@ -311,7 +312,8 @@ class LanguageServiceCompletion {
 				addBuiltinMethods(service, StdlibNames.MAP_METHODS, type, prefix, result, seen);
 			case TString:
 				addMember("length", "field", "length:Int", prefix, result, seen);
-				addBuiltinMethods(service, StdlibNames.STRING_METHODS, type, prefix, result, seen);
+				for (module in BuiltinMethods.modulesOf("String"))
+					addBuiltinMethods(service, module, type, prefix, result, seen);
 			default:
 		}
 	}
