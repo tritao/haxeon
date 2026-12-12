@@ -158,7 +158,11 @@ class DeclarationTypeTable implements DeclarationTypes {
 	final program:compiler.syntax.Ast.AstProgram;
 	final classes:compiler.semantic.DeclarationTable<AstClass>;
 
+	/** The unannotated fields typed, being typed, failed or known, by key: on a worker clone, those it forced itself. */
 	final fields:Map<String, FieldState>;
+
+	/** The parent's field states, which a worker clone reads and never writes (`fieldState`). */
+	final parentFields:Null<Map<String, FieldState>>;
 
 	/** The unannotated functions typed, being typed, failed or known, by key. */
 	final functions:Map<String, FunctionState>;
@@ -222,7 +226,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 		if (workerParent != null) {
 			this.program = workerParent.program;
 			this.classes = session == null ? workerParent.classes : session.declarations.classes;
-			this.fields = workerParent.fields;
+			this.fields = [];
+			this.parentFields = workerParent.fields;
 			this.functions = [];
 			this.parentFunctions = workerParent.functions;
 			this.keys = workerParent.keys.workerClone();
@@ -231,6 +236,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 		this.program = semantic.program;
 		this.classes = semantic.declarations.classes;
 		this.fields = [];
+		this.parentFields = null;
 		this.functions = [];
 		this.parentFunctions = null;
 		keys = new DeclarationKeys(semantic, moduleKeys == null ? [] : moduleKeys);
@@ -239,8 +245,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 	}
 
 	/**
-	 * A worker-local view of this table for parallel body typing. Requires all unannotated fields and functions to have been
-	 * pre-forced so `fields` and `functions` are strictly read-only during worker execution.
+	 * A worker-local view of this table for parallel body typing. It reads this table's field and function states, which the
+	 * workers share, and never writes them: what a worker forces that was not pre-forced is its own.
 	 */
 	public function workerClone(workerSession:TypingSession, workerDeclared:DeclaredTypes,
 			@:escaping workerDefaultValueType:Null<AstExpression->Null<CompilerType>>):DeclarationTypeTable
@@ -320,7 +326,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 			session.readUnit(field.isInline
 				? TypingSession.INLINE_CONSTANT_PREFIX + key : compiler.semantic.InitializerUnit.of(owner,
 				field.name));
-		return switch fields.get(key) {
+		return switch fieldState(key) {
 			case Typed(unit): substitute(unit.type, substitutions);
 			case Known(type): substitute(type, substitutions);
 			case Failed: TDynamic;
@@ -330,6 +336,12 @@ class DeclarationTypeTable implements DeclarationTypes {
 				else cycle(key);
 			case null: substitute(force(owner, field, key), substitutions);
 		};
+	}
+
+	/** The state of unannotated field `key`: this table's, else, on a worker clone, its parent's. */
+	inline function fieldState(key:String):Null<FieldState> {
+		var state = fields.get(key), parent = parentFields;
+		return state == null && parent != null ? parent.get(key) : state;
 	}
 
 	/**
@@ -500,9 +512,9 @@ class DeclarationTypeTable implements DeclarationTypes {
 		if (field.type != null)
 			return typeUnit(owner, field, type);
 		var key = fieldKey(owner.name, field);
-		if (!fields.exists(key))
+		if (fieldState(key) == null)
 			force(owner.name, field, key);
-		return switch fields.get(key) {
+		return switch fieldState(key) {
 			case Typed(unit): unit;
 			case Failed: {
 				type: TDynamic,
