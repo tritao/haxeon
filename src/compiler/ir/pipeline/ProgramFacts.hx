@@ -224,10 +224,6 @@ class ProgramFacts {
 		}
 	}
 
-	/** The specialized owner `genericOwnerAliases` names for `type`. */
-	public function genericOwnerAlias(type:compiler.types.Type.CompilerType):Null<String>
-		return genericOwnerAliases.get(compiler.semantic.SemanticSignature.type(type));
-
 	/** No classes, enums or interfaces: for code that lowers types or runs a pass on a program built by hand. */
 	public static function empty():ProgramFacts
 		return new ProgramFacts();

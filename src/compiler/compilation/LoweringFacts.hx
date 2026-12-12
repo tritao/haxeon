@@ -1,0 +1,166 @@
+package compiler.compilation;
+
+import compiler.ir.gen.IrGenerator.LoweringReads;
+import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrSymbol;
+import compiler.ir.pipeline.ProgramFacts;
+import compiler.query.ComputedQueryKind;
+import compiler.query.QueryDatabase;
+import compiler.query.QueryKind.QueryRead;
+
+/**
+ * The facts of the program the IR generator reads besides the typed code it lowers, each a fact of its own in the session's
+ * database, keyed by a symbol:
+ *
+ * - whether each structure shape is open (ADR 0040 decision 4), keyed by the shape's name;
+ * - the owner specialization each generic instance type lowers to (`ProgramFacts.genericOwnerAliases`), keyed by the type's
+ *   signature, none for an erased instance. Which owner a type has follows from its class's declaration and, for a generic class,
+ *   its instance methods' bodies (`TypeRepresentation.genericOwner`), which code that only names the type does not read: an
+ *   edit of such a body can move `Cell<String>` between the erased `Cell` and an owner of its own, and the code that lowers it
+ *   reads the fact.
+ *
+ * The typing phase puts the facts once the program's facts are known (`publish`). Whatever the IR generator makes reads the facts
+ * it asked for (`IrGenerator.takeReads`): a unit's IR, a structure's printer, a boot function, an object. A fact that changes
+ * changes alone, so only what read it is made again.
+ */
+class LoweringFacts {
+	// A fact's value: an object, as a computed kind's values are, where a Bool's null would read as false.
+	static inline final OPEN = "open";
+	static inline final CLOSED = "closed";
+
+	/** An owner fact's value for a type that lowers to no owner of its own. */
+	static inline final NO_OWNER = "";
+
+	public final openness:ComputedQueryKind<String>;
+
+	public final owners:ComputedQueryKind<String>;
+
+	/**
+	 * The revision at which a fact last changed, 0 for none: a build scans its units for IR made over a changed fact only when this
+	 * is after what its state last saw (`SessionState.loweringChangesSeen`).
+	 */
+	public var changedAt(default, null) = 0;
+
+	/** The owner aliases the owner facts were last put from (`publish`): the same map puts nothing again. */
+	var publishedAliases:Null<Map<String, String>> = null;
+
+	public function new(queries:QueryDatabase, keys:compiler.query.QueryStore.QueryKeyIdentity) {
+		var symbolName = (id:Int) -> IrSymbol.at(id).name;
+		openness = queries.register(new ComputedQueryKind<String>("structure-openness", (left, right) -> left == right,
+			null, symbolName)
+			.persistAs(keys,
+			new compiler.query.QueryStore.QueryValueCodec<String>((value, _,
+			output) -> output.int(value == OPEN ? 1 : 0),
+			(input, _) -> input.int() != 0 ? OPEN : CLOSED)));
+		owners = queries.register(new ComputedQueryKind<String>("owner-aliases", (left, right) -> left == right, null,
+			symbolName)
+			.persistAs(keys,
+			new compiler.query.QueryStore.QueryValueCodec<String>((value, _, output) -> output.text(value),
+			(input, _) -> input.text())));
+	}
+
+	/**
+	 * Puts the fact of every shape read so far and of every open shape, and the owner of every type read so far, as `facts` decides
+	 * them (live builds keep every shape open). Returns whether one changed.
+	 */
+	public function publish(queries:QueryDatabase, facts:ProgramFacts):Bool {
+		var changed = false;
+		for (shape in facts.openStructures.keys())
+			if (put(openness, queries, IrSymbol.of(shape).id, OPEN))
+				changed = true;
+		for (slot in 0...openness.capacity()) {
+			var key = openness.keyOf(slot);
+			if (key >= 0 && openness.kept(key) != null
+				&& put(openness, queries, key, facts.isOpenStructure(IrSymbol.at(key).name) ? OPEN : CLOSED))
+				changed = true;
+		}
+		var aliases = facts.genericOwnerAliases;
+		if (aliases != publishedAliases) {
+			publishedAliases = aliases;
+			for (slot in 0...owners.capacity()) {
+				var key = owners.keyOf(slot);
+				if (key >= 0 && owners.kept(key) != null
+					&& put(owners, queries, key, aliases.get(IrSymbol.at(key).name) ?? NO_OWNER))
+					changed = true;
+			}
+		}
+		if (changed)
+			changedAt = queries.revision;
+		return changed;
+	}
+
+	/** Puts `value` as the fact of `key` in `kind`; whether it changed a fact the kind held. */
+	static function put(kind:ComputedQueryKind<String>, queries:QueryDatabase, key:Int, value:String):Bool {
+		var before = kind.kept(key);
+		kind.put(queries, key, value);
+		return before != null && before != value;
+	}
+
+	/** The slot of `shape`'s openness fact, put now from `facts` when nothing read it yet. */
+	function shapeSlot(queries:QueryDatabase, shape:String, facts:ProgramFacts):Int {
+		var key = IrSymbol.of(shape).id;
+		if (openness.kept(key) == null)
+			openness.put(queries, key, facts.isOpenStructure(shape) ? OPEN : CLOSED);
+		return openness.slotOf(key);
+	}
+
+	/** The slot of the owner fact of the type `signature` spells, put now from `facts` when nothing read it yet. */
+	function ownerSlot(queries:QueryDatabase, signature:String, facts:ProgramFacts):Int {
+		var key = IrSymbol.of(signature).id;
+		if (owners.kept(key) == null)
+			owners.put(queries, key, facts.genericOwnerAliases.get(signature) ?? NO_OWNER);
+		return owners.slotOf(key);
+	}
+
+	/** The reads (`QueryRead`) of the facts `reads` names, in order, for a memo put with them (`ComputedQueryKind.put`). */
+	public function readsOf(queries:QueryDatabase, reads:Null<LoweringReads>, facts:ProgramFacts):Array<Int> {
+		var result:Array<Int> = [];
+		if (reads != null) {
+			var shapes = reads.shapes, types = reads.owners;
+			if (shapes != null)
+				for (shape in shapes.keys())
+					result.push(QueryRead.of(openness.index, shapeSlot(queries, shape, facts)));
+			if (types != null)
+				for (signature in types.keys())
+					result.push(QueryRead.of(owners.index, ownerSlot(queries, signature, facts)));
+		}
+		result.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
+		return result;
+	}
+
+	/** Records the facts `reads` names as read by the query being computed (`ComputedQueryKind.begin`). */
+	public function read(queries:QueryDatabase, reads:Null<LoweringReads>, facts:ProgramFacts):Void {
+		if (reads == null)
+			return;
+		var shapes = reads.shapes, types = reads.owners;
+		if (shapes != null)
+			for (shape in shapes.keys()) {
+				shapeSlot(queries, shape, facts);
+				openness.get(queries, IrSymbol.of(shape).id);
+			}
+		if (types != null)
+			for (signature in types.keys()) {
+				ownerSlot(queries, signature, facts);
+				owners.get(queries, IrSymbol.of(signature).id);
+			}
+	}
+
+	/**
+	 * Whether a fact the generation memo of `key` read changed after the memo was made, or the memo is not `ir` (a state a rollback
+	 * returned to holds IR an abandoned build replaced): the IR is made again. A memo that is gone tells nothing, so it counts too.
+	 */
+	public function staleIr(queries:QueryDatabase, generation:ComputedQueryKind<IrFunction>, key:Int,
+			ir:IrFunction):Bool {
+		var slot = generation.slotOf(key);
+		if (slot < 0 || generation.kept(key) != ir)
+			return true;
+		var made = generation.computedIn(slot), shapes = openness.index, types = owners.index;
+		for (position in 0...generation.readsMade(slot)) {
+			var read = generation.readMade(slot, position), kind = QueryRead.kind(read);
+			if (kind == shapes && openness.changedAt(queries, QueryRead.key(read)) > made
+				|| kind == types && owners.changedAt(queries, QueryRead.key(read)) > made)
+				return true;
+		}
+		return false;
+	}
+}

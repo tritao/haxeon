@@ -141,6 +141,11 @@ class ProgramTyperReuse {
 	 * Ask again for the enum and class specializations of the previous program and return its other retained generated
 	 * classes. A class no source declares (a key path cache) keeps only the static fields retained code reads, so a cache
 	 * does not collect fields for paths nothing uses any more.
+	 *
+	 * A retained owner specialization keeps the signatures the previous program named it by only while this build's decision
+	 * gives it again: retained code names an owner because its IR was lowered over those signatures, and an edit that moves a type
+	 * to another owner, or to none (a generic class's method body, `TypeRepresentation.genericOwner`), must not bring the old
+	 * names back. The IR that read them is made again then (`compiler.compilation.LoweringFacts`).
 	 */
 	public static function takeFromPrevious(session:TypingSession, retained:RetainedFromPrevious, carryClasses:Bool,
 			keptSpecializationMethods:Map<String, Bool>,
@@ -160,8 +165,10 @@ class ProgramTyperReuse {
 				}
 		} else
 			session.enumRepresentations.restore(previous.enums, retained.enums);
-		session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases,
-			carriedSpecializations != null ? [for (c in previous.classes) c.name => true] : retained.classes);
+		if (carriedSpecializations != null)
+			session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases,
+				[for (c in previous.classes) c.name => true]);
+		var named:Map<String, Bool> = [];
 		for (cached in previous.classes) {
 			if (carriedSpecializations != null && cached.specializationOrigin != null) {
 				// On a lazy body-only restart (ADR 0025, F5.3c), no declaration changed: carry all restored
@@ -182,13 +189,16 @@ class ProgramTyperReuse {
 					&& session.representation.typeNamesExist(cached.specializationArguments)) {
 					var kept = keptSpecializations.get(cached.name);
 					if (kept != null && kept.output != null
-						&& kept.typed.specializationOrigin == cached.specializationOrigin)
+						&& kept.typed.specializationOrigin == cached.specializationOrigin) {
 						session.representation.restoreKeptGenericOwner(cached.name, cached.specializationOrigin,
 							cached.specializationArguments);
-					else
-						session.representation.genericOwner(TInstance(NominalKind.Class,
-							DeclarationId.of(cached.specializationOrigin),
-							cached.specializationArguments));
+						named.set(cached.name, true);
+					} else {
+						var owner = session.representation.genericOwner(TInstance(NominalKind.Class,
+							DeclarationId.of(cached.specializationOrigin), cached.specializationArguments));
+						if (owner != null && owner.name == cached.name)
+							named.set(cached.name, true);
+					}
 				}
 			} else if (carryClasses && (carriedSpecializations != null || !session.classDecls.exists(cached.name))) {
 				carried.push({
@@ -207,6 +217,8 @@ class ProgramTyperReuse {
 				});
 			}
 		}
+		if (carriedSpecializations == null)
+			session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases, named);
 		return carried;
 	}
 

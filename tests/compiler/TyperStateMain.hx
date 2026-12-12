@@ -44,6 +44,7 @@ class TyperStateMain {
 		editedGenericClass(failures);
 		carriedRegistration(failures);
 		resolvedOwners(failures);
+		ownerPolicyOfKeptFields(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("typer state: rollback ok");
@@ -376,6 +377,54 @@ class TyperStateMain {
 			} catch (error:Dynamic) {
 				failures.push('resolved owners $mode, after ${step.label}: ${Std.string(error)}');
 			}
+	}
+
+	/**
+	 * A class kept whole by edits of `Cell<V>`'s method body: `Field`'s variable of `Cell<String>` and the constructor that
+	 * initializes it name `Cell<String>`'s owner, which the edit moves between the erased `Cell` and a specialization of its own
+	 * (and back). The kept `Field.new` lowers the variable to the owner the edit gives, as a fresh build does, and the owner it no
+	 * longer has is not named again by the code that named it; with and without `--check-reuse`, each build verifying its IR.
+	 */
+	static function ownerPolicyOfKeptFields(failures:Array<String>):Void {
+		for (checkReuse in [false, true]) {
+			var mode = checkReuse ? "with --check-reuse" : "without --check-reuse";
+			var files = [
+				"Opt.hx" => "enum Opt<T> { Some(value:T); None; }",
+				"Cell.hx" => cellSource,
+				"Field.hx" => "class Field { public var cell:Null<Cell<String>> = null; public function new() {} }",
+				"Main.hx"
+					=> "class Main { static function main():Int { var field = new Field(); field.cell = new Cell(); "
+					+ "field.cell.items.push(\"a\"); return field.cell.first() == null ? 1 : 0; } }"
+			];
+			function compilerWith(files:Map<String, String>):Compiler {
+				var compiler = compilerOf(files);
+				compiler.options = new CompileOptions({checkReuse: checkReuse, verifyIr: true});
+				return compiler;
+			}
+			var compiler = compilerWith(files);
+			try
+				compiler.compile("Main")
+			catch (error:Dynamic) {
+				failures.push('owner policy of kept fields $mode, first build: ${Std.string(error)}');
+				continue;
+			}
+			for (step in [
+				{label: "Cell<String> made a specialization of its own", text: enumCellSource},
+				{label: "Cell<String> erased again", text: cellSource},
+				{label: "Cell<String> a specialization again", text: enumCellSource}
+			])
+				try {
+					files.set("Cell.hx", step.text);
+					compiler.update("Cell.hx", step.text);
+					var warm = compiler.compile("Main");
+					var freshBytes = compilerWith(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+						warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+					if (warmBytes.compare(freshBytes) != 0)
+						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+				} catch (error:Dynamic) {
+					failures.push('owner policy of kept fields $mode, after ${step.label}: ${Std.string(error)}');
+				}
+		}
 	}
 
 	static function compilerOf(files:Map<String, String>):Compiler {
