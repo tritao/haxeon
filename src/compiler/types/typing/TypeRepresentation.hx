@@ -8,7 +8,6 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.ffi.NativeLayout;
 import compiler.runtime.PlatformAbi;
-import compiler.runtime.RuntimeType;
 import compiler.semantic.GenericSpecializationPolicy;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstArgument;
@@ -470,12 +469,11 @@ class TypeRepresentation {
 		}
 		var substitutions:Map<String, CompilerType> = [],
 			policies:Array<String> = [],
-			representations:Array<CompilerType> = [],
-			shareReferences = !isMapStorage(name, arguments);
+			representations:Array<CompilerType> = [];
 		for (index in 0...arguments.length) {
 			var parameter = declaration.typeParameters[index],
 				decision = GenericSpecializationPolicy.decideOwner(declaration, parameter, arguments[index],
-					type -> ownerNeedsLayout(declaration, parameter, type), shareReferences);
+					type -> ownerNeedsLayout(declaration, parameter, type));
 			substitutions.set(parameter, decision.representation);
 			policies.push(decision.policy);
 			representations.push(decision.representation);
@@ -555,15 +553,6 @@ class TypeRepresentation {
 			policies: []
 		});
 	}
-
-	/**
-	 * Whether `HashMap<arguments>` is the storage a `Map` lowers onto (`TypingSession.mapOwner`): the map lowering calls its
-	 * methods at the map's own types, so its reference arguments are not shared. A class type has one owner in the program, so this
-	 * is decided from the type alone, for the map's uses and the class's own alike.
-	 */
-	function isMapStorage(owner:String, arguments:Array<CompilerType>):Bool
-		return owner == StdlibNames.HASH_MAP && arguments.length == 2
-			&& session.mapOwner(arguments[0], arguments[1]) == StdlibNames.HASH_MAP;
 
 	/**
 	 * Whether `type`, the argument of `owner`'s `parameter`, needs its exact layout in the owner's specialization: a value, a
@@ -868,10 +857,9 @@ class TypeRepresentation {
 	 */
 	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType,
 			?aliases:Array<String>):Null<GenericOwnerRepresentation> {
-		var owner = genericOwner(TInstance(NominalKind.Class, DeclarationId.of(className), [
-			className == StdlibNames.OBJECT_MAP ? key : session.specializedMapKey(key),
-			value
-		]), aliases);
+		var type = className == StdlibNames.HASH_MAP ? hashMapType(key, value)
+			: TInstance(NominalKind.Class, DeclarationId.of(className), [key, value]);
+		var owner = genericOwner(type, aliases);
 		if (owner != null)
 			alias(SemanticSignature.type(TMap(key, value)), owner.name, aliases);
 		return owner;
@@ -996,18 +984,15 @@ class TypeRepresentation {
 
 	/**
 	 * Whether an instance member's declared type is a map whose values are `parameter` (`var entries:Map<String, T>`). A map holds a
-	 * runtime handle (another map, a native abstract) as the handle itself where its value type says so, and a boxed value where its
-	 * value type is Dynamic, so a shared body's map of `Dynamic` cannot read the entries of a map of maps: an owner whose argument
-	 * is such a handle is specialized for it.
+	 * native abstract as the handle itself where its value type says so, and a boxed value where its value type is Dynamic, so a
+	 * shared body's map of `Dynamic` cannot read such entries: an owner whose argument is a handle is specialized for it.
 	 */
 	function ownerHoldsInMap(owner:AstClass, parameter:String):Bool
 		return ownerSignaturesHold(owner, parameter, "map", type -> mapValueHolds(type, owner.name, parameter, []));
 
-	/** Whether a value of `type` is a runtime handle a map stores unboxed: a compiler-owned map or a native abstract. */
+	/** Whether a value of `type` is a runtime handle a map stores unboxed: a native abstract. */
 	function heldAsHandle(type:CompilerType):Bool
 		return switch type {
-			case TMap(key, value): RuntimeType.mapName(key, value) != null
-				&& session.mapOwner(key, value) == null;
 			case TNativeAbstract(_): true;
 			case TAbstract(_, _, representation), TNullable(representation): heldAsHandle(representation);
 			default: false;
@@ -1413,11 +1398,24 @@ class TypeRepresentation {
 		}
 	}
 
-	function mapStorageName(key:CompilerType, value:CompilerType):Null<String> {
-		var name = session.mapName(key, value);
-		return (name == StdlibNames.HASH_MAP || name == StdlibNames.OBJECT_MAP)
-			? ownerAliases.get(SemanticSignature.type(TMap(key, value))) : name;
-	}
+	/**
+	 * What a map of `key` to `value` is stored as, to compare two maps' storage: the `HashMap` it is an instance of, spelled from
+	 * its arguments, which never spell an open literal structure (a value that is not stored as itself is `Dynamic`); an
+	 * `ObjectMap` specialization's name; else null.
+	 */
+	function mapStorageName(key:CompilerType, value:CompilerType):Null<String>
+		return switch session.mapOwner(key, value) {
+			case StdlibNames.HASH_MAP: SemanticSignature.type(hashMapType(key, value));
+			case StdlibNames.OBJECT_MAP: ownerAliases.get(SemanticSignature.type(TMap(key, value)));
+			default: null;
+		};
+
+	/** The `HashMap` a map of `key` to `value` is an instance of: of the key it hashes and of the value type it stores. */
+	function hashMapType(key:CompilerType, value:CompilerType):CompilerType
+		return TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.HASH_MAP), [
+			session.specializedMapKey(key),
+			session.mapStoredValue(value)
+		]);
 
 	static function mapBoundaryType(type:CompilerType):CompilerType
 		return switch type {

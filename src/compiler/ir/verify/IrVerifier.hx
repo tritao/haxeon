@@ -1399,11 +1399,8 @@ class IrVerifier {
 				expect(body, out, TypeRef);
 			case IrOpcode.ToDyn:
 				var valueType = body.valueType(body.operand(row, 0)), nullable = nullableOf(outType);
-				// Boxing a primitive may keep it on record as a nullable of its own type; a shared reference is never a box.
-				if (outType.match(SharedRef)) {
-					if (!isReference(valueType) || valueType.match(Nullable(_)))
-						throw new InternalError('IR shared reference conversion of $valueType, which is not a reference');
-				} else if (!sameType(outType, Dyn) && !(nullable != null && sameType(nullable, valueType)))
+				// Boxing a primitive may keep it on record as a nullable of its own type.
+				if (!outType.match(Dyn | SharedRef) && !(nullable != null && sameType(nullable, valueType)))
 					throw new InternalError('IR dynamic conversion must produce Dyn, a shared reference or the nullable of its input');
 			case IrOpcode.IntToFloat:
 				if (!sameType(body.valueType(body.operand(row, 0)), I32) || !sameType(outType, F64))

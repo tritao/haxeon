@@ -2,8 +2,10 @@ package compiler.runtime;
 
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.semantic.GenericSpecializationPolicy;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypeRelations;
 
 /**
  * Names shared by the compiler-owned runtime ABI.
@@ -95,9 +97,34 @@ class RuntimeType {
 			default: key;
 		};
 
-	public static function usesSpecializedMap(key:CompilerType, value:CompilerType, isValue:CompilerType->Bool,
-			isHashable:CompilerType->Bool):Bool
-		return isValue(key) || isValue(value) || (mapName(key, value) == null && isHashable(key));
+	/**
+	 * Whether a map hashes `key` without a `Hashable` conformance of the key's own: a `String`, an `Int`, or a nullary enum's
+	 * index (`specializedMapKey`).
+	 */
+	public static function isBuiltinMapKey(key:CompilerType):Bool
+		return switch key {
+			case TAbstract(_, _, representation): isBuiltinMapKey(representation);
+			case TString, TInt, TInstance(NominalKind.Enum, _, _): true;
+			default: false;
+		};
+
+	/**
+	 * The value type a `HashMap`-owned map of `value` entries stores them as: a scalar or a value class (`isValueClass`) as
+	 * itself, any other value as `runtime.SharedReference`. Every map of references is then one map of its key, as the
+	 * runtime's maps of references were: a shared generic body's `Map<String, T>` (`Map<String, Dynamic>`) is the map its
+	 * callers read as a `Map<String, Info>`, and an entry read is cast to the value type where it is read. A `Dynamic` or a
+	 * nullable scalar is stored there boxed: the map's arrays are its own, never a view of another array's storage, so a box
+	 * is a reference like any other there.
+	 */
+	public static function mapStoredValue(value:CompilerType, isValueClass:CompilerType->Bool):CompilerType
+		return switch value {
+			case TAbstract(_, _, representation): mapStoredValue(representation, isValueClass);
+			case TMonomorph(cell) if (cell.bound != null): mapStoredValue(cell.bound, isValueClass);
+			case TInt, TInt64, TFloat, TBool, TNativeScalar(_): value;
+			case TNullable(element) if (isValueClass(TypeRelations.abstractRepresentation(element))): value;
+			default: isValueClass(value) ? value : GenericSpecializationPolicy.SHARED_REFERENCE;
+		};
+
 	public static function arrayName(element:CompilerType):Null<String>
 		return switch element {
 			case TAbstract(_, _, representation): arrayName(representation);

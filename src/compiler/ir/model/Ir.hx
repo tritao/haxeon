@@ -32,12 +32,14 @@ enum IrType {
 	Dyn;
 
 	/**
-	 * A `@:generic` class's shared reference (`runtime.SharedReference`, `GenericSpecializationPolicy.SHARED_REFERENCE`): a class
-	 * or interface instance, a String or an array, held as a `Dyn` is (`dyn` on HashLink and HashLink/C, `anyref` on Wasm GC, a
-	 * pointer on wasm32), but never a boxed number. An array of it therefore holds references in every element whatever its
-	 * storage's element type: it is no view of other storage (`IrTypeTools.mayViewOtherStorage`), and where a target's reference
-	 * storage is uniform its elements are read and written in place (`TargetProfile.uniformReferenceStorage`). A value converts
-	 * to it with `ToDyn` and from it with `SafeCast`, as with `Dyn`.
+	 * A `@:generic` class's shared reference (`runtime.SharedReference`, `GenericSpecializationPolicy.SHARED_REFERENCE`), held as a
+	 * `Dyn` is (`dyn` on HashLink and HashLink/C, `anyref` on Wasm GC, a pointer on wasm32): a class or interface instance, a
+	 * String or an array as a shared class's argument, and any value a built-in `Map` does not store as itself
+	 * (`RuntimeType.mapStoredValue`), a box among them. Unlike an array of `Dyn`, an array of it is never a view of an array of
+	 * numbers or values: a shared class's array of it is its caller's array of references, a map's its own. It is therefore no view
+	 * of other storage (`IrTypeTools.mayViewOtherStorage`), and where a target's reference storage is uniform its elements are
+	 * read and written in place (`TargetProfile.uniformReferenceStorage`). A value converts to it with `ToDyn` and from it with
+	 * `SafeCast`, as with `Dyn`.
 	 */
 	SharedRef;
 

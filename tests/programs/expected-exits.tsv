@@ -893,3 +893,4 @@ safe-navigation	42
 utf8-strings	42
 fresh-object-result	42
 recursive-fresh-arguments	42
+map-shared-boxed-values	42

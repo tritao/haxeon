@@ -52,17 +52,43 @@ class IrMapLowering {
 		return owner;
 	}
 
+	/**
+	 * The value type a specialized map's owner stores entries as: a `HashMap` holds a value that is not a scalar or a value
+	 * class as a `runtime.SharedReference` (`RuntimeType.mapStoredValue`), which an entry is cast from where it is read
+	 * (`readStoredValue`) and to where it is written; an `ObjectMap` holds its values as they are.
+	 */
+	static function storedValue(gen:IrGenerator, key:CompilerType, value:CompilerType):CompilerType
+		return compiler.semantic.GeneratedNames.specializedFunction(specializedMapOwner(gen, key, value))
+			== compiler.semantic.GeneratedNames.ownerOrigin(StdlibNames.OBJECT_MAP)
+			? value : RuntimeType.mapStoredValue(value,
+			type -> switch type {
+				case TInstance(NominalKind.Class, name, _): gen.facts.valueClassIds.exists(name.symbol);
+				default: false;
+			});
+
+	/**
+	 * An entry a specialized map gave as the type it stores it as, as `target`. Every entry a map holds was written as its
+	 * value type, so a reference held as a `SharedReference` is itself as that type: the cast is proven
+	 * (`IrBuilder.provenCast`), as a `@:generic` class's shared member reads are.
+	 */
+	static function readStoredValue(gen:IrGenerator, builder:IrBuilder, stored:IrValue, target:IrType):IrValue
+		return stored.type.match(Dyn | SharedRef)
+			&& IrBodyLowering.provenReference(gen, target) ? builder.provenCast(stored, target)
+			: gen.abiBoundaryCast(builder, stored, target);
+
 	static function lowerMapGet(gen:IrGenerator, builder:IrBuilder, localTypes:IrLocalTypes, map:IrValue,
 			key:IrValue,
 			keyType:CompilerType, valueType:CompilerType,
 			?resultType:CompilerType):IrValue {
 		if (isSpecializedMap(gen, keyType, valueType)) {
-			var nullable = gen.lowerType(compiler.types.typing.calls.BuiltinMethodCalls.nullableMapValue(valueType)),
+			var nullable =
+				gen.lowerType(compiler.types.typing.calls.BuiltinMethodCalls.nullableMapValue(storedValue(gen,
+				keyType, valueType))),
 				result = lowerSpecializedMapCall(gen, builder, map, "get", [lowerMapKey(gen, builder, key, keyType)],
 					keyType,
 					valueType, nullable),
 				target = gen.lowerType(resultType == null ? valueType : resultType);
-			return gen.abiBoundaryCast(builder, result, target);
+			return readStoredValue(gen, builder, result, target);
 		}
 		var name = RuntimeType.requireMapName(keyType, valueType),
 			target = gen.lowerType(resultType == null ? valueType : resultType);
@@ -108,9 +134,10 @@ class IrMapLowering {
 			keyType:CompilerType,
 			valueType:CompilerType):IrValue {
 		if (isSpecializedMap(gen, keyType, valueType))
-			return lowerSpecializedMapCall(gen, builder, map, "set", [lowerMapKey(gen, builder, key, keyType), value],
-				keyType,
-				valueType, Void);
+			return lowerSpecializedMapCall(gen, builder, map, "set", [
+				lowerMapKey(gen, builder, key, keyType),
+				gen.abiBoundaryCast(builder, value, gen.lowerType(storedValue(gen, keyType, valueType)))
+			], keyType, valueType, Void);
 		var name = RuntimeType.requireMapName(keyType, valueType);
 		var stored = value;
 		if (StringTools.endsWith(name, "_ref") && gen.requiresDynamicBox(value.type))
@@ -136,6 +163,8 @@ class IrMapLowering {
 			key:CompilerType, value:CompilerType,
 			result:IrType):IrValue {
 		var owner = specializedMapOwner(gen, key, value);
+		if (operation == "values")
+			return lowerSpecializedMapValues(gen, builder, map, owner, key, value, result);
 		// Collection lowering consumes snapshots, while ObjectMap.keys() returns an iterator.
 		if (compiler.semantic.GeneratedNames.specializedFunction(owner)
 			== compiler.semantic.GeneratedNames.ownerOrigin(StdlibNames.OBJECT_MAP))
@@ -145,6 +174,26 @@ class IrMapLowering {
 				default: operation;
 			};
 		return builder.call(owner + "." + operation, [map].concat(arguments), result);
+	}
+
+	/**
+	 * The values of a specialized map as an array of `result`'s element type: the owner's array of the values it stores, viewed
+	 * as the source's element type where those differ (`__array_check_cast` retypes the fresh array of `Dynamic` values).
+	 */
+	static function lowerSpecializedMapValues(gen:IrGenerator, builder:IrBuilder, map:IrValue, owner:String,
+			key:CompilerType, value:CompilerType, result:IrType):IrValue {
+		var stored:IrType = Array(gen.lowerArrayElement(storedValue(gen, key, value))),
+			operation = compiler.semantic.GeneratedNames.specializedFunction(owner)
+				== compiler.semantic.GeneratedNames.ownerOrigin(StdlibNames.OBJECT_MAP) ? "valueArray" : "values",
+			values = builder.call(owner + "." + operation, [map], stored);
+		if (gen.sameIrType(stored, result))
+			return values;
+		var element = switch result {
+			case Array(element): element;
+			default: throw new InternalError('Map values are not an array: $result');
+		};
+		var checked = builder.call("__array_check_cast", [values, builder.typeValue(element)], Array(Dyn));
+		return builder.safeCast(builder.toDyn(checked), result);
 	}
 
 	static function mapEnumName(gen:IrGenerator, type:CompilerType):Null<String>
@@ -246,8 +295,9 @@ class IrMapLowering {
 			map:IrValue, position:IrValue):IrValue {
 		var target = gen.lowerType(valueType);
 		if (isSpecializedMap(gen, keyType, valueType))
-			return gen.abiBoundaryCast(builder,
-				lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position], target), target);
+			return readStoredValue(gen, builder,
+				lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position],
+				gen.lowerType(storedValue(gen, keyType, valueType))), target);
 		var name = RuntimeType.requireMapName(keyType, valueType);
 		if (StringTools.endsWith(name, "_ref"))
 			return gen.abiBoundaryCast(builder,

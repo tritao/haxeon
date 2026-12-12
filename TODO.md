@@ -681,22 +681,27 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   Stage B moves the built-in `Map` onto the same owner:
   2. `TypingSession.mapOwner` answers `HASH_MAP` for `String`, `Int` and
      nullary-enum keys, so every `Map` lowers through
-     `IrMapLowering.lowerSpecialized*`. `Map<String, V>` and `StringMap<V>`
-     can then be one class. Tried (2026-12-11, answering `HASH_MAP` for every
-     hashable key); first fix these:
-     - Generic owners. A shared generic body's `Map<String, T>` is a runtime
-       map whose values are boxed, so the body passes it as a
-       `Map<String, Dynamic>`. Each `HashMap<K, V>` has storage of its own, so
-       that boundary is rejected (E1009 "Generic map boundary"): the
-       self-build fails 36 times, for example `ProgramTypeEnv.hx:417`. Such
-       owners must be specialized for the map's value type, or the boundary
-       needs a boxed view of the map.
-     - `tests/programs/map-unboxed-values.hx`: a map of maps fails IR
-       verification ("Unknown IR definition" in `main`), and only with the
-       whole program.
-     - `tests/programs/generic-owner-map-handles.hx`: an open literal
-       structure as a map's value type is spelled before its unit closes it
-       (`SemanticSignature.spell`).
+     `IrMapLowering.lowerSpecialized*`, its values that are not scalars or
+     value classes held as `runtime.SharedReference`
+     (`RuntimeType.mapStoredValue`): one class per key for every map of
+     references, so a shared generic body's `Map<String, T>` is its callers'
+     map (no E1009). A box (a `Dynamic` number, a nullable scalar, an enum
+     tag) is a shared reference there too: the map's arrays are its own, never
+     a view. Done on `feat/maps-stageb2-rebase`, not landed: on 2026-12-12
+     perf-guard `--quick` against its base (aa9d6c035), same machine, measured
+     no-op 45.0M -> 44.9M instructions, body edit 395M -> 446M (+51M), per
+     generated unit 308k -> 332k. Gets and walks beat the C map in small
+     programs; the compiler's own maps do not. Per frozen body edit, on the
+     compile thread (perf record): `HashMap` methods +73M and the string
+     equal/hash natives they call +7M against `maps.c` -54M; array push and
+     mem natives +9M; allocation and the collector +8M; the rest of the
+     compiler +18M, spread thin. The map time is the per-build whole-program
+     passes' string-keyed lookups (`FrontendPrunePhase.pruneModule`,
+     `HashLinkBackendSession.notePlacedFiles`, `IrNameTable.over`,
+     `HlLoweringView.factOf`, `FrontendLoweringPhase.publishFunctions`): per
+     operation more instructions than `maps.c` (`get`, `exists`, `set`,
+     `rebuild`), and seven allocations for a one-entry map (each array is two
+     blocks), against about half that.
   3. Delete the runtime map ABI: `RuntimeType.mapName` and the
      `map_string_*`/`map_int_*` names, the scalar and boxed paths of
      `IrMapLowering`, `rejectMapStorageChange`, the interpreter's

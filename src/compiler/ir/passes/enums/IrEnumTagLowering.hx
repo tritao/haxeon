@@ -888,10 +888,14 @@ class IrBodyTagEscapes {
 		switch body.opcode(row) {
 			case _ if (!involvesTag(row) || !hasTags()):
 			case IrOpcode.ToDyn:
-				var name = tagName(body.valueType(body.operand(row, 0)));
+				var value = body.operand(row, 0), name = tagName(body.valueType(value));
+				// The box adapter gives a `Dyn`; a conversion to another type, a map's shared reference, converts its box.
 				if (name != null) {
-					reads.require(name, reader, asked);
-					call(row, IrEnumTagLowering.boxAdapter(reads, name, reader));
+					if (isDyn(body.valueType(body.output(row)))) {
+						reads.require(name, reader, asked);
+						call(row, IrEnumTagLowering.boxAdapter(reads, name, reader));
+					} else
+						boxOperand(block, row, 0, value, name);
 				}
 			case IrOpcode.SafeCast:
 				var name = tagName(body.valueType(body.output(row)));
