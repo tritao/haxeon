@@ -794,8 +794,8 @@ class FrontendIrAssemblyPhase {
 		build.irNatives = keptDescriptors != null ? keptDescriptors.withoutUncalled(build.irNatives, build.cached,
 			refsOf, checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(build.irNatives,
 			build.cached, refsOf);
-		build.cached = keptDescriptors != null ? keptDescriptors.withoutUnreadParameters(build.irNatives, build.cached,
-			checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(build.irNatives,
+		build.cached = keptDescriptors != null ? keptDescriptors.withoutUnusedReflection(build.irNatives, build.cached,
+			checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUnusedReflection(build.irNatives,
 			build.cached);
 		// `Type.getClass`'s and `Type.getEnum`'s natives, when the program calls them: kept while their inputs hold.
 		var classOf:Null<compiler.ir.passes.objects.IrTypeDescriptors.ClassOf>;
@@ -877,6 +877,12 @@ class FrontendIrAssemblyPhase {
 			if (!lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepStoredDescriptors(builtStored);
 		}
+		// The type a descriptor names, read from the stored descriptors a lazy build kept where it has them.
+		function runtimeTypeOf(name:String):Null<compiler.types.Type.CompilerType> {
+			if (lazySemantic && storedDescriptors != null && storedDescriptors.exists(name))
+				return compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors, name);
+			return compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name);
+		}
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
 		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
 		if (!lazySemantic && keptDescriptors != null
@@ -894,12 +900,7 @@ class FrontendIrAssemblyPhase {
 		} else {
 			var nativesBeforeIsInstance = build.irNatives;
 			isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(nativesBeforeIsInstance, descriptors,
-				!lazySemantic
-				? name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations,
-				name) : name -> storedDescriptors != null && storedDescriptors.exists(name)
-				? compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors, name)
-				: compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name),
-				generator.typeTest);
+				runtimeTypeOf, generator.typeTest);
 			if (isInstance != null) {
 				build.irNatives = isInstance.natives;
 				var keptFn = reuseOrPut(isInstance.fn);
@@ -909,6 +910,13 @@ class FrontendIrAssemblyPhase {
 			if (!lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
 					generator.facts, isInstance);
+		}
+		// Making a value of a held enum has an arm per enum descriptor the program has: few, and only in a program that calls it.
+		var enumCreate = compiler.ir.passes.objects.IrTypeDescriptors.enumCreate(build.irNatives, descriptors,
+			runtimeTypeOf, build.cached);
+		if (enumCreate != null) {
+			build.irNatives = enumCreate.natives;
+			build.cached.push(reuseOrPut(enumCreate.fn));
 		}
 		build.staticFields = keptTables != null ? keptTables.staticFieldsOf(generator, typedNew, descriptors,
 			checkReuse) : IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);

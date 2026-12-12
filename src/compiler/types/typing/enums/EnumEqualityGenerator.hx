@@ -23,13 +23,15 @@ import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.generators.ValueEqualityGenerator;
 
 /**
- * Generates declared enum equality and the separate structural Type.enumEq operation, and, beside the latter, the reader of
- * a value's arguments that `Type.enumParameters` calls on a value whose enum is known only at run time.
+ * Generates declared enum equality and the separate structural Type.enumEq operation, and, beside the latter, what reads and
+ * makes values of an enum known only at run time: the reader of a value's arguments that `Type.enumParameters` calls, and the
+ * creator `Type.createEnumIndex` and `Type.allEnums` call on an enum held as a value (`Enum<T>`).
  */
 class EnumEqualityGenerator {
 	public static inline final EQUALS_PREFIX = "$enum-equals:";
 	public static inline final REFLECTIVE_PREFIX = "$enum-reflect-equals:";
 	public static inline final PARAMETERS_PREFIX = "$enum-parameters:";
+	public static inline final CREATE_PREFIX = "$enum-create:";
 
 	/** Both generated operations keep a semantic value signature when eligible enums become inline values. */
 	public static function equalsName(type:CompilerType):String
@@ -57,10 +59,42 @@ class EnumEqualityGenerator {
 			span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		// Asked for with the comparison, by the code that first asks for that: each build's program-wide requests repeat it.
-		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span)
-			&& hasArguments(session, type))
-			requestNamed(session, session.helperNames.named(PARAMETERS_PREFIX, type), type, origin, span);
+		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span)) {
+			if (hasArguments(session, type))
+				requestNamed(session, session.helperNames.named(PARAMETERS_PREFIX, type), type, origin, span);
+			// `Type.getEnum` gives the enum of such a value, which `Type.createEnumIndex` can then make values of.
+			switch type {
+				case TInstance(NominalKind.Enum, name, _): requestCreator(session, name.name, origin, span);
+				default:
+			}
+		}
 		return type;
+	}
+
+	/**
+	 * The type the creator of the enum `declaration` is made for, and the IR finds it by (`creatorName`): the enum at `Dynamic`
+	 * arguments, as one creator serves every `Enum<T>` of the declaration.
+	 */
+	public static function creatorType(declaration:String, arity:Int):CompilerType
+		return TInstance(NominalKind.Enum, compiler.types.DeclarationIndex.DeclarationId.of(declaration),
+			[for (_ in 0...arity) TDynamic]);
+
+	/** The name of the creator made for `type` (`creatorType`). */
+	public static function creatorName(type:CompilerType):String
+		return HelperNames.nameOf(CREATE_PREFIX, type);
+
+	/**
+	 * Requests the creator of the enum `declaration`: what `runtime.EnumOf.create` calls on its descriptor. The code asking for
+	 * it is what can hold the enum as a value: naming it where a value goes (`TypeValues.enumValue`), or putting its values in
+	 * `Dynamic`, whose enum `Type.getEnum` reads (`requestReflective`). One no such call reaches is dropped from the program.
+	 */
+	public static function requestCreator(session:TypingSession, declaration:String, origin:String,
+			span:SourceSpan):Void {
+		var found = session.enumDecls.get(declaration);
+		if (found == null)
+			throw new InternalError('Missing enum declaration "$declaration"');
+		var type = creatorType(declaration, found.typeParameters.length);
+		requestNamed(session, session.helperNames.named(CREATE_PREFIX, type), type, origin, span);
 	}
 
 	/**
@@ -98,8 +132,10 @@ class EnumEqualityGenerator {
 					throw new InternalError('Missing enum equality request "$name"');
 				// One that calls the enum's own `equals` makes that method too, which a kept helper would not.
 				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span)),
-					parameters = name == session.helperNames.named(PARAMETERS_PREFIX, request.type);
-				if (kept != null && (parameters || name == session.helperNames.named(REFLECTIVE_PREFIX, request.type)
+					parameters = name == session.helperNames.named(PARAMETERS_PREFIX, request.type),
+					creator = name == session.helperNames.named(CREATE_PREFIX, request.type);
+				if (kept != null && (parameters || creator
+					|| name == session.helperNames.named(REFLECTIVE_PREFIX, request.type)
 					|| EnumConformanceMethods.method(session, request.type, "equals") == null)) {
 					generated.set(name, kept);
 					continue;
@@ -107,11 +143,11 @@ class EnumEqualityGenerator {
 				var context = session.enterHelperBody(name, request.origin, "$enum-equality");
 				try {
 					var reflective = name == session.helperNames.named(REFLECTIVE_PREFIX, request.type),
-						custom = reflective || parameters ? null : EnumConformanceMethods.method(session, request.type,
-							"equals");
+						custom = reflective || parameters || creator ? null : EnumConformanceMethods.method(session,
+							request.type, "equals");
 					generated.set(name,
-						parameters ? parametersFunction(session, typer, request) : equalityFunction(session,
-						request, reflective));
+						parameters ? parametersFunction(session, typer, request) : creator ? creatorFunction(session,
+						typer, request) : equalityFunction(session, request, reflective));
 					if (custom != null) {
 						var customName = EnumConformanceMethods.name(request.type, "equals");
 						if (!generated.exists(customName))
@@ -158,6 +194,46 @@ class EnumEqualityGenerator {
 			arguments: [{local: valueLocal, type: type}],
 			result: result,
 			statements: [TReturn(EnumReflection.parameters(session, typer, value, new Scope(), span), span)],
+			cells: [],
+			cellCaptures: [],
+			span: span
+		};
+	}
+
+	/**
+	 * The creator of the enum `req.type` (`creatorType`): `(index, arguments)` to the case `index` made with `arguments`, as
+	 * `Type.createEnumIndex` makes it on the enum named, as `Dynamic`; null for a case with arguments given none
+	 * (`EnumCreation.creator`).
+	 */
+	static function creatorFunction(session:TypingSession, typer:BodyTyper, req:EqualityRequest):TypedFunction {
+		var type = req.type,
+			span = session.helperSpan(type, req.span),
+			declaration = switch type {
+				case TInstance(NominalKind.Enum, name, _): name.name;
+				default: throw new InternalError("An enum creator of a type that is no enum");
+			},
+				scope = new Scope(),
+				index = session.temporary("$enum-create:index"),
+				given = session.temporary("$enum-create:arguments"),
+				givenType = TNullable(TArray(TDynamic)),
+				indexBinding = scope.define(index.name, TInt, span, true, null, false, null, index),
+				givenBinding = scope.define(given.name, givenType, span, true, null, false, null, given);
+		// Its syntax is the typer's own, which reads no source local: its names are the enum's.
+		session.currentContext.resolution = compiler.types.analysis.BodyResolution.empty();
+		var value = typer.coerce(typer.typeExpression(EnumCreation.creator(session, declaration, index, given, span),
+			scope, TDynamic), TDynamic, "created enum value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		return {
+			name: session.helperNames.named(CREATE_PREFIX, type),
+			role: ProviderFunction(type, ReflectCreate),
+			origin: req.origin,
+			originKind: Helper,
+			typeArguments: null,
+			owner: null,
+			isStatic: true,
+			isConstructor: false,
+			arguments: [{local: indexBinding.local, type: TInt}, {local: givenBinding.local, type: givenType}],
+			result: TDynamic,
+			statements: [TReturn(value, span)],
 			cells: [],
 			cellCaptures: [],
 			span: span

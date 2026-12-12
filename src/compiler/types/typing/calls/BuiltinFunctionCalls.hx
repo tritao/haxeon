@@ -387,9 +387,11 @@ class BuiltinFunctionCalls {
 				argument -> calls.callArguments.typeExpressionValue(argument, scope)),
 				scope, expectedType);
 		}
-		if (EnumCreation.handles(name))
-			return bodyTyper.typeExpression(EnumCreation.expand(session, name, arguments, span, expectedType), scope,
-				expectedType);
+		if (EnumCreation.handles(name)) {
+			// An enum held as a value is created by `Type`'s own code, through the enum's descriptor.
+			var expanded = EnumCreation.expand(session, name, arguments, span, expectedType);
+			return expanded == null ? null : bodyTyper.typeExpression(expanded, scope, expectedType);
+		}
 		if (TypeReflection.handles(name))
 			return TypeReflection.type(session, name, arguments, span,
 				expression -> bodyTyper.typeExpression(expression, scope, expectedType));

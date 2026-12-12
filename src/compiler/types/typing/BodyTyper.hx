@@ -2386,6 +2386,8 @@ class BodyTyper implements BodyTyping {
 					return b.emitClassRef(staticName, CompilerTypes.classValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				} else if (session.enumDecls.exists(staticName)) {
+					if (!receiver)
+						TypeValues.requestEnumCreator(session, staticName, prefixSpan);
 					return b.emitClassRef(staticName, CompilerTypes.enumValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				}
@@ -2566,7 +2568,7 @@ class BodyTyper implements BodyTyping {
 			else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
 				TypeValues.classReference(name, span);
 			else if (session.enumDecls.exists(name))
-				TypeValues.enumReference(name, span);
+				receiver ? TypeValues.enumReference(name, span) : TypeValues.enumValue(session, name, span);
 			else if (session.interfaceDecls.exists(name))
 				TypeValues.interfaceReference(name, span);
 			else if (name == "String")

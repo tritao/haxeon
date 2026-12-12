@@ -2,9 +2,11 @@ package runtime;
 
 /*
  * The enum of a value at run time (`Type.getEnum`, `Type.typeof`), its case (`Type.enumIndex`) and its arguments
- * (`Type.enumParameters`). The compiler makes the natives per program that calls them, from the program's enums: a
- * test against each enum in turn (docs/design/TYPE_VALUES.md, `EnumDescriptorOf`), and for the arguments a call of the
- * helper that reads them, which each enum with arguments has once its values reach `Dynamic`.
+ * (`Type.enumParameters`), and a value of an enum held as a value (`Type.createEnumIndex`, `Type.allEnums`). The compiler
+ * makes the natives per program that calls them, from the program's enums: a test against each enum in turn
+ * (docs/design/TYPE_VALUES.md, `EnumDescriptorOf`), and for the arguments a call of the helper that reads them, which each
+ * enum with arguments has once its values reach `Dynamic`; to make a value, a test against each enum descriptor the program
+ * has, and a call of that enum's creator.
  */
 
 @:hlNative("haxeon_runtime", "__type_enum_of")
@@ -44,3 +46,14 @@ function enumConstructor(value:Dynamic):String {
  */
 function enumEq(a:Dynamic, b:Dynamic):Bool
 	return runtime.EnumOf.enumEq(a, b);
+
+@:hlNative("haxeon_runtime", "__type_enum_create")
+internal extern function nativeCreate(type:TypeDescriptor, index:Int, arguments:Null<Array<Dynamic>>):Dynamic;
+
+/**
+ * The case `index` of the enum `type` made with `arguments`, as `Type.createEnumIndex` makes it; null for a case with arguments
+ * when `arguments` is null or empty. Throws for an index out of range, for a count of arguments the case does not take, and
+ * for a `type` that is no enum.
+ */
+function create(type:TypeDescriptor, index:Int, arguments:Null<Array<Dynamic>>):Dynamic
+	return nativeCreate(type, index, arguments);

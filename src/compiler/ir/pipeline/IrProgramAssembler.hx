@@ -78,7 +78,7 @@ class IrProgramAssembler {
 			natives.push(native);
 		}
 		natives = compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(natives, functions);
-		functions = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(natives, functions);
+		functions = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnusedReflection(natives, functions);
 		var classOf = compiler.ir.passes.objects.IrTypeDescriptors.ofValues(natives, objects,
 			() -> classDeclarations(typed), () -> enumDeclarations(typed), functions,
 			() -> enumsFrom(generator, typed));
@@ -95,6 +95,12 @@ class IrProgramAssembler {
 		if (isInstance != null) {
 			natives = isInstance.natives;
 			functions = functions.concat([isInstance.fn]);
+		}
+		var enumCreate = compiler.ir.passes.objects.IrTypeDescriptors.enumCreate(natives, descriptors,
+			name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name), functions);
+		if (enumCreate != null) {
+			natives = enumCreate.natives;
+			functions = functions.concat([enumCreate.fn]);
 		}
 		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),

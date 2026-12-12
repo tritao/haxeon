@@ -1,9 +1,8 @@
 package haxe;
 
 /**
- * Haxe's extensions of an enum itself, with `using haxe.EnumTools`: `Color.getName()`, `Color.getConstructors()`. Creating a
- * value from a held enum (`createByName`, `createByIndex`, `createAll`) is not supported yet: the typer writes
- * `Type.createEnum` out only for an enum named where it is called (`docs/design/TYPE_VALUES.md`).
+ * Haxe's extensions of an enum itself, with `using haxe.EnumTools`: `Color.getName()`, `Color.getConstructors()`,
+ * `Color.createAll()`. Each is the `Type` function of the same meaning.
  */
 class EnumTools {
 	/** The enum's path, as `Type.getEnumName` gives it. */
@@ -13,6 +12,18 @@ class EnumTools {
 	/** The names of the enum's cases, in declaration order, as `Type.getEnumConstructs` gives them. */
 	public static inline function getConstructors<T>(e:Enum<T>):Array<String>
 		return e.cases();
+
+	/** The case named `constr` made with `params`, as `Type.createEnum` makes it. */
+	public static inline function createByName<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T
+		return Type.createEnum(e, constr, params);
+
+	/** The case `index` made with `params`, as `Type.createEnumIndex` makes it. */
+	public static inline function createByIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T
+		return Type.createEnumIndex(e, index, params);
+
+	/** The values of the cases without arguments, in declaration order, as `Type.allEnums` gives them. */
+	public static inline function createAll<T>(e:Enum<T>):Array<T>
+		return Type.allEnums(e);
 }
 
 /**

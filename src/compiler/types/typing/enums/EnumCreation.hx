@@ -15,18 +15,22 @@ import compiler.types.Type.NominalKind;
 import compiler.types.typing.TypingSession;
 
 /**
- * Haxe's `Type.createEnumIndex`, `Type.createEnum` and `Type.allEnums` on an enum named where they are called
- * (`Type.createEnumIndex(Color, i)`), written out as a choice on the constructor, so they need no runtime enum descriptor.
- * They throw what HashLink's `Type` throws: for an index out of range, an unknown name, a constructor with arguments
- * given none, or a count of arguments its constructor does not take. An enum held as a value (`Enum<T>`) needs the
- * descriptors of `docs/design/TYPE_VALUES.md`.
+ * Haxe's `Type.createEnumIndex`, `Type.createEnum` and `Type.allEnums`. On an enum named where they are called
+ * (`Type.createEnumIndex(Color, i)`) they are written out as a choice on the constructor, so they need no runtime enum
+ * descriptor. On an enum held as a value (`Enum<T>`) they are ordinary code in `Type`, which calls the enum's creator: the same
+ * choice, made once per enum as a helper (`creator`), that `runtime.EnumOf.create` reaches through the enum's descriptor. Both
+ * throw what HashLink's `Type` throws: for an index out of range, an unknown name, a constructor with arguments given none, or a
+ * count of arguments its constructor does not take.
  */
 class EnumCreation {
+	static inline final TEMPORARY_PREFIX = "$enum-creation:";
+
 	public static function handles(name:String):Bool
 		return name == "Type.createEnumIndex" || name == "Type.createEnum" || name == "Type.allEnums";
 
+	/** The call `name(arguments)` written out on the enum its first argument names; null when it names none (a held enum). */
 	public static function expand(session:TypingSession, name:String, arguments:Array<AstExpression>,
-			span:SourceSpan, expectedType:Null<CompilerType>):AstExpression {
+			span:SourceSpan, expectedType:Null<CompilerType>):Null<AstExpression> {
 		var allEnums = name == "Type.allEnums";
 		if (allEnums ? arguments.length != 1 : arguments.length < 2 || arguments.length > 3)
 			fail(DiagnosticCode.CALL_FORM,
@@ -34,14 +38,9 @@ class EnumCreation {
 				span);
 		var enumName = switch arguments[0] {
 			case Variable(value, _) if (session.enumDecls.exists(value)): value;
-			default:
-				fail(DiagnosticCode.VALUE_CONVERSION,
-					'$name needs an enum named where it is called; an enum held as a value is not supported yet', span);
-				"";
+			default: return null;
 		},
 			declaration:AstEnum = session.enumDecls.get(enumName),
-			displayName = compiler.semantic.SemanticSignature.display(TInstance(NominalKind.Enum,
-			DeclarationId.of(enumName), [])),
 			cases = declaration.cases;
 		// A generic enum's arguments come from the expected type, as Haxe infers them; with nothing to infer them from, they
 		// are Dynamic.
@@ -54,27 +53,21 @@ class EnumCreation {
 		function typed(value:AstExpression):AstExpression {
 			if (declaration.typeParameters.length == 0 || inferred)
 				return value;
-			var type = AppliedType(enumName, [for (_ in declaration.typeParameters) NamedType("Dynamic")]);
+			var type = dynamicType(enumName, declaration);
 			return CheckType(value, allEnums ? ArrayType(type) : type, span);
 		}
-		function constructor(index:Int):String
-			return enumName + "." + cases[index].name;
 		if (allEnums)
 			return typed(ArrayLiteral([
 				for (index in 0...cases.length)
-					if (cases[index].params.length == 0) Variable(constructor(index), span)
+					if (cases[index].params.length == 0) Variable(constructor(enumName, cases, index), span)
 			], span));
-		function temporary(purpose:String):TemporaryLocal
-			return session.temporary('$'
-				+ 'enum-creation:$purpose:${span.start}:${session.currentContext.diffTemporary++}');
-		var index = temporary("index"), statements:Array<AstStatement> = [];
-		function thrown(message:AstExpression):AstExpression
-			return ThrowExpression(message, span);
+		var index = temporary(session, "index", span), statements:Array<AstStatement> = [];
 		// `Type.createEnum` looks the name up first, then creates as `createEnumIndex` does.
 		if (name == "Type.createEnum") {
-			var constructorName = temporary("name"),
-				found:AstExpression = thrown(Add(StringLiteral('Unknown enum constructor $displayName.',
-					span), TemporaryVariable(constructorName, span), span));
+			var constructorName = temporary(session, "name", span),
+				unknown = 'Unknown enum constructor ${display(enumName)}.',
+				found = ThrowExpression(Add(StringLiteral(unknown, span), TemporaryVariable(constructorName, span),
+					span), span);
 			var candidate = cases.length;
 			while (--candidate >= 0)
 				found = Conditional(Equal(TemporaryVariable(constructorName, span),
@@ -84,16 +77,46 @@ class EnumCreation {
 			statements.push(TemporaryDeclaration(index, IntType, found, span));
 		} else {
 			statements.push(TemporaryDeclaration(index, IntType, arguments[1], span));
-			statements.push(If(Or(Less(TemporaryVariable(index, span), IntegerLiteral(0, span), span),
-				GreaterEqual(TemporaryVariable(index, span), IntegerLiteral(cases.length, span), span), span),
-				[Throw(Add(StringLiteral('Invalid enum index $displayName.', span), TemporaryVariable(index, span),
-				span), span)],
-				[], span));
+			statements.push(checkIndex(enumName, cases.length, index, span));
 		}
+		var parameters = temporary(session, "parameters", span);
+		if (arguments.length == 3)
+			statements.push(TemporaryDeclaration(parameters, NullableType(ArrayType(NamedType("Dynamic"))),
+				arguments[2], span));
+		function withoutArguments(candidate:Int):AstExpression
+			return ThrowExpression(StringLiteral('Constructor ${display(enumName)}.${cases[candidate].name} takes parameters',
+				span), span);
+		var given = arguments.length == 3 ? parameters : null;
+		return typed(BlockExpression(statements,
+			choice(enumName, cases, index, given, withoutArguments, value -> value, span),
+			span));
+	}
+
+	/**
+	 * The body of the creator of the enum `enumName` (`EnumEqualityGenerator`): the value of the case `index` made with
+	 * `parameters`, as `Type.createEnumIndex` makes it on the enum named, as `Dynamic`; but null where that throws for a case
+	 * with arguments given none, which `Type.allEnums` skips and `Type.createEnumIndex` throws for, naming the case.
+	 */
+	public static function creator(session:TypingSession, enumName:String, index:TemporaryLocal,
+			parameters:TemporaryLocal, span:SourceSpan):AstExpression {
+		var declaration:AstEnum = session.enumDecls.get(enumName),
+			type = declaration.typeParameters.length == 0 ? null : dynamicType(enumName, declaration);
+		return BlockExpression([checkIndex(enumName, declaration.cases.length, index, span)],
+			choice(enumName, declaration.cases, index, parameters, _ -> NullLiteral(span),
+			value -> type == null ? value : CheckType(value, type, span), span), span);
+	}
+
+	/**
+	 * The case held by `index` made with the arguments held by `parameters` (none when null): `withoutArguments(case)` where
+	 * that case takes arguments and none are given, and each value made `typed`.
+	 */
+	static function choice(enumName:String, cases:Array<compiler.syntax.Ast.AstEnumCase>, index:TemporaryLocal,
+			parameters:Null<TemporaryLocal>, withoutArguments:Int->AstExpression, typed:AstExpression->AstExpression,
+			span:SourceSpan):AstExpression {
 		function choose(of:Int->AstExpression):AstExpression {
 			// No index of an enum without constructors is in range.
 			if (cases.length == 0)
-				return thrown(StringLiteral('Invalid enum index $displayName', span));
+				return ThrowExpression(StringLiteral('Invalid enum index ${display(enumName)}', span), span);
 			var chosen = of(cases.length - 1), candidate = cases.length - 1;
 			while (--candidate >= 0)
 				chosen = Conditional(Equal(TemporaryVariable(index, span), IntegerLiteral(candidate, span), span),
@@ -101,29 +124,49 @@ class EnumCreation {
 					chosen, span);
 			return chosen;
 		}
-		var withoutArguments = choose(candidate -> cases[candidate].params.length == 0
-			? Variable(constructor(candidate),
-			span) : thrown(StringLiteral('Constructor $displayName.${cases[candidate].name} takes parameters', span)));
-		if (arguments.length == 2)
-			return typed(BlockExpression(statements, withoutArguments, span));
-		var parameters = temporary("parameters"), given = TemporaryVariable(parameters, span);
-		statements.push(TemporaryDeclaration(parameters, NullableType(ArrayType(NamedType("Dynamic"))), arguments[2],
-			span));
-		var withArguments = choose(candidate -> {
-			var count = cases[candidate].params.length,
-				created = count == 0 ? Variable(constructor(candidate), span) : Call(constructor(candidate), [
-					for (field in 0...count)
-						Index(given, IntegerLiteral(field, span), span)
-				], span);
-			Conditional(Equal(Member(given, "length", span), IntegerLiteral(count, span), span), created,
-				thrown(Add(Add(StringLiteral('Constructor $displayName.${cases[candidate].name} does not takes ', span),
-				Member(given, "length", span), span), StringLiteral(" parameters", span), span)), span);
-		});
-		return typed(BlockExpression(statements,
-			Conditional(Or(Equal(given, NullLiteral(span), span),
-			Equal(Member(given, "length", span), IntegerLiteral(0, span),
-			span), span), withoutArguments, withArguments, span), span));
+		function unargued(candidate:Int):AstExpression
+			return cases[candidate].params.length == 0 ? typed(Variable(constructor(enumName, cases, candidate), span))
+				: withoutArguments(candidate);
+		if (parameters == null)
+			return choose(unargued);
+		var given = TemporaryVariable(parameters, span);
+		function argued(candidate:Int):AstExpression {
+			var count = cases[candidate].params.length, name = constructor(enumName, cases, candidate);
+			var created = count == 0 ? Variable(name, span) : Call(name, [
+				for (field in 0...count)
+					Index(given, IntegerLiteral(field, span), span)
+			], span);
+			var wrong = 'Constructor ${display(enumName)}.${cases[candidate].name} does not takes ',
+				length = Member(given, "length", span);
+			return Conditional(Equal(length, IntegerLiteral(count, span), span), typed(created),
+				ThrowExpression(Add(Add(StringLiteral(wrong, span), length, span), StringLiteral(" parameters", span),
+				span), span), span);
+		}
+		return Conditional(Or(Equal(given, NullLiteral(span), span),
+			Equal(Member(given, "length", span), IntegerLiteral(0, span), span), span), choose(unargued),
+			choose(argued), span);
 	}
+
+	/** Throws for an `index` outside the enum's `count` cases. */
+	static function checkIndex(enumName:String, count:Int, index:TemporaryLocal, span:SourceSpan):AstStatement
+		return If(Or(Less(TemporaryVariable(index, span), IntegerLiteral(0, span), span),
+			GreaterEqual(TemporaryVariable(index, span), IntegerLiteral(count, span), span), span),
+			[Throw(Add(StringLiteral('Invalid enum index ${display(enumName)}.', span), TemporaryVariable(index, span),
+			span), span)],
+			[], span);
+
+	static function constructor(enumName:String, cases:Array<compiler.syntax.Ast.AstEnumCase>, index:Int):String
+		return enumName + "." + cases[index].name;
+
+	/** The enum at `Dynamic` arguments, what a generic enum is made as when nothing tells its arguments. */
+	static function dynamicType(enumName:String, declaration:AstEnum):AstType
+		return AppliedType(enumName, [for (_ in declaration.typeParameters) NamedType("Dynamic")]);
+
+	static function display(enumName:String):String
+		return compiler.semantic.SemanticSignature.display(TInstance(NominalKind.Enum, DeclarationId.of(enumName), []));
+
+	static function temporary(session:TypingSession, purpose:String, span:SourceSpan):TemporaryLocal
+		return session.temporary(TEMPORARY_PREFIX + '$purpose:${span.start}:${session.currentContext.diffTemporary++}');
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void
