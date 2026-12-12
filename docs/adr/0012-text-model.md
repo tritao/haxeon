@@ -4,7 +4,7 @@ Date: 2026-11-30
 
 ## Status
 
-Accepted, staged: step 1 is in progress; steps 4 and 5 wait on the gates below. It continues
+Accepted, staged: steps 1–4 are landed; step 5 waits on [ADR 0006](0006-haxeon-only-compiler-source.md)'s gates below. It continues
 [ADR 0007](0007-standard-library-layout.md), which leaves Haxe's API to a compatibility package, into what a `String`
 is.
 
@@ -96,14 +96,14 @@ that confusion enters.
 
 ## Order and gates
 
-1. **`TextIndex`, the views, and search and slice on today's representations.** This needs no runtime change. We also
+1. **`TextIndex`, the views, and search and slice on today's representations** *(landed)*. This needs no runtime change. We also
    correct the documentation that said Wasm counts bytes.
-2. **Regex, the Unicode tables (`graphemes`, case mapping), and code-point widths**, built only on step 1's API. First,
+2. **Regex, the Unicode tables (`graphemes`, case mapping), and code-point widths** *(landed)*, built only on step 1's API. First,
    a `TextIndex` on Wasm holds a byte offset, read through two string natives (a byte and a byte range), so code on
    `TextIndex` costs no UTF-16 scan there and the regex engine is linear on Wasm from its first commit.
-3. **`std` and `packages/ui` off integer indexing.** That is about 120 sites. `Utf8Text` and the three-way offset cache
+3. **`std` and `packages/ui` off integer indexing** *(landed)*. That is about 120 sites. `Utf8Text` and the three-way offset cache
    in `TextEditorState` are deleted.
-4. **HashLink stores UTF-8.** This is a rewrite of the project runtime's `strings.c`, about 370 lines in 20 runtime
+4. **HashLink stores UTF-8** *(landed)*. This is a rewrite of the project runtime's `strings.c`, about 370 lines in 20 runtime
    files, and about 360 `uchar` lines in 29 files of the fork, plus the HL/C output, `HlLower`'s inline character reads
    and the debugger's string reader.
    - **Integer methods:** they keep their UTF-16 meaning through the coordinate layer Wasm has, whose per-string

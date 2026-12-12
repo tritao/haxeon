@@ -223,6 +223,9 @@ class HlLower {
 
 	/** The runtime natives that are closure receiver queries (`IrScalarClosures.RECEIVER_QUERY`), by name symbol id. */
 	final receiverQueries:Map<Int, Bool>;
+
+	/** Runtime natives inlined directly in `lowerCall` (`__string_utf8_length`, `__string_byte_at`), by name symbol id. */
+	final inlineRuntimeNatives:Map<Int, String>;
 	final cCallNatives:Array<IrNative> = [];
 	final preparedRuntimeNatives:Null<Array<IrNative>>;
 
@@ -381,6 +384,7 @@ class HlLower {
 			this.enumTypeIndicesById = workerOf.enumTypeIndicesById;
 			this.cNatives = workerOf.cNatives;
 			this.receiverQueries = workerOf.receiverQueries;
+			this.inlineRuntimeNatives = workerOf.inlineRuntimeNatives;
 			this.typedInterfaces = workerOf.typedInterfaces;
 			if (recordFacts) {
 				var facts = new HlWorkerFactLog();
@@ -408,6 +412,7 @@ class HlLower {
 			this.functionIndices = indices == null ? [] : indices;
 			this.cNatives = [];
 			this.receiverQueries = [];
+			this.inlineRuntimeNatives = [];
 			var tables = new HlTypedMethodTables(p);
 			this.typedInterfaces = tables;
 			var loweringView = new HlLoweringView(tables.keys, null, relocatable ? queries : null, this.settings,
@@ -702,9 +707,14 @@ class HlLower {
 		}
 
 	function lowerProgramWithNatives(program:IrProgram, runtimeNatives:Array<IrNative>):Void {
-		for (native in runtimeNatives)
+		for (native in runtimeNatives) {
 			if (isReceiverQuery(native))
 				receiverQueries.set(IrSymbol.of(native.name).id, true);
+			if (native.library == "haxeon_runtime"
+				&& ((native.symbol == "__string_utf8_length" && native.arguments.length == 1)
+				|| (native.symbol == "__string_byte_at" && native.arguments.length == 2)))
+				inlineRuntimeNatives.set(IrSymbol.of(native.name).id, native.symbol);
+		}
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var layoutExtended = false;
@@ -3629,7 +3639,48 @@ class HlLower {
 				if (!HlLoweringDecisions.scalarReadFollows(body, row))
 					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 			case Plain:
-				lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
+				switch inlineRuntimeNatives.get(functionSym.id) {
+					case "__string_utf8_length":
+						// Matches `native/runtime/bytes.c`: 0 for null, else `byte_length`.
+						var str = requireRegister(body.operand(row, 0), registers),
+							result = defineRegister(output, registers, registerTypes),
+							header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes);
+						if (nonNull.has(row)) {
+							instructions.emit(HlOp.UnsafeCast, header, str);
+							instructions.emit(HlOp.FieldGet, result, header,
+								compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+						} else {
+							var done = freshLabel();
+							instructions.emit(HlOp.LoadInt, result, internInt(0));
+							instructions.emit(HlOp.JumpNull, str, done);
+							instructions.emit(HlOp.UnsafeCast, header, str);
+							instructions.emit(HlOp.FieldGet, result, header,
+								compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+							instructions.emit(HlOp.Label, done);
+						}
+					case "__string_byte_at":
+						// Matches `native/runtime/strings.c`: 0 for null or out of range, else the UTF-8 byte.
+						var str = requireRegister(body.operand(row, 0), registers),
+							index = requireRegister(body.operand(row, 1), registers),
+							result = defineRegister(output, registers, registerTypes),
+							header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+							byteLength = temporaryRegister(IrType.I32, registerTypes),
+							bytes = temporaryRegister(IrType.RawPtr, registerTypes),
+							done = freshLabel();
+						instructions.emit(HlOp.LoadInt, result, internInt(0));
+						if (!nonNull.has(row))
+							instructions.emit(HlOp.JumpNull, str, done);
+						instructions.emit(HlOp.UnsafeCast, header, str);
+						instructions.emit(HlOp.FieldGet, byteLength, header,
+							compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+						instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, byteLength, done);
+						instructions.emit(HlOp.FieldGet, bytes, header,
+							compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
+						instructions.emit(HlOp.GetI8, result, bytes, index);
+						instructions.emit(HlOp.Label, done);
+					default:
+						lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
+				}
 		}
 	}
 

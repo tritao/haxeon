@@ -1413,6 +1413,20 @@ class HlcFunctionLower {
 				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
 				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? s$id->length : 0); }');
 				return true;
+			case "__string_utf8_length":
+				if (out == "")
+					return true;
+				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
+				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? s$id->byte_length : 0); }');
+				return true;
+			case "__string_byte_at":
+				if (out == "")
+					return true;
+				var id = temporaries++,
+					value = valueOrNull(body.operand(row, 0)),
+					index = v(body.operand(row, 1));
+				line('{ vstring *s$id = (vstring*)$value; int i$id = $index; ${out}(HLC_LIKELY(s$id && (unsigned)i$id < (unsigned)s$id->byte_length) ? (int)((const vbyte*)s$id->bytes)[i$id] : 0); }');
+				return true;
 			case "__string_bytes":
 				if (out == "")
 					return true;
