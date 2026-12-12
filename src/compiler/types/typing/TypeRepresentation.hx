@@ -112,6 +112,11 @@ class TypeRepresentation {
 	final signatureUses:Map<String, Bool> = [];
 	/** `ownerUsesGenericEnum` by owner and parameter. */
 	final ownerEnumUses:Map<String, OwnerEnumUse> = [];
+	/** `keepsParameterExact` by owner and parameter, for the answers no question still under way decided. */
+	final exactParameters:Map<String, Bool> = [];
+	/** The `keepsParameterExact` questions under way, innermost last, and whether one of them was asked again inside them. */
+	final exactAsked:Array<String> = [];
+	var exactCycle = false;
 	/** The body typer's conversions, which adapt a function value (`useConversions`). */
 	var conversions:Null<ConversionResolver> = null;
 	final ownerRequests:Map<String, GenericOwnerRepresentation> = [];
@@ -130,6 +135,8 @@ class TypeRepresentation {
 			signatureUses.set(k, v);
 		for (k => v in parent.ownerEnumUses)
 			ownerEnumUses.set(k, v);
+		for (k => v in parent.exactParameters)
+			exactParameters.set(k, v);
 		for (k => v in parent.ownerRequests)
 			ownerRequests.set(k, v);
 		for (k => v in parent.ownerAliases)
@@ -482,12 +489,100 @@ class TypeRepresentation {
 
 	/**
 	 * Whether `type`, the argument of `owner`'s `parameter`, needs its exact layout in the owner's specialization: a value, a
-	 * generic enum or a structure the owner holds the parameter in, or an `Equatable` interface, whose `==` is its values' own
-	 * (`GenericSpecializationPolicy.decideOwner`).
+	 * generic enum or a structure the owner holds the parameter in, an `Equatable` interface, whose `==` is its values' own, or a
+	 * parameter a `@:generic` owner keeps exact for every argument (`keepsParameterExact`) (`GenericSpecializationPolicy.decideOwner`).
 	 */
 	function ownerNeedsLayout(owner:AstClass, parameter:String, type:CompilerType):Bool
 		return requiresLayoutSpecialization(type) || ownerUsesGenericEnum(owner, parameter)
-			|| ownerNestsInStructure(owner, parameter) || DeclaredConformance.isEquatableInterface(session, type);
+			|| ownerNestsInStructure(owner, parameter) || DeclaredConformance.isEquatableInterface(session, type)
+			|| GenericSpecializationPolicy.isGeneric(owner) && keepsParameterExact(owner, parameter);
+
+	/**
+	 * Whether the `@:generic` `owner` keeps `parameter` exact, whatever reference its argument is, because its signatures hold it
+	 * - in a function type: a function crosses to the shared representation only through an adapter, a closure made at each
+	 *   crossing that casts every argument and result at each call, which costs more than the specialization saves;
+	 * - as the argument of another `@:generic` class that keeps that parameter exact for every argument (`alwaysExact`): a shared
+	 *   owner would hold that class's `Dynamic` specialization, not the one its caller made and passes it.
+	 * Owners that hold each other are answered together: one asked again while it is under way is taken as not exact, the least
+	 * answer, and an answer that assumed that is kept only for the question that started them.
+	 */
+	function keepsParameterExact(owner:AstClass, parameter:String):Bool {
+		var key = owner.name + ":" + parameter, known = exactParameters.get(key);
+		if (known != null)
+			return known;
+		if (exactAsked.indexOf(key) >= 0) {
+			exactCycle = true;
+			return false;
+		}
+		var enclosingCycle = exactCycle;
+		exactCycle = false;
+		exactAsked.push(key);
+		var found = ownerSignaturesHold(owner, parameter, "function",
+			type -> functionHolds(type, owner.name, parameter))
+			|| signatureHolds(owner, parameter, type -> exactOwnerHolds(type, owner.name, parameter));
+		exactAsked.pop();
+		if (found || !exactCycle || exactAsked.length == 0)
+			exactParameters.set(key, found);
+		exactCycle = exactCycle || enclosingCycle;
+		return found;
+	}
+
+	/**
+	 * Whether the `@:generic` `owner` keeps `parameter` exact for every argument: a constraint, a base or interface that takes it,
+	 * a generic enum or structure that holds it, or `keepsParameterExact`.
+	 */
+	function alwaysExact(owner:AstClass, parameter:String):Bool
+		return GenericSpecializationPolicy.isConstrained(owner, parameter)
+			|| GenericSpecializationPolicy.inheritsParameter(owner, parameter) || ownerUsesGenericEnum(owner, parameter)
+			|| ownerNestsInStructure(owner, parameter) || keepsParameterExact(owner, parameter);
+
+	/** Whether `type` has among its parts a function type that mentions the type parameter `parameter` of `owner`. */
+	static function functionHolds(type:CompilerType, owner:String, parameter:String):Bool
+		return switch type {
+			case TFunction(_, _, _): mentionsParameter(type, owner, parameter, []);
+			case TInstance(_, _, arguments), TAbstract(_, arguments, _):
+				var found = false;
+				for (argument in arguments)
+					if (functionHolds(argument, owner, parameter))
+						found = true;
+				found;
+			case TNullable(inner), TArray(inner), TIterator(inner): functionHolds(inner, owner, parameter);
+			case TMap(key, value): functionHolds(key, owner, parameter) || functionHolds(value, owner, parameter);
+			default: false;
+		};
+
+	/**
+	 * Whether `type` has among its parts a `@:generic` class whose argument mentions the type parameter `parameter` of `owner` at a
+	 * parameter that class keeps exact for every argument (`alwaysExact`).
+	 */
+	function exactOwnerHolds(type:CompilerType, owner:String, parameter:String):Bool
+		return switch type {
+			case TInstance(NominalKind.Class, id, arguments):
+				var declaration = session.classDecls.getById(id.symbol), found = false;
+				for (index in 0...arguments.length)
+					if (exactOwnerHolds(arguments[index], owner, parameter)
+						|| declaration != null && GenericSpecializationPolicy.isGeneric(declaration)
+						&& index < declaration.typeParameters.length
+						&& mentionsParameter(arguments[index], owner, parameter, [])
+						&& alwaysExact(declaration, declaration.typeParameters[index]))
+						found = true;
+				found;
+			case TInstance(_, _, arguments), TAbstract(_, arguments, _):
+				var found = false;
+				for (argument in arguments)
+					if (exactOwnerHolds(argument, owner, parameter))
+						found = true;
+				found;
+			case TNullable(inner), TArray(inner), TIterator(inner): exactOwnerHolds(inner, owner, parameter);
+			case TMap(key, value): exactOwnerHolds(key, owner, parameter) || exactOwnerHolds(value, owner, parameter);
+			case TFunction(arguments, result, _):
+				var found = exactOwnerHolds(result, owner, parameter);
+				for (argument in arguments)
+					if (exactOwnerHolds(argument, owner, parameter))
+						found = true;
+				found;
+			default: false;
+		};
 
 	/** Makes the shape of `owner` when this build first requests it (`DeclarationTypeTable.requestOwnerShape`). */
 	function requestShape(owner:GenericOwnerRepresentation):Void {
@@ -788,6 +883,13 @@ class TypeRepresentation {
 		var known = signatureUses.get(key);
 		if (known != null)
 			return known;
+		var found = signatureHolds(owner, parameter, holds);
+		signatureUses.set(key, found);
+		return found;
+	}
+
+	/** Whether `holds` is true of an annotated instance member's type of `owner`, as `ownerSignaturesHold` asks, each time. */
+	function signatureHolds(owner:AstClass, parameter:String, holds:CompilerType->Bool):Bool {
 		var own = ownParameters(owner.name, owner.typeParameters), found = false;
 		// An unannotated member's type is its body's, which this does not type: such a member is not looked at.
 		function check(type:Null<AstType>, span:SourceSpan, parameters:Map<String, CompilerType>):Void
@@ -812,7 +914,6 @@ class TypeRepresentation {
 				check(argument.type, method.span, parameters);
 			check(method.result, method.span, parameters);
 		}
-		signatureUses.set(key, found);
 		return found;
 	}
 

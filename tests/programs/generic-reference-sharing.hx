@@ -73,6 +73,42 @@ class Holder<T> {
 	}
 }
 
+/** Holds its parameter in a function type: a function would cross the shared class through an adapter, so it stays exact. */
+@:generic
+class Judge<T> {
+	final same:(T, T) -> Bool;
+
+	public function new(@:escaping same:(T, T) -> Bool)
+		this.same = same;
+
+	public function check(left:T, right:T):Bool
+		return same(left, right);
+}
+
+/** Holds its parameter in a structure, so every argument keeps a class of its own. */
+@:generic
+class Boxed<T> {
+	public final slot:{value:T};
+
+	public function new(value:T)
+		slot = {value: value};
+}
+
+/** Holds its parameter only as the argument of classes that keep it exact, so it stays exact as they do. */
+@:generic
+class Chain<T> {
+	final boxed:Boxed<T>;
+	final judge:Judge<T>;
+
+	public function new(boxed:Boxed<T>, judge:Judge<T>) {
+		this.boxed = boxed;
+		this.judge = judge;
+	}
+
+	public function matches(value:T):Bool
+		return judge.check(boxed.slot.value, value);
+}
+
 interface Named {
 	function name():String;
 }
@@ -187,5 +223,12 @@ function nested():Bool {
 		&& mapped != null && mapped.weight == 8;
 }
 
+function exact():Bool {
+	var heavy = new Judge<Apple>((left, right) -> left.weight == right.weight);
+	var chain = new Chain<Apple>(new Boxed<Apple>(new Apple(4)), heavy);
+	return heavy.check(new Apple(1), new Apple(1)) && !heavy.check(new Apple(1), new Apple(2))
+		&& chain.matches(new Apple(4)) && !chain.matches(new Apple(5));
+}
+
 function main():Int
-	return apples() && pears() && texts() && scalars() && slots() && holders() && nested() ? 42 : 1;
+	return apples() && pears() && texts() && scalars() && slots() && holders() && nested() && exact() ? 42 : 1;

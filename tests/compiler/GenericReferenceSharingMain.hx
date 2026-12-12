@@ -5,7 +5,7 @@ import sys.io.File;
  * A `@:generic` class is made once per layout of its arguments: every reference argument of a parameter that only holds it
  * (`HashMap<String, Apple>`, `HashMap<String, Pear>`, `HashMap<String, String>`) shares one class, its parameter `Dynamic`,
  * while `Int`, `Float` and each struct keep a class of their own with the value unboxed. A constrained parameter (`K:Hashable`)
- * stays exact, and so does a `HashMap` a `Map` would keep its entries in (any `HashMap<Shelf, V>`, as `Map<Shelf, V>` is one), which the
+ * stays exact, and so does one the class holds in a function type or as the argument of a class that keeps it exact, and a `HashMap` a `Map` would keep its entries in (any `HashMap<Shelf, V>`, as `Map<Shelf, V>` is one), which the
  * map's lowering reads at the map's own types. The program (tests/programs/generic-reference-sharing.hx) checks the shared code's behavior on each target.
  */
 class GenericReferenceSharingMain {
@@ -20,6 +20,10 @@ class GenericReferenceSharingMain {
 		made.sort(Reflect.compare);
 		expect(made, "$owner:Slot", ["[layout]<Int>", "[shape]<Dynamic>"]);
 		expect(made, "$owner:Holder", ["[shape]<Dynamic>"]);
+		// A parameter held in a function type, or as the argument of a class that keeps it exact, is kept exact.
+		expect(made, "$owner:Judge", ["[layout]<Dynamic>", "[layout]<class:Apple<>>"]);
+		expect(made, "$owner:Boxed", ["[layout]<Dynamic>", "[layout]<class:Apple<>>"]);
+		expect(made, "$owner:Chain", ["[layout]<class:Apple<>>"]);
 		expect(made, "$owner:std.collections.HashMap", [
 			"[layout,layout]<String,Float>",
 			"[layout,layout]<String,Int>",

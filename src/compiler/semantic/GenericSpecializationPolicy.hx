@@ -81,6 +81,9 @@ class GenericSpecializationPolicy {
 	 *   generic enum or a structure (`requiresLayoutSpecialization`);
 	 * - the owner's base or an interface it implements takes the parameter: the inherited and dispatched signatures are the
 	 *   argument's own.
+	 * - the owner's signatures hold the parameter in a function type, or pass it to another `@:generic` class that keeps it exact
+	 *   (`TypeRepresentation.keepsParameterExact`): a function would cross through an adapter at every call, and the other class's
+	 *   specialization is the argument's own.
 	 */
 	static function sharesReference(owner:AstClass, parameter:String, semantic:CompilerType,
 			requiresLayoutSpecialization:CompilerType->Bool):Bool
@@ -100,7 +103,8 @@ class GenericSpecializationPolicy {
 			default: false;
 		};
 
-	static function isConstrained(owner:AstClass, parameter:String):Bool {
+	/** Whether `owner` declares a constraint on `parameter`. */
+	public static function isConstrained(owner:AstClass, parameter:String):Bool {
 		if (owner.typeConstraints != null)
 			for (constraint in owner.typeConstraints)
 				if (constraint.parameter == parameter)
@@ -109,7 +113,7 @@ class GenericSpecializationPolicy {
 	}
 
 	/** Whether `owner`'s base or one of its interfaces takes `parameter` among its type arguments. */
-	static function inheritsParameter(owner:AstClass, parameter:String):Bool {
+	public static function inheritsParameter(owner:AstClass, parameter:String):Bool {
 		if (owner.base != null && containsNested(owner.base, parameter, false))
 			return true;
 		for (interfaceType in owner.interfaces)

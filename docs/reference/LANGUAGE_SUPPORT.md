@@ -233,7 +233,8 @@ The current subset includes:
   once per layout: `Int`, `Float`, `Bool`, `Int64` and each struct get a class of their own, and every reference argument
   (a class or interface instance, a `String`, an array, `Dynamic`) of an unconstrained parameter shares one, so
   `HashMap<String, A>` and `HashMap<String, B>` are one class. A constrained parameter, or one the class's base, interfaces,
-  structures or generic enums take, is made for its exact argument (`GenericSpecializationPolicy.sharesReference`), and so is
+  structures, generic enums or function types take, or one it passes to another `@:generic` class that keeps it exact, is
+  made for its exact argument (`GenericSpecializationPolicy.sharesReference`), and so is
   a `HashMap` a `Map` keeps its entries in (a `Map` with a `Hashable` key that has no native map). On a function `@:generic`
   changes nothing: generic functions are specialized by their arguments' runtime shapes already. As in Haxe, a `@:generic`
   class with a static field is rejected (`E1007`) where it is first made for its arguments;
