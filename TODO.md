@@ -430,6 +430,15 @@ machine; re-measure on a quiet one before acting on a ratio.
 - **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
   4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
+- **String & `StringBuilder`/`StringBuf` intrinsics** (today only
+  `__string_equal` and `__string_hash` are inlined in `HlLower`):
+  1. Inline `__string_length` on HL (`ONullCheck` + `OField` of `String.length`
+     instead of a C native call).
+  2. Inline `__string_char_code_at` / `StringTools.fastCodeAt` on HL (bounds
+     check + `OGetI16` on `String.bytes` instead of a C call per character).
+  3. Zero-alloc `StringBuilder.appendChar` (`__string_buffer_add_char`, instead
+     of allocating `String.fromCharCode(code)`) and `StringBuf.addSub`
+     (`__string_buffer_add_sub`, instead of allocating `s.substr(pos, len)`).
 - **Code size, smaller items:** shorter anonymous-structure names and a
   size-aware inlining budget.
 - **Hand-built test programs declare runtime natives themselves.** A pass
