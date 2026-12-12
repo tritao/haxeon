@@ -14,6 +14,26 @@ import compiler.ir.verify.IrVerifier;
 /** Lower plain array element reads and writes after element-place operations have been separated, on a body edited in place. */
 @:nullSafety(Strict)
 class IrValueArrayElementRewrite {
+	/**
+	 * Generated IR's operations on an array of value objects that no array native does for every storage (ADR 0003 layer 4):
+	 * making an element empty (the standard library's `__array_clear_slot`, as a value object has no default to store) and
+	 * removing the element at an index. Which storage holds the elements is this rewrite's decision, so the generator names
+	 * these and this rewrite makes them the value array's natives (`__value_array_clear`, `__value_array_remove_at`); none is
+	 * left after it (`IrValueArrayLanes`).
+	 */
+	public static inline final CLEAR_SLOT = "$array:clear-slot";
+
+	public static inline final REMOVE_AT = "$array:remove-at";
+
+	/** Whether `name` is one of the value array's helpers or natives, which only the value array rewrite names. */
+	public static function isValueArrayName(name:String):Bool
+		return StringTools.startsWith(name, "$value-array") || StringTools.startsWith(name, "__value_array_")
+			|| StringTools.startsWith(name, "__value_iterator_");
+
+	/** Whether `name` is an operation of generated IR that this rewrite resolves (`CLEAR_SLOT`, `REMOVE_AT`). */
+	public static inline function isLogicalOperation(name:String):Bool
+		return name == CLEAR_SLOT || name == REMOVE_AT;
+
 	/** `fn` rewritten on a copy, or `fn` when nothing changes: for a pass run on its own (a test). */
 	public static function rewrite(fn:IrFunction, element:IrType, helpers:IrValueArrayElements,
 			tagUnboxes:Map<String, IrType>):IrFunction {
@@ -105,6 +125,10 @@ class IrValueArrayElementRewrite {
 				if (!typed(body.operand(row, 1), i32) || !typed(body.operand(row, 2), i32) || !typed(out, arrayType))
 					throw new InternalError("Wrong inline array splice type");
 				IrValueArrayElements.spliceNativeName(element);
+			case IrValueArrayElementRewrite.CLEAR_SLOT | IrValueArrayElementRewrite.REMOVE_AT if (count == 2):
+				if (!typed(body.operand(row, 1), i32) || !typed(out, voidType))
+					throw new InternalError('Wrong inline array ${body.symbol(row).name} type');
+				body.symbol(row).name == CLEAR_SLOT ? "__value_array_clear" : "__value_array_remove_at";
 			default: null;
 		};
 	}

@@ -11,6 +11,7 @@ import compiler.ir.model.IrBlockId;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.names.IrReferenceIdentity;
+import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
@@ -2995,8 +2996,10 @@ class IrBodyLowering {
 						var element = gen.arrayElementType(v0);
 						if (element == null)
 							throw new InternalError("An array slot clear lost its array operand");
+						// A value object has no default to store: the element is made empty, by its array's storage
+						// (`IrValueArrayElementRewrite`).
 						if (gen.arrayValueElement(element))
-							builder.call("__value_array_clear", [v0, v1], Void);
+							builder.call(IrValueArrayElementRewrite.CLEAR_SLOT, [v0, v1], Void);
 						else
 							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element));
 						handledCall = builder.constVoid();

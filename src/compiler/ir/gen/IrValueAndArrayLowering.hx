@@ -2,6 +2,7 @@ package compiler.ir.gen;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
+import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
@@ -1023,7 +1024,7 @@ class IrValueAndArrayLowering {
 				builder.constInt(1)
 			], gen.lowerType(TArray(element)));
 		else
-			builder.call("__value_array_remove_at", [
+			builder.call(IrValueArrayElementRewrite.REMOVE_AT, [
 				builder.load(arrayLocal, array.type),
 				builder.load(foundLocal, I32)
 			],

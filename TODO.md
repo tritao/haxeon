@@ -211,9 +211,9 @@ Design debt and levers left once the peak work lands:
        measure merging this rewrite into the first rewrite that already
        copies those bodies.
      - Generated IR still names representation helpers: typed empty arrays
-       (`$array:empty:`), the value-array family (`__value_array_*`) and the
-       optional-field helpers that `IrOptionalValueFlow` matches. They move
-       with their summaries.
+       (`$array:empty:`) and the optional-field helpers that
+       `IrOptionalValueFlow` matches. They move with their summaries (the
+       value-array family moved in step 2).
      - Map `values()` of boxed values calls `__array_check_cast` explicitly,
        and stdlib's `JsonParser` calls `__reflect_dynamic_object`, so the
        verifier allows both names.
@@ -224,6 +224,22 @@ Design debt and levers left once the peak work lands:
      and the three fixpoints become a summary on the query engine plus a
      local rewrite each, in edit-cost order
      ([IR_PASS_INVENTORY.md](docs/design/IR_PASS_INVENTORY.md)).
+     - Done: value-array shapes. The generator names no value-array storage:
+       an element of a value-object array made empty (`__array_clear_slot`)
+       and a removal by value are the logical `$array:clear-slot` and
+       `$array:remove-at` (`IrValueArrayElementRewrite`), which the
+       value-array rewrite's per-element pass (on the engine, keyed by the
+       element's layout print) makes `__value_array_clear` and
+       `__value_array_remove_at`. `--verify-ir` rejects value-array helpers
+       and natives in generated IR and any logical operation the rewrite
+       leaves (`IrValueArrayLanes`). Output is byte-identical. Left: the
+       generator still skips the empty `ReadOnlyArray` singleton for value
+       elements, since the array factory builds that helper after storage
+       selection from an ordinary allocator, and an `$array:empty:` request
+       names the runtime allocator kind (`__array_alloc_<kind>`).
+     - Next, by edit cost: inline enum storage (`inline-enum-lowering` is
+       still one memoized whole-program stage), then scalar closures and
+       arguments.
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.

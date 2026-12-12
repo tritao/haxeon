@@ -16,6 +16,7 @@ import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
+import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
@@ -63,9 +64,10 @@ class IrVerifier {
 	/**
 	 * Generated IR is the same for every target (ADR 0003 layer 4): it calls nothing the target lowering makes in a target's
 	 * place (`IrTargetLowering.isTargetName`: typed array allocation, the runtime's concatenations of several strings and
-	 * its unboxed number texts, `$hl:` and `$wasm` helpers), and an `ArraySet`'s auxiliary field says only whether it stores
-	 * into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`), or into an
-	 * array of a `@:generic` class's shared references (`IrBody.SHARED_REFERENCE_STORAGE`).
+	 * its unboxed number texts, `$hl:` and `$wasm` helpers) and nothing of the value array's storage, which the value array
+	 * rewrite chooses (`IrValueArrayElementRewrite.isValueArrayName`); an `ArraySet`'s auxiliary field says only whether it
+	 * stores into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`), or
+	 * into an array of a `@:generic` class's shared references (`IrBody.SHARED_REFERENCE_STORAGE`).
 	 */
 	public static function verifyTargetFree(fn:IrFunction):Void {
 		var body = fn.encodedBody();
@@ -75,6 +77,8 @@ class IrVerifier {
 					var name = body.symbol(row).name;
 					if (compiler.ir.passes.target.IrTargetLowering.isTargetName(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only a target makes');
+					if (IrValueArrayElementRewrite.isValueArrayName(name))
+						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the value array rewrite makes');
 				case IrOpcode.ArraySet if (body.aux(row) != 0 && body.aux(row) != IrBody.SHARED_REFERENCE_STORAGE
 					&& (body.aux(row) != IrBody.OWN_STORAGE
 					|| !IrTypeTools.mayViewOtherStorage(body.valueType(body.operand(row, 0))))):
@@ -2083,6 +2087,8 @@ class IrValueArrayLanes {
 						body.operand(row, 0));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, found = false;
+						if (IrValueArrayElementRewrite.isLogicalOperation(name))
+							throw new InternalError('IR verification failed for ${fn.name}: the value array rewrite left "$name"');
 						if (ordinaryRef(name) || ordinaryRefNatives.exists(name)) {
 							// A typed allocation is a native producer's array of the element its descriptor names, which
 							// `__value_array_retype` migrates in place: typed as the lane array before it, like the native's result.

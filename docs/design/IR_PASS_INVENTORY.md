@@ -188,6 +188,20 @@ reran everything, because a warm build lists one fewer anonymous type (`reused: 
 `IrInlineEnumRequests` is transitional: delete it together with the whole-program enum rescans when enum operations are
 resolved at the reviewed backend boundaries in [the phase-order plan](ENUM_PASS_PHASE_ORDER.md).
 
+## Generated IR names no representation (layers 4 to 6)
+
+Generated IR (ADR 0003 layer 4) is the same for every target and makes no representation decision. Where a summary decides
+(layer 5), generated IR names a logical operation, and that summary's per-function rewrite (layer 6) resolves it, so an edit
+reruns only the functions whose operations or recorded reads changed. `--verify-ir` checks both ends:
+`IrVerifier.verifyTargetFree` on each generated function, and each rewrite's own check that nothing logical is left.
+
+| decision | what generated IR names | resolved by | status |
+| --- | --- | --- | --- |
+| target storage and runtime natives (TODO step 1) | n-ary `__string_concat`, boxed number text, `runtime.DynamicObject`, `$frame-bytes`, untyped allocators, plain element access | `IrTargetLowering` | done |
+| value-array shapes | plain element access and array natives; `$array:clear-slot`, `$array:remove-at` for what no native does for every storage | `IrValueArrayElementRewrite`, per element type | done; the generator still skips the empty `ReadOnlyArray` singleton for value elements |
+| inline enum storage | enum values and arrays as declared | `IrInlineEnumLowering` | queued: still one memoized whole-program stage |
+| optional fields | `IrOptionalFieldStorage` and `IrOptionalValueFlow` helper names | `IrOptionalFieldStorage` | queued |
+
 ## Per pass
 
 Edit cost is allocations in the edit build; share is of the 123.1M. Order is by that cost, which is also the order of ports below.
