@@ -102,9 +102,9 @@ class JumpThreadingMain {
 		fn = b.finish("main", I32, Ordinary);
 		optimized = threadJumps(fn);
 		verify(optimized, 42, 42);
-		// Both sides of the branch only jump to `bridge`, which has no phis: the branch goes there itself.
+		// Both sides of the branch bypass `left` and `right` straight to `bridge`, which stays as the critical-edge split block before `exit`.
 		expect(optimized.body.blockCount() == fn.body.blockCount() - 2,
-			"empty branch sides thread to a block without phis");
+			"empty branch sides shorten to the shared critical-edge bridge before a phi block");
 
 		b = new IrBuilder();
 		condition = b.argument("condition", Bool);
@@ -259,6 +259,122 @@ class JumpThreadingMain {
 		expect([for (block in 0...optimized.body.blockCount()) optimized.body.blockId(block)].indexOf(join.id) < 0,
 			"a constant is threaded into a block with phis");
 		verify(optimized, 5, 7);
+		// Multi-predecessor empty jump block into a phi-bearing target: both predecessors thread directly to `exit` and `mid` is removed.
+		b = new IrBuilder();
+		condition = b.argument("condition", Bool);
+		first = b.constInt(10);
+		var a = b.createBlock(), c = b.createBlock(), mid = b.createBlock();
+		exit = b.createBlock();
+		b.branch(condition, a, c);
+		b.select(a);
+		var va = b.constInt(11);
+		b.jump(mid);
+		b.select(c);
+		var vc = b.constInt(12);
+		b.jump(mid);
+		b.select(mid);
+		b.jump(exit);
+		b.select(exit);
+		b.returnValue(b.phi(I32, [{block: mid.id, value: first}]));
+		fn = b.finish("main", I32, Ordinary);
+		optimized = threadJumps(fn);
+		expect(optimized.body.blockCount() == fn.body.blockCount() - 1,
+			"multi-predecessor empty jump block threads into phi block");
+		expect([for (block in 0...optimized.body.blockCount()) optimized.body.blockId(block)].indexOf(mid.id) < 0,
+			"multi-predecessor empty jump block is removed");
+		verify(optimized, 10, 10);
+
+		// Branch edge into a phi-bearing block through a 2-hop empty chain: shortens to 1 hop (preserving the
+		// critical-edge split block so lowering does not re-split it with extra moves/jumps).
+		b = new IrBuilder();
+		condition = b.argument("condition", Bool);
+		first = b.constInt(20);
+		second = b.constInt(21);
+		var otherSide = b.createBlock();
+		var firstHop = b.createBlock();
+		bridge = b.createBlock();
+		exit = b.createBlock();
+		b.branch(condition, firstHop, otherSide);
+		b.select(firstHop);
+		b.jump(bridge);
+		b.select(bridge);
+		b.jump(exit);
+		b.select(otherSide);
+		var sideVal = b.constInt(21);
+		b.jump(exit);
+		b.select(exit);
+		b.returnValue(b.phi(I32, [{block: bridge.id, value: first}, {block: otherSide.id, value: sideVal}]));
+		fn = b.finish("main", I32, Ordinary);
+		optimized = threadJumps(fn);
+		expect(optimized.body.blockCount() == fn.body.blockCount() - 1,
+			"branch edge into phi block shortens multi-hop chain while keeping the critical-edge split block");
+		verify(optimized, 20, 21);
+
+		// Duplicate-predecessor safety with matching phi values: `0 -> bridge -> exit` and `0 -> exit` agree on `first`,
+		// so `bridge` threads away without duplicating predecessor 0 in the phi.
+		b = new IrBuilder();
+		condition = b.argument("condition", Bool);
+		first = b.constInt(30);
+		bridge = b.createBlock();
+		exit = b.createBlock();
+		b.branch(condition, bridge, exit);
+		b.select(bridge);
+		b.jump(exit);
+		b.select(exit);
+		b.returnValue(b.phi(I32, [{block: 0, value: first}, {block: bridge.id, value: first}]));
+		fn = b.finish("main", I32, Ordinary);
+		optimized = threadJumps(fn);
+		expect(optimized.body.blockCount() == 2,
+			"duplicate predecessor with matching phi values threads without duplicating phi input");
+		verify(optimized, 30, 30);
+
+		// Try-region safety: a function with BeginTry/EndTry/Catch still threads non-try empty jump blocks,
+		// while preserving try-bearing blocks and BeginTry's handler/after targets (even when `after` is an empty jump).
+		b = new IrBuilder();
+		condition = b.argument("condition", Bool);
+		var fallback = b.constInt(88);
+		var tryEntry = b.createBlock(),
+			tryBody = b.createBlock(),
+			tryEmpty = b.createBlock(),
+			tryEnd = b.createBlock(),
+			handler = b.createBlock(),
+			after = b.createBlock(),
+			done = b.createBlock(),
+			plainEmpty = b.createBlock();
+		var plainWork = b.createBlock();
+		b.branch(condition, tryEntry, plainWork);
+		b.select(plainWork);
+		var workVal = b.constInt(88);
+		b.jump(plainEmpty);
+		b.select(tryEntry);
+		b.beginTry(handler, after);
+		b.jump(tryBody);
+		b.select(tryBody);
+		var ok = b.constInt(77);
+		b.jump(tryEmpty);
+		b.select(tryEmpty);
+		b.jump(tryEnd);
+		b.select(tryEnd);
+		b.endTry(handler);
+		b.jump(after);
+		b.select(handler);
+		b.caught();
+		b.jump(after);
+		b.select(after);
+		b.jump(done);
+		b.select(plainEmpty);
+		b.jump(done);
+		b.select(done);
+		b.returnValue(b.phi(I32, [{block: after.id, value: fallback}, {block: plainEmpty.id, value: fallback}]));
+		fn = b.finish("main", I32, Ordinary);
+		optimized = threadJumps(fn);
+		var optIds = [for (block in 0...optimized.body.blockCount()) optimized.body.blockId(block)];
+		expect(optIds.indexOf(tryEmpty.id) < 0, "empty jump inside try body is threaded");
+		expect(optIds.indexOf(plainEmpty.id) < 0, "empty jump outside try region is threaded");
+		expect(optIds.indexOf(after.id) >= 0, "BeginTry after-target empty jump block is preserved");
+		expect(optIds.indexOf(handler.id) >= 0, "BeginTry handler block is preserved");
+		verify(optimized, 88, 88);
+
 		Sys.println("PASS: jump threading preserves phi edges and exception regions, and threads branches on constants");
 	}
 }

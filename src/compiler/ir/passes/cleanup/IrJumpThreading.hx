@@ -38,44 +38,58 @@ class IrJumpThreading {
 	}
 
 	/**
-	 * Threads edges through blocks that only jump, in a function of three blocks or more without try regions (handler and
-	 * cleanup destinations have semantics normal edges do not show). An edge that reaches a phi is kept, so no phi gains an
-	 * input it cannot tell apart.
+	 * Threads edges through blocks that only jump, in a function of three blocks or more. Try-bearing blocks and `BeginTry`/
+	 * `EndTry` targets are kept intact so handler and cleanup semantics are preserved. Edges into phi-bearing blocks are threaded
+	 * whenever the predecessor does not already reach the target with a conflicting phi value; otherwise a multi-hop chain still
+	 * shortens to its final hop before the phi block.
 	 */
 	public static function runBody(body:IrBody, scratch:IrPassScratch):Bool {
 		var count = body.blockCount();
 		if (count < 3)
 			return false;
 		var candidate = false;
-		for (block in 0...count) {
-			if (block != 0 && onlyTerminator(body, block) && body.opcode(body.terminatorRow(block)) == IrOpcode.Jump)
+		for (block in 1...count)
+			if (onlyTerminator(body, block) && body.opcode(body.terminatorRow(block)) == IrOpcode.Jump) {
 				candidate = true;
-			if (hasTryRows(body, block))
-				return false;
-		}
+				break;
+			}
 		if (!candidate)
 			return false;
 		var graph = scratch.bodyGraph.reset(body), size = blockLimit(body), external = scratch.marked;
-		// By block id: the predecessor a bridge takes its edge from (-1 when the block is no bridge), and where it jumps, doubled,
-		// plus one when the predecessor branches.
-		var predecessors = IrPassScratch.filledInts(scratch.firstInts, size, -1),
-			targets = IrPassScratch.filledInts(scratch.secondInts, size, 0);
 		external.clear();
-		for (block in 0...count)
-			if (!graph.isReachable(body.blockId(block))) {
+		var hasAnyTry = body.mayContain(IrOpcode.BeginTry) || body.mayContain(IrOpcode.EndTry)
+			|| body.mayContain(IrOpcode.Catch);
+		for (block in 0...count) {
+			var id = body.blockId(block), reachable = graph.isReachable(id);
+			if (!reachable) {
 				var terminator = body.terminatorRow(block);
 				if (terminator >= 0)
 					for (index in 0...body.successorCount(terminator))
 						external.add(body.successor(terminator, index));
+			}
+			if (!reachable || hasAnyTry) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.Phi)
-						for (index in 0...body.operandCount(row))
-							external.add(body.auxInt(row, index));
+					switch body.opcode(row) {
+						case IrOpcode.Phi if (!reachable):
+							for (index in 0...body.operandCount(row))
+								external.add(body.auxInt(row, index));
+						case IrOpcode.BeginTry:
+							external.add(body.auxInt(row, 0));
+							external.add(body.auxInt(row, 1));
+						case IrOpcode.EndTry:
+							external.add(body.auxInt(row, 0));
+						case IrOpcode.Catch:
+							external.add(id);
+						default:
+					}
 					row = body.nextRow(row);
 				}
 			}
-		var entry = body.blockId(0), bridged = false;
+		}
+		var entry = body.blockId(0);
+		// By block id: the target of an eligible empty-jump block, or -1 when the block is not one.
+		var jumpTarget = IrPassScratch.filledInts(scratch.firstInts, size, -1), anyEmpty = false;
 		for (block in 0...count) {
 			var id = body.blockId(block);
 			if (id == entry || !onlyTerminator(body, block) || !graph.isReachable(id) || external.has(id))
@@ -84,78 +98,162 @@ class IrJumpThreading {
 			var target = body.opcode(terminator) == IrOpcode.Jump ? body.aux(terminator) : -1;
 			if (target < 0 || target == id || !graph.contains(target))
 				continue;
-			if (graph.predecessorCount(id) != 1)
+			jumpTarget[id] = target;
+			anyEmpty = true;
+		}
+		if (!anyEmpty)
+			return false;
+		// Resolve chains of eligible empty-jump blocks in O(V):
+		// finalTargets[id]: -2 = unvisited, -3 = visiting, -1 = cycle, >= 0 = first non-empty-jump target.
+		// lastHops[id]: the last empty-jump block in the chain before finalTargets[id].
+		var finalTargets = IrPassScratch.filledInts(scratch.secondInts, size, -2),
+			lastHops = IrPassScratch.filledInts(scratch.thirdInts, size, -1),
+			chain = scratch.blockList;
+		for (id in 0...size) {
+			if (jumpTarget[id] < 0 || finalTargets[id] != -2)
 				continue;
-			var only = graph.predecessor(id, 0);
-			if (only == id || only == target)
-				continue;
-			var term = body.terminatorRow(graph.indexOf(only));
-			if (term < 0)
-				continue;
-			switch body.opcode(term) {
-				case IrOpcode.Jump:
-					predecessors[id] = only;
-					targets[id] = target * 2;
-					bridged = true;
-				case IrOpcode.Branch, IrOpcode.Switch:
-					predecessors[id] = only;
-					targets[id] = target * 2 + 1;
-					bridged = true;
-				default:
+			chain.truncate(0);
+			var cur = id;
+			while (cur >= 0 && cur < size && jumpTarget[cur] >= 0 && finalTargets[cur] == -2) {
+				finalTargets[cur] = -3;
+				chain.push(cur);
+				cur = jumpTarget[cur];
+			}
+			var dest:Int, hop:Int;
+			if (cur >= 0 && cur < size && jumpTarget[cur] >= 0) {
+				if (finalTargets[cur] == -3 || finalTargets[cur] == -1) {
+					dest = -1;
+					hop = -1;
+				} else {
+					dest = finalTargets[cur];
+					hop = lastHops[cur];
+				}
+			} else {
+				dest = cur;
+				hop = chain[chain.length - 1];
+			}
+			for (index in 0...chain.length) {
+				var node = chain[index];
+				finalTargets[node] = dest;
+				lastHops[node] = hop;
 			}
 		}
-		if (!bridged)
-			return false;
-		inline function isBridge(id:Int):Bool
-			return id >= 0 && id < size && predecessors[id] >= 0;
-		function finalTarget(id:Int):Int {
-			while (isBridge(id))
-				id = targets[id] >> 1;
-			return id;
-		}
-		// Only the first bridge of a chain can follow a branch (the next one's predecessor is a bridge, which jumps), so the order
-		// these are dropped in does not matter.
-		bridged = false;
-		for (id in 0...size)
-			if (isBridge(id)) {
-				if (targets[id] & 1 == 1 && blockHasPhis(body, graph.indexOf(finalTarget(id))))
-					predecessors[id] = -1;
-				else
-					bridged = true;
+		var changed = false;
+		for (pred in graph.order) {
+			if (pred < size && jumpTarget[pred] >= 0)
+				continue;
+			var predBlock = graph.indexOf(pred);
+			if (hasAnyTry && hasTryRows(body, predBlock))
+				continue;
+			var terminator = body.terminatorRow(predBlock);
+			if (terminator < 0)
+				continue;
+			var targets = targetCount(body, terminator);
+			if (targets == 0)
+				continue;
+			for (index in 0...targets) {
+				var mid = targetAt(body, terminator, index);
+				if (mid < 0 || mid >= size || jumpTarget[mid] < 0)
+					continue;
+				var dest = finalTargets[mid];
+				if (dest < 0)
+					continue;
+				var hop = lastHops[mid];
+				var destBlock = graph.indexOf(dest);
+				if (!blockHasPhis(body, destBlock)) {
+					setTargetAt(body, terminator, index, dest);
+					changed = true;
+				} else {
+					var mode = phiThreadMode(body, destBlock, pred, hop);
+					// Threading a multi-successor terminator (`Branch`/`Switch`) directly into a phi-bearing block creates a
+					// critical edge that backends must re-split with extra jumps and moves; only thread single-successor `Jump`
+					// edges (or already-matching edges, `mode == 2`), while still shortening multi-hop chains to `hop`.
+					if (mode == 1 && targets == 1) {
+						addPhiInputsFromHop(body, destBlock, pred, hop);
+						setTargetAt(body, terminator, index, dest);
+						changed = true;
+					} else if (mode == 2) {
+						setTargetAt(body, terminator, index, dest);
+						changed = true;
+					} else if (mid != hop) {
+						// Cannot thread into `dest` (conflicting phi input or critical edge), but still bypass intermediate hops.
+						setTargetAt(body, terminator, index, hop);
+						changed = true;
+					}
+				}
 			}
-		if (!bridged)
+		}
+		if (!changed)
 			return false;
+		graph.reset(body);
 		var block = count - 1;
 		while (block >= 0) {
 			var id = body.blockId(block);
-			if (isBridge(id)) {
+			if (id < size && jumpTarget[id] >= 0 && !graph.isReachable(id)) {
 				body.removeBlock(block);
 				block--;
 				continue;
 			}
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Phi)
-					for (index in 0...body.operandCount(row)) {
-						var from = body.auxInt(row, index);
-						if (isBridge(from)) {
-							while (isBridge(from))
-								from = predecessors[from];
-							body.setAuxInt(row, index, from);
-						}
+			if (graph.isReachable(id)) {
+				var row = body.firstRow(block);
+				while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+					var input = body.operandCount(row) - 1;
+					while (input >= 0) {
+						var from = body.auxInt(row, input);
+						if (from >= 0 && from < size && jumpTarget[from] >= 0 && !graph.isReachable(from))
+							body.removePhiInput(row, input);
+						input--;
 					}
-				row = body.nextRow(row);
-			}
-			var terminator = body.terminatorRow(block);
-			if (terminator >= 0)
-				for (index in 0...targetCount(body, terminator)) {
-					var target = targetAt(body, terminator, index);
-					if (isBridge(target))
-						setTargetAt(body, terminator, index, finalTarget(target));
+					row = body.nextRow(row);
 				}
+			}
 			block--;
 		}
 		return true;
+	}
+
+	/** The value phi `row` takes from predecessor `from`, or an invalid `IrValueId` when `from` is absent. */
+	static function phiInputValue(body:IrBody, row:Int, from:Int):IrValueId {
+		for (index in 0...body.operandCount(row))
+			if (body.auxInt(row, index) == from)
+				return body.operand(row, index);
+		return IrValueId.of(-1);
+	}
+
+	/**
+	 * Whether `pred` can thread into phi-bearing `targetBlock` carrying `hop`'s phi values:
+	 * 1 = `pred` is not yet a predecessor of `targetBlock` (add new phi inputs),
+	 * 2 = `pred` already reaches `targetBlock` and every phi agrees with `hop` (reuse existing inputs),
+	 * 0 = conflict (cannot thread into `targetBlock`).
+	 */
+	static function phiThreadMode(body:IrBody, targetBlock:Int, pred:Int, hop:Int):Int {
+		var row = body.firstRow(targetBlock), alreadyPresent = false, checkedFirst = false;
+		while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+			var incoming = phiInputValue(body, row, hop);
+			if (!incoming.exists())
+				return 0;
+			var existing = phiInputValue(body, row, pred);
+			if (!checkedFirst) {
+				alreadyPresent = existing.exists();
+				checkedFirst = true;
+				if (!alreadyPresent)
+					return 1;
+			}
+			if (existing != incoming)
+				return 0;
+			row = body.nextRow(row);
+		}
+		return alreadyPresent ? 2 : 1;
+	}
+
+	static function addPhiInputsFromHop(body:IrBody, targetBlock:Int, pred:Int, hop:Int):Void {
+		var row = body.firstRow(targetBlock);
+		while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+			var incoming = phiInputValue(body, row, hop);
+			if (incoming.exists())
+				body.addPhiInput(row, pred, incoming);
+			row = body.nextRow(row);
+		}
 	}
 
 	/** How many target fields a terminator row has: a jump's, a branch's two, a switch's otherwise and targets. */
