@@ -73,3 +73,28 @@ static function main() {
 | 0 | 1,000,000 | 1,000,000 → 1,000,000 | 26.95 → 28.20 | 23.99 → 24.07 |
 
 These are medians of 31 alternating runs after one warm-up, with the same VM, CPU and build settings as above. The load average was about 18. Every run returned 443093040 plus ten times the save count and the expected last coordinate. Saving every object cost 4.6% more on the JIT in this run. An earlier nine-run sample also showed a slowdown in that case (26.47 to 27.91 ms). A quiet-machine run would help quantify that cost.
+
+## Why saving every object slowed down
+
+On the same nested-branch probe, specializing the helper exposed arithmetic on scalar arguments to loop-invariant code motion. The helper computes zero or one iterations. The JIT assembly showed nine arithmetic operations moved before the loop test, four stack values in place of one, and five saved general registers in place of one. In a separate randomized comparison of 41 runs, the original JIT took 27.16 ms, specialization with conditional allocation disabled took 28.21 ms, and enabling both took 28.47 ms.
+
+The compiler now estimates how many integers must stay live across loop iterations. It counts header phis and distinct integer inputs, excluding constants. At eight live values, a pure integer computation can still move out if it consumes the last loop use of an input and can reuse its register. This keeps chains eligible while limiting independent results. The estimate uses the SysV x86-64 JIT's scratch register count as a heuristic in the shared IR pass. Actual register availability varies by target. The specialized helper now has one stack value and emits 224 bytes of JIT code, down from 240.
+
+### Nested-branch probe, median milliseconds
+
+Each row compares the original compiler (`7c43c8a27`), nested allocation sinking and helper specialization (`48f00839c`), and the pressure check applied to that revision. The VM stayed at `55613863`. The same masks, output checks and build settings apply. Each case used one warm-up and 31 measured runs in randomized order on CPU 3. Load averaged about 5 on 16 logical CPUs.
+
+| Target | Saves | Original | Nested and specialized | With pressure check |
+| --- | ---: | ---: | ---: | ---: |
+| JIT | 0 | 24.48 | 12.87 | 11.95 |
+| JIT | 976 | 24.66 | 12.52 | 11.74 |
+| JIT | 1,000,000 | 24.95 | 26.43 | 25.15 |
+| AOT | 0 | 21.54 | 9.15 | 9.02 |
+| AOT | 976 | 21.75 | 9.20 | 8.97 |
+| AOT | 1,000,000 | 22.05 | 21.95 | 21.92 |
+
+Allocation counts remained unchanged from the nested optimization. A longer JIT workload used 200,000 calls, mask zero, and `score(point, x & 63)`. Its 61-run medians were 57.51, 56.30 and 57.30 ms respectively. The pressure check cost 1.8% against the previous version here. Keeping arithmetic inside a loop can cost more as its iteration count rises.
+
+All six cross-language programs and the register allocator microbenchmarks produced identical release HashLink bytecode with and without the pressure check. The measurements above apply only to the focused probes.
+
+After rebasing onto `4c75acda8`, the JIT emitted identical machine code for the specialized helper. A fresh 41-run always-save comparison measured 27.17 ms for the original, 28.45 ms for nested specialization, 27.35 ms with the pressure check and 27.36 ms after rebasing.

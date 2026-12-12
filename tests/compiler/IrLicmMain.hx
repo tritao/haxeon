@@ -118,6 +118,43 @@ class IrLicmMain {
 
 	// ---- Positive tests (MUST hoist) ----
 
+	/** Independent computations extend many live ranges. A dependency chain needs just one result. */
+	static function testIntegerPressure():Void {
+		for (chain in [false, true]) {
+			var b = new IrBuilder();
+			var n = b.argument("n", I32), x = b.argument("x", I32);
+			var entry = b.currentBlock(), header = b.createBlock(), step = b.createBlock(), exit = b.createBlock();
+			var zero = b.constInt(0), one = b.constInt(1);
+			b.jump(header);
+			b.select(header);
+			var indices:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var sums:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, indices), sum = b.phi(I32, sums);
+			b.branch(b.less(i, n), step, exit);
+			b.select(step);
+			var value = x, nextSum = sum;
+			for (k in 1...13) {
+				value = b.mul(chain ? value : x, b.constInt(chain ? 2 : k));
+				if (!chain)
+					nextSum = b.add(nextSum, value);
+			}
+			if (chain)
+				nextSum = b.add(nextSum, value);
+			indices.push({block: step.id, value: b.add(i, one)});
+			sums.push({block: step.id, value: nextSum});
+			b.jump(header);
+			b.select(exit);
+			b.returnValue(sum);
+			var fn = runPass(b.finish("pressure", I32, Ordinary));
+			var moved = countOpcodeInBlock(fn.encodedBody(), entry.id, IrOpcode.Mul);
+			expect(chain ? moved == 12 : moved > 0 && moved < 12,
+				'expected the whole chain or a subset of independent products, got $moved (chain=$chain)');
+			var driver = new IrBuilder();
+			driver.returnValue(driver.call("pressure", [driver.constInt(3), driver.constInt(2)], I32));
+			verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 6 * (chain ? 4096 : 78), "pressure");
+		}
+	}
+
 	static function testHoistPureArithmetic():Void {
 		var b = new IrBuilder();
 		var n = b.argument("n", I32);
@@ -728,6 +765,7 @@ class IrLicmMain {
 	}
 
 	public static function main():Void {
+		testIntegerPressure();
 		testHoistPureArithmetic();
 		testHoistArraySizeAndCascade();
 		testHoistFieldGetNonMutating();

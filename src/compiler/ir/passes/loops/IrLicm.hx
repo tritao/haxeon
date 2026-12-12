@@ -10,6 +10,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
@@ -296,6 +297,14 @@ class IrBodyLicm {
 	var moveDest:Array<Int> = [];
 	final checkFieldSymbol:Int;
 
+	// Estimate integer register pressure at the loop header. Eight is the number of
+	// general scratch registers available to the SysV x64 JIT. Leave the saved
+	// registers for temporaries and values that must survive calls.
+	static inline final INTEGER_LIVE_BUDGET = 8;
+	var seen = new IrValueMarks();
+	var reads:Array<Int> = [];
+	var liveInts = 0;
+
 	var dirtyStamp = 0;
 
 	public var lastPure = 0;
@@ -303,10 +312,14 @@ class IrBodyLicm {
 	public var lastFieldGet = 0;
 
 	public function new() {
-		checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
+		this.checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
 	}
 
 	public function releaseLargeBuffers():Void {
+		if (reads.length > MAX_RETAINED_LEN) {
+			reads = [];
+			seen = new IrValueMarks();
+		}
 		if (origBlockIdx.length > MAX_RETAINED_LEN)
 			origBlockIdx = [];
 		if (currentBlock.length > MAX_RETAINED_LEN)
@@ -374,6 +387,8 @@ class IrBodyLicm {
 			return 0;
 
 		// Prepare per-row and per-block scratch tables.
+		if (reads.length < body.valueLimit())
+			reads.resize(body.valueLimit());
 		var rowLimit = body.rowLimit();
 		IrPassScratch.filledInts(origBlockIdx, rowLimit, -1);
 		IrPassScratch.filledInts(currentBlock, rowLimit, -1);
@@ -457,6 +472,8 @@ class IrBodyLicm {
 			if (loops.contains(loop, id))
 				loopBlocks.push(id);
 
+		seen.clear();
+		liveInts = 0;
 		// Summarize loop memory effects across all rows currently in the loop.
 		var arraysStable = true;
 		var hasUnknownFieldWrite = false;
@@ -467,6 +484,7 @@ class IrBodyLicm {
 			var row = body.firstRow(blockIdx);
 			while (row >= 0) {
 				if (currentBlock[row] == id) {
+					countLoopInputs(body, loops, loop, row, id == header);
 					if (arraysStable && !keepsArrayLengths(body, row))
 						arraysStable = false;
 					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, writtenFields))
@@ -479,6 +497,7 @@ class IrBodyLicm {
 					if (moveDest[k] == id) {
 						var hRow = moveRow[k];
 						if (currentBlock[hRow] == id) {
+							countLoopInputs(body, loops, loop, hRow, false);
 							if (arraysStable && !keepsArrayLengths(body, hRow))
 								arraysStable = false;
 							if (!hasUnknownFieldWrite && recordFieldEffect(body, hRow, writtenFields))
@@ -528,14 +547,55 @@ class IrBodyLicm {
 		}
 	}
 
+	static inline function integerValue(body:IrBody, value:IrValueId):Bool
+		return switch body.valueType(value) {
+			case I32, I64, Bool, EnumTag(_): true;
+			default: false;
+		};
+
+	/** Count each integer live-in once. Header phis replace their initial inputs on the back edge. */
+	function countLoopInputs(body:IrBody, loops:IrLoopForest, loop:Int, row:Int, header:Bool):Void {
+		if (header && body.opcode(row) == IrOpcode.Phi) {
+			if (integerValue(body, body.output(row)))
+				liveInts++;
+			return;
+		}
+		for (i in 0...body.operandCount(row)) {
+			var value = body.operand(row, i);
+			if (seen.add(value)) {
+				reads[value] = 0;
+				var def = body.definingRow(value);
+				if ((def < 0 || !loops.contains(loop, currentBlock[def]) && !isConstOpcode(body.opcode(def)))
+					&& integerValue(body, value))
+					liveInts++;
+			}
+			reads[value]++;
+		}
+	}
+
+	/** An invariant chain can reuse its input's slot when this is its last use in the loop. */
+	function consumesLiveInt(body:IrBody, row:Int):Bool {
+		for (i in 0...body.operandCount(row)) {
+			var value = body.operand(row, i), def = body.definingRow(value);
+			if (reads[value] == 1 && (def < 0 || !isConstOpcode(body.opcode(def))) && integerValue(body, value))
+				return true;
+		}
+		return false;
+	}
+
 	function hoistWithConstOperands(body:IrBody, loops:IrLoopForest, loop:Int, row:Int, preheader:Int,
 			kind:Int):Void {
 		for (i in 0...body.operandCount(row)) {
 			var operand = body.operand(row, i);
 			var defRow = body.definingRow(operand);
+			if (--reads[operand] == 0 && (defRow < 0 || !isConstOpcode(body.opcode(defRow)))
+				&& integerValue(body, operand))
+				liveInts--;
 			if (defRow >= 0 && loops.contains(loop, currentBlock[defRow]) && isConstOpcode(body.opcode(defRow)))
 				recordHoist(defRow, preheader, KIND_PURE);
 		}
+		if (integerValue(body, body.output(row)))
+			liveInts++;
 		recordHoist(row, preheader, kind);
 	}
 
@@ -573,7 +633,11 @@ class IrBodyLicm {
 				if (term >= 0 && body.opcode(term) == IrOpcode.Branch && body.operand(term, 0) == out)
 					return KIND_NONE;
 			}
-			return allOperandsInvariant(body, graph, loops, loop, preheader, row) ? KIND_PURE : KIND_NONE;
+			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+				return KIND_NONE;
+			if (liveInts >= INTEGER_LIVE_BUDGET && integerValue(body, out) && !consumesLiveInt(body, row))
+				return KIND_NONE;
+			return KIND_PURE;
 		}
 
 		if (op == IrOpcode.ArraySize) {
