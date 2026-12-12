@@ -58,8 +58,7 @@ class IrInlinedForm {
 	public final splices:Bool;
 
 	/**
-	 * For a form a caller may not always splice, the parameters a call may pass a fresh allocation for to splice it anyway
-	 * (`IrInliner.allocationMaskOf`), else 0.
+	 * For a conditional splice, the fresh argument and result opportunities (`IrInliner.allocationMaskOf`), else 0.
 	 */
 	public final allocationMask:Int;
 
@@ -618,10 +617,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	public static inline var HintBudget = 96;
 
 	/**
-	 * Instruction budget for a callee without an `inline` hint that a call splices because it passes a fresh allocation the
-	 * callee keeps local (`allocationMaskOf`): escape SRoA then removes the allocation, which pays for the larger body.
+	 * Instruction budget for a callee without an `inline` hint when splicing exposes a fresh argument or result
+	 * to escape SRoA (`allocationMaskOf`).
 	 */
 	public static inline var AllocationBudget = 48;
+
+	/** Bit 30 follows the argument bits. The sign bit stays free for negative splice rules. */
+	static inline final FreshResult = 1 << IrArgEscapeSummary.MAX_ARGUMENTS;
 
 	static inline var MaxBlocks = 12;
 	static inline var HintMaxBlocks = 48;
@@ -680,7 +682,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/**
 	 * By function id once finished, which calls may splice its form (`spliceRule`): 0 until worked out, 1 every call, 2 none, and
-	 * a negative number for the calls that pass a fresh allocation for a parameter of the negated mask (`allocationMaskOf`).
+	 * a negative mask for calls with an eligible fresh argument or result (`allocationMaskOf`).
 	 */
 	final splices:Array<Int>;
 
@@ -1861,10 +1863,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return form.splices ? 1 : form.allocationMask != 0 ? -form.allocationMask : 2;
 
 	/**
-	 * Whether the call at `row` of `body` may splice `form`, a finished form of splice rule `rule` (`splices`): every call may
-	 * splice a form of rule 1; one of a negative rule only a call that passes a fresh allocation for a parameter of its mask, which
-	 * stays local in the caller but for this call and whose uses in the form fit it, so escape SRoA can remove it once the form is
-	 * spliced.
+	 * A negative rule requires a fresh allocation that will stay local once the call is spliced. Check both
+	 * directions: a result used locally by the caller, or an argument used locally by the callee.
 	 */
 	static function splicesAt(rule:Int, form:Null<IrBody>, body:IrBody, row:Int):Bool {
 		if (rule == 1)
@@ -1872,6 +1872,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (rule >= 0 || form == null)
 			return false;
 		var mask = -rule, count = body.operandCount(row);
+		if (mask & FreshResult != 0 && body.output(row).exists()
+			&& IrArgEscapeSummary.staysLocalBut(body, body.output(row), row))
+			return true;
 		for (index in 0...(count < IrArgEscapeSummary.MAX_ARGUMENTS ? count : IrArgEscapeSummary.MAX_ARGUMENTS)) {
 			if (mask & (1 << index) == 0)
 				continue;
@@ -1902,13 +1905,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return rule == 1 || rule < 0;
 
 	/**
-	 * The parameters of `form`, an inlined form no caller may always splice, that a call may pass a fresh allocation for to splice it
-	 * anyway: when it fits the allocation budget (`AllocationBudget`), the parameters that stay local to it
-	 * (`IrArgEscapeSummary.noEscapeArgMask`), else none. A form declared `inline` has a larger budget of its own and gets none.
+	 * Within the allocation budget, record which arguments stay local and whether the only escape of a fresh
+	 * object is its return. A form declared `inline` already has its own larger budget.
 	 */
-	public static function allocationMaskOf(form:IrBody):Int
-		return !form.inlineHint && fitsWithin(form, MaxBlocks, AllocationBudget)
-			? IrArgEscapeSummary.noEscapeArgMask(form) : 0;
+	public static function allocationMaskOf(form:IrBody):Int {
+		if (form.inlineHint || !fitsWithin(form, MaxBlocks, AllocationBudget))
+			return 0;
+		var mask = IrArgEscapeSummary.noEscapeArgMask(form);
+		return IrArgEscapeSummary.returnsFreshObject(form) ? mask | FreshResult : mask;
+	}
 
 	/**
 	 * Whether a caller may splice `form`, an inlined form: it fits the budget, and is straight-line or marked inline (HashLink's

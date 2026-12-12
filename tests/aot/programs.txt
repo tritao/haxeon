@@ -193,6 +193,7 @@ flattened-subtype-comprehension
 float-div-pow2
 flow-join-expressions
 for-in
+fresh-object-result
 function-call
 function-global-null
 function-value

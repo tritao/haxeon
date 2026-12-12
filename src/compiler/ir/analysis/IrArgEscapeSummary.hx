@@ -4,6 +4,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
 
@@ -119,16 +120,34 @@ class IrArgEscapeSummary {
 		}
 	}
 
-	/**
-	 * Whether `allocation`, defined in `body`, stays local to it but for the call at `call`: where the inliner splices a function
-	 * that keeps the allocation local (`IrInliner`), escape SRoA can then take it apart.
-	 */
-	public static function staysLocalBut(body:IrBody, allocation:IrValueId, call:Int):Bool {
+	/** A single return of a new object whose only escape is that return. */
+	public static function returnsFreshObject(body:IrBody):Bool {
+		switch IrTypeIds.type(body.result) {
+			case Obj(_):
+			default: return false;
+		}
+		var exit = -1;
+		for (block in 0...body.blockCount()) {
+			var row = body.terminatorRow(block);
+			if (row < 0 || body.opcode(row) != IrOpcode.Return)
+				continue;
+			if (exit >= 0)
+				return false;
+			exit = row;
+		}
+		if (exit < 0 || body.operandCount(exit) != 1)
+			return false;
+		var value = body.resolve(body.operand(exit, 0)), def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.NewObject && staysLocalBut(body, value, exit);
+	}
+
+	/** Whether every use of `allocation` other than the indicated call or return stays local. */
+	public static function staysLocalBut(body:IrBody, allocation:IrValueId, except:Int):Bool {
 		var receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (row != call) {
+				if (row != except) {
 					var opcode = body.opcode(row), count = body.operandCount(row);
 					for (index in 0...count)
 						if (rootOf(body, body.operand(row, index)) == allocation

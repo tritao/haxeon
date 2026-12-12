@@ -30,10 +30,13 @@ class ArgEscapeInliningMain {
 	static function main():Void {
 		classifiesParameters();
 		seesThroughInlinedHelpers();
-		for (profile in [TargetProfile.hashLink, TargetProfile.portable, TargetProfile.wasm])
+		for (profile in [TargetProfile.hashLink, TargetProfile.portable, TargetProfile.wasm]) {
 			splicesForFreshAllocations(profile);
+			splicesForFreshResults(profile);
+		}
 		keepsEscapingCalls();
 		holdsInASession();
+		followsResultEscapeInASession();
 		Sys.println("PASS: noEscapeArgMask classifies parameters; calls passing fresh local allocations splice medium helpers, "
 			+ "which escape SRoA takes apart");
 	}
@@ -123,6 +126,35 @@ class ArgEscapeInliningMain {
 		expect(new IrInterpreter(program).run("main") == expected, "splicing for an allocation keeps the result");
 	}
 
+	static final factories = "function ordered(i:Int, j:Int):Point { "
+		+ "if (i > j) { var tmp = i; i = j; j = tmp; } return new Point(i, j); } "
+		+ "function width(i:Int, j:Int):Int { var p = ordered(i, j); return p.y - p.x; } ";
+
+	static function splicesForFreshResults(profile:TargetProfile):Void {
+		var source = declarations + factories
+			+ "function span(p:Point):Int return p.y - p.x; "
+			+ "function chained(i:Int, j:Int):Int return span(ordered(i, j)); "
+			+ "function publish(i:Int):Int { var p = ordered(i, 2); Store.kept = p; return p.x; } "
+			+ "function forward(i:Int):Point return ordered(i, 2); "
+			+ "function retained(i:Int):Point { var p = new Point(i, 2); if (i > 0) Store.kept = p; return p; } "
+			+ "function readRetained(i:Int):Int return retained(i).x; "
+			+ "function main():Int return width(3, 10) + chained(40, 5);";
+		var program = Frontend.compile(source);
+		IrInliner.run(program, new IrInlineCache(), profile);
+		IrVerifier.verify(program);
+		runEscapeSroa(program);
+		IrVerifier.verify(program);
+		for (name in ["width", "chained"]) {
+			var fn = programFunction(program, Frontend.functionName(name));
+			expect(calls(fn, Frontend.functionName("ordered")) == 0, '$name splices the factory ($profile)');
+			expect(allocations(fn) == 0, '$name replaces the result with scalars ($profile)');
+		}
+		for (pair in [["publish", "ordered"], ["forward", "ordered"], ["readRetained", "retained"]])
+			expect(calls(programFunction(program, Frontend.functionName(pair[0])), Frontend.functionName(pair[1])) == 1,
+				'escaping result keeps the call in ${pair[0]} ($profile)');
+		expect(new IrInterpreter(program).run("main") == 42, "both branches preserve field order");
+	}
+
 	static function keepsEscapingCalls():Void {
 		var program = Frontend.compile(declarations + mediumHelpers
 			+ "function stored(k:Int):Int { var p = new Point(k, 1); Store.kept = p; return score(p, k); } "
@@ -163,6 +195,25 @@ class ArgEscapeInliningMain {
 		expect(calls(programFunction(again, caller), Frontend.functionName("score")) == 0,
 			"the rebuild splices for the allocation too");
 		expect(session.computedIn(caller) == computed, "a rebuild that changed nothing holds the caller's memo");
+	}
+
+	static function followsResultEscapeInASession():Void {
+		var session = new InlinerSession(), caller = Frontend.functionName("width"), callee = Frontend.functionName("ordered");
+		function rebuild(escapes:Bool):Void {
+			var source = escapes ? StringTools.replace(factories, "return new Point(i, j);",
+				"var p = new Point(i, j); Store.kept = p; return p;") : factories;
+			var program = Frontend.compile(declarations + source + "function main():Int return width(45, 3);");
+			session.run(program, TargetProfile.hashLink, new CompileOptions({checkReuse: true, keepSession: true}));
+			IrVerifier.verify(program);
+			expect(calls(programFunction(program, caller), callee) == (escapes ? 1 : 0),
+				"the caller follows changes to the factory's result escape");
+		}
+		rebuild(false);
+		var computed = session.computedIn(caller);
+		rebuild(false);
+		expect(session.computedIn(caller) == computed, "unchanged fresh results reuse the caller");
+		rebuild(true);
+		rebuild(false);
 	}
 
 	static function expectMask(program:IrProgram, name:String, mask:Int, what:String):Void {
