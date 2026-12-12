@@ -190,3 +190,44 @@ tested flags directly in memory, with separate or shared base addresses.
 Both reduced instruction counts but increased cycles for binarytrees,
 merkletrees and mixed lifetimes. We dropped both. The final VM executable
 matched the baseline byte for byte, including the JIT used to run the compiler.
+
+## Redundant initialization stores
+
+HashLink 1f22fb43 skips a clearing store when the JIT proves the entire word
+will be written to the same new object before anything can observe it. The
+proof stops at block boundaries, reads and calls. This preserves the old value
+read by a concurrent pre-write barrier. The C backend can skip an initial run
+of numeric fields written in order. It checks the generated C layout for padding
+and clears the remaining bytes. All slow allocation paths keep normal zeroing.
+
+The [scalar workload](../../benchmarks/gc/Scalar.hx) replaces an array of points
+with two floating-point coordinates per point. Both builds printed 68702699520.
+The baseline used the previous release SDK and HashLink ea31cafc. The comparison
+used Linux x86-64, release builds with inline allocation, the default collector,
+one warmup and six timed runs per build in alternating order. Linux perf counted
+user-space cycles and instructions on CPU 3, with the separate 300-unit compiler
+comparison on CPU 2. The compiler runs used the same compiler bytecode to isolate
+VM costs. The cross-language programs used size index 0.
+
+| Workload | Previous M cycles | Updated M cycles | Cycles | Instructions |
+|---|---:|---:|---:|---:|
+| scalar-jit | 398.8 | 373.3 | -6.4% | -3.8% |
+| scalar-aot | 332.3 | 318.0 | -4.3% | -2.2% |
+| mixed-jit | 520.7 | 495.9 | -4.8% | -1.4% |
+| frames-jit | 376.2 | 365.3 | -2.9% | -1.6% |
+| transient-jit | 386.9 | 358.1 | -7.5% | -2.3% |
+| binarytrees-jit | 2102.2 | 2070.4 | -1.5% | -0.7% |
+| merkletrees-jit | 708.2 | 713.2 | +0.7% | 0.0% |
+| lru-jit | 274.8 | 275.6 | +0.3% | 0.0% |
+| compiler-jit | 6029.6 | 6078.1 | +0.8% | 0.0% |
+
+Small differences on the shared machine are inconclusive. The clearest gains
+were in loops that immediately initialize most fields. In binarytrees the
+parent allocation precedes the recursive calls, so those fields still need
+their initial values.
+
+The allocation regression ran under the default, young and concurrent collectors.
+For sanitized C use the settings in tests/aot/test-aot-programs.sh. A separate
+stress run with AddressSanitizer's fake stack enabled crashed at an array push
+with both the previous and updated compiler. The suite disables that feature
+because the conservative collector scans the native stack.

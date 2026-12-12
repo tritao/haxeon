@@ -81,3 +81,8 @@ time, so scheduling delays and idle time can change its decisions.
 
 The [initial measurements](../../docs/reports/2026-12-gc-workloads.md) support keeping
 young collection and feedback opt-in.
+
+[Scalar.hx](Scalar.hx) is a standalone allocation test for the JIT and release
+AOT builds with inline allocation. It prints 68702699520. The [initialization
+measurements](../../docs/reports/2026-12-gc-workloads.md#redundant-initialization-stores)
+compare both backends.

@@ -45,6 +45,54 @@ class Links {
 	public function new() {}
 }
 
+class Initialized {
+	public var x:Float;
+	public var y:Float;
+	public var partial:Int;
+	public var untouched:Links;
+
+	public inline function new(x:Float, y:Float, partial:Int) {
+		this.x = x;
+		this.y = y;
+		this.partial = partial;
+	}
+}
+
+@:noInline function checkDefaults(node:Links):Bool {
+	std.memory.Collector.collect();
+	return node.text == null && node.next == null;
+}
+
+@:noInline function initialization():Bool {
+	var keep:Array<Initialized> = [];
+	var head:Links = null;
+	for (i in 0...4096) {
+		var item = new Initialized(i, i + 1, i);
+		if (item.untouched != null || item.x != i || item.y != i + 1 || item.partial != i)
+			return false;
+		var link = new Links();
+		link.next = head;
+		if (link.text != null || link.next != head)
+			return false;
+		link.text = "alive";
+		item.untouched = link;
+		keep.push(item);
+		head = link;
+		if ((i & 511) == 0) {
+			var observed = new Links();
+			if (!checkDefaults(observed))
+				return false;
+			observed.next = link;
+			if (observed.next.text != "alive")
+				return false;
+		}
+	}
+	for (item in keep)
+		if (item.untouched.text != "alive")
+			return false;
+	return true;
+}
+
 @:noInline function pressure(n:Int):Float {
 	var a = 1.0, b = 2.0, c = 3.0, d = 4.0, e = 5.0, f = 6.0;
 	var keep:Array<Links> = [];
@@ -90,6 +138,7 @@ class Links {
 }
 
 function main():Int {
+	if (!initialization()) return 4;
 	var result = pressure(20000);
 	if (result != 420021.0)
 		return 1;

@@ -570,6 +570,37 @@ class HlcFunctionLower {
 	function globalAddress(global:Int):String
 		return '((${cTypeOf(module.code.globals[global])}*)${globalPointerOf(global)})';
 
+	/** Only skip a contiguous prefix of scalar fields initialized in declaration order.
+		Pointer stores may read their previous value for the concurrent collector.
+		Any operation outside this list can observe the object or interrupt initialization. */
+	function inlineNew(row:Int, type:Int):String {
+		var args = '&${allocationOf(type)},${typeAddress(type)}', name = structNameOf(type);
+		var object = body.output(row), next = body.nextRow(row), count = 0, bytes = 0;
+		while (next >= 0) {
+			switch body.opcode(next) {
+				case IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat, IrOpcode.IntToFloat,
+					IrOpcode.FloatToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
+					IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitOr, IrOpcode.BitXor:
+				case IrOpcode.FieldSet if (body.operand(next, 0) == object):
+					var field = fieldOf(object, body.symbol(next).name);
+					if (field.index != count)
+						break;
+					var width = switch types.kind(field.type) {
+						case I64, F64: 8;
+						case I32, F32: 4;
+						default: 0;
+					};
+					if (width == 0)
+						break;
+					bytes += width;
+					count++;
+				default: break;
+			}
+			next = body.nextRow(next);
+		}
+		return count == 0 ? 'hlc_new_sized($args,sizeof($name))' : 'hlc_new_prefix($args,$name,f${count - 1},$bytes)';
+	}
+
 	function lowerRow(row:Int, traps:Map<Int, Bool>):Void {
 		var opcode = body.opcode(row), output = body.output(row);
 		switch opcode {
@@ -692,9 +723,7 @@ class HlcFunctionLower {
 			case IrOpcode.NewObject, IrOpcode.ValueInit:
 				var type = typeOf(output);
 				switch types.kind(type) {
-					case Obj if (module.inlineAllocation): assign(row,
-						'hlc_new_sized(&${allocationOf(type)},${typeAddress(type)},sizeof(${structNameOf(type)}))',
-						module.dyn);
+					case Obj if (module.inlineAllocation): assign(row, inlineNew(row, type), module.dyn);
 					case Obj | Struct: assign(row, 'hl_alloc_obj(${typeAddress(type)})', module.dyn);
 					case DynObj: assign(row, 'hl_alloc_dynobj()', module.dyn);
 					default: throw unsupported('allocation of ${types.typeName(type)}');
