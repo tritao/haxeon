@@ -10,6 +10,8 @@ class WireUser {
 	public var active:Bool;
 	@:id(2)
 	public var name:String;
+
+	public function new() {}
 }
 
 @:wire
@@ -56,6 +58,8 @@ class WireEnvelope {
 	public var statuses:Array<WireStatus>;
 	@:id(13)
 	public var statusesByName:Map<String, WireStatus>;
+
+	public function new() {}
 }
 
 @:wire
