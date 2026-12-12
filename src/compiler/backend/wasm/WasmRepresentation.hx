@@ -113,7 +113,7 @@ interface WasmModelRepresentation {
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction>;
 
 	/**
-	 * The exact class test (`IrExactTypeFacts.TEST`): whether the value `valueLocal` holds is an object whose type id is the one
+	 * `IrOpcode.ExactTypeTest`: whether the value `valueLocal` holds is an object whose type id is the one
 	 * `typeLocal` holds; false for null and for a value that is no object.
 	 */
 	public function exactTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int):Array<WasmInstruction>;

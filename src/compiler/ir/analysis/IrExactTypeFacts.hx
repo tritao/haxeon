@@ -11,20 +11,18 @@ import compiler.ir.model.Ir;
 
 /**
  * Where a value is known to be an object of exactly one class: in every block that the true side of a branch on
- * `__object_has_exact_type(value, Obj(T))` dominates, when that side is entered only from the branch. A branch on
+ * `ExactTypeTest(value, TypeValue(Obj(T)))` dominates, when that side is entered only from the branch. A branch on
  * `ClassId(value) == k` gives the same kind of fact about the class id k (`exactId`, the leaves of an interface dispatch entry): it
  * proves the class whose id is k only where ids are a function of the program (`IrClassIdState.ofProgram`, a build that keeps no running
  * objects, so no object of another layout carries an id), which the reader knows and the facts do not (`isExactly`).
  *
- * The test (TEST) holds for a plain object whose class is exactly T: not a subclass, not an object wrapped in a virtual, not
+ * `IrOpcode.ExactTypeTest` holds for a plain object whose class is exactly T: not a subclass, not an object wrapped in a virtual, not
  * a boxed value, not null. Where it holds, a checked cast of the value to `Obj(T)` cannot fail, so a backend may cast without
- * checking (HlLower). It is the same kind of fact as IrNonNullFacts, about one class instead of non-null. The test itself is
- * a runtime function that every backend lowers inline: a type load and a compare (HlLower, WasmFunctionLower).
+ * checking (HlLower). It is the same kind of fact as IrNonNullFacts, about one class instead of non-null. Every backend lowers
+ * `ExactTypeTest` inline: a type load and a compare (HlLower, HlcFunctionLower, WasmFunctionLower).
  */
 @:nullSafety(Strict)
 class IrExactTypeFacts {
-	public static inline final TEST = "__object_has_exact_type";
-
 	/** The body's graph, while it has facts. */
 	var graph:Null<IrBodyGraph> = null;
 
@@ -72,21 +70,19 @@ class IrExactTypeFacts {
 		classRows.truncate(0);
 		idRows.truncate(0);
 		// Only tests and the classes they name matter; most functions have no test, and then nothing else is looked at.
-		var test = IrSymbol.of(TEST).id,
-			excMatch = IrSymbol.of("__exception_matches").id,
+		var excMatch = IrSymbol.of("__exception_matches").id,
 			isOfType = IrSymbol.of("__std_is_of_type").id;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
+					case IrOpcode.ExactTypeTest:
+						testRows.push(row);
 					case IrOpcode.Call:
 						var argc = body.operandCount(row), sym = body.aux(row);
-						if (argc == 2) {
-							if (sym == test)
-								testRows.push(row);
-							else if (sym == excMatch || sym == isOfType)
-								instanceTestRows.push(row);
-						} else if (argc == 1
+						if (argc == 2 && (sym == excMatch || sym == isOfType))
+							instanceTestRows.push(row);
+						else if (argc == 1
 							&& compiler.ir.passes.objects.IrClassTypeTests.matchedClass(body.symbol(row).name) != null)
 							instanceHelperRows.push(row);
 					case IrOpcode.TypeValue if (namesClass(body.typeOperand(row))):

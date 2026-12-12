@@ -1,7 +1,6 @@
 package compiler.ir.passes.loops;
 
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.analysis.IrLoopForest;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.cfg.IrBodyGraph;
@@ -296,7 +295,6 @@ class IrBodyLicm {
 	var moveRow:Array<Int> = [];
 	var moveDest:Array<Int> = [];
 	final checkFieldSymbol:Int;
-	final exactTestSymbol:Int;
 
 	var dirtyStamp = 0;
 
@@ -306,7 +304,6 @@ class IrBodyLicm {
 
 	public function new() {
 		checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
-		exactTestSymbol = IrSymbol.of(IrExactTypeFacts.TEST).id;
 	}
 
 	public function releaseLargeBuffers():Void {
@@ -748,8 +745,8 @@ class IrBodyLicm {
 				return true;
 			if (b == value && isConstNull(body, a))
 				return true;
-		} else if (op == IrOpcode.Call && !negated && body.aux(condRow) == exactTestSymbol
-			&& body.operandCount(condRow) == 2 && body.operand(condRow, 0) == value) {
+		} else if (op == IrOpcode.ExactTypeTest && !negated && body.operandCount(condRow) == 2
+			&& body.operand(condRow, 0) == value) {
 			return true;
 		}
 		return false;
@@ -848,7 +845,8 @@ class IrBodyLicm {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.GlobalGet, IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
+				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.ArrayGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex,
 				IrOpcode.EnumField, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox,
@@ -887,7 +885,8 @@ class IrBodyLicm {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.GlobalGet, IrOpcode.GlobalSet, IrOpcode.TypeDescriptor,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet, IrOpcode.GlobalSet,
+				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
 				IrOpcode.MakeEnum,

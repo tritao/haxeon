@@ -3,7 +3,6 @@ package compiler.ir.pipeline;
 import compiler.core.StdlibNames;
 
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrProgram;
@@ -442,15 +441,6 @@ class IrRuntimeSurface {
 		if (needFlags & IrRuntimeNeeds.EXACT_TYPE_TEST != 0 && !hasNative(natives, "__std_is_exact_type"))
 			program.natives.push({
 				name: "__std_is_exact_type",
-				library: "haxeon_runtime",
-				symbol: "__std_is_exact_type",
-				arguments: [Dyn, TypeRef],
-				result: Bool
-			});
-		// HashLink lowers the exact object test inline; the Wasm targets, which have no virtuals, call __std_is_exact_type.
-		if (needFlags & IrRuntimeNeeds.OBJECT_EXACT_TYPE_TEST != 0 && !hasNative(natives, IrExactTypeFacts.TEST))
-			program.natives.push({
-				name: IrExactTypeFacts.TEST,
 				library: "haxeon_runtime",
 				symbol: "__std_is_exact_type",
 				arguments: [Dyn, TypeRef],
@@ -924,7 +914,6 @@ class IrRuntimeNeeds {
 	public static inline final DYNAMIC_EQUALITY = 16;
 	public static inline final DYNAMIC_OBJECT_TYPE_ID = 32;
 	public static inline final EXACT_TYPE_TEST = 64;
-	public static inline final OBJECT_EXACT_TYPE_TEST = 128;
 	public static inline final ARRAY = 512;
 	public static inline final TYPED_REF_ARRAY = 1024;
 	public static inline final ARRAY_CAST = 2048;
@@ -1024,8 +1013,6 @@ class IrRuntimeNeeds {
 			flags |= EXACT_TYPE_TEST;
 		if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX))
 			flags |= SIZED_BOX;
-		if (name == IrExactTypeFacts.TEST)
-			flags |= OBJECT_EXACT_TYPE_TEST;
 		if (name == IrArrayFactory.NAME || StringTools.startsWith(name, "__array_"))
 			flags |= ARRAY;
 		if (name == "__array_alloc_typed_ref")
@@ -1083,9 +1070,6 @@ class IrRuntimeNeeds {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					// A structure access tests its object's class wherever it is expanded (`IrStructureDemotion`).
-					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						flags |= OBJECT_EXACT_TYPE_TEST;
 					case IrOpcode.Call:
 						once(needs.calls, body.symbol(row).name);
 					// Dynamic iterators read through the storage element type, like Array<Dynamic> reads.

@@ -354,6 +354,13 @@ class IrInterpreter {
 				execute(target, args);
 			case IrOpcode.ToVirtual, IrOpcode.Upcast, IrOpcode.ExactCast: input(0);
 			case IrOpcode.ClassId: classIdOf(input(0));
+			case IrOpcode.ExactTypeTest:
+				var reference:InterpTypeRef = cast input(1),
+					value:Dynamic = input(0);
+				switch reference.type {
+					case Obj(target): (value is InterpObject) && cast(value, InterpObject).type == target;
+					default: false;
+				};
 			case IrOpcode.MakeEnum:
 				switch outType {
 					case EnumTag(_): body.auxInt(row, 1) + 1;
@@ -571,13 +578,6 @@ class IrInterpreter {
 			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID:
 				(arguments[0] is InterpObject)
 					? program.classIds.ids.get(cast(arguments[0], InterpObject).type) ?? -1 : -1;
-			case IrExactTypeFacts.TEST:
-				var reference:InterpTypeRef = cast arguments[1],
-					input:Dynamic = arguments[0];
-				switch reference.type {
-					case Obj(target): (input is InterpObject) && cast(input, InterpObject).type == target;
-					default: false;
-				};
 			case "__std_is_exact_type":
 				var reference:InterpTypeRef = cast arguments[1],
 					input:Dynamic = arguments[0];

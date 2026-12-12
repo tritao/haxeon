@@ -1045,10 +1045,11 @@ class IrInlineEnumUses {
 							// Closure tests, type tests, array allocations, then other uses (a phi's among them).
 							var callTarget = opcode == IrOpcode.Call && body.operandCount(row) == 2
 								&& body.operand(row, 1) == input ? body.symbol(row).name : null;
-							// An exact class test (`IrExactTypeFacts.TEST`, an interface call's dispatch arm) is a type test too.
+							// An exact class test (`ExactTypeTest`, an interface call's dispatch arm) is a type test too.
+							var isExactTest = opcode == IrOpcode.ExactTypeTest && body.operandCount(row) == 2
+								&& body.operand(row, 1) == input;
 							var slot = opcode == IrOpcode.Phi ? 5 : callTarget == "__closure_is_of_type"
-								? 2 : callTarget
-								== "__std_is_exact_type" || callTarget == compiler.ir.analysis.IrExactTypeFacts.TEST
+								? 2 : isExactTest || callTarget == "__std_is_exact_type"
 								|| callTarget == "__std_is_of_type" ? 3 : callTarget == "__array_alloc_typed_ref"
 								? 4 : 5;
 							descriptors[at + slot]++;

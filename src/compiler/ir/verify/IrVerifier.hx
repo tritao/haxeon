@@ -1334,6 +1334,11 @@ class IrVerifier {
 					case Obj(_), Virtual(_), Structure(_):
 					default: throw new InternalError('IR class id of $valueType is not of an object, an interface or a structure value');
 				}
+			case IrOpcode.ExactTypeTest:
+				if (!sameType(outType, Bool))
+					throw new InternalError('IR exact type test must produce Bool, not $outType');
+				if (body.operandCount(row) != 2 || !sameType(body.valueType(body.operand(row, 1)), TypeRef))
+					throw new InternalError('IR exact type test requires an operand and a TypeRef');
 			case IrOpcode.ToVirtual:
 				switch outType {
 					case Virtual(_):

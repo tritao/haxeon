@@ -94,8 +94,7 @@ class IrAllocationReport {
 			|| name == IrHlFrameStorage.FRAME_BYTES
 			|| name == IrHlFrameStorage.AREA_STORE
 			|| name == IrHlFrameStorage.AREA_LOAD
-			|| name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-			|| name == compiler.ir.analysis.IrExactTypeFacts.TEST)
+			|| name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME)
 			return null;
 		if (!StringTools.startsWith(name, "__"))
 			return {kind: Unknown, what: "unresolved call " + name};

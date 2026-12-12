@@ -1,6 +1,5 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
@@ -569,7 +568,7 @@ class IrInterfaceDispatch {
 				if (id != null)
 					builder.branch(builder.equal(id, builder.constInt(target.id)), matched, invalid);
 				else
-					builder.branch(builder.call(IrExactTypeFacts.TEST, [receiver, builder.typeValue(type)], Bool),
+					builder.branch(builder.exactTypeTest(receiver, type),
 						matched, invalid);
 				builder.select(matched);
 				callTarget(builder, signature, arguments, target, builder.exactCast(receiver, type), byName);

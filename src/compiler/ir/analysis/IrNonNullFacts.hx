@@ -240,12 +240,12 @@ private class NonNullBodyFlow {
 					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 						IrOpcode.ConstString:
 						fresh.push(out);
+					case IrOpcode.ExactTypeTest:
+						testValue[out] = body.operand(row, 0);
+						testOnTrue[out] = true;
 					case IrOpcode.Call:
 						var flags = body.symbol(row).flags;
-						if ((flags & IrSymbol.FLAG_EXACT_TYPE_TEST) != 0 && body.operandCount(row) == 2) {
-							testValue[out] = body.operand(row, 0);
-							testOnTrue[out] = true;
-						} else if (out.exists() && (flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0) {
+						if (out.exists() && (flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0) {
 							fromFields[out] = true;
 							fresh.push(out);
 						}

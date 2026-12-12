@@ -598,7 +598,8 @@ class WasmGcModuleBuilder {
 				| IrOpcode.PointerOffset | IrOpcode.MemoryLoad | IrOpcode.SpanGet | IrOpcode.MemoryStore
 				| IrOpcode.ToDyn
 				| IrOpcode.SafeCast
-				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast | IrOpcode.ClassId:
+				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast | IrOpcode.ClassId
+				| IrOpcode.ExactTypeTest:
 				true;
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;
@@ -955,9 +956,8 @@ class WasmGcModuleBuilder {
 
 	/** Whether the Wasm GC runtime implements the native with runtime symbol `name` (checked against std's declarations). */
 	public static function isSupportedGcRuntimeNative(name:String):Bool {
-		// The interface dispatch's exact class test and the type tests' class id are lowered at their calls (WasmFunctionLower).
-		if (name == compiler.ir.analysis.IrExactTypeFacts.TEST
-			|| name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID
+		// The type tests' class id is lowered at its call (WasmFunctionLower).
+		if (name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID
 			|| name == compiler.ir.names.IrRuntimeFailure.NAME)
 			return true;
 		if (name == "__value_iterator_new" || name == "__value_iterator_array" || name == "__value_iterator_advance")
