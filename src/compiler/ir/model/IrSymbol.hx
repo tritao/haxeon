@@ -44,6 +44,12 @@ final class IrSymbol {
 	/** Symbol is the helper that views an array of an enum as `Array<Dynamic>` (`IrEnumDynamicDispatch.viewName`). */
 	public static inline final FLAG_ENUM_DYNAMIC_VIEW = 256;
 
+	/** Symbol is a `haxeon_runtime` native guaranteed never to return null (`strings.c`, `bytes.c`, `arrays.c`). */
+	public static inline final FLAG_NON_NULL_RETURN = 512;
+
+	/** Symbol is `__string_equal`. */
+	public static inline final FLAG_STRING_EQUAL = 1024;
+
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
 	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
@@ -102,9 +108,13 @@ final class IrSymbol {
 			return 0;
 		if (name == IrReceiverCheck.STRING_LENGTH)
 			return FLAG_STRING_LENGTH;
+		if (name == "__string_equal")
+			return FLAG_STRING_EQUAL;
 		var result = 0;
 		if (IrReceiverCheck.allocatesArray(name))
-			result |= FLAG_ALLOCATES_ARRAY;
+			result |= FLAG_ALLOCATES_ARRAY | FLAG_NON_NULL_RETURN;
+		if (isNonNullRuntimeReturn(name))
+			result |= FLAG_NON_NULL_RETURN;
 		if (IrArrayRuntimeNatives.isStorage(name)) {
 			result |= FLAG_ARRAY_STORAGE;
 			if ((result & FLAG_ALLOCATES_ARRAY) == 0 && name != "__array_check_cast"
@@ -112,6 +122,34 @@ final class IrSymbol {
 				result |= FLAG_READS_ARRAY;
 		}
 		return result;
+	}
+
+	static function isNonNullRuntimeReturn(name:String):Bool {
+		if (StringTools.startsWith(name, "__string_"))
+			return switch name {
+				case "__string_concat", "__string_concat3", "__string_concat4", "__string_concat5",
+					"__string_concat6", "__string_concat7", "__string_concat8", "__string_from_int",
+					"__string_from_f64", "__string_from_char_code", "__string_from_bytes", "__string_buffer_new",
+					"__string_buffer_to_string", "__string_byte_slice", "__string_substr", "__string_substring",
+					"__string_char_at", "__string_ltrim", "__string_rtrim", "__string_trim",
+					"__string_to_lower_case", "__string_to_upper_case", "__string_replace", "__string_split":
+					true;
+				default: false;
+			};
+		if (StringTools.startsWith(name, "__bytes_"))
+			return switch name {
+				case "__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_to_string",
+					"__bytes_get_string", "__bytes_of_data":
+					true;
+				default: false;
+			};
+		if (StringTools.startsWith(name, "__array_"))
+			return StringTools.startsWith(name, "__array_copy_")
+				|| StringTools.startsWith(name, "__array_concat_")
+				|| StringTools.startsWith(name, "__array_slice_")
+				|| StringTools.startsWith(name, "__array_splice_")
+				|| StringTools.startsWith(name, "__array_join_");
+		return name == "__std_string";
 	}
 
 	/** Underlying process-wide `SymbolId` (`id == symbolId().toInt()`). */

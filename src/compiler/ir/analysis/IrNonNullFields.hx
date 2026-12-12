@@ -1605,7 +1605,7 @@ class IrNonNullFields {
 					value = body.operand(row, 0);
 				case IrOpcode.Call:
 					var sym = body.symbol(row);
-					if (StringTools.startsWith(sym.name, "__array_alloc_"))
+					if (sym.hasFlag(IrSymbol.FLAG_NON_NULL_RETURN))
 						return IrObjectInit.FRESH;
 					return keys.callKeyBySymbol(sym);
 				case IrOpcode.FieldGet:

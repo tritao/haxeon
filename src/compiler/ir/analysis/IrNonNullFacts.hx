@@ -257,9 +257,12 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		}
 		var nulls = filledBools(scratch.nulls, valueCount, false),
 			fresh = scratch.fresh,
-			hasTry = false,
+			catchBlocks:Null<Array<Bool>> = null,
 			hasConstNull = false,
-			hasEqual = false;
+			hasEqual = false,
+			hasRefIdentity = false,
+			hasStringEqual = false,
+			hasConstBool = false;
 		fresh.truncate(0);
 		if (receiver)
 			fresh.push(body.argument(0));
@@ -282,6 +285,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					case IrOpcode.ConstNull:
 						nulls[out] = true;
 						hasConstNull = true;
+					case IrOpcode.ConstBool:
+						hasConstBool = true;
 					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 						IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue:
 						fresh.push(out);
@@ -292,8 +297,12 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						testOnTrue[out] = true;
 					case IrOpcode.Call:
 						var sym = body.symbol(row);
+						if ((sym.flags & IrSymbol.FLAG_REFERENCE_IDENTITY) != 0)
+							hasRefIdentity = true;
+						else if ((sym.flags & IrSymbol.FLAG_STRING_EQUAL) != 0)
+							hasStringEqual = true;
 						if (out.exists()
-							&& ((sym.flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0
+							&& ((sym.flags & IrSymbol.FLAG_NON_NULL_RETURN) != 0
 							|| (returns != null && !IrTypeIds.isScalarId(body.valueTypeId(out))
 							&& returns(sym.name)))) {
 							fromFields[out] = true;
@@ -308,8 +317,16 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 								fresh.push(out);
 							default:
 						}
-					case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
-						hasTry = true;
+					case IrOpcode.BeginTry:
+						if (catchBlocks == null)
+							catchBlocks = [for (_ in 0...blockCount) false];
+						var handler = body.auxInt(row, 0);
+						if (handler >= 0 && handler < blockCount)
+							catchBlocks[handler] = true;
+					case IrOpcode.Catch:
+						if (catchBlocks == null)
+							catchBlocks = [for (_ in 0...blockCount) false];
+						catchBlocks[body.blockId(block)] = true;
 					default:
 				}
 				row = body.nextRow(row);
@@ -330,16 +347,61 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			}
 			return;
 		}
-		if (hasConstNull && hasEqual) {
+		if ((hasConstNull && (hasEqual || hasRefIdentity)) || hasStringEqual) {
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block), terminator = body.terminatorRow(block);
 				while (row >= 0 && row != terminator) {
-					if (body.opcode(row) == IrOpcode.Equal) {
+					var opcode = body.opcode(row);
+					if (opcode == IrOpcode.Equal && hasConstNull) {
 						var left = body.operand(row, 0), right = body.operand(row, 1);
 						if (isNull(nulls, left))
 							testValue[body.output(row)] = right;
 						else if (isNull(nulls, right))
 							testValue[body.output(row)] = left;
+					} else if (opcode == IrOpcode.Call && body.operandCount(row) == 2) {
+						var flags = body.symbol(row).flags;
+						if (hasConstNull && (flags & IrSymbol.FLAG_REFERENCE_IDENTITY) != 0) {
+							var left = body.operand(row, 0), right = body.operand(row, 1);
+							if (isNull(nulls, left))
+								testValue[body.output(row)] = right;
+							else if (isNull(nulls, right))
+								testValue[body.output(row)] = left;
+						} else if (hasStringEqual && (flags & IrSymbol.FLAG_STRING_EQUAL) != 0) {
+							var left = body.operand(row, 0),
+								right = body.operand(row, 1),
+								leftDef = body.definingRow(left),
+								rightDef = body.definingRow(right);
+							if (leftDef >= 0 && body.opcode(leftDef) == IrOpcode.ConstString) {
+								testValue[body.output(row)] = right;
+								testOnTrue[body.output(row)] = true;
+							} else if (rightDef >= 0 && body.opcode(rightDef) == IrOpcode.ConstString) {
+								testValue[body.output(row)] = left;
+								testOnTrue[body.output(row)] = true;
+							}
+						}
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		if (hasEqual && hasConstBool) {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), terminator = body.terminatorRow(block);
+				while (row >= 0 && row != terminator) {
+					if (body.opcode(row) == IrOpcode.Equal) {
+						var left = body.operand(row, 0),
+							right = body.operand(row, 1),
+							leftDef = body.definingRow(left),
+							rightDef = body.definingRow(right);
+						if (leftDef >= 0 && body.opcode(leftDef) == IrOpcode.ConstBool && testOf(right) >= 0) {
+							var out = body.output(row);
+							testValue[out] = testValue[right];
+							testOnTrue[out] = body.aux(leftDef) != 0 ? testOnTrue[right] : !testOnTrue[right];
+						} else if (rightDef >= 0 && body.opcode(rightDef) == IrOpcode.ConstBool && testOf(left) >= 0) {
+							var out = body.output(row);
+							testValue[out] = testValue[left];
+							testOnTrue[out] = body.aux(rightDef) != 0 ? testOnTrue[left] : !testOnTrue[left];
+						}
 					}
 					row = body.nextRow(row);
 				}
@@ -347,7 +409,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		}
 		words = (count + 31) >>> 5;
 		var before = filledInts(scratch.before, words, 0), after = filledInts(scratch.after, words, 0);
-		if (body.blockCount() == 1 && !hasTry && graph.predecessorCount(body.blockId(0)) == 0) {
+		if (body.blockCount() == 1 && catchBlocks == null && graph.predecessorCount(body.blockId(0)) == 0) {
 			var facts = before, proven = scratch.provenRows;
 			enter(facts);
 			activeFacts = facts;
@@ -368,61 +430,59 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			return;
 		}
 		var incoming = scratch.incoming;
-		if (!hasTry) {
-			hasRows = true;
-			filledInts(incoming, blockCount * words, 0);
-			filledInts(outgoing, blockCount * words, 0);
-			for (id in graph.order)
-				for (word in 0...words)
-					outgoing[id * words + word] = word == words - 1
-						&& (count & 31) != 0 ? -1 >>> (32 - (count & 31)) : -1;
-			var entry = body.blockId(0), changed = true;
-			while (changed) {
-				changed = false;
-				for (id in graph.order) {
-					var predecessors = graph.predecessorCount(id);
-					if (id != entry && predecessors > 0) {
-						var first = graph.predecessor(id, 0);
-						loadEdge(before, first, edgeFact(first, id));
-						for (i in 1...predecessors) {
-							var pred = graph.predecessor(id, i);
-							intersectEdge(before, pred, edgeFact(pred, id));
-						}
-					} else {
-						clear(before);
-						enter(before);
+		hasRows = true;
+		filledInts(incoming, blockCount * words, 0);
+		filledInts(outgoing, blockCount * words, 0);
+		for (id in graph.order)
+			for (word in 0...words)
+				outgoing[id * words + word] = word == words - 1
+					&& (count & 31) != 0 ? -1 >>> (32 - (count & 31)) : -1;
+		var entry = body.blockId(0), changed = true;
+		while (changed) {
+			changed = false;
+			for (id in graph.order) {
+				var isCatch = catchBlocks != null && catchBlocks[id];
+				var predecessors = graph.predecessorCount(id);
+				if (!isCatch && id != entry && predecessors > 0) {
+					var first = graph.predecessor(id, 0);
+					loadEdge(before, first, edgeFact(first, id));
+					for (i in 1...predecessors) {
+						var pred = graph.predecessor(id, i);
+						intersectEdge(before, pred, edgeFact(pred, id));
 					}
-					for (word in 0...words) {
-						incoming[id * words + word] = before[word];
-						after[word] = before[word];
-					}
-					var block = graph.indexOf(id), row = body.firstRow(block), terminator = body.terminatorRow(block);
-					while (row >= 0 && row != terminator) {
-						transfer(row, after, id, true);
-						row = body.nextRow(row);
-					}
-					var base = id * words;
-					for (word in 0...words)
-						if (outgoing[base + word] != after[word]) {
-							outgoing[base + word] = after[word];
-							changed = true;
-						}
+				} else {
+					clear(before);
+					enter(before);
+					if (isCatch)
+						for (value in fresh)
+							set(before, value, true);
 				}
+				for (word in 0...words) {
+					incoming[id * words + word] = before[word];
+					after[word] = before[word];
+				}
+				var block = graph.indexOf(id), row = body.firstRow(block), terminator = body.terminatorRow(block);
+				while (row >= 0 && row != terminator) {
+					transfer(row, after, id, !isCatch);
+					row = body.nextRow(row);
+				}
+				var base = id * words;
+				for (word in 0...words)
+					if (outgoing[base + word] != after[word]) {
+						outgoing[base + word] = after[word];
+						changed = true;
+					}
 			}
 		}
 		var facts = before, proven = scratch.provenRows;
 		activeFacts = facts;
 		for (block in 0...body.blockCount()) {
-			var id = body.blockId(block);
+			var id = body.blockId(block), isCatch = catchBlocks != null && catchBlocks[id];
 			if (hasRows && graph.isReachable(id))
 				for (word in 0...words)
 					facts[word] = incoming[id * words + word];
 			else
 				clear(facts);
-			// Fresh SSA definitions stay non-null even when exception edges prevent propagating check facts.
-			if (hasTry)
-				for (value in fresh)
-					set(facts, value, true);
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
 				if (hasVisitor)
@@ -432,7 +492,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					if (receiver.exists() && has(facts, receiver))
 						proven.add(row);
 				}
-				transfer(row, facts, id, !hasTry);
+				transfer(row, facts, id, !isCatch);
 				row = body.nextRow(row);
 			}
 			if (hasVisitor && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)

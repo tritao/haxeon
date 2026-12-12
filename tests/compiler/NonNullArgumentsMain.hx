@@ -75,6 +75,7 @@ class NonNullArgumentsMain {
 		checkNonNullReturns();
 		checkReturnFeedback();
 		checkClosureNullChecks();
+		checkExtendedNullFacts();
 		Sys.println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
 	}
 
@@ -467,5 +468,111 @@ class NonNullArgumentsMain {
 		expect(nullChecks(prog, "freshClosure") == 0, "fresh StaticClosure CallClosure needs no NullCheck");
 		expect(nullChecks(prog, "nullableClosure") == 1,
 			"nullable CallClosure needs one NullCheck and dominates the second call");
+	}
+
+	/**
+	 * Extended non-null facts: `$reference:same` against null (including negated `== false`), `__string_equal` against a
+	 * literal, `FLAG_NON_NULL_RETURN` runtime natives, and dataflow in `try`-bearing functions (preserving `Catch` soundness).
+	 */
+	static function checkExtendedNullFacts():Void {
+		var prog = new IrProgram("main");
+		prog.objects.push(BOX);
+		prog.natives.push({
+			name: "__string_equal",
+			library: "haxeon_runtime",
+			symbol: "__string_equal",
+			arguments: [Bytes, Bytes],
+			result: Bool
+		});
+		prog.natives.push({
+			name: "__string_length",
+			library: "haxeon_runtime",
+			symbol: "__string_length",
+			arguments: [Bytes],
+			result: I32
+		});
+		prog.natives.push({
+			name: "__string_concat",
+			library: "haxeon_runtime",
+			symbol: "__string_concat",
+			arguments: [Bytes, Bytes],
+			result: Bytes
+		});
+		// 1. Negated `$reference:same(x, null) == false` proves `x` non-null on true branch.
+		var b = new IrBuilder();
+		var x = b.argument("x", Obj("Box"));
+		var sameNull = b.callSymbol(compiler.ir.names.IrReferenceIdentity.symbol(), [x, b.constNull(Obj("Box"))], Bool);
+		var notNull = b.equal(sameNull, b.constBool(false));
+		var yes = b.createBlock(), no = b.createBlock();
+		b.branch(notNull, yes, no);
+		b.select(yes);
+		b.returnValue(b.fieldGet(x, "value", I32));
+		b.select(no);
+		b.returnValue(b.constInt(0));
+		prog.functions.push(b.finish("refIdentityNegated", I32, Ordinary));
+
+		// 2. `__string_equal(s, "ok")` proves `s` non-null on true branch.
+		b = new IrBuilder();
+		var s = b.argument("s", Bytes);
+		var eqLit = b.call("__string_equal", [s, b.constString("ok")], Bool);
+		yes = b.createBlock();
+		no = b.createBlock();
+		b.branch(eqLit, yes, no);
+		b.select(yes);
+		b.returnValue(b.call("__string_length", [s], I32));
+		b.select(no);
+		b.returnValue(b.constInt(0));
+		prog.functions.push(b.finish("stringEqualLiteral", I32, Ordinary));
+
+		// 3. `__string_concat` is `FLAG_NON_NULL_RETURN` -> calling `__string_length` on its result needs 0 NullChecks.
+		b = new IrBuilder();
+		var a = b.argument("a", Bytes), c = b.argument("b", Bytes);
+		var joined = b.call("__string_concat", [a, c], Bytes);
+		b.returnValue(b.call("__string_length", [joined], I32));
+		prog.functions.push(b.finish("concatNonNull", I32, Ordinary));
+
+		// 4. `try`-bearing function: non-Catch block after `x != null` drops NullCheck; Catch block keeps NullCheck on `x`.
+		b = new IrBuilder();
+		var tx = b.argument("x", Obj("Box"));
+		var tryBody = b.createBlock(),
+			nonNullBlock = b.createBlock(),
+			tryEnd = b.createBlock(),
+			handler = b.createBlock(),
+			after = b.createBlock();
+		b.beginTry(handler, after);
+		b.jump(tryBody);
+		b.select(tryBody);
+		b.branch(b.equal(tx, b.constNull(Obj("Box"))), tryEnd, nonNullBlock);
+		b.select(nonNullBlock);
+		var v1 = b.fieldGet(tx, "value", I32);
+		b.jump(tryEnd);
+		b.select(tryEnd);
+		b.endTry(handler);
+		b.jump(after);
+		b.select(handler);
+		b.caught();
+		// In `handler`, `tx` is NOT proven non-null (exception could have happened before any check), so this keeps 1 NullCheck.
+		var v2 = b.fieldGet(tx, "value", I32);
+		b.jump(after);
+		b.select(after);
+		b.returnValue(b.constInt(0));
+		prog.functions.push(b.finish("tryFlow", I32, Ordinary));
+
+		b = new IrBuilder();
+		b.call("refIdentityNegated", [b.constNull(Obj("Box"))], I32);
+		b.call("stringEqualLiteral", [b.constNull(Bytes)], I32);
+		b.call("concatNonNull", [b.constString("a"), b.constString("b")], I32);
+		b.call("tryFlow", [b.constNull(Obj("Box"))], I32);
+		b.returnValue(b.constInt(0));
+		prog.functions.push(b.finish("main", I32, Ordinary));
+
+		expect(nullChecks(prog, "refIdentityNegated") == 0,
+			"negated $reference:same against null proves non-null on true branch");
+		expect(nullChecks(prog, "stringEqualLiteral") == 0,
+			"__string_equal against ConstString proves non-null on true branch");
+		expect(nullChecks(prog, "concatNonNull") == 0,
+			"__string_concat (FLAG_NON_NULL_RETURN) needs no NullCheck on __string_length");
+		expect(nullChecks(prog, "tryFlow") == 1,
+			"try-bearing function drops NullCheck on non-Catch branch while keeping Catch handler NullCheck");
 	}
 }
