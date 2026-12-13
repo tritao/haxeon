@@ -10,6 +10,7 @@ import compiler.ffi.NativeLayout;
 import compiler.runtime.PlatformAbi;
 import compiler.semantic.GenericSpecializationPolicy;
 import compiler.semantic.SemanticSignature;
+import compiler.semantic.SemanticTypeMap;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnumParameter;
@@ -131,6 +132,8 @@ class TypeRepresentation {
 	var exactCycle = false;
 	/** The body typer's conversions, which adapt a function value (`useConversions`). */
 	var conversions:Null<ConversionResolver> = null;
+	/** Closed map types registered in this typing session, including their source and physical aliases. */
+	final mapOwners = new SemanticTypeMap<{owner:GenericOwnerRepresentation, aliases:Array<String>}>();
 	final ownerRequests:Map<String, GenericOwnerRepresentation> = [];
 	final ownerAliases:Map<String, String> = [];
 	var addedOwners:Null<Array<GenericOwnerRepresentation>> = null;
@@ -857,11 +860,34 @@ class TypeRepresentation {
 	 */
 	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType,
 			?aliases:Array<String>):Null<GenericOwnerRepresentation> {
+		var source = TMap(key, value), reads = session.declarations.reads;
+		// A recorded unit must make its own declaration reads. Open types can change their signature.
+		if ((reads != null && (reads.recording || reads.isWorker)) || compiler.types.Monomorphs.contains(source)
+			|| session.monomorphs.mentionsOpen(source))
+			return resolveMapOwner(className, key, value, source, aliases);
+		var known = mapOwners.get(source);
+		if (known != null && known.owner.origin == className) {
+			for (name in known.aliases)
+				alias(name, known.owner.name, aliases);
+			return requeue(known.owner);
+		}
+		var names:Array<String> = [], owner = resolveMapOwner(className, key, value, source, names);
+		if (owner != null) {
+			mapOwners.set(source, {owner: owner, aliases: names});
+			if (aliases != null)
+				for (name in names)
+					aliases.push(name);
+		}
+		return owner;
+	}
+
+	function resolveMapOwner(className:String, key:CompilerType, value:CompilerType, source:CompilerType,
+			aliases:Null<Array<String>>):Null<GenericOwnerRepresentation> {
 		var type = className == StdlibNames.HASH_MAP ? hashMapType(key, value)
 			: TInstance(NominalKind.Class, DeclarationId.of(className), [key, value]);
 		var owner = genericOwner(type, aliases);
 		if (owner != null)
-			alias(SemanticSignature.type(TMap(key, value)), owner.name, aliases);
+			alias(SemanticSignature.type(source), owner.name, aliases);
 		return owner;
 	}
 

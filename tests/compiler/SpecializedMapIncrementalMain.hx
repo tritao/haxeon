@@ -27,11 +27,15 @@ class SpecializedMapIncrementalMain {
 	}
 
 	static function assertOwner(program:compiler.ir.model.Ir.IrProgram, expected:Bool):Void {
-		var found = false;
+		var hasValue = false, hasInt = false;
 		for (object in program.objects) {
 			if (StringTools.startsWith(object.name, "__haxeon_hashable_map_")) throw "old generated map object remains";
-			if (object.name.indexOf("$owner:std.collections.HashMap") >= 0) found = true;
+			if (object.name.indexOf("$owner:std.collections.HashMap[layout,layout]<Int,class:Value<>>") >= 0)
+				hasValue = true;
+			if (object.name.indexOf("$owner:std.collections.HashMap[layout,layout]<Int,Int>") >= 0)
+				hasInt = true;
 		}
-		if (found != expected) throw 'specialized map owner present=$found, expected=$expected';
+		if (hasValue != expected || hasInt == expected)
+			throw 'Expected Value owner=$expected, got Value=$hasValue and Int=$hasInt';
 	}
 }

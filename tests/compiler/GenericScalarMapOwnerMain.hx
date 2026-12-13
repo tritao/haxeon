@@ -29,7 +29,14 @@ class GenericScalarMapOwnerMain {
 	}
 
 	static function main():Void {
-		for (type in ["Bool", "Int", "Int64", "Float", "String"])
+		// String and an erased reference use the same storage. A scalar still needs its own layout.
+		var strings = new Compiler("stdlib");
+		strings.update("Main.hx", declaration
+			+ 'function main():Int { var map:Map<String,String>=[]; map.set("key","value"); '
+			+ 'var view=new ReadView<String>(map); return view.read("key")=="value" ? 42 : 1; }');
+		if (GeneratedProgramRunner.exitCode(strings.compile("Main")) != 42)
+			throw "A shared generic map lost its string value";
+		for (type in ["Bool", "Int", "Int64", "Float"])
 			rejects(declaration
 				+ 'function main():Int { var map:Map<String,$type>=[]; var view=new ReadView<$type>(map); return 0; }',
 				'ReadView<$type>');
