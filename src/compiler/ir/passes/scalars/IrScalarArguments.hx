@@ -246,7 +246,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var known = tableCache;
 		if (known != null)
 			return known;
-		var built = IrObjectTable.of(objectsMap());
+		var built = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		tableCache = built;
 		return built;
 	}

@@ -563,7 +563,7 @@ class IrValueArrayProgramRewrite {
 			for (entry in keyed) {
 				if (cachedObjectTable == null || program.objects.length != cachedObjectCount) {
 					cachedObjectCount = program.objects.length;
-					cachedObjectTable = IrObjectTable.of(IrProgramIndex.of(program).objectsByName());
+					cachedObjectTable = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 				}
 				rewriteIndexed(program, entry.element, pointerBits, target, index, shared.nextSlotNamespace++, scratch,
 					stageMemos, valueDeclarations, shared, cachedObjectTable, cacheOriginNames, cacheDerivedSlots,

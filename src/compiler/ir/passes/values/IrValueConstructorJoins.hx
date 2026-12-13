@@ -59,8 +59,9 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			this.hasCachedPhiFact = true;
 			this.phiDeclarations = () -> cachedPhiFact;
 		} else {
-			this.objectsMap = IrProgramIndex.of(program).objectsByName();
-			this.table = IrObjectTable.of(objectsMap);
+			var index = IrProgramIndex.of(program);
+			this.objectsMap = index.objectsByName();
+			this.table = IrObjectTable.ofIndex(index);
 			this.layouts = new IrInlineValueLayout(table);
 			var packetMap:Map<String, Bool> = [];
 			for (declaration in program.enums) {

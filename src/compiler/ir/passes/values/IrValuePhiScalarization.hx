@@ -37,8 +37,9 @@ class IrValuePhiScalarization {
 	/** `rewriteBodies` per function (`IrValueObjectRows`): a function with a value phi is rewritten. */
 	public static function pass(program:IrProgram, scratch:IrPassScratch,
 			?stageMemos:compiler.ir.reuse.IrStageMemos):IrValueObjectRows {
-		var objects = IrProgramIndex.of(program).objectsByName();
-		var table = IrObjectTable.of(objects),
+		var index = IrProgramIndex.of(program),
+			objects = index.objectsByName(),
+			table = IrObjectTable.ofIndex(index),
 			layouts = new IrInlineValueLayout(table),
 			packets = [
 				for (declaration in program.enums)

@@ -161,7 +161,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		var known = layoutsCache;
 		if (known != null)
 			return known;
-		var built = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
+		var built = new IrInlineValueLayout(IrObjectTable.ofIndex(IrProgramIndex.of(program)));
 		layoutsCache = built;
 		return built;
 	}

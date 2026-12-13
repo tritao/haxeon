@@ -121,8 +121,9 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		this.builder = builder;
 		this.stageMemos = stageMemos;
 		this.isHashLink = isHashLink;
-		objects = IrProgramIndex.of(program).objectsByName();
-		table = IrObjectTable.of(objects);
+		var index = IrProgramIndex.of(program);
+		objects = index.objectsByName();
+		table = IrObjectTable.ofIndex(index);
 		layouts = new IrInlineValueLayout(table);
 		declarations = IrInlineValueLayout.declarationsFact(program.objects, stageMemos);
 	}

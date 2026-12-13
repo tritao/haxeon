@@ -402,7 +402,7 @@ class IrVerifier {
 		for (name in natives.keys())
 			if (functionsByName.find(name) != null)
 				throw new InternalError('Duplicate IR function "$name"');
-		var objects = index.objectsByName(), enums = index.enumsByName(), objectTable = IrObjectTable.of(objects);
+		var objects = index.objectsByName(), enums = index.enumsByName(), objectTable = IrObjectTable.ofIndex(index);
 		var held = new IrVerifyFunctions(program, functions, functionsByName, natives, objects, enums, objectTable,
 			eagerSignatures);
 		var signature = held.signature;

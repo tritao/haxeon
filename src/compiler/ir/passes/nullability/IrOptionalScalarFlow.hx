@@ -207,7 +207,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		var known = layouts;
 		if (known != null)
 			return known;
-		var built = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
+		var built = new IrInlineValueLayout(IrObjectTable.ofIndex(index));
 		layouts = built;
 		return built;
 	}

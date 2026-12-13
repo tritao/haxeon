@@ -742,7 +742,7 @@ class IrInlineEnumSetup {
 		var mappedObjects = mapObjects(selectedShapes, program.objects), generatedObjects = planner.generatedObjects();
 		objects = generatedObjects.length == 0 ? mappedObjects : mappedObjects.concat(generatedObjects);
 		index = IrProgramIndex.ofTables(objects, interfaces);
-		table = IrObjectTable.of(index.objectsByName());
+		table = IrObjectTable.ofIndex(index);
 		values = [for (object in objects) if (object.isValue) object.name => true];
 		contracts = [for (entry in interfaces) entry.name => true];
 	}
