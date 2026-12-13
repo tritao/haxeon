@@ -200,8 +200,8 @@ class IrSccp {
 		}
 
 		// Seed entry block 0.
-		cfgWork.resize(0);
-		ssaWork.resize(0);
+		cfgWork.truncate(0);
+		ssaWork.truncate(0);
 		blockReached[0] = 1;
 		cfgWork.push(0);
 
@@ -362,25 +362,25 @@ class IrSccp {
 
 	public function releaseLargeBuffers():Void {
 		if (state.length > 4096) {
-			state.resize(0);
-			valInt.resize(0);
-			valFloat.resize(0);
-			useCount.resize(0);
-			useStart.resize(0);
-			useCursor.resize(0);
+			state.truncate(0);
+			valInt.truncate(0);
+			valFloat.truncate(0);
+			useCount.truncate(0);
+			useStart.truncate(0);
+			useCursor.truncate(0);
 		}
 		if (useRow.length > 8192) {
-			useRow.resize(0);
-			useBlock.resize(0);
+			useRow.truncate(0);
+			useBlock.truncate(0);
 		}
 		if (blockIndexById.length > 2048) {
-			blockIndexById.resize(0);
-			blockReached.resize(0);
-			termMask.resize(0);
-			switchTakenCase.resize(0);
+			blockIndexById.truncate(0);
+			blockReached.truncate(0);
+			termMask.truncate(0);
+			switchTakenCase.truncate(0);
 		}
-		cfgWork.resize(0);
-		ssaWork.resize(0);
+		cfgWork.truncate(0);
+		ssaWork.truncate(0);
 	}
 
 	function visitBlock(body:IrBody, b:Int):Void {

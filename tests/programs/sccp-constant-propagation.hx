@@ -44,6 +44,23 @@ function loopWithConstPhi(n:Int):Int {
 	return acc + step;
 }
 
+function loopWithMultipleConstPhis(n:Int):Int {
+	var acc = 0;
+	var stepA = 3;
+	var stepB = 4;
+	var i = 0;
+	while (i < n) {
+		if (stepA == 3 && stepB == 4) {
+			acc += stepA + stepB;
+		} else {
+			stepA = 99;
+			stepB = 88;
+		}
+		i++;
+	}
+	return acc + stepA + stepB;
+}
+
 function nullCheckFold(flag:Bool):Int {
 	var b:Null<Box> = new Box(42);
 	if (b == null)
@@ -71,6 +88,8 @@ function main() {
 		throw "switchMode(2) failed";
 	if (loopWithConstPhi(5) != 42)
 		throw "loopWithConstPhi failed";
+	if (loopWithMultipleConstPhis(5) != 42)
+		throw "loopWithMultipleConstPhis failed";
 	if (nullCheckFold(true) != 42)
 		throw "nullCheckFold(true) failed";
 	if (nullCheckFold(false) != 1)
