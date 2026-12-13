@@ -16,6 +16,7 @@
 #include <list>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -107,7 +108,7 @@ struct TextEngine::State {
     std::unordered_multimap<uint64_t, TextLayoutId> layout_index;
 
     // Wrap mode and alignment are left out: they only place lines, and a lookup compares them per candidate.
-    static uint64_t layout_key(const std::string &text, const TextLayoutOptions &options, uint64_t font_generation) {
+    static uint64_t layout_key(std::string_view text, const TextLayoutOptions &options, uint64_t font_generation) {
         uint64_t hash = 1469598103934665603ull;
         const auto mix = [&](const void *data, std::size_t size) {
             const auto *bytes = static_cast<const unsigned char *>(data);

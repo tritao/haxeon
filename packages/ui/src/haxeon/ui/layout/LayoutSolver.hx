@@ -93,6 +93,7 @@ internal class LayoutSolver {
 
 	/** Text is measured with `session`'s fonts; Custom nodes without content of their own with `fallback`. */
 	public function attach(session:LayoutSession, fallback:Null<LayoutMeasureCallback>):Void {
+		if (this.session != session) clearUnwrappedCache();
 		this.session = session;
 		this.fallbackMeasure = fallback;
 	}
@@ -104,11 +105,12 @@ internal class LayoutSolver {
 	 * everything out.
 	 */
 	internal function solve(root:LayoutNode, width:Float, height:Float, retain:Bool = false):Void {
+		var timing = session != null && session.measureCost;
 		textSeconds = 0.0;
 		measureRequests = 0;
 		measureHits = 0;
 		measureCalls = 0;
-		var started = PlatformClock.now();
+		var started = timing ? PlatformClock.now() : 0.0;
 		everything = !retain || everythingNext || width != viewportWidth || height != viewportHeight;
 		everythingNext = false;
 		viewportWidth = width;
@@ -153,11 +155,25 @@ internal class LayoutSolver {
 		placeTree(top, all);
 		for (first in placedLater) placeSubtree(first);
 		worldEpoch++;
-		solveSeconds = PlatformClock.now() - started - textSeconds;
+		solveSeconds = timing ? PlatformClock.now() - started - textSeconds : 0.0;
 	}
 
 	/** Lays everything out on the next solve: what measures text changed, as fonts do. */
-	public function invalidate():Void everythingNext = true;
+	public function invalidate():Void {
+		everythingNext = true;
+		clearUnwrappedCache();
+	}
+
+	static inline final MAX_UNWRAPPED_CACHE = 1024;
+	final unwrappedCache:Map<String, UnwrappedMeasure> = new Map();
+	var unwrappedCacheCount:Int = 0;
+
+	function clearUnwrappedCache():Void {
+		if (unwrappedCacheCount > 0) {
+			unwrappedCache.clear();
+			unwrappedCacheCount = 0;
+		}
+	}
 
 	/** How the last solve differs from `reference`'s, a full solve of the same tree; null when it does not. */
 	internal function differenceFrom(reference:LayoutSolver):Null<String> {
@@ -1303,22 +1319,53 @@ internal class LayoutSolver {
 		var size = textSize(box);
 		box.text = size;
 		if (size.measured) return false;
-		var started = PlatformClock.now();
 		var session = this.session;
+		var timing = session != null && session.measureCost;
+		var started = timing ? PlatformClock.now() : 0.0;
 		if (session == null) {
 			size.unwrappedWidth = 0.0;
 			size.unwrappedHeight = size.lineHeight == null ? 0.0 : size.lineHeight;
 			size.unwrappedBaseline = 0.0;
 			size.unwrappedHasBaseline = false;
 		} else {
-			session.measureText(node.text, 0.0, node.peekTextStyle(), node.peekParagraphStyle(), measure);
-			size.unwrappedWidth = measure.width;
-			size.unwrappedHeight = measure.height;
-			size.unwrappedBaseline = measure.baseline;
-			size.unwrappedHasBaseline = measure.hasBaseline;
+			var key = node.text == null ? "" : node.text;
+			var head = unwrappedCache.get(key);
+			var hit:Null<UnwrappedMeasure> = null;
+			var entry = head;
+			while (entry != null) {
+				if (entry.fontSize == size.fontSize && entry.letterSpacing == size.letterSpacing
+					&& entry.lineHeight == size.lineHeight && entry.font == size.font
+					&& entry.direction == size.direction && entry.tabWidth == size.tabWidth) {
+					hit = entry;
+					break;
+				}
+				entry = entry.next;
+			}
+			if (hit != null) {
+				size.unwrappedWidth = hit.width;
+				size.unwrappedHeight = hit.height;
+				size.unwrappedBaseline = hit.baseline;
+				size.unwrappedHasBaseline = hit.hasBaseline;
+			} else {
+				session.measureText(node.text, 0.0, node.peekTextStyle(), node.peekParagraphStyle(), measure);
+				size.unwrappedWidth = measure.width;
+				size.unwrappedHeight = measure.height;
+				size.unwrappedBaseline = measure.baseline;
+				size.unwrappedHasBaseline = measure.hasBaseline;
+				if (unwrappedCacheCount >= MAX_UNWRAPPED_CACHE) {
+					unwrappedCache.clear();
+					unwrappedCacheCount = 0;
+					head = null;
+				}
+				var cached = new UnwrappedMeasure(size.fontSize, size.letterSpacing, size.lineHeight, size.font,
+					size.direction, size.tabWidth, measure.width, measure.height, measure.baseline,
+					measure.hasBaseline, head);
+				unwrappedCache.set(key, cached);
+				unwrappedCacheCount++;
+			}
 		}
 		size.measured = true;
-		textSeconds += PlatformClock.now() - started;
+		if (timing) textSeconds += PlatformClock.now() - started;
 		return true;
 	}
 
@@ -1332,9 +1379,10 @@ internal class LayoutSolver {
 		// At the precision the scene record gives NativeKit, which shapes the text at it.
 		box.textWidth = single(style.direction == LayoutDirection.TopToBottom ? inner : size.unwrappedWidth.min(inner));
 		if (size.laidOutAt != box.textWidth) {
-			var started = Instant.now();
-			var before = size.shown;
 			var session = this.session;
+			var timing = session != null && session.measureCost;
+			var started = timing ? PlatformClock.now() : 0.0;
+			var before = size.shown;
 			size.shown = node.truncation != TextTruncation.None && session != null && node.text != null
 				&& size.unwrappedWidth > box.textWidth + 0.5 ? truncate(node, box.textWidth, session) : null;
 			if (session == null || box.textWidth <= 0.0) {
@@ -1353,7 +1401,7 @@ internal class LayoutSolver {
 				size.baseline = measure.baseline;
 			}
 			size.laidOutAt = box.textWidth;
-			textSeconds += started.elapsed();
+			if (timing) textSeconds += PlatformClock.now() - started;
 			if (size.shown != before && ownsNodes) node.markPlacement();
 		}
 		box.textHeight = size.height;
@@ -2649,6 +2697,37 @@ private class TextSize {
 	public var hasBaseline:Bool = false;
 
 	public function new() {}
+}
+
+/** Session-scoped unwrapped measurement cache entry for a single text string and style signature. */
+private class UnwrappedMeasure {
+	public final fontSize:Float;
+	public final letterSpacing:Float;
+	public final lineHeight:Null<Float>;
+	public final font:Null<FontFamily>;
+	public final direction:Null<TextDirection>;
+	public final tabWidth:Int;
+	public final width:Float;
+	public final height:Float;
+	public final baseline:Float;
+	public final hasBaseline:Bool;
+	public final next:Null<UnwrappedMeasure>;
+
+	public function new(fontSize:Float, letterSpacing:Float, lineHeight:Null<Float>, font:Null<FontFamily>,
+			direction:Null<TextDirection>, tabWidth:Int, width:Float, height:Float, baseline:Float,
+			hasBaseline:Bool, next:Null<UnwrappedMeasure>) {
+		this.fontSize = fontSize;
+		this.letterSpacing = letterSpacing;
+		this.lineHeight = lineHeight;
+		this.font = font;
+		this.direction = direction;
+		this.tabWidth = tabWidth;
+		this.width = width;
+		this.height = height;
+		this.baseline = baseline;
+		this.hasBaseline = hasBaseline;
+		this.next = next;
+	}
 }
 
 private class AnchorRect {

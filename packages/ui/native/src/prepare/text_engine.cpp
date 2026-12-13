@@ -242,18 +242,9 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
         !std::isfinite(options.letter_spacing) || !std::isfinite(options.line_height) ||
         options.line_height < 0.0f)
         return false;
-    float tab_increment = 0.0f;
-    if (options.tab_width > 0) {
-        auto space_options = options;
-        space_options.tab_width = 0;
-        TextIntrinsicMetrics space;
-        if (!measure_intrinsic_utf8(" ", space_options, &space)) return false;
-        tab_increment = space.advance_x * options.tab_width;
-        if (!std::isfinite(tab_increment) || tab_increment <= 0.0f) return false;
-    }
     TextScratchScope scratch(state_->temporary);
     const uint64_t font_generation = state_->font_collection->generation();
-    const std::string key_text(text);
+    const std::string_view key_text(text);
     auto [first_candidate, last_candidate] =
         state_->layout_index.equal_range(State::layout_key(key_text, options, font_generation));
     // A layout of the same text shaped the same way, at another width, wrap mode or alignment: a miss lays it out
@@ -289,6 +280,16 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
         }
     }
     ++state_->layout_cache_misses;
+    float tab_increment = 0.0f;
+    if (options.tab_width > 0 &&
+        (state_->mutability != TextLayoutMutability::Immutable || std::memchr(key_text.data(), '\t', key_text.size()) != nullptr)) {
+        auto space_options = options;
+        space_options.tab_width = 0;
+        TextIntrinsicMetrics space;
+        if (!measure_intrinsic_utf8(" ", space_options, &space)) return false;
+        tab_increment = space.advance_x * options.tab_width;
+        if (!std::isfinite(tab_increment) || tab_increment <= 0.0f) return false;
+    }
     const skb_text_wrap_t wrap = options.wrap == TextWrapMode::None   ? SKB_WRAP_NONE
                                  : options.wrap == TextWrapMode::Word ? SKB_WRAP_WORD
                                                                       : SKB_WRAP_WORD_CHAR;
