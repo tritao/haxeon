@@ -186,10 +186,17 @@ class CompilerSessionMain {
 		expect(beforeLazy.compare(File.getBytes(output)) != 0,
 			"lazily loaded imports must be refreshed by module identity");
 		compareFresh(29);
+		// Removing a lazy import and its last reference together must start a fresh session.
+		FileSystem.deleteFile(lazy);
 		File.saveContent(main, "class Main { public static function main():Int { return Value.get(); } }");
 		File.saveContent(value,
 			"class Value { public static function extra():Int { return 3; } public static function get():Int { return extra(); } }");
-		compile();
+		var reusedMissing = false;
+		CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output])), message -> {
+			if (message == "reusing compiler session")
+				reusedMissing = true;
+		}, session);
+		expect(!reusedMissing, "a missing lazy import must invalidate the session");
 		compareFresh(3);
 		File.saveContent(value, "class Value { public static function get():Int { return missing; } }");
 		var failed = false;
@@ -308,7 +315,7 @@ class CompilerSessionMain {
 		shapeBuild("a comment edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0, "a comment edit must keep the compiler session");
 		Sys.putEnv(variable, previousPath);
-		checkReadGuard(root + "/Guarded.hx");
+		checkReadGuard(root + "/Guarded-é.hx");
 		checkPhaseCollectionOptions();
 		for (path in FileSystem.readDirectory(root))
 			FileSystem.deleteFile(root + "/" + path);

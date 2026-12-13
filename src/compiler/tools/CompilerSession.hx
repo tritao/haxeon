@@ -228,27 +228,29 @@ class CompilerSession {
 				path: path, text: read(path)
 			}];
 		}
-		// A module resolved lazily (notably stdlib) has an absolute source path; one whose file is gone takes a new session, which
-		// resolves its imports again. An edited one is refreshed below, as the manifest's sources are.
-		if (compiler != null)
-			for (state in compiler.modules) {
-				var path = state.source.path;
-				if (Path.isAbsolute(path) && !FileSystem.exists(path)) {
-					reset();
-					break;
-				}
-			}
-		// The request reads its sources before it calls `report`: a write after that point belongs to the next request.
-		var existing = compiler;
-		// Remember the exact spellings too. Resolving a path again after the callback could point to a
-		// different file or fail if it disappeared. read() still shares one snapshot across aliases.
+		// Snapshot sources before calling report. Keep exact spellings as well as read()'s resolved
+		// keys because a callback can change a symlink or remove a file.
 		var snapshot:Map<String, String> = [];
+		var existing = compiler;
 		if (existing != null) {
-			for (path in request.paths)
-				snapshot.set(path, read(path));
-			for (state in existing.modules)
-				if (Path.isAbsolute(state.source.path))
-					snapshot.set(state.source.path, read(state.source.path));
+			// A lazily loaded module has an absolute path. Its read already checks that the file
+			// exists. Only a missing file requires a new session to resolve imports again.
+			var path = "";
+			try {
+				for (state in existing.modules) {
+					path = state.source.path;
+					if (Path.isAbsolute(path))
+						snapshot.set(path, read(path));
+				}
+			} catch (error:Dynamic) {
+				if (FileSystem.exists(path))
+					throw error;
+				reset();
+				snapshot = [];
+			}
+			if (compiler != null)
+				for (source in request.paths)
+					snapshot.set(source, read(source));
 		}
 		function readSource(path:String):Null<String> {
 			var text = snapshot.get(path);
