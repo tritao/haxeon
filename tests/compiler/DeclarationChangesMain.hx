@@ -1,5 +1,8 @@
 import compiler.Compiler;
 import compiler.core.InternalError;
+import compiler.query.QueryDatabase;
+import compiler.semantic.DeclarationFacts;
+import compiler.semantic.DeclarationFacts.UnitReads;
 
 /**
  * Which edits change a declaration, as the facts record it (`DeclarationFacts.declarationsChangedAt`): a build reuses the last
@@ -9,6 +12,7 @@ import compiler.core.InternalError;
 @:access(compiler.Compiler)
 class DeclarationChangesMain {
 	static function main():Void {
+		sharedReadsAcrossRollback();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
 		expectChange("a body edit of a function whose result is inferred",
@@ -35,6 +39,35 @@ class DeclarationChangesMain {
 			"@:wire class Wire { @:id(2) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			true);
 		Sys.println("PASS: declaration changes");
+	}
+
+	/** Rebuild with overlapping reads in two modules and both versions of a unit that moved between them. */
+	static function sharedReadsAcrossRollback():Void {
+		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		var revision = facts.beginBuild(false);
+		var shared = [for (i in 0...512) facts.id(Body, "shared" + i)];
+		var old = facts.id(Body, "old"), next = facts.id(Body, "next");
+		var a = facts.id(Unit, "a"), b = facts.id(Unit, "b"), c = facts.id(Unit, "c");
+		facts.recordUnit(a, new UnitReads(revision, shared.concat([old]), "A"));
+		facts.recordUnit(b, new UnitReads(revision, shared, "A"));
+		facts.recordUnit(c, new UnitReads(revision, shared, "B"));
+		var commit = database.commit();
+		revision = facts.beginBuild(false);
+		facts.recordUnit(a, new UnitReads(revision, shared.concat([next]), "B"));
+		function readers(key:Int, expected:Array<Int>):Void {
+			var since = facts.changeCount;
+			facts.changed(key);
+			var found = facts.unitsReading(since);
+			if (found == null || found.join(",") != expected.join(","))
+				throw new InternalError('unexpected readers for $key: $found, expected $expected');
+		}
+		readers(shared[0], [a, b, c]);
+		readers(next, [a]);
+		readers(old, []);
+		database.rollBack(commit);
+		readers(old, [a]);
+		readers(next, []);
+		readers(shared[shared.length - 1], [a, b, c]);
 	}
 
 	/** Builds `before`, then `after`, and checks whether the second build changed a declaration. */

@@ -1122,8 +1122,6 @@ class SemanticAssembly {
 			if (state.lastGoodRevision != 0)
 				initialBuild = false;
 		}
-		// Once units were typed in great number (the first build), what they read is filtered again before an edit needs it.
-		facts.refreshReaders();
 		if (initialBuild) {
 			for (fn in functions)
 				invalidate(invalid, invalidationReasons, fn.name, SourceRevision, owners.get(fn.name));

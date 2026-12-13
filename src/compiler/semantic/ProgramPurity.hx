@@ -213,12 +213,12 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		reusedNodes = 0;
 		var changes = solvedAt < 0 || !unique ? null : facts.changesSince(solvedAt);
 		solvedAt = facts.changeCount;
-		if (readers.full)
-			rebuildReaders();
 		if (changes == null) {
 			solveAnew(modules, names, derived, derivedMethods, owners, stored);
 			return;
 		}
+		if (changes.length > 0 && readers.full)
+			rebuildReaders();
 		var changed:Map<Int, Bool> = [for (id in changes) id => true];
 		// What arrives and what leaves: every module made again, gone or new, and every class whose made methods changed.
 		var present:Map<String, Bool> = [], leaving:Array<String> = [], arriving:Array<String> = [];

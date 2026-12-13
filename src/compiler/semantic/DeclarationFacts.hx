@@ -515,15 +515,18 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Records what unit fact `id` read when this build typed it, in the build's transaction. */
 	public function recordUnit(id:Int, reads:UnitReads):Void {
-		var before = unitRecord(id);
-		unitReaders.add(unitGroup(reads.module), id, reads.reads, before != null && before.module == reads.module);
+		var before = unitRecord(id), sameGroup = before != null && before.module == reads.module,
+			sameFacts = before != null && before.sameFacts(reads);
+		// A retype with the same dependencies contributes no new reads to the module's filter.
+		if (!sameGroup || !sameFacts)
+			unitReaders.add(unitGroup(reads.module), id, reads.reads, sameGroup);
 		write(id, reads);
 		// A unit typed again can now read a fact that changed before this build's unit check (for instance a new enum in the same
 		// module scanned during unqualified lookup), raising `latestChange(id)` without moving `printChangedAt[id]`. Logging `id`
 		// lets the next `unitsReading` visit units that read `id`. A unit with no prior record (`before == null`) cannot have been
 		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`). One typed again
 		// to the record it had also leaves the store's as it is: an older revision holds while a newer one would.
-		if (before == null || !before.sameFacts(reads)) {
+		if (!sameFacts) {
 			indexUnitReads(id, reads.reads);
 			if (before != null)
 				logChange(id);
@@ -585,7 +588,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** Builds the filters of what units read again once they took many more reads than they were built for (`ReadFilter.full`). */
-	public function refreshReaders():Void
+	function refreshReaders():Void
 		if (unitReaders.full)
 			unitReaders.rebuild(names.length, visit -> forEachResult((key, result) -> {
 				var reads:UnitReads = cast result;
@@ -601,7 +604,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var changes = changesSince(since);
 		if (changes == null)
 			return null;
-		refreshReaders();
 		var changed:Map<Int, Bool> = [for (id in changes) id => true],
 			found:Map<Int, Bool> = [],
 			nonUnitChanges:Array<Int> = [],
@@ -611,7 +613,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				unitQueue.push(id);
 			else
 				nonUnitChanges.push(id);
-		if (nonUnitChanges.length > 0)
+		// Unit-only changes use the exact reverse edges below and never consult the filters.
+		if (nonUnitChanges.length > 0) {
+			refreshReaders();
 			for (group in 0...unitReaders.groups) {
 				var hit = false;
 				for (id in nonUnitChanges)
@@ -631,6 +635,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 						}
 					}
 			}
+		}
 		// A unit that read a change changed itself, for the units that read it: walk exact unit-to-unit edges.
 		var unitIndex = 0;
 		while (unitIndex < unitQueue.length) {

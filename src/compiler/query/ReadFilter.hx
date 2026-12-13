@@ -112,9 +112,17 @@ class ReadFilter {
 			var start = starts[group], size = sizes[group];
 			for (reads in byGroup[group]) {
 				added += reads.length;
-				for (read in reads)
+				// Sizing left every in-range read marked positive. Reuse negative marks to hash it
+				// only once per group, even when many members or rollback versions share that read.
+				for (read in reads) {
+					if (read < limit) {
+						if (marks[read] == -group - 1)
+							continue;
+						marks[read] = -group - 1;
+					}
 					for (probe in 0...PROBES)
 						setBit(start + position(read, probe, size));
+				}
 			}
 		}
 		built = added;
