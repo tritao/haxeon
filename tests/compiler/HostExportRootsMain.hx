@@ -27,13 +27,11 @@ class HostExportRootsMain {
 		var ordinary = session.prepare(CompilerArguments.parse(options), _ -> {});
 		var ordinaryBuild = ordinary.compile(entry);
 		if (retention(ordinaryBuild, "HostEnumExports.cached") != Reachable) throw "Unexpected CLI export";
-		ordinary.acknowledgePublication(ordinaryBuild.revision);
 		var request = CompilerArguments.parse(options.concat(["--export=HostEnumExports.cached"]));
 		var declared = session.prepare(request, _ -> {});
 		var declaredBuild = declared.compile(entry);
 		if (declared == ordinary || retention(declaredBuild, "HostEnumExports.cached") != Expose)
 			throw "CLI export roots were omitted from session configuration";
-		declared.acknowledgePublication(declaredBuild.revision);
 		if (session.prepare(request, _ -> {}) != declared || !declared.compile(entry).unchanged)
 			throw "Unchanged CLI export roots did not reuse the session";
 		for (inlineEnabled in [false, true]) for (target in ["hl", "wasm32", "wasm-gc"]) {
