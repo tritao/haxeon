@@ -1260,6 +1260,9 @@ class HaxeonCli {
 								developmentMetadata: options.buildMode == "development",
 								style: options.style
 							});
+							if (app != null && status == 0 && !change.compilerOnly)
+								status = AppRunner.build(candidate, home, AppRunner.hostPlatform(), output, false,
+									options.quiet);
 							if (windows)
 								Sys.putEnv("PATH", runPath);
 							return status == 0 ? candidate : null;

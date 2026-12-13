@@ -450,9 +450,16 @@ class WatchRun {
 				record(path, result);
 			for (path in item.nativeSources)
 				record(path, result);
+			if (item.nativeSources.length > 0)
+				for (directory in item.includeDirs) {
+					collect(directory, "h", result);
+					collect(directory, "hpp", result);
+				}
 			for (path in item.nativeCMakeInputs)
 				record(path, result);
 		}
+		if (project.manifest.app != null)
+			record(Path.join([project.root, AppRunner.hostPlatform(), "CMakeLists.txt"]), result);
 		var shaderRoots = ShaderInputs.roots(project);
 		if (shaderRoots.length > 0) {
 			for (root in shaderRoots)
