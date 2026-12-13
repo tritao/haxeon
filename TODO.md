@@ -132,8 +132,9 @@ Design debt and levers left once the peak work lands:
   and rolled back with the module and a one-shot module has none. What
   `releaseFrontendRecords` still drops on a one-shot build is build data
   every build makes as it goes (dependencies and their resolution reads, key
-  path uses, structures, left-out bodies, canonicalization's records).
-  (`IrInliner` now decides memoizing mode from `stageMemos != null`.)
+  path uses, structures, left-out bodies, canonicalization's records). The
+  inliner memoizes and publishes its forms only when it has the session's
+  stage memos (`IrInliner.run`), so no IR stage reads the switch.
 - **Target-free IR, then representation decisions as summaries** (ADR 0003
   layers 4 to 6, M2). Our IR is already MIR-shaped; what it lacks is MIR's
   line between generic IR and layout decisions, so no new IR layer or type,

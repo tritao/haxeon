@@ -205,8 +205,8 @@ class IrObjectFact {
 
 /**
  * The inliner's output as the session last published it: `published` is the inlined form each function had after the last successful
- * compile, which is what a patch has to be computed against, and `instrumented` its instrumented form; a compile that keeps no
- * session leaves `published` empty (`IrInliner.run`). What the stage reuses from one build to the next is the session's database's
+ * compile, which is what a patch has to be computed against, and `instrumented` its instrumented form; a compile without the
+ * session's stage memos leaves `published` empty (`IrInliner.run`). What the stage reuses from one build to the next is the session's database's
  * (`IrInlineQueries`).
  */
 @:nullSafety(Strict)
@@ -387,7 +387,7 @@ class IrInlineQueries {
 	/** Reusable per-run scratch arrays for `IrInliner` (object-holding arrays are truncated at run end). */
 	public final scratch = new IrInlinerScratch();
 
-	// Incremental O(changed) fast-path state (maintained only when `stageMemos != null && !checkReuse && instrument == null`).
+	// Incremental O(changed) fast-path state (maintained only with stage memos, `!checkReuse` and `instrument == null`).
 	public var fastReady = false;
 	public var reverseDepsReady = false;
 	public var fastInput:Array<IrFunction> = [];
@@ -807,8 +807,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	var components:Array<Int> = [];
 
 	/**
-	 * The compile keeps a session: what the stage keeps is frozen, and with the session's memos it is memoized for the next compile, with
-	 * what each function's inlining read. A compile that keeps no session has no next compile, so it records none of it.
+	 * The stage has the session's memos (`IrStageMemos`): what it keeps is frozen and memoized for the next compile, with what each
+	 * function's inlining read. Without them there is no next compile, so it records none of it.
 	 */
 	final memoizes:Bool;
 
@@ -1215,8 +1215,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * Inlines `program`'s functions as `options` ask (the defaults, without them: every pass on, no reuse checks), replaces every
 	 * function that had a call inlined and returns the names whose inlined form differs from the one published by the previous
 	 * compile. Those functions must be re-lowered and patched even when their own source did not change, because a callee they
-	 * inlined did. With `stageMemos`, in a compile that keeps a session, a function whose memo holds (`IrInlineQueries`) is not
-	 * inlined again: its forms are the memo's.
+	 * inlined did. With `stageMemos`, the session's, a function whose memo holds (`IrInlineQueries`) is not inlined again: its forms
+	 * are the memo's, and this compile's are published for the next; without them nothing is memoized or published.
 	 *
 	 * The stage runs on bodies (docs/design/IR_CORE_COLUMNS.md): each function is encoded when it is first inlined, inlined,
 	 * forwarded, reduced and cleaned up in place, and frozen at the end: `program.functions` holds each as its body
@@ -1237,9 +1237,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			unique = inliner.functions.length == inputFunctions.length,
 			output:Null<Array<IrFunction>> = null,
 			changed:Array<String> = [];
-		// Only a compile that keeps a session compiles on this state again and reads what this one published; one that keeps none
+		// Only a compile with the session's memos compiles on this state again and reads what this one published; one without them
 		// publishes nothing, so the forms the stages after the inliner replace are not held to the end of the build.
-		var publishes = stageMemos != null || settings.keepSession,
+		var publishes = inliner.memoizes,
 			published:Array<Null<IrFunction>> = [];
 		if (publishes)
 			published.resize(IrSymbol.functionKeysGiven());

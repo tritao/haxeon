@@ -9,8 +9,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 
 class LoadStoreMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
@@ -456,19 +454,17 @@ class LoadStoreMain {
 		var phiRow = IrRows.instructions(result, 1)[0];
 		expect(result.body.opcode(phiRow) == IrOpcode.Phi, "phi");
 		expect(result.body.operand(phiRow, 0) == stored.id, "phi substitution");
-		// Disabled inlining still publishes forwarding, and changing its switch invalidates memoized output.
+		// Disabled inlining still publishes forwarding in a session, and changing its switch invalidates memoized output.
 		var forwarding = new CompileOptions({inlining: false}),
 			notForwarding = new CompileOptions({inlining: false, loadStoreForwarding: false});
-		var program = new IrProgram("test"), cache = new IrInlineCache();
+		var program = new IrProgram("test"), session = new InlinerSession();
 		program.functions = [fn];
-		IrInliner.run(program, cache, compiler.ir.pipeline.TargetProfile.wasm, forwarding);
+		session.run(program, compiler.ir.pipeline.TargetProfile.wasm, forwarding);
 		expect(loads(program.functions[0]) == 0, "forward with inliner off");
 		program.functions = [fn];
-		expect(IrInliner.run(program, cache, compiler.ir.pipeline.TargetProfile.wasm,
-			forwarding).length == 0, "memo unchanged");
+		expect(session.run(program, compiler.ir.pipeline.TargetProfile.wasm, forwarding).length == 0, "memo unchanged");
 		program.functions = [fn];
-		expect(IrInliner.run(program, cache, compiler.ir.pipeline.TargetProfile.wasm,
-			notForwarding).indexOf("test") >= 0,
+		expect(session.run(program, compiler.ir.pipeline.TargetProfile.wasm, notForwarding).indexOf("test") >= 0,
 			"switch changes published bytes");
 		expect(program.functions[0] == fn, "disabled pass identity");
 		defaultInitializers();
