@@ -519,14 +519,18 @@ struct LayoutMutation {
     bool active = false;
     bool committed = false;
     decltype(LayoutSessionState::node_storage) old_storage;
-    std::unordered_set<uint32_t> added;
-    std::vector<LayoutSessionState::RetainedNode *> removed;
+    std::unordered_set<uint32_t> &added;
+    std::vector<LayoutSessionState::RetainedNode *> &removed;
     uint64_t epoch = 0;
     nkui::LayoutInputChanges &changes;
     /* A full submit lists no changes: it changed nothing when every record is the one in its place before. */
     bool unchanged = false;
 
-    LayoutMutation(LayoutSessionState &state, bool full) : state(state), full(full), changes(state.input_changes) {
+    LayoutMutation(LayoutSessionState &state, bool full)
+        : state(state), full(full), added(state.scratch_added), removed(state.scratch_removed),
+          changes(state.input_changes) {
+        added.clear();
+        removed.clear();
         changes.topology = true; changes.ids.clear(); changes.removed.clear(); changes.children.clear();
     }
     ~LayoutMutation() {
@@ -611,9 +615,14 @@ struct LayoutMutation {
         if (final_count != storage.size() + added.size() - removed.size()) return false;
         active = true;
         for (auto &node : updates) {
-            node.parent = added.contains(node.id) ? -1 : storage.at(node.id)->value->parent;
-            if (added.contains(node.id)) storage.emplace(node.id, state.acquire_node(std::move(node)));
-            else std::swap(*storage.at(node.id)->value, node);
+            const auto existing = storage.find(node.id);
+            if (existing == storage.end()) {
+                node.parent = -1;
+                storage.emplace(node.id, state.acquire_node(std::move(node)));
+            } else {
+                node.parent = existing->second->value->parent;
+                std::swap(*existing->second->value, node);
+            }
         }
         if (!changes.topology) return true;
         // The tree the patch leaves, checked from what it lists: each listed child placed once, every new node placed,
@@ -776,7 +785,8 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
     const double parse_finished = nkui::layout_cost_time();
     // The records this submit set: every one for a full submit, a patch's by ID.
     const auto &changed = state->input_changes;
-    std::vector<const nkui::LayoutNode *> set;
+    auto &set = state->scratch_set;
+    set.clear();
     if (patch) {
         set.reserve(changed.ids.size());
         for (const auto id : changed.ids) set.push_back(state->node_storage.at(id)->value);
@@ -816,35 +826,38 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
     if (nkui::layout_cost_enabled())
         std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f scene=%.9f\n", state->node_storage.size(),
                      parse_finished - parse_started + index_seconds, index_started - parse_finished);
-    std::lock_guard<std::mutex> lists_lock(lists_mutex);
-    for (auto it = state->custom_paints.begin(); it != state->custom_paints.end();) {
-        const auto *node = state->scene->find(it->first);
-        if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
-            ++it;
-            continue;
+    if (!state->custom_paints.empty() || !state->custom_paint_composites.empty() ||
+        !state->cache_policies.empty()) {
+        std::lock_guard<std::mutex> lists_lock(lists_mutex);
+        for (auto it = state->custom_paints.begin(); it != state->custom_paints.end();) {
+            const auto *node = state->scene->find(it->first);
+            if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
+                ++it;
+                continue;
+            }
+            auto *list = resolve(it->second);
+            if (list && list->custom_refs)
+                --list->custom_refs;
+            it = state->custom_paints.erase(it);
         }
-        auto *list = resolve(it->second);
-        if (list && list->custom_refs)
-            --list->custom_refs;
-        it = state->custom_paints.erase(it);
-    }
-    for (auto it = state->custom_paint_composites.begin();
-         it != state->custom_paint_composites.end();) {
-        const auto *node = state->scene->find(it->first);
-        if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
-            ++it;
-            continue;
+        for (auto it = state->custom_paint_composites.begin();
+             it != state->custom_paint_composites.end();) {
+            const auto *node = state->scene->find(it->first);
+            if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
+                ++it;
+                continue;
+            }
+            auto *list = resolve(it->second);
+            if (list && list->custom_refs)
+                --list->custom_refs;
+            it = state->custom_paint_composites.erase(it);
         }
-        auto *list = resolve(it->second);
-        if (list && list->custom_refs)
-            --list->custom_refs;
-        it = state->custom_paint_composites.erase(it);
-    }
-    for (auto it = state->cache_policies.begin(); it != state->cache_policies.end();) {
-        if (state->scene->find(it->first))
-            ++it;
-        else
-            it = state->cache_policies.erase(it);
+        for (auto it = state->cache_policies.begin(); it != state->cache_policies.end();) {
+            if (state->scene->find(it->first))
+                ++it;
+            else
+                it = state->cache_policies.erase(it);
+        }
     }
     return NKUI_OK;
 }

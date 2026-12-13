@@ -169,6 +169,11 @@ class PaintScene {
     bool broken_ = false;
     /* Scratch kept across updates. */
     std::vector<PaintNode *> touched_;
+    std::vector<PaintNode *> released_;
+    std::vector<PaintNode *> moved_;
+    std::vector<PaintNode *> leaving_;
+    std::vector<PaintEntry> incoming_;
+    std::vector<PaintEntry> merged_;
 };
 
 } // namespace nkui

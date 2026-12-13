@@ -12,8 +12,8 @@ namespace {
 // Layouts kept besides the painted ones: room for the texts of the pages a user moves between, so coming back to one
 // shapes nothing again.
 constexpr std::size_t kKeptTextLayouts = 512;
-// A submit that moves more nodes than this in paint order sorts the order again instead of moving entries one by one.
-constexpr std::size_t kSortedReorder = 32;
+// A submit that removes more than this many entries from paint order compacts once in O(N) instead of erasing one by one.
+constexpr std::size_t kLinearCompactLeaving = 2;
 
 TextLayoutOptions text_options(const LayoutNode &node) {
     TextLayoutOptions options;
@@ -257,22 +257,22 @@ bool PaintScene::reorder(const std::vector<PaintNode *> &moved, bool all) {
     }
     if (moved.size() > 8) {
         // O(N + K log K) sorted merge when a patch adds/moves a batch of nodes (e.g. virtual-list rows).
-        std::vector<PaintEntry> incoming;
-        incoming.reserve(moved.size());
+        incoming_.clear();
+        incoming_.reserve(moved.size());
         for (PaintNode *node : moved) {
             node->rank = node->record->paint.rank;
             node->key = node->record->paint.key;
             node->ordered = true;
-            incoming.push_back({node->rank, node->key, node});
+            incoming_.push_back({node->rank, node->key, node});
         }
-        if (!std::is_sorted(incoming.begin(), incoming.end(), before))
-            std::sort(incoming.begin(), incoming.end(), before);
-        std::vector<PaintEntry> merged;
-        merged.reserve(order_.size() + incoming.size());
-        std::merge(order_.begin(), order_.end(), incoming.begin(), incoming.end(), std::back_inserter(merged), before);
-        for (std::size_t index = 1; index < merged.size(); ++index)
-            if (!before(merged[index - 1], merged[index])) return false;
-        order_.swap(merged);
+        if (!std::is_sorted(incoming_.begin(), incoming_.end(), before))
+            std::sort(incoming_.begin(), incoming_.end(), before);
+        merged_.clear();
+        merged_.reserve(order_.size() + incoming_.size());
+        std::merge(order_.begin(), order_.end(), incoming_.begin(), incoming_.end(), std::back_inserter(merged_), before);
+        for (std::size_t index = 1; index < merged_.size(); ++index)
+            if (!before(merged_[index - 1], merged_[index])) return false;
+        order_.swap(merged_);
         return true;
     }
     for (PaintNode *node : moved) {
@@ -343,11 +343,11 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
         }
     }
 
-    std::vector<PaintNode *> released;
+    released_.clear();
     for (const uint32_t id : *removals) {
         const auto found = nodes_.find(id);
         if (found == nodes_.end()) return fail(error, 0, "a removed layout node is not in the tree");
-        released.push_back(found->second);
+        released_.push_back(found->second);
         nodes_.erase(found);
     }
 
@@ -412,20 +412,21 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
     }
 
     // Paint order: the entries of the nodes that left or moved come out, theirs go back in where they now stand.
-    std::vector<PaintNode *> moved, leaving;
-    for (PaintNode *node : released)
-        if (node->ordered) leaving.push_back(node);
+    moved_.clear();
+    leaving_.clear();
+    for (PaintNode *node : released_)
+        if (node->ordered) leaving_.push_back(node);
     for (PaintNode *node : touched_) {
-        if (!node->ordered) moved.push_back(node);
+        if (!node->ordered) moved_.push_back(node);
         else if (node->rank != node->record->paint.rank || node->key != node->record->paint.key) {
-            leaving.push_back(node);
-            moved.push_back(node);
+            leaving_.push_back(node);
+            moved_.push_back(node);
         }
     }
     const bool all = full;
-    if (!all && !leaving.empty()) {
-        if (leaving.size() <= kSortedReorder) {
-            for (const PaintNode *node : leaving) {
+    if (!all && !leaving_.empty()) {
+        if (leaving_.size() <= kLinearCompactLeaving) {
+            for (const PaintNode *node : leaving_) {
                 const PaintEntry entry{node->rank, node->key, nullptr};
                 auto at = std::lower_bound(order_.begin(), order_.end(), entry, before);
                 while (at != order_.end() && at->node != node && !before(entry, *at)) ++at;
@@ -434,16 +435,16 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
             }
         } else {
             // Compact in one sequential O(N) pass without hash-map iteration.
-            for (PaintNode *node : leaving) node->ordered = false;
+            for (PaintNode *node : leaving_) node->ordered = false;
             std::size_t write = 0;
             for (std::size_t read = 0; read < order_.size(); ++read)
                 if (order_[read].node->ordered) order_[write++] = order_[read];
-            if (order_.size() - write != leaving.size()) return fail(error, 0, "the paint order lost a node");
+            if (order_.size() - write != leaving_.size()) return fail(error, 0, "the paint order lost a node");
             order_.resize(write);
         }
     }
-    for (PaintNode *node : released) release(node);
-    if (!reorder(moved, all)) return fail(error, 0, "two layout nodes share a paint position");
+    for (PaintNode *node : released_) release(node);
+    if (!reorder(moved_, all)) return fail(error, 0, "two layout nodes share a paint position");
 
     // Text, shaped for the records set; every text again when the fonts changed.
     const uint64_t fonts = text_.font_collection_generation();

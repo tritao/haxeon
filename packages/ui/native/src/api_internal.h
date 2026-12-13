@@ -251,6 +251,9 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     std::vector<int32_t> pending_parents;
     /* A patch's listed children and the parents it places them under (0 for the root), kept for its capacity. */
     std::unordered_map<uint32_t, uint32_t> placed_parents;
+    std::unordered_set<uint32_t> scratch_added;
+    std::vector<RetainedNode *> scratch_removed;
+    std::vector<const nkui::LayoutNode *> scratch_set;
     uint64_t visit_epoch = 0;
     /* The scene store the framework writes its records into (nkui_layout_session_scene): a header, then records, words
        and text at the offsets it gives. Native owns it so that every target addresses it the same way; the capacities
