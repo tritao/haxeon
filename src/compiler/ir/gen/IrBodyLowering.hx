@@ -528,6 +528,19 @@ class IrBodyLowering {
 			default: false;
 		};
 
+	/**
+	 * Reference targets that `$receiver:check` can guard against `null` when a `Dyn`/`SharedRef` crosses into a
+	 * non-nullable slot in strict code (ADR 0041 Stage 2). Value classes, scalars, `EnumTag` (`I32`), and `Nullable`
+	 * boxes are excluded.
+	 */
+	static function isCheckableNonNullTarget(gen:IrGenerator, target:IrType):Bool
+		return switch target {
+			case Obj(name): !gen.facts.valueClasses.exists(name);
+			case Bytes, ManagedBytes, TypeRef, Array(_), Enum(_), Virtual(_), Structure(_), Iterator(_),
+				Function(_, _): true;
+			default: false;
+		};
+
 	static function storageTypeOf(body:TypedBody, id:TypedExprId):Null<CompilerType> {
 		var extraId = body.exprExtraAt(id);
 		if (extraId < 0)
@@ -3789,9 +3802,13 @@ class IrBodyLowering {
 			return gen.abiBoundaryCast(builder, source, target);
 		if (target.match(Dyn | SharedRef))
 			return builder.toDyn(source, target);
-		if (source.type.match(Dyn | SharedRef))
-			return provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
+		if (source.type.match(Dyn | SharedRef)) {
+			var casted = provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
 				: gen.checkedCast(builder, source, target);
+			if (body.exprKindAt(id) == KCast && body.exprArg1At(id) != 0 && isCheckableNonNullTarget(gen, target))
+				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [casted], Void);
+			return casted;
+		}
 		if (gen.isUpcast(source.type, target))
 			return builder.upcast(source, target);
 		if (gen.referenceCastType(source.type) && gen.referenceCastType(target))

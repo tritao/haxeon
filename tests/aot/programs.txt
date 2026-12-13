@@ -130,6 +130,7 @@ dynamic-increment
 dynamic-method-call
 dynamic-methods
 dynamic-modulo
+dynamic-non-null-cast
 dynamic-number-cast
 dynamic-object-empty-array
 dynamic-object-literal

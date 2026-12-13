@@ -2787,8 +2787,9 @@ final class TypedBodyBuilder {
 	public inline function setExprTypeAt(id:TypedExprId, type:CompilerType):Void
 		exprInts[id * TypedBody.EXPR_STRIDE] = internType(type);
 
-	public inline function emitCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
-		return emitExprDirect(KCast, type, span, valId, 0, 0);
+	public inline function emitCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan,
+			nonNull:Bool = false):TypedExprId
+		return emitExprDirect(KCast, type, span, valId, nonNull ? 1 : 0, 0);
 
 	public inline function emitAbiCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
 		return emitExprDirect(KAbiCast, type, span, valId, 0, 0);

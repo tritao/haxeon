@@ -438,7 +438,7 @@ class ExpressionTyper {
 		}
 		if (!castsNull)
 			conversionResolver.recordStructureOpenings(b.exprTypeAt(vId), targetType);
-		return conversionResolver.adaptFunctionId(b, vId, targetType, span);
+		return conversionResolver.adaptFunctionId(b, vId, targetType, span, !castsNull);
 	}
 
 	function typeColumnarConditionalId(body:AstBody, id:AstExprId, scope:Scope,

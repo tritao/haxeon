@@ -656,7 +656,7 @@ class NullSafety {
 		}
 	}
 
-	function hasNaturalDefault(type:CompilerType):Bool
+	public function hasNaturalDefault(type:CompilerType):Bool
 		return switch Monomorphs.follow(type) {
 			case TInt | TInt64 | TFloat | TBool | TNativeScalar(_) | TNullable(_) | TNull | TDynamic | TVoid: true;
 			case TAbstract(owner, _, representation): !session.enumAbstractDecls.existsById(owner.symbol)

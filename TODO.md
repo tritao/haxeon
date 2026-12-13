@@ -440,10 +440,11 @@ Design debt and levers left once the peak work lands:
      - Done: `Array.resize` / `new Array(length)` (ADR 0030), out-of-bounds
        index writes (ADR 0031), `Type.createEmptyInstance` on classes with
        non-nullable stored fields under strict null safety (`NullSafetyMain`),
-       and `IrObjectField.nonNull` + `Reflect.setField`/`Reflect.deleteField`
-       runtime guards on strict classes (`tests/programs/reflect-non-null-field.hx`).
-     - Left: runtime boundary checks on `Dynamic`/`SafeCast` into non-nullable
-       slots, legacy-to-strict boundary checks, and wiring `IrObjectField.nonNull`
+       `IrObjectField.nonNull` + `Reflect.setField`/`Reflect.deleteField`
+       runtime guards on strict classes (`tests/programs/reflect-non-null-field.hx`),
+       and `Dynamic`/`SafeCast` -> non-nullable reference checks in strict code
+       (`tests/programs/dynamic-non-null-cast.hx`).
+     - Left: legacy-to-strict boundary checks, and wiring `IrObjectField.nonNull`
        (+ static/param/return/array non-nullability) into `IrNonNullFacts` +
        `IrVerifier`. Keep `IrNonNullFacts` for `Null<T>` flow narrowing.
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once

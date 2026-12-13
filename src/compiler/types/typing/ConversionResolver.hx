@@ -236,7 +236,7 @@ class ConversionResolver {
 			return b.emitParameterConversionId(valueId, Coerce, expected, b.exprSpanAt(valueId),
 				b.exprStableFlowAt(valueId));
 		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
-			return b.emitCastId(valueId, expected, b.exprSpanAt(valueId));
+			return b.emitCastId(valueId, expected, b.exprSpanAt(valueId), requiresNonNullDynamicCast(expected));
 		if (IterationProtocol.name(expected) != null && !actual.match(TNull) && !TypeRelations.equals(actual, expected))
 			return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
 		switch actual {
@@ -297,7 +297,9 @@ class ConversionResolver {
 					case TInt: integer;
 					default: b.emitCastId(valueId, expected, span);
 				}
-			case IntegerWidening | FromDynamic | UnwrapNullable:
+			case FromDynamic:
+				b.emitCastId(valueId, expected, b.exprSpanAt(valueId), requiresNonNullDynamicCast(expected));
+			case IntegerWidening | UnwrapNullable:
 				b.emitCastId(valueId, expected, b.exprSpanAt(valueId));
 			// To `EnumValue`, a box typed as it: converted as the typed tree is.
 			case ToDynamic if (!expected.match(TDynamic)):
@@ -330,11 +332,20 @@ class ConversionResolver {
 		};
 	}
 
+	function requiresNonNullDynamicCast(expected:CompilerType):Bool {
+		var ctx = session.currentContext;
+		if (ctx.nullSafetyOffDepth > 0 || ctx.nullSafetyWarns)
+			return false;
+		if (ctx.nullSafetyMode != Strict && ctx.nullSafetyMode != StrictThreaded)
+			return false;
+		return !session.nullSafety.hasNaturalDefault(expected);
+	}
+
 	public function adaptFunctionId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
-			span:SourceSpan):TypedExprId {
+			span:SourceSpan, checkNonNull:Bool = true):TypedExprId {
 		var actual = b.exprTypeAt(valueId);
 		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
-			return b.emitCastId(valueId, expected, span);
+			return b.emitCastId(valueId, expected, span, checkNonNull && requiresNonNullDynamicCast(expected));
 		if (expectedFunctionType(actual) != null && expectedFunctionType(expected) != null)
 			return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
 		switch [actual, expected] {
@@ -345,7 +356,8 @@ class ConversionResolver {
 				return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
 			default:
 		}
-		return b.emitCastId(valueId, expected, span);
+		return b.emitCastId(valueId, expected, span,
+			checkNonNull && actual.match(TDynamic) && requiresNonNullDynamicCast(expected));
 	}
 
 	static function neverAsId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType):TypedExprId {
