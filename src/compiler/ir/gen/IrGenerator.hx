@@ -144,6 +144,8 @@ private class FunctionScratch {
 @:nullSafety(Strict)
 class IrGenerator {
 	public final facts:ProgramFacts;
+	/** The same nominal class test as TypeRelations.isValueClass for map storage and owner lookup. */
+	final mapValueClass:CompilerType->Bool;
 
 	/** The working storage of building a function with locals (`IrBuilder`), reused from one function to the next. */
 	var builderScratch = new IrBuilderScratch();
@@ -233,6 +235,10 @@ class IrGenerator {
 	/** A generator for one build: the facts of its program. */
 	public function new(facts:ProgramFacts, ?objects:Array<IrObject>) {
 		this.facts = facts;
+		mapValueClass = type -> switch type {
+			case TInstance(NominalKind.Class, name, _): facts.valueClassIds.exists(name.symbol);
+			default: false;
+		};
 		if (objects != null)
 			add(objects);
 	}

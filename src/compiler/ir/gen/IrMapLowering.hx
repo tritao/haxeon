@@ -45,7 +45,7 @@ class IrMapLowering {
 	 * `HashMap` or an `ObjectMap` specialization.
 	 */
 	static function specializedMapOwner(gen:IrGenerator, key:CompilerType, value:CompilerType):String {
-		var owner = gen.ownerAlias(TMap(key, value));
+		var owner = gen.ownerAlias(RuntimeType.mapOwnerKey(key, value, gen.mapValueClass));
 		if (owner == null)
 			throw new InternalError('Missing specialized generic map owner for $key -> $value');
 		return owner;
@@ -59,11 +59,7 @@ class IrMapLowering {
 	static function storedValue(gen:IrGenerator, key:CompilerType, value:CompilerType):CompilerType
 		return compiler.semantic.GeneratedNames.specializedFunction(specializedMapOwner(gen, key, value))
 			== compiler.semantic.GeneratedNames.ownerOrigin(StdlibNames.OBJECT_MAP)
-			? value : RuntimeType.mapStoredValue(value,
-			type -> switch type {
-				case TInstance(NominalKind.Class, name, _): gen.facts.valueClassIds.exists(name.symbol);
-				default: false;
-			});
+			? value : RuntimeType.mapStoredValue(value, gen.mapValueClass);
 
 	/**
 	 * An entry a specialized map gave as the type it stores it as, as `target`. Every entry a map holds was written as its

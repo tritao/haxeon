@@ -23,7 +23,22 @@ class SpecializedMapIncrementalMain {
 		var third = compiler.compile("Main");
 		if (GeneratedProgramRunner.exitCode(third) != 42) throw "map type edit changed behavior";
 		assertOwner(third.ir, false);
+		checkSharedMapEdit();
 		Sys.println("PASS: specialized map type dependencies and incremental pruning");
+	}
+
+	/** Replacing one reference type must retire its alias even when the shared HashMap stays live. */
+	static function checkSharedMapEdit():Void {
+		var session = new Compiler("stdlib");
+		session.livePatching = false;
+		session.options = new compiler.CompileOptions({checkReuse: true, keepSession: true});
+		session.update("Other.hx", "class Other { public static function keep():Map<Int,String> return []; }");
+		for (element in ["Int", "String", "Int"]) {
+			session.update("Main.hx", 'function main():Int { var m = new Map<Int,Array<$element>>(); '
+				+ 'm.set(1, []); return m.size() + Other.keep().size(); }');
+			if (GeneratedProgramRunner.exitCode(session.compile("Main")) != 1)
+				throw "Shared map changed after editing the value type";
+		}
 	}
 
 	static function assertOwner(program:compiler.ir.model.Ir.IrProgram, expected:Bool):Void {

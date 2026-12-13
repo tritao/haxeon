@@ -8,6 +8,7 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.ffi.NativeLayout;
 import compiler.runtime.PlatformAbi;
+import compiler.semantic.DeclarationReads;
 import compiler.semantic.GenericSpecializationPolicy;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.SemanticTypeMap;
@@ -133,7 +134,9 @@ class TypeRepresentation {
 	/** The body typer's conversions, which adapt a function value (`useConversions`). */
 	var conversions:Null<ConversionResolver> = null;
 	/** Closed map types registered in this typing session, including their source and physical aliases. */
-	final mapOwners = new SemanticTypeMap<{owner:GenericOwnerRepresentation, aliases:Array<String>}>();
+	final mapOwners = new SemanticTypeMap<{
+		owner:GenericOwnerRepresentation, aliases:Array<String>, recorder:Null<DeclarationReads>, facts:Array<Int>
+	}>();
 	final ownerRequests:Map<String, GenericOwnerRepresentation> = [];
 	final ownerAliases:Map<String, String> = [];
 	var addedOwners:Null<Array<GenericOwnerRepresentation>> = null;
@@ -860,20 +863,31 @@ class TypeRepresentation {
 	 */
 	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType,
 			?aliases:Array<String>):Null<GenericOwnerRepresentation> {
-		var source = TMap(key, value), reads = session.declarations.reads;
-		// A recorded unit must make its own declaration reads. Open types can change their signature.
-		if ((reads != null && (reads.recording || reads.isWorker)) || compiler.types.Monomorphs.contains(source)
-			|| session.monomorphs.mentionsOpen(source))
+		var source = compiler.runtime.RuntimeType.mapOwnerKey(key, value, session.relations.isValueClass);
+		if (compiler.types.Monomorphs.contains(source) || session.monomorphs.mentionsOpen(source))
 			return resolveMapOwner(className, key, value, source, aliases);
-		var known = mapOwners.get(source);
-		if (known != null && known.owner.origin == className) {
+		// As in kept(), a recording unit needs every declaration read from the same recorder.
+		var reads = session.declarations.reads,
+			recorder = reads != null && reads.recording ? reads : null,
+			known = mapOwners.get(source);
+		if (known != null && known.owner.origin == className && (recorder == null || recorder == known.recorder)) {
+			if (recorder != null)
+				recorder.replay(known.facts, 0, known.facts.length);
 			for (name in known.aliases)
 				alias(name, known.owner.name, aliases);
 			return requeue(known.owner);
 		}
-		var names:Array<String> = [], owner = resolveMapOwner(className, key, value, source, names);
+		var names:Array<String> = [];
+		if (recorder != null)
+			recorder.collect();
+		var owner = try resolveMapOwner(className, key, value, source, names) catch (error:haxe.Exception) {
+			if (recorder != null)
+				recorder.collected();
+			throw error;
+		}
+		var facts = recorder == null ? [] : recorder.collected();
 		if (owner != null) {
-			mapOwners.set(source, {owner: owner, aliases: names});
+			mapOwners.set(source, {owner: owner, aliases: names, recorder: recorder, facts: facts});
 			if (aliases != null)
 				for (name in names)
 					aliases.push(name);
