@@ -51,6 +51,12 @@ typedef MeasuredTypedProgram = {
 	 */
 	final anonymousUnits:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>>;
 
+	/**
+	 * The lint facts this typing recorded, by the unit that recorded each, when they are kept by unit
+	 * (`TypingSession.recordsUnitLintFacts`); empty otherwise. Their modules keep them (`ModuleUnit.lintFacts`).
+	 */
+	final lintUnits:Map<String, Array<compiler.types.TypedAst.LintFact>>;
+
 
 	/** The generic owner specializations of the program, typed or kept, that a next build may keep (`SessionState.ownerSpecializations`). */
 	final ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization>;

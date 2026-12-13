@@ -430,7 +430,8 @@ class ClosureTyper {
 			session.output.records.lintFacts().lambdaTrailingValues.push({
 				span: span,
 				arrowAgrees: context.contextualVoidLambda
-					|| (compactBody != null && endsInVoid(compactBody.decode()))
+					|| (compactBody != null && endsInVoid(compactBody.decode())),
+				unit: session.currentContext.name
 			});
 		if (expectedFunction != null && !inferContextualResult)
 			inferredResult = expectedFunction.result;

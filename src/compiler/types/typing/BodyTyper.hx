@@ -1355,7 +1355,8 @@ class BodyTyper implements BodyTyping {
 				session.output.records.lintFacts().unboundLocals.push({
 					name: localName,
 					span: localSpan,
-					what: cell.origin
+					what: cell.origin,
+					unit: session.currentContext.name
 				});
 			compiler.types.Monomorphs.unify(TMonomorph(cell), TDynamic);
 		}

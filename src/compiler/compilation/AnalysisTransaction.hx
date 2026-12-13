@@ -151,14 +151,21 @@ class AnalysisTransaction {
 				for (use in state.canonicalNamespaceUses)
 					namespaceUses.push(use);
 			}
+			var lint = context.session != null ? programLintFacts(candidate, frontend.moduleNames) : {
+				unboundLocals: typed.unboundLocals,
+				nonExceptionThrows: typed.nonExceptionThrows,
+				lambdaTrailingValues: typed.lambdaTrailingValues,
+				integerTextUses: []
+			};
 			return {
 				moduleNames: frontend.moduleNames,
 				retyped: frontend.retyped,
 				diagnosticModules: diagnosticModules,
 				elapsedMs: Sys.time() * 1000.0 - startedAt,
-				unboundLocals: typed.unboundLocals,
-				nonExceptionThrows: typed.nonExceptionThrows,
-				lambdaTrailingValues: typed.lambdaTrailingValues,
+				unboundLocals: lint.unboundLocals,
+				nonExceptionThrows: lint.nonExceptionThrows,
+				lambdaTrailingValues: lint.lambdaTrailingValues,
+				integerTextUses: lint.integerTextUses,
 				moduleNamespaceUses: namespaceUses,
 				checkedBodies: [for (body in frontend.checkedBodies) body.typed],
 				frontendTypedFunctions: context.frontendTypedFunctions,
@@ -256,14 +263,13 @@ class AnalysisTransaction {
 				return null;
 
 		if (dirtyCount == 0)
-			return tryNoOpFastPath(snapshot, programNames, lastTyped, startedAt);
+			return tryNoOpFastPath(snapshot, programNames, startedAt);
 		if (dirtyState == null)
 			return null;
 		return trySingleFileBodyFastPath(snapshot, programNames, semantic, typedDeclarations, dirtyState, startedAt);
 	}
 
-	function tryNoOpFastPath(snapshot:SessionState, programNames:ProgramNames,
-			lastTyped:compiler.types.TypedAst.TypedProgram, startedAt:Float):Null<AnalysisResult> {
+	function tryNoOpFastPath(snapshot:SessionState, programNames:ProgramNames, startedAt:Float):Null<AnalysisResult> {
 		// Ensure requested entry/roots have current semantic models and no released build-cache units.
 		var checkModules = [entryModule];
 		for (root in roots)
@@ -279,14 +285,16 @@ class AnalysisTransaction {
 		}
 		if (PeakProbe.on())
 			PeakProbe.mark("lsp-fast-noop", entryModule);
+		var lint = programLintFacts(snapshot, programNames.moduleOrder);
 		return {
 			moduleNames: programNames.moduleOrder.copy(),
 			retyped: [],
 			diagnosticModules: [],
 			elapsedMs: Sys.time() * 1000.0 - startedAt,
-			unboundLocals: lastTyped.unboundLocals,
-			nonExceptionThrows: lastTyped.nonExceptionThrows,
-			lambdaTrailingValues: lastTyped.lambdaTrailingValues,
+			unboundLocals: lint.unboundLocals,
+			nonExceptionThrows: lint.nonExceptionThrows,
+			lambdaTrailingValues: lint.lambdaTrailingValues,
+			integerTextUses: lint.integerTextUses,
 			moduleNamespaceUses: [],
 			checkedBodies: [],
 			frontendTypedFunctions: 0,
@@ -590,10 +598,50 @@ class AnalysisTransaction {
 			unboundLocals: [],
 			nonExceptionThrows: [],
 			lambdaTrailingValues: [],
+			integerTextUses: [],
 			moduleNamespaceUses: [],
 			checkedBodies: [],
 			frontendTypedFunctions: typedCount,
 			storedModulesRestored: snapshot.storedModules.restoredReport()
+		};
+	}
+
+	/**
+	 * The lint facts the modules `names` of `state` keep for their units (`ModuleUnit.lintFacts`), by module and then by unit name,
+	 * so the same program lists them in the same order.
+	 */
+	static function programLintFacts(state:SessionState, names:Array<String>):{
+		unboundLocals:Array<compiler.types.TypedAst.UnboundLocal>,
+		nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow>,
+		lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue>,
+		integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>
+	} {
+		var unboundLocals:Array<compiler.types.TypedAst.UnboundLocal> = [],
+			nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow> = [],
+			lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue> = [],
+			integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
+		for (name in names) {
+			var module = state.modules.get(name);
+			if (module == null || !module.units.anyLintFacts())
+				continue;
+			var held:Map<String, Array<compiler.types.TypedAst.LintFact>> = [];
+			module.units.forEachLintFacts((unit, record) -> held.set(unit, record.lintFacts));
+			var units = [for (unit in held.keys()) unit];
+			units.sort(Reflect.compare);
+			for (unit in units)
+				for (fact in held.get(unit))
+					switch fact {
+						case Unbound(local): unboundLocals.push(local);
+						case NonExceptionThrown(thrown): nonExceptionThrows.push(thrown);
+						case TrailingValue(lambda): lambdaTrailingValues.push(lambda);
+						case IntegerText(use): integerTextUses.push(use);
+					}
+		}
+		return {
+			unboundLocals: unboundLocals,
+			nonExceptionThrows: nonExceptionThrows,
+			lambdaTrailingValues: lambdaTrailingValues,
+			integerTextUses: integerTextUses
 		};
 	}
 

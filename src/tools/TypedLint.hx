@@ -12,12 +12,10 @@ import compiler.semantic.AliasTable.ModuleNamespaceUse;
 import compiler.service.FunctionLambdas;
 import compiler.service.LanguageService;
 import compiler.service.SourceEdits;
+import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.UnboundLocal;
-import compiler.types.TypedChildren;
 import compiler.types.typing.TypingFailure;
 import editor.lsp.ProjectWorkspace;
 import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
@@ -48,9 +46,9 @@ typedef TypedFinding = {
  * - `integer-text`: each use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`,
  *   `substring`, integer `indexOf` and `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package
  *   in its step 5. Code that should not depend on them (`std`, `packages/ui`) is held to `TextIndex` and the views by this rule.
- *   The files of one project are typed in one analysis with every file's module a root, and its typed bodies read once: the
- *   program's and those it typed for their errors alone (`AnalysisResult.checkedBodies`), such as an abstract's member nothing
- *   calls.
+ *   The files of one project are typed in one analysis with every file's module a root, which finds the uses in the program's
+ *   bodies and in those it types for their errors alone, such as an abstract's member nothing calls
+ *   (`AnalysisResult.integerTextUses`).
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
@@ -62,7 +60,8 @@ typedef TypedFinding = {
  * haxeon.toml, haxeon.json or .hxml) and analyzed by `LanguageService.analyze`, with the file's module as the entry. The typer records the locals it
  * settles (`TypedProgram.unboundLocals`) and the throws of a non-exception (`TypedProgram.nonExceptionThrows`), and only for bodies
  * that typed: a body whose typing failed is not reported, though the analysis that fails with it still reports the other bodies'
- * (`TypingFailure`). Module-namespace uses come from the
+ * (`TypingFailure`). The language service keeps a session, whose modules keep each unit's facts, so an analysis reports those of
+ * the bodies an earlier one typed too (`AnalysisResult.unboundLocals`). Module-namespace uses come from the
  * canonical code of the analyzed modules, which a failed analysis does not give. `haxeon lint` runs these in a tool of its own
  * (`LintMain`), since the command line does not link the compiler.
  */
@@ -471,78 +470,17 @@ class TypedLint {
 		return switch rule {
 			case "unbound-local": unbound(result.unboundLocals);
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
-			case "integer-text": integerText(result);
+			case "integer-text": integerText(result.integerTextUses);
 			default: namespaceUses(result.moduleNamespaceUses);
 		};
 
-	/**
-		The uses of String's integer API in the bodies `result`'s analysis typed, those of its program and those it checked alone
-		(`AnalysisResult.checkedBodies`), that are written in a file being linted. A body an earlier analysis typed is not typed
-		again, so each analysis is read for every linted file, not only its own.
-	**/
-	function integerText(result:AnalysisResult):Array<TypedFinding> {
-		var program = service.compiler.lastTypedProgram, out:Array<TypedFinding> = [];
-		for (fn in (program == null ? [] : program.functions).concat(result.checkedBodies))
-			if (linted.exists(normalizedDiskPath(fn.span.file.path))) {
-				var body = fn.body;
-				if (body != null)
-					integerTextInBody(body, out);
-				else
-					integerTextIn(fn.statements, out);
-			}
-		return out;
-	}
-
-	static function integerTextInBody(body:compiler.types.TypedBody, out:Array<TypedFinding>):Void {
-		body.walk(_ -> {}, id -> {
-			var what = switch body.exprKindAt(id) {
-				case KStringLength: "length";
-				case KStringCharCodeAt: "charCodeAt";
-				case KStringCharAt: "charAt";
-				case KStringSubstring: "substr/substring";
-				case KStringIndexOf: "indexOf";
-				case KCall:
-					var name = body.strings[body.exprArg0At(id)];
-					if (name == "__string_index_of_from") "indexOf";
-					else if (name == "__string_last_index_of"
-						|| name == "__string_last_index_of_from") "lastIndexOf";
-					else if (name.indexOf("StringBuf.addSub") >= 0)
-						"StringBuf.addSub";
-					else null;
-				default: null;
-			};
-			if (what != null)
-				out.push({
-					span: body.decodeExprSpan(id),
-					message: '$what reads a String by integer position or size: use TextIndex, a view or a search'
-				});
-		});
-	}
-
-	static function integerTextIn(items:Array<TypedStatement>, out:Array<TypedFinding>):Void
-		for (item in items)
-			TypedChildren.ofStatement(item, value -> integerTextAt(value, out), nested -> integerTextIn(nested, out));
-
-	static function integerTextAt(value:TypedExpression, out:Array<TypedFinding>):Void {
-		var what = switch value.expression {
-			case TStringLength(_): "length";
-			case TStringCharCodeAt(_, _): "charCodeAt";
-			case TStringCharAt(_, _): "charAt";
-			case TStringSubstring(_, _, _): "substr/substring";
-			case TStringIndexOf(_, _), TCall("__string_index_of_from", _): "indexOf";
-			case TCall("__string_last_index_of", _), TCall("__string_last_index_of_from", _): "lastIndexOf";
-			// StringBuf is an abstract: a call of its member is a call of the member's specialization.
-			case TCall(name, _) if (name.indexOf("StringBuf.addSub") >= 0): "StringBuf.addSub";
-			default: null;
-		}
-		if (what != null)
-			out.push({
-				span: value.span,
-				message: '$what reads a String by integer position or size: use TextIndex, a view or a search'
-			});
-		TypedChildren.ofExpression(value.expression, child -> integerTextAt(child, out),
-			nested -> integerTextIn(nested, out));
-	}
+	/** The uses of String's integer API in the analysis' program and in the bodies it checked alone (`AnalysisResult.integerTextUses`). */
+	static function integerText(uses:Array<IntegerTextUse>):Array<TypedFinding>
+		return [for (use in uses)
+			{
+				span: use.span,
+				message: '${use.operation} reads a String by integer position or size: use TextIndex, a view or a search'
+			}];
 
 	static function unbound(locals:Array<UnboundLocal>):Array<TypedFinding>
 		return [for (local in locals)

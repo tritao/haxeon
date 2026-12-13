@@ -196,14 +196,21 @@ typedef AnalysisResult = {
 	final diagnosticModules:Array<String>;
 	final elapsedMs:Float;
 
-	/** The locals of the bodies this analysis typed whose type nothing fixed (`TypedProgram.unboundLocals`). */
+	/**
+	 * The locals whose type nothing fixed (`TypedProgram.unboundLocals`): in a compiler that keeps a session, of every body of the
+	 * program and every body it checked alone, which their modules keep (`ModuleUnit.lintFacts`), whether this analysis typed them
+	 * or an earlier build did; otherwise of the bodies this analysis typed. The other lint facts below are the same.
+	 */
 	final unboundLocals:Array<compiler.types.TypedAst.UnboundLocal>;
 
-	/** The `throw`s of the bodies this analysis typed whose value is not statically a haxe.Exception (`TypedProgram.nonExceptionThrows`). */
+	/** The `throw`s whose value is not statically a haxe.Exception (`TypedProgram.nonExceptionThrows`). */
 	final nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow>;
 
-	/** The lambdas of the bodies this analysis typed whose block ends in an expression (`TypedProgram.lambdaTrailingValues`). */
+	/** The lambdas whose block ends in an expression (`TypedProgram.lambdaTrailingValues`). */
 	final lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue>;
+
+	/** The uses of String's integer API (`IntegerTextUses`), found only in a compiler that keeps a session; none otherwise. */
+	final integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>;
 
 	/** The analyzed modules' variables and functions named through their module's name (AliasTable.ModuleNamespaceUse). */
 	final moduleNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse>;

@@ -2,12 +2,14 @@ package compiler.types.typing;
 
 import compiler.core.Maps;
 import compiler.types.Type.AnonymousField;
+import compiler.types.TypedAst.LintFact;
 
 /** How many of each lint fact a `UnitRecords` holds: see `UnitRecords.lintFactCounts`. */
 typedef LintFactCounts = {
 	final unboundLocals:Int;
 	final nonExceptionThrows:Int;
 	final lambdaTrailingValues:Int;
+	final integerTextUses:Int;
 }
 
 /** The lint facts a `UnitRecords` holds, made with the first one: most units record none. */
@@ -25,10 +27,37 @@ class UnitLintFacts {
 	/** The lambdas whose block ends in an expression, in typing order; kept, like `unboundLocals`, only for bodies that typed. */
 	public final lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue> = [];
 
+	/**
+	 * The uses of String's integer API in the bodies checked alone, found when a session keeps each unit's facts
+	 * (`TypingSession.recordsUnitLintFacts`): the program's functions' are found as they are published, with their bodies.
+	 */
+	public final integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
+
 	public function new() {}
 
 	public function isEmpty():Bool
-		return unboundLocals.length == 0 && nonExceptionThrows.length == 0 && lambdaTrailingValues.length == 0;
+		return unboundLocals.length == 0 && nonExceptionThrows.length == 0 && lambdaTrailingValues.length == 0
+			&& integerTextUses.length == 0;
+
+	/** These facts by the unit that recorded each, in recording order. */
+	public function byUnit():Map<String, Array<LintFact>> {
+		var result:Map<String, Array<LintFact>> = [];
+		function add(unit:String, fact:LintFact):Void {
+			var facts = result.get(unit);
+			if (facts == null)
+				result.set(unit, facts = []);
+			facts.push(fact);
+		}
+		for (local in unboundLocals)
+			add(local.unit, Unbound(local));
+		for (thrown in nonExceptionThrows)
+			add(thrown.unit, NonExceptionThrown(thrown));
+		for (lambda in lambdaTrailingValues)
+			add(lambda.unit, TrailingValue(lambda));
+		for (use in integerTextUses)
+			add(use.unit, IntegerText(use));
+		return result;
+	}
 }
 
 /** One unit's answers, by the name it asked about. */
@@ -53,7 +82,12 @@ class UnitAnonymousUses {
 @:lifetime(typed)
 class UnitRecords {
 	/** No lint fact recorded. */
-	static final NO_LINT_FACTS:LintFactCounts = {unboundLocals: 0, nonExceptionThrows: 0, lambdaTrailingValues: 0};
+	static final NO_LINT_FACTS:LintFactCounts = {
+		unboundLocals: 0,
+		nonExceptionThrows: 0,
+		lambdaTrailingValues: 0,
+		integerTextUses: 0
+	};
 
 	/** The units whose bodies this session typed. */
 	public final typedUnits:Map<String, Bool> = [];
@@ -138,13 +172,14 @@ class UnitRecords {
 	static function answersByUnit(records:Null<Map<String, UnitAnswers>>):Map<String, Map<String, Bool>>
 		return records == null ? [] : [for (unit => record in records) unit => record.answers];
 
-	/** How many lint facts (`unboundLocals`, `nonExceptionThrows`, `lambdaTrailingValues`) are recorded, for `truncateLintFacts`. */
+	/** How many lint facts (`UnitLintFacts`) are recorded, for `truncateLintFacts`. */
 	public function lintFactCounts():LintFactCounts {
 		var facts = lint;
 		return facts == null ? NO_LINT_FACTS : {
 			unboundLocals: facts.unboundLocals.length,
 			nonExceptionThrows: facts.nonExceptionThrows.length,
-			lambdaTrailingValues: facts.lambdaTrailingValues.length
+			lambdaTrailingValues: facts.lambdaTrailingValues.length,
+			integerTextUses: facts.integerTextUses.length
 		};
 	}
 
@@ -155,7 +190,8 @@ class UnitRecords {
 			return;
 		var unboundLocals = facts.unboundLocals,
 			nonExceptionThrows = facts.nonExceptionThrows,
-			lambdaTrailingValues = facts.lambdaTrailingValues;
+			lambdaTrailingValues = facts.lambdaTrailingValues,
+			integerTextUses = facts.integerTextUses;
 		if (unboundLocals.length > counts.unboundLocals)
 			unboundLocals.splice(counts.unboundLocals, unboundLocals.length - counts.unboundLocals);
 		if (nonExceptionThrows.length > counts.nonExceptionThrows)
@@ -163,6 +199,8 @@ class UnitRecords {
 		if (lambdaTrailingValues.length > counts.lambdaTrailingValues)
 			lambdaTrailingValues.splice(counts.lambdaTrailingValues,
 				lambdaTrailingValues.length - counts.lambdaTrailingValues);
+		if (integerTextUses.length > counts.integerTextUses)
+			integerTextUses.splice(counts.integerTextUses, integerTextUses.length - counts.integerTextUses);
 	}
 
 	public function recordAnonymousUse(unit:String, name:String, fields:Array<AnonymousField>):Void {
@@ -219,7 +257,7 @@ class UnitRecords {
 	 * (`TypingOutput.replayInto`).
 	 */
 	public function replayInto(target:UnitRecords, rename:String->String):Void {
-		mergeLintFactsInto(target);
+		mergeRenamedLintFactsInto(target, rename);
 		var keyPaths = keyPathUses;
 		if (keyPaths != null)
 			for (caller => record in keyPaths)
@@ -244,15 +282,58 @@ class UnitRecords {
 	/** Adds these records' lint facts to `target`: of a body checked for its errors, whose other records the program drops. */
 	public function mergeLintFactsInto(target:UnitRecords):Void {
 		var facts = lint;
+		if (facts != null)
+			target.addLintFacts(facts);
+	}
+
+	/**
+	 * Adds these records' lint facts to `target`, each as the unit `rename` gives for the one that recorded it: a function made
+	 * from a generic body, or the body checked alone its lambdas are written in.
+	 */
+	public function mergeRenamedLintFactsInto(target:UnitRecords, rename:String->String):Void {
+		var facts = lint;
 		if (facts == null || facts.isEmpty())
 			return;
 		var into = target.lintFacts();
+		for (local in facts.unboundLocals)
+			into.unboundLocals.push({
+				name: local.name,
+				span: local.span,
+				what: local.what,
+				unit: rename(local.unit)
+			});
+		for (thrown in facts.nonExceptionThrows)
+			into.nonExceptionThrows.push({span: thrown.span, thrown: thrown.thrown, unit: rename(thrown.unit)});
+		for (lambda in facts.lambdaTrailingValues)
+			into.lambdaTrailingValues.push({
+				span: lambda.span,
+				arrowAgrees: lambda.arrowAgrees,
+				unit: rename(lambda.unit)
+			});
+		for (use in facts.integerTextUses)
+			into.integerTextUses.push({span: use.span, operation: use.operation, unit: rename(use.unit)});
+	}
+
+	/** Takes the lint facts recorded, leaving none: what a typing worker recorded outside its units, for the program's. */
+	public function takeLintFacts():Null<UnitLintFacts> {
+		var facts = lint;
+		lint = null;
+		return facts == null || facts.isEmpty() ? null : facts;
+	}
+
+	/** Adds `facts` to these records. */
+	public function addLintFacts(facts:UnitLintFacts):Void {
+		if (facts.isEmpty())
+			return;
+		var into = lintFacts();
 		for (local in facts.unboundLocals)
 			into.unboundLocals.push(local);
 		for (thrown in facts.nonExceptionThrows)
 			into.nonExceptionThrows.push(thrown);
 		for (lambda in facts.lambdaTrailingValues)
 			into.lambdaTrailingValues.push(lambda);
+		for (use in facts.integerTextUses)
+			into.integerTextUses.push(use);
 	}
 
 	static function mark(target:Map<String, UnitAnswers>, owner:String, name:String):Void {

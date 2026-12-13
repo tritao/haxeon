@@ -204,8 +204,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			keepCheckedBodies:Bool = false, ?unkeptSources:Map<String, Bool>,
 			?nativeOrder:Array<String>, ?lazySlots:LazyDeclarationSlots,
 			?previousSpecialization:(name:String) -> Null<RetainedFromPrevious.OwnerSpecialization>,
-			?invalidated:Map<String, Bool>, ?repairedSyntax:Array<Diagnostic>):MeasuredTypedProgram {
+			?invalidated:Map<String, Bool>, ?repairedSyntax:Array<Diagnostic>,
+			unitLintFacts:Bool = false):MeasuredTypedProgram {
 		session.keepsCheckedBodies = keepCheckedBodies;
+		session.recordsUnitLintFacts = unitLintFacts;
 		if (repairedSyntax != null)
 			session.recordRepairedSyntax(repairedSyntax);
 		// The editor indexes what a failed body's statements that type give too.
@@ -1071,6 +1073,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			checkedBodies: checkedBodies,
 			keyPathUses: session.programOutput.records.keyPathUsesByUnit(),
 			openedStructures: session.programOutput.records.openedStructuresByUnit(),
+			lintUnits: session.recordsUnitLintFacts ? session.programOutput.records.lintFacts().byUnit() : [],
 			metrics: {
 				allocationPhases: [
 					AllocationMeter.delta("typer-setup", allocationAtStart, allocationAfterSetup),
@@ -2436,7 +2439,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (checksOnce)
 				body.check(bodyTyper, session);
 			var output = body.output;
-			if (session.keepsCheckedBodies && output != null)
+			if ((session.keepsCheckedBodies || session.recordsUnitLintFacts) && output != null)
 				session.keepChecked(key, Class, bodyTyper.checkedFunction(body), output);
 		} catch (error:CompileError) {
 			session.recover(mark, reword == null ? error : reword(error));

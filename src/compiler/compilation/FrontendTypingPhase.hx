@@ -215,6 +215,7 @@ class FrontendTypingPhase {
 				openedStructures: [],
 				typedUnits: [],
 				anonymousUnits: [],
+				lintUnits: [],
 				ownerSpecializations: [],
 				inferredSignatures: [],
 				checkedBodies: []
@@ -241,6 +242,7 @@ class FrontendTypingPhase {
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
 				keepCheckedBodies: build.indexSemantics,
+				unitLintFacts: context.session != null,
 				repairedSyntax: repairedSyntax(build),
 				previousSpecialization: previousSpecialization(context.session),
 				invalidated: semanticAssembly.invalidated
@@ -381,6 +383,7 @@ class FrontendTypingPhase {
 					lambdaTrailingValues: context.options.lambdaTrailingValues,
 					defaults: selectedDefaults(build),
 					keepCheckedBodies: build.indexSemantics,
+					unitLintFacts: context.session != null,
 					repairedSyntax: repairedSyntax(build)
 				}) catch (error:Dynamic) {
 					semantic.declarations.bindTolerated(null, null);
@@ -412,6 +415,7 @@ class FrontendTypingPhase {
 			build.openedStructures = typedResult.openedStructures;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
+			build.lintUnits = typedResult.lintUnits;
 			var session = context.session;
 			if (!settledLazy && session != null) {
 				if (nextRegistrationSummary != null) {

@@ -49,6 +49,9 @@ typedef ClassBodyDelta = {
 	final unitReads:Null<Array<{unit:String, ids:Array<Int>, checkOnly:Bool}>>;
 	final standaloneUnits:Null<Array<String>>;
 	final programUnits:Null<Array<String>>;
+
+	/** The lint facts the worker recorded outside its units (a generic body checked alone), when it records each unit's. */
+	final lintFacts:Null<compiler.types.typing.UnitRecords.UnitLintFacts>;
 }
 
 /** Where typing stood before a body: see `TypingSession.checkpoint`. */
@@ -310,6 +313,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public var keepsCheckedBodies = false;
 
 	/**
+	 * Whether each unit's lint facts are kept with its module (`ModuleUnit.lintFacts`), for a build that keeps a session: those of
+	 * the bodies checked alone are kept, as `keepsCheckedBodies` keeps them, with the uses of String's integer API found in them
+	 * (`IntegerTextUses`), each as the unit checked, which is what its module keeps.
+	 */
+	public var recordsUnitLintFacts = false;
+
+	/**
 	 * Whether a body whose typing fails is typed again, as far as it types, for the editor to index (`typePartialBodies`): for the
 	 * analyses that index what typing found, as `keepsCheckedBodies` is.
 	 */
@@ -325,28 +335,43 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	final memberBodies:Array<{unit:String, name:String}> = [];
 
 	/**
-	 * Keeps `typed`, checked as `unit` into `output`, and the lambdas written in it, with the lint facts `output` recorded, when
-	 * checked bodies are kept.
+	 * Keeps `typed`, checked as `unit` into `output`, and the lambdas written in it, when checked bodies are kept, with the lint
+	 * facts `output` recorded, when checked bodies or each unit's facts are kept (`recordsUnitLintFacts`).
 	 */
 	public function keepChecked(unit:String, ownerKind:compiler.types.Type.NominalKind,
 			typed:Null<compiler.types.TypedAst.TypedFunction>,
 			output:TypingOutput):Void {
-		if (!keepsCheckedBodies)
+		if (!keepsCheckedBodies && !recordsUnitLintFacts)
 			return;
-		if (typed != null)
-			checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: typed});
 		// The output is the body's alone, so each lambda it made is written in the body.
+		var lambdas:Array<compiler.types.TypedAst.TypedFunction> = [];
 		for (index in 0...output.closureConversion.generatedFunctionCount()) {
 			var made = output.closureConversion.generatedFunction(index);
 			if (made.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda)
+				lambdas.push(made);
+		}
+		if (keepsCheckedBodies) {
+			if (typed != null)
+				checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: typed});
+			for (made in lambdas)
 				checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: made});
 		}
-		output.records.mergeLintFactsInto(programOutput.records);
+		if (!recordsUnitLintFacts) {
+			output.records.mergeLintFactsInto(programOutput.records);
+			return;
+		}
+		// No code is made from a checked body, so its integer text is found here rather than as its functions are published.
+		var uses = output.records.lintFacts().integerTextUses;
+		if (typed != null)
+			compiler.types.analysis.IntegerTextUses.inFunction(typed, unit, uses);
+		for (made in lambdas)
+			compiler.types.analysis.IntegerTextUses.inFunction(made, unit, uses);
+		output.records.mergeRenamedLintFactsInto(programOutput.records, _ -> unit);
 	}
 
 	/** Records that the member `unit` of a non-generic abstract was typed as the shared unit `name`, merged only if code calls it. */
 	public function recordMemberBody(unit:String, name:String):Void
-		if (keepsCheckedBodies)
+		if (keepsCheckedBodies || recordsUnitLintFacts)
 			memberBodies.push({unit: unit, name: name});
 
 	/**
@@ -1191,8 +1216,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** Creates a lightweight worker-local session sharing all immutable tables from this session. */
-	public function workerClone():TypingSession
-		return new TypingSession(null, null, null, this);
+	public function workerClone():TypingSession {
+		var worker = new TypingSession(null, null, null, this);
+		worker.recordsUnitLintFacts = recordsUnitLintFacts;
+		return worker;
+	}
 
 	/** Binds the worker's `DeclarationTypeTable` overlay after its `BodyTyper` is constructed. */
 	public function bindWorkerTypes(parentTypes:DeclarationTypeTable,
@@ -1261,7 +1289,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			workerFactMap: workerFactMap,
 			unitReads: unitReads,
 			standaloneUnits: standaloneUnits,
-			programUnits: progUnits
+			programUnits: progUnits,
+			lintFacts: recordsUnitLintFacts ? programOutput.records.takeLintFacts() : null
 		};
 	}
 
@@ -1278,6 +1307,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (delta.typedUnits != null)
 			for (name in delta.typedUnits)
 				programOutput.records.typedUnits.set(name, true);
+		if (delta.lintFacts != null)
+			programOutput.records.addLintFacts(delta.lintFacts);
 		representation.mergeOwnerDelta(delta.ownerDelta);
 		keyPaths.mergeDelta(delta.keyPathDelta);
 		if (delta.recoveredErrors != null)

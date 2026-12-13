@@ -1074,6 +1074,9 @@ typedef UnboundLocal = {
 
 	/** What settled: `the type of local "x"`, `the element type of this empty array`. */
 	final what:String;
+
+	/** The body that recorded it (`LintFact`). */
+	final unit:String;
 }
 
 /**
@@ -1087,6 +1090,9 @@ typedef NonExceptionThrow = {
 
 	/** The thrown value's static type, as a diagnostic writes it. */
 	final thrown:String;
+
+	/** The body that recorded it (`LintFact`). */
+	final unit:String;
 }
 
 /**
@@ -1100,6 +1106,36 @@ typedef LambdaTrailingValue = {
 
 	/** Whether the arrow form means the same in this typing: its type returns Void, or the last expression is Void. */
 	final arrowAgrees:Bool;
+
+	/** The body that recorded it (`LintFact`). */
+	final unit:String;
+}
+
+/**
+ * A use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`, `substring`, integer `indexOf` and
+ * `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package: `haxeon lint --only integer-text` names
+ * them (`compiler.types.analysis.IntegerTextUses`).
+ */
+typedef IntegerTextUse = {
+	final span:SourceSpan;
+
+	/** The operation, as the lint names it: `length`, `indexOf`, `substr/substring`. */
+	final operation:String;
+
+	/** The function or checked body it is written in (`LintFact`). */
+	final unit:String;
+}
+
+/**
+ * What a typed body tells lint, kept with the unit that recorded it (`ModuleUnit.lintFacts`): a build that keeps a session keeps
+ * each unit's with its module, so an analysis reports those of the units it did not type again as a fresh one would
+ * (`AnalysisResult.unboundLocals`).
+ */
+enum LintFact {
+	Unbound(local:UnboundLocal);
+	NonExceptionThrown(thrown:NonExceptionThrow);
+	TrailingValue(lambda:LambdaTrailingValue);
+	IntegerText(use:IntegerTextUse);
 }
 
 /** A source-declared target function with no generated body. */

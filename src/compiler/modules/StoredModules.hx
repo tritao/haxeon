@@ -16,6 +16,7 @@ import compiler.query.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.types.DeclarationTypes.InferredSignature;
+import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedAnonymous;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedDeclarations;
@@ -411,6 +412,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				module.units.setMade(unit.name, unit.made);
 			} else if (unit.openedStructures != null)
 				module.units.setOpenedStructures(unit.name, unit.openedStructures);
+			if (unit.lintFacts != null)
+				module.units.setLintFacts(unit.name, unit.lintFacts);
 			if (unit.typedBody)
 				module.units.setTypedBody(unit.name, true);
 			if (unit.irPending)
@@ -439,7 +442,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	/**
 	 * The units written are those with IR (a unit without, typed by a build that did not lower it, is typed again), the bodies
-	 * typed and dropped since (`ModuleUnit.typedBody` alone), and the units with structure openings, such as a field initializer.
+	 * typed and dropped since (`ModuleUnit.typedBody` alone), and the units with structure openings or lint facts, such as a field
+	 * initializer.
 	 */
 	static function writeModule(output:QueryStoreWriter, @:escaping held:String->Null<SourceFile>, state:ModuleState,
 			facts:Null<compiler.semantic.DeclarationFacts>,
@@ -454,7 +458,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var names =
 			[
 				for (name => unit in state.units.all)
-					if (unit.ir != null && unit.typed != null || unit.typedBody || unit.openedStructures != null) name
+					if (unit.ir != null && unit.typed != null || unit.typedBody || unit.openedStructures != null
+					|| unit.lintFacts != null) name
 			];
 		names.sort(Reflect.compare);
 		output.count(names.length);
@@ -473,6 +478,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				keys.sort(Reflect.compare);
 				writer.texts(keys);
 			}
+			writeLintFacts(output, writer, unit.lintFacts);
 			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
 			output.flag(typed != null);
 			if (typed == null)
@@ -572,6 +578,53 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
+	/** A unit's lint facts (`ModuleUnit.lintFacts`): each a tag and its fields, the unit being the one they are written with. */
+	static function writeLintFacts(output:QueryStoreWriter, writer:ModuleRecordWriter,
+			facts:Null<Array<LintFact>>):Void {
+		output.flag(facts != null);
+		if (facts == null)
+			return;
+		output.count(facts.length);
+		for (fact in facts)
+			switch fact {
+				case Unbound(local):
+					output.count(0);
+					writer.span(local.span);
+					output.text(local.name);
+					output.text(local.what);
+				case NonExceptionThrown(thrown):
+					output.count(1);
+					writer.span(thrown.span);
+					output.text(thrown.thrown);
+				case TrailingValue(lambda):
+					output.count(2);
+					writer.span(lambda.span);
+					output.flag(lambda.arrowAgrees);
+				case IntegerText(use):
+					output.count(3);
+					writer.span(use.span);
+					output.text(use.operation);
+			}
+	}
+
+	static function readLintFacts(input:QueryStoreReader, reader:ModuleRecordReader,
+			unit:String):Null<Array<LintFact>> {
+		if (!input.flag())
+			return null;
+		return [for (_ in 0...input.count()) {
+			var tag = input.count(), span = reader.span();
+			switch tag {
+				case 0:
+					var name = input.text();
+					Unbound({name: name, span: span, what: input.text(), unit: unit});
+				case 1: NonExceptionThrown({span: span, thrown: input.text(), unit: unit});
+				case 2: TrailingValue({span: span, arrowAgrees: input.flag(), unit: unit});
+				case 3: IntegerText({span: span, operation: input.text(), unit: unit});
+				case _: throw new compiler.core.InternalError("invalid lint fact in a module record");
+			}
+		}];
+	}
+
 	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>,
 			staticExtensionKey:String):RestoredModule {
 		var reader = new ModuleRecordReader(input, fileOf),
@@ -581,9 +634,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		for (_ in 0...input.count()) {
 			var name = input.text(), typedBody = input.flag(), irPending = input.flag();
 			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
+			var lintFacts = readLintFacts(input, reader, name);
 			if (!input.flag()) {
 				var unit = new RestoredUnit(name, typedBody, null, null, opened, null);
 				unit.irPending = irPending;
+				unit.lintFacts = lintFacts;
 				units.push(unit);
 				continue;
 			}
@@ -595,6 +650,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var unit = new RestoredUnit(name, typedBody, typed, uses, opened, made.length == 0 ? null : made);
 			unit.irPending = irPending;
 			unit.recorded = recorded;
+			unit.lintFacts = lintFacts;
 			units.push(unit);
 		}
 		var inferredSignatures:Map<String, InferredSignature> = [];
@@ -722,6 +778,9 @@ private class RestoredUnit {
 
 	/** Whether the unit had a record of what it read when the store was written, which restoring it requires again. */
 	public var recorded = false;
+
+	/** What the unit's typing told lint (`ModuleUnit.lintFacts`). */
+	public var lintFacts:Null<Array<LintFact>> = null;
 
 	/** Whether the unit was checked without lowering (`haxeon check --no-output`) and still needs IR on a lowering build. */
 	public var irPending = false;

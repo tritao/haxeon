@@ -14,6 +14,7 @@ import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedProgram;
 
 /**
@@ -161,6 +162,8 @@ class FrontendLoweringPhase {
 			lowerToIr = build.lowerToIr,
 			generation = context.state.irGeneration,
 			releasesBodies = context.session != null && !indexSemantics,
+			keepsLintFacts = context.session != null,
+			lintUnits = build.lintUnits,
 			indexedBodies = context.indexedBodyModules;
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
@@ -284,6 +287,9 @@ class FrontendLoweringPhase {
 			var state = context.state.writableState(module, rollbackModules),
 				held = state.units.typed(fn.name);
 			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord, openedRecord);
+			// A function the database holds without its body (`releasedReaches`) keeps the facts it was typed with.
+			if (keepsLintFacts && wasTyped && fn.releasedReaches == null)
+				state.units.setLintFacts(fn.name, lintFactsOf(fn, lintUnits.get(fn.name)));
 			// A function kept as the last build made it keeps the objects it made then.
 			if (held != fn)
 				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
@@ -345,6 +351,7 @@ class FrontendLoweringPhase {
 		publishUnitReads(build);
 		publishStructures(build);
 		publishOpenedStructures(build);
+		publishLintFacts(build);
 		// What a next build decides what to redo by: a compile that keeps no session has no next build.
 		var scope = context.session;
 		if (scope != null) {
@@ -354,6 +361,94 @@ class FrontendLoweringPhase {
 		publishTypedBodies(build);
 		build.allocationAfterFunctions = AllocationMeter.sample();
 	}
+
+	/**
+	 * The lint facts of a function typed in this build: those its typing recorded (`recorded`), and the uses of String's integer
+	 * API in its body, found here, as the body is at hand; null for none.
+	 */
+	static function lintFactsOf(fn:compiler.types.TypedAst.TypedFunction,
+			recorded:Null<Array<LintFact>>):Null<Array<LintFact>> {
+		var uses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
+		compiler.types.analysis.IntegerTextUses.inFunction(fn, fn.name, uses);
+		if (uses.length == 0)
+			return recorded;
+		var facts = recorded == null ? [] : recorded.copy();
+		for (use in uses)
+			facts.push(IntegerText(use));
+		return facts;
+	}
+
+	/**
+	 * Keeps with their modules the lint facts of the units `publishFunctions` does not visit, in a build that keeps a session: a
+	 * field initializer's, and a body's checked alone (`TypingSession.keepChecked`). A unit typed again gives its own, and one
+	 * whose declaration is gone takes its own with it, as a function the prune removes does (`ModuleUnits.removeFunction`).
+	 */
+	static function publishLintFacts(build:FrontendBuild):Void {
+		var context = build.context, recorded = build.lintUnits;
+		build.lintUnits = [];
+		if (context.session == null)
+			return;
+		var owners = build.semanticAssembly.owners,
+			defaultUnits = build.semanticAssembly.defaultUnits,
+			typedByName = build.typedByName;
+		function publish(unit:String, facts:Null<Array<LintFact>>):Void {
+			if (typedByName.exists(unit))
+				return;
+			var module = unitModule(build, unit, owners) ?? defaultUnits.get(unit),
+				state = module == null ? null : context.state.modules.get(module);
+			if (module == null || state == null)
+				return;
+			var held = state.units.get(unit);
+			if (sameLintFacts(held == null ? null : held.lintFacts, facts))
+				return;
+			context.state.writableState(module, build.rollbackModules).units.setLintFacts(unit, facts);
+		}
+		for (unit => facts in recorded)
+			publish(unit, facts);
+		for (unit in build.typedUnits.keys())
+			if (!recorded.exists(unit))
+				publish(unit, null);
+		for (name in build.names) {
+			var state = context.state.modules.get(name);
+			// A module not parsed again since its last good build declares what it did.
+			if (state == null || !state.units.anyLintFacts() || state.ast == null
+				&& state.lastGoodRevision == state.revision)
+				continue;
+			var gone:Array<String> = [];
+			state.units.forEachLintFacts((unit, held) -> if (held.typed == null && !defaultUnits.exists(unit)
+				&& !ModuleStructures.declared(state, unit, owners)) gone.push(unit));
+			if (gone.length > 0) {
+				var writable = context.state.writableState(name, build.rollbackModules);
+				for (unit in gone)
+					writable.units.setLintFacts(unit, null);
+			}
+		}
+	}
+
+	static function sameLintFacts(left:Null<Array<LintFact>>,
+			right:Null<Array<LintFact>>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || right == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (!sameLintFact(left[index], right[index]))
+				return false;
+		return true;
+	}
+
+	static function sameLintFact(left:LintFact, right:LintFact):Bool
+		return switch [left, right] {
+			case [Unbound(a), Unbound(b)]: a.name == b.name && a.what == b.what && sameSpan(a.span, b.span);
+			case [NonExceptionThrown(a), NonExceptionThrown(b)]: a.thrown == b.thrown && sameSpan(a.span, b.span);
+			case [TrailingValue(a), TrailingValue(b)]: a.arrowAgrees == b.arrowAgrees && sameSpan(a.span, b.span);
+			case [IntegerText(a), IntegerText(b)]: a.operation == b.operation && sameSpan(a.span, b.span);
+			default: false;
+		};
+
+	/** The same place in the same text: a span of an older text of the file is another place, which the module must take. */
+	static function sameSpan(left:compiler.core.Source.SourceSpan, right:compiler.core.Source.SourceSpan):Bool
+		return left.start == right.start && left.end == right.end && left.file == right.file;
 
 	/**
 	 * Records opened structures for non-function typing units (such as field initializers) that `publishFunctions` does not visit.

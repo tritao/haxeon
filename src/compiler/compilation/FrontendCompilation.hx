@@ -162,6 +162,9 @@ class FrontendBuild {
 	/** The structures each unit met in this build's typing, which its module keeps (`publishStructures`). */
 	public var anonymousUnits:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> = [];
 
+	/** The lint facts this build's typing recorded, by unit, in a build that keeps a session (`publishLintFacts`). */
+	public var lintUnits:Map<String, Array<compiler.types.TypedAst.LintFact>> = [];
+
 	/**
 	 * The structures only units this build did not type met, which the program has while one of them stays (`publishKeptStructures`),
 	 * ordered by name.
@@ -668,6 +671,7 @@ class FrontendCompilation {
 			build.closureObjects = [];
 			build.typedUnits = [];
 			build.anonymousUnits = [];
+			build.lintUnits = [];
 			build.keptStructures = [];
 			build.objectInputs = null;
 			build.inferredSignatures = [];

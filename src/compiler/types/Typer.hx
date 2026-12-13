@@ -73,6 +73,9 @@ typedef TypingRequest = {
 	/** Return the bodies typed for their errors alone (`TypingSession.keepChecked`), for the editor to index and lint to read. */
 	final ?keepCheckedBodies:Bool;
 
+	/** Return the lint facts by unit (`TypingSession.recordsUnitLintFacts`): a build that keeps a session keeps them with its modules. */
+	final ?unitLintFacts:Bool;
+
 	/**
 	 * The syntax errors of the modules typed as the parser repaired them (`ModuleState.syntaxRepairs`): the typing fails with them
 	 * first, as with a failed body's, once the bodies are typed.
@@ -99,5 +102,5 @@ class Typer {
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,
 			request.unkeptSources, request.nativeOrder, request.lazySlots, request.previousSpecialization,
-			request.invalidated, request.repairedSyntax);
+			request.invalidated, request.repairedSyntax, request.unitLintFacts == true);
 }

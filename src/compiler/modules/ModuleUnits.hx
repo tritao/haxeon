@@ -4,6 +4,7 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.IrFunction;
 import compiler.types.TypedAst.FunctionOriginKind;
+import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.typing.HelperRequests;
 
@@ -30,6 +31,12 @@ class ModuleUnit {
 
 	/** The structure shapes this typed unit opens (ADR 0040), or null for none. */
 	public var openedStructures(default, null):Null<Map<String, Bool>> = null;
+
+	/**
+	 * What the unit's typing told lint (`LintFact`), or null for nothing: a function's, or a body's checked alone or a field
+	 * initializer's, which no function holds. Kept while the unit is, for the analyses that do not type it again.
+	 */
+	public var lintFacts(default, null):Null<Array<LintFact>> = null;
 
 	/** The IR the function was lowered to. A build that typed it again without lowering leaves the old one, `irPending`. */
 	public var ir(default, null):Null<IrFunction> = null;
@@ -71,7 +78,7 @@ class ModuleUnit {
 
 	function empty():Bool
 		return typed == null && (bits & (TYPED_BODY | IR_PENDING)) == 0 && ir == null && made == null
-			&& keyPathUses == null && openedStructures == null;
+			&& keyPathUses == null && openedStructures == null && lintFacts == null;
 
 	function copy():ModuleUnit {
 		var result = new ModuleUnit();
@@ -79,6 +86,7 @@ class ModuleUnit {
 		result.bits = bits;
 		result.keyPathUses = keyPathUses == null ? null : keyPathUses.copy();
 		result.openedStructures = openedStructures == null ? null : openedStructures.copy();
+		result.lintFacts = lintFacts;
 		result.ir = ir;
 		result.made = made;
 		return result;
@@ -102,6 +110,9 @@ class ModuleUnits {
 	var keyPathCount = 0;
 
 	var openedStructuresCount = 0;
+
+	/** How many units hold lint facts (`ModuleUnit.lintFacts`): few do, and every analysis of a session reads them. */
+	var lintFactsCount = 0;
 
 	/** How many units are generated helpers (`FunctionOriginKind.Helper`), shared provider helpers, or key-path literal helpers. */
 	var helperCount = 0;
@@ -172,6 +183,10 @@ class ModuleUnits {
 	public inline function anyOpenedStructures():Bool
 		return openedStructuresCount > 0;
 
+	/** Whether a unit holds lint facts. */
+	public inline function anyLintFacts():Bool
+		return lintFactsCount > 0;
+
 	/** Whether a unit waits for its IR. */
 	public inline function anyPending():Bool
 		return pendingCount > 0;
@@ -240,6 +255,26 @@ class ModuleUnits {
 		if (opened == null)
 			release(name, unit);
 	}
+	/** Gives `name` the lint facts its typing recorded, or none when null (an array the unit owns from here on). */
+	public function setLintFacts(name:String, facts:Null<Array<LintFact>>):Void {
+		var unit = facts != null ? writable(name) : units.get(name);
+		if (unit == null)
+			return;
+		lintFactsCount += (facts != null ? 1 : 0) - (unit.lintFacts != null ? 1 : 0);
+		unit.lintFacts = facts;
+		if (facts == null)
+			release(name, unit);
+	}
+
+	/** Calls `each` with every unit that holds lint facts, by name. */
+	public function forEachLintFacts(each:(name:String, unit:ModuleUnit) -> Void):Void {
+		if (lintFactsCount == 0)
+			return;
+		for (name => unit in units)
+			if (unit.lintFacts != null)
+				each(name, unit);
+	}
+
 	/** The typed function of `name`, typed at module revision `revision`, with the key path literals it uses. */
 	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>,
 			?openedStructures:Null<Map<String, Bool>>):Void {
@@ -325,6 +360,9 @@ class ModuleUnits {
 		if (unit.openedStructures != null)
 			openedStructuresCount--;
 		unit.openedStructures = null;
+		if (unit.lintFacts != null)
+			lintFactsCount--;
+		unit.lintFacts = null;
 		unit.ir = null;
 		if (unit.irPending) {
 			unit.setIrPending(false);
@@ -371,6 +409,7 @@ class ModuleUnits {
 		madeCount = 0;
 		keyPathCount = 0;
 		openedStructuresCount = 0;
+		lintFactsCount = 0;
 		helperCount = 0;
 		sharedHelperCount = 0;
 		keyPathHelperCount = 0;
@@ -395,6 +434,8 @@ class ModuleUnits {
 			keyPathCount++;
 		if (unit.openedStructures != null)
 			openedStructuresCount++;
+		if (unit.lintFacts != null)
+			lintFactsCount++;
 		var fn = unit.typed;
 		if (fn != null) {
 			if (isHelper(fn))
@@ -426,6 +467,7 @@ class ModuleUnits {
 		result.madeCount = madeCount;
 		result.keyPathCount = keyPathCount;
 		result.openedStructuresCount = openedStructuresCount;
+		result.lintFactsCount = lintFactsCount;
 		result.helperCount = helperCount;
 		result.sharedHelperCount = sharedHelperCount;
 		result.keyPathHelperCount = keyPathHelperCount;

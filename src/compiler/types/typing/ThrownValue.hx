@@ -20,7 +20,8 @@ class ThrownValue {
 		if (!isException(session, valueType) && !inAbstractMethod(session))
 			session.output.records.lintFacts().nonExceptionThrows.push({
 				span: span,
-				thrown: SemanticSignature.display(Monomorphs.follow(valueType))
+				thrown: SemanticSignature.display(Monomorphs.follow(valueType)),
+				unit: session.currentContext.name
 			});
 		return TypeRelations.equals(valueType, TNull) ? bodyTyper.coerceId(valueId, TDynamic, "thrown value",
 			DiagnosticCode.COVERAGE_THROW_OR_EXTERN) : valueId;
@@ -37,7 +38,8 @@ class ThrownValue {
 		if (!isException(session, value.type) && !inAbstractMethod(session))
 			session.output.records.lintFacts().nonExceptionThrows.push({
 				span: span,
-				thrown: SemanticSignature.display(Monomorphs.follow(value.type))
+				thrown: SemanticSignature.display(Monomorphs.follow(value.type)),
+				unit: session.currentContext.name
 			});
 		return TypeRelations.equals(value.type, TNull) ? bodyTyper.coerce(value, TDynamic, "thrown value",
 			DiagnosticCode.COVERAGE_THROW_OR_EXTERN) : value;
