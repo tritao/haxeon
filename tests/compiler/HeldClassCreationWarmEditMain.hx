@@ -64,6 +64,19 @@ class HeldClassCreationWarmEditMain {
 					=> expect("Type.resolveClass('Circle') != null && Type.resolveClass('Point') == Hold.held()")],
 				creators: false
 			},
+			{
+				label: "finding both a class and an enum",
+				changes: ["Main.hx" => "class Plugin {} enum Color { Red; } "
+					+ expect("Type.resolveClass('Plugin') != null && Type.resolveEnum('Color') != null")],
+				creators: false
+			},
+			{
+				label: "renaming a class and an enum without changing the number of paths",
+				changes: ["Main.hx" => "class Addon {} enum Shade { Red; } "
+					+ expect("Type.resolveClass('Addon') != null && Type.resolveEnum('Shade') != null"
+						+ " && Type.resolveClass('Plugin') == null && Type.resolveEnum('Color') == null")],
+				creators: false
+			},
 			{label: "no longer making objects", changes: ["Main.hx" => holding], creators: false}
 		];
 		for (step in steps) {

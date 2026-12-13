@@ -868,7 +868,7 @@ class FrontendIrAssemblyPhase {
 				throw new InternalError("--check-reuse: type resolver names differ from the module outlines");
 			return names;
 		}
-		var resolvers = IrTypeDescriptors.resolvers(build.irNatives, resolverNames);
+		var resolvers = IrTypeDescriptors.resolvers(build.irNatives, resolverNames, keptDescriptors, checkReuse);
 		if (resolvers != null) {
 			build.irNatives = resolvers.natives;
 			for (fn in resolvers.functions)

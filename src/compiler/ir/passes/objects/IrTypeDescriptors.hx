@@ -259,41 +259,38 @@ class IrTypeDescriptors {
 		};
 	}
 
-	/**
-	 * The functions that implement `RESOLVE_CLASS` and `RESOLVE_ENUM` when `natives` declare them, with the declarations whose
-	 * descriptors they give; null when no code finds a type by its path. Each compares the name with the path of each declaration
-	 * the search holds (`resolvable`), in turn, as a field is found by its name (`IrObjectReflection`), and gives its descriptor;
-	 * null for any other name. Made before the descriptors are known, so the ones they give are the program's.
-	 */
-	public static function resolvers(natives:Array<IrNative>, namesFor:Bool->Array<String>):Null<ClassOf> {
+	/** Implement the path lookups used by the program, before collecting the descriptors their bodies reference. */
+	public static function resolvers(natives:Array<IrNative>, namesFor:Bool->Array<String>,
+			?kept:IrTypeDescriptorsKept, checkReuse = false):Null<{natives:Array<IrNative>, functions:Array<IrFunction>}> {
 		var classNative = nativeOf(natives, RESOLVE_CLASS), enumNative = nativeOf(natives, RESOLVE_ENUM);
 		if (classNative == null && enumNative == null)
 			return null;
-		var functions:Array<IrFunction> = [], given:Array<String> = [];
-		function resolver(native:IrNative, names:Array<String>):IrFunction {
-			var builder = new IrBuilder(), name = builder.argument("name", native.arguments[0]);
-			for (declaration in names) {
-				var matched = builder.createBlock(), next = builder.createBlock();
-				builder.branch(builder.call("__string_equal", [name, builder.constString(declaration)], Bool), matched,
-					next);
-				builder.select(matched);
-				builder.returnValue(builder.typeDescriptor(declaration));
-				builder.select(next);
-				given.push(declaration);
-			}
-			builder.returnValue(builder.constNull(native.result));
-			return builder.finish(native.name, native.result, Ordinary);
-		}
+		var functions:Array<IrFunction> = [];
+		function add(native:IrNative, names:Array<String>, cache:Null<IrTypeDescriptorsKept>):Void
+			functions.push(cache == null ? resolver(native, names) : cache.resolver(native, names, checkReuse));
 		if (classNative != null)
-			functions.push(resolver(classNative, namesFor(false)));
+			add(classNative, namesFor(false), kept);
 		if (enumNative != null)
-			functions.push(resolver(enumNative, namesFor(true)));
-		given.sort(Reflect.compare);
+			add(enumNative, namesFor(true), kept);
 		return {
 			natives: [for (native in natives) if (native != classNative && native != enumNative) native],
-			functions: functions,
-			declarations: given
+			functions: functions
 		};
+	}
+
+	/** Compare each declaration path in order and return its descriptor, or null if none matches. */
+	public static function resolver(native:IrNative, names:Array<String>):IrFunction {
+		var builder = new IrBuilder(), name = builder.argument("name", native.arguments[0]);
+		for (declaration in names) {
+			var matched = builder.createBlock(), next = builder.createBlock();
+			builder.branch(builder.call("__string_equal", [name, builder.constString(declaration)], Bool), matched,
+				next);
+			builder.select(matched);
+			builder.returnValue(builder.typeDescriptor(declaration));
+			builder.select(next);
+		}
+		builder.returnValue(builder.constNull(native.result));
+		return builder.finish(native.name, native.result, Ordinary);
 	}
 
 	/**
@@ -769,6 +766,23 @@ typedef ClassOf = {
  */
 @:nullSafety(Strict)
 class IrTypeDescriptorsKept {
+	// One lookup function per resolver native. A body edit usually leaves every path unchanged.
+	final resolvers:Map<String, {names:Array<String>, fn:IrFunction}> = [];
+
+	public function resolver(native:IrNative, names:Array<String>, checkReuse:Bool):IrFunction {
+		var previous = resolvers.get(native.symbol);
+		if (previous != null && previous.fn.name == native.name
+			&& IrTypeIdentity.same(previous.fn.arguments[0].type, native.arguments[0])
+			&& IrTypeIdentity.same(previous.fn.result, native.result) && sameStrings(previous.names, names)) {
+			if (checkReuse && !IrFunctionStateEquality.same(previous.fn, IrTypeDescriptors.resolver(native, names)))
+				throw new InternalError('--check-reuse: kept resolver "${native.name}" differs from the fresh one');
+			return previous.fn;
+		}
+		var fn = IrTypeDescriptors.resolver(native, names);
+		resolvers.set(native.symbol, {names: names.copy(), fn: fn});
+		return fn;
+	}
+
 	// `ofValues` cache.
 	var ofValuesKept = false;
 	var hasClassNative = false;
@@ -845,6 +859,7 @@ class IrTypeDescriptorsKept {
 	public function new() {}
 
 	public function clear():Void {
+		resolvers.clear();
 		ofValuesKept = false;
 		nonValueObjectNames = [];
 		classNames = [];
