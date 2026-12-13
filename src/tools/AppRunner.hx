@@ -242,9 +242,13 @@ class AppRunner {
 		var names = new Map<String, Bool>();
 		for (resolved in project.packages.packages) {
 			var native = resolved.manifest.native;
-			if (native != null && native.cmake != null)
+			if (native == null)
+				continue;
+			if (native.cmake != null)
 				for (library in libraries(native.cmake))
 					names.set(library, true);
+			else if (resolved.nativeSources.length > 0)
+				names.set(resolved.name, true);
 		}
 		var exports = ["_malloc", "_free"];
 		for (entry in wasmImports(File.getBytes(module)))
@@ -257,6 +261,18 @@ class AppRunner {
 	/** The libraries a package's CMake project builds for the program to bind: those its manifest names, or its target. */
 	static function libraries(cmake:project.PackageManifest.NativeCMakeManifest):Array<String>
 		return cmake.libraries.length > 0 ? cmake.libraries : [cmake.target];
+
+	/** A valid CMake target name for a plain `[native]` source package without `[native.cmake]`. */
+	static function sourceTarget(packageName:String):String {
+		var buffer = new StringBuf();
+		for (index in 0...packageName.length) {
+			var code = StringTools.fastCodeAt(packageName, index);
+			var ok = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
+				|| (code >= "0".code && code <= "9".code) || code == "_".code || code == "-".code;
+			buffer.addChar(ok ? code : "_".code);
+		}
+		return "haxeon_native_" + buffer.toString();
+	}
 
 	/**
 	 * Emscripten's emcmake, or null without one: EMSDK's, then the first on PATH, then the emsdk a checkout's
@@ -386,14 +402,25 @@ class AppRunner {
 			var native = resolved.manifest.native;
 			if (native == null)
 				continue;
-			if (native.cmake == null)
-				throw new UsageError('Package "${resolved.name}" has native sources without a CMake project, which an app\'s runner '
-					+ 'cannot build yet; give it [native.cmake]');
-			names.push(resolved.name);
-			var prefix = 'HAXEON_PACKAGE_${resolved.name}';
-			lines.push('set(${prefix}_SOURCE ${quote(Path.join([resolved.root, native.cmake.source]))})');
-			lines.push('set(${prefix}_TARGET ${native.cmake.target})');
-			lines.push('set(${prefix}_LIBRARIES ${libraries(native.cmake).join(" ")})');
+			if (native.cmake != null) {
+				names.push(resolved.name);
+				var prefix = 'HAXEON_PACKAGE_${resolved.name}';
+				lines.push('set(${prefix}_SOURCE ${quote(Path.join([resolved.root, native.cmake.source]))})');
+				lines.push('set(${prefix}_TARGET ${native.cmake.target})');
+				lines.push('set(${prefix}_LIBRARIES ${libraries(native.cmake).join(" ")})');
+			} else if (resolved.nativeSources.length > 0) {
+				names.push(resolved.name);
+				var prefix = 'HAXEON_PACKAGE_${resolved.name}',
+					target = sourceTarget(resolved.name),
+					sources = [for (source in resolved.nativeSources) quote(source)],
+					includes = [for (directory in resolved.includeDirs) quote(directory)];
+				lines.push('set(${prefix}_SOURCES ${sources.join(" ")})');
+				lines.push('set(${prefix}_INCLUDES ${includes.join(" ")})');
+				if (native.standard != null && native.standard != "")
+					lines.push('set(${prefix}_STANDARD ${quote(native.standard)})');
+				lines.push('set(${prefix}_TARGET $target)');
+				lines.push('set(${prefix}_LIBRARIES $target)');
+			}
 		}
 		lines.push('set(HAXEON_PACKAGES ${names.join(" ")})');
 		return lines.join("\n") + "\n";
