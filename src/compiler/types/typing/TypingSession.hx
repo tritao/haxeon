@@ -328,11 +328,42 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return pushUnit(unit);
 
 	/**
-	 * Starts typing a unit for its errors alone, into an output the caller drops: a body whose code is typed elsewhere (a generic
-	 * abstract's member or a generic function, per specialization). A shared unit or a declaration's unit it types is the program's, as anywhere else.
+	 * Starts typing what is typed for its errors alone, into an output the caller drops (`endUnit`): shared, so nothing in it is
+	 * attributed to a unit and the structures it meets wait for a merge that never comes. A shared unit or a declaration's unit it
+	 * types is the program's, as anywhere else.
 	 */
-	public function beginCheckUnit():TypingOutput
-		return pushUnit(new TypingOutput(false, bodyContexts.length, true));
+	public function beginDroppedUnit():TypingOutput
+		return pushUnit(new TypingOutput(true, bodyContexts.length < 2 ? 2 : bodyContexts.length));
+
+	/**
+	 * Types `unit` for its errors alone with `type`, into an output it returns for the caller to drop (`beginDroppedUnit`): a body
+	 * no code is made from. What it reads is recorded as a unit typed for its errors alone (`DeclarationReads.checkOnly`).
+	 */
+	public function typeCheckUnit<T>(unit:String, type:() -> T):{typed:T, output:TypingOutput} {
+		var output = beginDroppedUnit(), recording = beginReads(unit, true);
+		if (recording)
+			sharedReadDepths.push(bodyContexts.length);
+		try {
+			var typed = type();
+			endSharedReads(recording);
+			endUnit(output);
+			return {typed: typed, output: output};
+		} catch (error:haxe.Exception) {
+			endSharedReads(recording);
+			endUnit(output);
+			throw error;
+		}
+	}
+
+	/**
+	 * Records the reads of `unit`, typed for its errors alone (`DeclarationReads.checkOnly`) as the generic body that read `read`
+	 * (`GenericBody.reads`): what it is made from, and what the body's typing read.
+	 */
+	public function recordCheckUnit(unit:String, read:Array<Int>):Void
+		if (beginReads(unit, true)) {
+			replayReads(read);
+			reads().end();
+		}
 
 	function pushUnit(unit:TypingOutput):TypingOutput {
 		outputs.push(output);
@@ -386,7 +417,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	/**
 	 * Starts recording the reads of `unit`, which reads what it is made from: its own signature and body, a field's initializer,
 	 * or the body and signature of the generic function a specialization is made from. `checkOnly` when the unit is typed for its
-	 * errors alone (`beginCheckUnit`).
+	 * errors alone (`typeCheckUnit`, `recordCheckUnit`).
 	 */
 	function beginReads(unit:String, checkOnly:Bool):Bool {
 		var recorder = reads();
@@ -439,7 +470,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	final sharedReadDepths:Array<Int> = [];
 
 	function beginSharedReads(name:String):Bool {
-		if (!beginReads(name, output.checkOnly))
+		if (!beginReads(name, false))
 			return false;
 		sharedReadDepths.push(bodyContexts.length);
 		return true;
@@ -496,6 +527,58 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		}
 		endSharedReads(recording);
 		endUnit(unit);
+	}
+
+	/**
+	 * Starts typing a generic body once (`BodyTyper.typeGenericBody`), wherever it is first needed: into an output of its own that
+	 * no unit merges, numbered by its own counters even inside a default argument's pseudo-body, and attributing nothing to a unit
+	 * itself, with what it reads recorded apart. Each function made from it makes and reads them again where it is made
+	 * (`TypingOutput.replayInto`, `replayReads`). Returns what `endGenericBody` restores.
+	 */
+	public function beginGenericBody():{output:TypingOutput, defaultArgumentDepth:Int} {
+		var suspended = defaultArgumentDepth, recorder = reads();
+		defaultArgumentDepth = 0;
+		if (recorder != null)
+			recorder.beginShared();
+		// A shared unit used from inside a body attributes its anonymous types to its user (`anonymousUnit`).
+		return {
+			output: pushUnit(new TypingOutput(true, bodyContexts.length < 2 ? 2 : bodyContexts.length)),
+			defaultArgumentDepth: suspended
+		};
+	}
+
+	/** Ends the generic body `begun` and returns to the body that needed it: what the body made, and what it read. */
+	public function endGenericBody(begun:{output:TypingOutput, defaultArgumentDepth:Int}):{
+		output:TypingOutput,
+		reads:Array<Int>
+	} {
+		endUnit(begun.output);
+		defaultArgumentDepth = begun.defaultArgumentDepth;
+		var recorder = reads();
+		return {output: begun.output, reads: recorder == null ? [] : recorder.endShared()};
+	}
+
+	/** Enters the body of the generic body `name` typed once (`beginGenericBody`): no unit of its own. */
+	public function enterGenericBody(name:String,
+			typeSubstitutions:Map<String, compiler.types.Type.CompilerType>):TypingContext
+		return enter(name, typeSubstitutions, null, null, false);
+
+	/** Records for the unit being typed what a generic body typed once read (`endGenericBody`). */
+	public function replayReads(read:Array<Int>):Void {
+		var recorder = reads();
+		if (recorder != null)
+			recorder.replay(read, 0, read.length);
+	}
+
+	/** The generic bodies typed once in this session, by `GenericBody.key`. */
+	final genericBodies:Map<String, GenericBody> = [];
+
+	/** The generic body `key` (`GenericBody.key`), typed by `type` the first time it is asked for in this session. */
+	public function genericBody(key:String, type:() -> GenericBody):GenericBody {
+		var known = genericBodies.get(key);
+		if (known == null)
+			genericBodies.set(key, known = type());
+		return known;
 	}
 
 	/**
@@ -788,7 +871,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * typed. A declaration's unit typed on demand begins inside the body that needed its type, and its outermost body is its own.
 	 */
 	function anonymousUnit():Null<String>
-		return output.checkOnly || (output.shared && output.baseDepth >= 2) ? null
+		return output.shared && output.baseDepth >= 2 ? null
 			: bodyContexts[output.shared ? 1 : output.baseDepth].name;
 
 	/** The type variables of the bodies being typed; see `Monomorphs`. */
@@ -951,51 +1034,52 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
 			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
-			?workerSource:TypingSession) {output = programOutput;
-	if (workerSource != null) {
-		this.env = workerSource.env;
-		this.genericSpecializations = workerSource.genericSpecializations.copy();
-		this.keyPaths = workerSource.keyPaths.workerCopy();
-		this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+			?workerSource:TypingSession) {
+		output = programOutput;
+		if (workerSource != null) {
+			this.env = workerSource.env;
+			this.genericSpecializations = workerSource.genericSpecializations.copy();
+			this.keyPaths = workerSource.keyPaths.workerCopy();
+			this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+			this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
+			this.representation = new TypeRepresentation(this);
+			this.representation.seedFrom(workerSource.representation);
+			this.enumRepresentations = new EnumRuntimeRepresentations(this);
+			this.nullSafety = new NullSafety(this);
+			this.nullSafety.rules = workerSource.nullSafety.rules;
+			var parentReads = env.declarations.reads,
+				workerReads = parentReads == null ? null : parentReads.workerClone();
+			this.workerFactMap = workerReads == null ? null : [];
+			this.declarations = env.declarations.workerClone(workerReads);
+			this.relations = new TypeRelations(this.declarations);
+			this.signatures = env.signatures.withReads(workerReads);
+			this.classDecls = this.declarations.classes;
+			this.interfaceDecls = this.declarations.interfaces;
+			this.enumDecls = this.declarations.enums;
+			this.enumAbstractDecls = this.declarations.enumAbstracts;
+			this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
+			this.constants.seedFrom(workerSource.constants);
+			for (k => v in workerSource.anonymousTypes)
+				this.anonymousTypes.set(k, v);
+			for (k => v in workerSource.emittedGenericBodies)
+				this.emittedGenericBodies.set(k, v);
+			for (k => v in workerSource.sharedOutputs)
+				this.sharedOutputs.set(k, v);
+			for (k => v in workerSource.mergedUnits)
+				this.mergedUnits.set(k, v);
+			this.addedAnonymousTypes = [];
+			this.addedSharedOutputs = [];
+			this.addedTypedUnits = [];
+			return;
+		}
+		this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
+		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
+		this.keyPaths = new KeyPathState();
+		anonymousTypeRegistry = new AnonymousTypeRegistry(this);
 		this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
 		this.representation = new TypeRepresentation(this);
-		this.representation.seedFrom(workerSource.representation);
 		this.enumRepresentations = new EnumRuntimeRepresentations(this);
 		this.nullSafety = new NullSafety(this);
-		this.nullSafety.rules = workerSource.nullSafety.rules;
-		var parentReads = env.declarations.reads,
-			workerReads = parentReads == null ? null : parentReads.workerClone();
-		this.workerFactMap = workerReads == null ? null : [];
-		this.declarations = env.declarations.workerClone(workerReads);
-		this.relations = new TypeRelations(this.declarations);
-		this.signatures = env.signatures.withReads(workerReads);
-		this.classDecls = this.declarations.classes;
-		this.interfaceDecls = this.declarations.interfaces;
-		this.enumDecls = this.declarations.enums;
-		this.enumAbstractDecls = this.declarations.enumAbstracts;
-		this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
-		this.constants.seedFrom(workerSource.constants);
-		for (k => v in workerSource.anonymousTypes)
-			this.anonymousTypes.set(k, v);
-		for (k => v in workerSource.emittedGenericBodies)
-			this.emittedGenericBodies.set(k, v);
-		for (k => v in workerSource.sharedOutputs)
-			this.sharedOutputs.set(k, v);
-		for (k => v in workerSource.mergedUnits)
-			this.mergedUnits.set(k, v);
-		this.addedAnonymousTypes = [];
-		this.addedSharedOutputs = [];
-		this.addedTypedUnits = [];
-		return;
-	}
-	this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
-	this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
-	this.keyPaths = new KeyPathState();
-	anonymousTypeRegistry = new AnonymousTypeRegistry(this);
-	this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
-	this.representation = new TypeRepresentation(this);
-	this.enumRepresentations = new EnumRuntimeRepresentations(this);
-	this.nullSafety = new NullSafety(this);
 	}
 
 	/** Pre-warms every lazy read-only cache so parallel workers can share `env` safely. */
@@ -1697,7 +1781,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			if (addedTypedUnits != null)
 				addedTypedUnits.push(name);
 			if (sharedReadDepths.length == 0 || sharedReadDepths[sharedReadDepths.length - 1] != bodyContexts.length)
-				body.recordsReads = beginReads(name, output.checkOnly);
+				body.recordsReads = beginReads(name, false);
 		}
 		if (StringTools.startsWith(name, DEFAULT_ARGUMENT_PREFIX))
 			defaultArgumentDepth++;

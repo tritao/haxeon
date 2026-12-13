@@ -203,6 +203,46 @@ class TypingContext {
 	inline function get_name():String
 		return functionName;
 
+	/**
+	 * Takes the state `typed` was left in when its body was typed, for code made later in this context in its place: the body's
+	 * decisions, made for a representation of a generic body typed once as `typed` (`GenericBody`). What is numbered goes on from
+	 * where `typed` stopped, apart from it (`temporaries`, which its lambdas share with it); its cells and warnings are this
+	 * context's own.
+	 */
+	public function adoptState(typed:TypingContext, temporaries:compiler.syntax.Ast.TemporaryNumbers):Void {
+		localTypeRepresentation = typed.localTypeRepresentation;
+		borrowed = typed.borrowed;
+		keptByLambda = typed.keptByLambda;
+		assigned = typed.assigned;
+		scope = typed.scope;
+		receiver = typed.receiver;
+		memberInitializer = typed.memberInitializer;
+		resolution = typed.resolution;
+		parameters = typed.parameters;
+		resultLocalTypes = typed.resultLocalTypes;
+		scopedBindings = typed.scopedBindings;
+		this.temporaries = temporaries;
+		enumInterfaceTemporary = typed.enumInterfaceTemporary;
+		nullableAbstractTemporary = typed.nullableAbstractTemporary;
+		nullableDefaultTemporary = typed.nullableDefaultTemporary;
+		arrayTakeTemporary = typed.arrayTakeTemporary;
+		keyPathTemporary = typed.keyPathTemporary;
+		diffTemporary = typed.diffTemporary;
+		assignedValueTemporary = typed.assignedValueTemporary;
+		loopDepth = typed.loopDepth;
+		structureSwitches = typed.structureSwitches;
+		postfixMatchPatterns = typed.postfixMatchPatterns;
+		privateAccessDepth = typed.privateAccessDepth;
+		nullSafetyMode = typed.nullSafetyMode;
+		nullSafetyWarns = typed.nullSafetyWarns;
+		nullSafetyOffDepth = typed.nullSafetyOffDepth;
+		nullSafetyClosure = typed.nullSafetyClosure;
+		flowScope = typed.flowScope;
+		expectedReturnType = typed.expectedReturnType;
+		inferredResult = typed.inferredResult;
+		contextualVoidLambda = typed.contextualVoidLambda;
+	}
+
 	inline function get_lexicalOwner():Null<String>
 		return owner;
 

@@ -85,21 +85,13 @@ regular recursive generic enums are in the next section.
   the self-hosted compiler by marking a function inferred where the signature
   table holds it too. Why it failed is not fully understood; object identity
   across `SemanticProgram.replaceBodies` is the suspect.
-- **Generic code is typed per representation** (plan step 2.7). Stage 2
-  of [GENERIC_TYPING_ONCE.md](docs/design/GENERIC_TYPING_ONCE.md) landed
-  with ADR 0032, and typing no longer reads what a body's type parameters
-  stand for: nested generic calls, registered structures, helper names and
-  members of other generic owners are decisions of the elaboration pass,
-  and lambda names hash the body's own types (2026-12-12). A called body is
-  still typed once per representation, each typing the same but for the
-  body's name, which it writes into its lambdas, environments and cells,
-  the closures it registers, its helper requests' origin, its deferred
-  decisions' context and its unit's reads (the note's last section). Type
-  each body once under its declaration's name, copy and rename that per
-  elaboration, then delete the check units that are the only typing of a
-  body nothing calls (`checkGeneric`, `checkAbstractMember`'s generic case,
-  `checkEnumMethods`, `TypingOutput.checkOnly`). Measure typing on the UI
-  showcase, where the check units were most of the repeated typing.
+- **Generic code is typed once (plan step 2.7) — done 2026-12-13.** Each generic body is
+  typed once under its declaration's name and every function made from it is that typing
+  copied, renamed and elaborated; the check units `checkGeneric`, `checkAbstractMember`'s
+  generic case, `checkEnumMethods` and `TypingOutput.checkOnly` are gone
+  ([GENERIC_TYPING_ONCE.md](docs/design/GENERIC_TYPING_ONCE.md), "typed once"). Typing the
+  self-compile allocates 5% less. Left: measure typing on the UI showcase, where the check
+  units were most of the repeated typing.
   Service lane, after it:
   1. Finish step 2.4: type the parser's repaired syntax with the real typer,
      then delete the language service's approximate typer (the item below).

@@ -132,6 +132,33 @@ class ClosureConversion {
 		}
 	}
 
+	/**
+	 * Adds to `target` copies of what was added here between `from` and `to`, as `copy` makes them (`TypedTypeMap.typedFunction`,
+	 * `name`, `capture`), keeping `target`'s first cell, environment and helper of a name: what a body typed once made, made
+	 * again for a function made from it (`TypingOutput.replayInto`).
+	 */
+	public function copyTo(target:ClosureConversion, from:ClosureConversionMark, to:ClosureConversionMark,
+			copy:compiler.types.TypedTypeMap):Void {
+		var made = collected;
+		if (made == null)
+			return;
+		for (index in from.functions...to.functions) {
+			var fn = made.functions[index];
+			if (made.onceNames.exists(fn.name))
+				target.addFunctionOnce(copy.typedFunction(fn));
+			else
+				target.addFunction(copy.typedFunction(fn));
+		}
+		for (index in from.storage...to.storage) {
+			var requirement = made.storage[index];
+			target.addCell(copy.name(requirement.name), requirement.valueType, requirement.kind);
+		}
+		for (index in from.environments...to.environments) {
+			var requirement = made.environments[index];
+			target.addEnvironment(copy.name(requirement.name), [for (item in requirement.captures) copy.capture(item)]);
+		}
+	}
+
 	public function plan():TypedClosurePlan {
 		var made = collected;
 		return made == null ? {storage: [], environments: []} : {

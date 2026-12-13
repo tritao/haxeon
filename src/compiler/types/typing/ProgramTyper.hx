@@ -1391,7 +1391,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var physical = genericDynamic ? DynamicMethods.eraseParameters(method, substitutions) : substitutions;
 				typedMethod = if (genericDynamic || declaration.typeParameters.length > 0
 					&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0)
-					elaboratedMethod(declaration.name, declaration.typeParameters, method, physical, request);
+					elaboratedMethod(declaration.name, method, physical, request);
 				else
 					bodyTyper.typeFunction(method, declaration.name, method.isStatic, physical, methodName, null,
 						request.name, request.typeArguments);
@@ -2382,10 +2382,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * Types the body of an abstract's instance method or constructor, which is typed per call (specialized), so an error in one
-	 * nothing calls is reported as Haxe reports it. A member of a non-generic abstract is typed once, as the one specialization
-	 * every call makes (`GenericInstantiation.typeMemberBody`), merged only if something calls it. Any other is typed for its
-	 * errors alone, with its type parameters as themselves, and its code is what each call's specialization types.
+	 * Checks the body of an abstract's instance method or constructor, whose code is made per call (specialized), so an error in
+	 * one nothing calls is reported as Haxe reports it. A member of a non-generic abstract is typed once, as the one specialization
+	 * every call makes (`GenericInstantiation.typeMemberBody`), merged only if something calls it. Any other is checked by its body
+	 * typed once, which each call's specialization is made from (`checkGenericBody`).
 	 */
 	function checkAbstractMember(abstractDecl:compiler.syntax.Ast.AstAbstract, fn:AstFunction, key:String):Void {
 		if (requiredTypes().isInferred(fn)) {
@@ -2393,7 +2393,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			requiredTypes().resultType(fn);
 			return;
 		}
-		// A constructor is checked as each construction types it (`ConstructionCalls.typeAbstractConstruction`).
+		// A constructor is typed as each construction types it (`ConstructionCalls.typeAbstractConstruction`).
 		var isConstructor = fn.name == "new",
 			body = isConstructor ? AbstractConstructorNormalizer.normalize(fn, abstractDecl.underlying) : fn;
 		function reword(error:CompileError):CompileError
@@ -2408,43 +2408,58 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 			return;
 		}
-		checkBody(key, () -> typeAbstractBodyUnspecialized(abstractDecl, body, key), isConstructor ? reword : null);
+		checkGenericBody(key, body, abstractDecl.name, true, !isConstructor, true, isConstructor ? reword : null);
 	}
 
 	/**
-	 * Checks the body of a generic function, method or static of an abstract (`key`, of `owner`, whose type parameters are
-	 * `ownerParameters`), whose code is typed per call (specialized), so an error in one nothing calls is reported as Haxe
-	 * reports it: typed once with its type parameters as themselves, for its errors alone.
+	 * Checks the body of `fn` (`key`, a member of `owner` if not null), whose code is made per representation from its body typed
+	 * once (`GenericInstantiation.genericBody`, with `isStatic` and `receiver` as its representations take them): that typing is
+	 * its check, so an error in a body nothing calls is reported as Haxe reports it. With `checksOnce`, what is checked once per
+	 * source is checked too (`GenericBody.check`), as no function made from it is the declaration itself. What the body read is
+	 * recorded as a unit typed for its errors alone (`TypingSession.recordCheckUnit`), and the editor keeps the body
+	 * (`TypingSession.keepChecked`). An error is recorded, passed through `reword` when given, and typing goes on.
 	 */
-	function checkGeneric(key:String, fn:AstFunction, owner:Null<String>, ownerParameters:Array<String>):Void {
+	function checkGenericBody(key:String, fn:AstFunction, owner:Null<String>, isStatic:Bool, receiver:Bool,
+			checksOnce:Bool,
+			?reword:CompileError->CompileError):Void {
 		if (requiredTypes().isInferred(fn)) {
 			// An unannotated function's body is typed for its signature, which records its error.
 			requiredTypes().resultType(fn);
 			return;
 		}
-		checkBody(key, () -> bodyTyper.typeFunction(fn, owner, owner != null && fn.isStatic,
-			BodyTyper.ownSubstitutions(owner == null ? key : owner, ownerParameters, key, fn)));
-	}
-
-	/**
-	 * Types a body for its errors alone (`TypingSession.beginCheckUnit`): its unit is dropped but for what the editor keeps
-	 * (`TypingSession.keepChecked`), and an error is recorded, passed through `reword` when given, and typing goes on.
-	 */
-	function checkBody(key:String, type:() -> TypedFunction, ?reword:CompileError->CompileError):Void {
-		var mark = session.checkpoint(), unit = session.beginCheckUnit();
+		var mark = session.checkpoint();
 		try {
-			var typed = signatureOnly(key, type).typed;
-			session.endUnit(unit);
-			session.keepChecked(key, Class, typed, unit);
+			var body = bodyTyper.genericInstantiation.genericBody(fn, owner, isStatic, receiver);
+			session.recordCheckUnit(key, body.reads);
+			body.requireTyped();
+			if (checksOnce)
+				body.check(bodyTyper, session);
+			var output = body.output;
+			if (session.keepsCheckedBodies && output != null)
+				session.keepChecked(key, Class, bodyTyper.checkedFunction(body), output);
 		} catch (error:CompileError) {
 			session.recover(mark, reword == null ? error : reword(error));
 		}
 	}
 
 	/**
+	 * Types a body no code is made from for its errors alone (`TypingSession.typeCheckUnit`): its unit is dropped but for what the
+	 * editor keeps (`TypingSession.keepChecked`), and an error is recorded and typing goes on.
+	 */
+	function checkBody(key:String, type:() -> TypedFunction):Void {
+		var mark = session.checkpoint();
+		try {
+			var checked = session.typeCheckUnit(key, () -> signatureOnly(key, type).typed);
+			session.keepChecked(key, Class, checked.typed, checked.output);
+		} catch (error:CompileError) {
+			session.recover(mark, error);
+		}
+	}
+
+	/**
 	 * Checks each of `defaults` in its interface's own terms (ADR 0007 section 10): `this` is the interface, and its type
 	 * parameters stand for themselves, so a default may use what the interface declares and nothing a class adds. A default is
-	 * typed for its errors alone (`TypingSession.beginCheckUnit`), as no code is made from it: each class's copy is its code
+	 * typed for its errors alone (`TypingSession.typeCheckUnit`), as no code is made from it: each class's copy is its code
 	 * (`compiler.semantic.InterfaceDefaults`). A default that fails is reported in the interface's terms, in place of what its
 	 * copies report at the same places in the classes' terms. One that typed is kept for the editor (`TypingSession.keepChecked`).
 	 */
@@ -2453,13 +2468,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var contract = selected.contract,
 				method = selected.method,
 				key = contract.name + "." + method.name,
-				mark = session.checkpoint(),
-				unit = session.beginCheckUnit();
+				mark = session.checkpoint();
 			try {
-				var body = signatureOnly(key, () -> bodyTyper.typeFunction(method, contract.name, false,
-					BodyTyper.ownSubstitutions(contract.name, contract.typeParameters, key, method))).typed;
-				session.endUnit(unit);
-				session.keepChecked(key, Interface, body, unit);
+				var checked = session.typeCheckUnit(key, () -> signatureOnly(key, () -> bodyTyper.typeFunction(method,
+					contract.name, false,
+					BodyTyper.ownSubstitutions(contract.name, contract.typeParameters, key, method))).typed);
+				session.keepChecked(key, Interface, checked.typed, checked.output);
 			} catch (error:CompileError) {
 				session.dropRecoveredWithin(method.span);
 				session.recover(mark, error);
@@ -2507,28 +2521,23 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * Checks each enum method once, with its enum's type parameters and its own as themselves. Its code is typed for each
-	 * enum instance a call asks for (`EnumConformanceMethods`), so without this a method nothing calls was never typed, and
-	 * an error some instances hide (a `T` used as a `String`, fine in an `Opt<String>`) was never reported (ADR 0032).
+	 * Checks each enum method by its body typed once, with its enum's type parameters and its own as themselves, which its code for
+	 * each enum instance a call asks for is made from (`EnumConformanceMethods`): without it a method nothing calls was never typed,
+	 * and an error some instances hide (a `T` used as a `String`, fine in an `Opt<String>`) was never reported (ADR 0032).
 	 */
 	function checkEnumMethods(enums:Array<compiler.syntax.Ast.AstEnum>, selected:Null<Map<String, Bool>>,
-			selectedOwners:Null<Map<String, Bool>>):Void {
+			selectedOwners:Null<Map<String, Bool>>):Void
 		for (index in typingOrder(enums.length)) {
-			var declaration = enums[index], owner = DeclarationId.of(declaration.name);
+			var declaration = enums[index];
 			if (declaration.methods == null || (selectedOwners != null && !selectedOwners.exists(declaration.name)))
 				continue;
-			var self = TInstance(NominalKind.Enum, owner, [
-				for (parameter in declaration.typeParameters) TTypeParameter(owner, parameter)
-			]);
 			for (method in declaration.methods) {
 				var key = declaration.name + "." + method.name;
+				// Every function made from it is an instance's, which checks nothing once per source.
 				if (method.isExtern != true && (selected == null || selected.exists(key)))
-					checkBody(key, () -> bodyTyper.typeFunction(method, declaration.name, true,
-						BodyTyper.ownSubstitutions(declaration.name, declaration.typeParameters, key, method), key,
-						method.isStatic ? null : self));
+					checkGenericBody(key, method, declaration.name, true, method.isStatic != true, false);
 			}
 		}
-	}
 
 	/**
 	 * Types an unannotated function's body for its signature alone, in a unit the table drops: it is not the function's code, so it
@@ -2549,7 +2558,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (index in typingOrder(functions.length)) {
 			var fn = functions[index];
 			if (fn.isExtern != true && BodyTyper.isGeneric(fn) && (selected == null || selected.exists(fn.name))) {
-				checkGeneric(fn.name, fn, null, []);
+				checkGenericBody(fn.name, fn, null, true, false, true);
 				continue;
 			}
 			if (fn.isExtern != true && !BodyTyper.isGeneric(fn) && (selected == null || selected.exists(fn.name))) {
@@ -2618,8 +2627,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			try {
 				var entry = methods[index];
 				typed[index] = BodyTyper.isGeneric(entry.signature)
-					? elaboratedMethod(entry.owner, [], entry.signature,
-					DynamicMethods.eraseParameters(entry.signature, []), null)
+					? elaboratedMethod(entry.owner, entry.signature,
+					DynamicMethods.eraseParameters(entry.signature, []),
+					null)
 					: bodyTyper.typeFunction(entry.signature, entry.owner, true);
 				session.endUnit(unit);
 				outputs[index] = unit;
@@ -2630,7 +2640,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (index in typingOrder(unspecialized.length))
 			checkAbstractMember(unspecialized[index].owner, unspecialized[index].signature, unspecialized[index].name);
 		for (index in typingOrder(generic.length))
-			checkGeneric(generic[index].name, generic[index].signature, generic[index].owner, []);
+			checkGenericBody(generic[index].name, generic[index].signature, generic[index].owner, true, false, true);
 		for (unit in outputs)
 			if (unit != null)
 				units.push(unit);
@@ -2704,7 +2714,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var key = declaration.name + "." + method.name;
 				if (BodyTyper.isGeneric(method) && !DynamicMethods.isDynamic(session, method, declaration.name)
 					&& method.isExtern != true && (selected == null || selected.exists(key)))
-					checkGeneric(key, method, declaration.name, declaration.typeParameters);
+					checkGenericBody(key, method, declaration.name, true, !method.isStatic, true);
 			}
 		return typedMethods;
 	}
@@ -2865,7 +2875,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				else if (genericDynamic || classDecl.typeParameters.length > 0
 					&& (specialization == null
 					|| specialization.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0))
-					elaboratedMethod(classDecl.name, classDecl.typeParameters, method, physical, specialization);
+					elaboratedMethod(classDecl.name, method, physical, specialization);
 				else
 					bodyTyper.typeFunction(method, classDecl.name, method.isStatic, physical,
 						specialization == null ? null : specialization.name + "." + method.name, null,
@@ -2940,17 +2950,20 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		return typedMethods;
 	}
 
-	// Elaborate owner parameters and any method parameters sharing an erased callback slot.
-	function elaboratedMethod(owner:String, ownerParameters:Array<String>, method:AstFunction,
-			substitutions:Map<String, CompilerType>,
+	/**
+	 * The method `method` of the generic `owner` for `substitutions`: the erased class's, or `specialization`'s. It is made from the
+	 * method's body typed once (`GenericInstantiation.genericBody`) by the elaboration pass, which substitutes the owner's type
+	 * parameters and any of the method's own that share an erased callback slot.
+	 */
+	function elaboratedMethod(owner:String, method:AstFunction, substitutions:Map<String, CompilerType>,
 			specialization:Null<compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation>):TypedFunction {
 		var key = owner + "." + method.name,
 			owners = BodyTyper.isGeneric(method) ? [owner, key] : [owner];
-		return bodyTyper.typeFunction(method, owner, method.isStatic,
-			BodyTyper.ownSubstitutions(owner, ownerParameters, key, method),
-			specialization == null ? null : specialization.name + "." + method.name, null,
+		return bodyTyper.elaborateFunction(bodyTyper.genericInstantiation.genericBody(method, owner, method.isStatic,
+			false),
+			specialization == null ? null : specialization.name + "." + method.name,
 			specialization == null ? null : specialization.name,
-			specialization == null ? null : specialization.typeArguments, null,
+			specialization == null ? null : specialization.typeArguments,
 			new GenericElaboration(owners, substitutions, bodyTyper));
 	}
 

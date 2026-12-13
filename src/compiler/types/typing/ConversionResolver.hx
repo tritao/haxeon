@@ -666,23 +666,12 @@ class ConversionResolver {
 	public static inline final TYPE_INST_PREFIX = "$tinst:";
 
 	/**
-	 * Records any structure shape (or generic type parameter) opened by converting `from` to `to` (ADR 0040): conversions from
-	 * `Dynamic` or another type open the target shape and any structure reachable inside its fields. The `runtime` package is
-	 * trusted.
-	 */
-	public function recordStructureOpenings(from:CompilerType, to:CompilerType):Void {
-		if (session.output.checkOnly)
-			return;
-		scanStructureOpenings(from, to);
-	}
-
-	/**
 	 * Records structure shapes passed as type arguments to a non-extern generic function or class (`$tinst:owner:param:shape`),
 	 * so if the generic body opens that type parameter from `Dynamic`, the instantiated shape is opened too (ADR 0040).
 	 */
 	public static function recordTypeParameterInstantiations(session:TypingSession, owner:String,
 			parameters:Array<String>, substitutions:Map<String, CompilerType>):Void {
-		if (session.output.checkOnly || parameters.length == 0)
+		if (parameters.length == 0)
 			return;
 		for (parameter in parameters) {
 			var concrete = substitutions.get(parameter);
@@ -745,7 +734,12 @@ class ConversionResolver {
 		return visited;
 	}
 
-	function scanStructureOpenings(source:CompilerType, target:CompilerType):Void {
+	/**
+	 * Records any structure shape (or generic type parameter) opened by converting `source` to `target` (ADR 0040): conversions
+	 * from `Dynamic` or another type open the target shape and any structure reachable inside its fields. The `runtime` package is
+	 * trusted.
+	 */
+	public function recordStructureOpenings(source:CompilerType, target:CompilerType):Void {
 		while (true) {
 			switch target {
 				case TNullable(inner): target = inner;
@@ -787,26 +781,26 @@ class ConversionResolver {
 			var srcElement = IterationProtocol.protocolElement(session.declarations, source, protocol),
 				dstElement = IterationProtocol.protocolElement(session.declarations, target, protocol);
 			if (srcElement != null && dstElement != null) {
-				scanStructureOpenings(srcElement, dstElement);
+				recordStructureOpenings(srcElement, dstElement);
 				return;
 			}
 		}
 		switch [source, target] {
 			case [TArray(a), TArray(b)], [TIterator(a), TIterator(b)]:
-				scanStructureOpenings(a, b);
+				recordStructureOpenings(a, b);
 			case [TMap(kA, vA), TMap(kB, vB)]:
-				scanStructureOpenings(kA, kB);
-				scanStructureOpenings(vA, vB);
+				recordStructureOpenings(kA, kB);
+				recordStructureOpenings(vA, vB);
 			case [TKeyPath(rA, vA, _), TKeyPath(rB, vB, _)]:
-				scanStructureOpenings(rA, rB);
-				scanStructureOpenings(vA, vB);
+				recordStructureOpenings(rA, rB);
+				recordStructureOpenings(vA, vB);
 			// The converted instance is the same object, so what is written through it as the target reaches the source's fields
 			// too: a `Box<Dynamic>` view of a `Box<S>` (or of a `Derived<S>`) lets any value into `S`'s slots.
 			case [TInstance(_, nameA, argsA), TInstance(_, nameB, argsB)]:
 				if (nameA.name == nameB.name && argsA.length == argsB.length) {
 					for (index in 0...argsA.length) {
-						scanStructureOpenings(argsA[index], argsB[index]);
-						scanStructureOpenings(argsB[index], argsA[index]);
+						recordStructureOpenings(argsA[index], argsB[index]);
+						recordStructureOpenings(argsB[index], argsA[index]);
 					}
 				} else if (session.relations.isAssignable(source, target)) {
 					if (containsDynamicTypeArg(argsA))
@@ -817,8 +811,8 @@ class ConversionResolver {
 					markOpenedStructures(target, null);
 			case [TFunction(argsA, resA, _), TFunction(argsB, resB, _)] if (argsA.length == argsB.length):
 				for (index in 0...argsA.length)
-					scanStructureOpenings(argsB[index], argsA[index]);
-				scanStructureOpenings(resA, resB);
+					recordStructureOpenings(argsB[index], argsA[index]);
+				recordStructureOpenings(resA, resB);
 			case [TAnonymous(nameA, _), TAnonymous(nameB, _)]
 				if (nameA == nameB || compiler.types.Monomorphs.isOpenStructureName(nameA)):
 			case [TTypeParameter(ownerA, nameA), TTypeParameter(ownerB, nameB)]

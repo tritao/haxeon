@@ -42,6 +42,10 @@ class TemporaryNumbers {
 
 	public function make(name:String):TemporaryLocal
 		return new TemporaryLocal(name, next--);
+
+	/** Numbers that go on from where these stand, apart from them. */
+	public function copy():TemporaryNumbers
+		return new TemporaryNumbers(next);
 }
 
 /**

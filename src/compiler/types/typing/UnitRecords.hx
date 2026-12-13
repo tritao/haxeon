@@ -213,6 +213,34 @@ class UnitRecords {
 					target.recordOpenedStructure(unit, shape);
 	}
 
+	/**
+	 * Adds to `target` the key path uses and opened structures of a body typed once (`GenericBody`), each unit's renamed by
+	 * `rename` for the function made from it, and its lint facts. Its anonymous types are recorded where they are used again
+	 * (`TypingOutput.replayInto`).
+	 */
+	public function replayInto(target:UnitRecords, rename:String->String):Void {
+		mergeLintFactsInto(target);
+		var keyPaths = keyPathUses;
+		if (keyPaths != null)
+			for (caller => record in keyPaths)
+				for (literal in record.answers.keys())
+					target.recordKeyPathUse(rename(caller), literal);
+		var opened = openedStructures;
+		if (opened != null)
+			for (unit => record in opened)
+				for (shape in record.answers.keys())
+					target.recordOpenedStructure(rename(unit), shape);
+	}
+
+	/** The anonymous types recorded for any unit, by name (`replayInto`). */
+	public function forEachRecordedAnonymousUse(each:(name:String, fields:Array<AnonymousField>) -> Void):Void {
+		var units = anonymousUnits;
+		if (units != null)
+			for (uses in units)
+				for (name => fields in uses.types)
+					each(name, fields);
+	}
+
 	/** Adds these records' lint facts to `target`: of a body checked for its errors, whose other records the program drops. */
 	public function mergeLintFactsInto(target:UnitRecords):Void {
 		var facts = lint;

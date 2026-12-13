@@ -2,8 +2,9 @@
 
 Status: stage 1 landed (2026-11-18); stage 2 landed with [ADR 0032](../adr/0032-class-type-parameters-are-themselves.md)
 (2026-12-09): the elaboration pass makes all generic code, and this note is its design note. Since 2026-12-12 typing
-makes no choice from what a body's type parameters stand for (below, typing without the representation). Keeping one
-typing per body is left: the TODO.md item "Generic code is typed per representation". It belongs with step 2.5
+makes no choice from what a body's type parameters stand for (below, typing without the representation), and since
+2026-12-13 each generic body is typed once and every function made from it is that typing elaborated, with the check
+units gone (below, typed once; plan step 2.7). It belongs with step 2.5
 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)) and step 2.6 ([STRUCTURE_VALUES.md](STRUCTURE_VALUES.md)).
 
 ## Problem
@@ -313,13 +314,61 @@ the typer records it and the pass makes it for each representation, as it makes 
 Against the previous commit with only the lambda rename applied, every test program builds to the same bytes (in live
 mode one differs only in its random module identity), and the self-compile reaches a fixed point.
 
-What keeps a body typed once per representation is now only its name. Each specialization still types the AST again
+What kept a body typed once per representation was then only its name. Each specialization still typed the AST again
 (`GenericInstantiation.elaboratedBody`, `ProgramTyper.elaboratedMethod`; a specialization typed for its arguments is meant
-to be, ADR 0032 decision 2), and those typings differ only where the typer
+to be, ADR 0032 decision 2), and those typings differed only where the typer
 writes the body's name into what it makes: the names of the lambdas, environments and cells it makes
 (`LambdaName.of(context.name, ...)`), the closures it registers with closure conversion under those names, the origin of
 the helpers it requests, the typing context a deferred decision holds, and the unit its reads are recorded for, which a
 warm build invalidates by specialization name. Keeping one typing means typing the body once under its declaration's
 name and, per elaboration, copying those closures under the specialization's names, replaying its requests and parameter
 uses into the specialization's unit, and making its decisions in the specialization's context. Then the check units
-(`checkGeneric`, `checkAbstractMember`'s generic case, `checkEnumMethods`) and `TypingOutput.checkOnly` can go.
+(`checkGeneric`, `checkAbstractMember`'s generic case, `checkEnumMethods`) and `TypingOutput.checkOnly` could go, as
+they did:
+
+### As built (stage 2, typed once)
+
+A generic body is typed once in a session, under its declaration's name, with its own and its owner's type parameters as
+themselves (`GenericBody`, `BodyTyper.typeGenericBody`), kept by declaration and by how it takes its receiver
+(`GenericInstantiation.genericBody`). Every function made from it is that typing elaborated (`BodyTyper.elaborateFunction`):
+the specializations of a generic function or an abstract's member (path 6), a generic class's erased methods and its owner
+specializations' methods (paths 7 and 8), and each enum instance's methods. The typing is the body's check too, whether
+anything calls it or not (`ProgramTyper.checkGenericBody`), so `checkGeneric`, `checkAbstractMember`'s typing with the
+parameters as themselves, `checkEnumMethods`' own typing and `TypingOutput.checkOnly` are gone.
+
+- **The typing is kept apart.** It is typed into a shared output that no unit merges (`TypingSession.beginGenericBody`),
+  with its reads recorded in a frame of no unit (`DeclarationReads.beginShared`), also up to its error when it fails; its
+  context is kept as typing left it.
+- **Each function made from it is renamed.** `BodyRename` replaces the declaration's name where it is a whole
+  colon-separated segment of a generated name (lambdas, environments, cells, adapters, helper origins, key-path
+  compositions, default pseudo-bodies) and gives each local a new identity. `TypedTypeMap` maps names and locals, so the
+  pass renames as it substitutes types; `GenericBodyCopy` renames without substituting, and never releases the kept typing's
+  compact bodies.
+- **What typing made is made again.** `TypingOutput.replayInto` replays the typing's output into the function's unit in the
+  order typing recorded it: helper requests with their origins renamed, the closures, cells and environments it registered
+  (`ClosureConversion.copyTo`), owners, enums, structures (deferred into a shared unit), the shared units it used, its unit
+  records, anonymous uses, counters and parameter uses. Its reads are read again by the function's unit
+  (`TypingSession.replayReads`), so a warm build invalidates each specialization by name as before. A deferred decision is
+  made in a renamed copy of the context it was left in (`TypingContext.adoptState`).
+- **Checked once.** What is checked once per source (closure escapes, scoped spans, lost struct changes) runs once on the
+  typing (`GenericBody.check`): for the declaration's own function (an erased method) or for its check. Enum methods, whose
+  functions are all an instance's, are not checked so, as before.
+- **The check units left** are bodies no code is made from: a function bound to a native and an interface's default. Each is
+  typed into a dropped shared output, so nothing it meets becomes the program's, with its reads recorded as a unit typed for
+  its errors alone (`TypingSession.typeCheckUnit`); a generic body's check records its typing's reads so
+  (`recordCheckUnit`). `DeclarationReads.checkOnly` stays: such a unit asks for no specialization. A local inline function's
+  body is not checked again inside another's check (`StatementTyper.checkingInlineBody`), which needed the flag before.
+- A specialization typed for its arguments (`typedForArguments`, ADR 0032 decision 2) is still typed on its own, as meant.
+  A generic body typed by a parallel class-typing worker is typed again by the main session if a specialization there
+  asks for it.
+
+The self-compile is byte-identical with the previous commit's compiler, on the previous and on these sources, and so is
+the program of the compiler's test mains. Two differences remain, both expected:
+
+- `haxe.PosInfos` filled in inside a specialization names the declaration (`app.Main.located`), not the specialization
+  (`$generic:app.Main.located[shape]<Int>`), as Haxe does and as the erased code did: the typing is the declaration's.
+- A cold self-compile types one more function, an enum method instance (`$enum-custom:isOk:...`) a generic body asks for
+  at its own type parameters, which the check unit used to ask for first and drop; reachability prunes it before output.
+
+Typing the self-compile allocates 5% less (1,816 to 1,724 MB, 46.0 to 43.4 million objects); the specializations'
+typing (`typer-generated`) 14% less (687 to 590 MB).

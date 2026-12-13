@@ -1926,8 +1926,8 @@ class SemanticAssembly {
 			var canonicalEnum = ModuleCanonicalizer.canonicalEnum(enumDecl, aliases, ast.packageName, name,
 				entryModule, locals);
 			localEnums.push(canonicalEnum);
-			// Its methods are typed, tracked and invalidated as an abstract's are: each is checked once
-			// (`ProgramTyper.checkEnumMethods`), and its code is typed per enum instance a call asks for.
+			// Its methods are typed, tracked and invalidated as an abstract's are: each is typed once, which checks it
+			// (`ProgramTyper.checkEnumMethods`), and its code is made from that per enum instance a call asks for.
 			if (canonicalEnum.methods != null)
 				for (method in canonicalEnum.methods) {
 					var qualified = canonicalEnum.name + "." + method.name;

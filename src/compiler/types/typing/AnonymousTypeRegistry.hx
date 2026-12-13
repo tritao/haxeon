@@ -10,8 +10,8 @@ class AnonymousTypeRegistry {
 		this.session = session;
 
 	/**
-	 * Registers the structures `type` reaches with the program, and attributes them to the unit being typed. A unit typed to be
-	 * checked and dropped adds no type to the program, and a shared unit's types wait for its merge. A type that names a type
+	 * Registers the structures `type` reaches with the program, and attributes them to the unit being typed. A shared unit's types
+	 * wait for its merge, so one typed for its errors alone and dropped adds none (`TypingSession.beginDroppedUnit`). A type that names a type
 	 * parameter is registered by the elaboration pass, for each type it stands for (`TypingSession.deferParameterUse`).
 	 */
 	public function register(type:CompilerType):Void {
@@ -25,8 +25,6 @@ class AnonymousTypeRegistry {
 			for (structure in structures)
 				session.recordAnonymousUse(structure.name, structure.fields);
 		var output = session.output;
-		if (output.checkOnly)
-			return;
 		if (output.shared)
 			output.deferStructures(uses);
 		else

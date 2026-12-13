@@ -21,7 +21,7 @@ class DeclarationReads {
 	public final standalone:Map<String, Bool> = [];
 
 	/**
-	 * The units typed in this session for their errors alone (`TypingSession.beginCheckUnit`), whose output the program drops: what
+	 * The units typed in this session for their errors alone (`TypingSession.typeCheckUnit`, `recordCheckUnit`), whose output the program drops: what
 	 * they use is not the program's, so their records ask for no specialization (`DeclarationFacts.UnitReads.specializations`).
 	 */
 	public final checkOnly:Map<String, Bool> = [];
@@ -289,8 +289,34 @@ class DeclarationReads {
 			database.beginRecording();
 	}
 
+	/** What a body typed once for several units records under while it is typed (`beginShared`): no unit's name. */
+	static inline final SHARED_BODY = "";
+
+	/**
+	 * Starts recording what a body typed once for several units reads (a generic body, `GenericBody`), wherever it is typed, as
+	 * no unit of its own: each unit made from it records it again (`replay`). `endShared` ends it, or `endTo` where typing stops.
+	 */
+	public function beginShared():Void {
+		recordingUnits.push(SHARED_BODY);
+		if (isWorker)
+			workerBeginRecording();
+		else
+			database.beginRecording();
+	}
+
+	/** Ends `beginShared`: what the body read, in order, each read once. */
+	public function endShared():Array<Int> {
+		if (recordingUnits.pop() != SHARED_BODY)
+			throw new compiler.core.InternalError("No shared body is recording its reads");
+		return isWorker ? workerEndRecording() : database.endRecording();
+	}
+
 	/** Ends the unit `begin` started last, keeping what it read with what the same unit read before in this session. */
 	public function end():Void {
+		if (recordingUnits.length > 0 && recordingUnits[recordingUnits.length - 1] == SHARED_BODY) {
+			endShared();
+			return;
+		}
 		var unit = recordingUnits.pop();
 		if (unit == null)
 			throw new compiler.core.InternalError("No unit is recording its reads");
