@@ -708,8 +708,8 @@ class HotReloadMain {
 			},
 			{
 				name: "method body",
-				before: "class Value { public function read():Int { return 40; } } function main():Int { return new Value().read(); }",
-				after: "class Value { public function read():Int { return 42; } } function main():Int { return new Value().read(); }"
+				before: "class Value { public function new():Void {} public function read():Int { return 40; } } function main():Int { return new Value().read(); }",
+				after: "class Value { public function new():Void {} public function read():Int { return 42; } } function main():Int { return new Value().read(); }"
 			},
 			{
 				name: "constructor body",

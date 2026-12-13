@@ -342,7 +342,8 @@ class WasmStringFinalizationMain {
 			return b.finish(name, I32, Ordinary);
 		}
 		program.functions = [make("main", "Live"), make("unused", "Dead")];
-		var reached:Map<String, Bool> = ["main" => true];
+		var reached = new compiler.core.Symbol.SymbolMap<Bool>();
+		reached.set(compiler.core.Symbol.SymbolTable.intern("main"), true);
 		var selected = compiler.backend.wasm.WasmModuleSupport.stringifiableEnums(program, reached);
 		if (!selected.exists("Live") || selected.exists("Dead") || selected.exists("TypedOnly"))
 			throw "enum formatting includes an unreachable or non-escaping enum";
@@ -350,7 +351,7 @@ class WasmStringFinalizationMain {
 		exposed.argument("hostValue", Dyn);
 		exposed.returnValue(exposed.constInt(42));
 		program.functions.push(exposed.finish("entry", I32, Ordinary, null, false, Expose));
-		reached.set("entry", true);
+		reached.set(compiler.core.Symbol.SymbolTable.intern("entry"), true);
 		if (!compiler.backend.wasm.WasmModuleSupport.stringifiableEnums(program, reached).exists("Dead"))
 			throw "an exposed Dynamic parameter must preserve possible enum inputs";
 		Sys.println("PASS: enum formatting follows reachable escapes and host inputs");

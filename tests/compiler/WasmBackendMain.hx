@@ -199,7 +199,9 @@ class WasmBackendMain {
 						base:object.base,
 						interfaces:object.interfaces,
 						fields:copyLayout.fields(object.fields),
-						methods:object.methods
+						methods:object.methods,
+						boxedValue:object.boxedValue,
+						inlineEnum:object.inlineEnum
 				}]);
 		if (flatPlan.usesBytePayload("P") || flatPlan.physicalFields("H").length != 2)
 			throw "A holder must contain the scalar fields of its struct directly";
