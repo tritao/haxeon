@@ -295,7 +295,8 @@ class CompilerServer {
 			session:CompilerSession):ServedCompile {
 		var cancellation = new CancellationToken();
 		var retyped = 0;
-		var failure:Null<haxe.Exception> = null;
+		var failed = false;
+		var failure:Dynamic = null;
 		var fullModule = new FullModuleWrite();
 		// Stage every artifact so cancellation preserves the previous successful publication.
 		var staged:Dynamic = Reflect.copy(request);
@@ -369,8 +370,10 @@ class CompilerServer {
 				retyped = request.noOutput ? CompilerDriver.check(cast staged, progress, session, cancellation,
 					diagnostics).retyped.length : CompilerDriver.compile(cast staged, progress, session, cancellation,
 					publishEarly, diagnostics, fullModule).metrics.retypedFunctions
-			catch (error:haxe.Exception)
+			catch (error:Dynamic) {
+				failed = true;
 				failure = error;
+			}
 			if (counting)
 				AllocationCensus.end();
 		}
@@ -394,7 +397,7 @@ class CompilerServer {
 			started.join();
 		// A compile that finished committed its state, so its artifacts are published even when its requester left: the session's
 		// next build starts from them.
-		if (failure != null) {
+		if (failed) {
 			session.descriptors.forget();
 			for (output in outputs)
 				try

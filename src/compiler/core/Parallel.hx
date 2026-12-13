@@ -58,8 +58,14 @@ private class PoolWorker {
 		var fn = job, signal = done;
 		job = null;
 		done = null;
-		if (fn != null)
-			fn();
+		try {
+			if (fn != null)
+				fn();
+		} catch (error:Dynamic) {
+			// `forEach`/`forEachWith` catch inside `run`, so reaching here means a caller passed an unguarded job.
+			// Still release `signal` so `dispatch` never deadlocks.
+			Sys.stderr().writeString("compiler.worker uncaught error: " + Std.string(error) + "\n");
+		}
 		fn = null;
 		if (signal != null)
 			signal.release();
@@ -194,12 +200,21 @@ class Parallel {
 			worker.done = finished;
 			worker.wake.release();
 		}
-		run();
+		var failed = false;
+		var thrown:Dynamic = null;
+		try
+			run()
+		catch (error:Dynamic) {
+			failed = true;
+			thrown = error;
+		}
 		for (_ in 0...workerCount)
 			finished.wait();
 		poolLock.acquire();
 		poolBusy = false;
 		poolLock.release();
+		if (failed)
+			throw thrown;
 	}
 
 	/**
@@ -237,10 +252,10 @@ class Parallel {
 				work(index);
 			return;
 		}
-		var next = 0, failure:Null<haxe.Exception> = null, mutex = new Mutex();
+		var next = 0, failed = false, failure:Dynamic = null, mutex = new Mutex();
 		function take():Int {
 			mutex.acquire();
-			var index = failure == null && next < count ? next++ : -1;
+			var index = !failed && next < count ? next++ : -1;
 			mutex.release();
 			return index;
 		}
@@ -249,19 +264,20 @@ class Parallel {
 			while (index >= 0) {
 				try
 					work(index)
-				catch (error:haxe.Exception) {
+				catch (error:Dynamic) {
 					mutex.acquire();
-					if (failure == null)
+					if (!failed) {
+						failed = true;
 						failure = error;
+					}
 					mutex.release();
 				}
 				index = take();
 			}
 		}
 		dispatch(threads - 1, run);
-		var thrown = failure;
-		if (thrown != null)
-			throw thrown;
+		if (failed)
+			throw failure;
 	}
 
 	/**
@@ -282,35 +298,47 @@ class Parallel {
 				work(index, state);
 			return;
 		}
-		var next = 0, failure:Null<haxe.Exception> = null, mutex = new Mutex();
+		var next = 0, failed = false, failure:Dynamic = null, mutex = new Mutex();
 		function take():Int {
 			mutex.acquire();
-			var start = failure == null && next < count ? next : -1;
+			var start = !failed && next < count ? next : -1;
 			if (start >= 0)
 				next = start + chunk < count ? start + chunk : count;
 			mutex.release();
 			return start;
 		}
 		function run():Void {
-			var state = makeState();
+			var state:S;
+			try
+				state = makeState()
+			catch (error:Dynamic) {
+				mutex.acquire();
+				if (!failed) {
+					failed = true;
+					failure = error;
+				}
+				mutex.release();
+				return;
+			}
 			var start = take();
 			while (start >= 0) {
 				var end = start + chunk < count ? start + chunk : count;
 				try {
 					for (index in start...end)
 						work(index, state);
-				} catch (error:haxe.Exception) {
+				} catch (error:Dynamic) {
 					mutex.acquire();
-					if (failure == null)
+					if (!failed) {
+						failed = true;
 						failure = error;
+					}
 					mutex.release();
 				}
 				start = take();
 			}
 		}
 		dispatch(threads - 1, run);
-		var thrown = failure;
-		if (thrown != null)
-			throw thrown;
+		if (failed)
+			throw failure;
 	}
 }
