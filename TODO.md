@@ -327,10 +327,11 @@ Design debt and levers left once the peak work lands:
        signature; the Wasm storage builders and the native C generator read
        it and each policy function's `ValueLaneRuntime(role)` instead of
        names (`AuditVerifierMain` rejects malformed ones). Persisted formats
-       unchanged. Output is byte-identical. Left: `$wasm` (`readsValueArray`
-       in `IrLoopBounds`, `IrLicm`, `IrBoundsCheckElimination`, `IrGvn`, and
-       `IrLoadStoreForwarding` now check `IrScalarWordBits.isTransport(sym.intrinsic())`,
-       and `IrScalarWordBits.matches` is gone).
+       unchanged. Output is byte-identical. (`readsValueArray` in `IrLoopBounds`,
+       `IrLicm`, `IrBoundsCheckElimination`, `IrGvn`, and `IrLoadStoreForwarding`
+       check `IrScalarWordBits.isTransport(sym.intrinsic())`, `WasmScalarReturn`
+       / `WasmScalarRethrow` are `IrIntrinsic`s verified by `--verify-ir`, and
+       `$wasm:closure-receiver:` queries are recognized by `IrScalarClosures.RECEIVER_QUERY`.)
      - Done for the helpers: value Dynamic, value interface, typed dispatch,
        checked cast and generic erasure. Each helper already declared its
        operation as a provider of its subject; `--verify-ir` now checks each

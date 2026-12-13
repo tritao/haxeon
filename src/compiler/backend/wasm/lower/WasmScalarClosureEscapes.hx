@@ -282,7 +282,7 @@ class WasmScalarClosureEscapes {
 			generatedNatives.push({
 				name: name,
 				library: "haxeon_runtime",
-				symbol: "__closure_receiver_if_match",
+				symbol: compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY,
 				arguments: [first, second],
 				result: Dyn
 			});

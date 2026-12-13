@@ -39,9 +39,9 @@ typedef WasmScalarVirtual = {
 
 /** Expands direct value calls before field flattening. Dynamic and method boundaries retain their reference ABI. */
 class WasmScalarAbi {
-	public static inline final RETURN_MARKER = "$wasm:scalar-return";
+	public static inline final RETURN_MARKER = compiler.ir.model.IrIntrinsic.WASM_SCALAR_RETURN;
 	public static inline final RESULT_FIELD_PREFIX = "$wasm:scalar-result:";
-	public static inline final RETHROW_MARKER = "$wasm:scalar-rethrow";
+	public static inline final RETHROW_MARKER = compiler.ir.model.IrIntrinsic.WASM_SCALAR_RETHROW;
 
 	public final signatures:Map<String, WasmScalarSignature> = [];
 

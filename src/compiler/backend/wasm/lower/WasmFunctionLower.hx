@@ -1850,11 +1850,11 @@ class WasmFunctionLower {
 					body.push(LocalSet(requiredLocal(values, output.id)));
 					return;
 				}
-				if (name.name == compiler.backend.wasm.runtime.WasmScalarAbi.RETURN_MARKER) {
+				if (name.intrinsic() == compiler.ir.model.IrIntrinsic.WasmScalarReturn) {
 					for (argument in arguments) body.push(LocalGet(requiredLocal(values, argument.id)));
 					return;
 				}
-				if (name.name == compiler.backend.wasm.runtime.WasmScalarAbi.RETHROW_MARKER) {
+				if (name.intrinsic() == compiler.ir.model.IrIntrinsic.WasmScalarRethrow) {
 					body.push(LocalGet(requiredLocal(values, arguments[1].id)));
 					body.push(If(null));
 					if (context.runtimeNeutral && context.exceptionState != null) emitNeutralThrow(body,
@@ -1944,8 +1944,8 @@ class WasmFunctionLower {
 						[for (argument in arguments) requiredLocal(values, argument.id)]);
 					if (emitIfHandled(body, represented)) {} else {
 						var fallback =
-							context.representation.model.runtimeCallFallback(StringTools.startsWith(name.name,
-							"$wasm:closure-receiver:") ? name.name : runtimeName,
+							context.representation.model.runtimeCallFallback(runtimeName
+							== compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY ? name.name : runtimeName,
 							output,
 							arguments,
 							outputLocal,

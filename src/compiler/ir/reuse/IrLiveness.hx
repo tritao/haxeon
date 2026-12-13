@@ -48,7 +48,8 @@ class IrLiveness {
 
 	/** The liveness of the function `name` in `walk`. */
 	public static function of(walk:IrWalkResult, name:String):IrLivenessState
-		return walk.reached.exists(name) ? Reached : walk.declarationOnly.exists(name) ? DeclarationOnly : Unreached;
+		return walk.reached.exists(name) ? Reached
+			: walk.declarationOnly.exists(compiler.core.Symbol.SymbolTable.intern(name)) ? DeclarationOnly : Unreached;
 
 	final memos:IrStageMemos;
 	final key:IrKeptKey<IrLivenessState>;

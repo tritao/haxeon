@@ -46,13 +46,13 @@ typedef IrWalkResult = {
 	 * Methods a reached call names on a class whose own implementation nothing reaches (a base class nothing constructs): the class table keeps the
 	 * entry the verifier resolves the call against, and the body is not needed. Not in `reached`.
 	 */
-	final declarationOnly:Map<String, Bool>;
+	final declarationOnly:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** Names of the natives (`IrNative` and `IrCNative`) that reached code calls or takes as a closure. */
 	final calledNatives:Map<String, Bool>;
 
-	/** Names of the static fields reached code reads. */
-	final readGlobals:Map<String, Bool>;
+	/** Symbol ids of the static fields reached code reads. */
+	final readGlobals:compiler.core.Symbol.SymbolMap<Bool>;
 }
 
 /**
@@ -268,18 +268,18 @@ class IrTypeAwareWalk {
 			for (missing in result.missingProviders)
 				output.text(missing);
 			output.int(result.providersReached);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.declarationOnly, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.declarationOnly, output);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.calledNatives, output);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.readGlobals, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.readGlobals, output);
 		}, (_, input) -> {
 			var reached = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				createdClasses = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				demanded = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				missingProviders = [for (_ in 0...input.count()) input.text()],
 				providersReached = input.int(),
-				declarationOnly = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				declarationOnly = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
 				calledNatives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
-				readGlobals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input);
+				readGlobals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input);
 			{
 				reached:reached,
 					createdClasses:createdClasses,
@@ -305,8 +305,9 @@ class IrTypeAwareWalk {
 		}
 		return same(left.reached, right.reached)
 			&& same(left.createdClasses, right.createdClasses) && same(left.demanded, right.demanded)
-			&& same(left.declarationOnly, right.declarationOnly) && same(left.calledNatives, right.calledNatives)
-			&& same(left.readGlobals, right.readGlobals)
+			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.declarationOnly, right.declarationOnly)
+			&& same(left.calledNatives, right.calledNatives)
+			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.readGlobals, right.readGlobals)
 			&& left.providersReached == right.providersReached
 			&& left.missingProviders.join("\n") == right.missingProviders.join("\n");
 	}
@@ -419,7 +420,7 @@ private class IrTypeAwareWalkState {
 	final cNatives:Map<Int, IrCNative> = [];
 	/** The class each native returns an instance of, by the symbol id of its name (`IrConstructed.nativeResults`). */
 	final nativeResults:Map<Int, String>;
-	final staticTypes:Map<String, IrType> = [];
+	final staticTypes = new compiler.core.Symbol.SymbolMap<IrType>();
 
 	/** Operation, then the id of the type served (`IrTypeIds`), to the functions serving it. */
 	final providers:Map<String, Map<Int, Array<IrFunction>>> = [];
@@ -449,9 +450,9 @@ private class IrTypeAwareWalkState {
 	final nativesDone:Map<Int, Bool> = [];
 	var stringUsed:Bool = false;
 	var providersReached:Int = 0;
-	final declarationOnly:Map<String, Bool> = [];
+	final declarationOnly = new compiler.core.Symbol.SymbolMap<Bool>();
 	final calledNatives:Map<String, Bool> = [];
-	final readGlobals:Map<String, Bool> = [];
+	final readGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	/** The summary a walk outside a session reads each function into, one after the other. */
 	final scratch = IrWalkSummary.scratch();
@@ -488,7 +489,7 @@ private class IrTypeAwareWalkState {
 			cNatives.set(IrSymbol.of(native.name).id, native);
 		nativeResults = IrConstructed.nativeResults(program);
 		for (field in program.staticFields)
-			staticTypes.set(field.name, IrTypeTools.valueType(field.type));
+			staticTypes.set(compiler.core.Symbol.SymbolTable.intern(field.name), IrTypeTools.valueType(field.type));
 	}
 
 	static function addProvider(providers:Map<String, Map<Int, Array<IrFunction>>>, operation:String, type:Int,
@@ -599,9 +600,9 @@ private class IrTypeAwareWalkState {
 			reach(symbol, false);
 		for (type in summary.types)
 			createId(type);
-		for (name in summary.readGlobals) {
-			readGlobals.set(name, true);
-			var type = staticTypes.get(name);
+		for (symbol in summary.readGlobals) {
+			readGlobals.set(symbol.symbolId(), true);
+			var type = staticTypes.get(symbol.symbolId());
 			if (type != null)
 				create(type);
 		}
@@ -736,7 +737,7 @@ private class IrTypeAwareWalkState {
 			if (!site.isInterface) {
 				var declared = index.findMethodSymbol(site.typeName, site.method);
 				if (declared != null && !reachedIds.exists(declared.id))
-					declarationOnly.set(declared.name, true);
+					declarationOnly.set(declared.symbolId(), true);
 			}
 			var candidates = site.isInterface ? index.implementorsOf(site.typeName) : index.subtypesOf(site.typeName);
 			for (candidate in candidates)
@@ -802,7 +803,7 @@ class IrWalkSummary {
 	public final types:Array<Int> = [];
 
 	/** The static fields read. */
-	public final readGlobals:Array<String> = [];
+	public final readGlobals:Array<IrSymbol> = [];
 
 	/** The method calls: receiver class or interface, method, whether the receiver is an interface. */
 	public final siteTypes:Array<String> = [];
@@ -900,7 +901,7 @@ class IrWalkSummary {
 							? body.valueTypeId(output) : body.valueTypeId(body.operand(row,
 							1)));
 					case IrOpcode.GlobalGet:
-						once(readGlobals, body.symbol(row).name);
+						once(readGlobals, body.symbol(row));
 					case IrOpcode.MethodCall:
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(name):
@@ -954,7 +955,7 @@ class IrWalkSummary {
 		symbols(summary.calls);
 		symbols(summary.staticClosures);
 		symbols(summary.instanceClosures);
-		names(summary.readGlobals);
+		symbols(summary.readGlobals);
 		names(summary.siteTypes);
 		names(summary.siteMethods);
 		output.int(summary.types.length);
@@ -978,7 +979,7 @@ class IrWalkSummary {
 		symbols(summary.calls);
 		symbols(summary.staticClosures);
 		symbols(summary.instanceClosures);
-		names(summary.readGlobals);
+		symbols(summary.readGlobals);
 		names(summary.siteTypes);
 		names(summary.siteMethods);
 		for (_ in 0...input.count())
@@ -996,7 +997,7 @@ class IrWalkSummary {
 		if (!names(left.outputObjects, right.outputObjects) || !names(left.newObjects, right.newObjects)
 			|| !sameSymbols(left.calls, right.calls) || !sameSymbols(left.staticClosures, right.staticClosures)
 			|| !sameSymbols(left.instanceClosures, right.instanceClosures)
-			|| !names(left.readGlobals, right.readGlobals)
+			|| !sameSymbols(left.readGlobals, right.readGlobals)
 			|| !names(left.siteTypes, right.siteTypes) || !names(left.siteMethods, right.siteMethods)
 			|| left.siteInterfaces.length != right.siteInterfaces.length
 			|| !IrTypeIds.sameList(left.types, right.types))

@@ -2103,6 +2103,13 @@ class IrVerifier {
 					&& (intrinsic != IrIntrinsic.AreaLoad || !sameType(out, Void));
 				if (!valid)
 					throw new InternalError('Invalid result area intrinsic type for $name');
+			case IrIntrinsic.WasmScalarReturn:
+				if (!sameType(out, Void))
+					throw new InternalError('Wasm scalar return "$name" must return Void');
+			case IrIntrinsic.WasmScalarRethrow:
+				if (count != 2 || !sameType(argumentType(0), Dyn) || !sameType(argumentType(1), Bool)
+					|| !sameType(out, Void))
+					throw new InternalError('Wasm scalar rethrow "$name" must take (Dyn, Bool) -> Void');
 			case IrIntrinsic.NotIntrinsic:
 		}
 	}
@@ -2568,14 +2575,13 @@ class IrValueArrayLanes {
 	final lanes:Array<Int> = [];
 	var frozen = false;
 
-	public function new(program:IrProgram) {
-		valueObjects =
-			[for (object in program.objects) if (object.isValue) object.name => true];
-		valueEnums =
-			[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
-		for (native in program.natives)
-			if (ordinaryRef(native.symbol))
-				ordinaryRefNatives.set(native.name, true);
+	public function new(program:IrProgram) {valueObjects =
+		[for (object in program.objects) if (object.isValue) object.name => true];
+	valueEnums =
+		[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
+	for (native in program.natives)
+		if (ordinaryRef(native.symbol))
+			ordinaryRefNatives.set(native.name, true);
 	}
 
 	/** What the check depends on, as text: the value classes, the inline enums and the reference natives, each sorted. */

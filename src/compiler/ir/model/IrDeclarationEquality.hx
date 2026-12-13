@@ -203,6 +203,23 @@ class IrDeclarationEquality {
 		return count == 0;
 	}
 
+	public static function sameSymbolSet(a:Null<compiler.core.Symbol.SymbolMap<Bool>>,
+			b:Null<compiler.core.Symbol.SymbolMap<Bool>>):Bool {
+		if (a == b)
+			return true;
+		if (a == null || b == null)
+			return false;
+		var count = 0;
+		for (key => value in a) {
+			if (b.get(key) != value)
+				return false;
+			count++;
+		}
+		for (_ in b.keys())
+			count--;
+		return count == 0;
+	}
+
 	static function sameNames(a:Array<String>, b:Array<String>):Bool {
 		if (a.length != b.length)
 			return false;

@@ -246,6 +246,10 @@ class WasmGcModuleBuilder {
 			defineGcStdString(module, functions, plan, gcRepresentation, gcContext);
 		}
 		// The generated query consumes a static-closure marker solely to identify its target. Resolve it after scalar ABI rewriting.
+		var receiverQueries:Map<String, Bool> = [];
+		for (native in program.natives)
+			if (native.symbol == compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY)
+				receiverQueries.set(native.name, true);
 		for (fn in program.functions) {
 			var body = fn.encodedBody(), markers:Map<Int, String> = [];
 			for (row in body.rows())
@@ -254,7 +258,7 @@ class WasmGcModuleBuilder {
 			for (row in body.rows())
 				if (body.opcode(row) == IrOpcode.Call) {
 					var name = body.symbol(row).name;
-					if (!StringTools.startsWith(name, "$wasm:closure-receiver:"))
+					if (!receiverQueries.exists(name))
 						continue;
 					if (body.operandCount(row) != 2 || !markers.exists(body.operand(row, 1)))
 						throw new InternalError('Missing static closure marker for $name');
@@ -519,7 +523,8 @@ class WasmGcModuleBuilder {
 		return switch intrinsic {
 			case IrIntrinsic.ReceiverCheck, IrIntrinsic.ReferenceIdentity, IrIntrinsic.ScalarWordPack,
 				IrIntrinsic.ScalarWordUnpack,
-				IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: true;
+				IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack,
+				IrIntrinsic.WasmScalarReturn, IrIntrinsic.WasmScalarRethrow: true;
 			default: false;
 		};
 
@@ -551,8 +556,7 @@ class WasmGcModuleBuilder {
 				true;
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;
-				name == WasmScalarAbi.RETURN_MARKER || name == WasmScalarAbi.RETHROW_MARKER
-					|| isGcIntrinsic(body.symbol(row).intrinsic()) || declaredFunctions.exists(name)
+				isGcIntrinsic(body.symbol(row).intrinsic()) || declaredFunctions.exists(name)
 					|| isSupportedGcNative(program, name);
 			case IrOpcode.CNativeCall:
 				declaredCNatives.exists(body.symbol(row).name);
@@ -1256,13 +1260,12 @@ class WasmGcModuleBuilder {
 	}
 
 	static function isSupportedGcNative(program:IrProgram, name:String):Bool {
-		if (StringTools.startsWith(name, "$wasm:closure-receiver:"))
-			return true;
 		if (isSupportedGcRuntimeNative(name))
 			return true;
 		for (native in program.natives)
 			if (native.name == name)
-				return isSupportedGcRuntimeNative(native.symbol)
+				return native.symbol == compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY
+					|| isSupportedGcRuntimeNative(native.symbol)
 					|| WasmModuleSupport.hostCNative(program, native.name) != null;
 		return false;
 	}

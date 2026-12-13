@@ -178,7 +178,8 @@ class HlLoweringDecisions {
 			case IrIntrinsic.ResultArea, IrIntrinsic.FrameBytes: ResultArea;
 			case IrIntrinsic.AreaStore: AreaStore;
 			case IrIntrinsic.AreaLoad: AreaLoad;
-			case IrIntrinsic.NotIntrinsic: classifyRuntimeCall(name);
+			case IrIntrinsic.NotIntrinsic, IrIntrinsic.WasmScalarReturn, IrIntrinsic.WasmScalarRethrow:
+				classifyRuntimeCall(name);
 		};
 
 	/** What a call of `name`, a function or runtime native and no intrinsic, lowers to. */

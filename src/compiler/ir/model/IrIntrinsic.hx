@@ -44,6 +44,15 @@ enum abstract IrIntrinsic(Int) to Int {
 	/** `(size) -> RawPtr`: bytes in this HashLink frame that native code writes into (`RawPtr.frameBytes`). */
 	var FrameBytes = 10;
 
+	/** Wasm scalar ABI multi-value return marker (`WasmScalarAbi.RETURN_MARKER`). */
+	var WasmScalarReturn = 11;
+
+	/** `(exception:Dyn, thrown:Bool) -> Void`: Wasm scalar ABI conditional rethrow marker (`WasmScalarAbi.RETHROW_MARKER`). */
+	var WasmScalarRethrow = 12;
+
+	public static inline final WASM_SCALAR_RETURN = "$wasm:scalar-return";
+	public static inline final WASM_SCALAR_RETHROW = "$wasm:scalar-rethrow";
+
 	/** The intrinsic whose linkage name is `name`, else `NotIntrinsic`: `IrSymbol` asks once per name. */
 	public static function of(name:String):IrIntrinsic
 		return switch name {
@@ -57,6 +66,8 @@ enum abstract IrIntrinsic(Int) to Int {
 			case IrHlFrameStorage.AREA_STORE: AreaStore;
 			case IrHlFrameStorage.AREA_LOAD: AreaLoad;
 			case IrHlFrameStorage.FRAME_BYTES: FrameBytes;
+			case WASM_SCALAR_RETURN: WasmScalarReturn;
+			case WASM_SCALAR_RETHROW: WasmScalarRethrow;
 			default: NotIntrinsic;
 		};
 }

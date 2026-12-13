@@ -1574,7 +1574,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError("Invalid Wasm GC Std.string signature");
 			return strings.dynamicString(argumentLocals[0], outputLocal);
 		}
-		if (StringTools.startsWith(name, "$wasm:closure-receiver:")) {
+		if (gc.closureProbeQueryTargets.exists(name)) {
 			if (arguments.length != 2 || argumentLocals.length != 2)
 				throw new InternalError("Invalid closure receiver query signature");
 			var target = gc.closureProbeQueryTargets.get(name);

@@ -143,7 +143,7 @@ class IrEntryPrune {
 			&& cache.declaredMethods == declaredMethods
 			&& cache.liveness == liveness.changedIn
 			&& (cache.walked == walked
-			|| (compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.walked.readGlobals, walked.readGlobals)
+			|| (compiler.ir.model.IrDeclarationEquality.sameSymbolSet(cache.walked.readGlobals, walked.readGlobals)
 			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.walked.calledNatives,
 			walked.calledNatives)))
 			&& IrObjectTools.sameNames(cache.roots, roots)
@@ -213,7 +213,8 @@ class IrEntryPrune {
 		var stubsKind = stageMemos != null && !stageMemos.checks ? STUBS.of(stageMemos) : null;
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index];
-			if ((walked.declarationOnly.exists(fn.name) || declared.exists(fn.name)) && !reachable.exists(fn.name)) {
+			if ((walked.declarationOnly.exists(fn.symbol.symbolId()) || declared.exists(fn.name))
+				&& !reachable.exists(fn.name)) {
 				program.functions[index] = declarationStub(fn, stageMemos);
 				if (stubsKind != null) {
 					var s = stubsKind.slotOf(compiler.ir.model.IrSymbol.of(fn.name).functionKey());
@@ -253,7 +254,8 @@ class IrEntryPrune {
 				emptied:Map<String, Bool> = [];
 			if (trims != null)
 				trims.print = (aspect, name) -> aspect == STORED_GLOBAL
-					? (readGlobals.exists(name) ? "read" : "") : (emptied.exists(name) ? "emptied" : "");
+					? (readGlobals.exists(compiler.core.Symbol.SymbolTable.intern(name)) ? "read" : "")
+					: (emptied.exists(name) ? "emptied" : "");
 			for (index in 0...program.functions.length) {
 				var fn = program.functions[index];
 				if (!named.exists(fn.name))
@@ -386,13 +388,13 @@ class IrEntryPrune {
 		return stageMemos == null || fn.version == 0 ? IrInitializerSummary.scan(fn, scratch)
 			: INITIALIZER_SUMMARY.of(stageMemos).made(fn, f -> IrInitializerSummary.scan(f, scratch));
 
-	static function withoutUnreadStores(fn:IrFunction, read:Map<String, Bool>, scratch:IrPassScratch,
+	static function withoutUnreadStores(fn:IrFunction, read:compiler.core.Symbol.SymbolMap<Bool>, scratch:IrPassScratch,
 			removed:Map<String, Bool>, trims:Null<compiler.ir.pipeline.IrDerivedHelpers>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Null<IrFunction> {
 		var info = initializerSummary(fn, scratch, stageMemos), any = false;
 		for (i in 0...info.pureStores.length) {
 			var global = info.pureStores[i];
-			if (!read.exists(global)) {
+			if (!read.exists(compiler.core.Symbol.SymbolTable.intern(global))) {
 				any = true;
 				if (!info.zeroFlags[i])
 					removed.set(global, true);
@@ -423,7 +425,7 @@ class IrEntryPrune {
 	/** The stage the trimmed initializers are derived in (`IrDerivedHelpers`). */
 	static inline final STAGE = "entry-prune";
 
-	static function trimmed(body:IrBody, read:Map<String, Bool>, scratch:IrPassScratch):IrFunction {
+	static function trimmed(body:IrBody, read:compiler.core.Symbol.SymbolMap<Bool>, scratch:IrPassScratch):IrFunction {
 		// A copy: the function may be a cache's, and a copy's rows are its own to remove.
 		var edited = body.thaw();
 		for (block in 0...edited.blockCount()) {
@@ -454,8 +456,9 @@ class IrEntryPrune {
 		};
 	}
 
-	static function unreadStore(body:IrBody, row:Int, read:Map<String, Bool>, scratch:IrPassScratch):Bool
-		return body.opcode(row) == IrOpcode.GlobalSet && !read.exists(body.symbol(row).name)
+	static function unreadStore(body:IrBody, row:Int, read:compiler.core.Symbol.SymbolMap<Bool>,
+			scratch:IrPassScratch):Bool
+		return body.opcode(row) == IrOpcode.GlobalSet && !read.exists(body.symbol(row).symbolId())
 			&& pure(body, body.operand(row, 0), scratch);
 
 	/** Whether a body of one block returns without doing anything: every row but its return is unobservable (`IrDeadPureValues.unobservableOpcode`). */

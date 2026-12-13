@@ -196,7 +196,8 @@ class TypeAwareWalkMain {
 		];
 		var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
 		expect(!result.reached.exists("Base.update"), "the method of a class nothing constructs is not reached");
-		expect(result.declarationOnly.exists("Base.update"), "it is kept as a declaration for the call that names it");
+		expect(result.declarationOnly.exists(compiler.core.Symbol.SymbolTable.intern("Base.update")),
+			"it is kept as a declaration for the call that names it");
 		expect(!result.reached.exists("onlyFromBase"), "what its body calls is not reached");
 		// Once something constructs the class the method is reached, with its body.
 		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj("Base"))]});

@@ -1243,6 +1243,25 @@ class IrResultCodec<R> {
 		return names;
 	}
 
+	/** Writes a set of symbol ids as sorted names, matching `writeNameSet`'s wire format. */
+	public static function writeSymbolSet(ids:compiler.core.Symbol.SymbolMap<Bool>,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var list = [for (id in ids.keys()) id.name()];
+		list.sort(Reflect.compare);
+		output.int(list.length);
+		for (name in list)
+			output.text(name);
+	}
+
+	/** Reads a set of symbol ids written by `writeSymbolSet`. */
+	public static function readSymbolSet(input:compiler.query.QueryStore.QueryStoreReader):compiler.core.Symbol
+		.SymbolMap<Bool> {
+		var ids = new compiler.core.Symbol.SymbolMap<Bool>();
+		for (_ in 0...input.count())
+			ids.set(compiler.core.Symbol.SymbolTable.intern(input.text()), true);
+		return ids;
+	}
+
 	/** A codec for a set of names (`Map<String, Bool>`). */
 	public static function nameSet():IrResultCodec<Map<String, Bool>>
 		return new IrResultCodec<Map<String, Bool>>((names, _, output) -> writeNameSet(names, output),
