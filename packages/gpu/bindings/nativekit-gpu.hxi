@@ -726,7 +726,7 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	extern fn nkgpu_batch_submit(
 		renderer: nkgpu_renderer,
 		batch: nkgpu_batch,
-		frame_target: ptr<const<nk_surface_frame_target>>
+		frame_target: nullable<ptr<const<nk_surface_frame_target>>>
 	) -> nkgpu_result;
 	/**
 	 * Begins a compute pass inside an active frame.
