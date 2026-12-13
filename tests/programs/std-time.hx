@@ -1,5 +1,6 @@
 import std.time.Clock;
 import std.time.Instant;
+import std.time.ManualTime;
 
 // std.time: the monotonic clock's instants for elapsed time and deadlines, the wall clock, CPU time and sleeping.
 function main():Int {
@@ -30,5 +31,23 @@ function main():Int {
 	var process = Clock.processCpuTime(), thread = Clock.threadCpuTime();
 	if (process < 0 || thread < 0 || Clock.processCpuTime() < process || Clock.threadCpuTime() < thread)
 		return 7;
+	// Instant.zero() is a deterministic origin, and ManualTime starts there.
+	var zero = Instant.zero();
+	if (zero.secondsSince(zero) != 0.0 || zero.after(5.0).secondsSince(zero) != 5.0 || !zero.isBefore(zero.after(1.0)))
+		return 8;
+	var manual = new ManualTime(), other = new ManualTime();
+	if (manual.now().secondsSince(zero) != 0.0 || manual.now().isBefore(other.now())
+		|| other.now().isBefore(manual.now()))
+		return 9;
+	manual.advance(12.5);
+	if (manual.now().secondsSince(zero) != 12.5)
+		return 10;
+	var rejected = false;
+	try
+		manual.advance(-0.1)
+	catch (_:std.Exception)
+		rejected = true;
+	if (!rejected)
+		return 11;
 	return 42;
 }

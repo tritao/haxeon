@@ -14,6 +14,30 @@ function main():Int {
 	var number:Float = Reflect.field(parsed, "n");
 	if (Math.abs(number + 0.00125) > 1e-12)
 		return 5;
+	var numbers:Dynamic = Json.parse('{"maxInt":2147483647,"minInt":-2147483648,"negZero":-0,"u31":2147483648,'
+		+ '"belowMin":-2147483649,"bytes":4294967296,"safeMax":9007199254740991,'
+		+ '"wholeFloat":1.0,"expInt":1e5}');
+	var maxInt:Dynamic = Reflect.field(numbers, "maxInt"),
+		minInt:Dynamic = Reflect.field(numbers, "minInt"),
+		negZero:Dynamic = Reflect.field(numbers, "negZero"),
+		u31:Dynamic = Reflect.field(numbers, "u31"),
+		belowMin:Dynamic = Reflect.field(numbers, "belowMin"),
+		bytes:Dynamic = Reflect.field(numbers, "bytes"),
+		safeMax:Dynamic = Reflect.field(numbers, "safeMax"),
+		wholeFloat:Dynamic = Reflect.field(numbers, "wholeFloat"),
+		expInt:Dynamic = Reflect.field(numbers, "expInt");
+	if (!Std.isOfType(maxInt, Int) || maxInt != 2147483647 || !Std.isOfType(minInt, Int) || minInt != -2147483648
+		|| !Std.isOfType(negZero, Int) || negZero != 0)
+		return 11;
+	var u31f:Float = u31, belowMinf:Float = belowMin, bytesf:Float = bytes, safeMaxf:Float = safeMax;
+	if (Std.isOfType(u31, Int) || !Std.isOfType(u31, Float) || u31f != 2147483648.0
+		|| Std.isOfType(belowMin, Int) || !Std.isOfType(belowMin, Float) || belowMinf != -2147483649.0
+		|| Std.isOfType(bytes, Int) || bytesf != 4294967296.0
+		|| Std.isOfType(safeMax, Int) || safeMaxf != 9007199254740991.0)
+		return 12;
+	if (Std.isOfType(wholeFloat, Int) || !Std.isOfType(wholeFloat, Float) || Std.isOfType(expInt, Int)
+		|| !Std.isOfType(expInt, Float))
+		return 13;
 	for (invalid in [
 		'"\\ud800"',
 		'"\\udc00"',

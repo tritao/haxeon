@@ -4,9 +4,9 @@ package std.time;
 class ManualTime implements TimeSource {
 	var current:Instant;
 
-	/** Starts at the instant it is made. */
+	/** Starts at `Instant.zero()`. */
 	public function new()
-		current = Instant.now();
+		current = Instant.zero();
 
 	public function now():Instant
 		return current;

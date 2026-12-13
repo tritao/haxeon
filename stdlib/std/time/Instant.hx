@@ -16,6 +16,10 @@ abstract Instant(Float) {
 	public static inline function now():Instant
 		return new Instant(monotonicSeconds());
 
+	/** The zero instant: a fixed origin for deterministic clocks such as `ManualTime`. */
+	public static inline function zero():Instant
+		return new Instant(0.0);
+
 	/** The seconds since this instant. */
 	public inline function elapsed():Float
 		return monotonicSeconds() - this;

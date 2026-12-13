@@ -166,8 +166,13 @@ class JsonParser {
 			if (position >= inputLength || !digit(codeAt(position))) throw invalid("expected exponent digit");
 			while (position < inputLength && digit(codeAt(position))) position++;
 		}
-		var token = slice(start, position - start);
-		return floating ? Std.parseFloat(token) : Std.parseInt(token);
+		var value = Std.parseFloat(slice(start, position - start));
+		if (!floating && value >= -2147483648.0 && value <= 2147483647.0) {
+			var whole = Std.int(value);
+			if (whole == value)
+				return whole;
+		}
+		return value;
 	}
 
 	function literal(name:String, value:Dynamic):Dynamic {
