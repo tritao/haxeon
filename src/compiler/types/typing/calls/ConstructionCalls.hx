@@ -62,7 +62,7 @@ class ConstructionCalls {
 			case TInstance(_, name, _): name.name;
 			default: null;
 		};
-		var constructor = typeName == null ? null : session.signatures.get(typeName + ".new");
+		var constructor = typeName == null ? null : session.signatureOf(typeName + ".new");
 		if (constructor == null)
 			return null;
 		if (!compiler.semantic.ImplicitConstructors.isMemberwise(constructor))
@@ -119,7 +119,7 @@ class ConstructionCalls {
 					substitutions.set(parameters[index], contextualArguments[index]);
 
 		var constructorName = typeName + ".new",
-			constructor = session.signatures.get(constructorName),
+			constructor = session.signatureOf(constructorName),
 			hasRuntimeCtor = hasRuntimeConstructor(constructor != null, declaration);
 		if (constructor == null) {
 			if (declaration.isStruct != true)
@@ -215,19 +215,19 @@ class ConstructionCalls {
 		MemberAccess.method(session, typeName, "new", span);
 		if (session.declarations.abstracts.exists(typeName))
 			return typeAbstractConstruction(typeName, typeArguments, arguments, span, scope, expectedType);
-		if (session.classDecls.exists(typeName) && session.classDecls.required(typeName).isAbstract == true)
+		if (session.hasClass(typeName) && session.classDecls.required(typeName).isAbstract == true)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				'Class "$typeName" is abstract: construct one of its subclasses', span);
 		if (hasExplicitTypeArguments) {
 			var classDecl = session.classDecls.get(typeName);
-			if (classDecl == null || session.interfaceDecls.exists(typeName))
+			if (classDecl == null || session.hasInterface(typeName))
 				throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					UnresolvedNameKind.WantedClass, typeName, span));
 			var valueType = session.representation.semanticType(AppliedType(typeName, typeArguments), span,
 				session.currentContext.typeSubstitutions),
 				substitutions = session.representation.nominalSubstitutions(valueType),
 				constructorName = typeName + ".new",
-				constructor = session.signatures.get(constructorName),
+				constructor = session.signatureOf(constructorName),
 				hasRuntimeCtor = hasRuntimeConstructor(constructor != null, classDecl);
 			if (classDecl.isExtern != true)
 				ConversionResolver.recordTypeParameterInstantiations(session, typeName, classDecl.typeParameters,
@@ -250,13 +250,13 @@ class ConstructionCalls {
 		}
 		var classDecl = session.classDecls.get(typeName);
 		if ((classDecl == null && !PlatformAbi.isType(typeName))
-			|| (classDecl == null && session.interfaceDecls.exists(typeName)))
+			|| (classDecl == null && session.hasInterface(typeName)))
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedClass, typeName, span));
 		if (classDecl != null && classDecl.typeParameters.length > 0)
 			return typeInferredClassConstruction(typeName, arguments, span, scope, expectedType);
 		var constructorName = typeName + ".new",
-			constructor = session.signatures.get(constructorName),
+			constructor = session.signatureOf(constructorName),
 			hasConstructor = constructor != null,
 			hasRuntimeCtor = hasRuntimeConstructor(hasConstructor, classDecl);
 		var expected = hasConstructor ? null : PlatformAbi.constructorArguments(typeName),

@@ -58,17 +58,17 @@ class RuntimeTypes {
 			throw scalarError(name, span);
 		if (session.declarations.abstractDeclaration(declaration) != null)
 			reject(name, "an abstract", span);
-		if (session.classDecls.exists(declaration))
+		if (session.hasClass(declaration))
 			return TInstance(NominalKind.Class, DeclarationId.of(declaration),
 				[for (_ in session.classDecls.required(declaration).typeParameters) TDynamic]);
-		if (session.interfaceDecls.exists(declaration)) {
+		if (session.hasInterface(declaration)) {
 			var found = session.interfaceDecls.required(declaration);
 			if (found.name == StdlibNames.ENUM_VALUE)
 				throw enumValueError(span);
 			return TInstance(NominalKind.Interface, DeclarationId.of(declaration),
 				[for (_ in found.typeParameters) TDynamic]);
 		}
-		if (session.enumDecls.exists(declaration))
+		if (session.hasEnum(declaration))
 			return TInstance(NominalKind.Enum, DeclarationId.of(declaration),
 				[for (_ in session.enumDecls.required(declaration).typeParameters) TDynamic]);
 		throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,

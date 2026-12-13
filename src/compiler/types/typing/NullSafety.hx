@@ -131,7 +131,7 @@ class NullSafety {
 	function enterModuleFunction(context:TypingContext, name:String):Void {
 		if (name.indexOf("$") >= 0)
 			return;
-		var fn = session.signatures.get(name);
+		var fn = session.signatureOf(name);
 		if (fn == null || fn.name != name || fn.isExtern == true)
 			return;
 		var dot = name.lastIndexOf("."),
@@ -460,7 +460,7 @@ class NullSafety {
 	 * optional: a call may leave it out, so Haxe lets it take null.
 	 */
 	function parameterName(callee:String, position:Int):Null<String> {
-		var signature = session.signatures.get(callee);
+		var signature = session.signatureOf(callee);
 		if (signature == null)
 			return "";
 		var argument = signature.arguments[position - 1];
@@ -709,7 +709,7 @@ class NullSafety {
 				}
 			}
 		}
-		var fn = session.signatures.get(callee);
+		var fn = session.signatureOf(callee);
 		if (fn == null || fn.name != callee || fn.isExtern == true)
 			return false;
 		var module = lastDot < 0 ? fileModule(fn.span) : callee.substr(0, lastDot);
@@ -721,14 +721,14 @@ class NullSafety {
 	function isCalleeFilledDefaultArgument(callee:String, position:Int, expected:CompilerType):Bool {
 		if (position <= 0)
 			return false;
-		var signature = session.signatures.get(callee);
+		var signature = session.signatureOf(callee);
 		if (signature == null) {
 			var lastDot = callee.lastIndexOf(".");
 			if (lastDot > 0) {
 				var owner = callee.substr(0, lastDot);
 				var base = baseTypeName(owner);
 				if (base != owner)
-					signature = session.signatures.get(base + callee.substr(lastDot));
+					signature = session.signatureOf(base + callee.substr(lastDot));
 			}
 		}
 		if (signature == null || position > signature.arguments.length)

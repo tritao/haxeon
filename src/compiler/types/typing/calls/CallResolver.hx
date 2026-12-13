@@ -196,7 +196,7 @@ class CallResolver {
 		if (module != null)
 			session.runtimeDependencyTracker.record(session.currentContext.name, module);
 		// A method written in Haxe is typed against its declaration once its module is loaded, which gives it optional arguments.
-		var declared = module == null ? null : session.signatures.get(method.nativeName);
+		var declared = module == null ? null : session.signatureOf(method.nativeName);
 		var call = declared == null
 			? [receiver].concat(callArguments.typeCallArguments(arguments, method.arguments, scope,
 			name, span)) : callArguments.typeDeclaredCallArguments(arguments, declared, scope, method.nativeName, span,
@@ -570,7 +570,7 @@ class CallResolver {
 		var calledMethod = session.methodInfoOf(name);
 		if (calledMethod != null)
 			MemberAccess.method(session, calledMethod.owner, name.substr(name.lastIndexOf(".") + 1), span);
-		var signature = session.signatures.get(name),
+		var signature = session.signatureOf(name),
 			hasSignature = signature != null;
 		if (calledMethod == null && signature != null) {
 			// A module-level function: written `internal`, it is called from its own package only.
@@ -894,7 +894,7 @@ class CallResolver {
 		if (lastDot >= 0) {
 			methodName = member;
 			// A declared function needs no receiver: its path is split only when it may name one.
-			if (!session.signatures.exists(name)) {
+			if (!session.hasSignature(name)) {
 				// A value in scope wins; otherwise the longest dotted prefix that
 				// names a type is the receiver, so "pkg.Type.FIELD.method()"
 				// types FIELD as a static member of pkg.Type.
@@ -964,7 +964,7 @@ class CallResolver {
 		}
 		// Nothing else names the receiver: a constructor without arguments can ("Color.Red.getIndex()", "Red.getIndex()"), and
 		// so can an enum abstract value ("Color.Blue.label()", "Blue.label()").
-		if (methodName != null && !session.signatures.exists(name)) {
+		if (methodName != null && !session.hasSignature(name)) {
 			var prefix = qualifier,
 				constructor = enums.enumCaseInfo(prefix);
 			if (constructor == null && prefix.indexOf(".") < 0)
@@ -986,7 +986,7 @@ class CallResolver {
 			if (enumMethod != null && enumMethod.isStatic)
 				return enums.typeEnumStaticCall(enumOwner, enumMethod, arguments, span, scope, expectedType);
 		}
-		var method = session.signatures.get(name);
+		var method = session.signatureOf(name);
 		if (method != null && method.isStatic) {
 			var generated = builtinFunctions.typeWireCall(name, method, arguments, span, scope, expectedType);
 			if (generated != null)
@@ -1009,7 +1009,7 @@ class CallResolver {
 
 	/** The type a qualified name denotes, when its static members can be accessed: the name itself, or the enum abstract a typedef names. */
 	function isStaticOwner(name:String):Bool
-		return session.classDecls.exists(name) || session.declarations.enums.exists(name)
+		return session.hasClass(name) || session.declarations.enums.exists(name)
 			|| session.declarations.abstractDeclaration(name) != null
 			|| session.declarations.leftOutDeclaration(name) != null;
 
@@ -1031,9 +1031,9 @@ class CallResolver {
 		var value:Null<TypedExpression> = null;
 		if (session.declarations.enums.exists(owner))
 			value = TypeValues.enumReference(owner, span);
-		else if (session.interfaceDecls.exists(owner))
+		else if (session.hasInterface(owner))
 			value = TypeValues.interfaceReference(owner, span);
-		else if (session.classDecls.exists(owner))
+		else if (session.hasClass(owner))
 			value = TypeValues.classReference(owner, span);
 		return value == null ? null : typeStaticExtensionCall(value, value, name, arguments, span, scope,
 			expectedType);
@@ -1080,7 +1080,7 @@ class CallResolver {
 	}
 
 	public function typeReference(name:String):Null<String> {
-		if (session.classDecls.exists(name) || PlatformAbi.isType(name))
+		if (session.hasClass(name) || PlatformAbi.isType(name))
 			return name;
 		return session.enumAbstractName(name);
 	}
@@ -1088,7 +1088,7 @@ class CallResolver {
 	public function typeSuperCall(arguments:AstExprList, span:SourceSpan, scope:Scope):TypedExpression {
 		var owner = session.currentContext.lexicalOwner,
 			baseType:Null<AstType> = null;
-		if (owner != null && session.classDecls.exists(owner))
+		if (owner != null && session.hasClass(owner))
 			baseType = session.classDecls.required(owner).base;
 		if (baseType == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "super() requires a base-class constructor", span);
@@ -1104,7 +1104,7 @@ class CallResolver {
 		},
 			substitutions = session.representation.nominalSubstitutions(baseInstance),
 			constructorName = resolvedBase.name + ".new",
-			method = session.signatures.get(constructorName),
+			method = session.signatureOf(constructorName),
 			hasConstructor = method != null,
 			expected = hasConstructor ? null : PlatformAbi.constructorArguments(resolvedBase.name),
 			resolvedExpected:Array<CompilerType> = [];
@@ -1131,7 +1131,7 @@ class CallResolver {
 			scope:Scope):TypedExpression {
 		var owner = session.currentContext.lexicalOwner,
 			baseType:Null<AstType> = null;
-		if (owner != null && session.classDecls.exists(owner))
+		if (owner != null && session.hasClass(owner))
 			baseType = session.classDecls.required(owner).base;
 		if (baseType == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires a base class', span);
@@ -1200,7 +1200,7 @@ class CallResolver {
 				case TInstance(_, value, _): value.name;
 				default: null;
 			};
-			if (currentName == null || seen.exists(currentName) || !session.classDecls.exists(currentName))
+			if (currentName == null || seen.exists(currentName) || !session.hasClass(currentName))
 				return false;
 			seen.set(currentName, true);
 			var parent = session.classDecls.required(currentName);

@@ -679,10 +679,10 @@ class ExpressionTyper {
 		if (decl != null && decl.isStruct != true && decl.isAbstract != true && decl.isExtern != true
 			&& (decl.typeParameters == null || decl.typeParameters.length == 0)
 			&& !session.declarations.abstracts.exists(typeName)
-			&& !session.interfaceDecls.exists(typeName)
+			&& !session.hasInterface(typeName)
 			&& plainArgs) {
 			var ctorKey = typeName + ".new";
-			var ctor = session.signatures.get(ctorKey);
+			var ctor = session.signatureOf(ctorKey);
 			if (ctor != null && argCount == ctor.arguments.length && !hasRestArg(ctor)) {
 				var expectedCount = ctor.arguments.length;
 				var ok = true;
@@ -2910,7 +2910,7 @@ class ExpressionTyper {
 						guard: arm.guard,
 						predicates: arm.predicates
 					}];
-			if (session.enumDecls.exists(resolvedEnumName)) {
+			if (session.hasEnum(resolvedEnumName)) {
 				var enumDecl = session.enumDecls.get(resolvedEnumName);
 				for (index in 0...enumDecl.cases.length)
 					if (!seenCases.exists('enum:$resolvedEnumName:$index')

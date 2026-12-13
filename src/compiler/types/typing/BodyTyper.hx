@@ -2915,31 +2915,32 @@ class BodyTyper implements BodyTyping {
 				&& sameType(expectedFunction.result, TInt))
 				new TypedExpression(TFunctionRef("__string_compare_full"),
 					CompilerTypes.fn([TString, TString], TInt, CompilerTypes.EMPTY_FLAGS), span);
-			else if ((fn = session.signatures.get(functionName)) != null) {
+			else if ((fn = session.signatureOf(functionName)) != null) {
+				var sig:AstFunction = cast fn;
 				var methodInfo = session.methodInfoOf(functionName);
-				if (fn.isExtern == true && BuiltinMethodCalls.expandsEachCall(functionName))
+				if (sig.isExtern == true && BuiltinMethodCalls.expandsEachCall(functionName))
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						'"$functionName" is expanded by the compiler at each call and has no function value; call it in a lambda',
 						span);
 				// A static method value of a class or abstract (`C.m`); a module function has no method info.
-				if (methodInfo == null && fn.visibility.isInternal())
-					compiler.types.InternalAccess.require(session.declarations.sourcePackages, functionName, fn.span,
+				if (methodInfo == null && sig.visibility.isInternal())
+					compiler.types.InternalAccess.require(session.declarations.sourcePackages, functionName, sig.span,
 						span);
 				if (methodInfo != null) {
 					var member = compiler.core.QualifiedName.last(functionName);
 					MemberAccess.method(session, methodInfo.owner, member, span);
-					if (fn.isDynamic == true) {
-						var type = DynamicMethods.functionType(session, fn, DynamicMethods.eraseParameters(fn, [])),
+					if (sig.isDynamic == true) {
+						var type = DynamicMethods.functionType(session, sig, DynamicMethods.eraseParameters(sig, [])),
 							value = new TypedExpression(TStaticField(DynamicMethods.staticOwner(session,
 								methodInfo.owner), member), type, span);
-						return DynamicMethods.methodValue(session, value, fn, []);
+						return DynamicMethods.methodValue(session, value, sig, []);
 					}
 				}
-				var types = argumentTypesOf(fn);
+				var types = argumentTypesOf(sig);
 				// A function value is the dispatch entry when the function has one: a call through it may omit an argument.
-				new TypedExpression(TFunctionRef(DefaultArguments.hasDispatchEntry(fn.arguments, types,
+				new TypedExpression(TFunctionRef(DefaultArguments.hasDispatchEntry(sig.arguments, types,
 					session.relations) ? DefaultArguments.dispatchName(functionName) : functionName),
-					dispatchFunctionType(fn, types, functionResultType(fn, fn.span)), span);
+					dispatchFunctionType(sig, types, functionResultType(sig, sig.span)), span);
 			}
 				else if (session.env.externals.exists(name)) {
 				var external = session.env.externals.get(name);
@@ -2951,11 +2952,11 @@ class BodyTyper implements BodyTyping {
 				TypeValues.classReference(abstractName, span);
 			} else if (!receiver && RuntimeTypes.coreType(name) != null)
 				RuntimeTypes.coreValue(name, span);
-			else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
+			else if (session.hasClass(name) || PlatformAbi.isType(name))
 				TypeValues.classReference(name, span);
-			else if (session.enumDecls.exists(name))
+			else if (session.hasEnum(name))
 				TypeValues.enumReference(name, span);
-			else if (session.interfaceDecls.exists(name))
+			else if (session.hasInterface(name))
 				TypeValues.interfaceReference(name, span);
 			else if (name == "String")
 				TypeValues.stringReference(span);

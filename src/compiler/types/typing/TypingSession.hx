@@ -125,7 +125,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	function resolveStaticReference(name:String):String {
 		var dot = name.lastIndexOf(".");
-		if (dot <= 0 || signatures.exists(name) || externals.exists(name))
+		if (dot <= 0 || hasSignature(name) || externals.exists(name))
 			return name;
 		var alias = declarations.aliases.get(name.substr(0, dot));
 		if (alias == null)
@@ -231,6 +231,54 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var recorder = reads();
 		resolvedNames.enter(recorder == null ? 0 : recorder.frameStamp);
 		return resolvedNames;
+	}
+
+	/** Cached per-frame signature lookup (`signatures.get(name)`): records at most one query read per name per frame. */
+	public function signatureOf(name:String):Null<AstFunction> {
+		var resolution = names();
+		var bits = resolution.flagsOf(name);
+		if ((bits & NameResolution.KNOWN_SIGNATURE) != 0)
+			return (bits & NameResolution.IS_SIGNATURE) != 0 ? resolution.cachedSignature(name) : null;
+		var fn = signatures.get(name);
+		resolution.setSignature(name, fn);
+		return fn;
+	}
+
+	/** Cached per-frame signature presence (`signatures.exists(name)`). */
+	public inline function hasSignature(name:String):Bool
+		return signatureOf(name) != null;
+
+	/** Cached per-frame class presence (`classDecls.exists(name)`). */
+	public function hasClass(name:String):Bool {
+		var resolution = names();
+		var bits = resolution.flagsOf(name);
+		if ((bits & NameResolution.KNOWN_CLASS) != 0)
+			return (bits & NameResolution.IS_CLASS) != 0;
+		var found = classDecls.exists(name);
+		resolution.setFlag(name, NameResolution.KNOWN_CLASS, NameResolution.IS_CLASS, found);
+		return found;
+	}
+
+	/** Cached per-frame enum presence (`enumDecls.exists(name)`). */
+	public function hasEnum(name:String):Bool {
+		var resolution = names();
+		var bits = resolution.flagsOf(name);
+		if ((bits & NameResolution.KNOWN_ENUM) != 0)
+			return (bits & NameResolution.IS_ENUM) != 0;
+		var found = enumDecls.exists(name);
+		resolution.setFlag(name, NameResolution.KNOWN_ENUM, NameResolution.IS_ENUM, found);
+		return found;
+	}
+
+	/** Cached per-frame interface presence (`interfaceDecls.exists(name)`). */
+	public function hasInterface(name:String):Bool {
+		var resolution = names();
+		var bits = resolution.flagsOf(name);
+		if ((bits & NameResolution.KNOWN_INTERFACE) != 0)
+			return (bits & NameResolution.IS_INTERFACE) != 0;
+		var found = interfaceDecls.exists(name);
+		resolution.setFlag(name, NameResolution.KNOWN_INTERFACE, NameResolution.IS_INTERFACE, found);
+		return found;
 	}
 	public var declarations:DeclarationIndex;
 
@@ -1095,52 +1143,51 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
 			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
-			?workerSource:TypingSession) {
-		output = programOutput;
-		if (workerSource != null) {
-			this.env = workerSource.env;
-			this.genericSpecializations = workerSource.genericSpecializations.copy();
-			this.keyPaths = workerSource.keyPaths.workerCopy();
-			this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
-			this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
-			this.representation = new TypeRepresentation(this);
-			this.representation.seedFrom(workerSource.representation);
-			this.enumRepresentations = new EnumRuntimeRepresentations(this);
-			this.nullSafety = new NullSafety(this);
-			this.nullSafety.rules = workerSource.nullSafety.rules;
-			var parentReads = env.declarations.reads,
-				workerReads = parentReads == null ? null : parentReads.workerClone();
-			this.workerFactMap = workerReads == null ? null : [];
-			this.declarations = env.declarations.workerClone(workerReads);
-			this.relations = new TypeRelations(this.declarations);
-			this.signatures = env.signatures.withReads(workerReads);
-			this.classDecls = this.declarations.classes;
-			this.interfaceDecls = this.declarations.interfaces;
-			this.enumDecls = this.declarations.enums;
-			this.enumAbstractDecls = this.declarations.enumAbstracts;
-			this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
-			this.constants.seedFrom(workerSource.constants);
-			for (k => v in workerSource.anonymousTypes)
-				this.anonymousTypes.set(k, v);
-			for (k => v in workerSource.emittedGenericBodies)
-				this.emittedGenericBodies.set(k, v);
-			for (k => v in workerSource.sharedOutputs)
-				this.sharedOutputs.set(k, v);
-			for (k => v in workerSource.mergedUnits)
-				this.mergedUnits.set(k, v);
-			this.addedAnonymousTypes = [];
-			this.addedSharedOutputs = [];
-			this.addedTypedUnits = [];
-			return;
-		}
-		this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
-		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
-		this.keyPaths = new KeyPathState();
-		anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+			?workerSource:TypingSession) {output = programOutput;
+	if (workerSource != null) {
+		this.env = workerSource.env;
+		this.genericSpecializations = workerSource.genericSpecializations.copy();
+		this.keyPaths = workerSource.keyPaths.workerCopy();
+		this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
 		this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
 		this.representation = new TypeRepresentation(this);
+		this.representation.seedFrom(workerSource.representation);
 		this.enumRepresentations = new EnumRuntimeRepresentations(this);
 		this.nullSafety = new NullSafety(this);
+		this.nullSafety.rules = workerSource.nullSafety.rules;
+		var parentReads = env.declarations.reads,
+			workerReads = parentReads == null ? null : parentReads.workerClone();
+		this.workerFactMap = workerReads == null ? null : [];
+		this.declarations = env.declarations.workerClone(workerReads);
+		this.relations = new TypeRelations(this.declarations);
+		this.signatures = env.signatures.withReads(workerReads);
+		this.classDecls = this.declarations.classes;
+		this.interfaceDecls = this.declarations.interfaces;
+		this.enumDecls = this.declarations.enums;
+		this.enumAbstractDecls = this.declarations.enumAbstracts;
+		this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
+		this.constants.seedFrom(workerSource.constants);
+		for (k => v in workerSource.anonymousTypes)
+			this.anonymousTypes.set(k, v);
+		for (k => v in workerSource.emittedGenericBodies)
+			this.emittedGenericBodies.set(k, v);
+		for (k => v in workerSource.sharedOutputs)
+			this.sharedOutputs.set(k, v);
+		for (k => v in workerSource.mergedUnits)
+			this.mergedUnits.set(k, v);
+		this.addedAnonymousTypes = [];
+		this.addedSharedOutputs = [];
+		this.addedTypedUnits = [];
+		return;
+	}
+	this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
+	this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
+	this.keyPaths = new KeyPathState();
+	anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+	this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
+	this.representation = new TypeRepresentation(this);
+	this.enumRepresentations = new EnumRuntimeRepresentations(this);
+	this.nullSafety = new NullSafety(this);
 	}
 
 	/** Pre-warms every lazy read-only cache so parallel workers can share `env` safely. */

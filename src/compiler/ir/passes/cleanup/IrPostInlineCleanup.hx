@@ -259,6 +259,10 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					sccp.analyze(thawed);
 				var before = thawed.edits;
 				sccp.apply(thawed, s);
+				if (sccp.lastFoldedBranches > 0 || sccp.lastRemovedBlocks > 0) {
+					IrJumpThreading.runBody(thawed, s);
+					IrReceiverCheckElision.runBody(thawed, s);
+				}
 				if (thawed.edits != before) {
 					edited = thawed;
 					currentBody = thawed;
