@@ -115,7 +115,7 @@ class MemberAccess {
 
 	static function memberBySymbol<V>(session:TypingSession, table:SymbolMap<Map<String, V>>, ownerName:String,
 			ownerSymbol:SymbolId, name:String):Null<V> {
-		session.readMember(FactAspect.Signature, ownerName, name);
+		session.readMemberBySymbol(FactAspect.Signature, ownerSymbol, name);
 		var members = table.get(ownerSymbol);
 		if (members == null) {
 			var miss = session.signatures.onMiss;

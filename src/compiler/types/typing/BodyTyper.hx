@@ -3152,7 +3152,7 @@ class BodyTyper implements BodyTyping {
 				var declaration = session.enumDecls.headerById(owner.symbol);
 				if (declaration == null || declaration.constants == null)
 					return null;
-				session.readMember(FactAspect.Signature, owner.name, EnumConstants.getterName(name));
+				session.readMemberById(FactAspect.Signature, owner, EnumConstants.getterName(name));
 				EnumConstants.declared(declaration, name) == null ? null : owner.name;
 			default: null;
 		};

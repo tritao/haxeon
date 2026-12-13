@@ -152,6 +152,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Dense row index per `SymbolId` (`-1` if none), and flat `row * ASPECT_COUNT + aspect` fact-id cache (`-1` if unset). */
 	var symbolRows:Array<Int> = [];
 	var aspectRows:Array<Int> = [];
+	var memberRows:Array<Null<Map<String, Int>>> = [];
 	var symbolRowCount = 0;
 
 	/** By aspect, owner and member, the ids `ids` gives `owner.member`: the lookups that name a member do not build its name. */
@@ -240,6 +241,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		ids = [for (_ in 0...ASPECT_COUNT)[]];
 		symbolRows = [];
 		aspectRows = [];
+		memberRows = [];
 		symbolRowCount = 0;
 		memberIds = [for (_ in 0...ASPECT_COUNT)[]];
 		aspects = [];
@@ -338,6 +340,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				symbolRows[symInt] = row;
 				var start = aspectRows.length;
 				aspectRows.resize(start + ASPECT_COUNT);
+				memberRows.resize(start + ASPECT_COUNT);
 				for (i in 0...ASPECT_COUNT)
 					aspectRows[start + i] = -1;
 			}
@@ -375,6 +378,63 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var made = rawId(aspect, owner + "." + member);
 		members.set(member, made);
 		return made;
+	}
+
+	/** Dense `SymbolId`-indexed lookup matching `memberId(aspect, owner.name(), member)` without hashing `owner` on hits. */
+	public function memberIdBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Int {
+		var symInt = owner.toInt();
+		if (symInt >= 0 && symInt < symbolRows.length) {
+			var row = symbolRows[symInt];
+			if (row >= 0) {
+				var members = memberRows[row * ASPECT_COUNT + (aspect:Int)];
+				if (members != null) {
+					var known = members.get(member);
+					if (known != null)
+						return known;
+					var made = rawId(aspect, owner.name() + "." + member);
+					members.set(member, made);
+					return made;
+				}
+			}
+		}
+		var ownerName = owner.name(), factId = memberId(aspect, ownerName, member);
+		if (symInt >= 0) {
+			if (symInt >= symbolRows.length) {
+				var oldLen = symbolRows.length;
+				symbolRows.resize(symInt + 1);
+				for (i in oldLen...symbolRows.length)
+					symbolRows[i] = -1;
+			}
+			var row = symbolRows[symInt];
+			if (row < 0) {
+				row = symbolRowCount++;
+				symbolRows[symInt] = row;
+				var start = aspectRows.length;
+				aspectRows.resize(start + ASPECT_COUNT);
+				memberRows.resize(start + ASPECT_COUNT);
+				for (i in 0...ASPECT_COUNT)
+					aspectRows[start + i] = -1;
+			}
+			memberRows[row * ASPECT_COUNT + (aspect:Int)] = memberIds[aspect].get(ownerName);
+		}
+		return factId;
+	}
+
+	/** Read-only `SymbolId`-indexed lookup matching `existingMember(aspect, owner.name(), member)` for parallel workers. */
+	public function existingMemberBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Int {
+		var symInt = owner.toInt();
+		if (symInt >= 0 && symInt < symbolRows.length) {
+			var row = symbolRows[symInt];
+			if (row >= 0) {
+				var members = memberRows[row * ASPECT_COUNT + (aspect:Int)];
+				if (members != null) {
+					var known = members.get(member);
+					if (known != null)
+						return known;
+				}
+			}
+		}
+		return existingMember(aspect, owner.name(), member);
 	}
 
 	/** How many facts have been interned so far (strictly read-only after `ensureLoaded`). */

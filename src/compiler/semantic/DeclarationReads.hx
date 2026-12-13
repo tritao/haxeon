@@ -279,6 +279,16 @@ class DeclarationReads {
 				record(facts.memberId(aspect, owner, member));
 		}
 
+	/** `readMember` keyed by pre-interned owner `SymbolId` to avoid hashing the owner name on hits. */
+	public function readMemberBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Void
+		if (!unitsOnly && recordingUnits.length > 0) {
+			if (isWorker) {
+				var known = facts.existingMemberBySymbol(aspect, owner, member);
+				workerRecord(known >= 0 ? known : workerFactId(aspect, owner.name() + "." + member));
+			} else
+				record(facts.memberIdBySymbol(aspect, owner, member));
+		}
+
 	/**
 	 * Starts recording the reads of `unit`, typed from here until the matching `end`; `checkOnly` when it is typed for its errors
 	 * alone.

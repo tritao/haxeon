@@ -170,7 +170,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (declaration == null)
 			throw new InternalError('Missing enum "${enumId.name}"');
 		if (recorder != null)
-			recorder.readMember(FactAspect.Case, enumId.name, caseName);
+			recorder.readMemberBySymbol(FactAspect.Case, enumId.symbol, caseName);
 		return declaration;
 	}
 
@@ -180,6 +180,17 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (recorder != null)
 			recorder.readMember(aspect, owner, member);
 	}
+
+	/** `readMember` keyed by pre-interned owner `SymbolId`. */
+	public function readMemberBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Void {
+		var recorder = reads();
+		if (recorder != null)
+			recorder.readMemberBySymbol(aspect, owner, member);
+	}
+
+	/** `readMember` keyed by pre-interned `DeclarationId`. */
+	public inline function readMemberById(aspect:FactAspect, owner:DeclarationId, member:String):Void
+		readMemberBySymbol(aspect, owner.symbol, member);
 
 	/** Records that the unit being typed read the signature of `name`, as a lookup of the signature table reads it. */
 	public function readSignature(name:String):Void {

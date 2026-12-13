@@ -130,8 +130,8 @@ class EnumConformanceMethods {
 		return switch type {
 			case TInstance(NominalKind.Enum, owner, arguments):
 				// Typed from the enum's method as the program has it.
-				session.readMember(FactAspect.Signature, owner.name, method.name);
-				session.readMember(FactAspect.Body, owner.name, method.name);
+				session.readMemberById(FactAspect.Signature, owner, method.name);
+				session.readMemberById(FactAspect.Body, owner, method.name);
 				var declaration = session.enumDecls.getById(owner.symbol), substitutions:Map<String, CompilerType> = [];
 				if (declaration == null) throw new InternalError('Missing enum declaration "$owner"');
 				for (index in 0...declaration.typeParameters.length)
