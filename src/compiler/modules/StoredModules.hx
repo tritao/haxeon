@@ -14,6 +14,7 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.GeneratedNames;
 import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.types.TypedAst.LintFact;
@@ -389,7 +390,14 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			restoredRecords++;
 		}
 		if (!compiler.core.Maps.isEmpty(skipped))
-			facts.invalidateMissingSpecializations(skipped);
+			facts.invalidateMissingUnits(skipped, missingGeneratedBody);
+	}
+
+	// A generic function lives with its declaration. Shared helpers can live in a different
+	// module from every caller, including the entry module for a primitive type.
+	static function missingGeneratedBody(name:String):Bool {
+		return (GeneratedNames.isSpecialization(name) && !GeneratedNames.inOwnerSpecialization(name))
+			|| compiler.compilation.ModuleFunctionEdges.sharedName(name);
 	}
 
 	static function complete(stored:RestoredModule, state:SessionState,

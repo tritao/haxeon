@@ -39,6 +39,7 @@ class StoredModulesRestartMain {
 		resolversAfterRestart();
 		staticInitializerAfterRestart();
 		genericCallAfterOriginEdit();
+		sharedHelperAfterEntryEdit();
 		for (program in PROGRAMS)
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
@@ -120,12 +121,24 @@ class StoredModulesRestartMain {
 			+ "public static function other():Int return 1; }";
 		var main = "function reader():() -> Int return () -> Lib.invoke(() -> 7); "
 			+ "function main():Int return reader()() + Lib.other();";
-		var sources = ["Lib.hx" => lib, "Main.hx" => main];
+		checkGeneratedTarget(["Lib.hx" => lib, "Main.hx" => main], "Lib.hx",
+			StringTools.replace(lib, "return 1", "return 2"));
+	}
+
+	/** The entry module holds the hash helper used by a different module's specialized map. */
+	static function sharedHelperAfterEntryEdit():Void {
+		var other = "class Other { public static function lookup():Int { var m:Map<Int,Bool> = []; "
+			+ "for (i in 0...12) m.set(i,true); return m.exists(8) ? 42 : 1; } }";
+		var main = "function main():Int return Other.lookup();";
+		checkGeneratedTarget(["Other.hx" => other, "Main.hx" => main], "Main.hx", main + "\n// edit");
+	}
+
+	static function checkGeneratedTarget(sources:Map<String, String>, path:String, editedSource:String):Void {
 		var first = compiler(sources);
 		first.livePatching = false;
 		first.compile("Main", null, false);
 		var whole = save(first, true);
-		sources.set("Lib.hx", StringTools.replace(lib, "return 1", "return 2"));
+		sources.set(path, editedSource);
 		var fresh = compiler(sources);
 		fresh.livePatching = false;
 		var expected = fresh.compile("Main", null, false);
@@ -135,7 +148,7 @@ class StoredModulesRestartMain {
 			update(restarted, sources);
 			var edited = restarted.compile("Main", null, false);
 			expect(restoredModules(edited) > 0 && sameBytes(expected, edited),
-				"an unchanged caller must keep its generic target after an edit in the target module");
+				'an unchanged caller must keep its generated target after editing $path (checkReuse=$check)');
 		}
 	}
 

@@ -596,16 +596,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	final unitDepReaders:Map<Int, Array<Int>> = [];
 
 	/**
-	 * A generic function body lives in its declaring module, even when only another module
-	 * requested it. Skipping that module on restart drops the body without changing its
-	 * signature. Invalidate its unit so the normal read edges reselect the callers.
+	 * Skipping a stored module can drop a generated body without changing a declaration.
+	 * Mark the missing units so their recorded readers request them again.
 	 */
-	public function invalidateMissingSpecializations(skipped:Map<String, Bool>):Void {
+	public function invalidateMissingUnits(skipped:Map<String, Bool>, generated:String->Bool):Void {
 		ensureLoaded();
 		for (id in unitDepReaders.keys()) {
 			var record = unitRecord(id);
-			if (record != null && skipped.exists(record.module) && GeneratedNames.isSpecialization(names[id])
-				&& !GeneratedNames.inOwnerSpecialization(names[id]))
+			if (record != null && skipped.exists(record.module) && generated(names[id]))
 				changed(id);
 		}
 	}

@@ -75,7 +75,7 @@ class ModuleFunctionEdges {
 		compiler.types.typing.generators.WireCodecGenerator.JSON_PREFIX
 	];
 
-	static function sharedName(name:String):Bool {
+	public static function sharedName(name:String):Bool {
 		if (StringTools.fastCodeAt(name, 0) != "$".code)
 			return false;
 		for (prefix in sharedPrefixes)
