@@ -59,7 +59,7 @@ class HashMap<K:Hashable, V> {
 	 * bucket hash is, and `mask` is not.) After the buckets, at `mask + 1`, each entry's bucket hash, or 0 once it is
 	 * removed: a walk reads which entries are live there, and a rebuild reads the hashes. A table has room for half as many
 	 * entries as it has buckets, tombstones included, so a probe always reaches an empty bucket, and an entry's position
-	 * plus one never fills `mask`'s bits. Null until the map outgrows `SMALL_ENTRIES`.
+	 * plus one never fills `mask`'s bits. Null until the map outgrows `SMALL_ENTRIES` or reserves a table.
 	 */
 	var table:Null<Array<Int>>;
 
@@ -118,16 +118,38 @@ class HashMap<K:Hashable, V> {
 		return buckets == null ? (mask >> position) & 1 != 0 : buckets[mask + 1 + position] != 0;
 	}
 
-	/** Gives a map without a table, whose `SMALL_ENTRIES` entries are all live, its first table. */
-	function addTable(keys:Array<K>):Array<Int> {
-		var buckets = new Array<Int>(FIRST_BUCKETS + (FIRST_BUCKETS >> 1)), mask = FIRST_BUCKETS - 1;
-		for (entry in 0...keys.length) {
-			var hash = bucketHash(Hashing.hash(keys[entry]));
-			buckets[FIRST_BUCKETS + entry] = hash;
-			placeEntry(buckets, mask, hash, entry);
+	/**
+	 * Hints at the total number of distinct keys expected. Only the hash table is reserved.
+	 * Key and value arrays still grow with insertions. Small hints and hints too large for
+	 * the table's signed byte length are ignored. Never shrinks an existing table.
+	 */
+	public function reserveTable(expected:Int):Void {
+		if (expected <= SMALL_ENTRIES || expected > (1 << 27)) return;
+		var current = table, slots = FIRST_BUCKETS;
+		if (current != null) {
+			slots = mask + 1;
+			if (expected <= (slots >> 1)) return;
 		}
+		while ((slots >> 1) < expected) slots <<= 1;
+		var keys = keySlots;
+		if (current == null)
+			addTable(keys, slots);
+		else
+			rebuild(current, keys == null ? 0 : keys.length, slots);
+	}
+
+	/** Promotes a small map in place, keeping entry positions even across removals. */
+	function addTable(keys:Null<Array<K>>, slots:Int):Array<Int> {
+		var buckets = new Array<Int>(slots + (slots >> 1)), nextMask = slots - 1;
+		if (keys != null)
+			for (entry in 0...keys.length) {
+				if ((mask >> entry) & 1 == 0) continue;
+				var hash = bucketHash(Hashing.hash(keys[entry]));
+				buckets[slots + entry] = hash;
+				placeEntry(buckets, nextMask, hash, entry);
+			}
 		table = buckets;
-		this.mask = mask;
+		mask = nextMask;
 		return buckets;
 	}
 
@@ -203,7 +225,7 @@ class HashMap<K:Hashable, V> {
 				count++;
 				return;
 			}
-			buckets = addTable(keys);
+			buckets = addTable(keys, FIRST_BUCKETS);
 		}
 		// One probe finds the key, or where it goes: the first removed entry's bucket on the way, else the empty one.
 		var hash = bucketHash(Hashing.hash(key)), mask = this.mask, at = hash & mask, vacant = -1, bucket = buckets[at];

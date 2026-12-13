@@ -98,6 +98,14 @@ class IrMapLowering {
 		return map;
 	}
 
+	static function reserveTable(gen:IrGenerator, builder:IrBuilder, map:IrValue, key:CompilerType,
+			value:CompilerType, expected:IrValue):Void {
+		var owner = specializedMapOwner(gen, key, value);
+		if (compiler.semantic.GeneratedNames.specializedFunction(owner)
+			== compiler.semantic.GeneratedNames.ownerOrigin(StdlibNames.HASH_MAP))
+			builder.call(owner + ".reserveTable", [map, expected], Void);
+	}
+
 	static function lowerSpecializedMapCall(gen:IrGenerator, builder:IrBuilder, map:IrValue, operation:String,
 			arguments:Array<IrValue>,
 			key:CompilerType, value:CompilerType,

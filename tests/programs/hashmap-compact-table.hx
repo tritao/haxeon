@@ -303,6 +303,31 @@ function sparseSnapshots():Bool {
 	return true;
 }
 
+function tableHints():Bool {
+	var map = new HashMap<Int, Int>(), model = new Model();
+	for (hint in [-1, 0, 4, 0x7fffffff]) map.reserveTable(hint);
+	for (i in 0...4) {
+		map.set(i, i);
+		model.set(i, i);
+	}
+	map.remove(1);
+	model.remove(1);
+	map.reserveTable(9);
+	if (!sameEntries(map, model)) return false;
+	for (i in 4...37) {
+		map.set(i, i);
+		model.set(i, i);
+	}
+	map.remove(10);
+	model.remove(10);
+	for (hint in [200, 200, 5]) map.reserveTable(hint);
+	if (!sameEntries(map, model)) return false;
+	map.clear();
+	map.reserveTable(513);
+	map.set(7, 42);
+	return map.size() == 1 && map.get(7) == 42;
+}
+
 function main():Int
 	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && stringMapLoops() && mapWalks()
-		&& smallMaps() && smallMapWalks() && sparseSnapshots() ? 42 : 1;
+		&& smallMaps() && smallMapWalks() && sparseSnapshots() && tableHints() ? 42 : 1;

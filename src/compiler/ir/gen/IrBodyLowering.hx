@@ -3319,6 +3319,8 @@ class IrBodyLowering {
 				localTypes.set(mapLocal, resultType);
 				builder.store(mapLocal, map);
 				var eStart = body.exprArg0At(id), eCount = body.exprArg1At(id);
+				if (eCount > 4 && distinctLiteralKeys(body, eStart, eCount))
+					IrMapLowering.reserveTable(gen, builder, map, types.key, types.value, builder.constInt(eCount));
 				for (i in 0...eCount) {
 					var kVal = lowerExpr(gen, body, body.poolAt(eStart + i * 2), builder, localTypes);
 					if (builder.isTerminated())
@@ -4097,6 +4099,22 @@ class IrBodyLowering {
 		return builder.load(resultLocal, resultType);
 	}
 
+	/** Integer literals carry the key itself, strings an index in the body's interned strings. */
+	static function distinctLiteralKeys(body:TypedBody, start:Int, count:Int):Bool {
+		var seen:Map<Int, Bool> = [];
+		for (i in 0...count) {
+			var key:TypedExprId = body.poolAt(start + 2 * i);
+			switch body.exprKindAt(key) {
+				case KIntLiteral | KStringLiteral:
+					var value = body.exprArg0At(key);
+					if (seen.exists(value)) return false;
+					seen.set(value, true);
+				default: return false;
+			}
+		}
+		return true;
+	}
+
 	static function lowerMapComprehensionInBody(gen:IrGenerator, body:TypedBody, id:TypedExprId, exprType:CompilerType,
 			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var meta = body.exprAuxAt(id);
@@ -4150,14 +4168,26 @@ class IrBodyLowering {
 				walkNames, builder, localTypes);
 		else
 			builder.store(inputLocal, lowerExpr(gen, body, iterableId, builder, localTypes));
-		builder.store(resultLocal, gen.lowerMapAllocation(builder, resultKey, resultVal));
+		var map = gen.lowerMapAllocation(builder, resultKey, resultVal);
+		builder.store(resultLocal, map);
+		// Only a range or a map walk gives distinct inputs. Preserve the original key and take every entry.
+		var jumps = containsLoopJumpInBody(body, keyExprId) || containsLoopJumpInBody(body, valExprId)
+			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId));
+		if (!jumps && condId == TypedExprId.NONE && keyLocal != null && body.exprKindAt(keyExprId) == KLocal
+			&& body.locals[body.exprArg0At(keyExprId)] == keyLocal) {
+			if (walkKey != null && walkVal != null)
+				IrMapLowering.reserveTable(gen, builder, map, resultKey, resultVal,
+					gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
+						[builder.load(walkNames.map, mapIrType)], I32));
+			else if (body.exprKindAt(iterableId) == KRange)
+				IrMapLowering.reserveTable(gen, builder, map, resultKey, resultVal,
+					builder.arraySize(builder.load(inputLocal, inputType)));
+		}
 		builder.store(indexLocal, builder.constInt(0));
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		var loop = (containsLoopJumpInBody(body, keyExprId) || containsLoopJumpInBody(body, valExprId)
-			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId)))
-			? comprehensionLoop(new TypedLocal('$' + 'map-comprehension-break:$spanStart'), afterBlock, builder,
+		var loop = jumps ? comprehensionLoop(new TypedLocal('$' + 'map-comprehension-break:$spanStart'), afterBlock, builder,
 			localTypes) : null;
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);

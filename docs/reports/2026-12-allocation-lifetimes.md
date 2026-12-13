@@ -599,3 +599,41 @@ Test capacity hints for maps populated from known-size inputs before
 pursuing managed arenas for these loop sites. Measure small and sparse
 maps too. Reserving for every input can waste space when keys repeat or
 only a fraction of the input is inserted.
+
+### Reserving HashMap tables
+
+`HashMap.reserveTable(expected)` sizes the bucket and hash array for an
+expected total number of distinct keys. The key and value arrays grow
+as entries arrive. This keeps generic storage free of placeholder values
+and limits the cost of overestimating. Up to four entries still use the
+small representation. A reservation preserves the positions of removed
+entries, so tombstones can still cause an earlier rebuild.
+
+The compiler supplies a hint for distinct integer or string literal keys
+and for unfiltered comprehensions keeping the original range index or map
+key. It skips loops with jumps, arrays of unknown distinctness, computed
+keys and identity maps. The source expression is evaluated once.
+
+The following release HashLink runs compare `6b65eda9b` with that revision
+plus the change. Each row gives medians of nine processes per version,
+alternating the order on CPU 3. Allocation comes from `hl_gc_profile_stats`
+at exit and peak RSS and time from GNU time. The machine was shared and
+the clock resolution was 10 ms. All output checksums matched.
+
+| Integer map workload | Allocated bytes before / after | Peak KiB before / after | Seconds before / after |
+|---|---:|---:|---:|
+| Dense | 134,823,880 / 107,164,472 | 79,560 / 72,176 | 0.17 / 0.12 |
+| Small | 86,401,144 / 86,401,144 | 74,712 / 74,720 | 0.11 / 0.11 |
+| Sparse | 61,729,120 / 61,729,120 | 67,916 / 68,100 | 0.09 / 0.09 |
+| Duplicate | 9,877,608 / 9,877,608 | 17,252 / 17,304 | 0.03 / 0.03 |
+
+Each repetition `r` built `[for (i in 0...8192) i => i + r]` and added
+the value of key 1 to a checksum. Dense and duplicate ran 240 repetitions,
+with duplicate using `i % 3` as key. Sparse kept only `i < 3` and ran 1,500
+times. Small used four entries and ran 400,000 times.
+
+Two compiler builds per version on the same 1,259-source input showed
+no clear end-to-end gain. Elapsed time ranged from 13.97 to 14.87 seconds
+before and 14.45 to 14.47 after. Both allocated about 3.77 GB and peaked
+near 975 MiB RSS. The candidate reproduced its own bytecode in both runs.
+The 20.5% allocation reduction applies to the dense construction test.
