@@ -254,6 +254,23 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				excludeNested(type);
 			excludeNested(native.result);
 		}
+		// Closure fields, interface methods, enum payloads, and statics choose their scalar ABI from their declared
+		// type rather than from whether a closure of that type survived pruning.
+		for (object in program.objects)
+			for (field in object.fields)
+				noteNested(field.type);
+		for (entry in program.interfaces)
+			for (method in entry.methods) {
+				for (argument in method.arguments)
+					noteNested(argument);
+				noteNested(method.result);
+			}
+		for (entry in program.enums)
+			for (item in entry.cases)
+				for (param in item.params)
+					noteNested(param);
+		for (field in program.staticFields)
+			noteNested(field.type);
 		if (walk != null)
 			walk.presence(program.entryPoint);
 		var entry = names.get(program.entryPoint);
@@ -455,6 +472,18 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			default: false;
 		};
 	}
+
+	function noteNested(type:IrType):Void
+		switch type {
+			case Function(arguments, result):
+				note(type);
+				for (argument in arguments)
+					noteNested(argument);
+				noteNested(result);
+			case Array(element), Iterator(element), Nullable(element):
+				noteNested(element);
+			default:
+		}
 
 	/** Excludes the closure types of `fn`'s signature, which callers outside the program may see. */
 	function excludeSignature(fn:IrFunction):Void {

@@ -196,9 +196,9 @@ and the erasure's own devirtualization silently did not happen. Erased-owner nam
 
 - **Removal.** Done: `--no-early-prune`, its `CompileOptions` switch, the driver's unpruned reference run and the gate's coverage
   field for it are gone. The prune has no off switch; a build that needs to see an unreached function compiles a program that reaches it.
-- **3b: a closure field's ABI from its type.** The scalar-argument pass chooses the ABI of a closure field (the `$get` / `$set` fields of key-path classes)
-  from which closures exist, so an unreachable key path's field ABI changes with the prune (`key-path-semantics`). It is benign (deterministic,
-  and no reachable code reads the field), but the field's ABI should follow from the field's type, not from the presence of functions.
+- **3b: a closure field's ABI from its type.** Done: `IrScalarClosures.computeCandidates` notes function types from
+  declared object fields, interface methods, enum payloads and static fields, so a closure field's ABI follows from its
+  declared type rather than from whether a closure of that type survived pruning.
 
 ### Prerequisites for generating helpers only on demand, and what reads `result.ir`
 
