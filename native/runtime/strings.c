@@ -705,6 +705,10 @@ static int realtime_string_find( vstring *value, vstring *needle, int start ) {
 	int search_bytes = realtime_string_units(needle);
 	if( text_bytes == value_utf16 ) {
 		if( search_bytes != needle_utf16 ) return -1;
+		if( search_bytes == 1 ) {
+			const vbyte *match = memchr(text + start, search[0], (size_t)(text_bytes - start));
+			return match == NULL ? -1 : (int)(match - text);
+		}
 		for( int i = start; i <= text_bytes - search_bytes; i++ )
 			if( memcmp(text + i, search, (size_t)search_bytes) == 0 ) return i;
 		return -1;

@@ -44,6 +44,10 @@ class Main {
 			return 8;
 		if (s.substring(startIndex: 6) != "world" || s.indexOf(str: "o", startIndex: 5) != 7)
 			return 9;
+		// Single-byte searches include the last byte and respect the starting offset.
+		if (s.indexOf("h", -1) != 0 || s.indexOf("h", 1) != -1 || s.indexOf("d", s.length - 1) != s.length - 1
+			|| s.indexOf("d", s.length) != -1 || s.indexOf("x") != -1 || s.indexOf("é") != -1)
+			return 10;
 		return 42;
 	}
 }
