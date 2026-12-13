@@ -498,15 +498,15 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				made.push(namedHelper(name, () -> {
 					var builder = new IrBuilder(), value = builder.argument("value", type);
 					builder.returnValue(builder.toDyn(value));
-					builder.finish(name, Dyn, GeneratedHelper);
+					builder.finish(name, Dyn, EnumDynamicBox(type, false));
 				}));
 			}
 			if (views.exists(id)) {
-				var name = helpers.view;
+				var name = helpers.view, type = helpers.request.type;
 				made.push(namedHelper(name, () -> {
 					var builder = new IrBuilder(), array = builder.argument("array", Array(Dyn));
 					builder.returnValue(array);
-					builder.finish(name, Array(Dyn), GeneratedHelper);
+					builder.finish(name, Array(Dyn), EnumDynamicBox(type, true));
 				}));
 			}
 		}
@@ -786,10 +786,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		}
 		if (needsEqual && requested.length > 0)
 			rewritten.push(derivedHelper(derived, inputs, EQUAL, dispatcherInput(requested, equalities),
-				() -> dispatcher(EQUAL, requested, equalities)));
+				() -> dispatcher(EQUAL, false, requested, equalities)));
 		if (needsReflect)
 			rewritten.push(derivedHelper(derived, inputs, REFLECT, dispatcherInput(requested, reflectiveEqualities),
-				() -> dispatcher(REFLECT, requested, reflectiveEqualities)));
+				() -> dispatcher(REFLECT, true, requested, reflectiveEqualities)));
 		if (canCacheFinish && cache != null && session != null) {
 			var namedSlots:Array<Int> = [];
 			for (helper in made)
@@ -933,11 +933,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			input,
 			builder.typeValue(type)
 		], Bool));
-		return builder.finish(name, Bool, GeneratedHelper);
+		return builder.finish(name, Bool, EnumDynamicTest(type, exact));
 	}
 
 	/** Enums have equality but no declared ordering. Never order their boxed addresses. */
-	static function dispatcher(name:String, requested:Array<EnumDynamicRequest>,
+	static function dispatcher(name:String, reflective:Bool, requested:Array<EnumDynamicRequest>,
 			equalities:Map<String, String>):IrFunction {
 		var builder = new IrBuilder(), left = builder.argument("left", Dyn), right = builder.argument("right", Dyn);
 		for (request in requested) {
@@ -962,6 +962,6 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			builder.select(next);
 		}
 		builder.returnValue(builder.call("__dynamic_equal", [left, right], Bool));
-		return builder.finish(name, Bool, GeneratedHelper);
+		return builder.finish(name, Bool, EnumDynamicEquality(reflective));
 	}
 }

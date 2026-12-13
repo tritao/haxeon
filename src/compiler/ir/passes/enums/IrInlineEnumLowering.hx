@@ -2,8 +2,6 @@ package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -165,15 +163,13 @@ class IrInlineEnumLowering {
 		for (id in 0...total)
 			mappedId(id);
 		for (enumName => shape in setup.selectedShapes) {
-			straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'null:$enumName', enumName, -2, -1);
-			straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'index:$enumName', enumName, -1, -2);
-			straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + "is-null:" + enumName, enumName, -1, -3);
+			straightBody(enumName, -2, -1);
+			straightBody(enumName, -1, -2);
+			straightBody(enumName, -1, -3);
 			for (constructor in 0...shape.cases.length) {
-				straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'construct:$enumName:$constructor', enumName,
-					constructor, -1);
+				straightBody(enumName, constructor, -1);
 				for (field in 0...shape.cases[constructor].parameters.length)
-					straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'field:$enumName:$constructor:$field', enumName,
-						constructor, field);
+					straightBody(enumName, constructor, field);
 			}
 		}
 		frozenCaches = true;
@@ -305,11 +301,12 @@ class IrInlineEnumLowering {
 		return setup.storage(name);
 
 	/**
-	 * The body of the helper `name` when a call of it can take its rows (`rewrite`'s `useHelper`): one block that ends in the
-	 * return of a value, whose rows' auxiliary fields hold no pool entry. Null for any other.
+	 * The body of the helper of `enumName`'s `constructor` and `field` (`helperName`) when a call of it can take its rows
+	 * (`rewrite`'s `useHelper`): one block that ends in the return of a value, whose rows' auxiliary fields hold no pool entry.
+	 * Null for any other.
 	 */
-	function straightBody(name:String, enumName:String, constructor:Int, field:Int):Null<IrBody> {
-		var straight = setup.straight;
+	function straightBody(enumName:String, constructor:Int, field:Int):Null<IrBody> {
+		var straight = setup.straight, name = IrInlineEnumCaseAccess.helperName(enumName, constructor, field);
 		if (straight.exists(name))
 			return straight.get(name);
 		var body = setup.helper(name, enumName, constructor, field).encodedBody(), found:Null<IrBody> = body;
@@ -379,10 +376,11 @@ class IrInlineEnumLowering {
 		var none = IrValueId.of(-1);
 		// The row `row`, whose operands are the arguments of the helper `name`, becomes the helper's rows when it has them in one
 		// block (`straightBody`): a construction or a read is a few rows, not a function every later stage keeps. Else a call of it.
-		function useHelper(block:Int, row:Int, helperName:String, enumName:String, constructor:Int, field:Int):Void {
-			var source = straightBody(helperName, enumName, constructor, field);
+		function useHelper(block:Int, row:Int, enumName:String, constructor:Int, field:Int):Void {
+			var source = straightBody(enumName, constructor, field);
 			if (source == null) {
-				body.setOperation(row, IrOpcode.Call, symbol(helper(helperName, enumName, constructor, field, reader)));
+				var name = IrInlineEnumCaseAccess.helperName(enumName, constructor, field);
+				body.setOperation(row, IrOpcode.Call, symbol(helper(name, enumName, constructor, field, reader)));
 				return;
 			}
 			var where = body.position(row), values = [for (_ in 0...source.valueLimit()) -1];
@@ -523,28 +521,21 @@ class IrInlineEnumLowering {
 					case IrOpcode.MakeEnum:
 						var enumName = body.symbol(row).name, constructor = body.auxInt(row, 1);
 						if (setup.selectedShapes.exists(enumName))
-							useHelper(block, row,
-								IrInlineEnumCaseAccess.HELPER_PREFIX + 'construct:$enumName:$constructor',
-								enumName, constructor, -1);
+							useHelper(block, row, enumName, constructor, -1);
 					case IrOpcode.ConstNull:
 						var enumName = selected(body.valueType(out));
 						if (enumName != null)
-							useHelper(block, row, IrInlineEnumCaseAccess.HELPER_PREFIX + 'null:$enumName', enumName, -2,
-								-1);
+							useHelper(block, row, enumName, -2, -1);
 					case IrOpcode.EnumField:
 						var enumName = selected(body.valueType(body.operand(row, 0)));
 						if (enumName != null) {
 							var constructor = body.auxInt(row, 0), field = body.auxInt(row, 1);
-							useHelper(block, row,
-								IrInlineEnumCaseAccess.HELPER_PREFIX + 'field:$enumName:$constructor:$field',
-								enumName, constructor, field);
+							useHelper(block, row, enumName, constructor, field);
 						}
 					case IrOpcode.EnumIndex:
 						var enumName = selected(body.valueType(body.operand(row, 0)));
 						if (enumName != null)
-							useHelper(block, row, IrInlineEnumCaseAccess.HELPER_PREFIX + 'index:$enumName', enumName,
-								-1,
-								-2);
+							useHelper(block, row, enumName, -1, -2);
 					case IrOpcode.Equal
 						if (nulls.exists(body.operand(row, 0)) || nulls.exists(body.operand(row, 1))):
 						var operand = nulls.exists(body.operand(row, 0)) ? body.operand(row, 1) : body.operand(row, 0),
@@ -555,9 +546,7 @@ class IrInlineEnumLowering {
 							body.pushOperand(operand);
 							var test = link(block, row, IrOpcode.Equal, out, 0, body.position(row));
 							body.removeRow(block, row);
-							useHelper(block, test, IrInlineEnumCaseAccess.HELPER_PREFIX + "is-null:" + enumName,
-								enumName,
-								-1, -3);
+							useHelper(block, test, enumName, -1, -3);
 						}
 					case IrOpcode.ToDyn, IrOpcode.SafeCast, IrOpcode.Equal:
 						checkEscape(body, row);
@@ -937,7 +926,7 @@ class IrInlineEnumSetup {
 		return rewritten == null ? given : rewritten;
 	}
 
-	/** The helper `name` for `enumName`'s `constructor` and `field`; negative ones name the null value and tag reads (`lower`). */
+	/** The helper `name` for `enumName`'s `constructor` and `field` (`caseRole`). */
 	public function helper(name:String, enumName:String, constructor:Int, field:Int):IrFunction {
 		var shape = storage(enumName),
 			access = new IrInlineEnumCaseAccess(shape, table),
@@ -967,8 +956,8 @@ class IrInlineEnumSetup {
 				value = access.field(b, input, constructor, field);
 		}
 		b.returnValue(value);
-		return b.finish(name, value.type, Provider(Enum(enumName),
-			ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, name)));
+		return b.finish(name, value.type,
+			InlineEnumCase(Enum(enumName), IrInlineEnumCaseAccess.caseRole(constructor, field)));
 	}
 
 	/** The fact of `kind` (`IrInlineEnumLoweringPass.VALUE` or `CONTRACT`) of `name`. */

@@ -83,6 +83,27 @@ enum IrValueLaneRole {
 }
 
 /**
+ * What an inline enum's case helper (`IrInlineEnumLowering.helper`) does with the enum's value record (its `inlineStorage`): the
+ * lowering inlines it where it is one block, else calls it.
+ */
+enum IrInlineEnumCaseRole {
+	/** `(payload...) -> record`: the record of case `constructor` holding its payload, in parameter order. */
+	Construct(constructor:Int);
+
+	/** `(record) -> payload`: payload `field` of case `constructor`, which the caller has checked is the active one. */
+	Field(constructor:Int, field:Int);
+
+	/** `() -> record`: the null value, tag zero. */
+	NullValue;
+
+	/** `(record) -> I32`: the case index, throwing on the null value. */
+	Index;
+
+	/** `(record) -> Bool`: whether the record is the null value. */
+	IsNull;
+}
+
+/**
  * What a function is, declared by the generator that made it. A function that serves an operation on a type is a `Provider` (the
  * provider table, `IrProviders`, is an index over these); the others are copies or boundary functions of another function, and a
  * function with no declaration is `Ordinary`. Every `$`-named function in the final IR must be something other than `Ordinary`
@@ -118,6 +139,24 @@ enum IrFunctionKind {
 
 	EnumDynamicUnbox(type:IrType);
 	EnumTagAdapter(type:IrType, box:Bool);
+
+	/**
+	 * The helper that boxes a value of the enum `type` as `Dynamic` (`(type) -> Dynamic`) or, with `view`, views an array of it as
+	 * `Array<Dynamic>` (`(Array<Dynamic>) -> Array<Dynamic>`): what a call of the helper's name asks for (`IrEnumDynamicDispatch`).
+	 */
+	EnumDynamicBox(type:IrType, view:Bool);
+
+	/** `(Dynamic) -> Bool`: whether a `Dynamic` is of the enum `type`, or, with `exact`, of exactly it (`IrEnumDynamicDispatch`). */
+	EnumDynamicTest(type:IrType, exact:Bool);
+
+	/**
+	 * `(Dynamic, Dynamic) -> Bool`: the Dynamic equality of two values, by each requested enum's equality helper, or with
+	 * `reflective` its reflective one (`IrEnumDynamicDispatch`), and the runtime's for any other value.
+	 */
+	EnumDynamicEquality(reflective:Bool);
+
+	/** A case helper of the inline-stored enum `type` (`IrInlineEnumCaseRole`). */
+	InlineEnumCase(type:IrType, role:IrInlineEnumCaseRole);
 
 	/** A generated function that serves no type: runtime, ABI or backend plumbing (the entry's wrappers). */
 	GeneratedHelper;
@@ -338,7 +377,22 @@ class IrFunction {
 			case EnumDynamicUnbox(type): Serves(type, ProviderOperation.DynamicUnbox);
 			case EnumTagAdapter(type, box): Serves(type,
 				box ? ProviderOperation.EnumTagBox : ProviderOperation.EnumTagUnbox);
+			// A call of a box or view helper's name asks the type-aware walk for this operation of its enum.
+			case EnumDynamicBox(type, view): Serves(type,
+				view ? ProviderOperation.ViewDynamic : ProviderOperation.BoxDynamic);
+			case InlineEnumCase(type, role): Serves(type,
+				ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, inlineEnumCaseDetail(role)));
 			default: None;
+		};
+
+	/** The detail word of an inline enum case helper's operation: its role and the case and field it reads. */
+	public static function inlineEnumCaseDetail(role:IrInlineEnumCaseRole):String
+		return switch role {
+			case Construct(constructor): 'construct:$constructor';
+			case Field(constructor, field): 'field:$constructor:$field';
+			case NullValue: "null";
+			case Index: "index";
+			case IsNull: "is-null";
 		};
 
 	/**

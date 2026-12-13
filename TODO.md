@@ -382,6 +382,27 @@ Design debt and levers left once the peak work lands:
        inliner read entry names, also of scalar-ABI copies, which do not
        carry the original's declaration; value interface box objects are
        recognized by name, as an object has no declaration.
+     - Done for the helpers: enum Dynamic test and equality/reflection and
+       inline enum case helpers. Each declares what it is by kind:
+       `EnumDynamicBox(type, view)` (the type-aware walk's `BoxDynamic`/
+       `ViewDynamic` of its enum), `EnumDynamicTest(type, exact)`,
+       `EnumDynamicEquality(reflective)` and `InlineEnumCase(type, role)`
+       (construction, payload read, null value, case index, null test),
+       in place of `GeneratedHelper` and a provider detailed by the helper's
+       name. The verifier's and the inline-enum eligibility's descriptor
+       checks read these kinds, not the `$enum-dynamic-test:` prefix or the
+       dispatchers' names; `--verify-ir` checks each kind's signature (and
+       the unbox's) against its enum, as declared or as Wasm's Dynamic
+       erasure, the closed enum tag ABI or the inline storage rewrites it
+       (`AuditVerifierMain` rejects malformed ones). IR body codec 12,
+       canonical IR 33, query store 47. Output is byte-identical. Left: the
+       enum specialization marker (`EnumRuntimeType.declaration` splits a
+       specialized enum's name in three IR passes) needs the IR enum to carry
+       the declaration it specializes, from the typer; the request names
+       (`$enum-dynamic-box:`/`view:` encode their type, typed code calls
+       `$enum-dynamic-reflect`, and the tag lowering recognizes tag adapter
+       and inline enum escape calls by name) need a typed operation or a
+       declared callee; inline enum value records are recognized by name.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

@@ -33,9 +33,11 @@ class IrScalarAbiEligibility {
 					// A value array's element boundaries; its constructors, bridge and place methods keep their signatures.
 					case other: IrValueArrayElements.isBoundary(other);
 				}
-			case EnumEquality(_): true;
+			// An inline enum's case helper, which the lowering calls where it does not inline it.
+			case EnumEquality(_), InlineEnumCase(_, _): true;
 			case NullableScalarArguments, WasmClosureRestore: wasm;
 			case GeneratedHelper, ScalarArguments, ValueArraySlot(_, _, _), EnumDynamicUnbox(_),
+				EnumDynamicBox(_, _), EnumDynamicTest(_, _), EnumDynamicEquality(_),
 				EnumTagAdapter(_, _), ScalarClosure(_, _), ValueLaneRuntime(_): false;
 		};
 }

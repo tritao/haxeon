@@ -14,6 +14,7 @@ import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.verify.IrVerifier;
 import compiler.semantic.SemanticSignature;
 import compiler.types.typing.enums.EnumRuntimeType;
 
@@ -413,7 +414,7 @@ class IrInlineEnumEligibility {
 		var descriptors = uses.descriptors;
 		if (descriptors.length == 0)
 			return;
-		var logical = logicalEnumDescriptorFunction(fn.name),
+		var logical = IrVerifier.testsByEnumDescriptor(fn),
 			validCallableDescriptors:Map<Int, Bool> = [];
 		index = 0;
 		while (index < descriptors.length) {
@@ -460,10 +461,6 @@ class IrInlineEnumEligibility {
 		if (!Maps.isEmpty(validCallableDescriptors))
 			callableDescriptors.set(fn.name, validCallableDescriptors);
 	}
-
-	static function logicalEnumDescriptorFunction(name:String):Bool
-		return name == IrEnumDynamicDispatch.EQUAL || name == IrEnumDynamicDispatch.REFLECT
-			|| StringTools.startsWith(name, "$enum-dynamic-test:");
 
 	function isSelectedEnumDescriptor(type:IrType):Bool
 		return switch type {

@@ -602,6 +602,105 @@ class AuditVerifierMain {
 				+ malformed.expected);
 	}
 
+	/**
+	 * The declared enum helpers: the enum Dynamic family (box, view, unbox, type test, equality dispatcher) and an inline enum's
+	 * case helpers. A program of each verifies, also as the closed enum tag ABI and the inline storage rewrite them, and each
+	 * malformed declaration is rejected.
+	 */
+	static function verifyEnumHelperDeclarations():Void {
+		var record:IrType = Obj("$inline-enum:L");
+		function helper(name:String, arguments:Array<IrType>, result:IrType, kind:IrFunctionKind):IrFunction {
+			var builder = new IrBuilder();
+			for (index in 0...arguments.length)
+				builder.argument('argument$index', arguments[index]);
+			builder.returnValue(switch result {
+				case Void: builder.constVoid();
+				case Bool: builder.constBool(false);
+				case I32: builder.constInt(0);
+				case Obj(name) if (name == "$inline-enum:L"):
+					var made = builder.valueInit(name);
+					builder.fieldSet(made, "tag", builder.constInt(0));
+					builder.fieldSet(made, "scalar0", builder.constInt(0));
+					made;
+				default: builder.constNull(result);
+			});
+			return builder.finish(name, result, kind);
+		}
+		function program(helpers:Array<IrFunction>):IrProgram {
+			var made = new IrProgram("main");
+			made.objects.push({
+				name: "$inline-enum:L",
+				isValue: true,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: [{name: "tag", type: I32}, {name: "scalar0", type: I32}]
+			});
+			made.enums.push({name: "E", cases: [{name: "A", params: []}]});
+			made.enums.push({
+				name: "L",
+				inlineStorage: "$inline-enum:L",
+				cases: [{name: "None", params: []}, {name: "Some", params: [I32]}]
+			});
+			var main = new IrBuilder();
+			main.returnValue(main.constInt(0));
+			made.functions.push(main.finish("main", I32, Ordinary));
+			for (extra in helpers)
+				made.functions.push(extra);
+			return made;
+		}
+		var dynamicArray:IrType = Array(Dyn);
+		IrVerifier.verify(program([
+			helper("box", [Enum("E")], Dyn, EnumDynamicBox(Enum("E"), false)),
+			// The closed enum tag ABI carries the enum as its tag and keeps the declaration.
+			helper("tag-box", [EnumTag("E")], Dyn, EnumDynamicBox(Enum("E"), false)),
+			helper("view", [dynamicArray], dynamicArray, EnumDynamicBox(Enum("E"), true)),
+			helper("unbox", [Dyn], Enum("E"), EnumDynamicUnbox(Enum("E"))),
+			helper("test", [Dyn], Bool, EnumDynamicTest(Enum("E"), false)),
+			helper("exact-test", [Dyn], Bool, EnumDynamicTest(Enum("E"), true)),
+			helper("equal", [Dyn, Dyn], Bool, EnumDynamicEquality(false)),
+			helper("reflect", [Dyn, Dyn], Bool, EnumDynamicEquality(true)),
+			helper("construct-none", [], record, InlineEnumCase(Enum("L"), Construct(0))),
+			helper("construct-some", [I32], record, InlineEnumCase(Enum("L"), Construct(1))),
+			helper("field", [record], I32, InlineEnumCase(Enum("L"), Field(1, 0))),
+			helper("null", [], record, InlineEnumCase(Enum("L"), NullValue)),
+			helper("index", [record], I32, InlineEnumCase(Enum("L"), Index)),
+			helper("is-null", [record], Bool, InlineEnumCase(Enum("L"), IsNull))
+		]));
+		final misfit = "its signature does not fit its declaration";
+		for (malformed in [
+			{helper: helper("box", [I32], Dyn, EnumDynamicBox(Enum("E"), false)), expected: misfit},
+			{helper: helper("box", [Enum("E")], Bool, EnumDynamicBox(Enum("E"), false)), expected: misfit},
+			{helper: helper("tag-box", [EnumTag("F")], Dyn, EnumDynamicBox(Enum("E"), false)), expected: misfit},
+			{helper: helper("view", [Enum("E")], dynamicArray, EnumDynamicBox(Enum("E"), true)), expected: misfit},
+			{helper: helper("unbox", [Dyn], I32, EnumDynamicUnbox(Enum("E"))), expected: misfit},
+			{helper: helper("test", [Dyn], I32, EnumDynamicTest(Enum("E"), false)), expected: misfit},
+			{helper: helper("test", [Dyn, Dyn], Bool, EnumDynamicTest(Enum("E"), true)), expected: misfit},
+			{helper: helper("equal", [Dyn], Bool, EnumDynamicEquality(false)), expected: misfit},
+			{
+				helper: helper("box", [Dyn], Dyn, EnumDynamicBox(I32, false)),
+				expected: "it is not declared for an enum of the program"
+			},
+			{
+				helper: helper("test", [Dyn], Bool, EnumDynamicTest(Enum("F"), false)),
+				expected: "it is not declared for an enum of the program"
+			},
+			{
+				helper: helper("construct", [record], record, InlineEnumCase(Enum("E"), NullValue)),
+				expected: "its enum has no inline storage"
+			},
+			{helper: helper("construct", [], record, InlineEnumCase(Enum("L"), Construct(1))), expected: misfit},
+			{helper: helper("construct", [], record, InlineEnumCase(Enum("L"), Construct(2))), expected: misfit},
+			{helper: helper("field", [record], I32, InlineEnumCase(Enum("L"), Field(0, 0))), expected: misfit},
+			{helper: helper("field", [I32], I32, InlineEnumCase(Enum("L"), Field(1, 0))), expected: misfit},
+			{helper: helper("null", [record], record, InlineEnumCase(Enum("L"), NullValue)), expected: misfit},
+			{helper: helper("index", [record], Bool, InlineEnumCase(Enum("L"), Index)), expected: misfit},
+			{helper: helper("is-null", [], Bool, InlineEnumCase(Enum("L"), IsNull)), expected: misfit}
+		])
+			rejected(program([malformed.helper]), "Invalid enum helper \"" + malformed.helper.name + "\": "
+				+ malformed.expected);
+	}
+
 	static function rejected(program:IrProgram, expected:String):Void {
 		try {
 			IrVerifier.verify(program);
@@ -729,6 +828,7 @@ class AuditVerifierMain {
 		verifyLaneRuntimeDeclarations();
 		verifyIntrinsicDeclarations();
 		verifyDynamicHelperDeclarations();
+		verifyEnumHelperDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
 		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));

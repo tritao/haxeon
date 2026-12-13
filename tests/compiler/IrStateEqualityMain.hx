@@ -256,6 +256,17 @@ class IrStateEqualityMain {
 			EnumDynamicUnbox(Enum("Example")),
 			EnumTagAdapter(EnumTag("Example"), true),
 			EnumTagAdapter(EnumTag("Example"), false),
+			EnumDynamicBox(Enum("Example"), false),
+			EnumDynamicBox(Enum("Example"), true),
+			EnumDynamicTest(Enum("Example"), false),
+			EnumDynamicTest(Enum("Example"), true),
+			EnumDynamicEquality(false),
+			EnumDynamicEquality(true),
+			InlineEnumCase(Enum("Example"), Construct(1)),
+			InlineEnumCase(Enum("Example"), Field(1, 2)),
+			InlineEnumCase(Enum("Example"), NullValue),
+			InlineEnumCase(Enum("Example"), Index),
+			InlineEnumCase(Enum("Example"), IsNull),
 			ValueLaneRuntime(IrValueLaneRole.CapacityFor),
 			ValueLaneRuntime(IrValueLaneRole.Reverse)
 		]) {

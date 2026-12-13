@@ -35,7 +35,7 @@ import haxe.io.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 11;
+	public static inline final VERSION = 12;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -797,6 +797,35 @@ class IrBodyCodec {
 					case Splice: 12;
 					case Reverse: 13;
 				});
+			case EnumDynamicBox(type, view):
+				out.push(20);
+				out.push(typeOf(type));
+				out.push(view ? 1 : 0);
+			case EnumDynamicTest(type, exact):
+				out.push(21);
+				out.push(typeOf(type));
+				out.push(exact ? 1 : 0);
+			case EnumDynamicEquality(reflective):
+				out.push(22);
+				out.push(reflective ? 1 : 0);
+			case InlineEnumCase(type, role):
+				out.push(23);
+				out.push(typeOf(type));
+				switch role {
+					case Construct(constructor):
+						out.push(0);
+						out.push(constructor);
+					case Field(constructor, field):
+						out.push(1);
+						out.push(constructor);
+						out.push(field);
+					case NullValue:
+						out.push(2);
+					case Index:
+						out.push(3);
+					case IsNull:
+						out.push(4);
+				}
 		}
 
 	function writeSlotOperation(out:Array<Int>, operation:IrValueArraySlotOperation):Void
@@ -1899,6 +1928,25 @@ private class IrKindReader {
 					case 13: Reverse;
 					default: throw new InternalError("Invalid value-lane runtime role");
 				});
+			case 20:
+				var type = type();
+				EnumDynamicBox(type, flag());
+			case 21:
+				var type = type();
+				EnumDynamicTest(type, flag());
+			case 22: EnumDynamicEquality(flag());
+			case 23:
+				var type = type();
+				InlineEnumCase(type, switch next() {
+					case 0: Construct(caseIndex());
+					case 1:
+						var constructor = caseIndex();
+						Field(constructor, caseIndex());
+					case 2: NullValue;
+					case 3: Index;
+					case 4: IsNull;
+					default: throw new InternalError("Invalid inline enum case role");
+				});
 			default: throw new InternalError("Invalid IR function kind");
 		};
 		if (at != ints.length)
@@ -1946,6 +1994,13 @@ private class IrKindReader {
 
 	inline function flag():Bool
 		return IrBodyReader.flag(next());
+
+	function caseIndex():Int {
+		var index = next();
+		if (index < 0)
+			throw new InternalError("Invalid inline enum case index");
+		return index;
+	}
 }
 
 #if hl
@@ -2011,7 +2066,8 @@ private class SharedCompressWorker {
 	public var lastLength:Int = 0;
 	public var lastMissing:Null<MissingIdentities> = null;
 
-	public function new(identities:IrIdentityWriter) {codec = new IrBodyCodec(identities, true);
+	public function new(identities:IrIdentityWriter) {
+		codec = new IrBodyCodec(identities, true);
 	}
 
 	public function tryEncodeAndCompress(body:IrBody, metaData:Array<Int>, metaBase:Int, kindData:Array<Int>,

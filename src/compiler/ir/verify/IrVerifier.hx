@@ -21,7 +21,6 @@ import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.arrays.IrValueArrayElements;
-import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumStorage;
@@ -37,6 +36,7 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.passes.values.IrValueLaneRuntime;
+import compiler.ir.verify.IrVerifyStage.IrVerifyAnswers;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
@@ -271,11 +271,10 @@ class IrVerifier {
 						valid = fn.arguments.length == 1 && sameType(fn.arguments[0].type, Dyn)
 							&& sameType(fn.result, Bool);
 					else if ((symbol == "__std_is_exact_type" || symbol == "__std_is_of_type")
-						&& logicalEnumDescriptorFunction(original))
+						&& testsByEnumDescriptor(fn))
 						valid = switch type {
 							case Enum(name):
-								var expected = original == IrEnumDynamicDispatch.EQUAL
-									|| original == IrEnumDynamicDispatch.REFLECT ? 2 : 1,
+								var expected = fn.kind.match(EnumDynamicEquality(_)) ? 2 : 1,
 									allDynamic = fn.arguments.length == expected;
 								for (argument in fn.arguments)
 									if (!sameType(argument.type, Dyn))
@@ -322,10 +321,15 @@ class IrVerifier {
 			default: false;
 		};
 
-	static function logicalEnumDescriptorFunction(name:String):Bool
-		return name == IrEnumDynamicDispatch.EQUAL
-			|| name == IrEnumDynamicDispatch.REFLECT
-			|| StringTools.startsWith(name, "$enum-dynamic-test:");
+	/**
+	 * Whether `fn` tests a `Dynamic` against the descriptors of the enums it was made for, which an inline enum keeps as its nominal
+	 * descriptor: an enum Dynamic type test or equality dispatcher (`IrEnumDynamicDispatch`), as it declares.
+	 */
+	public static function testsByEnumDescriptor(fn:IrFunction):Bool
+		return switch fn.kind {
+			case EnumDynamicTest(_, _), EnumDynamicEquality(_): true;
+			default: false;
+		};
 
 	public static function verify(program:IrProgram):Void {
 		verifySelected(program, null);
@@ -556,6 +560,8 @@ class IrVerifier {
 				verifyValueLaneRuntime(functions[position]);
 			if (flagsOf[position] & DYNAMIC_HELPER != 0)
 				verifyDynamicHelper(functions[position]);
+			if (flagsOf[position] & ENUM_HELPER != 0)
+				verifyEnumHelper(functions[position], enums);
 		}
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		var carrierSlots:Map<String, Bool> = [];
@@ -856,6 +862,84 @@ class IrVerifier {
 		};
 		if (!valid)
 			throw invalid('its signature does not fit its operation "$operation" on ${IrTypeIdentity.text(subject)}: ('
+				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
+				+ IrTypeIdentity.text(fn.result));
+	}
+
+	/**
+	 * An enum helper's declaration against its signature. Of the enum Dynamic family (`IrEnumDynamicDispatch`): a box takes its
+	 * enum and gives a `Dynamic`, a view takes and gives an `Array<Dynamic>`, an unbox takes a `Dynamic` and gives its enum, a type
+	 * test takes a `Dynamic` and an equality dispatcher two, both giving a `Bool`. Of an inline enum's case helpers
+	 * (`IrInlineEnumLowering`), each on the enum's value record (its `inlineStorage`): a construction takes its case's payload and
+	 * gives the record, the null value gives it, a payload read, the case index and the null test take it and give a payload of a
+	 * declared case, an `I32` and a `Bool`. A type matches as declared, or as Wasm's Dynamic erasure, the closed enum tag ABI or the
+	 * inline enum storage rewrites it.
+	 */
+	static function verifyEnumHelper(fn:IrFunction, enums:Map<String, IrEnum>):Void {
+		function invalid(why:String):InternalError
+			return new InternalError('Invalid enum helper "${fn.name}": $why');
+		function declared(type:IrType):IrEnum {
+			var found = switch type {
+				case Enum(name): enums.get(name);
+				default: null;
+			};
+			if (found == null)
+				throw invalid('it is not declared for an enum of the program: ${IrTypeIdentity.text(type)}');
+			return found;
+		}
+		function represents(declared:IrType, type:IrType):Bool
+			return sameType(declared, type) || sameType(IrTypeTools.erase(declared), type) || switch [declared, type] {
+				case [Enum(name), EnumTag(tag)]: name == tag;
+				case [Enum(name), Obj(storage)]:
+					var found = enums.get(name);
+					found != null && found.inlineStorage == storage;
+				default: false;
+			};
+		function fits(expected:Array<IrType>, result:IrType):Bool {
+			if (fn.arguments.length != expected.length || !represents(result, fn.result))
+				return false;
+			for (index in 0...expected.length)
+				if (!represents(expected[index], fn.arguments[index].type))
+					return false;
+			return true;
+		}
+		var dynamicArray:IrType = Array(Dyn);
+		var valid = switch fn.kind {
+			case EnumDynamicBox(type, false):
+				declared(type);
+				fits([type], Dyn);
+			case EnumDynamicBox(type, true):
+				declared(type);
+				fits([dynamicArray], dynamicArray);
+			case EnumDynamicUnbox(type):
+				declared(type);
+				fits([Dyn], type);
+			case EnumDynamicTest(type, _):
+				declared(type);
+				fits([Dyn], Bool);
+			case EnumDynamicEquality(_): fits([Dyn, Dyn], Bool);
+			case InlineEnumCase(type, role):
+				var found = declared(type), storage = found.inlineStorage;
+				if (storage == null)
+					throw invalid('its enum has no inline storage: ${found.name}');
+				var record:IrType = Obj(storage);
+				function inCase(constructor:Int):Bool
+					return constructor >= 0 && constructor < found.cases.length;
+				switch role {
+					case Construct(constructor): inCase(constructor)
+						&& fn.arguments.length == found.cases[constructor].params.length
+						&& represents(record, fn.result);
+					case Field(constructor, field): inCase(constructor) && field >= 0
+						&& field < found.cases[constructor].params.length && fn.arguments.length == 1
+						&& represents(record, fn.arguments[0].type);
+					case NullValue: fits([], record);
+					case Index: fits([record], I32);
+					case IsNull: fits([record], Bool);
+				}
+			default: throw invalid("it is not declared as one");
+		};
+		if (!valid)
+			throw invalid('its signature does not fit its declaration (${IrVerifyAnswers.kindPrint(fn.kind)}): ('
 				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
 				+ IrTypeIdentity.text(fn.result));
 	}
@@ -2117,8 +2201,8 @@ class IrVerifier {
 	 * What `prepare` reads of a function besides its signature, as the flags of the verification stage's summary of it
 	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
 	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, a provider, which may be an inline
-	 * enum's escape helper, and a scalar closure helper, a value array helper, a value-lane runtime helper and a Dynamic boundary
-	 * helper, whose declarations `prepare` checks against their signatures.
+	 * enum's escape helper, and a scalar closure helper, a value array helper, a value-lane runtime helper, a Dynamic boundary
+	 * helper and an enum helper, whose declarations `prepare` checks against their signatures.
 	 */
 	public static inline final CLOSURE_CAST = 1;
 
@@ -2129,6 +2213,7 @@ class IrVerifier {
 	public static inline final VALUE_ARRAY_HELPER = 32;
 	public static inline final VALUE_LANE_RUNTIME = 64;
 	public static inline final DYNAMIC_HELPER = 128;
+	public static inline final ENUM_HELPER = 256;
 
 	public static function functionFlags(fn:IrFunction):Int {
 		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
@@ -2141,6 +2226,8 @@ class IrVerifier {
 			case Provider(_, _): PROVIDER;
 			case ScalarClosure(_, _): SCALAR_CLOSURE;
 			case ValueLaneRuntime(_): VALUE_LANE_RUNTIME;
+			case EnumDynamicBox(_, _), EnumDynamicTest(_, _), EnumDynamicEquality(_), EnumDynamicUnbox(_),
+				InlineEnumCase(_, _): ENUM_HELPER;
 			default: 0;
 		};
 	}

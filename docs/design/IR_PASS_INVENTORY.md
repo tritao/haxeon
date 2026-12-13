@@ -47,7 +47,22 @@ interpolation are not markers.
 - [x] Enum box/view/unbox/tag markers: typed operations carry the enum or tag type; checked adapter roles carry the
   tag type and direction, and opaque linkage IDs replace the encoded descriptors. Array bridges request their tag
   adapters when they are created.
-- [ ] Other enum test, equality/reflection, inline enum and specialization markers. Deferred: do when this code is next touched.
+- [x] Enum Dynamic test and equality/reflection helpers and inline enum case helpers: each declares what it is by kind, the
+  enum Dynamic box or view (`EnumDynamicBox(type, view)`, which answers the type-aware walk's `BoxDynamic`/`ViewDynamic`
+  request), type test (`EnumDynamicTest(type, exact)`) and equality dispatcher (`EnumDynamicEquality(reflective)`) of
+  `IrEnumDynamicDispatch`, and an inline enum's construction, payload read, null value, case index and null test
+  (`InlineEnumCase(type, role)`, `IrInlineEnumCaseRole`; one function names them, `IrInlineEnumCaseAccess.helperName`). The
+  verifier's and the inline-enum eligibility's descriptor checks find the type tests and dispatchers by kind, not by the
+  `$enum-dynamic-test:` prefix or the dispatcher names; `--verify-ir` checks each kind's signature against its enum (and the
+  unbox's), as declared or as Wasm's Dynamic erasure, the closed enum tag ABI or the inline storage rewrites it. Names are
+  linkage only. Left: the enum specialization marker (`$enum-specialization:` in a specialized enum's name, which
+  `EnumRuntimeType.declaration` splits in `IrEnumRuntimeSpecializations`, the type tests' candidates and the inline enum
+  eligibility) needs the IR enum to carry the declaration it specializes, which the typer must give it; the request names
+  (a call of `$enum-dynamic-box:`/`view:` names its helper by the encoded type before it exists, typed code calls
+  `$enum-dynamic-reflect` by name, and `IrEnumTagLowering.crossesEnumBoundary` recognizes calls of tag adapters and inline enum
+  escapes by name) need a typed operation or a declared callee, as the value Dynamic family's do; the inline enum value
+  records (`$inline-enum:` objects) are recognized by name, as an object has no declaration; and the payload text helpers
+  (`$enum-payload-*`) stay `GeneratedHelper`, since their producer calls them by the names it gave them.
 - [x] Value dynamic and interface box/unbox/type-test, typed interface dispatch, checked cast and generic erasure helpers: each
   declares its operation as a provider of its subject (`CheckedCast`, `InterfaceUnbox`, `InterfaceCast`, `InterfaceTypeTest`,
   `InterfaceBox`, `TypedDispatchEntry`, the typed dispatcher's `DynamicDispatch`, `GenericErased`, `GenericTypeTest`), and the
@@ -112,7 +127,7 @@ committed; status is `done`, `active` or `queued`. The declaration model it rest
 | Item | Owner | Branch | Status |
 | --- | --- | --- | --- |
 | Closure adapter and cast signatures; function origins and scalar-ABI roles; value-array slot declarations; enum box, view, unbox and tag operations | a1 (Codex, driver dev-18) | `a1-internals` | done (checked above) |
-| The deferred marker families in the checklist above: scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures and value-array names done), other enum/inline-enum/specialization markers, the value dynamic/interface/typed-dispatch/generic-erasure request names and box objects (their helpers done); plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
+| The deferred marker families in the checklist above: scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures and value-array names done), the enum specialization marker and the enum request names (enum test, equality and inline enum helpers done), the value dynamic/interface/typed-dispatch/generic-erasure request names and box objects (their helpers done); plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
 | The runtime-array native registry (value-array names done) | a1 | `a1-internals` | queued |
 | Enum-pass consolidation: a phase-order document first (reviewed by dev-71 before code), adapter escapes expressed as typed operations | a1 | `a1-internals` | active: phase-order proposal for dev-71 review |
 | Typed dynamic sites: producer and backend boundary proposal | a1 | `a1-internals` | active (claimed 2026-11-12) |
@@ -256,7 +271,7 @@ The "label" of a measured span can cover two passes where the code runs them bac
 | IrNullableScalarFlow | (c), per-function memo, specializations and helpers derived; rewrite done, fixpoint whole by choice | `candidates` with what each one's specialization splits, pruned by each one's analysis until stable; a session step (`CHOICE`) kept from the functions that may be one | whether there is any candidate (`ANY`); per function it calls, whether a candidate, with its arity, shape and result type (`CANDIDATE`); per method call, its target (`RESOLVE`) | 5.7M | 4.7% |
 | IrVerifier (verification, not a rewrite) | per-function memo, done | reads recorded through `IrVerifyTable`s | tables | 4.2M | 3.5% |
 | IrValueConstructors | (b), bounded | small `.new` value constructors (<= 16 blocks, <= 64 instructions) | the bodies of those constructors (inlines them) | 3.7M | 3.0% |
-| IrEnumDynamicDispatch | (b) | enum box descriptors; `needsEqual/Reflect/Compare` flags merged from per-function call names | bodies only for reachability pruning of `$enum-reflect-equals:*` | 3.5M | 2.8% |
+| IrEnumDynamicDispatch | (b) | enum box descriptors; `needsEqual/Reflect/Compare` flags merged from per-function call names | bodies only for reachability pruning of the reflective equalities (`EnumEquality(true)`) | 3.5M | 2.8% |
 | IrValueInterfaceBoxes | (b), per-function memo, helpers derived, done | value objects with interfaces and the implementation signatures; a box's methods read the text of its plan, a cast the values it tests | signatures | 3.5M | 2.8% |
 | IrTypedDispatch (`rewriteValueCalls`: (a); `generate`: (b) generator) | mixed | helper set = f(`$typed-dispatch:` names) | signatures | 3.4M | 2.8% |
 | IrCheckedDynamicCasts | (a), per-function memo, helpers derived, done | none (helpers keyed by type, reading the declaration they test); the reflection helpers' casts are derived per helper | names | 3.4M | 2.7% |

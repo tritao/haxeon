@@ -401,7 +401,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		return text.toString();
 	}
 
-	static function kindPrint(kind:IrFunctionKind):String
+	public static function kindPrint(kind:IrFunctionKind):String
 		return switch kind {
 			case Ordinary: "ordinary";
 			case SourceLambda: "lambda";
@@ -417,6 +417,11 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case EnumEquality(reflective): "equality " + reflective;
 			case EnumDynamicUnbox(type): "unbox " + IrTypeIdentity.text(type);
 			case EnumTagAdapter(type, box): "tag " + box + " " + IrTypeIdentity.text(type);
+			case EnumDynamicBox(type, view): (view ? "view " : "box ") + IrTypeIdentity.text(type);
+			case EnumDynamicTest(type, exact): (exact ? "test-exact " : "test ") + IrTypeIdentity.text(type);
+			case EnumDynamicEquality(reflective): "dynamic-equality " + reflective;
+			case InlineEnumCase(type, role): "inline-case " + IrFunction.inlineEnumCaseDetail(role) + " "
+				+ IrTypeIdentity.text(type);
 			case ClosureAdapter(source, target): "adapter " + parts([
 				IrTypeIdentity.text(source),
 				IrTypeIdentity.text(target)

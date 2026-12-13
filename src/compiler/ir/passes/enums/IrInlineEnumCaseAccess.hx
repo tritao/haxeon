@@ -3,6 +3,7 @@ package compiler.ir.passes.enums;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFunction.IrInlineEnumCaseRole;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumCaseShape;
@@ -15,6 +16,24 @@ import compiler.ir.verify.IrVerifier;
 @:nullSafety(Strict)
 class IrInlineEnumCaseAccess {
 	public static inline final HELPER_PREFIX = "$inline-enum:helper:";
+
+	/**
+	 * What the helper of `enumName`'s `constructor` and `field` does: a construction with `field` -1, a payload read with both
+	 * at least 0; `constructor` -2 is the null value, `field` -2 the case index and -3 the null test (`IrInlineEnumLowering`).
+	 */
+	public static function caseRole(constructor:Int, field:Int):IrInlineEnumCaseRole
+		return if (constructor == -2) NullValue else if (field == -1) Construct(constructor) else if (field == -3)
+			IsNull else if (field == -2) Index else Field(constructor, field);
+
+	/** The linkage name of the helper of `enumName`'s `constructor` and `field` (`caseRole`): names say nothing a pass reads. */
+	public static function helperName(enumName:String, constructor:Int, field:Int):String
+		return HELPER_PREFIX + switch caseRole(constructor, field) {
+			case Construct(_): 'construct:$enumName:$constructor';
+			case Field(_, _): 'field:$enumName:$constructor:$field';
+			case NullValue: 'null:$enumName';
+			case Index: 'index:$enumName';
+			case IsNull: 'is-null:$enumName';
+		};
 
 	final shape:IrInlineEnumShape;
 	final objects:IrObjectTable;

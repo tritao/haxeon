@@ -181,6 +181,12 @@ class IrFunctionStateEquality {
 			case [ScalarClosure(aType, aRole), ScalarClosure(bType, bRole)]: aRole == bRole
 				&& IrVerifier.sameType(aType, bType);
 			case [ValueLaneRuntime(aRole), ValueLaneRuntime(bRole)]: aRole == bRole;
+			case [EnumDynamicBox(a, aView), EnumDynamicBox(b, bView)]: aView == bView && IrVerifier.sameType(a, b);
+			case [EnumDynamicTest(a, aExact), EnumDynamicTest(b, bExact)]: aExact == bExact
+				&& IrVerifier.sameType(a, b);
+			case [EnumDynamicEquality(a), EnumDynamicEquality(b)]: a == b;
+			case [InlineEnumCase(a, aRole), InlineEnumCase(b, bRole)]: IrFunction.inlineEnumCaseDetail(aRole)
+				== IrFunction.inlineEnumCaseDetail(bRole) && IrVerifier.sameType(a, b);
 			default: false;
 		};
 
