@@ -284,9 +284,12 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
      column's own span was. A header in the block cost two more loads per read, and a read that checked its column's
      length as well as the block paid a compare per read on top of the span's, both too many instructions on the hot
      paths. So a read past its column reads a neighbour's entry, never memory outside the block, while a write checks its
-     column's length, so an edit never changes another column. An edit that needs room moves every column to a new block
-     with half again to spare past its entries and frees the old block at once; freezing packs a block with room to
-     spare; a thaw shares the frozen body's block until its first edit and then copies it, at its exact size or, when that
+     column's length, so an edit never changes another column. An edit that needs room moves every column to a larger block.
+     Each worker can reuse the blocks that bodies give up when growing or packing, up to four per size class
+     (under 256 KiB per worker). Only exclusively owned blocks enter this pool. Drafts use their builder's storage
+     separately. The frontend drops the main thread's spares when the IR passes finish.
+     Freezing still packs the columns at their exact sizes. A thaw shares the frozen body's block until
+     its first edit and then copies it, at its exact size or, when that
      edit appends, with the room a growth gives, and shares its pools until it writes one; `withAuxes` copies the whole
      block rather than sharing all but the auxiliary column. A body without columns has no block. A draft
      (`IrBodyBuilder.draft`) lies in its builder's own block, which every draft reuses, with room for each column to

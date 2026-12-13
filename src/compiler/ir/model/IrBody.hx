@@ -30,7 +30,7 @@ typedef IrBodyBlock = haxe.io.Bytes;
  * each; the body holds where each column starts and how many entries it has, as fields, so that a read is one span read: on
  * Haxeon the body is a span over its block (`base`, `length` its size in words). A read is checked against the block, a write
  * against its column too (see the column accessors). A column's room runs to where the next one starts. A body a builder or a
- * store made has no room to spare; an edit that needs more moves every column to a new block with room to grow by half again
+ * store made has no room to spare. An edit that needs more moves every column to a larger block
  * (`grow`), and freezing packs them back at their exact sizes. A body without columns has no block (`length` 0).
  *
  * Passes edit a body in place. Rows never move: a removed row is unlinked, an added one appended and linked where it goes, and a
@@ -617,12 +617,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/**
 	 * Moves every column to a new block with room for the given entries in each, at least its length, giving the block it had
-	 * back to the collector at once when it was the body's alone; none when every room is 0. A draft's blocks are its builder's,
+	 * to the worker for reuse or back to the collector when it was the body's alone. A draft's blocks are its builder's,
 	 * which keeps the new one for the next draft.
 	 */
 	function relayOut(rowData:Int, operandPool:Int, ints:Int, blocks:Int, values:Int, argumentIds:Int, bindings:Int,
-			opcodes:Int):Void {
+			opcodes:Int, growing:Bool = false):Void {
 		var old = base,
+			oldSize = length,
 			owned = ownsBlock(),
 			oldOperandPool = operandPoolAt,
 			oldInts = intsAt,
@@ -632,7 +633,15 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			oldBindings = bindingsAt,
 			oldOpcodes = opcodesAt;
 		var size = layOut(rowData, operandPool, ints, blocks, values, argumentIds, bindings, opcodes);
-		var block = size == 0 ? EMPTY_BLOCK : allocateBlock(size);
+		var spare = growing && draftOf == null ? IrEditBlock.find(size, true) : null;
+		var block:IrBodyBlock;
+		if (spare != null) {
+			block = spare.block;
+			size = spare.words;
+			spare.words = 0;
+			spare.block = EMPTY_BLOCK;
+		} else
+			block = size == 0 ? EMPTY_BLOCK : allocateBlock(size);
 		if (size > 0) {
 			copyWords(block, 0, old, 0, rowDataLength);
 			copyWords(block, operandPoolAt, old, oldOperandPool, operandPoolLength);
@@ -649,9 +658,22 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			builder.draftBlock = block;
 			builder.draftWords = size;
 		}
-		if (owned)
-			freeBlock(old);
+		if (owned) {
+			var slot = builder == null ? IrEditBlock.find(oldSize, false) : null;
+			if (slot == null)
+				freeBlock(old);
+			else {
+				if (slot.words > 0)
+					freeBlock(slot.block);
+				slot.block = old;
+				slot.words = oldSize;
+			}
+		}
 	}
+
+	/** Drops this thread's spare blocks after the IR passes. Bodies still in use own their blocks independently. */
+	public static function releaseEditScratch():Void
+		IrEditBlock.spares.value = null;
 
 	/** Moves the columns to a block of their exact size, or to none when they are all empty. */
 	function pack():Void
@@ -660,8 +682,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			opcodesLength);
 
 	/**
-	 * Room for `required` entries in column `column`: every column moves to a new block, this one with room to grow by half again
-	 * past `required`, the others by half past their entries, as a pass that grows one column often grows others less. The
+	 * Room for `required` entries in column `column`: every column moves to a new block, this one with twice
+	 * `required`, the others by half past their entries, as a pass that grows one column often grows others less. The
 	 * room a column had is not kept: the last column of a draft has all of its builder's block past the others. With no column
 	 * (-1), every column gets the others' room.
 	 */
@@ -673,7 +695,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			return length + (length >> 1) + 4;
 		}
 		relayOut(room(ROW_DATA), room(OPERAND_POOL), room(INTS), room(BLOCKS), room(VALUES), room(ARGUMENT_IDS),
-			room(BINDINGS), room(OPCODES));
+			room(BINDINGS), room(OPCODES), true);
 	}
 
 	// The columns, read and written in place. A read is a span's, checked against the block, which bounds every column: an index
@@ -2071,4 +2093,50 @@ class IrBodyColumns {
 	public var bindingValues:IrColumn;
 
 	public function new() {}
+}
+
+/**
+ * Scratch for growing bodies. Each worker keeps at most four blocks per power of two from 64 to 8192 words
+ * (under 256 KiB in total). Several bodies can grow before any is packed. Keep the larger blocks in each
+ * class and take the smallest that fits, so a small block cannot permanently prevent reuse. A slot owns
+ * its block exclusively until a growing body takes it. Packed bodies and builder drafts never take a spare.
+ */
+@:nullSafety(Strict)
+private class IrEditBlock {
+	static inline final PER_CLASS = 4;
+	static inline final CLASSES = 8;
+	static inline final FIRST = 64;
+
+	@:processWide("per-thread spare blocks for IR edits")
+	public static final spares = new sys.thread.Tls<Null<Array<IrEditBlock>>>();
+
+	public var words = 0;
+	public var block:IrBodyBlock = #if haxeon RawPtr.nullPtr() #else haxe.io.Bytes.alloc(0) #end;
+
+	function new() {}
+
+	/** The smallest block that fits when taking, or an empty slot or the smallest smaller block when returning. */
+	public static function find(words:Int, taking:Bool):Null<IrEditBlock> {
+		if (words <= 0 || words > (FIRST << (CLASSES - 1)))
+			return null;
+		var bins = spares.value;
+		if (bins == null) {
+			bins = [for (_ in 0...CLASSES * PER_CLASS) new IrEditBlock()];
+			spares.value = bins;
+		}
+		var start = 0, limit = FIRST;
+		while (limit < words) {
+			start += PER_CLASS;
+			limit <<= 1;
+		}
+		var best:Null<IrEditBlock> = null;
+		for (index in start...start + PER_CLASS) {
+			var slot = bins[index];
+			if (taking ? slot.words < words : slot.words >= words)
+				continue;
+			if (best == null || slot.words < best.words)
+				best = slot;
+		}
+		return best;
+	}
 }

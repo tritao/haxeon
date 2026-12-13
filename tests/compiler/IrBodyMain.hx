@@ -451,6 +451,29 @@ class IrBodyMain {
 			throw 'IrBody: an edit of a thaw changed the frozen body or another thaw of it';
 		if (same(copy))
 			throw 'IrBody: the edit of a thaw must change it';
+		// Hold several growing thaws at once, then recycle their blocks while keeping the packed copies.
+		var kept:Array<IrBody> = [];
+		for (round in 0...3) {
+			var growing:Array<IrBody> = [];
+			for (index in 0...6) {
+				var body = frozen.thaw();
+				for (_ in 0...index * 8)
+					body.newValue("extra", body.typeId(F64));
+				var first = body.firstRow(0), made = body.newValue("made", body.typeId(I32));
+				body.beginRow();
+				var row = body.endRow(IrOpcode.ConstInt, made, round * 6 + index, body.position(first));
+				body.linkBefore(0, first, row);
+				growing.push(body);
+			}
+			for (body in growing)
+				kept.push(body.freeze(false));
+		}
+		for (index in 0...kept.length) {
+			var body = kept[index];
+			expect(body.aux(body.firstRow(0)) == index && body.valueLimit() == frozen.valueLimit() + 1 + (index % 6) * 8
+				&& body.layoutDifference() == null, "growing and packing thaws keeps their columns independent");
+		}
+		expect(same(frozen) && same(untouched), "reusing edit blocks leaves shared columns alone");
 	}
 
 	/**

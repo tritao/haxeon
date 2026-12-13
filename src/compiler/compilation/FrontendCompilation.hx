@@ -487,6 +487,7 @@ class FrontendCompilation {
 		if (build == null)
 			throw new InternalError("The frontend ended with neither a result nor a build to lower");
 		FrontendIrAssemblyPhase.runIrPipeline(build);
+		compiler.ir.model.IrBody.releaseEditScratch();
 		PeakProbe.mark("ir-done");
 		PhaseCollections.end("ir", context.options.phaseCollections);
 		FrontendIrAssemblyPhase.selectChangedFunctions(build);
