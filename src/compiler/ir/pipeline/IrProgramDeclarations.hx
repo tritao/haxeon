@@ -428,6 +428,10 @@ class IrProgramDeclarations {
 		return index;
 	}
 
+	/** Restored declarations keep initializer presence while the stored boot function owns the expression. */
+	public static function hasInitializer(field:compiler.types.TypedAst.TypedField):Bool
+		return field.initializer != null || field.hasStoredInitializer == true;
+
 	/** The static fields of `typed`'s classes, and of the program's type descriptors (`IrTypeDescriptors.described`). */
 	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram,
 			descriptors:Array<compiler.types.TypeDescriptorContents>):Array<IrStaticField> {
@@ -437,7 +441,7 @@ class IrProgramDeclarations {
 				if (field.isStatic && !field.isInline) {
 					var type = generator.lowerType(field.type);
 					var nonNull = classDecl.isNullSafe == true
-						&& field.initializer != null
+						&& hasInitializer(field)
 						&& !compiler.types.typing.NullSafety.acceptsNull(field.type)
 						&& !compiler.types.typing.NullSafety.turnsOff(field.metadata)
 						&& isNonNullReferenceIrType(type);
@@ -582,7 +586,7 @@ class IrDeclarationTablesKept {
 				return lDone == rDone;
 			var lField = lf[li], rField = rf[ri];
 			if (lField.name != rField.name
-				|| (lField.initializer != null) != (rField.initializer != null)
+				|| IrProgramDeclarations.hasInitializer(lField) != IrProgramDeclarations.hasInitializer(rField)
 				|| compiler.types.typing.NullSafety.acceptsNull(lField.type)
 				!= compiler.types.typing.NullSafety.acceptsNull(rField.type)
 				|| compiler.types.typing.NullSafety.turnsOff(lField.metadata)
