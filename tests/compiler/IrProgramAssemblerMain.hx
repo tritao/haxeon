@@ -11,7 +11,7 @@ class IrProgramAssemblerMain {
 		expect(hasNative(simple, "__exit"), "every executable program should include the exit native");
 		// A build assembles every native it was configured with; what the program does not reach, it leaves out.
 		expect(!compiler.ir.analysis.IrReachability.walkWithGeneratedRuntimeRoots(simple,
-			"main").used.exists("__array_alloc_i32"),
+			"main").uses("__array_alloc_i32"),
 			"an unused runtime family should not be reached");
 		var dynamicEquality =
 			Frontend.compile("function same(a:Dynamic, b:Dynamic):Bool return a == b; function main():Int return 0;");

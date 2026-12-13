@@ -4,6 +4,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 
@@ -70,7 +71,7 @@ class IrReachability {
 		while (true) {
 			var before = walk.count;
 			for (native in program.natives) {
-				if (!walk.used.exists(native.name))
+				if (!walk.uses(native.name))
 					continue;
 				// Dynamic stringification calls each class's toString, as HashLink's `__string` proto does.
 				if (native.symbol == "__std_string" && !stringRoots) {
@@ -138,7 +139,7 @@ class IrReachability {
 		}
 		program.natives = [
 			for (native in program.natives)
-				if (walk.used.exists(native.name) || (fatal && native.name == "__unreachable")) native
+				if (walk.uses(native.name) || (fatal && native.name == "__unreachable")) native
 		];
 		program.staticFields = [for (field in program.staticFields) if (globals.exists(field.name)) field];
 		// The classes the written program names, and what those classes hold: `functionTypes` and `tableTypes` are the one list of where a
@@ -300,8 +301,11 @@ class IrBodyEdges {
 	/** Each event's kind. */
 	public final kinds:Array<Int> = [];
 
-	/** Each event's name: the function, class or receiver type; "" for a mention or a dynamic iteration. */
-	public final names:Array<String> = [];
+	/**
+	 * Each event's name, as its symbol, so the walk keys it by id: the function, class or receiver type; the empty name's for a mention or a
+	 * dynamic iteration.
+	 */
+	public final names:Array<IrSymbol> = [];
 
 	/** A mention's type, a dispatch's method name (as `IrType.Obj`); null otherwise. */
 	public final details:Array<Null<IrType>> = [];
@@ -332,8 +336,12 @@ class IrBodyEdges {
 	}
 
 	function readEdges(body:IrBody):Void {
-		var summary = this, seen:Map<String, Bool> = [], mentioned:Map<Int, Bool> = [];
-		function add(kind:Int, name:String, detail:Null<IrType>):Void {
+		var summary = this,
+			none = IrSymbol.of(""),
+			constructed:Map<Int, Bool> = [],
+			seen:Map<String, Bool> = [],
+			mentioned:Map<Int, Bool> = [];
+		function add(kind:Int, name:IrSymbol, detail:Null<IrType>):Void {
 			summary.kinds.push(kind);
 			summary.names.push(name);
 			summary.details.push(detail);
@@ -352,34 +360,36 @@ class IrBodyEdges {
 					var type = body.valueTypeId(output);
 					if (!mentioned.exists(type)) {
 						mentioned.set(type, true);
-						add(MENTION, "", IrTypeIds.type(type));
+						add(MENTION, none, IrTypeIds.type(type));
 					}
 				}
 				switch opcode {
 					case IrOpcode.NewObject:
-						var name = body.symbol(row).name;
-						if (once("new " + name))
-							add(CONSTRUCT, name, null);
+						var symbol = body.symbol(row);
+						if (!constructed.exists(symbol.id)) {
+							constructed.set(symbol.id, true);
+							add(CONSTRUCT, symbol, null);
+						}
 					case IrOpcode.Call:
-						add(CALL, body.symbol(row).name, null);
+						add(CALL, body.symbol(row), null);
 					case IrOpcode.StaticClosure:
-						add(STATIC_CLOSURE, body.symbol(row).name, null);
+						add(STATIC_CLOSURE, body.symbol(row), null);
 					case IrOpcode.InstanceClosure:
-						add(INSTANCE_CLOSURE, body.symbol(row).name, null);
+						add(INSTANCE_CLOSURE, body.symbol(row), null);
 					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
-						add(DYNAMIC_ITERATION, "", null);
+						add(DYNAMIC_ITERATION, none, null);
 					// A structure access reads any other object by name, and a split field through its helper.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						IrStructureAccess.eachRequiredHelper(body, row, name -> add(CALL, name, null));
+						IrStructureAccess.eachRequiredHelper(body, row, name -> add(CALL, IrSymbol.of(name), null));
 					case IrOpcode.MethodCall:
 						var method = body.symbol(row).name;
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(typeName):
 								if (once(typeName + "\u0001" + method))
-									add(CLASS_DISPATCH, typeName, Obj(method));
+									add(CLASS_DISPATCH, IrSymbol.of(typeName), Obj(method));
 							case Virtual(interfaceName):
 								if (once(interfaceName + "\u0002" + method))
-									add(INTERFACE_DISPATCH, interfaceName, Obj(method));
+									add(INTERFACE_DISPATCH, IrSymbol.of(interfaceName), Obj(method));
 							default:
 						}
 					default:
@@ -428,7 +438,7 @@ class IrBodyEdges {
 		output.int(edges.kinds.length);
 		for (index in 0...edges.kinds.length) {
 			output.int(edges.kinds[index]);
-			output.text(edges.names[index]);
+			output.text(edges.names[index].name);
 			var detail = edges.details[index];
 			output.int(detail == null ? -1 : table.typeIndex(detail));
 		}
@@ -449,7 +459,7 @@ class IrBodyEdges {
 			if (kind < MENTION || kind > INTERFACE_DISPATCH)
 				throw new compiler.core.InternalError("invalid walk edge in query store");
 			edges.kinds.push(kind);
-			edges.names.push(input.text());
+			edges.names.push(IrSymbol.of(input.text()));
 			var detail = input.int();
 			edges.details.push(detail < 0 ? null : table.typeAt(detail));
 		}
@@ -484,18 +494,24 @@ class IrBodyEdges {
 	}
 }
 
-/** One walk over a program that takes more roots as they appear. */
+/**
+ * One walk over a program that takes more roots as they appear. Edges are `IrSymbol`s, as the rows hold them, and the walk keys
+ * functions, calls and native results by symbol id; `reachable` is its result by name.
+ */
 @:nullSafety(Strict)
 class IrReachabilityWalk {
 	public final reachable:Map<String, Bool> = [];
 
-	/** Names called or referenced as static closures by the functions reached so far. */
-	public final used:Map<String, Bool> = [];
-
 	public var count(default, null) = 0;
 
 	final index:IrProgramIndex;
-	final byName:Map<String, IrFunction> = [];
+
+	/** The program's functions not reached yet, the last of each name, by symbol id. */
+	final unreached:Map<Int, IrFunction> = [];
+
+	/** The functions and natives called or referenced as static closures by the functions reached so far, by symbol id (`uses`). */
+	final used:Map<Int, Bool> = [];
+
 	final dispatched:Map<String, Bool> = [];
 	final keepLiveClasses:Bool;
 	final liveClasses:Map<String, Bool> = [];
@@ -509,8 +525,11 @@ class IrReachabilityWalk {
 	/** The method calls reached so far, by receiver type, so a class constructed later receives them too. */
 	final dispatches:Array<{type:String, isInterface:Bool, method:String}> = [];
 
-	/** The class each native's result is an instance of, for natives that return objects. */
-	final nativeResults:Map<String, String>;
+	/** The class each native's result is an instance of, for natives that return objects, by the native's symbol id. */
+	final nativeResults:Map<Int, String> = [];
+
+	/** The element reader dynamic iterators read through (`__array_get_any`). */
+	final arrayGetAny:IrSymbol;
 
 	/**
 	 * With `keepLiveClasses`, every class that a reachable function mentions by type is live, and a live class keeps all its methods
@@ -525,27 +544,41 @@ class IrReachabilityWalk {
 	final signature:Null<IrFunction->Void>;
 
 	public function new(program:IrProgram, keepLiveClasses = false, ?edges:IrFunction->IrBodyEdges,
-			?signature:IrFunction->Void) {index = IrProgramIndex.of(program);
-	this.keepLiveClasses = keepLiveClasses;
-	this.edges = edges;
-	this.signature = signature;
-	for (fn in program.functions)
-		byName.set(fn.name, fn);
-	nativeResults = IrConstructed.nativeResults(program);
+			?signature:IrFunction->Void) {
+		index = IrProgramIndex.of(program);
+		this.keepLiveClasses = keepLiveClasses;
+		this.edges = edges;
+		this.signature = signature;
+		for (fn in program.functions)
+			unreached.set(fn.symbol.id, fn);
+		for (name => result in IrConstructed.nativeResults(program))
+			nativeResults.set(IrSymbol.of(name).id, result);
+		arrayGetAny = IrSymbol.of("__array_get_any");
+	}
+
+	/** Whether a function reached so far calls `name`, or references it as a static closure. */
+	public function uses(name:String):Bool {
+		var symbol = IrSymbol.known(name);
+		return symbol != null && used.exists(symbol.id);
 	}
 
 	public function visit(root:String):Void {
-		var pending = [root];
+		// A name never interned names no function of the program, whose names the constructor interned.
+		var symbol = IrSymbol.known(root);
+		if (symbol != null)
+			walk([symbol]);
+	}
+
+	function walk(pending:Array<IrSymbol>):Void
 		while (pending.length > 0) {
-			var name = pending.pop();
-			if (name == null)
+			var symbol = pending.pop();
+			if (symbol == null)
 				break;
-			if (reachable.exists(name))
-				continue;
-			var fn = byName.get(name);
+			var fn = unreached.get(symbol.id);
 			if (fn == null)
 				continue;
-			reachable.set(name, true);
+			unreached.remove(symbol.id);
+			reachable.set(symbol.name, true);
 			count++;
 			if (keepLiveClasses) {
 				var reads = signature;
@@ -561,10 +594,18 @@ class IrReachabilityWalk {
 			else
 				visitBody(fn.encodedBody(), pending);
 		}
+
+	/** A call of `target`: it is used, reached, and constructs the class a native returns. */
+	inline function reachCall(target:IrSymbol, pending:Array<IrSymbol>):Void {
+		var made = nativeResults.get(target.id);
+		if (made != null)
+			construct(made, pending);
+		used.set(target.id, true);
+		pending.push(target);
 	}
 
 	/** `visit`'s walk of a reached function: what its rows call, make and mention. */
-	function visitBody(body:IrBody, pending:Array<String>):Void
+	function visitBody(body:IrBody, pending:Array<IrSymbol>):Void
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
@@ -575,24 +616,21 @@ class IrReachabilityWalk {
 					case IrOpcode.NewObject:
 						construct(body.symbol(row).name, pending);
 					case IrOpcode.Call:
-						var target = body.symbol(row).name, made = nativeResults.get(target);
-						if (made != null)
-							construct(made, pending);
-						used.set(target, true);
-						pending.push(target);
+						reachCall(body.symbol(row), pending);
 					case IrOpcode.StaticClosure:
-						var target = body.symbol(row).name;
-						used.set(target, true);
+						var target = body.symbol(row);
+						used.set(target.id, true);
 						pending.push(target);
 					case IrOpcode.InstanceClosure:
-						pending.push(body.symbol(row).name);
+						pending.push(body.symbol(row));
 					// Dynamic iterators read through the Array<Dynamic> element reader, as Wasm reads shared references.
 					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
-						used.set("__array_get_any", true);
+						used.set(arrayGetAny.id, true);
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						IrStructureAccess.eachRequiredHelper(body, row, name -> {
-							used.set(name, true);
-							pending.push(name);
+							var target = IrSymbol.of(name);
+							used.set(target.id, true);
+							pending.push(target);
 						});
 					case IrOpcode.MethodCall if (!keepLiveClasses):
 						switch body.valueType(body.operand(row, 0)) {
@@ -609,7 +647,7 @@ class IrReachabilityWalk {
 		}
 
 	/** `visitBody` from a body's summary: the same steps in the same order. */
-	function replay(summary:IrBodyEdges, pending:Array<String>):Void {
+	function replay(summary:IrBodyEdges, pending:Array<IrSymbol>):Void {
 		var kinds = summary.kinds, names = summary.names, details = summary.details;
 		for (index in 0...kinds.length) {
 			var name = names[index];
@@ -619,25 +657,21 @@ class IrReachabilityWalk {
 					if (keepLiveClasses && type != null)
 						mention(type, pending);
 				case IrBodyEdges.CONSTRUCT:
-					construct(name, pending);
+					construct(name.name, pending);
 				case IrBodyEdges.CALL:
-					var made = nativeResults.get(name);
-					if (made != null)
-						construct(made, pending);
-					used.set(name, true);
-					pending.push(name);
+					reachCall(name, pending);
 				case IrBodyEdges.STATIC_CLOSURE:
-					used.set(name, true);
+					used.set(name.id, true);
 					pending.push(name);
 				case IrBodyEdges.INSTANCE_CLOSURE:
 					pending.push(name);
 				case IrBodyEdges.DYNAMIC_ITERATION:
-					used.set("__array_get_any", true);
+					used.set(arrayGetAny.id, true);
 				case IrBodyEdges.CLASS_DISPATCH | IrBodyEdges.INTERFACE_DISPATCH:
 					if (!keepLiveClasses)
 						switch details[index] {
 							case Obj(method):
-								dispatch(name, kinds[index] == IrBodyEdges.INTERFACE_DISPATCH, method, pending);
+								dispatch(name.name, kinds[index] == IrBodyEdges.INTERFACE_DISPATCH, method, pending);
 							default:
 						}
 				default:
@@ -645,7 +679,7 @@ class IrReachabilityWalk {
 		}
 	}
 
-	function dispatch(typeName:String, isInterface:Bool, method:String, pending:Array<String>):Void {
+	function dispatch(typeName:String, isInterface:Bool, method:String, pending:Array<IrSymbol>):Void {
 		var key = typeName + (isInterface ? "\u0002" : "\u0001") + method;
 		if (dispatched.exists(key))
 			return;
@@ -654,18 +688,18 @@ class IrReachabilityWalk {
 		var candidates = isInterface ? index.implementorsOf(typeName) : index.subtypesOf(typeName);
 		for (candidate in candidates)
 			if (hasInstances(candidate.name))
-				enqueue(index.findMethod(candidate.name, method), pending);
+				enqueue(index.findMethodSymbol(candidate.name, method), pending);
 	}
 
 	/** Records that `typeName` has instances, and reaches the methods of it that the calls seen so far dispatch to. */
-	function construct(typeName:String, pending:Array<String>):Void {
+	function construct(typeName:String, pending:Array<IrSymbol>):Void {
 		if (instantiated.exists(typeName))
 			return;
 		instantiated.set(typeName, true);
 		for (call in dispatches)
 			if (call.isInterface ? index.implementsInterface(typeName, call.type) : index.isObjectSubtype(typeName,
 				call.type))
-				enqueue(index.findMethod(typeName, call.method), pending);
+				enqueue(index.findMethodSymbol(typeName, call.method), pending);
 	}
 
 	function hasInstances(typeName:String):Bool {
@@ -692,7 +726,7 @@ class IrReachabilityWalk {
 		return false;
 	}
 
-	function mention(type:IrType, pending:Array<String>):Void
+	function mention(type:IrType, pending:Array<IrSymbol>):Void
 		switch type {
 			case Obj(name):
 				var current:Null<String> = name;
@@ -702,7 +736,7 @@ class IrReachabilityWalk {
 					if (object == null)
 						break;
 					for (method in object.methods)
-						pending.push(method.functionName.name);
+						pending.push(method.functionName);
 					current = object.base;
 				}
 			case Array(element), Nullable(element), Iterator(element):
@@ -714,9 +748,9 @@ class IrReachabilityWalk {
 			default:
 		}
 
-	static inline function enqueue(name:Null<String>, pending:Array<String>):Void
-		if (name != null)
-			pending.push(name);
+	static inline function enqueue(symbol:Null<IrSymbol>, pending:Array<IrSymbol>):Void
+		if (symbol != null)
+			pending.push(symbol);
 
 	public static function collectCalled(fn:IrFunction, into:Map<String, Bool>):Void {
 		var body = fn.encodedBody();
