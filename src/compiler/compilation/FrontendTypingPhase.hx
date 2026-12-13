@@ -12,6 +12,7 @@ import compiler.core.StdlibNames;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.model.IrSymbol;
 import compiler.modules.ModuleState;
+import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticSignature;
@@ -19,6 +20,7 @@ import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedAstTools;
+import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer;
 import compiler.types.typing.RetainedFromPrevious;
@@ -318,7 +320,7 @@ class FrontendTypingPhase {
 			context.state.loweringChangesSeen = lowering.changedAt;
 			var needFlippedRetype = false;
 			if (build.loweringFactsChanged) {
-				if (selectReleasedStaleUnits(context, names, selected, semanticAssembly.invalidated, typedNew))
+				if (selectReleasedStaleUnits(build, typedNew))
 					needFlippedRetype = true;
 				if (build.lowerToIr && keptTyped != null && hasStrippedStaticInitializers(keptTyped.classes)) {
 					if (lazyRestart) {
@@ -820,26 +822,39 @@ class FrontendTypingPhase {
 	 * it met and asked for (its structures, the helpers it calls) is no part of the program, and the prune drops it. Returns
 	 * whether any unit was selected.
 	 */
-	static function selectReleasedStaleUnits(context:CompilationContext, names:Array<String>,
-			selected:Map<String, Bool>, invalidated:Map<String, Bool>,
-			program:compiler.types.TypedAst.TypedProgram):Bool {
-		var added = false,
+	static function selectReleasedStaleUnits(build:FrontendBuild, program:TypedProgram):Bool {
+		var context = build.context, names = build.names, assembly = build.semanticAssembly,
+			selected = assembly.selected, invalidated = assembly.invalidated, added = false,
 			queries = context.state.queries,
 			generation = context.state.irGeneration,
 			lowering = context.state.loweringFacts,
 			staleHelpers:Map<String, Bool> = [],
 			reached:Null<Map<String, Bool>> = null;
-		function inProgram(unitName:String):Bool {
+		function sourceUnit(fn:TypedFunction):String
+			return fn.origin == null ? fn.name : LambdaName.outermost(fn.origin);
+		function inProgram(holder:ModuleState, unitName:String, fn:TypedFunction):Bool {
 			if (reached == null)
-				reached = [for (fn in program.functions) fn.name => true];
-			return reached.exists(unitName);
+				reached = [for (current in program.functions) current.name => true];
+			if (reached.exists(unitName))
+				return true;
+			// Incremental typing omits unchanged declarations. Their cached bodies still participate
+			// unless the declaration went away or the demand walk dropped a package body.
+			if (ModuleFunctionEdges.shared(fn)
+				|| fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization)
+				return false;
+			// A closure is regenerated with its outermost declaration. If that declaration
+			// was just typed, an absent closure was removed by the edit.
+			var source = sourceUnit(fn);
+			if (reached.exists(source) || assembly.owners.get(source) != holder.name)
+				return false;
+			return !holder.packageCode || assembly.wholeReach == null || assembly.wholeReach.exists(source);
 		}
-		function select(unitName:String, fn:compiler.types.TypedAst.TypedFunction):Void {
+		function select(unitName:String, fn:TypedFunction):Void {
 			if (ModuleFunctionEdges.shared(fn)) {
 				staleHelpers.set(unitName, true);
 				invalidated.set(unitName, true);
 			} else {
-				var target = fn.origin != null ? fn.origin : unitName;
+				var target = sourceUnit(fn);
 				selected.set(target, true);
 				invalidated.set(target, true);
 			}
@@ -854,7 +869,7 @@ class FrontendTypingPhase {
 				if (fn == null || ir == null || unit.irPending || selected.exists(unitName)
 					|| !lowering.staleIr(queries, generation, ir.symbol.id, ir))
 					continue;
-				if (inProgram(unitName))
+				if (inProgram(modState, unitName, fn))
 					select(unitName, fn);
 				else
 					invalidated.set(unitName, true);
@@ -872,7 +887,7 @@ class FrontendTypingPhase {
 					for (unitName => unit in modState.units.all) {
 						var fn = unit.typed;
 						if (fn == null || users.exists(unitName) || staleHelpers.exists(unitName)
-							|| !inProgram(unitName))
+							|| !inProgram(modState, unitName, fn))
 							continue;
 						var edge = ModuleFunctionEdges.helperEdge(modState, unitName, facts, irFacts),
 							uses = edge == null ? null : edge.uses;

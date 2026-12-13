@@ -55,6 +55,18 @@ class StructureStorageWarmEditMain {
 					throw 'the boot probe of Statics.count never reads Pair\'s openness but was made again after Pair became $state '
 						+ '(check: $check)';
 			});
+		// Only the nested closure reads Pair. Its unchanged factory still needs to regenerate it.
+		var factory = readers + "function make():Void->(Void->Int) return () -> () -> sum({x: 1, y: 2});";
+		var closed = "import Reader.Pair;\nfunction main():Int return Reader.make()()();",
+			opened = "import Reader.Pair;\nfunction main():Int { var d:Dynamic = {x:1, y:2}; var p:Pair = d; "
+				+ "return p.x + Reader.make()()(); }";
+		edits("nested Pair reader", ["Reader.hx" => factory, "Main.hx" => closed], "Main.hx", [opened, closed]);
+		// An edit can drop the old closure in the same step that changes the layout.
+		var withClosure = "function main():Int { var f = () -> Reader.sum({x: 20, y: 22}); return f(); }";
+		var withoutClosure = "import Reader.Pair;\nfunction main():Int { var d:Dynamic = {x: 20, y: 22}; "
+			+ "var p:Pair = d; return Reader.sum(p); }";
+		edits("removed Pair reader", ["Reader.hx" => readers, "Main.hx" => withClosure], "Main.hx",
+			[withoutClosure, withClosure]);
 		// Boot functions none of which reads Pair are kept as a whole (`StaticInitializationKept.boot`) when Pair flips.
 		var otherSource = readers + "class Statics { public static var other:Other = {a: 3}; "
 			+ "public static var count:Int = plain(2); }\n";
