@@ -24,7 +24,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 37;
+	public static inline final VERSION:Int = 38;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 

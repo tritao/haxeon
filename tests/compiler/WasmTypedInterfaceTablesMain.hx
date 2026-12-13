@@ -5,10 +5,22 @@ import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
-import compiler.ir.Ir.IrType;
+import compiler.core.Provides.ProviderOperation;
+import compiler.core.Provides.ProviderOperations;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.objects.IrTypedDispatch;
 
 class WasmTypedInterfaceTablesMain {
+	/** An IR function named `name` declaring `kind`, which the tables read for what each Wasm function of its name is. */
+	static function declared(name:String, receiver:IrType, kind:IrFunctionKind):IrFunction {
+		var builder = new IrBuilder();
+		builder.argument("receiver", receiver);
+		builder.returnValue(builder.constInt(0));
+		return builder.finish(name, I32, kind);
+	}
+
 	static function main():Void {
 		for (gc in [false, true]) {
 			var module = new WasmModule(),
@@ -22,12 +34,18 @@ class WasmTypedInterfaceTablesMain {
 			});
 			var receiver:WasmValueType = gc ? Ref({nullable: true, heap: Any}) : I32;
 			var signature:WasmFunctionType = {parameters: [receiver], results: [I32]};
+			var program = new IrProgram("main");
+			program.functions.push(declared(dispatch, Virtual("Reader"),
+				Provider(Virtual("Reader"), ProviderOperations.detailed(ProviderOperation.DynamicDispatch, dispatch))));
+			function entryKind(name:String):IrFunctionKind
+				return Provider(Obj(name), ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, dispatch));
 			functions.set(dispatch, module.addFunction(new WasmFunction(dispatch, signature, [], [
 				I32Const(-100),
 				Return
 			])));
 			for (name in classes) {
 				var entry = IrTypedDispatch.adapterName(dispatch, name);
+				program.functions.push(declared(entry, Dyn, entryKind(name)));
 				// Distinct reference-type records must canonicalize to the same ABI.
 				var parameter:WasmValueType = gc ? Ref({nullable: true, heap: Any}) : I32;
 				functions.set(entry, module.addFunction(new WasmFunction(entry, {
@@ -39,6 +57,7 @@ class WasmTypedInterfaceTablesMain {
 				])));
 			}
 			var invalid = IrTypedDispatch.adapterName(dispatch, "InvalidSignature");
+			program.functions.push(declared(invalid, Dyn, entryKind("InvalidSignature")));
 			functions.set(invalid,
 				module.addFunction(new WasmFunction(invalid, {parameters: [receiver], results: [I64]}, [], [
 					I64Const(0),
@@ -46,7 +65,7 @@ class WasmTypedInterfaceTablesMain {
 				])));
 			module.runtimeTypeIds = new WasmTypeIdPlan([for (name in classes.concat(["InvalidSignature"])) Obj(name)]);
 			var slots = WasmModuleSupport.buildTableSlots(module, functions);
-			WasmTypedInterfaceTables.lower(module, functions, slots, gc ? root : null);
+			WasmTypedInterfaceTables.lower(module, program, functions, slots, gc ? root : null);
 			var query:Null<WasmFunction>= null;
 			for (fn in module.functions) if (StringTools.startsWith(fn.name, "$typed-interface-table:")) query = fn;
 			if (query == null) throw "No static class table was generated";

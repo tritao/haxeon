@@ -14,7 +14,7 @@ class IrScalarAbiEligibility {
 	public static function permits(kind:IrFunctionKind, wasm:Bool):Bool
 		return switch kind {
 			case Ordinary, GenericSpecialization(_), SourceLambda, IterationAdapter, DefaultArgumentsEntry,
-				OptionalScalar(_),
+				OptionalScalar(_, _),
 				ClosureAdapter(_, _), ClosureCast(_), ClosureVarargs(_): true;
 			case Provider(_, operation):
 				switch IrProviders.base(operation) {
@@ -38,7 +38,8 @@ class IrScalarAbiEligibility {
 			// A specialization of a function in the scalar call ABI stays in it, as the function does.
 			case NullableScalarArguments(scalarAbi): wasm && !scalarAbi;
 			case WasmClosureRestore: wasm;
-			case GeneratedHelper, ScalarArguments, ValueArraySlot(_, _, _), EnumDynamicUnbox(_),
+			case GeneratedHelper, ScalarArguments(_, _), FreshArguments(_), ValueArraySlot(_, _, _),
+				EnumDynamicUnbox(_),
 				OptionalField(_, _, _, _), NullableScalar(_, _),
 				EnumDynamicBox(_, _), EnumDynamicTest(_, _), EnumDynamicEquality(_),
 				EnumTagAdapter(_, _), ScalarClosure(_, _), ValueLaneRuntime(_): false;

@@ -1320,8 +1320,10 @@ class IrBodyNullableScalars {
 				builder.copyBinding(body, index, substituted(value));
 		}
 		var kind = clone ? (switch body.kind {
-			// The restored call of a scalar closure is itself in the scalar call ABI, as a scalar-arguments copy is.
-			case ScalarArguments, ScalarClosure(_, RestoredCall): NullableScalarArguments(true);
+			// The restored call of a scalar closure is itself in the scalar call ABI, as a scalar-arguments copy is; a fresh-arguments
+			// specialization is kept out of the ABI as one.
+			case ScalarArguments(_, _), FreshArguments(_),
+				ScalarClosure(_, RestoredCall): NullableScalarArguments(true);
 			default: NullableScalarArguments(false);
 		}) : body.kind;
 		return builder.finishAs(clone ? pass.specializationOf(body.name, own) : body.name, kind,

@@ -163,7 +163,10 @@ class IrFunctionStateEquality {
 			case [GeneratedHelper, GeneratedHelper]: true;
 			case [Provider(aSubject, aOperation), Provider(bSubject, bOperation)]:
 				aOperation == bOperation && IrTypeIdentity.same(aSubject, bSubject);
-			case [OptionalScalar(aOrigin), OptionalScalar(bOrigin)]: aOrigin == bOrigin;
+			case [OptionalScalar(aOriginal, aDeclaration), OptionalScalar(bOriginal, bDeclaration)],
+				[ScalarArguments(aOriginal, aDeclaration), ScalarArguments(bOriginal, bDeclaration)]:
+				aOriginal == bOriginal && sameKind(aDeclaration, bDeclaration);
+			case [FreshArguments(aOriginal), FreshArguments(bOriginal)]: aOriginal == bOriginal;
 			case [NullableScalarArguments(a), NullableScalarArguments(b)]: a == b;
 			case [EnumEquality(aReflective), EnumEquality(bReflective)]: aReflective == bReflective;
 			case [EnumDynamicUnbox(a), EnumDynamicUnbox(b)]: IrVerifier.sameType(a, b);
@@ -174,7 +177,6 @@ class IrFunctionStateEquality {
 			]: aNamespace == bNamespace && IrVerifier.sameType(aElement, bElement)
 				&& sameSlotOperation(aOperation, bOperation);
 			case [WasmClosureRestore, WasmClosureRestore]: true;
-			case [ScalarArguments, ScalarArguments]: true;
 			case [ClosureAdapter(aSource, aTarget), ClosureAdapter(bSource, bTarget)]: IrVerifier.sameType(aSource,
 				bSource) && IrVerifier.sameType(aTarget, bTarget);
 			case [ClosureCast(aTarget), ClosureCast(bTarget)]: IrVerifier.sameType(aTarget, bTarget);

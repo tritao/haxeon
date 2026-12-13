@@ -1,7 +1,6 @@
 package compiler.ir.passes.scalars;
 
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -9,12 +8,13 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.TypeKey;
-import compiler.ir.IrReceiverCheck;
+import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.passes.scalars.IrEscapeSroa.IrBodyEscapeSroa;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -920,7 +920,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * A parameter is left out when the body reads it as a value of another kind, or one of its values as two types.
 	 */
 	static function parameterReads(fn:IrFunction):IrParameterReads {
-		if (StringTools.startsWith(fn.name, PREFIX))
+		if (fn.kind.match(FreshArguments(_)))
 			return IrParameterReads.NONE;
 		for (argument in fn.arguments)
 			if (IrHlFrameStorage.isArea(argument.type) || IrValueLaneReference.isCarrier(argument.type))
@@ -1493,7 +1493,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var replaced = value < substitution.length && substitution[value] >= 0 ? substitution[value] : value;
 			builder.copyBinding(source, index, IrValueId.of(replaced));
 		}
-		return builder.finishAs(name, ScalarArguments, source.result, false, Reachable);
+		return builder.finishAs(name, FreshArguments(source.name), source.result, false, Reachable);
 	}
 
 	/**

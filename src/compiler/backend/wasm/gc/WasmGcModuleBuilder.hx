@@ -43,7 +43,6 @@ import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.backend.wasm.lower.WasmOptimizer;
 import compiler.backend.wasm.runtime.WasmCryptoRuntime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
-import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 
 /** Emits a complete Wasm GC module from the IR its target layer left (`WasmGcTargetIr`); it rewrites no IR. */
@@ -342,7 +341,7 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}
 		}
-		WasmTypedInterfaceTables.lower(module, functions, tableSlots, plan.objectRootTypeIndex);
+		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots, plan.objectRootTypeIndex);
 		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 		if (options.developmentMetadata != false) {
@@ -459,7 +458,8 @@ class WasmGcModuleBuilder {
 	}
 
 	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
-	static function validateGcSubset(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>, preferredEntry:String):Void {
+	static function validateGcSubset(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
+			preferredEntry:String):Void {
 		var usedNatives = IrReachability.natives(program, reachable),
 			directCNatives = WasmModuleSupport.reachableCNatives(program, reachable),
 			usedCNatives = reachableGcCNatives(program, reachable);
@@ -1271,7 +1271,8 @@ class WasmGcModuleBuilder {
 	}
 
 	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
-	static function reachableGcCNatives(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
+	static function reachableGcCNatives(program:IrProgram,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result = WasmModuleSupport.reachableCNatives(program, reachable);
 		for (native in program.cNatives)
 			if (result.exists(native.name)) {
@@ -1411,7 +1412,8 @@ class WasmGcModuleBuilder {
 	public static inline function gcClosureThunkName(target:String):String
 		return "__haxeon_gc_closure_thunk_" + target;
 
-	static function gcPointerReleaseSymbols(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
+	static function gcPointerReleaseSymbols(program:IrProgram,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [],
 			usedCNatives = WasmModuleSupport.reachableCNatives(program, reachable);
 		for (native in program.cNatives)

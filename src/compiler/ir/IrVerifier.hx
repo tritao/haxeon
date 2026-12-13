@@ -31,7 +31,6 @@ import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
-import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarWordBits;
@@ -259,8 +258,7 @@ class IrVerifier {
 			+ "|"
 			+ [for (native in program.natives) native.name + "=" + native.symbol].join(",");
 		return new IrInlineEnumChecks(context, function(fn:IrFunction):Void {
-			var original = IrTypedDispatch.originalEntryName(fn.name);
-			if (escapes.exists(original))
+			if (escapes.exists(IrFunction.originalOf(fn.name, fn.kind)))
 				return;
 			for (argument in fn.arguments)
 				if (fails(argument.type))
@@ -567,7 +565,7 @@ class IrVerifier {
 			if (globals.get(field.name) != field)
 				throw new InternalError('Duplicate IR static field "${field.name}"');
 		for (position in 0...functions.length)
-			checkHelper(functions[position], flagsOf[position], objects, enums);
+			checkHelper(functions[position], flagsOf[position], objects, enums, functionsByName);
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		for (position in 0...functions.length)
 			if (flagsOf[position] & LANE_CHECKED != 0)
@@ -610,10 +608,13 @@ class IrVerifier {
 
 	/**
 	 * The checks of `fn` against its declaration that `prepare` makes by its `flags` (`functionFlags`), besides its closure cast
-	 * and its lane carrier slot: of a scalar closure, value array, value-lane runtime, Dynamic boundary, enum or optional helper.
+	 * and its lane carrier slot: of a scalar closure, value array, value-lane runtime, Dynamic boundary, enum or optional helper,
+	 * and of a copy in another ABI.
 	 */
 	static function checkHelper(fn:IrFunction, flags:Int, objects:Map<String, IrObject>,
-			enums:Map<String, IrEnum>):Void {
+			enums:Map<String, IrEnum>, functions:compiler.ir.pipeline.IrFunctionIndex):Void {
+		if (flags & ABI_COPY != 0)
+			verifyCopy(fn, functions);
 		if (flags & SCALAR_CLOSURE != 0)
 			verifyScalarClosure(fn, objects);
 		if (flags & VALUE_ARRAY_HELPER != 0)
@@ -626,6 +627,39 @@ class IrVerifier {
 			verifyEnumHelper(fn, enums);
 		if (flags & OPTIONAL_HELPER != 0)
 			verifyOptionalHelper(fn, objects);
+	}
+
+	/**
+	 * A copy of a function in another ABI (`ScalarArguments`, `OptionalScalar`) against the declaration it carries, which passes
+	 * and backends read for what the copy stands for (`IrFunction.declarationOf`): it does not name itself as its original, the
+	 * original, while the program holds it, is of the kind declared, and a copy of a typed dispatcher or entry takes the receiver
+	 * its declaration does, as the backends' typed method tables call it (`IrTypedDispatch`). A type matches as declared or as
+	 * Wasm's Dynamic erasure rewrites it.
+	 */
+	static function verifyCopy(fn:IrFunction, functions:compiler.ir.pipeline.IrFunctionIndex):Void {
+		function invalid(why:String):InternalError
+			return new InternalError('Invalid ABI copy "${fn.name}": $why');
+		var copied = switch fn.kind {
+			case ScalarArguments(original, declaration), OptionalScalar(original, declaration):
+				{original: original, declaration: declaration};
+			default: throw invalid("it is not declared as one");
+		};
+		if (copied.original == fn.name)
+			throw invalid("it names itself as its original");
+		var original = functions.find(copied.original);
+		if (original != null && !compiler.ir.codec.IrFunctionStateEquality.sameKind(original.kind, copied.declaration))
+			throw invalid('it declares its original "${copied.original}" ${IrVerifyAnswers.kindPrint(copied.declaration)}, '
+				+ 'which is ${IrVerifyAnswers.kindPrint(original.kind)}');
+		var receiver:Null<IrType> = switch IrFunction.declarationOf(copied.declaration) {
+			case Provider(_, operation) if (IrProviders.hasBase(operation, ProviderOperation.TypedDispatchEntry)): Dyn;
+			case Provider(subject, operation) if (IrProviders.hasBase(operation, ProviderOperation.DynamicDispatch)):
+				subject;
+			default: null;
+		};
+		if (receiver != null
+			&& (fn.arguments.length == 0 || !(sameType(fn.arguments[0].type, receiver)
+			|| sameType(fn.arguments[0].type, IrTypeTools.erase(receiver)))))
+			throw invalid('a copy of a typed dispatcher or entry takes its receiver as ${IrTypeIdentity.text(receiver)}');
 	}
 
 	/** The text of the target type `fn` casts closures to, when it is a closure cast: no two functions may cast to one type. */
@@ -2397,7 +2431,8 @@ class IrVerifier {
 	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
 	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, a provider, which may be an inline
 	 * enum's escape helper, and a scalar closure helper, a value array helper, a value-lane runtime helper, a Dynamic boundary
-	 * helper, an enum helper and an optional or nullable helper, whose declarations `prepare` checks against their signatures.
+	 * helper, an enum helper and an optional or nullable helper, whose declarations `prepare` checks against their signatures, and a
+	 * copy in another ABI, whose declaration it checks against its original.
 	 */
 	public static inline final CLOSURE_CAST = 1;
 
@@ -2410,6 +2445,7 @@ class IrVerifier {
 	public static inline final DYNAMIC_HELPER = 128;
 	public static inline final ENUM_HELPER = 256;
 	public static inline final OPTIONAL_HELPER = 512;
+	public static inline final ABI_COPY = 1024;
 
 	public static function functionFlags(fn:IrFunction):Int {
 		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
@@ -2427,6 +2463,7 @@ class IrVerifier {
 			case EnumDynamicBox(_, _), EnumDynamicTest(_, _), EnumDynamicEquality(_), EnumDynamicUnbox(_),
 				InlineEnumCase(_, _): ENUM_HELPER;
 			case OptionalField(_, _, _, _), NullableScalar(_, _): OPTIONAL_HELPER;
+			case ScalarArguments(_, _), OptionalScalar(_, _): ABI_COPY;
 			default: 0;
 		};
 	}
@@ -2930,7 +2967,7 @@ class IrVerifyFunctions {
 						casts = [];
 					casts.set(castTo, true);
 				}
-				IrVerifier.checkHelper(fn, own, objects, enums);
+				IrVerifier.checkHelper(fn, own, objects, enums, names);
 				if (own & IrVerifier.LANE_CHECKED != 0)
 					IrVerifier.carrierSlot(fn, enumList, objectTable, laneValues);
 			}

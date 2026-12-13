@@ -73,10 +73,15 @@ interpolation are not markers.
 - [ ] The request names and box objects of that family. `$typed-dispatch:`, `$generic-erased:` and `$generic-type-test:` are
   requests: a call names a helper a later stage makes, which reads the contract and method, or the owner and member, back from the
   name. They need a call that names a helper by its declaration (a declared callee the body codec writes) or a typed operation. The
-  typed dispatch tables (`HlTypedMethodTables`, `WasmTypedInterfaceTables`) and the inliner read entry names, also of scalar-ABI
-  copies, whose kind does not carry the original's declaration (the scalar-arguments family above). Value interface box objects are
-  recognized by `$value-interface-box:`: an object has no declaration to carry it, and passes rebuild objects from literals.
-  Deferred: do when this code is next touched.
+  typed dispatch tables (`HlTypedMethodTables`, `WasmTypedInterfaceTables`) and the inliner read declarations, also of copies
+  in another ABI (below). Value interface box objects are recognized by `$value-interface-box:`: an object has no declaration to
+  carry it, and passes rebuild objects from literals. Deferred: do when this code is next touched.
+- [x] Copies in another ABI carry their original's declaration: `ScalarArguments(original, declaration)` (`IrScalarArguments`,
+  also the receiver-keeping copy, and `WasmScalarAbi`'s scalar functions) and `OptionalScalar(original, declaration)`;
+  `IrFunction.declarationOf` reads what a copy stands for and `copyPath` how it was copied. A typed entry's `TypedDispatchEntry`
+  names its dispatcher, so the typed method tables pair each entry with the dispatcher copied the same way, and the inliner, the
+  HashLink natives and the inline enum check read declarations, not names. A fresh-arguments clone declares
+  `FreshArguments(original)` and stands for nothing. The verifier checks each copy against its original.
 - [x] Optional field/value/scalar and nullable scalar helpers, and the nullable scalar flow's call boundary: each declares what it
   is by kind. An optional field's accessors, place readers and writers and the value methods run on a place declare
   `OptionalField(owner, field, path, role)` (`IrOptionalFieldRole`: the field read or written whole, a place read, unwrapped or

@@ -6,6 +6,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrProviders;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrValueId;
@@ -111,9 +112,14 @@ class IrInterfaceDispatch {
 	public static function isEntry(name:String):Bool
 		return StringTools.startsWith(name, PREFIX) || StringTools.startsWith(name, CLASS_PREFIX);
 
-	/** Whether `name` is an entry, also under the name of an ABI a later pass gave it (`IrTypedDispatch.originalEntryName`). */
-	public static function isEntryOrAbi(name:String):Bool
-		return isEntry(IrTypedDispatch.originalEntryName(name));
+	/** Whether a function of `kind` is an entry, or a copy of one in another ABI (`IrFunction.declarationOf`). */
+	public static function isEntryKind(kind:IrFunctionKind):Bool
+		return switch IrFunction.declarationOf(kind) {
+			case Provider(_, operation):
+				IrProviders.hasBase(operation, ProviderOperation.InterfaceCall)
+					|| IrProviders.hasBase(operation, ProviderOperation.ClassCall);
+			default: false;
+		};
 
 	/**
 	 * Whether `value` of `body` is a method another module's object answers by name (`METHOD`, the slow path of `entryOf`). Its cast
@@ -142,16 +148,22 @@ class IrInterfaceDispatch {
 	}
 
 	/**
-	 * The receiver type (an interface's `Virtual` or a class's `Obj`) and the method of the call an entry `name` stands for (also
-	 * under an ABI's name), else null.
+	 * The receiver type (an interface's `Virtual` or a class's `Obj`) and the method of the call the entry `name` stands for,
+	 * else null.
 	 */
 	public static function callOf(name:String):Null<{receiver:IrType, method:String}> {
-		var original = IrTypedDispatch.originalEntryName(name);
-		if (!isEntry(original))
+		if (!isEntry(name))
 			return null;
-		var parsed = parse(original);
+		var parsed = parse(name);
 		return {receiver: parsed.isClass ? Obj(parsed.owner) : Virtual(parsed.owner), method: parsed.method};
 	}
+
+	/**
+	 * `callOf` of the entry a function named `name` of `kind` is, or is a copy of in another ABI (`IrFunction.originalOf`), else
+	 * null.
+	 */
+	public static function callOfFunction(name:String, kind:IrFunctionKind):Null<{receiver:IrType, method:String}>
+		return isEntryKind(kind) ? callOf(IrFunction.originalOf(name, kind)) : null;
 
 	/** The interface or class, the method, and which of the two it is, of the entry `name` (`entryName`, `classEntryName`). */
 	static function parse(name:String):{owner:String, method:String, isClass:Bool} {

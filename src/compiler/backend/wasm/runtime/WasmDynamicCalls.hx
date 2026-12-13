@@ -56,11 +56,9 @@ class WasmDynamicCalls {
 				return found.name;
 			var privateAbi = !dynamicCall
 				&& compiler.ir.passes.scalars.IrScalarArguments.isPrivateClosureType(signature),
-				prefix = privateAbi
-					? compiler.ir.passes.scalars.IrScalarArguments.PREFIX + "$wasm:closure-check:"
-					: "__haxeon_invoke_",
-				made = callHelper(prefix + [for (_ in helpers.keys()) 1].length, signature, dynamicCall, isFunction,
-					privateAbi);
+				count = [for (_ in helpers.keys()) 1].length,
+				made = callHelper(privateAbi ? "$wasm:closure-check:" + count : "__haxeon_invoke_" + count, signature,
+					dynamicCall, isFunction, privateAbi);
 			helpers.set(key, made);
 			return made.name;
 		}
@@ -253,6 +251,10 @@ class WasmDynamicCalls {
 		return b.finish(name, result, ClosureVarargs(type), null, false, Keep);
 	}
 
+	/**
+	 * The helper named `name` a closure call of `type` goes through. With `privateAbi` it takes the scalar call ABI, which it has
+	 * no reference-ABI function of: it is named as a copy in it of `name`, and declares it.
+	 */
 	static function callHelper(name:String, type:IrType, dynamicCall:Bool, isFunction:String,
 			privateAbi:Bool):IrFunction {
 		var b = new IrBuilder(),
@@ -280,6 +282,9 @@ class WasmDynamicCalls {
 			b.select(callable);
 		}
 		b.returnValue(b.callClosure(dynamicCall ? b.safeCast(closure, type) : closure, args, result));
-		return b.finish(name, result, privateAbi ? ScalarArguments : Ordinary);
+		return privateAbi
+			? b.finish(compiler.ir.passes.scalars.IrScalarArguments.PREFIX + name, result,
+			ScalarArguments(name, GeneratedHelper))
+			: b.finish(name, result, Ordinary);
 	}
 }

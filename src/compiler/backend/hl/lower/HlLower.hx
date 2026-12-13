@@ -549,11 +549,11 @@ class HlLower {
 	public static function carryRuntimeNatives(byName:Map<String, IrNative>, changed:Array<IrFunction>,
 			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Bool {
 		for (fn in changed) {
-			if (fn.symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH))
+			if (compiler.ir.passes.objects.IrTypedDispatch.isDispatcher(fn.kind))
 				if (!byName.exists(HlTypedMethodTables.SLOT_NATIVE)
 					|| !byName.exists(HlTypedMethodTables.ENTRY_NATIVE))
 					return false;
-			if ((compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(fn.name)
+			if ((compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(fn.kind)
 				|| fn.mayContain(IrOpcode.ClassId)) && !byName.exists(HlLoweringDecisions.CLASS_ID))
 				return false;
 			var own = memo == null ? null : memo.of(fn);
@@ -597,7 +597,7 @@ class HlLower {
 			program:IrProgram, selected:Null<Array<String>>,
 			memo:Null<compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>>):Void {
 		if (Lambda.exists(program.functions,
-			fn -> fn.symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH))) {
+			fn -> compiler.ir.passes.objects.IrTypedDispatch.isDispatcher(fn.kind))) {
 			addNative(runtimeNatives, byName, {
 				name: HlTypedMethodTables.SLOT_NATIVE,
 				library: "std",
@@ -618,7 +618,7 @@ class HlLower {
 		// tests' guarded read (`ObjectClassId`).
 		if (byName.exists(compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID)
 			|| Lambda.exists(program.functions,
-			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(fn.name)
+			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(fn.kind)
 			|| fn.mayContain(IrOpcode.ClassId)))
 			addNative(runtimeNatives, byName, {
 				name: HlLoweringDecisions.CLASS_ID,

@@ -1,27 +1,43 @@
+import compiler.core.Provides.ProviderOperation;
+import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
-import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.IrVerifier;
+import compiler.ir.passes.objects.IrTypedDispatch;
 
 class InterfaceValueDispatchMain {
 	static function main():Void {
-		var nested = compiler.ir.passes.scalars.IrScalarArguments.PREFIX
-			+ compiler.ir.passes.nullability.IrOptionalScalarFlow.PREFIX;
-		if (!IrTypedDispatch.isDispatchEntry(nested + IrTypedDispatch.PREFIX + "6:Reader:read:key")
-			|| !IrTypedDispatch.isAdapterEntry(nested
-			+ IrTypedDispatch.adapterName(IrTypedDispatch.PREFIX + "6:Reader:read:key", "Owner")))
-			throw "Optional value ABI entries lost their dispatch identity";
-		var dispatch = IrTypedDispatch.PREFIX + "6:Reader:read:key";
-		for (prefix in ["", nested])
-			for (name in [dispatch, IrTypedDispatch.adapterName(dispatch, "Owner"), "Owner.read"]) {
-				var full = prefix + name, symbol = IrSymbol.of(full);
-				if (symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH) != IrTypedDispatch.isDispatchEntry(full)
-					|| symbol.hasFlag(IrSymbol.FLAG_TYPED_ADAPTER) != IrTypedDispatch.isAdapterEntry(full))
-					throw 'Wrong typed interface role for $full';
+		// A dispatcher and its entries declare what they are; a copy in another ABI, also a copy of one, stands for what its
+		// original declares, whatever it is named. A fresh-arguments specialization stands for neither.
+		var dispatch = IrTypedDispatch.PREFIX + "6:Reader:read:key",
+			dispatcher:IrFunctionKind = Provider(Virtual("Reader"),
+				ProviderOperations.detailed(ProviderOperation.DynamicDispatch, dispatch)),
+			entry:IrFunctionKind = Provider(Obj("Owner"),
+				ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, dispatch));
+		for (pair in [
+			{dispatcher: dispatcher, entry: entry},
+			{
+				dispatcher: ScalarArguments("$optional-scalar:d", OptionalScalar("d", dispatcher)),
+				entry: ScalarArguments("$optional-scalar:e", OptionalScalar("e", entry))
 			}
+		]) {
+			var found = IrTypedDispatch.entryOf(pair.entry);
+			if (IrTypedDispatch.dispatcherOf(pair.dispatcher) != dispatch
+				|| IrTypedDispatch.entryOf(pair.dispatcher) != null
+				|| found == null || found.dispatch != dispatch || found.object != "Owner"
+				|| IrTypedDispatch.dispatcherOf(pair.entry) != null || !IrTypedDispatch.isDispatchOrEntry(pair.entry)
+				|| !IrTypedDispatch.isDispatcher(pair.dispatcher))
+				throw 'Wrong typed interface role for ${pair.entry}';
+		}
+		if (IrFunction.copyPath(ScalarArguments("e", OptionalScalar("o", entry)))
+			== IrFunction.copyPath(OptionalScalar("e", ScalarArguments("o", entry))))
+			throw "Copies made in another order must not pair";
+		for (kind in [FreshArguments("d"), Ordinary, GeneratedHelper])
+			if (IrTypedDispatch.isDispatchOrEntry(kind))
+				throw 'Wrong typed interface role for $kind';
 		var value:IrObject = {
 			name: "Value",
 			isValue: true,
@@ -146,9 +162,9 @@ class InterfaceValueDispatchMain {
 		if (compiler.backend.hl.persistence.HlTypeDefStateCodec.encode(restored).compare(stored) != 0)
 			throw "Private typed entries did not survive persistence";
 		var bad = rewritten.copy();
-		for (i in 0...bad.length) if (IrTypedDispatch.isAdapterEntry(bad[i].name)) {
+		for (i in 0...bad.length) if (IrTypedDispatch.entryOf(bad[i].kind) != null) {
 			var entry = bad[i];
-			bad[i] = entry.copyAs(entry.name, Ordinary, Bool);
+			bad[i] = entry.copyAs(entry.name, entry.kind, Bool);
 			break;
 		}
 		var invalid = new IrProgram("main");
@@ -165,7 +181,8 @@ class InterfaceValueDispatchMain {
 		for (fn in rewritten) if (StringTools.startsWith(fn.name, IrTypedDispatch.PREFIX))
 			if (IrRows.has(fn, IrOpcode.Call, (body, row) -> {
 				var name = body.symbol(row).name;
-				name == "Owner.read" || name == "Owner.accept" || IrTypedDispatch.isAdapterEntry(name);
+				name == "Owner.read" || name == "Owner.accept"
+					|| StringTools.startsWith(name, IrTypedDispatch.ADAPTER_PREFIX);
 			}))
 				throw "Regeneration retained a removed implementation";
 		IrTypedDispatch.generate(rewritten,

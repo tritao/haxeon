@@ -3,9 +3,8 @@ package compiler.backend.hl.lower;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
-import compiler.ir.IrSymbol;
-import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.IrVerifier;
+import compiler.ir.passes.objects.IrTypedDispatch;
 
 /**
  * The typed method tables of the classes a typed interface dispatcher (`IrTypedDispatch`) reaches: class-owned private entries,
@@ -21,39 +20,45 @@ class HlTypedMethodTables {
 	public final entries:Map<String, Array<IrObjectMethod>> = [];
 
 	/**
-	 * The tables of `program`. Each private entry's name holds its dispatcher and its class (`IrTypedDispatch.adapterName`), so
-	 * the entries are read off the functions in one walk rather than looked up for every dispatcher and class: a build pays for
-	 * the entries there are, not for dispatchers times classes. They are added in dispatcher order, then class order.
+	 * The tables of `program`. Each private entry declares its dispatcher and its class (`IrTypedDispatch.entryOf`), also as a copy
+	 * in another ABI, so the entries are read off the functions in one walk rather than looked up for every dispatcher and class: a
+	 * build pays for the entries there are, not for dispatchers times classes. An entry belongs to the dispatcher copied the same
+	 * way (`IrFunction.copyPath`). They are added in dispatcher order, then class order.
 	 */
 	public function new(program:IrProgram) {
 		var dispatchers:Array<IrFunction> = [],
 			dispatcherAt:Map<String, Int> = [],
-			adapters:Array<{entry:IrFunction, original:String}> = [];
+			classEntries:Array<{entry:IrFunction, dispatch:String, object:String}> = [];
 		for (fn in program.functions) {
-			var symbol = fn.symbol;
-			if (symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH)) {
+			var dispatch = IrTypedDispatch.dispatcherOf(fn.kind);
+			if (dispatch != null) {
 				if (fn.arguments.length == 0) throw new InternalError("Typed dispatcher has no receiver");
-				dispatcherAt.set(fn.name, dispatchers.length);
+				var key = IrFunction.copyPath(fn.kind) + dispatch;
+				if (dispatcherAt.exists(key))
+					throw new InternalError('Two copies of typed dispatcher "$dispatch" in one ABI: "${fn.name}"');
+				dispatcherAt.set(key, dispatchers.length);
 				dispatchers.push(fn);
-			} else if (symbol.hasFlag(IrSymbol.FLAG_TYPED_ADAPTER))
-				adapters.push({entry: fn, original: IrTypedDispatch.originalEntryName(fn.name)});
+				continue;
+			}
+			var entry = IrTypedDispatch.entryOf(fn.kind);
+			if (entry != null)
+				classEntries.push({
+					entry: fn,
+					dispatch: IrFunction.copyPath(fn.kind) + entry.dispatch,
+					object: entry.object
+				});
 		}
-		if (dispatchers.length == 0 || adapters.length == 0) return;
+		if (dispatchers.length == 0 || classEntries.length == 0) return;
 		var objectAt:Map<String, Int> = [];
 		for (index in 0...program.objects.length) {
 			var object = program.objects[index];
 			if (!object.isValue) objectAt.set(object.name, index);
 		}
 		var found:Array<{dispatcher:Int, object:Int, entry:IrFunction}> = [];
-		for (adapter in adapters) {
-			var parts = IrTypedDispatch.adapterParts(adapter.original);
-			if (parts == null) continue;
-			// An entry carries its dispatcher's ABI prefix.
-			var name = adapter.entry.name,
-				dispatcher = dispatcherAt.get(name.substr(0, name.length - adapter.original.length) + parts.dispatch),
-				object = objectAt.get(parts.object);
+		for (entry in classEntries) {
+			var dispatcher = dispatcherAt.get(entry.dispatch), object = objectAt.get(entry.object);
 			if (dispatcher != null && object != null)
-				found.push({dispatcher: dispatcher, object: object, entry: adapter.entry});
+				found.push({dispatcher: dispatcher, object: object, entry: entry.entry});
 		}
 		found.sort((a, b) -> a.dispatcher != b.dispatcher ? a.dispatcher - b.dispatcher : a.object - b.object);
 		var at = 0;

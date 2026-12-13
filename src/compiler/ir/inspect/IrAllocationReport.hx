@@ -200,6 +200,14 @@ private class Walker {
 			nativeSymbols.set(native.name, native.symbol);
 	}
 
+	/** The interface or class call the entry `name` calls stands for, also a copy of one in another ABI, else null. */
+	function entryCall(name:String):Null<{receiver:IrType, method:String}> {
+		var callee = byName.get(name);
+		return callee == null
+			? compiler.ir.passes.objects.IrInterfaceDispatch.callOf(name)
+			: compiler.ir.passes.objects.IrInterfaceDispatch.callOfFunction(name, callee.kind);
+	}
+
 	public function from(root:String):AllocationRootReport {
 		var parent:Map<String, Null<String>> = [root => null],
 			queue = [root],
@@ -281,7 +289,7 @@ private class Walker {
 						case IrOpcode.CNativeCall:
 							found(row, IrAllocationReport.Unknown, "C native " + body.symbol(row).name);
 						case IrOpcode.Call
-							if (compiler.ir.passes.objects.IrInterfaceDispatch.callOf(body.symbol(row).name) == null):
+							if (entryCall(body.symbol(row).name) == null):
 							var functionName = body.symbol(row).name;
 							if (byName.exists(functionName))
 								reach(functionName);
@@ -295,7 +303,7 @@ private class Walker {
 						case IrOpcode.Call | IrOpcode.MethodCall:
 							// A dispatch entry stands for the interface or class call it was made from: its arms are the
 							// implementations, and its slow path runs only for another module's objects.
-							var call = compiler.ir.passes.objects.IrInterfaceDispatch.callOf(body.symbol(row).name),
+							var call = entryCall(body.symbol(row).name),
 								methodName = call == null ? body.symbol(row).name : call.method,
 								targets = implementations(call == null
 									? body.valueType(body.operand(row, 0)) : call.receiver,

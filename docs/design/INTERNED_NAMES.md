@@ -41,7 +41,8 @@ At the two points where strings enter the compiler's own representation, and now
 2. IR generation: generated names (`$optional-scalar:...`, dispatch entries, positional names), made once from the pieces.
 
 A pass that builds a name (concatenation, prefix) builds it through `Names.of`, so the cost is paid at creation. Prefix tests
-(`isDispatchEntry`, `isAdapterEntry`, `PositionalName.is`) become a flag set at creation, not `startsWith` at every use.
+(`PositionalName.is`) become a flag set at creation, not `startsWith` at every use; a generated function's role is its declared
+kind (`IrFunctionKind`), which a copy in another ABI carries from its original.
 
 ## What stays a string
 

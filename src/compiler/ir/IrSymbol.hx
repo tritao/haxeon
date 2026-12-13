@@ -7,7 +7,6 @@ import compiler.ir.IrCallRequest.IrCallRequests;
 import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
-import compiler.ir.passes.objects.IrTypedDispatch;
 import sys.thread.Mutex;
 
 /**
@@ -54,19 +53,14 @@ final class IrSymbol {
 	/** Symbol is `__string_equal`. */
 	public static inline final FLAG_STRING_EQUAL = 1024;
 
-	/** Typed interface dispatchers and their per-class adapters, including entries wrapped by ABI lowering. */
-	public static inline final FLAG_TYPED_DISPATCH = 2048;
-
-	public static inline final FLAG_TYPED_ADAPTER = 4096;
-
 	/** Symbol is a static/type boot initializer (`__init`, `__init$*`, `$type:*`). */
-	public static inline final FLAG_BOOT_INIT = 8192;
+	public static inline final FLAG_BOOT_INIT = 2048;
 
 	/** Symbol is an optional-field storage helper (`$optional-field:*`). */
-	public static inline final FLAG_OPTIONAL_FIELD = 16384;
+	public static inline final FLAG_OPTIONAL_FIELD = 4096;
 
 	/** Symbol is a target-lowering helper/native (`IrTargetLowering.isTargetName`). */
-	public static inline final FLAG_TARGET_LOWERING = 32768;
+	public static inline final FLAG_TARGET_LOWERING = 8192;
 
 	/** The bits of `flags` above the `FLAG_*` ones hold the symbol's intrinsic (`intrinsic`). */
 	static inline final INTRINSIC_SHIFT = 16;
@@ -142,11 +136,6 @@ final class IrSymbol {
 				return result | FLAG_ENUM_DYNAMIC_BOX;
 			if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
 				return result | FLAG_ENUM_DYNAMIC_VIEW;
-			var original = IrTypedDispatch.originalEntryName(name);
-			if (StringTools.startsWith(original, IrTypedDispatch.PREFIX))
-				return result | FLAG_TYPED_DISPATCH;
-			if (StringTools.startsWith(original, IrTypedDispatch.ADAPTER_PREFIX))
-				return result | FLAG_TYPED_ADAPTER;
 			return result;
 		}
 		if (len < 2 || first != 95 || StringTools.fastCodeAt(name, 1) != 95)

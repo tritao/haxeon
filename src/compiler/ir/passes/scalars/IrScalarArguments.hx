@@ -1390,7 +1390,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		for (index in 0...source.bindingCount())
 			builder.copyBinding(source, index, source.bindingValue(index));
-		return builder.finishAs(PREFIX + (preserveReceiver ? "$receiver:" : "") + source.name, ScalarArguments,
+		return builder.finishAs(PREFIX + (preserveReceiver ? "$receiver:" : "") + source.name,
+			ScalarArguments(source.name, source.kind),
 			returnSlots.length > 0 ? IrTypeIds.id(returnSlots[0].type) : source.result, source.inlineHint, Reachable);
 	}
 
@@ -1648,16 +1649,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		return false;
 	}
 
-	/** The function `name` is a copy of for the scalar call ABI, or null when it is not such a copy. */
-	public static function originalName(name:String):Null<String>
-		return StringTools.startsWith(name, PREFIX) ? name.substr(PREFIX.length) : null;
-
-	function safeArrayEquality(position:IrPosition, body:IrBody):Bool {
-		var names = byName;
-		if (names != null && IrProviders.isValueEqualityNamed(body.name, body.kind, names))
-			return true;
-		return position.generatedReason() == "value-array-index-equality";
-	}
+	function safeArrayEquality(position:IrPosition, body:IrBody):Bool
+		return IrProviders.isValueEquality(body.kind) || position.generatedReason() == "value-array-index-equality";
 
 	function fieldOf(type:IrType, name:String):IrObjectField {
 		var objectName = switch type {

@@ -348,7 +348,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	function mayBeCandidate(fn:IrFunction):Bool {
-		if (fn.kind.match(OptionalScalar(_)))
+		if (fn.kind.match(OptionalScalar(_, _)))
 			return false;
 		if (optional(fn.result) != null)
 			return true;
@@ -1169,7 +1169,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			exact = exactTypes(source, rows);
 		var resultName = optional(fn.result),
 			resultType = IrTypeIds.id(resultName == null ? fn.result : Obj(wrapper(resultName).name));
-		var body = clone ? source.thawAs(PREFIX + fn.name, OptionalScalar(fn.name), resultType, source.inlineHint,
+		var body = clone ? source.thawAs(PREFIX + fn.name, OptionalScalar(fn.name, fn.kind), resultType,
+			source.inlineHint,
 			Reachable,
 			builder) : source.forEditing(builder);
 		if (!clone)

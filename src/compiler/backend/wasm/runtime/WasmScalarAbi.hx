@@ -4,7 +4,6 @@ import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -18,6 +17,7 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrReachability;
 
 /** Source signature retained while a direct function uses scalar Wasm parameters and results. */
 typedef WasmScalarSignature = {
@@ -90,7 +90,7 @@ class WasmScalarAbi {
 		// direct function would pass the receiver by value and silently discard its writes.
 		for (fn in program.functions)
 			switch fn.kind {
-				case OptionalScalar(original) if (original != null && instanceMethods.exists(original)):
+				case OptionalScalar(original, _) if (instanceMethods.exists(original)):
 					instanceMethods.set(fn.name, true);
 				default:
 			}
@@ -137,7 +137,7 @@ class WasmScalarAbi {
 				methodNames.push(fn.name);
 		for (fn in program.functions)
 			if ((switch fn.kind {
-				case OptionalScalar(_): true;
+				case OptionalScalar(_, _): true;
 				default: false;
 			}) && instanceMethods.exists(fn.name))
 				methodNames.push(fn.name);
@@ -876,7 +876,8 @@ class WasmScalarAbi {
 	/** The scalar clone `name` of `fn`. */
 	function rewriteClone(fn:IrFunction, name:String, builder:IrBodyBuilder):IrFunction {
 		var source = fn.encodedBody(),
-			body = source.thawAs(name, GeneratedHelper, source.result, fn.inlineHint, Reachable, builder);
+			body = source.thawAs(name, ScalarArguments(fn.name, fn.kind), source.result, fn.inlineHint, Reachable,
+				builder);
 		rewriteBody(body, isolatedValues(body));
 		return IrFunction.ofOwnedBody(body);
 	}
@@ -891,7 +892,8 @@ class WasmScalarAbi {
 		names.sort(Reflect.compare);
 		for (original in names) {
 			var clone = directClones.exists(original) ? directClones.get(original) : methodClones.get(original);
-			if (clone != null && reachable.exists(compiler.core.Symbol.SymbolTable.intern(clone)) && roots.indexOf(original) < 0) {
+			if (clone != null && reachable.exists(compiler.core.Symbol.SymbolTable.intern(clone))
+				&& roots.indexOf(original) < 0) {
 				roots.push(original);
 				added = true;
 			}
@@ -899,7 +901,8 @@ class WasmScalarAbi {
 		return added;
 	}
 
-	public function retainVirtualTargets(lowered:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>, roots:Array<String>):Bool {
+	public function retainVirtualTargets(lowered:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
+			roots:Array<String>):Bool {
 		var added = false;
 		for (fn in lowered.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {

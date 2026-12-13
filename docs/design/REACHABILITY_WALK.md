@@ -49,7 +49,8 @@ Edges:
    `used` and reaches the row `(T, o)` of the provider table. A missing row is a check-mode error naming the call.
 4. **Dynamic site over all types**: dynamic equality, compare, hash, `toString`, dynamic enum test, reflection field access. The site is
    an operation with no subject; it reaches the rows `(T, o)` of every **created** `T`. When `created` grows, the rows are revisited.
-5. **Kinds**: a copy kind (`ScalarArguments`, `OptionalScalar(original)`, `ClosureAdapter`, ...) is reached by name from its callers and
+5. **Kinds**: a copy kind (`ScalarArguments(original, declaration)`, `OptionalScalar(original, declaration)`,
+   `FreshArguments(original)`, `ClosureAdapter`, ...) is reached by name from its callers and
    brings nothing of its own. `EnumEquality`, `EnumDynamicUnbox`, `EnumTagAdapter` and `ValueArraySlot` are reached only through their
    rows, so an enum's helpers disappear with the enum. A helper that serves a (type, operation) is a `Provider` row; `GeneratedHelper` is
    only for helpers with **no subject**. There are no name-based keep lists anywhere: a target-only helper without a kind is a bug to fix

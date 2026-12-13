@@ -99,15 +99,18 @@ Design debt and levers left once the peak work lands:
   all representation passes are query-engine summaries + local rewrites, Wasm
   module builders consume lowered target IR (`WasmLinearTargetIr` / `WasmGcTargetIr`,
   including early `IrEntryPrune`), helper families declare structured `IrFunctionKind`
-  / `IrObject` roles (`boxedValue`, `inlineEnum`, `optionalComponents`, `nullableResult`)
-  / `IrEnum.declaration`, and `IrSymbol` precomputes `IrIntrinsic`, `IrCallRequest`
-  (including optional-field place methods, enum tag adapters, inline enum boundaries,
-  Dynamic enum dispatchers), and `FLAG_*` bits once on interning. Remaining small follow-ups:
+  (including `ScalarArguments(original, declaration)`, `OptionalScalar(original, declaration)`,
+  and `FreshArguments(original)` so typed dispatch tables and the inliner read declarations
+  instead of parsing entry names) / `IrObject` roles (`boxedValue`, `inlineEnum`,
+  `optionalComponents`, `nullableResult`) / `IrEnum.declaration`, and `IrSymbol` precomputes
+  `IrIntrinsic`, `IrCallRequest` (including optional-field place methods, enum tag adapters,
+  inline enum boundaries, Dynamic enum dispatchers), and `FLAG_*` bits once on interning.
+  Remaining small follow-ups:
   - Measure merging `IrTargetLowering` (~0.4% instructions on the HL self-compile) into
     the first layer-6 rewrite that already copies those bodies.
   - Inline-enum eligibility memo check and escape-adapter derivation still run each warm build.
-  - Typed dispatch tables and the inliner still read entry names of scalar-ABI copies
-    that do not carry the original's declaration.
+  - A few checks still use the `$scalar-arguments:` name prefix (`IrVerifier` `SCALAR_FUNCTION`
+    flag, result-area/carrier boundary checks, and nullable-split naming).
   - Optional-field place resolution still runs before the storage stage because passes
     between them read the slots/helpers.
 - **Finish integer identities** (ADR 0003 M3,

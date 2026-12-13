@@ -1,5 +1,3 @@
-import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
@@ -8,6 +6,8 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.codec.IrFunctionStateEquality;
 
 /**
  * Row equality (`IrFunctionStateEquality`) agrees with the encoded state (`IrBodyCodec`): for every opcode, a row equals itself
@@ -240,13 +240,17 @@ class IrStateEqualityMain {
 			Provider(I32, compiler.core.Provides.ProviderOperation.KeyPath),
 			IterationAdapter,
 			GeneratedHelper,
-			ScalarArguments,
+			ScalarArguments("owner.method", Ordinary),
+			ScalarArguments("$optional-scalar:owner.method", OptionalScalar("owner.method",
+				Provider(Obj("Owner"), compiler.core.Provides.ProviderOperations
+				.detailed(compiler.core.Provides.ProviderOperation.TypedDispatchEntry, "$typed-dispatch:1:I:m")))),
+			FreshArguments("owner.method"),
 			Provider(I32, compiler.core.Provides.ProviderOperation.InlineEnumHelper),
 			Provider(I32, compiler.core.Provides.ProviderOperation.TypedDispatchEntry),
 			Provider(I32, compiler.core.Provides.ProviderOperation.InterfaceUnbox),
 			Provider(I32, compiler.core.Provides.ProviderOperation.MethodReference),
-			OptionalScalar(null),
-			OptionalScalar("owner.method"),
+			OptionalScalar("owner.method", Ordinary),
+			OptionalScalar("owner.method", GenericSpecialization("Main.generic")),
 			Provider(I32, compiler.core.Provides.ProviderOperation.OptionalBox),
 			NullableScalarArguments(false),
 			NullableScalarArguments(true),
@@ -309,6 +313,12 @@ class IrStateEqualityMain {
 				OptionalField(Obj("Owner"), "field", ["b"], IrOptionalFieldRole.PlaceWrite));
 		if (IrFunctionStateEquality.same(placeA, placeB))
 			throw "Distinct optional field paths must differ";
+		// A copy in another ABI is what its original is declared: copies of differently declared originals differ.
+		var copyA = body.copyAs(body.name, ScalarArguments("f", Ordinary)),
+			copyB = body.copyAs(body.name, ScalarArguments("f", OptionalScalar("f", Ordinary)));
+		if (IrFunctionStateEquality.same(copyA, copyB))
+			throw "Copies of differently declared originals must differ";
+		compare(copyA, copyB);
 		var renamedSlot = body.copyAs(body.name, ValueArraySlot(4, Obj("Element"), Read(2, ["a"], true)));
 		if (IrBodyCodec.codeFingerprint(slotA) != IrBodyCodec.codeFingerprint(renamedSlot))
 			throw "Slot linkage IDs must not change code fingerprints";

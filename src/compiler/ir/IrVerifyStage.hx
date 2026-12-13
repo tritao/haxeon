@@ -5,9 +5,9 @@ import compiler.ir.Ir;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrVerifier.IrVerifyProgram;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.IrVerifier.IrVerifyProgram;
 
 /**
  * Verification of the final IR as a per-function stage on the session's database (`IrFunctionStages.run`): the check of a function
@@ -431,13 +431,15 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case IterationAdapter: "iteration";
 			case DefaultArgumentsEntry: "default-arguments";
 			case GeneratedHelper: "helper";
-			case ScalarArguments: "scalar-arguments";
+			case ScalarArguments(original, declaration):
+				"scalar-arguments " + parts([original, kindPrint(declaration)]);
+			case FreshArguments(original): "fresh-arguments " + original;
 			case NullableScalarArguments(scalarAbi): scalarAbi
 				? "nullable-scalar-arguments scalar-abi" : "nullable-scalar-arguments";
 			case WasmClosureRestore: "closure-restore";
 			case GenericSpecialization(generic): "generic " + generic;
 			case Provider(subject, operation): "provider " + parts([IrTypeIdentity.text(subject), operation]);
-			case OptionalScalar(original): original == null ? "optional" : "optional " + original;
+			case OptionalScalar(original, declaration): "optional " + parts([original, kindPrint(declaration)]);
 			case EnumEquality(reflective): "equality " + reflective;
 			case EnumDynamicUnbox(type): "unbox " + IrTypeIdentity.text(type);
 			case EnumTagAdapter(type, box): "tag " + box + " " + IrTypeIdentity.text(type);

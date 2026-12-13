@@ -218,10 +218,23 @@ enum IrFunctionKind {
 	/** A generated function that serves no type: runtime, ABI or backend plumbing (the entry's wrappers). */
 	GeneratedHelper;
 
-	/** A copy of a function for the scalar call ABI, an optional-scalar copy (of the named function), or a nullable-scalar one. */
-	ScalarArguments;
+	/**
+	 * A copy of the function `original` (its name) in a target's scalar call ABI: `IrScalarArguments`'s, also the one that keeps a
+	 * value method's receiver whole, or Wasm's (`WasmScalarAbi`). `declaration` is the kind of the original, what the copy stands
+	 * for (`IrFunction.declarationOf`); a pass reads that, never the copy's name. A helper made in the ABI with no reference-ABI
+	 * function declares the name it would have there and `GeneratedHelper`.
+	 */
+	ScalarArguments(original:String, declaration:IrFunctionKind);
 
-	OptionalScalar(original:Null<String>);
+	/**
+	 * A specialization of the function `original` for calls that pass some arguments fresh, which it takes apart
+	 * (`IrFreshArgumentClones`). Unlike a copy in another ABI it stands for no other function: no entry or dispatcher table
+	 * reaches it, and call sites splice none.
+	 */
+	FreshArguments(original:String);
+
+	/** A copy of the function `original` in the optional scalar flow's ABI (`IrOptionalScalarFlow`); as `ScalarArguments`. */
+	OptionalScalar(original:String, declaration:IrFunctionKind);
 
 	/**
 	 * A nullable scalar flow's specialization of a function, taking the nullable scalars it splits as a flag and a payload. With
@@ -434,6 +447,51 @@ class IrFunction {
 		var frozen = known.freeze(true, builder);
 		knownBody = frozen;
 		return frozen;
+	}
+
+	/**
+	 * What a function of `kind` stands for through every copy in another ABI it is of (`ScalarArguments`, `OptionalScalar`): the
+	 * kind of the function first copied, or `kind` itself when it is no copy.
+	 */
+	public static function declarationOf(kind:IrFunctionKind):IrFunctionKind {
+		while (true)
+			switch kind {
+				case ScalarArguments(_, declaration), OptionalScalar(_, declaration):
+					kind = declaration;
+				default:
+					return kind;
+			}
+	}
+
+	/** The name of the function a function named `name` of `kind` stands for through every copy (`declarationOf`). */
+	public static function originalOf(name:String, kind:IrFunctionKind):String {
+		while (true)
+			switch kind {
+				case ScalarArguments(original, declaration), OptionalScalar(original, declaration):
+					name = original;
+					kind = declaration;
+				default:
+					return name;
+			}
+	}
+
+	/**
+	 * The copies a function of `kind` went through from its declaration (`declarationOf`), outermost first, as text: two functions
+	 * copied the same way from their declarations have the same, and a function that is no copy the empty text.
+	 */
+	public static function copyPath(kind:IrFunctionKind):String {
+		var path = new StringBuf();
+		while (true)
+			switch kind {
+				case ScalarArguments(_, declaration):
+					path.add("scalar-arguments/");
+					kind = declaration;
+				case OptionalScalar(_, declaration):
+					path.add("optional-scalar/");
+					kind = declaration;
+				default:
+					return path.toString();
+			}
 	}
 
 	/** The operation this function serves for a type, as a row of the provider table, or `None` when it is not a provider. */

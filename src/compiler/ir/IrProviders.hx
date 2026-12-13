@@ -4,7 +4,6 @@ import compiler.core.Provides;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction.IrFunctionKind;
-import compiler.ir.passes.scalars.IrScalarArguments;
 
 /**
  * The table of generated helpers: which function serves which operation on which type. A generator states it when it creates the
@@ -23,6 +22,17 @@ class IrProviders {
 		return colon < 0 ? operation : operation.substr(0, colon);
 	}
 
+	/** Whether `operation`'s base is `base` (`base(operation) == base`), without making the base's text. */
+	public static function hasBase(operation:String, base:String):Bool
+		return StringTools.startsWith(operation, base)
+			&& (operation.length == base.length || StringTools.fastCodeAt(operation, base.length) == ":".code);
+
+	/** The detail words after the operation's base (`ProviderOperations.detailed`), or the empty text for none. */
+	public static function detail(operation:String):String {
+		var colon = operation.indexOf(":");
+		return colon < 0 ? "" : operation.substr(colon + 1);
+	}
+
 	/** Whether a call to `fn` may pass an optional-scalar alias as an argument: `$` functions that do not keep it. */
 	public static function passesAliases(fn:IrFunction):Bool
 		return switch fn.kind {
@@ -36,28 +46,20 @@ class IrProviders {
 			default: false;
 		};
 
-	/** Whether `fn` is the equality helper of a value type, or a copy of one made for the scalar call ABI. */
-	public static function isValueEquality(fn:IrFunction, byName:compiler.ir.pipeline.IrFunctionIndex):Bool
-		return isValueEqualityNamed(fn.name, fn.kind, byName);
-
-	/** `isValueEquality` of the function named `name` of kind `kind`, which `byName` need not hold. */
-	public static function isValueEqualityNamed(name:String, kind:IrFunctionKind,
-			byName:compiler.ir.pipeline.IrFunctionIndex):Bool {
-		while (true) {
+	/**
+	 * Whether a function of `kind` is the equality helper of a value type, or a copy of one in the scalar call ABI (by the
+	 * declaration the copy carries).
+	 */
+	public static function isValueEquality(kind:IrFunctionKind):Bool {
+		while (true)
 			switch kind {
 				case Provider(subject, operation):
 					return base(operation) == ProviderOperation.Equals && !subject.match(Enum(_));
-				case ScalarArguments:
+				case ScalarArguments(_, declaration):
+					kind = declaration;
 				default:
 					return false;
 			}
-			var original = IrScalarArguments.originalName(name),
-				current = original == null ? null : byName.find(original);
-			if (current == null)
-				return false;
-			name = current.name;
-			kind = current.kind;
-		}
 	}
 
 	/** (type key, operation) to function name, for every helper in `functions`. */

@@ -495,7 +495,7 @@ class WasmLinearModuleBuilder {
 			}
 		});
 		WasmLinearGc.wrapRuntimeFunctions(linear, linear.runtimePositions);
-		WasmTypedInterfaceTables.lower(module, functions, tableSlots);
+		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots);
 		return metadata;
 	}
 

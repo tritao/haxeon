@@ -16,35 +16,6 @@ private typedef Entry = {
 
 /** Static class entries indexed by existing class IDs, with at most two table branches per lookup. */
 class WasmTypedInterfaceTables {
-	static function base(name:String):String {
-		while (true) {
-			if (StringTools.startsWith(name, "$wasm:scalar-function:")) {
-				var rest = name.substr("$wasm:scalar-function:".length), colon = rest.indexOf(":");
-				if (colon < 0) throw new InternalError("Malformed scalar function name");
-				name = rest.substr(colon + 1);
-			} else {
-				var original = IrTypedDispatch.originalEntryName(name);
-				if (original == name) return name;
-				name = original;
-			}
-		}
-	}
-	static function adapter(name:String):Null<{dispatch:String, object:String}> {
-		var plain = base(name);
-		if (!StringTools.startsWith(plain, IrTypedDispatch.ADAPTER_PREFIX)) return null;
-		var rest = plain.substr(IrTypedDispatch.ADAPTER_PREFIX.length),
-			colon = rest.indexOf(":"),
-			length = Std.parseInt(rest.substr(0, colon));
-		if (length == null || colon < 0) throw new InternalError("Malformed typed interface entry");
-		var dispatch = rest.substr(colon + 1, length),
-			tail = rest.substr(colon + length + 2),
-			separator = tail.indexOf(":"),
-			objectLength = Std.parseInt(tail.substr(0, separator)),
-			object = tail.substr(separator + 1);
-		if (separator < 0 || objectLength == null
-			|| object.length != objectLength) throw new InternalError("Malformed typed interface class entry");
-		return {dispatch: dispatch, object: object};
-	}
 	static function hash(id:Int, seed:Int, bits:Int):Int return bits == 0 ? 0 : (id * seed) >>> (32 - bits);
 	static function bits(size:Int):Int {
 		var n = 0;
@@ -124,10 +95,25 @@ class WasmTypedInterfaceTables {
 	static function checkedEntry(entry:Entry):Array<WasmInstruction>
 		return [LocalGet(0), I32Const(entry.id), I32Eq, If(I32), I32Const(entry.slot), Else, I32Const(-1), End, Return];
 
-	public static function lower(module:WasmModule, functions:Map<String, Int>, tableSlots:Map<String, Int>,
-			?gcRoot:Int):Void {
-		var names = [for (name in functions.keys()) if (StringTools.startsWith(base(name),
-			IrTypedDispatch.PREFIX)) name];
+	/**
+	 * Gives each typed dispatcher of `program` (`IrTypedDispatch.dispatcherOf`, also as a copy in another ABI) that `functions`
+	 * holds a table of the class entries that declare it (`IrTypedDispatch.entryOf`) and `tableSlots` holds with its Wasm type.
+	 */
+	public static function lower(module:WasmModule, program:IrProgram, functions:Map<String, Int>,
+			tableSlots:Map<String, Int>, ?gcRoot:Int):Void {
+		var dispatchers:Map<String, String> = [], entriesOf:Map<String, {dispatch:String, object:String}> = [];
+		for (fn in program.functions) {
+			var dispatch = IrTypedDispatch.dispatcherOf(fn.kind);
+			if (dispatch != null) {
+				if (functions.exists(fn.name))
+					dispatchers.set(fn.name, dispatch);
+				continue;
+			}
+			var entry = IrTypedDispatch.entryOf(fn.kind);
+			if (entry != null)
+				entriesOf.set(fn.name, entry);
+		}
+		var names = [for (name in dispatchers.keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var index = functions.get(name);
@@ -138,8 +124,8 @@ class WasmTypedInterfaceTables {
 				targetNames = [for (n in tableSlots.keys()) n];
 			targetNames.sort(Reflect.compare);
 			for (target in targetNames) {
-				var entry = adapter(target);
-				if (entry == null || entry.dispatch != base(name) || seen.exists(entry.object)) continue;
+				var entry = entriesOf.get(target);
+				if (entry == null || entry.dispatch != dispatchers.get(name) || seen.exists(entry.object)) continue;
 				var targetIndex = functions.get(target);
 				if (targetIndex == null) throw new InternalError("Missing typed class entry");
 				if (module.typeIndex(original.type) != module.typeIndex(module.functionType(targetIndex))) continue;

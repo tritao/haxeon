@@ -35,7 +35,7 @@ import haxe.io.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 13;
+	public static inline final VERSION = 14;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -356,7 +356,6 @@ class IrBodyCodec {
 				case 6: IterationAdapter;
 				case 7: GeneratedHelper;
 				case 10: WasmClosureRestore;
-				case 11: ScalarArguments;
 				case 17: DefaultArgumentsEntry;
 				default:
 					new IrKindReader(identities, [headers.getInt32(headerOffset + 24)]).read();
@@ -716,6 +715,12 @@ class IrBodyCodec {
 		ints++;
 	}
 
+	/** A copy's original and its kind (`IrFunction.declarationOf`), the original's name left out of a fingerprint. */
+	function writeCopy(out:Array<Int>, original:String, declaration:IrFunctionKind):Void {
+		out.push(fingerprint ? -1 : string(original));
+		writeKind(out, declaration);
+	}
+
 	function writeKind(out:Array<Int>, kind:IrFunctionKind):Void
 		switch kind {
 			case Ordinary:
@@ -740,16 +745,20 @@ class IrBodyCodec {
 				out.push(6);
 			case GeneratedHelper:
 				out.push(7);
-			case OptionalScalar(original):
+			case OptionalScalar(original, declaration):
 				out.push(8);
-				out.push(original == null ? -1 : string(original));
+				writeCopy(out, original, declaration);
 			case NullableScalarArguments(scalarAbi):
 				out.push(9);
 				out.push(scalarAbi ? 1 : 0);
 			case WasmClosureRestore:
 				out.push(10);
-			case ScalarArguments:
+			case ScalarArguments(original, declaration):
 				out.push(11);
+				writeCopy(out, original, declaration);
+			case FreshArguments(original):
+				out.push(26);
+				out.push(fingerprint ? -1 : string(original));
 			case ValueArraySlot(namespace, element, operation):
 				out.push(12);
 				// The namespace is a linkage identifier, not part of the helper's behavior.
@@ -1909,7 +1918,22 @@ private class IrKindReader {
 	}
 
 	public function read():IrFunctionKind {
-		var kind:IrFunctionKind = switch next() {
+		var made = kind();
+		if (at != ints.length)
+			throw new InternalError("Trailing IR function kind data");
+		return made;
+	}
+
+	/** A copy's original (`writeCopy`; a fingerprint, which leaves it out, is never read back). Its declaration follows. */
+	function original():String {
+		var id = next();
+		if (id < 0)
+			throw new InternalError("IR function kind copy without its original");
+		return identities.text(id);
+	}
+
+	function kind():IrFunctionKind
+		return switch next() {
 			case 0: Ordinary;
 			case 1:
 				var source = type();
@@ -1921,11 +1945,13 @@ private class IrKindReader {
 			case 6: IterationAdapter;
 			case 7: GeneratedHelper;
 			case 8:
-				var original = next();
-				OptionalScalar(original < 0 ? null : identities.text(original));
+				var copied = original();
+				OptionalScalar(copied, kind());
 			case 9: NullableScalarArguments(flag());
 			case 10: WasmClosureRestore;
-			case 11: ScalarArguments;
+			case 11:
+				var copied = original();
+				ScalarArguments(copied, kind());
 			case 12:
 				var namespace = next(), element = type();
 				if (namespace < 0)
@@ -2011,12 +2037,9 @@ private class IrKindReader {
 						Normalize(size, flag());
 					default: throw new InternalError("Invalid nullable scalar role");
 				});
+			case 26: FreshArguments(original());
 			default: throw new InternalError("Invalid IR function kind");
 		};
-		if (at != ints.length)
-			throw new InternalError("Trailing IR function kind data");
-		return kind;
-	}
 
 	function slotOperation():IrValueArraySlotOperation {
 		var tag = next();

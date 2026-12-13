@@ -604,6 +604,94 @@ class AuditVerifierMain {
 	}
 
 	/**
+	 * Copies in another ABI (`ScalarArguments`, `OptionalScalar`), which carry their original's declaration: a program of copies,
+	 * also of copies and of originals it no longer holds, verifies, and a copy that names itself, declares other than its original
+	 * is, or copies a typed dispatcher or entry but takes another receiver, is rejected.
+	 */
+	static function verifyCopyDeclarations():Void {
+		var contract:IrType = Virtual("I"), dispatch = "$typed-dispatch:1:I:m";
+		var dispatcher:IrFunctionKind = Provider(contract,
+			ProviderOperations.detailed(ProviderOperation.DynamicDispatch, dispatch)),
+			entry:IrFunctionKind = Provider(Obj("Box"),
+				ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry,
+				dispatch));
+		function made(name:String, arguments:Array<IrType>, kind:IrFunctionKind):IrFunction {
+			var builder = new IrBuilder();
+			for (index in 0...arguments.length)
+				builder.argument('argument$index', arguments[index]);
+			builder.returnValue(builder.constInt(0));
+			return builder.finish(name, I32, kind);
+		}
+		function program(functions:Array<IrFunction>):IrProgram {
+			var made = new IrProgram("main");
+			made.objects.push({
+				name: "Box",
+				isValue: false,
+				base: null,
+				interfaces: ["I"],
+				methods: [],
+				fields: []
+			});
+			made.interfaces.push({name: "I", bases: [], methods: []});
+			var main = new IrBuilder();
+			main.returnValue(main.constInt(0));
+			made.functions.push(main.finish("main", I32, Ordinary));
+			for (fn in functions)
+				made.functions.push(fn);
+			return made;
+		}
+		var optionalEntry:IrFunctionKind = OptionalScalar("entry", entry);
+		IrVerifier.verify(program([
+			made("f", [I32], Ordinary),
+			made("$scalar-arguments:f", [I32, I32], ScalarArguments("f", Ordinary)),
+			made("dispatch", [contract, I32], dispatcher),
+			made("$scalar-arguments:dispatch", [contract, I32, I32], ScalarArguments("dispatch", dispatcher)),
+			made("entry", [Dyn, I32], entry),
+			made("$optional-scalar:entry", [Dyn, I32], optionalEntry),
+			made("$scalar-arguments:$optional-scalar:entry", [Dyn, I32, I32],
+				ScalarArguments("$optional-scalar:entry", optionalEntry)),
+			// The original may be gone: a copy stands for it by its declaration alone.
+			made("$scalar-arguments:gone", [Dyn], ScalarArguments("gone", entry))
+		]));
+		final receiver = "a copy of a typed dispatcher or entry takes its receiver as";
+		for (malformed in [
+			{
+				functions: [made("$scalar-arguments:f", [I32], ScalarArguments("$scalar-arguments:f", Ordinary))],
+				expected: "it names itself as its original"
+			},
+			{
+				functions: [
+					made("f", [I32], Ordinary),
+					made("$scalar-arguments:f", [I32], ScalarArguments("f", SourceLambda))
+				],
+				expected: 'it declares its original "f" lambda, which is ordinary'
+			},
+			{
+				functions: [
+					made("entry", [Dyn, I32], entry),
+					made("$optional-scalar:entry", [Dyn, I32], OptionalScalar("entry", dispatcher))
+				],
+				expected: 'it declares its original "entry"'
+			},
+			{functions: [made("$scalar-arguments:gone", [I32], ScalarArguments("gone", entry))], expected: receiver},
+			{functions: [made("$scalar-arguments:gone", [], ScalarArguments("gone", entry))], expected: receiver},
+			{
+				functions: [made("$scalar-arguments:gone", [Dyn, I32], ScalarArguments("gone", dispatcher))],
+				expected: receiver
+			},
+			{
+				functions: [
+					made("$scalar-arguments:gone", [I32], ScalarArguments("gone", OptionalScalar("source", dispatcher)))
+				],
+				expected: receiver
+			}
+		])
+			rejected(program(malformed.functions),
+				"Invalid ABI copy \"" + malformed.functions[malformed.functions.length - 1].name
+				+ "\": " + malformed.expected);
+	}
+
+	/**
 	 * The declared enum helpers: the enum Dynamic family (box, view, unbox, type test, equality dispatcher) and an inline enum's
 	 * case helpers. A program of each verifies, also as the closed enum tag ABI and the inline storage rewrite them, and each
 	 * malformed declaration is rejected.
@@ -1131,6 +1219,7 @@ class AuditVerifierMain {
 		verifyLaneRuntimeDeclarations();
 		verifyIntrinsicDeclarations();
 		verifyDynamicHelperDeclarations();
+		verifyCopyDeclarations();
 		verifyEnumHelperDeclarations();
 		verifyObjectRoles();
 		verifyOptionalHelperDeclarations();

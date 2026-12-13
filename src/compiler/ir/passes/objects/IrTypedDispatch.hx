@@ -6,17 +6,16 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrProviders;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
-import compiler.ir.passes.nullability.IrOptionalScalarFlow;
-import compiler.ir.passes.scalars.IrScalarArguments;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.IrVerifier;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
@@ -70,48 +69,47 @@ class IrTypedDispatch {
 	public static inline final PREFIX = "$typed-dispatch:";
 	public static inline final ADAPTER_PREFIX = "$typed-dispatch-entry:";
 
-	/** The same entry can be lowered through optional-flow and component-argument ABIs. */
-	public static function originalEntryName(name:String):String {
-		while (true) {
-			if (StringTools.startsWith(name, IrScalarArguments.PREFIX)) name =
-				name.substr(IrScalarArguments.PREFIX.length);
-			else if (StringTools.startsWith(name, IrOptionalScalarFlow.PREFIX)) name =
-				name.substr(IrOptionalScalarFlow.PREFIX.length);
-			else return name;
-		}
-	}
+	/**
+	 * The name of the typed dispatcher a function of `kind` is, or is a copy of in another ABI (`IrFunction.declarationOf`), or
+	 * null. Dispatchers and their entries stay outlined, so a backend can use its class method table.
+	 */
+	public static function dispatcherOf(kind:IrFunctionKind):Null<String>
+		return switch IrFunction.declarationOf(kind) {
+			case Provider(_, operation) if (IrProviders.hasBase(operation, ProviderOperation.DynamicDispatch)):
+				IrProviders.detail(operation);
+			default: null;
+		};
 
-	/** Dispatch entries stay outlined so a backend can use its class method table. */
-	public static function isDispatchEntry(name:String):Bool
-		return StringTools.startsWith(originalEntryName(name), PREFIX);
+	/** Whether a function of `kind` is a typed dispatcher or a copy of one (`dispatcherOf`). */
+	public static function isDispatcher(kind:IrFunctionKind):Bool
+		return switch IrFunction.declarationOf(kind) {
+			case Provider(_, operation): IrProviders.hasBase(operation, ProviderOperation.DynamicDispatch);
+			default: false;
+		};
 
-	public static function isAdapterEntry(name:String):Bool
-		return StringTools.startsWith(originalEntryName(name), ADAPTER_PREFIX);
+	/**
+	 * The dispatcher and the class of the typed entry a function of `kind` is, or is a copy of in another ABI
+	 * (`IrFunction.declarationOf`), or null: the entry declares the class as its subject and the dispatcher as its detail.
+	 */
+	public static function entryOf(kind:IrFunctionKind):Null<{dispatch:String, object:String}>
+		return switch IrFunction.declarationOf(kind) {
+			case Provider(Obj(object), operation):
+				IrProviders.hasBase(operation, ProviderOperation.TypedDispatchEntry)
+					? {dispatch: IrProviders.detail(operation), object: object} : null;
+			default: null;
+		};
+
+	/** Whether a function of `kind` is a typed dispatcher or entry, or a copy of one (`dispatcherOf`, `entryOf`). */
+	public static function isDispatchOrEntry(kind:IrFunctionKind):Bool
+		return switch IrFunction.declarationOf(kind) {
+			case Provider(_, operation):
+				IrProviders.hasBase(operation, ProviderOperation.DynamicDispatch)
+					|| IrProviders.hasBase(operation, ProviderOperation.TypedDispatchEntry);
+			default: false;
+		};
 
 	public static function adapterName(dispatch:String, object:String):String
 		return ADAPTER_PREFIX + dispatch.length + ":" + dispatch + ":" + object.length + ":" + object;
-
-	/**
-	 * The dispatcher and the object an adapter's name (`adapterName`, without an ABI prefix) holds, or null when it is no such
-	 * name. Both go by their length: either can hold colons.
-	 */
-	public static function adapterParts(name:String):Null<{dispatch:String, object:String}> {
-		if (!StringTools.startsWith(name, ADAPTER_PREFIX))
-			return null;
-		var at = ADAPTER_PREFIX.length,
-			colon = name.indexOf(":", at),
-			length = colon < 0 ? null : Std.parseInt(name.substring(at, colon));
-		if (length == null || length <= 0 || colon + 1 + length >= name.length
-			|| name.charAt(colon + 1 + length) != ":")
-			return null;
-		var dispatch = name.substr(colon + 1, length);
-		at = colon + 2 + length;
-		colon = name.indexOf(":", at);
-		length = colon < 0 ? null : Std.parseInt(name.substring(at, colon));
-		if (length == null || length <= 0 || colon + 1 + length != name.length)
-			return null;
-		return {dispatch: dispatch, object: name.substr(colon + 1)};
-	}
 
 
 	/** Select the value ABI after physical value layouts are known, including nongeneric contracts. */
@@ -491,7 +489,7 @@ class IrTypedDispatch {
 						}) ? result : IrGenericOwnerErasure.convert(entry, result, signature.result, byName));
 					}
 					entry.finish(entryName, signature.result, Provider(Obj(candidate.name),
-						ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, entryName)));
+						ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, name)));
 				}));
 			}
 			var generated = helpers.make(name, reader -> {
