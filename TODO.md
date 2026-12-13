@@ -92,10 +92,6 @@ regular recursive generic enums are in the next section.
   in the query store, so a warm or restored session reports what the one-shot lint
   does. `--no-server`, `--fix`, the other rules and files outside the program lint
   in a process of their own. Left: share the session with the LSP.
-- **Android: a body patch after a domain reload crashes.** The app gets SIGSEGV
-  in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
-  the old build path's, so the cause is in the host or runtime, not in
-  `ce88bb128`. Next in the service lane.
 
 ### Structure after the memory work
 

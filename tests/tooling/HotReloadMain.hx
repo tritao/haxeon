@@ -31,6 +31,7 @@ class HotReloadMain {
 		testDecodedIrLifetime();
 		testBackendStateLifetime();
 		testJitSupportModuleRetirement();
+		testIsolatedReloadAndPostReloadPatch();
 		testLiveAbiPatchMatrix();
 		testLiveReachability();
 		testLivePrunedReach();
@@ -451,6 +452,64 @@ class HotReloadMain {
 		FileSystem.deleteDirectory(directory);
 		if (status != 0)
 			throw 'JIT support trampoline did not survive owner-module retirement (exit $status)';
+	}
+
+	static function testIsolatedReloadAndPostReloadPatch():Void {
+		var test = Sys.getEnv("HAXEON_SDK") + "/bin/haxeon-jit-support-lifetime";
+		#if windows
+		test += ".exe";
+		#end
+		if (!FileSystem.exists(test))
+			return;
+		var initial = new Compiler(stdlib);
+		initial.update("Main.hx",
+			'var kept:String = ""; function main():Int { kept = Std.string(1.5); var parts = "ab".split(""); return kept.length + parts.length + 6; }');
+		var initialResult = initial.compile("Main");
+
+		var reloaded = new Compiler(stdlib);
+		reloaded.update("Main.hx",
+			'var kept:String = ""; function main():Int { kept = Std.string(2.5); var parts = "cd".split(""); return kept.length + parts.length + 16; }');
+		var reloadedResult = reloaded.compile("Main");
+
+		reloaded.update("Main.hx",
+			'var kept:String = ""; function main():Int { kept = Std.string(3.5); var parts = "ef".split(""); return kept.length + parts.length + 26; }');
+		var patchedResult = reloaded.compile("Main");
+		var patchBytes = patchedResult.artifact.hashLink().patchBytes;
+		if (patchBytes == null)
+			throw "expected body patch for isolated reload test";
+
+		var failing = new Compiler(stdlib);
+		failing.update("Main.hx",
+			'function main():Int { var s = Std.string(4.5); throw s; }');
+		var failingResult = failing.compile("Main");
+
+		var tmp = Sys.getEnv("TMPDIR"),
+			directory = (tmp == null || tmp == "" ? "/tmp" : tmp)
+				+ "/haxeon-isolated-reload-patch-"
+				+ Std.int(Sys.time() * 1000)
+				+ "-"
+				+ Std.random(1000000);
+		FileSystem.createDirectory(directory);
+		var prefix = directory + "/reload-patch";
+		File.saveBytes(prefix + "-initial.hl", initialResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-initial.hli", initialResult.artifact.hashLink().runtimeIdentity);
+		File.saveBytes(prefix + "-reloaded.hl", reloadedResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-reloaded.hli", reloadedResult.artifact.hashLink().runtimeIdentity);
+		File.saveBytes(prefix + "-patch.hlp", patchBytes);
+		File.saveBytes(prefix + "-failing.hl", failingResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-failing.hli", failingResult.artifact.hashLink().runtimeIdentity);
+		var status = Sys.command(test, [
+			"--reload-patch",
+			prefix + "-initial",
+			prefix + "-reloaded",
+			prefix + "-patch.hlp",
+			prefix + "-failing"
+		]);
+		for (name in FileSystem.readDirectory(directory))
+			FileSystem.deleteFile(directory + "/" + name);
+		FileSystem.deleteDirectory(directory);
+		if (status != 0)
+			throw 'isolated domain reload + post-reload patch failed (exit $status)';
 	}
 
 	static function testPhysicalModuleReclamation():Void {

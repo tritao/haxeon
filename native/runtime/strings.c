@@ -747,21 +747,29 @@ DEFINE_PRIM(_I32,__string_index_of_from,_STRING _STRING _I32);
 #define REALTIME_SINGLE_CHAR_CACHE 256
 static vstring realtime_single_chars[REALTIME_SINGLE_CHAR_CACHE];
 static vbyte realtime_single_char_bytes[REALTIME_SINGLE_CHAR_CACHE][3];
-static _Atomic(int) realtime_single_chars_ready;
+static _Atomic(hl_type *) realtime_single_chars_type;
+static atomic_flag realtime_single_chars_lock = ATOMIC_FLAG_INIT;
 
 static vstring *realtime_single_char_string( int code ) {
 	if( code >= 0 && code < REALTIME_SINGLE_CHAR_CACHE ) {
-		if( !atomic_load_explicit(&realtime_single_chars_ready, memory_order_acquire) ) {
-			for( int c = 0; c < REALTIME_SINGLE_CHAR_CACHE; c++ ) {
-				int b = realtime_utf8_encode_cp(c, realtime_single_char_bytes[c]);
-				realtime_single_char_bytes[c][b] = 0;
-				realtime_single_chars[c].t = hl_string_type;
-				realtime_single_chars[c].bytes = (uchar *)realtime_single_char_bytes[c];
-				realtime_single_chars[c].length = 1;
-				realtime_single_chars[c].hash = 0;
-				realtime_single_chars[c].byte_length = b;
+		hl_type *current = hl_string_type;
+		if( atomic_load_explicit(&realtime_single_chars_type, memory_order_acquire) != current ) {
+			while( atomic_flag_test_and_set_explicit(&realtime_single_chars_lock, memory_order_acquire) ) {}
+			if( atomic_load_explicit(&realtime_single_chars_type, memory_order_relaxed) != current ) {
+				for( int c = 0; c < REALTIME_SINGLE_CHAR_CACHE; c++ ) {
+					if( realtime_single_chars[c].bytes == NULL ) {
+						int b = realtime_utf8_encode_cp(c, realtime_single_char_bytes[c]);
+						realtime_single_char_bytes[c][b] = 0;
+						realtime_single_chars[c].bytes = (uchar *)realtime_single_char_bytes[c];
+						realtime_single_chars[c].length = 1;
+						realtime_single_chars[c].hash = 0;
+						realtime_single_chars[c].byte_length = b;
+					}
+					realtime_single_chars[c].t = current;
+				}
+				atomic_store_explicit(&realtime_single_chars_type, current, memory_order_release);
 			}
-			atomic_store_explicit(&realtime_single_chars_ready, 1, memory_order_release);
+			atomic_flag_clear_explicit(&realtime_single_chars_lock, memory_order_release);
 		}
 		return &realtime_single_chars[code];
 	}
