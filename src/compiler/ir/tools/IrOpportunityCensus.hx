@@ -24,6 +24,7 @@ typedef CensusOpcode = {
 	final count:Int;
 }
 private typedef GraphSite = {
+	final kind:String;
 	final builder:String;
 	final value:Int;
 	final depth:Int;
@@ -75,7 +76,8 @@ class IrOpportunityCensus {
 		];
 		var graphs = [
 			for (site in row.graphs)
-				"{\"builder\":" + haxe.Json.stringify(site.builder) + ",\"value\":" + site.value + ",\"depth\":" + site.depth
+				"{\"kind\":" + haxe.Json.stringify(site.kind) + ",\"builder\":" + haxe.Json.stringify(site.builder)
+				+ ",\"value\":" + site.value + ",\"depth\":" + site.depth
 				+ ",\"scope\":" + haxe.Json.stringify(site.scope) + "}"
 		];
 		return "{\"name\":" + haxe.Json.stringify(row.name) + ",\"counts\":" + haxe.Json.stringify(row.counts)
@@ -205,10 +207,16 @@ class IrOpportunityCensus {
 			};
 			forEachInstruction(body, block, row -> {
 				var opcode = body.opcode(row), output = body.output(row);
-				if (lifetimes != null && opcode == IrOpcode.Call && body.symbol(row).name != fn.name
-					&& lifetimes.isBuilder(body.symbol(row).name))
-					graphs.push({builder: body.symbol(row).name, value: output, depth: depth,
-						scope: lifetimes.classify(fn, block, output)});
+				if (lifetimes != null && (opcode == IrOpcode.Call || opcode == IrOpcode.Phi)) {
+					var kind = lifetimes.siteKind(fn, row);
+					if (kind != null) {
+						var siteKind:String = kind;
+						var builder = opcode == IrOpcode.Call && lifetimes.isBuilder(body.symbol(row).name)
+							? body.symbol(row).name : fn.name;
+						graphs.push({kind: siteKind, builder: builder, value: output, depth: depth,
+							scope: lifetimes.classify(fn, block, output)});
+					}
+				}
 				inline function operand(index:Int):IrValueId
 					return body.operand(row, index);
 				switch opcode {

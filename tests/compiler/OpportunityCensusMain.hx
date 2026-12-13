@@ -71,7 +71,69 @@ class OpportunityCensusMain {
 			"the census names the builder");
 	}
 
+	static function collectionLifetimes():Void {
+		var program = new IrProgram("use");
+		// A prepend loop, with a second variant that retains a node separately.
+		for (name in ["chain", "retained"]) {
+			var b = new IrBuilder(), entry = b.currentBlock(), header = b.createBlock(),
+				step = b.createBlock(), done = b.createBlock();
+			var empty = b.constNull(Obj("Link"));
+			var heads:Array<IrPhiInput> = [{block: entry.id, value: empty}];
+			b.jump(header);
+			b.select(header);
+			var head = b.phi(Obj("Link"), heads);
+			b.branch(b.equal(head, empty), step, done);
+			b.select(step);
+			var node = b.newObject("Link");
+			b.fieldSet(node, "next", head);
+			if (name == "retained")
+				b.globalSet("saved", node);
+			heads.push({block: step.id, value: node});
+			b.jump(header);
+			b.select(done);
+			b.returnValue(head);
+			program.functions.push(b.finish(name, Obj("Link"), Ordinary));
+		}
+
+		var b = new IrBuilder(), numbers = b.call("__array_alloc_i32", [b.constInt(0)], Array(I32));
+		b.call("__array_push_i32", [numbers, b.constInt(42)], I32);
+		b.returnValue(numbers);
+		program.functions.push(b.finish("numbers", Array(I32), Ordinary));
+
+		b = new IrBuilder();
+		var list = b.call("chain", [], Obj("Link"));
+		b.fieldGet(list, "next", Obj("Link"));
+		var data = b.call("numbers", [], Array(I32));
+		b.arraySize(data);
+		b.arrayGet(data, b.constInt(0), I32);
+		for (mode in ["local", "alias", "read"]) {
+			var array = b.call("__array_alloc_ref", [b.constInt(1)], Array(Obj("Link")));
+			var view = b.safeCast(b.toDyn(array), Array(Obj("Link")));
+			var element = b.newObject("Link");
+			if (mode == "alias")
+				b.globalSet("saved", element);
+			b.arraySet(view, b.constInt(0), element);
+			var read = b.arrayGet(view, b.constInt(0), Obj("Link"));
+			if (mode == "read")
+				b.globalSet("saved", read);
+		}
+		b.returnValue(b.constInt(0));
+		var caller = b.finish("use", I32, Ordinary);
+		program.functions.push(caller);
+		var lifetimes = new IrGraphLifetime(program);
+		expect(lifetimes.isBuilder("chain") && !lifetimes.isBuilder("retained"), "only private chains qualify");
+		var sites = IrOpportunityCensus.inspect(caller, [], [], true, null, lifetimes).graphs;
+		expect(sites.length == 5 && sites[0].kind == "chain" && sites[0].scope == "single block",
+			"follow a chain returned from a loop");
+		expect(sites[1].kind == "array" && sites[1].builder == "numbers" && sites[1].scope == "single block",
+			"follow the result of an array builder");
+		expect(sites[2].scope == "single block", "a fresh element can stay in a temporary array");
+		expect(sites[3].scope == "GlobalSet in use" && sites[4].scope == "GlobalSet in use",
+			"track publication before insertion and after a read through a cast");
+	}
+
 	static function main():Void {
+		collectionLifetimes();
 		graphLifetimes();
 		var source =
 			'class Box { public var value:Int; public function new() { value=7; } } function scan():Int { var b=new Box(); var sum=0; for(i in 0...10) sum+=b.value; return sum; } function main():Int return 0;';

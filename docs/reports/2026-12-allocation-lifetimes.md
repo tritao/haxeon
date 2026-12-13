@@ -464,7 +464,7 @@ about 58 MiB above the other two. Treat timing and RSS as inconclusive.
 
 ## Recursive graphs at their call sites
 
-Run a release compile with `HAXEON_IR_CENSUS=1`. Each function's `IR_CENSUS` row
+Run a release compile with `--ir-census`. Each function's `IR_CENSUS` row
 includes a `graphs` array. The compiler records the builder, result value
 number, natural loop depth and scope for each direct call to a recognized
 builder outside the builder itself. This filter reads compiler diagnostics
@@ -481,7 +481,7 @@ At each caller it follows references read from fields and checks direct
 callees by parameter, including recursive calls. Writing a scalar field
 is allowed. Returning a child, publishing a reference or passing it to
 an unknown function reports the first blocking use. Unsupported uses
-such as phi inputs also block classification.
+also block classification. The extension below follows phi inputs.
 
 `single block` means the caller finishes using the graph in the block
 containing the call. A callee may visit many blocks. `multiple blocks`
@@ -491,8 +491,9 @@ preserve GC visibility during construction and traversal, handle unwind
 paths and respect object layout and finalization.
 
 For the size-0 cross-language inputs, both HashLink and C lowering
-identified three sites in each program. The stretch tree stays in one
-block at depth zero. The long-lived tree spans blocks. The repeated tree
+identified three recursive graph sites in each tree program. The stretch
+tree stays in one
+The long-lived tree spans blocks. The repeated tree
 stays in one block at loop depth two.
 
 | Program | Nodes built in the loop | All nodes | Loop share |
@@ -510,3 +511,42 @@ size-0 cross-language programs produced no matching sites. This narrow
 pattern alone gives little evidence for adding managed regions to the
 runtime. Across all six programs, enabling the census left HashLink
 bytecode and the generated release C and headers byte-identical.
+
+## Iterative builders and temporary collections
+
+The `graphs` entries now have a `kind` of `recursive`, `chain` or `array`.
+The census includes local allocations and direct calls returning a
+recognized collection. A chain starts with a null head and links the old
+head into each freshly allocated node. An array may grow by pushes or
+indexed writes. To qualify as a builder, every return must give the same
+fresh collection and no other use may expose it.
+
+The analysis follows references through loop phis, field and element
+reads, and the casts used for reference arrays. It also checks the
+original references to freshly inserted elements, so publishing an
+element before insertion blocks a local classification. Unknown calls,
+unproven reference stores and other unsupported uses give a reason for
+stopping. These reasons do not establish that an escape actually occurs.
+
+In `benchmarks/gc/Workloads.hx` the loop builds a batch chain, reads it
+and can save it into a cache slot in mixed mode. The census reports the
+field store even though the other modes skip it. The persistent chain
+crosses blocks. A mode-specific lifetime would require a separate proof.
+
+### Release builds of the compiler and CLI
+
+These counts use the sources at `9c61a71f2` plus this diagnostic, with
+`--ir-census`. Count each array entry in each function's `graphs`
+once. Both builds produced identical bytecode with the flag on and off.
+The final column counts single-block sites with positive loop depth.
+
+| Entry point | Array sites | Via builder calls | Single block | Multiple blocks | Single block in a loop |
+|---|---:|---:|---:|---:|---:|
+| compiler.tools.HaxeonCompiler | 13,977 | 131 | 142 | 528 | 41 |
+| tools.HaxeonCli | 2,404 | 31 | 13 | 57 | 2 |
+
+The CLI's two loop sites pass results from `PackageCompatibility.parseVersion`
+directly to a comparison. Neither build had a matching chain or recursive
+graph. Counts include an allocation in a builder and its callers as
+separate sites. They cannot be summed as runtime allocations. Measure
+execution frequency and bytes at these sites before changing storage.
