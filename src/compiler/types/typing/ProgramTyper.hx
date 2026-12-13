@@ -715,6 +715,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					assembler.endRegistrationTracking();
 			}
 		}
+		if (retained != null && invalidatedUnits != null && Maps.isEmpty(invalidatedUnits))
+			session.programOutput.restoreOwnerOrder(retained.declarations);
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
 			previousAliases = retained == null ? null
 				: TypeRepresentation.aliasesByOwner(retained.declarations.genericOwnerAliases),

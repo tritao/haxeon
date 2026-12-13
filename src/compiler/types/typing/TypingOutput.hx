@@ -153,6 +153,30 @@ class TypingOutput {
 		made.owners.push(owner);
 	}
 
+	/**
+	 * On an unchanged rebuild retained callers can request owners before retyped callers do.
+	 * Drain the merged program's pending requests in their previous order. Keep the actual
+	 * requests, never revive an absent owner, and leave the queue alone if any owner is new.
+	 * Further requests discovered while draining append as usual.
+	 */
+	public function restoreOwnerOrder(previous:compiler.types.TypedDeclarations):Void {
+		var made = discovered;
+		if (made == null || made.owners.length < 2)
+			return;
+		var owners = made.owners;
+		var pending = [for (owner in owners) owner.name => owner];
+		var ordered:Array<GenericOwnerRepresentation> = [];
+		for (entry in previous.classes)
+			if (entry.specializationOrigin != null) {
+				var owner = pending.get(entry.name);
+				if (owner != null)
+					ordered.push(owner);
+			}
+		if (ordered.length == owners.length)
+			for (i in 0...ordered.length)
+				owners[i] = ordered[i];
+	}
+
 	public function ownerCount():Int {
 		var made = discovered;
 		return made == null ? 0 : made.owners.length;
