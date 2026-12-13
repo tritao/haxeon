@@ -7,7 +7,7 @@ typedef Node = {
 
 function make(depth:Int):Node {
 	if (depth < 1) {
-		return {left: null, right: null,};
+		return {left: null, right: null};
 	}
 	depth -= 1;
 	return {left: make(depth), right: make(depth)};

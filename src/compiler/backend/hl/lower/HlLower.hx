@@ -2456,7 +2456,7 @@ class HlLower {
 			library: internString(native.library),
 			name: internString(native.symbol),
 			type: internFunctionType(isReceiverQuery(native) ? [Dyn, Dyn] : native.arguments, native.result),
-			functionIndex: requireFunction(native.name),
+			functionIndex: requireFunction(native.name)
 		});
 	}
 

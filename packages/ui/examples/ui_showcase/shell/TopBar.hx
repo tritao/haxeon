@@ -24,7 +24,7 @@ class TopBar {
 			childAlignY = LayoutAlignmentY.Center,
 			childDistribution = LayoutDistribution.SpaceBetween,
 			padding = new Insets(22.0, 0.0, 22.0, 0.0),
-			background = explorer.paletteSidebar(),
+			background = explorer.paletteSidebar()
 		};
 		var brand = new Row("top-brand",
 			[
@@ -70,6 +70,6 @@ class TopBar {
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
-			childGap = gap,
+			childGap = gap
 		};
 }

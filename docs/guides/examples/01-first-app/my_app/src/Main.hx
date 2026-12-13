@@ -31,7 +31,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	function view():View {
 		var style = new LayoutStyle {
 			padding = new Insets(24, 24, 24, 24),
-			childGap = 12,
+			childGap = 12
 		};
 		return new Column("root", [
 			new KeyedView("title", new Text("My first app")),

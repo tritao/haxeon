@@ -49,7 +49,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			height = LayoutAxis.grow(),
 			padding = new Insets(16, 16, 16, 16),
 			childGap = 12,
-			background = theme.tokens.surface,
+			background = theme.tokens.surface
 		};
 		return new Column("root", [
 			new KeyedView("title", new Text("Tasks", null, null, null, TextRole.Heading)),
@@ -60,7 +60,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	function tabs():Tabs {
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.grow(),
+			height = LayoutAxis.grow()
 		};
 		return new Tabs("tabs", [
 			new TabItem("tasks", "Tasks", tasksPage()),
@@ -73,7 +73,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			padding = new Insets(0, 12, 0, 0),
-			childGap = 16,
+			childGap = 16
 		};
 		return new Row("tasks-page", [
 			new KeyedView("list", new Column("list-column", [
@@ -88,14 +88,14 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			clipVertical = true,
+			clipVertical = true
 		};
 		return new VirtualList("task-list", tasks.length, 40, index -> {
 			var task = tasks[index];
 			var label = task.done ? '${task.title} (done)' : task.title;
 			var row = new LayoutStyle {
 				width = LayoutAxis.grow(),
-				height = LayoutAxis.fixed(36),
+				height = LayoutAxis.fixed(36)
 			};
 			return new Button(label, row, () -> selected = index, 'task-$index', selected: index == selected);
 		}, style, index -> 'task-$index', listScroll);
@@ -117,7 +117,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			onSubmit: _ -> add());
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
-			childGap = 8,
+			childGap = 8
 		};
 		return new Row("add-form", [
 			new KeyedView("field", field),
@@ -157,7 +157,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 		return new LayoutStyle {
 			width = width > 0 ? LayoutAxis.fixed(width) : LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			childGap = 8,
+			childGap = 8
 		};
 
 	public function context():UiContext

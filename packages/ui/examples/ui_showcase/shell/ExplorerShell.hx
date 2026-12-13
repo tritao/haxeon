@@ -30,12 +30,12 @@ class ExplorerShell {
 		var mainStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(22.0, 18.0, 0.0, 18.0),
+			padding = new Insets(22.0, 18.0, 0.0, 18.0)
 		};
 		var scrollStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			clipVertical = true,
+			clipVertical = true
 		};
 		var pageScroll = new ScrollView("page-scroll", new PageView(explorer), scrollStyle,
 			ScrollAxis.Vertical);
@@ -43,7 +43,7 @@ class ExplorerShell {
 		if (explorer.state.inspector.open && explorer.width >= 880.0) {
 			var dividerStyle = new LayoutStyle {
 				background = explorer.state.lightTheme
-					? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24),
+					? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
 			};
 			main = new SplitView("main-inspector", main, explorer.buildInspector(), resizableSide: SplitSide.Trailing,
 				extent: explorer.state.inspector.width, minimumExtent: 220.0, maximumExtent: 420.0, dividerExtent: 8.0,
@@ -54,7 +54,7 @@ class ExplorerShell {
 
 		var catalogDividerStyle = new LayoutStyle {
 			background = explorer.state.lightTheme
-				? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24),
+				? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
 		};
 		var shellContent:View = new SplitView("catalog-content",
 			new CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
@@ -68,7 +68,7 @@ class ExplorerShell {
 		var shellStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			background = explorer.paletteBackground(),
+			background = explorer.paletteBackground()
 		};
 		var shell = new AppShell("app-shell", shellContent, TopBar.build(explorer),
 			null, null, shellStyle);

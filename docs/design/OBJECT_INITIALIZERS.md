@@ -10,20 +10,20 @@ An object initializer follows a `new` expression with a brace-enclosed, comma-se
 var style = new LayoutStyle {
     padding = Insets.all(8),
     childGap = 12,
-    visible = true,
+    visible = true
 };
 
 var button = new Button("Save") {
-    disabled = true,
+    disabled = true
 };
 
 var box = new Box<Int>(1) {
-    label = "count",
+    label = "count"
 };
 ```
 
 - Parentheses are optional when the constructor takes no arguments: `new T { a = 1 }` is equivalent to `new T() { a = 1 }`.
-- Entries are `field = expr`, separated by commas (a trailing comma is allowed; an empty `{}` is allowed).
+- Entries are `field = expr`, separated by commas (a trailing comma is allowed, and `haxeon fmt` drops it; an empty `{}` is allowed).
 - Uses `=` rather than `:` so the syntax reads as property/field assignments and stays visually distinct from anonymous structure literals (`{ a: 1 }`) and named arguments (`new Rect(a: 1)`).
 - Unambiguous with unparenthesized `switch new T() { case ... }`: after `new T(...)`, `{` opens an object initializer only when it is `{}` or starts with `name =`.
 
