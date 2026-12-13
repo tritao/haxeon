@@ -100,7 +100,7 @@ class HlcBuildManifest {
 		digestFlagMap(d, ir.prunedFunctions);
 		digestFlagMap(d, ir.stubbedFunctions);
 		digestFlagMap(d, ir.uninitializedGlobals);
-		digestOptionalFlagMap(d, ir.reachedNatives);
+		digestOptionalSymbolSet(d, ir.reachedNatives);
 		digestOptionalFlagMap(d, ir.createdClasses);
 		d.int(ir.functions.length);
 		for (fn in ir.functions)
@@ -224,6 +224,17 @@ class HlcBuildManifest {
 		d.bool(values != null);
 		if (values != null)
 			digestFlagMap(d, values);
+	}
+
+	static function digestOptionalSymbolSet(d:WideDigest, values:Null<compiler.core.Symbol.SymbolMap<Bool>>):Void {
+		d.bool(values != null);
+		if (values == null)
+			return;
+		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
+		keys.sort(Reflect.compare);
+		d.int(keys.length);
+		for (key in keys)
+			d.string(key);
 	}
 
 	static function digestOptionalSubtrees(d:WideDigest, values:Null<Map<String, {final first:Int;

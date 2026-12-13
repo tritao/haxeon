@@ -505,15 +505,9 @@ JIT. Heavier passes run in release builds only, written on IR bodies.
 The Haxe code Haxeon rejects or runs differently is listed in
 [LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md#not-yet-supported).
 
-- **Enum constructors resolved through a generic's expected type.** In
-  `take(new Box(Set(1)))`, where `take` expects `Box<Ins>`, Haxeon carries the
-  expected type through `Box`'s type argument and resolves `Set` as `Ins.Set`;
-  stock Haxe does not, and takes the later import's `Set` (an error when that
-  is an enum abstract's value). Haxeon's rule is the direction
-  `docs/design/FUTURE_LANGUAGE.md` sets (cases resolved by expected type):
-  document it in LANGUAGE_SUPPORT.md as a deliberate difference and pin it
-  with a test program. The compiler's own sources must still qualify such a
-  constructor, since they build with stock Haxe.
+- **Enum constructors resolved through a generic's expected type (documented & pinned).**
+  Documented in [LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md) as a deliberate
+  Haxeon improvement and pinned by `tests/programs/enum-expected-generic.hx`.
 - **Import order still decides a bare value name.** With no expected type,
   `var x = Set;` is whichever import comes last gives (`Op.Set` or
   `Ins.Set`), in Haxeon as in Haxe, so sorting imports can change behaviour.

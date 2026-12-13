@@ -159,6 +159,7 @@ enum-dynamic-writes
 enum-eq-structural
 enum-equality
 enum-exhaustive
+enum-expected-generic
 enum-float-payload-pattern
 enum-generated-dependencies
 enum-generic-owner

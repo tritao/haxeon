@@ -43,7 +43,7 @@ class IrAssembly {
 	public var reflectionInput:Null<IrProgram> = null;
 
 	/** The natives reached code calls (the walk's, then the prune's); null in a live HashLink build, which walks nothing. */
-	public var reachedNatives:Null<Map<String, Bool>> = null;
+	public var reachedNatives:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
 
 	/** Where the functions a stage generated start, for the stage after it that rewrites only those. */
 	public var generatedStart:Int = 0;

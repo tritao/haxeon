@@ -252,11 +252,12 @@ byte-identical on the self-compile:
 
 Left, each for a reason:
 
-- **Walk and prune results by name.** `IrWalkResult.readGlobals` (with `IrWalkSummary.readGlobals` and `staticTypes`)
-  and `IrWalkResult.declarationOnly` now key by `SymbolId` (`SymbolMap<Bool>`, serialized as sorted names via
-  `IrResultCodec.writeSymbolSet`/`readSymbolSet` with unchanged wire format), so `IrEntryPrune.unreadStore` and
-  declaration-only checks probe by symbol id directly. `reached`, `calledNatives`, `IrPruneResult`, and
-  `IrReachability.reachable` remain name sets until their downstream readers hold symbols.
+- **Walk and prune results by name.** `IrWalkResult.readGlobals` (with `IrWalkSummary.readGlobals` and `staticTypes`),
+  `IrWalkResult.declarationOnly`, and `IrWalkResult.calledNatives` / `IrPruneResult.calledNatives` /
+  `IrProgram.reachedNatives` now key by `SymbolId` (`SymbolMap<Bool>`, serialized as sorted names with unchanged wire
+  format), so `IrEntryPrune`, `IrPipeline`, `IrObjectReflection`, and `IrTypeAwareWalk` probe by symbol id directly.
+  `reached`, `IrPruneResult` function sets, and `IrReachability.reachable` remain name sets until their downstream
+  readers hold symbols.
 - **Classes by name.** `IrType.Obj` carries the class's name, so tables of classes (the walks' created and instantiated
   sets, `IrProgramIndex.objectsByName` and its 38 callers, the escape reach) are asked by text; an id there costs an
   intern per question until IR types carry declaration ids ("Types", step 5's declaration side).

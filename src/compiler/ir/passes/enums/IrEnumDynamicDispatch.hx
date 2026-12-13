@@ -326,7 +326,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			&& compiler.ir.model.IrDeclarationEquality.sameStaticFields(cached.staticsIn, program.staticFields)
 			&& compiler.ir.model.IrDeclarationEquality.sameNatives(cached.nativesIn, program.natives)
 			&& compiler.ir.model.IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
-			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cached.reachedNatives,
+			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(cached.reachedNatives,
 			program.reachedNatives)))) {
 			var helperTargets:Map<String, Bool> = [];
 			for (name in cached.reflectiveEqualities)

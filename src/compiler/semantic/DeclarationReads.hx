@@ -203,6 +203,13 @@ class DeclarationReads {
 			record(isWorker ? workerFactId(aspect, name) : facts.id(aspect, name));
 	}
 
+	/** `read` keyed by a pre-interned `SymbolId`: avoids string hashing on main-thread hits via `DeclarationFacts.idBySymbol`. */
+	public function readBySymbol(aspect:FactAspect, sym:compiler.core.Symbol.SymbolId):Void {
+		var depth = recordingUnits.length;
+		if (depth > 0 && (aspect != FactAspect.Unit ? !unitsOnly : sym.name() != recordingUnits[depth - 1]))
+			record(isWorker ? workerFactId(aspect, sym.name()) : facts.idBySymbol(aspect, sym));
+	}
+
 	/** Records that the code being typed asked for helper `unit`: a read of it in a unit, else one of the `programUnits`. */
 	public function askHelper(unit:String):Void
 		if (recordingUnits.length > 0)

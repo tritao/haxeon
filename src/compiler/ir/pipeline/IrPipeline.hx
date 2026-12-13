@@ -410,7 +410,7 @@ class IrPipeline {
 				&& cache.pruneFromEntry
 				&& cache.entryPoint == entryPoint
 				&& cache.functionsIn.length == functions.length
-				&& IrDeclarationEquality.sameNameSet(cache.reachedNatives, assembly.reachedNatives)
+				&& IrDeclarationEquality.sameSymbolSet(cache.reachedNatives, assembly.reachedNatives)
 				&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
 				&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, interfaces)
 				&& IrDeclarationEquality.sameEnums(cache.enumsIn, enums)
@@ -468,8 +468,14 @@ class IrPipeline {
 					reachedPosOfIndex[i] = -1;
 				}
 			}
-			var filteredNatives = [for (native in natives) if (walk.calledNatives.exists(native.name)) native],
-				filteredCNatives = [for (native in cNatives) if (walk.calledNatives.exists(native.name)) native];
+			var filteredNatives = [
+				for (native in natives)
+					if (walk.calledNatives.exists(compiler.core.Symbol.SymbolTable.intern(native.name))) native
+			],
+				filteredCNatives = [
+					for (native in cNatives)
+						if (walk.calledNatives.exists(compiler.core.Symbol.SymbolTable.intern(native.name))) native
+				];
 			reflectionInput.functions = filteredFunctions;
 			reflectionInput.natives = filteredNatives;
 			reflectionInput.cNatives = filteredCNatives;
@@ -936,7 +942,7 @@ class IrPipeline {
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectable)
-			&& IrDeclarationEquality.sameNameSet(cache.reachedIn, assembly.reachedNatives)
+			&& IrDeclarationEquality.sameSymbolSet(cache.reachedIn, assembly.reachedNatives)
 			&& cache.functionsIn.length == functions.length) {
 			var ok = true, dirty:Null<Array<Int>> = null;
 			for (i in 0...functions.length) {

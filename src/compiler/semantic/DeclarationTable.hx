@@ -32,29 +32,28 @@ class DeclarationTable<T> {
 	public var onReadAll:Null<Void->Void> = null;
 
 	public function new(aspect:FactAspect, presence:FactAspect, kind:String, ?over:Map<String, T>,
-			indexBySymbol:Bool = false, ?overById:SymbolMap<T>) {
-		entries = over == null ? [] : over;
-		if (overById != null) {
-			entriesById = overById;
-		} else if (indexBySymbol) {
-			var byId = new SymbolMap<T>();
-			if (over != null)
-				for (name => value in over)
-					byId.set(SymbolTable.intern(name), value);
-			entriesById = byId;
-		} else {
-			entriesById = null;
-		}
-		this.aspect = aspect;
-		this.presence = presence;
-		this.kind = kind;
+			indexBySymbol:Bool = false, ?overById:SymbolMap<T>) {entries = over == null ? [] : over;
+	if (overById != null) {
+		entriesById = overById;
+	} else if (indexBySymbol) {
+		var byId = new SymbolMap<T>();
+		if (over != null)
+			for (name => value in over)
+				byId.set(SymbolTable.intern(name), value);
+		entriesById = byId;
+	} else {
+		entriesById = null;
+	}
+	this.aspect = aspect;
+	this.presence = presence;
+	this.kind = kind;
 	}
 
 	/** Fast `SymbolId`-keyed lookup matching `get(id.name())` without hashing or comparing `String`s. */
 	public function getById(id:SymbolId):T {
 		var recorder = reads;
 		if (recorder != null && recorder.recording && !recorder.unitsOnly)
-			recorder.read(aspect, id.name());
+			recorder.readBySymbol(aspect, id);
 		var byId = entriesById;
 		if (byId == null)
 			return entry(id.name());
@@ -73,7 +72,7 @@ class DeclarationTable<T> {
 	public function existsById(id:SymbolId):Bool {
 		var recorder = reads;
 		if (recorder != null && recorder.recording && !recorder.unitsOnly)
-			recorder.read(presence, id.name());
+			recorder.readBySymbol(presence, id);
 		var byId = entriesById;
 		if (byId == null)
 			return has(id.name());
@@ -91,7 +90,7 @@ class DeclarationTable<T> {
 	public function headerById(id:SymbolId):T {
 		var recorder = reads;
 		if (recorder != null && recorder.recording && !recorder.unitsOnly)
-			recorder.read(presence, id.name());
+			recorder.readBySymbol(presence, id);
 		var byId = entriesById;
 		if (byId == null)
 			return entry(id.name());

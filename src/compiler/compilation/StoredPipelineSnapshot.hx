@@ -163,7 +163,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		writeFlagMap(ir.prunedFunctions, output);
 		writeFlagMap(ir.stubbedFunctions, output);
 		writeFlagMap(ir.uninitializedGlobals, output);
-		writeOptionalFlagMap(ir.reachedNatives, output);
+		writeOptionalSymbolSet(ir.reachedNatives, output);
 		writeOptionalFlagMap(ir.createdClasses, output);
 		written = current;
 	}
@@ -216,7 +216,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 				ir.prunedFunctions = readFlagMap(input);
 				ir.stubbedFunctions = readFlagMap(input);
 				ir.uninitializedGlobals = readFlagMap(input);
-				ir.reachedNatives = readOptionalFlagMap(input);
+				ir.reachedNatives = readOptionalSymbolSet(input);
 				ir.createdClasses = readOptionalFlagMap(input);
 				var inputs:PipelineInputs = {
 					functions: functions,
@@ -335,6 +335,27 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 
 	static function readOptionalFlagMap(input:QueryStoreReader):Null<Map<String, Bool>>
 		return input.flag() ? readFlagMap(input) : null;
+
+	static function writeOptionalSymbolSet(values:Null<compiler.core.Symbol.SymbolMap<Bool>>,
+			output:QueryStoreWriter):Void {
+		output.flag(values != null);
+		if (values == null)
+			return;
+		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
+		keys.sort(Reflect.compare);
+		output.count(keys.length);
+		for (key in keys)
+			output.text(key);
+	}
+
+	static function readOptionalSymbolSet(input:QueryStoreReader):Null<compiler.core.Symbol.SymbolMap<Bool>> {
+		if (!input.flag())
+			return null;
+		var result = new compiler.core.Symbol.SymbolMap<Bool>();
+		for (_ in 0...input.count())
+			result.set(compiler.core.Symbol.SymbolTable.intern(input.text()), true);
+		return result;
+	}
 }
 
 private typedef RecordedSnapshot = {

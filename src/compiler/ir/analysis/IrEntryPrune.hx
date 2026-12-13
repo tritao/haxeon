@@ -33,7 +33,7 @@ typedef IrPruneResult = {
 	/** The (class, method) table entries removed, as `class\u0001method`. */
 	final removedMethods:Map<String, Bool>;
 
-	final calledNatives:Map<String, Bool>;
+	final calledNatives:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** The functions the prune gave a declaration stub in place of their body (`declarationStub`). */
 	final stubbed:Map<String, Bool>;
@@ -144,7 +144,7 @@ class IrEntryPrune {
 			&& cache.liveness == liveness.changedIn
 			&& (cache.walked == walked
 			|| (compiler.ir.model.IrDeclarationEquality.sameSymbolSet(cache.walked.readGlobals, walked.readGlobals)
-			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.walked.calledNatives,
+			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(cache.walked.calledNatives,
 			walked.calledNatives)))
 			&& IrObjectTools.sameNames(cache.roots, roots)
 			&& IrObjectTools.sameNames(cache.initializers, initializers)

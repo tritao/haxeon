@@ -58,7 +58,7 @@ class IrObjectReflection {
 	 */
 	public static function generate(facts:ProgramFacts, natives:Array<IrNative>, objects:Array<IrObject>,
 			reflectable:Array<String>, functions:Array<IrFunction>, tableDispatch:Bool = false,
-			?reached:Map<String, Bool>,
+			?reached:compiler.core.Symbol.SymbolMap<Bool>,
 			checking:Bool = false, ?helpers:IrDerivedHelpers):Array<IrNative> {
 		var derived = helpers ?? new IrDerivedHelpers(STAGE),
 			nativesByName:Map<String, IrNative> = [for (native in natives) native.name => native],
@@ -87,7 +87,8 @@ class IrObjectReflection {
 		for (native in natives) {
 			// A helper is generated for a native that reached code calls, which is also the native whose dependencies the walk reached; a native
 			// nothing calls stays a declaration.
-			if (reached != null && symbols.indexOf(native.symbol) >= 0 && !reached.exists(native.name)) {
+			if (reached != null && symbols.indexOf(native.symbol) >= 0
+				&& !reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name))) {
 				remaining.push(native);
 				continue;
 			}
@@ -373,7 +374,10 @@ class IrObjectReflection {
 	public static function usedByProgram(program:IrProgram):Bool {
 		var reached = program.reachedNatives;
 		return usesObjectLayouts(reached == null
-			? program.natives : [for (native in program.natives) if (reached.exists(native.name)) native]);
+			? program.natives : [
+				for (native in program.natives)
+					if (reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name))) native
+			]);
 	}
 
 	/** Whether assembly will generate object-layout reflection helpers from this native surface. */

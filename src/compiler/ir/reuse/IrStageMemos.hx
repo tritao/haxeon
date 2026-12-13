@@ -1584,7 +1584,7 @@ typedef IrEnumDynamicDispatchInputCache = {
 	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
 	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
 	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
-	final reachedNatives:Null<Map<String, Bool>>;
+	final reachedNatives:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final reachedPosOfIndex:Array<Int>;
 	var functionsOut:Array<IrFunction>;
@@ -1604,7 +1604,7 @@ typedef IrEnumDynamicDispatchCache = {
 	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
 	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
 	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
-	final reachedNatives:Null<Map<String, Bool>>;
+	final reachedNatives:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
 	final sensitiveNames:Map<String, Bool>;
@@ -1646,7 +1646,7 @@ typedef IrObjectReflectionCache = {
 	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
 	final reflectableIn:Array<String>;
 	final tableDispatch:Bool;
-	final reachedIn:Null<Map<String, Bool>>;
+	final reachedIn:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final sensitiveMethodNames:Map<String, Bool>;
 	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;

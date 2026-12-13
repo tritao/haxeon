@@ -379,7 +379,7 @@ class IrProgram {
 	 * Names of the natives that reached code calls, from the walk from the entry (`IrEntryPrune`) of every build but a live HashLink one; null in
 	 * that one, where every declared native counts. A decision about what the program does at run time (does it reflect?) reads this, not the declared natives of every loaded module.
 	 */
-	public var reachedNatives:Null<Map<String, Bool>> = null;
+	public var reachedNatives:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
 
 	/**
 	 * The classes and structs reached code creates, from the dispatch walk of a build that walks from its entry (`IrTypeAwareWalk`),

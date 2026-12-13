@@ -143,10 +143,17 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	inline function get_revision():Int
 		return database.revision;
 
-	var ids:Array<Map<String, Int>> = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
+	static inline final ASPECT_COUNT = (FactAspect.WireAliases:Int) + 1;
+
+	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT)[]];
+
+	/** Dense row index per `SymbolId` (`-1` if none), and flat `row * ASPECT_COUNT + aspect` fact-id cache (`-1` if unset). */
+	var symbolRows:Array<Int> = [];
+	var aspectRows:Array<Int> = [];
+	var symbolRowCount = 0;
 
 	/** By aspect, owner and member, the ids `ids` gives `owner.member`: the lookups that name a member do not build its name. */
-	var memberIds:Array<Map<String, Map<String, Int>>> = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
+	var memberIds:Array<Map<String, Map<String, Int>>> = [for (_ in 0...ASPECT_COUNT)[]];
 
 	var aspects:Array<Int> = [];
 	var names:Array<String> = [];
@@ -228,8 +235,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 */
 	public function clear():Void {
 		cancelPendingLoad();
-		ids = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
-		memberIds = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
+		ids = [for (_ in 0...ASPECT_COUNT)[]];
+		symbolRows = [];
+		aspectRows = [];
+		symbolRowCount = 0;
+		memberIds = [for (_ in 0...ASPECT_COUNT)[]];
 		aspects = [];
 		names = [];
 		printChangedAt = [];
@@ -298,6 +308,40 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function id(aspect:FactAspect, name:String):Int {
 		ensureLoaded();
 		return rawId(aspect, name);
+	}
+
+	/** Dense `SymbolId`-indexed lookup matching `id(aspect, sym.name())` without hashing or comparing `String`s on hits. */
+	public function idBySymbol(aspect:FactAspect, sym:compiler.core.Symbol.SymbolId):Int {
+		var symInt = sym.toInt();
+		if (symInt >= 0 && symInt < symbolRows.length) {
+			var row = symbolRows[symInt];
+			if (row >= 0) {
+				var cached = aspectRows[row * ASPECT_COUNT + (aspect:Int)];
+				if (cached >= 0)
+					return cached;
+			}
+		}
+		ensureLoaded();
+		var factId = rawId(aspect, sym.name());
+		if (symInt >= 0) {
+			if (symInt >= symbolRows.length) {
+				var oldLen = symbolRows.length;
+				symbolRows.resize(symInt + 1);
+				for (i in oldLen...symbolRows.length)
+					symbolRows[i] = -1;
+			}
+			var row = symbolRows[symInt];
+			if (row < 0) {
+				row = symbolRowCount++;
+				symbolRows[symInt] = row;
+				var start = aspectRows.length;
+				aspectRows.resize(start + ASPECT_COUNT);
+				for (i in 0...ASPECT_COUNT)
+					aspectRows[start + i] = -1;
+			}
+			aspectRows[row * ASPECT_COUNT + (aspect:Int)] = factId;
+		}
+		return factId;
 	}
 
 	function rawId(aspect:FactAspect, name:String):Int {
@@ -515,7 +559,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Records what unit fact `id` read when this build typed it, in the build's transaction. */
 	public function recordUnit(id:Int, reads:UnitReads):Void {
-		var before = unitRecord(id), sameGroup = before != null && before.module == reads.module,
+		var before = unitRecord(id),
+			sameGroup = before != null && before.module == reads.module,
 			sameFacts = before != null && before.sameFacts(reads);
 		// A retype with the same dependencies contributes no new reads to the module's filter.
 		if (!sameGroup || !sameFacts)

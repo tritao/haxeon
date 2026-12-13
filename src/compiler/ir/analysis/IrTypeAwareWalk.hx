@@ -48,8 +48,8 @@ typedef IrWalkResult = {
 	 */
 	final declarationOnly:compiler.core.Symbol.SymbolMap<Bool>;
 
-	/** Names of the natives (`IrNative` and `IrCNative`) that reached code calls or takes as a closure. */
-	final calledNatives:Map<String, Bool>;
+	/** Symbol ids of the natives (`IrNative` and `IrCNative`) that reached code calls or takes as a closure. */
+	final calledNatives:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** Symbol ids of the static fields reached code reads. */
 	final readGlobals:compiler.core.Symbol.SymbolMap<Bool>;
@@ -269,7 +269,7 @@ class IrTypeAwareWalk {
 				output.text(missing);
 			output.int(result.providersReached);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.declarationOnly, output);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.calledNatives, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.calledNatives, output);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.readGlobals, output);
 		}, (_, input) -> {
 			var reached = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
@@ -278,7 +278,7 @@ class IrTypeAwareWalk {
 				missingProviders = [for (_ in 0...input.count()) input.text()],
 				providersReached = input.int(),
 				declarationOnly = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
-				calledNatives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				calledNatives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
 				readGlobals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input);
 			{
 				reached:reached,
@@ -306,7 +306,7 @@ class IrTypeAwareWalk {
 		return same(left.reached, right.reached)
 			&& same(left.createdClasses, right.createdClasses) && same(left.demanded, right.demanded)
 			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.declarationOnly, right.declarationOnly)
-			&& same(left.calledNatives, right.calledNatives)
+			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.calledNatives, right.calledNatives)
 			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.readGlobals, right.readGlobals)
 			&& left.providersReached == right.providersReached
 			&& left.missingProviders.join("\n") == right.missingProviders.join("\n");
@@ -451,7 +451,7 @@ private class IrTypeAwareWalkState {
 	var stringUsed:Bool = false;
 	var providersReached:Int = 0;
 	final declarationOnly = new compiler.core.Symbol.SymbolMap<Bool>();
-	final calledNatives:Map<String, Bool> = [];
+	final calledNatives = new compiler.core.Symbol.SymbolMap<Bool>();
 	final readGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	/** The summary a walk outside a session reads each function into, one after the other. */
@@ -652,7 +652,7 @@ private class IrTypeAwareWalkState {
 			// walk already sees. A C native's call becomes `CNativeCall` only at the end of assembly, so it is a call by name here, like any native.
 			var cNative = cNatives.get(id), native = natives.get(id);
 			if (native != null || cNative != null)
-				calledNatives.set(target.name, true);
+				calledNatives.set(target.symbolId(), true);
 			if (cNative != null && !nativesDone.exists(id)) {
 				nativesDone.set(id, true);
 				create(cNative.result);
@@ -759,9 +759,8 @@ private class IrTypeAwareWalkState {
 		}
 		// Code is generated in place of a native that reached code calls, for every class; what it calls is reached here, once per symbol.
 		if (classDependencies != null)
-			for (name in [for (name in calledNatives.keys()) name]) {
-				var symbol = IrSymbol.known(name),
-					native = symbol == null ? null : natives.get(symbol.id),
+			for (id in [for (id in calledNatives.keys()) id]) {
+				var native = natives.get(id.toInt()),
 					dependencies = classDependencies;
 				if (native == null || dependencies == null)
 					continue;

@@ -67,6 +67,10 @@ The current subset includes:
   `Circle` where a function returning its enum is expected or where it is the one case of that name in sight
   (`[1.0, 2.0].map(Circle)`, `result.mapErr(ConfigError.Unreadable)`). A generic enum's case takes its type arguments
   from the expected function type.
+- Expected-type enum constructor resolution propagates through generic type arguments (a deliberate difference from
+  stock Haxe): in `take(new Box(Set(1)))` where `take` expects `Box<Ins>`, Haxeon carries `Ins` into `new Box(...)`
+  and resolves bare `Set(1)` as `Ins.Set(1)` even if another enum in scope declares `Set`. (Compiler sources built
+  with stock Haxe must still qualify such constructors.)
 - A function-typed parameter does not outlive the call unless it is marked `@:escaping`:
   `function onChange(@:escaping listener:Int->Void)`. Error `E1034` names each one a body keeps without the mark (stored,
   returned, captured by a closure that may outlive the call, or passed to a parameter that keeps it), with a fix that
