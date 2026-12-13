@@ -93,6 +93,9 @@ internal class AccessibilityProjection {
 
 	/** Whether the next update projects everything. */
 	var everything:Bool = true;
+	var deferredFullResync:Bool = false;
+	var liveRegionDirty:Bool = false;
+	var focusedTouched:Bool = false;
 
 	var root:Null<RenderNode> = null;
 	var semanticRoot:Null<RenderNode> = null;
@@ -143,7 +146,16 @@ internal class AccessibilityProjection {
 
 	/** Notes that `node`'s semantics, or what it passes to its subtree, changed. */
 	public function noteChanged(node:RenderNode):Void {
-		deepIds.add(node.id.value);
+		var id = node.id.value;
+		if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
+		var semantics = node.semantics;
+		if (semantics != null && isLiveRole(semantics.role)) liveRegionDirty = true;
+		else {
+			var kept = records.get(id);
+			if (kept != null && isLiveRole(kept.role)) liveRegionDirty = true;
+		}
+		if (deferredFullResync) return;
+		deepIds.add(id);
 	}
 
 	/**
@@ -151,14 +163,21 @@ internal class AccessibilityProjection {
 	 * placements.
 	 */
 	public function noteMarks(node:LayoutNode):Void {
+		if (deferredFullResync) return;
 		var marks = node.marks;
 		if (marks & LayoutNode.ChildrenChanged != 0) childrenChangedIds.add(node.id);
 		// Its layout inputs hold whether it is shown, what it clips, how it is positioned and transformed, all of which
 		// the projection reads, for it and its subtree.
-		if (marks & LayoutNode.InputsChanged != 0) deepIds.add(node.id);
+		if (marks & LayoutNode.InputsChanged != 0) {
+			if (focusedValue != Outside && node.id == focusedValue) focusedTouched = true;
+			var kept = records.get(node.id);
+			if (kept != null && isLiveRole(kept.role)) liveRegionDirty = true;
+			deepIds.add(node.id);
+		}
 		// A placer can hide what it places, and its subtree with it: such a placement is a change like a semantic one.
 		if (marks & LayoutNode.PlacementChanged != 0) {
 			placementsNoted = true;
+			if (focusedValue != Outside && node.id == focusedValue) focusedTouched = true;
 			if (node.placer != null) deepIds.add(node.id);
 			else placedIds.add(node.id);
 		}
@@ -168,11 +187,16 @@ internal class AccessibilityProjection {
 
 	/** Notes that the comparison visited `node`: its record, if it has one, is made again. */
 	public function noteVisited(node:RenderNode):Void {
-		visitedIds.add(node.id.value);
+		var id = node.id.value;
+		if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
+		if (deferredFullResync) return;
+		visitedIds.add(id);
 	}
 
 	/** Notes that the node `id` left the tree: its record goes, with its subtree's. */
 	public function noteRemoved(id:Int):Void {
+		if (focusedValue != Outside && id == focusedValue) focusedTouched = true;
+		if (deferredFullResync) return;
 		removedIds.add(id);
 	}
 
@@ -182,24 +206,19 @@ internal class AccessibilityProjection {
 	/** Whether this incremental update only affects off-focus, non-live-region nodes and can safely coalesce across scroll frames. */
 	public function canDefer(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
 			nodesById:Map<Int, RenderNode>):Bool {
-		if (everything) return false;
+		if (everything || liveRegionDirty || focusedTouched) return false;
 		var nextSemanticRoot = trap != null ? trap : root;
 		if (idOf(root) != idOf(this.root) || idOf(nextSemanticRoot) != idOf(this.semanticRoot)) return false;
 		var nextFocused = focused == null ? Outside : focused.value;
 		if (nextFocused != this.focusedValue) return false;
-		if (nextFocused != Outside) {
-			if (deepIds.has(nextFocused) || removedIds.has(nextFocused) || placedIds.has(nextFocused)
-				|| visitedIds.has(nextFocused)) return false;
-		}
-		for (index in 0...deepIds.count()) {
-			var id = deepIds.at(index);
-			var node = nodesById.get(id);
-			if (node != null) {
-				var semantics = node.semantics;
-				if (semantics != null && isLiveRole(semantics.role)) return false;
-			}
-			var kept = records.get(id);
-			if (kept != null && isLiveRole(kept.role)) return false;
+		if (!deferredFullResync
+			&& deepIds.count() + placedIds.count() + removedIds.count() + visitedIds.count() > 256) {
+			deferredFullResync = true;
+			deepIds.clear();
+			childrenChangedIds.clear();
+			placedIds.clear();
+			visitedIds.clear();
+			removedIds.clear();
 		}
 		return true;
 	}
@@ -210,6 +229,10 @@ internal class AccessibilityProjection {
 	 */
 	public function update(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
 			nodesById:Map<Int, RenderNode>):Void {
+		if (deferredFullResync) {
+			everything = true;
+			deferredFullResync = false;
+		}
 		stamp++;
 		seenAt.clear();
 		derivedAt.clear();
@@ -284,6 +307,8 @@ internal class AccessibilityProjection {
 		visitedIds.clear();
 		placedIds.clear();
 		placementsNoted = false;
+		liveRegionDirty = false;
+		focusedTouched = false;
 		everything = false;
 	}
 
