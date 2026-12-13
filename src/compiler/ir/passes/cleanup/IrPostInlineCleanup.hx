@@ -53,11 +53,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var preserveBindings = context.developmentMetadata || context.livePatching;
 		var allArrayTypes = context.profile.kind == Wasm;
 		var sroaStats = envFlagEnabled("HAXEON_IR_ESCAPE_SROA_STATS");
+		var sccpStats = envFlagEnabled("HAXEON_IR_SCCP_STATS");
 		var bceStats = envFlagEnabled("HAXEON_IR_BCE_STATS");
 		var licmStats = envFlagEnabled("HAXEON_IR_LICM_STATS");
 		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
 		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, true,
-			preserveBindings, allArrayTypes, sroaStats, bceStats, licmStats, gvnStats, program);
+			preserveBindings, allArrayTypes, sroaStats, sccpStats, bceStats, licmStats, gvnStats, program);
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
@@ -73,6 +74,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	final preserveBindings:Bool;
 	final allArrayTypes:Bool;
 	final sroaStatsEnabled:Bool;
+	final sccpStatsEnabled:Bool;
 	final bceStatsEnabled:Bool;
 	final licmStatsEnabled:Bool;
 	final gvnStatsEnabled:Bool;
@@ -83,6 +85,11 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	var eliminatedEnums = 0;
 	var eliminatedArrays = 0;
 	var eliminatedSroaFunctions = 0;
+
+	var sccpFoldedValues = 0;
+	var sccpFoldedBranches = 0;
+	var sccpRemovedBlocks = 0;
+	var sccpFunctions = 0;
 
 	var eliminatedLoop = 0;
 	var eliminatedGuard = 0;
@@ -102,8 +109,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	public function new(objects:IrObjectTable, scratch:IrPassScratch, memos:Null<IrStageMemos> = null,
 			parallelTransform:Bool = false, preserveBindings:Bool = true, allArrayTypes:Bool = true,
-			sroaStatsEnabled:Bool = false, bceStatsEnabled:Bool = false, licmStatsEnabled:Bool = false,
-			gvnStatsEnabled:Bool = false, ?program:IrProgram) {
+			sroaStatsEnabled:Bool = false, sccpStatsEnabled:Bool = false, bceStatsEnabled:Bool = false,
+			licmStatsEnabled:Bool = false, gvnStatsEnabled:Bool = false, ?program:IrProgram) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
@@ -111,6 +118,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		this.preserveBindings = preserveBindings;
 		this.allArrayTypes = allArrayTypes;
 		this.sroaStatsEnabled = sroaStatsEnabled;
+		this.sccpStatsEnabled = sccpStatsEnabled;
 		this.bceStatsEnabled = bceStatsEnabled;
 		this.licmStatsEnabled = licmStatsEnabled;
 		this.gvnStatsEnabled = gvnStatsEnabled;
@@ -118,7 +126,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	}
 
 	override public function parallel():Bool
-		return parallelTransform && !sroaStatsEnabled && !bceStatsEnabled && !licmStatsEnabled && !gvnStatsEnabled;
+		return parallelTransform && !sroaStatsEnabled && !sccpStatsEnabled && !bceStatsEnabled && !licmStatsEnabled
+			&& !gvnStatsEnabled;
 
 	override public function parallelMemoized():Bool
 		return parallel();
@@ -184,11 +193,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var maySroa = IrEscapeSroa.mayHaveCandidates(fn);
+		var maySccp = IrSccp.mayHaveCandidates(fn);
 		var mayBce = IrBoundsCheckElimination.mayHaveCandidates(fn);
 		var mayLicm = fn.mayContain(IrOpcode.Jump);
 		var mayGvn = IrGvn.mayHaveCandidates(fn);
 		var mayFold = fn.mayContain(IrOpcode.StructureGet) || fn.mayContain(IrOpcode.StructureSet);
-		if (!maySroa && !mayBce && !mayLicm && !mayGvn && !mayFold)
+		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold)
 			return fn;
 
 		var currentBody = fn.encodedBody();
@@ -234,6 +244,34 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					}
 				}
 			}
+		}
+
+		// 1.5. Sparse Conditional Constant Propagation (folds constants & dead branches exposed by inlining/SRoA).
+		if (IrSccp.mayHaveBodyCandidates(currentBody)) {
+			var sccp = IrSccp.worker();
+			var count = sccp.analyze(currentBody);
+			if (count > 0) {
+				var s:IrPassScratch = localScratch != null
+					? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+				localScratch = s;
+				var thawed = edited != null ? edited : acquireEditable(currentBody, s);
+				if (thawed != currentBody && currentBody.edited)
+					sccp.analyze(thawed);
+				var before = thawed.edits;
+				sccp.apply(thawed, s);
+				if (thawed.edits != before) {
+					edited = thawed;
+					currentBody = thawed;
+					mutated = true;
+					if (sccpStatsEnabled) {
+						sccpFoldedValues += sccp.lastFoldedValues;
+						sccpFoldedBranches += sccp.lastFoldedBranches;
+						sccpRemovedBlocks += sccp.lastRemovedBlocks;
+						sccpFunctions++;
+					}
+				}
+			}
+			sccp.releaseLargeBuffers();
 		}
 
 		// 2. Bounds-check elimination (runs on the same thawed body if SRoA already edited it).
@@ -434,6 +472,10 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var total = eliminatedObjects + eliminatedEnums + eliminatedArrays;
 			Sys.stderr()
 				.writeString('IR_ESCAPE_SROA objects=$eliminatedObjects enums=$eliminatedEnums arrays=$eliminatedArrays total=$total functions=$eliminatedSroaFunctions\n');
+		}
+		if (sccpStatsEnabled) {
+			Sys.stderr()
+				.writeString('IR_SCCP values=$sccpFoldedValues branches=$sccpFoldedBranches blocks=$sccpRemovedBlocks functions=$sccpFunctions\n');
 		}
 		if (bceStatsEnabled) {
 			var total = eliminatedLoop + eliminatedGuard + eliminatedConst + eliminatedRedundant;

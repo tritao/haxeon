@@ -483,12 +483,12 @@ JIT. Heavier passes run in release builds only, written on IR bodies.
 - **First: measure.** A generated-code benchmark set in CI, and
   `IrOpportunityCensus` over real programs (the compiler, the apps), to rank
   the passes below by counts rather than by guess.
-- **IR, likely order:** devirtualization through the class hierarchy (direct
-  calls, then inlining behind them; devirtualized calls recorded as
-  dependencies so hot reload and live patching invalidate them); global value
-  numbering with loop-invariant code motion; escape analysis across calls
-  (per-function summaries, so more allocations become locals); sparse
-  conditional constant propagation.
+- **IR, landed:** devirtualization through the class hierarchy and closed-world
+  monomorphic interfaces (`IrDevirtualization`, with warm-rebuild dependency
+  facts), GVN (`IrGvn`) + LICM (`IrLicm`) + bounds-check elimination
+  (`IrBoundsCheckElimination`), interprocedural escape summaries + read-slot
+  cloning (`IrArgEscapeSummary`, `IrFreshArgumentClones`, `IrEscapeSroa`), and
+  sparse conditional constant propagation (`IrSccp`).
 - **JIT and VM:** keeping values in machine registers across operations; fused
   or unchecked opcodes that let IR proofs pay (bounds checks on plain
   `Int`/`Float` arrays, fused on ARM64); a profile-guided tier only much later.
