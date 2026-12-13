@@ -323,7 +323,7 @@ class WasmGcModuleBuilder {
 						beforeData = module.data.length;
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, null,
-						-1, null, gcContext.globals, [],
+						-1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
@@ -332,7 +332,7 @@ class WasmGcModuleBuilder {
 				} else {
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
-						null, -1, null, gcContext.globals, [],
+						null, -1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
@@ -379,7 +379,7 @@ class WasmGcModuleBuilder {
 			unitCache.finalize(module);
 		WasmOpportunityCensus.report(module, "wasm-gc", options.irCensus == true);
 		return {
-			artifact: {target: options.target, bytes: WasmEncoder.encode(module, options.developmentMetadata == false)},
+			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
 			runtimeTypeIds: plan.runtimeTypeIds,
 			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
 		};

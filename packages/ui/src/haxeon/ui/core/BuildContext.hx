@@ -92,7 +92,8 @@ class BuildContext implements Disposable {
 	/** The height of the viewport the UI is built for, in logical pixels. */
 	public var viewportHeight(default, null):Float;
 
-	@:allow(haxeon.ui.widgets.layout.LinearLayout) var styleParent:Null<ComputedStyle>;
+	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.collections
+		.VirtualList) var styleParent:Null<ComputedStyle>;
 
 	/** Bumped when the theme, application sheet, or density changes, so swaps never reuse a fingerprint. */
 	var styleEpoch:Int = 0;
@@ -115,7 +116,8 @@ class BuildContext implements Disposable {
 	public var keyCachePrunes(default, null):Int;
 
 	var rootScope:KeyScope;
-	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) var scope:KeyScope;
+	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
+		.collections.VirtualList) var scope:KeyScope;
 	var textStyleStack:Array<ResolvedTextStyle>;
 
 	/**
@@ -762,7 +764,8 @@ class BuildContext implements Disposable {
 	var touchEpoch:Int = 0;
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core.RenderNode) function touch(node:RenderNode):Void {
+		.StyleBinding) @:allow(haxeon.ui.core.RenderNode) @:allow(haxeon.ui.widgets.collections
+		.VirtualList) function touch(node:RenderNode):Void {
 		if (node.touchedEpoch == touchEpoch) return;
 		node.touchedEpoch = touchEpoch;
 		frameTouched.push(node);
