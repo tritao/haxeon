@@ -359,9 +359,14 @@ Design debt and levers left once the peak work lands:
        name splitting from `IrEnumRuntimeSpecializations`, `IrEnumDynamicDispatch`,
        and `IrInlineEnumEligibility` (verified by `IrVerifier`). `IrObject.inlineEnum`
        identifies inline enum value records and `IrSymbol.request` decodes
-       `$enum-dynamic-box:`/`view:` once on symbol interning. Left: typed code
-       calls `$enum-dynamic-reflect`, and the tag lowering recognizes tag adapter
-       and inline enum escape calls by name.
+       `$enum-dynamic-box:`/`view:` once on symbol interning. It also decodes the
+       tag adapters (`TagAdapter(enum, box)`), the inline enum boundary
+       providers (`InlineEnumBoundary(enum, box)`) and the Dynamic enum equality
+       dispatchers (`EnumDynamicDispatcher(reflective)`, which typed code's
+       `Type.enumEq` on Dynamic values calls), so the tag lowering's boundary
+       scan and escape rewrite and the enum dispatch summary switch on the
+       request, not on the names. Persisted formats unchanged; output
+       byte-identical.
      - Done for the helpers: optional field, optional value and nullable
        scalar helpers, and the nullable scalar flow's call boundary. An
        optional field's helpers declare `OptionalField(owner, field, path,

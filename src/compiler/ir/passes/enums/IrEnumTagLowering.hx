@@ -54,11 +54,12 @@ class IrEnumTagLowering {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call) {
-					var name = body.symbol(row).name;
-					if (IrEnumTagStorage.adaptedBy(name) != null || IrInlineEnumEscapes.converted(name) != null)
-						return true;
-				}
+				if (body.opcode(row) == IrOpcode.Call)
+					switch body.symbol(row).request {
+						case TagAdapter(_, _) | InlineEnumBoundary(_, _):
+							return true;
+						default:
+					}
 				row = body.nextRow(row);
 			}
 		}
@@ -907,7 +908,9 @@ class IrBodyTagEscapes {
 				var tagArgument = hasTag(row, 0), output = body.output(row);
 				if (!tagArgument && (!output.exists() || !isTag(output)))
 					return;
-				var sym = body.symbol(row), name = sym.name, adapter = reads.adapterOf(name, reader);
+				var sym = body.symbol(row),
+					name = sym.name,
+					adapter = sym.request.match(TagAdapter(_, _)) ? reads.adapterOf(name, reader) : null;
 				if (adapter != null) {
 					reads.require(adapter, reader, asked);
 					return;

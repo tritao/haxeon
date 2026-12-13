@@ -21,13 +21,11 @@ class IrInlineEnumEscapes {
 	public static function unboxName(name:String):String
 		return UNBOX_PREFIX + name;
 
-	/** The enum whose box or unbox provider `name` is, or null when it names neither. */
-	public static function converted(name:String):Null<String>
-		return StringTools.startsWith(name, BOX_PREFIX) ? name.substr(BOX_PREFIX.length) : StringTools.startsWith(name,
-			UNBOX_PREFIX) ? name.substr(UNBOX_PREFIX.length) : null;
+	/** What a box provider's name starts with (`boxName`), which `IrCallRequest.InlineEnumBoundary` decodes once per symbol. */
+	public static inline final BOX_PREFIX = IrInlineEnumCaseAccess.HELPER_PREFIX + "box:";
 
-	static inline final BOX_PREFIX = IrInlineEnumCaseAccess.HELPER_PREFIX + "box:";
-	static inline final UNBOX_PREFIX = IrInlineEnumCaseAccess.HELPER_PREFIX + "unbox:";
+	/** What an unbox provider's name starts with (`unboxName`). */
+	public static inline final UNBOX_PREFIX = IrInlineEnumCaseAccess.HELPER_PREFIX + "unbox:";
 
 	/**
 	 * The box and unbox adapters of each enum `enums` store inline, by name; each made through `derive` when given (a session's

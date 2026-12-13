@@ -14,8 +14,11 @@ class IrEnumTagStorage {
 	/** What the names of the tag adapters start with: reserved for them, so a call names its adapter by the enum alone. */
 	static inline final ADAPTER_PREFIX = "$enum-tag-";
 
-	static inline final BOX_PREFIX = ADAPTER_PREFIX + "box:";
-	static inline final UNBOX_PREFIX = ADAPTER_PREFIX + "unbox:";
+	/** What a box adapter's name starts with (`boxName`), which `IrCallRequest.TagAdapter` decodes once per symbol. */
+	public static inline final BOX_PREFIX = ADAPTER_PREFIX + "box:";
+
+	/** What an unbox adapter's name starts with (`unboxName`). */
+	public static inline final UNBOX_PREFIX = ADAPTER_PREFIX + "unbox:";
 
 	public static function eligible(declaration:IrEnum):Bool {
 		for (constructor in declaration.cases)
@@ -35,17 +38,6 @@ class IrEnumTagStorage {
 	public static inline function unboxName(name:String):String
 		return UNBOX_PREFIX + name;
 
-	/** The tag-stored enum whose adapter `name` is, or null when `name` names none. */
-	public static function adaptedBy(name:String):Null<String> {
-		if (!StringTools.startsWith(name, ADAPTER_PREFIX))
-			return null;
-		if (StringTools.startsWith(name, BOX_PREFIX))
-			return name.substr(BOX_PREFIX.length);
-		if (StringTools.startsWith(name, UNBOX_PREFIX))
-			return name.substr(UNBOX_PREFIX.length);
-		return null;
-	}
-
 	/**
 	 * The adapters' names of every eligible enum of `program`. A function that has one without being that adapter is an internal
 	 * error: the prefix is the adapters'.
@@ -55,14 +47,13 @@ class IrEnumTagStorage {
 		if (names.length == 0)
 			return [];
 		for (fn in program.functions)
-			if (StringTools.startsWith(fn.name, ADAPTER_PREFIX)) {
-				var adapted = adaptedBy(fn.name), box = StringTools.startsWith(fn.name, BOX_PREFIX);
-				switch fn.kind {
-					case EnumTagAdapter(EnumTag(type), boxes) if (type == adapted && boxes == box):
+			if (StringTools.startsWith(fn.name, ADAPTER_PREFIX))
+				switch [fn.symbol.request, fn.kind] {
+					case [TagAdapter(adapted, box),
+						EnumTagAdapter(EnumTag(type), boxes)] if (type == adapted && boxes == box):
 					default:
 						throw new InternalError('Function "${fn.name}" has the name of an enum tag adapter but is not one');
 				}
-			}
 		var result:Map<String, {box:String, unbox:String}> = [];
 		for (name in names)
 			result.set(name, {box: boxName(name), unbox: unboxName(name)});

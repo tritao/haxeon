@@ -1,10 +1,12 @@
 package compiler.ir;
 
-import compiler.semantic.GeneratedNames;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.Ir.IrType;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
+import compiler.ir.passes.enums.IrEnumTagStorage;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.objects.IrTypedDispatch;
+import compiler.semantic.GeneratedNames;
 
 /**
  * Logical operation on an optional value field's place (`IrOptionalFieldPlaces`), decoded once per `IrSymbol`
@@ -38,6 +40,24 @@ enum IrCallRequest {
 
 	/** Enum Dynamic box (`view == false`) or array view (`view == true`) helper. */
 	EnumDynamic(type:IrType, view:Bool);
+
+	/**
+	 * Tag adapter of the tag-stored enum `enumName` (`IrEnumTagStorage.boxName`, `unboxName`): boxes a tag as the nominal enum
+	 * when `box`, else unboxes a `Dyn` to a tag.
+	 */
+	TagAdapter(enumName:String, box:Bool);
+
+	/**
+	 * Boundary provider of the inline-stored enum `enumName` (`IrInlineEnumEscapes.boxName`, `unboxName`): boxes its inline
+	 * storage as the nominal enum when `box`, else unboxes a `Dyn` to it.
+	 */
+	InlineEnumBoundary(enumName:String, box:Bool);
+
+	/**
+	 * The Dynamic enum equality dispatcher (`IrEnumDynamicDispatch.EQUAL`), or with `reflective` the reflective one typed code
+	 * calls for `Type.enumEq` on Dynamic values (`IrEnumDynamicDispatch.REFLECT`).
+	 */
+	EnumDynamicDispatcher(reflective:Bool);
 
 	/** Optional value helper: `kind` matches `IrOptionalHelpers.COPY` (0), `BOX` (1), or `UNBOX` (2). */
 	OptionalValue(value:String, kind:Int);
@@ -75,6 +95,18 @@ class IrCallRequests {
 			return decodeEnumDynamic(name, IrEnumDynamicDispatch.BOX_PREFIX, false);
 		if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
 			return decodeEnumDynamic(name, IrEnumDynamicDispatch.VIEW_PREFIX, true);
+		if (StringTools.startsWith(name, IrEnumTagStorage.BOX_PREFIX))
+			return TagAdapter(name.substr(IrEnumTagStorage.BOX_PREFIX.length), true);
+		if (StringTools.startsWith(name, IrEnumTagStorage.UNBOX_PREFIX))
+			return TagAdapter(name.substr(IrEnumTagStorage.UNBOX_PREFIX.length), false);
+		if (StringTools.startsWith(name, IrInlineEnumEscapes.BOX_PREFIX))
+			return InlineEnumBoundary(name.substr(IrInlineEnumEscapes.BOX_PREFIX.length), true);
+		if (StringTools.startsWith(name, IrInlineEnumEscapes.UNBOX_PREFIX))
+			return InlineEnumBoundary(name.substr(IrInlineEnumEscapes.UNBOX_PREFIX.length), false);
+		if (name == IrEnumDynamicDispatch.EQUAL)
+			return EnumDynamicDispatcher(false);
+		if (name == IrEnumDynamicDispatch.REFLECT)
+			return EnumDynamicDispatcher(true);
 		if (StringTools.startsWith(name, OPTIONAL_VALUE_COPY_PREFIX))
 			return OptionalValue(name.substr(OPTIONAL_VALUE_COPY_PREFIX.length), 0);
 		if (StringTools.startsWith(name, OPTIONAL_VALUE_BOX_PREFIX))
