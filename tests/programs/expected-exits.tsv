@@ -897,3 +897,4 @@ fresh-object-result	42
 recursive-fresh-arguments	42
 partial-escape	42
 map-shared-boxed-values	42
+inline-constant-folding	42

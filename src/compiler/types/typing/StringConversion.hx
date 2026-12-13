@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.DiagnosticCode;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast.TemporaryLocal;
+import compiler.types.InlineConstantEvaluator;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
@@ -21,6 +22,8 @@ import compiler.types.typing.enums.EnumTextGenerator;
  * - a String, or an abstract that converts to one, is itself;
  * - an enum value whose enum is known, and that declares no `toString()` or is converted through a type parameter, prints
  *   as the runtime prints it, through a helper of its type (`EnumTextGenerator`), so printing it does not put it in `Dynamic`;
+ * - an Int or Bool constant (a literal, an inline field, an operation on them) is its text, so `"n=" + COUNT` is a constant
+ *   String, an inline field's initializer included;
  * - Float and Dynamic values go through `runtime.ValueText.of`, and everything else through the runtime's boxed
  *   conversion.
  */
@@ -113,6 +116,9 @@ class StringConversion {
 	/** `value`, whose type mentions no type parameter, as a String. */
 	public static function convertValue(session:TypingSession, value:TypedExpression,
 			bodyTyper:BodyTyping):TypedExpression {
+		var constant = InlineConstantEvaluator.text(value);
+		if (constant != null)
+			return new TypedExpression(TStringLiteral(constant), TString, value.span);
 		switch value.type {
 			case TMap(_, _) | TNullable(TMap(_, _)):
 				return declaredToString(session, value, bodyTyper, new Scope());

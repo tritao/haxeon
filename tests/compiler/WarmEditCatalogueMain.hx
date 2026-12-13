@@ -700,6 +700,19 @@ class WarmEditCatalogueMain {
 				edit: ["Limits.hx" => "class Limits { public static inline final step = 2; }"]
 			},
 			{
+				kind: "change an inline Int constant that another module and an inline String constant print as constant text",
+				files: [
+					"Limits.hx"
+						=> "class Limits { public static inline final COUNT = 64; public static inline final LABEL = \"n=\" + COUNT; }",
+					"Main.hx"
+						=> "class Main { static function main():Int return (\"v\" + (Limits.COUNT - 1)).length + Limits.LABEL.length; }"
+				],
+				edit: [
+					"Limits.hx"
+						=> "class Limits { public static inline final COUNT = 640; public static inline final LABEL = \"n=\" + COUNT; }"
+				]
+			},
+			{
 				kind: "remove the function that first asked for an enum helper, which a kept function in another module still uses",
 				files: [
 					"Color.hx" => "enum Color { Red(level:Int); Green; }",

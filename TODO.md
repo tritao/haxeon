@@ -611,12 +611,18 @@ machine; re-measure on a quiet one before acting on a ratio.
   (`E<T> -> E<Array<T>>`) recursion in `BoxedDescriptor` mode; `EnumRuntimeRepresentations.storage`
   now erases only non-regular recursive generic enums to `Dynamic` and keeps regular recursive
   payload slots strongly typed (`EnumPayloadMetadataMain`).
-- **Plain class field reads and reads by name through `Dynamic` are slower
-  than stock** (2.5× and 2.3× in `benchmarks/structure-access`). Found so far:
-  arithmetic on `inline final` constants is not folded (stock folds
-  `COUNT - 1`), and a loop reloads a captured value, with its null check,
-  every iteration (no loop-invariant load hoisting). The by-name read is
-  every dispatcher's last arm.
+- **Operations on `inline final` constants fold (done).** `IrSccp` folds
+  `COUNT - 1` and the other Int/Float/Bool operations in bodies, and `IrLicm`
+  hoists the captured array out of the read loop, so plain class reads are
+  faster than stock (`0.81 ns` vs `1.17 ns`). An initializer folds through
+  `InlineConstantEvaluator`, which now also converts an Int or Bool constant
+  to text (`"n=" + COUNT`, rejected before; a constant String in bodies too),
+  masks shift counts itself and folds `% -1` to 0 without asking the host.
+  Float constants still print at runtime: each target formats digits its way.
+- **Reads by name through `Dynamic` and erased generic owners are slower than
+  stock** (`78 ns` vs `28 ns` and `14 ns` vs `7 ns` in
+  `benchmarks/structure-access`). The by-name read is every dispatcher's last
+  arm.
 - **`IrClassTypeTests.CLASS_ID` / `__object_class_id` stays a call**, separate
   from the unguarded `IrOpcode.ClassId`: it takes any `Dyn` value and returns
   `-1` for null, primitives and closures.

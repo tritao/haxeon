@@ -829,6 +829,18 @@ class TestMain {
 					}
 		if (!storedInlineValue)
 			throw "Typed inline fields did not retain their evaluated constant value";
+		var textTyped = typeSource(new SourceFile("inline-text-constant.hx",
+			'class Constants { public static inline final COUNT = 64; public static inline final LABEL = "n=" + (COUNT - 1) + true; } function main():Int return Constants.LABEL.length;')),
+			foldedText = false;
+		for (field in sourceClass(textTyped, "Constants").fields)
+			if (field.name == "LABEL" && field.inlineValue != null)
+				switch field.inlineValue.expression {
+					case compiler.types.TypedAst.TypedExpressionKind.TStringLiteral("n=63true"):
+						foldedText = true;
+					default:
+				}
+		if (!foldedText)
+			throw "An Int or Bool constant concatenated to a String did not fold to constant text";
 		var ieeeTyped = typeSource(new SourceFile("inline-ieee-constant.hx",
 			'class Constants { public static inline final UP:Float = 1.0 / 0.0; public static inline final DOWN:Float = -1 / 0; public static inline final MISSING:Float = 0.0 / 0.0; } function main():Int return 0;')),
 			foldedIeee = 0;

@@ -37,6 +37,21 @@ class InlineConstantEvaluator {
 		return value == null ? expression : literal(value, span, expression.type);
 	}
 
+	/**
+	 * The text of `expression` when it is a constant Int or Bool, as the runtime prints it; null otherwise. A sized integer
+	 * (unsigned ones print differently), a Float (each target formats its digits its own way) or a nullable value stays a
+	 * conversion at runtime.
+	 */
+	public static function text(expression:TypedExpression):Null<String> {
+		if (!expression.type.match(TInt | TBool))
+			return null;
+		return switch evaluateValue(expression) {
+			case InlineConstantValue.Integer(number): Std.string(number);
+			case InlineConstantValue.Boolean(flag): flag ? "true" : "false";
+			default: null;
+		};
+	}
+
 	/** The constant `expression` evaluates to; a Float32 one rounded to 32 bits, as it is computed when the program runs. */
 	static function evaluateValue(expression:TypedExpression):Null<InlineConstantValue> {
 		var value = evaluateOperation(expression);
@@ -165,7 +180,9 @@ class InlineConstantEvaluator {
 				case 0: InlineConstantValue.Integer(leftInteger + rightInteger);
 				case 1: InlineConstantValue.Integer(leftInteger - rightInteger);
 				case 2: InlineConstantValue.Integer(leftInteger * rightInteger);
-				case 4: rightInteger == 0 ? null : InlineConstantValue.Integer(leftInteger % rightInteger);
+				// No divisor of zero folds; one of -1 leaves no remainder, and the host's `-2147483648 % -1` may trap.
+				case 4: rightInteger == 0 ? null : InlineConstantValue.Integer(rightInteger == -1 ? 0 : leftInteger
+					% rightInteger);
 				default: null;
 			};
 		var leftNumber = numberValue(left), rightNumber = numberValue(right);
@@ -188,7 +205,7 @@ class InlineConstantEvaluator {
 		var leftLong = longValue(left), rightLong = longValue(right);
 		// An Int64 operand makes the operation 64-bit; a shift counts with the right operand's low bits either way.
 		if (leftLong != null && rightLong != null && (left.match(Long(_, _)) || right.match(Long(_, _)))) {
-			var count = haxe.Int64.toInt(rightLong);
+			var count = haxe.Int64.toInt(rightLong) & 63;
 			var bits = switch operation {
 				case 0: haxe.Int64.and(leftLong, rightLong);
 				case 1: haxe.Int64.xor(leftLong, rightLong);
@@ -208,9 +225,10 @@ class InlineConstantEvaluator {
 			case 0: InlineConstantValue.Integer(leftInteger & rightInteger);
 			case 1: InlineConstantValue.Integer(leftInteger ^ rightInteger);
 			case 2: InlineConstantValue.Integer(leftInteger | rightInteger);
-			case 3: InlineConstantValue.Integer(leftInteger << rightInteger);
-			case 4: InlineConstantValue.Integer(leftInteger >> rightInteger);
-			case 5: InlineConstantValue.Integer(leftInteger >>> rightInteger);
+			// A shift counts with the low 5 bits, as every target does, rather than whatever the host does past 31.
+			case 3: InlineConstantValue.Integer(leftInteger << (rightInteger & 31));
+			case 4: InlineConstantValue.Integer(leftInteger >> (rightInteger & 31));
+			case 5: InlineConstantValue.Integer(leftInteger >>> (rightInteger & 31));
 			default: null;
 		};
 	}
