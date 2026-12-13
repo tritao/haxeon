@@ -2853,7 +2853,8 @@ class HlLower {
 		var allocated = developmentMetadata ? registerTypes : scratch.registerAllocation.run(instructions,
 			registerTypes, argumentCount);
 		if (!developmentMetadata)
-			foldIncrDecr(instructions, allocated, argumentCount);
+			scratch.registerAllocation.foldIncrements(instructions, allocated, argumentCount, internType(IrType.I32),
+				internType(IrType.I64), internInt(1));
 		var argTypes = argumentCount == 0
 			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
 			lowered = HlFunction.ofBody(internFunctionType(argTypes, result), requireFunction(name),
@@ -2878,87 +2879,6 @@ class HlLower {
 			case I32, I64: true;
 			default: false;
 		};
-
-	/** Rewrites in-place `r = r + 1` / `r = r - 1` (after register allocation) to `OIncr r` / `ODecr r`. */
-	function foldIncrDecr(instructions:HlBodyBuilder, registerTypes:Array<Int>, argumentCount:Int):Void {
-		var count = instructions.opcodes.length;
-		if (count < 2)
-			return;
-		var i32Type = internType(IrType.I32),
-			i64Type = internType(IrType.I64),
-			oneInt = internInt(1),
-			hasCandidate = false;
-		for (i in 0...count) {
-			var op:HlOp = instructions.opcodes[i];
-			if ((op == HlOp.Add || op == HlOp.Sub)
-				&& (instructions.a[i] == instructions.b[i]
-				|| (op == HlOp.Add && instructions.a[i] == instructions.c[i]))) {
-				hasCandidate = true;
-				break;
-			}
-		}
-		if (!hasCandidate)
-			return;
-		var regCount = registerTypes.length,
-			writes = [for (_ in 0...regCount) 0],
-			singleOne = [for (_ in 0...regCount) false],
-			blockOne = [for (_ in 0...regCount) false];
-		for (i in 0...count) {
-			var op:HlOp = instructions.opcodes[i];
-			if (op == HlOp.Ref)
-				writes[instructions.b[i]] += 2;
-			HlRegisters.each(instructions, i, (reg, written) -> {
-				if (written) {
-					writes[reg]++;
-					singleOne[reg] = op == HlOp.LoadInt && instructions.b[i] == oneInt && reg >= argumentCount;
-				}
-			});
-		}
-		for (r in 0...regCount)
-			if (writes[r] != 1)
-				singleOne[r] = false;
-		for (i in 0...count) {
-			var op:HlOp = instructions.opcodes[i];
-			if (op == HlOp.Label) {
-				for (r in 0...regCount)
-					blockOne[r] = false;
-				continue;
-			}
-			if (op == HlOp.Add) {
-				var dst = instructions.a[i], left = instructions.b[i], right = instructions.c[i];
-				var rt = registerTypes[dst];
-				if ((rt == i32Type || rt == i64Type)
-					&& ((dst == left && (singleOne[right] || blockOne[right]))
-					|| (dst == right && (singleOne[left] || blockOne[left])))) {
-					instructions.opcodes[i] = HlOp.Incr;
-					instructions.b[i] = 0;
-					instructions.c[i] = 0;
-					blockOne[dst] = false;
-					continue;
-				}
-			} else if (op == HlOp.Sub) {
-				var dst = instructions.a[i], left = instructions.b[i], right = instructions.c[i];
-				var rt = registerTypes[dst];
-				if ((rt == i32Type || rt == i64Type) && dst == left && (singleOne[right] || blockOne[right])) {
-					instructions.opcodes[i] = HlOp.Decr;
-					instructions.b[i] = 0;
-					instructions.c[i] = 0;
-					blockOne[dst] = false;
-					continue;
-				}
-			}
-			if (op == HlOp.LoadInt) {
-				blockOne[instructions.a[i]] = instructions.b[i] == oneInt;
-			} else {
-				if (op == HlOp.Ref)
-					blockOne[instructions.b[i]] = false;
-				HlRegisters.each(instructions, i, (reg, written) -> {
-					if (written)
-						blockOne[reg] = false;
-				});
-			}
-		}
-	}
 
 	/** The comparison `lowerRow` made of the row that ends its block and feeds its branch, and whether it compares floats. */
 	var fusedPendingOp = -1;

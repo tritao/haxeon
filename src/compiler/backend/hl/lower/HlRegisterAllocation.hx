@@ -63,10 +63,20 @@ class HlRegisterAllocation {
 
 	var writtenReg = -1;
 
+	/**
+	 * Per register, for `foldIncrements`: how often the function writes it, whether that one write loads 1, and the block it was
+	 * last loaded with 1 in (-1 once written otherwise).
+	 */
+	final writeCounts:Array<Int> = [];
+
+	final writtenOnceWithOne:Array<Bool> = [];
+	final oneInBlock:Array<Int> = [];
+
 	/** Bound callbacks for `HlRegisters.each`, avoiding per-function closure allocations. */
 	var noteRegister:(Int, Bool) -> Void = (_, _) -> {};
 
 	var collectOp:(Int, Bool) -> Void = (_, _) -> {};
+	var noteWrite:(Int, Bool) -> Void = (_, _) -> {};
 	var livenessRow = 0;
 
 	public function new() {
@@ -82,6 +92,10 @@ class HlRegisterAllocation {
 				writtenReg = register;
 			else
 				readRegs.push(register);
+		};
+		noteWrite = (register, written) -> {
+			if (written)
+				writtenReg = register;
 		};
 	}
 
@@ -431,6 +445,84 @@ class HlRegisterAllocation {
 			HlRegisters.renameInPlace(body, index, mapping);
 		return types.copy();
 	}
+
+	/**
+	 * Rewrites `r = r + one` and `r = r - one` in `body`, whose registers are allocated, to `Incr r` and `Decr r`: a value and the
+	 * value it is computed from share a register when the first dies where the second is defined. `one` holds the constant
+	 * `oneInt` (an index into the integer pool): written once, by loading it, or loaded with it earlier in the same block and
+	 * not written since. Only registers of type `i32Type` or `i64Type` are rewritten.
+	 */
+	public function foldIncrements(body:HlBodyBuilder, registerTypes:Array<Int>, argumentCount:Int,
+			i32Type:Int, i64Type:Int, oneInt:Int):Void {
+		var length = body.length;
+		if (length < 2)
+			return;
+		var candidate = false;
+		for (index in 0...length) {
+			var op:HlOp = body.opcodes[index];
+			if ((op == HlOp.Add || op == HlOp.Sub)
+				&& (body.a[index] == body.b[index] || (op == HlOp.Add && body.a[index] == body.c[index]))) {
+				candidate = true;
+				break;
+			}
+		}
+		if (!candidate)
+			return;
+		var count = registerTypes.length;
+		fill(writeCounts, count, 0);
+		fillFalse(writtenOnceWithOne, count);
+		for (index in 0...length) {
+			var op:HlOp = body.opcodes[index];
+			if (op == HlOp.Ref)
+				writeCounts[body.b[index]] += 2;
+			writtenReg = -1;
+			HlRegisters.each(body, index, noteWrite);
+			var register = writtenReg;
+			if (register >= 0) {
+				writeCounts[register]++;
+				writtenOnceWithOne[register] = op == HlOp.LoadInt && body.b[index] == oneInt
+					&& register >= argumentCount;
+			}
+		}
+		for (register in 0...count)
+			if (writeCounts[register] != 1)
+				writtenOnceWithOne[register] = false;
+		// A label starts a block: what an earlier block loaded is not known to hold there.
+		fill(oneInBlock, count, -1);
+		var block = 0;
+		for (index in 0...length) {
+			var op:HlOp = body.opcodes[index];
+			if (op == HlOp.Label) {
+				block++;
+				continue;
+			}
+			if (op == HlOp.Add || op == HlOp.Sub) {
+				var target = body.a[index], left = body.b[index], right = body.c[index], type = registerTypes[target];
+				if ((type == i32Type || type == i64Type)
+					&& ((target == left && holdsOne(right, block))
+					|| (op == HlOp.Add && target == right && holdsOne(left, block)))) {
+					body.opcodes[index] = op == HlOp.Add ? HlOp.Incr : HlOp.Decr;
+					body.b[index] = 0;
+					body.c[index] = 0;
+					oneInBlock[target] = -1;
+					continue;
+				}
+			}
+			if (op == HlOp.LoadInt)
+				oneInBlock[body.a[index]] = body.b[index] == oneInt ? block : -1;
+			else {
+				if (op == HlOp.Ref)
+					oneInBlock[body.b[index]] = -1;
+				writtenReg = -1;
+				HlRegisters.each(body, index, noteWrite);
+				if (writtenReg >= 0)
+					oneInBlock[writtenReg] = -1;
+			}
+		}
+	}
+
+	inline function holdsOne(register:Int, block:Int):Bool
+		return writtenOnceWithOne[register] || oneInBlock[register] == block;
 
 	/** Sets `values` to `count` copies of `value`, keeping its storage. */
 	static function fill(values:Array<Int>, count:Int, value:Int):Void {
