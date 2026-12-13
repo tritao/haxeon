@@ -297,20 +297,34 @@ class HashMap<K:Hashable, V> {
 	/** How many keys the map has. */
 	public function size():Int return count;
 
+	/** The next live entry of a snapshot. The caller takes exactly `count` entries without mutating the map. */
+	inline function nextLive(entry:Int):Int {
+		while (!liveAt(entry)) entry++;
+		return entry;
+	}
+
 	/** The keys, in a new array, in entry order. */
 	public function keys():Array<K> {
 		var keys = keySlots;
 		if (keys == null) return [];
-		return keys.length == count ? keys.copy() : [for (entry in 0...keys.length) if (liveAt(entry)) keys[entry]];
+		if (keys.length == count) return keys.copy();
+		var entry = 0;
+		return [for (_ in 0...count) {
+			entry = nextLive(entry);
+			keys[entry++];
+		}];
 	}
 
 	/** The values, in a new array, in the order of `keys`. */
 	public function values():Array<V> {
 		var values = valueSlots;
 		if (values == null) return [];
-		return values.length == count ? values.copy() : [
-			for (entry in 0...values.length) if (liveAt(entry)) values[entry]
-		];
+		if (values.length == count) return values.copy();
+		var entry = 0;
+		return [for (_ in 0...count) {
+			entry = nextLive(entry);
+			values[entry++];
+		}];
 	}
 
 	/** The record a loop's walk over the entries starts from (`MapWalkRecord`). */
@@ -379,10 +393,10 @@ class HashMap<K:Hashable, V> {
 		return output.toString();
 	}
 
-	/** A new map with the same keys and values, and the same entries and buckets. */
+	/** A new map with the same entries in the same order. Empty copies start without storage. */
 	public function copy():HashMap<K, V> {
 		var result = new HashMap<K, V>(), keys = keySlots, values = valueSlots, buckets = table;
-		if (keys == null || values == null) return result;
+		if (count == 0 || keys == null || values == null) return result;
 		result.keySlots = keys.copy();
 		result.valueSlots = values.copy();
 		result.table = buckets == null ? null : buckets.copy();

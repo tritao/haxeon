@@ -280,6 +280,29 @@ function smallMapWalks():Bool {
 	return names.join(",") == "a,d,e,f,g" && walked.join(",") == "x=1,y=-,z=3";
 }
 
+/** Snapshots skip holes in either representation and retain their original order after the map changes. */
+function sparseSnapshots():Bool {
+	for (size in [4, 256]) {
+		var map = new HashMap<Int, Score>();
+		for (key in 0...size)
+			map.set(key, new Score(2 * key));
+		for (key in 0...size)
+			if (key != 1 && key != size - 2)
+				map.remove(key);
+		var keys = map.keys(), values = map.values();
+		map.remove(1);
+		map.remove(size - 2);
+		if (map.keys().length != 0 || map.values().length != 0) return false;
+		var copy = map.copy();
+		copy.set(7, new Score(3));
+		map.set(9, new Score(4));
+		if (keys.length != 2 || values.length != 2 || keys[0] != 1 || keys[1] != size - 2
+			|| values[0].points != 2 || values[1].points != 2 * (size - 2)
+			|| copy.exists(9) || map.exists(7)) return false;
+	}
+	return true;
+}
+
 function main():Int
 	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && stringMapLoops() && mapWalks()
-		&& smallMaps() && smallMapWalks() ? 42 : 1;
+		&& smallMaps() && smallMapWalks() && sparseSnapshots() ? 42 : 1;
