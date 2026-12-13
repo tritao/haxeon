@@ -288,7 +288,9 @@ class IrInlineEnumLayout {
 			fields: fields,
 			methods: object.methods,
 			boxedValue: object.boxedValue,
-			inlineEnum: object.inlineEnum
+			inlineEnum: object.inlineEnum,
+			optionalComponents: object.optionalComponents,
+			nullableResult: object.nullableResult
 		});
 		return name;
 	}

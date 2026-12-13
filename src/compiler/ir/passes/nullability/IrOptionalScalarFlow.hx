@@ -702,7 +702,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			base: null,
 			interfaces: [],
 			fields: fields,
-			methods: []
+			methods: [],
+			optionalComponents: name
 		};
 		wrappers.set(name, made);
 		return made;

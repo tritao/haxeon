@@ -909,21 +909,13 @@ class IrInlineEnumSetup {
 			if (changed) {
 				if (rewritten == null)
 					rewritten = given.slice(0, index);
-				rewritten.push({name: object.name,
-					isValue: object.isValue,
-					nativeLayout: object.nativeLayout,
-					base: object.base,
-					interfaces: object.interfaces,
-					methods: object.methods,
-					boxedValue: object.boxedValue,
-					inlineEnum: object.inlineEnum,
-					fields: [for (field in fields) {
-						!willMap(shapes, field.type) ? field : {
-							name: field.name,
-							type: mappedBy(shapes, field.type),
-							nativeLayout: field.nativeLayout
-						};
-					}]});
+				rewritten.push(IrObjectTools.withFields(object, [for (field in fields) {
+					!willMap(shapes, field.type) ? field : {
+						name: field.name,
+						type: mappedBy(shapes, field.type),
+						nativeLayout: field.nativeLayout
+					};
+				}]));
 			} else if (rewritten != null)
 				rewritten.push(object);
 		}

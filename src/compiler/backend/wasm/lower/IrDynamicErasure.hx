@@ -26,21 +26,11 @@ class IrDynamicErasure {
 		result.functions = [for (fn in program.functions) eraseFunction(fn, builder)];
 		// Payload-width semantics have already been lowered before a nullable field becomes an opaque Dynamic slot.
 		result.objects = [for (object in program.objects)
+			IrObjectTools.withFields(object, [for (field in object.fields)
 			{
-				name: object.name,
-				isValue: object.isValue,
-				nativeLayout: object.nativeLayout,
-				base: object.base,
-				interfaces: object.interfaces,
-				fields: [for (field in object.fields)
-					{
-						name: field.name, type: IrTypeTools.erase(field.type),
-						nativeLayout: field.nativeLayout
-					}],
-				methods: object.methods,
-				boxedValue: object.boxedValue,
-				inlineEnum: object.inlineEnum
-			}];
+				name: field.name, type: IrTypeTools.erase(field.type),
+				nativeLayout: field.nativeLayout
+			}])];
 		result.interfaces = [for (entry in program.interfaces)
 			{
 				name: entry.name,

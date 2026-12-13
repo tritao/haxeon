@@ -153,18 +153,8 @@ class WasmLinearTargetIr {
 
 	/** The objects with their value fields laid out in place, as the flattened program and the module read them. */
 	static function valueObjects(logical:IrProgram, values:WasmValueLayout):Array<compiler.ir.Ir.IrObject>
-		return [for (object in logical.objects)
-			{
-				name: object.name,
-				isValue: object.isValue,
-				nativeLayout: object.nativeLayout,
-				base: object.base,
-				interfaces: object.interfaces,
-				fields: values.fields(object.fields),
-				methods: object.methods,
-				boxedValue: object.boxedValue,
-				inlineEnum: object.inlineEnum
-			}];
+		return [for (object in logical.objects) compiler.ir.Ir.IrObjectTools.withFields(object,
+			values.fields(object.fields))];
 
 	/**
 	 * What the module reaches from its roots, with what the target layer's rewrites keep alive: the originals a scalar-ABI or

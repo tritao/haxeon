@@ -648,10 +648,6 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	/** The field of a result pair that holds its payload. */
 	public static inline final RESULT_PAYLOAD = "payload";
 
-	/** Whether `name` is a result pair's (`resultObjectName`). */
-	public static inline function isResultObject(name:String):Bool
-		return StringTools.startsWith(name, RESULT_OBJECT_PREFIX);
-
 	/** The pair a split result of the scalar `scalar` is returned as (`ValuePair`): a value of its flag and its payload. */
 	public static function resultObjectName(scalar:IrType):String
 		return RESULT_OBJECT_PREFIX + IrTypeIdentity.text(scalar);
@@ -669,7 +665,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				base: null,
 				interfaces: [],
 				fields: [{name: RESULT_PRESENT, type: Bool}, {name: RESULT_PAYLOAD, type: scalar}],
-				methods: []
+				methods: [],
+				nullableResult: scalar
 			}
 	];
 

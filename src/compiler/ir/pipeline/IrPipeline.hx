@@ -911,7 +911,7 @@ class IrPipeline {
 				|| object.boxedValue != null
 				|| compiler.semantic.SemanticSignature.isAnonymousName(object.name))
 				&& object.inlineEnum == null
-				&& !IrNullableScalarFlow.isResultObject(object.name)
+				&& object.nullableResult == null
 				&& !known.exists(object.name)) {
 				reflectable.push(object.name);
 				known.set(object.name, true);

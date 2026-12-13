@@ -23,8 +23,8 @@ import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.arrays.IrValueArrayElements;
 import compiler.ir.passes.enums.IrEnumTagStorage;
-import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumStorage;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
@@ -112,6 +112,22 @@ class IrVerifier {
 			name = object.base;
 		}
 		return false;
+	}
+
+	/**
+	 * Throws unless `object`, the result pair of a split nullable `scalar` (`IrNullableScalarFlow.RESULT_OBJECTS`), is a value of
+	 * exactly its flag and its payload.
+	 */
+	static function checkNullableResultPair(object:IrObject, scalar:IrType):Void {
+		var fields = object.fields;
+		var scalarOk = switch scalar {
+			case I32, I64, F32, F64, Bool: true;
+			default: false;
+		};
+		if (!scalarOk || !object.isValue || fields.length != 2
+			|| fields[0].name != IrNullableScalarFlow.RESULT_PRESENT || !fields[0].type.match(Bool)
+			|| fields[1].name != IrNullableScalarFlow.RESULT_PAYLOAD || !IrTypeIdentity.same(fields[1].type, scalar))
+			throw new InternalError('IR nullable result pair "${object.name}" of $scalar is not a value of its flag and payload');
 	}
 
 	/** Throws when row `row` of `fn` names an optional field place its stage left (`IrOptionalFieldPlaces`, the storage's copy). */
@@ -482,8 +498,10 @@ class IrVerifier {
 				}
 		// Private enum records and values containing opaque references need logical escape adapters.
 		for (object in program.objects) {
-			if (object.boxedValue != null && object.inlineEnum != null)
-				throw new InternalError('IR object "${object.name}" cannot be both a value box and an inline enum');
+			var roles = (object.boxedValue != null ? 1 : 0) + (object.inlineEnum != null ? 1 : 0)
+				+ (object.optionalComponents != null ? 1 : 0) + (object.nullableResult != null ? 1 : 0);
+			if (roles > 1)
+				throw new InternalError('IR object "${object.name}" declares more than one generated role');
 			if (object.boxedValue != null) {
 				if (object.isValue || object.boxedValue == object.name)
 					throw new InternalError('Invalid IR value box object "${object.name}"');
@@ -499,6 +517,17 @@ class IrVerifier {
 					throw new InternalError('IR inline enum storage "${object.name}" does not match enum "${object.inlineEnum}"');
 				physicalValues.set(object.name, true);
 			}
+			var components = object.optionalComponents;
+			if (components != null) {
+				if (!object.isValue || components == object.name)
+					throw new InternalError('IR optional components "${object.name}" must be a value object other than its value');
+				var value = objects.get(components);
+				if (value != null && !value.isValue)
+					throw new InternalError('IR optional components "${object.name}" hold non-value "$components"');
+			}
+			var resultScalar = object.nullableResult;
+			if (resultScalar != null)
+				checkNullableResultPair(object, resultScalar);
 		}
 		var physicalTable = new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES,
 			(key:String) -> physicalValues.get(key),
@@ -2598,13 +2627,14 @@ class IrValueArrayLanes {
 	final lanes:Array<Int> = [];
 	var frozen = false;
 
-	public function new(program:IrProgram) {valueObjects =
-		[for (object in program.objects) if (object.isValue) object.name => true];
-	valueEnums =
-		[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
-	for (native in program.natives)
-		if (ordinaryRef(native.symbol))
-			ordinaryRefNatives.set(native.name, true);
+	public function new(program:IrProgram) {
+		valueObjects =
+			[for (object in program.objects) if (object.isValue) object.name => true];
+		valueEnums =
+			[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
+		for (native in program.natives)
+			if (ordinaryRef(native.symbol))
+				ordinaryRefNatives.set(native.name, true);
 	}
 
 	/** What the check depends on, as text: the value classes, the inline enums and the reference natives, each sorted. */

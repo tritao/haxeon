@@ -24,7 +24,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 36;
+	public static inline final VERSION:Int = 37;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -341,6 +341,11 @@ class CanonicalIrCodec {
 		}
 		writeNullableString(output, object.boxedValue);
 		writeNullableString(output, object.inlineEnum);
+		writeNullableString(output, object.optionalComponents);
+		var nullableResult = object.nullableResult;
+		output.writeByte(nullableResult == null ? 0 : 1);
+		if (nullableResult != null)
+			IrTypeCodec.writeType(output, nullableResult, 0);
 	}
 
 	static function writeObjects(output:BytesOutput, objects:Array<IrObject>):Void {
@@ -395,7 +400,9 @@ class CanonicalIrCodec {
 					functionName: compiler.ir.IrSymbol.of(IrTypeCodec.readString(input, limit))
 				});
 			var boxedValue = readNullableString(input, limit),
-				inlineEnum = readNullableString(input, limit);
+				inlineEnum = readNullableString(input, limit),
+				optionalComponents = readNullableString(input, limit),
+				nullableResult = readByteBool(input) ? IrTypeCodec.readType(input, limit, 0) : null;
 			result.push({
 				name: name,
 				isValue: isValue,
@@ -405,7 +412,9 @@ class CanonicalIrCodec {
 				fields: fields,
 				methods: methods,
 				boxedValue: boxedValue,
-				inlineEnum: inlineEnum
+				inlineEnum: inlineEnum,
+				optionalComponents: optionalComponents,
+				nullableResult: nullableResult
 			});
 		}
 		return result;

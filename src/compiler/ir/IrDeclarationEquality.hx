@@ -15,7 +15,7 @@ class IrDeclarationEquality {
 		if (a == b)
 			return true;
 		if (a.name != b.name || a.isValue != b.isValue || a.base != b.base
-			|| a.boxedValue != b.boxedValue || a.inlineEnum != b.inlineEnum
+			|| !IrObjectTools.sameRole(a, b)
 			|| !sameNativeLayout(a.nativeLayout, b.nativeLayout) || !sameNames(a.interfaces, b.interfaces)
 			|| a.fields.length != b.fields.length || a.methods.length != b.methods.length)
 			return false;

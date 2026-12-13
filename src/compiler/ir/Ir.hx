@@ -203,6 +203,18 @@ typedef IrObject = {
 
 	/** Enum this generated value record stores inline (`IrInlineEnumLayout`), or null for ordinary objects. */
 	@:optional final inlineEnum:Null<String>;
+
+	/**
+	 * Optional value class whose scalar components this generated value carries, one field per slot (`IrOptionalScalarFlow`'s
+	 * components wrapper), or null for ordinary objects.
+	 */
+	@:optional final optionalComponents:Null<String>;
+
+	/**
+	 * Scalar whose split nullable result this generated value returns as its flag and payload (`IrNullableScalarFlow`'s result
+	 * pair), or null for ordinary objects.
+	 */
+	@:optional final nullableResult:Null<IrType>;
 }
 
 /** Copies of an IR object that change one part and carry every other field over, including ones added later. */
@@ -214,6 +226,23 @@ class IrObjectTools {
 		return copy;
 	}
 
+	public static function withFields(object:IrObject, fields:Array<IrObjectField>):IrObject {
+		var copy = Reflect.copy(object) ?? throw new compiler.core.InternalError("A copy of an IR object is null");
+		Reflect.setField(copy, "fields", fields);
+		return copy;
+	}
+
+	/** Whether two objects declare the same generated role (`boxedValue`, `inlineEnum`, `optionalComponents`, `nullableResult`). */
+	public static function sameRole(left:IrObject, right:IrObject):Bool {
+		if (left.boxedValue != right.boxedValue || left.inlineEnum != right.inlineEnum
+			|| left.optionalComponents != right.optionalComponents)
+			return false;
+		var leftResult = left.nullableResult, rightResult = right.nullableResult;
+		if (leftResult == null || rightResult == null)
+			return leftResult == null && rightResult == null;
+		return compiler.ir.IrTypeIdentity.same(leftResult, rightResult);
+	}
+
 	/**
 	 * Whether two objects declare the same name, kind, native layout, base, interfaces, fields (names, types and layouts)
 	 * and methods (names and the functions they name): what the whole-program walks and steps read of an object (`IrWalkTables`).
@@ -222,8 +251,8 @@ class IrObjectTools {
 		if (left == right)
 			return true;
 		if (left.name != right.name || left.isValue != right.isValue || left.base != right.base
-			|| left.boxedValue != right.boxedValue || left.inlineEnum != right.inlineEnum
-			|| !sameNames(left.interfaces, right.interfaces) || left.fields.length != right.fields.length
+			|| !sameRole(left, right) || !sameNames(left.interfaces, right.interfaces)
+			|| left.fields.length != right.fields.length
 			|| left.methods.length != right.methods.length || !sameNativeLayout(left.nativeLayout, right.nativeLayout))
 			return false;
 		for (index in 0...left.fields.length) {

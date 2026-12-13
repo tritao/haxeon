@@ -43,7 +43,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			for (type in types)
 				output.int(table.typeIndex(type));
 		}, (table, input) -> [for (_ in 0...input.count()) table.typeAt(input.int())]),
-		uses -> uses.inert());
+			uses -> uses.inert());
 
 	/**
 	 * The runtime symbol of every closure receiver query: whether a closure's target is a probe's, and then its receiver. Each closure
@@ -586,22 +586,12 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		for (field in object.fields)
 			if (changesType(field.type))
 				changes = true;
-		return if (!changes) object else {
-			name: object.name,
-			isValue: object.isValue,
-			nativeLayout: object.nativeLayout,
-			base: object.base,
-			interfaces: object.interfaces,
-			fields: [for (field in object.fields)
-				{
-					name: field.name,
-					type: mapType(field.type),
-					nativeLayout: field.nativeLayout
-				}],
-			methods: object.methods,
-			boxedValue: object.boxedValue,
-			inlineEnum: object.inlineEnum
-		};
+		return if (!changes) object else IrObjectTools.withFields(object, [for (field in object.fields)
+			{
+				name: field.name,
+				type: mapType(field.type),
+				nativeLayout: field.nativeLayout
+			}]);
 	}
 
 	function mapInterface(entry:IrInterface):IrInterface {

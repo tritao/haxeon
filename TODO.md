@@ -388,8 +388,15 @@ Design debt and levers left once the peak work lands:
        `FLAG_OPTIONAL_FIELD`, and `FLAG_TARGET_LOWERING` once on interning (replacing
        hot string-prefix checks across `IrVerifier`, `IrNonNullFields`, `IrTypeAwareWalk`,
        `IrProviders`, and `IrOptionalScalarFlow`), while `$l<num>:<name>` local-prefix
-       decoding is unified in `DebugNames.stripLocalPrefix`. Left: the components
-       wrappers / result pairs are recognized by name.
+       decoding is unified in `DebugNames.stripLocalPrefix`. `IrObject.optionalComponents`
+       and `IrObject.nullableResult` declare the optional scalar flow's components
+       wrappers and the nullable scalar flow's result pairs (canonical IR 37, query
+       store 56), so scalar replacement and the reflectable objects read the role,
+       not the name; `--verify-ir` checks each (one role per object, a wrapper is a
+       value other than its value class, a pair is exactly its flag and payload;
+       `AuditVerifierMain` rejects malformed ones). Object rewrites that only
+       change fields copy the rest (`IrObjectTools.withFields`), so a role added
+       later is carried over. Output is byte-identical.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

@@ -95,17 +95,7 @@ class WasmGcTargetIr {
 		WasmValueLaneRuntime.attach(program, reachable, usedNatives);
 		var layout = new WasmValueLayout(program), scratch = new compiler.ir.IrPassScratch();
 		var scalarObjects = IrObjectTable.of([for (object in program.objects)
-			object.name => {
-				name:object.name,
-					isValue:object.isValue,
-					nativeLayout:object.nativeLayout,
-					base:object.base,
-					interfaces:object.interfaces,
-					fields:layout.fields(object.fields),
-					methods:object.methods,
-					boxedValue:object.boxedValue,
-					inlineEnum:object.inlineEnum
-			}]);
+			object.name => compiler.ir.Ir.IrObjectTools.withFields(object, layout.fields(object.fields))]);
 		bodies = [for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				null;

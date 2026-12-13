@@ -8,7 +8,6 @@ import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
-import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
@@ -587,7 +586,7 @@ class IrBodyScalarReplacement {
 		// Phis cost register moves on every edge; they only pay off when the allocation they remove runs repeatedly, or is a heap object.
 		if (!forcePhis
 			&& body.opcode(allocation) != IrOpcode.NewObject
-			&& !StringTools.startsWith(typeName, IrOptionalScalarFlow.WRAPPER)
+			&& descriptor.optionalComponents == null
 			&& phiBlocks.length > 0
 			&& !inLoop(homeId)) {
 			for (target in phiBlocks)

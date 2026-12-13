@@ -192,17 +192,8 @@ class WasmBackendMain {
 		var copyLayout = new compiler.backend.wasm.WasmValueLayout(flatCopies),
 			flatPlan = new WasmGcTypePlan(flatCopies, true),
 			copyObjects = compiler.ir.IrObjectTable.of([for (object in flatCopies.objects)
-				object.name => {
-					name:object.name,
-						isValue:object.isValue,
-						nativeLayout:object.nativeLayout,
-						base:object.base,
-						interfaces:object.interfaces,
-						fields:copyLayout.fields(object.fields),
-						methods:object.methods,
-						boxedValue:object.boxedValue,
-						inlineEnum:object.inlineEnum
-				}]);
+				object.name => compiler.ir.Ir.IrObjectTools.withFields(object,
+				copyLayout.fields(object.fields))]);
 		if (flatPlan.usesBytePayload("P") || flatPlan.physicalFields("H").length != 2)
 			throw "A holder must contain the scalar fields of its struct directly";
 		var foundCopyWork = false;

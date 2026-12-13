@@ -1340,22 +1340,12 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			if (dirty) {
 				if (nextObjects == null)
 					nextObjects = program.objects.copy();
-				nextObjects[i] = {
-					name: object.name,
-					isValue: object.isValue,
-					nativeLayout: object.nativeLayout,
-					base: object.base,
-					interfaces: object.interfaces,
-					methods: object.methods,
-					boxedValue: object.boxedValue,
-					inlineEnum: object.inlineEnum,
-					fields: [for (field in object.fields)
-						{
-							name: field.name,
-							type: mapped(field.type),
-							nativeLayout: field.nativeLayout
-						}]
-				};
+				nextObjects[i] = IrObjectTools.withFields(object, [for (field in object.fields)
+					{
+						name: field.name,
+						type: mapped(field.type),
+						nativeLayout: field.nativeLayout
+					}]);
 			}
 		}
 		if (nextObjects != null)

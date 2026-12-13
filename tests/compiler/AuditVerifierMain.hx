@@ -920,6 +920,90 @@ class AuditVerifierMain {
 				+ malformed.expected);
 	}
 
+	/**
+	 * The generated object roles a pass declares instead of a name: an optional value's components wrapper and a split nullable
+	 * result's pair. A program of each verifies, and each malformed or doubled role is rejected.
+	 */
+	static function verifyObjectRoles():Void {
+		function program(objects:Array<IrObject>):IrProgram {
+			var made = new IrProgram("main");
+			made.objects.push({
+				name: "V",
+				isValue: true,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: [{name: "x", type: I32}]
+			});
+			made.objects.push({
+				name: "C",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: []
+			});
+			for (object in objects)
+				made.objects.push(object);
+			var main = new IrBuilder();
+			main.returnValue(main.constInt(0));
+			made.functions.push(main.finish("main", I32, Ordinary));
+			return made;
+		}
+		function components(name:String, isValue:Bool, value:String):IrObject
+			return {
+				name: name,
+				isValue: isValue,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: [{name: "$slot0", type: Bool}, {name: "$slot1", type: I32}],
+				optionalComponents: value
+			};
+		function pair(name:String, fields:Array<IrObjectField>, scalar:IrType, ?inlineEnum:String):IrObject
+			return {
+				name: name,
+				isValue: true,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: fields,
+				nullableResult: scalar,
+				inlineEnum: inlineEnum
+			};
+		final present:IrObjectField = {name: "present", type: Bool};
+		IrVerifier.verify(program([
+			components("components:V", true, "V"),
+			pair("pair:I32", [present, {name: "payload", type: I32}], I32),
+			pair("pair:F64", [present, {name: "payload", type: F64}], F64)
+		]));
+		for (malformed in [
+			{
+				object: components("components:V", false, "V"),
+				expected: "must be a value object other than its value"
+			},
+			{object: components("V2", true, "V2"), expected: "must be a value object other than its value"},
+			{object: components("components:C", true, "C"), expected: "hold non-value \"C\""},
+			{
+				object: pair("pair:I32", [present, {name: "payload", type: I64}], I32),
+				expected: "is not a value of its flag and payload"
+			},
+			{
+				object: pair("pair:I32", [{name: "payload", type: I32}], I32),
+				expected: "is not a value of its flag and payload"
+			},
+			{
+				object: pair("pair:String", [present, {name: "payload", type: Obj("String")}], Obj("String")),
+				expected: "is not a value of its flag and payload"
+			},
+			{
+				object: pair("pair:I32", [present, {name: "payload", type: I32}], I32, "L"),
+				expected: "declares more than one generated role"
+			}
+		])
+			rejected(program([malformed.object]), malformed.expected);
+	}
+
 	static function rejected(program:IrProgram, expected:String):Void {
 		try {
 			IrVerifier.verify(program);
@@ -1048,6 +1132,7 @@ class AuditVerifierMain {
 		verifyIntrinsicDeclarations();
 		verifyDynamicHelperDeclarations();
 		verifyEnumHelperDeclarations();
+		verifyObjectRoles();
 		verifyOptionalHelperDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);

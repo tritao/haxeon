@@ -165,17 +165,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							nativeLayout: null
 						});
 			}
-			{
-				name:object.name,
-					isValue:object.isValue,
-					nativeLayout:object.nativeLayout,
-					base:object.base,
-					interfaces:object.interfaces,
-					fields:fields,
-					methods:object.methods,
-					boxedValue:object.boxedValue,
-					inlineEnum:object.inlineEnum
-			};
+			IrObjectTools.withFields(object, fields);
 		}];
 	}
 

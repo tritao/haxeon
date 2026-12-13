@@ -13,7 +13,6 @@ import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.passes.objects.IrObjectReflection;
-import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -588,22 +587,12 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 					changed = true;
 					break;
 				}
-			!changed ? object : {
-				name: object.name,
-				isValue: object.isValue,
-				nativeLayout: object.nativeLayout,
-				base: object.base,
-				interfaces: object.interfaces,
-				fields: [for (field in fields)
-					!changes(field.type) ? field : {
-						name: field.name,
-						type: physical(field.type),
-						nativeLayout: field.nativeLayout
-					}],
-				methods: object.methods,
-				boxedValue: object.boxedValue,
-				inlineEnum: object.inlineEnum
-			};
+			!changed ? object : IrObjectTools.withFields(object, [for (field in fields)
+				!changes(field.type) ? field : {
+					name: field.name,
+					type: physical(field.type),
+					nativeLayout: field.nativeLayout
+				}]);
 		}];
 		result.interfaces = [for (entry in program.interfaces) {
 			var changed = false;
