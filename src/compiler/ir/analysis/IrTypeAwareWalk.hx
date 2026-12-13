@@ -13,7 +13,6 @@ import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.TypeKey;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
-import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /** What a walk starts from: function names that are reached whatever calls them, and types that exist from the start. */
@@ -667,9 +666,11 @@ private class IrTypeAwareWalkState {
 			reach(target, false);
 		else {
 			// A call to an optional-field method request names the value method the storage pass will specialize.
-			var requested = IrOptionalFieldStorage.requestedMethod(target.name);
-			if (requested != null)
-				reachNamed(requested, false);
+			switch target.request {
+				case OptionalFieldMethod(_, _, method, _):
+					reachNamed(method, false);
+				default:
+			}
 			// A native constructs exactly the class its declaration returns (`IrConstructed`); an argument was constructed by the caller, which the
 			// walk already sees. A C native's call becomes `CNativeCall` only at the end of assembly, so it is a call by name here, like any native.
 			var cNative = cNatives.get(id), native = natives.get(id);

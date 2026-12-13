@@ -85,13 +85,6 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 			sourceField:String):String
 		return COPY + haxe.Json.stringify([targetOwner, targetField, sourceOwner, sourceField]);
 
-	public static function isCopyName(name:String):Bool
-		return StringTools.startsWith(name, COPY);
-
-	/** The target owner, target field, source owner and source field a copy named `name` names. */
-	public static function copyFields(name:String):Array<String>
-		return haxe.Json.parse(name.substr(COPY.length));
-
 	/** Whether `name` names an operation on an optional field's place, which its stage resolves. */
 	public static inline function isLogicalOperation(name:String):Bool
 		return StringTools.startsWith(name, PREFIX);
@@ -222,7 +215,8 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 	/** The getter that reads the place of `field` and `path` in `owner` whole as `type`. */
 	static function getter(owner:String, field:String, path:Array<String>, type:IrType, reader:IrFactReader):String {
 		return path.length > 0
-			&& reader.read(UNWRAPPED, haxe.Json.stringify([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
+			&& reader.read(UNWRAPPED,
+			haxe.Json.stringify([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
 			== 1
 			? IrOptionalFieldStorage.placeUnwrappedGetterName(owner, field,
 			path) : IrOptionalFieldStorage.placeGetterName(owner, field, path);

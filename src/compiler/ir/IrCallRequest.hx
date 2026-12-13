@@ -5,6 +5,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
+import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.semantic.GeneratedNames;
 
@@ -64,6 +65,12 @@ enum IrCallRequest {
 
 	/** Logical optional field place operation (`IrOptionalFieldPlaces`). */
 	OptionalPlace(op:IrOptionalPlaceOp);
+
+	/**
+	 * The value method `method` run on the optional field `field` of `owner` at `path` as its receiver, which the optional field
+	 * storage specializes (`IrOptionalFieldStorage.placeMethodName`).
+	 */
+	OptionalFieldMethod(owner:String, field:String, method:String, path:Array<String>);
 }
 
 /** Decodes a synthetic `$`-prefixed IR symbol name into its structured `IrCallRequest` once on interning. */
@@ -115,7 +122,19 @@ class IrCallRequests {
 			return OptionalValue(name.substr(OPTIONAL_VALUE_UNBOX_PREFIX.length), 2);
 		if (StringTools.startsWith(name, OPTIONAL_PLACE_PREFIX))
 			return decodeOptionalPlace(name);
+		if (StringTools.startsWith(name, IrOptionalFieldStorage.METHOD_PREFIX))
+			return decodeOptionalFieldMethod(name);
 		return None;
+	}
+
+	static function decodeOptionalFieldMethod(name:String):IrCallRequest {
+		return try {
+			var parts = parseStringArray(name.substr(IrOptionalFieldStorage.METHOD_PREFIX.length));
+			parts != null
+				&& parts.length >= 3 ? OptionalFieldMethod(parts[0], parts[1], parts[2], parts.slice(3)) : None;
+		} catch (_:haxe.Exception) {
+			None;
+		};
 	}
 
 	static function decodeTypedDispatch(name:String):IrCallRequest {

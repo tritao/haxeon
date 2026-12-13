@@ -381,11 +381,15 @@ Design debt and levers left once the peak work lands:
        slots (`AuditVerifierMain` rejects malformed ones). IR body codec 13,
        canonical IR 34, query store 48. Output is byte-identical. `IrSymbol.request`
        decodes `$optional-value:` and `$optional-place:` operations/copies once on
-       symbol interning, and `IrSymbol` precomputes `FLAG_SYNTHETIC`, `FLAG_BOOT_INIT`,
+       symbol interning, and `$optional-field:method:` as
+       `OptionalFieldMethod(owner, field, method, path)`, which the optional
+       field storage and the type-aware walk switch on instead of parsing JSON
+       per call. `IrSymbol` precomputes `FLAG_SYNTHETIC`, `FLAG_BOOT_INIT`,
        `FLAG_OPTIONAL_FIELD`, and `FLAG_TARGET_LOWERING` once on interning (replacing
        hot string-prefix checks across `IrVerifier`, `IrNonNullFields`, `IrTypeAwareWalk`,
        `IrProviders`, and `IrOptionalScalarFlow`), while `$l<num>:<name>` local-prefix
-       decoding is unified in `DebugNames.stripLocalPrefix`.
+       decoding is unified in `DebugNames.stripLocalPrefix`. Left: the components
+       wrappers / result pairs are recognized by name.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

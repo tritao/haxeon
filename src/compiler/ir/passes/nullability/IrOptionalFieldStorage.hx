@@ -201,9 +201,11 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					case IrOpcode.FieldGet, IrOpcode.FieldSet:
 						return ACCESSES;
 					case IrOpcode.Call:
-						var name = body.symbol(row).name;
-						if (IrOptionalFieldPlaces.isCopyName(name) || StringTools.startsWith(name, METHOD_PREFIX))
-							return ACCESSES;
+						switch body.symbol(row).request {
+							case OptionalPlace(Copy(_, _, _, _)) | OptionalFieldMethod(_, _, _, _):
+								return ACCESSES;
+							default:
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -320,17 +322,15 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 								reader.read(RECEIVER, targetOwner);
 								reader.read(RECEIVER, sourceOwner);
 								changes = true;
-							default:
-								var name = sym.name;
-								if (StringTools.startsWith(name, METHOD_PREFIX)) {
-									var known = specialized;
-									if (known == null)
-										specialized = known = [];
-									if (!known.exists(name)) {
-										known.set(name, true);
-										reader.request(METHOD, Void, name);
-									}
+							case OptionalFieldMethod(_, _, _, _):
+								var name = sym.name, known = specialized;
+								if (known == null)
+									specialized = known = [];
+								if (!known.exists(name)) {
+									known.set(name, true);
+									reader.request(METHOD, Void, name);
 								}
+							default:
 						}
 					case IrOpcode.FieldGet, IrOpcode.FieldSet:
 						switch body.valueType(body.operand(row, 0)) {
@@ -938,30 +938,25 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	public static function placeUnwrappedGetterName(owner:String, field:String, path:Array<String>):String
 		return placeGetterName(owner, field, path) + ":unwrapped";
 
-	static inline final METHOD_PREFIX = "$optional-field:method:";
+	/** What a place method's name starts with (`placeMethodName`), which `IrCallRequest.OptionalFieldMethod` decodes. */
+	public static inline final METHOD_PREFIX = "$optional-field:method:";
 
 	public static function placeMethodName(owner:String, field:String, path:Array<String>, method:String):String
 		return METHOD_PREFIX + haxe.Json.stringify([owner, field, method].concat(path));
 
-	/** The value method a call to `name` asks this pass to specialize, or null when `name` is no such request: the typed demand a reachability walk reads. */
-	public static function requestedMethod(name:String):Null<String> {
-		var request = methodRequest(name);
-		return request == null ? null : request.method;
-	}
-
-	static function methodRequest(name:String):Null<OptionalMethodRequest> {
-		if (!StringTools.startsWith(name, METHOD_PREFIX))
-			return null;
-		var components:Array<String> = cast haxe.Json.parse(name.substr(METHOD_PREFIX.length));
-		if (components.length < 3)
-			throw new InternalError('Invalid optional method specialization "$name"');
-		return {
-			owner: components[0],
-			field: components[1],
-			method: components[2],
-			path: components.slice(3)
+	static function methodRequest(name:String):Null<OptionalMethodRequest>
+		return switch IrSymbol.of(name).request {
+			case OptionalFieldMethod(owner, field, method, path): {
+				owner: owner,
+				field: field,
+				method: method,
+				path: path
+			};
+			default:
+				if (StringTools.startsWith(name, METHOD_PREFIX))
+					throw new InternalError('Invalid optional method specialization "$name"');
+				null;
 		};
-	}
 
 	static function accessorName(plan:OptionalFieldPlan, write:Bool):String
 		return "$optional-field:" + (write ? "set:" : "get:") + key(plan.owner, plan.field);
