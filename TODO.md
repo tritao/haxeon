@@ -97,10 +97,6 @@ regular recursive generic enums are in the next section.
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in
   `ce88bb128`. Next in the service lane.
-- **Android: a rejected edit leaves the server session ahead of the device.**
-  The next edit is correct but cold. A refusal that reports the device's
-  revision, as `LiveRefusal` does for the desktop host, would let the session
-  take the edit back ([ANDROID_BUILD.md](docs/design/ANDROID_BUILD.md)).
 - **A shared helper's owning module is its first requester's.** `ff7e29aac`
   gave a helper its subject's span, but its origin is still the first unit
   that asked for it. Fixing it needs the invalidation work in

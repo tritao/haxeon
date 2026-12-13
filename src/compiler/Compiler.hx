@@ -474,6 +474,10 @@ class Compiler {
 	public function publicationStatus():PublicationStatus
 		return publication.status();
 
+	/** The module's Base64-encoded 16-byte runtime identity, as `.live.full` and `LiveRefusal` record it. */
+	public function moduleIdentity():String
+		return haxe.crypto.Base64.encode(moduleId);
+
 	public function reconcileRuntime(runtimeModuleId:Bytes, runtimeRevision:Int):ReconnectDecision {
 		if (runtimeModuleId.length != moduleId.length || runtimeModuleId.compare(moduleId) != 0)
 			return ReloadDomain(ModuleIdentityMismatch);

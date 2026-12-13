@@ -3,9 +3,11 @@ import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
 import haxe.Json;
+import haxe.crypto.Base64;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
+import tools.LiveRefusal;
 
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
@@ -64,8 +66,19 @@ class AndroidBaselineMain {
 		expect(File.getBytes(cold + ".hlp").compare(File.getBytes(edit + ".hlp")) == 0,
 			"a loaded baseline patches as the session that wrote it does");
 
-		// The device rejected the edit, so the next one is against the build's baseline again, which the session no longer holds.
+		// When the device rejects an edit and reports its running revision in `.live.refused`, the session retracts and stays warm.
+		var identity = Base64.encode(File.getBytes(edit + ".hli").sub(4, 16));
+		File.saveContent(LiveRefusal.path(edit), new LiveRefusal(identity, built.revision, warm.revision).encode());
 		File.saveContent(main, "function main():Void trace(value());\nfunction value():Int return 3;\n");
+		var warmRetried = [], warmAgain = compile(edit, baseline, session, warmRetried);
+		expect(warmRetried.indexOf("reusing compiler session") >= 0,
+			"a refused edit with the device revision retracts and reuses the warm session");
+		expect(warmAgain.baseRevision == built.revision && !warmAgain.requiresReload,
+			"a warm retry after refusal patches the revision the device runs");
+		expect(!FileSystem.exists(LiveRefusal.path(edit)), "the refusal file is removed once taken back");
+
+		// Without a refusal record, a baseline other than the one the session last wrote is loaded cold.
+		File.saveContent(main, "function main():Void trace(value());\nfunction value():Int return 4;\n");
 		var retried = [], again = compile(edit, baseline, session, retried);
 		expect(retried.indexOf("compiling against the baseline " + baseline) >= 0,
 			"a baseline other than the one the session last wrote is loaded");

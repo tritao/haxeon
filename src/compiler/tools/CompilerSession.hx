@@ -75,6 +75,9 @@ class CompilerSession {
 	 */
 	var writtenBaseline:Null<String>;
 
+	/** The baseline digest written at each revision of this session, so a refused edit can retract and stay warm. */
+	var baselineDigests:Map<Int, String> = [];
+
 	/** The `.functions` map of the module last written (`CompilerDriver.functionMap`). */
 	public var functionMap = new IndexText();
 
@@ -119,6 +122,7 @@ class CompilerSession {
 	function clearSessionState():Void {
 		compiler = null;
 		writtenBaseline = null;
+		baselineDigests = [];
 		unrecordedPublication = null;
 		configuration = null;
 		functionMap = new IndexText();
@@ -200,10 +204,19 @@ class CompilerSession {
 		// A fresh request owes nothing to the requests before it.
 		if (request.session == CompileSessionMode.Fresh)
 			reset();
-		// A baseline the session did not write (one a device rejected an edit from, say) is where the module now is.
-		var baseline = request.baseline;
-		if (baseline != null && writtenBaseline != digest(File.getBytes(baseline)))
-			reset();
+		// A baseline the session did not write is where the module now is — unless a live refusal retracts this session
+		// back to the exact revision whose baseline matches it, keeping the session warm.
+		var baseline = request.baseline,
+			retracted = false;
+		if (baseline != null) {
+			var requestedDigest = digest(File.getBytes(baseline));
+			if (writtenBaseline != requestedDigest) {
+				var running = request.live ? takeBackRefusedRevisions(request, report) : null;
+				retracted = true;
+				if (running == null || baselineDigests.get(running) != requestedDigest)
+					reset();
+			}
+		}
 		// This compile moves the session past whatever it wrote; only writing the state again names it.
 		writtenBaseline = null;
 		// Every consumer of a source in this request sees the same bytes.
@@ -256,7 +269,7 @@ class CompilerSession {
 			var text = snapshot.get(path);
 			return text == null ? read(path) : text;
 		}
-		if (request.live)
+		if (request.live && !retracted)
 			takeBackRefusedRevisions(request, report);
 		// `report` is caller code, so nothing proved about the field survives a call to it; a local does.
 		existing = compiler;
@@ -335,30 +348,33 @@ class CompilerSession {
 	 * it. The compiler takes the refused revisions back before it reads the sources, and this build patches the revision
 	 * the app runs, with the refused edits in it again.
 	 */
-	function takeBackRefusedRevisions(request:CompilerRequest, report:String->Void):Void {
+	function takeBackRefusedRevisions(request:CompilerRequest, report:String->Void):Null<Int> {
 		var active = compiler;
 		if (active == null)
-			return;
+			return null;
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput,
 			path = LiveRefusal.path(published);
 		if (!FileSystem.exists(path))
-			return;
+			return null;
 		var text = try File.getContent(path) catch (_:Dynamic) null;
 		try
 			FileSystem.deleteFile(path)
 		catch (_:Dynamic) {}
-		var marker = try File.getContent(published + ".live.full") catch (_:Dynamic) null;
-		if (text == null || marker == null)
-			return;
-		var record = LiveRefusal.parse(text);
-		if (record == null || record.identity != marker.substring(0, marker.lastIndexOf(":")))
-			return;
+		if (text == null)
+			return null;
+		var marker = try File.getContent(published + ".live.full") catch (_:Dynamic) null,
+			expectedIdentity = marker != null ? marker.substring(0, marker.lastIndexOf(":")) : active.moduleIdentity(),
+			record = LiveRefusal.parse(text);
+		if (record == null || record.identity != expectedIdentity)
+			return null;
 		if (active.retractPublication(record.running)) {
 			// The published marker still names the refused revision, which the retracted history no longer describes.
 			unrecordedPublication = null;
 			report('live host refused revision ${record.refused}; patching from revision ${record.running}, which it runs');
-		} else
-			report('live host runs revision ${record.running}, which this compiler no longer holds; restart the live session to patch again');
+			return record.running;
+		}
+		report('live host runs revision ${record.running}, which this compiler no longer holds; restart the live session to patch again');
+		return null;
 	}
 
 	/** A compiler resumed from the identity state at `path`, as the module built from it left it. */
@@ -376,7 +392,11 @@ class CompilerSession {
 			throw new InternalError("No compiler to write a baseline from");
 		var state = active.exportIdentityState();
 		File.saveBytes(path, state);
-		writtenBaseline = digest(state);
+		var stateDigest = digest(state);
+		writtenBaseline = stateDigest;
+		var revision = active.publicationStatus().acknowledgedRevision;
+		if (revision > 0)
+			baselineDigests.set(revision, stateDigest);
 	}
 
 	static function digest(bytes:Bytes):String

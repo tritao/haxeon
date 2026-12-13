@@ -6,6 +6,7 @@ import build.HaxeonProjectBuild;
 import build.Target;
 import compiler.core.InternalError;
 import haxe.Json;
+import haxe.crypto.Base64;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 import haxe.io.Path;
@@ -19,6 +20,9 @@ typedef AndroidEdit = {
 	final kind:String;
 	final payload:Bytes;
 	final baseline:String;
+	final output:String;
+	final identity:String;
+	final revision:Int;
 }
 
 /**
@@ -110,16 +114,32 @@ class AndroidWatch {
 			Sys.println("haxeon: the edit did not compile; fix it and save again");
 			return null;
 		}
-		var description:Dynamic = Json.parse(File.getContent(output + ".live.json"));
+		var description:Dynamic = Json.parse(File.getContent(output + ".live.json")),
+			identity = Base64.encode(File.getBytes(output + ".hli").sub(4, 16)),
+			revision:Int = description.revision;
 		if (description.requiresReload == true) {
 			var bundle = reloadBundle(File.getBytes(output), File.getBytes(output + ".hli"));
-			Sys.println('compiled Android reload revision ${description.revision} (${bundle.length} bytes)');
-			return {kind: "reload", payload: bundle, baseline: output + ".hcs"};
+			Sys.println('compiled Android reload revision $revision (${bundle.length} bytes)');
+			return {
+				kind: "reload",
+				payload: bundle,
+				baseline: output + ".hcs",
+				output: output,
+				identity: identity,
+				revision: revision
+			};
 		}
 		if (description.patchAvailable == true) {
 			var patch = File.getBytes(output + ".hlp");
-			Sys.println('compiled Android patch revision ${description.revision} (${patch.length} bytes)');
-			return {kind: "patch", payload: patch, baseline: output + ".hcs"};
+			Sys.println('compiled Android patch revision $revision (${patch.length} bytes)');
+			return {
+				kind: "patch",
+				payload: patch,
+				baseline: output + ".hcs",
+				output: output,
+				identity: identity,
+				revision: revision
+			};
 		}
 		return null; // nothing the device runs changed
 	}
@@ -138,6 +158,8 @@ class AndroidWatch {
 			Sys.println('applied the ${edit.kind}; the device runs revision ${reply.revision}');
 		} else {
 			FileSystem.deleteFile(edit.baseline);
+			File.saveContent(LiveRefusal.path(edit.output),
+				new LiveRefusal(edit.identity, reply.revision, edit.revision).encode());
 			Sys.println('haxeon: the device rejected the ${edit.kind} (status ${reply.status}); it still runs revision ${reply.revision}');
 		}
 	}
