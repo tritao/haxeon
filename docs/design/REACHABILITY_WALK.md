@@ -319,8 +319,19 @@ With `--check-reuse` a step held across such a change is walked again and its re
 (`IrWalkMemo.checkedJoins` counts the comparisons). `ReachabilityWarmEditMain` makes a static function of a loaded class live and
 another dead, and checks that each step above walks nothing again, and checking reuse walks each once and finds the same.
 
-Left, by what a flip still costs there: the frontend verifier keeps its prepared program only while no function joins or leaves
-(`IrVerifyAnswers.reusedPrepare`; its signatures by name would have to forget the functions that left); a per-function stage
+The frontend verifier's prepared program (`IrVerifier.prepare`) is kept while the declarations are the same part by part
+(`IrVerifyAnswers.reusedPrepare`), across a flip too. What it holds of the functions, their signatures by name, the closure casts
+and the lane carrier accessors, is each one function's own (`IrVerifyFunctions`), so it forgets what it held of each function
+that left and checks and adds each that joined, a function whose signature or kind changed doing both, and keeps the rest; a
+provider that joins or leaves makes the inline enum checks again, since it may be an escape helper. It is prepared again when a
+function that joins or leaves is one the program-level checks read by name (the entry point, a value constructor, a method), has
+a native's name or shares one, or fails its own checks: a fresh `prepare` then gives the error it always gave. With
+`--check-reuse` the kept program is updated, compared with a fresh one (`IrVerifyProgram.differenceFrom`: every signature it
+made, the closure casts, the lane carrier accessors, the inline enum checks' context) and the fresh one is used; a difference is
+an error. `ReachabilityWarmEditMain` checks that the two unrelated flips above keep it, preparing one function that joined or
+left, and that checking reuse finds it the same as a fresh one.
+
+Left, by what a flip still costs there: a per-function stage
 whose input changed length takes its full run, which holds each function but reads every fact again (lining the last run up by
 function key and taking the O(changed) path measured no faster, since every fact is read again either way); the walks that follow
 edges by name would read the presence of each name they look up as a key of its own; and a method made live or dead changes its

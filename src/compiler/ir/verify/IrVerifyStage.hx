@@ -1,5 +1,6 @@
 package compiler.ir.verify;
 
+import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
@@ -11,8 +12,9 @@ import compiler.ir.verify.IrVerifier.IrVerifyProgram;
 /**
  * Verification of the final IR as a per-function stage on the session's database (`IrFunctionStages.run`): the check of a function
  * is a memo whose reads are the facts it read of the program (`IrVerifyProgram`'s tables), so a build verifies again only the
- * functions it made and those that read a table entry whose answer changed. The program-level checks run in full every build
- * (`prepare`). A function's check rewrites nothing: the stage gives each function back.
+ * functions it made and those that read a table entry whose answer changed. The program-level checks (`prepare`) are kept while
+ * the declarations are the same, and take only the functions that joined, left or changed their signatures
+ * (`IrVerifyAnswers.reusedPrepare`). A function's check rewrites nothing: the stage gives each function back.
  *
  * A fact's value is a number that changes when its answer does, compared part by part with the answer it was last worked out from
  * (`IrVerifyAnswers`), never by its text.
@@ -65,18 +67,27 @@ class IrVerifyStage extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
 		var keptAnswers = answers;
-		if (!checkReuse && keptAnswers != null) {
-			var reused = keptAnswers.reusedPrepare(program, functions, names, checkBodies);
-			if (reused != null) {
-				checked = reused;
-				reading = false;
-				return;
-			}
+		if (keptAnswers == null) {
+			checked = IrVerifier.prepare(program, checkBodies, summaries, names, true);
+			return;
 		}
-		var result = IrVerifier.prepare(program, checkBodies, summaries, names, answers == null);
+		var kept = keptAnswers.reusedPrepare(program, functions, names, checkBodies);
+		if (kept != null && !checkReuse) {
+			checked = kept;
+			reading = false;
+			return;
+		}
+		var result = IrVerifier.prepare(program, checkBodies, summaries, names);
+		// Checking reuse, the program kept across the edit must be the one prepared afresh, which is the one used.
+		if (kept != null) {
+			var difference = kept.differenceFrom(result);
+			if (difference != null)
+				throw new InternalError('--check-reuse: the verifier\'s prepared program, kept across the edit, '
+					+ 'differs from a fresh one in $difference');
+			keptAnswers.comparedPrepare();
+		}
 		checked = result;
-		if (!checkReuse && keptAnswers != null)
-			keptAnswers.keepPrepare(program, functions, checkBodies, result);
+		keptAnswers.keepPrepare(program, checkBodies, result);
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
@@ -146,7 +157,7 @@ class IrVerifyStage extends IrFunctionPass {
 	function prepared():IrVerifyProgram {
 		var known = checked;
 		if (known == null)
-			throw new compiler.core.InternalError("the verifier checks a function before the program");
+			throw new InternalError("the verifier checks a function before the program");
 		return known;
 	}
 }
@@ -163,7 +174,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	/** The verifier's space of the session's facts (`IrStageFacts.run`), the stage's name. */
 	public static inline final SPACE = "verifier";
 
-	final signatures = new IrVerifyAnswerColumn<IrVerifier.IrSignature>(sameSignature, signaturePrint);
+	final signatures = new IrVerifyAnswerColumn<IrVerifier.IrSignature>(IrVerifier.sameSignature, signaturePrint);
 	final objects = new IrVerifyAnswerColumn<IrObject>(IrDeclarationEquality.sameObject,
 		o -> compiler.ir.codec.CanonicalIrCodec.encodeObject(o).toHex());
 	final interfaces = new IrVerifyAnswerColumn<IrInterface>(IrDeclarationEquality.sameInterface,
@@ -192,9 +203,11 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 
 	final facts:compiler.ir.reuse.IrStageFacts;
 
-	/** Cached whole-program verification tables across pure body edits. */
+	/**
+	 * The last build's prepared program and the declarations it was prepared from, kept across edits that leave them the same:
+	 * taken by the next build (`reusedPrepare`), so a program that failed to update is never kept.
+	 */
 	var prepareCache:Null<{
-		final rollbacks:Int;
 		final entryPoint:String;
 		final checkBodies:Bool;
 		final classIds:IrClassIdState;
@@ -204,24 +217,41 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		final staticsIn:Array<IrStaticField>;
 		final nativesIn:Array<IrNative>;
 		final cNativesIn:Array<IrCNative>;
-		final functionsIn:Array<IrFunction>;
 		final verified:IrVerifyProgram;
 	}> = null;
+
+	/** The builds that prepared the program in full while keeping answers (`keepPrepare`). */
+	public var fullPrepares(default, null) = 0;
+
+	/** The builds that took the prepared program kept from the build before. */
+	public var keptPrepares(default, null) = 0;
+
+	/** The functions that joined and that left the program kept by the last build that took it (`IrVerifyProgram.update`). */
+	public var joinedLast(default, null) = 0;
+
+	public var leftLast(default, null) = 0;
+
+	/** The kept programs compared with a fresh one, checking reuse. */
+	public var comparedPrepares(default, null) = 0;
 
 	public function new(facts:compiler.ir.reuse.IrStageFacts) {
 		this.facts = facts;
 		facts.printWith(SPACE, this);
 	}
 
-	/** Returns a cached `IrVerifyProgram` when only function bodies with identical signatures and kinds changed. */
+	/**
+	 * The last build's prepared program, holding `functions` (`IrVerifyProgram.update`), when the declarations it was prepared from
+	 * are the same part by part: the functions that joined, left or changed their signatures are all it prepares. Null when there
+	 * is none or it cannot be updated, when it is let go: a program prepared in full is kept in its place (`keepPrepare`).
+	 */
 	public function reusedPrepare(program:IrProgram, functions:Array<IrFunction>,
 			names:compiler.ir.pipeline.IrFunctionIndex, checkBodies:Bool):Null<IrVerifyProgram> {
 		var cache = prepareCache;
+		prepareCache = null;
 		if (cache == null
 			|| cache.entryPoint != program.entryPoint
 			|| cache.checkBodies != checkBodies
 			|| cache.classIds != program.classIds
-			|| cache.functionsIn.length != functions.length
 			|| !IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
 			|| !IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
 			|| !IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
@@ -229,31 +259,20 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			|| !IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)
 			|| !IrDeclarationEquality.sameCNatives(cache.cNativesIn, program.cNatives))
 			return null;
-		var dirty:Null<Array<Int>> = null;
-		for (i in 0...functions.length) {
-			var fn = functions[i], prev = cache.functionsIn[i];
-			if (fn != prev) {
-				if (fn.symbol.functionKey() != prev.symbol.functionKey()
-					|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
-					|| !compiler.ir.codec.IrFunctionStateEquality.sameKind(fn.kind, prev.kind))
-					return null;
-				if (dirty == null)
-					dirty = [];
-				dirty.push(i);
-			}
-		}
-		if (dirty != null)
-			for (idx in dirty)
-				cache.functionsIn[idx] = functions[idx];
-		cache.verified.rebind(names);
+		var edit = cache.verified.update(program, functions, names);
+		if (edit == null)
+			return null;
+		prepareCache = cache;
+		keptPrepares++;
+		joinedLast = edit.joined.length;
+		leftLast = edit.left.length;
 		return cache.verified;
 	}
 
-	/** Stores a successfully verified `IrVerifyProgram` for future body-only edits. */
-	public function keepPrepare(program:IrProgram, functions:Array<IrFunction>, checkBodies:Bool,
-			verified:IrVerifyProgram):Void {
+	/** Keeps `verified`, this build's program prepared in full, for the next build. */
+	public function keepPrepare(program:IrProgram, checkBodies:Bool, verified:IrVerifyProgram):Void {
+		fullPrepares++;
 		prepareCache = {
-			rollbacks: 0,
 			entryPoint: program.entryPoint,
 			checkBodies: checkBodies,
 			classIds: program.classIds,
@@ -263,10 +282,13 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			staticsIn: program.staticFields.copy(),
 			nativesIn: program.natives.copy(),
 			cNativesIn: program.cNatives.copy(),
-			functionsIn: functions.copy(),
 			verified: verified
 		};
 	}
+
+	/** Counts a kept program found the same as a fresh one, checking reuse. */
+	public function comparedPrepare():Void
+		comparedPrepares++;
 
 	/** The number of `name`, which signature fact `id` reads, or -1 while no function was keyed by it. */
 	public function functionKey(id:Int, name:String):Int {
@@ -328,7 +350,8 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			answered[id] = false;
 		if (known && !had)
 			return facts.internedAs(signaturePrint(IrVerifier.signatureOf(fn))) == last ? last : last + 1;
-		return known && before != null && sameSignature(before, IrVerifier.signatureOf(fn)) ? last : last + 1;
+		return known && before != null
+			&& IrVerifier.sameSignature(before, IrVerifier.signatureOf(fn)) ? last : last + 1;
 	}
 
 	/** Whether this process has the answer of fact `id`, as a function or in its column. */
@@ -486,11 +509,6 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		text.add(":");
 		text.add(value);
 	}
-
-	static function sameSignature(before:IrVerifier.IrSignature, after:IrVerifier.IrSignature):Bool
-		return IrDeclarationEquality.sameTypes(before.arguments, after.arguments)
-			&& IrTypeIdentity.same(before.result, after.result)
-			&& compiler.ir.codec.IrFunctionStateEquality.sameKind(before.kind, after.kind);
 }
 
 /** One table's kept answers, of its type, by place (`IrVerifyAnswers.placeIn`), with how two of them read the same and print. */

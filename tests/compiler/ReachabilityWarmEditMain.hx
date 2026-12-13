@@ -16,6 +16,11 @@ import compiler.ir.reuse.IrStageMemos;
  * An edit that makes a function of a loaded class live or dead, one that uses no enum, closure, value or nullable scalar, leaves the
  * steps after the prune that read every function held (`IrWalkMemo.inertWhen`): they walk nothing again, and checking reuse walks
  * each again once and finds what it held.
+ *
+ * The verifier keeps its prepared program across each edit that leaves the declarations the same (`IrVerifyAnswers.reusedPrepare`),
+ * one that makes a function live or dead among them: it prepares only the functions that joined or left the program, and checking
+ * reuse finds the kept program the same as a fresh one. A function of a class not loaded before brings the class's declaration,
+ * so the program is prepared again.
  */
 class ReachabilityWarmEditMain {
 	static final usedSource = "class Used { public static function one():Int return 1; "
@@ -53,17 +58,18 @@ class ReachabilityWarmEditMain {
 	static function main():Void {
 		var failures:Array<String> = [];
 		edit(failures, "a reached body that calls another reached function", files -> files.set("Used.hx",
-			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;")), Walked, []);
+			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;")), Walked, [],
+			Kept(0, 0));
 		edit(failures, "a reached body whose calls stay the same", files -> files.set("Used.hx",
-			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 5;")), Held, []);
+			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 5;")), Held, [], Kept(0, 0));
 		edit(failures, "a call that makes a function and its callee live", files -> files.set("Main.hx",
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Spare.run();")), Walked,
-			["Spare.run", "Spare.helper"]);
+			["Spare.run", "Spare.helper"], Prepared);
 		edit(failures, "a call removed that makes one function dead", files -> files.set("Main.hx",
-			StringTools.replace(mainSource, " + Used.two()", "")), Walked, ["Used.two"], true);
+			StringTools.replace(mainSource, " + Used.two()", "")), Walked, ["Used.two"], Kept(0, 1), true);
 		edit(failures, "a call that makes an unreached function of a loaded class live", files -> files.set("Main.hx",
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
-			true);
+			Kept(1, 0), true);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build changes the liveness of exactly the functions whose reach an edit changed");
@@ -74,10 +80,10 @@ class ReachabilityWarmEditMain {
 	 * liveness of exactly the functions of `flipped` changes. When none changes, the prune's result and the unreached set are last
 	 * build's objects. Then the same checking its reuse, where every walk publishes again and the caches are not kept. With
 	 * `unrelated`, the flipped functions give the steps after the prune nothing (`inertSteps`): each step held, and checking reuse
-	 * walked each again only to compare.
+	 * walked each again only to compare. The verifier's prepared program is `prepare`.
 	 */
 	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void, walk:WalkExpected,
-			flipped:Array<String>, unrelated = false):Void {
+			flipped:Array<String>, prepare:PrepareExpected, unrelated = false):Void {
 		for (check in [false, true])
 			try {
 				var files = initialSources(), session = newCompiler(files, check);
@@ -87,7 +93,11 @@ class ReachabilityWarmEditMain {
 					unreached = memos.dispatchWalkCache,
 					steps = inertSteps(memos),
 					walks = [for (name => step in steps) name => step.walkCount],
-					checked = [for (name => step in steps) name => step.checkedJoins];
+					checked = [for (name => step in steps) name => step.checkedJoins],
+					verifier = memos.verifyAnswers,
+					fullPrepares = verifier.fullPrepares,
+					keptPrepares = verifier.keptPrepares,
+					comparedPrepares = verifier.comparedPrepares;
 				for (name => count in walks)
 					if (count == 0)
 						throw '$name did not run, so the edit tells nothing of it';
@@ -120,6 +130,21 @@ class ReachabilityWarmEditMain {
 					if (liveness.stateOf("Used.one") != Reached)
 						throw '$where: Used.one is not reached';
 				}
+				var full = verifier.fullPrepares - fullPrepares,
+					kept = verifier.keptPrepares - keptPrepares,
+					compared = verifier.comparedPrepares - comparedPrepares;
+				switch prepare {
+					case Kept(joined, left):
+						if (kept != 1 || full != (check ? 1 : 0) || compared != (check ? 1 : 0))
+							throw 'the verifier kept its prepared program $kept times, prepared it $full times and compared it '
+								+ '$compared times';
+						if (verifier.joinedLast != joined || verifier.leftLast != left)
+							throw 'the verifier prepared ${verifier.joinedLast} functions that joined and ${verifier.leftLast} '
+								+ 'that left, not $joined and $left';
+					case Prepared:
+						if (kept != 0 || full != 1)
+							throw 'the verifier kept its prepared program $kept times and prepared it $full times';
+				}
 				if (unrelated)
 					for (name => step in steps) {
 						var walked = step.walkCount - (walks.get(name) ?? 0),
@@ -145,12 +170,18 @@ class ReachabilityWarmEditMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var session = new Compiler("stdlib");
 		session.livePatching = false;
-		session.options = new CompileOptions({inlining: false, checkReuse: check});
+		session.options = new CompileOptions({inlining: false, checkReuse: check, verifyIr: true});
 		session.addSourceRoot("stdlib");
 		for (path => text in files)
 			session.update(path, text);
 		return session;
 	}
+}
+
+/** Whether a warm build keeps the verifier's prepared program, preparing the functions that joined and left, or prepares it again. */
+enum PrepareExpected {
+	Kept(joined:Int, left:Int);
+	Prepared;
 }
 
 /** Whether a warm build walks again (the walk's reads changed) or holds the walk. */

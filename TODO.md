@@ -58,9 +58,10 @@ regular recursive generic enums are in the next section.
   liveness changed, and the steps after the prune that read every function hold when a function that gives them nothing (an inert
   summary, `IrWalkMemo.inertWhen`) is made live or dead
   ([docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#steps-after-the-prune-a-flip-costs-only-the-steps-it-gives-something-to)).
-  Left: the frontend verifier's prepared program, which holds only while no function joins or leaves; the walks that follow edges
-  by name (`enum-dispatch-dropped`, the inliner's components, the scalar closure choice), which would read the presence of each
-  name they look up; and a method made live or dead, which changes its class's entry and so the tables every step reads. Nimony's
+  The frontend verifier's prepared program holds across such a flip too: it forgets the functions that left and prepares only
+  those that joined (`IrVerifyFunctions`). Left: the walks that follow edges by name (`enum-dispatch-dropped`, the inliner's
+  components, the scalar closure choice), which would read the presence of each name they look up; and a method made live or
+  dead, which changes its class's entry and so the tables every step reads. Nimony's
   DCE writes one live set per module (`doc/internals/ic.md` there). The redo of the early prune still needs each helper recorded
   with what it serves (`docs/design/WARM_REBUILD_REUSE.md`).
 - **A persistent standard-library cache (low value for now).** Nimony builds
