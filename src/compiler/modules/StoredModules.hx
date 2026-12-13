@@ -353,6 +353,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (!restorable || state.typedDeclarations == null)
 			return;
 		var facts = state.declarationFacts;
+		var skipped:Map<String, Bool> = [];
 		for (name in names) {
 			var record = pending.get(name), module = state.modules.get(name);
 			if (record == null || module == null)
@@ -370,21 +371,24 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			// typed again as though its static extensions changed.
 			if (module.staticExtensionKey == "" && staticExtensionKey != "")
 				state.writableState(name, rollback).staticExtensionKey = staticExtensionKey;
-			if (contentHash != module.source.contentHash() || secondContentHash != module.source.secondContentHash()
-				|| length != module.source.bytes.length)
-				continue;
 			var stored:Null<RestoredModule> = null;
-			try {
-				stored = readModule(input, fileOf, staticExtensionKey);
-			} catch (_:StaleRecord) {}
-			if (stored == null || !complete(stored, state, facts))
+			if (contentHash == module.source.contentHash() && secondContentHash == module.source.secondContentHash()
+				&& length == module.source.bytes.length)
+				try {
+					stored = readModule(input, fileOf, staticExtensionKey);
+				} catch (_:StaleRecord) {}
+			if (stored == null || !complete(stored, state, facts)) {
+				skipped.set(name, true);
 				continue;
+			}
 			apply(stored, state.writableState(name, rollback), state);
 			// The store holds the record as restored. The build may still change the module it goes on with, so the state is not
 			// taken as written: a save compares the module's record with this digest (`capture`).
 			written.set(name, new WrittenRecord(null, record.digest));
 			restoredRecords++;
 		}
+		if (!compiler.core.Maps.isEmpty(skipped))
+			facts.invalidateMissingSpecializations(skipped);
 	}
 
 	static function complete(stored:RestoredModule, state:SessionState,

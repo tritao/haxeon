@@ -547,6 +547,21 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Reverse edges for `FactAspect.Unit` reads (target unit -> reader units), so unit-to-unit propagation avoids bloom scans. */
 	final unitDepReaders:Map<Int, Array<Int>> = [];
 
+	/**
+	 * A generic function body lives in its declaring module, even when only another module
+	 * requested it. Skipping that module on restart drops the body without changing its
+	 * signature. Invalidate its unit so the normal read edges reselect the callers.
+	 */
+	public function invalidateMissingSpecializations(skipped:Map<String, Bool>):Void {
+		ensureLoaded();
+		for (id in unitDepReaders.keys()) {
+			var record = unitRecord(id);
+			if (record != null && skipped.exists(record.module) && GeneratedNames.isSpecialization(names[id])
+				&& !GeneratedNames.inOwnerSpecialization(names[id]))
+				changed(id);
+		}
+	}
+
 	function indexUnitReads(reader:Int, reads:Array<Int>):Void
 		for (read in reads)
 			if (aspects[read] == (FactAspect.Unit:Int)) {

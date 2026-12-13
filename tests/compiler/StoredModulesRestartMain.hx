@@ -38,6 +38,7 @@ class StoredModulesRestartMain {
 	static function main():Void {
 		resolversAfterRestart();
 		staticInitializerAfterRestart();
+		genericCallAfterOriginEdit();
 		for (program in PROGRAMS)
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
@@ -111,6 +112,31 @@ class StoredModulesRestartMain {
 		var rebuilt = build(loaded([save(first, true)]));
 		expect(restoredModules(rebuilt) > 0 && rebuilt.metrics.modulesParsed == 0 && sameBytes(built, rebuilt),
 			"restored static initializers must preserve the cold build without parsing");
+	}
+
+	/** An unrelated edit drops the holder's stored specializations, including ones only a restored lambda asks for. */
+	static function genericCallAfterOriginEdit():Void {
+		var lib = "class Lib { public static function invoke<T>(f:() -> T):T return f(); "
+			+ "public static function other():Int return 1; }";
+		var main = "function reader():() -> Int return () -> Lib.invoke(() -> 7); "
+			+ "function main():Int return reader()() + Lib.other();";
+		var sources = ["Lib.hx" => lib, "Main.hx" => main];
+		var first = compiler(sources);
+		first.livePatching = false;
+		first.compile("Main", null, false);
+		var whole = save(first, true);
+		sources.set("Lib.hx", StringTools.replace(lib, "return 1", "return 2"));
+		var fresh = compiler(sources);
+		fresh.livePatching = false;
+		var expected = fresh.compile("Main", null, false);
+		for (check in [true, false]) {
+			var restarted = loaded([whole], check);
+			restarted.livePatching = false;
+			update(restarted, sources);
+			var edited = restarted.compile("Main", null, false);
+			expect(restoredModules(edited) > 0 && sameBytes(expected, edited),
+				"an unchanged caller must keep its generic target after an edit in the target module");
+		}
 	}
 
 	static function editsAfterRestart():Void {
