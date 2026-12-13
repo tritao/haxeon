@@ -97,10 +97,19 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** The last column, a byte per entry; the others are 32-bit words. */
 	static inline final OPCODES = 7;
 
+	/** Bit 0 of `nonNullMask`: declared non-nullable reference return in a `@:nullSafety(Strict)` function (ADR 0041). */
+	public static inline final NON_NULL_RETURN = 1;
+
 	public final name:String;
 	public final kind:IrFunctionKind;
 	public final inlineHint:Bool;
 	public var retention(default, null):IrRetention;
+
+	/**
+	 * Declared non-nullability bitmask for a `@:nullSafety(Strict)` function (ADR 0041):
+	 * bit 0 (`NON_NULL_RETURN`) for the return value, bit `index + 1` for argument `index` (`0 <= index < 30`).
+	 */
+	public final nonNullMask:Int;
 
 	/** The type id of the function's result. */
 	public var result(default, null):Int;
@@ -204,7 +213,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 * binding names the builder's are (a compaction of it), shares those pools with it instead of copying the builder's.
 	 */
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns, ?names:IrBody) {
+			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns, ?names:IrBody,
+			nonNullMask:Int = 0) {
 		#if haxeon
 		super(EMPTY_BLOCK, 0, RawPtr.nullPtr());
 		#end
@@ -213,6 +223,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		this.result = result;
 		this.inlineHint = inlineHint;
 		this.retention = retention;
+		this.nonNullMask = nonNullMask;
 		if (shared != null) {
 			opcodeSet0 = shared.opcodeSet0;
 			opcodeSet1 = shared.opcodeSet1;
@@ -372,8 +383,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 */
 	public static function ofColumns(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
 			retention:IrRetention,
-			stored:IrBodyColumns):IrBody {
-		var body = new IrBody(null, name, kind, result, inlineHint, retention, null, null, stored);
+			stored:IrBodyColumns, nonNullMask:Int = 0):IrBody {
+		var body = new IrBody(null, name, kind, result, inlineHint, retention, null, null, stored, null, nonNullMask);
 		body.frozen = true;
 		return body;
 	}
@@ -921,7 +932,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	public function withAuxes(rows:Array<Int>, values:Array<Int>):IrBody {
 		if (!frozen)
 			throw new InternalError('IR body $name is not frozen, so another body cannot share its pools');
-		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this);
+		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this, null, null, null,
+			nonNullMask);
 		result.pack();
 		result.stopSharing();
 		for (index in 0...rows.length)
@@ -941,7 +953,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			this.retention = retention;
 			return this;
 		}
-		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this);
+		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this, null, null, null,
+			nonNullMask);
 		result.frozen = true;
 		return result;
 	}
@@ -1397,13 +1410,14 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	public function thawAs(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool, retention:IrRetention,
 			?builder:IrBodyBuilder):IrBody {
 		if (frozen && !edited) {
-			var shared = new IrBody(null, name, kind, result, inlineHint, retention, this);
+			var shared = new IrBody(null, name, kind, result, inlineHint, retention, this, null, null, null,
+				nonNullMask);
 			shared.sharing = true;
 			return shared;
 		}
 		return IrBodyBuilder.copyAs(edited ? IrBodyBuilder.compact(this, builder) : this, name, kind, result,
 			inlineHint,
-			retention, builder);
+			retention, builder, nonNullMask);
 	}
 
 	// Edits, in place. Each requires the body not to be frozen.

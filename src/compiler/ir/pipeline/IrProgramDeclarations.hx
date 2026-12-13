@@ -247,7 +247,7 @@ class IrProgramDeclarations {
 		};
 	}
 
-	static function isNonNullReferenceIrType(type:IrType):Bool
+	public static function isNonNullReferenceIrType(type:IrType):Bool
 		return switch type {
 			case Obj(_), Array(_), Virtual(_), Structure(_), Function(_, _), Enum(_), Bytes, ManagedBytes,
 				Iterator(_): true;
@@ -428,14 +428,32 @@ class IrProgramDeclarations {
 		return index;
 	}
 
+	/** Restored declarations keep initializer presence while the stored boot function owns the expression. */
+	public static function hasInitializer(field:compiler.types.TypedAst.TypedField):Bool
+		return field.initializer != null || field.hasStoredInitializer == true;
+
 	/** The static fields of `typed`'s classes, and of the program's type descriptors (`IrTypeDescriptors.described`). */
 	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram,
 			descriptors:Array<compiler.types.TypeDescriptorContents>):Array<IrStaticField> {
 		var result = compiler.ir.passes.objects.IrTypeDescriptors.staticFields(descriptors);
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields) {
-				if (field.isStatic && !field.isInline)
-					result.push({name: classDecl.name + "." + field.name, type: generator.lowerType(field.type)});
+				if (field.isStatic && !field.isInline) {
+					var type = generator.lowerType(field.type);
+					var nonNull = classDecl.isNullSafe == true
+						&& hasInitializer(field)
+						&& !compiler.types.typing.NullSafety.acceptsNull(field.type)
+						&& !compiler.types.typing.NullSafety.turnsOff(field.metadata)
+						&& isNonNullReferenceIrType(type);
+					result.push(nonNull ? {
+						name: classDecl.name + "." + field.name,
+						type: type,
+						nonNull: true
+					} : {
+						name: classDecl.name + "." + field.name,
+						type: type
+					});
+				}
 			}
 		result.sort((a, b) -> Reflect.compare(a.name, b.name));
 		return result;
@@ -553,7 +571,7 @@ class IrDeclarationTablesKept {
 			right:compiler.types.TypedAst.TypedClass, generator:IrGenerator):Bool {
 		if (left == right)
 			return true;
-		if (left.name != right.name)
+		if (left.name != right.name || (left.isNullSafe == true) != (right.isNullSafe == true))
 			return false;
 		if (left.fields == right.fields)
 			return true;
@@ -566,9 +584,15 @@ class IrDeclarationTablesKept {
 			var lDone = li >= lf.length, rDone = ri >= rf.length;
 			if (lDone || rDone)
 				return lDone == rDone;
-			if (lf[li].name != rf[ri].name
-				|| !compiler.ir.model.IrTypeIdentity.same(generator.lowerType(lf[li].type),
-				generator.lowerType(rf[ri].type)))
+			var lField = lf[li], rField = rf[ri];
+			if (lField.name != rField.name
+				|| IrProgramDeclarations.hasInitializer(lField) != IrProgramDeclarations.hasInitializer(rField)
+				|| compiler.types.typing.NullSafety.acceptsNull(lField.type)
+				!= compiler.types.typing.NullSafety.acceptsNull(rField.type)
+				|| compiler.types.typing.NullSafety.turnsOff(lField.metadata)
+				!= compiler.types.typing.NullSafety.turnsOff(rField.metadata)
+				|| !compiler.ir.model.IrTypeIdentity.same(generator.lowerType(lField.type),
+				generator.lowerType(rField.type)))
 				return false;
 			li++;
 			ri++;

@@ -15,6 +15,7 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
@@ -847,7 +848,26 @@ class FrontendIrAssemblyPhase {
 		}
 		// `Type.resolveClass`'s and `Type.resolveEnum`'s natives, when the program calls them: made from its declarations before
 		// the descriptors are known, so the ones they give are the program's.
-		var resolvers = compiler.ir.passes.objects.IrTypeDescriptors.resolvers(build.irNatives, semantic.declarations);
+		// Reading every declaration would force a lazy restart to parse every restored module.
+		function resolverNames(enums:Bool):Array<String> {
+			if (!semantic.isLazy && !checkReuse)
+				return IrTypeDescriptors.resolvable(semantic.declarations, enums);
+			var names:Array<String> = [];
+			for (moduleName in build.names) {
+				var module = state.modules.get(moduleName);
+				var outline = module == null ? null : module.outline;
+				if (outline == null)
+					return IrTypeDescriptors.resolvable(semantic.declarations, enums);
+				var exposed:Array<String> = enums ? outline.resolvableEnums : outline.resolvableClasses;
+				for (name in exposed)
+					names.push(name);
+			}
+			names.sort(Reflect.compare);
+			if (checkReuse && !SessionState.sameDependencies(names, IrTypeDescriptors.resolvable(semantic.declarations, enums)))
+				throw new InternalError("--check-reuse: type resolver names differ from the module outlines");
+			return names;
+		}
+		var resolvers = IrTypeDescriptors.resolvers(build.irNatives, resolverNames);
 		if (resolvers != null) {
 			build.irNatives = resolvers.natives;
 			for (fn in resolvers.functions)

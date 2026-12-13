@@ -3333,6 +3333,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isInline: method.isInline,
 			isKept: method.isKept,
 			isExposed: method.isExposed,
+			isNullSafe: method.isNullSafe,
 			arguments: method.arguments,
 			result: method.result,
 			dispatchEntry: method.dispatchEntry,

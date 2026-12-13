@@ -10,6 +10,20 @@ import compiler.syntax.Ast.AstClass;
  * declaration order; an enum's are its cases.
  */
 class TypeDescriptorContents {
+	/** Runtime representations are private. Standard library declarations opt in with @:keep. */
+	public static function resolvable(name:String, span:compiler.core.Source.SourceSpan,
+			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
+		if (StringTools.startsWith(name, "runtime."))
+			return false;
+		if (!span.file.isStandardLibrarySource)
+			return true;
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == ":keep" || entry.name == "keep")
+					return true;
+		return false;
+	}
+
 	public final name:String;
 
 	/** The declaration's base class, whose descriptor the descriptor names; null for none. */

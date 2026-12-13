@@ -88,7 +88,8 @@ class IrProgramAssembler {
 			natives = classOf.natives;
 			functions = functions.concat(classOf.functions);
 		}
-		var resolvers = compiler.ir.passes.objects.IrTypeDescriptors.resolvers(natives, declarations);
+		var resolvers = compiler.ir.passes.objects.IrTypeDescriptors.resolvers(natives,
+			enums -> compiler.ir.passes.objects.IrTypeDescriptors.resolvable(declarations, enums));
 		if (resolvers != null) {
 			natives = resolvers.natives;
 			functions = functions.concat(resolvers.functions);

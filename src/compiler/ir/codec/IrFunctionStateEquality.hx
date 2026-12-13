@@ -30,6 +30,7 @@ class IrFunctionStateEquality {
 			|| !sameKind(left.kind, right.kind)
 			|| left.inlineHint != right.inlineHint
 			|| left.retention != right.retention
+			|| left.nonNullMask != right.nonNullMask
 			|| left.result != right.result
 			|| left.argumentCount() != right.argumentCount()
 			|| left.blockCount() != right.blockCount()
@@ -107,8 +108,8 @@ class IrFunctionStateEquality {
 			return 'name ${a.name} / ${b.name}';
 		if (!sameKind(a.kind, b.kind))
 			return 'kind ${a.kind} / ${b.kind}';
-		if (a.inlineHint != b.inlineHint || a.retention != b.retention)
-			return "inline hint or retention";
+		if (a.inlineHint != b.inlineHint || a.retention != b.retention || a.nonNullMask != b.nonNullMask)
+			return "inline hint, retention or nonNullMask";
 		if (a.result != b.result)
 			return 'result ${IrTypeIds.type(a.result)} / ${IrTypeIds.type(b.result)}';
 		if (a.argumentCount() != b.argumentCount())

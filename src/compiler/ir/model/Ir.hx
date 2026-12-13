@@ -287,6 +287,9 @@ typedef IrEnum = {
 typedef IrStaticField = {
 	final name:String;
 	final type:IrType;
+
+	/** True when declared non-nullable with an initializer in a `@:nullSafety(Strict)` class (ADR 0041). */
+	final ?nonNull:Bool;
 }
 
 /**

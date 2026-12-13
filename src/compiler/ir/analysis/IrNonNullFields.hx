@@ -684,8 +684,22 @@ class IrNonNullFields {
 		for (_ in 0...keys.count())
 			resolved.push(UNRESOLVED);
 		functionIndices = directlyCalled(program, stores, children);
+		var declaredNonNullArgs:Array<Bool> = [for (_ in 0...arguments.length) false];
+		for (index in 0...functions.length) {
+			var first = argumentSlots[index];
+			if (first < 0)
+				continue;
+			var fn = functions[index];
+			if ((fn.nonNullMask & ~IrBody.NON_NULL_RETURN) == 0)
+				continue;
+			for (argument in 0...fn.arguments.length)
+				if (fn.hasNonNullArgument(argument) && isReference(fn.arguments[argument].type)) {
+					declaredNonNullArgs[first + argument] = true;
+					arguments[first + argument] = true;
+				}
+		}
 		var inits = fieldInits(program, stores, children),
-			passes = argumentPasses(stores, functionIndices, children);
+			passes = argumentPasses(stores, functionIndices, children, declaredNonNullArgs);
 		// ADR 0041 Stage 3: strict non-nullable reference fields are sealed at every untrusted boundary
 		// (constructors, Type.createEmptyInstance, Reflect, Dynamic/SafeCast, legacy-to-strict), so
 		// their declared non-nullability holds unconditionally and feeds transitively into returns/args/globals.
@@ -693,9 +707,20 @@ class IrNonNullFields {
 			if (declaredNonNull[slot])
 				candidates[slot] = true;
 		initGlobals(program, stores, inits != null);
+		var declaredNonNullGlobals:Array<Bool> = [];
+		for (index in 0...program.staticFields.length) {
+			var sf = program.staticFields[index];
+			var declared = sf.nonNull == true && isReference(sf.type);
+			declaredNonNullGlobals.push(declared);
+			if (declared)
+				globals[index] = true;
+		}
+		var declaredNonNullReturns:Array<Bool> = [];
 		for (index in 0...functions.length) {
 			var fn = functions[index], unique = functionIndices.get(fn.name) == index;
-			returns.push(unique && isReference(fn.result) && !stores[index].returnNullable);
+			var declared = fn.hasNonNullReturn() && isReference(fn.result);
+			declaredNonNullReturns.push(declared);
+			returns.push(declared || (unique && isReference(fn.result) && !stores[index].returnNullable));
 		}
 		// The greatest set that holds: drop what a store, a call, a return, a global or an object's initialization disproves until nothing changes.
 		var changed = true;
@@ -716,7 +741,8 @@ class IrNonNullFields {
 				var gCopied = stores[owner].globalCopied;
 				while (index < gCopied.length) {
 					var gIndex = globalIndices.get(keys.fields[gCopied[index]]);
-					if (gIndex != null && globals[gIndex] && !holds(gCopied[index + 1], owner)) {
+					if (gIndex != null && globals[gIndex] && !declaredNonNullGlobals[gIndex]
+						&& !holds(gCopied[index + 1], owner)) {
 						globals[gIndex] = false;
 						changed = true;
 					}
@@ -726,14 +752,14 @@ class IrNonNullFields {
 			var index = 0;
 			while (index < passes.length) {
 				var slot = passes[index];
-				if (arguments[slot] && !holds(passes[index + 1], passes[index + 2])) {
+				if (arguments[slot] && !declaredNonNullArgs[slot] && !holds(passes[index + 1], passes[index + 2])) {
 					arguments[slot] = false;
 					changed = true;
 				}
 				index += 3;
 			}
 			for (owner in 0...stores.length) {
-				if (!returns[owner])
+				if (!returns[owner] || declaredNonNullReturns[owner])
 					continue;
 				var list = stores[owner], ok = true;
 				for (source in list.returnSources)
@@ -807,15 +833,29 @@ class IrNonNullFields {
 		}
 		if (!allowReflectiveFree || program.staticFields.length == 0)
 			return;
-		var anyOwner:Map<String, Bool> = [], reflective:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
+		var anyOwner:Map<String, Bool> = [],
+			reflective:Map<String, Bool> = [],
+			dynamicObjects:Map<String, Bool> = [],
+			wrappedReflective:Array<String> = [];
 		for (native in program.natives) {
-			if (REFLECTIVE_WRITES.exists(native.symbol))
+			if (REFLECTIVE_WRITES.exists(native.symbol)) {
 				reflective.set(native.name, true);
+				if (StringTools.startsWith(native.name,
+					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
+					var wrapped =
+						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
+					reflective.set(wrapped, true);
+					wrappedReflective.push(wrapped);
+				}
+			}
 			if (native.symbol == DYNAMIC_OBJECT)
 				dynamicObjects.set(native.name, true);
 		}
 		var writtenPairs:Map<String, Bool> = [];
-		for (list in stores) {
+		for (ownerIndex in 0...stores.length) {
+			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
+				continue;
+			var list = stores[ownerIndex];
 			for (name in list.anyOwner)
 				anyOwner.set(name, true);
 			var index = 0;
@@ -873,6 +913,14 @@ class IrNonNullFields {
 			}
 	}
 
+	static function isReflectiveWrapper(fnName:String, wrapped:Array<String>):Bool {
+		for (prefix in wrapped)
+			if (fnName == prefix || (StringTools.startsWith(fnName, prefix)
+				&& fnName.length > prefix.length && fnName.charCodeAt(prefix.length) == ".".code))
+				return true;
+		return false;
+	}
+
 	/**
 	 * Makes the fields that may be never null candidates before any store or initialization is read, and answers what tells
 	 * which of them every object is given; null when no field can be one, and none is.
@@ -880,18 +928,32 @@ class IrNonNullFields {
 	function fieldInits(program:IrProgram, stores:Array<IrFieldStores>,
 			children:Map<String, Array<Int>>):Null<FieldInits> {
 		// Any field name written where its owner cannot be told, and the classes something other than the program makes.
-		var anyOwner:Map<String, Bool> = [], reflective:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
+		var anyOwner:Map<String, Bool> = [],
+			reflective:Map<String, Bool> = [],
+			dynamicObjects:Map<String, Bool> = [],
+			wrappedReflective:Array<String> = [];
 		for (native in program.natives) {
 			if (INSTANCE_ALLOCATIONS.exists(native.library + "." + native.symbol))
 				return null;
-			if (REFLECTIVE_WRITES.exists(native.symbol))
+			if (REFLECTIVE_WRITES.exists(native.symbol)) {
 				reflective.set(native.name, true);
+				if (StringTools.startsWith(native.name,
+					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
+					var wrapped =
+						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
+					reflective.set(wrapped, true);
+					wrappedReflective.push(wrapped);
+				}
+			}
 			if (native.symbol == DYNAMIC_OBJECT)
 				dynamicObjects.set(native.name, true);
 		}
 		// Reflective writes on a receiver of a known class, by class: the names they write, `*` for any.
 		var written:Array<String> = [];
-		for (list in stores) {
+		for (ownerIndex in 0...stores.length) {
+			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
+				continue;
+			var list = stores[ownerIndex];
 			for (name in list.anyOwner)
 				anyOwner.set(name, true);
 			var index = 0;
@@ -949,12 +1011,15 @@ class IrNonNullFields {
 					candidates[slot++] = isReference(IrTypeTools.valueType(field.type)) && !anyOwner.exists(field.name);
 			}
 		}
-		for (list in stores)
-			for (key in list.nullable) {
+		for (ownerIndex in 0...stores.length) {
+			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
+				continue;
+			for (key in stores[ownerIndex].nullable) {
 				var slot = resolve(key);
 				if (slot >= 0)
 					candidates[slot] = false;
 			}
+		}
 		// A reflective write reaches the fields of its receiver's class, its bases and, for an object of a subclass, theirs.
 		var index = 0;
 		while (index < written.length) {
@@ -1121,8 +1186,9 @@ class IrNonNullFields {
 		var count = 0;
 		for (index in 0...functions.length) {
 			var fn = functions[index], first = -1, isMethod = methods.exists(fn.name), start = isMethod ? 1 : 0;
-			if (isUserFunction(fn) && fn.retention == IrRetention.Reachable && functionIndices.get(fn.name) == index
-				&& !called.exists(fn.name))
+			var hasDeclaredArgs = (fn.nonNullMask & ~IrBody.NON_NULL_RETURN) != 0;
+			if (isUserFunction(fn) && fn.retention != IrRetention.Expose && functionIndices.get(fn.name) == index
+				&& !called.exists(fn.name) && (fn.retention == IrRetention.Reachable || hasDeclaredArgs))
 				for (argument in start...fn.arguments.length)
 					if (isReference(fn.arguments[argument].type)) {
 						first = count;
@@ -1130,8 +1196,9 @@ class IrNonNullFields {
 					}
 			argumentSlots.push(first);
 			if (first >= 0) {
+				var allowHeuristic = fn.retention == IrRetention.Reachable;
 				for (argument in 0...fn.arguments.length)
-					arguments.push(argument >= start && isReference(fn.arguments[argument].type));
+					arguments.push(allowHeuristic && argument >= start && isReference(fn.arguments[argument].type));
 				count += fn.arguments.length;
 			}
 		}
@@ -1143,7 +1210,7 @@ class IrNonNullFields {
 	 * a call that passes one a value nothing tells non-null drops it at once.
 	 */
 	function argumentPasses(stores:Array<IrFieldStores>, functionIndices:Map<String, Int>,
-			children:Map<String, Array<Int>>):Array<Int> {
+			children:Map<String, Array<Int>>, declaredNonNullArgs:Array<Bool>):Array<Int> {
 		var passes:Array<Int> = [];
 		var targetCache:Map<Int, Array<Int>> = [];
 		for (owner in 0...stores.length) {
@@ -1158,6 +1225,8 @@ class IrNonNullFields {
 					if (argument >= arity)
 						continue;
 					var slot = first + argument;
+					if (declaredNonNullArgs[slot])
+						continue;
 					if (source == IrObjectInit.UNKNOWN)
 						arguments[slot] = false;
 					else if (arguments[slot]) {
@@ -1184,6 +1253,8 @@ class IrNonNullFields {
 						if (argument >= arity)
 							continue;
 						var slot = first + argument;
+						if (declaredNonNullArgs[slot])
+							continue;
 						if (source == IrObjectInit.UNKNOWN)
 							arguments[slot] = false;
 						else if (arguments[slot]) {
@@ -2171,7 +2242,7 @@ private class IrNonNullInputs {
 	static function sameSignature(left:IrFunction, right:IrFunction):Bool {
 		if (left == right)
 			return true;
-		if (left.name != right.name || left.retention != right.retention
+		if (left.name != right.name || left.retention != right.retention || left.nonNullMask != right.nonNullMask
 			|| left.arguments.length != right.arguments.length
 			|| !compiler.ir.model.IrTypeIdentity.same(left.result, right.result)
 			|| IrNonNullFields.isUserFunction(left) != IrNonNullFields.isUserFunction(right))

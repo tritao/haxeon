@@ -36,6 +36,8 @@ class StoredModulesRestartMain {
 		+ "var add = (x:Int) -> x + box.item; return add(path.get(new Node(3))) + missing; }";
 
 	static function main():Void {
+		resolversAfterRestart();
+		staticInitializerAfterRestart();
 		for (program in PROGRAMS)
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
@@ -74,6 +76,41 @@ class StoredModulesRestartMain {
 			kept = name == "enum-generic-owner.hx" ? ["fact"] : ["module-units", "fact"];
 		for (kind in kept)
 			expect(!changed.contains(kind), '$name: the restarted build left $kind to write again');
+	}
+
+	/** Resolving classes, interfaces and enums by name must not load syntax on an unchanged restart. */
+	static function resolversAfterRestart():Void {
+		var source = sys.io.File.getContent("tests/programs/type-resolve.hx");
+		var first = new Compiler("stdlib");
+		first.livePatching = false;
+		first.update("Main.hx", source);
+		var built = first.compile("Main", null, false);
+		var restarted = loaded([save(first, true)]);
+		restarted.livePatching = false;
+		restarted.update("Main.hx", source);
+		var rebuilt = restarted.compile("Main", null, false);
+		expect(restoredModules(rebuilt) > 0 && rebuilt.metrics.modulesParsed == 0,
+			'type resolution parsed ${rebuilt.metrics.modulesParsed} modules on restart');
+		expect(sameBytes(built, rebuilt), "restored type resolvers must match a fresh build");
+	}
+
+	static function staticInitializerAfterRestart():Void {
+		var source = "@:nullSafety(Strict) class Data { public static final values:Array<Int> = [2, 3]; } "
+			+ "function main():Int return Data.values.length;";
+		function build(target:Compiler):compiler.Compiler.CompileResult {
+			target.livePatching = false;
+			target.update("Main.hx", source);
+			var result = target.compile("Main", null, false);
+			for (field in result.ir.staticFields)
+				if (field.name == "Data.values" && field.nonNull == true)
+					return result;
+			throw "expected a non-null static array in the IR";
+		}
+		var first = new Compiler("stdlib");
+		var built = build(first);
+		var rebuilt = build(loaded([save(first, true)]));
+		expect(restoredModules(rebuilt) > 0 && rebuilt.metrics.modulesParsed == 0 && sameBytes(built, rebuilt),
+			"restored static initializers must preserve the cold build without parsing");
 	}
 
 	static function editsAfterRestart():Void {

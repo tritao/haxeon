@@ -444,12 +444,14 @@ Design debt and levers left once the peak work lands:
        out-of-bounds index writes per ADR 0031, `Type.createEmptyInstance` on
        strict classes, `IrObjectField.nonNull` + `Reflect.setField`/`deleteField`
        guards, `Dynamic`/`SafeCast` -> non-nullable reference checks, and
-       legacy-to-strict call/field-write boundary checks) and Stage 3 Slice 1
-       (`IrNonNullFields` trusts `IrObjectField.nonNull` directly and propagates
-       it transitively into returns/args/globals; +2,013 proven fields, +73
-       returns, +404 args, -89.7 KB on the self-hosted `.hl`).
-     - Left: Stage 3 Slice 2 — carry `nonNull` on `IrGlobal`, `IrParam`, and
-       `IrFunction` return type into `IrNonNullFacts` + `IrVerifier`. Keep
+       legacy-to-strict call/field-write boundary checks), Stage 3 (`IrObjectField.nonNull`,
+       `IrStaticField.nonNull`, and `IrBody.nonNullMask` for strict returns/args
+       in `IrNonNullFields`, `IrVerifier` declaration assertions, and
+       `$optional-reflect-native:` wrapper handling so heuristic `fieldInits`
+       stacks with declared non-nullability: `fields=7,549/13,260`,
+       `globals=1,637/1,691`, `returns=6,514`, `args=6,137`, `-207.2 KB` on the
+       self-hosted `.hl`).
+     - Left: Stage 4 (post-ADR 0006) toggle retirement below. Keep
        `IrNonNullFacts` for `Null<T>` flow narrowing.
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once
      all Haxeon code is converted (post-ADR 0006), make sound non-nullability

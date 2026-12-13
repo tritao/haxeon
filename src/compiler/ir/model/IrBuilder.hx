@@ -145,7 +145,7 @@ class IrBuilder {
 	 * come from blocks a path reaches.
 	 */
 	public function finish(name:String, result:IrType, kind:IrFunctionKind, ?debugBindings:Array<IrDebugBinding>,
-			inlineHint = false, retention:IrRetention = Reachable):IrFunction {
+			inlineHint = false, retention:IrRetention = Reachable, nonNullMask:Int = 0):IrFunction {
 		var phiRows = this.phiRows, phiInputs = this.phiInputs;
 		if (phiRows != null && phiInputs != null)
 			for (index in 0...phiRows.length)
@@ -156,7 +156,7 @@ class IrBuilder {
 				for (binding in debugBindings)
 					rows.binding(binding);
 			// Blocks are filled in any order: the body is laid out in block order, as an encoding of objects is.
-			var built = rows.finish(name, kind, result, inlineHint, retention), into = layout;
+			var built = rows.finish(name, kind, result, inlineHint, retention, nonNullMask), into = layout;
 			rows.truncateBindings(0);
 			if (into == null)
 				layout = into = new IrBodyBuilder();
@@ -164,7 +164,7 @@ class IrBuilder {
 		}
 		variables.sealAll();
 		// The draft is the rows' own storage, edited in place; compacting copies out what the function keeps.
-		var body = rows.draft(name, kind, result, inlineHint, retention);
+		var body = rows.draft(name, kind, result, inlineHint, retention, nonNullMask);
 		var isArgument = scratch.argumentVariables;
 		var replaced = IrIteratorReplacement.run(body, rows, variables, scratch.iteratorStores,
 			variable -> variable < isArgument.length && isArgument[variable]);

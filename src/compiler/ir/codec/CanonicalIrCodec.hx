@@ -24,7 +24,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 33;
+	public static inline final VERSION:Int = 34;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -485,6 +485,7 @@ class CanonicalIrCodec {
 	public static function writeStaticFieldEntry(output:BytesOutput, field:IrStaticField):Void {
 		IrTypeCodec.writeString(output, field.name);
 		IrTypeCodec.writeType(output, field.type, 0);
+		output.writeByte(field.nonNull == true ? 1 : 0);
 	}
 
 	static function writeStaticFields(output:BytesOutput, fields:Array<IrStaticField>):Void {
@@ -495,8 +496,12 @@ class CanonicalIrCodec {
 
 	static function readStaticFields(input:BytesInput, limit:Int):Array<IrStaticField> {
 		var result:Array<IrStaticField> = [];
-		for (_ in 0...readCount(input))
-			result.push({name: IrTypeCodec.readString(input, limit), type: IrTypeCodec.readType(input, limit, 0)});
+		for (_ in 0...readCount(input)) {
+			var name = IrTypeCodec.readString(input, limit),
+				type = IrTypeCodec.readType(input, limit, 0),
+				nonNull = input.readByte() != 0;
+			result.push(nonNull ? {name: name, type: type, nonNull: true} : {name: name, type: type});
+		}
 		return result;
 	}
 

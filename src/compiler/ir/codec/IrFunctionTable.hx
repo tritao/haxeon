@@ -363,12 +363,12 @@ class IrFunctionTable extends QueryObjectTable {
 		var headerPos = 0, headersLength = headersBytes.length;
 		loadedBodies.resize(firstBody + bodyCount);
 		for (index in 0...bodyCount) {
-			if (headerPos + 20 > headersLength)
+			if (headerPos + 24 > headersLength)
 				throw new InternalError("truncated IR body header in query store");
-			var kindLen = headersBytes.getInt32(headerPos + 16);
+			var kindLen = headersBytes.getInt32(headerPos + 20);
 			if (kindLen < 0 || kindLen > IrBodyCodec.MAX_COUNT)
 				throw new InternalError("invalid IR body header kind length in query store");
-			var argCountAt = headerPos + 20 + kindLen * 4;
+			var argCountAt = headerPos + 24 + kindLen * 4;
 			if (argCountAt + 4 > headersLength)
 				throw new InternalError("truncated IR body header in query store");
 			var argCount = headersBytes.getInt32(argCountAt);

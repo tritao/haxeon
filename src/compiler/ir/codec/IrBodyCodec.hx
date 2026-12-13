@@ -164,6 +164,7 @@ class IrBodyCodec {
 			headers.push(codec.meta[1]);
 			headers.push(codec.meta[2]);
 			headers.push(codec.meta[3]);
+			headers.push(codec.meta[4]);
 			headers.push(codec.kind.length);
 			for (value in codec.kind)
 				headers.push(value);
@@ -187,7 +188,7 @@ class IrBodyCodec {
 			output:compiler.query.QueryStore.QueryStoreWriter, threads:Int):Void {
 		var preCodec = new IrBodyCodec(identities, true);
 		var batchMeta:Array<Int> = [];
-		batchMeta.resize(PARALLEL_BATCH_SIZE * 4);
+		batchMeta.resize(PARALLEL_BATCH_SIZE * 5);
 		var batchKindStarts:Array<Int> = [];
 		batchKindStarts.resize(PARALLEL_BATCH_SIZE);
 		var batchKindLens:Array<Int> = [];
@@ -214,7 +215,7 @@ class IrBodyCodec {
 			batchKindData.truncate(0);
 			// Step 1 (main thread): intern only each body's meta (name, result) and kind.
 			for (localIdx in 0...batchCount)
-				preCodec.internMetaAndKind(bodies[batchStart + localIdx], batchMeta, localIdx * 4, batchKindData,
+				preCodec.internMetaAndKind(bodies[batchStart + localIdx], batchMeta, localIdx * 5, batchKindData,
 					batchKindStarts, batchKindLens, localIdx);
 			// Step 2 (parallel workers): optimistically encode + LZ4-compress using read-only identity lookups.
 			// Bodies that hit any unseen identity record their missing IDs for deterministic main-thread interning.
@@ -230,7 +231,7 @@ class IrBodyCodec {
 			var missingOut = batchMissing;
 			compiler.core.Parallel.forEachWith(batchCount, threads, () -> new SharedCompressWorker(identities),
 				(localIdx, worker) -> {
-					worker.tryEncodeAndCompress(bodies[start + localIdx], metaData, localIdx * 4, kindData,
+					worker.tryEncodeAndCompress(bodies[start + localIdx], metaData, localIdx * 5, kindData,
 						kindStarts[localIdx], kindLens[localIdx]);
 					uncompressedOut[localIdx] = worker.lastUncompressedSize;
 					slabsOut[localIdx] = worker.lastSlab;
@@ -269,11 +270,12 @@ class IrBodyCodec {
 			}
 			for (localIdx in 0...batchCount) {
 				var body = bodies[batchStart + localIdx];
-				var metaBase = localIdx * 4;
+				var metaBase = localIdx * 5;
 				headers.push(batchMeta[metaBase]);
 				headers.push(batchMeta[metaBase + 1]);
 				headers.push(batchMeta[metaBase + 2]);
 				headers.push(batchMeta[metaBase + 3]);
+				headers.push(batchMeta[metaBase + 4]);
 				var kindStart = batchKindStarts[localIdx], kindLen = batchKindLens[localIdx];
 				headers.push(kindLen);
 				for (k in 0...kindLen)
@@ -302,7 +304,7 @@ class IrBodyCodec {
 				compiler.core.Parallel.forEachWith(retryCount, retryThreads,
 					() -> new SharedCompressWorker(identities), (rIdx, worker) -> {
 						var localIdx = retryIndices[rIdx];
-						worker.encodeAndCompressExact(bodies[start + localIdx], metaData, localIdx * 4, kindData,
+						worker.encodeAndCompressExact(bodies[start + localIdx], metaData, localIdx * 5, kindData,
 							kindStarts[localIdx], kindLens[localIdx]);
 						retryUncompressed[rIdx] = worker.lastUncompressedSize;
 						retrySlabs[rIdx] = worker.lastSlab;
@@ -345,9 +347,10 @@ class IrBodyCodec {
 		var result = IrTypeIds.type(identities.type(headers.getInt32(headerOffset + 4)));
 		var inlineHint = IrBodyReader.flag(headers.getInt32(headerOffset + 8));
 		var retention:IrRetention = headers.getInt32(headerOffset + 12);
-		var kindLen = headers.getInt32(headerOffset + 16);
+		var nonNullMask = headers.getInt32(headerOffset + 16);
+		var kindLen = headers.getInt32(headerOffset + 20);
 		var kind:IrFunctionKind = if (kindLen == 1) {
-			switch (headers.getInt32(headerOffset + 20)) {
+			switch (headers.getInt32(headerOffset + 24)) {
 				case 0: Ordinary;
 				case 5: SourceLambda;
 				case 6: IterationAdapter;
@@ -357,16 +360,16 @@ class IrBodyCodec {
 				case 11: ScalarArguments;
 				case 17: DefaultArgumentsEntry;
 				default:
-					new IrKindReader(identities, [headers.getInt32(headerOffset + 20)]).read();
+					new IrKindReader(identities, [headers.getInt32(headerOffset + 24)]).read();
 			}
 		} else {
 			var kindInts:Array<Int> = [];
 			kindInts.resize(kindLen);
 			for (i in 0...kindLen)
-				kindInts[i] = headers.getInt32(headerOffset + 20 + i * 4);
+				kindInts[i] = headers.getInt32(headerOffset + 24 + i * 4);
 			new IrKindReader(identities, kindInts).read();
 		};
-		var argAt = headerOffset + 20 + kindLen * 4;
+		var argAt = headerOffset + 24 + kindLen * 4;
 		var argCount = headers.getInt32(argAt);
 		argAt += 4;
 		var arguments:Array<compiler.ir.model.Ir.IrValue> = [];
@@ -382,7 +385,7 @@ class IrBodyCodec {
 			}
 			arguments = cast argSlots;
 		}
-		return IrFunction.ofStored(name, arguments, result, inlineHint, retention, kind, decode);
+		return IrFunction.ofStored(name, arguments, result, inlineHint, retention, kind, decode, nonNullMask);
 	}
 
 	/** The function these bytes (from `encode`) are, its body frozen. */
@@ -528,6 +531,7 @@ class IrBodyCodec {
 		meta.push(type(body.result));
 		meta.push(body.inlineHint ? 1 : 0);
 		meta.push(body.retention);
+		meta.push(body.nonNullMask);
 		writeKind(kind, body.kind);
 
 		lengths[META] = meta.length;
@@ -976,6 +980,7 @@ class IrBodyCodec {
 		metaOut[metaBase + 1] = type(body.result);
 		metaOut[metaBase + 2] = body.inlineHint ? 1 : 0;
 		metaOut[metaBase + 3] = body.retention;
+		metaOut[metaBase + 4] = body.nonNullMask;
 		var kindStart = kindData.length;
 		writeKind(kindData, body.kind);
 		kindStarts[localIdx] = kindStart;
@@ -1258,6 +1263,7 @@ class IrBodyCodec {
 		meta.push(metaData[metaBase + 1]);
 		meta.push(metaData[metaBase + 2]);
 		meta.push(metaData[metaBase + 3]);
+		meta.push(metaData[metaBase + 4]);
 		kind.truncate(0);
 		for (k in 0...kindLen)
 			kind.push(kindData[kindStart + k]);
@@ -1596,7 +1602,7 @@ private class IrBodyReader {
 
 	public function readFunction(@:escaping decode:() -> IrBody):IrFunction {
 		var meta = column(IrBodyCodec.META);
-		if (meta.length != 4)
+		if (meta.length != 5)
 			throw new InternalError("Invalid IR body metadata");
 		var valueTypes = column(IrBodyCodec.VALUE_TYPES), valueNames = column(IrBodyCodec.VALUE_NAMES);
 		var arguments = [for (id in column(IrBodyCodec.ARGUMENTS)) {
@@ -1605,14 +1611,18 @@ private class IrBodyReader {
 			new compiler.ir.model.Ir.IrValue(id, text(valueNames[id]), IrTypeIds.type(type(valueTypes[id])));
 		}];
 		return IrFunction.ofStored(text(meta[0]), arguments, IrTypeIds.type(type(meta[1])), flag(meta[2]), meta[3],
-			new IrKindReader(identities, column(IrBodyCodec.KIND)).read(), decode);
+			new IrKindReader(identities, column(IrBodyCodec.KIND)).read(), decode, meta[4]);
 	}
 
 	public function read():IrBody {
 		var meta = column(IrBodyCodec.META);
-		if (meta.length != 4)
+		if (meta.length != 5)
 			throw new InternalError("Invalid IR body metadata");
-		var name = text(meta[0]), result = type(meta[1]), inlineHint = flag(meta[2]), retention:IrRetention = meta[3];
+		var name = text(meta[0]),
+			result = type(meta[1]),
+			inlineHint = flag(meta[2]),
+			retention:IrRetention = meta[3],
+			nonNullMask = meta[4];
 		var kind = new IrKindReader(identities, column(IrBodyCodec.KIND)).read();
 
 		// The columns are copied as they lie, then their ids made this process's in place.
@@ -1732,7 +1742,7 @@ private class IrBodyReader {
 		stored.bindingStarts = bindingStarts;
 		stored.bindingEnds = bindingEnds;
 		stored.bindingValues = bindingValues;
-		return IrBody.ofColumns(name, kind, result, inlineHint, retention, stored);
+		return IrBody.ofColumns(name, kind, result, inlineHint, retention, stored, nonNullMask);
 	}
 
 	/** Section `section`'s 32-bit integers. */
@@ -2066,8 +2076,7 @@ private class SharedCompressWorker {
 	public var lastLength:Int = 0;
 	public var lastMissing:Null<MissingIdentities> = null;
 
-	public function new(identities:IrIdentityWriter) {
-		codec = new IrBodyCodec(identities, true);
+	public function new(identities:IrIdentityWriter) {codec = new IrBodyCodec(identities, true);
 	}
 
 	public function tryEncodeAndCompress(body:IrBody, metaData:Array<Int>, metaBase:Int, kindData:Array<Int>,

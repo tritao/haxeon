@@ -415,10 +415,14 @@ class IrGenerator {
 		// Arguments are defined at entry, before anything the body emits.
 		var receiverType = implicitReceiverType(fn),
 			hasCells = !compiler.core.Maps.isEmpty(fn.cells),
-			passed:Null<Array<TypedLocal>> = hasCells ? [] : null;
+			passed:Null<Array<TypedLocal>> = hasCells ? [] : null,
+			nonNullMask = 0,
+			strictFn = fn.isNullSafe == true,
+			argIndex = 0;
 		if (receiverType != null) {
 			localTypes.set(TypedLocal.RECEIVER, receiverType);
 			builder.localArgument(TypedLocal.RECEIVER, receiverType);
+			argIndex = 1;
 		}
 		var units:Null<Array<TypedLocal>> = null;
 		for (argument in fn.arguments) {
@@ -432,6 +436,11 @@ class IrGenerator {
 				units.push(local);
 			} else {
 				builder.localArgument(local, type);
+				if (strictFn && fn.isExposed != true && argIndex < 30
+					&& !compiler.types.typing.NullSafety.acceptsNull(argument.type)
+					&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(type))
+					nonNullMask |= 1 << (argIndex + 1);
+				argIndex++;
 				if (passed != null)
 					passed.push(local);
 			}
@@ -477,9 +486,12 @@ class IrGenerator {
 			else
 				throw new InternalError('Function ${fn.name} does not return on every path');
 		}
-		return builder.finish(fn.name,
-			scratch.valueConstructor == null ? lowerResult(fn.result) : Obj(scratch.valueConstructor),
-			kind, null, fn.isInline == true, retention);
+		var resultType = scratch.valueConstructor == null ? lowerResult(fn.result) : Obj(scratch.valueConstructor);
+		if (strictFn && !fn.isConstructor
+			&& !compiler.types.typing.NullSafety.acceptsNull(fn.result)
+			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
+			nonNullMask |= compiler.ir.model.IrBody.NON_NULL_RETURN;
+		return builder.finish(fn.name, resultType, kind, null, fn.isInline == true, retention, nonNullMask);
 	}
 
 	function initializeLocal(local:TypedLocal, value:IrValue, builder:IrBuilder, localTypes:IrLocalTypes):Void {

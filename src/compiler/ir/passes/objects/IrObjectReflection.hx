@@ -243,7 +243,7 @@ class IrObjectReflection {
 	}
 
 	/** The name prefix of the native a layout-specific HashLink helper falls back to for any other value. */
-	static inline final OPTIONAL_PREFIX = "$" + "optional-reflect-native:";
+	public static inline final OPTIONAL_PREFIX = "$" + "optional-reflect-native:";
 
 	/** Every `IrNative.symbol` whose declaration `generate` replaces with generated code. */
 	public static function helperSymbols():Array<String>

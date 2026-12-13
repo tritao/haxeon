@@ -189,6 +189,7 @@ class ModuleRecordWriter {
 		optionalFlag(fn.isInline);
 		optionalFlag(fn.isKept);
 		optionalFlag(fn.isExposed);
+		optionalFlag(fn.isNullSafe);
 		output.count(fn.arguments.length);
 		for (argument in fn.arguments) {
 			output.text(argument.local.text);
@@ -429,7 +430,8 @@ class ModuleRecordReader {
 			isConstructor = input.flag(),
 			isInline = optionalFlag(),
 			isKept = optionalFlag(),
-			isExposed = optionalFlag();
+			isExposed = optionalFlag(),
+			isNullSafe = optionalFlag();
 		var arguments:Array<compiler.types.TypedAst.TypedArgument> = [for (_ in 0...input.count()) {
 			var text = input.text(), sourceName = optionalText();
 			{
@@ -457,6 +459,7 @@ class ModuleRecordReader {
 			isInline: isInline,
 			isKept: isKept,
 			isExposed: isExposed,
+			isNullSafe: isNullSafe,
 			arguments: arguments,
 			result: result,
 			dispatchEntry: dispatchEntry,

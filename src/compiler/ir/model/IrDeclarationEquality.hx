@@ -93,7 +93,8 @@ class IrDeclarationEquality {
 
 	/** Every part of an `IrStaticField`. */
 	public static function sameStaticField(a:IrStaticField, b:IrStaticField):Bool
-		return a == b || a.name == b.name && IrTypeIdentity.same(a.type, b.type);
+		return a == b || a.name == b.name && (a.nonNull == true) == (b.nonNull == true)
+			&& IrTypeIdentity.same(a.type, b.type);
 
 	public static function sameTypes(a:Array<IrType>, b:Array<IrType>):Bool {
 		if (a.length != b.length)

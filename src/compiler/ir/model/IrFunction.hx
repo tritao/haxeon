@@ -274,8 +274,17 @@ class IrFunction {
 	/** What this function is; required, so a function made without saying what it is does not compile. */
 	public final kind:IrFunctionKind;
 
+	/** Declared non-nullability bitmask (`IrBody.nonNullMask`, ADR 0041). */
+	public final nonNullMask:Int;
+
+	public inline function hasNonNullReturn():Bool
+		return (nonNullMask & IrBody.NON_NULL_RETURN) != 0;
+
+	public inline function hasNonNullArgument(index:Int):Bool
+		return index >= 0 && index < 30 && (nonNullMask & (1 << (index + 1))) != 0;
+
 	function new(name:String, arguments:Array<IrValue>, result:IrType, inlineHint:Bool, retention:IrRetention,
-			kind:IrFunctionKind,
+			kind:IrFunctionKind, nonNullMask:Int,
 			body:Null<IrBody>, stored:Null<() -> IrBody>) {
 		this.name = name;
 		this.arguments = arguments;
@@ -283,6 +292,7 @@ class IrFunction {
 		this.inlineHint = inlineHint;
 		this.retention = retention;
 		this.kind = kind;
+		this.nonNullMask = nonNullMask;
 		knownBody = body;
 		storedBody = stored;
 		version = newVersion();
@@ -291,7 +301,7 @@ class IrFunction {
 	static function of(body:IrBody, previous:Null<IrFunction>):IrFunction
 		return new IrFunction(body.name, body.decodeArguments(previous == null ? null : previous.arguments),
 			IrTypeIds.type(body.result), body.inlineHint,
-			body.retention, body.kind,
+			body.retention, body.kind, body.nonNullMask,
 			body, null);
 
 	/** The function `body` is, which must be frozen. */
@@ -307,8 +317,8 @@ class IrFunction {
 	 */
 	public static function ofStored(name:String, arguments:Array<IrValue>, result:IrType, inlineHint:Bool,
 			retention:IrRetention,
-			kind:IrFunctionKind, @:escaping decode:() -> IrBody):IrFunction
-		return new IrFunction(name, arguments, result, inlineHint, retention, kind, null, decode);
+			kind:IrFunctionKind, @:escaping decode:() -> IrBody, nonNullMask:Int = 0):IrFunction
+		return new IrFunction(name, arguments, result, inlineHint, retention, kind, nonNullMask, null, decode);
 
 	/**
 	 * The bodies only one of `functions` holds: what a backend that consumes them may edit in place (`IrBody.claim`) and let go once
