@@ -13,7 +13,7 @@ both ways. The compile server and its protocol are scripts/perf-guard.py's; the 
 
 With `--restart` the session keeps a query store (ADR 0025), and each edit is built by a new compile server that loads the store
 the last one wrote, its identity tables numbered otherwise (`--shift-store-ids`): what a restart takes from the store must build
-what a fresh compile builds, edit after edit.
+what a fresh compile builds, edit after edit. The first successful build seeds the store, even when earlier revisions failed.
 
 The compiler of the checkout builds every tree, so no tree older than a change of what the compiler and the standard library
 agree on (a runtime layout such as Span's) is replayed: such a commit carries the trailer `Edit-Replay-Base: <why>` in its
@@ -127,6 +127,7 @@ def main(arguments):
 
     session = start(0)
     failures, previous = [], base
+    successful = 0
     try:
         for step, revision in enumerate([base] + edits):
             label = git("log", "-1", "--format=%h %s", revision, text=True).strip()
@@ -158,12 +159,13 @@ def main(arguments):
                 failures.append(f"{label}: only the {failing} build failed; log: {os.path.join(out, f'{failing}-{step}.log')}")
                 sys.stderr.write("\n".join(messages[-20:]) + "\n")
                 continue
-            if restart and step:
+            if restart and successful:
                 restored = re.search(r"stored modules restored: (\d+)", "\n".join(messages))
                 if not restored or not int(restored[1]):
                     failures.append(f"{label}: restart restored no modules from the query store; see warm-{step}.log")
                 else:
                     print(f"edit-replay:   restored {restored[1]} modules from the query store")
+            successful += 1
             for suffix in OUTPUTS:
                 with open(os.path.join(tree, "warm.hl" + suffix), "rb") as warm, open(os.path.join(tree, "cold.hl" + suffix),
                                                                                        "rb") as fresh:
@@ -176,7 +178,8 @@ def main(arguments):
     if failures:
         return 1
     how = "by a compile server restarted from the query store" if restart else "warm"
-    print(f"PASS: {len(edits)} edits from the compiler's history rebuilt {how} with the reuse checks, each as a fresh build")
+    print(f"PASS: {max(0, successful - 1)} edits rebuilt {how} with the reuse checks, each as a fresh build"
+          f" ({len(edits) + 1 - successful} revisions failed both ways)")
     return 0
 
 
