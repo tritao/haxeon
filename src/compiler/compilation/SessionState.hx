@@ -58,12 +58,6 @@ class SessionState {
 	public var semanticProgram:Null<SemanticProgram> = null;
 
 	/**
-	 * The last committed non-lazy build's assembled declarations, owners and derived methods (`SemanticAssembly`): reused on
-	 * warm body-only edits by patching only the rebuilt module(s) instead of sweeping all modules.
-	 */
-	public var assemblySnapshot:Null<compiler.semantic.SemanticAssembly.AssemblySnapshot> = null;
-
-	/**
 	 * The facts' revision `semanticProgram` was made at: a build reuses it while no declaration changed since
 	 * (`DeclarationFacts.declarationsChangedAt`).
 	 */
@@ -227,9 +221,6 @@ class SessionState {
 	 */
 	public var modulePrunes(default, null):ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>;
 
-	/** The program's units as the last build's prune found them (`ProgramUnits`), which the next build extends; null before one. */
-	public var programUnits:Null<ProgramUnits.ProgramUnitsMark> = null;
-
 	/**
 	 * The backend of this session (`BackendSession`): what turns the final IR into the artifact, with the state it keeps between
 	 * builds (the HashLink assembler and lowered functions).
@@ -268,9 +259,7 @@ class SessionState {
 		lastProgramFacts = null;
 		typedDeclarations = null;
 		semanticProgram = null;
-		assemblySnapshot = null;
 		purity.clear();
-		programUnits = null;
 	}
 
 	/**
@@ -348,7 +337,7 @@ class SessionState {
 	 * canonical declarations. Changes the modules and those kinds in place, as `releaseRetained` does.
 	 */
 	public function releaseSyntax():Void {
-		assemblySnapshot = null;
+		sessionScope.assemblySnapshot = null;
 		declarationKeys.clear();
 		moduleNames.clear();
 		programNames.clear();
@@ -360,28 +349,20 @@ class SessionState {
 
 	/**
 	 * Releases what the frontend recorded of the modules and the facts once it has assembled the IR tables, governed by
-	 * `BuildRetentionPolicy.releaseTypedAfterTables`: the facts the typed units' reads name, and each module's dependencies and what
-	 * resolving them read, key path uses, structures, left-out bodies, loaded text and what canonicalization recorded. Every build
-	 * makes these as it goes; what only a next build reads to decide what to redo is the session's (`ModuleSessionRecord`,
-	 * `SessionScope`), which such a build never writes, so it has none of that to release. Changes the modules in place, as
-	 * `releaseRetained` does.
+	 * `BuildRetentionPolicy.releaseTypedAfterTables`: the facts the typed units' reads name, and each module's build-scoped
+	 * dependencies, key path uses, loaded text and canonical constructor/generated-function lists. Every build makes these as it
+	 * goes; what only a next build reads (`ModuleSessionRecord`, `SessionScope`) is never written without a session, so it has
+	 * none of that to release. Changes the modules in place, as `releaseRetained` does.
 	 */
 	public function releaseFrontendRecords():Void {
-		assemblySnapshot = null;
 		declarationFacts.clear();
-		programUnits = null;
 		purity.clear();
 		for (state in modules) {
 			state.units.clearKeyPathUses();
-			state.structures = null;
-			state.resolutionReads = [];
 			state.releaseLoadedText();
-			state.unindexedBodies = [];
 			state.canonicalConstructors = [];
 			state.canonicalGeneratedFunctions = [];
 			state.dependencies = [];
-			state.canonicalScope = "";
-			state.staticExtensionKey = "";
 		}
 	}
 
@@ -503,7 +484,6 @@ class SessionState {
 		result.lifetimeGroups = lifetimeGroups;
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;
-		result.assemblySnapshot = assemblySnapshot;
 		result.semanticProgramAt = semanticProgramAt;
 		result.unitsCheckedAt = unitsCheckedAt;
 		result.unitsCheckedIn = unitsCheckedIn;
@@ -524,7 +504,6 @@ class SessionState {
 		result.classIds = classIds;
 		result.committed = committed;
 		result.rehydrationBaseline = rehydrationBaseline;
-		result.programUnits = programUnits;
 		result.moduleSetChanges = moduleSetChanges.copy();
 		result.removedModules = removedModules.copy();
 		result.declarationOwners = declarationOwners.copy();

@@ -65,13 +65,6 @@ class ModuleState {
 	/** The module's persisted source declaration headers (`ModuleTypedDeclarations`), restored by `StoredModules`. */
 	public var typedDeclarations:Null<compiler.types.TypedDeclarations.ModuleTypedDeclarations> = null;
 
-	/**
-	 * What resolving `dependencies` read of the set of modules besides the modules it found: the names it looked for and did not
-	 * find, and the packages it listed, as `pack.*` (`ModuleAnalyzer.resolveSourceDependencies`), each by its key
-	 * (`ModuleAnalyzer.resolutionReadKey`). A module that enters or leaves the program under one of these names, or under a
-	 * dependency's, makes the resolution stale (`SessionState.moduleSetChanges`).
-	 */
-	public var resolutionReads:Array<Int> = [];
 	public var conditionalDefines:Array<String> = [];
 	public var embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput> = [];
 	public var diagnostics:Array<Diagnostic> = [];
@@ -104,6 +97,58 @@ class ModuleState {
 		return record == null ? null : record.bodyReferences.get(name);
 	}
 
+	static final EMPTY_RESOLUTION_READS:Array<Int> = [];
+
+	/** The structures each unit the module holds met (`ModuleSessionRecord.structures`), or null for none. */
+	public function structures():Null<compiler.compilation.ModuleStructures> {
+		var record = sessionRecord;
+		return record == null ? null : record.structures;
+	}
+
+	/** What the module's canonical declarations were resolved in (`ModuleSessionRecord.canonicalScope`), or `""`. */
+	public function canonicalScope():String {
+		var record = sessionRecord;
+		return record == null ? "" : record.canonicalScope;
+	}
+
+	/** The key of the static extensions the module's bodies were typed with (`ModuleSessionRecord.staticExtensionKey`), or `""`. */
+	public function staticExtensionKey():String {
+		var record = sessionRecord;
+		return record == null ? "" : record.staticExtensionKey;
+	}
+
+	/** What resolving `dependencies` read of the set of modules (`ModuleSessionRecord.resolutionReads`). */
+	public function resolutionReads():Array<Int> {
+		var record = sessionRecord;
+		return record == null ? EMPTY_RESOLUTION_READS : record.resolutionReads;
+	}
+
+	/** Whether the module has any typed functions left out of the semantic model's index (`ModuleSessionRecord.unindexedBodies`). */
+	public function hasUnindexedBodies():Bool {
+		var record = sessionRecord;
+		return record != null && record.unindexedBodies != null && !compiler.core.Maps.isEmpty(record.unindexedBodies);
+	}
+
+	/** The typed functions left out of the semantic model's index (`ModuleSessionRecord.unindexedBodies`), or null for none. */
+	public function unindexedBodies():Null<Map<String, Bool>> {
+		var record = sessionRecord;
+		return record == null ? null : record.unindexedBodies;
+	}
+
+	/** Removes `name` from `ModuleSessionRecord.unindexedBodies` when present. */
+	public function removeUnindexedBody(name:String):Void {
+		var record = sessionRecord;
+		if (record != null && record.unindexedBodies != null)
+			record.unindexedBodies.remove(name);
+	}
+
+	/** Clears `ModuleSessionRecord.unindexedBodies` when present. */
+	public function clearUnindexedBodies():Void {
+		var record = sessionRecord;
+		if (record != null && record.unindexedBodies != null)
+			record.unindexedBodies = null;
+	}
+
 	/**
 	 * Typing warnings by the source function or field initializer that raised them (see TypingWarnings). A body typed again
 	 * replaces its entry; one an incremental compile reuses keeps it.
@@ -127,15 +172,6 @@ class ModuleState {
 	/** The functions the module holds, each with what typing and IR generation made of it. */
 	public var units = new ModuleUnits();
 
-	/**
-		The typed functions of `units` the analysis left out of the semantic model's index (`AnalysisRequest.indexedBodyModules`),
-		which a query over every module indexes first (`LanguageService.indexLeftOutBodies`).
-	**/
-	public var unindexedBodies:Map<String, Bool> = [];
-
-	/** The structures each unit the module holds met (`ModuleStructures`), or null for none. */
-	public var structures:Null<compiler.compilation.ModuleStructures> = null;
-
 	public var canonicalAllFunctions:Array<AstFunction> = [];
 
 	/** The module-namespace uses of the module's canonical code (AliasTable.ModuleNamespaceUse). */
@@ -155,18 +191,6 @@ class ModuleState {
 	public var canonicalEntry:String = "";
 	/** The revision of the alias universe the module was canonicalized against (`SessionState.aliasUniverseRevision`). */
 	public var canonicalAliasRevision:Int = -1;
-
-	/**
-	 * What the module's canonical declarations were resolved in, besides their own text (`SemanticAssembly.scopeKey`): the names
-	 * every module sees and the module's imports and declarations.
-	 */
-	public var canonicalScope:String = "";
-
-	/**
-	 * The key of the static extensions the module's bodies were typed with (`StaticExtensionTable.keyOfModule`): when it changes,
-	 * they are typed again, since a call may resolve to another extension.
-	 */
-	public var staticExtensionKey:String = "";
 
 	/**
 	 * Releases the bodies this module owns (docs/adr/0038): those of its parses and of its canonical declarations, which the
@@ -262,8 +286,9 @@ class ModuleState {
 		canonicalNamespaceUses = [];
 		// Nothing canonical is left to reuse: a later canonicalization starts over.
 		canonicalRevision = -1;
-		if (structures != null)
-			structures.clearCached();
+		var record = sessionRecord;
+		if (record != null && record.structures != null)
+			record.structures.clearCached();
 	}
 
 	/** The compiler replaces the text it compiles; the text the caller supplied stays as it was. */
@@ -298,7 +323,6 @@ class ModuleState {
 		result.dependencies = dependencies.copy();
 		result.outline = outline;
 		result.typedDeclarations = typedDeclarations;
-		result.resolutionReads = resolutionReads;
 		result.conditionalDefines = conditionalDefines.copy();
 		result.embeddedInputs = embeddedInputs.copy();
 		result.diagnostics = diagnostics.copy();
@@ -310,8 +334,6 @@ class ModuleState {
 		var record = sessionRecord;
 		result.sessionRecord = record == null ? null : record.copy();
 		result.units = units.copy();
-		result.unindexedBodies = unindexedBodies.copy();
-		result.structures = structures == null ? null : structures.copy();
 		result.canonicalAllFunctions = canonicalAllFunctions;
 		result.canonicalNamespaceUses = canonicalNamespaceUses;
 		result.canonicalProgramFunctions = canonicalProgramFunctions;
@@ -325,8 +347,6 @@ class ModuleState {
 		result.canonicalRevision = canonicalRevision;
 		result.canonicalEntry = canonicalEntry;
 		result.canonicalAliasRevision = canonicalAliasRevision;
-		result.canonicalScope = canonicalScope;
-		result.staticExtensionKey = staticExtensionKey;
 		return result;
 	}
 }

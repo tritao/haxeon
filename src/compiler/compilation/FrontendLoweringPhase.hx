@@ -298,10 +298,11 @@ class FrontendLoweringPhase {
 				if (indexedBodies == null || indexedBodies.exists(module)) {
 					model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
 						context.state.semanticWorkspace.resolveEnumCaseId, token);
-					state.unindexedBodies.remove(fn.name);
+					state.removeUnindexedBody(fn.name);
 				} else {
 					model.index.indexTypedSignature(fn, context.state.semanticWorkspace.resolveSymbolId);
-					state.unindexedBodies.set(fn.name, true);
+					if (context.session != null)
+						context.session.moduleRecord(state).markUnindexedBody(fn.name);
 				}
 			}
 			if (lowerToIr) {
@@ -711,12 +712,14 @@ class FrontendLoweringPhase {
 				state = module == null ? null : context.state.modules.get(module);
 			if (module == null || state == null)
 				return;
-			var kept = state.structures == null ? null : state.structures.get(unit);
+			var structures = state.structures(),
+				kept = structures == null ? null : structures.get(unit);
 			if (!typed.exists(unit) && !retypedSpecialization(unit) && kept != null && types != null)
 				types = unionByName(kept, types);
 			if (sameStructures(kept, types))
 				return;
-			ModuleStructures.set(context.state.writableState(module, build.rollbackModules), unit, types);
+			ModuleStructures.set(context.session, context.state.writableState(module, build.rollbackModules), unit,
+				types);
 		}
 		for (unit => types in met)
 			publish(unit, types);

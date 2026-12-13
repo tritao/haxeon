@@ -93,6 +93,7 @@ class ProgramUnitsMark {
 /** What a build gives the mark. */
 typedef ProgramUnitsBuild = {
 	final session:SessionState;
+	final sessionScope:Null<SessionScope>;
 
 	/** The build's modules, sorted: a module outside them holding a shared helper of the program joins them. */
 	final names:Array<String>;
@@ -162,7 +163,7 @@ class ProgramUnits {
 
 	/** The program's units; joins `build.names` the modules holding its shared helpers, and keeps the mark with the session. */
 	public static function of(build:ProgramUnitsBuild):ProgramUnitsMark {
-		var session = build.session, last = session.programUnits;
+		var scope = build.sessionScope, last = scope == null ? null : scope.programUnits;
 		var builtMap:Map<String, Bool> = last != null && last.sameBuilt(build.names)
 			? last.builtSet : [for (name in build.names) name => true];
 		var kept = last == null ? null : lost(build, last, builtMap) ? null : extended(build, last, builtMap);
@@ -179,7 +180,8 @@ class ProgramUnits {
 					build.names.push(module);
 			build.names.sort(Reflect.compare);
 		}
-		session.programUnits = mark;
+		if (scope != null)
+			scope.programUnits = mark;
 		return mark;
 	}
 

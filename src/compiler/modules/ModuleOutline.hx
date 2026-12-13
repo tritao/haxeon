@@ -49,7 +49,7 @@ class ModuleOutline {
 		var ast = state.parsedAst();
 		var dependencies = state.dependencies.copy();
 		dependencies.sort(Reflect.compare);
-		var resolutionReads = state.resolutionReads.copy();
+		var resolutionReads = state.resolutionReads().copy();
 		resolutionReads.sort(compareInt);
 		var classes = [
 			for (classDecl in ast.classes)

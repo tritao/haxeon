@@ -203,7 +203,8 @@ class FrontendGraphPhase {
 			if (writable.ast == null) {
 				writable.outline = null;
 				writable.dependencies = [];
-				writable.resolutionReads = [];
+				if (context.session != null)
+					context.session.moduleRecord(writable).resolutionReads = [];
 			} else {
 				context.moduleAnalyzer.resolveAgain(writable);
 				writable.outline = compiler.modules.ModuleOutline.of(writable);
@@ -212,7 +213,7 @@ class FrontendGraphPhase {
 	}
 
 	static function readsAny(state:ModuleState, names:Map<String, Bool>, keys:Map<Int, Bool>):Bool {
-		for (key in state.resolutionReads)
+		for (key in state.resolutionReads())
 			if (keys.exists(key))
 				return true;
 		for (name in state.dependencies)
@@ -267,7 +268,8 @@ class FrontendGraphPhase {
 		var writable = context.state.writableState(state.name, build.rollbackModules);
 		writable.outline = outline;
 		writable.dependencies = outline.dependencies.copy();
-		writable.resolutionReads = outline.resolutionReads.copy();
+		if (context.session != null)
+			context.session.moduleRecord(writable).resolutionReads = outline.resolutionReads.copy();
 		return writable;
 	}
 
@@ -289,12 +291,13 @@ class FrontendGraphPhase {
 		var state = context.state.writableState(name, build.rollbackModules);
 		var hasRestoredOutline = state.outline != null && !context.options.checkReuse;
 		var restoredDeps = hasRestoredOutline ? state.dependencies : null;
-		var restoredReads = hasRestoredOutline ? state.resolutionReads : null;
+		var restoredReads = hasRestoredOutline ? state.resolutionReads() : null;
 		context.parse(state);
 		build.graphParseMs += now() - phaseStarted;
 		if (hasRestoredOutline && restoredDeps != null && restoredReads != null) {
 			state.dependencies = restoredDeps;
-			state.resolutionReads = restoredReads;
+			if (context.session != null)
+				context.session.moduleRecord(state).resolutionReads = restoredReads;
 		} else {
 			phaseStarted = now();
 			context.moduleAnalyzer.addTypeDependencies(state);

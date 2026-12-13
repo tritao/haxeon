@@ -512,7 +512,7 @@ class FrontendIrAssemblyPhase {
 			if (name != held.names[index])
 				return null;
 			var moduleState = modules.get(name),
-				structures = moduleState == null ? null : moduleState.structures;
+				structures = moduleState == null ? null : moduleState.structures();
 			if (structures != held.structures[index]
 				|| (structures != null && moduleState != null && moduleState.canonicalClasses != held.classes[index]))
 				return null;
@@ -535,7 +535,7 @@ class FrontendIrAssemblyPhase {
 			kept:Array<compiler.types.TypedAst.TypedAnonymous> = [];
 		for (module in names) {
 			var moduleState = modules.get(module),
-				moduleStructures = moduleState == null ? null : moduleState.structures;
+				moduleStructures = moduleState == null ? null : moduleState.structures();
 			structures.push(moduleStructures);
 			classes.push(moduleStructures != null && moduleState != null ? moduleState.canonicalClasses : null);
 			if (moduleStructures != null && moduleState != null)

@@ -304,6 +304,7 @@ class FrontendPrunePhase {
 		var reads = build.reads;
 		return ProgramUnits.of({
 			session: build.context.state,
+			sessionScope: build.context.session,
 			names: build.names,
 			owners: build.semanticAssembly.owners,
 			invalidated: build.semanticAssembly.invalidated,
@@ -733,7 +734,7 @@ class FrontendPrunePhase {
 	static function removeCachedFunctions(session:SessionState, state:ModuleState, names:Array<String>):Void
 		for (cached in names) {
 			state.units.removeFunction(cached);
-			state.unindexedBodies.remove(cached);
+			state.removeUnindexedBody(cached);
 			var record = state.sessionRecord;
 			if (record != null)
 				record.bodyReferences.remove(cached);
@@ -742,7 +743,7 @@ class FrontendPrunePhase {
 				record = facts.unitRecord(unit);
 			if (record != null && record.module == state.name)
 				facts.removeUnit(unit);
-			ModuleStructures.set(state, cached, null);
+			ModuleStructures.set(null, state, cached, null);
 		}
 
 	/**

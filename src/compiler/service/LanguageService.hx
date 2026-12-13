@@ -1239,12 +1239,12 @@ class LanguageService {
 		Avoids indexing 150+ untouched methods in a large file on a single-cursor hover/completion/definition.
 	**/
 	function indexModuleBodiesAt(state:ModuleState, position:Int, ?token:CancellationToken):Bool {
-		var model = state.semanticModel;
-		if (model == null || Maps.isEmpty(state.unindexedBodies))
+		var model = state.semanticModel, unindexed = state.unindexedBodies();
+		if (model == null || unindexed == null || Maps.isEmpty(unindexed))
 			return false;
 		var matched:Array<String> = [],
 			matchedOrigins:Map<String, Bool> = [];
-		for (name in state.unindexedBodies.keys()) {
+		for (name in unindexed.keys()) {
 			var fn = state.units.typed(name);
 			if (fn != null && position >= fn.span.start && position <= fn.span.end) {
 				matched.push(name);
@@ -1256,7 +1256,7 @@ class LanguageService {
 		if (matched.length == 0)
 			return false;
 		// Also include any lambdas belonging to the matched enclosing function(s).
-		for (name in state.unindexedBodies.keys()) {
+		for (name in unindexed.keys()) {
 			var fn = state.units.typed(name);
 			if (fn != null && fn.origin != null && matchedOrigins.exists(fn.origin) && matched.indexOf(name) < 0)
 				matched.push(name);
@@ -1266,7 +1266,7 @@ class LanguageService {
 			if (token != null)
 				token.check();
 			var fn = state.units.typed(name);
-			state.unindexedBodies.remove(name);
+			unindexed.remove(name);
 			if (fn != null) {
 				indexed = true;
 				model.index.indexTypedFunction(fn, compiler.semanticWorkspace.resolveSymbolId,
@@ -1331,15 +1331,15 @@ class LanguageService {
 		half-indexed, and returns whether any body was indexed.
 	**/
 	function indexModuleBodies(state:ModuleState, ?token:CancellationToken):Bool {
-		var model = state.semanticModel;
-		if (model == null || Maps.isEmpty(state.unindexedBodies))
+		var model = state.semanticModel, unindexed = state.unindexedBodies();
+		if (model == null || unindexed == null || Maps.isEmpty(unindexed))
 			return false;
 		var indexed = false;
-		for (name in [for (name in state.unindexedBodies.keys()) name]) {
+		for (name in [for (name in unindexed.keys()) name]) {
 			if (token != null)
 				token.check();
 			var fn = state.units.typed(name);
-			state.unindexedBodies.remove(name);
+			unindexed.remove(name);
 			if (fn != null) {
 				indexed = true;
 				model.index.indexTypedFunction(fn, compiler.semanticWorkspace.resolveSymbolId,

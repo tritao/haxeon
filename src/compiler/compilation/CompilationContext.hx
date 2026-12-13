@@ -147,7 +147,7 @@ class CompilationContext {
 		// Only builds that construct semantic models (IDE/language service) read retained token tables after parsing.
 		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, defines,
 			owner.backendTarget, owner.sourceLoader.copy(), buildSemanticModels,
-			state.declarationOwners, buildSemanticModels, options.scriptModule, options, ffi);
+			state.declarationOwners, buildSemanticModels, options.scriptModule, options, ffi, session);
 		moduleAnalyzer.repairsSyntax = repairsSyntax;
 	}
 

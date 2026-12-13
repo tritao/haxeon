@@ -527,7 +527,7 @@ class FrontendTypingPhase {
 		var expectedAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
 		for (name in names) {
 			var state = context.state.modules.get(name);
-			if (state != null && state.structures != null)
+			if (state != null && state.structures() != null)
 				for (entry in ModuleStructures.listed(state, semanticAssembly.owners))
 					expectedAnon.set(entry.name, true);
 		}
@@ -732,7 +732,7 @@ class FrontendTypingPhase {
 		var owners = build.semanticAssembly.owners;
 		for (name in names) {
 			var state = context.state.modules.get(name);
-			if (state != null && state.structures != null)
+			if (state != null && state.structures() != null)
 				for (entry in ModuleStructures.listed(state, owners))
 					if (!anonymousByName.exists(entry.name))
 						anonymousByName.set(entry.name, entry);
@@ -1297,7 +1297,7 @@ class FrontendTypingPhase {
 				var state = context.state.writableState(module, build.rollbackModules);
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
 					state.revision, state.keptTokens());
-				state.unindexedBodies.clear();
+				state.clearUnindexedBodies();
 			}
 			context.state.semanticWorkspace.invalidateResolutionCache();
 			for (module in reindexedModules.keys()) {

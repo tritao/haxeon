@@ -371,8 +371,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			// The units the store holds were typed under the module's static extensions: a module whose text changed keeps those its
 			// edit does not reach (through the facts), so it takes the key they were typed under, or each of its functions would be
 			// typed again as though its static extensions changed.
-			if (module.staticExtensionKey == "" && staticExtensionKey != "")
-				state.writableState(name, rollback).staticExtensionKey = staticExtensionKey;
+			if (module.staticExtensionKey() == "" && staticExtensionKey != "")
+				state.writableState(name, rollback).writableSessionRecord().staticExtensionKey = staticExtensionKey;
 			var stored:Null<RestoredModule> = null;
 			if (contentHash == module.source.contentHash() && secondContentHash == module.source.secondContentHash()
 				&& length == module.source.bytes.length)
@@ -457,14 +457,14 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (stored.anchorKeys.length > 0)
 			module.source.declareAnchors(stored.anchorStarts, stored.anchorEnds, stored.anchorKeys);
 		module.typedDeclarations = stored.declarations;
-		module.canonicalScope = stored.canonicalScope;
-		module.staticExtensionKey = stored.staticExtensionKey;
 		var record = module.writableSessionRecord();
+		record.canonicalScope = stored.canonicalScope;
+		record.staticExtensionKey = stored.staticExtensionKey;
 		record.inferredSignatures = stored.inferredSignatures;
 		record.declarationTypeDigests = stored.declarationTypeDigests;
 		record.bodyReferences = stored.bodyReferences;
+		record.structures = stored.structures;
 		module.typingWarnings = stored.typingWarnings;
-		module.structures = stored.structures;
 	}
 
 	/** Structural equality on persisted source-declaration headers (forwards to `StoredModuleCodec.sameModuleDeclarations`). */
@@ -483,9 +483,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.scalar(state.source.contentHash());
 		output.scalar(state.source.secondContentHash());
 		output.count(state.source.bytes.length);
-		output.text(state.staticExtensionKey);
+		output.text(state.staticExtensionKey());
 		ModuleOutline.write(output, state.outline);
-		output.text(state.canonicalScope);
+		output.text(state.canonicalScope());
 		// Put compiler-owned helpers first so an edited module can read them before any stale source span.
 		var helpers:Array<String> = [], names:Array<String> = [];
 		for (name => unit in state.units.all) {
@@ -586,7 +586,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.count(references.typesStart);
 			output.count(references.methodsStart);
 		}
-		var structures = state.structures;
+		var structures = state.structures();
 		output.flag(structures != null);
 		if (structures != null) {
 			writer.texts(structures.units);

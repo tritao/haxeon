@@ -782,14 +782,16 @@ class StoredDeclarations {
 		var anonymousTypes:Array<TypedAnonymous> = [];
 		if (state != null && state.lastBuildAnonymousTypes.length > 0) {
 			var inModules:Map<String, Bool> = [];
-			for (module in state.modules)
-				if (module.structures != null)
+			for (module in state.modules) {
+				var structures = module.structures();
+				if (structures != null)
 					for (unitName in module.units.all.keys()) {
-						var list = module.structures.get(unitName);
+						var list = structures.get(unitName);
 						if (list != null)
 							for (s in list)
 								inModules.set(s.name, true);
 					}
+			}
 			for (s in state.lastBuildAnonymousTypes)
 				if (!inModules.exists(s.name))
 					anonymousTypes.push(s);

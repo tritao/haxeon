@@ -280,7 +280,7 @@ class AnalysisTransaction {
 				return null;
 			if (hasReleasedUnits(state))
 				return null;
-			if (indexedBodyModules == null && !Maps.isEmpty(state.unindexedBodies))
+			if (indexedBodyModules == null && state.hasUnindexedBodies())
 				return null;
 		}
 		if (PeakProbe.on())
@@ -569,7 +569,7 @@ class AnalysisTransaction {
 				snapshot.semanticWorkspace.resolveEnumCaseId, token);
 			indexedNow.set(fn.name, true);
 		}
-		writable.unindexedBodies.clear();
+		writable.clearUnindexedBodies();
 		for (name => unit in writable.units.all) {
 			var fn = unit.typed;
 			if (fn == null || indexedNow.exists(name))
@@ -577,8 +577,8 @@ class AnalysisTransaction {
 			if (indexAllBodies)
 				newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
 					snapshot.semanticWorkspace.resolveEnumCaseId, token);
-			else
-				writable.unindexedBodies.set(name, true);
+			else if (context.session != null)
+				context.session.moduleRecord(writable).markUnindexedBody(name);
 		}
 		writable.commitLastGood();
 		snapshot.modules.set(dirtyState.name, writable);

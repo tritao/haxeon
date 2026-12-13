@@ -74,26 +74,29 @@ Open items from the architecture plan's typer and service steps
 
 Design debt and levers left once the peak work lands:
 
-- **Ownership by lifetime instead of one-shot switches.** Partly done: what
-  only a next build reads is in `SessionScope` (stage memos, HashLink function
+- **Ownership by lifetime instead of one-shot switches (done).** What only a
+  next build reads is in `SessionScope` (stage memos, HashLink function
   queries, published objects, owner specializations, the pipeline snapshot and
   its stored form, the stored HLC/Wasm units, the inline cache, the pipeline
-  inputs, type uses, registration, parallel-safety and retention caches). A
-  build reaches it only as `CompilationContext.session`, null without a
-  session, so a one-shot build never writes it and the release hooks for it
-  are gone; `context.options.keepSession` is read once, where the context is
-  made. The scope also holds the HashLink backend's kept function indices,
-  the unit IR facts the prune and retention read, the stored purity nodes
+  inputs, type uses, registration, parallel-safety, retention, assembly
+  snapshot, and program-units caches). A build reaches it only as
+  `CompilationContext.session`, null without a session, so a one-shot build
+  never writes it and the release hooks for it are gone;
+  `context.options.keepSession` is read once, where the context is made. The
+  scope also holds the HashLink backend's kept function indices, the unit IR
+  facts the prune and retention read, the stored purity nodes
   (`ProgramPurity.update` takes them, null without a session) and the
-  reachability walks. Each module's part (declaration type digests,
-  inferred signatures, body references) is a `ModuleSessionRecord` on the
-  module, written only through `SessionScope.moduleRecord`, so it is copied
-  and rolled back with the module and a one-shot module has none. What
-  `releaseFrontendRecords` still drops on a one-shot build is build data
-  every build makes as it goes (dependencies and their resolution reads, key
-  path uses, structures, left-out bodies, canonicalization's records). The
-  inliner memoizes and publishes its forms only when it has the session's
-  stage memos (`IrInliner.run`), so no IR stage reads the switch.
+  reachability walks. Each module's session-only part (declaration type
+  digests, inferred signatures, body references, structures, canonical scope,
+  static extension key, dependency resolution reads, and lazily allocated
+  unindexed bodies) lives in `ModuleSessionRecord` on the module, written only
+  through `SessionScope.moduleRecord`, so it is copied and rolled back with the
+  module and a one-shot module has none. `releaseFrontendRecords` drops only
+  the build-scoped data every build makes as it goes (declaration facts,
+  purity, dependencies, key path uses, loaded text, canonical constructors and
+  generated-function lists). The inliner memoizes and publishes its forms only
+  when it has the session's stage memos (`IrInliner.run`), so no IR stage reads
+  the switch.
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**
   `IrGenerator` is target-free (`IrTargetLowering` + `IrVerifier.verifyTargetFree`),
   all representation passes are query-engine summaries + local rewrites, Wasm

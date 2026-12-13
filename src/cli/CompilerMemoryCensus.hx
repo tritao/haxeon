@@ -92,10 +92,11 @@ class CompilerMemoryCensus {
 					state.units.releaseTyped();
 					state.units.clearTypedBodies();
 					var record = state.sessionRecord;
-					if (record != null)
+					if (record != null) {
 						record.bodyReferences = [];
+						record.structures = null;
+					}
 					state.units.clearKeyPathUses();
-					state.structures = null;
 				}
 			},
 				{name: "IR functions of modules",

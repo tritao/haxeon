@@ -372,7 +372,7 @@ class SemanticAssembly {
 					continue;
 				if (state.lastGoodRevision == state.revision && state.outline != null
 					&& state.typedDeclarations != null
-					&& state.staticExtensionKey == staticExtensions.keyOfModule(name))
+					&& state.staticExtensionKey() == staticExtensions.keyOfModule(name))
 					lazySet.set(name, true);
 			}
 		}
@@ -461,9 +461,10 @@ class SemanticAssembly {
 		var missingBeforePrints = false;
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult):Void {
 			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
-				sameScope = state.canonicalScope == built.scope
+				previousScope = state.canonicalScope(),
+				sameScope = previousScope == built.scope
 					&& (state.canonicalAliasRevision == aliasRevision
-					|| sameRestoredUniverse && state.canonicalScope != "");
+					|| sameRestoredUniverse && previousScope != "");
 			if (before == null)
 				missingBeforePrints = true;
 			var generated = built.generated;
@@ -482,16 +483,17 @@ class SemanticAssembly {
 			state.canonicalProgramFunctions = built.programFunctions;
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			if (context.session != null
-				&& (context.options.checkReuse || !sameRestoredUniverse || before == null
-				|| state.lastGoodRevision != state.revision)) {
-				var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
-					state.source);
-				facts.setPrints(name, update.prints);
-				if (update.changed && before != null)
-					reachMayDrop = true;
+			if (context.session != null) {
+				if (context.options.checkReuse || !sameRestoredUniverse || before == null
+					|| state.lastGoodRevision != state.revision) {
+					var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
+						state.source);
+					facts.setPrints(name, update.prints);
+					if (update.changed && before != null)
+						reachMayDrop = true;
+				}
+				context.session.moduleRecord(state).canonicalScope = built.scope;
 			}
-			state.canonicalScope = built.scope;
 		}
 		var jobs:Array<CanonicalModuleJob> = [],
 			jobIndexForName:Array<Int> = [],
@@ -598,8 +600,8 @@ class SemanticAssembly {
 			for (name in names)
 				if (!lazySet.exists(name)) {
 					var state = modules.get(name);
-					if (state != null && state.staticExtensionKey != ""
-						&& state.staticExtensionKey != staticExtensions.keyOfModule(name)) {
+					if (state != null && state.staticExtensionKey() != ""
+						&& state.staticExtensionKey() != staticExtensions.keyOfModule(name)) {
 						stayLazy = false;
 						break;
 					}
@@ -777,7 +779,7 @@ class SemanticAssembly {
 					contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 			}
 		}
-		var prevSnap = session.assemblySnapshot;
+		var prevSnap = context.session == null ? null : context.session.assemblySnapshot;
 		var canReuseSnap = prevSnap != null && !stayLazy && !lazyActive && arriving == null && !missingBeforePrints
 			&& facts.declarationsChangedAt <= prevSnap.builtAt
 			&& prevSnap.entryModule == entryModule
@@ -1205,38 +1207,46 @@ class SemanticAssembly {
 		// A call may resolve to a static extension without its body naming it (`text.trim()` after `using StringTools`). When the
 		// extensions a module's code sees change, every body of the module is typed again.
 		var changedExtensionModules:Null<Map<String, Bool>> = null;
-		if (canReuseSnap && prevSnap != null && prevSnap.staticExtensions == staticExtensions) {
-			for (idx in rebuiltIndices) {
-				var moduleName = names[idx], moduleState = modules.get(moduleName);
-				if (moduleState == null)
-					continue;
-				var key = staticExtensions.keyOfModule(moduleName);
-				if (moduleState.staticExtensionKey == key)
-					continue;
-				if (moduleState.staticExtensionKey != "")
-					reachMayDrop = true;
-				context.state.writableState(moduleName, rollbackModules).staticExtensionKey = key;
-				if (!initialBuild || recordInvalidations) {
-					if (changedExtensionModules == null)
-						changedExtensionModules = [];
-					changedExtensionModules.set(moduleName, true);
+		if (context.session != null || !initialBuild || recordInvalidations) {
+			if (canReuseSnap && prevSnap != null && prevSnap.staticExtensions == staticExtensions) {
+				for (idx in rebuiltIndices) {
+					var moduleName = names[idx], moduleState = modules.get(moduleName);
+					if (moduleState == null)
+						continue;
+					var key = staticExtensions.keyOfModule(moduleName),
+						previousKey = moduleState.staticExtensionKey();
+					if (previousKey == key)
+						continue;
+					if (previousKey != "")
+						reachMayDrop = true;
+					if (context.session != null)
+						context.session.moduleRecord(context.state.writableState(moduleName, rollbackModules))
+							.staticExtensionKey = key;
+					if (!initialBuild || recordInvalidations) {
+						if (changedExtensionModules == null)
+							changedExtensionModules = [];
+						changedExtensionModules.set(moduleName, true);
+					}
 				}
-			}
-		} else {
-			for (moduleName in names) {
-				var moduleState = modules.get(moduleName);
-				if (moduleState == null)
-					continue;
-				var key = staticExtensions.keyOfModule(moduleName);
-				if (moduleState.staticExtensionKey == key)
-					continue;
-				if (moduleState.staticExtensionKey != "")
-					reachMayDrop = true;
-				context.state.writableState(moduleName, rollbackModules).staticExtensionKey = key;
-				if (!initialBuild || recordInvalidations) {
-					if (changedExtensionModules == null)
-						changedExtensionModules = [];
-					changedExtensionModules.set(moduleName, true);
+			} else {
+				for (moduleName in names) {
+					var moduleState = modules.get(moduleName);
+					if (moduleState == null)
+						continue;
+					var key = staticExtensions.keyOfModule(moduleName),
+						previousKey = moduleState.staticExtensionKey();
+					if (previousKey == key)
+						continue;
+					if (previousKey != "")
+						reachMayDrop = true;
+					if (context.session != null)
+						context.session.moduleRecord(context.state.writableState(moduleName, rollbackModules))
+							.staticExtensionKey = key;
+					if (!initialBuild || recordInvalidations) {
+						if (changedExtensionModules == null)
+							changedExtensionModules = [];
+						changedExtensionModules.set(moduleName, true);
+					}
 				}
 			}
 		}
@@ -1677,37 +1687,39 @@ class SemanticAssembly {
 					materializeLazyModule(semantic, mod);
 			};
 		}
-		if (context.session != null && !stayLazy) {
-			session.assemblySnapshot = {
-				builtAt: facts.revision,
-				entryModule: entryModule,
-				aliasRevision: aliasRevision,
-				moduleOrder: session.lastBuildModuleOrder,
-				demandRoots: roots,
-				staticExtensions: staticExtensions,
-				moduleSlices: moduleSlices,
-				functions: functions,
-				programFunctions: programFunctions,
-				typeAliases: typeAliases,
-				enums: enums,
-				abstracts: abstracts,
-				interfaces: interfaces,
-				classes: classes,
-				owners: canReuseSnap && prevSnap != null ? prevSnap.owners : owners.copy(),
-				interfaceModules: interfaceModules,
-				canonicalGeneratedByModule: canonicalGeneratedByModule,
-				derived: derived,
-				derivedClasses: derivedClasses,
-				derivedMethodsByClass: derivedMethodsByClass,
-				derivedByModule: derivedByModule,
-				derivedStart: derivedStart,
-				defaultCopies: defaultCopies,
-				defaultUnits: defaultUnits,
-				keptClasses: keptClasses,
-				implicitInitConstructors: implicitInitConstructors
-			};
-		} else
-			session.assemblySnapshot = null;
+		if (context.session != null) {
+			if (!stayLazy) {
+				context.session.assemblySnapshot = {
+					builtAt: facts.revision,
+					entryModule: entryModule,
+					aliasRevision: aliasRevision,
+					moduleOrder: session.lastBuildModuleOrder,
+					demandRoots: roots,
+					staticExtensions: staticExtensions,
+					moduleSlices: moduleSlices,
+					functions: functions,
+					programFunctions: programFunctions,
+					typeAliases: typeAliases,
+					enums: enums,
+					abstracts: abstracts,
+					interfaces: interfaces,
+					classes: classes,
+					owners: canReuseSnap && prevSnap != null ? prevSnap.owners : owners.copy(),
+					interfaceModules: interfaceModules,
+					canonicalGeneratedByModule: canonicalGeneratedByModule,
+					derived: derived,
+					derivedClasses: derivedClasses,
+					derivedMethodsByClass: derivedMethodsByClass,
+					derivedByModule: derivedByModule,
+					derivedStart: derivedStart,
+					defaultCopies: defaultCopies,
+					defaultUnits: defaultUnits,
+					keptClasses: keptClasses,
+					implicitInitConstructors: implicitInitConstructors
+				};
+			} else
+				context.session.assemblySnapshot = null;
+		}
 		var invalidatedAt = Sys.time() * 1000.0;
 		var result:Null<SemanticAssemblyResult> = null;
 		var materializeProgramFn:Null<() -> AstProgram> = !stayLazy ? null : () -> {

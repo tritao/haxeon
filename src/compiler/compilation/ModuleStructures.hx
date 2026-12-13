@@ -49,13 +49,17 @@ class ModuleStructures {
 	}
 
 	/** Gives `unit` of `state`, which a build copied for writing, the structures `met`, or none when null. */
-	public static function set(state:ModuleState, unit:String, met:Null<Array<TypedAnonymous>>):Void {
-		var structures = state.structures;
+	public static function set(session:Null<SessionScope>, state:ModuleState, unit:String,
+			met:Null<Array<TypedAnonymous>>):Void {
+		var record = session != null ? session.moduleRecord(state) : state.sessionRecord;
+		if (record == null)
+			return;
+		var structures = record.structures;
 		if (structures == null) {
 			if (met == null)
 				return;
 			structures = new ModuleStructures([], []);
-			state.structures = structures;
+			record.structures = structures;
 		}
 		var index = structures.units.indexOf(unit);
 		if (met != null) {
@@ -68,7 +72,7 @@ class ModuleStructures {
 			structures.units.splice(index, 1);
 			structures.types.splice(index, 1);
 			if (structures.units.length == 0) {
-				state.structures = null;
+				record.structures = null;
 				return;
 			}
 		}
@@ -77,7 +81,7 @@ class ModuleStructures {
 
 	/** The structures the units of `state` the program still has met, each once. */
 	public static function listed(state:ModuleState, owners:Map<String, String>):Array<TypedAnonymous> {
-		var structures = state.structures;
+		var structures = state.structures();
 		if (structures == null)
 			return [];
 		var all = structures.all;
@@ -132,7 +136,7 @@ class ModuleStructures {
 
 	/** Check mode: the structures kept for `state` are those of the units the program still has. */
 	public static function check(state:ModuleState, owners:Map<String, String>):Void {
-		var structures = state.structures;
+		var structures = state.structures();
 		if (structures == null || structures.all == null || !madeUnder(structures, state))
 			return;
 		var expected = [for (type in union(structures, state, owners)) type.name => true],

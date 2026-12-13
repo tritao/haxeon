@@ -150,6 +150,15 @@ class SessionScope {
 	/** The function indices of the last HashLink build (`HlLinkedIndices`), or null before one. */
 	public var hlLinkedIndices:Null<HlLinkedIndices> = null;
 
+	/**
+	 * The last committed non-lazy build's assembled declarations, owners and derived methods (`SemanticAssembly`): reused on
+	 * warm body-only edits by patching only the rebuilt module(s) instead of sweeping all modules.
+	 */
+	public var assemblySnapshot:Null<compiler.semantic.SemanticAssembly.AssemblySnapshot> = null;
+
+	/** The program's units as the last build's prune found them (`ProgramUnits`), which the next build extends; null before one. */
+	public var programUnits:Null<ProgramUnits.ProgramUnitsMark> = null;
+
 	/** The session's query kinds, made by `SessionState`'s constructor in the order the database numbers its kinds. */
 	public function new(stageMemos:compiler.ir.reuse.IrStageMemos,
 			hlFunctions:compiler.backend.hl.incremental.HlFunctionQueries,
@@ -188,6 +197,8 @@ class SessionScope {
 		result.retentionCache = retentionCache;
 		result.reachability = reachability.copy();
 		result.hlLinkedIndices = hlLinkedIndices;
+		result.assemblySnapshot = assemblySnapshot;
+		result.programUnits = programUnits;
 		return result;
 	}
 

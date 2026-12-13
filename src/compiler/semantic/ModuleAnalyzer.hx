@@ -52,6 +52,9 @@ class ModuleAnalyzer {
 	/** The FFI interfaces of the build, whose C type names an unresolved name may be (`suggestImports`), or null. */
 	final ffi:Null<compiler.ffi.FfiRegistry>;
 
+	/** The session scope when the build keeps a session, or null on a one-shot build (which never records `resolutionReads`). */
+	final session:Null<compiler.compilation.SessionScope>;
+
 	/**
 	 * What the dependency resolution in progress read of the set of modules besides the modules it found
 	 * (`resolveSourceDependencies`, `addTypeDependencies`), or null.
@@ -62,10 +65,11 @@ class ModuleAnalyzer {
 			defines:Map<String, String>, target:compiler.backend.BackendTarget,
 			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
 			?keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions,
-			?ffi:compiler.ffi.FfiRegistry) {
+			?ffi:compiler.ffi.FfiRegistry, ?session:compiler.compilation.SessionScope) {
 		this.scriptModule = scriptModule;
 		this.options = options;
 		this.ffi = ffi;
+		this.session = session;
 		this.modules = modules;
 		this.types = types;
 		this.natives = natives;
@@ -243,7 +247,7 @@ class ModuleAnalyzer {
 	 * that is what the resolution read of the set of modules.
 	 */
 	function resolveSourceDependencies(state:ModuleState, ?preScanned:ScannedDependencies):Void {
-		resolutionReads = [];
+		resolutionReads = session != null ? [] : null;
 		var ast = state.parsedAst(),
 			scanned = preScanned != null ? preScanned : new ScannedDependencies(),
 			dependencies = scanned.required;
@@ -392,7 +396,8 @@ class ModuleAnalyzer {
 		}
 		state.dependencies = [for (name in dependencies.keys()) name];
 		state.dependencies.sort(Reflect.compare);
-		state.resolutionReads = takeResolutionReads();
+		if (session != null)
+			session.moduleRecord(state).resolutionReads = takeResolutionReads();
 	}
 
 	/** What the resolution since `resolutionReads` was set read, which it stops recording. */
@@ -426,7 +431,7 @@ class ModuleAnalyzer {
 	 * declaration fails with an unknown type whenever no other reachable module happens to name it.
 	 */
 	public function addTypeDependencies(state:ModuleState):Void {
-		resolutionReads = [for (key in state.resolutionReads) key => true];
+		resolutionReads = session != null ? [for (key in state.resolutionReads()) key => true] : null;
 		var dependencies:Map<String, Bool> = [];
 		for (name in state.dependencies)
 			dependencies.set(name, true);
@@ -496,7 +501,8 @@ class ModuleAnalyzer {
 		addCompanionDependencies(state.name, dependencies);
 		state.dependencies = [for (name in dependencies.keys()) name];
 		state.dependencies.sort(Reflect.compare);
-		state.resolutionReads = takeResolutionReads();
+		if (session != null)
+			session.moduleRecord(state).resolutionReads = takeResolutionReads();
 	}
 
 	function addCompanionDependencies(owner:String, dependencies:Map<String, Bool>):Void {
