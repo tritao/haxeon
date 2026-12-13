@@ -15,8 +15,8 @@ class TypedTypeMap {
 	/** The helper calls named provisionally while their type had an empty type variable, by their settled names. */
 	final names:Null<Map<String, String>>;
 
-	/** The values written as provisional locals before what they are made of was known, by the local's name. */
-	final values:Null<Map<String, TypedExpression>>;
+	/** The values written as provisional locals before what they are made of was known, by the local. */
+	final values:Null<Map<TypedLocal, TypedExpression>>;
 
 	/** `settlement` is what settling a frame decided for code typed before it settled (`MonomorphFrames.settleUses`). */
 	public function new(@:escaping map:CompilerType->CompilerType,
@@ -156,7 +156,7 @@ class TypedTypeMap {
 		if (written == null)
 			return false;
 		for (id in 0...body.exprCount)
-			if (body.exprKindAt(id) == KLocal && written.exists(body.locals[body.exprArg0At(id)].text))
+			if (body.exprKindAt(id) == KLocal && written.exists(body.locals[body.exprArg0At(id)]))
 				return true;
 		return false;
 	}
@@ -314,7 +314,7 @@ class TypedTypeMap {
 		if (written != null)
 			switch item.expression {
 				case TLocal(local):
-					var value = written.get(local.text);
+					var value = written.get(local);
 					if (value != null)
 						return expression(value);
 				default:

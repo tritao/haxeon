@@ -117,7 +117,9 @@ class MonomorphFrameContents {
  */
 class FrameSettlement {
 	public final names:Map<String, String> = [];
-	public final values:Map<String, TypedExpression> = [];
+
+	/** The values of the provisional locals, by the local: each is one object, which only the typed code it stands in holds. */
+	public final values:Map<TypedLocal, TypedExpression> = [];
 
 	public function new() {}
 }
@@ -309,7 +311,7 @@ class MonomorphFrames {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			return value(type);
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
-		afterKnown(type, known -> settling.values.set(local.text, value(known)));
+		afterKnown(type, known -> settling.values.set(local, value(known)));
 		return new TypedExpression(TLocal(local), type, span);
 	}
 
@@ -323,7 +325,7 @@ class MonomorphFrames {
 		if (frames.length == 0)
 			return value();
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
-		frames[frames.length - 1].adding().settledValues.push(() -> settling.values.set(local.text, value()));
+		frames[frames.length - 1].adding().settledValues.push(() -> settling.values.set(local, value()));
 		return new TypedExpression(TLocal(local), type, span);
 	}
 
