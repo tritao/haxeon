@@ -3,6 +3,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
+import compiler.Frontend;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.scalars.IrScalarArguments;
 
@@ -42,7 +43,22 @@ class ScalarArgumentsWarmEditMain {
 			"Main.hx" => mainSource
 		];
 
+	/** Clone order follows the input even when it differs from lexical or call order. */
+	static function checkCloneOrder():Void {
+		var program = Frontend.compile(posSource
+			+ " function twice(p:Pos):Int return p.x * 2; function sum(p:Pos):Int return p.x + p.y;"
+			+ " function main():Int return sum(new Pos(1, 2)) + twice(new Pos(3, 4));");
+		program.functions.sort((a, b) -> Reflect.compare(b.name, a.name));
+		IrScalarArguments.rewrite(program);
+		var twice = IrScalarArguments.PREFIX + Frontend.functionName("twice"),
+			sum = IrScalarArguments.PREFIX + Frontend.functionName("sum");
+		var names = [for (fn in program.functions) fn.name];
+		if (names.indexOf(twice) < 0 || names.indexOf(twice) >= names.indexOf(sum))
+			throw "Scalar clones lost the input functions' order";
+	}
+
 	static function main():Void {
+		checkCloneOrder();
 		var failures:Array<String> = [];
 		edit(failures, "a body edit that changes no candidate", files -> files.set("Plain.hx",
 			StringTools.replace(plainSource, "n + 1", "n + 2")), ["Twice.of"], ["Plain.next"], [

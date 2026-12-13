@@ -181,7 +181,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	final methodNames:Map<String, Bool> = [];
 	var clones:Map<String, IrBody> = [];
 	var pinnedClones:Map<String, IrBody> = [];
-	var originals:Array<IrFunction> = [];
+	/** Clone publication follows input order. IrWalkMemo checks that order even across inert joins and removals. */
+	var candidateOrder:Array<String> = [];
+	var pinnedOrder:Array<String> = [];
 
 	/** The pinned candidates whose receiver-preserving clone a call selects (`PINNED_CALL`), in the order first asked for. */
 	final calledPinned:Array<String> = [];
@@ -284,7 +286,6 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 */
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
-		originals = functions;
 		byName = names;
 		var known = stageMemos;
 		if (known == null) {
@@ -297,6 +298,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				choiceRead);
 		if (kept != null) {
 			choiceKept = true;
+			candidateOrder = kept.candidates;
+			pinnedOrder = kept.pinned;
 			for (name in kept.candidates) {
 				var fn = candidateNamed(name);
 				candidates.set(name, fn);
@@ -351,8 +354,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			return names;
 		}
 		return {
-			candidates: sorted(candidates.keys()),
-			pinned: sorted(pinnedCandidates.keys()),
+			candidates: candidateOrder,
+			pinned: pinnedOrder,
 			freshOnly: sorted(freshOnly.keys()),
 			terminalOnly: sorted(terminalOnly.keys()),
 			methodNames: sorted(methodNames.keys())
@@ -459,13 +462,17 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			// The HashLink JIT accepts at most 256 arguments per emitted call. Dynamic calls retain the original ABI.
 			if (argumentCount > MaxArguments)
 				eligible = false;
-			if (hasValue && eligible)
+			if (hasValue && eligible) {
 				candidates.set(fn.name, fn);
+				candidateOrder.push(fn.name);
+			}
 			if (pinnedArgumentCount > MaxArguments || isValue(resultType) && !hasScalarLayout(resultType))
 				pinnedEligible = false;
 			if (pinnedEligible && pinnedHasValue && body.argumentCount() > 0
-				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0))))
+				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0)))) {
 				pinnedCandidates.set(fn.name, fn);
+				pinnedOrder.push(fn.name);
+			}
 		}
 		for (object in program.objects)
 			for (method in object.methods)
@@ -528,6 +535,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				}
 			}
 		}
+		// Specialization can reject an initially eligible function.
+		candidateOrder = [for (name in candidateOrder) if (candidates.exists(name)) name];
+		pinnedOrder = [for (name in pinnedOrder) if (pinnedCandidates.exists(name)) name];
 	}
 
 	override public function summarize(fn:IrFunction):Int {
@@ -769,14 +779,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The rewritten functions, then the candidates' clones and the receiver-preserving ones a call selects. */
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
-		if (Maps.isEmpty(candidates) && Maps.isEmpty(pinnedCandidates))
+		if (candidateOrder.length == 0 && calledPinned.length == 0)
 			return rewritten;
 		rewritten = rewritten.copy();
 		// Every candidate left has its clone.
-		for (fn in originals)
-			if (candidates.exists(fn.name))
-				rewritten.push(publish(fn.name, false));
-		if (Maps.isEmpty(pinnedCandidates))
+		for (name in candidateOrder)
+			rewritten.push(publish(name, false));
+		if (calledPinned.length == 0)
 			return rewritten;
 		// Receiver-preserving variants are only useful when a rewritten call selects one: those the rewrites asked for, and those
 		// the clones published here ask for in turn (`PINNED_CALL`). An unused variant still consumes module and JIT metadata.
@@ -785,8 +794,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			var source = calledPinned[next++];
 			published.set(source, publish(source, true));
 		}
-		for (fn in originals) {
-			var clone = published.get(fn.name);
+		for (name in pinnedOrder) {
+			var clone = published.get(name);
 			if (clone != null)
 				rewritten.push(clone);
 		}
