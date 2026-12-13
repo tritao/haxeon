@@ -23,7 +23,14 @@ typedef CensusOpcode = {
 	final opcode:String;
 	final count:Int;
 }
+private typedef GraphSite = {
+	final builder:String;
+	final value:Int;
+	final depth:Int;
+	final scope:String;
+}
 private typedef CensusRow = {
+	final graphs:Array<GraphSite>;
 	final name:String;
 	final counts:Array<Int>;
 	final weighted:Array<Float>;
@@ -66,9 +73,15 @@ class IrOpportunityCensus {
 				+ haxe.Json.stringify(entry.reason)
 				+ "}"
 		];
+		var graphs = [
+			for (site in row.graphs)
+				"{\"builder\":" + haxe.Json.stringify(site.builder) + ",\"value\":" + site.value + ",\"depth\":" + site.depth
+				+ ",\"scope\":" + haxe.Json.stringify(site.scope) + "}"
+		];
 		return "{\"name\":" + haxe.Json.stringify(row.name) + ",\"counts\":" + haxe.Json.stringify(row.counts)
 			+ ",\"weighted\":"
-			+ haxe.Json.stringify(row.weighted) + ",\"allocations\":[" + allocations.join(",") + "],\"histogram\":"
+			+ haxe.Json.stringify(row.weighted) + ",\"allocations\":[" + allocations.join(",") + "]"
+			+ ",\"graphs\":[" + graphs.join(",") + "],\"histogram\":"
 			+ encodeHistogram(row.histogram) + "}";
 	}
 
@@ -133,8 +146,9 @@ class IrOpportunityCensus {
 					smallFunctions.set(fn.name, true);
 			}
 		}
+		var lifetimes = new IrGraphLifetime(program);
 		for (fn in program.functions) {
-			var row = inspect(fn, pureCalls, objects, inlineMode, smallFunctions);
+			var row = inspect(fn, pureCalls, objects, inlineMode, smallFunctions, lifetimes);
 			rows.push(row);
 			for (i in 0...labels.length) {
 				totals[i] += row.counts[i];
@@ -151,7 +165,8 @@ class IrOpportunityCensus {
 	}
 
 	static function inspect(fn:IrFunction, pureCalls:Map<Int, Bool>, objects:Map<String, IrObject>, allowInline:Bool,
-			?smallFunctions:Map<String, Bool>):CensusRow {
+			?smallFunctions:Map<String, Bool>, ?lifetimes:IrGraphLifetime):CensusRow {
+		var graphs:Array<GraphSite> = [];
 		var body = fn.encodedBody(),
 			bounds = new IrLoopBounds(new IrLoopBoundsTables(pureCalls), body, new IrBodyGraph().reset(body)),
 			definitions:Map<Int, Int> = [],
@@ -190,6 +205,10 @@ class IrOpportunityCensus {
 			};
 			forEachInstruction(body, block, row -> {
 				var opcode = body.opcode(row), output = body.output(row);
+				if (lifetimes != null && opcode == IrOpcode.Call && body.symbol(row).name != fn.name
+					&& lifetimes.isBuilder(body.symbol(row).name))
+					graphs.push({builder: body.symbol(row).name, value: output, depth: depth,
+						scope: lifetimes.classify(fn, block, output)});
 				inline function operand(index:Int):IrValueId
 					return body.operand(row, index);
 				switch opcode {
@@ -326,6 +345,7 @@ class IrOpportunityCensus {
 			counts: counts,
 			weighted: weighted,
 			allocations: allocations,
+			graphs: graphs,
 			histogram: sortedHistogram(opcodes)
 		};
 	}

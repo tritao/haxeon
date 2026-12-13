@@ -461,3 +461,52 @@ release builds and both diagnostic builds emitted identical bytecode.
 The whole-process median fell by 228,270 allocations and 10.31 MiB
 allocated. Elapsed times overlapped and one baseline RSS reading was
 about 58 MiB above the other two. Treat timing and RSS as inconclusive.
+
+## Recursive graphs at their call sites
+
+Run a release compile with `HAXEON_IR_CENSUS=1`. Each function's `IR_CENSUS` row
+includes a `graphs` array. The compiler records the builder, result value
+number, natural loop depth and scope for each direct call to a recognized
+builder outside the builder itself. This filter reads compiler diagnostics
+from standard input and selects functions with graph sites.
+
+```sh
+sed -n 's/^IR_CENSUS //p' | jq -c 'select(.graphs | length > 0) | {name, graphs}'
+```
+
+`IrGraphLifetime` looks for functions returning newly allocated objects
+that link the results of direct recursive calls into fresh objects. It
+rejects builders that publish a child or store an external reference.
+At each caller it follows references read from fields and checks direct
+callees by parameter, including recursive calls. Writing a scalar field
+is allowed. Returning a child, publishing a reference or passing it to
+an unknown function reports the first blocking use. Unsupported uses
+such as phi inputs also block classification.
+
+`single block` means the caller finishes using the graph in the block
+containing the call. A callee may visit many blocks. `multiple blocks`
+means that a caller use crosses a block boundary. Neither classification
+permits freeing storage. A runtime implementation would still need to
+preserve GC visibility during construction and traversal, handle unwind
+paths and respect object layout and finalization.
+
+For the size-0 cross-language inputs, both HashLink and C lowering
+identified three sites in each program. The stretch tree stays in one
+block at depth zero. The long-lived tree spans blocks. The repeated tree
+stays in one block at loop depth two.
+
+| Program | Nodes built in the loop | All nodes | Loop share |
+|---|---:|---:|---:|
+| binarytrees | 66,759,344 | 68,332,206 | 97.7% |
+| merkletrees | 14,592,688 | 14,985,902 | 97.4% |
+
+These are source-derived counts. Each full tree of depth `d` has
+`2^(d+1) - 1` nodes. Multiply by each depth's iteration count, then add
+the stretch and long-lived trees for the total. The census does not
+estimate dynamic call counts or change allocation.
+
+A release compiler self-build (1,258 source files) and the other four
+size-0 cross-language programs produced no matching sites. This narrow
+pattern alone gives little evidence for adding managed regions to the
+runtime. Across all six programs, enabling the census left HashLink
+bytecode and the generated release C and headers byte-identical.

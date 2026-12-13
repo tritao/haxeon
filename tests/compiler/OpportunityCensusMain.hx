@@ -6,6 +6,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.tools.IrGraphLifetime;
 import compiler.ir.tools.IrOpportunityCensus;
 
 @:access(compiler.ir.tools.IrOpportunityCensus)
@@ -15,7 +16,63 @@ class OpportunityCensusMain {
 			throw message;
 	}
 
+	static function graphLifetimes():Void {
+		var program = new IrProgram("caller");
+		for (name in ["build", "leak"]) {
+			var b = new IrBuilder(), stop = b.argument("stop", Bool), leaf = b.createBlock(), branch = b.createBlock();
+			b.branch(stop, leaf, branch);
+			b.select(leaf);
+			b.returnValue(b.newObject("Link"));
+			b.select(branch);
+			var parent = b.newObject("Link"), child = b.call(name, [b.constBool(true)], Obj("Link"));
+			b.fieldSet(parent, "next", child);
+			if (name == "leak")
+				b.globalSet("saved", child);
+			b.returnValue(parent);
+			program.functions.push(b.finish(name, Obj("Link"), Ordinary));
+		}
+
+		// Follow the child through a recursive call, including an escape after the back edge.
+		for (name in ["visit", "publish"]) {
+			var b = new IrBuilder();
+			var link = b.argument("link", Obj("Link")), next = b.fieldGet(link, "next", Obj("Link"));
+			b.fieldSet(link, "count", b.constInt(1));
+			b.call(name, [next], I32);
+			if (name == "publish")
+				b.globalSet("saved", next);
+			b.returnValue(b.constInt(1));
+			program.functions.push(b.finish(name, I32, Ordinary));
+		}
+
+		var b = new IrBuilder();
+		for (name in ["visit", "publish", "external"]) {
+			var root = b.call("build", [b.constBool(false)], Obj("Link"));
+			b.call(name, [root], I32);
+		}
+		var retained = b.call("build", [b.constBool(false)], Obj("Link")), later = b.createBlock();
+		b.jump(later);
+		b.select(later);
+		b.call("visit", [retained], I32);
+		var returned = b.call("build", [b.constBool(false)], Obj("Link"));
+		b.returnValue(b.fieldGet(returned, "next", Obj("Link")));
+		var caller = b.finish("caller", Obj("Link"), Ordinary);
+		program.functions.push(caller);
+		var before = IrBodyCodec.encode(caller), lifetimes = new IrGraphLifetime(program);
+		expect(!lifetimes.isBuilder("leak"), "a builder that publishes a child cannot produce a private graph");
+		var row = IrOpportunityCensus.inspect(caller, [], [], true, null, lifetimes);
+		expect(row.graphs.length == 5, "classify each call of the graph builder separately");
+		expect(row.graphs[0].scope == "single block", "a recursive visitor may update scalar fields");
+		expect(row.graphs[1].scope == "GlobalSet in publish", "a child published by a visitor escapes");
+		expect(row.graphs[2].scope == "unknown call external", "unknown calls can retain a graph");
+		expect(row.graphs[3].scope == "multiple blocks", "the graph outlives its defining block");
+		expect(row.graphs[4].scope == "Return in caller", "returning a child keeps part of the graph alive");
+		expect(before.compare(IrBodyCodec.encode(caller)) == 0, "graph census preserves the IR");
+		expect(haxe.Json.parse(IrOpportunityCensus.encodeRow(row)).graphs[0].builder == "build",
+			"the census names the builder");
+	}
+
 	static function main():Void {
+		graphLifetimes();
 		var source =
 			'class Box { public var value:Int; public function new() { value=7; } } function scan():Int { var b=new Box(); var sum=0; for(i in 0...10) sum+=b.value; return sum; } function main():Int return 0;';
 		var program = Frontend.compile(source);
