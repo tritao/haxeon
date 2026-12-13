@@ -5,6 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
 import compiler.core.PeakProbe;
+import compiler.core.UsageError;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerDriver.FullModuleWrite;
@@ -178,6 +179,7 @@ class CompilerServer {
 							var started = Sys.time(),
 								parsed = CompilerArguments.parse(once
 									? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
+							request = parsed;
 							live = live || parsed.live;
 							var served = compileConnected(null, parsed, session);
 							built = parsed;
@@ -218,9 +220,15 @@ class CompilerServer {
 				} catch (error:Dynamic) {
 					// A failed compile rolled back its own transaction (`CompilationTransaction`), so the session keeps the last good
 					// build and its live history: the edit that fixes the error patches the module the host runs.
-					if (answered)
+					// Keep internal failures in the worker log without changing the protocol or printing source diagnostics twice.
+					if (request != null && CompilerSession.traceFailures(request) && (error is haxe.Exception)
+						&& !(error is CompileError) && !(error is UsageError)) {
+						var exception:haxe.Exception = cast error;
+						var stage = answered ? "background compile" : "compile";
+						Sys.println('$stage failed for ${request.entry}: ' + exception.details());
+					} else if (answered)
 						Sys.println("background compile failed: " + Std.string(error));
-					else
+					if (!answered)
 						try {
 							var failed = request;
 							if ((error is CompileError) && failed != null) {
@@ -498,7 +506,7 @@ class CompilerServer {
 				? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms'
 				: "query store not written: another process held the store lock");
 		} catch (error:haxe.Exception)
-			Sys.println("query store not written: " + error.message);
+			Sys.println("query store not written: " + (CompilerSession.traceFailures(request) ? error.details() : error.message));
 	}
 
 	static function recordLiveState(session:CompilerSession):Void {

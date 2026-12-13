@@ -542,6 +542,10 @@ class CompilerSession {
 	public function hasDeferredQueryStore():Bool
 		return unsavedStore != null;
 
+	/** Keep the original throw site and chained causes in diagnostic worker logs. */
+	public static function traceFailures(request:CompilerRequest):Bool
+		return request.options.checkReuse || request.verbosity.atLeast(Verbosity.Diagnostic);
+
 	/** Writes the query store `deferQueryStore` left unwritten, if any; gives why it could not be written, or null. */
 	public function saveDeferredQueryStore():Null<String> {
 		var request = unsavedStore;
@@ -553,7 +557,7 @@ class CompilerSession {
 					return "another process held the store lock";
 				}
 			} catch (error:haxe.Exception)
-				return error.message;
+				return traceFailures(request) ? error.details() : error.message;
 		return null;
 	}
 
