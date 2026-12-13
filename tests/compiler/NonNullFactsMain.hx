@@ -107,24 +107,30 @@ class NonNullFactsMain {
 
 		b = new IrBuilder();
 		receiver = b.argument("receiver", Obj("Box"));
-		var next = b.createBlock();
+		var allocatedValue = b.newObject("Box"),
+			tryBody = b.createBlock(),
+			normalExit = b.createBlock(),
+			handler = b.createBlock(),
+			done = b.createBlock();
+		b.beginTry(handler, done);
+		b.jump(tryBody);
+		b.select(tryBody);
 		check(b, receiver);
-		b.rowsIn(b.currentBlock()).endTry(0, false, IrPosition.generated("test"));
-		b.jump(next);
-		b.select(next);
-		var handler = check(b, receiver);
+		b.endTry(handler);
+		b.jump(normalExit);
+		b.select(normalExit);
+		var onSuccess = check(b, receiver);
+		b.jump(done);
+		b.select(handler);
+		b.caught();
+		var onFailure = check(b, receiver),
+			freshInHandler = check(b, allocatedValue);
+		b.jump(done);
+		b.select(done);
 		b.returnValue(b.constInt(42));
 		facts = new IrNonNullFacts(b.finish("handler", I32, Ordinary));
-		expect(!facts.has(handler.block, handler.index), "exception regions prevent cross-block propagation");
-
-		b = new IrBuilder();
-		var allocatedValue = b.newObject("Box"), later = b.createBlock();
-		b.rowsIn(b.currentBlock()).endTry(0, false, IrPosition.generated("test"));
-		b.jump(later);
-		b.select(later);
-		var freshInHandler = check(b, allocatedValue);
-		b.returnValue(b.constInt(42));
-		facts = new IrNonNullFacts(b.finish("freshHandler", I32, Ordinary));
+		expect(facts.has(onSuccess.block, onSuccess.index), "a successful check holds on the normal exit from try");
+		expect(!facts.has(onFailure.block, onFailure.index), "the check itself may have thrown before reaching the handler");
 		expect(facts.has(freshInHandler.block, freshInHandler.index),
 			"fresh SSA values remain non-null across exception regions");
 
