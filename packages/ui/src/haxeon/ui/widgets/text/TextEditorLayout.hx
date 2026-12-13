@@ -493,9 +493,8 @@ class TextEditorLayout implements Disposable {
 			else merged.push(range);
 		}
 		if (mode != "all" && merged.length == 0) return;
-		var dots = [new haxeon.ui.Path.PathBuilder(), new haxeon.ui.Path.PathBuilder()];
 		var arrows = [new haxeon.ui.Path.PathBuilder(), new haxeon.ui.Path.PathBuilder()];
-		var dotCounts = [0, 0], arrowCounts = [0, 0];
+		var arrowCounts = [0, 0];
 		var rangeIndex = 0;
 		var low = 0, high = paragraphs.length;
 		while (low < high) {
@@ -543,9 +542,11 @@ class TextEditorLayout implements Disposable {
 				var y = top + height * 0.55;
 				if (token.kind == 0) {
 					var diameter = (textStyle.fontSize * 0.1).max(1.2);
-					dots[target].roundRect((left + right - diameter) / 2, y - diameter / 2, diameter, diameter,
-						diameter / 2);
-					dotCounts[target]++;
+					var ink = selected ? selectedColor : color;
+					canvas.save();
+					canvas.translate((left + right - diameter) / 2, y - diameter / 2);
+					canvas.fillRectIfPositive(new Rect(0.0, 0.0, diameter, diameter), ink);
+					canvas.restore();
 				} else {
 					var padding = token.kind == 2 ? 0.0 : ((right - left) * 0.15).min(2);
 					var from = left + padding, to = right - padding;
@@ -572,7 +573,6 @@ class TextEditorLayout implements Disposable {
 		}
 		for (index in 0...2) {
 			var ink = index == 1 ? selectedColor : color;
-			if (dotCounts[index] > 0) canvas.fillTransient(dots[index].build(), ink);
 			if (arrowCounts[index] > 0) canvas.strokeTransient(arrows[index].build(), ink,
 				(textStyle.fontSize / 18).max(0.7));
 		}

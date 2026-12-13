@@ -417,7 +417,9 @@ class TextField implements View {
 		if (multiline) semantics.states |= AccessibilityState.Multiline;
 		node.semantics = semantics;
 
-		var textNodeStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), zIndex = 1};
+		var textNodeStyle = new LayoutStyle {
+			width = LayoutAxis.grow(), height = LayoutAxis.grow(), zIndex = 1
+		};
 		var editorContentStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
@@ -426,6 +428,34 @@ class TextField implements View {
 		};
 		var editorContent = context.createNode(context.rootId("editor-content"), LayoutVisualKind.Box,
 			editorContentStyle);
+		var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && !placeholder.isEmpty();
+		// Resolve final typography before building custom-paint cache keys so geometryRevision is settled.
+		var textNodeTextStyle = editor.textStyle;
+		var fontSource = computed.source(StyleProperty.FontSize);
+		var letterSource = computed.source(StyleProperty.LetterSpacing);
+		if (textStyle == null && fontSource != null && fontSource.layer
+			!= "framework") textNodeTextStyle =
+			textNodeTextStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
+		if (textStyle == null && letterSource != null && letterSource.layer != "framework") textNodeTextStyle =
+			textNodeTextStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+		var colorSource = computed.source(StyleProperty.TextColor);
+		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
+			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
+		if (!showsPlaceholder) {
+			editor.updateStyle(textNodeTextStyle, editor.paragraphStyle);
+			editor.setRenderColor(textNodeColor);
+		}
+		var paintTracker = context.resourceState(context.id("paint-tracker"),
+			() -> new TextFieldPaintTracker(),
+			value -> value.dispose()).value;
+		if (paintTracker.lastDecorationProvider != decorationProvider) {
+			paintTracker.lastDecorationProvider = decorationProvider;
+			paintTracker.decorationProviderVersion++;
+		}
+		var activeInput = context.textInput.isOwner(id);
+		var docRevision = editor.documentRevision();
+		var geoRevision = editor.layout.geometryRevision;
+		var backgroundNode:Null<RenderNode> = null;
 		if (decorationProvider != null) {
 			var backgroundStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -433,13 +463,17 @@ class TextField implements View {
 				positioning = LayoutPositioning.Absolute,
 				zIndex = 0
 			};
-			var backgroundNode = context.createNode(context.rootId("editor-background"),
+			var bgNode = context.createNode(context.rootId("editor-background"),
 				LayoutVisualKind.Custom,
 				backgroundStyle);
-			backgroundNode.hitTestSelf = false;
-			backgroundNode.onPaint((canvas, geometry) -> {
+			bgNode.hitTestSelf = false;
+			var backgroundKey =
+				'bg:$docRevision:$geoRevision:$presentationRevision:${paintTracker.decorationProviderVersion}:${editor.scrollOffsetX}:${editor.scrollOffsetY}';
+			bgNode.onPaint((canvas, geometry) -> {
 				if (!editor.isDisposed()) {
 					var visible = geometry.visibleLocalBounds();
+					paintTracker.background.record(visible, editor.layout.geometryRevision, editor.scrollOffsetX,
+						editor.scrollOffsetY, context.textInput.isOwner(id));
 					canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 					editor.layout.paintDecorations(canvas,
 						true,
@@ -448,14 +482,18 @@ class TextField implements View {
 						editor.scrollOffsetX + visible.x,
 						editor.scrollOffsetX + visible.x + visible.width);
 				}
-			});
-			editorContent.add(backgroundNode);
+			}, backgroundKey);
+			backgroundNode = bgNode;
+			editorContent.add(bgNode);
+		} else {
+			paintTracker.background.clear();
 		}
 		// Unfocused, unselected fields need only their text node. State changes
 		// invalidate the frame before selection or caret decoration is painted.
 		var showEllipsis = ellipsizeWhenUnfocused && !multiline
 			&& !editor.focused && editor.documentLength() > 0 && colorRangeProvider == null
 			&& decorationProvider == null;
+		var selectionNode:Null<RenderNode> = null;
 		if (!showEllipsis && (editor.selectionStart != editor.selectionEnd || additionalSelections.length > 0)) {
 			var selectionStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -463,24 +501,34 @@ class TextField implements View {
 				positioning = LayoutPositioning.Absolute,
 				zIndex = 0
 			};
-			var selectionNode = context.createNode(context.rootId("editor-selection"),
+			var selNode = context.createNode(context.rootId("editor-selection"),
 				LayoutVisualKind.Custom,
 				selectionStyle);
-			selectionNode.hitTestSelf = false;
-			selectionNode.onPaint((canvas, geometry) -> {
+			selNode.hitTestSelf = false;
+			var selectionColor = activeInput ? context.theme.textSelection : context.theme.textSelectionInactive;
+			var selectionKey =
+				'sel:$docRevision:$geoRevision:${editor.scrollOffsetX}:${editor.scrollOffsetY}:${editor.selectionStart}:${editor.selectionEnd}:${editor.selectionAnchorLayoutOffset}:${editor.selectionAnchorAffinity}:${editor.selectionFocusLayoutOffset}:${editor.selectionFocusAffinity}:${colorKey(selectionColor)}:${selectionsKey(additionalSelections, true)}';
+			selNode.onPaint((canvas, geometry) -> {
 				if (!editor.isDisposed()) {
 					var visible = geometry.visibleLocalBounds();
+					var active = context.textInput.isOwner(id);
+					paintTracker.selection.record(visible, editor.layout.geometryRevision, editor.scrollOffsetX,
+						editor.scrollOffsetY, active);
 					paintSelection(canvas,
 						editor,
-						context.textInput.isOwner(id),
+						active,
 						context.theme,
 						additionalSelections,
 						editor.scrollOffsetY + visible.y,
 						editor.scrollOffsetY + visible.y + visible.height);
 				}
-			});
-			editorContent.add(selectionNode);
+			}, selectionKey);
+			selectionNode = selNode;
+			editorContent.add(selNode);
+		} else {
+			paintTracker.selection.clear();
 		}
+		var whitespaceNode:Null<RenderNode> = null;
 		if (renderWhitespace != "off") {
 			// The painter retains the value independently of the rebuilt node.
 			var fieldBackground = node.layout.style.background;
@@ -490,22 +538,34 @@ class TextField implements View {
 				positioning = LayoutPositioning.Absolute,
 				zIndex = 3
 			};
-			var whitespaceNode = context.createNode(context.rootId("editor-whitespace"),
+			var wsNode = context.createNode(context.rootId("editor-whitespace"),
 				LayoutVisualKind.Custom,
 				whitespaceStyle);
-			whitespaceNode.hitTestSelf = false;
-			whitespaceNode.onPaint((canvas, geometry) -> {
+			wsNode.hitTestSelf = false;
+			var baseNormal = whitespaceColor == null ? context.theme.tokens.textSecondary : whitespaceColor;
+			var editorBackground = fieldBackground.compositeOver(context.theme.tokens.surface);
+			var selectionFill = activeInput ? context.theme.textSelection : context.theme.textSelectionInactive;
+			var selectedWhitespace = haxeon.ui.theme.Theme.contrastingDecoration(baseNormal,
+				selectionFill.compositeOver(editorBackground));
+			var normalWhitespace = haxeon.ui.theme.Theme.contrastingDecoration(baseNormal, editorBackground);
+			var primaryRangeKey = editor.selectionStart == editor.selectionEnd
+				? "" : '${editor.selectionStart}-${editor.selectionEnd}';
+			var whitespaceKey =
+				'ws:$renderWhitespace:$docRevision:$geoRevision:${editor.textStyle.fontSize}:${editor.scrollOffsetX}:${editor.scrollOffsetY}:${colorKey(normalWhitespace)}:${colorKey(selectedWhitespace)}:$primaryRangeKey:${selectionsKey(additionalSelections, true)}';
+			wsNode.onPaint((canvas, geometry) -> {
 				if (editor.isDisposed()) return;
 				var visible = geometry.visibleLocalBounds();
+				var active = context.textInput.isOwner(id);
+				paintTracker.whitespace.record(visible, editor.layout.geometryRevision, editor.scrollOffsetX,
+					editor.scrollOffsetY, active);
 				var selections = additionalSelections.copy();
 				selections.push(new TextSelection(editor.selectionAnchor, editor.selectionFocus));
 				var normal = whitespaceColor == null ? context.theme.tokens.textSecondary : whitespaceColor;
-				var editorBackground = fieldBackground.compositeOver(context.theme.tokens.surface);
-				var selectionFill = context.textInput.isOwner(id)
-					? context.theme.textSelection : context.theme.textSelectionInactive;
-				var background = selectionFill.compositeOver(editorBackground);
+				var wsEditorBackground = fieldBackground.compositeOver(context.theme.tokens.surface);
+				var wsSelectionFill = active ? context.theme.textSelection : context.theme.textSelectionInactive;
+				var background = wsSelectionFill.compositeOver(wsEditorBackground);
 				var selected = haxeon.ui.theme.Theme.contrastingDecoration(normal, background);
-				normal = haxeon.ui.theme.Theme.contrastingDecoration(normal, editorBackground);
+				normal = haxeon.ui.theme.Theme.contrastingDecoration(normal, wsEditorBackground);
 				canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 				editor.layout.paintWhitespace(canvas,
 					renderWhitespace,
@@ -516,10 +576,12 @@ class TextField implements View {
 					editor.scrollOffsetY + visible.y + visible.height,
 					editor.scrollOffsetX + visible.x,
 					editor.scrollOffsetX + visible.x + visible.width);
-			});
-			editorContent.add(whitespaceNode);
+			}, whitespaceKey);
+			whitespaceNode = wsNode;
+			editorContent.add(wsNode);
+		} else {
+			paintTracker.whitespace.clear();
 		}
-		var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && !placeholder.isEmpty();
 		// Single-line fields use the text node so their full value and theme
 		// foreground update together as the editor content changes.
 		var useTextNode = showsPlaceholder || (!multiline && colorRangeProvider == null && decorationProvider == null);
@@ -534,18 +596,6 @@ class TextField implements View {
 		else if (useTextNode) textNode.layout.text = editor.layoutText();
 		else
 			textNode.layout.intrinsicContent = editor.renderContent;
-		// The text node owns this style; it can also serve as the working copy for computed font overrides.
-		var textNodeTextStyle = editor.textStyle;
-		var fontSource = computed.source(StyleProperty.FontSize);
-		var letterSource = computed.source(StyleProperty.LetterSpacing);
-		if (textStyle == null && fontSource != null && fontSource.layer
-			!= "framework") textNodeTextStyle =
-			textNodeTextStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
-		if (textStyle == null && letterSource != null && letterSource.layer != "framework") textNodeTextStyle =
-			textNodeTextStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
-		var colorSource = computed.source(StyleProperty.TextColor);
-		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
-			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
 		if (showEllipsis) textNode = new MiddleEllipsisText("inactive-value",
 			editor.text,
 			false,
@@ -558,19 +608,18 @@ class TextField implements View {
 			null,
 			textNodeColor)).makeNode(context);
 		textNode.applyTextComponents(textNodeTextStyle, editor.paragraphStyle, textNodeColor);
-		if (!showsPlaceholder) {
-			editor.updateStyle(textNodeTextStyle, editor.paragraphStyle);
-			editor.setRenderColor(textNodeColor);
-		}
 		editorContent.add(textNode);
 		if (!useTextNode) {
-			var measureStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+			var measureStyle = new LayoutStyle {
+				width = LayoutAxis.grow(), height = LayoutAxis.grow()
+			};
 			var measureNode = context.createNode(context.rootId("editor-measure"), LayoutVisualKind.Custom,
 				measureStyle);
 			measureNode.hitTestSelf = false;
 			measureNode.layout.intrinsicContent = editor.renderMeasurement;
 			editorContent.add(measureNode);
 		}
+		var paintNode:Null<RenderNode> = null;
 		if (editor.focused) {
 			var paintStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -578,18 +627,31 @@ class TextField implements View {
 				positioning = LayoutPositioning.Absolute,
 				zIndex = 2
 			};
-			var paintNode = context.createNode(context.rootId("editor-paint"), LayoutVisualKind.Custom, paintStyle);
-			paintNode.hitTestSelf = false;
-			paintNode.onPaint((canvas, _) -> {
+			var pNode = context.createNode(context.rootId("editor-paint"), LayoutVisualKind.Custom, paintStyle);
+			pNode.hitTestSelf = false;
+			// Blinking carets must re-run on timer wakeups (which reuse the submitted tree without rebuilding);
+			// non-blinking states (read-only focus or non-empty selection without extra carets) cache cleanly.
+			var blinksCaret = activeInput && (editor.selectionStart == editor.selectionEnd || hasAdditionalCaret);
+			var paintCacheKey:Null<String> = blinksCaret
+				? null
+				: 'paint:${activeInput ? 1 : 0}:$docRevision:$geoRevision:${editor.scrollOffsetX}:${editor.scrollOffsetY}:${editor.compositionStart}:${editor.compositionEnd}:${colorKey(context.theme.textCaret)}';
+			pNode.onPaint((canvas, geometry) -> {
 				if (!editor.isDisposed()) {
 					var now = PlatformClock.now();
 					var active = context.textInput.isOwner(id);
-					if (active && (editor.selectionStart == editor.selectionEnd
-						|| hasAdditionalCaret)) context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
-					paintEditorDecorations(canvas, editor, active, context.theme, now, true, additionalSelections);
+					var visible = geometry.visibleLocalBounds();
+					paintTracker.paint.record(visible, editor.layout.geometryRevision, editor.scrollOffsetX,
+						editor.scrollOffsetY, active);
+					var hasVisibleCaret = paintEditorDecorations(canvas, editor, active, context.theme, now, true,
+						additionalSelections, visible);
+					if (hasVisibleCaret)
+						context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
 				}
-			});
-			editorContent.add(paintNode);
+			}, paintCacheKey);
+			paintNode = pNode;
+			editorContent.add(pNode);
+		} else {
+			paintTracker.paint.clear();
 		}
 		var leading = this.leading, trailing = this.trailing;
 		if (leading != null) node.add(buildAccessory(context, computed, "leading", leading));
@@ -646,6 +708,20 @@ class TextField implements View {
 					editor.setViewportHeight(geometry.height);
 					if (editor.tailFollowing && editor.scrollToEnd()) refresh();
 				} else if (editor.resolveCaretReveal(geometry.height)) refresh();
+			}
+			if (!editor.isDisposed()) {
+				var resolvedGeoRevision = editor.layout.geometryRevision;
+				var resolvedScrollX = editor.scrollOffsetX;
+				var resolvedScrollY = editor.scrollOffsetY;
+				var resolvedActive = context.textInput.isOwner(id);
+				invalidateLayerIfStale(backgroundNode, paintTracker.background, resolvedGeoRevision, resolvedScrollX,
+					resolvedScrollY, resolvedActive);
+				invalidateLayerIfStale(selectionNode, paintTracker.selection, resolvedGeoRevision, resolvedScrollX,
+					resolvedScrollY, resolvedActive);
+				invalidateLayerIfStale(whitespaceNode, paintTracker.whitespace, resolvedGeoRevision, resolvedScrollX,
+					resolvedScrollY, resolvedActive);
+				invalidateLayerIfStale(paintNode, paintTracker.paint, resolvedGeoRevision, resolvedScrollX,
+					resolvedScrollY, resolvedActive);
 			}
 		});
 		var drag = context.resourceState(context.id("selection-drag"),
@@ -1245,27 +1321,53 @@ class TextField implements View {
 			theme:haxeon.ui.theme.Theme,
 			timeSeconds:Float,
 			showCaret:Bool = true,
-			?additional:Array<TextSelection>):Void {
-		if (editor.scrollOffsetX != 0.0 || editor.scrollOffsetY != 0.0)
-			canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
+			?additional:Array<TextSelection>,
+			?visibleLocal:Rect):Bool {
+		var hasVisibleArea = visibleLocal == null || (visibleLocal.width > 0.0 && visibleLocal.height > 0.0);
+		if (!hasVisibleArea) return false;
+		var hasCull = visibleLocal != null;
+		var minX = visibleLocal == null ? 0.0 : editor.scrollOffsetX + visibleLocal.x;
+		var minY = visibleLocal == null ? 0.0 : editor.scrollOffsetY + visibleLocal.y;
+		var maxX = visibleLocal == null ? 0.0 : minX + visibleLocal.width;
+		var maxY = visibleLocal == null ? 0.0 : minY + visibleLocal.height;
+		var translated = false;
+		var ensureTranslated = () -> {
+			if (!translated && (editor.scrollOffsetX != 0.0 || editor.scrollOffsetY != 0.0)) {
+				canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
+				translated = true;
+			}
+		};
 		if (active && editor.compositionStart >= 0 && editor.compositionStart != editor.compositionEnd) {
-			for (rect in editor.compositionRects()) canvas.fillRectIfPositive(new Rect(rect.x,
-				rect.y + rect.height - 1.0, rect.width, 1.0),
-				Color.rgba(0.95, 0.75, 0.24, 1.0));
+			for (rect in editor.compositionRects()) {
+				var y = rect.y + rect.height - 1.0;
+				if (!hasCull || rectsOverlap(rect.x, y, rect.width, 1.0, minX, minY, maxX, maxY)) {
+					ensureTranslated();
+					canvas.fillRectIfPositive(new Rect(rect.x, y, rect.width, 1.0),
+						Color.rgba(0.95, 0.75, 0.24, 1.0));
+				}
+			}
 		}
-		if (showCaret && active && additional != null
-			&& editor.isCaretVisible(timeSeconds)) for (selection in additional) if (selection.anchor
-			== selection.focus) {
-			var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
-			var topX = caret.x + caret.ascender * caret.slope;
-			var bottomX = caret.x + caret.descender * caret.slope;
-			canvas.fillRectIfPositive(new Rect(topX.min(bottomX),
-				caret.y + caret.ascender.min(caret.descender),
-				absolute(bottomX - topX).max(1.0),
-				absolute(caret.descender - caret.ascender).max(1.0)),
-				theme.textCaret);
+		var caretBlinkOn = showCaret && active && editor.isCaretVisible(timeSeconds);
+		var anyCaretInView = false;
+		if (showCaret && active && additional != null) {
+			for (selection in additional) if (selection.anchor == selection.focus) {
+				var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
+				var topX = caret.x + caret.ascender * caret.slope;
+				var bottomX = caret.x + caret.descender * caret.slope;
+				var x = topX.min(bottomX);
+				var y = caret.y + caret.ascender.min(caret.descender);
+				var width = absolute(bottomX - topX).max(1.0);
+				var height = absolute(caret.descender - caret.ascender).max(1.0);
+				if (!hasCull || rectsOverlap(x, y, width, height, minX, minY, maxX, maxY)) {
+					anyCaretInView = true;
+					if (caretBlinkOn) {
+						ensureTranslated();
+						canvas.fillRectIfPositive(new Rect(x, y, width, height), theme.textCaret);
+					}
+				}
+			}
 		}
-		if (showCaret && active && editor.selectionStart == editor.selectionEnd && editor.isCaretVisible(timeSeconds)) {
+		if (showCaret && active && editor.selectionStart == editor.selectionEnd) {
 			var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
 			var topX = caret.x + caret.ascender * caret.slope;
 			var topY = caret.y + caret.ascender;
@@ -1273,9 +1375,57 @@ class TextField implements View {
 			var bottomY = caret.y + caret.descender;
 			var x = topX.min(bottomX);
 			var y = topY.min(bottomY);
+			var width = absolute(bottomX - topX).max(1.0);
 			var height = absolute(bottomY - topY).max(1.0);
-			canvas.fillRectIfPositive(new Rect(x, y, absolute(bottomX - topX).max(1.0), height), theme.textCaret);
+			if (!hasCull || rectsOverlap(x, y, width, height, minX, minY, maxX, maxY)) {
+				anyCaretInView = true;
+				if (caretBlinkOn) {
+					ensureTranslated();
+					canvas.fillRectIfPositive(new Rect(x, y, width, height), theme.textCaret);
+				}
+			}
 		}
+		return anyCaretInView;
+	}
+
+	static inline function rectsOverlap(x:Float, y:Float, width:Float, height:Float,
+			minX:Float, minY:Float, maxX:Float, maxY:Float):Bool
+		return x + width > minX && x < maxX && y + height > minY && y < maxY;
+
+	static function invalidateLayerIfStale(node:Null<RenderNode>, snapshot:PaintLayerSnapshot,
+			geometryRevision:Int, scrollOffsetX:Float, scrollOffsetY:Float, active:Bool):Void {
+		if (node == null || !snapshot.hasSnapshot) return;
+		var resolved = node.resolved;
+		if (resolved == null) return;
+		if (!snapshot.matches(resolved.visibleLocalBounds(), geometryRevision, scrollOffsetX, scrollOffsetY, active))
+			node.invalidatePaint();
+	}
+
+	static function colorKey(color:Color):String
+		return '${color.red},${color.green},${color.blue},${color.alpha}';
+
+	static function selectionsKey(selections:Array<TextSelection>, nonEmptyOnly:Bool):String {
+		if (selections.length == 0) return "";
+		var buf = new StringBuf();
+		for (selection in selections) {
+			if (nonEmptyOnly) {
+				if (selection.anchor == selection.focus) continue;
+				buf.add(selection.anchor.min(selection.focus));
+				buf.add("-");
+				buf.add(selection.anchor.max(selection.focus));
+				buf.add(",");
+			} else {
+				buf.add(selection.anchor);
+				buf.add(":");
+				buf.add(selection.anchorAffinity);
+				buf.add("-");
+				buf.add(selection.focus);
+				buf.add(":");
+				buf.add(selection.focusAffinity);
+				buf.add(",");
+			}
+		}
+		return buf.toString();
 	}
 
 	static inline function absolute(value:Float):Float return value < 0.0 ? -value : value;
@@ -1441,6 +1591,71 @@ private class ReadOnlyTouchPanController implements Animation implements Disposa
 		editor = null;
 		onRefresh = null;
 		scheduler = null;
+	}
+
+	public function dispose():Void {
+		releaseBuild();
+	}
+}
+
+/** Last painted viewport and layout state for one custom-paint layer of a TextField. */
+private class PaintLayerSnapshot {
+	public var hasSnapshot:Bool = false;
+	var visibleX:Float = 0.0;
+	var visibleY:Float = 0.0;
+	var visibleWidth:Float = 0.0;
+	var visibleHeight:Float = 0.0;
+	var geometryRevision:Int = -1;
+	var scrollOffsetX:Float = 0.0;
+	var scrollOffsetY:Float = 0.0;
+	var active:Bool = false;
+
+	public function new() {}
+
+	public function record(visible:Rect, geometryRevision:Int, scrollOffsetX:Float, scrollOffsetY:Float,
+			active:Bool):Void {
+		hasSnapshot = true;
+		visibleX = visible.x;
+		visibleY = visible.y;
+		visibleWidth = visible.width;
+		visibleHeight = visible.height;
+		this.geometryRevision = geometryRevision;
+		this.scrollOffsetX = scrollOffsetX;
+		this.scrollOffsetY = scrollOffsetY;
+		this.active = active;
+	}
+
+	public function matches(visible:Rect, geometryRevision:Int, scrollOffsetX:Float, scrollOffsetY:Float,
+			active:Bool):Bool {
+		return !hasSnapshot
+			|| (visibleX == visible.x && visibleY == visible.y && visibleWidth == visible.width
+			&& visibleHeight == visible.height && this.geometryRevision == geometryRevision
+			&& this.scrollOffsetX == scrollOffsetX && this.scrollOffsetY == scrollOffsetY
+			&& this.active == active);
+	}
+
+	public function clear():Void {
+		hasSnapshot = false;
+	}
+}
+
+/** Persistent paint-invalidation state across TextField rebuilds. */
+private class TextFieldPaintTracker implements Disposable implements BuildCallbacks {
+	public var lastDecorationProvider:Null<(Int, Int) -> Array<TextDecoration>> = null;
+	public var decorationProviderVersion:Int = 0;
+	public final background = new PaintLayerSnapshot();
+	public final selection = new PaintLayerSnapshot();
+	public final whitespace = new PaintLayerSnapshot();
+	public final paint = new PaintLayerSnapshot();
+
+	public function new() {}
+
+	public function releaseBuild():Void {
+		lastDecorationProvider = null;
+		background.clear();
+		selection.clear();
+		whitespace.clear();
+		paint.clear();
 	}
 
 	public function dispose():Void {

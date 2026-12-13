@@ -719,6 +719,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                         row_command.height = bounds.height;
                         row_command.content_generation =
                             (static_cast<uint64_t>(source_resource) << 32) ^ row->publication_key;
+                        if (!row_command.content_generation) row_command.content_generation = 1;
                         row_command.custom_payload = false;
                         valid = frame_resources.bind_text(row_command.resource, *row,
                                                           row_command.content_generation, {source_resource});
@@ -781,6 +782,19 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                                 }
                             }
                         }
+                        // Fold row origin into placement translation so whole-pixel relocation
+                        // (e.g. scrolling terminal rows or gutter labels) hits RetainedGeometry
+                        // instead of hashing command.x/command.y into GeometryKey.
+                        if (row_command.kind == nkui::RenderCommandKind::GlyphBatch) {
+                            if (row_command.x != 0.0f || row_command.y != 0.0f) {
+                                row_command.transform[4] += row_command.x * row_command.transform[0] +
+                                                            row_command.y * row_command.transform[2];
+                                row_command.transform[5] += row_command.x * row_command.transform[1] +
+                                                            row_command.y * row_command.transform[3];
+                            }
+                            row_command.x = 0.0f;
+                            row_command.y = 0.0f;
+                        }
                         session_row_binds.push_back({glyph_id, layout, std::move(row),
                                                      row_index, raster_scale,
                                                      row_command.content_generation, window});
@@ -810,25 +824,37 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                 const auto prepared_id = nkui::make_resource_id(
                     nkui::ResourceKind::TextLayout, 0x0FFD, static_cast<uint16_t>(prepared_slot++));
                 frame_stage = "custom glyph batch: bind glyphs";
-                valid = frame_resources.bind_text(prepared_id, *glyphs,
-                                                  (static_cast<uint64_t>(source_resource) << 32) ^
-                                                      layout->text->layout_generation() ^
-                                                      (layout->text->font_collection_generation() +
-                                                       layout->text_content_revision * UINT64_C(0x9e3779b97f4a7c15)));
+                auto snapshot = layout->text->published_glyphs_for_lines(
+                    layout->text->active_layout_id(), glyphs->first_line, glyphs->end_line,
+                    0.0f, 0.0f, raster_scale,
+                    nkui::GlyphMode::Alpha, glyph_tint_from_color(layout->text_color), layout->text_color_ranges);
+                uint64_t fallback_generation =
+                    snapshot ? ((static_cast<uint64_t>(source_resource) << 32) ^ snapshot->publication_key)
+                             : ((static_cast<uint64_t>(source_resource) << 32) ^
+                                layout->text->layout_generation() ^
+                                (layout->text->font_collection_generation() +
+                                 layout->text_content_revision * UINT64_C(0x9e3779b97f4a7c15)) ^
+                                (static_cast<uint64_t>(glyphs->first_line) << 16) ^
+                                static_cast<uint64_t>(glyphs->end_line));
+                if (!fallback_generation) fallback_generation = 1;
+                valid = frame_resources.bind_text(prepared_id, *glyphs, fallback_generation, {source_resource});
                 if (valid) {
-                    auto snapshot = layout->text->published_glyphs_for_lines(
-                        layout->text->active_layout_id(), glyphs->first_line, glyphs->end_line,
-                        0.0f, 0.0f, raster_scale,
-                        nkui::GlyphMode::Alpha, glyph_tint_from_color(layout->text_color), layout->text_color_ranges);
                     if (!snapshot ||
-                        !owned_resources.bind_text(prepared_id, std::move(snapshot),
-                                                   (static_cast<uint64_t>(source_resource) << 32) ^
-                                                       layout->text->layout_generation() ^
-                                                       (layout->text->font_collection_generation() +
-                                                       layout->text_content_revision * UINT64_C(0x9e3779b97f4a7c15))))
+                        !owned_resources.bind_text(prepared_id, std::move(snapshot), fallback_generation,
+                                                   {source_resource}))
                         sealable = false;
                 }
                 command.resource = prepared_id;
+                command.content_generation = fallback_generation;
+                command.custom_payload = false;
+                if (command.x != 0.0f || command.y != 0.0f) {
+                    command.transform[4] += command.x * command.transform[0] +
+                                            command.y * command.transform[2];
+                    command.transform[5] += command.x * command.transform[1] +
+                                            command.y * command.transform[3];
+                }
+                command.x = 0.0f;
+                command.y = 0.0f;
                 retain_text_engine(layout->text, text_engines, text_engine_owners);
             } else if (command.kind == nkui::RenderCommandKind::CompositeTarget) {
                 frame_stage = "composite target: check resource id";

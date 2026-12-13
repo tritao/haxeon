@@ -141,7 +141,7 @@ class TreeView implements View {
 	/** Rows selected besides selectedKey, which stays the focused row of a multi-selection. */
 	final extraSelected:Map<String, Bool> = new Map();
 	var selectionAnchor:Null<String>;
-	final expandedKeys:Map<String, Bool>;
+	var expandedKeys:Map<String, Bool>;
 	var expandedState:Null<State<Map<String, Bool>>>;
 	var selectedState:Null<State<String>>;
 	/**
@@ -149,6 +149,11 @@ class TreeView implements View {
 	 * so the tree's scope runs again for them.
 	 */
 	var selectionRevision:Null<State<Int>>;
+	/**
+	 * Read by the body and bumped whenever expansion changes in-place on `expandedKeys`, so the tree's scope
+	 * runs again even though `expandedState` keeps the same map reference.
+	 */
+	var expansionRevisionState:Null<State<Int>>;
 	var expansionRevision:Int;
 	var cachedExpansionRevision:Int;
 	final modelDependencies:Dependencies = new Dependencies();
@@ -246,6 +251,7 @@ class TreeView implements View {
 		expandedState = null;
 		selectedState = null;
 		selectionRevision = null;
+		expansionRevisionState = null;
 		expansionRevision = 0;
 		cachedExpansionRevision = -1;
 		rootKeys = [];
@@ -377,17 +383,12 @@ class TreeView implements View {
 		if (!entry.hasChildren) return false;
 		if (onExpansionRequested != null && !onExpansionRequested(nodeKey, expanded, toggle)) return true;
 		if (entry.expanded == expanded) return false;
-		var next = copyExpanded(expandedKeys);
-		next.set(nodeKey, expanded);
-		expandedKeys.clear();
-		for (key in next.keys()) {
-			var value:Bool = cast next.get(key);
-			expandedKeys.set(key, value);
-		}
+		expandedKeys.set(nodeKey, expanded);
 		if (expandedState != null) {
 			var state:State<Map<String, Bool>> = cast expandedState;
 			state.update(expandedKeys);
 		}
+		bumpExpansionRevision();
 		if (expanded) expandBranch(entry);
 		else collapseBranch(entry);
 		expansionRevision++;
@@ -426,6 +427,7 @@ class TreeView implements View {
 			var state:State<Map<String, Bool>> = cast expandedState;
 			state.update(expandedKeys);
 		}
+		bumpExpansionRevision();
 		expansionRevision++;
 		ensureTreeMetrics();
 		controller.jumpTo(controller.offsetX, 0);
@@ -500,11 +502,7 @@ class TreeView implements View {
 		var expansion:State<Map<String, Bool>> = context.state(context.id("expanded-state"), expandedKeys);
 		expandedState = expansion;
 		if (expansion.value != expandedKeys) {
-			expandedKeys.clear();
-			for (storedKey in expansion.value.keys()) {
-				var value:Bool = cast expansion.value.get(storedKey);
-				expandedKeys.set(storedKey, value);
-			}
+			expandedKeys = expansion.value;
 			expansionRevision++;
 		}
 		var selection:State<String> = context.state(context.id("selected-key"),
@@ -513,6 +511,9 @@ class TreeView implements View {
 		var revision:State<Int> = context.state(context.id("selection-revision"), 0);
 		selectionRevision = revision;
 		revision.value;
+		var expRevision:State<Int> = context.state(context.id("expansion-revision"), 0);
+		expansionRevisionState = expRevision;
+		expRevision.value;
 		var provider = selectionProvider;
 		if (provider == null) selectedKey = selection.value == "" ? null : selection.value;
 		ensureTreeMetrics(context);
@@ -1004,6 +1005,12 @@ class TreeView implements View {
 		state.update(state.value + 1);
 	}
 
+	function bumpExpansionRevision():Void {
+		if (expansionRevisionState == null) return;
+		var state:State<Int> = cast expansionRevisionState;
+		state.update(state.value + 1);
+	}
+
 	function extentOffset(index:Int):Float {
 		if (extentIndex == null) return 0.0;
 		var window = requiredExtentIndex();
@@ -1013,15 +1020,6 @@ class TreeView implements View {
 	function requiredExtentIndex():VirtualExtentIndex {
 		var result = extentIndex;
 		if (result == null) throw "TreeView extent metrics are not initialized";
-		return result;
-	}
-
-	static function copyExpanded(source:Map<String, Bool>):Map<String, Bool> {
-		var result:Map<String, Bool> = new Map();
-		for (key in source.keys()) {
-			var value:Bool = cast source.get(key);
-			result.set(key, value);
-		}
 		return result;
 	}
 

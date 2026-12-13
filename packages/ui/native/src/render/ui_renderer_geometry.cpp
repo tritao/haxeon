@@ -109,7 +109,8 @@ bool overlaps(const Area &a, const Area &b) {
 }
 
 /* Where a command drawn directly can paint: its scissor, within the rectangle its kind is known to stay in. */
-Area command_area(const RenderCommand &command, const std::array<float, 2> &offset, const Pixels &target) {
+Area command_area(const RenderCommand &command, const std::array<float, 2> &offset, const Pixels &target,
+                  const FrameResources &resources) {
     Area area{target, {}};
     if (command.has_scissor) {
         std::array<int32_t, 5> scissor{};
@@ -118,6 +119,7 @@ Area command_area(const RenderCommand &command, const std::array<float, 2> &offs
             area.rect = scissor_pixels(scissor, target);
     }
     float left = command.x, top = command.y, right = command.x + command.width, bottom = command.y + command.height;
+    int32_t margin = 1;
     switch (command.kind) {
     case RenderCommandKind::Image:
     case RenderCommandKind::CompositeTarget:
@@ -130,6 +132,70 @@ Area command_area(const RenderCommand &command, const std::array<float, 2> &offs
         bottom = std::max(bottom, bottom + shadow.offset_y) + reach;
         break;
     }
+    case RenderCommandKind::GlyphBatch: {
+        const auto *glyphs = command.prepared
+            ? static_cast<const PreparedGlyphs *>(command.prepared)
+            : resources.text(command.resource);
+        if (!glyphs) return area;
+        if (glyphs->vertices.empty()) {
+            area.rect = {0, 0, 0, 0};
+            return area;
+        }
+        left = INFINITY; top = INFINITY; right = -INFINITY; bottom = -INFINITY;
+        for (const auto &vertex : glyphs->vertices) {
+            left = std::min(left, vertex.x); top = std::min(top, vertex.y);
+            right = std::max(right, vertex.x); bottom = std::max(bottom, vertex.y);
+        }
+        left += command.x; top += command.y; right += command.x; bottom += command.y;
+        // Native alpha glyph snapping shifts up to ~1px plus linear filtering.
+        margin = 2;
+        break;
+    }
+    case RenderCommandKind::Path:
+    case RenderCommandKind::StrokePath: {
+        PreparedPathRef run_path{};
+        const PreparedPathRef *path = nullptr;
+        if (command.prepared) {
+            run_path = {&static_cast<const PreparedPath *>(command.prepared)->data(), 0};
+            path = &run_path;
+        } else
+            path = resources.path(command.resource);
+        if (!path || !path->path || path->operation_index >= path->path->operations().size()) return area;
+        const auto &operation = path->path->operations()[path->operation_index];
+        if (operation.kind == PreparedPathKind::Fill &&
+            operation.bounds[2] > operation.bounds[0] && operation.bounds[3] > operation.bounds[1]) {
+            const float pad = std::max(0.0f, operation.fringe);
+            left = operation.bounds[0] - pad; top = operation.bounds[1] - pad;
+            right = operation.bounds[2] + pad; bottom = operation.bounds[3] + pad;
+            break;
+        }
+        left = INFINITY; top = INFINITY; right = -INFINITY; bottom = -INFINITY;
+        const auto &vertices = path->path->vertices();
+        const auto include_range = [&](uint32_t begin, uint32_t count) {
+            const uint32_t end = std::min<uint32_t>(begin + count, static_cast<uint32_t>(vertices.size()));
+            for (uint32_t index = begin; index < end; ++index) {
+                left = std::min(left, vertices[index].x); top = std::min(top, vertices[index].y);
+                right = std::max(right, vertices[index].x); bottom = std::max(bottom, vertices[index].y);
+            }
+        };
+        if (operation.kind == PreparedPathKind::Triangles) {
+            include_range(operation.vertex_offset, operation.vertex_count);
+        } else {
+            const auto &paths = path->path->paths();
+            const uint32_t end = std::min<uint32_t>(operation.path_offset + operation.path_count,
+                                                    static_cast<uint32_t>(paths.size()));
+            for (uint32_t index = operation.path_offset; index < end; ++index) {
+                const auto &range = paths[index];
+                if (operation.kind == PreparedPathKind::Fill) include_range(range.fill_offset, range.fill_count);
+                include_range(range.stroke_offset, range.stroke_count);
+            }
+        }
+        if (left > right || top > bottom) {
+            area.rect = {0, 0, 0, 0};
+            return area;
+        }
+        break;
+    }
     default: return area;
     }
     const auto transform = placed_transform(command, offset);
@@ -140,9 +206,9 @@ Area command_area(const RenderCommand &command, const std::array<float, 2> &offs
         x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y);
     }
     if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) return area;
-    // A pixel of margin: antialiasing and filtering reach that far beyond the rectangle.
-    area.rect = intersect(area.rect, {pixel(std::floor(x0) - 1), pixel(std::floor(y0) - 1), pixel(std::ceil(x1) + 1),
-                                      pixel(std::ceil(y1) + 1)});
+    // Margin: antialiasing, filtering (and glyph pixel snapping) reach beyond the rectangle.
+    area.rect = intersect(area.rect, {pixel(std::floor(x0) - margin), pixel(std::floor(y0) - margin),
+                                      pixel(std::ceil(x1) + margin), pixel(std::ceil(y1) + margin)});
     return area;
 }
 
@@ -502,8 +568,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         };
         // A mesh drawn at its anchor's whole pixels `anchor` and its own beyond them `own`.
         const auto add = [&](DrawMesh mesh, std::array<float, 2> anchor, std::array<float, 2> own) {
-            // A batch is drawn at one shift and copies a member moved by its own whole pixels only when the copy's
-            // positions are what the shader would have made: one sum, the member's own pixels or the anchor's alone.
+            // A batch is drawn at one shift (lifting `first.own` into the batch uniform for copied placed
+            // batches); fold `own` into `anchor` when the mesh cannot be shifted in copy or both are non-zero.
             if (!mesh.movable || (own != std::array<float, 2>{} && anchor != std::array<float, 2>{})) {
                 anchor = {anchor[0] + own[0], anchor[1] + own[1]};
                 own = {};
@@ -576,7 +642,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             next.offset = offset;
             next.command_index = at;
             next.order = order++;
-            paints(next, command_area(command, offset, target));
+            paints(next, command_area(command, offset, target, resources));
             return true;
         };
         // The gathered steps, in order: each batch's indices joined, over its members' vertices in place or over a
@@ -646,14 +712,24 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 const auto &first = members.front();
                 Batch batch;
                 batch.head = gathered_step.head;
-                // In place, the members share their own whole pixels, which the batch's shift takes on.
-                batch.head.shift = gathered_step.copied ? gathered_step.shift :
-                    std::array<float, 2>{gathered_step.shift[0] + first.own[0], gathered_step.shift[1] + first.own[1]};
+                // Lift the first member's whole-pixel shift into the batch uniform so copied unanchored
+                // batches (e.g. scrolling custom paint) hash and store relative offsets and reuse kept pages.
+                const std::array<float, 2> own_base =
+                    (gathered_step.copied && batch.head.placed) ? first.own : std::array<float, 2>{};
+                batch.head.shift = gathered_step.copied
+                    ? std::array<float, 2>{gathered_step.shift[0] + own_base[0], gathered_step.shift[1] + own_base[1]}
+                    : std::array<float, 2>{gathered_step.shift[0] + first.own[0], gathered_step.shift[1] + first.own[1]};
                 kept_keys.push_back(0);
                 if (members.size() == 1) {
                     batch.count = first.mesh.count;
                 } else {
                     const bool copied = gathered_step.copied;
+                    const auto relative_own = [&](const std::array<float, 2> &own) {
+                        std::array<float, 2> rel{own[0] - own_base[0], own[1] - own_base[1]};
+                        if (rel[0] == 0.0f) rel[0] = 0.0f;
+                        if (rel[1] == 0.0f) rel[1] = 0.0f;
+                        return rel;
+                    };
                     uint32_t base = UINT32_MAX;
                     uint64_t total = 0, vertices = 0;
                     auto &identities = state_->batch_identities;
@@ -663,9 +739,11 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                     uint64_t hash = copied ? UINT64_C(0x9e3779b97f4a7c15) : UINT64_C(1469598103934665603);
                     for (const auto &member : members) {
                         identities.push_back(member.mesh.identity);
-                        if (copied)
-                            identities.push_back(uint64_t{std::bit_cast<uint32_t>(member.own[0])} << 32 |
-                                                 std::bit_cast<uint32_t>(member.own[1]));
+                        if (copied) {
+                            const auto rel = relative_own(member.own);
+                            identities.push_back(uint64_t{std::bit_cast<uint32_t>(rel[0])} << 32 |
+                                                 std::bit_cast<uint32_t>(rel[1]));
+                        }
                         if (copied && member.mesh.instanced) counts.push_back(member.mesh.vertex_count);
                         base = std::min(base, member.mesh.vertex_offset);
                         total += member.mesh.count;
@@ -710,15 +788,16 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                             const RetainedGeometry::Range range{mesh.vertex_page, mesh.vertex_offset,
                                                                 mesh.vertex_count * stride};
                             std::memcpy(into, geometry.data(range), range.size);
-                            if (member.own != std::array<float, 2>{})
+                            const auto rel = relative_own(member.own);
+                            if (rel != std::array<float, 2>{})
                                 for (uint32_t vertex = 0; vertex < mesh.vertex_count; ++vertex)
                                     for (uint32_t point = 0; point < points; ++point) {
                                         uint8_t *corner =
                                             into + std::size_t{vertex} * stride + point * 2 * sizeof(float);
                                         float position[2];
                                         std::memcpy(position, corner, sizeof(position));
-                                        position[0] += member.own[0];
-                                        position[1] += member.own[1];
+                                        position[0] += rel[0];
+                                        position[1] += rel[1];
                                         std::memcpy(corner, position, sizeof(position));
                                     }
                             next += mesh.vertex_count;
