@@ -28,6 +28,8 @@ import haxeon.ui.style.StyleState;
 /** Clipped Haxe scroll container translated from its persistent controller offset. */
 class ScrollView implements View {
 	static inline var ScrollbarHitWidth:Float = 12.0;
+	// Extend only the thumb inward. Keep the painted strip and the rest of the track narrow.
+	static inline var ThumbPadding:Float = 12.0;
 	static inline var ScrollbarInset:Float = 2.0;
 	/** Distance a touch must travel before it becomes a scroll rather than a tap. */
 	static inline var TouchSlop:Float = 8.0;
@@ -202,7 +204,7 @@ class ScrollView implements View {
 			}
 			translatedContent.layout.scroll = new ContentScroll(controller, contentExtentProvider, settled);
 			var lastOffsetX = controller.offsetX, lastOffsetY = controller.offsetY;
-			binding.value.attach(controller, context.animations, _ -> {
+			binding.value.attach(controller, context.animations, visibility.value, horizontalVisibility.value, _ -> {
 				// A scroll from input or an animation moves the window: tell the owner. An offset set while a view is
 				// building (an owner keeping its anchor or a selection in view) is already in the window being built,
 				// and writing state there is forbidden; the resolved-geometry check below covers any later change.
@@ -238,8 +240,11 @@ class ScrollView implements View {
 			viewport.on(UiEventKind.PointerDown, event -> {
 				if (event.button != 0 || !(event.data is UiTouchData)) return;
 				if (touch.tracking && (touch.scrolling || touch.pulling) && touch.pointer != event.pointerId) return;
-				controller.stopFling();
+				var wasFlinging = controller.isFlinging;
+				controller.cancelAnimation();
 				touch.begin(event.pointerId, event.x, event.y, controller.offsetY <= 0.0);
+				// Stopping a momentum fling consumes the tap so releasing does not click a child beneath.
+				if (wasFlinging) event.preventDefault();
 			});
 			viewport.on(UiEventKind.PointerMove, event -> {
 				if (!touch.tracking || touch.pointer != event.pointerId) return;
@@ -273,14 +278,9 @@ class ScrollView implements View {
 						touch.tracking = false;
 						return;
 					}
+					// Keep the full first delta even when the browser batches a fast swipe into one move.
 					touch.scrolling = true;
-					touch.lastX = event.x;
-					touch.lastY = event.y;
-					touch.velocity.reset();
-					touch.velocity.add(PlatformClock.now(), event.x, event.y);
 					event.capturePointer();
-					event.preventDefault();
-					return;
 				}
 				if (touch.pulling) {
 					var pulled = event.y - touch.startY;
@@ -321,8 +321,15 @@ class ScrollView implements View {
 					return;
 				}
 				if (!wasScrolling) return;
-				touch.velocity.add(PlatformClock.now(), event.x, event.y);
-				touch.velocity.compute(PlatformClock.now());
+				// A stationary lift adds no motion. Let the tracker expire a held gesture.
+				var now = PlatformClock.now();
+				if (event.x != touch.lastX || event.y != touch.lastY) {
+					var dx = axis != ScrollAxis.Vertical ? touch.lastX - event.x : 0.0;
+					var dy = axis != ScrollAxis.Horizontal ? touch.lastY - event.y : 0.0;
+					controller.jumpTo(controller.offsetX + dx, controller.offsetY + dy);
+					touch.velocity.add(now, event.x, event.y);
+				}
+				touch.velocity.compute(now, TouchSlop);
 				controller.fling(axis != ScrollAxis.Vertical ? -touch.velocity.velocityX : 0.0,
 					axis != ScrollAxis.Horizontal ? -touch.velocity.velocityY : 0.0);
 				event.preventDefault();
@@ -371,11 +378,11 @@ class ScrollView implements View {
 		trackStyle.positioning = LayoutPositioning.Absolute;
 		// Above ordinary content, below selection popups (z-index 10).
 		trackStyle.zIndex = 4;
-		trackStyle.radiusTopLeft = trackStyle.radiusTopRight = ScrollbarHitWidth * 0.5;
-		trackStyle.radiusBottomLeft = trackStyle.radiusBottomRight = ScrollbarHitWidth * 0.5;
+
 		var track = context.createNode(context.rootId(name + "-scrollbar-track"), LayoutVisualKind.Box, trackStyle);
 		// Layout places the track and the thumb from the controller, once the viewport and its content are laid out.
-		track.layout.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth, ScrollbarInset);
+		track.layout.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
+			ScrollbarInset);
 		track.setStyleIdentity(new StyleIdentity("scrollbar-track", owner, owner, null, [
 			"scrollbar",
 			name
@@ -383,7 +390,8 @@ class ScrollView implements View {
 		var thumbStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
 		var thumbId = context.id(name + "-scrollbar-thumb");
 		var thumb = context.createNode(thumbId, LayoutVisualKind.Box, thumbStyle);
-		thumb.layout.placer = new ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth, ScrollbarInset);
+		thumb.layout.placer = new ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth + ThumbPadding,
+			ScrollbarInset);
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;
 		thumb.setStyleIdentity(new StyleIdentity("scrollbar-thumb", owner, owner, null, [
@@ -408,6 +416,18 @@ class ScrollView implements View {
 		visual.hitTestSelf = false;
 		thumb.add(visual);
 		track.add(thumb);
+		// The parent bounds contain the padded thumb. Only the narrow rail behind it
+		// takes input elsewhere, so buttons beside the scrollbar remain reachable.
+		track.hitTestSelf = false;
+		var railStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute};
+		railStyle.radiusTopLeft = railStyle.radiusTopRight = ScrollbarHitWidth * 0.5;
+		railStyle.radiusBottomLeft = railStyle.radiusBottomRight = ScrollbarHitWidth * 0.5;
+		railStyle.width = vertical ? LayoutAxis.fixed(ScrollbarHitWidth) : LayoutAxis.grow();
+		railStyle.height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(ScrollbarHitWidth);
+		if (vertical) railStyle.positionX = ThumbPadding;
+		else railStyle.positionY = ThumbPadding;
+		var rail = context.createNode(context.rootId(name + "-scrollbar-rail"), LayoutVisualKind.Box, railStyle);
+		track.add(rail);
 		var maximum = () -> vertical ? controller.maxScrollY : controller.maxScrollX;
 		var offset = () -> vertical ? controller.offsetY : controller.offsetX;
 		var extent = () -> vertical ? controller.viewportHeight : controller.viewportWidth;
@@ -417,7 +437,7 @@ class ScrollView implements View {
 		var color = context.theme.tokens.textSecondary;
 		// The fade, hover, drag and focus restyle the track and thumb in place (ADR 0027); the body runs again only when the
 		// scrollbar shows or hides, which hit testing follows.
-		context.bindStyle(track, style -> {
+		context.bindStyle(rail, style -> {
 			visibility.changes.value;
 			var active = visibility.hovered || visibility.dragging || visibility.focused;
 			style.value.background = Color.rgba(color.red, color.green, color.blue,
@@ -429,11 +449,11 @@ class ScrollView implements View {
 			if (vertical) {
 				style.value.width = LayoutAxis.fixed(active ? 10.0 : 8.0);
 				style.value.height = LayoutAxis.grow();
-				style.value.positionX = active ? 1.0 : 2.0;
+				style.value.positionX = ThumbPadding + (active ? 1.0 : 2.0);
 			} else {
 				style.value.height = LayoutAxis.fixed(active ? 10.0 : 8.0);
 				style.value.width = LayoutAxis.grow();
-				style.value.positionY = active ? 1.0 : 2.0;
+				style.value.positionY = ThumbPadding + (active ? 1.0 : 2.0);
 			}
 			style.value.background = Color.rgba(color.red, color.green, color.blue,
 				color.alpha * visibility.opacity * (visibility.dragging ? 0.85 : active ? 0.65 : 0.4));
@@ -456,10 +476,12 @@ class ScrollView implements View {
 		thumb.on(UiEventKind.FocusLost, _ -> visibility.setFocused(false));
 		var dragState:State<ScrollbarDragState> = context.resourceState(thumbId,
 			() -> new ScrollbarDragState(), _ -> {});
-		thumb.on(UiEventKind.PointerDown, event -> {
-			if (event.button != 0) return;
+		function beginDrag(event:UiEvent):Void {
+			if (event.button != 0 || dragState.value.dragging) return;
 			var drag = dragState.value;
+			controller.cancelAnimation();
 			drag.dragging = true;
+			drag.pointerId = event.pointerId;
 			drag.pointer = drag.lastPointer = vertical ? event.y : event.x;
 			drag.offset = offset();
 			drag.maximum = maximum();
@@ -470,7 +492,8 @@ class ScrollView implements View {
 			event.capturePointer();
 			event.stopPropagation();
 			event.preventDefault();
-		});
+		}
+		thumb.on(UiEventKind.PointerDown, beginDrag);
 		track.onResolved(_ -> {
 			var drag = dragState.value;
 			if (drag.dragging && (drag.maximum != maximum() || drag.travel != travel())) {
@@ -480,22 +503,23 @@ class ScrollView implements View {
 				drag.travel = travel();
 			}
 		});
-		thumb.on(UiEventKind.PointerMove, event -> {
+		track.on(UiEventKind.PointerMove, event -> {
 			var drag = dragState.value;
+			if (!drag.dragging || drag.pointerId != event.pointerId || travel() <= 0.0) return;
 			drag.lastPointer = vertical ? event.y : event.x;
-			if (!drag.dragging || travel() <= 0.0) return;
 			jump(drag.offset + (drag.lastPointer - drag.pointer) * maximum() / travel());
 			event.preventDefault();
 		});
 		var finish = (event:UiEvent) -> {
-			if (!dragState.value.dragging) return;
+			if (!dragState.value.dragging || dragState.value.pointerId != event.pointerId) return;
 			dragState.value.dragging = false;
 			visibility.setDragging(false);
 			dragState.update(dragState.value);
 			event.releasePointer();
 			event.preventDefault();
 		};
-		thumb.on(UiEventKind.PointerUp, finish);
+		track.on(UiEventKind.PointerUp, finish);
+		track.on(UiEventKind.PointerCancel, finish);
 		thumb.on(UiEventKind.PointerCancel, finish);
 		thumb.on(UiEventKind.AccessibilityIncrement, event -> {
 			if (jump(offset() + (extent() * 0.1).max(40.0))) event.preventDefault();
@@ -505,6 +529,12 @@ class ScrollView implements View {
 		});
 		track.on(UiEventKind.PointerDown, event -> {
 			if (event.button != 0 || track.resolved == null) return;
+			// A finger on the visible track scrubs from the current position. Never jump
+			// thousands of rows because it landed just beyond the thumb.
+			if (event.data is UiTouchData) {
+				if (visibility.shown.value) beginDrag(event);
+				return;
+			}
 			visibility.reveal();
 			var geometry:ResolvedLayoutItem = cast track.resolved;
 			var local = geometry.viewportToLayout(event.x, event.y);
@@ -566,6 +596,7 @@ internal struct Scrollbar implements ValueView {
 }
 
 private class ScrollbarDragState {
+	public var pointerId:Int = 0;
 	public var dragging:Bool = false;
 	public var pointer:Float = 0.0;
 	public var lastPointer:Float = 0.0;
@@ -597,6 +628,7 @@ private class TouchScrollState {
 		startX = lastX = x;
 		startY = lastY = y;
 		velocity.reset();
+		velocity.add(PlatformClock.now(), x, y);
 	}
 }
 
@@ -627,12 +659,20 @@ enum ScrollbarVisibility {
 internal class ScrollBinding implements Disposable implements BuildCallbacks {
 	var controller:Null<ScrollController>;
 	public function new() {}
+	var vertical:Null<ScrollbarVisibilityController>;
+	var horizontal:Null<ScrollbarVisibilityController>;
+	public function draggingScrollbar():Bool
+		return (vertical != null && vertical.dragging) || (horizontal != null && horizontal.dragging);
+
 	public function attach(value:ScrollController, scheduler:AnimationScheduler,
+			vertical:ScrollbarVisibilityController, horizontal:ScrollbarVisibilityController,
 			@:escaping changed:ScrollController->Void):Void {
 		if (controller != value) {
 			dispose();
 			controller = value;
 		}
+		this.vertical = vertical;
+		this.horizontal = horizontal;
 		value.bind(changed, scheduler, this);
 	}
 	public function dispose():Void {

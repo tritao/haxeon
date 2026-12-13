@@ -2315,7 +2315,7 @@ class FrameworkSmoke {
 		scrollView.controller.jumpTo(0.0, 500.0);
 		if (scrollView.controller.offsetY != 320.0 || !context.isDirty()) return 28;
 		scrollRoot = context.submit(scrollView, scrollFrame);
-		if (scrollRoot.children.length != 2 || scrollRoot.children[1].children.length != 1) return 242;
+		if (scrollRoot.children.length != 2 || scrollRoot.children[1].children.length != 2) return 242;
 		var scrollbarThumb = scrollRoot.children[1].children[0];
 		var scrollbarSemantics:Semantics = cast scrollbarThumb.semantics;
 		if (scrollbarSemantics.role != AccessibilityRole.Slider || scrollbarSemantics.numericValue != 320.0
@@ -2329,13 +2329,46 @@ class FrameworkSmoke {
 		context.pointerDown(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
 		context.pointerUp(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
 		if (scrollView.controller.offsetY != 0.0) return 246;
+		// A browser may deliver the entire swipe in a single move before lift.
+		var finger = new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0);
+		context.pointerDown(100, 65, 0, UiModifier.empty(), 7, finger);
+		context.pointerMove(100, 62, UiModifier.empty(), 7, finger);
+		scrollbarCheck(scrollController.offsetY == 0, "a small touch stays a tap");
+		context.pointerMove(100, 25, UiModifier.empty(), 7, finger);
+		scrollbarCheck(scrollController.offsetY == 40, "the first drag includes the full touch delta");
+		context.pointerUp(100, 20, 0, UiModifier.empty(), 7, finger);
+		scrollbarCheck(scrollController.offsetY == 45, "lift applies the final touch delta");
+		var velocity = new haxeon.ui.gestures.GestureRecognizer.VelocityTracker();
+		velocity.add(0, 0, 300);
+		velocity.add(0.02, 10, 100);
+		velocity.add(0.04, 20, 140);
+		velocity.add(0.05, 30, 138);
+		velocity.compute(0.05, 8);
+		scrollbarCheck(velocity.velocityY > 0 && velocity.velocityX == 600,
+			"a reversal follows the final stroke despite lift jitter, independently on each axis");
+		velocity.compute(0.16, 8);
+		scrollbarCheck(velocity.velocityY == 0, "holding after a reversal stops momentum");
+
+		scrollController.jumpTo(0, 0);
+		scrollRoot = context.submit(scrollView, scrollFrame);
+		var bar:ResolvedLayoutItem = cast scrollRoot.children[1].resolved;
+		var edgeX = bar.x + bar.width - 5, edgeY = bar.y + 35;
+		context.pointerDown(edgeX, edgeY, 0, UiModifier.empty(), 7, finger);
+		scrollbarCheck(scrollController.isDraggingScrollbar && scrollController.offsetY == 0,
+			"touching the track beyond the thumb starts a drag without jumping");
+		context.pointerMove(edgeX, edgeY + 10, UiModifier.empty(), 7, finger);
+		scrollbarCheck(scrollController.offsetY > 50, "track drag moves in scrollbar coordinates");
+		context.pointerCancel(7, edgeX, edgeY + 10, UiModifier.empty(), finger);
+		scrollbarCheck(!scrollController.isDraggingScrollbar, "cancel releases the scrollbar range");
 		// Keep a captured thumb responsive when a resize clamps the old offset.
 		scrollView.controller.jumpTo(0.0, 320.0);
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		var heldThumb:ResolvedLayoutItem = cast scrollRoot.children[1].children[0].resolved;
 		var heldX = heldThumb.x + heldThumb.width * 0.5;
 		var heldY = heldThumb.y + heldThumb.height * 0.5;
+		scrollController.fling(0, -1200);
 		context.pointerDown(heldX, heldY, 0);
+		scrollbarCheck(!scrollController.isFlinging, "grabbing the thumb immediately stops momentum");
 		if (!context.events.hasPointerCapture(scrollRoot.children[1].children[0].id))
 			throw "Scrollbar resize fixture must capture its visible thumb before resizing";
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
@@ -2343,12 +2376,34 @@ class FrameworkSmoke {
 		context.pointerMove(heldX, heldY - 2.0);
 		if (scrollView.controller.offsetY >= 240.0 || scrollView.controller.offsetY < 230.0) return 270;
 		context.pointerUp(heldX, heldY - 2.0, 0);
+		scrollbarCheck(!scrollController.isDraggingScrollbar, "lifting releases the scrollbar range");
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollView.controller.jumpTo(0.0, 160.0);
 		if (!context.focusWidget(scrollRoot.id)) return 244;
 		context.key(UiEventKind.KeyDown, UiKey.Home);
 		if (scrollView.controller.offsetY != 0.0) return 245;
+		// Stopping an active touch fling must consume the tap so releasing does not click a child button.
+		var flingTapClicks = 0;
+		var flingTapController = new ScrollController();
+		var flingTapBtnStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(60.0)};
+		var flingTapContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(600.0)};
+		var flingTapView = new ScrollView("fling-tap-scroll",
+			new Column("fling-tap-content",
+			[new KeyedView("btn", new Button("Tap", flingTapBtnStyle, () -> flingTapClicks++, key: "fling-btn"))],
+			flingTapContentStyle),
+			new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(200.0)},
+			ScrollAxis.Vertical, flingTapController);
+		context.submit(flingTapView, new LayoutFrame(256.0, 200.0));
+		flingTapController.fling(0.0, 1200.0);
+		scrollbarCheck(flingTapController.isFlinging, "fling should be active before catching tap");
+		context.pointerDown(40.0, 30.0, 0, UiModifier.empty(), 9, finger);
+		context.pointerUp(40.0, 30.0, 0, UiModifier.empty(), 9, finger);
+		scrollbarCheck(!flingTapController.isFlinging, "touch down stops an active fling");
+		scrollbarCheck(flingTapClicks == 0, "releasing a fling-stopping tap must not click a child button");
+		context.pointerDown(40.0, 30.0, 0, UiModifier.empty(), 9, finger);
+		context.pointerUp(40.0, 30.0, 0, UiModifier.empty(), 9, finger);
+		scrollbarCheck(flingTapClicks == 1, "subsequent tap after fling stops still clicks the child button");
 		var shortViewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(300.0)};
 		var shortContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(100.0)};
 		var shortController = new ScrollController();
@@ -4187,7 +4242,7 @@ class FrameworkSmoke {
 			|| spinnerSemantics == null || spinnerSemantics.role != AccessibilityRole.ProgressBar
 			|| spinnerSemantics.label != "Loading" || !spinnerSemantics.states.contains(AccessibilityState.Busy)
 			|| context.animations.activeCount != 1 || animationRequests == 0) return 109;
-		// A running spinner steps at a fixed rate: the host waits for the next step instead of drawing every refresh, and its
+		// The dots spinner steps at a fixed rate: the host waits for the next step instead of drawing every refresh, and its
 		// frames rebuild nothing (the spinner's paint has no cache key, so it repaints in a reused frame).
 		var spinnerWait = context.animationWaitSeconds();
 		if (context.needsAnimationFrame || context.isDirty()
@@ -4202,7 +4257,12 @@ class FrameworkSmoke {
 		context.submit(new KeyedRoot("spinner-smoke", cachedSpinner), spinnerFrame);
 		var spinnerMetrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (spinnerMetrics == null || !spinnerMetrics.reusedSubmission) return 110;
-		var clock = new SpinnerClock(1.0);
+		var ringClock = new SpinnerClock(1.5, SpinnerKind.Ring);
+		ringClock.advance(1.0 / 120.0);
+		if (ringClock.delaySeconds() != 0.0 || (ringClock.phase - 0.0125).abs() > 1e-9) return 110;
+		ringClock.advance(0.75);
+		if ((ringClock.phase - 0.1375).abs() > 1e-9) return 110;
+		var clock = new SpinnerClock(1.0, SpinnerKind.Dots);
 		clock.advance(0.5 / SpinnerClock.StepsPerSecond);
 		if (clock.steps != 0
 			|| clock.phase != 0.0
@@ -4235,6 +4295,8 @@ class FrameworkSmoke {
 			Transform2D.identity(),
 			0.0);
 		var spinnerPainter = new SpinnerPainter(context.animations, Color.rgba(0.3, 0.7, 1.0, 1.0), 1.0);
+		spinnerPainter.setRunning(true);
+		if (!context.animations.needsFrame) return 113;
 		var spinnerCanvas = new Canvas();
 		var spinnerList = DisplayList.create();
 		spinnerPainter.paintFrame(spinnerCanvas, spinnerGeometry);
@@ -4243,6 +4305,7 @@ class FrameworkSmoke {
 		spinnerList.clear();
 		spinnerCanvas.reset();
 		spinnerPainter.configure(SpinnerKind.Dots, Color.rgba(0.3, 0.7, 1.0, 1.0), 1.0);
+		if (context.animations.needsFrame || context.animations.activeCount != 1) return 114;
 		spinnerPainter.paintFrame(spinnerCanvas, spinnerGeometry);
 		spinnerCanvas.update(spinnerList);
 		if (spinnerList.info().commandCount <= 0) return 114;
@@ -5842,8 +5905,8 @@ class FrameworkSmoke {
 		var bounds = track.globalBounds(), side = fixed.globalBounds();
 		if (viewport.children.length != 1 || (bounds.x + bounds.width - 238).abs() > 0.01
 			|| bounds.x < side.x || (controller.viewportWidth - 160).abs() > 0.01) return false;
-		context.pointerMove(bounds.x + 5, bounds.y + 40);
-		context.scroll(bounds.x + 5, bounds.y + 40, 0, 20);
+		context.pointerMove(bounds.x + bounds.width - 5, bounds.y + 40);
+		context.scroll(bounds.x + bounds.width - 5, bounds.y + 40, 0, 20);
 		if (controller.offsetY != 20) return false;
 		root = context.submit(view, frame);
 		track = root.children[0];
@@ -6061,7 +6124,7 @@ class FrameworkSmoke {
 		scrollbarCheck((scrollbarAlpha(root) - restingAlpha).abs() < 0.001,
 			"moving between descendants does not hide the scrollbar");
 		var track:ResolvedLayoutItem = cast root.children[1].resolved;
-		context.pointerMove(track.x + 5, track.y + 50);
+		context.pointerMove(track.x + track.width - 5, track.y + 50);
 		frame.deltaSeconds = 0;
 		root = context.submit(view, frame);
 		scrollbarCheck((scrollbarAlpha(root) - activeAlpha).abs() < 0.001, "track hover retains stronger styling");
