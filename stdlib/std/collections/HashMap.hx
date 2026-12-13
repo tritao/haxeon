@@ -155,7 +155,7 @@ class HashMap<K:Hashable, V> {
 		if (current == null)
 			addTable(keys, slots);
 		else
-			rebuild(current, keys == null ? 0 : keys.length, slots);
+			growTable(current, keys == null ? 0 : keys.length, slots);
 	}
 
 	/** Promotes a small map in place, keeping entry positions even across removals. */
@@ -173,50 +173,44 @@ class HashMap<K:Hashable, V> {
 		return buckets;
 	}
 
-	/**
-	 * Gives the entries a table of `buckets` buckets, a power of two: `current` cleared when it has that many, else a new
-	 * one. `entries` entries are in `current`'s hashes.
-	 */
-	function rebuild(current:Array<Int>, entries:Int, buckets:Int):Array<Int> {
-		var from = mask + 1, next = current, mask = buckets - 1;
-		if (buckets == from)
-			for (index in 0...buckets) next[index] = 0;
-		else {
-			next = new Array<Int>(buckets + (buckets >> 1));
-			table = next;
-			this.mask = mask;
-		}
+	/** A larger table keeps entry positions, including any tombstones a walk may still visit. */
+	function growTable(current:Array<Int>, entries:Int, buckets:Int):Array<Int> {
+		var from = mask + 1, next = new Array<Int>(buckets + (buckets >> 1)), nextMask = buckets - 1;
 		for (entry in 0...entries) {
 			var hash = current[from + entry];
 			next[buckets + entry] = hash;
-			if (hash != 0) placeEntry(next, mask, hash, entry);
+			if (hash != 0) placeEntry(next, nextMask, hash, entry);
 		}
+		table = next;
+		mask = nextMask;
 		return next;
 	}
 
 	/**
-	 * Moves the live entries, in order, to the front, and drops the tombstones; the buckets are left for `rebuild`. A
-	 * loop may be walking the map: the walk record keeps the dropped positions.
+	 * Moves live entries to the front in order, recording dropped positions for any active walk.
+	 * Rebuild the bucket prefix as we go. The unread hashes follow it and kept never exceeds entry.
 	 */
 	function compact(keys:Array<K>, values:Array<V>, current:Null<Array<Int>>):Void {
 		var kept = 0, dropped = 0, record = walk, hashesAt = mask + 1, entries = keys.length;
 		if (record != null)
 			walk = record.moved(entries - count);
+		if (current != null)
+			for (index in 0...hashesAt) current[index] = 0;
 		for (entry in 0...entries) {
-			if (liveAt(entry)) {
+			var hash = current == null ? (mask >> entry) & 1 : current[hashesAt + entry];
+			if (hash != 0) {
 				if (kept != entry) {
 					keys[kept] = keys[entry];
 					values[kept] = values[entry];
-					if (current != null) current[hashesAt + kept] = current[hashesAt + entry];
+					if (current != null) current[hashesAt + kept] = hash;
 				}
+				if (current != null) placeEntry(current, mask, hash, kept);
 				kept++;
 			} else if (record != null)
 				record.drop(dropped++, entry);
 		}
-		if (current != null)
-			for (entry in kept...entries) current[hashesAt + entry] = 0;
-		else
-			mask = (1 << kept) - 1;
+		// Slots past the new length are overwritten by set before they can be read.
+		if (current == null) mask = (1 << kept) - 1;
 		keys.truncate(kept);
 		values.truncate(kept);
 	}
@@ -267,9 +261,10 @@ class HashMap<K:Hashable, V> {
 			if (tombstones) {
 				compact(keys, values, buckets);
 				entries = count;
+			} else {
+				buckets = growTable(buckets, entries, (mask + 1) * 2);
+				mask = this.mask;
 			}
-			buckets = rebuild(buckets, entries, entries + 1 <= capacity ? mask + 1 : (mask + 1) * 2);
-			mask = this.mask;
 			placeEntry(buckets, mask, hash, entries);
 		} else
 			buckets[vacant >= 0 ? vacant : at] = (hash & ~mask) | (entries + 1);

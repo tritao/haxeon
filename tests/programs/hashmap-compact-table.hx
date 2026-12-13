@@ -303,6 +303,31 @@ function sparseSnapshots():Bool {
 	return true;
 }
 
+/** Compact during a walk, refill the discarded positions and then grow with a hole. */
+function compactThenGrow():Bool {
+	var map:Map<Int, Score> = [];
+	for (key in 0...16) map.set(key, new Score(key));
+	var visited = [];
+	for (key => value in map) {
+		visited.push(value.points);
+		if (key == 0) {
+			for (drop in 1...14) map.remove(drop);
+			for (add in 16...29) map.set(add, new Score(add));
+			map.remove(16);
+			map.set(29, new Score(29));
+		}
+	}
+	if (visited.join(",") != "0,14,15" || map.size() != 16) return false;
+	var copy = map.copy();
+	for (key in 0...30) {
+		var expected = key == 0 || key == 14 || key == 15 || key >= 17;
+		if (copy.exists(key) != expected) return false;
+		var score = copy.get(key);
+		if (expected && (score == null || score.points != key)) return false;
+	}
+	return true;
+}
+
 function tableHints():Bool {
 	var map = new HashMap<Int, Int>(), model = new Model();
 	for (hint in [-1, 0, 4, 0x7fffffff]) map.reserveTable(hint);
@@ -331,4 +356,4 @@ function tableHints():Bool {
 
 function main():Int
 	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && stringMapLoops() && mapWalks()
-		&& smallMaps() && smallMapWalks() && sparseSnapshots() && tableHints() ? 42 : 1;
+		&& smallMaps() && smallMapWalks() && sparseSnapshots() && compactThenGrow() && tableHints() ? 42 : 1;

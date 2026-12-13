@@ -673,3 +673,45 @@ sources the baseline took 16.44 and 21.68 seconds and the candidate took
 Each allocated about 3.77 GB and peaked between 992,020 and 997,668 KiB.
 This workload showed no meaningful memory gain. Recheck the slower
 candidate times on an idle runner before attributing them to the change.
+
+### Incremental insertion and replacement
+
+Compared three policies with `a7d2af565` using release HashLink on CPU 3.
+We kept the existing growth thresholds.
+
+- Reserving both arrays for the new table at each doubling reduced bytes
+  by 21.8% at 8,192 entries but increased them by 22.5% at 129 entries.
+  Many maps stop before the extra space pays for itself.
+- Raising maximum occupancy from one half to two thirds saved 36.5% at
+  1,025 entries. At 9,000 entries, six million hits interleaved with six
+  million misses went from 90 to 190 ms median user CPU over five runs.
+- Compacting a full table when one quarter of entries were dead saved
+  40% of allocated bytes for 8,192 entries with 32 rounds replacing a
+  quarter each. Median user CPU rose from 80 to 130 ms over five runs.
+
+Instead, the map now rebuilds the bucket prefix while moving surviving
+entries forward. It reads each old hash once, overwrites only positions
+already visited, and leaves unused hash slots past the logical end alone.
+Growing the table still preserves positions for active walks.
+
+The insertion check built maps of consecutive integer keys using `set`,
+repeating each size for roughly 1.2 million total insertions. Allocated
+bytes and counts matched exactly at all 22 sizes from 4 to 8,192. The
+replacement check filled a map of size N, then removed the oldest D keys
+and added D new keys each round. Each process repeated the 32-round test
+`floor(1500000 / (N + 32 * D))` times. Checksums matched. These are median
+process CPU milliseconds over ten runs per version, alternating order.
+
+| N | D | Before | One-pass compaction |
+|---:|---:|---:|---:|
+| 64 | 33 | 76.36 | 70.14 |
+| 64 | 48 | 63.81 | 60.11 |
+| 64 | 64 | 57.41 | 55.34 |
+| 8,192 | 4,097 | 93.07 | 90.61 |
+| 8,192 | 6,144 | 80.91 | 78.91 |
+| 8,192 | 8,192 | 71.47 | 70.51 |
+
+All trial compilers emitted identical bytecode for the same 1,259-source
+input. One build with one-pass compaction took 19.00 s versus 14.53 and
+16.14 s for baseline builds on the shared machine. All three allocated
+about 3.78 GB. These samples do not establish an end-to-end speedup.
