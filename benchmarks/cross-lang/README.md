@@ -40,7 +40,9 @@ Results go to `out/cross-lang.json`. The default run includes all five configura
 | `csharp` | .NET 9 SDK, release build |
 | `dart` | Dart AOT via `dart compile exe` |
 
-The first three configurations use the same `.hx` source. Haxeon AOT requires the native SDK,
+The first three configurations use the same `.hx` source. The generated benchmark project
+sets `nullSafety` to `"off"` for both Haxeon targets because the imported Haxe programs use
+implicit nullability, including null children at tree leaves. Haxeon AOT requires the native SDK,
 a C compiler, CMake 3.24 or newer and a native build tool. Build time is excluded in every configuration.
 
 Timed runs are pinned to one core with `taskset` (the first P-core on hybrid CPUs;

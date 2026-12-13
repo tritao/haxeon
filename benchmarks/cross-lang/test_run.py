@@ -1,3 +1,5 @@
+import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -20,6 +22,17 @@ class RunnerTest(unittest.TestCase):
                 patch.object(run, "run_once", side_effect=execute):
             rows = run.measure("binarytrees", langs, Path("."), 0, runs, False)
         return calls, rows
+
+    def test_shared_haxe_source_uses_legacy_nullability(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "vm", return_value=Path(tmp)), \
+                patch.object(run.shutil, "which", return_value="cmake"), \
+                patch.object(run, "sh", side_effect=run.Skip("stop before compilation")):
+            for lang in ("haxeon", "haxeon-aot"):
+                work = Path(tmp) / lang
+                with self.assertRaisesRegex(run.Skip, "stop before compilation"):
+                    run.build(lang, "binarytrees", run.PROBLEMS["binarytrees"], work)
+                manifest = json.loads((work / "haxeon.json").read_text())
+                self.assertEqual(manifest["nullSafety"], "off")
 
     def test_rounds(self):
         calls, rows = self.measure(iter([b"abc", b"abc\n"] * 3))

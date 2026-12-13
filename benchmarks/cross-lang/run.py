@@ -117,7 +117,7 @@ def build(lang, problem, spec, work, root=ROOT):
         shutil.copy(src, work / "src" / "App.hx")
         (work / "haxeon.json").write_text(json.dumps(dict(
             version=1, package=dict(name="bench"), entry="App", sources=["src/App.hx"],
-            sourceRoots=["src"], target="host", defines=[], outputDir="build")))
+            sourceRoots=["src"], target="host", defines=[], nullSafety="off", outputDir="build")))
         build_cmd = [str(root / "scripts" / "haxeon"), "build"]
         if lang == "haxeon-aot":
             if not shutil.which("cmake"):
