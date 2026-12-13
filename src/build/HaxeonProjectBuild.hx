@@ -7,8 +7,8 @@ import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionBackend.ExecutionBackendFactory;
 import build.execution.ExecutionPlan;
-import build.lowering.LoweringContext;
-import build.lowering.PlanLowerer;
+import build.LoweringContext;
+import build.PlanLowerer;
 import build.native.NativeCache;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
@@ -74,7 +74,7 @@ typedef ProjectBuildOptions = {
 	final ?nativesFromHost:Bool;
 
 	final ?consoleProgram:Bool;
-	final ?api:build.lowering.LoweringContext.ApiDescription;
+	final ?api:build.LoweringContext.ApiDescription;
 
 	/** With `scope` `Check`: the typed lint the check's compile server runs in its place (`LoweringContext.lint`). */
 	final ?lint:build.execution.CompilerClient.ServedLint;

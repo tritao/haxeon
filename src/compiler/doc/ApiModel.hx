@@ -1,4 +1,4 @@
-package compiler.documentation;
+package compiler.doc;
 
 /** Public declarations in a successfully typed source graph (docs/design/API_MODEL.md). */
 typedef ApiModel = {

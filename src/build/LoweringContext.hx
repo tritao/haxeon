@@ -1,4 +1,4 @@
-package build.lowering;
+package build;
 
 import build.BuildEnvironment;
 import build.BuildSession;

@@ -61,7 +61,7 @@ class EnumTagStorageMain {
 		if (!Lambda.exists(p.functions, fn -> fn.name == IrEnumTagStorage.boxName("Mode"))
 			|| !Lambda.exists(p.functions, fn -> fn.name == IrEnumTagStorage.unboxName("Mode")))
 			throw "A call of a tag adapter did not add it";
-		if (new compiler.ir.tools.IrInterpreter(p).run() != 42) throw "Interpreter failed enum tag roundtrip";
+		if (new compiler.ir.inspect.IrInterpreter(p).run() != 42) throw "Interpreter failed enum tag roundtrip";
 		return p;
 	}
 
@@ -238,7 +238,7 @@ class EnumTagStorageMain {
 		compiler.ir.passes.enums.IrEnumTagLowering.run(logical);
 		compiler.ir.passes.enums.IrEnumTagLowering.escapes(logical);
 		IrVerifier.verify(logical);
-		if (new compiler.ir.tools.IrInterpreter(logical).run() != 42)
+		if (new compiler.ir.inspect.IrInterpreter(logical).run() != 42)
 			throw "Logical tag lowering failed";
 		if (IrVerifier.sameType(EnumTag("Mode"), I32) || IrVerifier.sameType(EnumTag("Mode"), EnumTag("Other")))
 			throw "Tag identity erased";
@@ -253,7 +253,7 @@ class EnumTagStorageMain {
 		IrVerifier.verify(nullCheck);
 		var nullMessage = "";
 		try
-			new compiler.ir.tools.IrInterpreter(nullCheck).run("nullCheck")
+			new compiler.ir.inspect.IrInterpreter(nullCheck).run("nullCheck")
 		catch (error:Dynamic)
 			nullMessage = Std.string(error);
 		if (nullMessage.indexOf("Null access") < 0)
@@ -271,7 +271,7 @@ class EnumTagStorageMain {
 		referenceBody.returnValue(referenceBody.constInt(42));
 		referenceCheck.functions.push(referenceBody.finish("referenceCheck", I32, Ordinary));
 		IrVerifier.verify(referenceCheck);
-		if (new compiler.ir.tools.IrInterpreter(referenceCheck).run("referenceCheck") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(referenceCheck).run("referenceCheck") != 42)
 			throw "Interpreter reinterpreted a reference receiver as a numeric tag";
 		reject(EnumTag("Missing"), "requires a payload-free enum");
 		for (operation in 0...3) {
@@ -338,7 +338,7 @@ class EnumTagStorageMain {
 						? compiler.ir.pipeline.TargetProfile.hashLink : compiler.ir.pipeline.TargetProfile.wasm,
 						new CompileOptions({inlining: inlineEnabled}));
 					IrVerifier.verify(p);
-					if (!arrays && new compiler.ir.tools.IrInterpreter(p).run() != 42)
+					if (!arrays && new compiler.ir.inspect.IrInterpreter(p).run() != 42)
 						throw "Interpreter tag roundtrip failed";
 					var laneTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget = switch target {
 						case HashLink: HashLink;

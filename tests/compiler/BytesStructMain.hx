@@ -1,7 +1,7 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /**
  * `Bytes.sizeOf`, `alignOf`, `getStruct` and `setStruct` take flat types only: a type holding a reference is an E1003 that

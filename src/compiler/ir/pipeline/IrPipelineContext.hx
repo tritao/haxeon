@@ -1,6 +1,6 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
+import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrPassScratch;

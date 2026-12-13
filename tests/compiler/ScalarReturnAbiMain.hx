@@ -8,7 +8,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 /**

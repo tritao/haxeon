@@ -1,9 +1,9 @@
-package compiler.documentation;
+package compiler.doc;
 
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
-import compiler.documentation.ApiModel.ApiMember;
-import compiler.documentation.ApiModel.ApiSource;
+import compiler.doc.ApiModel.ApiMember;
+import compiler.doc.ApiModel.ApiSource;
 
 /**
  * Whether every declaration of a package's API says what it is for: what `--require-docs` (a package's

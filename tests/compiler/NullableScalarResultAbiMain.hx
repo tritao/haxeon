@@ -34,7 +34,7 @@ class NullableScalarResultAbiMain {
 			default: throw 'No frontend target for $target';
 		}),
 			p = built.program,
-			interpreter = new compiler.ir.tools.IrInterpreter(p);
+			interpreter = new compiler.ir.inspect.IrInterpreter(p);
 		if (managed) interpreter.run("Census.prepare");
 		if (interpreter.run("main") != 42) throw "Nullable source result";
 		compiler.ir.passes.values.IrValueConstructors.rewrite(p);

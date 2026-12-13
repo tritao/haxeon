@@ -8,7 +8,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrEscapeSroa;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 class IrEscapeSroaMain {

@@ -6,7 +6,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 import sys.io.File;
 

@@ -6,7 +6,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 class ReceiverCheckElisionMain {

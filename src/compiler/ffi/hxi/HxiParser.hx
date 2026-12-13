@@ -18,8 +18,8 @@ import compiler.ffi.hxi.HxiModel.HxiParameterDirection;
 import compiler.ffi.hxi.HxiModel.HxiType;
 import compiler.ffi.hxi.HxiModel.HxiOwnership;
 import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
-import compiler.documentation.Documentation.DocumentationComment;
-import compiler.documentation.Documentation.DocumentationTools;
+import compiler.doc.Documentation.DocumentationComment;
+import compiler.doc.Documentation.DocumentationTools;
 
 /** Builds a raw typed HXI model and reports syntax errors. */
 class HxiParser {

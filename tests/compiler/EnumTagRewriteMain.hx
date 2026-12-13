@@ -68,7 +68,7 @@ class EnumTagRewriteMain {
 			if (p.functions.length != count) throw "Repeated escape lowering duplicated helpers";
 			if (p.functions[size + 2] != escaped || escaped.body != before)
 				throw "An already-lowered escape was rebuilt";
-			if (new compiler.ir.tools.IrInterpreter(p).run() != 42)
+			if (new compiler.ir.inspect.IrInterpreter(p).run() != 42)
 				throw "Selective rewriting changed unrelated execution";
 		}
 

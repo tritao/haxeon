@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** Declared conformance helpers keep their semantics when the optimizer is toggled. */
 class DeclaredEqualityInliningMain {

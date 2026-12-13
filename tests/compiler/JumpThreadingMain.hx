@@ -4,7 +4,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPosition;
 import compiler.ir.passes.cleanup.IrJumpThreading;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 class JumpThreadingMain {

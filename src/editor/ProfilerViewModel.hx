@@ -1,4 +1,4 @@
-package editor.profiler;
+package editor;
 
 import compiler.core.InternalError;
 

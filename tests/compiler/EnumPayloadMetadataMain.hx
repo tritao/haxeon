@@ -4,7 +4,7 @@ import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.Ir;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;

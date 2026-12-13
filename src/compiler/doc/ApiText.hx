@@ -1,10 +1,10 @@
-package compiler.documentation;
+package compiler.doc;
 
-import compiler.documentation.ApiModel.ApiArgument;
-import compiler.documentation.ApiModel.ApiDeclaration;
-import compiler.documentation.ApiModel.ApiMember;
-import compiler.documentation.ApiModel.ApiType;
-import compiler.documentation.ApiModel.ApiTypeParameter;
+import compiler.doc.ApiModel.ApiArgument;
+import compiler.doc.ApiModel.ApiDeclaration;
+import compiler.doc.ApiModel.ApiMember;
+import compiler.doc.ApiModel.ApiType;
+import compiler.doc.ApiModel.ApiTypeParameter;
 
 /**
  * The API model as Haxe declarations, which the editor shows on hover and in signature help. The website renders the same

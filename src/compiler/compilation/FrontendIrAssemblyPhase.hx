@@ -747,7 +747,7 @@ class FrontendIrAssemblyPhase {
 		var instrumentScope = context.instrumentScope();
 		build.instrumentScope = instrumentScope;
 		if (instrumentScope != null)
-			for (native in compiler.ir.tools.IrInstrumentation.natives())
+			for (native in compiler.ir.inspect.IrInstrumentation.natives())
 				if (!nativeNames.exists(native.name)) {
 					nativeNames.set(native.name, true);
 					irNatives.push(native);
@@ -1311,7 +1311,7 @@ class FrontendIrAssemblyPhase {
 
 	/** Everything the IR pipeline reads for this build (see `PipelineInputs`). */
 	static function pipelineInputs(context:CompilationContext, generator:IrGenerator,
-			instrumentScope:Null<compiler.ir.tools.IrInstrumentation.IrInstrumentationScope>,
+			instrumentScope:Null<compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope>,
 			functions:Array<IrFunction>,
 			initializers:Array<IrFunction>,
 			natives:Array<compiler.ir.Ir.IrNative>, cNatives:Array<compiler.ir.Ir.IrCNative>,

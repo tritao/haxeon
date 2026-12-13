@@ -3,7 +3,7 @@ package build.provider;
 import build.Target.TargetOs;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
-import build.lowering.LoweringContext;
+import build.LoweringContext;
 import compiler.core.UsageError;
 import haxe.Json;
 import project.ResolvedProject;

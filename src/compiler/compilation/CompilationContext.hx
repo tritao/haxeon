@@ -250,15 +250,15 @@ class CompilationContext {
 	 * The functions an instrumented build probes, or null for an ordinary build. `haxeon-instrument=1` turns
 	 * instrumentation on; `haxeon-instrument-include` and `haxeon-instrument-exclude` hold comma-separated patterns.
 	 */
-	public function instrumentScope():Null<compiler.ir.tools.IrInstrumentation.IrInstrumentationScope> {
+	public function instrumentScope():Null<compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope> {
 		var option = defines.get("haxeon-instrument");
 		if (option == null || option == "0")
 			return null;
 		if (option != "1")
 			throw new InternalError("haxeon-instrument must be 0 or 1");
-		return new compiler.ir.tools.IrInstrumentation.IrInstrumentationScope(compiler.ir.tools.IrInstrumentation
+		return new compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope(compiler.ir.inspect.IrInstrumentation
 			.IrInstrumentationScope.patterns(defines.get("haxeon-instrument-include")),
-			compiler.ir.tools.IrInstrumentation.IrInstrumentationScope
+			compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope
 			.patterns(defines.get("haxeon-instrument-exclude")));
 	}
 

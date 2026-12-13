@@ -127,7 +127,7 @@ class IrProgramAssemblerMain {
 			Frontend.compile('struct InterpretedWidth { public var text:String; public var value:UInt8; '
 			+ 'public function new() { text = "x"; value = 0; } } '
 			+ 'function main():Int { var item = new InterpretedWidth(); item.value = cast 257; return cast item.value; }');
-		expect(new compiler.ir.tools.IrInterpreter(interpretedNarrow).run("main") == 1,
+		expect(new compiler.ir.inspect.IrInterpreter(interpretedNarrow).run("main") == 1,
 			"IR interpretation must apply the same narrow field stores as the backends");
 		var nullableWidth =
 			Frontend.compile('struct NullableWidth { public var text:String; public var value:Null<UInt8>; '
@@ -138,7 +138,7 @@ class IrProgramAssemblerMain {
 		var nullableRoundTrip = CanonicalIrCodec.decode(CanonicalIrCodec.encode(nullableWidth));
 		var restoredNullable = findObjectField(findObject(nullableRoundTrip.objects, "NullableWidth"), "value");
 		expect(restoredNullable.type.match(Nullable(U8)), "canonical IR must preserve a nullable payload's width");
-		expect(new compiler.ir.tools.IrInterpreter(nullableWidth).run("main") == 1,
+		expect(new compiler.ir.inspect.IrInterpreter(nullableWidth).run("main") == 1,
 			"IR interpretation must normalize nullable narrow payloads");
 
 		var source = new SourceFile("Box.hx", "class Box { public var value:Int; } function main():Int return 0;"),

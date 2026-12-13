@@ -53,7 +53,7 @@ class InlinerMain {
 			"a fresh receiver stays scalar through a read-only method that calls out");
 		expect(allocations(programFunction(receiverProgram, "$scalar-arguments:Value.inspect")) == 0,
 			"a read-only receiver stays scalar through its own nested method");
-		expect(new compiler.ir.tools.IrInterpreter(receiverProgram).run("main") == 42,
+		expect(new compiler.ir.inspect.IrInterpreter(receiverProgram).run("main") == 42,
 			"a scalar fresh receiver preserves its result");
 		var nestedConstructors =
 			Frontend.compile("struct Child { public final text:String; public function new(text:String) this.text = text; } "
@@ -83,7 +83,7 @@ class InlinerMain {
 		IrVerifier.verify(equality);
 		expect(allocations(programFunction(equality, named("same"))) == 0,
 			"generated equality accepts scalar getter results without allocating with inlining disabled");
-		expect(new compiler.ir.tools.IrInterpreter(equality).run("main") == 42,
+		expect(new compiler.ir.inspect.IrInterpreter(equality).run("main") == 42,
 			"scalar generated equality preserves its result");
 		var capturedValue =
 			Frontend.compile("struct Child { public final text:String; public function new(text:String) this.text = text; } "
@@ -198,7 +198,7 @@ class InlinerMain {
 			+ "function identity(box:Box):Box return box; function main():Int { var original = new Box(1); var copy = original; copy.value = 2; "
 			+ "var returned = identity(copy); returned.value = 3; return original.value; }");
 		IrInliner.run(returnedValue, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
-		if (new compiler.ir.tools.IrInterpreter(returnedValue).run("main") != 1)
+		if (new compiler.ir.inspect.IrInterpreter(returnedValue).run("main") != 1)
 			throw "a value copy returned by a read-only callee must remain independent of its source";
 		for (name in ["perIteration", "perIterationNested"])
 			expect(allocations(programFunction(flowProgram, named(name))) == 0,

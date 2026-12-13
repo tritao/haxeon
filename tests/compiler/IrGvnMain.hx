@@ -10,7 +10,7 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrGvn;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 class IrGvnMain {

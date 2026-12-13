@@ -2,7 +2,7 @@ package build.native;
 
 import build.Artifact;
 import build.Artifact.ArtifactKind;
-import build.lowering.LoweringContext;
+import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;

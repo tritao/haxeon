@@ -4,7 +4,7 @@ import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
 import build.HaxeonSdk;
 import build.Target.TargetOs;
-import build.lowering.LoweringContext;
+import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;

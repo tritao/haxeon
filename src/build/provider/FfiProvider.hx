@@ -4,7 +4,7 @@ import build.Target;
 import build.Target.TargetAbi;
 import build.Target.TargetArch;
 import build.Target.TargetOs;
-import build.lowering.LoweringContext;
+import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;

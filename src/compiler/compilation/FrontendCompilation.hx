@@ -18,7 +18,7 @@ import compiler.ir.Ir.IrStaticField;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIds;
-import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
+import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
 import compiler.modules.ModuleState;
 import compiler.semantic.SemanticAssembly;
 import compiler.semantic.SemanticAssembly.SemanticAssemblyResult;

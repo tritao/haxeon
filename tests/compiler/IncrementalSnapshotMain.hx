@@ -1,5 +1,5 @@
 import compiler.Compiler;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 /**

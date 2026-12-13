@@ -2,7 +2,7 @@ import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.IrFunction;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /**
  * `inline` and `@:keep` reach the lowered function whatever path the declaration takes: an inferred result or argument, a class method,

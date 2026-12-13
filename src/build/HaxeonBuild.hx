@@ -10,8 +10,8 @@ import build.execution.ExecutionAction.ActionKind;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
 import build.execution.ProcessRunner;
-import build.lowering.LoweringContext;
-import build.lowering.PlanLowerer;
+import build.LoweringContext;
+import build.PlanLowerer;
 import sys.FileSystem;
 import sys.io.File;
 

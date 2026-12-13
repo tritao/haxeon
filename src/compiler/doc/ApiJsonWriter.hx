@@ -1,14 +1,14 @@
-package compiler.documentation;
+package compiler.doc;
 
 import compiler.core.InternalError;
-import compiler.documentation.ApiModel.ApiArgument;
-import compiler.documentation.ApiModel.ApiDeclaration;
-import compiler.documentation.ApiModel.ApiDocumentation;
-import compiler.documentation.ApiModel.ApiMember;
-import compiler.documentation.ApiModel.ApiModule;
-import compiler.documentation.ApiModel.ApiSource;
-import compiler.documentation.ApiModel.ApiType;
-import compiler.documentation.ApiModel.ApiTypeParameter;
+import compiler.doc.ApiModel.ApiArgument;
+import compiler.doc.ApiModel.ApiDeclaration;
+import compiler.doc.ApiModel.ApiDocumentation;
+import compiler.doc.ApiModel.ApiMember;
+import compiler.doc.ApiModel.ApiModule;
+import compiler.doc.ApiModel.ApiSource;
+import compiler.doc.ApiModel.ApiType;
+import compiler.doc.ApiModel.ApiTypeParameter;
 import haxe.Json;
 
 /**

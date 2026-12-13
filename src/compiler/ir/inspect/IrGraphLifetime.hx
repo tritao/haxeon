@@ -1,4 +1,4 @@
-package compiler.ir.tools;
+package compiler.ir.inspect;
 
 import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.Ir.IrProgram;

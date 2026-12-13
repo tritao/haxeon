@@ -1,7 +1,7 @@
-package compiler.documentation;
+package compiler.doc;
 
 import compiler.core.StdlibNames;
-import compiler.documentation.ApiModel.ApiType;
+import compiler.doc.ApiModel.ApiType;
 import compiler.syntax.ArgumentFlags;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;

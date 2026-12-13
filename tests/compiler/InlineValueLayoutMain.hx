@@ -15,7 +15,7 @@ import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 /** Inline nullable payloads retain every reference and nested presence flag in their holder's layout. */

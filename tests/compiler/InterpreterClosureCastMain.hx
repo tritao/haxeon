@@ -1,5 +1,5 @@
 import compiler.Frontend;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** The reference interpreter retains the semantic type of an adapted closure. */
 class InterpreterClosureCastMain {

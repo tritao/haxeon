@@ -3,8 +3,8 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.passes.IrInliner;
 import compiler.ir.passes.IrInliner.IrInlineCache;
-import compiler.ir.tools.IrAllocationReport;
-import compiler.ir.tools.IrAllocationReport.AllocationRootReport;
+import compiler.ir.inspect.IrAllocationReport;
+import compiler.ir.inspect.IrAllocationReport.AllocationRootReport;
 
 class AllocationReportMain {
 	static final source =

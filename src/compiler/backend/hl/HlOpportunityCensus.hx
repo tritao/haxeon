@@ -1,6 +1,6 @@
 package compiler.backend.hl;
 
-import compiler.ir.tools.IrOpportunityCensus;
+import compiler.ir.inspect.IrOpportunityCensus;
 
 /** The HashLink part of the `IrOpportunityCensus`: what lowering emitted. */
 class HlOpportunityCensus {

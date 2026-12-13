@@ -5,7 +5,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.enums.IrInlineEnumWordAccess;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** Execute packed payload access, including fields split between two words, on every runtime. */
 class InlineEnumWordMain {

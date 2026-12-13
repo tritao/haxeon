@@ -2,7 +2,7 @@ import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.DeclarationFacts;

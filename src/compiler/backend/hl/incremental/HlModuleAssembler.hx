@@ -20,7 +20,7 @@ import compiler.abi.PatchPlanner;
 import compiler.abi.PatchPlanner.AbiChange;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.hl.HlCode.HlTypeDef;
-import compiler.backend.hl.patch.HlObjectLayout;
+import compiler.backend.hl.HlObjectLayout;
 import compiler.ir.Ir.IrObject;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlFunction;

@@ -5,8 +5,8 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import compiler.documentation.Documentation.DocumentationComment;
-import compiler.documentation.Documentation.DocumentationTools;
+import compiler.doc.Documentation.DocumentationComment;
+import compiler.doc.Documentation.DocumentationTools;
 
 typedef HxiToken = {
 	final text:String;

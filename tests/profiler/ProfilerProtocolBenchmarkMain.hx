@@ -1,4 +1,4 @@
-import editor.profiler.ProfilerService;
+import editor.ProfilerService;
 import haxe.Json;
 import sys.thread.Mutex;
 

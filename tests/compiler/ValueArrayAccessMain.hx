@@ -79,7 +79,7 @@ class ValueArrayAccessMain {
 		if (calling(physical, IrArrayFactory.EMPTY)
 			|| !calling(physical, IrArrayFactory.EMPTY_PREFIX + "__array_alloc_i32:i32"))
 			throw "The array factory must make each empty array request its element's singleton";
-		if (new compiler.ir.tools.IrInterpreter(physical).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(physical).run("main") != 42)
 			throw "An empty read-only array must be one array per element";
 		function rejects(name:String, check:IrFunction->Void):Void {
 			var builder = new IrBuilder();
@@ -109,7 +109,7 @@ class ValueArrayAccessMain {
 			+ 'function main():Int { var source:Array<BoxedPoint>=[new BoxedPoint(1),new BoxedPoint(2)]; '
 			+ 'var copied=source.copy(); var sliced=source.slice(0,1); var joined=source.concat(source); source[0].x=9; '
 			+ 'return copied[0].x==1 && sliced[0].x==1 && joined[0].x==1 ? 42 : 0; }';
-		if (new compiler.ir.tools.IrInterpreter(compiler.Frontend.compile(boxedRangeSource)).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(compiler.Frontend.compile(boxedRangeSource)).run("main") != 42)
 			throw "Portable boxed array copies must retain value semantics";
 		var nestedRangeSource = 'class RangeReference { public function new() {} } '
 			+ 'struct RangeLeaf { public var x:Int; public function new(x:Int) this.x=x; } '
@@ -118,7 +118,7 @@ class ValueArrayAccessMain {
 			+ 'function main():Int { var o=new RangeReference(); var a=[new RangeRecord(1,o)]; var b=a.copy(); '
 			+ 'var c=a.slice(0,1); var d=a.concat(a); a[0].leaf.x=9; '
 			+ 'return b[0].leaf.x==1 && c[0].leaf.x==1 && d[0].leaf.x==1 && b[0].owner==o ? 42 : 1; }';
-		if (new compiler.ir.tools.IrInterpreter(compiler.Frontend.compile(nestedRangeSource)).run("main") != 42)
+		if (new compiler.ir.inspect.IrInterpreter(compiler.Frontend.compile(nestedRangeSource)).run("main") != 42)
 			throw "Portable array ranges must copy nested values and retain reference identity";
 		var frontendSource =
 			'struct PlaceLeaf { public var x:Int; public function new(x:Int) this.x = x; public function bump(n:Int):Void x += n; } '

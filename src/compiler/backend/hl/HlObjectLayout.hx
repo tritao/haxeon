@@ -1,4 +1,4 @@
-package compiler.backend.hl.patch;
+package compiler.backend.hl;
 
 /**
  * A class whose instances made before the patch run its live initializer: the class's type, which orders the migrations bases

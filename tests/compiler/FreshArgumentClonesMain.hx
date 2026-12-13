@@ -15,7 +15,7 @@ import compiler.ir.passes.scalars.IrFreshArgumentClones.IrParameterReads;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;

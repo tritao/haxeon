@@ -10,7 +10,7 @@ import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.incremental.HlModuleAssembler;
-import compiler.backend.hl.patch.HlSectionPatch;
+import compiler.backend.hl.HlSectionPatch;
 import compiler.backend.hl.persistence.HlAssemblerStateCodec;
 import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.backend.hl.persistence.HlSymbolStateCodec;

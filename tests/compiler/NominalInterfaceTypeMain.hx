@@ -4,7 +4,7 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 class NominalInterfaceTypeMain {
 	static function main():Void {

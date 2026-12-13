@@ -5,7 +5,7 @@ import compiler.backend.hl.lower.HlLower;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 /**

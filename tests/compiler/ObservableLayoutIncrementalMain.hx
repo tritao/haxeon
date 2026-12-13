@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** Observable dependency layouts must follow the runtime class across incremental edits. */
 class ObservableLayoutIncrementalMain {

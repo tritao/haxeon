@@ -17,7 +17,7 @@ import compiler.ffi.hxi.HxiModel.HxiParameter;
 import compiler.ffi.hxi.HxiModel.HxiParameterDirection;
 import compiler.ffi.hxi.HxiModel.HxiResultPolicy;
 import compiler.ffi.hxi.HxiModel.HxiType;
-import compiler.documentation.Documentation.DocumentationTools;
+import compiler.doc.Documentation.DocumentationTools;
 import compiler.ffi.hxi.HxiAbi;
 import compiler.ffi.hxi.HxiAbi.HxiTypeLayout;
 

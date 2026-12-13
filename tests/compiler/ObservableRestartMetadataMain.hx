@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** A class implementing `Observable` brings the reactive runtime its field access calls, and an edit of its metadata is kept. */
 class ObservableRestartMetadataMain {

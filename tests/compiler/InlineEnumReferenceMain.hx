@@ -6,7 +6,7 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess.IrInlineEnumReferenceAccess;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 class InlineEnumReferenceMain {

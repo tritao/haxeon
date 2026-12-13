@@ -4,7 +4,7 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** The cost of synthesized tag equality is independent of the number of cases and of inlining. */
 class EnumTagEqualityMain {

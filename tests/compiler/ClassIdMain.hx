@@ -2,7 +2,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.objects.IrClassIds;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** `ClassId` and the persistent class ids (docs/design/INTERFACE_VALUES.md): the instruction verifies, round trips and runs, and the ids are stable. */
 class ClassIdMain {

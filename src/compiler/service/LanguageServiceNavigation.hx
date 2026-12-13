@@ -3,7 +3,7 @@ package compiler.service;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
-import compiler.documentation.ApiText;
+import compiler.doc.ApiText;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.semantic.EnumConstants;

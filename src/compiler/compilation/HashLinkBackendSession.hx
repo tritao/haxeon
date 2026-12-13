@@ -489,13 +489,13 @@ class HashLinkBackendSession implements BackendSession {
 			assembly:compiler.backend.hl.incremental.HlModuleAssembler.HlAssemblyResult,
 			acknowledged:Map<String, String>, written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>,
 			declarations:compiler.semantic.DeclarationOwners, modules:Map<String, Int>):Bytes {
-		inline function key(name:String):compiler.backend.hl.patch.HlSectionPatch.HlSectionKey
+		inline function key(name:String):compiler.backend.hl.HlSectionPatch.HlSectionKey
 			return {module: compiler.backend.hl.HlSectionWriter.homeOf(name, declarations, modules), member: name};
 		var present:Map<String, Bool> = [for (section in written) section.path => true],
 			removed = [for (path in acknowledged.keys()) if (!present.exists(path)) path],
 			layout = assembly.objectLayout;
 		removed.sort(Reflect.compare);
-		return compiler.backend.hl.patch.HlSectionPatch.encode(context.moduleId, assembly.baseRevision,
+		return compiler.backend.hl.HlSectionPatch.encode(context.moduleId, assembly.baseRevision,
 			assembly.revision,
 			{replaced: [for (section in written) if (acknowledged.get(section.path) != section.digest) {
 				path: section.path,

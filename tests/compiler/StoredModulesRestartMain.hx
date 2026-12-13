@@ -3,7 +3,7 @@ import compiler.types.typing.enums.EnumConformanceMethods;
 import compiler.Compiler;
 import compiler.backend.hl.HlStaticLink;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.ProgramNames.ModuleNames;
 import compiler.semantic.StaticExtensionTable;

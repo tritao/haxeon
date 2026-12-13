@@ -1,5 +1,5 @@
 import compiler.Compiler;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** Editing handwritten enum equality must invalidate callers and their generated helper. */
 class EnumEqualityIncrementalMain {

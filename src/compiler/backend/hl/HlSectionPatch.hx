@@ -1,4 +1,4 @@
-package compiler.backend.hl.patch;
+package compiler.backend.hl;
 
 import compiler.backend.hl.HlWriter;
 import compiler.core.InternalError;

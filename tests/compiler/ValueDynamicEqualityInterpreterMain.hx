@@ -1,5 +1,5 @@
 import compiler.Frontend;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 class ValueDynamicEqualityInterpreterMain {
 	static function main():Void run();

@@ -2,7 +2,7 @@ import compiler.Frontend;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 class EnumInterpreterTypeMain {
 	static function main():Void {

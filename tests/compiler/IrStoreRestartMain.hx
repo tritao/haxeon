@@ -1,7 +1,7 @@
 import compiler.Compiler;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
 
 /**

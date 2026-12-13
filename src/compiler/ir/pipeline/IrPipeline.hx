@@ -1181,7 +1181,7 @@ class IrPipeline {
 			throw new InternalError("The inliner stage needs an inline cache");
 		context.inlinerChanged = IrInliner.run(program, cache, context.profile, context.options,
 			context.instrumentScope, context.stageMemos, context.passScratch);
-		compiler.ir.tools.IrAllocationReport.report(program, context.sources);
+		compiler.ir.inspect.IrAllocationReport.report(program, context.sources);
 		var memos = context.stageMemos;
 		// `--check-reuse`: what the session keeps for the next compile is frozen, so no stage of this one changed it in place.
 		if (context.options.checkReuse && memos != null) {

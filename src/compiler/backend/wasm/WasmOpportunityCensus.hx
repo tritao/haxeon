@@ -1,6 +1,6 @@
 package compiler.backend.wasm;
 
-import compiler.ir.tools.IrOpportunityCensus;
+import compiler.ir.inspect.IrOpportunityCensus;
 
 /** The Wasm part of the `IrOpportunityCensus`: what the module builders emitted. */
 class WasmOpportunityCensus {

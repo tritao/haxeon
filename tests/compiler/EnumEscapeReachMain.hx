@@ -135,7 +135,7 @@ class EnumEscapeReachMain {
 		builder.returnValue(size);
 		program.functions = [builder.finish("main", I32, Ordinary)];
 		compiler.ir.IrVerifier.verify(program);
-		if (new compiler.ir.tools.IrInterpreter(program).run("main") != 3)
+		if (new compiler.ir.inspect.IrInterpreter(program).run("main") != 3)
 			throw "Semantic array factory interpreter result";
 		program = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
 		IrArrayFactory.lower(program);

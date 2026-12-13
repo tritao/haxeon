@@ -4,7 +4,7 @@ import build.Artifact;
 import build.Target;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
-import build.lowering.LoweringContext;
+import build.LoweringContext;
 import compiler.core.InternalError;
 import haxe.io.Path;
 

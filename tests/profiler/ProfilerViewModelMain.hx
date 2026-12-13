@@ -1,4 +1,4 @@
-import editor.profiler.ProfilerViewModel;
+import editor.ProfilerViewModel;
 
 class ProfilerViewModelMain {
 	static function require(condition:Bool, message:String):Void {

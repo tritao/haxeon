@@ -11,7 +11,7 @@ import compiler.ir.passes.IrInliner;
 import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.pipeline.TargetProfile;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 /**

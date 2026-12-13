@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.Frontend;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 
 /** The reference interpreter and generated code use the same Float value hash. */
 class FloatHashIrMain {

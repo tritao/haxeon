@@ -1,4 +1,4 @@
-package compiler.documentation;
+package compiler.doc;
 
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;

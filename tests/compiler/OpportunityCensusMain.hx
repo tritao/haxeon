@@ -6,10 +6,10 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.IrInliner;
 import compiler.ir.passes.IrInliner.IrInlineCache;
-import compiler.ir.tools.IrGraphLifetime;
-import compiler.ir.tools.IrOpportunityCensus;
+import compiler.ir.inspect.IrGraphLifetime;
+import compiler.ir.inspect.IrOpportunityCensus;
 
-@:access(compiler.ir.tools.IrOpportunityCensus)
+@:access(compiler.ir.inspect.IrOpportunityCensus)
 class OpportunityCensusMain {
 	static function expect(ok:Bool, message:String):Void {
 		if (!ok)

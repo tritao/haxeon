@@ -13,7 +13,7 @@ import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 class IrDevirtualizationMain {

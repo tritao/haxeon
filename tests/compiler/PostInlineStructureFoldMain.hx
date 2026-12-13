@@ -6,7 +6,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.passes.cleanup.IrPostInlineCleanup;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.tools.IrInterpreter;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
 
 /**

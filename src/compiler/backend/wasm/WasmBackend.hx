@@ -82,7 +82,7 @@ class WasmBackend implements Backend {
 
 	/** Profiler probes record nothing on Wasm yet. */
 	static function stripInstrumentation(program:IrProgram, context:IrPipelineContext):IrProgram
-		return compiler.ir.tools.IrInstrumentation.strip(program);
+		return compiler.ir.inspect.IrInstrumentation.strip(program);
 
 	static function dynamicErasure(program:IrProgram, context:IrPipelineContext):IrProgram
 		return IrDynamicErasure.run(program);

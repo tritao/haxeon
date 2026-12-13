@@ -3,7 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
-import compiler.backend.hl.patch.HlSectionPatch;
+import compiler.backend.hl.HlSectionPatch;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;

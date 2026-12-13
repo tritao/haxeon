@@ -1524,7 +1524,7 @@ class HaxeonCli {
 			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, --jobs, --timings, -v, --color'
 				+ (describe ? ', --diagnostic-format and --output' : ' and --diagnostic-format')
 				+ '. See \'haxeon $name --help\'.');
-		var api:Null<build.lowering.LoweringContext.ApiDescription> = !describe ? null : {
+		var api:Null<build.LoweringContext.ApiDescription> = !describe ? null : {
 			output: options.output != null ? resolvePath(options.output, invokedFrom) : Path.join([
 				options.standardLibrary
 					? Path.join([invokedFrom, "build"]) : HaxeonProjectBuild.outputDirectory(project, false),
@@ -1549,7 +1549,7 @@ class HaxeonCli {
 	 * same compile server and session.
 	 */
 	static function checkBuild(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
-			api:Null<build.lowering.LoweringContext.ApiDescription>,
+			api:Null<build.LoweringContext.ApiDescription>,
 			lint:Null<build.execution.CompilerClient.ServedLint>,
 			?webHost:String):Int {
 		// Nothing is written there: it names the check's source list, beside the build's, in the build's directory.

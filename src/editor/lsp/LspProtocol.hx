@@ -9,7 +9,7 @@ import compiler.modules.ModulePath;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.service.LanguageService;
-import editor.profiler.ProfilerService;
+import editor.ProfilerService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.ProjectWorkspace;
