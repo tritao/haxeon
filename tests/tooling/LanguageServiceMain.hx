@@ -86,7 +86,7 @@ class LanguageServiceMain {
 			throw "source formatting did not preserve conditional compilation";
 		var service = new LanguageService("stdlib");
 		service.update("Main.hx",
-			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public static var version:Int; public static function make():Int { return 1; } public var active:Int; public function open():Void { return; } } struct Point { public var x:Int; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); var scores:Map<String, Int> = []; scores.set(\"a\", 1); Editor.make(); return 42; }");
+			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public function new() {} public static var version:Int; public static function make():Int { return 1; } public var active:Int; public function open():Void { return; } } struct Point { public var x:Int; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); var scores:Map<String, Int> = []; scores.set(\"a\", 1); Editor.make(); return 42; }");
 		service.compile("Main");
 		var symbols = service.documentSymbols("Main.hx"),
 			foundClass = false,
@@ -366,7 +366,7 @@ class LanguageServiceMain {
 			throw "language service nested-call or constructor signature help failed";
 		var hierarchyService = new LanguageService("stdlib"),
 			hierarchySource =
-				"typedef ParentAlias = Parent; class Parent { public function value():Int { return 42; } } class Child extends Parent { } function main():Int { var child:Child = new Child(); return child.value(); }";
+				"typedef ParentAlias = Parent; class Parent { public function new() {} public function value():Int { return 42; } } class Child extends Parent { } function main():Int { var child:Child = new Child(); return child.value(); }";
 		hierarchyService.update("Hierarchy.hx", hierarchySource);
 		hierarchyService.compile("Hierarchy");
 		var inheritedUse = hierarchySource.lastIndexOf("value"),
@@ -472,9 +472,9 @@ class LanguageServiceMain {
 		var implementationService = new LanguageService("stdlib"),
 			contractSource = "package api; interface Plugin { function run():Int; }",
 			baseSource =
-				"package base; import api.Plugin; class Base implements Plugin { public function run():Int return 1; }",
+				"package base; import api.Plugin; class Base implements Plugin { public function new() {} public function run():Int return 1; }",
 			directSource =
-				"package impl; import api.Plugin; class Direct implements Plugin { public function run():Int return 2; }",
+				"package impl; import api.Plugin; class Direct implements Plugin { public function new() {} public function run():Int return 2; }",
 			derivedSource =
 				"package impl; import base.Base; class Derived extends Base { public function run():Int return 3; }",
 			implementationMain =
@@ -594,7 +594,7 @@ class LanguageServiceMain {
 			throw 'language service type-reference index failed: explicit=${explicitTypeDefinition != null}, value=${valueTypeDefinition != null}, field=${fieldTypeDefinition != null}, method=${methodTypeDefinition != null}, primitive=${primitiveTypeDefinition != null}, references=${typeReferences.length}, rename=${typeRename.length}';
 		var collisionService = new LanguageService("stdlib"),
 			collisionSource =
-				"class Item { public function value():Int return 1; public function score():Int return value(); } function main():Int return new Item().value();";
+				"class Item { public function new() {} public function value():Int return 1; public function score():Int return value(); } function main():Int return new Item().value();";
 		collisionService.update("Collision.hx", collisionSource);
 		collisionService.compile("Collision");
 		var collisionPosition = collisionSource.lastIndexOf("value") + 2;
@@ -603,7 +603,7 @@ class LanguageServiceMain {
 			throw "language service allowed an unsafe rename";
 		var inheritedCollisionService = new LanguageService("stdlib"),
 			inheritedCollisionSource =
-				"class Parent { public function value():Int return 1; public function score():Int return 2; } class Child extends Parent {} function main():Int return new Child().value();";
+				"class Parent { public function new() {} public function value():Int return 1; public function score():Int return 2; } class Child extends Parent {} function main():Int return new Child().value();";
 		inheritedCollisionService.update("InheritedCollision.hx", inheritedCollisionSource);
 		inheritedCollisionService.compile("InheritedCollision");
 		if (inheritedCollisionService.rename("InheritedCollision.hx", inheritedCollisionSource.lastIndexOf("value") + 1,

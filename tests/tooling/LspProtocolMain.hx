@@ -1666,7 +1666,7 @@ class LspProtocolMain {
 		var implementationProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib", null, true)),
 			implementationUri = "file:///workspace/Implementation.hx",
 			implementationSource =
-				"interface Worker { function work():Int; } class First implements Worker { public function work():Int return 1; } class Second implements Worker { public function work():Int return 2; } function main():Int return new First().work();",
+				"interface Worker { function work():Int; } class First implements Worker { public function new() {} public function work():Int return 1; } class Second implements Worker { public function work():Int return 2; } function main():Int return new First().work();",
 			implementationDocument = new LspDocument(implementationUri, "/workspace/Implementation.hx", 1,
 				implementationSource);
 		request(implementationProtocol, '{"jsonrpc":"2.0","id":893,"method":"initialize","params":{}}');
@@ -2294,8 +2294,8 @@ class LspProtocolMain {
 			|| resolvedRange.start.line != 1
 			|| resolvedRange.end.line != 1
 			|| !((resolvedSlice == "target" && resolvedRange.start.character == 38 && resolvedRange.end.character == 44)
-				|| (StringTools.startsWith(resolvedSlice, "function target")
-					&& resolvedRange.start.character == 29))
+			|| (StringTools.startsWith(resolvedSlice, "function target")
+			&& resolvedRange.start.character == 29))
 			|| Json.stringify(resolvedSecond.result.location) != Json.stringify(resolvedFirst.result.location))
 			throw "workspaceSymbol/resolve returned wrong closed-file UTF-16/CRLF range: "
 				+ Json.stringify(resolvedFirst.result) + " slice=" + resolvedSlice;
@@ -2326,9 +2326,9 @@ class LspProtocolMain {
 		if (Paths.key(FileUri.toPath(definition.result.uri)) != Paths.key(closedPath)
 			|| definitionRange.start.line != 1
 			|| !((definitionSlice == "target" && definitionRange.start.character == 38
-				&& definitionRange.end.character == 44)
-				|| (StringTools.startsWith(definitionSlice, "function target")
-					&& definitionRange.start.character == 29)))
+			&& definitionRange.end.character == 44)
+			|| (StringTools.startsWith(definitionSlice, "function target")
+			&& definitionRange.start.character == 29)))
 			throw "textDocument/definition returned wrong closed-file UTF-16/CRLF range: "
 				+ Json.stringify(definition.result) + " slice=" + definitionSlice;
 		var prepared = request(protocol, Json.stringify({
@@ -2369,14 +2369,14 @@ class LspProtocolMain {
 			firstCallSlice = sliceClosed(fromRanges[0]),
 			secondCallSlice = sliceClosed(fromRanges[1]);
 		if (!((fromSlice == "invoke" && closedIncoming.from.range.start.character == 38)
-				|| (StringTools.startsWith(fromSlice, "function invoke")
-					&& closedIncoming.from.range.start.character == 29))
+			|| (StringTools.startsWith(fromSlice, "function invoke")
+			&& closedIncoming.from.range.start.character == 29))
 			|| fromRanges[0].start.line != 2
 			|| fromRanges[1].start.line != 2
 			|| !((firstCallSlice == "OpenEntry.entry()" && fromRanges[0].start.character == 58)
-				|| (firstCallSlice == "entry" && fromRanges[0].start.character == 68))
+			|| (firstCallSlice == "entry" && fromRanges[0].start.character == 68))
 			|| !((secondCallSlice == "OpenEntry.entry()" && fromRanges[1].start.character == 78)
-				|| (secondCallSlice == "entry" && fromRanges[1].start.character == 88)))
+			|| (secondCallSlice == "entry" && fromRanges[1].start.character == 88)))
 			throw "callHierarchy/incomingCalls returned wrong closed-file UTF-16/CRLF fromRanges: "
 				+ Json.stringify(fromRanges) + ' slices=[$firstCallSlice, $secondCallSlice]';
 		// Cross-file callHierarchy/outgoingCalls: open OpenEntry.entry -> closed ClosedTarget.target.
@@ -2397,12 +2397,12 @@ class LspProtocolMain {
 			openToClosedRanges:Array<Dynamic> = cast openToClosed.fromRanges,
 			openCallSlice = sliceDoc(openDoc, openToClosedRanges[0]);
 		if (!((openToClosedToSlice == "target" && openToClosed.to.range.start.character == 38)
-				|| (StringTools.startsWith(openToClosedToSlice, "function target")
-					&& openToClosed.to.range.start.character == 29))
+			|| (StringTools.startsWith(openToClosedToSlice, "function target")
+			&& openToClosed.to.range.start.character == 29))
 			|| openToClosedRanges[0].start.line != 1
 			|| !((openCallSlice == "target" && openToClosedRanges[0].start.character == 56
-				&& openToClosedRanges[0].end.character == 62)
-				|| (openCallSlice == "ClosedTarget.target()" && openToClosedRanges[0].start.character == 43)))
+			&& openToClosedRanges[0].end.character == 62)
+			|| (openCallSlice == "ClosedTarget.target()" && openToClosedRanges[0].start.character == 43)))
 			throw "callHierarchy/outgoingCalls (open->closed) returned wrong caller/callee ranges: "
 				+ Json.stringify(openToClosed) + ' toSlice=$openToClosedToSlice callSlice=$openCallSlice';
 		// Cross-file callHierarchy/outgoingCalls: closed ClosedTarget.invoke -> open OpenEntry.entry.
@@ -2425,11 +2425,11 @@ class LspProtocolMain {
 		if (closedOutRanges[0].start.line != 2
 			|| closedOutRanges[1].start.line != 2
 			|| !((closedOutFirst == "OpenEntry.entry()" && closedOutRanges[0].start.character == 58)
-				|| (closedOutFirst == "entry" && closedOutRanges[0].start.character == 68
-					&& closedOutRanges[0].end.character == 73))
+			|| (closedOutFirst == "entry" && closedOutRanges[0].start.character == 68
+			&& closedOutRanges[0].end.character == 73))
 			|| !((closedOutSecond == "OpenEntry.entry()" && closedOutRanges[1].start.character == 78)
-				|| (closedOutSecond == "entry" && closedOutRanges[1].start.character == 88
-					&& closedOutRanges[1].end.character == 93)))
+			|| (closedOutSecond == "entry" && closedOutRanges[1].start.character == 88
+			&& closedOutRanges[1].end.character == 93)))
 			throw "callHierarchy/outgoingCalls (closed->open) returned wrong closed-file UTF-16/CRLF fromRanges: "
 				+ Json.stringify(closedOutRanges) + ' slices=[$closedOutFirst, $closedOutSecond]';
 		var references = request(protocol, Json.stringify({
@@ -2446,7 +2446,8 @@ class LspProtocolMain {
 			for (location in cast(references.result, Array<Dynamic>))
 				if (Paths.key(FileUri.toPath(location.uri)) == Paths.key(closedPath)) location
 		];
-		closedReferences.sort((left, right) -> Std.int(left.range.start.character) - Std.int(right.range.start.character));
+		closedReferences.sort((left,
+			right) -> Std.int(left.range.start.character) - Std.int(right.range.start.character));
 		if (closedReferences.length != 2
 			|| closedReferences[0].range.start.line != 2
 			|| closedReferences[0].range.start.character != 68
