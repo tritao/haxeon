@@ -25,6 +25,9 @@ class NameResolution {
 	/** The stamp of the frame the answers were found in (`QueryDatabase.frameStamp`), 0 for none. */
 	var frame = 0;
 
+	/** Bitmask of which per-frame maps received entries in `frame`, so `clear()` skips empty maps. */
+	var dirty = 0;
+
 	/** By name, the name `TypingSession.staticReference` gives it. */
 	final staticReferences:Map<String, String> = [];
 
@@ -41,10 +44,18 @@ class NameResolution {
 
 	/** Forgets every answer: the program the session types changed. */
 	public function clear():Void {
-		staticReferences.clear();
-		enumAbstracts.clear();
-		nameFlags.clear();
-		signatures.clear();
+		var mask = dirty;
+		if (mask == 0)
+			return;
+		if ((mask & 1) != 0)
+			staticReferences.clear();
+		if ((mask & 2) != 0)
+			enumAbstracts.clear();
+		if ((mask & 4) != 0)
+			nameFlags.clear();
+		if ((mask & 8) != 0)
+			signatures.clear();
+		dirty = 0;
 	}
 
 	/** Keeps the answers when they were found in the frame `stamp`, else forgets them and starts on that frame. */
@@ -55,37 +66,47 @@ class NameResolution {
 		}
 
 	public inline function staticReference(name:String):Null<String>
-		return staticReferences.get(name);
+		return (dirty & 1) == 0 ? null : staticReferences.get(name);
 
-	public inline function setStaticReference(name:String, resolved:String):Void
+	public inline function setStaticReference(name:String, resolved:String):Void {
+		dirty |= 1;
 		staticReferences.set(name, resolved);
+	}
 
 	/** Whether `enumAbstractName` looked `name` up already: `enumAbstract` is then its answer. */
 	public inline function knowsEnumAbstract(name:String):Bool
-		return enumAbstracts.exists(name);
+		return (dirty & 2) != 0 && enumAbstracts.exists(name);
 
 	public inline function enumAbstract(name:String):Null<String> {
+		if ((dirty & 2) == 0)
+			return null;
 		var known = enumAbstracts.get(name);
 		return known == NONE ? null : known;
 	}
 
-	public inline function setEnumAbstract(name:String, resolved:Null<String>):Void
+	public inline function setEnumAbstract(name:String, resolved:Null<String>):Void {
+		dirty |= 2;
 		enumAbstracts.set(name, resolved == null ? NONE : resolved);
+	}
 
 	public inline function flagsOf(name:String):Int {
+		if ((dirty & 4) == 0)
+			return 0;
 		var bits = nameFlags.get(name);
 		return bits == null ? 0 : bits;
 	}
 
 	public inline function cachedSignature(name:String):Null<AstFunction>
-		return signatures.get(name);
+		return (dirty & 8) == 0 ? null : signatures.get(name);
 
 	public inline function setSignature(name:String, fn:Null<AstFunction>):Void {
 		var bits = flagsOf(name) | KNOWN_SIGNATURE;
 		if (fn != null) {
 			bits |= IS_SIGNATURE;
+			dirty |= 8;
 			signatures.set(name, fn);
 		}
+		dirty |= 4;
 		nameFlags.set(name, bits);
 	}
 
@@ -93,6 +114,7 @@ class NameResolution {
 		var bits = flagsOf(name) | knownBit;
 		if (value)
 			bits |= valueBit;
+		dirty |= 4;
 		nameFlags.set(name, bits);
 	}
 }
