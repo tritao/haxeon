@@ -561,10 +561,8 @@ class HlModuleAssembler {
 	}
 
 	/** The source name of a function's argument: IR names locals `$l<number>:<name>`. */
-	static function parameterName(argument:IrValue):String {
-		var name = argument.name;
-		return StringTools.startsWith(name, "$l") && name.indexOf(":") > 0 ? name.substr(name.indexOf(":") + 1) : name;
-	}
+	static inline function parameterName(argument:IrValue):String
+		return compiler.ir.gen.DebugNames.stripLocalPrefix(argument.name);
 
 	static function sameType(a:IrType, b:IrType):Bool
 		return IrTypeCodec.withoutOrdinals(compiler.ir.model.IrTypeIdentity.text(a))

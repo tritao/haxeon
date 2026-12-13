@@ -74,14 +74,14 @@ class IrVerifier {
 		for (row in body.rows())
 			switch body.opcode(row) {
 				case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.StaticClosure:
-					var name = body.symbol(row).name;
-					if (compiler.ir.passes.target.IrTargetLowering.isTargetName(name))
+					var sym = body.symbol(row), name = sym.name;
+					if (sym.hasFlag(compiler.ir.model.IrSymbol.FLAG_TARGET_LOWERING))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only a target makes');
 					if (StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the array factory makes');
 					if (IrValueArrayElementRewrite.isValueArrayName(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the value array rewrite makes');
-					if (IrOptionalFieldStorage.isHelperName(name))
+					if (sym.hasFlag(compiler.ir.model.IrSymbol.FLAG_OPTIONAL_FIELD))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the optional field storage makes');
 					if (IrOptionalValueFlow.isBoundaryHelper(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the optional scalar flow makes');

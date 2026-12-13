@@ -334,7 +334,7 @@ class IrTypeAwareWalk {
 	public static function kindlessHelpers(program:IrProgram):Array<String> {
 		var names:Array<String> = [];
 		for (fn in program.functions)
-			if (StringTools.startsWith(fn.name, "$"))
+			if (fn.symbol.hasFlag(compiler.ir.model.IrSymbol.FLAG_SYNTHETIC))
 				switch fn.kind {
 					case Ordinary:
 						names.push(fn.name);

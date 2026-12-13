@@ -1043,10 +1043,8 @@ class SemanticIndex {
 		return bindCaptured(source.from, source.capture, span);
 	}
 
-	static function sourceLocalName(identity:String):String {
-		var separator = identity.indexOf(":");
-		return StringTools.startsWith(identity, "$l") && separator >= 0 ? identity.substr(separator + 1) : identity;
-	}
+	static inline function sourceLocalName(identity:String):String
+		return compiler.ir.gen.DebugNames.stripLocalPrefix(identity);
 
 	static function declarationToken(tokens:TokenTable, declaration:SourceSpan, name:String):Null<Token> {
 		var index = tokenIndexAtOrAfter(tokens, declaration.start);

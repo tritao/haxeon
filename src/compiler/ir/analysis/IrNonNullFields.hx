@@ -1390,17 +1390,17 @@ class IrNonNullFields {
 
 	/** Whether `fn` is code the program wrote, which no backend or runtime calls but through the calls the program shows. */
 	public static function isUserFunction(fn:IrFunction):Bool
-		return !isRuntimeName(fn.name) && switch fn.kind {
+		return !isRuntimeSymbol(fn.symbol) && switch fn.kind {
 			case Ordinary, GenericSpecialization(_): true;
 			default: false;
 		};
 
 	/**
-	 * Whether `name` is a runtime function's or a generated helper's (`__`, `$`): never a candidate, so the contributions record
+	 * Whether `sym` is a runtime function's or a generated helper's (`__`, `$`): never a candidate, so the contributions record
 	 * no call of one, which are most calls.
 	 */
-	static inline function isRuntimeName(name:String):Bool
-		return StringTools.startsWith(name, "__") || StringTools.startsWith(name, "$");
+	static inline function isRuntimeSymbol(sym:IrSymbol):Bool
+		return sym.hasFlag(IrSymbol.FLAG_SYNTHETIC) || StringTools.startsWith(sym.name, "__");
 
 	/**
 	 * The slot of the field `key` names, as declared by its class or a base; `-3 - fnIndex` when `key` is a call-return key
@@ -1478,7 +1478,7 @@ class IrNonNullFields {
 		if (receiverClass != null && IrNonNullFacts.isMethodReceiver(body, objects.get(receiverClass)))
 			receiver = body.argument(0);
 		var checkReturns = isReference(fn.result),
-			isBoot = isBootFunction(fn.name),
+			isBoot = isBootFunction(fn.symbol),
 			trackBoot = isBoot || fn.name == "main",
 			bootActive = trackBoot,
 			bootReadGlobals:Null<Map<Int, Bool>> = null,
@@ -1566,7 +1566,7 @@ class IrNonNullFields {
 				case IrOpcode.Call:
 					if (bootActive) {
 						var sym = body.symbol(row);
-						if (isBootCallee(sym.name))
+						if (isBootCallee(sym))
 							made.globalInitCalls = IrFieldStores.append(made.globalInitCalls, sym.name);
 						else if (!isBoot && !sym.hasFlag(IrSymbol.FLAG_NON_NULL_RETURN))
 							bootActive = false;
@@ -1674,12 +1674,11 @@ class IrNonNullFields {
 		made.returnNullable = true;
 	}
 
-	static inline function isBootFunction(name:String):Bool
-		return name == "__entry" || name == "__init" || StringTools.startsWith(name, "__init$")
-			|| StringTools.startsWith(name, "$type:");
+	static inline function isBootFunction(sym:IrSymbol):Bool
+		return sym.hasFlag(IrSymbol.FLAG_BOOT_INIT) || sym.name == "__entry";
 
-	static inline function isBootCallee(name:String):Bool
-		return name == "__init" || StringTools.startsWith(name, "__init$") || StringTools.startsWith(name, "$type:");
+	static inline function isBootCallee(sym:IrSymbol):Bool
+		return sym.hasFlag(IrSymbol.FLAG_BOOT_INIT);
 
 	/** Whether `body` has any field store, global store, non-runtime call, or reference return with a value not proven fresh at a glance. */
 	static function needsFlow(body:IrBody, receiver:IrValueId, keys:IrFieldKeys, checkReturns:Bool):Bool {
@@ -1702,7 +1701,7 @@ class IrNonNullFields {
 						if (isReference(body.valueType(value))
 							&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
 							return true;
-					case IrOpcode.Call if (!isRuntimeName(body.symbol(row).name)):
+					case IrOpcode.Call if (!isRuntimeSymbol(body.symbol(row))):
 						for (index in 0...body.operandCount(row)) {
 							var value = body.operand(row, index);
 							if (!compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value))
@@ -1773,11 +1772,11 @@ class IrNonNullFields {
 
 	/**
 	 * The arguments the call at `row` passes that may be null and are not non-null at a glance (`IrFieldStores.callees`); none
-	 * for a call of a runtime function (`isRuntimeName`), which is never a candidate.
+	 * for a call of a runtime function (`isRuntimeSymbol`), which is never a candidate.
 	 */
 	static function passedArguments(body:IrBody, row:Int, receiver:IrValueId, keys:IrFieldKeys,
 			flow:Null<IrNonNullFlowQuery>, made:IrFieldStores):Void {
-		if (isRuntimeName(body.symbol(row).name))
+		if (isRuntimeSymbol(body.symbol(row)))
 			return;
 		var count = -1;
 		for (index in 0...body.operandCount(row)) {

@@ -90,7 +90,7 @@ class IrProviders {
 						return 'functions "$earlier" and "${fn.name}" both serve "$operation" for "${TypeKey.of(type).toString()}"';
 					seen.set(key, fn.name);
 				case None:
-					if (StringTools.startsWith(fn.name, "$") && (switch fn.kind {
+					if (fn.symbol.hasFlag(IrSymbol.FLAG_SYNTHETIC) && (switch fn.kind {
 						case Ordinary: true;
 						default: false;
 					}))

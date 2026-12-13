@@ -1016,9 +1016,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		if (!hasAlias(arguments, aliases))
 			return true;
 		var called = callee(name);
-		if (StringTools.startsWith(name, "$") && (called == null || !IrProviders.passesAliases(called)))
-			return false;
 		if (called == null)
+			return false;
+		if (called.symbol.hasFlag(IrSymbol.FLAG_SYNTHETIC) && !IrProviders.passesAliases(called))
 			return false;
 		var formals = called.encodedBody();
 		if (formals.argumentCount() != arguments.length)

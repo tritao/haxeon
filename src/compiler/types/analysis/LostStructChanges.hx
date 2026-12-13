@@ -80,9 +80,7 @@ class LostStructChanges {
 	static function displayName(local:TypedLocal):String {
 		if (local.sourceName != null)
 			return local.sourceName;
-		var id = local.text;
-		var colon = id.lastIndexOf(":");
-		return StringTools.startsWith(id, "$l") && colon >= 0 ? id.substr(colon + 1) : id;
+		return compiler.ir.gen.DebugNames.stripLocalPrefix(local.text);
 	}
 
 	function consider(local:TypedLocal, type:CompilerType):Void

@@ -30,6 +30,9 @@ final class IrSymbol {
 	/** Symbol is `IrReceiverCheck.STRING_LENGTH` (`__string_length`). */
 	public static inline final FLAG_STRING_LENGTH = 4;
 
+	/** Symbol is a compiler-generated synthetic name starting with `$`. */
+	public static inline final FLAG_SYNTHETIC = 8;
+
 	/** Symbol allocates a fresh array (`IrReceiverCheck.allocatesArray`). */
 	public static inline final FLAG_ALLOCATES_ARRAY = 16;
 
@@ -55,6 +58,15 @@ final class IrSymbol {
 	public static inline final FLAG_TYPED_DISPATCH = 2048;
 
 	public static inline final FLAG_TYPED_ADAPTER = 4096;
+
+	/** Symbol is a static/type boot initializer (`__init`, `__init$*`, `$type:*`). */
+	public static inline final FLAG_BOOT_INIT = 8192;
+
+	/** Symbol is an optional-field storage helper (`$optional-field:*`). */
+	public static inline final FLAG_OPTIONAL_FIELD = 16384;
+
+	/** Symbol is a target-lowering helper/native (`IrTargetLowering.isTargetName`). */
+	public static inline final FLAG_TARGET_LOWERING = 32768;
 
 	/** The bits of `flags` above the `FLAG_*` ones hold the symbol's intrinsic (`intrinsic`). */
 	static inline final INTRINSIC_SHIFT = 16;
@@ -106,35 +118,48 @@ final class IrSymbol {
 
 	static function classifyFlags(name:String):Int {
 		var len = name.length;
-		if (len < 10)
+		if (len == 0)
 			return 0;
 		var first = StringTools.fastCodeAt(name, 0);
 		if (first == 36) {
+			var result = FLAG_SYNTHETIC;
+			if (StringTools.startsWith(name, "$type:"))
+				return result | FLAG_BOOT_INIT;
+			if (StringTools.startsWith(name, "$optional-field:"))
+				result |= FLAG_OPTIONAL_FIELD;
+			if (compiler.ir.passes.target.IrTargetLowering.isTargetName(name))
+				result |= FLAG_TARGET_LOWERING;
+			if (len < 10)
+				return result;
 			var intrinsic = IrIntrinsic.of(name);
 			if (intrinsic == IrIntrinsic.ReceiverCheck)
-				return FLAG_RECEIVER_CHECK | (intrinsic << INTRINSIC_SHIFT);
+				return result | FLAG_RECEIVER_CHECK | (intrinsic << INTRINSIC_SHIFT);
 			if (intrinsic == IrIntrinsic.ReferenceIdentity)
-				return FLAG_REFERENCE_IDENTITY | (intrinsic << INTRINSIC_SHIFT);
+				return result | FLAG_REFERENCE_IDENTITY | (intrinsic << INTRINSIC_SHIFT);
 			if (intrinsic != IrIntrinsic.NotIntrinsic)
-				return intrinsic << INTRINSIC_SHIFT;
+				return result | (intrinsic << INTRINSIC_SHIFT);
 			if (StringTools.startsWith(name, IrEnumDynamicDispatch.BOX_PREFIX))
-				return FLAG_ENUM_DYNAMIC_BOX;
+				return result | FLAG_ENUM_DYNAMIC_BOX;
 			if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
-				return FLAG_ENUM_DYNAMIC_VIEW;
+				return result | FLAG_ENUM_DYNAMIC_VIEW;
 			var original = IrTypedDispatch.originalEntryName(name);
 			if (StringTools.startsWith(original, IrTypedDispatch.PREFIX))
-				return FLAG_TYPED_DISPATCH;
+				return result | FLAG_TYPED_DISPATCH;
 			if (StringTools.startsWith(original, IrTypedDispatch.ADAPTER_PREFIX))
-				return FLAG_TYPED_ADAPTER;
-			return 0;
+				return result | FLAG_TYPED_ADAPTER;
+			return result;
 		}
-		if (first != 95 || StringTools.fastCodeAt(name, 1) != 95)
+		if (len < 2 || first != 95 || StringTools.fastCodeAt(name, 1) != 95)
 			return 0;
+		if (name == "__init" || StringTools.startsWith(name, "__init$"))
+			return FLAG_BOOT_INIT;
+		if (len < 10)
+			return 0;
+		var result = compiler.ir.passes.target.IrTargetLowering.isTargetName(name) ? FLAG_TARGET_LOWERING : 0;
 		if (name == IrReceiverCheck.STRING_LENGTH)
-			return FLAG_STRING_LENGTH;
+			return result | FLAG_STRING_LENGTH;
 		if (name == "__string_equal")
-			return FLAG_STRING_EQUAL;
-		var result = 0;
+			return result | FLAG_STRING_EQUAL;
 		if (IrReceiverCheck.allocatesArray(name))
 			result |= FLAG_ALLOCATES_ARRAY | FLAG_NON_NULL_RETURN;
 		if (isNonNullRuntimeReturn(name))
