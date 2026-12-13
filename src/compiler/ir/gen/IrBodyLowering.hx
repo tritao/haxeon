@@ -3181,8 +3181,7 @@ class IrBodyLowering {
 				if (body.exprKindAt(valId) == KArrayLiteral && body.exprArg1At(valId) == 0) {
 					switch exprType {
 						case TAbstract(absId, _, TArray(el)) if (absId.name == "haxe.ds.ReadOnlyArray"):
-							if (!gen.arrayValueElement(gen.lowerArrayElement(el)))
-								emptyRoElement = el;
+							emptyRoElement = el;
 						default:
 					}
 				}

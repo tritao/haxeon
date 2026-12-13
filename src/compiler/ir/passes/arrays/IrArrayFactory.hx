@@ -35,11 +35,20 @@ class IrArrayFactory {
 	public static inline final EMPTY_PREFIX = "$array:empty:";
 
 	static inline final EMPTY_TYPED_PREFIX = "$array:empty:typed:";
+	static inline final EMPTY_LANE_PREFIX = "$array:empty:lane:";
 	static inline final EMPTY_GLOBAL_PREFIX = "$empty-readonly-array:";
 
 	/** Whether the helper `name` names allocates its array typed (`__array_alloc_typed_ref`). */
 	public static inline function isTypedEmptyHelper(name:String):Bool
 		return StringTools.startsWith(name, EMPTY_TYPED_PREFIX);
+
+	/** Whether `name` is an empty array helper already bound to a lane allocator (`IrValueArrayProgramRewrite`). */
+	public static inline function isLaneEmptyHelper(name:String):Bool
+		return StringTools.startsWith(name, EMPTY_LANE_PREFIX);
+
+	/** The singleton helper name for an empty `ReadOnlyArray` backed by a lane factory's `allocator`. */
+	public static inline function emptyLaneHelperName(allocator:String):String
+		return EMPTY_LANE_PREFIX + allocator;
 
 	/** Whether `name` is an empty array request the factory resolves (`EMPTY`, `EMPTY_TYPED`). */
 	public static inline function isEmptyRequest(name:String):Bool
@@ -96,8 +105,26 @@ class IrArrayFactory {
 				+ typeKey(result);
 		};
 
-	/** Whether `body` makes any empty array request (`isEmptyRequest`). */
+	/** Whether `body` makes any empty array request (`isEmptyRequest`) or calls a lane empty helper (`isLaneEmptyHelper`). */
 	public static function hasEmptyRequests(body:IrBody):Bool {
+		if (!body.mayContain(IrOpcode.Call))
+			return false;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if (isEmptyRequest(name) || isLaneEmptyHelper(name))
+						return true;
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return false;
+	}
+
+	/** Whether `body` has any unresolved `isEmptyRequest` call that requires rewriting in place. */
+	public static function hasUnresolvedEmptyRequests(body:IrBody):Bool {
 		if (!body.mayContain(IrOpcode.Call))
 			return false;
 		for (block in 0...body.blockCount()) {
@@ -111,18 +138,40 @@ class IrArrayFactory {
 		return false;
 	}
 
+	/** Reports any lane empty helpers (`isLaneEmptyHelper`) already named by `body` to `visit(helperName, arrayType)`. */
+	public static function collectLaneEmptyHelpers(body:IrBody, visit:(String, IrType) -> Void):Void {
+		if (!body.mayContain(IrOpcode.Call))
+			return;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if (isLaneEmptyHelper(name))
+						visit(name, body.valueType(body.output(row)));
+				}
+				row = body.nextRow(row);
+			}
+		}
+	}
+
 	/** Makes each empty array request of `body` a call of its helper, in place, and reports it to `visit(helperName, arrayType)`. */
 	public static function emitEmpty(body:IrBody, visit:(String, IrType) -> Void):Void {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && isEmptyRequest(body.symbol(row).name)) {
-					if (body.operandCount(row) != 0)
-						throw new InternalError("Invalid empty array request arguments");
-					var arrayType = body.valueType(body.output(row)),
-						helperName = emptyHelperName(body.symbol(row).name, arrayType);
-					body.setOperation(row, IrOpcode.Call, IrSymbol.of(helperName).id);
-					visit(helperName, arrayType);
+				if (body.opcode(row) == IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if (isEmptyRequest(name)) {
+						if (body.operandCount(row) != 0)
+							throw new InternalError("Invalid empty array request arguments");
+						var arrayType = body.valueType(body.output(row)),
+							helperName = emptyHelperName(name, arrayType);
+						body.setOperation(row, IrOpcode.Call, IrSymbol.of(helperName).id);
+						visit(helperName, arrayType);
+					} else if (isLaneEmptyHelper(name)) {
+						visit(name, body.valueType(body.output(row)));
+					}
 				}
 				row = body.nextRow(row);
 			}
@@ -131,9 +180,11 @@ class IrArrayFactory {
 
 	/** Synthesizes the lazy-initialized singleton helper for an empty `ReadOnlyArray`. */
 	public static function buildEmptyHelper(helperName:String, arrayType:IrType):IrFunction {
-		var rest = helperName.substr(EMPTY_PREFIX.length),
-			separator = rest.indexOf(":"),
-			allocator = separator >= 0 ? rest.substr(0, separator) : rest,
+		var allocator = if (isLaneEmptyHelper(helperName)) helperName.substr(EMPTY_LANE_PREFIX.length) else {
+			var rest = helperName.substr(EMPTY_PREFIX.length),
+				separator = rest.indexOf(":");
+			separator >= 0 ? rest.substr(0, separator) : rest;
+		},
 			globalName = emptyGlobalName(helperName),
 			element = switch arrayType {
 				case Array(element): element;
@@ -341,16 +392,22 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 		var body = fn.encodedBody(),
 			lowered = fn,
 			allocates = IrArrayFactory.requests(body, name),
-			empties = IrArrayFactory.hasEmptyRequests(body);
-		if (allocates || empties) {
+			unresolvedEmpties = IrArrayFactory.hasUnresolvedEmptyRequests(body);
+		if (allocates || unresolvedEmpties) {
 			var edited = body.forEditing(memos == null || reader.isRecording()
 				? compiler.ir.model.IrBodyBuilder.worker() : builder);
 			if (allocates && IrArrayFactory.emit(edited, name))
 				reader.request(TYPED, Void);
-			if (empties)
+			if (unresolvedEmpties)
 				IrArrayFactory.emitEmpty(edited,
 					(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
+			else
+				IrArrayFactory.collectLaneEmptyHelpers(edited,
+					(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
 			lowered = IrFunction.ofOwnedBody(edited);
+		} else {
+			IrArrayFactory.collectLaneEmptyHelpers(body,
+				(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
 		}
 		var checked = lanes;
 		if (checked != null) {

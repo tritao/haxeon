@@ -168,13 +168,10 @@ Design debt and levers left once the peak work lands:
        element's layout print) makes `__value_array_clear` and
        `__value_array_remove_at`. `--verify-ir` rejects value-array helpers
        and natives in generated IR and any logical operation the rewrite
-       leaves (`IrValueArrayLanes`). Output is byte-identical. Left: the
-       generator still skips the empty `ReadOnlyArray` singleton for value
-       elements, since no lane factory takes an `$array:empty` request (as
-       one takes `$array:allocate`); the array factory makes every singleton
-       from an ordinary allocator. A tag element (`EnumTag`) is not skipped
-       and gets a typed reference singleton that fails at run time on
-       HashLink, and an inline-stored enum's fails `--verify-ir`.
+       leaves (`IrValueArrayLanes`). Output is byte-identical. Empty
+       `ReadOnlyArray` singletons for value objects, `EnumTag`s, and
+       inline-stored enums now flow through the same `$array:empty` request
+       and bind to their lane allocator in `IrValueArrayProgramRewrite`.
      - Done: inline enum storage. The summary is the eligibility's decision
        (`IrInlineEnumEligibility.STEP`, from each function's uses) and, per
        selected enum, the text of its layout (its storage and lanes, and the

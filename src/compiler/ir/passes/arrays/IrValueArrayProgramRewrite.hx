@@ -1171,6 +1171,12 @@ class IrValueArrayProgramRewrite {
 							throw new InternalError("Invalid array factory arguments");
 						body.setAux(row, IrSymbol.of(allocator).id);
 						changed = true;
+					} else if (IrArrayFactory.isEmptyRequest(name)
+						&& IrVerifier.sameType(body.valueType(body.output(row)), arrayType)) {
+						if (body.operandCount(row) != 0)
+							throw new InternalError("Invalid empty array request arguments");
+						body.setAux(row, IrSymbol.of(IrArrayFactory.emptyLaneHelperName(allocator)).id);
+						changed = true;
 					}
 				}
 				row = body.nextRow(row);
