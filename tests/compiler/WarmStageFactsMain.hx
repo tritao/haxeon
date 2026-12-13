@@ -81,15 +81,24 @@ class WarmStageFactsMain {
 
 	/** An empty summary must drop the previous type-test helper request. Restoring the test must request it again. */
 	static function toggleTypeTest(release:Bool):Void {
-		var test = "class Probe { public static function run(x:Dynamic):Int return Std.isOfType(x, Cell) ? 1 : 0; }";
+		// Keep other requests on both sides of the edited function. A later edit must replay
+		// the retained requests in order, including ones restored by the previous edit.
+		function probe(body:String):String
+			return "class Probe { public static function first(x:Dynamic):Int return Std.isOfType(x, Left) ? 1 : 0;"
+				+ " public static function run(x:Dynamic):Int return " + body + ";"
+				+ " public static function last(x:Dynamic):Int return Std.isOfType(x, Right) ? 1 : 0; }";
+		var test = probe("Std.isOfType(x, Cell) ? 1 : 0");
 		var files = [
 			"Cell.hx" => cellSource,
+			"Left.hx" => "class Left { public function new() {} }",
+			"Right.hx" => "class Right { public function new() {} }",
 			"Probe.hx" => test,
-			"Main.hx" => "class Main { static function main():Int return Probe.run(new Cell()); }"
+			"Main.hx" => "class Main { static function main():Int return Probe.first(new Left())"
+				+ " + Probe.run(new Cell()) + Probe.last(new Right()); }"
 		];
 		var compiler = newCompiler(files, release, false);
 		compiler.compile("Main");
-		for (source in ["class Probe { public static function run(x:Dynamic):Int return 0; }", test]) {
+		for (source in [probe("0"), test, probe("Std.isOfType(x, Cell) ? 2 : 0")]) {
 			files.set("Probe.hx", source);
 			compiler.update("Probe.hx", source);
 			compiler.addSourceRoot("stdlib");

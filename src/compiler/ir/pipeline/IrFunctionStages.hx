@@ -416,6 +416,27 @@ class IrFunctionStages {
 			}
 			return buffer;
 		}
+		inline function finishMemoized(baseline:Array<IrFunction>):Array<IrFunction> {
+			if (shared)
+				memos.columnsTaken = false;
+			var result = pass.finish(baseline), first = result == baseline ? count : 0;
+			// What `finish` added (the helpers the rewrites asked for) is last build's when made the same. What the rewrites made is told
+			// apart by identity, not by place: `finish` may drop functions, which moves the rest.
+			// When finish returns the same array, only an appended suffix can differ from the baseline.
+			if (first < result.length && IrFunction.versionsGiven() > since) {
+				var added:Null<IrStageQueries> = null;
+				for (index in first...result.length) {
+					var fn = result[index];
+					// Compared by place first, so a function the stage handed on is not read.
+					if ((index >= count || baseline[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
+						if (added == null)
+							added = memos.sharedStage(ADDED, true);
+						result[index] = added.settle(database, partName(name, part), fn, builder);
+					}
+				}
+			}
+			return result;
+		}
 		// O(changed) fast path for warm runs (both unparted and per-part) when only a small fraction of functions changed at
 		// existing indices and no stage fact moved.
 		var runState = stage.runState(part),
@@ -533,61 +554,40 @@ class IrFunctionStages {
 							prevBaseline[index] = outFn;
 						return askedNow != null && askedNow.length > 0;
 					}
-					if (!hasRequests && dirty.length == 0) {
-						// Nothing changed and no requests to replay.
-					} else if (prevReqIndices != null && prevReqIndices.length > 0) {
-						var nextReq:Array<Int> = [],
-							rPos = 0,
-							dPos = 0,
-							rLen = prevReqIndices.length,
-							dLen = dirty.length;
-						while (rPos < rLen || dPos < dLen) {
-							var rIdx = rPos < rLen ? prevReqIndices[rPos] : count,
-								dIdx = dPos < dLen ? dirty[dPos] : count;
-							if (rIdx < dIdx) {
-								stage.replay(prevSlots[rIdx], pass);
-								nextReq.push(rIdx);
-								rPos++;
-							} else {
-								if (rIdx == dIdx)
-									rPos++;
-								if (processDirty(dIdx))
-									nextReq.push(dIdx);
-								dPos++;
+					// Merge dirty functions with the previous requesters in program order. Keep the list itself
+					// until the first function that starts or stops asking for helpers.
+					var nextReq:Null<Array<Int>> = null, pos = 0;
+					for (index in dirty) {
+						if (prevReqIndices != null)
+							while (pos < prevReqIndices.length && prevReqIndices[pos] < index) {
+								var unchanged = prevReqIndices[pos++];
+								stage.replay(prevSlots[unchanged], pass);
+								if (nextReq != null)
+									nextReq.push(unchanged);
 							}
-						}
-						runState.lastRequestIndices = nextReq;
-					} else {
-						var nextReq:Null<Array<Int>> = null;
-						for (dIdx in dirty)
-							if (processDirty(dIdx)) {
-								if (nextReq == null)
-									nextReq = [];
-								nextReq.push(dIdx);
-							}
-						if (nextReq != null)
-							runState.lastRequestIndices = nextReq;
+						var was = prevReqIndices != null && pos < prevReqIndices.length && prevReqIndices[pos] == index;
+						var asks = processDirty(index);
+						if (was != asks && nextReq == null)
+							nextReq = prevReqIndices == null ? [] : prevReqIndices.slice(0, pos);
+						if (was)
+							pos++;
+						if (asks && nextReq != null)
+							nextReq.push(index);
 					}
+					if (prevReqIndices != null)
+						for (i in pos...prevReqIndices.length) {
+							var unchanged = prevReqIndices[i];
+							stage.replay(prevSlots[unchanged], pass);
+							if (nextReq != null)
+								nextReq.push(unchanged);
+						}
+					if (nextReq != null)
+						runState.lastRequestIndices = nextReq;
 					if (prevBaseline == null && output != null)
 						runState.lastBaseline = output.copy();
 					runState.lastRunRevision = stageRev;
 					runState.lastRollbacks = database.rollbacks;
-					if (shared)
-						memos.columnsTaken = false;
-					var baseline = output ?? functions, result = pass.finish(baseline);
-					if (IrFunction.versionsGiven() > since) {
-						var added:Null<IrStageQueries> = null;
-						for (index in 0...result.length) {
-							var fn = result[index];
-							if ((index >= count || baseline[index] != fn) && fn.version > since
-								&& !stage.keeps(partKeys, fn)) {
-								if (added == null)
-									added = memos.sharedStage(ADDED, true);
-								result[index] = added.settle(database, partName(name, part), fn, builder);
-							}
-						}
-					}
-					return result;
+					return finishMemoized(output ?? functions);
 				}
 			}
 		}
@@ -908,24 +908,7 @@ class IrFunctionStages {
 			runState.lastRollbacks = database.rollbacks;
 		} else
 			runState.reset();
-		if (shared)
-			memos.columnsTaken = false;
-		var baseline = output ?? functions, result = pass.finish(baseline);
-		// What `finish` added (the helpers the rewrites asked for) is last build's when made the same. What the rewrites made is told
-		// apart by identity, not by place: `finish` may drop functions, which moves the rest.
-		if (IrFunction.versionsGiven() > since) {
-			var added:Null<IrStageQueries> = null;
-			for (index in 0...result.length) {
-				var fn = result[index];
-				// Compared by place first, so a function the stage handed on is not read.
-				if ((index >= count || baseline[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
-					if (added == null)
-						added = memos.sharedStage(ADDED, true);
-					result[index] = added.settle(database, partName(name, part), fn, builder);
-				}
-			}
-		}
-		return result;
+		return finishMemoized(output ?? functions);
 	}
 
 	/** Whether a pass that rewrites `opcodes` (`IrFunctionPass.rewrites`; null: any) may rewrite `fn`. */
