@@ -889,7 +889,7 @@ class IrValueAndArrayLowering {
 
 	static function usesArraySearchEquality(gen:IrGenerator, element:CompilerType):Bool {
 		var type = gen.lowerType(element);
-		return type.match(Dyn | SharedRef) || isNullableScalar(type) || arrayValueElement(gen, type)
+		return type.match(Dyn | SharedRef | Structure(_)) || isNullableScalar(type) || arrayValueElement(gen, type)
 			|| IrSwitchLowering.isEnumType(gen, element);
 	}
 
@@ -934,6 +934,8 @@ class IrValueAndArrayLowering {
 					builder, localTypes);
 				// A shared reference may be a String, which compares by its text.
 				case Dyn, SharedRef: builder.call("__dynamic_equal", [value, needleValue], Bool);
+				// Structure views must read through their storage but retain reference equality.
+				case Structure(_): builder.equal(value, needleValue);
 				default:
 					builder.call(IrSwitchLowering.isEnumType(gen, element)
 						? compiler.types.typing.enums.EnumEqualityGenerator.equalsName(element)
@@ -976,7 +978,7 @@ class IrValueAndArrayLowering {
 			builder.arraySize(builder.load(arrayLocal, array.type))), inBounds, missing);
 		builder.select(inBounds);
 		var valueType = gen.lowerType(element);
-		if (valueType.match(Dyn | SharedRef) || isNullableScalar(valueType)) {
+		if (valueType.match(Dyn | SharedRef | Structure(_)) || isNullableScalar(valueType)) {
 			// Keep the storage representation and uninitialized value-array slots intact.
 			builder.call("__array_remove_at_any", [builder.load(arrayLocal, array.type), builder.load(foundLocal, I32)],
 				Void);

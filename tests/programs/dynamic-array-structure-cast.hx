@@ -38,6 +38,11 @@ class Main {
 		var viewMixed:Array<HasX> = dynMixed;
 		var e = sumX(viewMixed); // 8
 
+		// Search by identity through the view and remove from the original storage.
+		var first = narrowed[0], other:HasX = {x: 10};
+		if (narrowed.indexOf(first) != 0 || narrowed.indexOf(other) != -1 || narrowed.remove(other)
+			|| !narrowed.remove(first) || wider.length != 1 || wider[0].y != 2) Sys.exit(1);
+
 		// 10 + 22 + 12 + 12 + 8 - 22 = 42
 		Sys.exit(a + b + c + d + e - 22);
 	}
