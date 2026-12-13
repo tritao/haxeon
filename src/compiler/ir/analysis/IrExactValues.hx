@@ -2,11 +2,11 @@ package compiler.ir.analysis;
 
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
 
 /**
  * Which values of a body are an object of exactly one class on every path, and whether they are never null: the facts the

@@ -2,8 +2,8 @@ import haxe.io.Path;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
-import tools.LintCommand;
-import tools.TypedLint;
+import cli.LintCommand;
+import cli.TypedLint;
 
 /**
  * `haxeon lint` reports a lambda written `function(...)` that an arrow can write (rule `function-lambda`), and `--fix` writes it

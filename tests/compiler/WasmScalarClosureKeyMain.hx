@@ -1,13 +1,13 @@
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.IrFunction;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
+import compiler.ir.IrVerifier;
 
 /** Scalar closure signatures use the same key when planned by either compiler runtime. */
 class WasmScalarClosureKeyMain {

@@ -1,7 +1,7 @@
 package compiler.backend;
 
 import compiler.backend.MemoryContract.MemoryContract;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 import haxe.io.Bytes;
 
 /** Options shared by target backends without exposing target representation. */

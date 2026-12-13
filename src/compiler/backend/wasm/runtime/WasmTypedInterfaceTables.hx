@@ -3,7 +3,7 @@ package compiler.backend.wasm.runtime;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmTypes;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;

@@ -1,13 +1,13 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.scalars.IrScalarArguments;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class InlinerMain {
 	static function main():Void {
@@ -396,7 +396,7 @@ class InlinerMain {
 				base: "Base",
 				interfaces: [],
 				fields: [],
-				methods: [{name: "twice", functionName: compiler.ir.model.IrSymbol.of("Override.twice")}]
+				methods: [{name: "twice", functionName: compiler.ir.IrSymbol.of("Override.twice")}]
 			}
 		]);
 		var overridden = grownCache.run(grown);

@@ -17,7 +17,7 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import sys.FileSystem;
 import sys.io.File;
-import tools.HaxeArguments;
+import cli.HaxeArguments;
 
 /**
  * A project's `nullSafety` setting: read from haxeon.toml and haxeon.json, made into rules on each package's own paths, passed to

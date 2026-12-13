@@ -1,13 +1,13 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
 import compiler.ir.passes.cleanup.IrPostInlineCleanup;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * Inlining a helper that takes a structure at a call passing a literal leaves the helper's accesses on the literal's record:

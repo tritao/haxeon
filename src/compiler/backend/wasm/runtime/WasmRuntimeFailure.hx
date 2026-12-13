@@ -1,6 +1,6 @@
 package compiler.backend.wasm.runtime;
 
-import compiler.ir.names.IrRuntimeFailure;
+import compiler.ir.IrRuntimeFailure;
 
 /**
  * A failed runtime check of a Wasm module, named once for both Wasm backends. A module that can throw passes the failure's

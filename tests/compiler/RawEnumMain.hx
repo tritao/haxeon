@@ -2,9 +2,9 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 
 class RawEnumMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
@@ -90,12 +90,12 @@ class RawEnumMain {
 			throw "Raw interpreter result";
 		var raw32 = Lambda.find(p.functions, f -> f.name == "$raw-enum:Code32:fromRaw");
 		if (raw32 != null) {
-			var branches = IrRows.count(raw32, compiler.ir.model.IrOpcode.Branch);
+			var branches = IrRows.count(raw32, compiler.ir.IrOpcode.Branch);
 			Sys.println('CODE fromRaw32 $target inline=$inlining blocks=${raw32.body.blockCount()} conditional-branches=$branches');
 		}
 		var holder = Lambda.find(p.objects, o -> o.name == "Holder");
 		if (holder == null || holder.fields.length != 1
-			|| !compiler.ir.verify.IrVerifier.sameType(holder.fields[0].type, I32))
+			|| !compiler.ir.IrVerifier.sameType(holder.fields[0].type, I32))
 			throw "A raw Int field must stay I32";
 		var pair = Lambda.find(p.objects, o -> o.name == "Pair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8)

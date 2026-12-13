@@ -4,7 +4,7 @@ import compiler.backend.BackendTargets;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.SourceAnchor.SourceAnchors;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.runtime.CompilerIntrinsics;

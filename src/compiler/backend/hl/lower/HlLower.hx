@@ -3,11 +3,11 @@ package compiler.backend.hl.lower;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrScalarClosures;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrTypeTools;
 import compiler.core.PeakProbe;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
@@ -15,14 +15,14 @@ import compiler.backend.hl.lower.HlLoweringDecisions.HlCallKind;
 import compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot;
 import compiler.backend.hl.lower.HlLoweringDecisions.CValueCode;
 import compiler.backend.hl.lower.HlLoweringDecisions.DirectCNative;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrPosition;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlBody;
@@ -36,12 +36,12 @@ import portable.Lz4;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.incremental.HlSymbolTable;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrVerifier;
 import compiler.backend.hl.incremental.HlSymbolRequest;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.core.AllocationMeter;
@@ -647,7 +647,7 @@ class HlLower {
 	/** The runtime natives lowering the rows of `fn` calls, each once, in the order they come; they depend on nothing else. */
 	static function functionNatives(fn:IrFunction):haxe.ds.ReadOnlyArray<IrNative> {
 		var own:Array<IrNative> = [],
-			valueArrayRead = compiler.ir.model.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id,
+			valueArrayRead = compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id,
 			body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
@@ -1001,7 +1001,7 @@ class HlLower {
 			relocatedTypes:Array<Int> = [],
 			relocatedMoves:Array<Bool> = [];
 		if (memos != null) {
-			memos.lowered.reserve(program.functions.length, compiler.ir.model.IrSymbol.functionKeysGiven());
+			memos.lowered.reserve(program.functions.length, compiler.ir.IrSymbol.functionKeysGiven());
 			memos.startLowering(view);
 		}
 		// The number of the tables this build makes, and of those it extends, whose functions it relocates as they were relocated
@@ -1921,7 +1921,7 @@ class HlLower {
 	 * Lowers the program's declarations into the tables, before any function: its enum, interface and object types, its globals and
 	 * the natives, with `runtimeEnums` the enums that need boxed descriptors.
 	 */
-	function lowerDeclarations(program:IrProgram, runtimeEnums:Array<compiler.ir.model.Ir.IrEnum>,
+	function lowerDeclarations(program:IrProgram, runtimeEnums:Array<compiler.ir.Ir.IrEnum>,
 			runtimeNatives:Array<IrNative>):Void {
 		// Patches cannot add object types, so every base module carries String.
 		internType(IrType.Bytes);
@@ -1953,7 +1953,7 @@ class HlLower {
 		var pendingInterfaces = program.interfaces.copy();
 		while (pendingInterfaces.length > 0) {
 			var progressed = false;
-			var remainingInterfaces:Array<compiler.ir.model.Ir.IrInterface> = [];
+			var remainingInterfaces:Array<compiler.ir.Ir.IrInterface> = [];
 			for (interfaceDecl in pendingInterfaces) {
 				var ready = true;
 				for (base in interfaceDecl.bases)
@@ -2498,10 +2498,10 @@ class HlLower {
 		// Tables about values are indexed by value id, which is dense within a function: a register (-1 before its
 		// definition), whether the value is a null constant, and how many operands read it.
 		var valueLimit = body.valueLimit();
-		var registers = compiler.ir.model.IrPassScratch.filledInts(scratch.registers, valueLimit, -1);
+		var registers = compiler.ir.IrPassScratch.filledInts(scratch.registers, valueLimit, -1);
 		var registerTypes = scratch.registerTypes;
 		registerTypes.truncate(0);
-		var nullValues = compiler.ir.model.IrPassScratch.filledBools(scratch.nullValues, valueLimit, false);
+		var nullValues = compiler.ir.IrPassScratch.filledBools(scratch.nullValues, valueLimit, false);
 		var hasPointerOffsets = false;
 		hasFoldedAddresses = false;
 		for (index in 0...body.argumentCount())
@@ -2524,7 +2524,7 @@ class HlLower {
 		}
 		var scalarOptionals = scratch.scalarLocals;
 		scalarOptionals.reset(body, view, allocateRegister);
-		var uses = compiler.ir.model.IrPassScratch.filledInts(scratch.uses, valueLimit, 0);
+		var uses = compiler.ir.IrPassScratch.filledInts(scratch.uses, valueLimit, 0);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -2537,7 +2537,7 @@ class HlLower {
 			foldPointerOffsets(uses);
 		// An array boxed only to be cast back to an array, as a coercion between array types does, is the same HashLink array
 		// (`HlType.Array` carries no element type): the cast takes the array itself unchecked, and the box is not made.
-		var arrayRecasts = compiler.ir.model.IrPassScratch.filledInts(scratch.arrayRecasts, valueLimit, -1),
+		var arrayRecasts = compiler.ir.IrPassScratch.filledInts(scratch.arrayRecasts, valueLimit, -1),
 			unboxedArrays = scratch.unboxedArrays;
 		unboxedArrays.clear();
 		if (body.mayContain(IrOpcode.ToDyn) && body.mayContain(IrOpcode.SafeCast))
@@ -2551,7 +2551,7 @@ class HlLower {
 					row = body.nextRow(row);
 				}
 			}
-		var catchValues = compiler.ir.model.IrPassScratch.filledInts(scratch.catchValues, nextLabel, -1);
+		var catchValues = compiler.ir.IrPassScratch.filledInts(scratch.catchValues, nextLabel, -1);
 		if (body.mayContain(IrOpcode.Phi) || body.mayContain(IrOpcode.Catch))
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block), terminator = body.terminatorRow(block);
@@ -2571,8 +2571,8 @@ class HlLower {
 
 		// Each value's debug bindings, in the order the body has them: the first, and from each the next for the same value.
 		var bindingCount = body.bindingCount(),
-			firstBinding = compiler.ir.model.IrPassScratch.filledInts(scratch.firstBinding, valueLimit, -1),
-			nextBinding = compiler.ir.model.IrPassScratch.filledInts(scratch.nextBinding, bindingCount, -1),
+			firstBinding = compiler.ir.IrPassScratch.filledInts(scratch.firstBinding, valueLimit, -1),
+			nextBinding = compiler.ir.IrPassScratch.filledInts(scratch.nextBinding, bindingCount, -1),
 			debugAssignments = scratch.debugAssignments,
 			assignmentBindings = scratch.assignmentBindings;
 		debugAssignments.truncate(0);
@@ -2600,7 +2600,7 @@ class HlLower {
 		hasViewedArrays = false;
 		arrayBounds.startFunction(body, graph);
 		if (body.mayContain(IrOpcode.Call)) {
-			var valueArrayRead = compiler.ir.model.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id;
+			var valueArrayRead = compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id;
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
@@ -2785,7 +2785,7 @@ class HlLower {
 		var scopedAssignments:Null<Array<HlDebugAssignment>> = null;
 		if (debugAssignments.length > 0) {
 			var assignments:Array<HlDebugAssignment> = [],
-				scopeEnds = compiler.ir.model.IrPassScratch.filledInts(scratch.scopeEnds, body.bindingCount(), -2);
+				scopeEnds = compiler.ir.IrPassScratch.filledInts(scratch.scopeEnds, body.bindingCount(), -2);
 			collectLocatedRuns(debugLocations);
 			for (index in 0...debugAssignments.length) {
 				var assignment = debugAssignments[index];
@@ -2999,7 +2999,7 @@ class HlLower {
 	/** Lowers instruction row `row` of block `block`, which has opcode `opcode` and defines `output`. */
 	function lowerRow(row:Int, opcode:IrOpcode, output:IrValueId, block:Int, fusedCondition:Int, registers:Array<Int>,
 			registerTypes:Array<Int>, instructions:HlBodyBuilder, uses:Array<Int>,
-			nonNull:compiler.ir.model.IrPassScratch.IrValueMarks, exactTypes:compiler.ir.analysis.IrExactTypeFacts,
+			nonNull:compiler.ir.IrPassScratch.IrValueMarks, exactTypes:compiler.ir.analysis.IrExactTypeFacts,
 			firstBinding:Array<Int>, arrayRecasts:Array<Int>, catchValues:Array<Int>):Void {
 		var body = requireBody();
 		var scalarOptionals = scratch.scalarLocals;
@@ -3117,7 +3117,7 @@ class HlLower {
 						requireRegister(IrValueId.of(array), registers));
 				else if (switch body.valueType(output) {
 					// The typer proved the value of this type (`IrBuilder.provenCast`): a HashLink reference is itself as any type.
-					case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.model.IrBuilder.PROVEN_CAST): true;
+					case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.IrBuilder.PROVEN_CAST): true;
 					// A value object is copied out of its box by the checked cast, which a class test does not make unneeded.
 					case Obj(name): (exactTypes.exactType(block, value) == name
 						|| exactTypes.isInstance(block, value, name)) && !isValueObject(output, name);
@@ -3326,7 +3326,7 @@ class HlLower {
 					}
 				} else
 					instructions.emit(HlOp.New, defineRegister(output, registers, registerTypes),
-						requireObjectType(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(output)),
+						requireObjectType(compiler.ir.IrTypeTools.valueObjectName(body.valueType(output)),
 						body.valueSymbolId(output)), 0);
 			case IrOpcode.NewObject:
 				instructions.emit(HlOp.New, defineRegister(output, registers, registerTypes),
@@ -3392,10 +3392,10 @@ class HlLower {
 					instructions.emit(HlOp.ArrayGet, stored, requireRegister(array, registers),
 						requireRegister(index, registers));
 					instructions.emit(HlOp.ToInt, destination, stored);
-					if (compiler.ir.model.IrTypeTools.storageSigned(element)) {
+					if (compiler.ir.IrTypeTools.storageSigned(element)) {
 						var shift = temporaryRegister(IrType.I32, registerTypes);
 						instructions.emit(HlOp.LoadInt, shift,
-							internInt(32 - compiler.ir.model.IrTypeTools.storageBytes(element) * 8));
+							internInt(32 - compiler.ir.IrTypeTools.storageBytes(element) * 8));
 						instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
 						instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 					}
@@ -3465,7 +3465,7 @@ class HlLower {
 
 	function lowerCall(row:Int, output:IrValueId, block:Int, fusedCondition:Int, registers:Array<Int>,
 			registerTypes:Array<Int>, instructions:HlBodyBuilder, uses:Array<Int>,
-			nonNull:compiler.ir.model.IrPassScratch.IrValueMarks, firstBinding:Array<Int>):Void {
+			nonNull:compiler.ir.IrPassScratch.IrValueMarks, firstBinding:Array<Int>):Void {
 		var body = requireBody();
 		var functionSym = body.symbol(row),
 			functionName = functionSym.name,
@@ -3594,9 +3594,9 @@ class HlLower {
 					|| !compiler.ir.passes.scalars.IrScalarWordBits.valid(functionSym.intrinsic(),
 					body.valueType(body.operand(row, 0)), body.valueType(output)))
 					throw new InternalError("Invalid scalar word transport signature");
-				var scalar = functionSym.intrinsic() == compiler.ir.model.IrIntrinsic.ScalarWordPack
+				var scalar = functionSym.intrinsic() == compiler.ir.IrIntrinsic.ScalarWordPack
 					? body.valueType(body.operand(row, 0)) : body.valueType(output);
-				if (compiler.ir.verify.IrVerifier.sameType(scalar, IrType.Abstract("native_callback")))
+				if (compiler.ir.IrVerifier.sameType(scalar, IrType.Abstract("native_callback")))
 					throw new InternalError("HashLink callbacks belong in the reference lane");
 				instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers));
@@ -4063,7 +4063,7 @@ class HlLower {
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= size)
 				size = body.blockId(block) + 1;
-		var byId = compiler.ir.model.IrPassScratch.filledInts(scratch.blocksById, size, -1), layout = scratch.layout;
+		var byId = compiler.ir.IrPassScratch.filledInts(scratch.blocksById, size, -1), layout = scratch.layout;
 		for (block in 0...body.blockCount())
 			byId[body.blockId(block)] = block;
 		scratch.laidOut.clear();
@@ -4078,7 +4078,7 @@ class HlLower {
 			if (body.firstRow(block) >= 0)
 				layout[kept++] = block;
 		layout.resize(kept);
-		var positions = compiler.ir.model.IrPassScratch.filledInts(scratch.layoutPositions, size, -1);
+		var positions = compiler.ir.IrPassScratch.filledInts(scratch.layoutPositions, size, -1);
 		for (index in 0...kept)
 			positions[body.blockId(layout[index])] = index;
 		return layout;
@@ -4184,9 +4184,9 @@ class HlLower {
 	function groupPhiMoves():Void {
 		var body = requireBody();
 		if (!body.mayContain(IrOpcode.Phi)) {
-			compiler.ir.model.IrPassScratch.filledInts(scratch.moveStart, nextLabel, 0);
-			compiler.ir.model.IrPassScratch.filledInts(scratch.moveCount, nextLabel, 0);
-			compiler.ir.model.IrPassScratch.filledInts(scratch.moveTarget, nextLabel, -1);
+			compiler.ir.IrPassScratch.filledInts(scratch.moveStart, nextLabel, 0);
+			compiler.ir.IrPassScratch.filledInts(scratch.moveCount, nextLabel, 0);
+			compiler.ir.IrPassScratch.filledInts(scratch.moveTarget, nextLabel, -1);
 			return;
 		}
 		var size = 0, total = 0;
@@ -4202,9 +4202,9 @@ class HlLower {
 				row = body.nextRow(row);
 			}
 		}
-		var starts = compiler.ir.model.IrPassScratch.filledInts(scratch.moveStart, size, 0),
-			counts = compiler.ir.model.IrPassScratch.filledInts(scratch.moveCount, size, 0),
-			targets = compiler.ir.model.IrPassScratch.filledInts(scratch.moveTarget, size, -1);
+		var starts = compiler.ir.IrPassScratch.filledInts(scratch.moveStart, size, 0),
+			counts = compiler.ir.IrPassScratch.filledInts(scratch.moveCount, size, 0),
+			targets = compiler.ir.IrPassScratch.filledInts(scratch.moveTarget, size, -1);
 		for (block in 0...body.blockCount()) {
 			var id = body.blockId(block), row = body.firstRow(block);
 			while (row >= 0) {
@@ -4225,8 +4225,8 @@ class HlLower {
 			offset += counts[id];
 			counts[id] = 0;
 		}
-		var destinations = compiler.ir.model.IrPassScratch.filledInts(scratch.moveDestinations, total, -1),
-			sources = compiler.ir.model.IrPassScratch.filledInts(scratch.moveSources, total, -1);
+		var destinations = compiler.ir.IrPassScratch.filledInts(scratch.moveDestinations, total, -1),
+			sources = compiler.ir.IrPassScratch.filledInts(scratch.moveSources, total, -1);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -4460,9 +4460,9 @@ class HlLower {
 	function foldPointerOffsets(uses:Array<Int>):Void {
 		var body = requireBody();
 		var limit = body.valueLimit(),
-			pointers = compiler.ir.model.IrPassScratch.filledInts(scratch.foldedPointers, limit, -1),
-			offsets = compiler.ir.model.IrPassScratch.filledInts(scratch.foldedOffsets, limit, -1),
-			addressUses = compiler.ir.model.IrPassScratch.filledInts(scratch.addressUses, limit, 0);
+			pointers = compiler.ir.IrPassScratch.filledInts(scratch.foldedPointers, limit, -1),
+			offsets = compiler.ir.IrPassScratch.filledInts(scratch.foldedOffsets, limit, -1),
+			addressUses = compiler.ir.IrPassScratch.filledInts(scratch.addressUses, limit, 0);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -4852,10 +4852,10 @@ class HlLower {
 	 * Whether a field stored as `layout` is narrower than a register of `type`, so a read extends it and a write truncates
 	 * it; a field of the register's width only names its value kind, and its register reads and writes it as it is.
 	 */
-	static function narrowerThanRegister(type:IrType, layout:Null<compiler.ir.model.Ir.IrScalarStorage>):Bool
+	static function narrowerThanRegister(type:IrType, layout:Null<compiler.ir.Ir.IrScalarStorage>):Bool
 		return layout != null && layout.size < (type.match(I64) ? 8 : 4);
 
-	function internNativeStorage(type:IrType, layout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
+	function internNativeStorage(type:IrType, layout:Null<compiler.ir.Ir.IrScalarStorage>):Null<Int> {
 		var local = overlay;
 		if (local != null) {
 			var index = local.internNarrowStorage(type, layout);
@@ -5130,7 +5130,7 @@ class HlLower {
 	}
 
 	function objectFieldNativeLayout(objectType:IrType, object:IrValueId,
-			name:String):Null<compiler.ir.model.Ir.IrScalarStorage> {
+			name:String):Null<compiler.ir.Ir.IrScalarStorage> {
 		var typeName = switch objectType {
 			case Obj(value): value;
 			default: return null;
@@ -5139,13 +5139,13 @@ class HlLower {
 	}
 
 	function objectFieldNativeLayoutForType(typeName:String, name:String,
-			?typeId:SymbolId):Null<compiler.ir.model.Ir.IrScalarStorage> {
+			?typeId:SymbolId):Null<compiler.ir.Ir.IrScalarStorage> {
 		var descriptor = typeId != null ? view.objectById(typeId, typeName) : view.object(typeName);
 		if (descriptor == null)
 			return null;
 		for (field in descriptor.fields)
 			if (field.name == name)
-				return compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout);
+				return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
 		return descriptor.base == null ? null : objectFieldNativeLayoutForType(Std.string(descriptor.base), name);
 	}
 

@@ -60,10 +60,10 @@ import project.RegistrySourceAcquirer;
 import project.SourceAcquirer;
 import sys.FileSystem;
 import sys.io.File;
-import tools.LiveHostBuild;
-import tools.WatchEventLines;
-import tools.WatchEvents;
-import tools.WatchRun;
+import cli.LiveHostBuild;
+import cli.WatchEventLines;
+import cli.WatchEvents;
+import cli.WatchRun;
 #if (target.threaded && !eval)
 import sys.thread.Lock;
 import sys.thread.Mutex;
@@ -1055,7 +1055,7 @@ class BuildSystemMain {
 	}
 
 	/** The watch snapshot stats each Haxe file under the source roots and the manifest, and nothing else. */
-	@:access(tools.WatchRun)
+	@:access(cli.WatchRun)
 	static function testWatchSnapshot():Void {
 		var root = temporaryDirectory("watch-snapshot");
 		writePackage(root, '{"version":1,"package":{"name":"watched"},"entry":"Main","sourceRoots":["src"]}',
@@ -1132,7 +1132,7 @@ class BuildSystemMain {
 					default:
 						return null;
 				}
-			}, compiler.tools.Verbosity.Minimal);
+			}, compiler.driver.Verbosity.Minimal);
 		expect(status == 0, "the watched app exits normally");
 		expect(builds.length == 3, 'every save made during a build is built: ${builds.length} builds for 3 saves');
 		expect(builds[2] == File.getContent(source), "the last build saw the last save");

@@ -1,7 +1,7 @@
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.ir.tools.IrInterpreter;
 
 /**

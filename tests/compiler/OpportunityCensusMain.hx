@@ -1,11 +1,11 @@
 import compiler.Frontend;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.tools.IrGraphLifetime;
 import compiler.ir.tools.IrOpportunityCensus;
 
@@ -184,8 +184,8 @@ class OpportunityCensusMain {
 		expect(flowRow.counts[12] == 1, "count the jump through an empty jump block");
 		b = new IrBuilder();
 		var fresh = b.newObject("Box"), unknown = b.argument("unknown", Obj("Box"));
-		b.call(compiler.ir.names.IrReceiverCheck.NAME, [fresh], Void);
-		b.call(compiler.ir.names.IrReceiverCheck.NAME, [unknown], Void);
+		b.call(compiler.ir.IrReceiverCheck.NAME, [fresh], Void);
+		b.call(compiler.ir.IrReceiverCheck.NAME, [unknown], Void);
 		b.safeCast(fresh, Obj("Box"));
 		b.safeCast(fresh, Dyn);
 		b.returnValue(b.constInt(42));

@@ -9,14 +9,14 @@ import sys.io.File;
 /**
  * Haxeon built ahead of time to C (`--target=hlc`, docs/design/AOT_BACKEND.md): the executable `haxeon-aot` beside the VM,
  * one program for the CLI, which the `haxeon` launcher runs, and for every role in which the CLI runs the compiler
- * (`tools.CompilerExecutable`: a compile, a compile server, the language server). It starts in a tenth of the time the VM takes
+ * (`cli.CompilerExecutable`: a compile, a compile server, the language server). It starts in a tenth of the time the VM takes
  * to JIT the bytecode. The CLI's sources are the compiler's, so one stamp covers both. A release ships it prebuilt for
- * its platform, so a user needs no C compiler; in a checkout `haxeon dev aot` builds it (`tools.dev.AotBuild`).
+ * its platform, so a user needs no C compiler; in a checkout `haxeon dev aot` builds it (`cli.dev.AotBuild`).
  *
- * A release also ships, beside the VM (`tools.dev.ReleasePackage`), the other programs a checkout builds from the compiler's
+ * A release also ships, beside the VM (`cli.dev.ReleasePackage`), the other programs a checkout builds from the compiler's
  * sources when a command needs them (`shipped`): the compiler's roles as bytecode, `haxeon-compiler.hl`, which it runs on the VM
  * when it has no executable, as it runs the CLI's own bytecode (`haxeon-cli.hl`), and the live development host
- * (`tools.LiveHostBuild`). A release has no pinned Haxe or sources to build them from, as a checkout does.
+ * (`cli.LiveHostBuild`). A release has no pinned Haxe or sources to build them from, as a checkout does.
  *
  * Each is used only while it is current: built from the sources the CLI would otherwise build it from. Its stamp
  * (`haxeon-aot.sources`, `haxeon-compiler.hl.sources`, ...) holds the digest of those sources when it was built; a program
@@ -46,7 +46,7 @@ class AotCompiler {
 	static var verifiedDigest:Null<String> = null;
 
 	/**
-	 * Remembers a sources digest just verified at process startup (by `tools.CompilerExecutable`), so the build's first
+	 * Remembers a sources digest just verified at process startup (by `cli.CompilerExecutable`), so the build's first
 	 * `SourcesDigest` consumes it instead of walking the compiler and standard library trees a second time.
 	 */
 	public static function rememberVerified(home:String, compilerSource:Null<String>, digest:String):Void {

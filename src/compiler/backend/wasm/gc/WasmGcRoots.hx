@@ -1,13 +1,13 @@
 package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
-import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrValueId;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 

@@ -1,23 +1,23 @@
 package compiler.ir.tools;
 
 import compiler.ir.analysis.IrExactTypeFacts;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFieldStorage;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrInstructions;
-import compiler.ir.model.IrIntrinsic;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.IrBody;
+import compiler.ir.IrFieldStorage;
+import compiler.ir.IrFunction;
+import compiler.ir.IrInstructions;
+import compiler.ir.IrIntrinsic;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrScalarWordBits;
-import compiler.ir.text.IrText;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrText;
+import compiler.ir.IrVerifier;
 import compiler.runtime.RuntimeType;
 
 /** Reference executor for the semantic SSA IR, independent of any target ABI. */
@@ -276,7 +276,7 @@ class IrInterpreter {
 				globals.set(body.symbol(row).name, input(0));
 				null;
 			case IrOpcode.NewObject: newObject(body.symbol(row).name);
-			case IrOpcode.ValueInit: newObject(compiler.ir.model.IrTypeTools.valueObjectName(outType));
+			case IrOpcode.ValueInit: newObject(compiler.ir.IrTypeTools.valueObjectName(outType));
 			// The interpreter's objects are read by name, so a structure's field is one of whatever object it holds.
 			case IrOpcode.FieldGet: objectField(input(0), body.symbol(row).name);
 			case IrOpcode.StructureGet: objectField(input(0), IrStructureAccess.fieldName(body, row));
@@ -660,7 +660,7 @@ class IrInterpreter {
 		};
 	}
 
-	function initializeObjectFields(object:InterpObject, declaration:Null<compiler.ir.model.Ir.IrObject>):Void {
+	function initializeObjectFields(object:InterpObject, declaration:Null<compiler.ir.Ir.IrObject>):Void {
 		if (declaration == null)
 			return;
 		if (declaration.base != null)
@@ -673,7 +673,7 @@ class IrInterpreter {
 			});
 	}
 
-	function objectDeclaration(typeName:String):Null<compiler.ir.model.Ir.IrObject> {
+	function objectDeclaration(typeName:String):Null<compiler.ir.Ir.IrObject> {
 		for (object in program.objects)
 			if (object.name == typeName)
 				return object;
@@ -1039,7 +1039,7 @@ class IrInterpreter {
 		return hash;
 	}
 
-	static function defaultValue(type:compiler.ir.model.Ir.IrType):Dynamic
+	static function defaultValue(type:compiler.ir.Ir.IrType):Dynamic
 		return switch type {
 			case I32, EnumTag(_), I8, U8, I16, U16, U32: 0;
 			case I64, U64: haxe.Int64.ofInt(0);
@@ -1209,9 +1209,9 @@ private class InterpEnum {
 
 @:nullSafety(Strict)
 private class InterpTypeRef {
-	public final type:compiler.ir.model.Ir.IrType;
+	public final type:compiler.ir.Ir.IrType;
 
-	public function new(type:compiler.ir.model.Ir.IrType)
+	public function new(type:compiler.ir.Ir.IrType)
 		this.type = type;
 }
 

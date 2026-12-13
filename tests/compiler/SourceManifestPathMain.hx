@@ -1,5 +1,5 @@
-import compiler.tools.CompilerRequest.PackageSourceRoot;
-import compiler.tools.SourceManifestLoader;
+import compiler.driver.CompilerRequest.PackageSourceRoot;
+import compiler.driver.SourceManifestLoader;
 import haxe.io.Path;
 
 /** A source file belongs to the same module however the file and its root are written. */

@@ -1,8 +1,8 @@
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerSession;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
 import sys.FileSystem;
 import sys.io.File;
 

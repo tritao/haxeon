@@ -3,11 +3,11 @@ import compiler.Compiler;
 import compiler.backend.hl.HlValidator;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrOpcode;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * Boxed enums (such as recursive AST enums) flatten value-struct payloads inline into their constructor fields

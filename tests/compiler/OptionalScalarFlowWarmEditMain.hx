@@ -3,7 +3,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 
 /**

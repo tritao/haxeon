@@ -1,11 +1,11 @@
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 /** Nullable argument expansion must preserve the scalar ABI used for value results. */
 class NullableScalarResultAbiMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function main():Void {
 		for (inlineEnabled in [false, true]) for (target in [HashLink, Wasm32, WasmGc])
@@ -40,19 +40,19 @@ class NullableScalarResultAbiMain {
 		compiler.ir.passes.values.IrValueConstructors.rewrite(p);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(p);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(p, target != HashLink);
-		var objects = compiler.ir.model.IrObjectTable.of([for (object in p.objects) object.name => object]);
+		var objects = compiler.ir.IrObjectTable.of([for (object in p.objects) object.name => object]);
 		p.functions = [for (fn in p.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
 			scalarScratch,
 			false,
 			target == HashLink)];
 		compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(p);
-		compiler.ir.verify.IrVerifier.verify(p);
-		compiler.ir.passes.inlining.IrInliner.run(p,
-			new compiler.ir.passes.inlining.IrInliner
+		compiler.ir.IrVerifier.verify(p);
+		compiler.ir.passes.IrInliner.run(p,
+			new compiler.ir.passes.IrInliner
 			.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null) root = "/tmp";
 		var stem = root + "/nullable-scalar-result-" + Std.random(0x7fffffff);

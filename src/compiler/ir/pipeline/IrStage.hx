@@ -1,9 +1,9 @@
 package compiler.ir.pipeline;
 
 import compiler.ir.analysis.IrEntryPrune;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionStages.IrStageChanges;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 import compiler.ir.analysis.IrEntryPrune.IrPruneWatch;
 
 /**

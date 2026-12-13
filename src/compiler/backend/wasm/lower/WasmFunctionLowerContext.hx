@@ -8,9 +8,9 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmValuePlacement;
 import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
 import compiler.backend.wasm.runtime.WasmRootFrame;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
 
 /** A function that handles exceptions: the local a handler reads the caught value from, and the module's tag (none in the neutral profile). */
 typedef WasmFunctionExceptionState = {

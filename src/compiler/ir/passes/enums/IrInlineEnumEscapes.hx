@@ -3,12 +3,12 @@ package compiler.ir.passes.enums;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrVerifier;
 
 /** Materialize the nominal boxed enum only at a genuine Dynamic/reflection/native boundary. */
 @:nullSafety(Strict)

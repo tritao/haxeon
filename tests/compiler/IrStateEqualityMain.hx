@@ -1,13 +1,13 @@
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
 
 /**
  * Row equality (`IrFunctionStateEquality`) agrees with the encoded state (`IrBodyCodec`): for every opcode, a row equals itself

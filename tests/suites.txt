@@ -28,7 +28,7 @@ format-check                     ci          unless-env=SKIP_FORMAT_CHECK -- scr
 # Every module of the compiler and the build tool, and every tests/compiler main, type-checks with stock Haxe, not only what the
 # entry point reaches (tests/integration/test-type-check-all.sh).
 type-check-all                   quick       -- bash tests/integration/test-type-check-all.sh
-# The compiler as stock Haxe builds it compiles the compiler's own sources (tools.CompilerExecutable): a change only the compiler's
+# The compiler as stock Haxe builds it compiles the compiler's own sources (cli.CompilerExecutable): a change only the compiler's
 # own checks reject (a null check moved into a helper, E1005) passed every stock-Haxe check and broke `haxeon dev aot`.
 self-build                       quick,ci    -- bash tests/integration/test-self-build.sh
 # Every module of the standard library and of each first-party package type-checks on the host, not only what tests, examples or
@@ -56,10 +56,10 @@ module-sections                  ci          -- bash tests/integration/test-modu
 external-tool-build              wave,ci     -- bash tests/integration/test-external-tool-build.sh
 no-nul-literals                  quick,ci    -- bash tests/integration/test-no-nul-literals.sh
 # Every test script, hxml entry file and test main under tests/ is run by a suite, the driver or a workflow, or is listed with its
-# reason in tests/unregistered.txt (src/tools/dev/TestRegistration.hx).
+# reason in tests/unregistered.txt (src/cli/dev/TestRegistration.hx).
 test-registration                quick,ci    -- scripts/haxeon dev check-tests
 # Only stdlib/ and lib/portable/ bind natives or name hl.* types, but the tests of the VM and the bindings themselves and
-# third-party sources (src/tools/dev/HostBindings.hx lists them with why).
+# third-party sources (src/cli/dev/HostBindings.hx lists them with why).
 host-bindings                    quick,ci    -- scripts/haxeon dev check-host-bindings
 hashlink-replace                 ci          -- bash tests/integration/test-hashlink-replace.sh
 # haxeon script.hx: a script runs with its arguments, status and neighbours; a compile error fails it quietly.

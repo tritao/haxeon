@@ -18,14 +18,14 @@ class FfiImportMain {
 	static function usageError(message:String, showUsage = false):Int {
 		Sys.stderr().writeString('haxeon ffi import: $message\n');
 		if (showUsage)
-			Sys.stderr().writeString(tools.CliHelp.FFI_IMPORT_USAGE + "\n");
+			Sys.stderr().writeString(cli.CliHelp.FFI_IMPORT_USAGE + "\n");
 		return 2;
 	}
 
 	public static function run(args:Array<String>):Int {
 		for (arg in args)
 			if (arg == "--help" || arg == "-h") {
-				Sys.stdout().writeString(tools.CliHelp.FFI_IMPORT_USAGE + "\n");
+				Sys.stdout().writeString(cli.CliHelp.FFI_IMPORT_USAGE + "\n");
 				return 0;
 			}
 		var manifestPath:Null<String> = null;

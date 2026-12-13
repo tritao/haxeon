@@ -1,15 +1,15 @@
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.enums.IrInlineEnumWordAccess;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 import compiler.ir.tools.IrInterpreter;
 
 /** Execute packed payload access, including fields split between two words, on every runtime. */
 class InlineEnumWordMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function slot(index:Int, offset:Int, width:Int, signed:Bool):IrValueLaneSlot
 		return {
@@ -214,15 +214,15 @@ class InlineEnumWordMain {
 				result: Void
 			}
 		]);
-		var table = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
+		var table = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
 		program.functions = [
 			for (fn in program.functions)
 				compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false)
 		];
-		compiler.ir.passes.inlining.IrInliner.run(program, new compiler.ir.passes.inlining.IrInliner.IrInlineCache(),
+		compiler.ir.passes.IrInliner.run(program, new compiler.ir.passes.IrInliner.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		if (new IrInterpreter(program).run() != 42)
 			throw "packed enum payload changed its bits";
 		for (target in [HashLink, Wasm32, WasmGc]) {

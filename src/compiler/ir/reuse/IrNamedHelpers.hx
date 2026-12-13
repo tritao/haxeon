@@ -1,9 +1,9 @@
 package compiler.ir.reuse;
 
 import compiler.core.InternalError;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 

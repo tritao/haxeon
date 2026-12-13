@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.backend.hl.IrSharedRuntimeCalls;
-import compiler.ir.model.IrBuilder;
+import compiler.ir.IrBuilder;
 
 /** Growth, byte bounds (a read or a write outside throws), byte truncation and GC barriers remain correct with inline runtime operations. */
 class RuntimeFastPathsMain {

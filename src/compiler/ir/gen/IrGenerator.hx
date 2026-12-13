@@ -1,13 +1,13 @@
 package compiler.ir.gen;
 
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrInstructions;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.semantic.GenericSpecializationPolicy;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrFunction;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrVerifier;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
@@ -27,14 +27,14 @@ import compiler.types.TypedBody.TypedBodySwitchArm;
 import compiler.types.TypedBody.TypedBodySwitchArrayElement;
 import compiler.types.TypedBody.TypedBodySwitchPredicate;
 import compiler.types.TypedBody.TypedExprId;
-import compiler.ir.model.IrSsaVariables.IrLocalTypes;
-import compiler.ir.model.IrSsaVariables.IrBuilderScratch;
+import compiler.ir.IrSsaVariables.IrLocalTypes;
+import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.gen.IrMapLowering.MapWalkLocals;
-import compiler.ir.model.IrBlockId;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrObject;
+import compiler.ir.IrBlockId;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrObject;
 
 typedef CleanupRegion = {
 	final typedBody:TypedBody;
@@ -336,9 +336,9 @@ class IrGenerator {
 
 	public function generateFunction(fn:TypedFunction):IrFunction {
 		try {
-			var retention:compiler.ir.model.IrFunction.IrRetention = fn.isExposed == true ? Expose : fn.isKept == true
+			var retention:compiler.ir.IrFunction.IrRetention = fn.isExposed == true ? Expose : fn.isKept == true
 				? Keep : Reachable;
-			var kind:compiler.ir.model.IrFunction.IrFunctionKind = switch fn.role {
+			var kind:compiler.ir.IrFunction.IrFunctionKind = switch fn.role {
 				case UserFunction: Ordinary;
 				case GenericFunction:
 					var generic = fn.origin;
@@ -375,8 +375,8 @@ class IrGenerator {
 
 	var reusableScratchInUse = false;
 
-	function generateBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
-			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
+	function generateBody(fn:TypedFunction, kind:compiler.ir.IrFunction.IrFunctionKind,
+			retention:compiler.ir.IrFunction.IrRetention):IrFunction {
 		var outer = scratch,
 			usingReusable = !reusableScratchInUse;
 		if (usingReusable) {
@@ -408,8 +408,8 @@ class IrGenerator {
 		}
 	}
 
-	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
-			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
+	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.IrFunction.IrFunctionKind,
+			retention:compiler.ir.IrFunction.IrRetention):IrFunction {
 		var builder = new IrBuilder(builderScratch, inlineValueObjects, true), localTypes = builder.localTypes();
 		loopContexts.truncate(0);
 		// Arguments are defined at entry, before anything the body emits.
@@ -490,7 +490,7 @@ class IrGenerator {
 		if (strictFn && !fn.isConstructor
 			&& !compiler.types.typing.NullSafety.acceptsNull(fn.result)
 			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
-			nonNullMask |= compiler.ir.model.IrBody.NON_NULL_RETURN;
+			nonNullMask |= compiler.ir.IrBody.NON_NULL_RETURN;
 		return builder.finish(fn.name, resultType, kind, null, fn.isInline == true, retention, nonNullMask);
 	}
 
@@ -765,7 +765,7 @@ class IrGenerator {
 	 * Whether `input`, a `Dynamic`, is of the runtime type `target` as `kind` tests: what `TTypeTest` lowers to, and each arm of
 	 * the test against a type held as a value (`IrTypeDescriptors.isInstance`), so the two agree.
 	 */
-	public function typeTest(builder:compiler.ir.model.IrBuilder, input:IrValue, target:CompilerType,
+	public function typeTest(builder:compiler.ir.IrBuilder, input:IrValue, target:CompilerType,
 			kind:TypeTestKind):IrValue {
 		var intrinsic = switch kind {
 			case Instance: "__std_is_of_type";

@@ -1,10 +1,10 @@
 package compiler.ir.passes.values;
 
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrVerifier;
 
 /**
  * A lane storage primitive (`IrValueLaneRuntime.primitives`): the physical addressing and barriers each target implements as a native

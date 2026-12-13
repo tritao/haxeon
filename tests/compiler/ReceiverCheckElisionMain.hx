@@ -1,19 +1,19 @@
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class ReceiverCheckElisionMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function elideChecks(fn:IrFunction):IrFunction {
 		var body = fn.body.thaw();
-		return IrReceiverCheckElision.runBody(body, new compiler.ir.model.IrPassScratch())
+		return IrReceiverCheckElision.runBody(body, new compiler.ir.IrPassScratch())
 			? IrFunction.ofBody(body.freeze(true)) : fn;
 	}
 
@@ -146,7 +146,7 @@ class ReceiverCheckElisionMain {
 		receiver = b.argument("receiver", Obj("Box"));
 		var next = b.createBlock();
 		check(b, receiver);
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
 		b.jump(next);
 		b.select(next);
 		check(b, receiver);

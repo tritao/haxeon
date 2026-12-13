@@ -37,7 +37,7 @@ jobs:
       # The compiler as bytecode, built with the pinned Haxe as ci.yml's Windows steps run it.
       - name: Compiler
         shell: pwsh
-        run: ./.tools/haxe/haxe.exe common.hxml -main compiler.tools.HaxeonCompiler -hl out/aot-msvc/compiler.hl
+        run: ./.tools/haxe/haxe.exe common.hxml -main compiler.driver.HaxeonCompiler -hl out/aot-msvc/compiler.hl
 
       - name: AOT programs
         env:

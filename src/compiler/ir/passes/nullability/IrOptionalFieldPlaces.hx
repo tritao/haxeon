@@ -1,15 +1,15 @@
 package compiler.ir.passes.nullability;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -198,7 +198,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 	}
 
 	/** The slot or helper the place operation `op` of row `row` is. */
-	static function resolved(body:IrBody, row:Int, name:String, op:compiler.ir.model.IrCallRequest.IrOptionalPlaceOp,
+	static function resolved(body:IrBody, row:Int, name:String, op:compiler.ir.IrCallRequest.IrOptionalPlaceOp,
 			reader:IrFactReader):String {
 		if (body.opcode(row) != IrOpcode.Call) {
 			return switch op {

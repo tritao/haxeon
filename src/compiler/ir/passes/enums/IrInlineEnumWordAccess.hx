@@ -1,8 +1,8 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 

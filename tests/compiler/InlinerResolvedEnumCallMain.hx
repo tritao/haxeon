@@ -1,10 +1,10 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.IrInliner.IrInlineCache;
+import compiler.ir.IrVerifier;
 
 /** A resolved enum boundary stays a call to its provider when an adapter is inlined. */
 class InlinerResolvedEnumCallMain {

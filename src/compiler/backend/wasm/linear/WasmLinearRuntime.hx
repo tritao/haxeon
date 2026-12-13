@@ -1,17 +1,17 @@
 package compiler.backend.wasm.linear;
 
 import compiler.core.InternalError;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.runtime.WasmFmod;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
-import compiler.ir.model.IrInstructions;
+import compiler.ir.IrInstructions;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmModule.WasmFunction;
@@ -59,7 +59,7 @@ class WasmLinearRuntime {
 			case F64: [F64Const(0.0)];
 		};
 
-	static function runtimeImport(module:WasmModule, native:compiler.ir.model.Ir.IrNative):Int {
+	static function runtimeImport(module:WasmModule, native:compiler.ir.Ir.IrNative):Int {
 		var existing = runtimeImportIndex(module, native);
 		if (existing != null)
 			return existing;
@@ -72,7 +72,7 @@ class WasmLinearRuntime {
 			});
 	}
 
-	static function runtimeImportIndex(module:WasmModule, native:compiler.ir.model.Ir.IrNative):Null<Int> {
+	static function runtimeImportIndex(module:WasmModule, native:compiler.ir.Ir.IrNative):Null<Int> {
 		var importModule = native.library == null || native.library == "" ? "env" : native.library,
 			importName = native.symbol;
 		for (index in 0...module.imports.length) {
@@ -263,8 +263,8 @@ class WasmLinearRuntime {
 			// Natives std and generated bindings declare: only reached for a declared native, which `native` is.
 			case "__reflect_is_enum":
 				if (native == null || native.arguments.length != 1
-					|| !compiler.ir.verify.IrVerifier.sameType(native.arguments[0], Dyn)
-					|| !compiler.ir.verify.IrVerifier.sameType(native.result, Bool))
+					|| !compiler.ir.IrVerifier.sameType(native.arguments[0], Dyn)
+					|| !compiler.ir.IrVerifier.sameType(native.result, Bool))
 					throw new InternalError("Invalid Wasm32 enum kind query signature");
 				var ids = [for (declaration in program.enums) module.runtimeTypeId(Enum(declaration.name))];
 				ids.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);

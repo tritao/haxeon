@@ -95,7 +95,7 @@ the retained list. The collector comparison runner reuses one bytecode file acro
 so it does not run this probe.
 
 ```sh
-compiler=$(scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler)
+compiler=$(scripts/haxeon dev tool-path compiler.driver.HaxeonCompiler)
 hl=$(scripts/hashlink-path.sh)/hl
 "$hl" "$compiler" --target=hl --build-mode=release --entry=NullableRecords \
   --root=benchmarks/gc --root=stdlib --output=out/nullable-records.hl benchmarks/gc/NullableRecords.hx

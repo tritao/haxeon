@@ -5,9 +5,9 @@ import compiler.core.InternalError;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.incremental.HlSymbolTable;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
 
 /** One generated C file: its path in the output directory and its text. */
 typedef HlcFile = {
@@ -63,7 +63,7 @@ class HlcModule {
 	public final pureCalls:Map<Int, Bool>;
 
 	/** The program's ordinary C functions by name (`CNativeCall`). */
-	public final cNatives:Map<String, compiler.ir.model.Ir.IrCNative> = [];
+	public final cNatives:Map<String, compiler.ir.Ir.IrCNative> = [];
 
 	/** Whether a function reads value arrays inline, which `hlc.h`'s view helper serves. */
 	public var readsValueArrays = false;
@@ -320,13 +320,13 @@ class HlcModule {
 	public function typeIndex(type:IrType):Int {
 		var index = collected(symbols.internType(type), 'type $type');
 		if (collecting)
-			collectedTypes.set(compiler.ir.model.IrTypeIds.id(type), index);
+			collectedTypes.set(compiler.ir.IrTypeIds.id(type), index);
 		return index;
 	}
 
 	/** Parallel-safe read-only lookup of a type collected before `settleNames()`. */
 	public function lookupTypeIndex(type:IrType):Int {
-		var index = collectedTypes.get(compiler.ir.model.IrTypeIds.id(type));
+		var index = collectedTypes.get(compiler.ir.IrTypeIds.id(type));
 		if (index == null || index >= typeLimit)
 			throw new InternalError('C backend: HashLink type $type was not collected before lowering');
 		return index;
@@ -493,7 +493,7 @@ class HlcModule {
 	}
 
 	/** The native storage of field `name` of object type `type` or a base (`IrFieldStorage.scalar`), or null. */
-	public function fieldStorage(type:IrType, name:String):Null<compiler.ir.model.Ir.IrScalarStorage> {
+	public function fieldStorage(type:IrType, name:String):Null<compiler.ir.Ir.IrScalarStorage> {
 		var owner = switch type {
 			case Obj(objectName): objects.get(objectName);
 			default: null;
@@ -501,7 +501,7 @@ class HlcModule {
 		while (owner != null) {
 			for (field in owner.fields)
 				if (field.name == name)
-					return compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout);
+					return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
 			owner = owner.base == null ? null : objects.get(Std.string(owner.base));
 		}
 		return null;
@@ -856,7 +856,7 @@ class HlcModule {
 	static inline final PARALLEL_MIN_FUNCTIONS = 32;
 
 	/** Each function's file: the Haxe source most of its rows come from, so functions group by module. */
-	function sourceFiles(bodies:Array<compiler.ir.model.IrBody>):Array<String> {
+	function sourceFiles(bodies:Array<compiler.ir.IrBody>):Array<String> {
 		var paths:Array<String> = [], sources = code.sources;
 		for (body in bodies) {
 			var counts:Map<String, Int> = [], best = "", bestCount = 0;

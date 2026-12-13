@@ -1,10 +1,10 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.ir.analysis.IrNonNullFacts;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrReceiverCheck;
 
 /** Remove receiver checks only when a shared must-analysis proves the receiver non-null. */
 @:nullSafety(Strict)

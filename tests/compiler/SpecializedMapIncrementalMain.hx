@@ -41,7 +41,7 @@ class SpecializedMapIncrementalMain {
 		}
 	}
 
-	static function assertOwner(program:compiler.ir.model.Ir.IrProgram, expected:Bool):Void {
+	static function assertOwner(program:compiler.ir.Ir.IrProgram, expected:Bool):Void {
 		var hasValue = false, hasInt = false;
 		for (object in program.objects) {
 			if (StringTools.startsWith(object.name, "__haxeon_hashable_map_")) throw "old generated map object remains";

@@ -3,7 +3,7 @@ package compiler.service;
 import compiler.Compiler.CompileResult;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.syntax.Ast.AstFunction;
 
@@ -90,7 +90,7 @@ class UnreachableFunctions {
 			if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(name)))
 				sources.set(source, true);
 		// A reached method makes the methods it overrides reached: walk each class's base chain.
-		var objects:Map<String, compiler.ir.model.Ir.IrObject> =
+		var objects:Map<String, compiler.ir.Ir.IrObject> =
 			[for (object in program.objects) object.name => object];
 		for (object in program.objects)
 			for (method in object.methods)

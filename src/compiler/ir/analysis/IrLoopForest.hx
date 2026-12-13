@@ -1,7 +1,7 @@
 package compiler.ir.analysis;
 
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.IrBody;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.IrBody;
 
 /**
  * The natural loops of a body, nested: a loop is a header block and the blocks that reach a back edge into it (an edge from a

@@ -1,6 +1,6 @@
 package driver;
 
-import compiler.tools.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -15,7 +15,7 @@ typedef CompileOutcome = {
 }
 
 /**
- * A compile server (`tools.CompilerServer`) this driver started, reached as any client reaches one: through the
+ * A compile server (`cli.CompilerServer`) this driver started, reached as any client reaches one: through the
  * rendezvous file it publishes, a port and a token. It serves one request at a time.
  */
 class CompileWorker {

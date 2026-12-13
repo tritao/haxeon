@@ -1,8 +1,8 @@
 package compiler.backend.wasm.runtime;
 
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
 
 /** Semantic operations shared by linear-memory and future Wasm-GC runtimes. */
 enum WasmRuntimeOperation {

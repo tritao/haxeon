@@ -1,20 +1,20 @@
 package compiler.backend.wasm.gc;
 
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContractCodec;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrIntrinsic;
-import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.IrFunction;
+import compiler.ir.IrIntrinsic;
+import compiler.ir.IrBodyGraph;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
@@ -883,7 +883,7 @@ class WasmGcModuleBuilder {
 	 * time it is asked for from a counter, mixed so consecutive objects spread over a table, with its low bit set so it is
 	 * never the 0 of an object not hashed yet. A value that is not an object hashes to 0.
 	 */
-	static function addIdentityHash(module:WasmModule, plan:WasmGcTypePlan, native:compiler.ir.model.Ir.IrNative):Int {
+	static function addIdentityHash(module:WasmModule, plan:WasmGcTypePlan, native:compiler.ir.Ir.IrNative):Int {
 		var type = plan.wasmFunctionType(native.arguments, native.result), root = plan.objectRootTypeIndex;
 		if (root < 0)
 			return module.addFunction(new WasmFunction(native.name, type, [], [I32Const(0), Return]));
@@ -952,7 +952,7 @@ class WasmGcModuleBuilder {
 	public static function isSupportedGcRuntimeNative(name:String):Bool {
 		// The type tests' class id is lowered at its call (WasmFunctionLower).
 		if (name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID
-			|| name == compiler.ir.names.IrRuntimeFailure.NAME)
+			|| name == compiler.ir.IrRuntimeFailure.NAME)
 			return true;
 		if (name == "__value_iterator_new" || name == "__value_iterator_array" || name == "__value_iterator_advance")
 			return true;
@@ -1038,7 +1038,7 @@ class WasmGcModuleBuilder {
 					})
 						|| lengthArgument < 0
 						|| lengthArgument >= native.arguments.length
-						|| !compiler.ir.verify.IrVerifier.validByteInputCount(native.arguments[lengthArgument]))
+						|| !compiler.ir.IrVerifier.validByteInputCount(native.arguments[lengthArgument]))
 						throw new InternalError('Wasm GC C native "${native.name}" requires byte input with an integer length');
 				case BytesInputOutput(lengthArgument):
 					if ((switch (native.arguments[index]) {
@@ -1047,7 +1047,7 @@ class WasmGcModuleBuilder {
 					})
 						|| lengthArgument < 0
 						|| lengthArgument >= native.arguments.length
-						|| !compiler.ir.verify.IrVerifier.validByteInputCount(native.arguments[lengthArgument]))
+						|| !compiler.ir.IrVerifier.validByteInputCount(native.arguments[lengthArgument]))
 						throw new InternalError('Wasm GC C native "${native.name}" requires mutable byte input with an integer length');
 				case BytesOutput(sizeArgument):
 					if ((switch (native.arguments[index]) {
@@ -1334,7 +1334,7 @@ class WasmGcModuleBuilder {
 	static function recordGcClosureType(module:WasmModule, plan:WasmGcTypePlan,
 			closureTypes:Map<String, WasmClosureTypes>, closureType:IrType,
 			includeInstance:Bool):Void {
-		var key = compiler.ir.model.IrTypeIdentity.text(closureType),
+		var key = compiler.ir.IrTypeIdentity.text(closureType),
 			closureSignature = plan.closureFunctionType(closureType),
 			staticType = module.typeIndex(closureSignature),
 			existing = closureTypes.get(key);

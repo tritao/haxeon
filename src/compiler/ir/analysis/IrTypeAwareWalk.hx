@@ -3,15 +3,15 @@ package compiler.ir.analysis;
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.analysis.IrReachability.IrConstructed;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrProviders;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.TypeKey;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrProviders;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.TypeKey;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
@@ -167,11 +167,11 @@ class IrTypeAwareWalk {
 		for (fn in functions)
 			if (!transitive || !byId.exists(fn.symbol.id))
 				scan(fn);
-			else if (fn.retention != compiler.ir.model.IrFunction.IrRetention.Reachable)
+			else if (fn.retention != compiler.ir.IrFunction.IrRetention.Reachable)
 				mark(fn.symbol);
 		if (!transitive)
 			for (fn in functions)
-				if (fn.retention != compiler.ir.model.IrFunction.IrRetention.Reachable)
+				if (fn.retention != compiler.ir.IrFunction.IrRetention.Reachable)
 					mark(fn.symbol);
 		var index = 0;
 		while (transitive && index < pending.length)
@@ -308,11 +308,11 @@ class IrTypeAwareWalk {
 					return false;
 			return true;
 		}
-		return compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.reached, right.reached)
+		return compiler.ir.IrDeclarationEquality.sameSymbolSet(left.reached, right.reached)
 			&& same(left.createdClasses, right.createdClasses) && same(left.demanded, right.demanded)
-			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.declarationOnly, right.declarationOnly)
-			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.calledNatives, right.calledNatives)
-			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.readGlobals, right.readGlobals)
+			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(left.declarationOnly, right.declarationOnly)
+			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(left.calledNatives, right.calledNatives)
+			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(left.readGlobals, right.readGlobals)
 			&& left.providersReached == right.providersReached
 			&& left.missingProviders.join("\n") == right.missingProviders.join("\n");
 	}
@@ -334,7 +334,7 @@ class IrTypeAwareWalk {
 	public static function kindlessHelpers(program:IrProgram):Array<String> {
 		var names:Array<String> = [];
 		for (fn in program.functions)
-			if (fn.symbol.hasFlag(compiler.ir.model.IrSymbol.FLAG_SYNTHETIC))
+			if (fn.symbol.hasFlag(compiler.ir.IrSymbol.FLAG_SYNTHETIC))
 				switch fn.kind {
 					case Ordinary:
 						names.push(fn.name);
@@ -870,7 +870,7 @@ class IrWalkSummary {
 		fillBody(fn.encodedBody());
 
 	/** `fill` on a body's rows, in layout order, as the instructions are: the same summary. */
-	function fillBody(body:compiler.ir.model.IrBody):Void {
+	function fillBody(body:compiler.ir.IrBody):Void {
 		var lastOutputTypeId = -1;
 		for (block in 0...body.blockCount()) {
 			var terminator = body.terminatorRow(block), row = body.firstRow(block);

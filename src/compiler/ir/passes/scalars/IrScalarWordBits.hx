@@ -1,8 +1,8 @@
 package compiler.ir.passes.scalars;
 
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrIntrinsic;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrIntrinsic;
+import compiler.ir.IrVerifier;
 
 /**
  * Internal bit transport for nominal scalar carriers; this never performs a source-level cast. A call names it as the intrinsics

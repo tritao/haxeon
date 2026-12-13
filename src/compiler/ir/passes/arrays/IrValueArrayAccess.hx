@@ -1,12 +1,12 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** Emit typed access to one leaf of an inline array element without materializing the containing value. */
 @:nullSafety(Strict)

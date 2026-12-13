@@ -36,7 +36,7 @@ def main():
         parser.error('provide two masks and at least one pair')
     if args.compiler is None:
         args.compiler = subprocess.check_output(
-            [str(ROOT / 'scripts/haxeon'), 'dev', 'tool-path', 'compiler.tools.HaxeonCompiler'],
+            [str(ROOT / 'scripts/haxeon'), 'dev', 'tool-path', 'compiler.driver.HaxeonCompiler'],
             cwd=ROOT, text=True).strip().splitlines()[-1]
     work = (ROOT / args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)

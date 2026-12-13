@@ -2,7 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrSymbol;
 
 /**
  * A structure field's access is read or written in place only when the shape's record stores the field as one slot of the

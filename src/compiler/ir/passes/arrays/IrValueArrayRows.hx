@@ -1,13 +1,13 @@
 package compiler.ir.passes.arrays;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 
 /** Row reads and edits the value-array rewrites share, on IR bodies edited in place. */
 @:nullSafety(Strict)

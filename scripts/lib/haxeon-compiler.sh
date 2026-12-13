@@ -1,6 +1,6 @@
 # Sourced by the Wasm test scripts; expects `root_dir`.
 #
-# `haxe --run compiler.tools.HaxeonCompiler` re-interprets the whole compiler for every
+# `haxe --run compiler.driver.HaxeonCompiler` re-interprets the whole compiler for every
 # fixture (about 2.5 s each). The compiler is built to HashLink bytecode instead, once per
 # content of its sources (`haxeon dev tool-path`). HAXEON_COMPILER_HL, when set, pins a specific
 # compiler build instead.
@@ -22,7 +22,7 @@ haxeon_queued=0
 
 if [[ -z ${HAXEON_COMPILER_HL:-} || ! -f $HAXEON_COMPILER_HL ]]; then
 	export HAXEON_COMPILER_HL
-	HAXEON_COMPILER_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler) || return 1
+	HAXEON_COMPILER_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler) || return 1
 fi
 
 # Compile with the prebuilt compiler; paths are relative to the repository root.

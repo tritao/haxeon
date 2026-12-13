@@ -1,6 +1,6 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 
 /**
  * Functions in a call cycle are not inlined into each other, so their inlined form depends only on their own source and on callees
@@ -39,7 +39,7 @@ class InlinerCycleMain {
 		var result = [];
 		for (fn in program.functions)
 			if (fn.name == name)
-				for (row in IrRows.of(fn, compiler.ir.model.IrOpcode.Call))
+				for (row in IrRows.of(fn, compiler.ir.IrOpcode.Call))
 					result.push(fn.body.symbol(row).name);
 		return result;
 	}

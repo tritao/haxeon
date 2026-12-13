@@ -3,15 +3,15 @@ package compiler.ir.pipeline;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrInterface;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
-import compiler.ir.model.Ir.IrObjectMethod;
-import compiler.ir.model.Ir.IrStaticField;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrInterface;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrObjectFieldNativeLayout;
+import compiler.ir.Ir.IrObjectMethod;
+import compiler.ir.Ir.IrStaticField;
+import compiler.ir.Ir.IrType;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.DeclarationIndex.DeclarationId;
@@ -214,7 +214,7 @@ class IrProgramDeclarations {
 				methods.push({
 					name: dynamicSlots.exists(methodName)
 						? compiler.ir.gen.IrMethodReferences.dynamicSlot(methodName) : methodName,
-					functionName: compiler.ir.model.IrSymbol.of(methodDecl.dispatchEntry == null
+					functionName: compiler.ir.IrSymbol.of(methodDecl.dispatchEntry == null
 						? functionName : methodDecl.dispatchEntry)
 				});
 				// HashLink string conversion calls a proto method named `__string`; the runtime reads the
@@ -226,13 +226,13 @@ class IrProgramDeclarations {
 					}))
 						methods.push({
 							name: "__string",
-							functionName: compiler.ir.model.IrSymbol.of(functionName)
+							functionName: compiler.ir.IrSymbol.of(functionName)
 						});
 			}
 		if (generator.facts.observableClassFieldCount(classDecl.name) != null)
 			methods.push({
 				name: "$haxeonObservableFieldCount",
-				functionName: compiler.ir.model.IrSymbol.of(classDecl.name + ".$haxeonObservableFieldCount")
+				functionName: compiler.ir.IrSymbol.of(classDecl.name + ".$haxeonObservableFieldCount")
 			});
 		return {
 			name: classDecl.name,
@@ -302,7 +302,7 @@ class IrProgramDeclarations {
 			methods: printsStructures
 				? [{
 					name: "__string",
-					functionName: compiler.ir.model.IrSymbol
+					functionName: compiler.ir.IrSymbol
 						.of(IrProgramInitializers.anonymousStringName(anonymous.name))
 				}] : []
 		};
@@ -559,7 +559,7 @@ class IrDeclarationTablesKept {
 					return false;
 				var prev = keptByName.get(decl.name),
 					lowered = IrProgramDeclarations.lowerEnum(generator, decl);
-				if (prev == null || !compiler.ir.model.IrDeclarationEquality.sameEnum(prev, lowered))
+				if (prev == null || !compiler.ir.IrDeclarationEquality.sameEnum(prev, lowered))
 					return false;
 			}
 		return true;
@@ -589,7 +589,7 @@ class IrDeclarationTablesKept {
 				!= compiler.types.typing.NullSafety.acceptsNull(rField.type)
 				|| compiler.types.typing.NullSafety.turnsOff(lField.metadata)
 				!= compiler.types.typing.NullSafety.turnsOff(rField.metadata)
-				|| !compiler.ir.model.IrTypeIdentity.same(generator.lowerType(lField.type),
+				|| !compiler.ir.IrTypeIdentity.same(generator.lowerType(lField.type),
 				generator.lowerType(rField.type)))
 				return false;
 			li++;
@@ -642,7 +642,7 @@ class IrDeclarationTablesKept {
 				if (fresh.length != keptNatives.length)
 					throw new InternalError("--check-reuse: kept IrNatives count differs from fresh");
 				for (index in 0...fresh.length)
-					if (!compiler.ir.model.IrDeclarationEquality.sameNative(keptNatives[index], fresh[index]))
+					if (!compiler.ir.IrDeclarationEquality.sameNative(keptNatives[index], fresh[index]))
 						throw new InternalError('--check-reuse: kept IrNative "${keptNatives[index].name}" differs from fresh');
 			}
 			nativesInput = typed.natives;
@@ -662,7 +662,7 @@ class IrDeclarationTablesKept {
 				if (fresh.length != keptCNatives.length)
 					throw new InternalError("--check-reuse: kept IrCNatives count differs from fresh");
 				for (index in 0...fresh.length)
-					if (!compiler.ir.model.IrDeclarationEquality.sameCNative(keptCNatives[index], fresh[index]))
+					if (!compiler.ir.IrDeclarationEquality.sameCNative(keptCNatives[index], fresh[index]))
 						throw new InternalError('--check-reuse: kept IrCNative "${keptCNatives[index].name}" differs from fresh');
 			}
 			cNativesInput = typed.natives;
@@ -682,7 +682,7 @@ class IrDeclarationTablesKept {
 				if (fresh.length != keptInterfaces.length)
 					throw new InternalError("--check-reuse: kept IrInterfaces count differs from fresh");
 				for (index in 0...fresh.length)
-					if (!compiler.ir.model.IrDeclarationEquality.sameInterface(keptInterfaces[index], fresh[index]))
+					if (!compiler.ir.IrDeclarationEquality.sameInterface(keptInterfaces[index], fresh[index]))
 						throw new InternalError('--check-reuse: kept IrInterface "${keptInterfaces[index].name}" differs from fresh');
 			}
 			interfacesInput = typed.interfaces;
@@ -703,7 +703,7 @@ class IrDeclarationTablesKept {
 				if (fresh.length != keptEnums.length)
 					throw new InternalError("--check-reuse: kept IrEnums count differs from fresh");
 				for (index in 0...fresh.length)
-					if (!compiler.ir.model.IrDeclarationEquality.sameEnum(keptEnums[index], fresh[index]))
+					if (!compiler.ir.IrDeclarationEquality.sameEnum(keptEnums[index], fresh[index]))
 						throw new InternalError('--check-reuse: kept IrEnum "${keptEnums[index].name}" differs from fresh');
 			}
 			enumsInput = typed.enums;
@@ -726,7 +726,7 @@ class IrDeclarationTablesKept {
 				if (fresh.length != keptStaticFields.length)
 					throw new InternalError("--check-reuse: kept IrStaticFields count differs from fresh");
 				for (index in 0...fresh.length)
-					if (!compiler.ir.model.IrDeclarationEquality.sameStaticField(keptStaticFields[index], fresh[index]))
+					if (!compiler.ir.IrDeclarationEquality.sameStaticField(keptStaticFields[index], fresh[index]))
 						throw new InternalError('--check-reuse: kept IrStaticField "${keptStaticFields[index].name}" differs from fresh');
 			}
 			staticFieldsClasses = typed.classes;

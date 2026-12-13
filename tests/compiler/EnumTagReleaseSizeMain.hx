@@ -1,7 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /** One paired release program: fields, scalar calls, closures and arrays have no tag representation cost. */
 class EnumTagReleaseSizeMain {

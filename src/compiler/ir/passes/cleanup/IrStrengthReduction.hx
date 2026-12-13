@@ -1,8 +1,8 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
 
 /** Exact post-inline arithmetic rewrites. */
 @:nullSafety(Strict)

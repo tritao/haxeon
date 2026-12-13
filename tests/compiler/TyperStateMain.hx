@@ -2,7 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrSymbol;
 
 /**
  * The typer's state a compiler session keeps across builds (docs/design/TYPER_STATE.md): each module's declaration keys and

@@ -1,6 +1,6 @@
 package compiler.ir.reuse;
 
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
 import compiler.query.QueryDatabase;

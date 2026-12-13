@@ -2,14 +2,14 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.hl.HlValidator;
 import compiler.backend.hl.lower.HlLower;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * Verifies HashLink's lower-overhead small-struct and nullable scalar return ABI:

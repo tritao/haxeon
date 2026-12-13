@@ -126,8 +126,8 @@ SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 # which names its declarations (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change
 # that couples the two.
 PROGRAM_DIRECTORIES = ["src", "lib"]
-ENTRY = "compiler.tools.HaxeonCompiler"
-SERVER_ENTRY = "tools.CompilerServer"
+ENTRY = "compiler.driver.HaxeonCompiler"
+SERVER_ENTRY = "cli.CompilerServer"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
 # length of the paths it reads and writes, so under the output directory, whose path is the checkout's, two checkouts would
 # measure differently with nothing else changed. The logs stay in the output directory.
@@ -248,7 +248,7 @@ REPORTS = "detailed"
 
 def cli_request(project, package, entry, roots, stdlib, build_mode, sources=None, verbosity="minimal"):
     """The compile request `haxeon build` sends for `project`, a HashLink program of one package, `package` with its source
-    `roots`, run from `project` without a terminal (build.provider.CompilerProvider, then compiler.tools.ReportStyle's
+    `roots`, run from `project` without a terminal (build.provider.CompilerProvider, then compiler.driver.ReportStyle's
     presentation); writes the listing of its sources where the CLI does, at the output's side. `sources` are the manifest's
     when it lists them, else every `.hx` file under the roots, as the CLI collects them; `build_mode` is the CLI's
     `--build-mode`. Change this with CompilerProvider: every request the guard measures is this one.
@@ -443,7 +443,7 @@ def measure_live(hl, compiler, tree, log_path):
 
 # The edits the incremental part makes to its copy of the sources: each `old` occurs exactly once in its file. When the code they
 # anchor on changes, pick another anchor of the same kind and update the incremental baseline.
-BODY_EDIT = ("src/compiler/tools/HaxeonCompiler.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
+BODY_EDIT = ("src/compiler/driver/HaxeonCompiler.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
 SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:haxe.Exception) {",
                   "?previous:haxe.Exception, ?guardEdit:Int) {")
 # The body edit is made and taken back this many times, before the signature edit: the session's live bytes settle within the
@@ -476,7 +476,7 @@ def server_request(state, body, before_close=None):
 
 
 class CompileServer:
-    """A compile server on a copy of the sources, driven over its protocol (compiler.tools.CompilerServerProtocol).
+    """A compile server on a copy of the sources, driven over its protocol (compiler.driver.CompilerServerProtocol).
 
     `command` runs the server given its state file's path: the VM and the server's bytecode, or haxeon-aot's `serve`. The
     environment asks for serial marking (HL_GC_MARK_SERIAL) unless `serial_mark` is off, as a session measured by wall time
@@ -1114,7 +1114,7 @@ def measure_small_project_mode(out, mode, expected_server):
 
 
 # The live part (tests/perf/live-baseline.json): `haxeon run --watch` as a user runs it, on two apps that it patches, timed from the save
-# of each edit to the running app's patch-applied event, from the watch-events file (tools.WatchEvents) and the reports the build
+# of each edit to the running app's patch-applied event, from the watch-events file (cli.WatchEvents) and the reports the build
 # prints at the detailed verbosity. Each app takes LIVE_WARM_EDITS unmeasured body edits (the first edits of a session pay for
 # what it has not compiled yet), then LIVE_BODY_EDITS body edits, whose median is kept, and one signature edit, which recompiles
 # the changed function's callers and patches an adapter in. Edits are LIVE_EDIT_GAP_SECONDS apart, as a user's are, so the
@@ -1266,7 +1266,7 @@ def prepare_ui_project(project, frozen):
     if os.path.exists(lock):
         os.remove(lock)
     template = os.path.join(frozen, "templates", "app")
-    # `haxeon create`'s placeholders (tools.ProjectCreator), for the package the project's directory names, every platform the
+    # `haxeon create`'s placeholders (cli.ProjectCreator), for the package the project's directory names, every platform the
     # template has a runner for, and the CLI's version.
     package = os.path.basename(project)
     version = re.match(r"haxeon (\d+\.\d+)\.", run([os.path.join(ROOT, "scripts", "haxeon"), "--version"])).group(1)
@@ -1298,7 +1298,7 @@ def fill_template(text, values, path):
     def value(match):
         if match.group(1) not in values:
             raise SystemExit(f"perf-guard: the ui app template's {path} has a placeholder {{{{{match.group(1)}}}}} the guard does "
-                             "not fill; add it to prepare_ui_project as tools.ProjectCreator fills it")
+                             "not fill; add it to prepare_ui_project as cli.ProjectCreator fills it")
         return values[match.group(1)]
 
     return re.sub(r"\{\{(.*?)\}\}", value, text)

@@ -1,7 +1,7 @@
 import compiler.core.AllocationMeter;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.nullability.IrNullableScalarFields;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
@@ -63,14 +63,14 @@ class FieldStorageSelectionMain {
 				var optional = new IrOptionalFieldStorage(p.objects);
 				p.functions = optional.rewrite(p.functions);
 				p.objects = optional.physicalObjects(p.objects);
-				p.functions = new IrNullableScalarFields(compiler.ir.model.IrProgramIndex.of(p)).rewrite(p.functions);
+				p.functions = new IrNullableScalarFields(compiler.ir.IrProgramIndex.of(p)).rewrite(p.functions);
 				var bytes = AllocationMeter.sample().bytes - before.bytes;
 				if (bytes > 1024 * 1024)
 					throw 'Unrelated field rewrites allocated $bytes bytes, expected less than 1 MiB';
 				for (i in 1...original.length)
 					if (original[i] != p.functions[i])
 						throw "An unrelated function lost its identity";
-				compiler.ir.verify.IrVerifier.verify(p);
+				compiler.ir.IrVerifier.verify(p);
 			}
 		checkDiagnostics();
 		Sys.println("PASS: optional and nullable field lowering skips unrelated bodies and retains diagnostics");

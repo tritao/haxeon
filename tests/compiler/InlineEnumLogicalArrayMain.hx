@@ -1,15 +1,15 @@
 import compiler.CompileOptions;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
 /** Logical enum array descriptors with private lanes; source enum activation remains separate. */
 class InlineEnumLogicalArrayMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
@@ -42,7 +42,7 @@ class InlineEnumLogicalArrayMain {
 			packet = Needed.present(planner.shape("Element"), "planner.shape(\"Element\")").valueObject;
 		var declarations:Array<IrEnum>= [{name: declaration.name, cases: declaration.cases,
 			inlineStorage: packet.name}];
-		var table = compiler.ir.model.IrObjectTable.of([owner.name => owner, packet.name => packet]),
+		var table = compiler.ir.IrObjectTable.of([owner.name => owner, packet.name => packet]),
 			type:IrType = Enum("Element"),
 			arrayType:IrType = Array(type);
 		var factory = new compiler.ir.passes.arrays.IrValueArrayFactory(table, type, target == HashLink ? 64 : 32,
@@ -104,7 +104,7 @@ class InlineEnumLogicalArrayMain {
 			isRecursive: true
 		});
 		p.functions = [
-			prepare.finish("prepare", Void, Ordinary, null, false, compiler.ir.model.IrFunction.IrRetention.Expose),
+			prepare.finish("prepare", Void, Ordinary, null, false, compiler.ir.IrFunction.IrRetention.Expose),
 			b.finish("main", I32, Ordinary)
 		];
 		var boxedRead = new IrBuilder(),
@@ -114,7 +114,7 @@ class InlineEnumLogicalArrayMain {
 			boxedRead.constInt(0), IrPosition.generated("test"));
 		boxedRead.returnValue(boxedValue);
 		p.functions.push(boxedRead.finish("boxedRead", Enum("BoxedElement"), Ordinary, null, false,
-			compiler.ir.model.IrFunction.IrRetention.Expose));
+			compiler.ir.IrFunction.IrRetention.Expose));
 		var mutation = new IrBuilder(), mutationOwner = mutation.newObject("Owner");
 		mutation.fieldSet(mutationOwner, "code", mutation.constInt(42));
 		var mutationValue = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(planner.shape("Element"),
@@ -150,7 +150,7 @@ class InlineEnumLogicalArrayMain {
 		mutation.select(mutationBad);
 		mutation.returnValue(mutation.constInt(1));
 		p.functions.push(mutation.finish("mutationCheck", I32, Ordinary, null, false,
-			compiler.ir.model.IrFunction.IrRetention.Expose));
+			compiler.ir.IrFunction.IrRetention.Expose));
 		var dynamicCheck = new IrBuilder(),
 			dynamicArray = global(dynamicCheck, "array", arrayType),
 			zero = dynamicCheck.constInt(0);
@@ -208,7 +208,7 @@ class InlineEnumLogicalArrayMain {
 		dynamicCheck.select(bad);
 		dynamicCheck.returnValue(dynamicCheck.constInt(1));
 		p.functions.push(dynamicCheck.finish("dynamicCheck", I32, Ordinary, null, false,
-			compiler.ir.model.IrFunction.IrRetention.Expose));
+			compiler.ir.IrFunction.IrRetention.Expose));
 		var build = new IrBuilder(),
 			count = build.argument("count", I32),
 			baseArray = global(build, "array", arrayType);
@@ -269,7 +269,7 @@ class InlineEnumLogicalArrayMain {
 		build.select(doneRead);
 		build.returnValue(sum);
 		p.functions.push(build.finish("buildAndIterate", I32, Ordinary, null, false,
-			compiler.ir.model.IrFunction.IrRetention.Expose));
+			compiler.ir.IrFunction.IrRetention.Expose));
 		var churn = new IrBuilder();
 		for (_ in 0...128) {
 			var garbage = churn.newObject("Owner");
@@ -277,7 +277,7 @@ class InlineEnumLogicalArrayMain {
 		}
 		churn.returnValue(churn.constVoid());
 		p.functions.push(churn.finish("churn", Void, Ordinary, null, false,
-			compiler.ir.model.IrFunction.IrRetention.Expose));
+			compiler.ir.IrFunction.IrRetention.Expose));
 		p.functions = p.functions.concat(compiler.ir.passes.enums.IrInlineEnumEscapes.functions(declarations, table,
 			planner));
 		// The manually built calls above own their helper definitions; the program rewrite creates its own helpers.
@@ -309,7 +309,7 @@ class InlineEnumLogicalArrayMain {
 		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(p, target == HashLink ? 64 : 32, target);
 		var boxedStillUsesReferences = false;
 		for (fn in p.functions)
-			if (fn.name == "boxedRead" && IrRows.has(fn, compiler.ir.model.IrOpcode.ArrayGet))
+			if (fn.name == "boxedRead" && IrRows.has(fn, compiler.ir.IrOpcode.ArrayGet))
 				boxedStillUsesReferences = true;
 		if (!boxedStillUsesReferences) throw "Recursive enum array was incorrectly converted to lane storage";
 		for (iteratorRead in [false, true]) {
@@ -333,19 +333,19 @@ class InlineEnumLogicalArrayMain {
 		compiler.ir.passes.values.IrValueConstructors.rewrite(p);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(p);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(p, target != HashLink);
-		var scalarObjects = compiler.ir.model.IrObjectTable.of([for (object in p.objects) object.name => object]);
+		var scalarObjects = compiler.ir.IrObjectTable.of([for (object in p.objects) object.name => object]);
 		p.functions = [for (fn in p.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
 			scalarObjects, scalarScratch,
 			false,
 			target == HashLink)];
 		compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(p);
-		compiler.ir.passes.inlining.IrInliner.run(p,
-			new compiler.ir.passes.inlining.IrInliner
+		compiler.ir.passes.IrInliner.run(p,
+			new compiler.ir.passes.IrInliner
 			.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
-		compiler.ir.verify.IrVerifier.verify(p);
-		compiler.ir.verify.IrVerifier.verifyValueArraysLowered(p);
+		compiler.ir.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verifyValueArraysLowered(p);
 		var entry = new IrBuilder(), captures:Array<{path:String, count:Int, build:Bool}>= [];
 		entry.call("prepare", [], Void);
 		if (target == HashLink) {

@@ -1,12 +1,12 @@
 package compiler.ir.analysis;
 
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /**
@@ -1166,7 +1166,7 @@ class IrLoopBounds {
 	 * Calls that leave every array's size as it is: the runtime's value array reads and checks, and the conversions of a
 	 * scalar to and from its storage word (`IrScalarWordBits`).
 	 */
-	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+	static function readsValueArray(sym:compiler.ir.IrSymbol):Bool {
 		if (IrScalarWordBits.isTransport(sym.intrinsic()))
 			return true;
 		var name = sym.name;

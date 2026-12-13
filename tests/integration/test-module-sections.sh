@@ -12,7 +12,7 @@ haxeon_export_library_path
 work="$haxeon_suite_out/module-sections"
 mkdir -p "$work"
 hl="$("$haxeon_root/scripts/hashlink-path.sh")/hl"
-compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
 code_link=$(haxeon_native_test code_link)
 mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
 
@@ -43,7 +43,7 @@ echo "PASS: a development build's sections link as the static link does, and run
 
 roots=(src lib/portable stdlib)
 (cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
-(cd "$haxeon_root" && "$hl" "$compiler" "--build-mode=$mode" --entry=compiler.tools.HaxeonCompiler \
+(cd "$haxeon_root" && "$hl" "$compiler" "--build-mode=$mode" --entry=compiler.driver.HaxeonCompiler \
 	"${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" "--output=$work/compiler.hl") > "$work/compiler.log" 2>&1 \
 	|| { tail -n 40 "$work/compiler.log" >&2; exit 1; }
 same_link "$work/compiler.hl"

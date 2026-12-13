@@ -1,13 +1,13 @@
 package compiler.backend.wasm;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
-import compiler.ir.model.Ir.IrObjectNativeLayout;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrObjectFieldNativeLayout;
+import compiler.ir.Ir.IrObjectNativeLayout;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrTypeTools;
 
 private typedef WasmInlineSlot = {
 	final path:Array<String>;
@@ -27,7 +27,7 @@ typedef WasmFieldLayout = {
 	final offset:Int;
 	final type:IrType;
 	final nativeLayout:Null<IrObjectFieldNativeLayout>;
-	@:optional final scalarStorage:Null<compiler.ir.model.Ir.IrScalarStorage>;
+	@:optional final scalarStorage:Null<compiler.ir.Ir.IrScalarStorage>;
 }
 
 typedef WasmObjectLayout = {
@@ -249,7 +249,7 @@ class WasmLayout {
 			} else for (part in physical) {
 				// A field takes the bytes its declared width stores, as an inline value's slot does; a payload is held whole.
 				var held = IrTypeTools.valueType(part.type),
-					storage = compiler.ir.model.IrFieldStorage.scalar(part.type, part.nativeLayout),
+					storage = compiler.ir.IrFieldStorage.scalar(part.type, part.nativeLayout),
 					size = storage == null ? sizeOf(held) : storage.size;
 				offset = align(offset, storage == null ? alignmentOf(held) : size);
 				fields.push({
@@ -321,7 +321,7 @@ class WasmLayout {
 				});
 				offset += nested.size;
 			} else {
-				var storage = compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout),
+				var storage = compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout),
 					size = storage == null ? sizeOf(IrTypeTools.valueType(field.type)) : storage.size,
 					alignment = size > 8 ? 8 : size;
 				if (alignment < 1) throw new InternalError('Invalid inline field "$name.${field.name}"');

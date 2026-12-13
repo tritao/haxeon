@@ -1,8 +1,8 @@
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
-import tools.LintCommand;
-import tools.TypedLint;
+import cli.LintCommand;
+import cli.TypedLint;
 
 /**
  * `haxeon lint --only integer-text` names each use of String's integer positions and sizes (ADR 0012), in every function and

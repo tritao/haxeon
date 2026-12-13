@@ -3,21 +3,21 @@ package compiler.ir.passes.enums;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrDeclarationEquality;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrDeclarationEquality;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
@@ -70,7 +70,7 @@ class IrInlineEnumLowering {
 	 */
 	public static function run(program:IrProgram, target:IrValueLaneTarget, canonicalObjects:Array<IrObject>,
 			?reflectableObjects:Array<String>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos,
-			?scratch:compiler.ir.model.IrPassScratch, ?createdClasses:Map<String, Bool>,
+			?scratch:compiler.ir.IrPassScratch, ?createdClasses:Map<String, Bool>,
 			?interfaceBoxes:Map<String, Bool>):IrProgram {
 		var rollbacks = stageMemos == null ? 0 : stageMemos.database.rollbacks,
 			kept = stageMemos == null ? null : stageMemos.inlineEnumSetup;

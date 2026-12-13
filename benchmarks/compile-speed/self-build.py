@@ -15,8 +15,8 @@ BIN = ROOT / "out/sdk/bin"
 VM = BIN / "hl"
 PROF = BIN / "hlprof-live"
 BOOT = ROOT / "bootstrap/compiler.hl"
-ARGS = ["--target=hl", "--entry=compiler.tools.HaxeonCompiler", "--root=src",
-        "--root=lib/portable", "--root=stdlib", "src/compiler/tools/HaxeonCompiler.hx"]
+ARGS = ["--target=hl", "--entry=compiler.driver.HaxeonCompiler", "--root=src",
+        "--root=lib/portable", "--root=stdlib", "src/compiler/driver/HaxeonCompiler.hx"]
 ARMS = ("before", "after")
 
 

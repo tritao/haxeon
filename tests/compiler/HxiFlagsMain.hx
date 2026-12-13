@@ -3,7 +3,7 @@ import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiProjection;
 import compiler.ffi.hxi.HxiValidator;
-import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.Ir.IrCNative;
 import haxe.Int64;
 
 class HxiFlagsMain {

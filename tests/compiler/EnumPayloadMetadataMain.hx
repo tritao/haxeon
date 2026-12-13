@@ -1,11 +1,11 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -172,7 +172,7 @@ class EnumPayloadMetadataMain {
 	}
 
 	/** How many enums of `program` (specializations included) come from `declarations`, not from the standard library it loads. */
-	static function declaredEnums(program:compiler.ir.model.Ir.IrProgram, declarations:Array<String>):Int
+	static function declaredEnums(program:compiler.ir.Ir.IrProgram, declarations:Array<String>):Int
 		return [for (entry in program.enums) if (declarations.indexOf(EnumRuntimeType.declaration(entry.name)) >= 0)
 			entry].length;
 

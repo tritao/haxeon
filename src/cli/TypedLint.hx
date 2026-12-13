@@ -1,0 +1,656 @@
+package cli;
+
+import compiler.Compiler;
+import compiler.Compiler.AnalysisResult;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.InternalError;
+import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
+import compiler.formatter.Formatter;
+import compiler.formatter.ProjectFormat;
+import compiler.modules.ModulePath;
+import compiler.semantic.AliasTable.ModuleNamespaceUse;
+import compiler.service.FunctionLambdas;
+import compiler.service.LanguageService;
+import compiler.service.SourceEdits;
+import compiler.driver.CompilerServerProtocol.LintedFile;
+import compiler.types.TypedAst.IntegerTextUse;
+import compiler.types.TypedAst.LambdaTrailingValue;
+import compiler.types.TypedAst.NonExceptionThrow;
+import compiler.types.TypedAst.UnboundLocal;
+import compiler.types.typing.TypingFailure;
+import editor.lsp.ProjectWorkspace;
+import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
+import haxe.io.Path;
+import sys.io.File;
+
+/** One thing a typed rule reports: where, and what it says there. */
+typedef TypedFinding = {
+	final span:SourceSpan;
+	final message:String;
+}
+
+/** What a typed rule found: its lines, in file order and then source order, and whether a file's program did not type. */
+typedef TypedLintReport = {
+	final lines:Array<String>;
+	final failed:Bool;
+}
+
+/**
+ * The lint rules that need the compiler's analysis, one per run:
+ *
+ * - `unbound-local`: each local whose type nothing fixes (`var x;` never assigned, `var list = []` never used with a type), which
+ *   therefore settles to Dynamic, as in Haxe. The compiler gives no warning for one; this names them, so code can be audited.
+ * - `module-namespace`: each module-level variable or function named through its module's name (`Settings.hits` with
+ *   `import pack.Settings`), a Haxeon extension Haxe rejects (AliasTable.ModuleNamespaceUse). Haxe's forms are an import of the
+ *   member or its full path, so code that must also compile with Haxe can find each use.
+ * - `throw-non-exception`: each `throw` whose value's static type is not Exception or a subclass of it (a String, Dynamic, an
+ *   enum), which a catch of Exception sees wrapped in a ValueException. Code that throws only exceptions never needs the wrap.
+ * - `function-lambda`, a fix rather than a report: `haxeon lint --fix` reports and writes as arrows the `function` lambdas whose
+ *   syntax shows an arrow means the same (FunctionLambdas), and hands the files with the others here. Each of those ends in an
+ *   expression, which an arrow returns, so it is written as an arrow only when every typing of it shows that changes nothing:
+ *   its type returns Void, or the expression is Void (`TypedProgram.lambdaTrailingValues`). A lambda no analysis typed keeps its
+ *   form.
+ * - `integer-text`: each use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`,
+ *   `substring`, integer `indexOf` and `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package
+ *   in its step 5. Code that should not depend on them (`std`, `packages/ui`) is held to `TextIndex` and the views by this rule.
+ *   The files of one project are typed in one analysis with every file's module a root, which finds the uses in the program's
+ *   bodies and in those it types for their errors alone, such as an abstract's member nothing calls
+ *   (`AnalysisResult.integerTextUses`).
+ * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
+ *   the program, so it needs the project's entry; it reports in the files named.
+ * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
+ *   declared beside its module's own type, named from another module). With `--fix` a name that one import brings in gets it, in
+ *   order among the file's imports, and the files are typed again until no import is added: an analysis stops at the first errors
+ *   it meets. A name several imports could bring in is left for the author to choose.
+ *
+ * The rules read the analysis where the editor does: each file's project is found and configured by `ProjectWorkspace` (the nearest
+ * haxeon.toml, haxeon.json or .hxml) and analyzed by `LanguageService.analyze`, with the file's module as the entry. The typer records the locals it
+ * settles (`TypedProgram.unboundLocals`) and the throws of a non-exception (`TypedProgram.nonExceptionThrows`), and only for bodies
+ * that typed: a body whose typing failed is not reported, though the analysis that fails with it still reports the other bodies'
+ * (`TypingFailure`). The language service keeps a session, whose modules keep each unit's facts, so an analysis reports those of
+ * the bodies an earlier one typed too (`AnalysisResult.unboundLocals`). Module-namespace uses come from the
+ * canonical code of the analyzed modules, which a failed analysis does not give. `haxeon lint` runs these in a tool of its own
+ * (`LintMain`), since the command line does not link the compiler.
+ *
+ * The read-only rules of a project's files are read from a compile server's session instead (`findInSession`) when the command
+ * line reaches one: the warm compiler `haxeon check` keeps for the project, whose modules and bodies are not typed again.
+ */
+class TypedLint {
+	/** The language service the files are typed through (`service`), made on first use: a session's lint has its compiler. */
+	var languageService:Null<LanguageService> = null;
+
+	/**
+	 * The compiler of the server session a lint reads (`findInSession`), whose spans name their files on disk; null for a lint
+	 * through the language service, whose spans name the workspace's compiler paths.
+	 */
+	final session:Null<Compiler>;
+
+	final workspace = new ProjectWorkspace();
+	final stdlib:String;
+	final stdlibRoot:String;
+
+	/** The typed rules, by name. */
+	public static final RULES = [
+		"unbound-local",
+		"module-namespace",
+		"throw-non-exception",
+		"function-lambda",
+		"integer-text",
+		"unreachable",
+		"missing-import"
+	];
+
+	final rule:String;
+
+	/** The findings so far, by the absolute path of the file they are in, and the places already listed. */
+	final found:Map<String, Array<TypedFinding>> = [];
+
+	final seen:Map<String, Bool> = [];
+
+	/** The modules typed so far, by configuration: a file whose module an earlier analysis typed is not analyzed again. */
+	final typed:Map<String, Bool> = [];
+
+	final reportedErrors:Map<String, Bool> = [];
+
+	/** The errors that are not findings, as `cannot type` lines in the order met; printed as met unless `quiet`. */
+	final errorLines:Array<String> = [];
+
+	var quiet = false;
+
+	/** For `missing-import`: each unresolved name of a linted file, by the file's absolute path, with the imports that would bring it in. */
+	final missingImports:Map<String, Array<{span:SourceSpan, candidates:Array<String>}>> = [];
+
+	/** The absolute paths of the files being linted. */
+	final linted:Map<String, Bool> = [];
+
+	/** For `function-lambda`: whether every typing of each lambda ending in an expression agrees with its arrow, by file and offset. */
+	final voidLambdas:Map<String, Map<Int, Bool>> = [];
+
+	function new(rule:String, stdlib:String, ?session:Compiler) {
+		if (RULES.indexOf(rule) < 0)
+			throw new InternalError('Unknown typed lint rule "$rule"');
+		this.rule = rule;
+		this.stdlib = stdlib;
+		this.session = session;
+		this.stdlibRoot = absolute(stdlib);
+	}
+
+	function service():LanguageService {
+		var made = languageService;
+		if (made == null) {
+			made = new LanguageService(stdlib);
+			made.recordsLambdaTrailingValues = rule == "function-lambda";
+			languageService = made;
+		}
+		return made;
+	}
+
+	static function absolute(path:String):String
+		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+
+	/**
+	 * Reports what `rule` finds in `paths` (relative ones against `base`), one line each as `path:line: ...` with the path as given,
+	 * and returns 1 when it found anything or a file's program did not type, else 0. The programs are typed with the standard library
+	 * at `stdlib`.
+	 */
+	public static function run(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib",
+			fix = false):Int {
+		if (rule == "function-lambda")
+			return fixFunctionLambdas(paths, base, stdlib);
+		if (rule == "missing-import" && fix)
+			return fixMissingImports(paths, base, stdlib);
+		var report = find(rule, paths, base, stdlib);
+		for (line in report.lines)
+			Sys.println(line);
+		return report.lines.length > 0 || report.failed ? 1 : 0;
+	}
+
+	/** The lines `run` prints, in file order and then source order, and whether a file's program did not type. */
+	public static function find(rule:String, paths:Array<String>, base:String,
+			stdlib:String = "stdlib"):TypedLintReport {
+		var lint = new TypedLint(rule, stdlib), failed = false;
+		var files:Array<LintedFile> = [for (path in paths) {
+			display: path,
+			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
+		}];
+		for (file in files)
+			lint.linted.set(file.absolute, true);
+		if (rule == "unreachable")
+			failed = !lint.findUnreachable([for (file in files) file.absolute]);
+		else if (rule == "missing-import") {
+			for (file in files)
+				if (!lint.analyze(file.absolute))
+					failed = true;
+		} else
+			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
+		// An analysis that failed only on names an import brings in failed on this rule's findings.
+		if (rule == "missing-import")
+			failed = lint.errorLines.length > 0;
+		return {lines: lint.lines(files), failed: failed};
+	}
+
+	/**
+	 * What `find` reports for `rule`, one a compile server lints (`CompilerServerProtocol.LINT_RULES`), over `files`, sources of
+	 * the program in `session`: the warm compiler of a server's session (`CompilerSession`), prepared as a check of the files'
+	 * project prepares it, so what that check typed is not typed again. One analysis types the program from its `entry` with each
+	 * file's module a root, as `analyzeTogether` types a configuration's files, and requires the entry as the check does, so it is
+	 * the check's own analysis, off the editor's fast paths (`AnalysisTransaction.tryFastAnalysis`). The lint facts of what it does
+	 * not type again are those the session's modules keep (`AnalysisResult.unboundLocals`). Each error that is not a finding goes to
+	 * `error` as met, as a `cannot type` line. Null, without an analysis, when a file is not a source of the session's program.
+	 */
+	public static function findInSession(session:Compiler, entry:String, rule:String, files:Array<LintedFile>,
+			error:String->Void):Null<TypedLintReport> {
+		var lint = new TypedLint(rule, "", session);
+		lint.quiet = true;
+		var byPath:Map<String, String> = [];
+		for (name => state in session.modules)
+			byPath.set(absolute(state.source.physicalPath), name);
+		var roots:Array<String> = [];
+		for (file in files) {
+			var module = byPath.get(file.absolute);
+			if (module == null)
+				return null;
+			lint.linted.set(file.absolute, true);
+			if (roots.indexOf(module) < 0)
+				roots.push(module);
+		}
+		var failed = false;
+		try {
+			// No semantic models: the rules read none, and the modules the check parsed kept no tokens to build them from.
+			lint.collect(lint.findings(session.analyze(entry, null, {
+				requireEntry: true,
+				roots: roots,
+				repairsSyntax: true,
+				indexSemantics: false
+			})));
+		} catch (failure:TypingFailure) {
+			lint.collectFailed(failure);
+			lint.reportErrors(failure);
+			failed = true;
+		} catch (failure:CompileError) {
+			lint.reportErrors(failure);
+			failed = true;
+		}
+		for (line in lint.errorLines)
+			error(line);
+		return {lines: lint.lines(files), failed: failed};
+	}
+
+	/** The lines of the findings in `files`, in their order and then in source order. */
+	function lines(files:Array<LintedFile>):Array<String> {
+		var lines:Array<String> = [];
+		for (file in files) {
+			var findings = found.get(file.absolute);
+			if (findings == null)
+				continue;
+			found.remove(file.absolute);
+			findings.sort((left, right) -> left.span.start - right.span.start);
+			for (finding in findings)
+				lines.push('${file.display}:${finding.span.file.lineColumnAt(finding.span.start).line}: ${finding.message}');
+		}
+		return lines;
+	}
+
+	/**
+	 * Writes as arrows the `function` lambdas of `paths` that FunctionLambdas finds and that syntax or the typer shows an arrow
+	 * writes the same, reformatting a file that was formatted before; 1 when a file's program did not type, which is left as it is.
+	 */
+	static function fixFunctionLambdas(paths:Array<String>, base:String, stdlib:String):Int {
+		var lint = new TypedLint("function-lambda", stdlib), failed = false, projects = new ProjectFormat();
+		for (path in paths) {
+			var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
+			if (!lint.analyze(absolute)) {
+				failed = true;
+				continue;
+			}
+			var source = File.getContent(absolute), proven = lint.voidLambdas.get(absolute) ?? [];
+			var edits = new SourceEdits(new compiler.core.Source.SourceFile(absolute, source)), converted = 0;
+			for (lambda in FunctionLambdas.find(absolute, source))
+				if (lambda.proven || proven.get(lambda.start) == true) {
+					FunctionLambdas.convert(edits, lambda);
+					converted++;
+				}
+			if (converted == 0)
+				continue;
+			var config = projects.forFile(absolute), edited = edits.apply();
+			if (Formatter.format(source, config) == source)
+				edited = Formatter.format(edited, config) ?? edited;
+			File.saveContent(absolute, edited);
+		}
+		return failed ? 1 : 0;
+	}
+
+	/**
+	 * Adds to `paths` the import each name needs that one import brings in, and types the files again until none is added; prints
+	 * what is left, names several imports could bring in and other errors, and returns 1 when anything is left.
+	 */
+	static function fixMissingImports(paths:Array<String>, base:String, stdlib:String):Int {
+		var projects = new ProjectFormat(),
+			absolutes = [for (path in paths) Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))];
+		// An import added once and still wanted did not resolve the name, so it is not added again and the passes end.
+		var addedTo:Map<String, Array<String>> = [];
+		while (true) {
+			// Each pass starts afresh: the files it reads have changed.
+			var lint = new TypedLint("missing-import", stdlib), added = 0;
+			lint.quiet = true;
+			for (path in absolutes)
+				lint.linted.set(path, true);
+			for (path in absolutes)
+				lint.analyze(path);
+			for (path in absolutes) {
+				var source = File.getContent(path),
+					edited = source,
+					imports:Array<String> = [],
+					earlier = addedTo.get(path) ?? [];
+				for (missing in lint.missingImports.get(path) ?? [])
+					if (missing.candidates.length == 1 && imports.indexOf(missing.candidates[0]) < 0
+						&& earlier.indexOf(missing.candidates[0]) < 0)
+						imports.push(missing.candidates[0]);
+				for (candidate in imports) {
+					var insertion = compiler.service.ImportOrder.insertion(edited,
+						compiler.service.ImportOrder.tokens(path, edited), candidate),
+						edits = new SourceEdits(new SourceFile(path, edited));
+					edits.replace(insertion.offset, insertion.offset, insertion.text);
+					edited = edits.apply();
+				}
+				addedTo.set(path, earlier.concat(imports));
+				if (imports.length == 0)
+					continue;
+				var config = projects.forFile(path);
+				if (Formatter.format(source, config) == source)
+					edited = Formatter.format(edited, config) ?? edited;
+				File.saveContent(path, edited);
+				added += imports.length;
+			}
+			if (added > 0)
+				continue;
+			var left = 0;
+			for (path in paths) {
+				var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
+				for (missing in lint.missingImports.get(absolute) ?? []) {
+					Sys.println('$path:${missing.span.file.lineColumnAt(missing.span.start).line}: '
+						+ 'one of these imports is needed: ${[for (candidate in missing.candidates) 'import $candidate;'].join(" ")}');
+					left++;
+				}
+			}
+			for (line in lint.errorLines)
+				Sys.stderr().writeString(line + "\n");
+			return left > 0 || lint.errorLines.length > 0 ? 1 : 0;
+		}
+	}
+
+	/**
+	 * Records the lambdas one analysis typed, by file. One typed more than once in it (a generic function's variants) is proven
+	 * only if every typing agrees; a later analysis that types it again replaces what an earlier one said, which may have typed it
+	 * around another file's error.
+	 */
+	function recordLambdas(lambdas:Array<LambdaTrailingValue>):Void {
+		var analysis:Map<String, Map<Int, Bool>> = [];
+		for (lambda in lambdas) {
+			var path = workspace.diskPath(lambda.span.file.path), byStart = analysis.get(path);
+			if (byStart == null)
+				analysis.set(path, byStart = []);
+			byStart.set(lambda.span.start, lambda.arrowAgrees && byStart.get(lambda.span.start) != false);
+		}
+		for (path => byStart in analysis) {
+			var known = voidLambdas.get(path);
+			if (known == null)
+				voidLambdas.set(path, known = []);
+			for (start => agrees in byStart)
+				known.set(start, agrees);
+		}
+	}
+
+	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`). */
+	function stdlibRelative(path:String):Null<String> {
+		var prefix = stdlibRoot + "/";
+		return StringTools.startsWith(path, prefix) ? path.substr(prefix.length) : null;
+	}
+
+	/** The normalized absolute disk path of a span's file, the key of `linted` and `found`. */
+	function diskPathOf(file:SourceFile):String
+		return session != null ? absolute(file.physicalPath) : normalizedDiskPath(file.path);
+
+	/** Maps a compiler span file path back to the normalized absolute disk path used as keys in `linted` and `found`. */
+	function normalizedDiskPath(compilerPath:String):String {
+		var disk = workspace.diskPath(compilerPath);
+		if (Path.isAbsolute(disk))
+			return Path.normalize(disk);
+		var inStdlib = Path.normalize(Path.join([stdlibRoot, disk]));
+		if (sys.FileSystem.exists(inStdlib))
+			return inStdlib;
+		return Path.normalize(Path.join([Sys.getCwd(), disk]));
+	}
+
+	/**
+	 * Types the files of each configuration in one grouped analysis, every file's module a root, so each project is typed
+	 * and scanned once. Files inside `stdlib/` are analyzed via the compiler's stdlib root instead of being injected as
+	 * duplicate workspace documents. False when a configuration's program does not type.
+	 */
+	function analyzeTogether(paths:Array<String>):Bool {
+		var groups:Map<String, Array<String>> = [], order:Array<String> = [], first:Map<String, Null<String>> = [];
+		for (path in paths) {
+			var stdRel = stdlibRelative(path), module:String, scope:String, configPath:Null<String>;
+			if (stdRel != null) {
+				service().update(stdRel, File.getContent(path), path);
+				module = ModulePath.fromFile(stdRel);
+				scope = "default";
+				configPath = null;
+			} else {
+				workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
+				module = ModulePath.fromFile(workspace.refresh(path, service(), false));
+				var configuration = workspace.configurationFor(path);
+				scope = configuration == null ? "default" : configuration.id;
+				configPath = path;
+			}
+			var group = groups.get(scope);
+			if (group == null) {
+				group = [];
+				groups.set(scope, group);
+				order.push(scope);
+				first.set(scope, configPath);
+			}
+			if (group.indexOf(module) < 0)
+				group.push(module);
+		}
+		var typedAll = true;
+		for (scope in order) {
+			var modules = groups.get(scope);
+			var sample = first.get(scope);
+			if (sample == null)
+				service().configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+			else
+				configureFor(sample);
+			try {
+				collect(findings(service().analyze(modules[0], null, modules)));
+			} catch (failure:TypingFailure) {
+				collectFailed(failure);
+				reportErrors(failure);
+				typedAll = false;
+			} catch (error:CompileError) {
+				reportErrors(error);
+				typedAll = false;
+			}
+		}
+		return typedAll;
+	}
+
+	/** What this run's rule finds in the bodies that typed of an analysis that failed. */
+	function collectFailed(failure:TypingFailure):Void
+		switch rule {
+			case "unbound-local": collect(unbound(failure.unboundLocals));
+			case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
+			default:
+		}
+
+	function configureFor(path:String):Void {
+		var configuration = workspace.configurationFor(path);
+		if (configuration == null)
+			service().configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+		else
+			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
+				configuration.ffi,
+				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
+				configuration.escapingClosures.copy());
+	}
+
+	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
+	function analyze(path:String):Bool {
+		workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
+		var compilerPath = workspace.refresh(path, service(), false),
+			configuration = workspace.configurationFor(path),
+			scope = configuration == null ? "default" : configuration.id,
+			module = ModulePath.fromFile(compilerPath);
+		configureFor(path);
+		if (typed.exists(scope + ":" + module))
+			return true;
+		try {
+			var result = service().analyze(module);
+			// An analysis types the bodies its entry reaches, so a fix that needs every lambda of a file analyzes that file's own
+			// module, whatever an earlier one reached.
+			if (rule == "function-lambda") {
+				typed.set(scope + ":" + module, true);
+				recordLambdas(result.lambdaTrailingValues);
+			} else {
+				for (name in result.moduleNames)
+					typed.set(scope + ":" + name, true);
+				collect(findings(result));
+			}
+			return true;
+		} catch (failure:TypingFailure) {
+			switch rule {
+				case "unbound-local": collect(unbound(failure.unboundLocals));
+				case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
+				// Its bodies that typed are kept for the next analysis, which types them no more: their lambdas count now.
+				case "function-lambda": recordLambdas(failure.lambdaTrailingValues);
+				default:
+			}
+			reportErrors(failure);
+		} catch (error:CompileError) {
+			reportErrors(error);
+		}
+		return false;
+	}
+
+	/**
+	 * The `unreachable` rule over `paths`: every project that compiles one of them is compiled from each of its entries, whole (no
+	 * inlining, nothing dropped), and a function of theirs is reported when every compile that includes its module never runs it
+	 * (`UnreachableFunctions`). A file in two projects (an app's sources that its tests project compiles too) is judged by both.
+	 * A project without an entry judges nothing: a library's functions are its API.
+	 */
+	function findUnreachable(paths:Array<String>):Bool {
+		var configurations:Array<HaxeProjectConfiguration> = [], ids:Map<String, Bool> = [], failed = false;
+		for (path in paths) {
+			workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
+			workspace.refresh(path, service(), false);
+			for (configuration in workspace.configurationsOwning(path))
+				if (!ids.exists(configuration.id)) {
+					ids.set(configuration.id, true);
+					configurations.push(configuration);
+				}
+		}
+		// Per function: how many compiles included its module, and how many of those never ran it.
+		var compiled:Array<Map<String, Bool>> = [],
+			unreached:Map<String, Int> = [],
+			functions:Map<String, compiler.service.UnreachableFunctions.UnreachableFunction> = [],
+			entries:Array<String> = [];
+		for (configuration in configurations) {
+			if (configuration.entries.length == 0) {
+				Sys.stderr()
+					.writeString('haxeon lint: ${configuration.file}: no entry point, so nothing is unreachable from it\n');
+				continue;
+			}
+			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
+				configuration.ffi,
+				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
+				configuration.escapingClosures.copy());
+			var options = service().compiler.options;
+			service().compiler.options = options.withInlining(false);
+			try {
+				for (entry in configuration.entries) {
+					entries.push(entry);
+					// The live host calls these by name; a live build exports them, so they are roots here too.
+					service().compiler.setExportedFunctions([for (point in LiveEntryPoints.ALL) entry + "." + point]);
+					var result = service().compile(entry);
+					compiled.push([for (name in result.moduleNames) name => true]);
+					var found = compiler.service.UnreachableFunctions.find(service().compiler, result, entry,
+						result.moduleNames);
+					for (unreachedFunction in found) {
+						functions.set(unreachedFunction.name, unreachedFunction);
+						unreached.set(unreachedFunction.name, (unreached.get(unreachedFunction.name) ?? 0) + 1);
+					}
+				}
+			} catch (error:CompileError) {
+				reportErrors(error);
+				failed = true;
+			}
+			service().compiler.options = options;
+			service().compiler.setExportedFunctions([]);
+		}
+		var described = entries.length == 1 ? 'the entry (${entries[0]})' : 'any entry (${entries.join(", ")})';
+		collect([
+			for (name => unreachedFunction in functions)
+				if (unreached.get(name)
+				== [for (modules in compiled) if (modules.exists(unreachedFunction.module)) modules].length)
+				{span: unreachedFunction.span, message: 'function $name is never run from $described'}
+		]);
+		return !failed;
+	}
+
+	/** What this run's rule finds in `result`. */
+	function findings(result:AnalysisResult):Array<TypedFinding>
+		return switch rule {
+			case "unbound-local": unbound(result.unboundLocals);
+			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
+			case "integer-text": integerText(result.integerTextUses);
+			default: namespaceUses(result.moduleNamespaceUses);
+		};
+
+	/** The uses of String's integer API in the analysis' program and in the bodies it checked alone (`AnalysisResult.integerTextUses`). */
+	static function integerText(uses:Array<IntegerTextUse>):Array<TypedFinding>
+		return [for (use in uses)
+			{
+				span: use.span,
+				message: '${use.operation} reads a String by integer position or size: use TextIndex, a view or a search'
+			}];
+
+	static function unbound(locals:Array<UnboundLocal>):Array<TypedFinding>
+		return [for (local in locals)
+			{
+				span: local.span, message: 'local "${local.name}" is Dynamic: nothing fixes ${local.what}'
+			}];
+
+	static function nonExceptions(throws:Array<NonExceptionThrow>):Array<TypedFinding>
+		return [for (thrown in throws)
+			{
+				span: thrown.span,
+				message: 'throw of ${thrown.thrown}, not an Exception: throw an Exception'
+			}];
+
+	static function namespaceUses(uses:Array<ModuleNamespaceUse>):Array<TypedFinding>
+		return [for (use in uses)
+			{
+				span: use.span,
+				message: '"${use.written}" names ${use.member} through its module\'s name, which Haxe rejects: '
+					+ 'import ${use.member} or write it in full'
+			}];
+
+	function collect(findings:Array<TypedFinding>):Void
+		for (finding in findings) {
+			var path = diskPathOf(finding.span.file),
+				key = '$path:${finding.span.start}:${finding.message}';
+			if (seen.exists(key))
+				continue;
+			seen.set(key, true);
+			var list = found.get(path);
+			if (list == null)
+				found.set(path, list = []);
+			list.push(finding);
+		}
+
+	/**
+	 * A program that does not type is not linted wholly: its errors go to standard error, each once. For `missing-import` an
+	 * unresolved name of a linted file that an import would bring in is a finding instead.
+	 */
+	function reportErrors(error:CompileError):Void
+		for (diagnostic in error.diagnostics) {
+			if (rule == "missing-import" && diagnostic.importCandidates.length > 0) {
+				var path = workspace.diskPath(diagnostic.span.file.path);
+				if (linted.exists(path)) {
+					recordMissingImport(path, diagnostic);
+					continue;
+				}
+			}
+			var span = diagnostic.span,
+				location = span.file.lineColumnAt(span.start),
+				place = session != null ? absolute(span.file.physicalPath) : workspace.diskPath(span.file.path),
+				line = '$place:${location.line}:${location.column}: ${diagnostic.code}: ${diagnostic.message}';
+			if (reportedErrors.exists(line))
+				continue;
+			reportedErrors.set(line, true);
+			errorLines.push('haxeon lint: cannot type: $line');
+			if (!quiet)
+				Sys.stderr().writeString('haxeon lint: cannot type: $line\n');
+		}
+
+	function recordMissingImport(path:String, diagnostic:compiler.core.Diagnostic):Void {
+		var list = missingImports.get(path);
+		if (list == null)
+			missingImports.set(path, list = []);
+		for (known in list)
+			if (known.span.start == diagnostic.span.start)
+				return;
+		list.push({span: diagnostic.span, candidates: diagnostic.importCandidates.copy()});
+		// The dependency graph names an unresolved bare name with the module's package before it (`pack.Name`).
+		var unresolved = diagnostic.unresolvedName,
+			name = unresolved == null ? "the name" : compiler.core.QualifiedName.last(unresolved.name);
+		collect([
+			{
+				span: diagnostic.span,
+				message: '"$name" needs an import: '
+					+ [for (candidate in diagnostic.importCandidates) 'import $candidate;'].join(" or ")
+			}
+		]);
+	}
+}

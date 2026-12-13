@@ -1,14 +1,14 @@
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.enums.IrInlineEnumWordAccess;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 
 /** Physical pointer/type-ID words are never managed-reference casts or Dynamic boxes. */
 class InlineEnumPointerWordMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
@@ -115,7 +115,7 @@ class InlineEnumPointerWordMain {
 		];
 		p.functions = [b.finish("main", I32, Ordinary)];
 		p.natives = IrInlineEnumWordAccess.natives();
-		var table = compiler.ir.model.IrObjectTable.of([for (o in p.objects) o.name => o]);
+		var table = compiler.ir.IrObjectTable.of([for (o in p.objects) o.name => o]);
 		p.functions = [
 			for (fn in p.functions)
 				compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false)
@@ -176,7 +176,7 @@ class InlineEnumPointerWordMain {
 		entry.returnValue(entry.constVoid());
 		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.entryPoint = target == HashLink ? "entry" : "main";
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		var bytes = target == HashLink ? new compiler.backend.hl.HlBackend().compile(p, {
 			target: target,
 			debugNames: true

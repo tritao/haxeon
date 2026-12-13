@@ -7,9 +7,9 @@ import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 import compiler.semantic.SemanticSignature;
@@ -600,7 +600,7 @@ class FrontendLoweringPhase {
 		if (objects != null && previous != null)
 			for (index in 0...objects.length)
 				for (object in previous)
-					if (compiler.ir.model.IrDeclarationEquality.sameObject(object, objects[index]))
+					if (compiler.ir.IrDeclarationEquality.sameObject(object, objects[index]))
 						objects[index] = object;
 		state.units.setMade(name, objects);
 	}
@@ -954,7 +954,7 @@ class FrontendLoweringPhase {
 					continue;
 				var rows = body.encodedBody();
 				for (row in rows.rows()) {
-					if (rows.opcode(row) != compiler.ir.model.IrOpcode.Call)
+					if (rows.opcode(row) != compiler.ir.IrOpcode.Call)
 						continue;
 					var callee = rows.symbol(row).name;
 					if (held.exists(callee))

@@ -5,16 +5,16 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrNonNullFacts.IrNonNullFlowQuery;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrRetention;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch.IrNonNullScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrRetention;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch.IrNonNullScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.reuse.IrFunctionValues;
 
 /**
@@ -636,7 +636,7 @@ class IrNonNullFields {
 		this.functions = program.functions;
 		objects = program.objects;
 		this.keys = keys;
-		var index = compiler.ir.model.IrProgramIndex.of(program),
+		var index = compiler.ir.IrProgramIndex.of(program),
 			byName = index.objectsByName(),
 			byId = last == null ? index.objectsById() : null,
 			graph = new IrBodyGraph(),
@@ -1652,7 +1652,7 @@ class IrNonNullFields {
 			switch body.opcode(row) {
 				case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
 					value = body.operand(row, 0);
-				case IrOpcode.ToDyn if (!compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0))))
+				case IrOpcode.ToDyn if (!compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0))))
 					:
 					value = body.operand(row, 0);
 				default:
@@ -1704,7 +1704,7 @@ class IrNonNullFields {
 					case IrOpcode.Call if (!isRuntimeSymbol(body.symbol(row))):
 						for (index in 0...body.operandCount(row)) {
 							var value = body.operand(row, index);
-							if (!compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value))
+							if (!compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(value))
 								&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
 								return true;
 						}
@@ -1713,7 +1713,7 @@ class IrNonNullFields {
 							case Obj(_):
 								for (index in 1...body.operandCount(row)) {
 									var value = body.operand(row, index);
-									if (!compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value))
+									if (!compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(value))
 										&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
 										return true;
 								}
@@ -1782,7 +1782,7 @@ class IrNonNullFields {
 		for (index in 0...body.operandCount(row)) {
 			var value = body.operand(row, index);
 			// Any value that can be null is recorded, whatever the callee's argument type: the callee's own type decides later.
-			if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value)))
+			if (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(value)))
 				continue;
 			var source = flow != null
 				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
@@ -1813,7 +1813,7 @@ class IrNonNullFields {
 		var count = -1;
 		for (index in 1...body.operandCount(row)) {
 			var value = body.operand(row, index);
-			if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value)))
+			if (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(value)))
 				continue;
 			var source = flow != null
 				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
@@ -1883,7 +1883,7 @@ class IrNonNullFields {
 						if (source != NOT_FRESH)
 							init.set(body.symbol(row).name, source);
 					case IrOpcode.FieldGet if (aliases.indexOf(body.operand(row, 0)) >= 0
-						&& (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
+						&& (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
 						|| init.names.indexOf(body.symbol(row).name) >= 0)):
 					case IrOpcode.Upcast:
 						aliases.push(body.output(row));
@@ -1997,7 +1997,7 @@ class IrNonNullFields {
 									if (source != NOT_FRESH)
 										set.set(body.symbol(row).name, source);
 								case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))
-									&& (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
+									&& (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
 									|| set.exists(body.symbol(row).name))):
 								case IrOpcode.Upcast:
 								case IrOpcode.Call if (superCalled == null && aliases.exists(body.operand(row, 0))
@@ -2159,7 +2159,7 @@ class IrNonNullFields {
 					value = body.operand(row, 0);
 				// A boxed scalar is a new box; any other value stays itself, null or not.
 				case IrOpcode.ToDyn:
-					if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0))))
+					if (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0))))
 						return IrObjectInit.FRESH;
 					value = body.operand(row, 0);
 				case IrOpcode.Call:
@@ -2291,14 +2291,14 @@ private class IrNonNullInputs {
 			return true;
 		if (left.name != right.name || left.retention != right.retention || left.nonNullMask != right.nonNullMask
 			|| left.arguments.length != right.arguments.length
-			|| !compiler.ir.model.IrTypeIdentity.same(left.result, right.result)
+			|| !compiler.ir.IrTypeIdentity.same(left.result, right.result)
 			|| IrNonNullFields.isUserFunction(left) != IrNonNullFields.isUserFunction(right))
 			return false;
 		for (index in 0...left.arguments.length)
-			if (!compiler.ir.model.IrTypeIdentity.same(left.arguments[index].type, right.arguments[index].type))
+			if (!compiler.ir.IrTypeIdentity.same(left.arguments[index].type, right.arguments[index].type))
 				return false;
 		return true;
 	}
 }
 
-private typedef Equality = compiler.ir.model.IrDeclarationEquality;
+private typedef Equality = compiler.ir.IrDeclarationEquality;

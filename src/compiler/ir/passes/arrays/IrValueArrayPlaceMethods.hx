@@ -4,21 +4,21 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 typedef IrValueArrayMethodRequest = {
 	final name:String;
@@ -198,7 +198,7 @@ class IrValueArrayPlaceMethods {
 	 * the receiver's place made an access of the element's slots, a value built only to be stored into the place kept as its
 	 * fields, and each nullable scalar read from the place kept as its presence and payload.
 	 */
-	public function specialize(kind:compiler.ir.model.IrFunction.IrFunctionKind, name:String, fn:IrFunction,
+	public function specialize(kind:compiler.ir.IrFunction.IrFunctionKind, name:String, fn:IrFunction,
 			path:Array<String>):IrFunction {
 		var source = fn.encodedBody();
 		if (source.argumentCount() == 0 || !isValue(source.valueType(source.argument(0))))

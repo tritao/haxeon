@@ -3,14 +3,14 @@ package compiler.ir.passes.nullability;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrInlineValueLayout;
 
 /** Logical optional copies stay explicit until nonescaping value flow has been planned. */

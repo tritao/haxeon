@@ -1,7 +1,7 @@
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 
 /**
  * The `Unreachable` terminator (a method nothing can receive a call for, see the declaration-only slot in docs/design/REACHABILITY_WALK.md) is a
@@ -21,7 +21,7 @@ class UnreachableTerminatorMain {
 			main.finish("main", I32, Ordinary),
 			stub.finish("stub", I32, Ordinary)
 		];
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		return program;
 	}
 
@@ -32,7 +32,7 @@ class UnreachableTerminatorMain {
 		for (index in 0...original.functions.length)
 			if (!compiler.ir.codec.IrFunctionStateEquality.same(original.functions[index], decoded.functions[index]))
 				throw 'The IR codec changed ${original.functions[index].name}';
-		if (IrRows.terminator(decoded.functions[1], 0) != compiler.ir.model.IrOpcode.Unreachable)
+		if (IrRows.terminator(decoded.functions[1], 0) != compiler.ir.IrOpcode.Unreachable)
 			throw "The decoded stub does not end in Unreachable";
 		// HashLink: the process aborts with the runtime's message; the status is not the program's 42 and not a clean exit.
 		var hashLink = program();

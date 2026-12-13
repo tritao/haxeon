@@ -6,7 +6,7 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.types.typing.enums.EnumRuntimeType;
 
 class SourceInlineEnumMain {
-	static function assertInline(program:compiler.ir.model.Ir.IrProgram, expected:Bool) {
+	static function assertInline(program:compiler.ir.Ir.IrProgram, expected:Bool) {
 		for (declaration in program.enums)
 			if (declaration.name == "Packet") {
 				if ((declaration.inlineStorage != null) != expected)
@@ -16,9 +16,9 @@ class SourceInlineEnumMain {
 		throw "Missing Packet declaration";
 	}
 
-	static function rejectPointerNull(program:compiler.ir.model.Ir.IrProgram) {
-		var invalid = new compiler.ir.model.Ir.IrProgram("invalidInlineNull"),
-			b = new compiler.ir.model.IrBuilder();
+	static function rejectPointerNull(program:compiler.ir.Ir.IrProgram) {
+		var invalid = new compiler.ir.Ir.IrProgram("invalidInlineNull"),
+			b = new compiler.ir.IrBuilder();
 		b.returnValue(b.constNull(Obj("$inline-enum:Packet")));
 		invalid.objects = program.objects;
 		invalid.enums = program.enums;
@@ -31,7 +31,7 @@ class SourceInlineEnumMain {
 		]);
 		var error = "";
 		try
-			compiler.ir.verify.IrVerifier.verifyFunctions(invalid, ["invalidInlineNull" => true])
+			compiler.ir.IrVerifier.verifyFunctions(invalid, ["invalidInlineNull" => true])
 		catch (failure:Dynamic)
 			error = Std.string(failure);
 		if (error.indexOf("inline enum null must use a tag-zero packet") < 0)
@@ -39,7 +39,7 @@ class SourceInlineEnumMain {
 	}
 
 	static function rejectStaleNativeLayout():Void {
-		var program = new compiler.ir.model.Ir.IrProgram("unused");
+		var program = new compiler.ir.Ir.IrProgram("unused");
 		program.enums = [{name: "Value", cases: [{name: "Code", params: [I32]}]}];
 		program.objects = [
 			{

@@ -1,8 +1,8 @@
 package compiler.compilation;
 
 import compiler.ir.gen.IrGenerator.LoweringReads;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;

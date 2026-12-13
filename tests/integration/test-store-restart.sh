@@ -14,7 +14,7 @@ haxeon_export_library_path
 mkdir -p "$haxeon_suite_out"
 work=$(mktemp -d "$haxeon_suite_out/store-restart.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
 mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
 roots=(src lib/portable stdlib)
 (cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
@@ -24,7 +24,7 @@ build() {
 	local run=$1
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
-		--entry=tools.CompilerExecutable "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
+		--entry=cli.CompilerExecutable "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
 		"--query-store=$store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources with a query store failed" >&2
@@ -78,15 +78,15 @@ fi
 # and a restarted 1-file body edit lazily parses only the edited module and its direct callees (ADR 0025, F5.3c).
 still_decoding=()
 mkdir -p "$work/overlay/tools"
-cp "$haxeon_root/src/tools/CompilerExecutable.hx" "$work/overlay/tools/CompilerExecutable.hx"
-awk -v repl="$work/overlay/tools/CompilerExecutable.hx" '$0 == "src/tools/CompilerExecutable.hx" { print repl; next } { print }' \
+cp "$haxeon_root/src/cli/CompilerExecutable.hx" "$work/overlay/tools/CompilerExecutable.hx"
+awk -v repl="$work/overlay/tools/CompilerExecutable.hx" '$0 == "src/cli/CompilerExecutable.hx" { print repl; next } { print }' \
 	"$work/sources.txt" > "$work/plain-sources.txt"
 plain_roots=("$work/overlay" "${roots[@]}")
 build_plain() {
 	local run=$1
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
-		--entry=tools.CompilerExecutable "${plain_roots[@]/#/--root=}" "--sources-file=$work/plain-sources.txt" \
+		--entry=cli.CompilerExecutable "${plain_roots[@]/#/--root=}" "--sources-file=$work/plain-sources.txt" \
 		--verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources failed" >&2

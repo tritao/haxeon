@@ -4,7 +4,7 @@ import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 
 private typedef LinearEnumStringCase = {
 	final name:Int;

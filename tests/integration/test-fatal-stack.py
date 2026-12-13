@@ -26,7 +26,7 @@ def main():
         project = Path(directory)
         bytecode = project / "fatal.hl"
         subprocess.run([str(ROOT / ".tools/haxe/haxe"), "-cp", "src", "-cp", "lib/portable", "--run",
-                        "compiler.tools.HaxeonCompiler", "--entry=FatalStack",
+                        "compiler.driver.HaxeonCompiler", "--entry=FatalStack",
                         "--root=tests/fixtures", "--no-inline", "--output=" + str(bytecode),
                         "tests/fixtures/FatalStack.hx"], cwd=ROOT, check=True,
                        capture_output=True, text=True)

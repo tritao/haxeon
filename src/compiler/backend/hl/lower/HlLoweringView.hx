@@ -3,7 +3,7 @@ package compiler.backend.hl.lower;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.model.Ir.IrObject;
+import compiler.ir.Ir.IrObject;
 
 /** The tables and settings that determine all HashLink lowering facts for a run. */
 typedef HlLoweringInputs = {
@@ -307,7 +307,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return kept.facts.internedAs(objectPrint(after)) == last ? last : last + 1;
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
-			var same = compiler.ir.model.IrDeclarationEquality.sameObject(before, after);
+			var same = compiler.ir.IrDeclarationEquality.sameObject(before, after);
 			if (same && checkObjects && before != after && Std.string(before) != Std.string(after))
 				throw new compiler.core
 					.InternalError('--check-reuse: object ${after.name} compares the same as the one lowering read, but is not');

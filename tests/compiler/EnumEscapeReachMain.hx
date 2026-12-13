@@ -1,11 +1,11 @@
 import compiler.ir.analysis.IrEnumEscapeReach;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
 import compiler.ir.passes.arrays.IrArrayFactory;
 
 /** Both enum storage decisions consume the same reference, container and capture reach. */
@@ -66,7 +66,7 @@ class EnumEscapeReachMain {
 		if (eligibility.allowed.exists("Payload"))
 			throw "Inline eligibility ignored transitive escape";
 		var projected = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
-		if (!compiler.ir.verify.IrVerifier.sameType(Needed.present(Lambda.find(projected.objects,
+		if (!compiler.ir.IrVerifier.sameType(Needed.present(Lambda.find(projected.objects,
 			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type, EnumTag("Tag")))
 			throw "Closed-tag ABI ignored the same transitive escape";
 		var nativeRoots:Array<Int> = [];
@@ -119,7 +119,7 @@ class EnumEscapeReachMain {
 		var adapted = false, body = program.functions[0].body;
 		for (row in IrRows.of(program.functions[0], IrOpcode.Call))
 			if (body.symbol(row).name == "__array_user_extension")
-				adapted = compiler.ir.verify.IrVerifier.sameType(body.valueType(body.operand(row, 1)), Dyn);
+				adapted = compiler.ir.IrVerifier.sameType(body.valueType(body.operand(row, 1)), Dyn);
 		if (!adapted)
 			throw "An unknown array-prefixed native bypassed tag escape adaptation";
 	}
@@ -134,7 +134,7 @@ class EnumEscapeReachMain {
 		builder.rowsIn(builder.currentBlock()).unary(IrOpcode.ArraySize, size, array, IrPosition.generated("test"));
 		builder.returnValue(size);
 		program.functions = [builder.finish("main", I32, Ordinary)];
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		if (new compiler.ir.tools.IrInterpreter(program).run("main") != 3)
 			throw "Semantic array factory interpreter result";
 		program = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
@@ -146,7 +146,7 @@ class EnumEscapeReachMain {
 				switch body.opcode(row) {
 					case IrOpcode.Call if (body.symbol(row).name == "__array_alloc_i32"):
 						found = body.operandCount(row) == 1
-							&& compiler.ir.verify.IrVerifier.sameType(body.valueType(body.output(row)), Array(I32));
+							&& compiler.ir.IrVerifier.sameType(body.valueType(body.output(row)), Array(I32));
 					case IrOpcode.Call if (body.symbol(row).name == IrArrayFactory.NAME):
 						throw "Logical factory survived allocation emission";
 					case IrOpcode.TypeValue, IrOpcode.ToDyn, IrOpcode.SafeCast:
@@ -165,7 +165,7 @@ class EnumEscapeReachMain {
 		program.functions = [invalid.finish("main", I32, Ordinary)];
 		var rejected = false;
 		try
-			compiler.ir.verify.IrVerifier.verify(program)
+			compiler.ir.IrVerifier.verify(program)
 		catch (error:Dynamic) {
 			if (Std.string(error) != "IR verification failed for main: Invalid typed array factory signature")
 				throw error;

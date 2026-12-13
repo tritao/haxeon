@@ -24,11 +24,11 @@ class BuiltinStaticsMain {
 			if (fn.name == "main")
 				for (row in fn.body.rows())
 					switch fn.body.opcode(row) {
-						case compiler.ir.model.IrOpcode.ConstInt64:
+						case compiler.ir.IrOpcode.ConstInt64:
 							if (fn.body.auxInt(row, 0) != 0x7FFFFFFF || fn.body.auxInt(row, 1) != -1)
 								throw 'main holds the 64-bit constant ${fn.body.auxInt(row, 0)}:${fn.body.auxInt(row, 1)}';
 							constants++;
-						case compiler.ir.model.IrOpcode.Call if (fn.body.symbol(row).name == "haxe.Int64.make"):
+						case compiler.ir.IrOpcode.Call if (fn.body.symbol(row).name == "haxe.Int64.make"):
 							throw "main makes a 64-bit literal by calling haxe.Int64.make";
 						default:
 					}

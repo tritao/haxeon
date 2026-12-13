@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
 
 /** Presence, deletion and copying do not inspect a tag field's logical value. */
 class ReflectionTagProjectionMain {

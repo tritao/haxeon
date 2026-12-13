@@ -1,11 +1,11 @@
 package compiler.backend.hl.lower;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.objects.IrTypedDispatch;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * The typed method tables of the classes a typed interface dispatcher (`IrTypedDispatch`) reaches: class-owned private entries,
@@ -61,10 +61,10 @@ class HlTypedMethodTables {
 			var dispatcher = found[at].dispatcher,
 				fn = dispatchers[dispatcher],
 				key = "$typed-method:" + fn.name.length + ":" + fn.name + ":"
-					+ compiler.ir.model.IrTypeIdentity
+					+ compiler.ir.IrTypeIdentity
 					.listText([for (i in 1...fn.arguments.length) fn.arguments[i].type])
 					+ ":"
-					+ compiler.ir.model.IrTypeIdentity.text(fn.result);
+					+ compiler.ir.IrTypeIdentity.text(fn.result);
 			while (at < found.length && found[at].dispatcher == dispatcher) {
 				var entry = found[at].entry, objectName = program.objects[found[at].object].name;
 				at++;

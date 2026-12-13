@@ -1,12 +1,12 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrPosition;
+import compiler.ir.IrValueId;
 
 /**
  * Sparse Conditional Constant Propagation (Wegman–Zadeck) on an `IrBody`.

@@ -1,7 +1,7 @@
 package compiler.backend.hl.incremental;
 
-import compiler.ir.model.Ir.IrScalarStorage;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrScalarStorage;
+import compiler.ir.Ir.IrType;
 
 /**
  * One question lowering put to the symbol tables or the function layout while it lowered a function, with the answer it got. The

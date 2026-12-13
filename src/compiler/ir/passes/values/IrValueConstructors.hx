@@ -1,13 +1,13 @@
 package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrValueId;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -215,7 +215,7 @@ class IrValueConstructors extends IrFunctionPass {
 				}
 			}
 		var worker = stageMemos == null || reader.isRecording();
-		var bodyBuilder = worker ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder,
+		var bodyBuilder = worker ? compiler.ir.IrBodyBuilder.worker() : scratch.bodyBuilder,
 			valuesScratch = worker ? [] : calleeValues,
 			expansion = worker ? null : scratch.callExpansion;
 		return expand(expandStraightLine(expandAccessors(source, false, bodyBuilder, valuesScratch), prepared,
@@ -314,7 +314,7 @@ class IrValueConstructors extends IrFunctionPass {
 						return false;
 					default:
 				}
-				if (++rows > compiler.ir.passes.inlining.IrInliner.HintBudget)
+				if (++rows > compiler.ir.passes.IrInliner.HintBudget)
 					return false;
 			}
 			row = body.nextRow(row);
@@ -345,7 +345,7 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `body` with each accessor call replaced by the accessor's rows, the receiver its `this`: on a copy when `copy` or when a
 	 * cache holds `body`, else on `body` itself; `body` when there is none.
 	 */
-	function expandAccessors(body:IrBody, copy:Bool, ?bodyBuilder:compiler.ir.model.IrBodyBuilder,
+	function expandAccessors(body:IrBody, copy:Bool, ?bodyBuilder:compiler.ir.IrBodyBuilder,
 			?valuesScratch:Array<Int>):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
@@ -419,8 +419,8 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `body` with each call of a branching constructor of `constructors` expanded, the continuation after each visited next: on
 	 * `body` itself when no cache holds it, else on a copy; `body` when there is none.
 	 */
-	function expand(body:IrBody, constructors:Map<String, IrBody>, ?bodyBuilder:compiler.ir.model.IrBodyBuilder,
-			?expansion:compiler.ir.passes.inlining.IrBodyCallExpansion):IrBody {
+	function expand(body:IrBody, constructors:Map<String, IrBody>, ?bodyBuilder:compiler.ir.IrBodyBuilder,
+			?expansion:compiler.ir.passes.IrBodyCallExpansion):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -436,7 +436,7 @@ class IrValueConstructors extends IrFunctionPass {
 			return body;
 		var edited = body.forEditing(bodyBuilder ?? scratch.bodyBuilder),
 			nextBlock = 0,
-			expander = expansion ?? new compiler.ir.passes.inlining.IrBodyCallExpansion();
+			expander = expansion ?? new compiler.ir.passes.IrBodyCallExpansion();
 		for (block in 0...edited.blockCount())
 			if (edited.blockId(block) >= nextBlock)
 				nextBlock = edited.blockId(block) + 1;
@@ -470,7 +470,7 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `copy` or when a cache holds `body`, else on `body` itself; `body` when there is none.
 	 */
 	function expandStraightLine(body:IrBody, constructors:Map<String, IrBody>, copy:Bool,
-			?bodyBuilder:compiler.ir.model.IrBodyBuilder, ?valuesScratch:Array<Int>):IrBody {
+			?bodyBuilder:compiler.ir.IrBodyBuilder, ?valuesScratch:Array<Int>):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

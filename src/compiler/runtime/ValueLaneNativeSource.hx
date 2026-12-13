@@ -1,10 +1,10 @@
 package compiler.runtime;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 
 /**

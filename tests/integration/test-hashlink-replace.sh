@@ -17,7 +17,7 @@ function main():Int {
 	return 42;
 }
 HX
-compiler=$("$root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)
+compiler=$("$root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)
 "$vm" "$compiler" --output="$work/sleep.hl" --entry=Main --root="$work/src" --root="$root/stdlib" "$work/src/Main.hx" >/dev/null
 
 published=$work/bin/$(basename "$vm")

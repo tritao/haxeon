@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.passes.inlining.IrInliner;
+import compiler.ir.passes.IrInliner;
 import std.code.LoadedModule;
 import std.code.Patch;
 

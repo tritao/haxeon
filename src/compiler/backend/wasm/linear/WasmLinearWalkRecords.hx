@@ -1,7 +1,7 @@
 package compiler.backend.wasm.linear;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;

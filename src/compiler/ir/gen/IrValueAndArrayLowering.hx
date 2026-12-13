@@ -3,10 +3,10 @@ import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.types.Type.CompilerType;
@@ -16,10 +16,10 @@ import compiler.runtime.RuntimeType;
 import compiler.types.typing.generators.ValueEqualityGenerator;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
-import compiler.ir.model.IrSsaVariables.IrLocalTypes;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrObjectField;
+import compiler.ir.IrSsaVariables.IrLocalTypes;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrObjectField;
 import compiler.core.StdlibNames;
 
 /** Value places (optional/flat/array), value copies, array operations, specialized equality, and observable fields. */

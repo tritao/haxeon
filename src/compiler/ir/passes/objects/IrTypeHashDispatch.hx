@@ -1,8 +1,8 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.IrBlockId;
-import compiler.ir.model.IrBuilder;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.IrBlockId;
+import compiler.ir.IrBuilder;
 
 /** Balanced dispatch on stable type hashes. Arms must resolve hash collisions by exact type tests. */
 @:nullSafety(Strict)

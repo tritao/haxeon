@@ -1,14 +1,14 @@
 import compiler.core.InternalError;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrTypeIds;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.verify.IrVerifyStage;
+import compiler.ir.IrVerifyStage;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 

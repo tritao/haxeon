@@ -1,11 +1,11 @@
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlType;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 
 /** Closure data globals must never use the VM's raw function-pointer slot initialization. */
 class FunctionGlobalAbiMain {
@@ -22,7 +22,7 @@ class FunctionGlobalAbiMain {
 			IrPosition.generated("test"));
 		b.returnValue(b.callClosure(read, [], I32));
 		p.functions = [b.finish("main", I32, Ordinary)];
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		var code = compiler.backend.hl.lower.HlLower.lower(p, new Map()), readSignature = -1;
 		for (index in 0...2) switch code.types[code.globals[index]] {
 			case Parameterized(kind, parameter) if (kind == HlType.Null): switch code.types[parameter] {

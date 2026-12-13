@@ -18,7 +18,7 @@ class GenericReferenceSharingMain {
 		// Generated IR names nothing only a target makes, whatever its arrays of shared references.
 		var declarations = [for (object in program.objects) object.name => object];
 		for (fn in program.functions)
-			compiler.ir.verify.IrVerifier.verifyTargetFree(fn, declarations);
+			compiler.ir.IrVerifier.verifyTargetFree(fn, declarations);
 		var made:Array<String> = [];
 		for (object in program.objects) {
 			var at = object.name.indexOf("$owner:");
@@ -104,8 +104,8 @@ class Main {
 		any:Array<String>
 	} {
 		var program = Frontend.compile(VALUE_ARRAY_AND_SHARED_MAP, "hl", profile),
-			lowering = new compiler.ir.passes.target.IrTargetLowering(profile,
-				compiler.ir.model.IrProgramIndex.of(program), false),
+			lowering = new compiler.ir.passes.IrTargetLowering(profile,
+				compiler.ir.IrProgramIndex.of(program), false),
 			direct:Array<String> = [],
 			any:Array<String> = [];
 		var reader = new compiler.ir.reuse.IrFactReader(lowering, null, null);
@@ -121,11 +121,11 @@ class Main {
 			var body = fn.encodedBody();
 			for (row in body.rows()) {
 				var opcode = body.opcode(row);
-				if (opcode != compiler.ir.model.IrOpcode.ArrayGet && opcode != compiler.ir.model.IrOpcode.ArraySet
-					&& opcode != compiler.ir.model.IrOpcode.Call || body.operandCount(row) == 0)
+				if (opcode != compiler.ir.IrOpcode.ArrayGet && opcode != compiler.ir.IrOpcode.ArraySet
+					&& opcode != compiler.ir.IrOpcode.Call || body.operandCount(row) == 0)
 					continue;
 				var array = body.valueType(body.operand(row, 0));
-				if (opcode == compiler.ir.model.IrOpcode.Call) {
+				if (opcode == compiler.ir.IrOpcode.Call) {
 					var name = body.symbol(row).name;
 					if (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_any")
 						&& (array.match(Array(SharedRef | Dyn))))
@@ -133,7 +133,7 @@ class Main {
 					else if (StringTools.startsWith(name, "__array_") && array.match(Array(SharedRef)))
 						note(direct, name);
 				} else {
-					var access = opcode == compiler.ir.model.IrOpcode.ArrayGet ? "ArrayGet" : "ArraySet";
+					var access = opcode == compiler.ir.IrOpcode.ArrayGet ? "ArrayGet" : "ArraySet";
 					if (array.match(Array(SharedRef)))
 						note(direct, access);
 					else if (array.match(Array(Dyn)))

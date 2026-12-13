@@ -2,19 +2,19 @@ package compiler.ir.passes.enums;
 
 import compiler.core.Maps;
 import compiler.ir.analysis.IrEnumEscapeReach;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 import compiler.semantic.SemanticSignature;
 
 private typedef EnumUseNode = {

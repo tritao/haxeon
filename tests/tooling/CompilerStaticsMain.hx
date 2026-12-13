@@ -6,7 +6,7 @@
  */
 class CompilerStaticsMain {
 	static function main():Void {
-		if (tools.LintCommand.run(["--only", "shared-mutable-static", "src/compiler"]) != 0)
+		if (cli.LintCommand.run(["--only", "shared-mutable-static", "src/compiler"]) != 0)
 			throw "compiler statics can keep state across compiles without saying why";
 		Sys.println("PASS: every compiler static that can change is process-wide by design, and says why");
 	}

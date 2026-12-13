@@ -1,11 +1,11 @@
 package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;

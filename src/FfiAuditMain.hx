@@ -53,7 +53,7 @@ class FfiAuditMain {
 			else
 				paths.push(argument);
 		if (paths.length != 1 || targets.length < 2 || (format != "text" && format != "json"))
-			throw new InternalError(tools.CliHelp.FFI_AUDIT_USAGE);
+			throw new InternalError(cli.CliHelp.FFI_AUDIT_USAGE);
 		var dependencyInterfaces:Array<HxiInterface> = [];
 		// A portable dependency is checked on each profile the audit covers.
 		var profiles = profile == null ? ["portable-abi64"] : profile == HxiInterface.PORTABLE ? [

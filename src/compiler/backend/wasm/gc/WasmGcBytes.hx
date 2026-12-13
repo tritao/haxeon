@@ -5,7 +5,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrValue;
+import compiler.ir.Ir.IrValue;
 
 /** Wasm GC byte buffers: Bytes, struct byte views and their checked reads and writes, for WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
@@ -48,11 +48,11 @@ class WasmGcBytes {
 		}
 		// Wasm strings are UTF-8 already: their length is the UTF-8 size, and writing one into bytes is a copy.
 		if (name == "__bytes_set_utf8") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Void)
+			if (!compiler.ir.IrVerifier.sameType(output.type, Void)
 				|| arguments.length != 3
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, ManagedBytes)
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[1].type, I32)
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[2].type, Bytes)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, ManagedBytes)
+				|| !compiler.ir.IrVerifier.sameType(arguments[1].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[2].type, Bytes)
 				|| argumentLocals.length != 3)
 				throw new InternalError("Invalid Wasm GC Bytes UTF-8 write signature");
 			var length = representation.allocateLocal(I32);

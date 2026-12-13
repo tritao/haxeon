@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The test driver: `scripts/test-driver.sh [jobs] [--suite NAMES] [--test REGEX] [--list]`. The work is done by
-# `haxeon dev test-driver` (src/tools/dev/TestDriverCommand.hx), which runs the driver on private copies of the VM and runtime.
+# `haxeon dev test-driver` (src/cli/dev/TestDriverCommand.hx), which runs the driver on private copies of the VM and runtime.
 set -euo pipefail
 root_dir=$(cd "$(dirname "$0")/.." && pwd)
 # scripts/haxeon runs on the checkout-built HashLink, and the driver must not rebuild a library that process has loaded, so the

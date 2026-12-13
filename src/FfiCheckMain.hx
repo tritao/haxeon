@@ -22,7 +22,7 @@ class FfiCheckMain {
 			else
 				paths.push(argument);
 		if (paths.length == 0)
-			throw new InternalError(tools.CliHelp.FFI_CHECK_USAGE);
+			throw new InternalError(cli.CliHelp.FFI_CHECK_USAGE);
 		var models:Map<String, HxiInterface> = [], order:Array<HxiInterface> = [];
 		for (path in paths) {
 			var model = HxiParser.parse(path, File.getContent(path)).resolve(profile);

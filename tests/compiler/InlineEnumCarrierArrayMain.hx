@@ -1,10 +1,10 @@
 import compiler.CompileOptions;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
 /** Internal packet storage only: public source enum array descriptors are not activated. */
@@ -36,7 +36,7 @@ class InlineEnumCarrierArrayMain {
 				{name: "reference0", type: IrValueLaneReference.type()}
 			]
 		};
-		var table = compiler.ir.model.IrObjectTable.of([owner.name => owner, packet.name => packet]),
+		var table = compiler.ir.IrObjectTable.of([owner.name => owner, packet.name => packet]),
 			type:IrType = Obj(packet.name),
 			arrayType:IrType = Array(type);
 		var factory = new compiler.ir.passes.arrays.IrValueArrayFactory(table, type, target == HashLink ? 64 : 32,
@@ -77,14 +77,14 @@ class InlineEnumCarrierArrayMain {
 		p.objects = [owner, packet];
 		p.staticFields = [{name: "array", type: arrayType}, {name: "owner", type: Obj("Owner")}];
 		p.functions = [
-			prepare.finish("prepare", Void, Ordinary, null, false, compiler.ir.model.IrFunction.IrRetention.Expose),
+			prepare.finish("prepare", Void, Ordinary, null, false, compiler.ir.IrFunction.IrRetention.Expose),
 			b.finish("main", I32, Ordinary)
 		].concat(helpers.functions());
 		p.natives = factory.natives().concat(helpers.natives());
-		compiler.ir.passes.inlining.IrInliner.run(p, new compiler.ir.passes.inlining.IrInliner.IrInlineCache(),
+		compiler.ir.passes.IrInliner.run(p, new compiler.ir.passes.IrInliner.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		var entry = new IrBuilder(), captures:Array<{path:String, count:Int}>= [];
 		entry.call("prepare", [], Void);
 		var result = entry.call("main", [], I32);

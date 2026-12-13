@@ -1,8 +1,8 @@
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
-import tools.LintCommand;
-import tools.TypedLint;
+import cli.LintCommand;
+import cli.TypedLint;
 
 /**
  * `haxeon lint --only module-namespace` names each module-level variable or function reached through its module's name

@@ -168,7 +168,7 @@ class CompilerProvider {
 			arguments.push("--live");
 			// The live host calls the entry class's entry points, which nothing in the program reaches.
 			if (entry != null)
-				for (point in tools.LiveEntryPoints.ALL)
+				for (point in cli.LiveEntryPoints.ALL)
 					arguments.push("--export=" + entry + "." + point);
 		}
 		if (android && !context.checkOnly) {

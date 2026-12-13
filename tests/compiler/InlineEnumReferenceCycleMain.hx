@@ -1,20 +1,20 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** Reference cycles have finite inline size; their payloads remain traced through a carrier's only root. */
 class InlineEnumReferenceCycleMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static final source =
 		'
@@ -101,8 +101,8 @@ function main():Int return 42;
 			[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
 			table, scalarScratch, false,
 			target == HashLink)];
-		compiler.ir.passes.inlining.IrInliner.run(program,
-			new compiler.ir.passes.inlining.IrInliner
+		compiler.ir.passes.IrInliner.run(program,
+			new compiler.ir.passes.IrInliner
 			.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));

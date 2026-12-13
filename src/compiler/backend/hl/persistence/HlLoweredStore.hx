@@ -8,8 +8,8 @@ import compiler.backend.hl.incremental.HlSymbolRequest;
 import compiler.core.InternalError;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.model.IrColumn;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.IrColumn;
+import compiler.ir.IrTypeIds;
 import compiler.query.QueryStore.QueryObjectTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
@@ -422,7 +422,7 @@ class HlLoweredStore extends QueryObjectTable {
 				end = nextInt(),
 				flags = nextInt(),
 				generatedText = nextInt() != 0;
-			order.push(HlDebugLocation.of(compiler.ir.model.IrPosition.make(true, anchor, start, end, line, column,
+			order.push(HlDebugLocation.of(compiler.ir.IrPosition.make(true, anchor, start, end, line, column,
 				endLine, endColumn, generatedText, flags == 1 ? HlDebugLocation.GENERATED : null)));
 		}
 		var runs = nextInts(), locations:Array<HlDebugLocation> = [], at = 0;

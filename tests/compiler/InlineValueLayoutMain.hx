@@ -1,12 +1,12 @@
 import compiler.backend.wasm.WasmTarget;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
 import compiler.ir.passes.arrays.IrValueArrayAccess;
 import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.arrays.IrValueArraySlotHelpers;
@@ -16,7 +16,7 @@ import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** Inline nullable payloads retain every reference and nested presence flag in their holder's layout. */
 class InlineValueLayoutMain {
@@ -79,7 +79,7 @@ class InlineValueLayoutMain {
 		var nestedFunctions = nestedHelpers.functions();
 		for (fn in nestedFunctions)
 			if (fn.name == parentCheck || fn.name == childCheck) {
-				checkCounts.set(fn.name, IrRows.count(fn, compiler.ir.model.IrOpcode.Branch));
+				checkCounts.set(fn.name, IrRows.count(fn, compiler.ir.IrOpcode.Branch));
 			}
 		if (checkCounts.get(parentCheck) != 1 || checkCounts.get(childCheck) != 2)
 			throw "a place check must validate each nullable ancestor and only check the selected field when dereferencing it";
@@ -629,7 +629,7 @@ class InlineValueLayoutMain {
 			writeClosureType:IrType = Function([allocationType, I32, Dyn, Bool], Void),
 			acceptsClosureType:IrType = Function([Dyn], Bool),
 			allocationBuilder = new IrBuilder(),
-			arrays:Array<compiler.ir.model.Ir.IrValue> = [];
+			arrays:Array<compiler.ir.Ir.IrValue> = [];
 		var readName = "$value-array:bridge:allocation-read",
 			writeName = "$value-array:bridge:allocation-write",
 			acceptsName = "$value-array:bridge:allocation-accepts";
@@ -724,7 +724,7 @@ class InlineValueLayoutMain {
 			IrValueLaneReference.type()),
 			clearedOwner = allocationBuilder.call(IrValueLaneReference.UNPACK, [clearedCarrier],
 				Obj("AllocationOwner"));
-		var lengths:Array<compiler.ir.model.Ir.IrValue> = [];
+		var lengths:Array<compiler.ir.Ir.IrValue> = [];
 		for (index in 0...arrays.length) {
 			var length = allocationBuilder.freshValue("$length", I32);
 			allocationBuilder.rowsIn(allocationBuilder.currentBlock()).unary(IrOpcode.ArraySize, length, arrays[index],
@@ -1049,7 +1049,7 @@ class InlineValueLayoutMain {
 			wasmGcAllocationCount: true
 		}).bytes;
 		var scalarBuilder = new IrBuilder(),
-			scalarChecks:Array<compiler.ir.model.Ir.IrValue> = [];
+			scalarChecks:Array<compiler.ir.Ir.IrValue> = [];
 		for (wordBits in [32, 64]) {
 			var mixedInsert = scalarBuilder.call("$value-array:test-allocate", [
 				scalarBuilder.constInt(2),

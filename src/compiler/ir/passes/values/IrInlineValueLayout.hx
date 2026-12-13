@@ -1,12 +1,12 @@
 package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrObjectFieldNativeLayout;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
 
 /** One storage slot in a recursively flattened value. */
 typedef IrInlineValueSlot = {

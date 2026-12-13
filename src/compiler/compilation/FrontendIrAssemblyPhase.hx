@@ -10,11 +10,11 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.query.ComputedQueryKind;
@@ -165,7 +165,7 @@ class FrontendIrAssemblyPhase {
 		var count = 0;
 		for (obj in rightList) {
 			var prev = left.get(obj.name);
-			if (prev == null || !compiler.ir.model.IrDeclarationEquality.sameObject(prev, obj))
+			if (prev == null || !compiler.ir.IrDeclarationEquality.sameObject(prev, obj))
 				return false;
 			count++;
 		}
@@ -299,7 +299,7 @@ class FrontendIrAssemblyPhase {
 				if (closureObjects.exists(object.name))
 					continue;
 				var entry = kept.kept(IrSymbol.of(object.name).id);
-				if (entry == null || !compiler.ir.model.IrDeclarationEquality.sameObject(entry.object, object))
+				if (entry == null || !compiler.ir.IrDeclarationEquality.sameObject(entry.object, object))
 					throw new InternalError('the object kept for "${object.name}" is not the one its declaration makes');
 			}
 		if (prints) {
@@ -368,7 +368,7 @@ class FrontendIrAssemblyPhase {
 		if (held.length != made.length)
 			throw new InternalError('--check-reuse: the kept ${what}s are ${held.length}, made again ${made.length}');
 		for (index in 0...held.length)
-			if (!compiler.ir.model.IrDeclarationEquality.sameObject(held[index], made[index]))
+			if (!compiler.ir.IrDeclarationEquality.sameObject(held[index], made[index]))
 				throw new InternalError('--check-reuse: the kept $what "${held[index].name}" differs from the one made again');
 	}
 
@@ -386,7 +386,7 @@ class FrontendIrAssemblyPhase {
 		var count = 0;
 		for (name => object in made) {
 			var kept = held.get(name);
-			if (kept == null || !compiler.ir.model.IrDeclarationEquality.sameObject(kept, object))
+			if (kept == null || !compiler.ir.IrDeclarationEquality.sameObject(kept, object))
 				throw new InternalError('--check-reuse: the kept $what "$name" differs from the one made again');
 			count++;
 		}
@@ -924,7 +924,7 @@ class FrontendIrAssemblyPhase {
 			return compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name);
 		}
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
-		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
+		var isInstance:Null<{natives:Array<compiler.ir.Ir.IrNative>, fn:IrFunction}>;
 		if (!lazySemantic && keptDescriptors != null
 			&& keptDescriptors.isInstanceHolds(build.irNatives, descriptors, declarations,
 			build.context.targetProfile(),
@@ -1314,10 +1314,10 @@ class FrontendIrAssemblyPhase {
 			instrumentScope:Null<compiler.ir.tools.IrInstrumentation.IrInstrumentationScope>,
 			functions:Array<IrFunction>,
 			initializers:Array<IrFunction>,
-			natives:Array<compiler.ir.model.Ir.IrNative>, cNatives:Array<compiler.ir.model.Ir.IrCNative>,
+			natives:Array<compiler.ir.Ir.IrNative>, cNatives:Array<compiler.ir.Ir.IrCNative>,
 			objects:Array<IrObject>,
-			interfaces:Array<compiler.ir.model.Ir.IrInterface>, enums:Array<compiler.ir.model.Ir.IrEnum>,
-			staticFields:Array<compiler.ir.model.Ir.IrStaticField>,
+			interfaces:Array<compiler.ir.Ir.IrInterface>, enums:Array<compiler.ir.Ir.IrEnum>,
+			staticFields:Array<compiler.ir.Ir.IrStaticField>,
 			entryPoint:Null<String>, reflectable:Null<Array<String>>):PipelineInputs {
 		// Copies: the passes add to the arrays they are given, and the root compares a next build's tables with these.
 		var tables = new IrProgram(entryPoint == null ? "" : entryPoint);
@@ -1335,7 +1335,7 @@ class FrontendIrAssemblyPhase {
 		else if (reflectable.length == 0)
 			rPart = "";
 		else if (nextReflCache != null && sameObjectRefs(nextReflCache.objects, objects)
-			&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(nextReflCache.reflectable, reflectable))
+			&& compiler.ir.IrDeclarationEquality.sameStringArrays(nextReflCache.reflectable, reflectable))
 			rPart = nextReflCache.part;
 		else {
 			var objectNames:Map<String, Bool> = [for (object in objects) object.name => true];
@@ -1430,7 +1430,7 @@ class FrontendIrAssemblyPhase {
 				{
 				var body = fn.encodedBody();
 				for (row in body.rows())
-					if (body.opcode(row) == compiler.ir.model.IrOpcode.GlobalGet)
+					if (body.opcode(row) == compiler.ir.IrOpcode.GlobalGet)
 						read.set(body.symbol(row).name, true);
 			}
 		var kept:Array<compiler.types.TypedAst.TypedClass> = [];
@@ -1538,13 +1538,13 @@ class FrontendIrAssemblyPhase {
 	}
 
 	/** The literal defaults of the optional parameters of a function declared as `signature` (`IrProgram.parameterDefaults`). */
-	static function parameterDefaults(signature:Null<compiler.syntax.Ast.AstFunction>):Null<Map<String, compiler.ir.model.Ir.IrDefault>> {
+	static function parameterDefaults(signature:Null<compiler.syntax.Ast.AstFunction>):Null<Map<String, compiler.ir.Ir.IrDefault>> {
 		if (signature == null)
 			return null;
-		var defaults:Map<String, compiler.ir.model.Ir.IrDefault> = [];
+		var defaults:Map<String, compiler.ir.Ir.IrDefault> = [];
 		for (argument in signature.arguments) {
 			var value = argument.defaultValue;
-			var literal:Null<compiler.ir.model.Ir.IrDefault> = value == null
+			var literal:Null<compiler.ir.Ir.IrDefault> = value == null
 				? (argument.optional ? NullDefault : null) : switch value {
 					case IntegerLiteral(number, _) | HexBitsLiteral(number, _): IntDefault(number);
 					case FloatLiteral(number, _): FloatDefault(number);

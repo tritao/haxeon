@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
 
 /**

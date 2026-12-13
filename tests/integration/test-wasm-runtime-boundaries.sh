@@ -5,7 +5,7 @@ cd "$repo_dir"
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-wasm-boundaries.XXXXXX")
 trap 'rm -rf -- "${temporary_dir:?}"' EXIT
 export LD_LIBRARY_PATH="$repo_dir/out:$("$repo_dir/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-compiler=${HAXEON_COMPILER_HL:-$("$repo_dir/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$("$repo_dir/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
 cat > "$temporary_dir/BoundaryBuffers.hxi" <<'HXI'
 interface BoundaryBuffers @target("portable-abi32") @library("boundary_buffers") {
   struct boundary_record { value: i32; }

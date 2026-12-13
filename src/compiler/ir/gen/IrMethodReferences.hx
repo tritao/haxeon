@@ -3,15 +3,15 @@ package compiler.ir.gen;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrTypeIdentity;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * Method values (`var f = b.name`), bound to their receiver with virtual dispatch, as in Haxe: the method that runs is the one of

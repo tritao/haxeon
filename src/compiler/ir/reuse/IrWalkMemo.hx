@@ -1,9 +1,9 @@
 package compiler.ir.reuse;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrTypeIds;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -231,7 +231,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				if (!whole && order[index] != key)
 					whole = true;
 				if (key >= kept.length) {
-					var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+					var named = compiler.ir.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
 					if (key >= length)
 						length = key + 1;
 					kept.resize(length);
@@ -283,7 +283,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				}
 				if (key >= kept.length) {
 					// As long as the names numbered, with a little room: half again would leave a third of each column empty.
-					var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+					var named = compiler.ir.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
 					if (key >= length)
 						length = key + 1;
 					kept.resize(length);
@@ -591,7 +591,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	public function presence(name:String):Void {
 		if (!recording)
 			return;
-		var key = compiler.ir.model.IrSymbol.of(name).functionKey();
+		var key = compiler.ir.IrSymbol.of(name).functionKey();
 		if (key >= presenceMarks.length)
 			QueryRead.extend(presenceMarks, key + 1 + (key >> 2));
 		if (presenceMarks[key] != walks) {
@@ -617,7 +617,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	override public function describe(key:Int):String
 		return kindName + "(" + (key == 0 ? "program" : (key & 1 == 1 ? "summary of " : "signature of ")
-			+ compiler.ir.model.IrSymbol.ofFunctionKey((key - 1) >> 1).name) + ")";
+			+ compiler.ir.IrSymbol.ofFunctionKey((key - 1) >> 1).name) + ")";
 
 	override function changedSince(since:Int):Bool
 		return pendingDatabase == null && table != null && changedIn > since;
@@ -664,7 +664,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			output.int(read == 0 ? 0 : 2 * places[(read - 1) >> 1] + ((read - 1) & 1) + 1);
 		output.int(presenceReads.length);
 		for (key in presenceReads)
-			output.text(compiler.ir.model.IrSymbol.ofFunctionKey(key).name);
+			output.text(compiler.ir.IrSymbol.ofFunctionKey(key).name);
 		writeResult(known, table, output);
 	}
 
@@ -722,7 +722,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		if (valid) {
 			presenceReads.resize(presenceCount);
 			for (i in 0...presenceCount)
-				presenceReads[i] = compiler.ir.model.IrSymbol.of(input.text()).functionKey();
+				presenceReads[i] = compiler.ir.IrSymbol.of(input.text()).functionKey();
 		} else {
 			for (_ in 0...presenceCount)
 				input.text();
@@ -734,7 +734,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			presenceReads.truncate(0);
 			return;
 		}
-		var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+		var named = compiler.ir.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
 		if (maxKey >= length)
 			length = maxKey + 1;
 		functions.resize(length);

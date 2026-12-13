@@ -1,12 +1,12 @@
 package compiler.ir.analysis;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
+import compiler.ir.IrReceiverCheck;
 
 /**
  * Which values of a body stay local to it: every use only reads or writes through the value, so escape SRoA

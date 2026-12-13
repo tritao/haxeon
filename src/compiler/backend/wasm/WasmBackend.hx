@@ -1,15 +1,15 @@
 package compiler.backend.wasm;
 
-import compiler.ir.names.IrRuntimeFailure;
+import compiler.ir.IrRuntimeFailure;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.backend.Backend;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.Backend.BackendResult;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
 import compiler.backend.wasm.lower.IrDynamicErasure;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.pipeline.IrStage;

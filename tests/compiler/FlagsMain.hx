@@ -4,9 +4,9 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 
 class FlagsMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
@@ -119,7 +119,7 @@ class FlagsMain {
 		var holder = Lambda.find(p.objects, o -> o.name == "Holder");
 		if (holder == null
 			|| holder.fields.length != 2
-			|| Lambda.exists(holder.fields, field -> !compiler.ir.verify.IrVerifier.sameType(field.type, I32)))
+			|| Lambda.exists(holder.fields, field -> !compiler.ir.IrVerifier.sameType(field.type, I32)))
 			throw "A raw Int field must stay I32";
 		var pair = Lambda.find(p.objects, o -> o.name == "Pair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8)

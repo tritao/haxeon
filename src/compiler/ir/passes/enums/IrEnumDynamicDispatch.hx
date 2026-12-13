@@ -2,15 +2,15 @@ package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrEnumEscapeReach;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -18,7 +18,7 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** An enum type a Dynamic operation needs helpers for, by its key. */
 private typedef EnumDynamicRequest = {
@@ -42,7 +42,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	@:processWide("a contribution's declaration, only ever read")
 	public static final BOXES_OF =
 		new compiler.ir.reuse.IrStageMemos.IrContributionKey<haxe.ds.ReadOnlyArray<Int>>("ir-enum-dynamic-boxes",
-		compiler.ir.model.IrTypeIds.sameList, writeBoxes, readBoxes);
+		compiler.ir.IrTypeIds.sameList, writeBoxes, readBoxes);
 
 	/** Read-only: no type values in a function. */
 
@@ -262,7 +262,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					if (list == null)
 						found = list = [];
 					list.push(box ? 1 : 0);
-					list.push(compiler.ir.model.IrTypeIds.id(type));
+					list.push(compiler.ir.IrTypeIds.id(type));
 				}
 				row = body.nextRow(row);
 			}
@@ -276,7 +276,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		var entry = 0;
 		while (entry < found.length) {
 			output.int(found[entry]);
-			output.int(table.typeIndex(compiler.ir.model.IrTypeIds.type(found[entry + 1])));
+			output.int(table.typeIndex(compiler.ir.IrTypeIds.type(found[entry + 1])));
 			entry += 2;
 		}
 	}
@@ -286,7 +286,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		var found:Array<Int> = [], count = input.count();
 		while (found.length < count) {
 			found.push(input.int());
-			found.push(compiler.ir.model.IrTypeIds.id(table.typeAt(input.int())));
+			found.push(compiler.ir.IrTypeIds.id(table.typeAt(input.int())));
 		}
 		return found;
 	}
@@ -317,17 +317,17 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			&& (!cached.hasReflection || cached.usedReflection == usedReflection)
 			&& cached.functionsIn.length == functions.length
 			&& summaries.length == functions.length
-			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cached.unreached, unreached)
-			&& (!usedReflection || compiler.ir.model.IrDeclarationEquality.sameStringArrays(cached.reflectable,
+			&& compiler.ir.IrDeclarationEquality.sameNameSet(cached.unreached, unreached)
+			&& (!usedReflection || compiler.ir.IrDeclarationEquality.sameStringArrays(cached.reflectable,
 			reflectableObjects))
 			&& (program == null
-			|| (compiler.ir.model.IrDeclarationEquality.sameObjects(cached.objectsIn, program.objects)
-			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cached.interfacesIn, program.interfaces)
-			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cached.enumsIn, program.enums)
-			&& compiler.ir.model.IrDeclarationEquality.sameStaticFields(cached.staticsIn, program.staticFields)
-			&& compiler.ir.model.IrDeclarationEquality.sameNatives(cached.nativesIn, program.natives)
-			&& compiler.ir.model.IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
-			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(cached.reachedNatives,
+			|| (compiler.ir.IrDeclarationEquality.sameObjects(cached.objectsIn, program.objects)
+			&& compiler.ir.IrDeclarationEquality.sameInterfaces(cached.interfacesIn, program.interfaces)
+			&& compiler.ir.IrDeclarationEquality.sameEnums(cached.enumsIn, program.enums)
+			&& compiler.ir.IrDeclarationEquality.sameStaticFields(cached.staticsIn, program.staticFields)
+			&& compiler.ir.IrDeclarationEquality.sameNatives(cached.nativesIn, program.natives)
+			&& compiler.ir.IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
+			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(cached.reachedNatives,
 			program.reachedNatives)))) {
 			var helperTargets:Map<String, Bool> = [];
 			for (name in cached.reflectiveEqualities)
@@ -351,7 +351,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 							|| (summaries[i] & PREPARE_BITS) != (cached.summariesIn[i] & PREPARE_BITS)
 							|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
 							|| ((summaries[i] & BOXES != 0) && reached(fn)
-							&& !compiler.ir.model.IrTypeIds.sameList(boxesOf(fn), boxesOf(prev)))
+							&& !compiler.ir.IrTypeIds.sameList(boxesOf(fn), boxesOf(prev)))
 							|| (program != null && reached(fn) && !IrEnumEscapeReach.sameFunctionClosures(fn, prev))
 							|| (hasReflectiveTargets
 							&& !compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, helperTargets))) {
@@ -428,7 +428,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					entry = 0;
 				while (entry < found.length) {
 					(found[entry] != 0
-						? boxes : views).set(register(compiler.ir.model.IrTypeIds.type(found[entry + 1])), true);
+						? boxes : views).set(register(compiler.ir.IrTypeIds.type(found[entry + 1])), true);
 					entry += 2;
 				}
 			}
@@ -715,8 +715,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				outIndexOfIn = cache.finishOutIndexOfIn;
 			if (prevIn != null && template != null && outIndexOfIn != null
 				&& prevIn.length == functions.length
-				&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(unboxKeyNames, cache.finishUnboxNames)
-				&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(testKeyNames, cache.finishTestNames)) {
+				&& compiler.ir.IrDeclarationEquality.sameStringArrays(unboxKeyNames, cache.finishUnboxNames)
+				&& compiler.ir.IrDeclarationEquality.sameStringArrays(testKeyNames, cache.finishTestNames)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
 				for (i in 0...functions.length) {
 					var fn = functions[i], prev = prevIn[i];

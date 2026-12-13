@@ -3,14 +3,14 @@ package compiler.ir.passes.nullability;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrInitializationCalls;
 import compiler.ir.analysis.IrInitializationCalls.IrInitCalls;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -20,7 +20,7 @@ import compiler.ir.reuse.IrWalkTables;
 
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * Diagnose dereferencing a null static instead of letting native code read null + a field offset. On IR bodies

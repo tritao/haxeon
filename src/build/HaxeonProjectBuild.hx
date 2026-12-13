@@ -12,8 +12,8 @@ import build.lowering.PlanLowerer;
 import build.native.NativeCache;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
-import compiler.tools.ReportStyle;
-import compiler.tools.Verbosity;
+import compiler.driver.ReportStyle;
+import compiler.driver.Verbosity;
 import project.ResolvedProject;
 
 /** How `HaxeonProjectBuild.build` builds, each left out for its default. */

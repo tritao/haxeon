@@ -1,6 +1,6 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.objects.IrClassIds;
 import compiler.ir.tools.IrInterpreter;
 
@@ -120,7 +120,7 @@ class ClassIdMain {
 
 	static function instruction():Void {
 		var original = program();
-		compiler.ir.verify.IrVerifier.verify(original);
+		compiler.ir.IrVerifier.verify(original);
 		expect(new IrInterpreter(original).run("main") == 7,
 			"the interpreter returns the class id of the object's class");
 		var decoded = compiler.ir.codec.CanonicalIrCodec.decode(compiler.ir.codec.CanonicalIrCodec.encode(original));
@@ -135,7 +135,7 @@ class ClassIdMain {
 		broken.functions = [bad.finish("main", I32, Ordinary)];
 		var refused = false;
 		try
-			compiler.ir.verify.IrVerifier.verify(broken)
+			compiler.ir.IrVerifier.verify(broken)
 		catch (_:Dynamic)
 			refused = true;
 		expect(refused, "a class id whose output is not an I32 is refused");

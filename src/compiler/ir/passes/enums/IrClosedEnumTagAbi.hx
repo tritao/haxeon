@@ -3,15 +3,15 @@ package compiler.ir.passes.enums;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.analysis.IrEnumEscapeReach;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -276,7 +276,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		if (reflectables == null || reflectables.length == 0)
 			reflectableJoined = "";
 		else if (!known.checks && known.lastClosedReflectable != null
-			&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(known.lastClosedReflectable, reflectables))
+			&& compiler.ir.IrDeclarationEquality.sameStringArrays(known.lastClosedReflectable, reflectables))
 			reflectableJoined = known.lastClosedReflectableJoined;
 		else {
 			reflectableJoined = reflectables.join(",");
@@ -533,12 +533,12 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		if (cache != null && memos != null
 			&& cache.rollbacks == memos.database.rollbacks
 			&& sameClosedList(cache.closed, closed)
-			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
-			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
-			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
-			&& compiler.ir.model.IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
-			&& compiler.ir.model.IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)
-			&& compiler.ir.model.IrDeclarationEquality.sameCNatives(cache.cNativesIn, program.cNatives)) {
+			&& compiler.ir.IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
+			&& compiler.ir.IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
+			&& compiler.ir.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
+			&& compiler.ir.IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
+			&& compiler.ir.IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)
+			&& compiler.ir.IrDeclarationEquality.sameCNatives(cache.cNativesIn, program.cNatives)) {
 			var result = new IrProgram(program.entryPoint);
 			result.natives = cache.nativesOut.copy();
 			result.cNatives = cache.cNativesOut.copy();
@@ -548,7 +548,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			result.enums = cache.enumsOut;
 			result.staticFields = cache.staticsOut;
 			result.keepFacts(program);
-			compiler.ir.model.IrProgramIndex.of(result).adopt(cache.outputIndex);
+			compiler.ir.IrProgramIndex.of(result).adopt(cache.outputIndex);
 			projected = result;
 			return functions;
 		}
@@ -665,7 +665,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			&& staticsInCopy != null && nativesInCopy != null && cNativesInCopy != null) {
 			var closedList = [for (name in closed.keys()) name];
 			closedList.sort(Reflect.compare);
-			var outIndex = compiler.ir.model.IrProgramIndex.of(result);
+			var outIndex = compiler.ir.IrProgramIndex.of(result);
 			outIndex.objectsByName();
 			outIndex.interfacesByName();
 			memos.closedEnumTagTableCache = {

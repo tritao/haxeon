@@ -4,7 +4,7 @@ import compiler.compilation.PipelineSnapshot.PipelineInputs;
 import compiler.core.InternalError;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionTable;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryObjectTable;

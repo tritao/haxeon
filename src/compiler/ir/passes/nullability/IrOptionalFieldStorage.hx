@@ -1,19 +1,19 @@
 package compiler.ir.passes.nullability;
 
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrOptionalFieldRole;
-import compiler.ir.model.IrInstructions;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrOptionalFieldRole;
+import compiler.ir.IrInstructions;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -22,7 +22,7 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 
 private typedef OptionalFieldPlan = {

@@ -3,18 +3,18 @@ package compiler.ir.pipeline;
 import compiler.core.StdlibNames;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrDeclarationEquality;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrInstructions;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrDeclarationEquality;
+import compiler.ir.IrFunction;
+import compiler.ir.IrInstructions;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.reuse.IrWalkTables;
@@ -129,7 +129,7 @@ class IrRuntimeSurface {
 				for (slot in cache.cNativeDerivedSlots)
 					derivedKind.hold(db, slot);
 				stageMemos.stageFacts.markStageLive(db, "runtime-surface:helpers");
-				compiler.ir.model.IrProgramIndex.of(outProgram).adopt(assembly.index);
+				compiler.ir.IrProgramIndex.of(outProgram).adopt(assembly.index);
 				return outProgram;
 			}
 		}
@@ -277,7 +277,7 @@ class IrRuntimeSurface {
 				takeFunction(fn);
 		}
 		program.interfaces = interfaces;
-		compiler.ir.model.IrProgramIndex.of(program).adopt(assembly.index);
+		compiler.ir.IrProgramIndex.of(program).adopt(assembly.index);
 		program.enums = IrEnumRuntimeSpecializations.materialize(enums, allFunctions,
 			objects,
 			staticFields, natives,
@@ -449,8 +449,8 @@ class IrRuntimeSurface {
 		if (needFlags & IrRuntimeNeeds.SIZED_BOX != 0)
 			IrInstructions.declareSizedBoxes(program.natives);
 		if (needFlags & IrRuntimeNeeds.RUNTIME_FAIL != 0
-			&& !hasNative(natives, compiler.ir.names.IrRuntimeFailure.NAME))
-			compiler.ir.names.IrRuntimeFailure.declare(program.natives);
+			&& !hasNative(natives, compiler.ir.IrRuntimeFailure.NAME))
+			compiler.ir.IrRuntimeFailure.declare(program.natives);
 		if (needFlags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0 && !hasNative(natives, "__dynamic_object_type_id"))
 			program.natives.push({
 				name: "__dynamic_object_type_id",
@@ -606,7 +606,7 @@ class IrRuntimeSurface {
 			return makeEntry();
 		var entryHelper = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
 		var entrySpec = (hasRuntimeErrorInstall ? "1:" : "0:") + (hasInit ? "1:" : "0:") + mainFunction.name + ":"
-			+ compiler.ir.model.IrTypeIdentity.text(mainFunction.result);
+			+ compiler.ir.IrTypeIdentity.text(mainFunction.result);
 		entryHelper.print = (_, _) -> entrySpec;
 		return entryHelper.make("__entry", reader -> {
 			reader.read(1, "__entry");
@@ -902,7 +902,7 @@ class IrRuntimeNeeds {
 			flags |= MAP_WALK;
 		if (name == "__dynamic_object_type_id")
 			flags |= DYNAMIC_OBJECT_TYPE_ID;
-		if (name == compiler.ir.names.IrRuntimeFailure.NAME)
+		if (name == compiler.ir.IrRuntimeFailure.NAME)
 			flags |= RUNTIME_FAIL;
 		if (name == "__std_is_exact_type")
 			flags |= EXACT_TYPE_TEST;

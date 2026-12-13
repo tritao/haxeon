@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class EnumInterfaceIncrementalMain {
 	static function main():Void {

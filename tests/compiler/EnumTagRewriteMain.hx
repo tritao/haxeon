@@ -1,10 +1,10 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrPosition;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** Tag storage rewrites only the values and escapes that change representation. */
 @:access(compiler.ir.passes.enums.IrInlineEnumEligibility)
@@ -54,7 +54,7 @@ class EnumTagRewriteMain {
 				|| !IrVerifier.sameType(changed.arguments[0].type, EnumTag("Mode")))
 				throw "Tag lowering changed unaffected values or failed to rewrite the changed argument";
 			var described = p.functions[size + 1].body, descriptorRow = described.firstRow(0);
-			if (described.opcode(descriptorRow) != compiler.ir.model.IrOpcode.TypeValue)
+			if (described.opcode(descriptorRow) != compiler.ir.IrOpcode.TypeValue)
 				throw "Missing descriptor";
 			if (!IrVerifier.sameType(described.typeOperand(descriptorRow),
 				Function([EnumTag("Mode")], Array(EnumTag("Mode")))))

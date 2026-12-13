@@ -2,8 +2,8 @@ package compiler.backend.hl;
 
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.core.InternalError;
-import compiler.ir.model.IrColumn;
-import compiler.ir.model.IrColumn.IrColumnPacker;
+import compiler.ir.IrColumn;
+import compiler.ir.IrColumn.IrColumnPacker;
 import haxe.io.Bytes;
 
 /**

@@ -2,9 +2,9 @@ package compiler.backend.hl.lower;
 
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.IrBody;
+import compiler.ir.IrValueId;
 
 /**
  * What both HashLink backends know of the array bounds in the block being lowered: the array and index pairs a check proved

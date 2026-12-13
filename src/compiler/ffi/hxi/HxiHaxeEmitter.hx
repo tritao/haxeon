@@ -8,9 +8,9 @@ import compiler.ffi.hxi.HxiModel.HxiDocumentation;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 import compiler.ffi.hxi.HxiModel.HxiField;
 import compiler.ffi.hxi.HxiModel.HxiEnumValue;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrCNativeArgumentMode;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrCNativeArgumentMode;
+import compiler.ir.Ir.IrType;
 import compiler.ffi.hxi.HxiModel.HxiOwnership;
 import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 import compiler.ffi.hxi.HxiModel.HxiParameter;
@@ -321,7 +321,7 @@ class HxiHaxeEmitter {
 			}
 			var abiResult = fn.result,
 				returnValue = project(abiResult, true),
-				fixedResult:Null<compiler.ir.model.Ir.IrCNativeFixedLayout> = switch abiResult {
+				fixedResult:Null<compiler.ir.Ir.IrCNativeFixedLayout> = switch abiResult {
 					case AggregateValue(_, size, alignment): {
 						size: size,
 						alignment: alignment,

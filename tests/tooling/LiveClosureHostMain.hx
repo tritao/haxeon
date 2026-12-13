@@ -1,6 +1,6 @@
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerSession;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -96,7 +96,7 @@ class LiveClosureHostMain {
 				_ -> {}, live ? session : new CompilerSession());
 		write(["x -> x + 1", "x -> x * 10"]);
 		build(output, "Main", root, [main], true);
-		build(host, "tools.LiveHost", "src", ["src/tools/LiveHost.hx"], false);
+		build(host, "cli.LiveHost", "src", ["src/cli/LiveHost.hx"], false);
 		var hl = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
 			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
 		Sys.putEnv("HAXEON_LIVE_STRICT", strict ? "1" : "0");

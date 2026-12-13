@@ -1,4 +1,4 @@
-# The test files under tests/ that nothing runs on purpose, each with its reason. `haxeon dev check-tests` (src/tools/dev/
+# The test files under tests/ that nothing runs on purpose, each with its reason. `haxeon dev check-tests` (src/cli/dev/
 # TestRegistration.hx; the test-registration suite) fails on any other test file that no suite of tests/suites.txt, test driver case
 # or workflow runs, and on a file listed here that something does run or that does not exist.
 #

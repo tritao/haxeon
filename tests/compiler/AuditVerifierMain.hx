@@ -3,15 +3,15 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrIntrinsic;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrIntrinsic;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrReceiverCheck;
+import compiler.ir.IrReferenceIdentity;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
@@ -19,7 +19,7 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.passes.values.IrValueLaneRuntime;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class AuditVerifierMain {
 	static function verifyLaneArrayInvariant():Void {
@@ -1019,7 +1019,7 @@ class AuditVerifierMain {
 			input = builder.argument("input", I32),
 			dropped = new IrValue(40, "dropped", Obj("Gone"));
 		builder.returnValue(input);
-		function binding(value:IrValue):compiler.ir.model.IrFunction.IrDebugBinding
+		function binding(value:IrValue):compiler.ir.IrFunction.IrDebugBinding
 			return {
 				identity: "local:dropped",
 				name: "dropped",
@@ -1029,7 +1029,7 @@ class AuditVerifierMain {
 				scopeEnd: 1
 			};
 		var fn = builder.finish("main", I32, Ordinary, [binding(dropped)]);
-		var fresh = fn.body.thaw().newValue("fresh", compiler.ir.model.IrTypeIds.id(I32));
+		var fresh = fn.body.thaw().newValue("fresh", compiler.ir.IrTypeIds.id(I32));
 		if ((fresh:Int) != 41)
 			throw 'A new value must be numbered above a bound one, not $fresh';
 		var program = new IrProgram("main");

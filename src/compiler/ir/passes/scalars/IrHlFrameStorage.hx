@@ -1,7 +1,7 @@
 package compiler.ir.passes.scalars;
 
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrPosition;
 
 /** The HashLink frame storage a call's results come back through: result areas and native frame bytes. */
 @:nullSafety(Strict)
@@ -34,16 +34,16 @@ class IrHlFrameStorage {
 	 * The int constant `value` in `body`, made once at the start of its entry block and found there after (`made` holds what was
 	 * made, by value): the offsets of a function's result areas are the same few constants at every call.
 	 */
-	public static function entryConstant(body:compiler.ir.model.IrBody, made:Map<Int, compiler.ir.model.IrValueId>,
-			value:Int):compiler.ir.model.IrValueId {
+	public static function entryConstant(body:compiler.ir.IrBody, made:Map<Int, compiler.ir.IrValueId>,
+			value:Int):compiler.ir.IrValueId {
 		var known = made.get(value);
 		if (known != null)
 			return known;
 		var output = body.newValue("$hl:offset", body.typeId(I32));
 		body.beginRow();
 		body.linkBefore(0, body.firstRow(0),
-			body.endRow(compiler.ir.model.IrOpcode.ConstInt, output, value,
-			compiler.ir.model.IrPosition.generated("result-area")));
+			body.endRow(compiler.ir.IrOpcode.ConstInt, output, value,
+			compiler.ir.IrPosition.generated("result-area")));
 		made.set(value, output);
 		return output;
 	}

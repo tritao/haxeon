@@ -1,18 +1,18 @@
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 import sys.io.File;
 
 /** The Wasm iterator header retains its semantic element type without another allocation. */
 class IteratorTypeDescriptorMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function main():Void {
 		var b = new IrBuilder(),
@@ -117,7 +117,7 @@ class IteratorTypeDescriptorMain {
 		write.returnValue(write.constInt(1));
 		program.functions.push(write.finish("erasedWrite", I32, Ordinary));
 		compiler.ir.passes.objects.IrGenericOwnerErasure.generate(compiler.ir.pipeline.ProgramFacts.empty(),
-			program.functions, compiler.ir.model.IrProgramIndex.of(program));
+			program.functions, compiler.ir.IrProgramIndex.of(program));
 		compiler.ir.pipeline.IrProgramAssembler.ensureRuntimeNatives(program);
 		IrVerifier.verify(program);
 		if (new IrInterpreter(program).run() != 42) throw "interpreter lost an iterator element type";
@@ -199,14 +199,14 @@ class IteratorTypeDescriptorMain {
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 			compiler.ir.passes.scalars.IrScalarArguments.rewrite(program, true);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
-			var objects = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
+			var objects = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
 			program.functions =
 				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
 				scalarScratch,
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
-			compiler.ir.passes.inlining.IrInliner.run(program,
-				new compiler.ir.passes.inlining.IrInliner
+			compiler.ir.passes.IrInliner.run(program,
+				new compiler.ir.passes.IrInliner
 				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var wasm = new WasmBackend().compile(program, {
@@ -248,8 +248,8 @@ class IteratorTypeDescriptorMain {
 				"BytesIteratorCensus.allocateBytes"
 			]);
 			var program = runtime.compile("Main").ir;
-			compiler.ir.passes.inlining.IrInliner.run(program,
-				new compiler.ir.passes.inlining.IrInliner
+			compiler.ir.passes.IrInliner.run(program,
+				new compiler.ir.passes.IrInliner
 				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var wasm = new WasmBackend().compile(program, {

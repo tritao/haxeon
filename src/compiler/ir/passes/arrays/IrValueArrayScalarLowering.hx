@@ -2,14 +2,14 @@ package compiler.ir.passes.arrays;
 
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrProviders;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProviders;
+import compiler.ir.IrVerifier;
 
 /**
  * Expand compiler-generated array element boundaries before scalar replacement on every target, on bodies: each call of a helper
@@ -76,7 +76,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		if (Maps.isEmpty(helpers))
 			return;
-		var part = compiler.ir.model.IrTypeIdentity.text(element);
+		var part = compiler.ir.IrTypeIdentity.text(element);
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run(STAGE,
 			new IrValueArrayScalarLowering(part, helpers, helperFunctions, copies, scratch, stageMemos),
 			program.functions, stageMemos, builder, part);

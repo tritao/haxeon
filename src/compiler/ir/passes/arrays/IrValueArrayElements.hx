@@ -2,9 +2,9 @@ package compiler.ir.passes.arrays;
 
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 
 /**

@@ -1,10 +1,10 @@
-import compiler.tools.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol;
 import sys.FileSystem;
 import sys.io.File;
 import sys.net.Host;
 import sys.net.Socket;
 import sys.thread.Thread;
-import tools.CompilerServer;
+import cli.CompilerServer;
 
 /**
  * A compile error in a live session keeps the session's history: a typo saved right after a good edit, then its fix, patches

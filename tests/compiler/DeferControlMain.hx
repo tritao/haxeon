@@ -1,9 +1,9 @@
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 
 class DeferControlMain {
 	static function reject(source:String):Void {

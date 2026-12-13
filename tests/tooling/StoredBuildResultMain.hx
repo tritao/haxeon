@@ -1,12 +1,12 @@
 import build.execution.CompilerClient;
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerSession;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
-import tools.dev.ReleasePackage;
-import tools.dev.StdlibStoreBuild;
+import cli.dev.ReleasePackage;
+import cli.dev.StdlibStoreBuild;
 
 /**
  * A one-shot build with a query store keeps its result (`BuildResults`, ADR 0025 F3 d): the same build in a later process is

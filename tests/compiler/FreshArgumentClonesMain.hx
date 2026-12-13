@@ -1,14 +1,14 @@
 import compiler.Frontend;
 import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.passes.scalars.IrFreshArgumentClones;
 import compiler.ir.passes.scalars.IrFreshArgumentClones.IrParameterReads;
@@ -16,7 +16,7 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 
@@ -567,7 +567,7 @@ class FreshArgumentClonesMain {
 				passing++;
 			var entry = 0;
 			while (entry < reads.parameters.length) {
-				switch compiler.ir.model.IrTypeIds.type(reads.parameters[entry + 1]) {
+				switch compiler.ir.IrTypeIds.type(reads.parameters[entry + 1]) {
 					case Enum(_): enums++;
 					case Array(_): arrays++;
 					default:
@@ -667,7 +667,7 @@ class FreshArgumentClonesMain {
 			switch body.opcode(row) {
 				case IrOpcode.NewObject, IrOpcode.MakeEnum:
 					count++;
-				case IrOpcode.Call if (body.symbol(row).hasFlag(compiler.ir.model.IrSymbol.FLAG_ALLOCATES_ARRAY)):
+				case IrOpcode.Call if (body.symbol(row).hasFlag(compiler.ir.IrSymbol.FLAG_ALLOCATES_ARRAY)):
 					count++;
 				default:
 			}

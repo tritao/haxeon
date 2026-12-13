@@ -5,8 +5,8 @@ import compiler.compilation.FrontendCompilation.KeptObject;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
 import compiler.modules.ModuleState;
 import compiler.query.ComputedQueryKind;
@@ -151,7 +151,7 @@ class SessionState {
 	 * The session's class ids (`IrClassIds`): a class keeps its id while the session lives, so a running module's types and the
 	 * dispatch tables a patch brings agree. A resumed session restores them with the module's identity.
 	 */
-	public var classIds:Null<compiler.ir.model.Ir.IrClassIdState> = null;
+	public var classIds:Null<compiler.ir.Ir.IrClassIdState> = null;
 
 	/** The functions of a resumed live module, as it was published, until the first build replaces them. */
 	public var rehydrationBaseline:Null<Map<String, Bytes>> = null;

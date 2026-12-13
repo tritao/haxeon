@@ -1,16 +1,16 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction.IrInlineEnumCaseRole;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction.IrInlineEnumCaseRole;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumCaseShape;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** Construct and project one case through its overlapping scalar and reference lanes. */
 @:nullSafety(Strict)

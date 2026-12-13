@@ -4,20 +4,20 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.StdlibNames;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBodyCursor;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrFunctionKind;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrFunctionKind;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
 
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * Type tests through class ids (docs/design/INTERFACE_VALUES.md): in a build whose class ids are the program's

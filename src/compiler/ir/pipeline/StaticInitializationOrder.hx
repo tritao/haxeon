@@ -2,8 +2,8 @@ package compiler.ir.pipeline;
 
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleFields;
 import compiler.semantic.TypeStatics;

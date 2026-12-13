@@ -1,15 +1,15 @@
 import compiler.Frontend;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class IrEscapeSroaMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -134,7 +134,7 @@ class IrEscapeSroaMain {
 		var ry = b.fieldGet(obj, "y", I32);
 		b.returnValue(b.add(b.add(rx, ry), defaultY));
 		var fn = b.finish("singleBlock", I32, Ordinary);
-		fn.freeze(new compiler.ir.model.IrBodyBuilder());
+		fn.freeze(new compiler.ir.IrBodyBuilder());
 
 		var before = IrBodyCodec.encode(fn);
 		var out = runPass(fn);
@@ -1425,7 +1425,7 @@ class IrEscapeSroaMain {
 				b.call("change", [point], I32);
 			b.returnValue(x);
 			var fn = b.finish(mode, I32, Ordinary);
-			fn.freeze(new compiler.ir.model.IrBodyBuilder());
+			fn.freeze(new compiler.ir.IrBodyBuilder());
 			expect(runPass(fn) == fn, "preserve allocation for debugging");
 			var out = runPass(fn, false);
 			if (mode != "join" && mode != "earlyReturn") {
@@ -1463,7 +1463,7 @@ class IrEscapeSroaMain {
 			b.select(join);
 			b.returnValue(b.add(b.fieldGet(point, "x", I32), b.fieldGet(point, "y", I32)));
 			var fn = b.finish("guarded", I32, Ordinary);
-			fn.freeze(new compiler.ir.model.IrBodyBuilder());
+			fn.freeze(new compiler.ir.IrBodyBuilder());
 			var out = runPass(fn, false), body = out.encodedBody();
 			if (earlyUse)
 				expect(out == fn, "do not move an allocation past a guard that publishes it");

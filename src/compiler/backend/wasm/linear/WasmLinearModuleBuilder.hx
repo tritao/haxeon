@@ -1,6 +1,6 @@
 package compiler.backend.wasm.linear;
 
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContract;
@@ -28,9 +28,9 @@ import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearContext.WasmLinearContextState;
 import compiler.backend.wasm.linear.WasmLinearGc;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrEnum;
+import compiler.ir.IrOpcode;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrEnum;
 import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.backend.wasm.lower.WasmExceptionLowering;
 import compiler.backend.wasm.lower.WasmOptimizer;

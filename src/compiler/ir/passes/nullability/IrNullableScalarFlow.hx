@@ -3,17 +3,17 @@ package compiler.ir.passes.nullability;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrNonNullFacts;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrPassScratch.IrValueMarks;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrPassScratch.IrValueMarks;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -26,9 +26,9 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkTables;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrNullableScalarRole;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrNullableScalarRole;
 
 /**
  * Keep nonescaping nullable scalars in presence/payload SSA form across control-flow joins. Runs on bodies
@@ -1535,7 +1535,7 @@ class IrBodyNullableScalars {
 	function splitResultType(body:IrBody):IrType {
 		if (pass.results != ValuePair)
 			return Bool;
-		var scalar = IrNullableScalarFlow.inner(compiler.ir.model.IrTypeIds.type(body.result));
+		var scalar = IrNullableScalarFlow.inner(compiler.ir.IrTypeIds.type(body.result));
 		if (scalar == null)
 			throw new InternalError('${body.name} returns a split result of no nullable scalar');
 		return Obj(IrNullableScalarFlow.resultObjectName(scalar));

@@ -2,14 +2,14 @@ package compiler.ir.pipeline;
 
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrInterface;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrStaticField;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrInterface;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrStaticField;
+import compiler.ir.IrFunction;
 
 /**
  * The program `IrProgramAssembler.assemble` builds while the stages of `IrPipeline.assembly` run: the functions and the tables, and
@@ -52,7 +52,7 @@ class IrAssembly {
 	public var enumInput:Null<IrProgram> = null;
 
 	/** Lookups the assembly stages share over the tables as they stand (`IrProgramIndex.ofAssembly`). */
-	public var index:Null<compiler.ir.model.IrProgramIndex> = null;
+	public var index:Null<compiler.ir.IrProgramIndex> = null;
 
 	/** The finished program. */
 	public var program:Null<IrProgram> = null;

@@ -1,20 +1,20 @@
 package compiler.backend.wasm.lower;
 import compiler.core.Maps;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBodyCursor;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyCursor;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
-import compiler.ir.cfg.PhiEdges;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.PhiEdges;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 
 private typedef FlattenedPlace = {
@@ -54,7 +54,7 @@ class WasmFlattenValueFields {
 	public function rewrite():IrProgram {
 		var functions:Array<IrFunction> = [],
 			replaced:Map<String, IrFunction> = [],
-			scratch = new compiler.ir.model.IrPassScratch(),
+			scratch = new compiler.ir.IrPassScratch(),
 			builder = new IrBodyBuilder(),
 			edges = new PhiEdges();
 		for (original in program.functions) {

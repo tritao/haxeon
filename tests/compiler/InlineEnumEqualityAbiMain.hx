@@ -1,11 +1,11 @@
 import compiler.CompileOptions;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
@@ -14,7 +14,7 @@ import compiler.types.typing.enums.EnumEqualityGenerator;
 
 /** Generated equality participates in the ordinary value ABI, including genuine escape round trips. */
 class InlineEnumEqualityAbiMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function get(builder:IrBuilder, name:String, type:IrType):IrValue {
 		var value = builder.freshValue("v", type);
@@ -78,7 +78,7 @@ class InlineEnumEqualityAbiMain {
 			};
 			b.returnValue(result);
 			program.functions.push(b.finish(field == "tag" ? tagName : field == "number" ? numberName : ownerName,
-				result.type, compiler.ir.model.IrFunction.IrFunctionKind
+				result.type, compiler.ir.IrFunction.IrFunctionKind
 				.Provider(Obj(Needed.present(shape, "shape").valueObject.name),
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
@@ -184,19 +184,19 @@ class InlineEnumEqualityAbiMain {
 		program.functions =
 			program.functions.concat(compiler.ir.passes.enums.IrInlineEnumEscapes.functions(program.enums, table,
 			planner));
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(program, target != HashLink);
 		program.functions =
 			[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
 			table, scalarScratch, false,
 			target == HashLink)];
-		compiler.ir.passes.inlining.IrInliner.run(program,
-			new compiler.ir.passes.inlining.IrInliner
+		compiler.ir.passes.IrInliner.run(program,
+			new compiler.ir.passes.IrInliner
 			.IrInlineCache(),
 			target == HashLink ? compiler.ir.pipeline.TargetProfile.hashLink : compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		run(program, target, inlineEnabled);
 	}
 

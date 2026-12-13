@@ -5,10 +5,10 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrObjectField;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir.IrObjectField;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.IrTypeTools;
 
 /** Wasm GC objects, fields, arrays, array iterators and enums: the aggregate half of WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
@@ -270,7 +270,7 @@ class WasmGcAggregates {
 				I32Const(plan.runtimeTypeIds.id(Obj(typeName))),
 				StructSet(typeIndex, 0)
 			];
-		var declaration:Null<compiler.ir.model.Ir.IrObject> = null;
+		var declaration:Null<compiler.ir.Ir.IrObject> = null;
 		for (object in plan.program.objects)
 			if (object.name == typeName)
 				declaration = object;
@@ -301,7 +301,7 @@ class WasmGcAggregates {
 		}
 		var objectName = WasmGcRepresentation.requireObjectName(object.type),
 			typeIndex = plan.objectType(objectName);
-		if (fieldName == compiler.ir.names.IrReceiverCheck.CHECK_FIELD)
+		if (fieldName == compiler.ir.IrReceiverCheck.CHECK_FIELD)
 			return [LocalGet(objectLocal), StructGet(typeIndex, 0), Drop];
 		var field:IrObjectField = plan.objectField(objectName, fieldName);
 		if (plan.usesBytePayload(objectName) && field.nativeLayout != null)
@@ -326,7 +326,7 @@ class WasmGcAggregates {
 	}
 
 	static function appendFieldNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
-		var native = compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout),
+		var native = compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout),
 			held = IrTypeTools.valueType(field.type);
 		if (held.match(F32))
 			return; // A Float32 is already at its storage width.

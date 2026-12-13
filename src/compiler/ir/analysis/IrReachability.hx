@@ -1,19 +1,19 @@
 package compiler.ir.analysis;
 
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrObjectTools;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrObjectTools;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.semantic.SemanticSignature;
@@ -492,7 +492,7 @@ class IrBodyEdges {
 			if (a == null || b == null) {
 				if (a != null || b != null)
 					return false;
-			} else if (!compiler.ir.model.IrTypeIdentity.same(a, b))
+			} else if (!compiler.ir.IrTypeIdentity.same(a, b))
 				return false;
 		}
 		return true;

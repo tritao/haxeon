@@ -1,11 +1,11 @@
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
@@ -34,7 +34,7 @@ class StaticNullCheckReuseMain {
 		database.newRevision(true);
 		memos.startBuild(input, true);
 		return IrFunctionStages.run(IrStaticNullChecks.STAGE, new IrStaticNullChecks(objects == null
-			? null : compiler.ir.model.IrProgramIndex.ofTables(objects), null, memos), input,
+			? null : compiler.ir.IrProgramIndex.ofTables(objects), null, memos), input,
 			memos);
 	}
 
@@ -47,7 +47,7 @@ class StaticNullCheckReuseMain {
 	static function reader(name:String, global:String, offset:Int):IrFunction {
 		var b = new IrBuilder();
 		var g = new IrValue(100, "g", Obj("Box"));
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, g, IrSymbol.of(global).id,
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, g, IrSymbol.of(global).id,
 			IrPosition.generated("test"));
 		var v = b.fieldGet(g, "v", I32);
 		b.returnValue(b.add(v, b.constInt(offset)));
@@ -141,9 +141,9 @@ class StaticNullCheckReuseMain {
 		expect(byName(referenceChecked).exists("__static$nonnull$S.a"),
 			"changing a value to a reference rewrites the functions that read one");
 		var b = new IrBuilder(), dst = new IrValue(100, "dst", Obj("Box")), src = new IrValue(101, "src", Obj("Box"));
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, dst, IrSymbol.of("S.dst").id,
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, dst, IrSymbol.of("S.dst").id,
 			IrPosition.generated("test"));
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, src, IrSymbol.of("S.src").id,
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, src, IrSymbol.of("S.src").id,
 			IrPosition.generated("test"));
 		b.call(compiler.ir.passes.nullability.IrOptionalFieldPlaces.copyName("Box", "v", "Box", "v"), [dst, src],
 			Void);

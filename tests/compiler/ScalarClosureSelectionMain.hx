@@ -1,7 +1,7 @@
 import compiler.core.AllocationMeter;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.scalars.IrScalarClosures;
 
 class ScalarClosureSelectionMain {
@@ -51,7 +51,7 @@ class ScalarClosureSelectionMain {
 				throw 'Unrelated closure bodies allocated $bytes bytes; expected less than 12 MiB';
 			if (retained != count)
 				throw "Unrelated closure bodies lost their identity";
-			var redirected = IrRows.has(p.functions[2], compiler.ir.model.IrOpcode.StaticClosure,
+			var redirected = IrRows.has(p.functions[2], compiler.ir.IrOpcode.StaticClosure,
 				(body, row) -> body.symbol(row).name == "$scalar-arguments:callee");
 			if (!redirected)
 				throw "Scalar closure was not redirected";
@@ -59,7 +59,7 @@ class ScalarClosureSelectionMain {
 				if (compiler.ir.codec.IrBodyCodec.encode(original[i])
 					.compare(compiler.ir.codec.IrBodyCodec.encode(p.functions[i])) != 0)
 					throw "Unrelated closure body state changed";
-			compiler.ir.verify.IrVerifier.verify(p);
+			compiler.ir.IrVerifier.verify(p);
 		}
 		Sys.println("PASS: scalar closure lowering retains unrelated CFGs and redirects affected closures");
 	}

@@ -2,16 +2,16 @@ package compiler.backend.hl;
 
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.ir.analysis.IrLoopForest;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
 
 /**
  * On HashLink the lowering writes a fast path in place of a call to some runtime functions (an array push, a byte read or write; see
@@ -206,7 +206,7 @@ class SharedCalls {
 		output.int(form.calls.length);
 		for (call in form.calls) {
 			output.text(call.name);
-			output.int(table.typeIndex(compiler.ir.model.IrTypeIds.type(call.signature)));
+			output.int(table.typeIndex(compiler.ir.IrTypeIds.type(call.signature)));
 		}
 	}
 
@@ -218,7 +218,7 @@ class SharedCalls {
 		var calls:Array<SharedCall> = [for (_ in 0...count) {
 			var name = input.text();
 			{
-				name:name, signature:compiler.ir.model.IrTypeIds.id(table.typeAt(input.int()))
+				name:name, signature:compiler.ir.IrTypeIds.id(table.typeAt(input.int()))
 			};
 		}];
 		return new SharedCalls(number < 0 ? null : table.loadedAt(number), calls);

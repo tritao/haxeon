@@ -2,9 +2,9 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 
 /** Boxed nullary cases are immutable module roots, including when all ordinary owners have been cleared. */
 class NullaryEnumCacheMain {
@@ -76,7 +76,7 @@ class NullaryEnumCacheMain {
 			program.functions.push(entry.finish("cacheEntry", Void, Ordinary));
 			program.entryPoint = "cacheEntry";
 		}
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		var bytes = target == "hl"
 			? new compiler.backend.hl.HlBackend().compile(program, {
 				target: HashLink,

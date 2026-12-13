@@ -3,8 +3,8 @@ package compiler.ir.analysis;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.IrSymbol;
 
 /**
  * Which function a method call reaches, answered once per program for every pass that asks.
@@ -30,11 +30,11 @@ class IrMethodResolution {
 	static inline final NONE = "";
 
 	/** The table for `program`'s objects: that of its index (`of`). */
-	public static inline function ofProgram(program:compiler.ir.model.Ir.IrProgram):IrMethodResolution
-		return of(compiler.ir.model.IrProgramIndex.of(program));
+	public static inline function ofProgram(program:compiler.ir.Ir.IrProgram):IrMethodResolution
+		return of(compiler.ir.IrProgramIndex.of(program));
 
 	/** The table for the objects `index` indexes, kept on it and made again when the objects are another table. */
-	public static function of(index:compiler.ir.model.IrProgramIndex):IrMethodResolution {
+	public static function of(index:compiler.ir.IrProgramIndex):IrMethodResolution {
 		var table = index.methodResolution, objects = index.objectsByName();
 		if (table == null || table.objects != objects) {
 			table = new IrMethodResolution(objects, index.subclasses());
@@ -52,7 +52,7 @@ class IrMethodResolution {
 	 * Materializes the `SymbolId` tables for large/cold batches before parallel workers read them; warm single-edit builds
 	 * skip this O(|objects|) setup and fall back to string lookup on the few edited functions.
 	 */
-	public function materializeById(index:compiler.ir.model.IrProgramIndex):Void {
+	public function materializeById(index:compiler.ir.IrProgramIndex):Void {
 		if (objectsById != null)
 			return;
 		var byId = new SymbolMap<Array<SymbolId>>();

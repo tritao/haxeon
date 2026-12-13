@@ -1,11 +1,11 @@
 package compiler.ir.analysis;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeMap;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeMap;
+import compiler.ir.IrTypeTools;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.reuse.IrStageMemos;

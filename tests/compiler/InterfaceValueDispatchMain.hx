@@ -1,10 +1,10 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.objects.IrTypedDispatch;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class InterfaceValueDispatchMain {
 	static function main():Void {
@@ -37,9 +37,9 @@ class InterfaceValueDispatchMain {
 			interfaces: ["Derived"],
 			fields: [{name: "value", type: Obj("Value")}],
 			methods: [
-				{name: "read", functionName: compiler.ir.model.IrSymbol.of("Owner.read")},
-				{name: "accept", functionName: compiler.ir.model.IrSymbol.of("Owner.accept")},
-				{name: "plain", functionName: compiler.ir.model.IrSymbol.of("Owner.plain")}
+				{name: "read", functionName: compiler.ir.IrSymbol.of("Owner.read")},
+				{name: "accept", functionName: compiler.ir.IrSymbol.of("Owner.accept")},
+				{name: "plain", functionName: compiler.ir.IrSymbol.of("Owner.plain")}
 			]
 		};
 		var interfaces:Array<IrInterface>= [
@@ -87,7 +87,7 @@ class InterfaceValueDispatchMain {
 		var rewritten = IrTypedDispatch.rewriteValueCalls(original, [value, owner], interfaces);
 		if (rewritten[0] != original[0]
 			|| rewritten[3] == main) throw "Value interface rewrite did not preserve unchanged functions";
-		var prefixed = (body:compiler.ir.model.IrBody, row:Int) -> StringTools.startsWith(body.symbol(row).name,
+		var prefixed = (body:compiler.ir.IrBody, row:Int) -> StringTools.startsWith(body.symbol(row).name,
 			IrTypedDispatch.PREFIX),
 			methods = IrRows.count(rewritten[3], IrOpcode.MethodCall, (body, row) -> body.symbol(row).name == "plain"),
 			calls = IrRows.count(rewritten[3], IrOpcode.Call, prefixed),
@@ -95,11 +95,11 @@ class InterfaceValueDispatchMain {
 		if (oldMethods != 3 || methods != 1 || calls != 2
 			|| closures != 2) throw "Wrong direct/bound value-interface normalization";
 		IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
+			compiler.ir.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
 		var length = rewritten.length;
 		if (length != original.length + 4) throw "Direct and bound calls did not share their dispatchers";
 		IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
+			compiler.ir.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
 		if (rewritten.length != length) throw "Repeated dispatcher generation duplicated definitions";
 		var p = new IrProgram("main");
 		p.objects = [value, owner];
@@ -108,10 +108,10 @@ class InterfaceValueDispatchMain {
 		p.classIds = compiler.ir.passes.objects.IrClassIds.assignClasses(null, p.objects);
 		p.functions = compiler.ir.pipeline.IrFunctionStages.apply("interface-calls",
 			new compiler.ir.passes.objects.IrInterfaceDispatch
-			.IrInterfaceCalls(compiler.ir.model.IrProgramIndex.ofTables(p.objects,
+			.IrInterfaceCalls(compiler.ir.IrProgramIndex.ofTables(p.objects,
 			interfaces), true), rewritten);
 		compiler.ir.passes.objects.IrInterfaceDispatch.generate(p.functions,
-			compiler.ir.model.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds, true, false);
+			compiler.ir.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds, true, false);
 		p.natives = [
 			{
 				name: "__std_is_of_type",
@@ -160,7 +160,7 @@ class InterfaceValueDispatchMain {
 			Std.string(error).indexOf("Invalid private typed method entry") >= 0;
 		if (!badRejected) throw "Unchecked typed method ABI was accepted";
 		// Candidate discovery must be fresh even when an existing dispatcher has the same signature.
-		IrTypedDispatch.generate(rewritten, compiler.ir.model.IrProgramIndex.ofTables([value], interfaces),
+		IrTypedDispatch.generate(rewritten, compiler.ir.IrProgramIndex.ofTables([value], interfaces),
 			IrTypedDispatch.AT_DISPATCH);
 		for (fn in rewritten) if (StringTools.startsWith(fn.name, IrTypedDispatch.PREFIX))
 			if (IrRows.has(fn, IrOpcode.Call, (body, row) -> {
@@ -169,7 +169,7 @@ class InterfaceValueDispatchMain {
 			}))
 				throw "Regeneration retained a removed implementation";
 		IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
+			compiler.ir.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
 		var index = -1;
 		for (i in 0...rewritten.length) if (StringTools.startsWith(rewritten[i].name, IrTypedDispatch.PREFIX))
 			{
@@ -181,7 +181,7 @@ class InterfaceValueDispatchMain {
 		rewritten[index] = existing.copyAs(existing.name, Ordinary, Bool);
 		var rejected = false;
 		try IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces),
+			compiler.ir.IrProgramIndex.ofTables([value, owner], interfaces),
 			IrTypedDispatch.AT_DISPATCH) catch (error:Dynamic) {
 			rejected = Std.string(error).indexOf("Conflicting typed dispatch") >= 0;
 		}

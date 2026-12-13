@@ -3,8 +3,8 @@ package compiler.backend.wasm.gc;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
@@ -33,9 +33,9 @@ class WasmGcStrings {
 	function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
 		if (name == "__string_utf8_length") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
+			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Bytes)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Bytes)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm GC String UTF-8 length signature");
 			return [
@@ -46,10 +46,10 @@ class WasmGcStrings {
 		}
 		// std.text.Storage reads a string at its byte offsets, which are what a TextIndex holds on Wasm (ADR 0012).
 		if (name == "__string_byte_at") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
+			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 2
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Bytes)
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[1].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Bytes)
+				|| !compiler.ir.IrVerifier.sameType(arguments[1].type, I32)
 				|| argumentLocals.length != 2)
 				throw new InternalError("Invalid Wasm GC String byte signature");
 			var text = argumentLocals[0], offset = argumentLocals[1];
@@ -73,11 +73,11 @@ class WasmGcStrings {
 			]);
 		}
 		if (name == "__string_byte_slice") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Bytes)
+			if (!compiler.ir.IrVerifier.sameType(output.type, Bytes)
 				|| arguments.length != 3
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Bytes)
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[1].type, I32)
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[2].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Bytes)
+				|| !compiler.ir.IrVerifier.sameType(arguments[1].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[2].type, I32)
 				|| argumentLocals.length != 3)
 				throw new InternalError("Invalid Wasm GC String byte slice signature");
 			// A copy, as substring makes: a slice sharing the bytes would keep a long text alive for a short piece of it.

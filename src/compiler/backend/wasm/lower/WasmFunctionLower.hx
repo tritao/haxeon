@@ -1,19 +1,19 @@
 package compiler.backend.wasm.lower;
 
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrBody;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrBody;
 import compiler.core.InternalError;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.IrFunction;
-import compiler.ir.cfg.IrSwitch;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSwitch;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
 import compiler.backend.wasm.WasmLayout.WasmFieldLayout;
@@ -134,10 +134,10 @@ class WasmFunctionLower {
 	final ir:IrBody;
 
 	/** The rows whose receiver is proven non-null (`IrNonNullFacts.analyzeBody`). */
-	final nonNull:compiler.ir.model.IrPassScratch.IrValueMarks;
+	final nonNull:compiler.ir.IrPassScratch.IrValueMarks;
 
 	/** The class or record an object type names, for `dereferencedValue`. */
-	final objectNamed:String->Null<compiler.ir.model.Ir.IrObject>;
+	final objectNamed:String->Null<compiler.ir.Ir.IrObject>;
 	final exactTypes:compiler.ir.analysis.IrExactTypeFacts;
 	final nullValues:Map<Int, Bool> = [];
 	final typeValues:Map<Int, IrType> = [];
@@ -150,7 +150,7 @@ class WasmFunctionLower {
 			graph = new IrBodyGraph().reset(ir);
 		objectNamed = resolution.object;
 		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, graph,
-			new compiler.ir.model.IrPassScratch.IrNonNullScratch(),
+			new compiler.ir.IrPassScratch.IrNonNullScratch(),
 			receiverClass != null
 			&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(ir, objectNamed(receiverClass)),
 			compiler.ir.analysis.IrNonNullFields.of(context.program).fieldsOf);
@@ -682,7 +682,7 @@ class WasmFunctionLower {
 	 */
 	function dereferencedValue(row:Int):Null<IrValue> {
 		var value:Null<IrValue> = switch ir.opcode(row) {
-			case IrOpcode.FieldGet if (ir.symbol(row).name != compiler.ir.names.IrReceiverCheck.CHECK_FIELD
+			case IrOpcode.FieldGet if (ir.symbol(row).name != compiler.ir.IrReceiverCheck.CHECK_FIELD
 				&& !StringTools.startsWith(ir.symbol(row).name, WasmScalarAbi.RESULT_FIELD_PREFIX)):
 				ir.value(ir.operand(row, 0));
 			case IrOpcode.FieldSet, IrOpcode.InstanceClosure, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
@@ -691,10 +691,10 @@ class WasmFunctionLower {
 			case IrOpcode.EnumIndex:
 				ir.valueType(ir.operand(row, 0)).match(EnumTag(_)) ? null : ir.value(ir.operand(row, 0));
 			case IrOpcode.Call if (ir.operandCount(row) == 1
-				&& ir.symbol(row).name == compiler.ir.names.IrReceiverCheck.STRING_LENGTH):
+				&& ir.symbol(row).name == compiler.ir.IrReceiverCheck.STRING_LENGTH):
 				ir.value(ir.operand(row, 0));
 			case IrOpcode.Call if (ir.operandCount(row) > 0
-				&& compiler.ir.names.IrReceiverCheck.readsArray(ir.symbol(row).name)):
+				&& compiler.ir.IrReceiverCheck.readsArray(ir.symbol(row).name)):
 				ir.value(ir.operand(row, 0));
 			default: null;
 		};
@@ -919,7 +919,7 @@ class WasmFunctionLower {
 					case Obj(name):
 						var obj = objectNamed(name);
 						(obj == null || !obj.isValue)
-							&& (ir.aux(row) == compiler.ir.model.IrBuilder.PROVEN_CAST
+							&& (ir.aux(row) == compiler.ir.IrBuilder.PROVEN_CAST
 								|| exactTypes.exactType(blockId, value.id) == name
 								|| exactTypes.isInstance(blockId, value.id, name));
 					default: false;
@@ -1073,7 +1073,7 @@ class WasmFunctionLower {
 				var output = ir.value(ir.output(row)),
 					closure = ir.value(ir.operand(row, 0)),
 					arguments = ir.operandValues(row, 1);
-				var typeInfo = closureTypes.get(compiler.ir.model.IrTypeIdentity.text(closure.type));
+				var typeInfo = closureTypes.get(compiler.ir.IrTypeIdentity.text(closure.type));
 				if (typeInfo == null)
 					throw new InternalError('Wasm closure type ${Std.string(closure.type)} has no indirect signature');
 				var model = context.representation.model;
@@ -1454,9 +1454,9 @@ class WasmFunctionLower {
 				var output = ir.value(ir.output(row));
 				emit(body,
 					context.representation.aggregates
-					.newObject(compiler.ir.model.IrTypeTools.valueObjectName(output.type),
+					.newObject(compiler.ir.IrTypeTools.valueObjectName(output.type),
 					requiredLocal(values, output.id)));
-			case IrOpcode.FieldGet if (ir.symbol(row).name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD):
+			case IrOpcode.FieldGet if (ir.symbol(row).name == compiler.ir.IrReceiverCheck.CHECK_FIELD):
 				var output = ir.value(ir.output(row)), object = ir.value(ir.operand(row, 0));
 				var check:Array<WasmInstruction> = [
 					LocalGet(requiredLocal(values, object.id)),
@@ -1825,12 +1825,12 @@ class WasmFunctionLower {
 					}
 				}
 				var intrinsic = name.intrinsic();
-				if (intrinsic == compiler.ir.model.IrIntrinsic.ReferenceIdentity) {
+				if (intrinsic == compiler.ir.IrIntrinsic.ReferenceIdentity) {
 					emit(body, model.referenceIdentity([for (argument in arguments) requiredLocal(values, argument.id)],
 						requiredLocal(values, output.id)));
 					return;
 				}
-				if (name.name == compiler.ir.names.IrRuntimeFailure.NAME) {
+				if (name.name == compiler.ir.IrRuntimeFailure.NAME) {
 					// A check the IR makes itself fails as the runtime's own checks do (ADR 0033), with its kind and message.
 					var raise = context.representation.values.raiseFunction();
 					emit(body, failWith(raise == null ? null : [
@@ -1845,12 +1845,12 @@ class WasmFunctionLower {
 						model.objectClassId(requiredLocal(values, arguments[0].id), requiredLocal(values, output.id)));
 					return;
 				}
-				if (intrinsic == compiler.ir.model.IrIntrinsic.ReceiverCheck) {
+				if (intrinsic == compiler.ir.IrIntrinsic.ReceiverCheck) {
 					if (!knownNonNull) emit(body, nullAccessCheck(arguments[0], values));
 					return;
 				}
-				if (intrinsic == compiler.ir.model.IrIntrinsic.ScalarWordPack
-					|| intrinsic == compiler.ir.model.IrIntrinsic.ScalarWordUnpack) {
+				if (intrinsic == compiler.ir.IrIntrinsic.ScalarWordPack
+					|| intrinsic == compiler.ir.IrIntrinsic.ScalarWordUnpack) {
 					if (arguments.length != 1 || !compiler.ir.passes.scalars.IrScalarWordBits.valid(intrinsic,
 						arguments[0].type, output.type))
 						throw new InternalError("Invalid scalar word transport signature");
@@ -1865,24 +1865,24 @@ class WasmFunctionLower {
 							true;
 						default:
 							false;
-					}))) body.push(intrinsic == compiler.ir.model.IrIntrinsic.ScalarWordPack
+					}))) body.push(intrinsic == compiler.ir.IrIntrinsic.ScalarWordPack
 						? I64ExtendI32U : I32WrapI64);
 					body.push(LocalSet(requiredLocal(values, output.id)));
 					return;
 				}
-				if (intrinsic == compiler.ir.model.IrIntrinsic.LaneReferencePack
-					|| intrinsic == compiler.ir.model.IrIntrinsic.LaneReferenceUnpack) {
-					var unpack = intrinsic == compiler.ir.model.IrIntrinsic.LaneReferenceUnpack;
+				if (intrinsic == compiler.ir.IrIntrinsic.LaneReferencePack
+					|| intrinsic == compiler.ir.IrIntrinsic.LaneReferenceUnpack) {
+					var unpack = intrinsic == compiler.ir.IrIntrinsic.LaneReferenceUnpack;
 					body.push(LocalGet(requiredLocal(values, arguments[0].id)));
 					emit(body, model.referenceLane(unpack ? output.type : arguments[0].type, unpack));
 					body.push(LocalSet(requiredLocal(values, output.id)));
 					return;
 				}
-				if (name.intrinsic() == compiler.ir.model.IrIntrinsic.WasmScalarReturn) {
+				if (name.intrinsic() == compiler.ir.IrIntrinsic.WasmScalarReturn) {
 					for (argument in arguments) body.push(LocalGet(requiredLocal(values, argument.id)));
 					return;
 				}
-				if (name.intrinsic() == compiler.ir.model.IrIntrinsic.WasmScalarRethrow) {
+				if (name.intrinsic() == compiler.ir.IrIntrinsic.WasmScalarRethrow) {
 					body.push(LocalGet(requiredLocal(values, arguments[1].id)));
 					body.push(If(null));
 					if (context.runtimeNeutral && context.exceptionState != null) emitNeutralThrow(body,

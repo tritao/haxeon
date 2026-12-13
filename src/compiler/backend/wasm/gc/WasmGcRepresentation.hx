@@ -1,15 +1,15 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
-import compiler.ir.model.IrInstructions;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrBody;
+import compiler.ir.IrInstructions;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrBody;
 import compiler.core.InternalError;
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmModuleSupport;
@@ -450,7 +450,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = functionState().scalarLocals.get(owner);
 				if (candidate == null) null;
-				else if (name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD)[];
+				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD)[];
 				else [
 					LocalGet(scalarFieldLocal(candidate, name)),
 					LocalSet(scalarValueLocal(locals, out.id))
@@ -543,7 +543,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case Structure(_):
 				return [LocalGet(valueLocal), LocalSet(destination)];
 			case EnumTag(name):
-				if (compiler.ir.verify.IrVerifier.sameType(output.type, value.type))
+				if (compiler.ir.IrVerifier.sameType(output.type, value.type))
 					return [LocalGet(valueLocal), LocalSet(destination)];
 				return [
 					LocalGet(valueLocal),
@@ -669,7 +669,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			}
 			case Dyn, Abstract(_):
 				[LocalGet(valueLocal), LocalSet(destination)];
-			case _ if (compiler.ir.verify.IrVerifier.sameType(output.type, value.type)):
+			case _ if (compiler.ir.IrVerifier.sameType(output.type, value.type)):
 				[LocalGet(valueLocal), LocalSet(destination)];
 			default:
 				throw new InternalError('Wasm GC cannot cast ${Std.string(value.type)} to ${Std.string(output.type)} yet');
@@ -1322,19 +1322,19 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
 		if (name == "__runtime_ascii_string" || name == StdlibNames.RUNTIME_DATA_ASCII_STRING) {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Bytes)
+			if (!compiler.ir.IrVerifier.sameType(output.type, Bytes)
 				|| arguments.length != 1
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, I32)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm GC runtime asciiString signature");
 			return bytes.asciiString(argumentLocals[0], outputLocal);
 		}
 		if (name == "__runtime_set_ascii" || name == StdlibNames.RUNTIME_DATA_SET_ASCII) {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Void)
+			if (!compiler.ir.IrVerifier.sameType(output.type, Void)
 				|| arguments.length != 3
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Bytes)
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[1].type, I32)
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[2].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Bytes)
+				|| !compiler.ir.IrVerifier.sameType(arguments[1].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[2].type, I32)
 				|| argumentLocals.length != 3)
 				throw new InternalError("Invalid Wasm GC runtime setAscii signature");
 			var text = argumentLocals[0];
@@ -1363,18 +1363,18 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		}
 		// A Float32 is an f32 already; a Float (FloatBits.toInt32) is rounded to 32 bits first.
 		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
+			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
 			return [LocalGet(argumentLocals[0])].concat(name == "__float_to_f32_bits" ? [F32DemoteF64] : [])
 				.concat([I32ReinterpretF32, LocalSet(outputLocal)]);
 		}
 		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
+			if (!compiler.ir.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
 				|| arguments.length != 1
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, I32)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
 			return [LocalGet(argumentLocals[0]),
@@ -1661,8 +1661,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		}
 		if (name == "__reflect_is_enum") {
 			if (arguments.length != 1
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Dyn)
-				|| !compiler.ir.verify.IrVerifier.sameType(output.type, Bool))
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Dyn)
+				|| !compiler.ir.IrVerifier.sameType(output.type, Bool))
 				throw new InternalError("Invalid Wasm GC enum kind query signature");
 			return plan.enumRootTypeIndex < 0 ? [I32Const(0), LocalSet(outputLocal)] : [
 				LocalGet(argumentLocals[0]),

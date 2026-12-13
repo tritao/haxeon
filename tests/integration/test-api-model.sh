@@ -6,7 +6,7 @@ repo_dir=$(cd "$(dirname "$0")/../.." && pwd)
 source "$repo_dir/scripts/lib/env.sh"
 haxeon_require_hashlink
 cd "$repo_dir"
-compiler=${HAXEON_COMPILER_HL:-$(scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$(scripts/haxeon dev tool-path compiler.driver.HaxeonCompiler)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 root=tests/fixtures/api-model

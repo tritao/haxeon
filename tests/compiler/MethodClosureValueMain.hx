@@ -5,13 +5,13 @@ import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 
 class MethodClosureValueMain {
-	static function checkMismatchedOverride(program:compiler.ir.model.Ir.IrProgram):Void {
-		var key = Std.string(compiler.ir.model.Ir.IrType.Function([compiler.ir.model.Ir.IrType.Obj("CallbackRecord")],
-			compiler.ir.model.Ir.IrType.I32));
+	static function checkMismatchedOverride(program:compiler.ir.Ir.IrProgram):Void {
+		var key = Std.string(compiler.ir.Ir.IrType.Function([compiler.ir.Ir.IrType.Obj("CallbackRecord")],
+			compiler.ir.Ir.IrType.I32));
 		var before = new compiler.backend.wasm.runtime.WasmScalarAbi(program, [], true);
 		if (!before.scalarClosures.exists(key))
 			throw "Typed callback argument was not scalar";
-		var altered = new compiler.ir.model.Ir.IrProgram(program.entryPoint);
+		var altered = new compiler.ir.Ir.IrProgram(program.entryPoint);
 		altered.objects = program.objects;
 		altered.interfaces = program.interfaces;
 		altered.enums = program.enums;
@@ -24,10 +24,10 @@ class MethodClosureValueMain {
 				// The override takes its callback as `Dynamic -> Int`, which the base method's callers do not pass.
 				var body = fn.encodedBody().thaw();
 				body.setValueType(body.argument(1),
-					body.typeId(compiler.ir.model.Ir.IrType.Function([compiler.ir.model.Ir.IrType.Dyn],
-					compiler.ir.model.Ir.IrType.I32)));
+					body.typeId(compiler.ir.Ir.IrType.Function([compiler.ir.Ir.IrType.Dyn],
+					compiler.ir.Ir.IrType.I32)));
 				changed = true;
-				compiler.ir.model.IrFunction.ofOwnedBody(body);
+				compiler.ir.IrFunction.ofOwnedBody(body);
 			} else fn;
 		}];
 		if (!changed)

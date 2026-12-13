@@ -64,7 +64,7 @@ class EnumDynamicOrderMain {
 	}
 
 	static function checkEnumFreeModule(target:String, path:String):Void {
-		var program = new compiler.ir.model.Ir.IrProgram("main"), builder = new compiler.ir.model.IrBuilder();
+		var program = new compiler.ir.Ir.IrProgram("main"), builder = new compiler.ir.IrBuilder();
 		var isEnum = builder.call("enumKind", [builder.constNull(Dyn)], Bool),
 			invalid = builder.createBlock(),
 			valid = builder.createBlock();

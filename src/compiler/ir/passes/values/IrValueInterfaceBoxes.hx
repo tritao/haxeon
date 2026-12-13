@@ -3,16 +3,16 @@ package compiler.ir.passes.values;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.passes.objects.IrTypeHashDispatch;
 import compiler.ir.pipeline.IrDerivedHelpers;
@@ -148,7 +148,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	 */
 	public static function rewriteDerived(stage:String, functions:Array<IrFunction>, declarations:IrProgramIndex,
 			existing:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			builder:compiler.ir.model.IrBodyBuilder, createdClasses:Null<Map<String, Bool>>,
+			builder:compiler.ir.IrBodyBuilder, createdClasses:Null<Map<String, Bool>>,
 			?onBoxObjects:Array<IrObject>->Void):Array<IrFunction> {
 		var objects = declarations.objects();
 		var pass = new IrValueInterfaceBoxes(declarations, existing,
@@ -237,7 +237,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		var source = fn.encodedBody();
 		if (!changesAny(source, reader))
 			return fn;
-		var body = source.forEditing(compiler.ir.model.IrBodyBuilder.worker());
+		var body = source.forEditing(compiler.ir.IrBodyBuilder.worker());
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -429,7 +429,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		boxPlans.set(valueName, plan);
 		for (method in plan) {
 			var wrapper = boxName + "." + method.name;
-			methods.push({name: method.name, functionName: compiler.ir.model.IrSymbol.of(wrapper)});
+			methods.push({name: method.name, functionName: compiler.ir.IrSymbol.of(wrapper)});
 			generated.push(derived.make(wrapper, reader -> {
 				reader.read(BOX_PLAN, valueName);
 				boxMethod(valueName, wrapper, method);

@@ -1,9 +1,9 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrObjectTable;
+import compiler.ir.Ir;
+import compiler.ir.IrObjectTable;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** Representation decisions must agree across targets, even where pointers and scalar words differ. */
 class InlineEnumLayoutMain {

@@ -3,8 +3,8 @@ package build.execution;
 import build.execution.ExecutionAction.ActionFlags;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
-import compiler.tools.CompilerServerProtocol;
-import compiler.tools.CompilerServerProtocol.LintRequest;
+import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.LintRequest;
 import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
@@ -656,7 +656,7 @@ class CompilerClient {
 		}
 		return ProcessRunner.run(haxe, build.CompilerSources.classPath(sources).concat([
 			"--run",
-			"compiler.tools.HaxeonCompiler"
+			"compiler.driver.HaxeonCompiler"
 		]).concat(arguments), home, new Map());
 	}
 
@@ -809,7 +809,7 @@ class CompilerClient {
 			var releaseBuild = lockBuild(directory,
 				Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
 			try {
-				ensureArtifact(compilerSource, artifact, home, "compiler.tools.HaxeonCompiler");
+				ensureArtifact(compilerSource, artifact, home, "compiler.driver.HaxeonCompiler");
 			} catch (error:Dynamic) {
 				releaseBuild();
 				throw error;

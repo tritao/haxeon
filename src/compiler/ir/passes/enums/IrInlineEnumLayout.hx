@@ -1,11 +1,11 @@
 package compiler.ir.passes.enums;
 
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.reuse.IrStageMemos;
@@ -115,7 +115,7 @@ class IrInlineEnumLayout {
 				if (object.isValue)
 					parts.push(object.name + (object.nativeLayout != null ? " native " : " ")
 						+ [for (field in object.fields) field.name + ":"
-						+ compiler.ir.model.IrTypeIdentity.text(IrTypeTools.valueType(field.type))].join(","));
+						+ compiler.ir.IrTypeIdentity.text(IrTypeTools.valueType(field.type))].join(","));
 		return parts.join("\n");
 	}
 
@@ -203,7 +203,7 @@ class IrInlineEnumLayout {
 	function lanesOf(name:String, cases:Array<{name:String, object:IrObject}>):IrInlineEnumLanes {
 		var memos = stageMemos,
 			kind = laneMemos,
-			key = compiler.ir.model.IrTypeIds.id(Enum(name)),
+			key = compiler.ir.IrTypeIds.id(Enum(name)),
 			kept:Null<IrInlineEnumLanes> = kind == null ? null : kind.kept(key);
 		if (memos != null && kind != null && kept != null && kept.holds(objectOf, cases.length) && !memos.checks)
 			return kind.put(memos.database, key, kept);

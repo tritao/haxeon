@@ -4,7 +4,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.Frontend;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.scalars.IrScalarArguments;
 
 /**

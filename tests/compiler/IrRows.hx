@@ -1,7 +1,7 @@
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 
 /** What the tests ask of a function's rows: the rows of an opcode, how many pass a test, and what a block holds. */
 class IrRows {

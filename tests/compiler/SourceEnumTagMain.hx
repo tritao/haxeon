@@ -2,9 +2,9 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 
 /** Payload-free source enums use nominal scalar storage even in fields, reflection and arrays. */
 class SourceEnumTagMain {
@@ -34,7 +34,7 @@ class SourceEnumTagMain {
 		if (holder == null
 			|| holder.fields.length != 2
 			|| Lambda.exists(holder.fields,
-			field -> !compiler.ir.verify.IrVerifier.sameType(field.type, EnumTag("Mode"))))
+			field -> !compiler.ir.IrVerifier.sameType(field.type, EnumTag("Mode"))))
 			throw "Reflected class fields must use four-byte tags, including nullable enum fields";
 		var pair = Lambda.find(program.objects, object -> object.name == "TaggedPair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8
@@ -131,7 +131,7 @@ class SourceEnumTagMain {
 			program.functions.push(entry.finish("cacheEntry", Void, Ordinary));
 			program.entryPoint = "cacheEntry";
 		}
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		var bytes = target == "hl" ? new compiler.backend.hl.HlBackend().compile(program, {
 			target: HashLink,
 			debugNames: true,

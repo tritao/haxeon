@@ -8,16 +8,16 @@ import compiler.core.InternalError;
 import compiler.core.PeakProbe;
 import compiler.core.PhaseCollections;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrInterface;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrStaticField;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrInterface;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrStaticField;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrFunction;
+import compiler.ir.IrTypeIds;
 import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
 import compiler.modules.ModuleState;
 import compiler.semantic.SemanticAssembly;
@@ -456,7 +456,7 @@ class KeptObject {
 	}
 
 	public static function same(left:KeptObject, right:KeptObject):Bool
-		return compiler.ir.model.IrDeclarationEquality.sameObject(left.object, right.object);
+		return compiler.ir.IrDeclarationEquality.sameObject(left.object, right.object);
 }
 
 /**
@@ -515,7 +515,7 @@ class FrontendCompilation {
 		if (build == null)
 			throw new InternalError("The frontend ended with neither a result nor a build to lower");
 		FrontendIrAssemblyPhase.runIrPipeline(build);
-		compiler.ir.model.IrBody.releaseEditScratch();
+		compiler.ir.IrBody.releaseEditScratch();
 		PeakProbe.mark("ir-done");
 		PhaseCollections.end("ir", context.options.phaseCollections);
 		FrontendIrAssemblyPhase.selectChangedFunctions(build);
@@ -870,8 +870,8 @@ class FrontendCompilation {
 
 	/** Whether two functions name the same classes and enums, in the same order. */
 	public static function sameTypeMentions(left:TypeMentions, right:TypeMentions):Bool
-		return compiler.ir.model.Ir.IrObjectTools.sameNames(left.classes, right.classes)
-			&& compiler.ir.model.Ir.IrObjectTools.sameNames(left.enums, right.enums);
+		return compiler.ir.Ir.IrObjectTools.sameNames(left.classes, right.classes)
+			&& compiler.ir.Ir.IrObjectTools.sameNames(left.enums, right.enums);
 
 	/**
 	 * The classes and specialized-enum candidates `fn` names in its signature, values, type values and globals, each
@@ -913,9 +913,9 @@ class FrontendCompilation {
 				for (index in 0...body.operandCount(row))
 					visitType(body.valueType(body.operand(row, index)));
 				switch body.opcode(row) {
-					case compiler.ir.model.IrOpcode.TypeValue:
+					case compiler.ir.IrOpcode.TypeValue:
 						visitType(IrTypeIds.type(body.aux(row)));
-					case compiler.ir.model.IrOpcode.GlobalGet, compiler.ir.model.IrOpcode.GlobalSet:
+					case compiler.ir.IrOpcode.GlobalGet, compiler.ir.IrOpcode.GlobalSet:
 						var field = body.symbol(row).name, separator = field.lastIndexOf(".");
 						if (separator > 0)
 							add(field.substr(0, separator));
@@ -933,7 +933,7 @@ class FrontendCompilation {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == compiler.ir.model.IrOpcode.Call) {
+				if (body.opcode(row) == compiler.ir.IrOpcode.Call) {
 					var callee = body.symbol(row).name;
 					if (found.indexOf(callee) < 0)
 						found.push(callee);

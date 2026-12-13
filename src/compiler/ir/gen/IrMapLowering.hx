@@ -1,17 +1,17 @@
 package compiler.ir.gen;
-import compiler.ir.model.IrBuilder;
+import compiler.ir.IrBuilder;
 import compiler.types.DeclarationIndex.DeclarationId;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.runtime.RuntimeType;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.ir.model.IrSsaVariables.IrLocalTypes;
-import compiler.ir.model.IrBlockId;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.IrSsaVariables.IrLocalTypes;
+import compiler.ir.IrBlockId;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.Ir.IrType;
 import compiler.core.StdlibNames;
 
 /** Resolved key and value types of a map operation being lowered. */

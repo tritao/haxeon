@@ -10,7 +10,7 @@ import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.core.StdlibNames;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrSymbol;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleCanonicalizer;

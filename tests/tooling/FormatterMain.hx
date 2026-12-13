@@ -162,8 +162,8 @@ class FormatterMain {
 			},
 			{
 				name: "array argument on a continuation line",
-				source: "class A {\n\tfunction f() {\n\t\tvar status = new tools.dev.ToolArtifacts(home).run({main: \"tools.AndroidBuild\", classPaths: [], defines: []},\n\t\t\t[\"edit\", \"--project\", projectConfigPath, asset]);\n\t}\n}\n",
-				expected: "class A {\n\tfunction f() {\n\t\tvar status = new tools.dev.ToolArtifacts(home).run({main: \"tools.AndroidBuild\", classPaths: [], defines: []},\n\t\t\t[\"edit\", \"--project\", projectConfigPath, asset]);\n\t}\n}\n"
+				source: "class A {\n\tfunction f() {\n\t\tvar status = new cli.dev.ToolArtifacts(home).run({main: \"tools.AndroidBuild\", classPaths: [], defines: []},\n\t\t\t[\"edit\", \"--project\", projectConfigPath, asset]);\n\t}\n}\n",
+				expected: "class A {\n\tfunction f() {\n\t\tvar status = new cli.dev.ToolArtifacts(home).run({main: \"tools.AndroidBuild\", classPaths: [], defines: []},\n\t\t\t[\"edit\", \"--project\", projectConfigPath, asset]);\n\t}\n}\n"
 			},
 			{
 				name: "elements after a group closed on a wrapped line",

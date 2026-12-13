@@ -5,19 +5,19 @@ import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBodyCursor;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
+import compiler.ir.IrVerifier;
 
 /** Source signature retained while a direct function uses scalar Wasm parameters and results. */
 typedef WasmScalarSignature = {
@@ -39,9 +39,9 @@ typedef WasmScalarVirtual = {
 
 /** Expands direct value calls before field flattening. Dynamic and method boundaries retain their reference ABI. */
 class WasmScalarAbi {
-	public static inline final RETURN_MARKER = compiler.ir.model.IrIntrinsic.WASM_SCALAR_RETURN;
+	public static inline final RETURN_MARKER = compiler.ir.IrIntrinsic.WASM_SCALAR_RETURN;
 	public static inline final RESULT_FIELD_PREFIX = "$wasm:scalar-result:";
-	public static inline final RETHROW_MARKER = compiler.ir.model.IrIntrinsic.WASM_SCALAR_RETHROW;
+	public static inline final RETHROW_MARKER = compiler.ir.IrIntrinsic.WASM_SCALAR_RETHROW;
 
 	public final signatures:Map<String, WasmScalarSignature> = [];
 

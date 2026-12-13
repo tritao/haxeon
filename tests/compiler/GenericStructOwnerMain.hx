@@ -1,14 +1,14 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
 import sys.io.File;
 
 /** Generic class fields and methods use the concrete value representation, including inherited owners. */
 class GenericStructOwnerMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function main():Void {
 		var referenceRuntime = new compiler.Compiler("stdlib");
@@ -53,7 +53,7 @@ class GenericStructOwnerMain {
 			Frontend.compile(File.getContent("tests/programs/generic-erased-function-reference-shapes.hx"));
 		var collisionFirst:IrType = Function([Obj("Cba95abb6358835f5")], Bytes),
 			collisionSecond:IrType = Function([Obj("Cefe1ade6cf91fbfe")], Bytes);
-		if (compiler.ir.model.IrTypeIdentity.id(collisionFirst) != compiler.ir.model.IrTypeIdentity.id(collisionSecond))
+		if (compiler.ir.IrTypeIdentity.id(collisionFirst) != compiler.ir.IrTypeIdentity.id(collisionSecond))
 			throw "closure signature collision fixture no longer collides";
 		if (new compiler.ir.tools.IrInterpreter(checkedSignatures).run("main") != 42)
 			throw "the interpreter did not distinguish reference-shaped closure signatures";
@@ -117,8 +117,8 @@ class GenericStructOwnerMain {
 		for (inlineEnabled in [false, true]) for (target in [Wasm32, WasmGc]) {
 			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
 			var program = Frontend.compile(source, target == Wasm32 ? "wasm32" : "wasm-gc");
-			compiler.ir.passes.inlining.IrInliner.run(program,
-				new compiler.ir.passes.inlining.IrInliner
+			compiler.ir.passes.IrInliner.run(program,
+				new compiler.ir.passes.IrInliner
 				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {
@@ -148,7 +148,7 @@ class GenericStructOwnerMain {
 	}
 
 	static function checkTypeHandleDynamic():Void {
-		var builder = new compiler.ir.model.IrBuilder(),
+		var builder = new compiler.ir.IrBuilder(),
 			handle = builder.typeValue(I32),
 			boxed = builder.toDyn(handle),
 			tested = builder.call("__std_is_of_type", [boxed, builder.typeValue(TypeRef)], Bool),
@@ -185,7 +185,7 @@ class GenericStructOwnerMain {
 		});
 		program.functions.push(builder.finish("main", I32, Ordinary));
 		for (isNull in [false, true]) {
-			var invalid = new compiler.ir.model.IrBuilder(),
+			var invalid = new compiler.ir.IrBuilder(),
 				wrong = isNull ? invalid.constNull(Dyn) : invalid.toDyn(invalid.constInt(12)),
 				tryBody = invalid.createBlock(),
 				handler = invalid.createBlock(),
@@ -218,7 +218,7 @@ class GenericStructOwnerMain {
 			throw "interpreter accepted an invalid type handle";
 		if (new compiler.ir.tools.IrInterpreter(program).run("nullHandle") != 42)
 			throw "interpreter lost a null type handle";
-		var hlProgram = new IrProgram("__entry"), entry = new compiler.ir.model.IrBuilder();
+		var hlProgram = new IrProgram("__entry"), entry = new compiler.ir.IrBuilder();
 		hlProgram.natives = program.natives.copy();
 		hlProgram.natives.push({name: "__exit", library: "std", symbol: "sys_exit", arguments: [I32], result: Void});
 		var valid = entry.equal(entry.call("main", [], I32), entry.constInt(42)),
@@ -299,14 +299,14 @@ class GenericStructOwnerMain {
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 			compiler.ir.passes.scalars.IrScalarArguments.rewrite(program, true);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
-			var objects = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
+			var objects = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
 			program.functions =
 				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
 				scalarScratch,
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
-			compiler.ir.passes.inlining.IrInliner.run(program,
-				new compiler.ir.passes.inlining.IrInliner
+			compiler.ir.passes.IrInliner.run(program,
+				new compiler.ir.passes.IrInliner
 				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {

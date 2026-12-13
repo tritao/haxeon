@@ -17,25 +17,25 @@ function main() {
 	// compile cannot slip into one unnoticed. An entry with a known gap is listed with why it does not build yet; the check
 	// fails once it builds, so the list is cut as gaps close.
 	var buildingEntries = [
-		"compiler.tools.HaxeonCompiler", "Main", "FfiImportMain", "FfiAuditMain", "FfiCheckMain", "FfiProjectMain",
+		"compiler.driver.HaxeonCompiler", "Main", "FfiImportMain", "FfiAuditMain", "FfiCheckMain", "FfiProjectMain",
 		"EditorServiceMain",
-		"tools.CompilerServer", "build.HaxeonBuild", "tools.HaxeonCli", "LspMain", "LintMain"
+		"cli.CompilerServer", "build.HaxeonBuild", "cli.HaxeonCli", "LspMain", "LintMain"
 	];
 	var entryGaps:Map<String, String> = [];
 	var root = Path.directory(Script.directory()),
 		hl = Script.vm(),
 		work = Path.join([root, "out", "self-hosting"]),
-		haxeBuiltCompiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.tools.HaxeonCompiler"]);
+		haxeBuiltCompiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.HaxeonCompiler"]);
 	FileSystem.createDirectory(work);
 
 	var sources = Path.join([work, "compiler-sources.txt"]);
 	sys.io.File.saveContent(sources, sourceList(root, ["src", "stdlib"]));
 	// Tool artifacts, the compiler and every entry point below, build in the mode the build gives the checked-in bootstrap
-	// (tools.dev.ToolArtifacts.BUILD_MODE), so the fixed point exercises the code generation the bootstrap is built with. The
+	// (cli.dev.ToolArtifacts.BUILD_MODE), so the fixed point exercises the code generation the bootstrap is built with. The
 	// program cases further down still build in development mode, which covers its metadata.
 	var toolMode = "--build-mode=" + StringTools.trim(Script.output(Script.haxeon(), ["dev", "tool-build-mode"]));
 	var arguments = [
-		toolMode, "--entry=compiler.tools.HaxeonCompiler", "--root=src", "--root=stdlib", '--sources-file=$sources'
+		toolMode, "--entry=compiler.driver.HaxeonCompiler", "--root=src", "--root=stdlib", '--sources-file=$sources'
 	];
 
 	var previous = haxeBuiltCompiler;
@@ -91,7 +91,7 @@ function main() {
 	],
 		{
 			cwd: root,
-			env: ["HAXEON_COMPILER_SERVER_HL" => '$work/entry-tools.CompilerServer.hl'],
+			env: ["HAXEON_COMPILER_SERVER_HL" => '$work/entry-cli.CompilerServer.hl'],
 			log: programsLog
 		}) != 0) {
 		var failures = [for (line in sys.io.File.getContent(programsLog).split("\n")) if (StringTools.startsWith(line,

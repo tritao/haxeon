@@ -2,18 +2,18 @@ package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrPosition;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 
 /** Split a value phi into scalar snapshots when every incoming value is known to exist. */

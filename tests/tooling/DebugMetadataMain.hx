@@ -7,7 +7,7 @@ import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
 import compiler.core.Source.SourceFile;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;

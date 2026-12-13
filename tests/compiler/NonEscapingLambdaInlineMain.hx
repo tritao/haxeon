@@ -2,11 +2,11 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.hl.HlValidator;
 import compiler.backend.hl.lower.HlLower;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * Verifies that non-escaping lambdas passed to `inline` higher-order functions (including `try/catch` helpers such as

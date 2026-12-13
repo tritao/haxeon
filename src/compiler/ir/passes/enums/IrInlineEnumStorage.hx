@@ -1,11 +1,11 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** The logical enum remains public; only typed storage uses its private value record. */
 @:nullSafety(Strict)

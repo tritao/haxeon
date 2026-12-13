@@ -1,8 +1,8 @@
 package compiler.modules;
 
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.IrFunction;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedFunction;

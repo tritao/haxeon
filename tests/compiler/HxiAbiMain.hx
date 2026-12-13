@@ -7,8 +7,8 @@ import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ffi.hxi.HxiSemantics.HxiSemanticParameterKind;
 import compiler.ffi.hxi.HxiSemantics.HxiSemanticResultKind;
 import compiler.ffi.hxi.HxiValidator;
-import compiler.ir.model.Ir.IrCNativeArgumentMode;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrCNativeArgumentMode;
+import compiler.ir.Ir.IrType;
 
 class HxiAbiMain {
 	static function main():Void {

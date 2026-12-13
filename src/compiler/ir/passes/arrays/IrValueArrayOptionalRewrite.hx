@@ -2,12 +2,12 @@ package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
 
 private typedef OptionalArrayAccess = {

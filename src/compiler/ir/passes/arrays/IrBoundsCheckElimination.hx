@@ -3,14 +3,14 @@ package compiler.ir.passes.arrays;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopForest;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -1553,7 +1553,7 @@ class IrBodyBoundsCheckElimination {
 		}
 	}
 
-	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+	static function readsValueArray(sym:compiler.ir.IrSymbol):Bool {
 		if (IrScalarWordBits.isTransport(sym.intrinsic()))
 			return true;
 		var name = sym.name;

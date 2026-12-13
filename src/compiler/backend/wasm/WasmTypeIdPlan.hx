@@ -2,11 +2,11 @@ package compiler.backend.wasm;
 
 import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
 
 /**
  * Module-owned, collision-free identifiers for runtime types. A class with a class id (`IrProgram.classIds`) has the id after it,

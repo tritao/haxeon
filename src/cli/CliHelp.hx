@@ -1,0 +1,477 @@
+package cli;
+
+private typedef CommandHelp = {
+	/** The command as typed; a placeholder (`SCRIPT.hx`) for a form that is not a word. */
+	final name:String;
+
+	final summary:String;
+
+	/** The command's own help: its usage line, then its options. */
+	final details:Array<String>;
+}
+
+private typedef CommandGroup = {
+	final title:String;
+	final commands:Array<CommandHelp>;
+}
+
+/** The CLI's help: the global overview, grouped by task, and each command's own (`haxeon help build`, `haxeon build --help`). */
+class CliHelp {
+	static final BUILD_OPTIONS = [
+		"  --project PATH               The manifest to build, or its directory (default: this directory's haxeon.toml or haxeon.json)",
+		"  --target TARGET              host, android, wasm32, wasm-gc or OS-ARCH (default: the project's; see haxeon platforms)",
+		"  --build-mode MODE            development (default) or release",
+		"  --define NAME[=VALUE]        Add a conditional compilation define (repeatable)",
+		"  -W NAME=LEVEL, -W LEVEL      Set a warning's level (off, warn, error), or every warning's (repeatable; -W error fails on any)",
+		"  --output PATH                Write the module to PATH",
+		"  --build-dir PATH             Keep the build's state and outputs in PATH instead of the project's outputDir",
+		"  -v, --verbosity LEVEL        quiet, minimal (default), normal, detailed or diagnostic",
+		"  --color WHEN                 Colour diagnostics: auto (default; honours NO_COLOR), always or never",
+		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
+		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
+		"  --no-inline                  Compile without inlining, whatever the project says",
+		"  --build-cache=<dir>|off      Keep build cache in <dir> (or HAXEON_BUILD_CACHE), or off to disable",
+		"  --base-cache=<dir>|off       Seed cold builds from a read-only base cache (or HAXEON_BASE_CACHE, else <sdk>/build-cache)",
+		"  --self-hosted                Compile with bootstrap/compiler.hl",
+	];
+
+	public static final FFI_IMPORT_USAGE =
+		"Usage: haxeon ffi import [--manifest=<file>] --target=<triple> --output=<file> [--language=c|c++] [--cxx-profile=default|direct|virtual] [--std=<standard>] [--clang=<path>] [--cxx-trivial-values] [--cxx-lifetimes] [--cxx-virtual] [--cxx-thunks=<file>] [--cxx-owned=<factory>=<release>] [--cxx-select=<qualified-declaration>] [--library=<name>] [--interface=<name>] [--haxe-output-dir=<directory>] [--haxe-source-manifest=<file>] [--depends=<interface>] [--include=<dir>] [--define=<name[=value]>] [--compile-commands=<path>] [--source-label=<path>] [--exclude-header=<path>] <header>";
+	public static final FFI_AUDIT_USAGE =
+		"Usage: haxeon ffi audit --target=<triple> --target=<triple> [--profile=portable|portable-abi64|portable-abi32] [--format=text|json] [--output=<file>] [--library=<name>] [--interface=<name>] [--depends=<interface>] [--dependency-hxi=<path>] [--include=<dir>] [--source-label=<path>] [--exclude-header=<path>] <header>";
+	public static final FFI_CHECK_USAGE =
+		"Usage: haxeon ffi check [--profile=portable-abi64|portable-abi32] <interface.hxi>...";
+	public static final FFI_PROJECT_USAGE =
+		"Usage: haxeon ffi project [--profile=portable-abi64|portable-abi32] [--projection=FILE.hxmap]... [--module=NAME] [--calls] <interface.hxi>...";
+	public static final HEAP_INSPECT_USAGE = "Usage: haxeon heap inspect BYTECODE DUMP [--report PATH] | --capture DIR";
+
+	static final WORKSPACE_COMMANDS = ["plan", "build", "test"];
+
+	static final SUBCOMMAND_HELP = [
+		"package check" => "Usage: haxeon package check [--project PATH]",
+		"heap inspect" => HEAP_INSPECT_USAGE,
+		"heap allocations" => AllocationReport.USAGE,
+		"ffi import" => FFI_IMPORT_USAGE,
+		"ffi audit" => FFI_AUDIT_USAGE,
+		"ffi check" => FFI_CHECK_USAGE,
+		"ffi project" => FFI_PROJECT_USAGE
+	];
+
+	static final GROUPS:Array<CommandGroup> = [
+		{
+			title: "Project",
+			commands: [
+				{
+					name: "create",
+					summary: "Create a project from a template, or add what one lacks",
+					details: [
+						"Usage: haxeon create DIRECTORY [-t|--template app|console|package|native-package] [--platforms LIST] [--org PREFIX]",
+						"       haxeon create DIRECTORY --eject [PLATFORM[,...]]",
+						"       haxeon create DIRECTORY --update-runner [--platforms LIST]",
+						"",
+						"  DIRECTORY                    A new directory, or . to add the template's missing files here",
+						"  -t, --template NAME          app (default), console, package (library with tests), or native-package (C library with CMake)",
+						"  --platforms LIST             An app's platforms, comma-separated (default: every platform the template has a runner for)",
+						"  --org PREFIX                 The app identifier's prefix (default com.example)",
+						"  --eject [PLATFORMS]          Copy platform runner project(s) into <platform>/ for customization",
+						"  --update-runner              Update ejected runner(s) in place, preserving modified files",
+						"",
+						"  Apps use SDK-managed runners by default. Existing files are never overwritten unless --update-runner updates an unmodified runner file."
+					]
+				},
+				{
+					name: "migrate",
+					summary: "Turn the project's haxeon.json into haxeon.toml",
+					details: [
+						"Usage: haxeon migrate [--dry-run] [--project PATH]",
+						"",
+						"Writes haxeon.toml with the same settings, checks that it reads back to them, and removes haxeon.json.",
+						"",
+						"  --dry-run                    Print the haxeon.toml instead of writing it",
+						"  --project PATH               The haxeon.json, or its directory (default: this directory)"
+					]
+				},
+				{
+					name: "clean",
+					summary: "Remove the project's build outputs",
+					details: [
+						"Usage: haxeon clean [--project PATH]",
+						"",
+						"Removes the project's outputDir (and the instrumented build's beside it) and its tests project's.",
+						"Caches shared between projects stay."
+					]
+				},
+				{
+					name: "doctor",
+					summary: "Check the installation, the C and C++ toolchain, and Android tools",
+					details: ["Usage: haxeon doctor"]
+				},
+				{
+					name: "setup",
+					summary: "Install an optional target toolchain (android)",
+					details: [
+						"Usage: haxeon setup android",
+						"",
+						"Downloads the pinned Android command-line tools (if absent) and installs the pinned",
+						"platform-tools, Android platform, build-tools, NDK, and CMake into ANDROID_HOME",
+						"(or .tools/android-sdk when ANDROID_HOME is not set)."
+					]
+				},
+				{
+					name: "platforms",
+					summary: "Show the targets this CLI builds for",
+					details: ["Usage: haxeon platforms"]
+				},
+				{
+					name: "devices",
+					summary: "List connected Android devices",
+					details: ["Usage: haxeon devices"]
+				}
+			]
+		},
+		{
+			title: "Build & run",
+			commands: [
+				{
+					name: "build",
+					summary: "Build the project in haxeon.toml (or haxeon.json)",
+					details: [
+						"Usage: haxeon build [options]",
+						""
+					].concat(BUILD_OPTIONS).concat([
+						"  --plan                       Print the artifact and action plans instead of building",
+						"  --explain                    With --plan, say why each artifact is there",
+						"  --timings                    Print where the build's time went, and the compiler's reports",
+						"  --compiler-only              Run only the Haxe compile",
+						"  --patchable                  With --compiler-only, build a module the next builds publish patches",
+						"                               of (.hlp and .live.* beside it), for a host that applies them itself",
+						"  --gradle-inputs FILE         Android: prepare the Gradle runner and describe its inputs in FILE",
+						"  --wasm-memory-stats          wasm32: export the allocator's statistics (haxeon.memory.*)",
+						"  --wasm-gc-allocation-count   wasm-gc: count allocations and export the count (__allocation_count)",
+						"  --compiler-profile-port PORT Compile in a worker on the VM that serves hlprof-live on PORT"
+					])
+				},
+				{
+					name: "check",
+					summary: "Type-check the project, writing nothing",
+					details: [
+						"Usage: haxeon check [options]",
+						"",
+						"Reports the diagnostics a build would, without generating or writing a module.",
+						""
+					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--output") < 0
+						&& line.indexOf("--self-hosted") < 0))
+						.concat(["  --timings                    Print where the check's time went, and the compiler's reports"])
+				},
+				{
+					name: "doc",
+					summary: "Describe the project's public API as JSON",
+					details: [
+						"Usage: haxeon doc [options]",
+						"",
+						"Types the project as haxeon check does and writes its API: each public type, member and module-level",
+						"function and variable, with its doc comment. A package's API is its own modules, except those of a",
+						"package named internal; a library needs no entry. The JSON format is versioned.",
+						""
+					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--output") < 0
+						&& line.indexOf("--self-hosted") < 0))
+						.concat([
+							"  --output PATH                Write the description to PATH (default: build/api.json)",
+							"  --standard-library           Describe the standard library, each of its modules, instead of a project"
+						])
+				},
+				{
+					name: "run",
+					summary: "Build, then launch the program (host or Android)",
+					details: [
+						"Usage: haxeon run [options] [-- PROGRAM ARGUMENTS]",
+						"       haxeon run SCRIPT.hx [ARGUMENTS]",
+						"",
+						"  Desktop app arguments after --: --frames=N (stop after N presented frames, even while idle).",
+						"  Desktop UI: --capture=DIR (write diagnostics and, on X11, an image of the app window).",
+						""
+					].concat(BUILD_OPTIONS).concat([
+						"  --quiet                      Print the build only if it fails",
+						"  --device SERIAL              The Android device to run on",
+						"  --debug-port PORT            Wait for a debugger on a local port, built without inlining (host development only)",
+						"  --gc-concurrent-mark         Enable startup SATB concurrent marking in the launched host hl VM",
+						"  --launch-plan PATH           Build the host development program and write its launch details as JSON",
+						"  --watch                      On source edits, patch the running app when its entry class has the",
+						"                               live entry points (start, tick, saveState, restoreState, close),",
+						"                               else rebuild and relaunch it",
+						"  --restart                    With --watch, rebuild and relaunch even an app that can be patched",
+						"  --strict-live                With --watch, report an edit that cannot patch instead of reloading",
+						"  --profile[=SOURCES]          Record a profile: instrument (default), sampling, alloc",
+						"  --profile-output PATH        Where the capture goes (implies --profile)",
+						"  --profile-start=launch|manual, --profile-duration=SEC, --profile-max-size=MIB,",
+						"  --profile-window=START:END, --profile-min-call=US   (docs/reference/PROFILING.md)"
+					])
+				},
+				{
+					name: "SCRIPT.hx",
+					summary: "Build and run one Haxe file, with no project",
+					details: ["Usage: haxeon SCRIPT.hx [ARGUMENTS]   (or haxeon run SCRIPT.hx [ARGUMENTS])"]
+				},
+				{
+					name: "FILE.hxml",
+					summary: "Build a Haxe command line or .hxml file",
+					details: [
+						"Usage: haxeon BUILD.hxml   or   haxeon -cp src -main Main --hl out.hl",
+						"",
+						"Reads Haxe's arguments as Haxe does (.hxml files, --next, --each, --cwd) and builds each compilation:",
+						"  -cp, -main, -D, --hl FILE.hl, --debug, --dce std|full, --no-inline, --no-output, --cmd, -lib NAME:VERSION,",
+						"  -v, --times, dot paths. No target (or --no-output) checks the program, as Haxe only types it then.",
+						"Anything else (--js, --interp, --macro, ...) is one error listing each. See 'Haxe command lines' in CLI.md."
+					]
+				},
+				{
+					name: "workspace",
+					summary: "Build or test many projects as one build graph",
+					details: [
+						"Usage: haxeon workspace " + WORKSPACE_COMMANDS.join("|") + " [options]",
+						"",
+						"  --workspace PATH             The workspace file (default materia.workspace.json)",
+						"  --skip-tag TAG, --only NAME  Choose the projects",
+						"  --jobs N, --compilers N      Job limit and simultaneous compiles",
+						"  --no-test-cache              Run every test, cached or not",
+						"  --actions                    With plan, list every action"
+					]
+				}
+			]
+		},
+		{
+			title: "Test & quality",
+			commands: [
+				{
+					name: "test",
+					summary: "Build the project's tests (the project in tests/) and run them",
+					details: [
+						"Usage: haxeon test [options] [-- TEST ARGUMENTS]",
+						"",
+						"Builds and runs the project in tests/ beside the project (or the project itself in a directory named tests),",
+						"and exits with 0 when the tests pass and 1 when they fail. With --target wasm32 or wasm-gc, Node runs",
+						"the tests as a Wasm module, without native libraries.",
+						""
+					].concat(BUILD_OPTIONS).concat([
+						"  --quiet                      Print the build only if it fails",
+						"  --watch                      Build and run the tests again on source edits"
+					])
+				},
+				{
+					name: "fmt",
+					summary: "Format Haxe source files",
+					details: [
+						"Usage: haxeon fmt [--check] PATH... | --stdin",
+						"",
+						"  --check                      Report files that would change instead of rewriting them",
+						"  --stdin                      Format standard input to standard output",
+						"The style comes from the [format] section of haxeon.toml or haxeon.json (default: tabs, 120 columns)."
+					]
+				},
+				{
+					name: "lint",
+					summary: "Report (or fix) unused imports, imports out of order, redundant argument names, function lambdas and resize(0)",
+					details: [
+						"Usage: haxeon lint [--fix] [--only RULE] [--no-server] [--manifest FILE]... FILE...",
+						"",
+						"  --fix                        Remove unused imports and sort them, drop redundant argument names, and",
+						"                               write as arrows the function lambdas an arrow means the same as,",
+						"                               and write resize(0) as truncate(0);",
+						"                               with --only missing-import, add the import a name needs when one does;",
+						"                               with --only prefer-final, declare final the var locals never reassigned",
+						"  --only RULE                  unused-imports, import-order, redundant-argument-name, function-lambda,",
+						"                               resize-to-empty, redundant-boolean;",
+						"                               opt-in: object-initializer, shared-mutable-static, prefer-final, shadowed-local,",
+						"                               unbound-local, module-namespace, throw-non-exception, integer-text, unreachable,",
+						"                               missing-import",
+						"  --no-server                  Run unbound-local, module-namespace, throw-non-exception and integer-text",
+						"                               in a process of their own, not in the compile server haxeon check",
+						"                               keeps for the files' project",
+						"  --manifest FILE              A haxeon.toml or haxeon.json whose source roots resolve imports",
+						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration"
+					]
+				}
+			]
+		},
+		{
+			title: "Packages",
+			commands: [
+				{
+					name: "add",
+					summary: "Add a package dependency",
+					details: [
+						"Usage: haxeon add NAME [--version RANGE] [--registry NAME] [--project PATH]",
+						"       haxeon add --git URL --rev REF [NAME] [--project PATH]",
+						"  NAME alone adds the latest release from the haxeon registry, written as NAME = \"^VERSION\""
+					]
+				},
+				{
+					name: "install",
+					summary: "Resolve dependencies and write haxeon.lock",
+					details: ["Usage: haxeon install [--locked] [--project PATH]"]
+				},
+				{
+					name: "update",
+					summary: "Resolve refs again and rewrite haxeon.lock",
+					details: ["Usage: haxeon update [--project PATH]"]
+				},
+				{
+					name: "tree",
+					summary: "Show the resolved package graph",
+					details: ["Usage: haxeon tree [--project PATH]"]
+				},
+				{
+					name: "why",
+					summary: "Show how a package is reached",
+					details: ["Usage: haxeon why PACKAGE [--project PATH]"]
+				},
+				{
+					name: "publish",
+					summary: "Publish an immutable local release",
+					details: ["Usage: haxeon publish --registry NAME --version VERSION [--project PATH]"]
+				},
+				{
+					name: "package",
+					summary: "Validate the resolved package graph",
+					details: [SUBCOMMAND_HELP.get("package check")]
+				}
+			]
+		},
+		{
+			title: "Tools",
+			commands: [
+				{
+					name: "lsp",
+					summary: "The language server, over standard input and output",
+					details: ["Usage: haxeon lsp"]
+				},
+				{
+					name: "ffi",
+					summary: "Import C or C++ headers as HXI, audit their ABI across targets, check HXI interfaces, or print their Haxe",
+					details: [
+						"Usage: haxeon ffi import ...   (docs/reference/C_HEADER_FFI.md)",
+						"       haxeon ffi audit ...",
+						"       haxeon ffi check ...",
+						"       haxeon ffi project ..."
+					]
+				},
+				{
+					name: "heap",
+					summary: "Inspect a HashLink heap snapshot, or where a program allocates",
+					details: [HEAP_INSPECT_USAGE, AllocationReport.USAGE]
+				},
+				{
+					name: "hl-stat",
+					summary: "What a HashLink module is made of: part sizes, opcodes, largest functions, one function's code",
+					details: [
+						"Usage: haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]",
+						"",
+						"  (no option)                  The bytes of each part, and the function, instruction and register counts",
+						"  --ops [N]                    The N most frequent opcodes (30)",
+						"  --top N                      The N largest functions, with instruction and register counts",
+						"  --dump NAME [--index I]      One function's instructions, NAME as --top prints it; I picks one of several",
+						"  --around OPCODE              The opcodes before and after OPCODE, by count",
+						"  --sections                   The debug sections and their sizes",
+						"  --link OUT                   Write the HLB 11 module a module of sections (HLB 9) links into"
+					]
+				},
+				{
+					name: "identity-path",
+					summary: "Why the code identity of one module depends on another",
+					details: ["Usage: haxeon identity-path [--project PATH] FROM TO"]
+				},
+				{
+					name: "dev",
+					summary: "Checkout tasks: tool builds, the test driver (see 'haxeon dev help')",
+					details: ["Usage: haxeon dev COMMAND ...   (haxeon dev help lists them)"]
+				},
+				{
+					name: "version",
+					summary: "Print the versions of haxeon, its compiler and HashLink",
+					details: ["Usage: haxeon version   (or haxeon --version)"]
+				},
+				{
+					name: "help",
+					summary: "Print this help, or a command's",
+					details: ["Usage: haxeon help [COMMAND]   (or haxeon COMMAND --help)"]
+				}
+			]
+		}
+	];
+
+	/** Every command name, for suggestions. */
+	public static function commandNames():Array<String>
+		return [
+			for (group in GROUPS)
+				for (command in group.commands)
+				if (command.name.indexOf(".") < 0) command.name
+		];
+
+	/** The group titles and command names in overview order. */
+	public static function commandGroups():Array<{title:String, commands:Array<String>}>
+		return [for (group in GROUPS)
+			{
+				title: group.title, commands: [for (command in group.commands) command.name]
+			}];
+
+	/** The overview: each group's commands with a line each. */
+	public static function overview():String {
+		var lines = ["Usage: haxeon <command> [options]", ""];
+		for (group in GROUPS) {
+			lines.push(group.title + ":");
+			for (command in group.commands)
+				lines.push("  " + StringTools.rpad(command.name, " ", 16) + command.summary);
+			lines.push("");
+		}
+		lines.push("Run 'haxeon help <command>' or 'haxeon <command> --help' for a command's options.");
+		lines.push("Docs: docs/reference/CLI.md");
+		return lines.join("\n");
+	}
+
+	/** A command's own help, or null when there is no such command. */
+	public static function command(name:String):Null<String> {
+		var words = name.split(" ");
+		if (words[0] == "dev")
+			return switch words.length {
+				case 1: cli.dev.DevCommand.help();
+				case 2: cli.dev.DevCommand.help(words[1]);
+				default: null;
+			}
+		if (words.length == 2) {
+			if (words[0] == "workspace" && WORKSPACE_COMMANDS.indexOf(words[1]) >= 0)
+				return StringTools.replace(command("workspace"), WORKSPACE_COMMANDS.join("|"), words[1]);
+			return SUBCOMMAND_HELP.get(name);
+		}
+		for (group in GROUPS)
+			for (command in group.commands)
+				if (command.name == name)
+					return command.summary + "\n\n" + command.details.join("\n");
+		return null;
+	}
+
+	/** The command closest to `typed` by edit distance, when it is close enough to be a typo. */
+	public static function suggestion(typed:String):Null<String> {
+		var best:Null<String> = null, bestDistance = 0;
+		for (name in commandNames()) {
+			var distance = editDistance(typed, name);
+			if (best == null || distance < bestDistance) {
+				best = name;
+				bestDistance = distance;
+			}
+		}
+		return best != null && bestDistance <= (best.length <= 3 ? 1 : (best.length <= 8 ? 2 : 3)) ? best : null;
+	}
+
+	static function editDistance(left:String, right:String):Int {
+		var previous = [for (index in 0...right.length + 1) index];
+		for (i in 0...left.length) {
+			var current = [i + 1];
+			for (j in 0...right.length) {
+				var substitution = previous[j] + (left.charCodeAt(i) == right.charCodeAt(j) ? 0 : 1);
+				current.push(Std.int(Math.min(substitution, Math.min(previous[j + 1] + 1, current[j] + 1))));
+			}
+			previous = current;
+		}
+		return previous[right.length];
+	}
+}

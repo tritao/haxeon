@@ -1,14 +1,14 @@
 package compiler.ir.codec;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrValueArraySlotOperation;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrValueArraySlotOperation;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
+import compiler.ir.IrVerifier;
 
 /**
  * Conservative, allocation-light equality of all state encoded by IrBodyCodec, positions included: they count from their
@@ -152,8 +152,8 @@ class IrFunctionStateEquality {
 	static function describe(body:IrBody, value:IrValueId):String
 		return 'value $value "${body.valueName(value)}" ${body.valueType(value)}';
 
-	public static function sameKind(a:compiler.ir.model.IrFunction.IrFunctionKind,
-			b:compiler.ir.model.IrFunction.IrFunctionKind):Bool
+	public static function sameKind(a:compiler.ir.IrFunction.IrFunctionKind,
+			b:compiler.ir.IrFunction.IrFunctionKind):Bool
 		return switch [a, b] {
 			case [Ordinary, Ordinary]: true;
 			case [GenericSpecialization(aGeneric), GenericSpecialization(bGeneric)]: aGeneric == bGeneric;

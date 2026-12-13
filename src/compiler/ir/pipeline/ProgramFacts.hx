@@ -4,7 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedInterface;

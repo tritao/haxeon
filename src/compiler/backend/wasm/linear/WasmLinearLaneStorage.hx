@@ -8,7 +8,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmFunctionBuilder;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 
 /** Physical storage primitives used by the portable lane policy on Wasm32. */

@@ -1,14 +1,14 @@
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** The tag retains nominal identity while its physical carrier is exactly I32. */
 class EnumTagStorageMain {
@@ -247,7 +247,7 @@ class EnumTagStorageMain {
 			Function([Array(EnumTag("Mode"))], EnumTag("Mode"))))
 			throw "Tag codec lost identity";
 		var nullCheck = program(), checkBody = new IrBuilder();
-		checkBody.call(compiler.ir.names.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag("Mode"))], Void);
+		checkBody.call(compiler.ir.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag("Mode"))], Void);
 		checkBody.returnValue(checkBody.constInt(42));
 		nullCheck.functions.push(checkBody.finish("nullCheck", I32, Ordinary));
 		IrVerifier.verify(nullCheck);
@@ -267,7 +267,7 @@ class EnumTagStorageMain {
 			methods: [],
 			fields: []
 		});
-		referenceBody.call(compiler.ir.names.IrReceiverCheck.NAME, [referenceBody.newObject("Reference")], Void);
+		referenceBody.call(compiler.ir.IrReceiverCheck.NAME, [referenceBody.newObject("Reference")], Void);
 		referenceBody.returnValue(referenceBody.constInt(42));
 		referenceCheck.functions.push(referenceBody.finish("referenceCheck", I32, Ordinary));
 		IrVerifier.verify(referenceCheck);
@@ -332,8 +332,8 @@ class EnumTagStorageMain {
 					};
 					var p = arrays ? arrayProgram(laneTarget) : variant == 2 ? nativeProgram() : program();
 					p = compiler.ir.codec.CanonicalIrCodec.decode(compiler.ir.codec.CanonicalIrCodec.encode(p));
-					compiler.ir.passes.inlining.IrInliner.run(p,
-						new compiler.ir.passes.inlining.IrInliner.IrInlineCache(),
+					compiler.ir.passes.IrInliner.run(p,
+						new compiler.ir.passes.IrInliner.IrInlineCache(),
 						target == HashLink
 						? compiler.ir.pipeline.TargetProfile.hashLink : compiler.ir.pipeline.TargetProfile.wasm,
 						new CompileOptions({inlining: inlineEnabled}));
@@ -346,7 +346,7 @@ class EnumTagStorageMain {
 						case WasmGc: WasmGc;
 						case Wasm64 | HashLinkC: throw "Unsupported target";
 					};
-					var shape = new compiler.ir.passes.values.IrValueLaneLayout(compiler.ir.model.IrObjectTable.of([]),
+					var shape = new compiler.ir.passes.values.IrValueLaneLayout(compiler.ir.IrObjectTable.of([]),
 						target == HashLink ? 64 : 32,
 						laneTarget).shape(EnumTag("Mode"));
 					if (shape.scalarStrideBits != 32 || shape.references != 0 || shape.slots.length != 1

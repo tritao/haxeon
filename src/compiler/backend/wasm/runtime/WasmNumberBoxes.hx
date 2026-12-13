@@ -2,7 +2,7 @@ package compiler.backend.wasm.runtime;
 
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 
 /**
  * The number boxes of the Wasm targets (ADR 0024 decision 5). A sized number boxes at its own width, in the layout of its

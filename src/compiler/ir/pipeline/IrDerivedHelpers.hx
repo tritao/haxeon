@@ -1,9 +1,9 @@
 package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 

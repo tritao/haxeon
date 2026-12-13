@@ -1,13 +1,13 @@
 package compiler.ir.analysis;
 
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * Where a value is known to be an object of exactly one class: in every block that the true side of a branch on

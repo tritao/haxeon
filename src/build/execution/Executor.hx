@@ -5,7 +5,7 @@ import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
-import compiler.tools.Verbosity;
+import compiler.driver.Verbosity;
 import haxe.io.Path;
 import sys.FileSystem;
 #if (target.threaded && !eval)

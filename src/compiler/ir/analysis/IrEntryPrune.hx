@@ -1,19 +1,19 @@
 package compiler.ir.analysis;
 
 import compiler.core.Maps;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBody;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.cleanup.IrDeadPureValues;
 
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkRoots;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.reuse.IrLiveness;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
@@ -143,8 +143,8 @@ class IrEntryPrune {
 			&& cache.declaredMethods == declaredMethods
 			&& cache.liveness == liveness.changedIn
 			&& (cache.walked == walked
-			|| (compiler.ir.model.IrDeclarationEquality.sameSymbolSet(cache.walked.readGlobals, walked.readGlobals)
-			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(cache.walked.calledNatives,
+			|| (compiler.ir.IrDeclarationEquality.sameSymbolSet(cache.walked.readGlobals, walked.readGlobals)
+			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(cache.walked.calledNatives,
 			walked.calledNatives)))
 			&& IrObjectTools.sameNames(cache.roots, roots)
 			&& IrObjectTools.sameNames(cache.initializers, initializers)
@@ -191,7 +191,7 @@ class IrEntryPrune {
 				program.functions = out;
 				program.objects = cache.objectsOut;
 				if (cache.objectsOutIndex != null)
-					compiler.ir.model.IrProgramIndex.of(program).adopt(cache.objectsOutIndex);
+					compiler.ir.IrProgramIndex.of(program).adopt(cache.objectsOutIndex);
 				return cache.result;
 			}
 		}
@@ -217,7 +217,7 @@ class IrEntryPrune {
 				&& !reachable.exists(fn.symbol.symbolId())) {
 				program.functions[index] = declarationStub(fn, stageMemos);
 				if (stubsKind != null) {
-					var s = stubsKind.slotOf(compiler.ir.model.IrSymbol.of(fn.name).functionKey());
+					var s = stubsKind.slotOf(compiler.ir.IrSymbol.of(fn.name).functionKey());
 					if (s >= 0)
 						stubSlots.push(s);
 				}
@@ -320,12 +320,12 @@ class IrEntryPrune {
 					derivedKind = derivedQueries.functions;
 				for (name in initDerivedNames) {
 					var slot = derivedKind.slotOf(derivedQueries.sharedKey(STAGE,
-						compiler.ir.model.IrSymbol.of(name).functionKey()));
+						compiler.ir.IrSymbol.of(name).functionKey()));
 					if (slot >= 0)
 						initDerivedSlots.push(slot);
 				}
 			}
-			var objectsOutIndex = compiler.ir.model.IrProgramIndex.of(program);
+			var objectsOutIndex = compiler.ir.IrProgramIndex.of(program);
 			objectsOutIndex.objectsByName();
 			objectsOutIndex.interfacesByName();
 			stageMemos.entryPruneCache = {
@@ -574,7 +574,7 @@ class IrEntryPrune {
 		if (stageMemos == null)
 			return make();
 		var stubs = STUBS.of(stageMemos),
-			key = compiler.ir.model.IrSymbol.of(fn.name).functionKey(),
+			key = compiler.ir.IrSymbol.of(fn.name).functionKey(),
 			kept = stubs.kept(key);
 		if (kept != null && sameDeclaration(kept, fn)) {
 			if (stageMemos.checks && !compiler.ir.codec.IrFunctionStateEquality.same(kept, make()))
@@ -590,12 +590,12 @@ class IrEntryPrune {
 	static function sameDeclaration(stub:IrFunction, fn:IrFunction):Bool {
 		if (!compiler.ir.codec.IrFunctionStateEquality.sameKind(stub.kind, fn.kind)
 			|| stub.arguments.length != fn.arguments.length
-			|| compiler.ir.model.IrTypeIdentity.text(stub.result) != compiler.ir.model.IrTypeIdentity.text(fn.result))
+			|| compiler.ir.IrTypeIdentity.text(stub.result) != compiler.ir.IrTypeIdentity.text(fn.result))
 			return false;
 		for (index in 0...fn.arguments.length) {
 			var a = stub.arguments[index], b = fn.arguments[index];
 			if (a.name != b.name
-				|| compiler.ir.model.IrTypeIdentity.text(a.type) != compiler.ir.model.IrTypeIdentity.text(b.type))
+				|| compiler.ir.IrTypeIdentity.text(a.type) != compiler.ir.IrTypeIdentity.text(b.type))
 				return false;
 		}
 		return true;
@@ -631,7 +631,7 @@ class IrEntryPrune {
 		var present = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in functions)
 			present.set(fn.symbol.symbolId(), true);
-		function require(caller:String, callee:compiler.ir.model.IrSymbol):Void {
+		function require(caller:String, callee:compiler.ir.IrSymbol):Void {
 			var id = callee.symbolId();
 			if (removed.exists(id) && !present.exists(id))
 				throw new InternalError('early prune: after "$pass", "$caller" calls "${callee.name}", which the prune removed');

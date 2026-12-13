@@ -1,10 +1,10 @@
 package compiler.ir.codec;
 
 import compiler.core.InternalError;
-import compiler.ir.model.IrColumn;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.IrColumn;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;

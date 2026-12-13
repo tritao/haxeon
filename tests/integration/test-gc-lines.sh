@@ -39,13 +39,13 @@ HL_GC_LINES_VERIFY=1 HL_JIT_TEST_VM="$hl" bash "$root/tests/integration/test-jit
 	{ cat "$work/jit-inline.log" >&2; echo "FAIL: JIT inline allocation on line pages" >&2; exit 1; }
 HL_GC_LINES_VERIFY=1 HL_JIT_TEST_VM="$hl" bash "$root/tests/integration/test-jit-boxed-allocation.sh" >"$work/jit-box.log" 2>&1 ||
 	{ cat "$work/jit-box.log" >&2; echo "FAIL: JIT boxed allocation on line pages" >&2; exit 1; }
-compiler=$("$root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)
+compiler=$("$root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)
 mode=$("$root/scripts/haxeon" dev tool-build-mode)
 (cd "$root" && find src lib/portable stdlib -name '*.hx' | LC_ALL=C sort) >"$work/sources.txt"
 for vm in lines default; do
 	vm_path=$hl
 	[ $vm = default ] && vm_path="$("$root/scripts/hashlink-path.sh")/hl"
-	(cd "$root" && env HL_GC_LINES_VERIFY=1 "$vm_path" "$compiler" "--build-mode=$mode" --entry=tools.CompilerExecutable \
+	(cd "$root" && env HL_GC_LINES_VERIFY=1 "$vm_path" "$compiler" "--build-mode=$mode" --entry=cli.CompilerExecutable \
 		--root=src --root=lib/portable --root=stdlib "--sources-file=$work/sources.txt" "--output=$work/compiler-$vm.hl") \
 		>"$work/self-$vm.log" 2>&1 || { tail -20 "$work/self-$vm.log" >&2; echo "FAIL: the self-compile on the $vm VM" >&2; exit 1; }
 done

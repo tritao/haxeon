@@ -1,7 +1,7 @@
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * A method called on a nullable receiver: a nullable number reads as the number (null giving its default, with W1001), and a

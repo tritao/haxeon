@@ -11,7 +11,7 @@ import compiler.ffi.hxi.HxiProjectedModule;
 import compiler.ffi.hxi.HxiProjection;
 import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ffi.hxi.HxiValidator;
-import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.Ir.IrCNative;
 
 typedef FfiInterfaceSource = {
 	final path:String;

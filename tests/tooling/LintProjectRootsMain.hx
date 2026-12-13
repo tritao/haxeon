@@ -27,7 +27,7 @@ class LintProjectRootsMain {
 				"dep/src/kit/Shapes.hx"
 			]);
 		for (arguments in [[mainPath], [dependencyFile, mainPath], [mainPath, dependencyFile]]) {
-			var status = tools.LintCommand.run(["--fix", "--only", "import-order"].concat(arguments));
+			var status = cli.LintCommand.run(["--fix", "--only", "import-order"].concat(arguments));
 			if (status != 0 || File.getContent(mainPath) != main)
 				throw 'lint sorted a run whose order decides what Circle means (files: ${arguments.length})';
 		}

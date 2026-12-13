@@ -134,7 +134,7 @@ class CompileOptions {
 
 	/**
 	 * Record each lambda whose block ends in an expression, and whether an arrow would mean the same there
-	 * (`TypedProgram.lambdaTrailingValues`), for `haxeon lint --fix` (`tools.TypedLint`): `--lambda-trailing-values`. The typer
+	 * (`TypedProgram.lambdaTrailingValues`), for `haxeon lint --fix` (`cli.TypedLint`): `--lambda-trailing-values`. The typer
 	 * types a lambda once per call it is tried at, so a compile that asks for nothing records none. It changes what an analysis
 	 * gives, so `key` keeps it.
 	 */

@@ -1,10 +1,10 @@
 import compiler.CompileOptions;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
@@ -23,7 +23,7 @@ class ScalarClosureCarrierMain {
 		var p = new IrProgram("main");
 		build(p);
 		var message = "";
-		try compiler.ir.verify.IrVerifier.verify(p) catch (error:Dynamic) message = Std.string(error);
+		try compiler.ir.IrVerifier.verify(p) catch (error:Dynamic) message = Std.string(error);
 		if (message.indexOf(expected) < 0) throw label + ": " + message;
 		Sys.println("PASS: " + label);
 	}
@@ -41,7 +41,7 @@ class ScalarClosureCarrierMain {
 			callee.finish(name, I32, Ordinary),
 			b.finish("main", I32, Ordinary)
 		];
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		Sys.println("PASS: exact carrier argument through verified scalar closure");
 		for (area in [false, true]) reject(area ? "native borrowing scalar prefix with result area"
 			: "native borrowing scalar prefix with carrier", p -> {
@@ -166,10 +166,10 @@ class ScalarClosureCarrierMain {
 		var main = new IrBuilder();
 		main.returnValue(main.constInt(42));
 		p.functions.push(main.finish("main", I32, Ordinary));
-		compiler.ir.passes.inlining.IrInliner.run(p, new compiler.ir.passes.inlining.IrInliner.IrInlineCache(),
+		compiler.ir.passes.IrInliner.run(p, new compiler.ir.passes.IrInliner.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null) root = "/tmp";
 		var stem = root + "/scalar-carrier-closure-" + Std.random(0x7fffffff), captures:Array<String>= [];

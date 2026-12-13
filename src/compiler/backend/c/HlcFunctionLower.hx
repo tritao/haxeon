@@ -8,14 +8,14 @@ import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.backend.hl.lower.HlLoweringDecisions.CValueCode;
 import compiler.backend.hl.lower.HlLoweringDecisions.DirectCNative;
 import compiler.core.InternalError;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch.IrNonNullScratch;
-import compiler.ir.model.IrPassScratch.IrValueMarks;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch.IrNonNullScratch;
+import compiler.ir.IrPassScratch.IrValueMarks;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
 
@@ -254,8 +254,8 @@ class HlcFunctionLower {
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
-				&& (body.symbol(row).intrinsic() == compiler.ir.model.IrIntrinsic.ResultArea
-				|| body.symbol(row).intrinsic() == compiler.ir.model.IrIntrinsic.FrameBytes)) {
+				&& (body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.ResultArea
+				|| body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.FrameBytes)) {
 				var words = Std.int((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
 				write('\tint64 ra${body.output(row)}[$words];\n');
 			}
@@ -921,14 +921,14 @@ class HlcFunctionLower {
 		line('}');
 	}
 
-	function integerStorage(type:IrType, name:String, fieldType:Int):Null<compiler.ir.model.Ir.IrScalarStorage>
+	function integerStorage(type:IrType, name:String, fieldType:Int):Null<compiler.ir.Ir.IrScalarStorage>
 		return switch types.kind(fieldType) {
 			case Ui8, Ui16, I32, I64: module.fieldStorage(type, name);
 			default: null;
 		};
 
 	/** The C integer type of a native storage width and signedness. */
-	static function storageType(storage:compiler.ir.model.Ir.IrScalarStorage):String
+	static function storageType(storage:compiler.ir.Ir.IrScalarStorage):String
 		return switch storage.size {
 			case 1: storage.signed ? "signed char" : "unsigned char";
 			case 2: storage.signed ? "short" : "unsigned short";
@@ -990,7 +990,7 @@ class HlcFunctionLower {
 			// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object.
 			case Virtual(_): line('${v(output)} = (vdynamic*)${v(value)};');
 			// The typer proved the value of this type (`IrBuilder.provenCast`): the reference is itself as any type.
-			case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.model.IrBuilder.PROVEN_CAST):
+			case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.IrBuilder.PROVEN_CAST):
 				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(value)};');
 			default: line('${v(output)} = ${dynamicCast(v(value), typeOf(value), typeOf(output))};');
 		}

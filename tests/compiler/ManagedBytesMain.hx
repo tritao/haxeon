@@ -3,11 +3,11 @@ import compiler.ffi.clang.CHeaderEmitter;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import haxe.io.BytesOutput;
 
 class ManagedBytesMain {

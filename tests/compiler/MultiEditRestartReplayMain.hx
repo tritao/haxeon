@@ -1,9 +1,9 @@
 import compiler.CompileOptions;
 import compiler.ir.tools.IrInterpreter;
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerSession;
-import compiler.tools.QueryStoreFiles;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
+import compiler.driver.QueryStoreFiles;
 import haxe.io.Bytes;
 import sys.FileSystem;
 import sys.io.File;

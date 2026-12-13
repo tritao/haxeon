@@ -1,8 +1,8 @@
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerRequest.QueryStoreMode;
-import compiler.tools.CompilerSession;
-import compiler.tools.QueryStoreFiles;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerRequest.QueryStoreMode;
+import compiler.driver.CompilerSession;
+import compiler.driver.QueryStoreFiles;
 import sys.FileSystem;
 import sys.io.File;
 

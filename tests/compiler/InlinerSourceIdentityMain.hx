@@ -1,11 +1,11 @@
 import compiler.core.AllocationMeter;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 
 class InlinerSourceIdentityMain {
 	static function program(amount:Int):IrProgram {
@@ -167,7 +167,7 @@ class InlinerSourceIdentityMain {
 		var lost = new IrProgram("caller0");
 		lost.functions = [for (fn in functions) if (fn.name != "caller7") fn];
 		session.run(lost);
-		var gone = session.memos.inputs.kept(compiler.ir.model.IrSymbol.of("caller7").id);
+		var gone = session.memos.inputs.kept(compiler.ir.IrSymbol.of("caller7").id);
 		session.memos.database.sweep();
 		if (gone == null || session.computedIn("caller7") != 0)
 			throw "The memo of a function the last build lost was not swept";

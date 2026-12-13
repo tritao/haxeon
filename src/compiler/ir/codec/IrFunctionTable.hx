@@ -3,7 +3,7 @@ package compiler.ir.codec;
 import compiler.core.InternalError;
 import compiler.ir.codec.IrIdentities.IrIdentityReader;
 import compiler.ir.codec.IrIdentities.IrIdentityWriter;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.query.QueryStore.QueryObjectTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
@@ -25,7 +25,7 @@ class IrFunctionTable extends QueryObjectTable {
 	 */
 	final numbersByVersion:Array<Int> = [];
 
-	final bodyNumbers = new haxe.ds.ObjectMap<compiler.ir.model.IrBody, Int>();
+	final bodyNumbers = new haxe.ds.ObjectMap<compiler.ir.IrBody, Int>();
 
 	/**
 	 * The versions the kinds wrote into the segment being written (`version`), which it maps to numbers once every kind numbered its
@@ -48,7 +48,7 @@ class IrFunctionTable extends QueryObjectTable {
 	/** The functions and bodies numbered since the last segment, which it writes. */
 	var pending:Array<IrFunction> = [];
 
-	var pendingBodies:Array<compiler.ir.model.IrBody> = [];
+	var pendingBodies:Array<compiler.ir.IrBody> = [];
 
 	/** While loading, the functions (materialized lazily on first `loadedAt`) and bodies by number. */
 	var loaded:Array<Null<IrFunction>> = [];
@@ -121,7 +121,7 @@ class IrFunctionTable extends QueryObjectTable {
 	 * The number of `body` in the store, given now when the store does not hold it yet; the next segment writes it as it is then, and
 	 * a load gives it back frozen.
 	 */
-	public function numberOfBody(body:compiler.ir.model.IrBody):Int {
+	public function numberOfBody(body:compiler.ir.IrBody):Int {
 		var known = bodyNumbers.get(body);
 		if (known != null)
 			return known;
@@ -202,11 +202,11 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	/** The body numbered `number` in the store being loaded (`numberOfBody`), decoded now. */
-	public function loadedBodyAt(number:Int):compiler.ir.model.IrBody
+	public function loadedBodyAt(number:Int):compiler.ir.IrBody
 		return storedBodyAt(number).body();
 
 	/** How to read the body numbered `number` in the store being loaded, decoded when first called and then shared. */
-	public function loadedBodyLater(number:Int):() -> compiler.ir.model.IrBody
+	public function loadedBodyLater(number:Int):() -> compiler.ir.IrBody
 		return storedBodyAt(number).body;
 
 	function storedBodyAt(number:Int):IrStoredBody {
@@ -219,7 +219,7 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	/** Numbers `body`, decoded from the store's body `number` at its first read (`IrStoredBody`), as the body the store holds. */
-	public function bodyDecoded(body:compiler.ir.model.IrBody, number:Int, bodyGeneration:Int):Void {
+	public function bodyDecoded(body:compiler.ir.IrBody, number:Int, bodyGeneration:Int):Void {
 		decodedBodies++;
 		decodedBy.set(reader, (decodedBy.get(reader) ?? 0) + 1);
 		if (bodyGeneration == generation)
@@ -227,8 +227,8 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	/** The index of `type` in the identities of the segment being written, which `typeAt` reads back. */
-	public function typeIndex(type:compiler.ir.model.Ir.IrType):Int
-		return identities().type(compiler.ir.model.IrTypeIds.id(type));
+	public function typeIndex(type:compiler.ir.Ir.IrType):Int
+		return identities().type(compiler.ir.IrTypeIds.id(type));
 
 	/** The identity and function tables of the segment currently being loaded, for lazy value decoders to capture. */
 	public function currentSegment():IrFunctionSegment return {
@@ -267,11 +267,11 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	/** The type at `index` in the identities of the segment being loaded (`typeIndex`). */
-	public function typeAt(index:Int):compiler.ir.model.Ir.IrType {
+	public function typeAt(index:Int):compiler.ir.Ir.IrType {
 		var table = reading;
 		if (table == null)
 			throw new InternalError("a query store's types are read while its segment loads");
-		return compiler.ir.model.IrTypeIds.type(table.type(index));
+		return compiler.ir.IrTypeIds.type(table.type(index));
 	}
 
 	function identities():IrIdentityWriter {
@@ -473,7 +473,7 @@ private class IrStoredBody {
 	var headers:Null<haxe.io.Bytes>;
 	final headerOffset:Int;
 	var identities:Null<IrIdentityReader>;
-	var decoded:Null<compiler.ir.model.IrBody> = null;
+	var decoded:Null<compiler.ir.IrBody> = null;
 
 	public function new(table:IrFunctionTable, generation:Int, number:Int, bytes:haxe.io.Bytes,
 			uncompressedSize:Int, headers:haxe.io.Bytes, headerOffset:Int, identities:IrIdentityReader) {
@@ -498,7 +498,7 @@ private class IrStoredBody {
 		return IrBodyCodec.decodeSharedHeader(headers, headerOffset, identities, body);
 	}
 
-	public function body():compiler.ir.model.IrBody {
+	public function body():compiler.ir.IrBody {
 		var known = decoded;
 		if (known != null)
 			return known;

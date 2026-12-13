@@ -1,9 +1,9 @@
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.query.ComputedQueryKind;

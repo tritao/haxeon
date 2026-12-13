@@ -1,9 +1,9 @@
 import compiler.backend.hl.lower.HlLower;
 import compiler.ir.analysis.IrNonNullFields;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction.IrRetention;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction.IrRetention;
+import compiler.ir.IrSymbol;
 
 /**
  * The arguments `IrNonNullFields` proves never null on entry, from every call of a function only called directly, and the null
@@ -503,7 +503,7 @@ class NonNullArgumentsMain {
 		// 1. Negated `$reference:same(x, null) == false` proves `x` non-null on true branch.
 		var b = new IrBuilder();
 		var x = b.argument("x", Obj("Box"));
-		var sameNull = b.callSymbol(compiler.ir.names.IrReferenceIdentity.symbol(), [x, b.constNull(Obj("Box"))], Bool);
+		var sameNull = b.callSymbol(compiler.ir.IrReferenceIdentity.symbol(), [x, b.constNull(Obj("Box"))], Bool);
 		var notNull = b.equal(sameNull, b.constBool(false));
 		var yes = b.createBlock(), no = b.createBlock();
 		b.branch(notNull, yes, no);

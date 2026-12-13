@@ -1,7 +1,7 @@
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
-import tools.dev.SuiteRunner;
+import cli.dev.SuiteRunner;
 
 /** A failed native setup must make the gate itself fail, before running any suite. */
 class SuiteRunnerBuildFailureMain {

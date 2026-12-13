@@ -1,7 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrOpcode;
 import project.PackageManifest;
 
 class InlineConfigurationMain {

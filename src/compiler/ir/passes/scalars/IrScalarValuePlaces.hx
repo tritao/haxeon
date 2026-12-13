@@ -1,11 +1,11 @@
 package compiler.ir.passes.scalars;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFieldStorage;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFieldStorage;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 
 /**
  * The value places of one function body that never escape: a value construction whose object is read and written only through

@@ -1,8 +1,8 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrOpcode;
 import sys.io.File;
 
 class NativeMemoryMain {
@@ -14,11 +14,11 @@ class NativeMemoryMain {
 			sawLoad = false,
 			sawStore = false,
 			sawF32Load = false,
-			mainFunction:Null<compiler.ir.model.IrFunction> = null;
+			mainFunction:Null<compiler.ir.IrFunction> = null;
 		for (fn in result.ir.functions)
 			if (fn.name == "main")
 				mainFunction = fn;
-		var f32 = (body:compiler.ir.model.IrBody, row:Int) -> body.valueType(body.output(row)) == F32;
+		var f32 = (body:compiler.ir.IrBody, row:Int) -> body.valueType(body.output(row)) == F32;
 		for (fn in result.ir.functions) {
 			if (IrRows.has(fn, IrOpcode.PointerOffset))
 				sawOffset = true;
@@ -46,8 +46,8 @@ class NativeMemoryMain {
 		var u32Compiler = new Compiler("stdlib");
 		u32Compiler.update("NativeU32RuntimeValues.hx", File.getContent("tests/programs/NativeU32RuntimeValues.hx"));
 		var u32Result = u32Compiler.compile("NativeU32RuntimeValues"),
-			u32RoundTrip:Null<compiler.ir.model.IrFunction> = null,
-			u32ArrayRoundTrip:Null<compiler.ir.model.IrFunction> = null;
+			u32RoundTrip:Null<compiler.ir.IrFunction> = null,
+			u32ArrayRoundTrip:Null<compiler.ir.IrFunction> = null;
 		for (fn in u32Result.ir.functions)
 			if (StringTools.endsWith(fn.name, "roundTripTick"))
 				u32RoundTrip = fn;

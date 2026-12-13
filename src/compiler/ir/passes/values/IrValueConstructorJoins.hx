@@ -1,12 +1,12 @@
 package compiler.ir.passes.values;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrProgramIndex;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
@@ -49,7 +49,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			&& cache.rollbacks == memos.database.rollbacks
 			&& cache.scalarizeJoins == scalarizeJoins
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)
-			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)) {
+			&& compiler.ir.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)) {
 			cacheHit = cache;
 			this.objectsMap = cache.objectsMap;
 			this.table = cache.table;

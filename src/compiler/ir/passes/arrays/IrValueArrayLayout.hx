@@ -1,11 +1,11 @@
 package compiler.ir.passes.arrays;
 
 import compiler.ir.passes.enums.IrInlineEnumStorage;
-import compiler.ir.model.IrObjectTable;
+import compiler.ir.IrObjectTable;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrType;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 

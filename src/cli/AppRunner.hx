@@ -1,0 +1,509 @@
+package cli;
+
+import build.HaxeonProjectBuild;
+import build.HaxeonSdk;
+import build.Target;
+import build.execution.ProcessRunner;
+import build.native.MsvcEnvironment;
+import build.native.NativeCMakeProvider;
+import build.native.NativeCompilerCache;
+import compiler.core.UsageError;
+import haxe.io.Path;
+import project.PackageManifest.AppManifest;
+import project.ResolvedProject;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * An app's build through its runner project (docs/design/PROJECT_BUILDS.md): the generated fragment the runner includes
+ * (`build/generated/PLATFORM/haxeon.cmake`), and the runner's CMake build, which makes the app's executable from the SDK's VM,
+ * the compiled module and every native package in one graph.
+ */
+class AppRunner {
+	/** The runner template version written by `haxeon create` and checked by `haxeon build`. */
+	public static inline final RUNNER_VERSION = 1;
+
+	/** The oldest runner version this Haxeon builds with. */
+	public static inline final MIN_RUNNER_VERSION = 1;
+
+	/** The file each runner directory records its template version in. */
+	public static inline final RUNNER_VERSION_FILE = ".haxeon-runner-version";
+
+	/** The file an ejected runner records its template file digests in, for in-place `--update-runner`. */
+	public static inline final RUNNER_MANIFEST_FILE = ".haxeon-runner-manifest";
+
+	/** The platform this machine builds for, as `[app].platforms` names it. */
+	public static function hostPlatform():String
+		return Target.osName(Target.detectHost().os);
+
+	/**
+	 * The runner directory of `platform`: the app's ejected `<platform>/` directory when present (checked against
+	 * `MIN_RUNNER_VERSION`), or the SDK-managed runner materialized into `build/generated/<platform>/runner/`.
+	 */
+	public static function runnerDirectory(project:ResolvedProject, app:AppManifest, home:String,
+			platform:String):String {
+		if (app.platforms.indexOf(platform) < 0)
+			throw new UsageError('This app does not build for $platform ([app].platforms is [${app.platforms.join(", ")}]); '
+				+ 'add "$platform" to [app].platforms in haxeon.toml');
+		var directory = Path.join([project.root, platform]);
+		var entry = switch platform {
+			case "android": "settings.gradle";
+			case "web": "index.html";
+			case _: "CMakeLists.txt";
+		};
+		if (FileSystem.exists(Path.join([directory, entry]))) {
+			checkRunnerVersion(directory, platform);
+			return directory;
+		}
+		var managed = Path.join([
+			HaxeonProjectBuild.outputDirectory(project, false),
+			"generated",
+			platform,
+			"runner"
+		]);
+		ProjectCreator.materializeRunner(project, app, home, platform, managed);
+		return managed;
+	}
+
+	/**
+	 * Checks an ejected runner's recorded version (`.haxeon-runner-version`), when present. Older runners without the file are
+	 * accepted as version 1 so existing apps keep building; a runner older than `MIN_RUNNER_VERSION` fails with upgrade
+	 * instructions (`--update-runner`).
+	 */
+	public static function checkRunnerVersion(directory:String, platform:String):Void {
+		var versionPath = Path.join([directory, RUNNER_VERSION_FILE]);
+		if (!FileSystem.exists(versionPath))
+			return;
+		var raw = StringTools.trim(File.getContent(versionPath)),
+			parsed = Std.parseInt(raw);
+		if (parsed == null || parsed < MIN_RUNNER_VERSION)
+			throw new UsageError('This app\'s $platform runner is version ${parsed == null ? '"$raw"' : Std.string(parsed)}, '
+				+ 'but this Haxeon requires at least version $MIN_RUNNER_VERSION; '
+				+ 'update it in place with: haxeon create . --update-runner --platforms $platform '
+				+ '(or remove $platform/ to use the SDK-managed runner)');
+		if (parsed > RUNNER_VERSION)
+			throw new UsageError('This app\'s $platform runner is version $parsed, newer than this Haxeon (runner version $RUNNER_VERSION); '
+				+ 'upgrade Haxeon to build it');
+	}
+
+	/** The executable the runner's build makes: in a bundle on macOS (cmake/sdk/HaxeonApp.cmake). */
+	public static function executable(project:ResolvedProject, platform:String):String {
+		var directory = Path.join([buildDirectory(project, platform), "app"]), name = project.rootPackage.name;
+		return switch platform {
+			case "windows": Path.join([directory, name + ".exe"]);
+			case "macos": Path.join([directory, name + ".app", "Contents", "MacOS", name]);
+			case _: Path.join([directory, name]);
+		};
+	}
+
+	/**
+	 * Writes the fragment for `platform` and builds the runner: configured once, then built by CMake, which decides what is out of
+	 * date. `module` is the compiled program: bytecode the VM runs, or with `aheadOfTime` the C written at `module.c/`, which the
+	 * runner compiles into the executable. Returns the build's exit status.
+	 */
+	public static function build(project:ResolvedProject, home:String, platform:String, module:String, aheadOfTime:Bool,
+			quiet:Bool):Int {
+		var app = project.manifest.app;
+		if (app == null)
+			throw new UsageError("This project is not an app: it has no [app] section");
+		var runner = runnerDirectory(project, app, home, platform),
+			fragment = writeFragment(project, app, home, platform, module, aheadOfTime);
+		// The SDK's Windows libraries are MSVC's (HaxeonConfig.cmake selects lib/windows-ARCH-msvc), so the runner builds with
+		// MSVC, in its developer environment, whatever compiler comes first on PATH.
+		var msvc = platform == "windows";
+		if (msvc && !MsvcEnvironment.ensure(Target.detectHost().arch))
+			throw new UsageError("Building a Windows app needs MSVC: install Visual Studio's C++ tools");
+		var ninja = NativeCMakeProvider.ninjaExecutable(home);
+		// A configure that failed leaves the cache without Ninja's graph, and switching between the SDK-managed runner and an
+		// ejected runner changes CMAKE_HOME_DIRECTORY; either way, configure fresh.
+		var binary = buildDirectory(project, platform),
+			configure = needsReconfigure(binary, runner);
+		if (configure) {
+			var status = ProcessRunner.run("cmake", [
+				"-S",
+				runner,
+				"-B",
+				binary,
+				"-G",
+				"Ninja",
+				"-DCMAKE_BUILD_TYPE=Release",
+				'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
+			].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
+				.concat(msvc ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : [])
+				.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
+				project.root, null, !quiet);
+			if (status != 0)
+				return status;
+		}
+		return ProcessRunner.run("cmake", ["--build", binary], project.root, null, !quiet);
+	}
+
+	public static function writeFragment(project:ResolvedProject, app:AppManifest, home:String, platform:String,
+			module:String, aheadOfTime:Bool = false):String {
+		var fragment = Path.join([
+			HaxeonProjectBuild.outputDirectory(project, false),
+			"generated",
+			platform,
+			"haxeon.cmake"
+		]);
+		writeIfChanged(fragment, fragmentText(project, app, home, platform, module, aheadOfTime));
+		return fragment;
+	}
+
+	/**
+	 * The directory of the native host a web app's page loads beside its program, or null when no package the app depends on has
+	 * native code. The host directory holds `host.js`, `host.wasm` and the `haxeon_memory_contract.json` the program is compiled
+	 * against, and is bundled as the page's `host/`. It is the SDK's prebuilt host when that has every native package of the app,
+	 * and otherwise the host the app's web runner builds from the generated fragment with Emscripten (`prepareWebHost`).
+	 */
+	public static function webHost(project:ResolvedProject, home:String):Null<String> {
+		var needsHost = false, prebuilt = true;
+		for (resolved in project.packages.packages) {
+			var native = resolved.manifest.native;
+			if (native == null)
+				continue;
+			needsHost = true;
+			if (native.cmake == null || PREBUILT_HOST_TARGETS.indexOf(native.cmake.target) < 0)
+				prebuilt = false;
+		}
+		if (!needsHost)
+			return null;
+		var sdkHost = Path.join([home, "platforms", "web", "host"]);
+		return prebuilt && FileSystem.exists(Path.join([sdkHost, CONTRACT])) ? sdkHost : Path.join([
+			webNativeDirectory(project),
+			"host"
+		]);
+	}
+
+	/**
+	 * Configures the native host of the app's web runner (`web/CMakeLists.txt`) with Emscripten's emcmake, when `host` is the
+	 * one its build makes (`webHost`), so that the host's memory contract is there for the program's compile. The build itself
+	 * follows the program's (`bundleWeb`), whose imports are the host's exports.
+	 */
+	public static function prepareWebHost(project:ResolvedProject, app:AppManifest, home:String, host:String,
+			module:String,
+			quiet:Bool):Void {
+		if (!builtByRunner(project, host))
+			return;
+		var binary = webNativeDirectory(project);
+		var runner = runnerDirectory(project, app, home, "web");
+		if (!FileSystem.exists(Path.join([runner, "CMakeLists.txt"])))
+			throw new UsageError('The SDK\'s prebuilt web host lacks native packages this app depends on (${hostPackages(project).join(", ")}), '
+				+ 'which its web runner builds with web/CMakeLists.txt; restore it with: haxeon create . --update-runner --platforms web');
+		var fragment = writeFragment(project, app, home, "web", module);
+		if (!needsReconfigure(binary, runner))
+			return;
+		var emcmake = emcmake(home);
+		if (emcmake == null)
+			throw new UsageError('Building this web app\'s native packages (${hostPackages(project).join(", ")}) needs Emscripten, which '
+				+ 'the SDK\'s prebuilt web host does not replace: install emsdk (https://emscripten.org/docs/getting_started/) and put '
+				+ 'emcmake on PATH or set EMSDK');
+		var ninja = NativeCMakeProvider.ninjaExecutable(home);
+		var status = ProcessRunner.run(emcmake, [
+			"cmake",
+			"-S",
+			runner,
+			"-B",
+			binary,
+			"-G",
+			"Ninja",
+			"-DCMAKE_BUILD_TYPE=Release",
+			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
+		].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
+			.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
+			project.root, null, !quiet);
+		if (status != 0)
+			throw new UsageError('Configuring the web app\'s native host with Emscripten failed (status $status)');
+	}
+
+	/**
+	 * Stages the page under `build/web/TARGET/`: the web runner's files, the SDK's `haxeon-host.js`, the program as `main.wasm`
+	 * and, with a native host, that host as `host/`. A host the app's runner builds is built here first, exporting the C
+	 * functions the program imports from the native packages' libraries. Returns the page.
+	 */
+	public static function bundleWeb(project:ResolvedProject, app:AppManifest, home:String, target:Target,
+			module:String,
+			host:Null<String>, quiet:Bool):String {
+		var platform = "web",
+			runner = runnerDirectory(project, app, home, platform),
+			targetName = target.toString(),
+			bundle = Path.join([buildDirectory(project, platform), targetName]),
+			binary = webNativeDirectory(project);
+		if (host != null && builtByRunner(project, host)) {
+			writeIfChanged(webExports(project), haxe.Json.stringify(hostExports(project, module)) + "\n");
+			if (ProcessRunner.run("cmake", ["--build", binary], project.root, null, !quiet) != 0)
+				throw new UsageError('Building the web app\'s native host in $binary failed');
+		} else
+			writeFragment(project, app, home, platform, module);
+		FileSystem.createDirectory(bundle);
+		for (entry in FileSystem.readDirectory(runner))
+			// The host's CMake project and runner metadata are not part of the page.
+			if (entry != "CMakeLists.txt" && !StringTools.startsWith(entry, ".haxeon-runner-"))
+				copy(Path.join([runner, entry]), Path.join([bundle, entry]), project);
+		File.copy(Path.join([home, "platforms", "web", "haxeon-host.js"]), Path.join([bundle, "haxeon-host.js"]));
+		if (host != null)
+			copy(host, Path.join([bundle, "host"]), project);
+		var bundledModule = Path.join([bundle, "main.wasm"]);
+		if (module != bundledModule)
+			File.copy(module, bundledModule);
+		writeIfChanged(Path.join([bundle, "haxeon-build.js"]), 'export const target = "$targetName";\n'
+			+ 'export const module = new URL("./main.wasm", import.meta.url);\n');
+		return Path.join([bundle, "index.html"]);
+	}
+
+	/** The native targets of the SDK's prebuilt web host (scripts/build-web-sdk.sh). */
+	static final PREBUILT_HOST_TARGETS = ["haxeon_nativekit", "nativekit_ui", "nativekit_audio"];
+
+	/** The memory contract's file in a host directory. */
+	static inline final CONTRACT = "haxeon_memory_contract.json";
+
+	/** The CMake build of the app's web native host, whose `host/` is the host directory. */
+	static function webNativeDirectory(project:ResolvedProject):String
+		return Path.join([buildDirectory(project, "web"), "native"]);
+
+	/** Whether `host` is the one the app's web runner builds, not the SDK's prebuilt host. */
+	static function builtByRunner(project:ResolvedProject, host:String):Bool
+		return Path.normalize(Path.directory(host)) == Path.normalize(webNativeDirectory(project));
+
+	/** The JSON list of the host's exports, which the fragment names as HAXEON_WEB_EXPORTS. */
+	static function webExports(project:ResolvedProject):String
+		return Path.join([HaxeonProjectBuild.outputDirectory(project, false), "generated", "web", "host-exports.json"]);
+
+	static function hostPackages(project:ResolvedProject):Array<String>
+		return [
+			for (resolved in project.packages.packages)
+				if (resolved.manifest.native != null) resolved.name
+		];
+
+	/**
+	 * What the host exports, as Emscripten names C functions: malloc and free, which haxeon-host.js allocates the program's
+	 * native memory with, and each function the program at `module` imports from a native package's library (an import module
+	 * is the library an HXI interface names). The contract's functions are the SDK's, exported by their source.
+	 */
+	static function hostExports(project:ResolvedProject, module:String):Array<String> {
+		var names = new Map<String, Bool>();
+		for (resolved in project.packages.packages) {
+			var native = resolved.manifest.native;
+			if (native == null)
+				continue;
+			if (native.cmake != null)
+				for (library in libraries(native.cmake))
+					names.set(library, true);
+			else if (resolved.nativeSources.length > 0)
+				names.set(resolved.name, true);
+		}
+		var exports = ["_malloc", "_free"];
+		for (entry in wasmImports(File.getBytes(module)))
+			if (entry.isFunction && names.exists(entry.module) && exports.indexOf("_" + entry.name) < 0)
+				exports.push("_" + entry.name);
+		exports.sort(Reflect.compare);
+		return exports;
+	}
+
+	/** The libraries a package's CMake project builds for the program to bind: those its manifest names, or its target. */
+	static function libraries(cmake:project.PackageManifest.NativeCMakeManifest):Array<String>
+		return cmake.libraries.length > 0 ? cmake.libraries : [cmake.target];
+
+	/** A valid CMake target name for a plain `[native]` source package without `[native.cmake]`. */
+	static function sourceTarget(packageName:String):String {
+		var buffer = new StringBuf();
+		for (index in 0...packageName.length) {
+			var code = StringTools.fastCodeAt(packageName, index);
+			var ok = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
+				|| (code >= "0".code && code <= "9".code) || code == "_".code || code == "-".code;
+			buffer.addChar(ok ? code : "_".code);
+		}
+		return "haxeon_native_" + buffer.toString();
+	}
+
+	/**
+	 * Emscripten's emcmake, or null without one: EMSDK's, then the first on PATH, then the emsdk a checkout's
+	 * vendor/nativekit/tools/setup-web.sh installs, which builds the SDK's prebuilt host.
+	 */
+	static function emcmake(home:String):Null<String> {
+		var name = Sys.systemName() == "Windows" ? "emcmake.bat" : "emcmake",
+			candidates:Array<String> = [],
+			emsdk = Sys.getEnv("EMSDK");
+		if (emsdk != null && emsdk != "")
+			candidates.push(Path.join([emsdk, "upstream", "emscripten", name]));
+		var path = Sys.getEnv("PATH");
+		if (path != null)
+			for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
+				if (directory != "")
+					candidates.push(Path.join([directory, name]));
+		var source = HaxeonSdk.source(home);
+		if (source != null)
+			candidates.push(Path.join([source, "vendor", "nativekit", ".tools", "emsdk", "upstream", "emscripten",
+				name]));
+		for (candidate in candidates)
+			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
+				return candidate;
+		return null;
+	}
+
+	/**
+	 * The imports of a WebAssembly module, from its import section: each one's module, name and whether it is a function. Value
+	 * types of the GC proposal (wasm-gc) are read as far as an import needs: a reference type's heap type.
+	 */
+	static function wasmImports(bytes:haxe.io.Bytes):Array<{module:String, name:String, isFunction:Bool}> {
+		var position = 8;
+		if (bytes.length < 8 || bytes.getInt32(0) != 0x6d736100)
+			throw new UsageError("The program is not a WebAssembly module");
+		function unsigned():Int {
+			var result = 0, shift = 0, byte;
+			do {
+				byte = bytes.get(position++);
+				result |= (byte & 0x7f) << shift;
+				shift += 7;
+			} while (byte & 0x80 != 0);
+			return result;
+		}
+		function name():String {
+			var length = unsigned(), text = bytes.getString(position, length);
+			position += length;
+			return text;
+		}
+		function limits():Void {
+			var flags = bytes.get(position++);
+			unsigned();
+			if (flags & 1 != 0)
+				unsigned();
+		}
+		// A value or reference type: one byte, or a nullable or non-null reference's prefix and its heap type (a signed LEB).
+		function valueType():Void {
+			var code = bytes.get(position++);
+			if (code == 0x63 || code == 0x64)
+				unsigned();
+		}
+		var imports = [];
+		while (position < bytes.length) {
+			var id = bytes.get(position++), size = unsigned(), end = position + size;
+			if (id == 2) {
+				for (_ in 0...unsigned()) {
+					var module = name(), field = name(), kind = bytes.get(position++);
+					switch kind {
+						case 0 | 4:
+							if (kind == 4)
+								position++;
+							unsigned();
+						case 1:
+							valueType();
+							limits();
+						case 2:
+							limits();
+						case 3:
+							valueType();
+							position++;
+						case _:
+							throw new UsageError('The program imports $module.$field as an unknown kind ($kind)');
+					}
+					imports.push({module: module, name: field, isFunction: kind == 0});
+				}
+				break;
+			}
+			position = end;
+		}
+		return imports;
+	}
+
+	static function copy(source:String, destination:String, project:ResolvedProject):Void
+		if (ProcessRunner.run("cmake", [
+			"-E",
+			FileSystem.isDirectory(source) ? "copy_directory" : "copy",
+			source,
+			destination
+		],
+			project.root, null) != 0)
+			throw new UsageError('Could not copy $source into the web bundle at $destination');
+
+	static function buildDirectory(project:ResolvedProject, platform:String):String
+		return Path.join([HaxeonProjectBuild.outputDirectory(project, false), platform]);
+
+	/**
+	 * Whether `binary` needs a fresh CMake configure for `runner`: when the cache or Ninja graph is missing, or when the
+	 * cached `CMAKE_HOME_DIRECTORY` points at a different runner directory (for example, after `--eject` or removing an
+	 * ejected runner). In the latter case the stale cache and Ninja file are removed so CMake reconfigures cleanly.
+	 */
+	static function needsReconfigure(binary:String, runner:String):Bool {
+		var cache = Path.join([binary, "CMakeCache.txt"]),
+			ninjaFile = Path.join([binary, "build.ninja"]);
+		if (!FileSystem.exists(cache) || !FileSystem.exists(ninjaFile))
+			return true;
+		var cachedSource = cmakeHomeDirectory(cache);
+		if (cachedSource != null && Path.normalize(cachedSource) != Path.normalize(runner)) {
+			FileSystem.deleteFile(cache);
+			if (FileSystem.exists(ninjaFile))
+				FileSystem.deleteFile(ninjaFile);
+			return true;
+		}
+		return false;
+	}
+
+	static function cmakeHomeDirectory(cachePath:String):Null<String> {
+		for (line in File.getContent(cachePath).split("\n")) {
+			var prefix = "CMAKE_HOME_DIRECTORY:INTERNAL=";
+			if (StringTools.startsWith(line, prefix))
+				return StringTools.trim(line.substr(prefix.length));
+		}
+		return null;
+	}
+
+	/**
+	 * The fragment: data only (docs/design/SDK_LAYOUT.md). The app's fields and module, the SDK's CMake package as a hint for the
+	 * runner's find_package(Haxeon), and each native package, dependencies first, for haxeon_add_app (or the web's
+	 * haxeon_add_web_host, which also reads the host's exports) to add to the graph.
+	 */
+	static function fragmentText(project:ResolvedProject, app:AppManifest, home:String, platform:String, module:String,
+			aheadOfTime:Bool):String {
+		var lines = [
+			"# Generated by haxeon build for this app's runner (docs/design/PROJECT_BUILDS.md); written again by every build, so",
+			"# edits are lost. The runner's CMakeLists.txt includes it, then find_package(Haxeon) and haxeon_add_app read it.",
+			'set(HAXEON_APP_NAME ${quote(app.name)})',
+			'set(HAXEON_APP_ID ${quote(app.id)})',
+			'set(HAXEON_APP_VERSION ${quote(app.version)})',
+			// One of the two: the bytecode the VM runs, or the program's C, compiled ahead of time.
+			'set(HAXEON_MODULE ${aheadOfTime ? '""' : quote(module)})',
+			'set(HAXEON_MODULE_C ${aheadOfTime ? quote(module + ".c") : '""'})',
+			'set(Haxeon_DIR ${quote(HaxeonSdk.cmakeDirectory(home))})'
+		];
+		if (platform == "web")
+			lines.push('set(HAXEON_WEB_EXPORTS ${quote(webExports(project))})');
+		var names:Array<String> = [];
+		for (resolved in project.packages.packages) {
+			var native = resolved.manifest.native;
+			if (native == null)
+				continue;
+			if (native.cmake != null) {
+				names.push(resolved.name);
+				var prefix = 'HAXEON_PACKAGE_${resolved.name}';
+				lines.push('set(${prefix}_SOURCE ${quote(Path.join([resolved.root, native.cmake.source]))})');
+				lines.push('set(${prefix}_TARGET ${native.cmake.target})');
+				lines.push('set(${prefix}_LIBRARIES ${libraries(native.cmake).join(" ")})');
+			} else if (resolved.nativeSources.length > 0) {
+				names.push(resolved.name);
+				var prefix = 'HAXEON_PACKAGE_${resolved.name}',
+					target = sourceTarget(resolved.name),
+					sources = [for (source in resolved.nativeSources) quote(source)],
+					includes = [for (directory in resolved.includeDirs) quote(directory)];
+				lines.push('set(${prefix}_SOURCES ${sources.join(" ")})');
+				lines.push('set(${prefix}_INCLUDES ${includes.join(" ")})');
+				if (native.standard != null && native.standard != "")
+					lines.push('set(${prefix}_STANDARD ${quote(native.standard)})');
+				lines.push('set(${prefix}_TARGET $target)');
+				lines.push('set(${prefix}_LIBRARIES $target)');
+			}
+		}
+		lines.push('set(HAXEON_PACKAGES ${names.join(" ")})');
+		return lines.join("\n") + "\n";
+	}
+
+	static function quote(text:String):String
+		return '"' + StringTools.replace(StringTools.replace(text, "\\", "/"), "\"", "\\\"") + '"';
+
+	static function writeIfChanged(path:String, text:String):Void {
+		if (FileSystem.exists(path) && File.getContent(path) == text)
+			return;
+		FileSystem.createDirectory(Path.directory(path));
+		File.saveContent(path, text);
+	}
+}

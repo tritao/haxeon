@@ -2,9 +2,9 @@ package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
 import compiler.abi.NameRewrite;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlCode.HlObjectMethod;
@@ -12,10 +12,10 @@ import compiler.backend.hl.HlCode.HlObjectField;
 import compiler.backend.hl.HlCode.HlEnumConstructor;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlType.HlValueKind;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrInterface;
-import compiler.ir.model.Ir.IrEnum;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrInterface;
+import compiler.ir.Ir.IrEnum;
 
 /** Persisted association between a semantic name and an append-only index. */
 typedef HlNamedIndex = {
@@ -866,7 +866,7 @@ class HlSymbolTable {
 	 */
 	public function internObject(object:IrObject, functionIndices:Map<String, Int>, ?valueObjects:Map<String, Bool>,
 			?interfaces:Array<String>,
-			reserve:Int = 0, ?typedEntries:Array<compiler.ir.model.Ir.IrObjectMethod>):Int {
+			reserve:Int = 0, ?typedEntries:Array<compiler.ir.Ir.IrObjectMethod>):Int {
 		if (objectIndices.exists(object.name))
 			return objectIndices.get(object.name);
 		ensureWritable();
@@ -874,7 +874,7 @@ class HlSymbolTable {
 			{
 				name: internString(field.name),
 				type: internObjectFieldType(field.type, valueObjects,
-					compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout))
+					compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout))
 			}];
 		var implemented:Array<Int> = [];
 		if (interfaces != null)
@@ -1087,7 +1087,7 @@ class HlSymbolTable {
 		};
 
 	public function internObjectFieldType(type:IrType, valueObjects:Null<Map<String, Bool>>,
-			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Int {
+			nativeLayout:Null<compiler.ir.Ir.IrScalarStorage>):Int {
 		return switch type {
 			case Obj(name) if (valueObjects != null && valueObjects.exists(name)):
 				var parameter = internType(type), key = 'packed:obj:$name';
@@ -1111,14 +1111,14 @@ class HlSymbolTable {
 	 * or C layout, a result and an enum payload by their width types (`internDeclaredType`).
 	 */
 	public function internNarrowStorage(type:IrType,
-			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
+			nativeLayout:Null<compiler.ir.Ir.IrScalarStorage>):Null<Int> {
 		var code = narrowStorageCode(type, nativeLayout);
 		return code < 0 ? null : internNarrowStorageCode(code);
 	}
 
 	/** Compact code (0..6) for a narrow storage type, or -1 when `nativeLayout` needs no narrow storage type. */
 	public static function narrowStorageCode(type:IrType,
-			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Int {
+			nativeLayout:Null<compiler.ir.Ir.IrScalarStorage>):Int {
 		if (nativeLayout == null)
 			return -1;
 		// A signed byte or short, or an unsigned 32- or 64-bit value, is flavored so reflection reads the value its bits hold.
@@ -1166,7 +1166,7 @@ class HlSymbolTable {
 	 * the value they hold.
 	 */
 	function internDeclaredType(declared:IrType, registerWide:Bool):Int {
-		var held = IrTypeTools.valueType(declared), storage = compiler.ir.model.IrFieldStorage.ofType(declared);
+		var held = IrTypeTools.valueType(declared), storage = compiler.ir.IrFieldStorage.ofType(declared);
 		if (registerWide && storage != null && storage.size < (held.match(I64) ? 8 : 4))
 			storage = null;
 		return internNarrowStorage(held, storage) ?? internType(held);

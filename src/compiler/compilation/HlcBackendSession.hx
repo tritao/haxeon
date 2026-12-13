@@ -11,7 +11,7 @@ import compiler.compilation.BackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.backend.hl.incremental.HlPlainBuild;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 
 /**
  * The C backend of a compilation session (`--target=hlc`, docs/design/AOT_BACKEND.md). A build assembles the program as a

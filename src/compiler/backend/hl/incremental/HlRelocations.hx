@@ -4,7 +4,7 @@ import compiler.backend.hl.HlCode.HlNative;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.backend.hl.incremental.HlSymbolTable.HlTableLengths;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * The functions of a sectioned build (`HlCode.relocations`), each kept as the build that lowered it made it: its code names
@@ -150,13 +150,13 @@ class HlLoweredTables {
 	public final functionIndices:Null<Array<Int>>;
 
 	/** The `IrFunction` list of the build that made these tables, for O(1)-per-function identity change detection. */
-	public final programFunctions:Null<Array<compiler.ir.model.IrFunction>>;
+	public final programFunctions:Null<Array<compiler.ir.IrFunction>>;
 
 	public function new(metadata:HlTableLengths, declarations:Null<HlLoweredDeclarations>, slots:Array<String>,
 			settings:String, tables:HlSymbolTable, answers:HlRequestAnswers,
 			constants:Array<compiler.backend.hl.HlCode.HlConstant>,
 			chain:Int, serial:Int, ?slotLayout:Map<String, Int>, ?functionNames:Array<String>,
-			?functionIndices:Array<Int>, ?programFunctions:Array<compiler.ir.model.IrFunction>) {
+			?functionIndices:Array<Int>, ?programFunctions:Array<compiler.ir.IrFunction>) {
 		this.chain = chain;
 		this.serial = serial;
 		this.settings = settings;
@@ -320,4 +320,4 @@ class HlLoweredDeclarations {
 	}
 }
 
-private typedef Equality = compiler.ir.model.IrDeclarationEquality;
+private typedef Equality = compiler.ir.IrDeclarationEquality;

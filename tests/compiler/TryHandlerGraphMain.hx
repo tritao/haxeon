@@ -1,9 +1,9 @@
 import compiler.core.InternalError;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrVerifier;
 
 /**
  * The handlers of a body's graph with handler edges (`IrBodyGraph.reset`): the innermost handler at each block's entry,

@@ -1,12 +1,12 @@
-import compiler.tools.CompilerServerProtocol;
-import compiler.tools.CompilerServerProtocol.LintedFile;
+import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.LintedFile;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 import sys.net.Host;
 import sys.net.Socket;
 import sys.thread.Thread;
-import tools.TypedLint;
+import cli.TypedLint;
 
 /**
  * A compile server lints a project's files with a read-only typed rule (`CompilerServerProtocol.Lint`) in the session its check of
@@ -191,7 +191,7 @@ class LintCompilerServerMain {
 
 	/** Starts a compile server in this process that publishes its state at `statePath`, and waits for it. */
 	static function start(statePath:String):Void {
-		Thread.create(() -> tools.CompilerServer.serve(statePath));
+		Thread.create(() -> cli.CompilerServer.serve(statePath));
 		var deadline = Sys.time() + 30;
 		while (!FileSystem.exists(statePath) && Sys.time() < deadline)
 			Sys.sleep(0.01);

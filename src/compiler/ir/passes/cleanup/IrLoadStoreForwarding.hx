@@ -1,21 +1,21 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.Maps;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrPassScratch.IrValueMarks;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFieldStorage;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrPassScratch.IrValueMarks;
+import compiler.ir.IrBody;
+import compiler.ir.IrFieldStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.scalars.IrStoreNormalization;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrReceiverCheck;
+import compiler.ir.IrReferenceIdentity;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * Cross-block field and block-local array reload elimination, on a body in place.
@@ -567,7 +567,7 @@ private class IrBodyLoadStoreForwarding {
 			|| StringTools.startsWith(name, "__array_set_");
 	}
 
-	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+	static function readsValueArray(sym:compiler.ir.IrSymbol):Bool {
 		if (IrScalarWordBits.isTransport(sym.intrinsic()))
 			return true;
 		var name = sym.name;

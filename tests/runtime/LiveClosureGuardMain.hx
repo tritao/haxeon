@@ -119,8 +119,8 @@ class LiveClosureGuardMain {
 				if (terminator < 0)
 					throw 'the compiler still keeps the IR of the dropped function $name';
 				if (first < 0 || body.nextRow(first) != terminator
-					|| body.opcode(first) != compiler.ir.model.IrOpcode.ConstNull
-					|| body.opcode(terminator) != compiler.ir.model.IrOpcode.Throw)
+					|| body.opcode(first) != compiler.ir.IrOpcode.ConstNull
+					|| body.opcode(terminator) != compiler.ir.IrOpcode.Throw)
 					throw 'the compiler still keeps the IR of the dropped function $name';
 				dropped++;
 			}

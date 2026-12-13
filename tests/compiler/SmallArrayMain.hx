@@ -1,6 +1,6 @@
 import compiler.Compiler;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrOpcode;
 
 /** Verifies `std.collections.SmallArray` semantics, inline storage, spilling, value/ref types, and SRoA elimination. */
 class SmallArrayMain {

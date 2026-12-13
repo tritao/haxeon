@@ -1,9 +1,9 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.text.IrText;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrText;
 
 /**
  * The IR pass tests written as text (docs/design/IR_CORE_COLUMNS.md, 6a): each `tests/ir/<pass>/*.ir` file names a pass and its
@@ -137,26 +137,26 @@ class IrTextFileMain {
 			Nullable(Obj("a.B")), Array(EnumTag("E")), Iterator(Enum("$e")), Abstract("A"), Virtual("V"),
 			Function([I32, Obj("odd name<T>")], Function([], Void)), Obj("\"quoted\"\n")
 		];
-		var builder = new IrBodyBuilder(), where = compiler.ir.model.IrPosition.generated("ir-text-test");
+		var builder = new IrBodyBuilder(), where = compiler.ir.IrPosition.generated("ir-text-test");
 		builder.beginBlock(0);
 		for (index in 0...types.length) {
-			builder.defineValue(compiler.ir.model.IrValueId.of(index), 'v $index',
-				compiler.ir.model.IrTypeIds.id(types[index]));
-			builder.row(compiler.ir.model.IrOpcode.ConstNull, index, 0, where);
+			builder.defineValue(compiler.ir.IrValueId.of(index), 'v $index',
+				compiler.ir.IrTypeIds.id(types[index]));
+			builder.row(compiler.ir.IrOpcode.ConstNull, index, 0, where);
 		}
 		var floats = [0.1, -0.0, 1e300, 5e-324, Math.NaN, Math.POSITIVE_INFINITY, Math.NEGATIVE_INFINITY, 3.0];
 		for (index in 0...floats.length) {
 			var id = types.length + index;
-			builder.defineValue(compiler.ir.model.IrValueId.of(id), "f", compiler.ir.model.IrTypeIds.id(F64));
-			builder.row(compiler.ir.model.IrOpcode.ConstFloat, id, builder.float(floats[index]), where);
+			builder.defineValue(compiler.ir.IrValueId.of(id), "f", compiler.ir.IrTypeIds.id(F64));
+			builder.row(compiler.ir.IrOpcode.ConstFloat, id, builder.float(floats[index]), where);
 		}
-		builder.row(compiler.ir.model.IrOpcode.Return, -1, 0, where);
+		builder.row(compiler.ir.IrOpcode.Return, -1, 0, where);
 		var body = builder.finish("$lambda:odd#0", Ordinary, Void, false, Reachable), text = IrText.printBody(body);
 		var parsed = IrText.parse(text).functions[0];
 		if (IrText.printBody(parsed) != text)
 			throw 'IR text: a body does not print as it was parsed:\n$text\n${IrText.printBody(parsed)}';
 		for (index in 0...types.length)
-			if (!compiler.ir.verify.IrVerifier.sameType(parsed.valueType(compiler.ir.model.IrValueId.of(index)),
+			if (!compiler.ir.IrVerifier.sameType(parsed.valueType(compiler.ir.IrValueId.of(index)),
 				types[index]))
 				throw 'IR text: type ${IrText.printType(types[index])} did not read back';
 		var row = parsed.firstRow(0);

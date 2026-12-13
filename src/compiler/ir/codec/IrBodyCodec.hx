@@ -1,20 +1,20 @@
 package compiler.ir.codec;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 import compiler.ir.codec.IrIdentities.IrIdentityReader;
 import compiler.ir.codec.IrIdentities.IrIdentityWriter;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBody.IrBodyColumns;
-import compiler.ir.model.IrByteColumn;
-import compiler.ir.model.IrColumn;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrFunctionKind;
-import compiler.ir.model.IrFunction.IrRetention;
-import compiler.ir.model.IrFunction.IrValueArraySlotOperation;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBody;
+import compiler.ir.IrBody.IrBodyColumns;
+import compiler.ir.IrByteColumn;
+import compiler.ir.IrColumn;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrFunctionKind;
+import compiler.ir.IrFunction.IrRetention;
+import compiler.ir.IrFunction.IrValueArraySlotOperation;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
 import haxe.io.Bytes;
 
 /**
@@ -371,16 +371,16 @@ class IrBodyCodec {
 		var argAt = headerOffset + 24 + kindLen * 4;
 		var argCount = headers.getInt32(argAt);
 		argAt += 4;
-		var arguments:Array<compiler.ir.model.Ir.IrValue> = [];
+		var arguments:Array<compiler.ir.Ir.IrValue> = [];
 		if (argCount > 0) {
-			var argSlots:Array<Null<compiler.ir.model.Ir.IrValue>> = [];
+			var argSlots:Array<Null<compiler.ir.Ir.IrValue>> = [];
 			argSlots.resize(argCount);
 			for (i in 0...argCount) {
 				var id = headers.getInt32(argAt);
 				var argName = identities.text(headers.getInt32(argAt + 4));
 				var argType = IrTypeIds.type(identities.type(headers.getInt32(argAt + 8)));
 				argAt += 12;
-				argSlots[i] = new compiler.ir.model.Ir.IrValue(id, argName, argType);
+				argSlots[i] = new compiler.ir.Ir.IrValue(id, argName, argType);
 			}
 			arguments = cast argSlots;
 		}
@@ -613,7 +613,7 @@ class IrBodyCodec {
 					bytes.setInt32(operandEnds + rowAt, body.rowDataCell(rBase + 4));
 					bytes.setInt32(auxes + rowAt, aux(body, row));
 					bytes.setInt32(positions + rowAt,
-						identities.position(compiler.ir.model.IrPosition.ofInt(body.rowDataCell(rBase + 2))));
+						identities.position(compiler.ir.IrPosition.ofInt(body.rowDataCell(rBase + 2))));
 				}
 			} else {
 				for (row in 0...rowCount) {
@@ -1640,7 +1640,7 @@ private class IrBodyReader {
 		var arguments = [for (id in column(IrBodyCodec.ARGUMENTS)) {
 			if (id < 0 || id >= valueTypes.length || id >= valueNames.length || valueTypes[id] < 0)
 				throw new InternalError('IR body names value $id, which it does not declare');
-			new compiler.ir.model.Ir.IrValue(id, text(valueNames[id]), IrTypeIds.type(type(valueTypes[id])));
+			new compiler.ir.Ir.IrValue(id, text(valueNames[id]), IrTypeIds.type(type(valueTypes[id])));
 		}];
 		return IrFunction.ofStored(text(meta[0]), arguments, IrTypeIds.type(type(meta[1])), flag(meta[2]), meta[3],
 			new IrKindReader(identities, column(IrBodyCodec.KIND)).read(), decode, meta[4]);

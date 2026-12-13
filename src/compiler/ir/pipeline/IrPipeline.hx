@@ -1,12 +1,12 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.model.IrDeclarationEquality;
-import compiler.ir.model.IrProgramIndex;
+import compiler.ir.IrDeclarationEquality;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.passes.objects.IrTypedDispatch.IrTypedInterfaceCalls;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
-import compiler.ir.passes.target.IrTargetLowering;
+import compiler.ir.passes.IrTargetLowering;
 import compiler.ir.passes.objects.IrClassTypeTests;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.enums.IrClosedEnumTagAbi;
@@ -14,22 +14,22 @@ import compiler.ir.passes.cleanup.IrConstantBranches;
 import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumLowering;
 import compiler.ir.passes.enums.IrInlineEnumPayloads;
-import compiler.ir.passes.inlining.IrInliner;
+import compiler.ir.passes.IrInliner;
 import compiler.ir.gen.IrMethodReferences;
 import compiler.ir.passes.nullability.IrNullableScalarFields;
 import compiler.ir.passes.nullability.IrNullableScalarFields.IrNullableScalarFieldsPass;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.nullability.IrNullableScalarFlow.NullableScalarResults;
-import compiler.ir.model.IrObjectTable;
+import compiler.ir.IrObjectTable;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.objects.IrOverrideBridges;
-import compiler.ir.model.IrProviders;
+import compiler.ir.IrProviders;
 import compiler.ir.analysis.IrReachability.IrReachabilityReport;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarClosures;
@@ -43,13 +43,13 @@ import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
 import compiler.ir.passes.values.IrValueConstructorJoins;
 import compiler.ir.passes.values.IrValueDynamicDispatch;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
-import compiler.ir.verify.IrVerifier;
-import compiler.ir.verify.IrVerifyStage;
+import compiler.ir.IrVerifier;
+import compiler.ir.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
 import compiler.ir.pipeline.IrStage.IrAssemblyStage;
 import compiler.ir.pipeline.IrStage.IrAssemblyStageList;
 import compiler.ir.pipeline.IrStage.IrStageList;
@@ -142,7 +142,7 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).when(prunesBindings),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage),
-		IrFunctionStages.programStage(compiler.ir.verify.IrVerifyStage.IrVerifyAnswers.SPACE,
+		IrFunctionStages.programStage(compiler.ir.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
 		new IrStage("verifier-check", verifierCheck).when(checksVerification)
 	]);

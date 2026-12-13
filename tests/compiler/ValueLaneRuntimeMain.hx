@@ -1,5 +1,5 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.runtime.ValueLaneNativeSource;
@@ -12,7 +12,7 @@ class ValueLaneRuntimeMain {
 		IrValueLaneRuntime.program(false);
 		var expected = ValueLaneNativeSource.generate();
 		if (expected != File.getContent("native/runtime/value_lane_policy.h"))
-			throw "Regenerate native/runtime/value_lane_policy.h with compiler.tools.GenerateValueLaneRuntime";
+			throw "Regenerate native/runtime/value_lane_policy.h with compiler.driver.GenerateValueLaneRuntime";
 		if (expected != ValueLaneNativeSource.generate()) throw "Lane policy generation must be deterministic";
 		// Absent optional payloads must clear their storage without inventing a null type handle.
 		var handle:IrObject = {
@@ -25,16 +25,16 @@ class ValueLaneRuntimeMain {
 		};
 		for (target in ([HashLink, Wasm32, WasmGc]:Array<IrValueLaneTarget>)) {
 			var factory = new compiler.ir.passes.arrays
-				.IrValueArrayFactory(compiler.ir.model.IrObjectTable.of([handle.name => handle]),
+				.IrValueArrayFactory(compiler.ir.IrObjectTable.of([handle.name => handle]),
 				Nullable(Obj(handle.name)), target == HashLink ? 64 : 32, target, 0),
 				program = new IrProgram("main"),
-				body = new compiler.ir.model.IrBuilder();
+				body = new compiler.ir.IrBuilder();
 			body.returnValue(body.constInt(42));
 			program.objects = [handle];
 			program.functions = [body.finish("main", I32,
 				Ordinary)].concat(factory.functions()).concat(factory.helpers.functions());
 			program.natives = factory.natives().concat(factory.helpers.natives());
-			compiler.ir.verify.IrVerifier.verify(program);
+			compiler.ir.IrVerifier.verify(program);
 		}
 		Sys.println("PASS: portable lane policy verifies and its native C artifact is current and deterministic");
 	}

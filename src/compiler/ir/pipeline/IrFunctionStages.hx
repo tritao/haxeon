@@ -2,9 +2,9 @@ package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
@@ -380,14 +380,14 @@ class IrFunctionStages {
 	}
 
 	public static function run(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
-			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String,
+			memos:Null<IrStageMemos>, ?builder:compiler.ir.IrBodyBuilder, ?part:String,
 			?changes:IrStageChanges):Array<IrFunction>
 		return memos == null ? runCold(name, pass, functions, part) : runMemoized(name, pass, functions, memos, builder,
 			part, changes);
 
 	/** `run` on the session's database (`memos`). */
 	static function runMemoized(name:String, pass:IrFunctionPass, functions:Array<IrFunction>, memos:IrStageMemos,
-			builder:Null<compiler.ir.model.IrBodyBuilder>, part:Null<String>,
+			builder:Null<compiler.ir.IrBodyBuilder>, part:Null<String>,
 			changes:Null<IrStageChanges>):Array<IrFunction> {
 		var count = functions.length, opcodes = pass.rewrites();
 		var database = memos.database,
@@ -957,7 +957,7 @@ class IrFunctionStages {
 	}
 
 	/** Whether a pass that rewrites `opcodes` (`IrFunctionPass.rewrites`; null: any) may rewrite `fn`. */
-	static function rewritten(fn:IrFunction, opcodes:Null<Array<compiler.ir.model.IrOpcode>>):Bool {
+	static function rewritten(fn:IrFunction, opcodes:Null<Array<compiler.ir.IrOpcode>>):Bool {
 		if (opcodes == null)
 			return true;
 		for (opcode in opcodes)
@@ -991,7 +991,7 @@ class IrFunctionStages {
 	 * and frozen. Call it while the stage runs, after `prepare`; `part` as `run`'s.
 	 */
 	public static function derived(stage:String, name:String, pass:IrFunctionPass, input:Int,
-			memos:Null<IrStageMemos>, builder:Null<compiler.ir.model.IrBodyBuilder>,
+			memos:Null<IrStageMemos>, builder:Null<compiler.ir.IrBodyBuilder>,
 			make:IrFactReader->IrFunction, ?part:String):IrFunction {
 		if (memos == null) {
 			var reader = new IrFactReader(pass, null, null);

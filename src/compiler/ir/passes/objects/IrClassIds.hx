@@ -1,6 +1,6 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * Dense class ids for the interface dispatch tables (docs/design/INTERFACE_VALUES.md).

@@ -1,0 +1,616 @@
+package cli;
+
+import compiler.core.CancellationToken;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.InternalError;
+import compiler.core.Parallel;
+import compiler.core.PeakProbe;
+import compiler.core.UsageError;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerDriver.FullModuleWrite;
+import compiler.driver.CompilerRequest;
+import compiler.driver.CompilerRequest.QueryStoreMode;
+import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.LintRequest;
+import compiler.driver.CompilerSession;
+import compiler.driver.DiagnosticPrinter;
+import compiler.driver.ProcessMemory;
+import compiler.driver.QueryStoreFiles;
+import compiler.driver.Verbosity;
+import compiler.driver.WholeNumber;
+import portable.Collector;
+import std.process.Environment;
+import std.random.SecureRandom;
+import sys.FileSystem;
+import sys.io.File;
+import sys.net.Host;
+import sys.net.Socket;
+import sys.thread.Thread;
+
+/**
+ * Private loopback worker for one project's build session. Exits after `HAXEON_COMPILER_IDLE_SECONDS`
+ * (default 90) without a request, since its heap stays at the high-water mark of its largest compile. A watch session
+ * keeps its worker by sending keepalive pings (see `CompilerClient.keepWorkersAlive`), so a long pause in a live session
+ * does not cost the next edit a cold compile, and a session that ends or dies stops pinging and frees the worker.
+ */
+class CompilerServer {
+	/** Ends this process once `owner` is gone, checked every second from a thread of its own, whatever the server does. */
+	static function exitWithOwner(owner:Int):Void {
+		Thread.create(() -> {
+			while (Environment.isRunning(owner))
+				Sys.sleep(1);
+			Sys.exit(OWNER_GONE_EXIT);
+		});
+	}
+
+	/** The status an owned worker exits with when its owner is gone. */
+	static inline final OWNER_GONE_EXIT = 3;
+
+	public static function main():Void
+		run(Sys.args());
+
+	/**
+		Serves with `arguments`: the rendezvous path, optionally `--once` (serve one compile request, answer the client, flush
+		the query store and exit), and optionally `--owner=PID`, the process this worker belongs to (a test driver's), whose
+		end ends it too.
+	**/
+	public static function run(arguments:Array<String>):Void {
+		var statePath:Null<String> = null, owner:Null<Int> = null, once = false;
+		for (argument in arguments) {
+			if (argument == ONCE_OPTION) {
+				if (once)
+					throw new InternalError(USAGE);
+				once = true;
+			} else if (StringTools.startsWith(argument, OWNER_OPTION)) {
+				if (owner != null)
+					throw new InternalError(USAGE);
+				owner = Std.parseInt(argument.substr(OWNER_OPTION.length));
+				if (owner == null)
+					throw new InternalError(USAGE);
+			} else if (StringTools.startsWith(argument, "-") || statePath != null)
+				throw new InternalError(USAGE);
+			else
+				statePath = argument;
+		}
+		if (statePath == null)
+			throw new InternalError(USAGE);
+		serve(statePath, owner, once);
+	}
+
+	static inline final OWNER_OPTION = "--owner=";
+	static inline final ONCE_OPTION = "--once";
+	static inline final USAGE = "Usage: CompilerServer [--once] STATE [--owner=PID]";
+
+	/**
+		Serves requests until idle (or one compile request when `once` is true), publishing how to reach it at `statePath`
+		(the rendezvous `CompilerClient` reads). With an `owner`, the worker belongs to that process: it stays in its session
+		and exits once it is gone.
+	**/
+	public static function serve(statePath:String, ?owner:Int, once:Bool = false):Void {
+		// A build's worker outlives the build that started it, so whatever stops that build's process group must not stop
+		// it. An owned worker is the opposite: it must not outlive its owner, even in a compile that never ends.
+		if (owner == null)
+			Environment.leaveSession();
+		else
+			exitWithOwner(owner);
+		if (once)
+			ProcessMemory.oneShotCompile();
+		else
+			ProcessMemory.compileServer();
+		var token = SecureRandom.bytes(32).toHex();
+		var listener = new Socket(), session = new CompilerSession();
+		listener.bind(new Host("127.0.0.1"), 0);
+		listener.listen(32);
+		var idleSeconds = idleTimeout();
+		// `idleSeconds` also tells clients how often to ping, and that this worker understands pings.
+		var descriptor = CompilerServerProtocol.encodeState({
+			port: listener.host().port,
+			token: token,
+			pid: Environment.id(),
+			idleSeconds: once ? 0 : idleSeconds,
+			canRetire: !once
+		});
+		var temporaryState = statePath + "." + token + ".tmp";
+		function publishState():Void {
+			File.saveContent(temporaryState, descriptor);
+			CompilerDriver.replaceFile(temporaryState, statePath);
+		}
+		publishState();
+		var startedAt = Sys.time(),
+			hadClient = false,
+			shutdown:Null<Socket> = null,
+			live = false,
+			onceBuilt:Null<CompilerRequest> = null;
+		try {
+			var running = true;
+			var idleDeadline = Sys.time() + idleSeconds;
+			while (running) {
+				// A live publication's history and the query store are written once no request has followed the build for a while,
+				// off the edit's path.
+				var wait = Math.max(0, idleDeadline - Sys.time());
+				if (session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
+					wait = Math.min(wait, PAUSE_SECONDS);
+				if (Socket.select([listener], [], [], wait).read.length == 0) {
+					recordLiveState(session);
+					saveQueryStore(session);
+					if (Sys.time() >= idleDeadline)
+						break;
+					continue;
+				}
+				var client = listener.accept(), answered = false, activity = false, compiled = false, status = 0;
+				// The request being served, once its arguments parsed: its diagnostics are printed as it asks.
+				var request:Null<CompilerRequest> = null;
+				// A request whose compile succeeded: its query store is written at the next pause (`saveQueryStore`).
+				var built:Null<CompilerRequest> = null;
+				// What a live patch left to write once its requester has the answer (`ServedCompile.afterReply`).
+				var afterReply:Null<() -> Void> = null;
+				client.setTimeout(600);
+				try {
+					var incoming = CompilerServerProtocol.readRequest(client.input, token);
+					activity = true;
+					switch incoming {
+						case Retire if (live || (!hadClient && Sys.time() - startedAt < STARTUP_GRACE_SECONDS)):
+							// A budget sweep must not shorten the idle window of a live editing session, nor retire a
+							// newly booted worker before its starter sends its first request.
+							activity = false;
+							send(client, Status(1));
+							client.close();
+							answered = true;
+						case Shutdown | Retire:
+							shutdown = client;
+							answered = true;
+							running = false;
+						case Ping:
+							hadClient = true;
+							// A watch session is still running; the request only counts as activity. The pinger does not wait for
+							// an answer, so none is sent.
+							answered = true;
+							client.close();
+						case Background(arguments):
+							hadClient = true;
+							if (once)
+								running = false;
+							// The requester only warms the session (a live run that starts from a module it built before), so it is
+							// answered at once and the compile runs to completion with nobody waiting; later requests queue behind
+							// it.
+							send(client, Status(0));
+							client.close();
+							answered = true;
+							var started = Sys.time(),
+								parsed = CompilerArguments.parse(once
+									? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
+							request = parsed;
+							live = live || parsed.live;
+							var served = compileConnected(null, parsed, session);
+							built = parsed;
+							// Nobody waits on a background compile: its module is written before its history is recorded.
+							var finish = served.afterReply;
+							if (finish != null)
+								finish();
+							recordLiveState(session);
+							Sys.println('background compile: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped');
+						case Compile(arguments):
+							hadClient = true;
+							compiled = true;
+							if (once)
+								running = false;
+							var started = Sys.time();
+							var bytesBefore = Collector.allocatedBytes(), allocationsBefore = Collector.allocations();
+							var parsed = CompilerArguments.parse(once
+								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
+							request = parsed;
+							live = live || parsed.live;
+							var served = compileConnected(client, parsed, session);
+							built = parsed;
+							afterReply = served.afterReply;
+							// The worker's costs, at `detailed`.
+							if (parsed.verbosity.atLeast(Verbosity.Detailed)) {
+								send(client,
+									Message('worker allocations: bytes=${WholeNumber.text(Collector.allocatedBytes() - bytesBefore)} count=${WholeNumber.text(Collector.allocations() - allocationsBefore)} heap=${WholeNumber.text(Collector.heapBytes())}'));
+								send(client,
+									Message('compiler: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped'));
+							}
+						case Lint(arguments, lint):
+							hadClient = true;
+							compiled = true;
+							if (once)
+								running = false;
+							var parsed = CompilerArguments.parse(once
+								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
+							request = parsed;
+							status = lintConnected(client, parsed, lint, session);
+					}
+					if (activity && running)
+						try
+							publishState()
+						catch (_:Dynamic) {}
+					if (!answered)
+						send(client, Status(status));
+				} catch (error:Dynamic) {
+					// A failed compile rolled back its own transaction (`CompilationTransaction`), so the session keeps the last good
+					// build and its live history: the edit that fixes the error patches the module the host runs.
+					// Keep internal failures in the worker log without changing the protocol or printing source diagnostics twice.
+					if (request != null && CompilerSession.traceFailures(request) && (error is haxe.Exception)
+						&& !(error is CompileError) && !(error is UsageError)) {
+						var exception:haxe.Exception = cast error;
+						var stage = answered ? "background compile" : "compile";
+						Sys.println('$stage failed for ${request.entry}: ' + exception.details());
+					} else if (answered)
+						Sys.println("background compile failed: " + Std.string(error));
+					if (!answered)
+						try {
+							var failed = request;
+							if ((error is CompileError) && failed != null) {
+								var failure:CompileError = cast error;
+								send(client, Diagnostics(new DiagnosticPrinter(failed,
+									session.sourcePlaces).errors(failure.diagnostics)));
+							} else
+								send(client, Message(Std.string(error)));
+							send(client, Status(1));
+						} catch (_:Dynamic) {}
+				}
+				if (!answered) {
+					if (compiled)
+						awaitRequesterClose(client);
+					client.close();
+				}
+				// Before the next request is accepted, so it finds the published module whole.
+				var finish = afterReply;
+				if (finish != null)
+					finish();
+				if (built != null) {
+					if (once)
+						onceBuilt = built;
+					else
+						session.deferQueryStore(built);
+				}
+				// Only after a compile: a collection after pings would land on the next edit's path.
+				if (compiled) {
+					// The pool's workers outlive the build parked, with its last pieces of work in their stack frames, which a
+					// collection scans conservatively: stopped, they keep none of it into the next edit.
+					Parallel.releaseWorkers();
+					// What the session keeps from one edit to the next: the build's result and its response are gone.
+					PeakProbe.mark("request-done");
+					// Beside the census, which does not see them: the store's segments, mapped outside the collector's heap.
+					if (PeakProbe.on())
+						Sys.stderr().writeString("store request-done mapped "
+							+ Std.string(Math.round(QueryStoreFiles.mappedBytes() / 1048576)) + " MB\n");
+					if (!once)
+						ProcessMemory.betweenRequests();
+				}
+				if (activity)
+					idleDeadline = Sys.time() + idleSeconds;
+			}
+		} catch (error:Dynamic) {
+			Sys.stderr().writeString("Compiler server stopped: " + Std.string(error) + "\n");
+		}
+		recordLiveState(session);
+		if (once)
+			saveOneShotQueryStore(session, onceBuilt);
+		else
+			saveQueryStore(session);
+		// Keep accepting connections in the kernel until the history and the store are ready for a replacement.
+		// Remove the rendezvous before closing, so a new worker can only publish after this deletion.
+		try {
+			if (File.getContent(statePath) == descriptor)
+				FileSystem.deleteFile(statePath);
+		} catch (_:Dynamic) {}
+		listener.close();
+		if (shutdown != null) {
+			try
+				send(shutdown, Status(0))
+			catch (_:Dynamic) {}
+			shutdown.close();
+		}
+	}
+
+	/**
+	 * Compiles, or checks (`--no-output`), and publishes what the requester waits for. A disconnected requester cancels only
+	 * its own transaction, before the next request is accepted.
+	 */
+	static function compileConnected(client:Null<Socket>, request:CompilerRequest,
+			session:CompilerSession):ServedCompile {
+		var cancellation = new CancellationToken();
+		var retyped = 0;
+		var failed = false;
+		var failure:Dynamic = null;
+		var fullModule = new FullModuleWrite();
+		// Stage every artifact so cancellation preserves the previous successful publication.
+		var staged:Dynamic = Reflect.copy(request);
+		var outputs:Array<{temporary:String, destination:String}> = [];
+		// Of one length whatever the number drawn, so the paths a build stages under allocate alike from one build to the next.
+		var stagingSuffix = ".request-" + StringTools.hex(Std.random(0x3fffffff), 8);
+		for (field in [
+			"output",
+			"apiJsonOutput",
+			"irOutput",
+			"inputsOutput",
+			"ffiHeader",
+			"baselineOutput"
+		]) {
+			var destination:Null<String> = Reflect.field(request, field);
+			if (destination == null)
+				continue;
+			var temporary = destination + stagingSuffix;
+			Reflect.setField(staged, field, temporary);
+			for (suffix in (field == "output" ? [
+				"",
+				".functions",
+				".hli",
+				".hlp",
+				".live.json",
+				".live.json.tmp",
+				".live.patch.json",
+				".live.patch.json.tmp",
+				".live.stamp",
+				".live.stamp.tmp",
+				".build-id",
+				".descriptors",
+				".descriptors.json",
+				".live.full"
+			] : [""]))
+				outputs.push({temporary: temporary + suffix, destination: destination + suffix});
+		}
+		if (request.output != null)
+			Reflect.setField(staged, "publishedOutput", request.output);
+		var promoted:Map<String, Bool> = [];
+		var output = request.output;
+		// A live patch is published mid-request, ahead of the module: the destination marker goes first so no host reloads
+		// the previous module against the new description, and the patch, description and stamp follow in the host's order.
+		var publishEarly = () -> {
+			if (output == null)
+				return;
+			if (FileSystem.exists(output + ".live.full"))
+				FileSystem.deleteFile(output + ".live.full");
+			for (suffix in [".hlp", ".live.patch.json", ".live.json", ".live.stamp"]) {
+				var temporary = output + stagingSuffix + suffix;
+				if (FileSystem.exists(temporary)) {
+					CompilerDriver.replaceFile(temporary, output + suffix);
+					promoted.set(output + suffix, true);
+				}
+			}
+		};
+		function run():Void {
+			var counting = AllocationCensus.begin();
+			function progress(message:String):Void {
+				cancellation.check();
+				var requester = client;
+				if (requester != null)
+					send(requester, Message(message));
+			}
+			function diagnostics(message:String):Void {
+				var requester = client;
+				if (requester != null)
+					send(requester, Diagnostics(message));
+			}
+			try
+				retyped = request.noOutput ? CompilerDriver.check(cast staged, progress, session, cancellation,
+					diagnostics).retyped.length : CompilerDriver.compile(cast staged, progress, session, cancellation,
+					publishEarly, diagnostics, fullModule).metrics.retypedFunctions
+			catch (error:Dynamic) {
+				failed = true;
+				failure = error;
+			}
+			if (counting)
+				AllocationCensus.end();
+		}
+		// Everything this thread needs while the compile runs is made before it starts: an allocation here would take heap from
+		// among the compile's, at moments the clock picks, and two builds of the same sources would lay out their heap differently.
+		var compile:Null<std.thread.Thread<Void>> = null;
+		function finished():Bool {
+			var running = compile;
+			return running == null || running.wait(REQUESTER_POLL_SECONDS);
+		}
+		try {
+			// The person who asked for the build waits on it: else a loaded machine may run it on efficiency cores.
+			compile = std.thread.Thread.spawn("haxeon.compile", run, std.thread.Thread.ThreadUrgency.Interactive);
+			watchRequester(client, finished, cancellation);
+		} catch (_:Dynamic)
+			cancellation.cancel();
+		// Joined, not only finished: the collection after the build must not scan the thread's stack, whose stale values it would
+		// keep alive, more or fewer as the thread happens to be further along leaving.
+		var started = compile;
+		if (started != null)
+			started.join();
+		// A compile that finished committed its state, so its artifacts are published even when its requester left: the session's
+		// next build starts from them.
+		if (failed) {
+			session.descriptors.forget();
+			for (output in outputs)
+				try
+					if (FileSystem.exists(output.temporary))
+						FileSystem.deleteFile(output.temporary)
+				catch (_:Dynamic) {}
+			throw failure;
+		}
+		CompilerMemoryLog.record(request.output, session);
+		if (Sys.getEnv("HAXEON_COMPILER_CENSUS") != null)
+			sys.thread.Thread.create(() -> CompilerMemoryCensus.run(session));
+		// A check builds nothing: what it can publish is its API description (`--api-json`).
+		if (request.noOutput) {
+			var description = request.apiJsonOutput;
+			if (description != null && FileSystem.exists(description + stagingSuffix))
+				CompilerDriver.replaceFile(description + stagingSuffix, description);
+			return {retyped: retyped, afterReply: null};
+		}
+		var markerDestination = request.output + ".live.full";
+		if (request.output != null && FileSystem.exists(markerDestination))
+			FileSystem.deleteFile(markerDestination);
+		// Promotes what is staged and not yet promoted, in `outputs`' order, which ends with the marker.
+		function promote():Void
+			for (output in outputs) {
+				if (promoted.exists(output.destination))
+					continue;
+				if (FileSystem.exists(output.temporary)) {
+					CompilerDriver.replaceFile(output.temporary, output.destination);
+					promoted.set(output.destination, true);
+				} else if (StringTools.endsWith(output.destination, ".hlp") && FileSystem.exists(output.destination))
+					FileSystem.deleteFile(output.destination);
+			}
+		promote();
+		var finish = fullModule.write;
+		if (finish == null) {
+			session.confirmPublishedOutput(request.output);
+			return {retyped: retyped, afterReply: null};
+		}
+		// The requester's patch is published and applied without these files: they are written after it has its answer. A
+		// failure leaves the marker absent, so no host reloads a module the published description does not describe, and the
+		// next build, finding no intact output, writes them all again.
+		return {retyped: retyped,
+			afterReply: () -> {
+				var started = Sys.time();
+				try {
+					finish();
+					promote();
+					session.confirmPublishedOutput(request.output);
+					Sys.println('wrote the full module after the reply: ${Math.round((Sys.time() - started) * 1000)} ms');
+				} catch (error:Dynamic) {
+					session.descriptors.forget();
+					for (output in outputs)
+						try
+							if (FileSystem.exists(output.temporary))
+								FileSystem.deleteFile(output.temporary)
+						catch (_:Dynamic) {}
+					Sys.println("could not write the full module: " + Std.string(error));
+				}
+			}
+		};
+	}
+
+	/**
+	 * Lints in the session a check with `request` prepares (`TypedLint.findInSession`), which is the check's own when `request` is
+	 * what the project's check sends, and returns the status `haxeon lint` exits with, or `LINT_OUTSIDE_PROGRAM` when a file is
+	 * not a source of the program. Nothing is built and nothing is published: the analysis leaves the session as a check leaves
+	 * it, typed, so the next check or lint of the project starts from it. The query store is not written for it, as it holds
+	 * nothing a build did not.
+	 */
+	static function lintConnected(client:Socket, request:CompilerRequest, lint:LintRequest,
+			session:CompilerSession):Int {
+		if (!request.noOutput)
+			throw new UsageError("A lint request prepares its session as a check does: its arguments take --no-output");
+		var compiler = session.prepare(request, _ -> {}),
+			report = TypedLint.findInSession(compiler, request.entry, lint.rule, lint.files,
+				line -> send(client, Diagnostics(line)));
+		if (report == null)
+			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
+		for (line in report.lines)
+			send(client, Message(line));
+		return report.lines.length > 0 || report.failed ? 1 : 0;
+	}
+
+	/**
+	 * Grace window after publishing the rendezvous before a worker that has not yet accepted a client request can be retired
+	 * by another build's budget sweep: gives its starter time to connect and send its first request without holding `sessions.lock`.
+	 */
+	static inline final STARTUP_GRACE_SECONDS = 0.75;
+
+	/**
+		How long the server waits for a following request before it writes what a build left to write: a live publication's
+		history and the query store. Encoding them takes up to seconds and holds the server, so it waits out a pause in editing,
+		not the gap between two saves; a server that exits (idle, shut down) writes them first, so only a crash loses what was
+		not written, and the next session starts from what was.
+	**/
+	static inline final PAUSE_SECONDS = 10.0;
+
+	/** Writes the query store the last build left to write (`CompilerSession.deferQueryStore`). */
+	static function saveQueryStore(session:CompilerSession):Void {
+		if (!session.hasDeferredQueryStore())
+			return;
+		var started = Sys.time(), unwritten = session.saveDeferredQueryStore();
+		Sys.println(unwritten == null
+			? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms' : "query store not written: "
+			+ unwritten);
+	}
+
+	/**
+		Writes the query store of a one-shot server (`--once`) after answering its client, dropping the compiler and session
+		caches before streaming (`CompilerSession.saveOneShotQueryStore`).
+	**/
+	static function saveOneShotQueryStore(session:CompilerSession, request:Null<CompilerRequest>):Void {
+		if (request == null || !request.queryStore.match(ReadWrite(_)))
+			return;
+		var started = Sys.time();
+		try {
+			var written = session.saveOneShotQueryStore(request);
+			Sys.println(written
+				? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms'
+				: "query store not written: another process held the store lock");
+		} catch (error:haxe.Exception)
+			Sys.println("query store not written: "
+				+ (CompilerSession.traceFailures(request) ? error.details() : error.message));
+	}
+
+	static function recordLiveState(session:CompilerSession):Void {
+		if (!session.hasUnrecordedLiveState())
+			return;
+		var started = Sys.time();
+		try {
+			if (session.recordLiveState())
+				Sys.println('recorded live history: ${Math.round((Sys.time() - started) * 1000)} ms');
+		} catch (error:Dynamic) {
+			Sys.println("could not record live history: " + Std.string(error));
+		}
+	}
+
+	static function idleTimeout():Float {
+		var value = Sys.getEnv("HAXEON_COMPILER_IDLE_SECONDS"),
+			parsed = value == null ? null : Std.parseInt(value);
+		return parsed == null || parsed < 1 ? 90 : parsed;
+	}
+
+	/** How often the server looks at a compile's requester while the compile runs. */
+	static inline final REQUESTER_POLL_SECONDS = 0.05;
+
+	/**
+		Waits until `finished` (which waits up to REQUESTER_POLL_SECONDS) says the compile is done, watching `client` meanwhile:
+		a requester that closes the connection or sends anything, which the protocol never does, cancels it, and the wait goes on
+		until the compile stops. A background compile has no requester. It allocates nothing until then
+		(`Socket.readable`); it throws what polling the connection throws.
+	**/
+	static function watchRequester(client:Null<Socket>, finished:Void->Bool, cancellation:CancellationToken):Void {
+		var watched = client;
+		if (watched != null)
+			while (!finished())
+				if (watched.readable(0)) {
+					cancellation.cancel();
+					try
+						watched.input.readByte()
+					catch (_:Dynamic) {}
+					break;
+				}
+		while (!finished()) {}
+	}
+
+	/** The longest the server waits after a compile's answer for its requester to close the connection. */
+	static inline final REQUESTER_CLOSE_SECONDS = 5.0;
+
+	/**
+		Ends a compile's answer (the requester reads to its end) and waits until the requester closes the connection, so the
+		collection that follows starts at a point the requester decides. A client measuring the server stops counting before it
+		closes (`scripts/perf-guard.py`), so that collection is never part of a build's count, whatever the client's speed; a
+		user's client closes on the status, which is when it would start anyway. A requester that keeps the connection open,
+		or keeps writing, is waited for `REQUESTER_CLOSE_SECONDS` at most.
+	**/
+	static function awaitRequesterClose(client:Socket):Void {
+		var deadline = Sys.time() + REQUESTER_CLOSE_SECONDS;
+		try {
+			client.shutdown(false, true);
+			client.setTimeout(REQUESTER_CLOSE_SECONDS);
+			while (Sys.time() < deadline)
+				client.input.readByte();
+		} catch (_:Dynamic) {}
+	}
+
+	static function send(client:Socket, response:CompilerServerResponse):Void
+		CompilerServerProtocol.writeResponse(client.output, response);
+}
+
+/** A served compile or check: how many functions it typed again, and what it left to write after its answer. */
+typedef ServedCompile = {
+	/** How many functions the request typed again. */
+	var retyped:Int;
+
+	/** The full module's writes a live patch defers past the answer (`CompilerDriver.compile`'s `finishLater`); null when none. */
+	var afterReply:Null<() -> Void>;
+}

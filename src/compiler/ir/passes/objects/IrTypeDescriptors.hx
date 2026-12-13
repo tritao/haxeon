@@ -5,17 +5,17 @@ import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrStaticField;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrProviders;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.names.IrReferenceIdentity;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrStaticField;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrProviders;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrReferenceIdentity;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.IrProgramDeclarations;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
@@ -116,7 +116,7 @@ class IrTypeDescriptors {
 	 */
 	public static function isInstance(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
 			typeOf:String->Null<CompilerType>,
-			test:(compiler.ir.model.IrBuilder, IrValue, CompilerType, TypeTestKind) -> IrValue):Null<{
+			test:(compiler.ir.IrBuilder, IrValue, CompilerType, TypeTestKind) -> IrValue):Null<{
 				natives:Array<IrNative>,
 				fn:IrFunction
 			}> {

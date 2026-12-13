@@ -5,10 +5,10 @@ import compiler.core.Paths;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 import compiler.syntax.ConditionalCompilation;
 import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
@@ -291,7 +291,7 @@ class Compiler {
 	 */
 	public var sessionScope(get, never):compiler.compilation.SessionScope;
 
-	public var inlineCache(get, never):compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+	public var inlineCache(get, never):compiler.ir.passes.IrInliner.IrInlineCache;
 	public var pipelineSnapshot(get, never):Null<compiler.compilation.PipelineSnapshot>;
 	public var backend(get, never):BackendSession;
 	public var configurationIdentity(default, null):String = "default";
@@ -950,10 +950,10 @@ class Compiler {
 	static function shiftIdentityTables(state:compiler.compilation.SessionState):Void
 		for (index in 0...SHIFTED_IDS) {
 			var name = "$store-shift:" + index;
-			compiler.ir.model.IrSymbol.of(name);
-			compiler.ir.model.IrTypeIds.id(compiler.ir.model.Ir.IrType.Obj(name));
+			compiler.ir.IrSymbol.of(name);
+			compiler.ir.IrTypeIds.id(compiler.ir.Ir.IrType.Obj(name));
 			var anchor = compiler.core.SourceAnchor.of(name, name).id;
-			compiler.ir.model.IrPosition.make(true, anchor, index, index + 1, index, index, index, index + 1, false,
+			compiler.ir.IrPosition.make(true, anchor, index, index + 1, index, index, index, index + 1, false,
 				null);
 			compiler.types.DeclarationIndex.DeclarationId.of(name);
 			state.declarationFacts.id(compiler.semantic.DeclarationFacts.FactAspect.Shape, name);
@@ -1190,7 +1190,7 @@ class Compiler {
 	function get_sessionScope():compiler.compilation.SessionScope
 		return state.sessionScope;
 
-	function get_inlineCache():compiler.ir.passes.inlining.IrInliner.IrInlineCache
+	function get_inlineCache():compiler.ir.passes.IrInliner.IrInlineCache
 		return state.sessionScope.inlineCache;
 
 	function get_pipelineSnapshot():Null<compiler.compilation.PipelineSnapshot>

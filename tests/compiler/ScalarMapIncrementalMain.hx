@@ -1,5 +1,5 @@
 import compiler.Compiler;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.IrOpcode;
 
 /** Cached map operations must retain the typer's selected physical owner. */
 class ScalarMapIncrementalMain {

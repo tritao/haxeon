@@ -1,9 +1,9 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
 import sys.io.File;
@@ -40,7 +40,7 @@ class OverriddenDefaultArgumentsMain {
 		session.livePatching = live;
 		session.update("Main.hx", source);
 		var program = session.compile("Main").ir;
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		if (!live)
 			checkIr(program, target + " inline=" + inlining, inlining);
 		var temp = Sys.getEnv("TMPDIR");
@@ -105,7 +105,7 @@ class OverriddenDefaultArgumentsMain {
 					var opcode = body.opcode(row);
 					if (opcode == IrOpcode.ToDyn
 						&& IrNullableScalarFlow.inner(body.valueType(body.output(row))) != null)
-						throw '$label: $name boxes a nullable scalar:\n' + compiler.ir.text.IrText.printBody(body);
+						throw '$label: $name boxes a nullable scalar:\n' + compiler.ir.IrText.printBody(body);
 					if (!inlining) {
 						var symbol = opcode == IrOpcode.Call
 							|| opcode == IrOpcode.MethodCall ? body.symbol(row).name : "";

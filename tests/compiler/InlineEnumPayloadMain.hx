@@ -1,14 +1,14 @@
 import compiler.CompileOptions;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 
 class InlineEnumPayloadMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
@@ -159,9 +159,9 @@ class InlineEnumPayloadMain {
 			compiler.core.Provides.ProviderOperations
 			.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 			"forward"))));
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		// Raw host pointers are intentionally not interpreted in target-independent IR.
-		p.functions = new compiler.ir.passes.nullability.IrOptionalScalarFlow(compiler.ir.model.IrProgramIndex.of(p))
+		p.functions = new compiler.ir.passes.nullability.IrOptionalScalarFlow(compiler.ir.IrProgramIndex.of(p))
 			.rewrite(p.functions);
 		compiler.ir.passes.values.IrValueConstructors.rewrite(p);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(p);
@@ -173,12 +173,12 @@ class InlineEnumPayloadMain {
 				target == HashLink)
 		];
 		compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(p);
-		compiler.ir.passes.inlining.IrInliner.run(p,
-			new compiler.ir.passes.inlining.IrInliner
+		compiler.ir.passes.IrInliner.run(p,
+			new compiler.ir.passes.IrInliner
 			.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
-		compiler.ir.verify.IrVerifier.verify(p);
+		compiler.ir.IrVerifier.verify(p);
 		var entry = new IrBuilder(),
 			censusPaths:Array<{path:String, count:Int}> = [];
 		var result = entry.call("main", [], I32);

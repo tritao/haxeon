@@ -1,13 +1,13 @@
 package compiler.ir.passes.enums;
 
-import compiler.ir.model.IrDeclarationEquality;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrDeclarationEquality;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /** Select concrete runtime descriptors from current and cached IR, never from an erased template. */
 @:nullSafety(Strict)

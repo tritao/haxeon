@@ -1,6 +1,6 @@
 package compiler.ir.gen;
 
-import compiler.ir.model.IrBlockId;
+import compiler.ir.IrBlockId;
 import compiler.types.TypedAst.TypedLocal;
 
 /** Active structured-loop targets and the trap depth at their declaration. */

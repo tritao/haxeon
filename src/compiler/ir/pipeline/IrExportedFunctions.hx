@@ -1,8 +1,8 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrRetention;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrRetention;
 import compiler.ir.reuse.IrFactReader;
 
 /**

@@ -477,10 +477,10 @@ class NativeLayoutMain {
 	}
 
 	/** Whether the final IR of `name` loads `value` as a constant: a Wasm build lowers the IR, with no HashLink constant table. */
-	static function hasIntConstant(program:compiler.ir.model.Ir.IrProgram, name:String, value:Int):Bool {
+	static function hasIntConstant(program:compiler.ir.Ir.IrProgram, name:String, value:Int):Bool {
 		for (fn in program.functions)
 			if (fn.name == name)
-				if (IrRows.has(fn, compiler.ir.model.IrOpcode.ConstInt, (body, row) -> body.aux(row) == value))
+				if (IrRows.has(fn, compiler.ir.IrOpcode.ConstInt, (body, row) -> body.aux(row) == value))
 					return true;
 		return false;
 	}

@@ -4,8 +4,8 @@ import compiler.backend.hl.IrSharedRuntimeCalls.SharedCalls;
 import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
 import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
 import compiler.ir.analysis.IrReachability.IrBodyEdges;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.IrFunction;
 import compiler.ir.reuse.IrFunctionValues;
 import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 import compiler.ir.reuse.IrWalkMemo;
@@ -102,7 +102,7 @@ class HlFunctionQueries {
 		this.database = database;
 		this.facts = facts;
 		var store = database.registerTable(new compiler.backend.hl.persistence.HlLoweredStore(requestKeys, table)),
-			name = (key:Int) -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name;
+			name = (key:Int) -> compiler.ir.IrSymbol.ofFunctionKey(key).name;
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",
 			(left, right) -> left == right, null,
 			name)

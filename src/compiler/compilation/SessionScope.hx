@@ -1,12 +1,12 @@
 package compiler.compilation;
 
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.query.ComputedQueryKind;
 import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
 
 /** Cached `reflectable:...` input segment for `FrontendIrAssemblyPhase.pipelineInputs`. */
 typedef PipelineReflectableCache = {
-	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final objects:Array<compiler.ir.Ir.IrObject>;
 	final reflectable:Array<String>;
 	final part:String;
 }

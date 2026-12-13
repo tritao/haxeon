@@ -9,10 +9,10 @@ import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrVerifier;
 
 /**
  * The target layer of a Linear32 build: every IR rewrite between the backend's stage lists (`WasmBackend`) and the module, and
@@ -111,8 +111,8 @@ class WasmLinearTargetIr {
 			}), flattened = fields.rewrite();
 		flattened.objects = valueObjects(logical, values);
 		var physicalObjects =
-			compiler.ir.model.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
-		var scalarScratch = new compiler.ir.model.IrPassScratch();
+			compiler.ir.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
+		var scalarScratch = new compiler.ir.IrPassScratch();
 		flattened.functions = [for (fn in flattened.functions) {
 			var signature = abi.signatures.get(fn.name);
 			signature != null
@@ -152,7 +152,7 @@ class WasmLinearTargetIr {
 		return [for (name in exports) adapters.exists(name) ? adapters.get(name) : name];
 
 	/** The objects with their value fields laid out in place, as the flattened program and the module read them. */
-	static function valueObjects(logical:IrProgram, values:WasmValueLayout):Array<compiler.ir.model.Ir.IrObject>
+	static function valueObjects(logical:IrProgram, values:WasmValueLayout):Array<compiler.ir.Ir.IrObject>
 		return [for (object in logical.objects)
 			{
 				name: object.name,

@@ -1,9 +1,9 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrValueId;
 
 /** Remove unused computations that cannot observe memory, allocate, call, or throw. */
 @:nullSafety(Strict)

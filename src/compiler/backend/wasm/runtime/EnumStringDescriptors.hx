@@ -2,9 +2,9 @@ package compiler.backend.wasm.runtime;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
 
 enum EnumStringFieldKind {
 	EnumReference;

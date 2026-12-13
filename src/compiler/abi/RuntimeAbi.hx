@@ -1,10 +1,10 @@
 package compiler.abi;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrDeclarationEquality;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir;
+import compiler.ir.IrDeclarationEquality;
+import compiler.ir.IrFunction;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
 
 /** Deterministic semantic descriptions of every runtime-visible declaration. */
 typedef RuntimeAbiDescriptor = {
@@ -279,7 +279,7 @@ class RuntimeAbiTextKind<T> {
 	 * object, which the next build most often gives again, and lets the old one go.
 	 */
 	public function text(name:String, declaration:T, make:T->String, same:(T, T) -> Bool):String {
-		var key = compiler.ir.model.IrSymbol.of(name).id, known = texts.kept(key);
+		var key = compiler.ir.IrSymbol.of(name).id, known = texts.kept(key);
 		if (known != null && (known.declaration == declaration || same(known.declaration, declaration))) {
 			var slot = texts.slotOf(key);
 			if (known.declaration != declaration)

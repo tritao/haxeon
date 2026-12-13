@@ -1,10 +1,10 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrProgramIndex;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapeReader;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.objects.IrDevirtualization;
@@ -117,7 +117,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 
 		// 1. Late enum-tag escapes.
 		var bodyBuilder = parallel()
-			|| reader.isRecording() ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder;
+			|| reader.isRecording() ? compiler.ir.IrBodyBuilder.worker() : scratch.bodyBuilder;
 		var escaped = rewriteEscapesBody(source, bodyBuilder, reader);
 		if (escaped != null) {
 			edited = escaped;

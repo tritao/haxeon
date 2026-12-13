@@ -1,10 +1,10 @@
 import compiler.backend.wasm.WasmBackend;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrVerifier;
 class WasmGcSinglePhiMain {
 	static function main():Void {
 		var root = Sys.getEnv("TMPDIR");

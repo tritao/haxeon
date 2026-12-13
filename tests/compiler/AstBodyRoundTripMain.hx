@@ -32,7 +32,7 @@ class AstBodyRoundTripMain {
 		"src/compiler/semantic/ModuleCanonicalizer.hx",
 		"src/compiler/syntax/AstBody.hx",
 		"src/compiler/core/Source.hx",
-		"src/compiler/ir/model/IrColumn.hx",
+		"src/compiler/ir/IrColumn.hx",
 	];
 
 	static function assert(condition:Bool, message:String):Void {

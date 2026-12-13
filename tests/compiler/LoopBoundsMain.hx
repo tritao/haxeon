@@ -1,12 +1,12 @@
 import compiler.Frontend;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
-import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrValueId;
 
 class LoopBoundsMain {
 	static function expect(ok:Bool, message:String):Void {

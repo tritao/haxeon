@@ -1,9 +1,9 @@
 package compiler.backend.wasm.gc;
 
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrBody;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 
 /** State whose lifetime is limited to one native Wasm GC function lowering. */
 class WasmGcFunctionContext {

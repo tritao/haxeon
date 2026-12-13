@@ -2,18 +2,18 @@ package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrInterface;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrStaticField;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrInterface;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrStaticField;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds;
 import compiler.types.Type.CompilerType;
@@ -73,7 +73,7 @@ class IrProgramAssembler {
 		var typedNames = [for (fn in functions) fn.name => true];
 		objects = [
 			for (object in objects)
-				object.methods.length == 0 ? object : compiler.ir.model.Ir.IrObjectTools.withMethods(object,
+				object.methods.length == 0 ? object : compiler.ir.Ir.IrObjectTools.withMethods(object,
 				[for (method in object.methods) if (typedNames.exists(method.functionName.name)) method])
 		];
 		var natives = registered == null ? [] : registered.copy();
@@ -140,7 +140,7 @@ class IrProgramAssembler {
 			mode:IrAssemblyMode,
 			?canonicalObjects:Array<IrObject>, ?options:compiler.CompileOptions,
 			?meter:compiler.core.IrPassMeter, ?stageMemos:compiler.ir.reuse.IrStageMemos,
-			?classIds:compiler.ir.model.Ir.IrClassIdState):IrProgram {
+			?classIds:compiler.ir.Ir.IrClassIdState):IrProgram {
 		var allFunctions:Array<IrFunction> = [];
 		for (initializer in staticInitializers)
 			allFunctions.push(initializer);

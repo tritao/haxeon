@@ -1,8 +1,8 @@
 import compiler.backend.wasm.WasmBackend;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrVerifier;
 
 /** Constant diamonds preserve Boolean normalization and extra-predecessor fallback. */
 class WasmGcConstantDiamondMain {
@@ -30,7 +30,7 @@ class WasmGcConstantDiamondMain {
 		var b = new IrBuilder();
 		var condition = b.argument("condition", Bool), bypass = b.argument("bypass", Bool);
 		var yes = b.createBlock(), no = b.createBlock(), join = b.createBlock();
-		var extraBlock = extra ? b.createBlock() : compiler.ir.model.IrBlockId.of(-1);
+		var extraBlock = extra ? b.createBlock() : compiler.ir.IrBlockId.of(-1);
 		if (extra) {
 			var split = b.createBlock();
 			b.branch(bypass, extraBlock, split);

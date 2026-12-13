@@ -1,8 +1,8 @@
 package compiler.ir.passes.scalars;
 
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.model.IrFunction.IrFunctionKind;
-import compiler.ir.model.IrProviders;
+import compiler.ir.IrFunction.IrFunctionKind;
+import compiler.ir.IrProviders;
 import compiler.ir.passes.arrays.IrValueArrayElements;
 
 /**

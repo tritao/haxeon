@@ -2,8 +2,8 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrOpcode;
 import compiler.ir.tools.IrInterpreter;
 
 /** The cost of synthesized tag equality is independent of the number of cases and of inlining. */
@@ -40,13 +40,13 @@ class EnumTagEqualityMain {
 						default: false;
 					})):
 						if (body.operandCount(row) == 2
-						&& compiler.ir.verify.IrVerifier.sameType(body.valueType(body.operand(row, 0)),
+						&& compiler.ir.IrVerifier.sameType(body.valueType(body.operand(row, 0)),
 						EnumTag("Wide")))
 						throw "Typed tag equality retained a helper call";
 					case IrOpcode.Equal if (same):
 						var left = body.valueType(body.operand(row, 0)), right = body.valueType(body.operand(row, 1));
-						if (!compiler.ir.verify.IrVerifier.sameType(left, EnumTag("Wide"))
-							|| !compiler.ir.verify.IrVerifier.sameType(right, left))
+						if (!compiler.ir.IrVerifier.sameType(left, EnumTag("Wide"))
+							|| !compiler.ir.IrVerifier.sameType(right, left))
 							throw "Tag equality still compares extracted indices";
 						scalarComparisons++;
 					case IrOpcode.EnumIndex if (same):

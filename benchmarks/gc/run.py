@@ -136,7 +136,7 @@ def main():
         parser.error("runs and units must be positive, cpu must be allowed")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("HL_GC_", "HAXEON_GC_"))}
     compiler = (args.compiler or Path(command(["scripts/haxeon", "dev", "tool-path",
-                                               "compiler.tools.HaxeonCompiler"], env))).resolve()
+                                               "compiler.driver.HaxeonCompiler"], env))).resolve()
     vm = args.vm.resolve()
     young = {"HL_GC_YOUNG": "1"}
     modes = {"default": (vm, {}), "young": (vm, young),

@@ -1,6 +1,6 @@
 #!/usr/bin/env haxeon
 /**
- * Haxe command lines (`haxeon build.hxml`, `haxeon -cp src -main Main --hl out.hl`; tools.HaxeArguments): an .hxml file read as Haxe
+ * Haxe command lines (`haxeon build.hxml`, `haxeon -cp src -main Main --hl out.hl`; cli.HaxeArguments): an .hxml file read as Haxe
  * reads it (comments, a value with spaces, a nested .hxml relative to the working directory), `--each` and `--next`, `--debug`,
  * `--cmd`, the last class path winning and the working directory searched last, `--cwd` for the rest of the run, a check when no
  * target is given, the help when there is nothing to compile, Haxe's "Type not found", a failing compilation stopping the rest,

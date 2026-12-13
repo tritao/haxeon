@@ -6,7 +6,7 @@ import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiProjectedModule;
 import compiler.ffi.hxi.HxiProjectionProfile;
-import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.Ir.IrCNative;
 
 /** Public entry points for HXI projection planning and emission. */
 class HxiProjection {

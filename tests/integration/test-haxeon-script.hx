@@ -1,6 +1,6 @@
 #!/usr/bin/env haxeon
 /**
- * `haxeon script.hx` (tools.ScriptRun): a script builds quietly and runs with its arguments, its exit status, a dashed file name, the caller's
+ * `haxeon script.hx` (cli.ScriptRun): a script builds quietly and runs with its arguments, its exit status, a dashed file name, the caller's
  * working directory and the modules beside it; a sibling that does not compile is not built; a compile error goes to
  * standard error and fails the run; a script in a package's folders traces the package path; and, outside Windows, a `#!/usr/bin/env haxeon` script runs as a program.
  */

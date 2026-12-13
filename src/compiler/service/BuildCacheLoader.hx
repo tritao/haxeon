@@ -6,7 +6,7 @@ import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
-import compiler.tools.QueryStoreFiles;
+import compiler.driver.QueryStoreFiles;
 import haxe.Json;
 import haxe.io.Path;
 import sys.FileSystem;

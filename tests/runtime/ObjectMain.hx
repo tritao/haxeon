@@ -1,9 +1,9 @@
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import sys.io.File;
 
 class ObjectMain {

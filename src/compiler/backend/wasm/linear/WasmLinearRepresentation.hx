@@ -1,19 +1,19 @@
 package compiler.backend.wasm.linear;
 
 import compiler.core.StdlibNames;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrBody;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrBody;
 import compiler.core.InternalError;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrObjectField;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.Ir.IrObjectField;
+import compiler.ir.IrFunction;
 import compiler.backend.wasm.lower.WasmScalarLocals;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
-import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.Ir.IrCNative;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmLayout.WasmFieldLayout;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -128,7 +128,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = scalarLocals.get(owner);
 				if (candidate == null) null;
-				else if (name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD)[];
+				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD)[];
 				else [
 					LocalGet(requiredScalarField(candidate.fields, name)),
 					LocalSet(requiredScalarValue(locals, out.id))
@@ -196,7 +196,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	}
 
 	static function appendScalarNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
-		var native = field.nativeLayout, storage = compiler.ir.model.IrFieldStorage.scalar(field.type, null);
+		var native = field.nativeLayout, storage = compiler.ir.IrFieldStorage.scalar(field.type, null);
 		if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;
@@ -274,7 +274,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				throw new InternalError('Missing scalar Wasm call result $fieldName');
 			return [LocalGet(results[index]), LocalSet(destination)];
 		}
-		if (fieldName == compiler.ir.names.IrReceiverCheck.CHECK_FIELD)
+		if (fieldName == compiler.ir.IrReceiverCheck.CHECK_FIELD)
 			return [LocalGet(objectLocal), I32Load(0), LocalSet(destination)];
 		var field = objectField(object, fieldName);
 		if (field.nativeLayout != null) {
@@ -951,18 +951,18 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		}
 		// A Float32 is an f32 already; a Float (FloatBits.toInt32) is rounded to 32 bits first.
 		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
+			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
 			return [LocalGet(argumentLocals[0])].concat(name == "__float_to_f32_bits" ? [F32DemoteF64] : [])
 				.concat([I32ReinterpretF32, LocalSet(outputLocal)]);
 		}
 		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float") {
-			if (!compiler.ir.verify.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
+			if (!compiler.ir.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
 				|| arguments.length != 1
-				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, I32)
+				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, I32)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
 			return [LocalGet(argumentLocals[0]),

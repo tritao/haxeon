@@ -47,7 +47,7 @@ class RuntimeNativeContractMain {
 		agree(wasm, "Wasm");
 
 		var prims:Map<String, Bool> = [];
-		for (name in tools.RuntimeLibrary.definedIn([for (file in runtimeSources()) File.getContent(file)]))
+		for (name in cli.RuntimeLibrary.definedIn([for (file in runtimeSources()) File.getContent(file)]))
 			prims.set(name, true);
 		// Made by the compiler per program, from the program's classes and enums (IrTypeDescriptors.ofValues).
 		var generated:Map<String, Bool> =

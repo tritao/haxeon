@@ -2,10 +2,10 @@ package compiler.ir.tools;
 
 import compiler.runtime.RuntimeType;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrIntrinsic;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrIntrinsic;
+import compiler.ir.IrOpcode;
 
 /** One operation on a path from a root that creates, or may create, a heap object. */
 typedef AllocationFinding = {

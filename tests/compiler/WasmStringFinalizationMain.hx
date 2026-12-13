@@ -7,8 +7,8 @@ import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir;
+import compiler.ir.IrPosition;
 
 /** The stringifier is built once, complete, in its own slot: an orphan copy duplicated the whole of it. */
 @:access(compiler.backend.wasm.gc.WasmGcModuleBuilder)
@@ -33,7 +33,7 @@ class WasmStringFinalizationMain {
 	static function checkSharedLinearFormatter():Void {
 		function instructionCount(cases:Int):Int {
 			var program = new IrProgram("main"),
-				constructors:Array<compiler.ir.model.Ir.IrEnumCase> = [];
+				constructors:Array<compiler.ir.Ir.IrEnumCase> = [];
 			for (i in 0...cases)
 				constructors.push({name: "Case" + i, params: [I32]});
 			program.enums = [{name: "Sample", cases: constructors}];
@@ -90,7 +90,7 @@ class WasmStringFinalizationMain {
 	static function checkSharedGcFormatter():Void {
 		function instructionCount(cases:Int, enums:Int):Int {
 			var program = new IrProgram("main"),
-				constructors:Array<compiler.ir.model.Ir.IrEnumCase> = [];
+				constructors:Array<compiler.ir.Ir.IrEnumCase> = [];
 			for (i in 0...cases)
 				constructors.push({name: "Case" + i, params: [I32]});
 			program.enums = [for (i in 0...enums) {
@@ -328,8 +328,8 @@ class WasmStringFinalizationMain {
 			{name: "Dead", cases: [{name: "DeadCase", params: [I32]}]},
 			{name: "TypedOnly", cases: [{name: "TypedCase", params: [I32]}]}
 		];
-		function make(name:String, enumName:String):compiler.ir.model.IrFunction {
-			var b = new compiler.ir.model.IrBuilder(),
+		function make(name:String, enumName:String):compiler.ir.IrFunction {
+			var b = new compiler.ir.IrBuilder(),
 				value = b.constInt(7),
 				result = b.freshValue("v", Enum(enumName));
 			b.rowsIn(b.currentBlock()).makeEnum(result, enumName, 0, [value], IrPosition.generated("test"));
@@ -347,7 +347,7 @@ class WasmStringFinalizationMain {
 		var selected = compiler.backend.wasm.WasmModuleSupport.stringifiableEnums(program, reached);
 		if (!selected.exists("Live") || selected.exists("Dead") || selected.exists("TypedOnly"))
 			throw "enum formatting includes an unreachable or non-escaping enum";
-		var exposed = new compiler.ir.model.IrBuilder();
+		var exposed = new compiler.ir.IrBuilder();
 		exposed.argument("hostValue", Dyn);
 		exposed.returnValue(exposed.constInt(42));
 		program.functions.push(exposed.finish("entry", I32, Ordinary, null, false, Expose));
@@ -372,7 +372,7 @@ class WasmStringFinalizationMain {
 				result: Bytes
 			}
 		];
-		var b = new compiler.ir.model.IrBuilder(),
+		var b = new compiler.ir.IrBuilder(),
 			tag = b.constNull(EnumTag("TagOnly")),
 			payload = b.freshValue("v", Enum("Payload"));
 		b.rowsIn(b.currentBlock()).makeEnum(payload, "Payload", 0, [tag], IrPosition.generated("test"));

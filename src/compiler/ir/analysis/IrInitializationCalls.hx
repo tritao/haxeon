@@ -1,11 +1,11 @@
 package compiler.ir.analysis;
 
 import compiler.core.Maps;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 
 /**
  * Calls that can execute while evaluating a function, excluding callbacks only stored for later. Each function gives, from its body
@@ -53,7 +53,7 @@ class IrInitializationCalls {
 	 */
 	public function new(functions:Array<IrFunction>, stores:Array<Null<IrInitCalls>>,
 			@:escaping detail:IrFunction->IrInitCalls,
-			@:escaping find:String->Null<IrFunction>, ?declarations:compiler.ir.model.IrProgramIndex) {
+			@:escaping find:String->Null<IrFunction>, ?declarations:compiler.ir.IrProgramIndex) {
 		this.functions = functions;
 		this.find = find;
 		this.detail = detail;

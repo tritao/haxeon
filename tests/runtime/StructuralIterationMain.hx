@@ -35,8 +35,8 @@ class StructuralIterationMain {
 					checked++;
 					for (row in fn.body.rows())
 						switch fn.body.opcode(row) {
-							case compiler.ir.model.IrOpcode.NewObject, compiler.ir.model.IrOpcode.IteratorNew,
-								compiler.ir.model.IrOpcode.InstanceClosure:
+							case compiler.ir.IrOpcode.NewObject, compiler.ir.IrOpcode.IteratorNew,
+								compiler.ir.IrOpcode.InstanceClosure:
 								throw 'Concrete iteration allocated in ${fn.name}';
 							default:
 						}

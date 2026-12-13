@@ -6,9 +6,9 @@ import compiler.backend.hl.incremental.HlRequestKeys;
 import compiler.backend.hl.incremental.HlSymbolRequest;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.backend.hl.incremental.HlSymbolTable;
-import compiler.ir.model.Ir.IrScalarStorage;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir.IrScalarStorage;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrTypeIds;
 
 /**
  * Per-worker append-only flat buffers holding the chronological symbol logs of all functions lowered on that worker.

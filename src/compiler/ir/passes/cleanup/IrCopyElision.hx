@@ -1,14 +1,14 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
-import compiler.ir.model.IrValueId;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrPassScratch.IrValueMarks;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrReceiverCheck;
+import compiler.ir.IrReferenceIdentity;
+import compiler.ir.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrPassScratch.IrValueMarks;
 
 /**
  * Drops the copy of a value class instance made for an argument when the callee cannot tell the difference.

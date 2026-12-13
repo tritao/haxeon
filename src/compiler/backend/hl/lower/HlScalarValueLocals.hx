@@ -1,10 +1,10 @@
 package compiler.backend.hl.lower;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.scalars.IrScalarValuePlaces;
 
 typedef HlScalarValueLocal = {
@@ -66,7 +66,7 @@ class HlScalarValueLocals {
 		}
 		if (rootRows.length == 0)
 			return;
-		compiler.ir.model.IrPassScratch.filledInts(rootIndices, body.valueLimit(), -1);
+		compiler.ir.IrPassScratch.filledInts(rootIndices, body.valueLimit(), -1);
 		for (index in 0...rootRows.length)
 			rootIndices[body.output(rootRows[index])] = index;
 		for (block in 0...body.blockCount()) {

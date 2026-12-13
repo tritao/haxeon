@@ -1,9 +1,9 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.model.Ir.IrObjectField;
-import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir.IrObjectField;
+import compiler.ir.Ir.IrObjectFieldNativeLayout;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 
 /** Plans physical fields in declaration order. Native and value layouts retain their ABI. */

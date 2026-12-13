@@ -1,8 +1,8 @@
 package compiler.ir.reuse;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
+import compiler.ir.IrTypeIdentity;
 
 /**
  * What a whole-program walk reads of the program besides its functions: copies of its tables (classes, interfaces, natives, C

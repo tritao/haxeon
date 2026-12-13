@@ -1,10 +1,10 @@
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
 import compiler.service.LanguageService;
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerSession;
-import compiler.tools.QueryStoreFiles;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
+import compiler.driver.QueryStoreFiles;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;

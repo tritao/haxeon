@@ -2,8 +2,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrFunction;
+import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.IrProgramAssembler;
 
 /**

@@ -2,7 +2,7 @@ import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.InternalError;
 import compiler.ffi.FfiRegistry;
 import compiler.ffi.hxi.HxiParser;
-import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.Ir.IrCNative;
 import sys.io.File;
 
 /**
@@ -34,7 +34,7 @@ class FfiProjectMain {
 			else
 				interfaces.push(argument);
 		if (interfaces.length == 0)
-			throw new InternalError(tools.CliHelp.FFI_PROJECT_USAGE);
+			throw new InternalError(cli.CliHelp.FFI_PROJECT_USAGE);
 
 		var modules:Array<String> = [], sources:Map<String, String> = [];
 		var registry = new FfiRegistry((path, source) -> {

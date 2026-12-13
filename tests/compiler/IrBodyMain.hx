@@ -2,18 +2,18 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.codec.IrIdentities.IrIdentityReader;
 import compiler.ir.codec.IrIdentities.IrIdentityWriter;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBody.IrBodyTrial;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSsaVariables.IrBuilderScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBody.IrBodyTrial;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSsaVariables.IrBuilderScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.types.TypedAst.TypedLocal;
 
@@ -445,8 +445,8 @@ class IrBodyMain {
 	 * copy with the same rows.
 	 */
 	static function editsSoundly(what:String, fn:IrFunction,
-			bodyPass:(IrBody, compiler.ir.model.IrPassScratch) -> Bool):IrFunction {
-		var scratch = new compiler.ir.model.IrPassScratch(), body = fn.body.thaw();
+			bodyPass:(IrBody, compiler.ir.IrPassScratch) -> Bool):IrFunction {
+		var scratch = new compiler.ir.IrPassScratch(), body = fn.body.thaw();
 		if (!bodyPass(body, scratch))
 			throw 'IrBody: the $what test function must change';
 		var layout = body.layoutDifference();
@@ -676,8 +676,8 @@ class IrBodyMain {
 			firstCheck = value("firstCheck", Void),
 			secondCheck = value("secondCheck", Void);
 		expect(editsSoundly("receiver check elision", built("Main.checks", [condition, x, receiver], I32, [
-			{id: 0, rows: [call(firstCheck, compiler.ir.names.IrReceiverCheck.NAME, [receiver]), jump(1)]},
-			{id: 1, rows: [call(secondCheck, compiler.ir.names.IrReceiverCheck.NAME, [receiver]), returns(x)]}
+			{id: 0, rows: [call(firstCheck, compiler.ir.IrReceiverCheck.NAME, [receiver]), jump(1)]},
+			{id: 1, rows: [call(secondCheck, compiler.ir.IrReceiverCheck.NAME, [receiver]), returns(x)]}
 		]), (body, scratch) -> compiler.ir.passes.cleanup.IrReceiverCheckElision.runBody(body,
 			scratch)).body.instructionCount() == 1,
 			"the second receiver check goes");
@@ -729,7 +729,7 @@ class IrBodyMain {
 	 */
 	static function scalarReplacement():Void {
 		nextId = 0;
-		var objects = compiler.ir.model.IrObjectTable.of([
+		var objects = compiler.ir.IrObjectTable.of([
 			"Pair" => object("Pair", true, [field("x", I32), field("y", I32)]),
 			"Holder" => object("Holder", false, [field("pair", Obj("Pair"))])
 		]);
@@ -737,7 +737,7 @@ class IrBodyMain {
 		var construct = built("Main.construct", [holder, x], I32, [
 			{id: 0, rows: [valueInit(pair), fieldSet(pair, "x", x), fieldSet(holder, "pair", pair), returns(x)]}
 		]);
-		var scratch = new compiler.ir.model.IrPassScratch(), expected = construct.body.thaw();
+		var scratch = new compiler.ir.IrPassScratch(), expected = construct.body.thaw();
 		if (!compiler.ir.passes.scalars.IrScalarReplacement.runBody(expected, objects, scratch, false, true))
 			throw "IrBody: the scalar replacement test function must change";
 		var result = compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(construct, objects, scratch, false,
@@ -747,8 +747,8 @@ class IrBodyMain {
 			throw "IrBody: the scalar replacement stage must give a function that is its body";
 		if (!body.frozen && construct.body != body)
 			throw "IrBody: the scalar replacement stage must edit the body it owns in place";
-		if (compiler.ir.text.IrText.printBody(IrBodyBuilder.renumbered(body))
-			!= compiler.ir.text.IrText.printBody(IrBodyBuilder.renumbered(expected)))
+		if (compiler.ir.IrText.printBody(IrBodyBuilder.renumbered(body))
+			!= compiler.ir.IrText.printBody(IrBodyBuilder.renumbered(expected)))
 			throw "IrBody: the scalar replacement stage differs from the pass on a body";
 		var unchanged = built("Main.unchanged", [], Void, [{id: 0, rows: [returns(value("nothing", Void))]}]);
 		if (compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(unchanged, objects, scratch, false, true)

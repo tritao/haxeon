@@ -1,6 +1,6 @@
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerSession;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
 import haxe.Json;
 import sys.FileSystem;
 import sys.io.File;
@@ -55,7 +55,7 @@ class LiveStrictRefusalMain {
 		}
 		write(1, false);
 		build(output, "Main", root, [main], true);
-		build(host, "tools.LiveHost", "src", ["src/tools/LiveHost.hx"], false);
+		build(host, "cli.LiveHost", "src", ["src/cli/LiveHost.hx"], false);
 		var hl = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
 			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
 		Sys.putEnv("HAXEON_LIVE_STRICT", "1");

@@ -1,14 +1,14 @@
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrTypeIdentity;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * Every producer of an enum's Dynamic boundary calls the provider or adapter that serves it directly, by the name it is declared
@@ -51,7 +51,7 @@ class InlineRequestModelMain {
 			program.enums);
 		var bridgeBoxes = 0, bridgeUnboxes = 0;
 		/** Whether `row` takes one operand of type `input` and gives a value of type `output`. */
-		function converts(body:compiler.ir.model.IrBody, row:Int, input:IrType, output:IrType):Bool
+		function converts(body:compiler.ir.IrBody, row:Int, input:IrType, output:IrType):Bool
 			return body.operandCount(row) == 1
 				&& IrVerifier.sameType(body.valueType(body.operand(row, 0)), input)
 				&& IrVerifier.sameType(body.valueType(body.output(row)), output);

@@ -5,8 +5,8 @@ import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrProgram;
 
 /** Fully prepared module state used while generating Linear32 runtime functions. */
 typedef WasmLinearContextState = {

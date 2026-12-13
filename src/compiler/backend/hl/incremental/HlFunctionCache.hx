@@ -2,10 +2,10 @@ package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrTypeIdentity;
 
 /** Serialized SSA body associated with a cached function name. */
 typedef HlCachedFunctionState = {

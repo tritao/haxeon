@@ -1,11 +1,11 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
 
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * Removes what a rewrite of a function's edges left unreachable: the blocks its entry no longer reaches, the phi inputs from

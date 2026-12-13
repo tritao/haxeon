@@ -4,15 +4,15 @@ import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.backend.hl.incremental.HlRelocations.HlLoweredTables;
-import compiler.ir.model.IrBuilder;
+import compiler.ir.IrBuilder;
 import compiler.ir.pipeline.IrProgramAssembler;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.Ir.IrDefault;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
+import compiler.ir.IrFunction;
+import compiler.ir.Ir.IrDefault;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
 import compiler.semantic.LambdaName;
 import compiler.backend.hl.lower.HlLower;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.abi.NameRewrite;
 import compiler.abi.RetiredName;
@@ -21,12 +21,12 @@ import compiler.abi.PatchPlanner.AbiChange;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.patch.HlObjectLayout;
-import compiler.ir.model.Ir.IrObject;
+import compiler.ir.Ir.IrObject;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.backend.hl.persistence.HlSymbolStateCodec;
-import compiler.ir.model.Ir.IrNative;
+import compiler.ir.Ir.IrNative;
 import compiler.core.AllocationMeter.PhaseAllocation;
 
 /** Persisted append-only symbol and function baseline for incremental assembly. */
@@ -565,8 +565,8 @@ class HlModuleAssembler {
 		return compiler.ir.gen.DebugNames.stripLocalPrefix(argument.name);
 
 	static function sameType(a:IrType, b:IrType):Bool
-		return IrTypeCodec.withoutOrdinals(compiler.ir.model.IrTypeIdentity.text(a))
-			== IrTypeCodec.withoutOrdinals(compiler.ir.model.IrTypeIdentity.text(b));
+		return IrTypeCodec.withoutOrdinals(compiler.ir.IrTypeIdentity.text(a))
+			== IrTypeCodec.withoutOrdinals(compiler.ir.IrTypeIdentity.text(b));
 
 	/** `value` as a `type` that holds every value of its own, or null when `type` does not. */
 	static function widen(builder:IrBuilder, value:IrValue, type:IrType):Null<IrValue> {
@@ -646,7 +646,7 @@ class HlModuleAssembler {
 	}
 
 	/** Where `fn`'s code starts. */
-	static function firstLocation(fn:IrFunction):Null<compiler.ir.model.SourceProvenance.SourceLocation> {
+	static function firstLocation(fn:IrFunction):Null<compiler.ir.SourceProvenance.SourceLocation> {
 		return fn.encodedBody().firstLocation();
 	}
 
@@ -771,7 +771,7 @@ class HlModuleAssembler {
 				|| StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX))
 				continue;
 			var last = plannedObjects.get(object.name);
-			if (last != null && compiler.ir.model.IrDeclarationEquality.sameObject(last, object))
+			if (last != null && compiler.ir.IrDeclarationEquality.sameObject(last, object))
 				planned.set(object.name, object);
 			else
 				switch published.definition {
@@ -830,7 +830,7 @@ class HlModuleAssembler {
 			present:Map<String, Bool> = [];
 		for (field in object.fields) {
 			present.set(field.name, true);
-			if (field.nativeLayout != null || compiler.ir.model.IrTypeTools.isIntegerStorage(field.type))
+			if (field.nativeLayout != null || compiler.ir.IrTypeTools.isIntegerStorage(field.type))
 				native = true;
 		}
 		for (field in ownFields(type))
@@ -843,7 +843,7 @@ class HlModuleAssembler {
 			}
 		for (field in object.fields) {
 			var fieldType = symbols.internObjectFieldType(field.type, valueObjects,
-				compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout)),
+				compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout)),
 				slot = -1,
 				own = ownFields(type);
 			for (index in 0...own.length)

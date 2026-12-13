@@ -1,9 +1,9 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrFunction;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * A stage before the encode point written per function, so a session reuses what it made of each function whose input and facts
@@ -50,7 +50,7 @@ class IrFunctionPass extends IrFactSource {
 	 * of them on as it is, without a memo: such a function must be one `summarize` gives 0 and `transform` leaves alone, reading and
 	 * asking for nothing. A stage that rewrites few functions saves its per-function cost on every build that way.
 	 */
-	public function rewrites():Null<Array<compiler.ir.model.IrOpcode>>
+	public function rewrites():Null<Array<compiler.ir.IrOpcode>>
 		return null;
 
 	/**

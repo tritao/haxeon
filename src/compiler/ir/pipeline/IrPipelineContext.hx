@@ -1,12 +1,12 @@
 package compiler.ir.pipeline;
 
 import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.Ir.IrClassIdState;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrPassScratch;
+import compiler.ir.Ir.IrClassIdState;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.pipeline.TargetProfile.TargetKind;

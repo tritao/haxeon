@@ -6,7 +6,7 @@ import compiler.backend.BackendTarget;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.CancellationToken;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 
 /** What a backend made of one build's IR. */
 typedef BackendAssemblyResult = {

@@ -1,4 +1,4 @@
-import compiler.tools.WholeNumber;
+import compiler.driver.WholeNumber;
 
 class WholeNumberMain {
 	static function check(value:Float, expected:String):Void {

@@ -1,6 +1,6 @@
 package compiler.backend.hl;
 
-import compiler.ir.model.IrPosition;
+import compiler.ir.IrPosition;
 
 /**
  * HashLink debugger location corresponding exactly to one encoded opcode, counted from its anchor as an IR location is

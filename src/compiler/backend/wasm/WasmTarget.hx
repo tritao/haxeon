@@ -2,7 +2,7 @@ package compiler.backend.wasm;
 
 import compiler.backend.BackendTarget;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 
 /** Representation selected below canonical Haxeon IR, never in the IR itself. */
 enum WasmReferenceModel {

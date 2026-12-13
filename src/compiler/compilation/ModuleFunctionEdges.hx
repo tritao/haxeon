@@ -2,7 +2,7 @@ package compiler.compilation;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.ir.reuse.IrFunctionValues;
 import compiler.modules.ModuleState;
 import compiler.modules.ModuleUnits.ModuleUnit;
@@ -473,7 +473,7 @@ class ModuleFunctionEdges {
 
 	static function sameNames(left:Null<Array<String>>, right:Null<Array<String>>):Bool
 		return left == null ? right == null : right != null
-			&& compiler.ir.model.Ir.IrObjectTools.sameNames(left, right);
+			&& compiler.ir.Ir.IrObjectTools.sameNames(left, right);
 }
 
 /**

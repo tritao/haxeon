@@ -2,10 +2,10 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
-import tools.RuntimeLibrary;
+import cli.RuntimeLibrary;
 
 /**
- * `tools.RuntimeLibrary`: finding that the built VM (`hl`, with the runtime compiled in) lacks natives the runtime sources define, before a program
+ * `cli.RuntimeLibrary`: finding that the built VM (`hl`, with the runtime compiled in) lacks natives the runtime sources define, before a program
  * dies on starting with "Failed to load function". Covers the source and symbol parsing, the whole check on a temporary checkout
  * (older library, current library, no library, no sources, the skip switch, the message) and the real sources against the real
  * library with one symbol removed.

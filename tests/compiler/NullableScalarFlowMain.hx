@@ -1,10 +1,10 @@
 import compiler.Frontend;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrObjectLayout;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class NullableScalarFlowMain {
 	static function checkLayout():Void {
@@ -91,7 +91,7 @@ class NullableScalarFlowMain {
 			+ 'function escape(value:Int):Dynamic { var optional:Null<Int> = value; return optional; } '
 			+ 'function main():Int return choose(true);');
 		// Spell the checked unbox explicitly in IR. An implicit nullable-to-Int conversion can default to zero.
-		var b = new compiler.ir.model.IrBuilder();
+		var b = new compiler.ir.IrBuilder();
 		var first = b.argument("a", Nullable(I32)), second = b.argument("b", Nullable(I32));
 		var absent = b.createBlock(), present = b.createBlock();
 		b.branch(b.equal(first, b.constNull(Nullable(I32))), absent, present);
@@ -129,17 +129,17 @@ class NullableScalarFlowMain {
 		Sys.println("PASS: nullable scalar joins stay unboxed and dynamic escapes retain their box");
 	}
 
-	static function find(program:IrProgram, name:String):compiler.ir.model.IrFunction {
+	static function find(program:IrProgram, name:String):compiler.ir.IrFunction {
 		for (fn in program.functions) if (fn.name == name) return fn;
 		throw 'Missing function $name';
 	}
 
-	static function checks(fn:compiler.ir.model.IrFunction):Int
-		return IrRows.count(fn, compiler.ir.model.IrOpcode.Call,
+	static function checks(fn:compiler.ir.IrFunction):Int
+		return IrRows.count(fn, compiler.ir.IrOpcode.Call,
 			(body, row) -> StringTools.startsWith(body.symbol(row).name, IrNullableScalarFlow.PREFIX));
 
-	static function countBoxes(fn:compiler.ir.model.IrFunction):Int {
-		return IrRows.count(fn, compiler.ir.model.IrOpcode.ToDyn,
+	static function countBoxes(fn:compiler.ir.IrFunction):Int {
+		return IrRows.count(fn, compiler.ir.IrOpcode.ToDyn,
 			(body, row) -> Type.enumEq(body.valueType(body.output(row)), Nullable(I32))
 			&& body.valueType(body.operand(row, 0)) == I32);
 	}

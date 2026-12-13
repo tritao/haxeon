@@ -2,15 +2,15 @@ package compiler.ir.tools;
 
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
-import compiler.ir.model.IrIntrinsic;
-import compiler.ir.passes.inlining.IrInliner;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
+import compiler.ir.IrIntrinsic;
+import compiler.ir.passes.IrInliner;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 
 private typedef CensusAllocation = {

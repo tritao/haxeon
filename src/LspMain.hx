@@ -1,5 +1,5 @@
 import compiler.core.InternalError;
-import compiler.tools.ProcessMemory;
+import compiler.driver.ProcessMemory;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.io.Bytes;

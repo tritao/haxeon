@@ -1,14 +1,14 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -18,7 +18,7 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /**
  * Interface calls through the receiver's class (docs/design/INTERFACE_VALUES.md): an interface value is its object, and a call on one
@@ -258,7 +258,7 @@ class IrInterfaceDispatch {
 		if (left.length != right.length)
 			return false;
 		for (i in 0...left.length)
-			if (left[i] != right[i] && !compiler.ir.model.IrDeclarationEquality.sameInterface(left[i], right[i]))
+			if (left[i] != right[i] && !compiler.ir.IrDeclarationEquality.sameInterface(left[i], right[i]))
 				return false;
 		return true;
 	}
@@ -557,7 +557,7 @@ class IrInterfaceDispatch {
 				signature.arguments[index])],
 			invalid = builder.createBlock();
 		// A null receiver fails as the method call did, before its class id is read.
-		builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [receiver], Void);
+		builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [receiver], Void);
 		var classId = targets.length > 1 ? builder.classId(receiver) : null;
 		function search(low:Int, high:Int):Void {
 			if (high - low == 1) {
@@ -656,7 +656,7 @@ class IrInterfaceDispatch {
 			arguments:Array<IrValue>, className:String, field:IrObjectField, receiver:IrValue,
 			byName:Map<String, IrObject>):Void {
 		var scalar = IrNullableScalarFlow.splitScalar(byName, className, field.name),
-			type = compiler.ir.model.IrTypeTools.valueType(field.type);
+			type = compiler.ir.IrTypeTools.valueType(field.type);
 		if (arguments.length == 0) {
 			var value = scalar == null ? builder.fieldGet(receiver, field.name,
 				type) : IrNullableScalarFlow.readSplit(builder, receiver, field.name, scalar);

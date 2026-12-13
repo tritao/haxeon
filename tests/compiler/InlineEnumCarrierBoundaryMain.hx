@@ -1,9 +1,9 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /** Private payload references may cross only a verified scalar ABI. */
 class InlineEnumCarrierBoundaryMain {
@@ -165,7 +165,7 @@ class InlineEnumCarrierBoundaryMain {
 						{name: "owner", type: IrValueLaneReference.type()}
 					]
 				};
-				var objects = compiler.ir.model.IrObjectTable.of([packet.name => packet]),
+				var objects = compiler.ir.IrObjectTable.of([packet.name => packet]),
 					shape = new compiler.ir.passes.values.IrValueLaneLayout(objects, 64, HashLink).shape(element);
 				var helpers = new compiler.ir.passes.arrays.IrValueArraySlotHelpers(0, element, shape),
 					slot = helpers.slot(["owner"]),

@@ -1,20 +1,20 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrPostInlineCleanup;
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class IrDevirtualizationMain {
 	static function expect(condition:Bool, message:String):Void {

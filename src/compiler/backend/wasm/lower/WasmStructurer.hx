@@ -1,7 +1,7 @@
 package compiler.backend.wasm.lower;
 
 import compiler.core.InternalError;
-import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.IrBodyGraph;
 
 /**
  * The facts needed to emit a reducible CFG as structured Wasm control flow, after Ramsey, "Beyond Relooper" (ICFP

@@ -20,13 +20,13 @@ class PositionalName {
 	 * by the function, with the store (`PRINTS`), and taken again under other C natives, as the assembly rewrites the calls to them
 	 * in a body it owns.
 	 */
-	public static function fingerprint(fn:compiler.ir.model.IrFunction, cNatives:String,
+	public static function fingerprint(fn:compiler.ir.IrFunction, cNatives:String,
 			memos:Null<compiler.ir.reuse.IrStageMemos>):String {
 		if (memos == null || fn.version == 0)
 			return compiler.ir.codec.IrBodyCodec.codeFingerprint(fn);
 		var kept = PRINTS.of(memos),
 			known = kept.of(fn),
-			take = (fn:compiler.ir.model.IrFunction) -> new PositionalPrint(cNatives,
+			take = (fn:compiler.ir.IrFunction) -> new PositionalPrint(cNatives,
 				compiler.ir.codec.IrBodyCodec.codeFingerprint(fn));
 		return (known != null && known.natives == cNatives ? kept.made(fn, take) : kept.keep(fn, take(fn))).print;
 	}
@@ -65,7 +65,7 @@ class PositionalName {
 	 * holds for `fn` while it is the same function and its anchors' files read the same (`PositionalPlace`); `found`, when given,
 	 * gets the place for the next build. A function with a body is read from its rows: decoding its blocks would leave them on it.
 	 */
-	public static function placeOf(fn:compiler.ir.model.IrFunction, sources:compiler.core.SourceAnchor.SourceAnchors,
+	public static function placeOf(fn:compiler.ir.IrFunction, sources:compiler.core.SourceAnchor.SourceAnchors,
 			?known:Map<String, PositionalPlace>, ?found:Map<String, PositionalPlace>):Null<String> {
 		var kept = known == null ? null : known.get(fn.name);
 		if (kept != null && kept.holds(fn, sources)) {
@@ -202,7 +202,7 @@ class PositionalPlace {
 	}
 
 	/** Whether this is the place of `fn` in `sources`: it is the function read, and every anchor's file reads the same. */
-	public function holds(fn:compiler.ir.model.IrFunction, sources:compiler.core.SourceAnchor.SourceAnchors):Bool {
+	public function holds(fn:compiler.ir.IrFunction, sources:compiler.core.SourceAnchor.SourceAnchors):Bool {
 		if (fn.version != version)
 			return false;
 		for (index in 0...anchors.length)

@@ -1,14 +1,14 @@
 package compiler.backend.wasm;
 
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrBody;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrBody;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
 import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrType;
 
 private typedef WasmInterval = {
 	final valueId:Int;

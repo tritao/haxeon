@@ -4,8 +4,8 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlBackend;
 import compiler.backend.wasm.WasmBackend;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 
 class InlineEnumDynamicReachMain {
 	static final enums = ["DirectIntent", "ArrayIntent", "MapIntent", "ClosureIntent"];

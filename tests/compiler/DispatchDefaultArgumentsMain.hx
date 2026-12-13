@@ -21,7 +21,7 @@ class DispatchDefaultArgumentsMain {
 	}
 
 	static function compile(session:Compiler, target:String, inlining:Bool,
-			source:String):compiler.ir.model.Ir.IrProgram {
+			source:String):compiler.ir.Ir.IrProgram {
 		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx", source);
 		return session.compile("Main").ir;
@@ -36,7 +36,7 @@ class DispatchDefaultArgumentsMain {
 
 	static function check(source:String, target:String, inlining:Bool):Void {
 		var made = session(target, inlining), program = compile(made, target, inlining, source);
-		compiler.ir.verify.IrVerifier.verify(program);
+		compiler.ir.IrVerifier.verify(program);
 		var temp = Sys.getEnv("TMPDIR");
 		if (temp == null) temp = "out";
 		var path = temp + "/dispatch-defaults-" + target + "-" + inlining + "-" + Std.random(0x7fffffff)

@@ -847,7 +847,7 @@ class HotReloadMain {
 			var program = compiler.compile("Main").ir, decoded = [];
 			for (fn in program.functions)
 				decoded.push(IrBodyCodec.decode(IrBodyCodec.encode(fn)));
-			compiler.ir.verify.IrVerifier.verifyIn(program, decoded);
+			compiler.ir.IrVerifier.verifyIn(program, decoded);
 		}
 		var probe = new Compiler(stdlib);
 		probe.update("Main.hx", "function main():Int { return 42; }");

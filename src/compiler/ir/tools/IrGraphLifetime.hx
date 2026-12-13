@@ -1,12 +1,12 @@
 package compiler.ir.tools;
 
 import compiler.ir.analysis.IrArgEscapeSummary;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrValueId;
+import compiler.ir.IrReceiverCheck;
 
 private enum GraphUse {
 	Local(crossesBlock:Bool);

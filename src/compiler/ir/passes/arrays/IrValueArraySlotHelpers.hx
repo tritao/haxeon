@@ -1,15 +1,15 @@
 package compiler.ir.passes.arrays;
 
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction.IrValueArraySlotOperation;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction.IrValueArraySlotOperation;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 
@@ -95,7 +95,7 @@ class IrValueArraySlotHelpers {
 			if (samePath(optionalWrites[index].path, path) && IrVerifier.sameType(optionalWrites[index].type, type))
 				return optionalWrites[index].name;
 		if (built) throw new InternalError("Optional lane writes must be requested before generating helpers");
-		var symbol = nameOf('optional-set:${pathText(path)}:${compiler.ir.model.IrTypeIdentity.text(type)}');
+		var symbol = nameOf('optional-set:${pathText(path)}:${compiler.ir.IrTypeIdentity.text(type)}');
 		optionalWrites.push({name: symbol, path: path.copy(), type: type});
 		return symbol;
 	}
@@ -112,7 +112,7 @@ class IrValueArraySlotHelpers {
 		for (index in 0...scalarChecks.length)
 			if (IrVerifier.sameType(scalarChecks[index].type, type)) return scalarChecks[index].name;
 		if (built) throw new InternalError("Optional scalar checks must be requested before generating helpers");
-		var symbol = nameOf('require:${compiler.ir.model.IrTypeIdentity.text(type)}');
+		var symbol = nameOf('require:${compiler.ir.IrTypeIdentity.text(type)}');
 		scalarChecks.push({name: symbol, type: type});
 		return symbol;
 	}

@@ -1,18 +1,18 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import sys.io.File;
 
 /** Managed values need their own generic ABI while ordinary references continue to share one. */
 class GenericStructFunctionMain {
-	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+	static final scalarScratch = new compiler.ir.IrPassScratch();
 
 	static function main():Void {
 		var source = File.getContent("tests/programs/generic-struct-functions.hx");
 		var program = Frontend.compile(source);
 		var point = false, other = false, reference = false, constrained = false;
 		for (fn in program.functions) {
-			if (IrRows.has(fn, compiler.ir.model.IrOpcode.ToDyn, (body, row) -> {
+			if (IrRows.has(fn, compiler.ir.IrOpcode.ToDyn, (body, row) -> {
 				var type = body.valueType(body.operand(row, 0));
 				Type.enumEq(type, Obj("ManagedPoint")) || Type.enumEq(type, Obj("ManagedOther"));
 			}))
@@ -67,14 +67,14 @@ class GenericStructFunctionMain {
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 			compiler.ir.passes.scalars.IrScalarArguments.rewrite(program, true);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
-			var objects = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
+			var objects = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
 			program.functions =
 				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
 				scalarScratch,
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
-			compiler.ir.passes.inlining.IrInliner.run(program,
-				new compiler.ir.passes.inlining.IrInliner
+			compiler.ir.passes.IrInliner.run(program,
+				new compiler.ir.passes.IrInliner
 				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {

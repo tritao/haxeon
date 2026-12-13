@@ -1,20 +1,20 @@
 import compiler.CompileOptions;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrDebugBinding;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.SourceProvenance;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrDebugBinding;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.SourceProvenance;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 
 class LoadStoreMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function forward(fn:IrFunction, ?objects:IrObjectTable):IrFunction {
 		var body = fn.body.thaw();
-		return IrLoadStoreForwarding.runBody(body, objects, new compiler.ir.model.IrPassScratch())
+		return IrLoadStoreForwarding.runBody(body, objects, new compiler.ir.IrPassScratch())
 			? IrFunction.ofBody(body.freeze(true)) : fn;
 	}
 
@@ -54,11 +54,11 @@ class LoadStoreMain {
 		var j = same ? (unknown ? i : b.constInt(0)) : (unknown ? b.argument("j", I32) : b.constInt(1));
 		var first = new IrValue(100, "first", I32),
 			last = new IrValue(101, "last", I32);
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, first, a, i,
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, first, a, i,
 			IrPosition.generated("test"));
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).store(IrOpcode.ArraySet, [alias ? other : a, j, b.constInt(8)], 0,
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).store(IrOpcode.ArraySet, [alias ? other : a, j, b.constInt(8)], 0,
 			IrPosition.generated("test"));
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, last, a, i, IrPosition.generated("test"));
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, last, a, i, IrPosition.generated("test"));
 		expect(loads(forward(finish(b, b.add(first, last)))) == expected, name);
 	}
 
@@ -131,7 +131,7 @@ class LoadStoreMain {
 		object = b.argument("object", Obj("Box"));
 		var next = b.createBlock();
 		b.fieldGet(object, "n", I32);
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
+		b.rowsIn(compiler.ir.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
 		b.jump(next);
 		b.select(next);
 		expect(loads(forward(finish(b, b.fieldGet(object, "n", I32)))) == 2,
@@ -187,13 +187,13 @@ class LoadStoreMain {
 				idx = b.constInt(0);
 			var first = new IrValue(100, "first", I32),
 				second = new IrValue(101, "second", I32);
-			b.rowsIn(compiler.ir.model.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, first, arr, idx,
+			b.rowsIn(compiler.ir.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, first, arr, idx,
 				IrPosition.generated("test"));
 			if (mutatesArray)
 				b.call("__array_push_i32", [arr, b.constInt(7)], I32);
 			else
 				b.call("__string_length", [s], I32);
-			b.rowsIn(compiler.ir.model.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, second, arr, idx,
+			b.rowsIn(compiler.ir.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, second, arr, idx,
 				IrPosition.generated("test"));
 			expect(loads(forward(finish(b, b.add(first, second)))) == (mutatesArray ? 2 : 1),
 				'array get across runtime call mutatesArray=$mutatesArray');
@@ -308,22 +308,22 @@ class LoadStoreMain {
 		fieldCase("other field", (b, o, a) -> b.fieldSet(a, "m", b.constInt(8)), 1);
 		fieldCase("call", (b, o, a) -> b.call("mutate", [o], Void), 2);
 		fieldCase("receiver check preserves loaded fields",
-			(b, o, a) -> b.call(compiler.ir.names.IrReceiverCheck.NAME, [a], Void), 1);
+			(b, o, a) -> b.call(compiler.ir.IrReceiverCheck.NAME, [a], Void), 1);
 		fieldCase("native call", (b, o, a) -> b.cNativeCall("mutate", [o], Void), 2);
 		fieldCase("closure", (b, o, a) -> b.callClosure(b.argument("closure", Function([], Void)), [], Void), 2);
 		fieldCase("method",
-			(b, o, a) -> b.rowsIn(compiler.ir.model.IrBlockId.of(0)).methodCall(new IrValue(100, "call", Void), o,
+			(b, o, a) -> b.rowsIn(compiler.ir.IrBlockId.of(0)).methodCall(new IrValue(100, "call", Void), o,
 			"mutate", [], false, IrPosition.generated("test")), 2);
-		fieldCase("try", (b, o, a) -> b.rowsIn(compiler.ir.model.IrBlockId.of(0)).beginTry(1, 2, false,
+		fieldCase("try", (b, o, a) -> b.rowsIn(compiler.ir.IrBlockId.of(0)).beginTry(1, 2, false,
 			IrPosition.generated("test")), 2);
 		fieldCase("end try",
-			(b, o, a) -> b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(1, false, IrPosition.generated("test")), 2);
+			(b, o, a) -> b.rowsIn(compiler.ir.IrBlockId.of(0)).endTry(1, false, IrPosition.generated("test")), 2);
 		fieldCase("catch",
-			(b, o, a) -> b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.Catch,
+			(b, o, a) -> b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.Catch,
 			new IrValue(100, "error", Dyn), 0, IrPosition.generated("test")),
 			2);
 		fieldCase("raw store", (b, o,
-			a) -> b.rowsIn(compiler.ir.model.IrBlockId.of(0)).store(IrOpcode.MemoryStore, [
+			a) -> b.rowsIn(compiler.ir.IrBlockId.of(0)).store(IrOpcode.MemoryStore, [
 				b.argument("ptr", RawPtr),
 				b.constInt(8)
 			], 4, IrPosition.generated("test")), 2);

@@ -1,8 +1,8 @@
 import compiler.Frontend;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction.IrFunctionKind;
-import compiler.ir.model.IrFunction.IrNullableScalarRole;
-import compiler.ir.model.IrFunction.IrOptionalFieldRole;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction.IrFunctionKind;
+import compiler.ir.IrFunction.IrNullableScalarRole;
+import compiler.ir.IrFunction.IrOptionalFieldRole;
 import compiler.ir.passes.scalars.IrScalarAbiEligibility;
 import sys.io.File;
 

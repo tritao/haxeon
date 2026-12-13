@@ -1,10 +1,10 @@
 import compiler.Frontend;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrOpcode;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrProgramAssembler;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 import sys.io.File;
 
 /** The shared IR retains the payload identity needed to select nullable struct storage. */

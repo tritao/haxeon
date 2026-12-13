@@ -4,19 +4,19 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.StdlibNames;
 import compiler.ir.analysis.IrExactValues;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFieldStorage;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrRuntimeFailure;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFieldStorage;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
+import compiler.ir.IrRuntimeFailure;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -140,11 +140,11 @@ class IrStructureAccess extends IrFunctionPass {
 
 	/** The reader or writer the access at `row` of `body` is bound to (`IrAux.SymbolPair`, second entry). */
 	public static inline function helper(body:IrBody, row:Int):String
-		return compiler.ir.model.IrSymbol.at(body.auxInt(row, 1)).name;
+		return compiler.ir.IrSymbol.at(body.auxInt(row, 1)).name;
 
 	/** The name of the field the access at `row` of `body` reads or writes (`IrAux.SymbolPair`, first entry). */
 	public static inline function fieldName(body:IrBody, row:Int):String
-		return compiler.ir.model.IrSymbol.at(body.auxInt(row, 0)).name;
+		return compiler.ir.IrSymbol.at(body.auxInt(row, 0)).name;
 
 	/** The name of the reader (or, with `write`, the writer) of a field of type `type`. */
 	public static function helperName(write:Bool, type:IrType):String

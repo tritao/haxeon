@@ -1,15 +1,15 @@
 package compiler.backend.hl.lower;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrCNativeArgumentMode;
-import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrIntrinsic;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrCNativeArgumentMode;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.IrBody;
+import compiler.ir.IrIntrinsic;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrValueId;
 
 /** A C value as an ordinary C call's signature string names it, the runtime's `haxeon_native_type` (`native_call.c`). */
 enum abstract CValueCode(Int) from Int to Int {
@@ -138,7 +138,7 @@ class HlLoweringDecisions {
 	public static function receiverOf(body:IrBody, row:Int):IrValueId
 		return switch body.opcode(row) {
 			case IrOpcode.Call if (body.operandCount(row) > 0
-				&& compiler.ir.names.IrReceiverCheck.readsArray(body.symbol(row).name)):
+				&& compiler.ir.IrReceiverCheck.readsArray(body.symbol(row).name)):
 				body.operand(row, 0);
 			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.MethodCall, IrOpcode.InstanceClosure, IrOpcode.ArrayGet,
 				IrOpcode.ArraySet, IrOpcode.SpanGet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
@@ -185,7 +185,7 @@ class HlLoweringDecisions {
 	/** What a call of `name`, a function or runtime native and no intrinsic, lowers to. */
 	static function classifyRuntimeCall(name:String):HlCallKind
 		return switch name {
-			case compiler.ir.names.IrReceiverCheck.STRING_LENGTH: StringLength;
+			case compiler.ir.IrReceiverCheck.STRING_LENGTH: StringLength;
 			case "__string_equal": StringEqual;
 			case "__string_hash": StringHash;
 			case "__string_char_code_at": StringCharCodeAt;

@@ -7,7 +7,7 @@ import compiler.backend.hl.patch.HlSectionPatch;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
-import compiler.ir.passes.inlining.IrInliner;
+import compiler.ir.passes.IrInliner;
 import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.types.Type.CompilerType;

@@ -4,18 +4,18 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.analysis.IrEntryPrune;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.ProgramFacts;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 import compiler.semantic.GeneratedNames;
 
 /**
@@ -133,14 +133,14 @@ class IrGenericOwnerErasure {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case compiler.ir.model.IrOpcode.Call:
+					case compiler.ir.IrOpcode.Call:
 						var name = body.symbol(row).name;
 						if (GeneratedNames.isErasedOperation(name)
 							|| StringTools.startsWith(name, TYPE_TEST_PREFIX))
 							call(name, [for (index in 0...body.operandCount(row)) body.valueType(body.operand(row,
 								index))],
 								body.valueType(body.output(row)));
-					case compiler.ir.model.IrOpcode.InstanceClosure:
+					case compiler.ir.IrOpcode.InstanceClosure:
 						var name = body.symbol(row).name;
 						if (compiler.ir.gen.IrMethodReferences.isReference(name))
 							add(METHOD_REFERENCE, name, [body.valueType(body.operand(row, 0))],

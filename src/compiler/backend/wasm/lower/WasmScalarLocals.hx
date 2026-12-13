@@ -1,8 +1,8 @@
 package compiler.backend.wasm.lower;
 
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.Ir;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrBody;
+import compiler.ir.Ir;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
 typedef WasmScalarLocal = {
@@ -26,7 +26,7 @@ class WasmScalarLocals {
 			while (row >= 0) {
 				var out = body.output(row);
 				if (body.opcode(row) == IrOpcode.ValueInit && isValue(body.valueType(out))) {
-					roots.set(out, compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(out)));
+					roots.set(out, compiler.ir.IrTypeTools.valueObjectName(body.valueType(out)));
 					valid.set(out, true);
 				}
 				row = body.nextRow(row);
@@ -45,7 +45,7 @@ class WasmScalarLocals {
 					var allowed = switch opcode {
 						case IrOpcode.FieldGet:
 							var name = body.symbol(row).name;
-							name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD
+							name == compiler.ir.IrReceiverCheck.CHECK_FIELD
 								|| hasField(physicalFields(roots.get(input)), name);
 						case IrOpcode.FieldSet:
 							index == 0 && (body.operand(row, 1):Int) != input
@@ -64,7 +64,7 @@ class WasmScalarLocals {
 			while (row >= 0) {
 				var out:Int = body.output(row);
 				if (body.opcode(row) == IrOpcode.ValueInit && roots.exists(out) && valid.get(out) == true) {
-					var name = compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(body.output(row)));
+					var name = compiler.ir.IrTypeTools.valueObjectName(body.valueType(body.output(row)));
 					var fields:Map<String, Int> = [],
 						declarations = physicalFields(name);
 					for (field in declarations)

@@ -414,7 +414,7 @@ include(cmake/haxeon-wasm-runtime.cmake)
 
 # The haxeon command: the VM with an entry point that runs the Haxeon CLI's bytecode (native/haxeon_main.c), which is
 # compiled here from the CLI's sources by the checked-in compiler (bootstrap/compiler.hl) on the hl built here, as
-# tools.dev.ToolArtifacts builds the other tools.
+# cli.dev.ToolArtifacts builds the other tools.
 set(HAXEON_BOOTSTRAP_COMPILER "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl")
 set(HAXEON_PROGRAM_STAGING_DIR "${CMAKE_BINARY_DIR}/hashlink-staging")
 set(HAXEON_PROGRAMS hl hlprof-live)
@@ -451,8 +451,8 @@ file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS
 set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
 add_custom_command(OUTPUT "${_haxeon_cli_staged}"
   COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet
-    --entry=tools.HaxeonCli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
-    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "${CMAKE_SOURCE_DIR}/src/tools/HaxeonCli.hx"
+    --entry=cli.HaxeonCli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
+    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "${CMAKE_SOURCE_DIR}/src/cli/HaxeonCli.hx"
   DEPENDS ${_haxeon_cli_sources} "${HAXEON_BOOTSTRAP_COMPILER}" hl
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   COMMENT "Compiling the Haxeon CLI"

@@ -1,27 +1,27 @@
 package compiler.ir.passes.nullability;
 
-import compiler.ir.model.IrFieldStorage;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFieldStorage;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrPosition;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.IrProgramIndex;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.analysis.IrMethodResolution;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrProviders;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrProviders;
+import compiler.ir.IrSymbol;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.Ir;
+import compiler.ir.IrTypeIdentity;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 import compiler.ir.passes.nullability.IrOptionalValueFlow.IrOptionalHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -255,7 +255,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				var out = body.output(row);
 				if (out.exists() && nullableObject(body.valueType(out)) != null)
 					summary |= NULLABLE_OBJECTS;
-				if (body.opcode(row) == compiler.ir.model.IrOpcode.Call
+				if (body.opcode(row) == compiler.ir.IrOpcode.Call
 					&& IrOptionalHelpers.isHelper(body.symbol(row).name))
 					summary |= CALLS_HELPERS;
 				row = body.nextRow(row);
@@ -558,13 +558,13 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			return "";
 		var parts = ['${object.isValue} ${object.base}'];
 		for (field in object.fields)
-			parts.push('${field.name} ${compiler.ir.model.IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
+			parts.push('${field.name} ${compiler.ir.IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
 		return parts.join("\n");
 	}
 
 	static function slotText(slot:IrInlineValueSlot):String
-		return '${slot.path.join(".")} ${compiler.ir.model.IrTypeIdentity.text(slot.type)} ${slot.isPresence} '
-			+ '${Std.string(slot.nativeLayout)} ${compiler.ir.model.IrTypeIdentity.text(slot.declared)}';
+		return '${slot.path.join(".")} ${compiler.ir.IrTypeIdentity.text(slot.type)} ${slot.isPresence} '
+			+ '${Std.string(slot.nativeLayout)} ${compiler.ir.IrTypeIdentity.text(slot.declared)}';
 
 	/** The text of what passing a place to the function `name` reads of it (`canPassAliases`). */
 	function calleeText(name:String):String {
@@ -575,7 +575,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			'${IrProviders.passesAliases(called)} ${snapshotOnlyReceiver(called)} ${snapshotOnlyReceiver(called, true)}'
 		];
 		for (argument in called.arguments)
-			parts.push('${argument.name} ${compiler.ir.model.IrTypeIdentity.text(argument.type)}');
+			parts.push('${argument.name} ${compiler.ir.IrTypeIdentity.text(argument.type)}');
 		return parts.join("\n");
 	}
 
@@ -734,7 +734,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						result.set(out, body.symbol(row).name);
 						changed = true;
 					case IrOpcode.ValueInit:
-						result.set(out, compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(out)));
+						result.set(out, compiler.ir.IrTypeTools.valueObjectName(body.valueType(out)));
 						changed = true;
 					case IrOpcode.Upcast, IrOpcode.ExactCast:
 						var name = result.get(body.operand(row, 0));

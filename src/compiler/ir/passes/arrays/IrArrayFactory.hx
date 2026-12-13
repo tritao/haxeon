@@ -2,15 +2,15 @@ package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.IrBody;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeTools;
 import compiler.ir.pipeline.IrProgramAssembler;
 
 /** Typed allocation request. Its result records the element until storage selection is complete.
@@ -245,8 +245,8 @@ class IrArrayFactory {
 	 * function lowered is checked to leave no ordinary array operation on inline value lanes (`IrValueArrayLanes`).
 	 */
 	public static function lower(program:IrProgram, ?scratch:IrPassScratch,
-			?stageMemos:compiler.ir.reuse.IrStageMemos, ?lanes:compiler.ir.verify.IrVerifier.IrValueArrayLanes):Void {
-		var builder = scratch == null ? new compiler.ir.model.IrBodyBuilder() : scratch.bodyBuilder;
+			?stageMemos:compiler.ir.reuse.IrStageMemos, ?lanes:compiler.ir.IrVerifier.IrValueArrayLanes):Void {
+		var builder = scratch == null ? new compiler.ir.IrBodyBuilder() : scratch.bodyBuilder;
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run(IrArrayFactoryPass.STAGE,
 			new IrArrayFactoryPass(program, builder, lanes, stageMemos),
 			program.functions, stageMemos, builder);
@@ -326,16 +326,16 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	static inline final LANES = 0;
 
 	final program:IrProgram;
-	final builder:compiler.ir.model.IrBodyBuilder;
-	final lanes:Null<compiler.ir.verify.IrVerifier.IrValueArrayLanes>;
+	final builder:compiler.ir.IrBodyBuilder;
+	final lanes:Null<compiler.ir.IrVerifier.IrValueArrayLanes>;
 	final memos:Null<compiler.ir.reuse.IrStageMemos>;
 	final facts:Null<compiler.ir.reuse.IrStageFacts>;
 	final name = IrSymbol.of(IrArrayFactory.NAME).id;
 	var typed = false;
 	final emptyHelpers:Map<String, IrType> = [];
 
-	public function new(program:IrProgram, builder:compiler.ir.model.IrBodyBuilder,
-			lanes:Null<compiler.ir.verify.IrVerifier.IrValueArrayLanes>,
+	public function new(program:IrProgram, builder:compiler.ir.IrBodyBuilder,
+			lanes:Null<compiler.ir.IrVerifier.IrValueArrayLanes>,
 			memos:Null<compiler.ir.reuse.IrStageMemos>) {
 		this.program = program;
 		this.builder = builder;
@@ -395,7 +395,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 			unresolvedEmpties = IrArrayFactory.hasUnresolvedEmptyRequests(body);
 		if (allocates || unresolvedEmpties) {
 			var edited = body.forEditing(memos == null || reader.isRecording()
-				? compiler.ir.model.IrBodyBuilder.worker() : builder);
+				? compiler.ir.IrBodyBuilder.worker() : builder);
 			if (allocates && IrArrayFactory.emit(edited, name))
 				reader.request(TYPED, Void);
 			if (unresolvedEmpties)

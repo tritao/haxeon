@@ -299,7 +299,7 @@ class PackageManifest {
 
 	/**
 	 * This manifest with `entry` as its entry and `root` (relative to the manifest's directory) as one more source root, which
-	 * holds any package: the tests project `haxeon test` runs with the entry it writes (`tools.TestEntry`).
+	 * holds any package: the tests project `haxeon test` runs with the entry it writes (`cli.TestEntry`).
 	 */
 	public function withGeneratedEntry(entry:String, root:String):PackageManifest
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots.concat([root]),

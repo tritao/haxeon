@@ -1,7 +1,7 @@
 package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.IrTypeIds;
 
 /**
  * Dense numbers for the questions lowering puts to the symbol tables and the function layout (`HlSymbolRequest`): one number per
@@ -298,9 +298,9 @@ class HlRequestKeys {
 		return switch request {
 			case RuntimeHeader(kind, _): "header\n" + Std.string(kind);
 			case NativeStorage(type, layout,
-				_): "storage\n" + compiler.ir.model.IrTypeIdentity.text(type) + "\n" + layout.size + "\n"
+				_): "storage\n" + compiler.ir.IrTypeIdentity.text(type) + "\n" + layout.size + "\n"
 				+ layout.signed;
-			case GlobalSlot(name, type, _): "global\n" + name + "\n" + compiler.ir.model.IrTypeIdentity.text(type);
+			case GlobalSlot(name, type, _): "global\n" + name + "\n" + compiler.ir.IrTypeIdentity.text(type);
 			default: throw new InternalError('request ${Std.string(request)} has a key of its own');
 		};
 }

@@ -1,12 +1,12 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.Maps;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeTools;
 import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /** Boxed enum descriptors are needed by boxed carriers and reflection, never by a nominal I32 tag alone. */
 @:nullSafety(Strict)

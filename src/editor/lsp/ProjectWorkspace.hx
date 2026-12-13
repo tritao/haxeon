@@ -12,7 +12,7 @@ import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
 import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
-import compiler.tools.SourceManifestLoader;
+import compiler.driver.SourceManifestLoader;
 import haxe.Json;
 import haxe.ds.ReadOnlyArray;
 import haxe.io.Path;

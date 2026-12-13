@@ -1,7 +1,7 @@
 package compiler.backend.wasm.linear;
-import compiler.ir.model.IrInstructions;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrInstructions;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 
@@ -12,16 +12,16 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBodyCursor;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIdentity;
 import compiler.ir.passes.scalars.IrScalarArguments;
 
 /**

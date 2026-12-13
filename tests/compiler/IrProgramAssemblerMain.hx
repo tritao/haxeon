@@ -17,7 +17,7 @@ class IrProgramAssemblerMain {
 			Frontend.compile("function same(a:Dynamic, b:Dynamic):Bool return a == b; function main():Int return 0;");
 		expect(hasNative(dynamicEquality, "__dynamic_equal"),
 			"generated dynamic equality must select its runtime native");
-		compiler.ir.verify.IrVerifier.verify(dynamicEquality);
+		compiler.ir.IrVerifier.verify(dynamicEquality);
 		var storageSource =
 			"class Storage { public final length:Int; public function new(length:Int) this.length = length; } "
 			+ "@:forward(length) abstract Buffer(Storage) { public function new(length:Int) this = new Storage(length); } ";
@@ -121,7 +121,7 @@ class IrProgramAssemblerMain {
 				}]
 			}];
 		var rejectedStorage = false;
-		try compiler.ir.verify.IrVerifier.verify(managedRoundTrip) catch (_:Dynamic) rejectedStorage = true;
+		try compiler.ir.IrVerifier.verify(managedRoundTrip) catch (_:Dynamic) rejectedStorage = true;
 		expect(rejectedStorage, "IR verification must reject a C layout that disagrees with a field's width type");
 		var interpretedNarrow =
 			Frontend.compile('struct InterpretedWidth { public var text:String; public var value:UInt8; '
@@ -149,35 +149,35 @@ class IrProgramAssemblerMain {
 		Sys.println("PASS: IR program assembly and runtime selection");
 	}
 
-	static function objectsOf(typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.model.Ir.IrObject>
+	static function objectsOf(typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.Ir.IrObject>
 		return IrProgramAssembler.objectsFrom(compiler.ir.gen.IrGenerator.forProgram(typed), typed);
 
-	static function hasNative(program:compiler.ir.model.Ir.IrProgram, name:String):Bool {
+	static function hasNative(program:compiler.ir.Ir.IrProgram, name:String):Bool {
 		for (native in program.natives)
 			if (native.name == name)
 				return true;
 		return false;
 	}
 
-	static function findObject(objects:Array<compiler.ir.model.Ir.IrObject>,
-			name:String):compiler.ir.model.Ir.IrObject {
+	static function findObject(objects:Array<compiler.ir.Ir.IrObject>,
+			name:String):compiler.ir.Ir.IrObject {
 		for (object in objects)
 			if (object.name == name)
 				return object;
 		throw 'Missing IR object "$name"';
 	}
 
-	static function findObjectField(object:compiler.ir.model.Ir.IrObject,
-			name:String):compiler.ir.model.Ir.IrObjectField {
+	static function findObjectField(object:compiler.ir.Ir.IrObject,
+			name:String):compiler.ir.Ir.IrObjectField {
 		for (field in object.fields)
 			if (field.name == name)
 				return field;
 		throw 'Missing IR field "${object.name}.$name"';
 	}
 
-	static function hasCNativeCall(program:compiler.ir.model.Ir.IrProgram, name:String):Bool {
+	static function hasCNativeCall(program:compiler.ir.Ir.IrProgram, name:String):Bool {
 		for (fn in program.functions)
-			if (IrRows.has(fn, compiler.ir.model.IrOpcode.CNativeCall, (body, row) -> body.symbol(row).name == name))
+			if (IrRows.has(fn, compiler.ir.IrOpcode.CNativeCall, (body, row) -> body.symbol(row).name == name))
 				return true;
 		return false;
 	}

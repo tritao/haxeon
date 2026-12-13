@@ -1,20 +1,20 @@
 package compiler.ir.passes.scalars;
 
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrPassScratch.IrValueMarks;
-import compiler.ir.model.IrBody;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrPosition;
+import compiler.ir.IrPassScratch.IrValueMarks;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.values.IrInlineValueLayout;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.scalars.IrScalarReplacement.IrBodyScalarReplacement;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 

@@ -19,7 +19,7 @@ for(const [module,memory] of [[shared,new WebAssembly.Memory({initial:1,maximum:
 }
 console.log('PASS: shared/unshared imports and bounded memory link validation');
 JS
-compiler=${HAXEON_COMPILER_HL:-$("$root_dir/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)}
+compiler=${HAXEON_COMPILER_HL:-$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
 cat > "$build_dir/contract.json" <<'JSON'
 {"name":"nativekit-haxeon-linear-memory","version":1,"address_model":"wasm32","page_size":65536,"host_base":0,"host_limit":1048576,"guest_base":1048576,"guest_limit":4194304,"memory_size":4194304}
 JSON

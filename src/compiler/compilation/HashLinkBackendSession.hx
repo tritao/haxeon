@@ -13,7 +13,7 @@ import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.backend.hl.incremental.HlRelocations.HlLoweredTables;
 import compiler.backend.hl.incremental.HlFunctionQueries;
 import compiler.backend.hl.incremental.HlPlainBuild;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 import compiler.core.CancellationToken;
 import haxe.io.Bytes;
 import compiler.backend.hl.HlCode;
@@ -689,7 +689,7 @@ class HashLinkBackendSession implements BackendSession {
 			reachable = plain.reachable,
 			names = [for (name in regenerated) if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(name))) name];
 		if (!context.options.keepIr && !context.options.checkReuse) {
-			var sole = compiler.ir.model.IrFunction.soleBodies(ir.functions);
+			var sole = compiler.ir.IrFunction.soleBodies(ir.functions);
 			for (fn in ir.functions)
 				if (!reachable.exists(fn.symbol.symbolId()) && sole.get(fn.body) == true)
 					fn.body.release();

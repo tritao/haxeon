@@ -5,9 +5,9 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 import compiler.query.StoredBackendUnits;
 import compiler.query.WideDigest;
 import haxe.io.Bytes;
@@ -287,7 +287,7 @@ class HlcUnitCache {
 	function digestEnvironment(d:WideDigest):Void {
 		d.string(FORMAT);
 		d.bool(module.inlineAllocation);
-		var pureNames = [for (id in module.pureCalls.keys()) compiler.ir.model.IrSymbol.at(id).name];
+		var pureNames = [for (id in module.pureCalls.keys()) compiler.ir.IrSymbol.at(id).name];
 		pureNames.sort(Reflect.compare);
 		d.int(pureNames.length);
 		for (name in pureNames)

@@ -1,7 +1,7 @@
 package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.backend.wasm.lower.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmModule;

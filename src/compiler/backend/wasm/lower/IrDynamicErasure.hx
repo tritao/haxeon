@@ -1,12 +1,12 @@
 package compiler.backend.wasm.lower;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
+import compiler.ir.Ir;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
 
 /**
  * Rewrites a program so that no type mentions `Nullable` or `SharedRef`: each becomes `Dyn`, its representation on Wasm (a

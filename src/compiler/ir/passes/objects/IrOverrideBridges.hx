@@ -1,24 +1,24 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkTables;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
-import compiler.ir.model.Ir.IrObjectTools;
+import compiler.ir.Ir;
+import compiler.ir.Ir.IrObjectTools;
 
 /**
  * A class's method table maps each method name to one slot, and every call through the slot passes its arguments and takes
@@ -156,7 +156,7 @@ class IrOverrideBridges extends IrFunctionPass {
 						}
 						changed = true;
 						{
-							name:entry.name, functionName:compiler.ir.model.IrSymbol.of(name)
+							name:entry.name, functionName:compiler.ir.IrSymbol.of(name)
 						};
 					}
 				}];

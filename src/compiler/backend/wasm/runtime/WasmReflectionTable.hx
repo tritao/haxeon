@@ -1,7 +1,7 @@
 package compiler.backend.wasm.runtime;
 
 import compiler.backend.wasm.WasmTypeIdPlan;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 
 private typedef ReflectionRow = {
 	final typeId:Int;

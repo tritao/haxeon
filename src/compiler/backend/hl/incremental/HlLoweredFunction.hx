@@ -1,6 +1,6 @@
 package compiler.backend.hl.incremental;
 
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import haxe.ds.ReadOnlyArray;
 
 /**

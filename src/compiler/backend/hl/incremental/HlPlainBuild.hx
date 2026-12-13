@@ -2,8 +2,8 @@ package compiler.backend.hl.incremental;
 
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.analysis.IrReachability.IrBodyEdges;
-import compiler.ir.model.Ir.IrObjectTools;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrObjectTools;
+import compiler.ir.Ir.IrProgram;
 import compiler.ir.reuse.IrWalkMemo;
 
 /**
@@ -127,7 +127,7 @@ class HlPlainBuild {
 			return {program: pruned, reachable: names.reachable};
 		}
 		var keptIndices:Array<Int> = [],
-			fns:Array<compiler.ir.model.IrFunction> = [];
+			fns:Array<compiler.ir.IrFunction> = [];
 		for (i in 0...program.functions.length) {
 			var fn = program.functions[i];
 			if (names.reachable.exists(fn.symbol.symbolId())) {
@@ -199,7 +199,7 @@ typedef HlPlainNames = {
 typedef HlPlainCache = {
 	final allFunctions:Bool;
 	final keptFunctionIndices:Array<Int>;
-	final natives:Array<compiler.ir.model.Ir.IrNative>;
-	final staticFields:Array<compiler.ir.model.Ir.IrStaticField>;
-	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final natives:Array<compiler.ir.Ir.IrNative>;
+	final staticFields:Array<compiler.ir.Ir.IrStaticField>;
+	final objects:Array<compiler.ir.Ir.IrObject>;
 }

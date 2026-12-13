@@ -3,16 +3,16 @@ package compiler.ir.gen;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
-import compiler.ir.model.IrSsaVariables.IrLocalTypes;
-import compiler.ir.model.IrBuilder;
+import compiler.ir.IrSsaVariables.IrLocalTypes;
+import compiler.ir.IrBuilder;
 import compiler.ir.gen.IrLoopContext;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.IrBlockId;
-import compiler.ir.model.IrInstructions;
-import compiler.ir.model.IrIteratorReplacement;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.names.IrReferenceIdentity;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.IrBlockId;
+import compiler.ir.IrInstructions;
+import compiler.ir.IrIteratorReplacement;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.objects.IrTypedDispatch;
@@ -133,7 +133,7 @@ class IrBodyLowering {
 			return false;
 		var lt = gen.lowerType(body.types[body.exprTypeAt(a)]),
 			rt = gen.lowerType(body.types[body.exprTypeAt(b)]);
-		if (!compiler.ir.model.IrTypeIdentity.same(lt, rt))
+		if (!compiler.ir.IrTypeIdentity.same(lt, rt))
 			return false;
 		return IrGenerator.isNullableScalar(lt);
 	}
@@ -1494,7 +1494,7 @@ class IrBodyLowering {
 		if (!nonempty || !IrIteratorReplacement.replaceable(nextType))
 			return iterator;
 		return switch body.types[body.exprTypeAt(source)] {
-			case TArray(element) if (compiler.ir.model.IrTypeIdentity.same(gen.lowerArrayElement(element), nextType))
+			case TArray(element) if (compiler.ir.IrTypeIdentity.same(gen.lowerArrayElement(element), nextType))
 				: source;
 			default: iterator;
 		};
@@ -2878,7 +2878,7 @@ class IrBodyLowering {
 					} else if (name == "$receiver.checked" && argsCount == 1) {
 						var checked = lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 						if (!builder.isTerminated())
-							builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [checked], Void);
+							builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [checked], Void);
 						handledCall = checked;
 					} else if (name == "$rawptr.isNull" && argsCount == 1) {
 						handledCall = builder.equal(lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes),
@@ -2994,7 +2994,7 @@ class IrBodyLowering {
 						gen.lowerFlatValueStore(flatName, v0, v1, builder, []);
 						handledCall = builder.constVoid();
 					} else if (name == "$rawptr.frameBytes" && argsCount == 1) {
-						handledCall = builder.call(compiler.ir.passes.target.IrTargetLowering.FRAME_BYTES,
+						handledCall = builder.call(compiler.ir.passes.IrTargetLowering.FRAME_BYTES,
 							[lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes)], RawPtr);
 					} else if (name == "$map.floatKeyEquals" && argsCount == 2) {
 						var v0 = lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
@@ -3801,7 +3801,7 @@ class IrBodyLowering {
 			&& isCheckableNonNullTarget(gen, target);
 		if (gen.sameIrType(source.type, target)) {
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [source], Void);
+				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [source], Void);
 			return source;
 		}
 		if (IrTypeTools.nullableElement(source.type) != null || IrTypeTools.nullableElement(target) != null)
@@ -3812,19 +3812,19 @@ class IrBodyLowering {
 			var casted = provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
 				: gen.checkedCast(builder, source, target);
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [casted], Void);
+				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [casted], Void);
 			return casted;
 		}
 		if (gen.isUpcast(source.type, target)) {
 			var upcasted = builder.upcast(source, target);
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [upcasted], Void);
+				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [upcasted], Void);
 			return upcasted;
 		}
 		if (gen.referenceCastType(source.type) && gen.referenceCastType(target)) {
 			var casted = gen.checkedCast(builder, builder.toDyn(source), target);
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [casted], Void);
+				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [casted], Void);
 			return casted;
 		}
 		if (source.type.match(I64) && target.match(I32))

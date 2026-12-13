@@ -1,7 +1,7 @@
 package compiler.ir.reuse;
 
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.ir.reuse.IrStageMemos.IrKeptKey;
 
 /** What a walk found of one function. */
@@ -131,11 +131,11 @@ class IrLiveness {
 
 	/** The liveness last put for the function `name`, or `Unreached` for one never put. */
 	public function stateOf(name:String):IrLivenessState
-		return key.of(memos).kept(compiler.ir.model.IrSymbol.of(name).functionKey()) ?? Unreached;
+		return key.of(memos).kept(compiler.ir.IrSymbol.of(name).functionKey()) ?? Unreached;
 
 	/** The revision the liveness of the function `name` last changed at, 0 for one never put. */
 	public function changedAt(name:String):Int {
 		var kind = key.of(memos);
-		return kind.valueChangedRevision(kind.slotOf(compiler.ir.model.IrSymbol.of(name).functionKey()));
+		return kind.valueChangedRevision(kind.slotOf(compiler.ir.IrSymbol.of(name).functionKey()));
 	}
 }

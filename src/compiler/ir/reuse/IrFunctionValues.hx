@@ -1,6 +1,6 @@
 package compiler.ir.reuse;
 
-import compiler.ir.model.IrFunction;
+import compiler.ir.IrFunction;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -173,7 +173,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		if (entry < 0) {
 			if (key >= heads.length) {
 				// As long as the names numbered, with a little room: half again would leave a third of the column empty.
-				var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = key + 1 > named ? key + 1 : named;
+				var named = compiler.ir.IrSymbol.functionKeysGiven(), length = key + 1 > named ? key + 1 : named;
 				QueryRead.extend(heads, length + (length >> 4));
 			}
 			var freed = free.pop();
@@ -264,7 +264,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		var names = identity.names;
 		var pages = names != null ? input.resolvePages(names) : null;
 		if (from.length == 0 && free.length == 0) {
-			var named = compiler.ir.model.IrSymbol.functionKeysGiven();
+			var named = compiler.ir.IrSymbol.functionKeysGiven();
 			if (named > heads.length)
 				QueryRead.extend(heads, named + (named >> 4));
 			values.resize(count);
@@ -286,7 +286,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 				var version = table.loadedVersion(input), at = input.skipSection();
 				if (key >= 0 && version > 0) {
 					if (key >= heads.length) {
-						var curNamed = compiler.ir.model.IrSymbol.functionKeysGiven();
+						var curNamed = compiler.ir.IrSymbol.functionKeysGiven();
 						var length = key + 1 > curNamed ? key + 1 : curNamed;
 						QueryRead.extend(heads, length + (length >> 4));
 					}

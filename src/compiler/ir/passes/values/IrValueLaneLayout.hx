@@ -1,12 +1,12 @@
 package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrScalarStorage;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrFieldStorage;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrScalarStorage;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrFieldStorage;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrTypeTools;
 
 /** A few native handles have different physical representations across the supported runtimes. */
 enum IrValueLaneTarget {
@@ -154,7 +154,7 @@ class IrValueLaneLayout {
 			var a = left.slots[index], b = right.slots[index];
 			if (a.isPresence != b.isPresence || a.nullablePayload != b.nullablePayload || a.index != b.index
 				|| a.isReference != b.isReference || a.bitOffset != b.bitOffset || a.bitWidth != b.bitWidth
-				|| a.signed != b.signed || !compiler.ir.model.IrTypeIdentity.same(a.type, b.type)
+				|| a.signed != b.signed || !compiler.ir.IrTypeIdentity.same(a.type, b.type)
 				|| a.path.join(".") != b.path.join("."))
 				return false;
 		}

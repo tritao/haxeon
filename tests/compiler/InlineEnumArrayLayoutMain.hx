@@ -1,14 +1,14 @@
 import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
 import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 import compiler.types.DeclarationIndex.DeclarationId;
 
 class InlineEnumArrayLayoutMain {

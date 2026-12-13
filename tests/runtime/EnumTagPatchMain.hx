@@ -5,8 +5,8 @@ import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.backend.hl.persistence.HlSymbolStateCodec;
 import compiler.backend.hl.persistence.HlTypeDefStateCodec;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrType;
 import std.code.LoadedModule;
 import std.code.Patch;
 

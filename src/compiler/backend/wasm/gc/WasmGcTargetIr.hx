@@ -7,12 +7,12 @@ import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
+import compiler.ir.Ir.IrEnum;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.passes.scalars.IrScalarReplacement;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 /**
  * The target layer of a Wasm GC build: every IR rewrite between the backend's stage lists (`WasmBackend`) and the module, and the
@@ -93,7 +93,7 @@ class WasmGcTargetIr {
 		var usedNatives = IrReachability.natives(program, reachable);
 		usedCNatives = WasmGcModuleBuilder.reachableGcCNatives(program, reachable);
 		WasmValueLaneRuntime.attach(program, reachable, usedNatives);
-		var layout = new WasmValueLayout(program), scratch = new compiler.ir.model.IrPassScratch();
+		var layout = new WasmValueLayout(program), scratch = new compiler.ir.IrPassScratch();
 		var scalarObjects = IrObjectTable.of([for (object in program.objects)
 			object.name => {
 				name:object.name,

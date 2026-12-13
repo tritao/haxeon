@@ -1,7 +1,7 @@
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -169,7 +169,7 @@ class StageCostMain {
 		var database = new QueryDatabase();
 		var memos = new IrStageMemos(database,
 			database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)));
-		var cache = new compiler.ir.passes.inlining.IrInliner.IrInlineCache();
+		var cache = new compiler.ir.passes.IrInliner.IrInlineCache();
 		var leaves = count >> 2, functions:Array<IrFunction> = [];
 		for (index in 0...count) {
 			var builder = new IrBuilder(), value = builder.argument("value", IrType.I32);
@@ -189,11 +189,11 @@ class StageCostMain {
 		var entry = "bench.F" + (count - 1) + ".run";
 		return (build:Int) -> {
 			database.newRevision();
-			var program = new compiler.ir.model.Ir.IrProgram(entry);
+			var program = new compiler.ir.Ir.IrProgram(entry);
 			program.functions = copies ? [for (fn in functions) fn.withBlocks(fn.blocks)] : functions.copy();
 			memos.startBuild(program.functions, false);
 			memos.bodies = true;
-			compiler.ir.passes.inlining.IrInliner.run(program, cache, compiler.ir.pipeline.TargetProfile.hashLink,
+			compiler.ir.passes.IrInliner.run(program, cache, compiler.ir.pipeline.TargetProfile.hashLink,
 				new compiler.CompileOptions({keepSession: true}), null, memos);
 		};
 	}
@@ -207,7 +207,7 @@ class StageCostMain {
 		var database = new QueryDatabase();
 		var memos = new IrStageMemos(database,
 			database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)));
-		var scratch = new compiler.ir.model.IrPassScratch();
+		var scratch = new compiler.ir.IrPassScratch();
 		var element:IrType = Obj("bench.Record"), functions:Array<IrFunction> = [];
 		for (index in 0...count) {
 			var builder = new IrBuilder(), value = builder.argument("value", IrType.I32);
@@ -227,7 +227,7 @@ class StageCostMain {
 		}
 		return (build:Int) -> {
 			database.newRevision();
-			var program = new compiler.ir.model.Ir.IrProgram("bench.F0.run");
+			var program = new compiler.ir.Ir.IrProgram("bench.F0.run");
 			program.objects.push({
 				name: "bench.Record",
 				isValue: true,

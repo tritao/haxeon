@@ -12,9 +12,9 @@ import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ffi.hxi.HxiValidator;
 import compiler.ffi.hxi.HxiWriter;
 import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.model.Ir.IrCNativeArgumentMode;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.Ir.IrCNativeArgumentMode;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrOpcode;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.Int64;
@@ -609,10 +609,10 @@ class HxiParserMain {
 		expectError('interface bad @target("portable-abi64") { extern fn send(data: ptr<const<void>> @in_array("size"), size: i32) -> void; }',
 			"requires an unsigned integer count parameter");
 		for (type in [I32, I64])
-			expect(compiler.ir.verify.IrVerifier.validByteInputCount(type),
+			expect(compiler.ir.IrVerifier.validByteInputCount(type),
 				"byte inputs must accept both ABI count widths");
 		for (type in [Bool, F32, F64, RawPtr, ManagedBytes, Dyn])
-			expect(!compiler.ir.verify.IrVerifier.validByteInputCount(type),
+			expect(!compiler.ir.IrVerifier.validByteInputCount(type),
 				"byte inputs must reject non-integer count metadata");
 		var typedArrays = parseValidated("typed-arrays.hxi",
 			'interface typed_arrays @target("portable-abi64") @library("typed_arrays") { struct point { x: i32; y: i32; } extern fn map_points(values: ptr<const<point>> @in_array("count"), count: u64, results: ptr<point> @out_array("count")) -> i32; extern fn map_values(values: ptr<const<i16>> @in_array("count"), count: u64, results: ptr<u16> @out_array("count")) -> i32; }');

@@ -1,17 +1,17 @@
 package compiler.ir.analysis;
 
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrValueId;
 
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrPassScratch.IrNonNullScratch;
-import compiler.ir.model.IrPassScratch.IrValueMarks;
+import compiler.ir.Ir;
+import compiler.ir.IrPassScratch.IrNonNullScratch;
+import compiler.ir.IrPassScratch.IrValueMarks;
 
 /** Must facts at instruction entry; SSA values are never invalidated by a call or a store. */
 @:nullSafety(Strict)

@@ -15,7 +15,7 @@ On SysV x86-64, `5` selects the October allocator and `117` selects the current
 default. The [loop register report](../../docs/reports/2026-12-jit-loop-registers.md)
 describes the individual bits. Use `0,4` to isolate the original loop phi change.
 
-The micros are compiled with the compiler `scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler` gives (stock Haxe builds
+The micros are compiled with the compiler `scripts/haxeon dev tool-path compiler.driver.HaxeonCompiler` gives (stock Haxe builds
 it from this checkout); `--compiler` or `HAXEON_COMPILER_HL` names another compiler bytecode. `bootstrap/compiler.hl` only
 compiles the stdlib of its own revision, so it fails on a checkout whose stdlib has moved on.
 

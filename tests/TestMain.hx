@@ -25,24 +25,24 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.documentation.Documentation.DocumentationTools;
 import compiler.ffi.clang.CHeaderEmitter;
-import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSsaVariables.IrBuilderScratch;
-import compiler.ir.model.SourceProvenance;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSsaVariables.IrBuilderScratch;
+import compiler.ir.SourceProvenance;
 import compiler.ir.tools.IrInterpreter;
 import compiler.modules.ModuleReachability;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.tools.CompilerArguments;
+import compiler.driver.CompilerArguments;
 import compiler.types.TypeRegistry;
 import compiler.types.TypeRegistry.TypeCompatibility;
 import compiler.types.TypedAst.TypedExpression;
@@ -1070,8 +1070,8 @@ class TestMain {
 			mismatchedIterator = mismatched.argument("iterator", Iterator(I32)),
 			wrongIteratorElement = mismatched.freshValue("wrongElement", Bytes);
 		mismatched.rowsIn(mismatched.currentBlock())
-			.unary(compiler.ir.model.IrOpcode.IteratorNext, wrongIteratorElement, mismatchedIterator,
-			compiler.ir.model.IrPosition.generated("test"));
+			.unary(compiler.ir.IrOpcode.IteratorNext, wrongIteratorElement, mismatchedIterator,
+			compiler.ir.IrPosition.generated("test"));
 		mismatched.returnValue(wrongIteratorElement);
 		var mismatchedIteratorProgram = new IrProgram("main");
 		mismatchedIteratorProgram.functions.push(mismatched.finish("main", Bytes, Ordinary));
@@ -1120,7 +1120,7 @@ class TestMain {
 				throw "IR function state did not round trip deterministically";
 			decodedFunctions.push(decodedFunction);
 		}
-		compiler.ir.verify.IrVerifier.verifyIn(instructionProgram, decodedFunctions);
+		compiler.ir.IrVerifier.verifyIn(instructionProgram, decodedFunctions);
 		// Malformed bytes are rejected, never read as some other body.
 		var sampleBytes = IrBodyCodec.encode(instructionProgram.functions[0]);
 		expectStringError(() -> IrBodyCodec.decode(sampleBytes.sub(0, sampleBytes.length - 1)), "Truncated IR body");
@@ -2899,7 +2899,7 @@ class TestMain {
 
 	static function expectIrError(program:IrProgram, expected:String):Void {
 		try {
-			compiler.ir.verify.IrVerifier.verify(program);
+			compiler.ir.IrVerifier.verify(program);
 			throw 'IR verifier accepted invalid program; expected "$expected"';
 		} catch (error:InternalError) {
 			if (error.message != expected)

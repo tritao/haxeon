@@ -1,7 +1,7 @@
 package build;
 
 import haxe.io.Path;
-import tools.dev.ToolArtifacts;
+import cli.dev.ToolArtifacts;
 import build.BuildEnvironment;
 import build.BuildPlanner;
 import build.execution.ActionId;
@@ -94,7 +94,7 @@ class HaxeonBuild {
 			"--hl",
 			stockSeed,
 			"--main",
-			"compiler.tools.HaxeonCompiler"
+			"compiler.driver.HaxeonCompiler"
 		]);
 		if (status != 0)
 			return status;
@@ -139,11 +139,11 @@ class HaxeonBuild {
 		var artifacts = new ToolArtifacts(root()), prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (prebuilt == null || prebuilt == "")
 			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", artifacts.resolve({
-				main: "tools.CompilerServer",
+				main: "cli.CompilerServer",
 				classPaths: [],
 				defines: []
 			}));
-		// `src` gives the driver the compile server's wire format (compiler.tools.CompilerServerProtocol), which it speaks.
+		// `src` gives the driver the compile server's wire format (compiler.driver.CompilerServerProtocol), which it speaks.
 		var driver = artifacts.resolve({
 			main: "driver.TestDriver",
 			classPaths: ["tests"],
@@ -174,7 +174,7 @@ class HaxeonBuild {
 		return [
 			'--output=$output',
 			'--build-mode=${ToolArtifacts.BUILD_MODE}',
-			"--entry=compiler.tools.HaxeonCompiler",
+			"--entry=compiler.driver.HaxeonCompiler",
 			"--root=src",
 			"--root=stdlib",
 			'--sources-file=$sourcesFile'

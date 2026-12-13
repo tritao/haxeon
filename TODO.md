@@ -452,11 +452,11 @@ Design debt and levers left once the peak work lands:
      annotations, the `"nullSafety"` manifest setting, and `Loose` mode,
      keeping only a single legacy-compat mode for Haxelib packages with
      boundary null checks.
-- **One scripted reorganization commit** at a quiet point: `ir/model` into the
-  `ir` root, `compiler.tools` to `compiler.driver`, `src/tools` to `src/cli`
-  (`scripts/apply-ir-layout.py`, removed after
-  6d86e80de, did the `compiler.ir` moves and can be restored for these). `IrGenerator.hx` is a better
-  split candidate than any folder merge.
+- **Directory layout reorganization (done).** Flattened `compiler.ir.{model,text,names,verify,cfg}`
+  into `compiler.ir`, flattened `compiler.ir.passes.{loops,target,inlining}` into `compiler.ir.passes`
+  (eliminating every file-less root directory in `src/`), and renamed `compiler.tools` →
+  `compiler.driver` and `src/tools` → `src/cli`. `IrGenerator.hx` and `BodyTyper.hx` remain
+  the main decomposition candidates.
 - **Does a plain `Compiler` build live by default?** The Compiler API with
   default options builds live (field migrations and all); decide whether that
   is the intended default.

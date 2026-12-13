@@ -34,7 +34,7 @@ typedef LoweringOptions = {
 	final ?nativeCache:String;
 	final ?developmentMetadata:Bool;
 	final ?baseline:String;
-	final ?reportStyle:compiler.tools.ReportStyle;
+	final ?reportStyle:compiler.driver.ReportStyle;
 	final ?checkOnly:Bool;
 	final ?scriptModule:String;
 	final ?webHost:String;
@@ -97,7 +97,7 @@ class LoweringContext {
 	public final session:Null<BuildSession>;
 
 	/** How the compiler reports (`--verbosity=`, diagnostics): given when the compile runs, so it never enters the action's fingerprint. */
-	public final reportStyle:compiler.tools.ReportStyle;
+	public final reportStyle:compiler.driver.ReportStyle;
 
 	/** Type the program without writing a module (`BuildScope.Check`): the compile is a `--no-output` request with no outputs. */
 	public final checkOnly:Bool;
@@ -143,7 +143,7 @@ class LoweringContext {
 		this.nativeCache = given.nativeCache;
 		this.developmentMetadata = given.developmentMetadata != false;
 		this.baseline = given.baseline;
-		this.reportStyle = given.reportStyle == null ? compiler.tools.ReportStyle.DEFAULT : given.reportStyle;
+		this.reportStyle = given.reportStyle == null ? compiler.driver.ReportStyle.DEFAULT : given.reportStyle;
 		this.checkOnly = given.checkOnly == true;
 		this.scriptModule = given.scriptModule;
 		this.webHost = given.webHost;

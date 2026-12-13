@@ -1,13 +1,13 @@
 import compiler.Frontend;
 import compiler.core.Source.SourceFile;
-import compiler.ir.model.Ir.IrNative;
+import compiler.ir.Ir.IrNative;
 import compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept;
 import compiler.ir.pipeline.IrProgramDeclarations;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.IrOpcode;
 import compiler.ir.passes.objects.IrTypeDescriptors;
 
 /**

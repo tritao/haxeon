@@ -1,28 +1,28 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Maps;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrDeclarationEquality;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrDeclarationEquality;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.ir.reuse.IrWalkTables;
-import compiler.ir.verify.IrVerifier;
-import compiler.ir.verify.IrVerifier.IrValueArrayLanes;
+import compiler.ir.IrVerifier;
+import compiler.ir.IrVerifier.IrValueArrayLanes;
 
 /** What a function's body says about value arrays: the element keys its types name, and whether it has dynamic views. */
 @:nullSafety(Strict)
@@ -522,7 +522,7 @@ class IrValueArrayProgramRewrite {
 					out.resize(dynIndices.length);
 					if (threads > 1)
 						compiler.core.Parallel.forEachWith(dynIndices.length, threads,
-							() -> compiler.ir.model.IrBodyBuilder.worker(), (pos, workerBuilder) -> {
+							() -> compiler.ir.IrBodyBuilder.worker(), (pos, workerBuilder) -> {
 								var fn = fns[dynIndices[pos]],
 									source = fn.encodedBody(),
 									body = source.forEditing(workerBuilder);

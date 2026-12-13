@@ -1,14 +1,14 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeTools;
+import compiler.ir.IrBody;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
@@ -16,12 +16,12 @@ import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
+import compiler.ir.Ir;
 
 /** A typed dispatcher a function calls: its name and the signature of the call. */
 typedef IrTypedDispatchRequest = {
@@ -272,10 +272,10 @@ class IrTypedDispatch {
 			&& cache.rollbacks == stageMemos.database.rollbacks
 			&& functions.length == cache.functionsIn.length
 			&& sameRequestEntries(cache.requests, sorted)
-			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)
-			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, interfaceBoxes)
-			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.objects, objects)
-			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cache.interfaces, interfaces)) {
+			&& compiler.ir.IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)
+			&& compiler.ir.IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, interfaceBoxes)
+			&& compiler.ir.IrDeclarationEquality.sameObjects(cache.objects, objects)
+			&& compiler.ir.IrDeclarationEquality.sameInterfaces(cache.interfaces, interfaces)) {
 			var ok = true;
 			for (i in 0...functions.length) {
 				var fn = functions[i], prev = cache.functionsIn[i];
@@ -459,7 +459,7 @@ class IrTypedDispatch {
 							signature.arguments[index])];
 					var compatible = true;
 					if (targetField != null) {
-						var type = compiler.ir.model.IrTypeTools.valueType(targetField.type);
+						var type = compiler.ir.IrTypeTools.valueType(targetField.type);
 						compatible = entryArgs.length == 0 ? carriersCompatible(signature.result,
 							type) : carriersCompatible(entryArgs[0].type, type);
 					} else if (targetImplementation != null) {
@@ -569,7 +569,7 @@ class IrTypedDispatch {
 		for (index in 0...cached.length) {
 			var a = cached[index], b = current[index];
 			if (a.name != b.name || !IrVerifier.sameType(a.result, b.signature.result)
-				|| !compiler.ir.model.IrDeclarationEquality.sameTypes(a.arguments, b.signature.arguments))
+				|| !compiler.ir.IrDeclarationEquality.sameTypes(a.arguments, b.signature.arguments))
 				return false;
 		}
 		return true;

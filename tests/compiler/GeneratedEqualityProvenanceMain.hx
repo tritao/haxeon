@@ -12,10 +12,10 @@ class GeneratedEqualityProvenanceMain {
 	}
 
 	static function main():Void {
-		var user = compiler.ir.model.IrPosition.ofSpan(new compiler.core.Source.SourceFile("empty-user.hx", "").span(0,
+		var user = compiler.ir.IrPosition.ofSpan(new compiler.core.Source.SourceFile("empty-user.hx", "").span(0,
 			0));
 		var generatedSpan = compiler.core.Source.SourceSpan.generated("test-helper");
-		var generated = compiler.ir.model.IrPosition.ofSpan(generatedSpan.merge(generatedSpan));
+		var generated = compiler.ir.IrPosition.ofSpan(generatedSpan.merge(generatedSpan));
 		if (!user.located() || user.generatedText() || user.isGenerated() || !generated.located()
 			|| !generated.generatedText()
 			|| generated.generatedReason() != "test-helper")

@@ -1,13 +1,13 @@
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
+import compiler.ir.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess.IrInlineEnumReferenceAccess;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.tools.IrInterpreter;
-import compiler.ir.verify.IrVerifier;
+import compiler.ir.IrVerifier;
 
 class InlineEnumReferenceMain {
 	static function tempRoot():String {
@@ -220,7 +220,7 @@ class InlineEnumReferenceMain {
 			check.returnValue(check.fieldGet(restored, "code", I32));
 			p.functions = [
 				prepare.finish("prepareRoot", Void, Ordinary, null, false,
-					compiler.ir.model.IrFunction.IrRetention.Expose),
+					compiler.ir.IrFunction.IrRetention.Expose),
 				check.finish("checkRoot", I32, Ordinary)
 			];
 			if (target == HashLink) {

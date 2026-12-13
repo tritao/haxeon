@@ -15,7 +15,7 @@ import sys.thread.Mutex;
  * `DeclaredTypes`, `DeclarationIndex`) retain a single copy per type.
  *
  * Read hits are lock-free: the outer chunk tables have fixed length and chunks are never moved
- * once installed (the same publication scheme as `compiler.ir.model.IrSymbol`). The mutex is only
+ * once installed (the same publication scheme as `compiler.ir.IrSymbol`). The mutex is only
  * taken on the first miss for a `(DeclarationId, NominalKind)` or `(owner, name)` pair.
  */
 @:threadSafe

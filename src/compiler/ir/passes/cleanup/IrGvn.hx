@@ -1,17 +1,17 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.InternalError;
-import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPassScratch;
-import compiler.ir.model.IrProgramIndex;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.IrBodyGraph;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -1166,7 +1166,7 @@ class IrBodyGvn {
 			|| StringTools.startsWith(name, "__array_set_");
 	}
 
-	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+	static function readsValueArray(sym:compiler.ir.IrSymbol):Bool {
 		if (IrScalarWordBits.isTransport(sym.intrinsic()))
 			return true;
 		var name = sym.name;

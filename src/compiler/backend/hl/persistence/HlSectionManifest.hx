@@ -2,8 +2,8 @@ package compiler.backend.hl.persistence;
 
 import compiler.backend.hl.HlSectionWriter.HlSectionFingerprint;
 import compiler.ir.codec.IrFunctionTable;
-import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
+import compiler.ir.Ir;
+import compiler.ir.IrFunction;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.WideDigest;

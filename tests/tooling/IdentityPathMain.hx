@@ -1,10 +1,10 @@
-import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
-import compiler.tools.CompilerSession;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
-import tools.IdentityPath;
+import cli.IdentityPath;
 
 /**
  * `haxeon identity-path`: the import graph the compiler makes identities from (written when `HAXEON_IDENTITY_GRAPH` is set) and

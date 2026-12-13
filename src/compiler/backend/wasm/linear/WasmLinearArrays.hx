@@ -1,7 +1,7 @@
 package compiler.backend.wasm.linear;
 
-import compiler.ir.model.IrArrayNatives;
-import compiler.ir.model.Ir.IrType;
+import compiler.ir.IrArrayNatives;
+import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;

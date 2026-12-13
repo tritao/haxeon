@@ -7,7 +7,7 @@ import compiler.backend.Backend.BackendResult;
 import compiler.backend.BackendTarget;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlPlainBuild;
-import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.Ir.IrProgram;
 
 /**
  * The HashLink backend behind the stateless `Backend` seam. It assembles and writes the way a plain build of a compilation session

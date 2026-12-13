@@ -1,7 +1,7 @@
 import compiler.Frontend;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
+import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
 import compiler.ir.tools.IrInterpreter;
 
 class EnumInterpreterTypeMain {
