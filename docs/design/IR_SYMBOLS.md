@@ -1,6 +1,6 @@
 # IR symbols
 
-Status: steps 1 and 2 done; 3 and 4 open. The first family of `INTEGER_IDENTITIES.md`; the identity side is ADR 0003 §5
+Status: steps 1 to 3 done; step 4 done for the inliner, the walks, HashLink's function table and the verifier (`IrFunctionIndex`, by `functionKey`), with the walks' results still by name (`INTEGER_IDENTITIES.md`, "Cold tables left by text"). The first family of `INTEGER_IDENTITIES.md`; the identity side is ADR 0003 §5
 (M3).
 
 The IR names what it calls by string: `Call(output, functionName, arguments)`, `StaticClosure`, `InstanceClosure`. Every

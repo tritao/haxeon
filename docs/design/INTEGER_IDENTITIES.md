@@ -41,13 +41,13 @@ Each family gets one kind of id, one interner and one owner. Two scopes exist:
 
 | Family | Scope | Id | Made by | Today |
 |---|---|---|---|---|
-| Functions | global | `IrSymbol` | `IrSymbol.of` | calls carry it; definitions and consumers still by name |
-| Objects (IR classes and records) | global | `IrSymbol` of the object's name | `IrSymbol.of` | by name |
+| Functions | global | `IrSymbol` | `IrSymbol.of` | calls and definitions carry it (`IrFunction.symbol`); stage tables are columns by `functionKey`; the reachability walks key by id; walk and prune results are name sets (below) |
+| Objects (IR classes and records) | global | `IrSymbol` of the object's name | `IrSymbol.of` | by name, with by-id views (`IrProgramIndex.objectsById`) for callers holding a `SymbolId`; `IrType.Obj` names a class by text |
 | Types | global | `IrTypeIds` id | `IrTypeIds.id` | bodies hold ids from one process-wide table; see "Types" below |
-| Declarations (classes, enums, abstracts, typedefs) | global | `DeclarationId` | a process-wide interner of qualified paths | by qualified name |
+| Declarations (classes, enums, abstracts, typedefs) | global | `DeclarationId` | a process-wide interner of qualified paths | interned objects (step 1 below); tables still by qualified name |
 | Members | per declaration | index into the declaration's member list | declaration indexing | by member name |
-| Bindings (a local's declaration) | local | dense `Int` per function body | `BindingWalker` | `name@offset` strings |
-| Locals while IR is generated | local | dense `Int` per function | `IrSsaVariables` | names, numbered at first use |
+| Bindings (a local's declaration) | local | declaration number: the name's position, or a temporary's own | the parser, `TemporaryNumbers` | done (step 5 below) |
+| Locals while IR is generated | local | the `TypedLocal` object | `Scope.define`, the generator | done (step 3 below) |
 | SSA values, blocks, registers, labels | local | dense `Int` | their stages | done |
 
 ## Rules
@@ -231,6 +231,38 @@ has an identity of its own; the check that the typer meets only the private-map 
 map's identity and the use's position. `BindingWalker.key` and `nameOf` are gone: a cell's name is read from the declaration
 (`BodyResolution.declarationNames`). Byte-identical; on the frozen self-compile 27 MiB less allocation (1.0%), 0.6% fewer
 instructions and a 16 MB lower peak, beyond the key text: the per-temporary table and the hashing of text keys went too.
+
+### Cold tables left by text
+
+After step 5 a sweep of what still keys a function, a native or a local by text, done 2026-12-13. Moved, each
+byte-identical on the self-compile:
+
+- **The plain reachability walk** (`IrReachabilityWalk`, the plain HashLink build's walk and the Wasm builders'): its
+  unreached functions, used set and native results are by symbol id and its pending list holds symbols; the edges a
+  session keeps (`IrBodyEdges.names`) are `IrSymbol`s, still written to the query store as text, so the store's format
+  is unchanged. `reachable` stays the result by name.
+- **Native results** (`IrConstructed.nativeResults`) are by symbol id, so neither walk hashes a callee's name per call.
+- **Natives that resize no array** (`IrLoopBounds.pureNativeCalls`) are by symbol id, which the loop proofs, HashLink's
+  and HL/C's bounds proofs and the IR census probe per call; HL/C's unit digest still writes the names, sorted.
+- **Provisional locals' settled values** (`FrameSettlement.values`, `TypedTypeMap`) are keyed by the `TypedLocal`.
+- **The receiver** is told by `TypedLocal.RECEIVER`, not the text `this` (final fields, properties, parallel safety,
+  W1004's scan).
+
+Left, each for a reason:
+
+- **Walk and prune results by name.** `IrWalkResult`, `IrPruneResult` and `IrReachability`'s `reachable` are name
+  sets: persisted through the walk codecs, compared across builds, and read by the patch planner, the HashLink plain
+  build and the Wasm builders, which iterate the program's functions and ask by name. Moving them is one step over
+  all those readers (ids in memory, names at the codec), and only pays once the readers hold symbols.
+- **Classes by name.** `IrType.Obj` carries the class's name, so tables of classes (the walks' created and instantiated
+  sets, `IrProgramIndex.objectsByName` and its 38 callers, the escape reach) are asked by text; an id there costs an
+  intern per question until IR types carry declaration ids ("Types", step 5's declaration side).
+- **Initializer trims.** `IrEntryPrune`'s unread-store and emptied-initializer probes ask the walk's `readGlobals` by a
+  row's `symbol.name`; they follow the walk results.
+- **`LostStructChanges`** (W1004) keys its liveness sets by a local's text, which its warning prints and its columnar
+  pre-scan reads; moving it to the `TypedLocal` is a change of the analysis's set type, with the diagnostics as the
+  check. The IDE's `SemanticIndex` keys locals by text for completion and references, outside the compile.
+- **Declaration tables in the typer**: "Declarations in the typer" below.
 
 ## Declarations in the typer (steps 3 and 6)
 

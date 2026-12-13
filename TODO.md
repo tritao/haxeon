@@ -412,8 +412,12 @@ Design debt and levers left once the peak work lands:
      flattened program, as before.
 - **Finish integer identities** (ADR 0003 M3,
   [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
-  `IrSymbol` unification (`SymbolTable`), and `IrBuilder` symbol caching are
-  done; migrate remaining cold string-keyed maps and binding ids.
+  `IrSymbol` unification (`SymbolTable`), `IrBuilder` symbol caching, binding
+  ids (declaration numbers, `TypedLocal`) and the cold function and native
+  tables (plain reachability walk, native results, pure natives) are done.
+  Left ("Cold tables left by text"): walk and prune results as name sets,
+  class tables until `IrType` carries ids, W1004's sets by local text, and the
+  typer's declaration tables by id.
 - **Cached compilation units** (ADR 0005): class-body typing, memoized IR
   passes, HL lowering/relocation, and `DigestStore` are parallelized; persistent
   compilation-unit caching remains.
