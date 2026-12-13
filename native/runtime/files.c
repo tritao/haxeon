@@ -97,15 +97,15 @@ void realtime_directory_entries_reserve( varray **array, vstring ***current, int
 /* A file's version, for telling whether it was written between two looks: eight 32-bit integers written to `out`, the size
    (low, high), the modification and status-change times (seconds, nanoseconds; on Windows the last write's FILETIME halves and
    zeroes), the inode and the device. `path` is UTF-8 with a terminating zero. False when there is no file. */
-HL_PRIM bool HL_NAME(__sys_file_version)( vbyte *path, vbyte *out ) {
+static bool realtime_file_version( const char *path, vbyte *out ) {
 	int values[8];
 	memset(values, 0, sizeof(values));
 #ifdef HL_WIN
-	int length = MultiByteToWideChar(CP_UTF8, 0, (const char *)path, -1, NULL, 0);
+	int length = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
 	if( length <= 0 ) return false;
 	wchar_t *wide = (wchar_t *)malloc(sizeof(wchar_t) * length);
 	if( wide == NULL ) hl_error("Could not allocate path");
-	MultiByteToWideChar(CP_UTF8, 0, (const char *)path, -1, wide, length);
+	MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, length);
 	WIN32_FILE_ATTRIBUTE_DATA data;
 	BOOL found = GetFileAttributesExW(wide, GetFileExInfoStandard, &data);
 	free(wide);
@@ -116,7 +116,7 @@ HL_PRIM bool HL_NAME(__sys_file_version)( vbyte *path, vbyte *out ) {
 	values[3] = (int)data.ftLastWriteTime.dwLowDateTime;
 #else
 	struct stat info;
-	if( stat((const char *)path, &info) != 0 ) return false;
+	if( stat(path, &info) != 0 ) return false;
 	values[0] = (int)((unsigned long long)info.st_size & 0xFFFFFFFFu);
 	values[1] = (int)((unsigned long long)info.st_size >> 32);
 #ifdef __APPLE__
@@ -136,7 +136,16 @@ HL_PRIM bool HL_NAME(__sys_file_version)( vbyte *path, vbyte *out ) {
 	memcpy(out, values, sizeof(values));
 	return true;
 }
+
+HL_PRIM bool HL_NAME(__sys_file_version)( vbyte *path, vbyte *out ) {
+	return realtime_file_version((const char *)path, out);
+}
 DEFINE_PRIM(_BOOL,__sys_file_version,_BYTES _BYTES);
+
+HL_PRIM bool HL_NAME(__sys_file_version_string)( vstring *path, vbyte *out ) {
+	return path != NULL && realtime_file_version(realtime_string_utf8(path), out);
+}
+DEFINE_PRIM(_BOOL,__sys_file_version_string,_STRING _BYTES);
 
 extern void hl_gc_dump_memory( const char *filename );
 extern void hl_gc_census_dump( const char *filename );

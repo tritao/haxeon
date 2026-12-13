@@ -15,7 +15,10 @@ class FileStamp {
 	/** The stamp of the file at `path`, or null when there is none. */
 	public static function read(path:String):Null<Bytes> {
 		var stamp = Bytes.alloc(BYTES);
-		#if hl
+		#if (haxeon && hl)
+		// Haxeon strings already own terminated UTF-8. Stock HashLink needs an encoded path.
+		return nativeString(path, stamp.getData()) ? stamp : null;
+		#elseif hl
 		var text = Bytes.ofString(path), name = Bytes.alloc(text.length + 1);
 		name.blit(0, text, 0, text.length);
 		name.set(text.length, 0);
@@ -33,7 +36,11 @@ class FileStamp {
 		#end
 	}
 
-	#if hl
+	#if (haxeon && hl)
+	@:hlNative("haxeon_runtime", "__sys_file_version_string")
+	static function nativeString(path:String, stamp:hl.Bytes):Bool
+		return false;
+	#elseif hl
 	@:hlNative("haxeon_runtime", "__sys_file_version")
 	static function native(path:hl.Bytes, stamp:hl.Bytes):Bool
 		return false;
