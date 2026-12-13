@@ -49,6 +49,7 @@ class WasmScalarClosureEscapes {
 			rewritten;
 		}];
 		result.objects = program.objects.copy();
+		result.natives = program.natives.copy();
 		var generatedCount = 0, objectCount = 0, hadGenerated = false;
 		// An escape/restoration body can itself cross a function boundary. Process
 		// those bodies and their varargs dependencies before either backend plans
@@ -75,7 +76,8 @@ class WasmScalarClosureEscapes {
 			for (fn in missing)
 				pass.generatedFunctions.push(fn);
 		}
-		result.natives = program.natives.concat(pass.generatedNatives);
+		for (native in pass.generatedNatives)
+			result.natives.push(native);
 		if (pass.boxesSized)
 			IrInstructions.declareSizedBoxes(result.natives);
 		result.cNatives = program.cNatives;

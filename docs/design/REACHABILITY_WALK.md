@@ -214,7 +214,8 @@ where the walk sees less than the program uses stop that today:
 
 Once both exist, the helpers can be generated only on demand, from the walk's result.
 
-`CompileResult.ir` of a plain HashLink build is the emitted program (pruned); a live or Wasm build's is complete. Readers checked: the
+`CompileResult.ir` of a plain HashLink, live HashLink, or Wasm build is pruned from its entry (`IrProgramAssembler`
+enables `pruneFromEntry` for every non-`Whole` build); only `Whole` keeps every function. Readers checked: the
 Android build looks only for `main`; `CompilerDriver --ir-output` writes the emitted program; the reachability report's "final program" counts
 start from the already pruned program; the tests that read `ir.functions` run in the gate (`ReachabilityPruneMain` and
 `GeneratedEqualityProvenanceMain` follow the contract above).
@@ -250,8 +251,8 @@ Wasm lowers it to `unreachable`, HashLink to the fatal runtime native `__unreach
 already emit that `unreachable` instruction. Nothing can receive the call, so the trap is never run; the body's callees are not reached. If a class
 later turns out to be created, its method is reached with its body. `UnreachableTerminatorMain` checks the abort on HashLink and the trap on both
 Wasm backends, and the codec round trip.
-The Wasm builders do not prune at this point; when they use the shared walk, the same stub is what they lower (a throw lowers to a catchable
-exception on both backends).
+The Wasm builders now prune early through `IrEntryPrune` as well, lowering the same `Unreachable` stubs directly to
+Wasm `unreachable` (a throw lowers to a catchable exception on both backends).
 
 
 ### Follow-ups after the Unreachable terminator

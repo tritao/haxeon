@@ -176,15 +176,14 @@ class IrProgramAssembler {
 		context.inlineCache = inlineCache;
 		context.exportedFunctions = exportedFunctions;
 		context.canonicalObjects = canonicalObjects;
-		// A build's HashLink prunes from the entry, and so walks; Wasm walks always, as a build that keeps no running objects does. A
-		// live HashLink layout keeps the methods the classes declare (`declaredMethods`). A whole program keeps every function.
+		// Every build with an entry prunes from it (plain HashLink, live HashLink, Wasm32 and Wasm GC); a live HashLink layout
+		// keeps the methods the classes declare (`declaredMethods`). A whole program keeps every function.
 		var wasm = profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
 			livePatching = mode == Live,
-			walkFromEntry = mode != Whole && (wasm || !livePatching),
-			pruneFromEntry = mode != Whole && !wasm,
+			pruneFromEntry = mode != Whole,
 			declaredMethods = livePatching && !wasm;
 		context.livePatching = livePatching;
-		context.walkFromEntry = walkFromEntry || pruneFromEntry;
+		context.walkFromEntry = pruneFromEntry;
 		context.pruneFromEntry = pruneFromEntry;
 		context.declaredMethods = declaredMethods;
 		// What a plain build's prune keeps (docs/design/REACHABILITY_WALK.md): the roots are the entry function, the initializers `__init` runs and the
