@@ -23,6 +23,8 @@ import haxeon.ui.widgets.text.MiddleEllipsisText;
 
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
 class Button implements View {
+	static final Tags = ["button"];
+
 	/** Identifies the button among its siblings, so its state survives rebuilds; defaults to the label. */
 	public final key:String;
 
@@ -154,9 +156,9 @@ class Button implements View {
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
-		var flags = context.styleStates(id, identity, authored);
-		var target = styleTarget(identity.classes, flags);
-		var computed = context.styleResolver.resolve(target,
+		var flags = context.styleStates(id, identity, authored, style);
+		var computed = context.styleResolver.resolveIdentity(identity,
+			flags,
 			context.inheritedStyle,
 			context.theme.styles,
 			context.styleSheet,
@@ -180,14 +182,12 @@ class Button implements View {
 			resolvedStyle.background,
 			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary);
 		var leading = leadingView;
-		if (leading != null) node.add(context.withScope(new Key("leading-view"),
-			() -> context.withStyleParent(computed, () -> leading.build(context))));
+		if (leading != null) node.add(context.buildStyledChild(new Key("leading-view"), computed, leading));
 		else if (leadingIcon != null) node.add(new Icon("leading-icon", leadingIcon, iconSize,
 			foreground).build(context));
 		var customLabel = labelView;
 		if (customLabel != null) {
-			node.add(context.withScope(new Key("label"),
-				() -> context.withStyleParent(computed, () -> customLabel.build(context))));
+			node.add(context.buildStyledChild(new Key("label"), computed, customLabel));
 		} else if (!label.isEmpty()) {
 			var labelNode = context.withScope(new Key("label"), () -> {
 				var fontSource = computed.source(StyleProperty.FontSize);
@@ -226,8 +226,7 @@ class Button implements View {
 			node.add(labelNode);
 		}
 		var trailing = trailingView;
-		if (trailing != null) node.add(context.withScope(new Key("trailing-view"),
-			() -> context.withStyleParent(computed, () -> trailing.build(context))));
+		if (trailing != null) node.add(context.buildStyledChild(new Key("trailing-view"), computed, trailing));
 		else if (trailingIcon != null) node.add(new Icon("trailing-icon",
 			trailingIcon, iconSize, foreground).build(context));
 		return node;
@@ -241,10 +240,11 @@ class Button implements View {
 	function styleIdentity():StyleIdentity {
 		var known = identity;
 		if (known != null) return known;
-		var resolvedClasses = classes.copy();
+		var hasVariantClass = variant == ButtonVariant.Navigation || variant == ButtonVariant.Secondary;
+		var resolvedClasses = hasVariantClass ? classes.copy() : classes;
 		if (variant == ButtonVariant.Navigation) resolvedClasses.push("navigation");
 		else if (variant == ButtonVariant.Secondary) resolvedClasses.push("secondary");
-		var made = new StyleIdentity("button", key, key, resolvedClasses, ["button"]);
+		var made = new StyleIdentity("button", key, key, resolvedClasses, Tags);
 		identity = made;
 		return made;
 	}
@@ -254,7 +254,7 @@ class Button implements View {
 		if (first != null && targetMatches(first, resolvedClasses, flags)) return first;
 		var others = otherTargets;
 		if (others != null) for (target in others) if (targetMatches(target, resolvedClasses, flags)) return target;
-		var target = new StyleTarget("button", key, key, resolvedClasses, ["button"], flags);
+		var target = new StyleTarget("button", key, key, resolvedClasses, Tags, flags);
 		if (first == null) firstTarget = target;
 		else {
 			if (others == null) {

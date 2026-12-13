@@ -4,6 +4,7 @@ import haxeon.Hashing;
 import std.reactive.Signal;
 
 import haxeon.ui.Color;
+import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
@@ -60,6 +61,7 @@ internal class StyleResolver {
 	var cachedApplicationRevision = -2;
 	var cachedEnvironmentIdentity = -2;
 	var cachedEnvironmentRevision = -2;
+	var needsIdentity = true;
 
 	/** Number of cacheable resolutions served from the computed-style cache. */
 	public var cacheHits(get, never):Int;
@@ -133,15 +135,9 @@ internal class StyleResolver {
 			throw "Style resolution requires a target";
 		resolutionCount++;
 
-		var themeIdentity = theme == null ? -1 : theme.identity;
-		var themeRevision = theme == null ? -1 : theme.revision;
-		var applicationIdentity = application == null ? -1 : application.identity;
-		var applicationRevision = application == null ? -1 : application.revision;
-		var environmentIdentity = environment == null ? -1 : environment.identity;
-		var environmentRevision = environment == null ? -1 : environment.revision;
-		keepCacheFor(themeIdentity, themeRevision, applicationIdentity, applicationRevision, environmentIdentity,
-			environmentRevision);
-		var cacheFingerprint = mix(mix(mix(target.selectorHash, target.states.rawValue),
+		keepCacheFor(theme, application, environment);
+		var selectorHash = needsIdentity ? target.selectorHash : target.unkeyedHash;
+		var cacheFingerprint = mix(mix(mix(selectorHash, target.states.rawValue),
 			parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
 
@@ -154,7 +150,8 @@ internal class StyleResolver {
 			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
 			for (index in 0...bucket.length) {
 				var entry = bucket[index];
-				if (entry.target.sameSelector(target) && entry.states == target.states
+				if ((needsIdentity ? entry.target.sameSelector(target) : entry.target.sameUnkeyedSelector(target))
+					&& entry.states == target.states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
 					found = entry;
@@ -193,16 +190,10 @@ internal class StyleResolver {
 			?environment:StyleEnvironment, ?localTextColor:Color):ComputedStyle {
 		resolutionCount++;
 
-		var themeIdentity = theme == null ? -1 : theme.identity;
-		var themeRevision = theme == null ? -1 : theme.revision;
-		var applicationIdentity = application == null ? -1 : application.identity;
-		var applicationRevision = application == null ? -1 : application.revision;
-		var environmentIdentity = environment == null ? -1 : environment.identity;
-		var environmentRevision = environment == null ? -1 : environment.revision;
-		keepCacheFor(themeIdentity, themeRevision, applicationIdentity, applicationRevision, environmentIdentity,
-			environmentRevision);
-		var selectorHash = StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id,
-			identity.classes, identity.tags);
+		keepCacheFor(theme, application, environment);
+		var selectorHash = needsIdentity
+			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes, identity.tags)
+			: StyleTarget.computeUnkeyedHash(identity.type, identity.classes, identity.tags);
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
 			parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
@@ -216,7 +207,9 @@ internal class StyleResolver {
 			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
 			for (index in 0...bucket.length) {
 				var entry = bucket[index];
-				if (entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes, identity.tags)
+				if ((needsIdentity
+					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes, identity.tags)
+					: entry.target.matchesUnkeyedIdentity(identity.type, identity.classes, identity.tags))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
@@ -328,14 +321,29 @@ internal class StyleResolver {
 		return true;
 	}
 
+	static function usesIdentity(sheet:Null<StyleSheet>):Bool {
+		if (sheet == null) return false;
+		if (sheet.transitions.length != 0) return true;
+		for (rule in sheet.rules)
+			if (rule.selector.keyValue != null || rule.selector.idValue != null) return true;
+		return false;
+	}
+
 	/** Starts the cache over when the sheets differ from those its styles were resolved against. */
-	function keepCacheFor(themeIdentity:Int, themeRevision:Int, applicationIdentity:Int, applicationRevision:Int,
-			environmentIdentity:Int, environmentRevision:Int):Void {
+	function keepCacheFor(theme:Null<StyleSheet>, application:Null<StyleSheet>,
+			environment:Null<StyleEnvironment>):Void {
+		var themeIdentity = theme == null ? -1 : theme.identity;
+		var themeRevision = theme == null ? -1 : theme.revision;
+		var applicationIdentity = application == null ? -1 : application.identity;
+		var applicationRevision = application == null ? -1 : application.revision;
+		var environmentIdentity = environment == null ? -1 : environment.identity;
+		var environmentRevision = environment == null ? -1 : environment.revision;
 		if (themeIdentity == cachedThemeIdentity && themeRevision == cachedThemeRevision
 			&& applicationIdentity == cachedApplicationIdentity && applicationRevision == cachedApplicationRevision
 			&& environmentIdentity == cachedEnvironmentIdentity && environmentRevision == cachedEnvironmentRevision)
 			return;
 		clearCache();
+		needsIdentity = usesIdentity(theme) || usesIdentity(application);
 		cachedThemeIdentity = themeIdentity;
 		cachedThemeRevision = themeRevision;
 		cachedApplicationIdentity = applicationIdentity;
@@ -358,8 +366,36 @@ internal class StyleResolver {
 	static inline function mix(seed:Int, value:Int):Int
 		return seed * 31 + value;
 
-	static inline function sameLayoutStyle(left:LayoutStyle, right:LayoutStyle):Bool
-		return haxeon.Diff.mask(left, right) == 0;
+	static inline function sameZero(left:Float, right:Float):Bool
+		return left != 0.0 || 1.0 / left == 1.0 / right;
+
+	static inline function sameColorZeros(a:Color, b:Color):Bool
+		return sameZero(a.red, b.red) && sameZero(a.green, b.green)
+			&& sameZero(a.blue, b.blue) && sameZero(a.alpha, b.alpha);
+
+	static inline function sameAxisZeros(a:LayoutAxis, b:LayoutAxis):Bool
+		return sameZero(a.value, b.value) && sameZero(a.min, b.min)
+			&& sameZero(a.max, b.max) && sameZero(a.growWeight, b.growWeight);
+
+	static function sameLayoutStyle(a:LayoutStyle, b:LayoutStyle):Bool {
+		if (haxeon.Diff.mask(a, b) != 0) return false;
+		var fields = a.assigned;
+		if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0 && !sameAxisZeros(a.width, b.width)) return false;
+		if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0 && !sameAxisZeros(a.height, b.height)) return false;
+		if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0 && !sameColorZeros(a.background, b.background))
+			return false;
+		if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0) {
+			var p = a.padding, q = b.padding;
+			if (!sameZero(p.left, q.left) || !sameZero(p.top, q.top)
+				|| !sameZero(p.right, q.right) || !sameZero(p.bottom, q.bottom)) return false;
+		}
+		if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) {
+			var m = a.transform, n = b.transform;
+			if (!sameZero(m.a, n.a) || !sameZero(m.b, n.b) || !sameZero(m.c, n.c)
+				|| !sameZero(m.d, n.d) || !sameZero(m.tx, n.tx) || !sameZero(m.ty, n.ty)) return false;
+		}
+		return true;
+	}
 
 	/** Whether children of `left` and of `right` inherit the same values from the same sources. */
 	static function sameInherited(left:Null<ComputedStyle>, right:Null<ComputedStyle>):Bool {

@@ -23,6 +23,8 @@ class StyleTarget {
 	public final states:StyleState;
 	/** Hash of the selector inputs other than pseudo-state, computed without allocating. */
 	public final selectorHash:Int;
+	/** Hash of type, classes and tags only (key, id and pseudo-state excluded). */
+	internal final unkeyedHash:Int;
 	/** Shared by every target without classes or tags; never mutated. */
 	static final NoStrings:Array<String> = [];
 	static final interned:Map<String, Array<String>> = new Map();
@@ -65,6 +67,7 @@ class StyleTarget {
 		this.tags = shared(tags);
 		this.states = states;
 		selectorHash = computeSelectorHash(widgetType, key, id, this.classes, this.tags);
+		unkeyedHash = computeUnkeyedHash(widgetType, this.classes, this.tags);
 	}
 
 	internal static function computeSelectorHash(widgetType:String, key:Null<String>, id:Null<String>,
@@ -76,15 +79,29 @@ class StyleTarget {
 		return hashValues(tags, hash * 31 + 4);
 	}
 
+	internal static function computeUnkeyedHash(widgetType:String, classes:Array<String>, tags:Array<String>):Int {
+		var hash = hashString(widgetType, -2128831035);
+		hash = hashValues(classes, hash * 31 + 3);
+		return hashValues(tags, hash * 31 + 4);
+	}
+
 	/** Whether both targets select on identical type, key, id, classes and tags (pseudo-state excluded). */
 	public function sameSelector(other:StyleTarget):Bool
 		return this == other || matchesIdentity(other.widgetType, other.key, other.id, other.classes, other.tags);
+
+	/** Whether both targets select on identical type, classes and tags (key, id and pseudo-state excluded). */
+	internal function sameUnkeyedSelector(other:StyleTarget):Bool
+		return this == other || matchesUnkeyedIdentity(other.widgetType, other.classes, other.tags);
 
 	/** Whether this target selects on the given identity (pseudo-state excluded). */
 	internal function matchesIdentity(type:String, key:Null<String>, id:Null<String>,
 			classes:Array<String>, tags:Array<String>):Bool
 		return widgetType == type && this.key == key && this.id == id
 			&& sameValues(this.classes, classes) && sameValues(this.tags, tags);
+
+	/** Whether this target selects on the given type, classes and tags (key, id and pseudo-state excluded). */
+	internal function matchesUnkeyedIdentity(type:String, classes:Array<String>, tags:Array<String>):Bool
+		return widgetType == type && sameValues(this.classes, classes) && sameValues(this.tags, tags);
 
 	/** Stable text form of the selector inputs, for diagnostics; the style cache compares structurally instead. */
 	public var selectorFingerprint(get, never):String;
