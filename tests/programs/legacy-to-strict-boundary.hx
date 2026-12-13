@@ -18,6 +18,10 @@ class StrictBox {
 		return this.label;
 	}
 
+	public function greet(name:String, prefix:String = "hi"):String {
+		return prefix + ":" + name;
+	}
+
 	public static function echo(value:String):String {
 		return value;
 	}
@@ -128,6 +132,24 @@ class LegacyCaller {
 		var legacy = new LegacyBox(nil);
 		if (legacy.label != null || LegacyBox.echo(nil) != null)
 			return 10;
+
+		// 9. Legacy -> strict instance method with callee-filled default parameter:
+		// omitting the defaulted arg or passing null lets the callee prologue fill the default,
+		// while passing null for the non-defaulted arg still throws.
+		if (strict.greet("world") != "hi:world")
+			return 11;
+		if (strict.greet("world", null) != "hi:world")
+			return 12;
+		if (strict.greet("world", "yo") != "yo:world")
+			return 13;
+		var threw9 = false;
+		try {
+			strict.greet(nil);
+		} catch (_:Dynamic) {
+			threw9 = true;
+		}
+		if (!threw9)
+			return 14;
 
 		return 0;
 	}

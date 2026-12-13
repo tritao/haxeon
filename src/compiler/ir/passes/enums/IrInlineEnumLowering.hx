@@ -198,8 +198,9 @@ class IrInlineEnumLowering {
 			var demoted = structures.demote(fn,
 				(body, row) -> mentionsId(IrTypeIds.id(compiler.ir.passes.objects.IrStructureDemotion.accessedType(body,
 				row))), (shape, field) -> {
-					if (facts != null)
-						facts.read(IrInlineEnumLoweringPass.STORAGE, storageKey(shape, field));
+					var activeFacts = facts;
+					if (activeFacts != null)
+						activeFacts.read(IrInlineEnumLoweringPass.STORAGE, storageKey(shape, field));
 					return compiler.ir.passes.objects.IrStructureDemotion.storageCode(false,
 						setup.splitScalar(shape, field));
 				}, builder != null);

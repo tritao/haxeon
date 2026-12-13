@@ -930,12 +930,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var known = stageMemos, candidate = functionNamed(name);
 		if (candidate == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
+		final resolvedCandidate = candidate;
 		return compiler.ir.pipeline.IrFunctionStages.derived("scalar-arguments", cloneName(name, pinned), this,
 			inputs.get(name) ?? 0, known, scratch.bodyBuilder, reader -> {
 				reader.read(ANY, "");
 				reader.read(CANDIDATE, name);
-				readCandidateCalls(candidate.encodedBody(), reader);
-				readLayouts(candidate.encodedBody(), reader);
+				readCandidateCalls(resolvedCandidate.encodedBody(), reader);
+				readLayouts(resolvedCandidate.encodedBody(), reader);
 				var clone = cloneOf(name, pinned);
 				requestPinnedCalls(clone, reader);
 				IrFunction.ofOwnedBody(clone);

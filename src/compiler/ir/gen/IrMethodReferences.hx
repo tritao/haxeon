@@ -143,12 +143,13 @@ class IrMethodReferences {
 					case Virtual(_):
 						result = builder.methodCall(receiver, member, arguments, signature.result);
 					case Obj(_):
-						if (method == null || method.arguments.length != arguments.length + 1)
+						var targetMethod = method;
+						if (targetMethod == null || targetMethod.arguments.length != arguments.length + 1)
 							throw new InternalError('Missing target for method reference "$name"');
 						var adapted = [for (index in 0...arguments.length) IrGenericOwnerErasure.convert(builder,
 							arguments[index],
-							method.arguments[index + 1].type, byName)];
-						var called = builder.methodCall(receiver, member, adapted, method.result);
+							targetMethod.arguments[index + 1].type, byName)];
+						var called = builder.methodCall(receiver, member, adapted, targetMethod.result);
 						result = (switch (signature.result) {
 							case Void: true;
 							default: false;

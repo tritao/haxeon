@@ -551,13 +551,14 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		if (index().exists(name)) return name;
 		generated.push(derived.make(name, reader -> {
 			reader.read(BOXED, valueName);
-			var builder = new IrBuilder(), input = builder.argument("value", Dyn);
-			if (boxName != null) {
+			var builder = new IrBuilder(), input = builder.argument("value", Dyn), resolvedBox = boxName;
+			if (resolvedBox != null) {
 				var boxed = builder.createBlock(), direct = builder.createBlock();
-				builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(boxName))], Bool), boxed,
-					direct);
+				builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(resolvedBox))], Bool),
+					boxed, direct);
 				builder.select(boxed);
-				builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(boxName)), PAYLOAD, Obj(valueName)));
+				builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(resolvedBox)), PAYLOAD,
+					Obj(valueName)));
 				builder.select(direct);
 			}
 			builder.returnValue(builder.safeCast(input, Obj(valueName)));
@@ -578,8 +579,9 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			reader.read(BOXED, valueName);
 			var intrinsic = exact ? "__std_is_exact_type" : "__std_is_of_type",
 				builder = new IrBuilder(),
-				input = builder.argument("value", Dyn);
-			if (boxName == null) {
+				input = builder.argument("value", Dyn),
+				resolvedBox = boxName;
+			if (resolvedBox == null) {
 				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(valueName))], Bool));
 			} else {
 				var matched = builder.createBlock(), boxed = builder.createBlock();
@@ -588,7 +590,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder.select(matched);
 				builder.returnValue(builder.constBool(true));
 				builder.select(boxed);
-				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(boxName))], Bool));
+				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(resolvedBox))], Bool));
 			}
 			builder.finish(name, Bool, Provider(Obj(valueName),
 				ProviderOperations.detailed(ProviderOperation.InterfaceTypeTest, exact ? "exact" : "instance")));

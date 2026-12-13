@@ -456,33 +456,38 @@ class IrTypedDispatch {
 				var entryName = adapterName(name, candidate.name);
 				add(helpers.make(entryName, reader -> {
 					reader.read(DISPATCH, name);
+					var targetValueName = valueName,
+						targetImplementation = implementation,
+						targetField = field;
 					var entry = new IrBuilder(),
 						dynamicValue = entry.argument("receiver", Dyn),
 						entryArgs =
 							[for (index in 1...signature.arguments.length) entry.argument('argument${index - 1}',
 							signature.arguments[index])];
 					var compatible = true;
-					if (field != null) {
-						var type = compiler.ir.model.IrTypeTools.valueType(field.type);
+					if (targetField != null) {
+						var type = compiler.ir.model.IrTypeTools.valueType(targetField.type);
 						compatible = entryArgs.length == 0 ? carriersCompatible(signature.result,
 							type) : carriersCompatible(entryArgs[0].type, type);
-					} else if (implementation != null) {
+					} else if (targetImplementation != null) {
 						for (index in 0...entryArgs.length)
-							if (!carriersCompatible(entryArgs[index].type, implementation.arguments[index + 1].type))
+							if (!carriersCompatible(entryArgs[index].type,
+								targetImplementation.arguments[index + 1].type))
 								compatible = false;
-						if (!carriersCompatible(signature.result, implementation.result)) compatible = false;
+						if (!carriersCompatible(signature.result, targetImplementation.result)) compatible = false;
 					}
 					if (!compatible)
 						entry.throwValue(entry.toDyn(entry.constString('Invalid implementation for $contract.$method')));
-					else if (field != null)
-						IrInterfaceDispatch.accessField(entry, signature, entryArgs, valueName ?? candidate.name, field,
+					else if (targetField != null)
+						IrInterfaceDispatch.accessField(entry, signature, entryArgs,
+							targetValueName ?? candidate.name, targetField,
 							entry.safeCast(dynamicValue, Obj(candidate.name)), byName);
 					else {
-						var implementation:IrFunction = cast implementation,
+						var implementation:IrFunction = cast targetImplementation,
 							concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
-							receiver = valueName == null ? concrete : entry.fieldGet(concrete,
+							receiver = targetValueName == null ? concrete : entry.fieldGet(concrete,
 								IrValueInterfaceBoxes.PAYLOAD,
-								Obj(valueName)),
+								Obj(targetValueName)),
 							adapted = [for (index in 0...entryArgs.length)
 								IrGenericOwnerErasure.convert(entry, entryArgs[index],
 								implementation.arguments[index + 1].type, byName)],

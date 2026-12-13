@@ -436,7 +436,7 @@ class IrGenerator {
 				units.push(local);
 			} else {
 				builder.localArgument(local, type);
-				if (strictFn && fn.isExposed != true && argIndex < 30
+				if (strictFn && fn.isExposed != true && argument.filledByCallee != true && argIndex < 30
 					&& !compiler.types.typing.NullSafety.acceptsNull(argument.type)
 					&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(type))
 					nonNullMask |= 1 << (argIndex + 1);

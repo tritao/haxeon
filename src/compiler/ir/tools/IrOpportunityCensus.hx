@@ -215,9 +215,11 @@ class IrOpportunityCensus {
 						if (key == lastStore)
 							count(16);
 						lastStore = key;
-					case IrOpcode.Call if (smallFunctions != null && body.symbol(row).name != fn.name
-						&& smallFunctions.exists(body.symbol(row).name)):
-						count(17);
+					case IrOpcode.Call:
+						var small = smallFunctions;
+						if (small != null && body.symbol(row).name != fn.name
+							&& small.exists(body.symbol(row).name))
+							count(17);
 						lastStore = null;
 					default:
 						if (!pureUnusedResult(opcode))

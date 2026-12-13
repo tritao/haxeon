@@ -736,6 +736,9 @@ enum TypedFunctionRole {
 typedef TypedArgument = {
 	final local:TypedLocal;
 	final type:CompilerType;
+
+	/** True when the callee's default-argument prologue replaces an incoming `null` with its default value. */
+	final ?filledByCallee:Bool;
 }
 
 typedef TypedFunction = {

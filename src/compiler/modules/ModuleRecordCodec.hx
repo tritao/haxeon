@@ -195,6 +195,7 @@ class ModuleRecordWriter {
 			output.text(argument.local.text);
 			optionalText(argument.local.sourceName);
 			types.type(argument.type);
+			optionalFlag(argument.filledByCallee);
 		}
 		types.type(fn.result);
 		optionalText(fn.dispatchEntry);
@@ -433,9 +434,11 @@ class ModuleRecordReader {
 			isExposed = optionalFlag(),
 			isNullSafe = optionalFlag();
 		var arguments:Array<compiler.types.TypedAst.TypedArgument> = [for (_ in 0...input.count()) {
-			var text = input.text(), sourceName = optionalText();
+			var text = input.text(), sourceName = optionalText(), type = types.type(), filledByCallee = optionalFlag();
 			{
-				local:new compiler.types.TypedAst.TypedLocal(text, sourceName), type:types.type()
+				local:new compiler.types.TypedAst.TypedLocal(text, sourceName),
+					type:type,
+					filledByCallee:filledByCallee
 			};
 		}];
 		var result = types.type(),

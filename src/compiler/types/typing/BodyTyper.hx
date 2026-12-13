@@ -446,7 +446,7 @@ class BodyTyper implements BodyTyping {
 				if (map != null) {
 					compactBody = map.mapTypedBody(compactBody);
 					arguments = [for (argument in arguments) {
-						local: argument.local, type: map.type(argument.type)
+						local: argument.local, type: map.type(argument.type), filledByCallee: argument.filledByCallee
 					}];
 				}
 				result = session.monomorphs.settled(result);
@@ -486,7 +486,7 @@ class BodyTyper implements BodyTyping {
 				if (map != null) {
 					typedStatements = map.statements(typedStatements);
 					arguments = [for (argument in arguments) {
-						local: argument.local, type: map.type(argument.type)
+						local: argument.local, type: map.type(argument.type), filledByCallee: argument.filledByCallee
 					}];
 				}
 				result = session.monomorphs.settled(result);
@@ -643,7 +643,8 @@ class BodyTyper implements BodyTyping {
 				continue;
 			}
 			bindCell(parameter, type);
-			arguments.push({local: parameter.local, type: type});
+			var filledByCallee = DefaultArguments.filledByCallee(argument, type, session.relations);
+			arguments.push({local: parameter.local, type: type, filledByCallee: filledByCallee ? true : null});
 		}
 		context.expectedReturnType = result;
 		return {
@@ -929,7 +930,9 @@ class BodyTyper implements BodyTyping {
 			made.replayInto(session, new GenericBody.GenericBodyCopy(rename));
 			var statements = elaboration.statements(body.statements),
 				arguments = [for (argument in body.arguments) {
-					local: elaboration.local(argument.local), type: elaboration.type(argument.type)
+					local: elaboration.local(argument.local),
+					type: elaboration.type(argument.type),
+					filledByCallee: argument.filledByCallee
 				}],
 				result = elaboration.type(body.result);
 			session.closureConversion.mapTypesSince(elaborationMark, elaboration);

@@ -638,15 +638,18 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		var callee = originalName(name), source = callee == null ? null : functionNamed(callee);
 		if (callee == null || source == null)
 			throw new InternalError('$STAGE asked for $name, whose callee is not in the program');
+		final resolvedCallee = callee;
+		final resolvedSource = source;
 		var mask = maskOf(name);
-		return IrFunctionStages.derived(STAGE, name, this, source.version, memos, scratch.bodyBuilder, reader -> {
-			var shape = shapeOf(callee);
-			if (shape == null)
-				throw new InternalError('$STAGE asked for $name, but $callee reads nothing a clone may take');
-			if (shape.passesOn(mask))
-				readPassedBodies(reader, shape, mask, []);
-			IrFunction.ofOwnedBody(clone(source.encodedBody(), name, mask, shape, reader));
-		});
+		return IrFunctionStages.derived(STAGE, name, this, resolvedSource.version, memos, scratch.bodyBuilder,
+			reader -> {
+				var shape = shapeOf(resolvedCallee);
+				if (shape == null)
+					throw new InternalError('$STAGE asked for $name, but $resolvedCallee reads nothing a clone may take');
+				if (shape.passesOn(mask))
+					readPassedBodies(reader, shape, mask, []);
+				IrFunction.ofOwnedBody(clone(resolvedSource.encodedBody(), name, mask, shape, reader));
+			});
 	}
 
 	/**

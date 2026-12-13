@@ -141,9 +141,11 @@ class ClosureTyper {
 				&& !TypeRelations.equals(declaredType, expectedFunction.arguments[i])
 				&& !session.relations.convertsInFunction(expectedFunction.arguments[i], argumentType))
 				fail(DiagnosticCode.TYPE_CONSTRAINT, "Lambda argument type does not match its context", argument.span);
+			var filledByCallee = DefaultArguments.filledByCallee(argument, argumentType, session.relations);
 			lambdaArguments.push({
 				local: lambdaScope.define(localName, argumentType, argument.span).local,
-				type: argumentType
+				type: argumentType,
+				filledByCallee: filledByCallee ? true : null
 			});
 		}
 		var argumentTypes = [for (argument in lambdaArguments) argument.type];
@@ -275,7 +277,11 @@ class ClosureTyper {
 			var parameter = typedBodyScope.define(localName, lambdaArguments[i].type, arguments[i].span, true, null,
 				false, null, arguments[i].local);
 			parameters.push(parameter);
-			lambdaArguments[i] = {local: parameter.local, type: lambdaArguments[i].type};
+			lambdaArguments[i] = {
+				local: parameter.local,
+				type: lambdaArguments[i].type,
+				filledByCallee: lambdaArguments[i].filledByCallee
+			};
 		}
 		for (capture in captures) {
 			var binding = freeBindings.get(capture.field);

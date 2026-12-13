@@ -718,13 +718,34 @@ class NullSafety {
 		return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);
 	}
 
+	function isCalleeFilledDefaultArgument(callee:String, position:Int, expected:CompilerType):Bool {
+		if (position <= 0)
+			return false;
+		var signature = session.signatures.get(callee);
+		if (signature == null) {
+			var lastDot = callee.lastIndexOf(".");
+			if (lastDot > 0) {
+				var owner = callee.substr(0, lastDot);
+				var base = baseTypeName(owner);
+				if (base != owner)
+					signature = session.signatures.get(base + callee.substr(lastDot));
+			}
+		}
+		if (signature == null || position > signature.arguments.length)
+			return false;
+		var argument = signature.arguments[position - 1];
+		return argument != null
+			&& compiler.types.typing.calls.DefaultArguments.filledByCallee(argument, expected, session.relations);
+	}
+
 	/**
-	 * Whether a call argument to `callee` of type `expected` crosses from unchecked code into a strict function's
-	 * non-nullable reference parameter (ADR 0041 Stage 2).
+	 * Whether argument `position` (from 1) to `callee` of type `expected` crosses from unchecked code into a strict
+	 * function's non-nullable reference parameter that is not filled by the callee's default-argument prologue
+	 * (ADR 0041 Stage 2).
 	 */
-	public function requiresLegacyToStrictFunctionCheck(callee:String, expected:CompilerType):Bool
+	public function requiresLegacyToStrictFunctionCheck(callee:String, expected:CompilerType, position:Int):Bool
 		return session.hasBody() && !isStrictContext() && needsRuntimeNonNullCheck(expected)
-			&& isStrictFunction(callee);
+			&& isStrictFunction(callee) && !isCalleeFilledDefaultArgument(callee, position, expected);
 
 	/** Guards a legacy-to-strict field write (columnar path) on `owner`. */
 	public function guardLegacyToStrictFieldId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,

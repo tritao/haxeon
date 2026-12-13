@@ -209,7 +209,7 @@ class TypedTypeMap {
 				isExposed: fn.isExposed,
 				isNullSafe: fn.isNullSafe,
 				arguments: [for (argument in fn.arguments) {
-					local: local(argument.local), type: map(argument.type)
+					local: local(argument.local), type: map(argument.type), filledByCallee: argument.filledByCallee
 				}],
 				result: map(fn.result),
 				dispatchEntry: dispatchEntry == null ? null : name(dispatchEntry),

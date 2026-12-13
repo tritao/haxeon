@@ -280,11 +280,14 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			var original = inputIndex().get(request.method);
 			if (original == null)
 				throw new InternalError('Missing value method "${request.method}" for optional field');
-			var known = stageMemos, input = known == null ? 0 : original.version, method:IrFunction = original;
+			var known = stageMemos,
+				input = known == null ? 0 : original.version,
+				method:IrFunction = original,
+				methodRequestInfo = request;
 			all.push(IrFunctionStages.derived(STAGE, name, this, input, stageMemos, builder,
 				reader -> {
 					reader.read(DECLARATIONS, "");
-					rewritten(specializeMethod(name, request, method), reader);
+					rewritten(specializeMethod(name, methodRequestInfo, method), reader);
 				}));
 		}
 		return all;

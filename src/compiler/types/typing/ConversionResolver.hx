@@ -188,7 +188,8 @@ class ConversionResolver {
 		// The use is made only where the checker looks: a call coerces every argument of every body.
 		if (session.nullSafety.active())
 			session.nullSafety.checkConversion(value, expected, use == null ? Argument(callee, position) : use);
-		if (!converted.nonNullCast && session.nullSafety.requiresLegacyToStrictFunctionCheck(callee, expected))
+		if (!converted.nonNullCast
+			&& session.nullSafety.requiresLegacyToStrictFunctionCheck(callee, expected, position))
 			return new TypedExpression(TCast(converted), expected, converted.span, false, null, null, null, null, true);
 		return converted;
 	}
@@ -207,7 +208,7 @@ class ConversionResolver {
 		if (session.nullSafety.active())
 			session.nullSafety.checkConversionId(b, valueId, expected, use == null ? Argument(callee, position) : use);
 		if (!(b.exprKindAt(converted) == KCast && b.exprArg1At(converted) != 0)
-			&& session.nullSafety.requiresLegacyToStrictFunctionCheck(callee, expected))
+			&& session.nullSafety.requiresLegacyToStrictFunctionCheck(callee, expected, position))
 			return b.emitCastId(converted, expected, b.exprSpanAt(converted), true);
 		return converted;
 	}
