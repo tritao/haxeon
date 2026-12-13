@@ -31,11 +31,12 @@ class StyleSheet {
 	final wildcardRules:Array<StyleRule> = [];
 
 	/** An empty sheet named `name`. */
-	public function new(?name:String) {identity = nextIdentity++;
-	this.name = name == null || name.isEmpty() ? "StyleSheet" : name;
-	rules = [];
-	transitions = [];
-	revision = 0;
+	public function new(?name:String) {
+		identity = nextIdentity++;
+		this.name = name == null || name.isEmpty() ? "StyleSheet" : name;
+		rules = [];
+		transitions = [];
+		revision = 0;
 	}
 
 	/** Adds a rule setting `declarations` on boxes `selector` matches, and returns it. */
@@ -153,28 +154,25 @@ class StyleRule {
 
 	/** Whether the rule applies to `target` in `environment`. */
 	public function matches(target:StyleTarget, ?environment:StyleEnvironment):Bool
-		return target != null && target.states.contains(selector.stateMask) && matchesWithoutStates(target, environment);
+		return target != null && target.states.contains(selector.stateMask)
+			&& matchesWithoutStates(target, environment);
 
 	internal inline function matchesWithoutStates(target:StyleTarget, environment:Null<StyleEnvironment>):Bool
 		return selector.matchesWithoutStates(target)
 			&& (condition == null || (environment != null && condition.matches(environment)));
 
 	var source:Null<StyleSource> = null;
-	var coveredSource:Null<StyleSource> = null;
 
 	/**
 	 * Where the values it sets come from when its sheet is applied as `layer`: one object every style it sets shares, made
 	 * when the rule first applies, as the resolver's caches also take the rule to be fixed by then.
 	 */
-	internal function sourceIn(layer:String, covered:Bool):StyleSource {
-		var known = covered ? coveredSource : source;
+	internal function sourceIn(layer:String):StyleSource {
+		var known = source;
 		if (known != null && known.layer == layer)
 			return known;
 		var made = new StyleSource(stylesheet, selector.describe(), order, layer);
-		if (covered) {
-			made.requiredStates = selector.stateMask;
-			coveredSource = made;
-		} else source = made;
+		source = made;
 		return made;
 	}
 }

@@ -18,7 +18,6 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
-import std.time.Instant;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.LayoutStyle.LayoutAlignmentX;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
@@ -1413,9 +1412,9 @@ internal class LayoutSolver {
 		if (size.wrap != TextWrap.None && size.unwrappedWidth > textWidth) return false;
 		if (size.alignment != null && size.alignment != TextAlignment.Start) return false;
 		var text = size.text;
-		if (text == null || text.length == 0) return true;
-		if (text.indexOf("\n") >= 0 || text.indexOf("\r") >= 0) return false;
-		if (size.tabWidth > 0 && text.indexOf("\t") >= 0) return false;
+		if (text == null || text.isEmpty()) return true;
+		if (text.contains("\n") || text.contains("\r")) return false;
+		if (size.tabWidth > 0 && text.contains("\t")) return false;
 		return true;
 	}
 

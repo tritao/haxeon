@@ -99,7 +99,9 @@ struct LayoutStyle implements Diffable implements Equatable {
 	/** The Diff bits of the fields that describe the box: every field but `assigned`, which records them. */
 	public static final valueFields:Int = haxeon.Diff.all<LayoutStyle>() & ~haxeon.Diff.bit(\LayoutStyle.assigned);
 
-	/** Insets, Color and Transform2D are immutable, so every style can start from the same default values. */
+	/** LayoutAxis, Insets, Color and Transform2D are immutable, so every style can start from the same default values. */
+	static final DefaultAxis:LayoutAxis = LayoutAxis.fit();
+
 	static final DefaultPadding:Insets = new Insets(0.0, 0.0, 0.0, 0.0);
 
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
@@ -107,20 +109,21 @@ struct LayoutStyle implements Diffable implements Equatable {
 	static final DefaultTransform:Transform2D = Transform2D.identity();
 
 	/** The default style: fit to content, top to bottom, transparent. */
-	public function new() {width = LayoutAxis.fit();
-	height = LayoutAxis.fit();
-	direction = LayoutDirection.TopToBottom;
-	childAlignX = LayoutAlignmentX.Start;
-	childAlignY = LayoutAlignmentY.Start;
-	childDistribution = LayoutDistribution.Start;
-	positioning = LayoutPositioning.Flow;
-	wrapMode = LayoutWrapMode.NoWrap;
-	alignSelf = LayoutSelfAlignment.Inherit;
-	padding = DefaultPadding;
-	background = DefaultBackground;
-	transform = DefaultTransform;
-	// The defaults are not assignments.
-	assigned = 0;
+	public function new() {
+		width = DefaultAxis;
+		height = DefaultAxis;
+		direction = LayoutDirection.TopToBottom;
+		childAlignX = LayoutAlignmentX.Start;
+		childAlignY = LayoutAlignmentY.Start;
+		childDistribution = LayoutDistribution.Start;
+		positioning = LayoutPositioning.Flow;
+		wrapMode = LayoutWrapMode.NoWrap;
+		alignSelf = LayoutSelfAlignment.Inherit;
+		padding = DefaultPadding;
+		background = DefaultBackground;
+		transform = DefaultTransform;
+		// The defaults are not assignments.
+		assigned = 0;
 	}
 
 	/**

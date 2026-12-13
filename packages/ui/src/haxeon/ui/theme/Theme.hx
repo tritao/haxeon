@@ -454,6 +454,9 @@ class Theme {
 	public function textRoleColor(role:TextRole, enabled:Bool):Color
 		return enabled ? textRole(role).color : tokens.textDisabled;
 
+	static final White:Color = Color.rgba(1, 1, 1, 1);
+	static final Black:Color = Color.rgba(0, 0, 0, 1);
+
 	/** Resolve the foreground against the actual state background, including custom fills. */
 	public function buttonLabelColor(enabled:Bool, background:Null<Color>, ?preferred:Color):Color {
 		if (!enabled) return tokens.textDisabled;
@@ -463,9 +466,7 @@ class Theme {
 			background.blue * background.alpha + tokens.surface.blue * (1 - background.alpha), 1);
 		var foreground = preferred == null ? button.color : preferred;
 		if (contrastRatio(foreground, fill) >= 4.5) return foreground;
-		var white = Color.rgba(1, 1, 1, 1);
-		var black = Color.rgba(0, 0, 0, 1);
-		return contrastRatio(white, fill) >= contrastRatio(black, fill) ? white : black;
+		return contrastRatio(White, fill) >= contrastRatio(Black, fill) ? White : Black;
 	}
 
 	/** Keeps decorative ink muted where possible, with contrast measured after blending. */

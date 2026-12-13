@@ -10,7 +10,6 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.core.View;
-import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.ListView;
@@ -53,6 +52,11 @@ class VirtualList implements View {
 	final keyForIndex:Null<Int->String>;
 	final fallbackViewportHeight:Float;
 	final suppliedController:Bool;
+	static final GrowAxis:LayoutAxis = LayoutAxis.grow();
+
+	// Only the last window's immutable descriptions, including its two spacers.
+	var previousWindow:Array<KeyedView> = [];
+	var cachedContentStyle:Null<LayoutStyle> = null;
 
 	/**
 	 * A list of `itemCount` items of `itemHeight`, `itemBuilder` building each visible one; for items of varying
@@ -102,39 +106,9 @@ class VirtualList implements View {
 			var stored:State<ScrollController> = context.state(context.id("scroll-state"), controller);
 			controller = stored.value;
 		}
-		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
-			: (viewportStyle.height.sizing == LayoutSizing.Fixed
-			? viewportStyle.height.value : fallbackViewportHeight);
-		var virtualWindow = virtualization.fixed(itemCount, itemHeight, viewportHeight, controller.offsetY);
-		var first = virtualWindow.first;
-		var last = virtualWindow.last;
-		materializedFirst = first;
-		materializedLast = last;
-
-		var rowViews:Array<KeyedView> = [];
-		var beforeHeight = first * itemHeight;
-		rowViews.push(new KeyedView("before",
-			new Spacer("before-spacer", LayoutAxis.grow(), LayoutAxis.fixed(beforeHeight))));
-		for (index in first...last) {
-			var rowKey = keyForIndex == null ? '$index' : keyForIndex(index);
-			if (rowKey == null || rowKey.isEmpty()) throw 'VirtualList item $index has an empty key';
-			var item = itemBuilder(index);
-			if (item == null) throw 'VirtualList item builder returned null for index $index';
-			var row = new VirtualCollectionRow("row", rowKey, item, itemCount, index, itemHeight, itemMetadata);
-			rowViews.push(new KeyedView('item:$rowKey', row));
-		}
-		var afterHeight = (itemCount - last) * itemHeight;
-		rowViews.push(new KeyedView("after",
-			new Spacer("after-spacer", LayoutAxis.grow(), LayoutAxis.fixed(afterHeight))));
-
-		var contentStyle = new LayoutStyle {
-			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(itemCount * itemHeight)
-		};
-		var content = new Column("virtual-content", rowViews, contentStyle);
-		// The rows built depend on the offset.
-		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
-			contentFollowsOffset: true);
+		// ScrollView translates this content in place. Only the window reads the row position.
+		var scroll = new ScrollView("viewport", new VirtualListWindow(this), viewportStyle,
+			ScrollAxis.Vertical, controller);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.layout.style;
 		rootStyle.width = viewportStyle.width;
@@ -145,9 +119,62 @@ class VirtualList implements View {
 			orientation = AccessibilityOrientation.Vertical
 		};
 		root.semantics = semantics;
-		var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
+		var viewport = context.buildKeyed(new Key("scroll-view"), scroll);
 		root.add(viewport);
 		return root;
+	}
+
+	function windowContent(context:BuildContext):ViewRoot {
+		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
+			: (viewportStyle.height.sizing == LayoutSizing.Fixed
+			? viewportStyle.height.value : fallbackViewportHeight);
+		var clampedOffset = controller.offsetY.min((itemCount * itemHeight - viewportHeight).max(0.0));
+		var first = itemCount == 0 ? 0 : ((clampedOffset / itemHeight).toInt() - virtualization.leadingOverscan).max(0);
+		// Use the trailing overscan as the bottom edge advances within a row. Even with
+		// zero overscan, keep enough rows for the last fractional offset before the next row.
+		var top = (clampedOffset / itemHeight).toInt();
+		var span = viewportHeight / itemHeight;
+		var covered = span.ceil().toInt().max(span.toInt() + virtualization.trailingOverscan);
+		var last = itemCount.min(top + covered + 1);
+		var previousFirst = materializedFirst;
+
+		var rowViews:Array<KeyedView> = [];
+		var beforeHeight = first * itemHeight;
+		rowViews.push(new KeyedView("before",
+			new Spacer("before-spacer", GrowAxis, LayoutAxis.fixed(beforeHeight))));
+		for (index in first...last) {
+			var slot = index - previousFirst + 1;
+			var previous = slot > 0 && slot < previousWindow.length - 1 ? previousWindow[slot] : null;
+			if (previous != null && keyForIndex == null) {
+				rowViews.push(previous);
+				continue;
+			}
+			var rowKey = keyForIndex == null ? '$index' : keyForIndex(index);
+			if (rowKey == null || rowKey.isEmpty()) throw 'VirtualList item $index has an empty key';
+			// A custom key can change even when the index stays in the window.
+			if (previous != null && (cast previous.view:VirtualCollectionRow).itemKey == rowKey) {
+				rowViews.push(previous);
+				continue;
+			}
+			var row = new VirtualCollectionRow(this, rowKey, index);
+			rowViews.push(new KeyedView('item:$rowKey', row));
+		}
+		var afterHeight = (itemCount - last) * itemHeight;
+		rowViews.push(new KeyedView("after",
+			new Spacer("after-spacer", GrowAxis, LayoutAxis.fixed(afterHeight))));
+
+		materializedFirst = first;
+		materializedLast = last;
+		previousWindow = rowViews;
+		var contentStyle = cachedContentStyle;
+		if (contentStyle == null) {
+			contentStyle = new LayoutStyle {
+				width = GrowAxis,
+				height = LayoutAxis.fixed(itemCount * itemHeight)
+			};
+			cachedContentStyle = contentStyle;
+		}
+		return new Column("virtual-content", rowViews, contentStyle).build(context);
 	}
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
@@ -158,47 +185,59 @@ class VirtualList implements View {
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
-private class VirtualCollectionRow implements View {
-	final key:String;
-	final itemKey:String;
-	final child:View;
-	final setSize:Int;
-	final index:Int;
-	final height:Float;
-	final metadata:Null<ListViewItemMetadata>;
+private class VirtualListWindow implements View {
+	final list:VirtualList;
 
-	public function new(key:String,
-			itemKey:String,
-			child:View,
-			setSize:Int,
-			index:Int,
-			height:Float,
-			metadata:Null<ListViewItemMetadata>) {
-		this.key = key;
+	public function new(list:VirtualList) this.list = list;
+
+	public function scopeKey():Null<String> return "window";
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is VirtualListWindow)) return false;
+		var other:VirtualListWindow = cast previous;
+		return other.list == list;
+	}
+
+	public function body(context:BuildContext):ViewRoot return @:privateAccess list.windowContent(context);
+}
+
+/** A row keeps its own reactive reads and follows its stable item key across window updates. */
+private class VirtualCollectionRow implements View {
+	final list:VirtualList;
+	public final itemKey:String;
+	final index:Int;
+
+	public function new(list:VirtualList, itemKey:String, index:Int) {
+		this.list = list;
 		this.itemKey = itemKey;
-		this.child = child;
-		this.setSize = setSize;
 		this.index = index;
-		this.height = height;
-		this.metadata = metadata;
+	}
+
+	public function scopeKey():Null<String> return "row";
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is VirtualCollectionRow)) return false;
+		var other:VirtualCollectionRow = cast previous;
+		return other.list == list && other.index == index && other.itemKey == itemKey;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
-			var node = context.createNode(context.rootId("collection-item"), LayoutVisualKind.Box, style);
-			var semantics = new Semantics(AccessibilityRole.CollectionItem) {
-				setSize = setSize,
-				positionInSet = index + 1
-			};
-			if (metadata != null) {
-				semantics.label = metadata.labelAt(index);
-				node.enabled = metadata.enabledAt(index);
-				if (!node.enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
-			}
-			node.semantics = semantics;
-			node.add(new KeyedView('item:$itemKey', child).build(context));
-			return node;
-		});
+		var child = @:privateAccess list.itemBuilder(index);
+		if (child == null) throw 'VirtualList item builder returned null for index $index';
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(list.itemHeight)};
+		var node = context.createNode(context.rootId("collection-item"), LayoutVisualKind.Box, style);
+		var semantics = new Semantics(AccessibilityRole.CollectionItem) {
+			setSize = list.itemCount,
+			positionInSet = index + 1
+		};
+		var metadata = @:privateAccess list.itemMetadata;
+		if (metadata != null) {
+			semantics.label = metadata.labelAt(index);
+			node.enabled = metadata.enabledAt(index);
+			if (!node.enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
+		}
+		node.semantics = semantics;
+		node.add(context.buildKeyed(new Key('item:$itemKey'), child));
+		return node;
 	}
 }

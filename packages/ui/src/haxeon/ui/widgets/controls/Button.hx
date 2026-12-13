@@ -178,14 +178,18 @@ class Button implements View {
 				if (handler != null) handler(event);
 			});
 		}
-		var foreground = context.theme.buttonLabelColor(enabled,
-			resolvedStyle.background,
-			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary);
+		var customLabel = labelView;
 		var leading = leadingView;
+		var needsForeground = (leading == null && leadingIcon != null)
+			|| (trailingView == null && trailingIcon != null)
+			|| (customLabel == null && !label.isEmpty());
+		var foreground = needsForeground ? context.theme.buttonLabelColor(enabled,
+			resolvedStyle.background,
+			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary)
+			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(new Key("leading-view"), computed, leading));
 		else if (leadingIcon != null) node.add(new Icon("leading-icon", leadingIcon, iconSize,
 			foreground).build(context));
-		var customLabel = labelView;
 		if (customLabel != null) {
 			node.add(context.buildStyledChild(new Key("label"), computed, customLabel));
 		} else if (!label.isEmpty()) {

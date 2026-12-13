@@ -141,7 +141,8 @@ internal class AccessibilityProjection {
 	final orderKeys:Array<Int> = [];
 
 	/** An empty projection; its first update projects everything. */
-	public function new() {byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);
+	public function new() {
+		byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);
 	}
 
 	/** Notes that `node`'s semantics, or what it passes to its subtree, changed. */

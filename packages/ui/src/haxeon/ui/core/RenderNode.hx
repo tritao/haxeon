@@ -28,7 +28,20 @@ import haxeon.ui.core.UiEvent;
 
 /** One Haxe-owned node joins visual layout, interaction, focus, and state identity. */
 class RenderNode {
-	/** Ordinary nodes carry no scope field; only component body roots override this method. */
+	// Conservative subtree hint. Detaching a scope can leave an extra branch to visit,
+	// but attaching one must mark every ancestor, even on an already mounted tree.
+	internal var mayContainScope:Bool = false;
+
+	function includeScopesOf(child:RenderNode):Void {
+		if (!child.mayContainScope) return;
+		var node:Null<RenderNode> = this;
+		while (node != null && !node.mayContainScope) {
+			node.mayContainScope = true;
+			node = node.parent;
+		}
+	}
+
+	/** Ordinary nodes carry no owner field; only component body roots override this method. */
 	internal function scopeOwner():Null<RenderScope> return null;
 	/** A retained body root can acquire a new logical owner without allocating a replacement node. */
 	internal function setScopeOwner(owner:RenderScope):Void throw "Only a reserved component root can own a render scope";
@@ -193,10 +206,11 @@ class RenderNode {
 	/** A node for the widget `id`, drawn as `kind`, with `style` or the default layout style. */
 	public function new(id:WidgetId,
 			kind:LayoutVisualKind = LayoutVisualKind.Box,
-			?style:LayoutStyle) {
+			?style:LayoutStyle,
+			?resolved:NodeStyle) {
 		if (id == null) throw "Render nodes require a stable widget ID";
 		this.id = id;
-		layout = new LayoutNode(id.value, kind, style);
+		layout = new LayoutNode(id.value, kind, style, resolved);
 		children = NoChildren;
 		parent = null;
 		focusable = false;
@@ -269,6 +283,7 @@ class RenderNode {
 			if (ancestor == child) throw "Render tree contains a cycle";
 			ancestor = ancestor.parent;
 		}
+		includeScopesOf(child);
 		child.parent = this;
 		if (children == NoChildren) children = [];
 		children.push(child);
@@ -291,6 +306,7 @@ class RenderNode {
 		if (children == NoChildren) children = [];
 		children.insert(index, child);
 		layout.insertChild(index, child.layout);
+		includeScopesOf(child);
 		child.parent = this;
 		childrenChanged();
 		return child;
@@ -344,6 +360,7 @@ class RenderNode {
 		if (index < 0) throw "Render tree is inconsistent: node is missing from its parent";
 		children[index] = next;
 		layout.replaceChild(previous.layout, next.layout);
+		includeScopesOf(next);
 		next.parent = this;
 		childrenChanged();
 		previous.parent = null;

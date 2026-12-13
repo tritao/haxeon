@@ -11,6 +11,8 @@ import haxeon.ui.core.View;
 
 /** Empty layout node that can consume available space on either axis. */
 class Spacer implements View {
+	static final GrowAxis:LayoutAxis = LayoutAxis.grow();
+
 	final key:Key;
 
 	/** The empty box. */
@@ -20,11 +22,14 @@ class Spacer implements View {
 	public function new(key:String, ?width:LayoutAxis, ?height:LayoutAxis) {
 		this.key = new Key(key);
 		style = new LayoutStyle();
-		style.width = width == null ? LayoutAxis.grow() : width;
-		style.height = height == null ? LayoutAxis.grow() : height;
+		style.width = width == null ? GrowAxis : width;
+		style.height = height == null ? GrowAxis : height;
 	}
 
-	public function body(context:BuildContext):ViewRoot return context.withScope(key, () -> {
+	public function body(context:BuildContext):ViewRoot {
+		var previousScope = context.scope;
+		context.scope = previousScope.child(key);
+		defer context.scope = previousScope;
 		return context.createNode(context.rootId("spacer"), LayoutVisualKind.Box, style);
-	});
+	}
 }

@@ -115,7 +115,7 @@ class BuildContext implements Disposable {
 	public var keyCachePrunes(default, null):Int;
 
 	var rootScope:KeyScope;
-	@:allow(haxeon.ui.widgets.layout.LinearLayout) var scope:KeyScope;
+	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) var scope:KeyScope;
 	var textStyleStack:Array<ResolvedTextStyle>;
 
 	/**
@@ -493,8 +493,10 @@ class BuildContext implements Disposable {
 	/** `createNode` with a style already resolved (`ComputedStyle.toNodeStyle`), which the node takes as it is. */
 	public function createResolvedNode(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind,
 			style:NodeStyle):RenderNode {
-		var node = createNode(id, kind);
-		node.layout.style = style;
+		var owner = rootOwner(id);
+		var node = owner != null ? new ScopeRootNode(id, kind, null, owner, style)
+			: new RenderNode(id, kind, null, style);
+		created(node, owner);
 		return node;
 	}
 

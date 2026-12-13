@@ -129,6 +129,22 @@ class LayoutNode {
 	public var resolved(get, never):Null<ResolvedLayoutItem>;
 	var replacedGeometry:Null<ResolvedLayoutItem> = null;
 
+	/** A returning node can reuse its own geometry if its next solve produces the same result. */
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	function attachBox(box:haxeon.ui.layout.LayoutSolver.LayoutBox):Void {
+		layoutBox = box;
+		box.item = replacedGeometry;
+		replacedGeometry = null;
+	}
+
+	/** Detached nodes can outlive a solve. Keep their last observed geometry without retaining the solver. */
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	function releaseBox():Void {
+		var box = layoutBox;
+		if (box != null) replacedGeometry = box.item;
+		layoutBox = null;
+	}
+
 	function get_resolved():Null<ResolvedLayoutItem> {
 		var box = layoutBox;
 		if (box == null) return replacedGeometry;
@@ -166,7 +182,8 @@ class LayoutNode {
 			return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
 		}
 		var solver = box.solver;
-		return solver == null ? new Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.boundsOfBox(box);
+		if (solver == null) return new Rect(0.0, 0.0, 0.0, 0.0);
+		return @:privateAccess solver.boundsOfBox(box);
 	}
 
 	/** Whether the last solve laid it out: it is in that solve's tree. */
@@ -260,11 +277,11 @@ class LayoutNode {
 
 	/** A node of `visualKind`. Throws when `id` is not positive. */
 	public function new(id:Int, visualKind:LayoutVisualKind = LayoutVisualKind.Box,
-			?style:LayoutStyle) {
+			?style:LayoutStyle, ?resolved:NodeStyle) {
 		if (id <= 0)
 			throw "Layout node IDs must be positive";
 		this.id = id;
-		storedStyle = style == null ? new NodeStyle() : NodeStyle.of(style);
+		storedStyle = resolved != null ? resolved : (style == null ? new NodeStyle() : NodeStyle.of(style));
 		encodeStamp = 0;
 		children = NoChildren;
 		this.visualKind = visualKind;

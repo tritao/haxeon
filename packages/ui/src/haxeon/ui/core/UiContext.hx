@@ -643,7 +643,7 @@ class UiContext implements Disposable {
 		// submitted root and its claimed IDs while layout updates placement and hit testing.
 		var retainedWork = rootUnchanged && sameSubmittedInputs(frame) && !rootReactiveDirty
 			&& (buildContext.bindingRequestRevision != submitted.bindingRequestRevision
-				|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision)
+			|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision)
 			&& interactionStates.revision == submitted.interactionRevision
 			&& buildContext.styleRevision == submitted.styleRevision;
 		// A reference build (updateInPlace off) rebuilds the whole view on every submit, so it never runs only components.
@@ -1017,6 +1017,7 @@ class UiContext implements Disposable {
 		accessibilityLastSentAt = now;
 	}
 
+	/** Publishes the submitted tree's accessibility projection to `surface`, deferring scroll churn when coalescing is enabled. */
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed()) throw "Accessibility projection requires a live NativeKit surface";

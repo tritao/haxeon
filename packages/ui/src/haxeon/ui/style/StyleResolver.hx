@@ -72,24 +72,25 @@ internal class StyleResolver {
 	/** Number of entries currently held by this resolver's bounded cache. */
 	public var cachedStyleCount(get, never):Int;
 
-	public function new(?scheduler:AnimationScheduler) {frameworkSource = new StyleSource("framework", "default", -1,
-		"framework");
-	var defaultBuilder = new StyleBuilder();
-	var defaults = StyleValue.defaults();
-	for (property in StyleProperty.all())
-		defaultBuilder.setDeclaration(defaults[property.slot], frameworkSource);
-	defaultStyle = defaultBuilder.build();
-	this.scheduler = scheduler;
-	animatedValues = new Map();
-	targets = new Map();
-	activeAnimations = new Map();
-	youngCache = new Map();
-	oldCache = new Map();
-	youngCacheCount = 0;
-	oldCacheCount = 0;
-	cacheHitCount = 0;
-	cacheMissCount = 0;
-	resolutionCount = 0;
+	public function new(?scheduler:AnimationScheduler) {
+		frameworkSource = new StyleSource("framework", "default", -1,
+			"framework");
+		var defaultBuilder = new StyleBuilder();
+		var defaults = StyleValue.defaults();
+		for (property in StyleProperty.all())
+			defaultBuilder.setDeclaration(defaults[property.slot], frameworkSource);
+		defaultStyle = defaultBuilder.build();
+		this.scheduler = scheduler;
+		animatedValues = new Map();
+		targets = new Map();
+		activeAnimations = new Map();
+		youngCache = new Map();
+		oldCache = new Map();
+		youngCacheCount = 0;
+		oldCacheCount = 0;
+		cacheHitCount = 0;
+		cacheMissCount = 0;
+		resolutionCount = 0;
 	}
 
 	function get_cacheHits():Int
@@ -208,7 +209,8 @@ internal class StyleResolver {
 			for (index in 0...bucket.length) {
 				var entry = bucket[index];
 				if ((needsIdentity
-					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes, identity.tags)
+					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+					identity.tags)
 					: entry.target.matchesUnkeyedIdentity(identity.type, identity.classes, identity.tags))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
@@ -256,10 +258,8 @@ internal class StyleResolver {
 
 		applySheet(result, target, theme, false, "theme", environment);
 		applySheet(result, target, application, false, "application", environment);
-		var ownsBackground = StyleRule.assignsBackground(local);
-		result.ruleStates = target.states;
-		applySheet(result, target, theme, true, "theme-state", environment, ownsBackground);
-		applySheet(result, target, application, true, "application-state", environment, ownsBackground);
+		applySheet(result, target, theme, true, "theme-state", environment);
+		applySheet(result, target, application, true, "application-state", environment);
 		applyLocal(result, local);
 		var transitions = applyTransitions(result, target, theme, application);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
@@ -484,10 +484,8 @@ internal class StyleResolver {
 	}
 
 	static function applyRule(result:StyleBuilder, rule:StyleRule, layer:String, ownsBackground:Bool):Void {
-		var covered = ownsBackground && rule.backgroundOnly();
-		var source = rule.sourceIn(layer, covered);
+		var source = rule.sourceIn(layer);
 		result.recordMatch(source);
-		if (covered) return;
 		for (declaration in rule.declarations)
 			declaration.applyTo(result, source);
 	}
@@ -705,10 +703,11 @@ internal class StyleResolverTransitions {
 	/** Whether no animation was running: a style resolved mid-animation is not cached. */
 	public var settled:Bool;
 
-	public function new() {keys = [];
-	values = [];
-	signals = [];
-	settled = true;
+	public function new() {
+		keys = [];
+		values = [];
+		signals = [];
+		settled = true;
 	}
 }
 

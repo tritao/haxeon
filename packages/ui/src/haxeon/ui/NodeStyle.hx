@@ -105,6 +105,8 @@ struct NodeStyle implements Diffable implements Equatable {
 	/** Normalized vertical pivot used after layout resolves the node height. */
 	public var transformOriginY:Float;
 
+	static final DefaultAxis:LayoutAxis = LayoutAxis.fit();
+
 	static final DefaultPadding:Insets = new Insets(0.0, 0.0, 0.0, 0.0);
 
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
@@ -112,36 +114,37 @@ struct NodeStyle implements Diffable implements Equatable {
 	static final DefaultTransform:Transform2D = Transform2D.identity();
 
 	/** The default style: fit to content, top to bottom, transparent; `LayoutStyle`'s defaults. */
-	public function new() {width = LayoutAxis.fit();
-	height = LayoutAxis.fit();
-	aspectRatio = 0.0;
-	direction = LayoutDirection.TopToBottom;
-	childAlignX = LayoutAlignmentX.Start;
-	childAlignY = LayoutAlignmentY.Start;
-	childDistribution = LayoutDistribution.Start;
-	positioning = LayoutPositioning.Flow;
-	wrapMode = LayoutWrapMode.NoWrap;
-	rowGap = 0.0;
-	columnGap = 0.0;
-	alignSelf = LayoutSelfAlignment.Inherit;
-	positionX = 0.0;
-	positionY = 0.0;
-	zIndex = 0;
-	clipToParent = true;
-	overlay = false;
-	padding = DefaultPadding;
-	childGap = 0.0;
-	background = DefaultBackground;
-	radiusTopLeft = 0.0;
-	radiusTopRight = 0.0;
-	radiusBottomLeft = 0.0;
-	radiusBottomRight = 0.0;
-	clipHorizontal = false;
-	clipVertical = false;
-	visible = true;
-	transform = DefaultTransform;
-	transformOriginX = 0.5;
-	transformOriginY = 0.5;
+	public function new() {
+		width = DefaultAxis;
+		height = DefaultAxis;
+		aspectRatio = 0.0;
+		direction = LayoutDirection.TopToBottom;
+		childAlignX = LayoutAlignmentX.Start;
+		childAlignY = LayoutAlignmentY.Start;
+		childDistribution = LayoutDistribution.Start;
+		positioning = LayoutPositioning.Flow;
+		wrapMode = LayoutWrapMode.NoWrap;
+		rowGap = 0.0;
+		columnGap = 0.0;
+		alignSelf = LayoutSelfAlignment.Inherit;
+		positionX = 0.0;
+		positionY = 0.0;
+		zIndex = 0;
+		clipToParent = true;
+		overlay = false;
+		padding = DefaultPadding;
+		childGap = 0.0;
+		background = DefaultBackground;
+		radiusTopLeft = 0.0;
+		radiusTopRight = 0.0;
+		radiusBottomLeft = 0.0;
+		radiusBottomRight = 0.0;
+		clipHorizontal = false;
+		clipVertical = false;
+		visible = true;
+		transform = DefaultTransform;
+		transformOriginX = 0.5;
+		transformOriginY = 0.5;
 	}
 
 	/** `style` resolved: every field, as it holds it. */

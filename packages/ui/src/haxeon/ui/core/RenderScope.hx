@@ -47,14 +47,16 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	public var disposed(default, null):Bool = false;
 	public var pending(default, null):Bool = false;
+	@:allow(haxeon.ui.core.BuildContext) var queued:Bool = false;
 
 	/**
 	 * What callers add to the root, applied in order after each body run; `applied` takes them off again. The first is
 	 * the direct caller's; a plain view that returns this root unchanged, such as a wrapper, adds its caller's after it.
 	 */
-	final modifiers:Array<RootModifier> = [];
-
-	final applied:Array<AppliedModifier> = [];
+	static final NoModifiers:Array<RootModifier> = [];
+	static final NoApplied:Array<AppliedModifier> = [];
+	var modifiers:Array<RootModifier> = NoModifiers;
+	var applied:Array<AppliedModifier> = NoApplied;
 
 	public function new(resourceId:ScopeResourceId,
 			identityId:Int,
@@ -77,7 +79,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	}
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
-	public function owns(node:RenderNode):Bool return root != null && boundary.owns(node);
+	public function owns(node:RenderNode):Bool return !disposed && root != null && boundary.owns(node);
 
 	/** Logical identity belongs to the store and scoped ID, without a separate identity-holder object. */
 	public function sameSlot(other:RenderScope):Bool return context.stateStore == other.context.stateStore
@@ -88,11 +90,9 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		if (context.isBuildingRoot(previous)) return previous;
 		var owner:Null<RenderScope> = this;
 		while (owner != null) {
-			if (owner.root == null) break;
-			var current = owner.context.stateStore.scopeOwner(owner.resourceId);
-			if (current != null && current == owner && current.root != null
-				&& current.root != previous) return current.root;
-			if (owner.root != null && owner.root != previous) return owner.root;
+			var current = owner.root;
+			if (current == null) break;
+			if (current != previous) return current;
 			owner = owner.parentScope;
 			// Only forwarding scopes share this identity. An unchanged child must not resolve
 			// to a physically different ancestor's root.
@@ -221,12 +221,16 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	/** Replaces the callers' modifiers with the direct caller's `next`, keeping the body. */
 	@:allow(haxeon.ui.core.BuildContext) function setModifier(next:Null<RootModifier>):Void {
 		removeApplied();
-		modifiers.truncate(0);
+		if (modifiers.length > 0) modifiers.truncate(0);
 		if (next != null) addModifier(next);
 	}
 
 	/** Adds the modifier of a caller further out, applied after the ones before it. */
 	@:allow(haxeon.ui.core.BuildContext) function addModifier(next:RootModifier):Void {
+		if (modifiers == NoModifiers) {
+			modifiers = [];
+			applied = [];
+		}
 		modifiers.push(next);
 		if (root != null) applied.push(next.apply(root));
 	}
@@ -234,6 +238,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	/** Takes the applied modifiers off, the last applied first. */
 	function removeApplied():Void {
 		var index = applied.length;
+		if (index == 0) return;
 		while (index > 0) applied[--index].remove();
 		applied.truncate(0);
 	}
@@ -264,7 +269,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	function requestRun():Void {
 		if (disposed || pending) return;
 		pending = true;
-		context.requestBindingFrame();
+		context.scheduleScope(this);
 	}
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
@@ -307,9 +312,11 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 internal class ScopeRootNode extends RenderNode {
 	var owner:RenderScope;
 
-	public function new(id:WidgetId, kind:LayoutVisualKind, style:Null<LayoutStyle>, owner:RenderScope) {
-		super(id, kind, style);
+	public function new(id:WidgetId, kind:LayoutVisualKind, style:Null<LayoutStyle>, owner:RenderScope,
+			?resolved:haxeon.ui.NodeStyle) {
+		super(id, kind, style, resolved);
 		this.owner = owner;
+		mayContainScope = true;
 	}
 
 	override public function scopeOwner():Null<RenderScope> return owner;
@@ -323,6 +330,7 @@ internal class ScopeTextRootNode extends LiveTextNode {
 	public function new(id:WidgetId, style:haxeon.ui.NodeStyle, value:String, owner:RenderScope) {
 		super(id, style, value);
 		this.owner = owner;
+		mayContainScope = true;
 	}
 
 	override public function scopeOwner():Null<RenderScope> return owner;
