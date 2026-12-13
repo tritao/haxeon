@@ -49,8 +49,9 @@ class IrSharedRuntimeCalls {
 				program:IrProgram,
 				helpers:Array<String>
 			} {
-		var helpers:Map<String, IrFunction> = [for (fn in program.functions) if (isHelper(fn.name)) fn.name => fn],
-			added:Array<IrFunction> = [];
+		// A helper may follow its callers. Resolve names during the walk, then build only the missing helpers.
+		var present:Map<String, Bool> = [];
+		var pending:Array<{key:String, make:Void->IrFunction}> = [];
 		// The helper of each runtime function by signature id, so a call site whose helper is known spells no name.
 		var named:Map<String, Map<Int, String>> = [];
 		function helper(name:String, signature:Int):String {
@@ -73,19 +74,14 @@ class IrSharedRuntimeCalls {
 			var key = name + SUFFIX + IrTypeIdentity.listText(arguments) + "->"
 				+ IrTypeIdentity.text(result);
 			bySignature.set(signature, key);
-			if (!helpers.exists(key)) {
-				// A helper is its key's alone: in a session the one made for it before, so what is kept for it stays.
-				function make():IrFunction {
-					var builder = new IrBuilder(),
-						parameters = [for (index in 0...arguments.length) builder.argument("value" + index,
-							arguments[index])];
-					builder.returnValue(builder.call(name, parameters, result));
-					return builder.finish(key, result, GeneratedHelper);
-				}
-				var fn = queries == null ? make() : queries.sharedHelpers.take(key, make);
-				helpers.set(key, fn);
-				added.push(fn);
+			function make():IrFunction {
+				var builder = new IrBuilder(),
+					parameters = [for (index in 0...arguments.length) builder.argument("value" + index,
+						arguments[index])];
+				builder.returnValue(builder.call(name, parameters, result));
+				return builder.finish(key, result, GeneratedHelper);
 			}
+			pending.push({key: key, make: make});
 			return key;
 		}
 		if (consumes && queries != null)
@@ -99,15 +95,17 @@ class IrSharedRuntimeCalls {
 			targets:Array<Int> = [];
 		result.functions = [];
 		for (fn in program.functions) {
-			if (isHelper(fn.name)) {
-				result.functions.push(fn);
-				continue;
-			}
 			var kept = queries == null ? null : queries.sharedCalls.of(fn);
 			if (kept != null && !checks) {
 				for (call in kept.calls)
 					helper(call.name, call.signature);
 				result.functions.push(kept.result ?? fn);
+				continue;
+			}
+			// Only ordinary callers enter sharedCalls, so a cache hit already rules out a helper.
+			if (isHelper(fn.name)) {
+				present.set(fn.name, true);
+				result.functions.push(fn);
 				continue;
 			}
 			// Frozen: a rewritten function shares its columns (`IrBody.withAuxes`), unless its body is the caller's alone to edit.
@@ -161,6 +159,13 @@ class IrSharedRuntimeCalls {
 			} else if (queries != null)
 				made = queries.sharedCalls.keep(fn, made);
 			result.functions.push(made.result ?? fn);
+		}
+		var added:Array<IrFunction> = [];
+		for (request in pending) {
+			if (present.exists(request.key))
+				continue;
+			present.set(request.key, true);
+			added.push(queries == null ? request.make() : queries.sharedHelpers.take(request.key, request.make));
 		}
 		added.sort((left, right) -> left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
 		for (fn in added)

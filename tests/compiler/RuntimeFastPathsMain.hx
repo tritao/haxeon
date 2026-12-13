@@ -1,5 +1,6 @@
 import compiler.Compiler;
-import compiler.backend.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.IrSharedRuntimeCalls;
+import compiler.ir.model.IrBuilder;
 
 /** Growth, byte bounds (a read or a write outside throws), byte truncation and GC barriers remain correct with inline runtime operations. */
 class RuntimeFastPathsMain {
@@ -21,7 +22,25 @@ class RuntimeFastPathsMain {
 		'import haxe.io.Bytes; function main():Int {var b:Bytes=null;try {return b.get(0);}catch(e:Dynamic){return 42;}}'
 	];
 
+	static function existingHelper():Void {
+		var program = compiler.Frontend.compile("function main():Int return 42;");
+		var builder = new IrBuilder(), data = builder.argument("data", Bytes);
+		builder.returnValue(builder.call("__bytes_get", [data, builder.constInt(0)], I32));
+		var caller = builder.finish("readByte", I32, Ordinary);
+		program.functions = [caller];
+		var first = IrSharedRuntimeCalls.apply(program);
+		if (first.helpers.length != 1)
+			throw "Expected one byte read helper";
+		var helper = first.program.functions[1];
+		program.functions = [caller, helper];
+		var again = IrSharedRuntimeCalls.apply(program);
+		if (again.helpers.length != 0 || again.program.functions.length != 2 || again.program.functions[1] != helper
+			|| again.program.functions[0] == caller)
+			throw "A caller must use the existing helper even when it follows the caller";
+	}
+
 	static function main():Void {
+		existingHelper();
 		var warm = create();
 		for (index in 0...programs.length)
 			for (c in [warm, create()]) {
