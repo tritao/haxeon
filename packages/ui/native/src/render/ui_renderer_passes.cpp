@@ -113,6 +113,21 @@ void destroy_cached_raster(UiRendererImpl::State &state,
         --state.stats.gpu_resources;
 }
 
+void touch_raster_cache_entry(UiRendererImpl::State &state, uint64_t key,
+                              UiRendererImpl::State::EffectCacheEntry &entry) {
+    entry.key = key;
+    entry.last_used_frame = state.frame_serial;
+    state.raster_lru.touch(&entry);
+}
+
+void unlink_raster_cache_entry(UiRendererImpl::State &state,
+                               UiRendererImpl::State::EffectCacheEntry &entry,
+                               uint64_t entry_bytes) {
+    state.raster_lru.unlink(&entry);
+    state.raster_cache_bytes =
+        state.raster_cache_bytes > entry_bytes ? state.raster_cache_bytes - entry_bytes : 0;
+}
+
 bool make_effect_cache_room(UiRendererImpl::State &state, int width, int height) {
     if (width <= 0 || height <= 0)
         return false;
@@ -168,6 +183,7 @@ bool make_raster_cache_room(UiRendererImpl::State &state, int width, int height,
     if (bytes > kMaxCachedEffectBytes)
         return false;
     const auto evict = [&](auto victim) {
+        const uint64_t victim_bytes = effect_target_bytes(victim->second.target);
         auto &target = victim->second.target;
         // Repaint a compatible LRU target instead of destroying its GPU
         // attachments and allocating identical ones for the next cache key.
@@ -175,33 +191,28 @@ bool make_raster_cache_room(UiRendererImpl::State &state, int width, int height,
         if (!replacement.target.color.id && target.width == width && target.height == height &&
             target.color.id && target.image.id)
             std::swap(replacement.target, target);
+        unlink_raster_cache_entry(state, victim->second, victim_bytes);
         destroy_cached_raster(state, victim->second);
         state.raster_cache.erase(victim);
     };
+    const auto next_victim = [&]() {
+        if (state.raster_lru.empty())
+            return state.raster_cache.end();
+        auto *entry = state.raster_lru.front();
+        // raster_lru is kept in non-decreasing last_used_frame order, so once the
+        // front entry was used in this frame no older evictable victim exists.
+        if (entry->last_used_frame == state.frame_serial)
+            return state.raster_cache.end();
+        return state.raster_cache.find(entry->key);
+    };
     while (state.raster_cache.size() >= kMaxCachedRasterTargets) {
-        auto victim = state.raster_cache.end();
-        for (auto iterator = state.raster_cache.begin(); iterator != state.raster_cache.end();
-             ++iterator) {
-            if (iterator->second.last_used_frame == state.frame_serial)
-                continue;
-            if (victim == state.raster_cache.end() ||
-                iterator->second.last_used_frame < victim->second.last_used_frame)
-                victim = iterator;
-        }
+        const auto victim = next_victim();
         if (victim == state.raster_cache.end())
             return false;
         evict(victim);
     }
-    while (cached_raster_bytes(state) > kMaxCachedEffectBytes - bytes) {
-        auto victim = state.raster_cache.end();
-        for (auto iterator = state.raster_cache.begin(); iterator != state.raster_cache.end();
-             ++iterator) {
-            if (iterator->second.last_used_frame == state.frame_serial)
-                continue;
-            if (victim == state.raster_cache.end() ||
-                iterator->second.last_used_frame < victim->second.last_used_frame)
-                victim = iterator;
-        }
+    while (state.raster_cache_bytes > kMaxCachedEffectBytes - bytes) {
+        const auto victim = next_victim();
         if (victim == state.raster_cache.end())
             return false;
         evict(victim);
@@ -354,15 +365,7 @@ uint64_t cached_effect_bytes(const UiRendererImpl::State &state) {
 }
 
 uint64_t cached_raster_bytes(const UiRendererImpl::State &state) {
-    uint64_t result = 0;
-    for (const auto &[key, entry] : state.raster_cache) {
-        (void)key;
-        const uint64_t bytes = effect_target_bytes(entry.target);
-        if (result > std::numeric_limits<uint64_t>::max() - bytes)
-            return std::numeric_limits<uint64_t>::max();
-        result += bytes;
-    }
-    return result;
+    return state.raster_cache_bytes;
 }
 
 void destroy_cached_effect(UiRendererImpl::State &state,
@@ -371,6 +374,16 @@ void destroy_cached_effect(UiRendererImpl::State &state,
     destroy_target(state, entry.target);
     if (alive && state.stats.gpu_resources)
         --state.stats.gpu_resources;
+}
+
+std::unordered_map<uint64_t, UiRendererImpl::State::EffectCacheEntry>::iterator
+erase_raster_cache_entry(
+    UiRendererImpl::State &state,
+    std::unordered_map<uint64_t, UiRendererImpl::State::EffectCacheEntry>::iterator it) {
+    const uint64_t bytes = effect_target_bytes(it->second.target);
+    unlink_raster_cache_entry(state, it->second, bytes);
+    destroy_cached_raster(state, it->second);
+    return state.raster_cache.erase(it);
 }
 
 UiRendererImpl::State::Target *resolve_target(UiRendererImpl::State &state, ResourceId id) {
@@ -553,12 +566,11 @@ bool UiRendererImpl::beginRasterPass(ResourceId target_id, uint64_t cache_key, i
     if (found != state_->raster_cache.end() &&
         (found->second.target.width != width || found->second.target.height != height ||
          !found->second.target.color.id || !found->second.target.image.id)) {
-        destroy_cached_raster(*state_, found->second);
-        state_->raster_cache.erase(found);
+        erase_raster_cache_entry(*state_, found);
         found = state_->raster_cache.end();
     }
     if (found != state_->raster_cache.end()) {
-        found->second.last_used_frame = state_->frame_serial;
+        touch_raster_cache_entry(*state_, cache_key, found->second);
         state_->target_aliases[target_id.value] = {true, cache_key};
         ++state_->raster_cache_hits;
         cache_hit = true;
@@ -581,11 +593,11 @@ bool UiRendererImpl::beginRasterPass(ResourceId target_id, uint64_t cache_key, i
         state_->raster_cache.erase(inserted.first);
         return false;
     }
-    entry.last_used_frame = state_->frame_serial;
+    touch_raster_cache_entry(*state_, cache_key, entry);
+    state_->raster_cache_bytes += effect_target_bytes(entry.target);
     state_->target_aliases[target_id.value] = {true, cache_key};
     if (!begin_target_pass(*state_, entry.target, false)) {
-        destroy_cached_raster(*state_, entry);
-        state_->raster_cache.erase(inserted.first);
+        erase_raster_cache_entry(*state_, inserted.first);
         state_->target_aliases.erase(target_id.value);
         return false;
     }

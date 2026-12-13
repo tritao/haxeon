@@ -1,4 +1,5 @@
 #include "render/ui_renderer.h"
+#include "prepare/nanovg_path.h"
 #include "render/retained_geometry.h"
 #include "render/command_state.h"
 #include "nativekit.h"
@@ -79,6 +80,24 @@ bool pixels_match(bool swapped = false) {
     if (swapped) std::swap(left, right);
     return left[0] > 240 && left[2] < 10 && right[0] < 10 && right[2] > 240;
 }
+bool rounded_fills(nk_surface surface) {
+    auto renderer = nkui::create_ui_renderer(surface);
+    if (!renderer || !renderer->initialize()) return false;
+    nkui::PreparedPaint paint{};
+    paint.transform[0] = paint.transform[3] = paint.feather = 1;
+    nkui::PreparedPath red, blue;
+    paint.inner_color = paint.outer_color = {1, 0, 0, 1};
+    red.set_rounded_rect({0, 0, 28, 28}, 8, 1, paint);
+    paint.inner_color = paint.outer_color = {0, 0, 1, 1};
+    blue.set_rounded_rect({0, 0, 28, 28}, 8, 1, paint);
+    // Translation uses the quad. A later rotation must materialize the missing mesh.
+    const float translate[] = {1, 0, 0, 1, 2, 18};
+    const float rotate[] = {0, 1, -1, 0, 62, 18};
+    return check(renderer->beginFrame(false) && renderer->beginWindowPass(64, 64, true) &&
+                 renderer->drawPath(red.data(), 0, translate, 1) &&
+                 renderer->drawPath(blue.data(), 0, rotate, 1) &&
+                 renderer->endFrame() && pixels_match(), "rounded fill fallback", renderer.get());
+}
 bool retained_geometry_storage() {
     nkui::RetainedGeometry cache(128 * 1024);
     nkui::GeometryMesh mesh;
@@ -131,6 +150,22 @@ bool retained_geometry_storage() {
 // are whole strides apart and a batch joins them in place; each mesh knows where it paints and the hole it leaves; and
 // a batch's copy of its members' vertices is kept in a page of their layout.
 bool batch_storage() {
+    // Exercise the WebGL range policy on native builds too, including a failed upload and retry.
+    nkui::RetainedGeometry::DirtyRanges<4096> changes;
+    changes.mark(61500, 120);
+    changes.mark(4080, 120);
+    changes.mark(3900, 60);
+    changes.mark(65536 - 120, 120);
+    changes.mark(4096, 0);
+    if (!check(!changes.flush([](uint32_t, uint32_t) { return false; }), "upload failure ignored")) return false;
+    std::vector<std::pair<uint32_t, uint32_t>> writes;
+    changes.flush([&](uint32_t offset, uint32_t size) {
+        writes.emplace_back(offset, size);
+        return true;
+    });
+    if (!check(writes == std::vector<std::pair<uint32_t, uint32_t>>{{3900, 300}, {61500, 4036}},
+               "sparse writes lost or merged across untouched blocks")) return false;
+
     nkui::RetainedGeometry cache(1024 * 1024);
     cache.begin(1);
     const auto mesh = [](uint32_t stride, uint32_t vertices, float x) {
@@ -212,6 +247,22 @@ bool batch_storage() {
     quads.instanced = false;
     if (!check(!cache.matches(*instanced, {quads}), "batch storage: instancing was not compared")) return false;
 
+    // A window can shift by whole instances in either direction and restart at a page edge.
+    using Geometry = nkui::RetainedGeometry;
+    Geometry single(Geometry::page_bytes);
+    Geometry::Range window{};
+    constexpr uint32_t live = 180 * 120;
+    if (!check(single.reserve_window(live, 120, window) && window.size % 120 == 0 &&
+                   window.size >= live + 120 && Geometry::window_start(window.size, live, 120, 120) == 120 &&
+                   Geometry::window_start(window.size, live, 120, -120) == window.size - live &&
+                   Geometry::window_start(window.size, live, 120, window.size - live + 120) == 0,
+               "scrolling window lost alignment or crossed its page")) return false;
+    Geometry::Range second{};
+    if (!check(!single.reserve_window(live, 120, second), "scrolling window exceeded its budget")) return false;
+    single.release(window);
+    if (!check(single.reserve_window(live, 120, second), "scrolling page was not reused")) return false;
+    single.release(second);
+
     // A kept copy is rewritten in place where a member changed, and that span is what its page uploads next.
     if (!check(cache.keep_vertices(copy.vertices.data(), copy.vertices.size(), 80, range),
                "batch storage: keep a copy to rewrite"))
@@ -222,7 +273,52 @@ bool batch_storage() {
     std::fill_n(expected.begin() + 2 * 80, 80, uint8_t{0x5a});
     const bool rewritten = !std::memcmp(cache.data(range), expected.data(), expected.size());
     cache.release(range);
-    return check(rewritten, "batch storage: a kept copy was not rewritten in place");
+    if (!check(rewritten, "batch storage: a kept copy was not rewritten in place")) return false;
+
+    // Overflowing the 4,096-entry cap evicts oldest unheld entries while keeping held ones intact.
+    Geometry lru(4 * 1024 * 1024);
+    nkui::GeometryMesh small;
+    small.stride = 16;
+    small.vertices.resize(128, 42);
+    small.indices = {0, 1, 2};
+    lru.begin(1);
+    key.generation = 1;
+    auto *held = lru.insert(key, {small});
+    if (!check(held != nullptr, "lru: insert held entry")) return false;
+    const uint64_t held_serial = held->serial;
+    lru.hold(held);
+    key.generation = 2;
+    if (!check(lru.insert(key, {small}) != nullptr, "lru: insert oldest unheld entry")) return false;
+    for (uint64_t frame = 2; frame <= 520; ++frame) {
+        lru.begin(frame);
+        for (uint64_t index = 0; index < 10; ++index) {
+            key.generation = frame * 10 + index;
+            if (!check(lru.insert(key, {small}) != nullptr, "lru: eviction past 4096 cap")) return false;
+        }
+    }
+    lru.begin(521);
+    key.generation = 1;
+    if (!check(lru.find(key) == held, "lru: held entry was evicted")) return false;
+    key.generation = 2;
+    if (!check(lru.find(key) == nullptr, "lru: oldest unheld entry was not evicted")) return false;
+    lru.release_hold(held, held_serial);
+    for (uint64_t frame = 522; frame <= 950; ++frame) {
+        lru.begin(frame);
+        for (uint64_t index = 0; index < 10; ++index) {
+            key.generation = 100000 + frame * 10 + index;
+            if (!check(lru.insert(key, {small}) != nullptr, "lru: eviction after release_hold")) return false;
+        }
+    }
+    lru.begin(951);
+    key.generation = 1;
+    if (!check(lru.find(key) == nullptr, "lru: released entry was not evicted")) return false;
+    nkui::GeometryMesh atlas_mesh = small;
+    atlas_mesh.atlas.texture.value = 7;
+    atlas_mesh.atlas.generation = 1;
+    key.generation = 999999;
+    if (!check(lru.insert(key, {atlas_mesh}) != nullptr, "lru: insert atlas entry")) return false;
+    lru.drop_stale_atlases([](const nkui::AtlasTextureKey &atlas) { return atlas.generation != 1; });
+    return check(lru.find(key) == nullptr, "lru: stale atlas entry was not dropped");
 }
 
 bool raster_reuse(nk_surface surface, bool recorded, bool encoded = false) {
@@ -449,6 +545,7 @@ int main() {
                 return;
             }
             test.success = run(surface, false) && run(surface, true) && run(surface, false, true) &&
+                           rounded_fills(surface) &&
                            raster_reuse(surface, false) && raster_reuse(surface, true) && raster_reuse(surface, false, true) &&
                            offscreen_clear_draws(surface, false) && offscreen_clear_draws(surface, true) &&
                            offscreen_clear_draws(surface, false, true);

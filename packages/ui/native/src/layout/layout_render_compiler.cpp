@@ -4,6 +4,7 @@
 #include "prepare/nanovg_path.h"
 #include "prepare/text_engine.h"
 #include "prepare/text_raster.h"
+#include "render/render_cost.h"
 #include "render/render_plan_bytes.h"
 
 #include <cstdio>
@@ -85,35 +86,6 @@ LayoutRect intersect(LayoutRect left, const LayoutRect &right) {
     left.width = std::max(0.0f, right_edge - x);
     left.height = std::max(0.0f, bottom_edge - y);
     return left;
-}
-
-void append_rounded_rect(NanoVGPath &path, const LayoutRect &rect,
-                         const Primitive &primitive) {
-    const float half_width = rect.width * 0.5f;
-    const float half_height = rect.height * 0.5f;
-    const float top_left = std::min({primitive.radius_top_left, half_width, half_height});
-    const float top_right = std::min({primitive.radius_top_right, half_width, half_height});
-    const float bottom_right = std::min({primitive.radius_bottom_right, half_width, half_height});
-    const float bottom_left = std::min({primitive.radius_bottom_left, half_width, half_height});
-    const float left = rect.x;
-    const float top = rect.y;
-    const float right = rect.x + rect.width;
-    const float bottom = rect.y + rect.height;
-
-    path.move_to(left + top_left, top);
-    path.line_to(right - top_right, top);
-    if (top_right > 0.0f)
-        path.arc_to(right, top, right, top + top_right, top_right);
-    path.line_to(right, bottom - bottom_right);
-    if (bottom_right > 0.0f)
-        path.arc_to(right, bottom, right - bottom_right, bottom, bottom_right);
-    path.line_to(left + bottom_left, bottom);
-    if (bottom_left > 0.0f)
-        path.arc_to(left, bottom, left, bottom - bottom_left, bottom_left);
-    path.line_to(left, top + top_left);
-    if (top_left > 0.0f)
-        path.arc_to(left, top, left + top_left, top, top_left);
-    path.close();
 }
 
 PreparedPaint solid_paint(const LayoutColor &color) {
@@ -407,7 +379,8 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                                    const CustomPaintPlans *custom_paints,
                                    const RasterPaintNodes *raster_paint_nodes,
                                    const CustomPaintComposites *custom_composites, bool incremental,
-                                   bool verify) const {
+                                   bool request_verification) const {
+    const bool verify = render_verification_available && request_verification;
     if (error)
         *error = {};
     if (!is_resource_id(main_target, ResourceKind::RenderTarget) || !std::isfinite(pixel_scale) ||
@@ -463,66 +436,66 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         std::array<float, 6> cache_to_world{};
         LayoutRect outer_clip{};
     };
+    constexpr std::size_t no_raster_root = std::numeric_limits<std::size_t>::max();
     std::vector<RasterRoot> raster_roots;
     if (raster_paint_nodes && !raster_paint_nodes->empty()) {
-        for (const uint32_t node_id : *raster_paint_nodes) {
-            const PaintNode *root_node = scene.find(node_id);
-            if (!root_node || root_node->record->visual_kind == LayoutVisualKind::Custom)
-                continue;
-            bool has_cached_parent = false;
-            for (const PaintNode *parent = root_node->parent; parent && !has_cached_parent; parent = parent->parent)
-                has_cached_parent = raster_paint_nodes->contains(parent->record->id);
-            if (has_cached_parent)
-                continue;
-            const LayoutTransform root_world = scene.world(*root_node);
-            const LayoutRect root_bounds = root_node->record->placement.bounds;
-            std::array<float, 6> inverse_root{};
-            if (!inverse_transform(root_world, inverse_root))
-                return fail(error, node_id, "raster subtree transform is not invertible");
-            const std::array<float, 6> base =
-                compose_transform({1.0f, 0.0f, 0.0f, 1.0f, -root_bounds.x, -root_bounds.y}, inverse_root);
-            LayoutRect local_bounds =
-                transform_bounds(root_bounds, transform_layout(compose_transform(base, transform_array(root_world))));
-            std::size_t first = order.size(), last = 0;
-            for (std::size_t position = 0; position < order.size(); ++position) {
-                const PaintNode &member = *order[position].node;
-                if (!scene.within(member, *root_node))
-                    continue;
-                first = std::min(first, position);
-                last = std::max(last, position);
-                const LayoutNode &record = *member.record;
-                const LayoutTransform to_cache =
-                    transform_layout(compose_transform(base, transform_array(scene.world(member))));
-                if ((record.style.background.alpha > 0.0f || record.visual_kind == LayoutVisualKind::Custom) &&
-                    finite_rect(record.placement.bounds))
-                    local_bounds = union_bounds(local_bounds, transform_bounds(record.placement.bounds, to_cache));
-                if (member.text)
-                    for (const auto &line : member.text->lines)
-                        if (line.text_length && finite_rect(line_bounds(record, line)))
-                            local_bounds =
-                                union_bounds(local_bounds, transform_bounds(line_bounds(record, line), to_cache));
+        // Discover roots at their first painted member, which can precede the root itself.
+        // The outermost cache owns nested caches. Slots avoid a hash lookup at every ancestor.
+        constexpr std::size_t pending = no_raster_root - 1;
+        std::vector<std::size_t> cache(scene.slot_limit(), no_raster_root);
+        for (const uint32_t id : *raster_paint_nodes)
+            if (const auto *node = scene.find(id)) cache[node->slot] = pending;
+
+        for (std::size_t position = 0; position < order.size(); ++position) {
+            const PaintNode &member = *order[position].node;
+            const PaintNode *owner = nullptr;
+            for (const PaintNode *at = &member; at; at = at->parent)
+                if (cache[at->slot] != no_raster_root) owner = at;
+            if (!owner || owner->record->visual_kind == LayoutVisualKind::Custom) continue;
+
+            auto &index = cache[owner->slot];
+            if (index == pending) {
+                const LayoutTransform world = scene.world(*owner);
+                const LayoutRect bounds = owner->record->placement.bounds;
+                std::array<float, 6> inverse{};
+                if (!inverse_transform(world, inverse))
+                    return fail(error, owner->record->id, "raster subtree transform is not invertible");
+                index = raster_roots.size();
+                auto &root = raster_roots.emplace_back();
+                root.node = owner;
+                root.node_id = owner->record->id;
+                root.first = position;
+                root.world_to_cache = compose_transform({1.0f, 0.0f, 0.0f, 1.0f, -bounds.x, -bounds.y}, inverse);
+                root.cache_to_world = transform_array(world);
+                root.bounds = transform_bounds(bounds, transform_layout(
+                    compose_transform(root.world_to_cache, root.cache_to_world)));
             }
-            if (first == order.size() || local_bounds.width <= 0.0f || local_bounds.height <= 0.0f)
-                continue;
-            RasterRoot root;
-            root.node_id = node_id;
-            root.first = first;
-            root.last = last;
-            root.bounds = local_bounds;
-            root.world_to_cache =
-                compose_transform({1.0f, 0.0f, 0.0f, 1.0f, -local_bounds.x, -local_bounds.y}, base);
-            root.cache_to_world = compose_transform(
-                transform_array(root_world),
-                {1.0f, 0.0f, 0.0f, 1.0f, root_bounds.x + local_bounds.x, root_bounds.y + local_bounds.y});
-            root.node = root_node;
-            root.extent = transform_bounds({0.0f, 0.0f, local_bounds.width, local_bounds.height},
-                                           transform_layout(root.cache_to_world));
-            raster_roots.push_back(root);
+            auto &root = raster_roots[index];
+            root.last = position;
+            const LayoutNode &record = *member.record;
+            const LayoutTransform to_cache =
+                transform_layout(compose_transform(root.world_to_cache, transform_array(scene.world(member))));
+            if ((record.style.background.alpha > 0.0f || record.visual_kind == LayoutVisualKind::Custom) &&
+                finite_rect(record.placement.bounds))
+                root.bounds = union_bounds(root.bounds, transform_bounds(record.placement.bounds, to_cache));
+            if (member.text)
+                for (const auto &line : member.text->lines)
+                    if (line.text_length && finite_rect(line_bounds(record, line)))
+                        root.bounds = union_bounds(root.bounds, transform_bounds(line_bounds(record, line), to_cache));
         }
-        std::sort(raster_roots.begin(), raster_roots.end(),
-                  [](const RasterRoot &left, const RasterRoot &right) { return left.first < right.first; });
+        // Only compact after discovery, while the slot indices still refer to the original vector.
+        std::erase_if(raster_roots, [](const RasterRoot &root) {
+            return root.bounds.width <= 0.0f || root.bounds.height <= 0.0f;
+        });
+        for (auto &root : raster_roots) {
+            const auto &bounds = root.node->record->placement.bounds;
+            const auto &local = root.bounds;
+            root.world_to_cache = compose_transform({1.0f, 0.0f, 0.0f, 1.0f, -local.x, -local.y}, root.world_to_cache);
+            root.cache_to_world = compose_transform(root.cache_to_world,
+                {1.0f, 0.0f, 0.0f, 1.0f, bounds.x + local.x, bounds.y + local.y});
+            root.extent = transform_bounds({0.0f, 0.0f, local.width, local.height}, transform_layout(root.cache_to_world));
+        }
     }
-    constexpr std::size_t no_raster_root = std::numeric_limits<std::size_t>::max();
 
     // The nodes this compile looks at (ADR 0010, section 7): those whose records were set, and those whose run reads
     // something that moved without their record changing: a clip through a source that changed or moved with its
@@ -570,12 +543,22 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
             const auto before = out.anchor_devices_.find(id);
             const bool linear = before == out.anchor_devices_.end() || before->second[0] != device[0] ||
                 before->second[1] != device[1] || before->second[2] != device[2] || before->second[3] != device[3];
-            const bool across = linear || before->second[4] != device[4];
-            const bool moved = across || before->second[5] != device[5];
-            if (!moved) continue;
+            const bool moved_x = linear || before->second[4] != device[4];
+            const bool moved_y = linear || before->second[5] != device[5];
+            if (!moved_x && !moved_y) continue;
             for (const PaintNode *anchored : anchor->anchored) {
-                if (linear || (across && anchored->text)) look_at(*anchored);
-                if (!anchored->clipped.empty()) look_through(*anchored);
+                if (linear || (moved_x && anchored->text)) look_at(*anchored);
+                if (anchored->clipped.empty()) continue;
+                const auto &style = anchored->record->style;
+                if ((moved_x && style.clip_horizontal) || (moved_y && style.clip_vertical)) {
+                    look_through(*anchored);
+                } else {
+                    for (const PaintNode *clipped : anchored->clipped) {
+                        if (!clipped->record->paint.clipped_to_source) continue;
+                        look_at(*clipped);
+                        look_through(*clipped);
+                    }
+                }
             }
         }
         out.anchor_devices_.swap(devices);
@@ -1247,17 +1230,35 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                         command = part.command;
                         ++out.reused_segments_;
                     } else {
-                        // Tessellated with the transform's linear part; the command's transform carries the translation.
+                        // Bake only the linear transform. Retained commands carry the translation.
                         auto path_resource = std::make_shared<PreparedPath>();
-                        NanoVGPath path;
-                        append_rounded_rect(path, primitive.bounds, primitive);
-                        PathPreparationParams params;
-                        params.device_pixel_ratio = pixel_scale;
-                        params.transform = {device[0], device[1], device[2], device[3], 0.0f, 0.0f};
-                        PreparedGeometry geometry;
-                        if (!path.valid() || !prepare_fill(path, params, geometry) ||
-                            !path_resource->set(PreparedPathKind::Fill, geometry, solid_paint(primitive.color)))
-                            return fail(error, record.id, "layout rectangle preparation failed");
+                        const auto &box = primitive.bounds;
+                        const float limit = 0.5f * std::min(box.width, box.height);
+                        const float radius = std::min(primitive.radius_top_left, limit);
+                        const auto paint = solid_paint(primitive.color);
+                        if (radius > 0 && device[1] == 0 && device[2] == 0 && device[0] == device[3] &&
+                            device[0] > 0 && primitive.radius_top_left == primitive.radius_top_right &&
+                            primitive.radius_top_left == primitive.radius_bottom_left &&
+                            primitive.radius_top_left == primitive.radius_bottom_right) {
+                            const float scale = device[0];
+                            path_resource->set_rounded_rect(
+                                {box.x * scale, box.y * scale, (box.x + box.width) * scale,
+                                 (box.y + box.height) * scale},
+                                radius * scale, 1.0f / pixel_scale, paint);
+                        } else {
+                            NanoVGPath path;
+                            path.rounded_rect(box.x, box.y, box.x + box.width, box.y + box.height, radius,
+                                              std::min(primitive.radius_top_right, limit),
+                                              std::min(primitive.radius_bottom_right, limit),
+                                              std::min(primitive.radius_bottom_left, limit));
+                            PathPreparationParams params;
+                            params.device_pixel_ratio = pixel_scale;
+                            params.transform = {device[0], device[1], device[2], device[3], 0.0f, 0.0f};
+                            PreparedGeometry geometry;
+                            if (!path.valid() || !prepare_fill(path, params, geometry) ||
+                                !path_resource->set(PreparedPathKind::Fill, geometry, paint))
+                                return fail(error, record.id, "layout rectangle preparation failed");
+                        }
                         prepared = std::move(path_resource);
                         command.kind = RenderCommandKind::Path;
                         command.content_generation = generation;
@@ -1395,11 +1396,11 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         const PaintNode &node = *order[position].node;
         const LayoutNode &record = *node.record;
         const auto &placement = placements[node.slot];
-        if (active_raster_root == no_raster_root)
-            for (std::size_t root_index = 0; root_index < raster_roots.size(); ++root_index)
-                if (raster_roots[root_index].first == position &&
-                    !begin_raster_root(root_index, scene.clip(*scene.find(raster_roots[root_index].node_id))))
-                    return false;
+        if (!raster_roots.empty() && active_raster_root == no_raster_root && placement.raster_root != no_raster_root) {
+            const auto &root = raster_roots[placement.raster_root];
+            if (root.first == position && !begin_raster_root(placement.raster_root, scene.clip(*root.node)))
+                return false;
+        }
         if (!record.paint.drawn) {
             close_raster_if_last(position);
             continue;

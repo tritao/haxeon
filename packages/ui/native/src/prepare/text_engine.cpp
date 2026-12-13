@@ -214,15 +214,9 @@ bool TextEngine::measure_intrinsic_utf8(const char *text, const TextLayoutOption
     if (retained == state_->layouts.end() || !retained->second->layout)
         return false;
     const skb_layout_t *layout = retained->second->layout.get();
-    const skb_rect2_t bounds = skb_layout_get_bounds(layout);
-    const int32_t line_count = skb_layout_get_lines_count(layout);
-    const float native_baseline = line_count > 0 ? skb_layout_get_line_at(layout, 0).baseline : 0.0f;
-    const bool has_baseline = line_count > 0 && std::isfinite(native_baseline);
-    const float baseline = has_baseline ? native_baseline - bounds.y : 0.0f;
     const float advance_x = skb_layout_get_caret_info_at(layout,
         {skb_layout_get_text_count(layout), SKB_AFFINITY_NONE}).x;
-    const TextIntrinsicMetrics metrics{{bounds.x, bounds.y, bounds.width, bounds.height}, advance_x, baseline,
-                                       has_baseline};
+    const TextIntrinsicMetrics metrics{shaped.bounds, advance_x, shaped.baseline, shaped.has_baseline};
     if (state_->intrinsic_cache.size() >= max_cached_measurements)
         state_->intrinsic_cache.clear();
     state_->intrinsic_cache.emplace(std::move(cache_key), metrics);
@@ -350,6 +344,9 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
                             layout_bounds.height};
     const auto offsets = utf8_codepoint_offsets(text);
     const int32_t lines_count = skb_layout_get_lines_count(retained->layout.get());
+    const float native_baseline = lines_count > 0 ? skb_layout_get_line_at(retained->layout.get(), 0).baseline : 0.0f;
+    layout_result.has_baseline = lines_count > 0 && std::isfinite(native_baseline);
+    layout_result.baseline = layout_result.has_baseline ? native_baseline - layout_bounds.y : 0.0f;
     layout_result.lines.reserve(static_cast<std::size_t>(std::max(lines_count, 0)));
     retained->line_ranges.reserve(static_cast<std::size_t>(std::max(lines_count, 0)));
     const int32_t text_count = skb_layout_get_text_count(retained->layout.get());
@@ -496,6 +493,9 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
         const skb_rect2_t bounds = skb_layout_get_bounds(current->layout.get());
         layout_result.bounds = {bounds.x, bounds.y, bounds.width, bounds.height};
         const int32_t line_count = skb_layout_get_lines_count(current->layout.get());
+        const float native_baseline = line_count > 0 ? skb_layout_get_line_at(current->layout.get(), 0).baseline : 0.0f;
+        layout_result.has_baseline = line_count > 0 && std::isfinite(native_baseline);
+        layout_result.baseline = layout_result.has_baseline ? native_baseline - bounds.y : 0.0f;
         std::vector<uint64_t> next_line_revisions;
         next_line_revisions.reserve(static_cast<std::size_t>(line_count));
         for (int32_t index = 0; index < line_count; ++index) {

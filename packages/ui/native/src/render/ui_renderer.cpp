@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 
 namespace nkui {
 
@@ -16,7 +17,9 @@ namespace {
 
 enum class UiShaderKind {
     Solid,
-    UiQuad,
+    UiFill,
+    UiGlyph,
+    UiShadow,
     Path,
     Composite,
     Effect,
@@ -34,7 +37,9 @@ bool create_shader(UiRendererImpl::State &state, UiShaderKind kind, nkgpu_shader
     };
     switch (kind) {
     case UiShaderKind::Solid: return create(solid_default_table);
-    case UiShaderKind::UiQuad: return create(ui_quad_default_table);
+    case UiShaderKind::UiFill: return create(ui_fill_default_table);
+    case UiShaderKind::UiGlyph: return create(ui_glyph_default_table);
+    case UiShaderKind::UiShadow: return create(ui_shadow_default_table);
     case UiShaderKind::Path: return create(path_default_table);
     case UiShaderKind::Composite: return create(composite_default_table);
     case UiShaderKind::Effect: return create(effect_default_table);
@@ -66,7 +71,7 @@ struct PipelineOptions {
 };
 
 bool create_pipeline(UiRendererImpl::State &state, nkgpu_shader shader, uint32_t stride,
-                     std::initializer_list<VertexAttribute> attributes,
+                     std::span<const VertexAttribute> attributes,
                      const PipelineOptions &options, nkgpu_pipeline &out_pipeline) {
     nkgpu_pipeline_builder builder{};
     if (!gpu_result(state, nkgpu_pipeline_begin(state.renderer, shader, stride, &builder)))
@@ -89,6 +94,12 @@ bool create_pipeline(UiRendererImpl::State &state, nkgpu_shader shader, uint32_t
          !gpu_result(state, nkgpu_pipeline_color_write_mask(builder, options.color_mask))))
         return false;
     return gpu_result(state, nkgpu_pipeline_end(builder, &out_pipeline));
+}
+
+bool create_pipeline(UiRendererImpl::State &state, nkgpu_shader shader, uint32_t stride,
+                     std::initializer_list<VertexAttribute> attributes,
+                     const PipelineOptions &options, nkgpu_pipeline &out_pipeline) {
+    return create_pipeline(state, shader, stride, std::span{attributes}, options, out_pipeline);
 }
 
 nkgpu_blend_state premultiplied_blend() {
@@ -191,7 +202,9 @@ bool UiRendererImpl::initialize() {
         !create_shader(*state_, UiShaderKind::Effect, state_->effect_shader) ||
         !create_shader(*state_, UiShaderKind::Blur, state_->blur_shader) ||
         !create_shader(*state_, UiShaderKind::DropShadow, state_->drop_shadow_shader) ||
-        !create_shader(*state_, UiShaderKind::UiQuad, state_->ui_quad_shader) ||
+        !create_shader(*state_, UiShaderKind::UiFill, state_->ui_fill_shader) ||
+        !create_shader(*state_, UiShaderKind::UiGlyph, state_->ui_glyph_shader) ||
+        !create_shader(*state_, UiShaderKind::UiShadow, state_->ui_shadow_shader) ||
         !create_shader(*state_, UiShaderKind::Mask, state_->mask_shader) ||
         !create_shader(*state_, UiShaderKind::SurfaceMesh, state_->surface_mesh_shader))
         return false;
@@ -227,6 +240,18 @@ bool UiRendererImpl::initialize() {
     color_options.blend = &premultiplied;
     PipelineOptions quad_options = color_options;
     quad_options.instanced = true;
+    constexpr VertexAttribute quad_attributes[] = {
+        {0, offsetof(QuadInstance, corners), NKGPU_VERTEXFORMAT_FLOAT4},
+        {1, offsetof(QuadInstance, corners) + 4 * sizeof(float), NKGPU_VERTEXFORMAT_FLOAT4},
+        {2, offsetof(QuadInstance, uv), NKGPU_VERTEXFORMAT_FLOAT4},
+        {3, offsetof(QuadInstance, uv) + 4 * sizeof(float), NKGPU_VERTEXFORMAT_FLOAT4},
+        {4, offsetof(QuadInstance, color), NKGPU_VERTEXFORMAT_FLOAT4},
+        {5, offsetof(QuadInstance, params), NKGPU_VERTEXFORMAT_FLOAT4},
+        {6, offsetof(QuadInstance, clip), NKGPU_VERTEXFORMAT_SHORT4N},
+        {7, offsetof(QuadInstance, radii), NKGPU_VERTEXFORMAT_FLOAT4}
+    };
+    // Only shadows consume the final attribute (the four corner radii).
+    const auto paint_attributes = std::span{quad_attributes}.first<7>();
     PipelineOptions stencil_options{};
     stencil_options.stencil = &fill_stencil;
     stencil_options.set_color_mask = true;
@@ -288,16 +313,12 @@ bool UiRendererImpl::initialize() {
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
                          color_options, state_->drop_shadow_pipeline) ||
-        !create_pipeline(*state_, state_->ui_quad_shader, sizeof(QuadInstance),
-                         {{0, offsetof(QuadInstance, corners), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {1, offsetof(QuadInstance, corners) + 4 * sizeof(float), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {2, offsetof(QuadInstance, uv), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {3, offsetof(QuadInstance, uv) + 4 * sizeof(float), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {4, offsetof(QuadInstance, color), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {5, offsetof(QuadInstance, params), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {6, offsetof(QuadInstance, radii), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {7, offsetof(QuadInstance, clip), NKGPU_VERTEXFORMAT_SHORT4N}},
-                         quad_options, state_->ui_quad_pipeline) ||
+        !create_pipeline(*state_, state_->ui_fill_shader, sizeof(QuadInstance), paint_attributes,
+                         quad_options, state_->ui_fill_pipeline) ||
+        !create_pipeline(*state_, state_->ui_glyph_shader, sizeof(QuadInstance), paint_attributes,
+                         quad_options, state_->ui_glyph_pipeline) ||
+        !create_pipeline(*state_, state_->ui_shadow_shader, sizeof(QuadInstance), quad_attributes,
+                         quad_options, state_->ui_shadow_pipeline) ||
         !create_pipeline(*state_, state_->mask_shader, sizeof(TextureVertex),
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
@@ -487,13 +508,16 @@ void UiRendererImpl::abortFrame() {
     state_->in_frame = false;
     state_->has_frame_target = false;
     // Cached passes inserted during this frame may never have executed.
-    for (auto *cache : {&state_->effect_cache, &state_->raster_cache}) {
-        for (auto it = cache->begin(); it != cache->end();) {
-            if (it->second.last_used_frame == state_->frame_serial) {
-                destroy_cached_effect(*state_, it->second);
-                it = cache->erase(it);
-            } else ++it;
-        }
+    for (auto it = state_->effect_cache.begin(); it != state_->effect_cache.end();) {
+        if (it->second.last_used_frame == state_->frame_serial) {
+            destroy_cached_effect(*state_, it->second);
+            it = state_->effect_cache.erase(it);
+        } else ++it;
+    }
+    for (auto it = state_->raster_cache.begin(); it != state_->raster_cache.end();) {
+        if (it->second.last_used_frame == state_->frame_serial) {
+            it = erase_raster_cache_entry(*state_, it);
+        } else ++it;
     }
     state_->target_aliases.clear();
     for (auto &[id, surface] : state_->surfaces) surface.generation = 0;

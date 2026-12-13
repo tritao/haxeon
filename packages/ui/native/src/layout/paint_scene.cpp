@@ -236,16 +236,43 @@ bool PaintScene::reorder(const std::vector<PaintNode *> &moved, bool all) {
     if (all) {
         order_.clear();
         order_.reserve(nodes_.size());
-        for (const auto &[id, node] : nodes_) {
-            (void)id;
+        const auto append = [&](PaintNode *node) {
             node->rank = node->record->paint.rank;
             node->key = node->record->paint.key;
             node->ordered = true;
             order_.push_back({node->rank, node->key, node});
+        };
+        // A complete submission often already follows paint order. Keep that order instead
+        // of losing it to hash iteration. Stacking contexts can still reorder siblings.
+        if (touched_.size() == nodes_.size()) {
+            for (PaintNode *node : touched_) append(node);
+        } else {
+            for (const auto &entry : nodes_) append(entry.second);
         }
-        std::sort(order_.begin(), order_.end(), before);
+        if (!std::is_sorted(order_.begin(), order_.end(), before))
+            std::sort(order_.begin(), order_.end(), before);
         for (std::size_t index = 1; index < order_.size(); ++index)
             if (!before(order_[index - 1], order_[index])) return false;
+        return true;
+    }
+    if (moved.size() > 8) {
+        // O(N + K log K) sorted merge when a patch adds/moves a batch of nodes (e.g. virtual-list rows).
+        std::vector<PaintEntry> incoming;
+        incoming.reserve(moved.size());
+        for (PaintNode *node : moved) {
+            node->rank = node->record->paint.rank;
+            node->key = node->record->paint.key;
+            node->ordered = true;
+            incoming.push_back({node->rank, node->key, node});
+        }
+        if (!std::is_sorted(incoming.begin(), incoming.end(), before))
+            std::sort(incoming.begin(), incoming.end(), before);
+        std::vector<PaintEntry> merged;
+        merged.reserve(order_.size() + incoming.size());
+        std::merge(order_.begin(), order_.end(), incoming.begin(), incoming.end(), std::back_inserter(merged), before);
+        for (std::size_t index = 1; index < merged.size(); ++index)
+            if (!before(merged[index - 1], merged[index])) return false;
+        order_.swap(merged);
         return true;
     }
     for (PaintNode *node : moved) {
@@ -395,15 +422,26 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
             moved.push_back(node);
         }
     }
-    const bool all = moved.size() + leaving.size() > kSortedReorder;
-    if (!all)
-        for (const PaintNode *node : leaving) {
-            const PaintEntry entry{node->rank, node->key, nullptr};
-            auto at = std::lower_bound(order_.begin(), order_.end(), entry, before);
-            while (at != order_.end() && at->node != node && !before(entry, *at)) ++at;
-            if (at == order_.end() || at->node != node) return fail(error, 0, "the paint order lost a node");
-            order_.erase(at);
+    const bool all = full;
+    if (!all && !leaving.empty()) {
+        if (leaving.size() <= kSortedReorder) {
+            for (const PaintNode *node : leaving) {
+                const PaintEntry entry{node->rank, node->key, nullptr};
+                auto at = std::lower_bound(order_.begin(), order_.end(), entry, before);
+                while (at != order_.end() && at->node != node && !before(entry, *at)) ++at;
+                if (at == order_.end() || at->node != node) return fail(error, 0, "the paint order lost a node");
+                order_.erase(at);
+            }
+        } else {
+            // Compact in one sequential O(N) pass without hash-map iteration.
+            for (PaintNode *node : leaving) node->ordered = false;
+            std::size_t write = 0;
+            for (std::size_t read = 0; read < order_.size(); ++read)
+                if (order_[read].node->ordered) order_[write++] = order_[read];
+            if (order_.size() - write != leaving.size()) return fail(error, 0, "the paint order lost a node");
+            order_.resize(write);
         }
+    }
     for (PaintNode *node : released) release(node);
     if (!reorder(moved, all)) return fail(error, 0, "two layout nodes share a paint position");
 

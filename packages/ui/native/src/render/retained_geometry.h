@@ -2,6 +2,7 @@
 
 #include "nativekit_gpu.h"
 #include "prepare/atlas_texture_id.h"
+#include "render/intrusive_lru.h"
 
 #include <algorithm>
 #include <array>
@@ -82,6 +83,40 @@ class RetainedGeometry {
         uint64_t serial = 0;
         /* How many kept runs draw it: one held is not evicted. */
         uint32_t holders = 0;
+        GeometryKey key{};
+        IntrusiveLru<Entry>::Link lru{};
+    };
+    static constexpr uint32_t page_bytes = 64 * 1024;
+    template<uint32_t block_bytes>
+    struct DirtyRanges {
+        static_assert(page_bytes % block_bytes == 0);
+        struct Span { uint32_t begin = page_bytes, end = 0; };
+        std::array<Span, page_bytes / block_bytes> dirty{};
+        void mark(uint32_t offset, uint32_t size) {
+            const uint32_t end = offset + size;
+            for (uint32_t at = offset; at < end;) {
+                const auto block = at / block_bytes;
+                auto &span = dirty[block];
+                span.begin = std::min(span.begin, at);
+                at = std::min(end, (block + 1) * block_bytes);
+                span.end = std::max(span.end, at);
+            }
+        }
+        template<class Write>
+        bool flush(Write write) const {
+            Span pending;
+            for (const auto &span : dirty) {
+                if (!span.end) continue;
+                // Coalesce nearby edits to limit driver calls.
+                if (pending.end && span.begin > pending.end + 2048) {
+                    if (!write(pending.begin, pending.end - pending.begin)) return false;
+                    pending = {};
+                }
+                pending.begin = std::min(pending.begin, span.begin);
+                pending.end = span.end;
+            }
+            return !pending.end || write(pending.begin, pending.end - pending.begin);
+        }
     };
     struct Page {
         nkgpu_buffer buffer{};
@@ -90,12 +125,12 @@ class RetainedGeometry {
         uint32_t stride = 0;
         std::vector<uint8_t> bytes;
         std::vector<Range> free;
-        /* The bytes written since its last upload, [begin, end); a new page uploads whole when its buffer is made. */
-        uint32_t dirty_begin = 0, dirty_end = page_bytes;
-        void mark(uint32_t offset, uint32_t size) {
-            if (dirty_begin == dirty_end) { dirty_begin = offset; dirty_end = offset + size; return; }
-            dirty_begin = std::min(dirty_begin, offset); dirty_end = std::max(dirty_end, offset + size);
-        }
+        // Only WebGL is guaranteed to support several range updates without replacing the buffer.
+#ifdef __EMSCRIPTEN__
+        DirtyRanges<4096> changes;
+#else
+        DirtyRanges<page_bytes> changes;
+#endif
     };
     explicit RetainedGeometry(uint64_t budget) : budget_(budget) {}
 
@@ -109,20 +144,26 @@ class RetainedGeometry {
         if (found == entries_.end()) {
             while (entries_.size() >= 4096) if (!evict()) return nullptr;
             auto *candidate = make();
+            candidate->key = key;
             candidate->used = candidate->first_frame = frame_;
             entries_.emplace(key, candidate);
+            lru_.push_back(candidate);
             return nullptr;
         }
         found->second->used = frame_;
+        if (!found->second->holders) lru_.touch(found->second);
         if (!found->second->prepared) return nullptr;
         ++hits;
         return found->second;
     }
     /** Keeps `entry` from eviction while something draws it; a hold is given back with `release_hold`. */
-    void hold(Entry *entry) { ++entry->holders; }
+    void hold(Entry *entry) {
+        if (entry->holders++ == 0) lru_.unlink(entry);
+    }
     /** Gives back a hold on the version `serial` names, unless that version was dropped since. */
     void release_hold(Entry *entry, uint64_t serial) {
-        if (entry->serial == serial && entry->holders) --entry->holders;
+        if (entry->serial == serial && entry->holders && --entry->holders == 0)
+            lru_.push_back(entry);
     }
     /** Drops every version whose meshes sample a glyph atlas the renderer no longer holds: its UVs belong to the old page. */
     template <class Alive>
@@ -188,35 +229,42 @@ class RetainedGeometry {
         }
         auto *kept = make();
         *kept = std::move(entry);
+        kept->key = key;
         entries_.emplace(key, kept);
+        lru_.push_back(kept);
         return kept;
     }
     bool upload(nkgpu_renderer renderer) {
         owner_ = renderer;
         last_result = NKGPU_OK;
         for (auto &page : pages_) {
-            if (page.dirty_begin == page.dirty_end) continue;
             if (!page.buffer.id) {
                 nkgpu_buffer_desc desc{};
                 desc.struct_size = sizeof(desc); desc.size = page.bytes.size();
                 desc.usage = page.usage; desc.dynamic_update = 1;
+#ifndef __EMSCRIPTEN__
                 desc.data = page.bytes.data(); desc.data_size = page.bytes.size();
+#endif
                 if ((last_result = nkgpu_buffer_create_desc(renderer, &desc, &page.buffer)) != NKGPU_OK) return false;
-            } else if ((last_result = nkgpu_buffer_update(renderer, page.buffer, page.dirty_begin,
-                                                          page.bytes.data() + page.dirty_begin,
-                                                          page.dirty_end - page.dirty_begin)) != NKGPU_OK)
-                return false;
-            // One update per page a frame, of the span its writes cover: a backend that takes only whole-buffer
-            // updates replaces its object on a second update in a frame.
-            page.dirty_begin = page.dirty_end = 0;
+                if (desc.data_size) {
+                    page.changes = {};
+                    continue;
+                }
+            }
+            // WebGL can populate just the written ranges, even on a newly reserved page.
+            if (!page.changes.flush([&](uint32_t offset, uint32_t size) {
+                last_result = nkgpu_buffer_update(renderer, page.buffer, offset, page.bytes.data() + offset, size);
+                return last_result == NKGPU_OK;
+            })) return false;
+            page.changes = {};
         }
         return true;
     }
-    /** Rewrites `size` bytes `offset` into a kept range; uploaded with its page, as the span its writes cover. */
+    /** Rewrites `size` bytes `offset` into a kept range; uploaded with its page. */
     void write(const Range &range, uint32_t offset, const uint8_t *data, uint32_t size) {
         auto &page = pages_[range.page];
         std::memcpy(page.bytes.data() + range.offset + offset, data, size);
-        page.mark(range.offset + offset, size);
+        page.changes.mark(range.offset + offset, size);
     }
     nkgpu_buffer buffer(const Range &range) const { return pages_[range.page].buffer; }
     nkgpu_buffer page_buffer(std::size_t page) const { return pages_[page].buffer; }
@@ -254,7 +302,18 @@ class RetainedGeometry {
     bool keep_vertices(const uint8_t *vertices, std::size_t size, uint32_t stride, Range &range) {
         return size <= page_bytes && allocate(NKGPU_BUFFER_VERTEX, vertices, size, range, stride);
     }
-    static constexpr uint32_t page_bytes = 64 * 1024;
+    // Give large scrolling batches room to slide without evicting other meshes for spare capacity.
+    bool reserve_window(uint32_t bytes, uint32_t stride, Range &range) {
+        if (!stride || bytes < page_bytes / 8 || bytes > page_bytes || bytes % stride) return false;
+        return allocate(NKGPU_BUFFER_VERTEX, nullptr, (page_bytes / stride) * stride, range, stride);
+    }
+    // Align a shared instance at its original byte address. When the window reaches an
+    // end, restart at the opposite end so subsequent steps have room in that direction.
+    static uint32_t window_start(uint32_t capacity, uint32_t bytes, uint32_t stride, int64_t desired) {
+        const auto room = capacity - bytes;
+        if (desired < 0) return (room / stride) * stride;
+        return static_cast<uint64_t>(desired) > room ? 0 : static_cast<uint32_t>(desired);
+    }
     /** What a mesh draws: its indices, or its instances. */
     static uint32_t count(const GeometryMesh &mesh) {
         return static_cast<uint32_t>(mesh.instanced ? mesh.vertices.size() / mesh.stride : mesh.indices.size());
@@ -307,6 +366,7 @@ class RetainedGeometry {
     std::unordered_map<GeometryKey, Entry *, GeometryKeyHash> entries_;
     std::vector<std::unique_ptr<Entry>> pool_;
     std::vector<Entry *> free_entries_;
+    IntrusiveLru<Entry> lru_;
     uint64_t next_serial_ = 1;
 
     Entry *make() {
@@ -324,6 +384,7 @@ class RetainedGeometry {
     }
     /* Releases its ranges and returns it to the pool as no version at all. */
     void drop(Entry *entry) {
+        lru_.unlink(entry);
         release(*entry);
         *entry = Entry{};
         free_entries_.push_back(entry);
@@ -341,8 +402,10 @@ class RetainedGeometry {
                 for (auto free = page.free.begin(); free != page.free.end(); ++free) {
                     if (free->size < aligned) continue;
                     range = {index, free->offset, static_cast<uint32_t>(size)};
-                    std::memcpy(page.bytes.data() + free->offset, data, size);
-                    page.mark(free->offset, static_cast<uint32_t>(size));
+                    if (data) {
+                        std::memcpy(page.bytes.data() + free->offset, data, size);
+                        page.changes.mark(free->offset, static_cast<uint32_t>(size));
+                    }
                     free->offset += aligned; free->size -= aligned;
                     if (!free->size) page.free.erase(free);
                     return true;
@@ -354,17 +417,19 @@ class RetainedGeometry {
                 pages_.push_back(std::move(page));
                 continue;
             }
+            if (!data) return false;
             if (!evict()) { full_ = true; return false; }
         }
     }
     bool evict() {
-        auto oldest = entries_.end();
-        for (auto entry = entries_.begin(); entry != entries_.end(); ++entry)
-            if (entry->second->used != frame_ && !entry->second->holders &&
-                (oldest == entries_.end() || entry->second->used < oldest->second->used))
-                oldest = entry;
-        if (oldest == entries_.end()) return false;
-        drop(oldest->second); entries_.erase(oldest); return true;
+        for (Entry *victim = lru_.front(); victim; victim = lru_.next(victim)) {
+            if (victim->used == frame_ || victim->holders) continue;
+            const GeometryKey key = victim->key;
+            drop(victim);
+            entries_.erase(key);
+            return true;
+        }
+        return false;
     }
     void release(const Entry &entry) {
         for (const auto &mesh : entry.meshes) {

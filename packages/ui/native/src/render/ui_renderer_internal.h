@@ -7,6 +7,7 @@
 #include "ui_renderer.h"
 #include "compositor/render_plan.h"
 #include "render/frame_resources.h"
+#include "render/intrusive_lru.h"
 #include "render/render_cost.h"
 #include "render/retained_geometry.h"
 
@@ -146,7 +147,9 @@ struct UiRendererImpl::State {
 
     struct EffectCacheEntry {
         Target target;
+        uint64_t key = 0;
         uint64_t last_used_frame = 0;
+        IntrusiveLru<EffectCacheEntry>::Link lru{};
     };
 
     struct TargetAlias {
@@ -294,6 +297,8 @@ struct UiRendererImpl::State {
         uint64_t used = 0;
         /* A copy of instances: each member's count, so a member replaced by one of as many is rewritten in place. */
         std::vector<uint32_t> counts;
+        // Byte offset of the live instances inside a reserved range for a translated batch.
+        uint32_t start = 0, stride = 0;
     };
     std::unordered_map<uint64_t, KeptBatch> kept_batches;
     /*
@@ -371,7 +376,9 @@ struct UiRendererImpl::State {
     nkgpu_shader effect_shader{};
     nkgpu_shader blur_shader{};
     nkgpu_shader drop_shadow_shader{};
-    nkgpu_shader ui_quad_shader{};
+    nkgpu_shader ui_fill_shader{};
+    nkgpu_shader ui_glyph_shader{};
+    nkgpu_shader ui_shadow_shader{};
     nkgpu_shader mask_shader{};
     nkgpu_shader surface_mesh_shader{};
     nkgpu_pipeline solid_pipeline{};
@@ -387,7 +394,9 @@ struct UiRendererImpl::State {
     nkgpu_pipeline effect_pipeline{};
     nkgpu_pipeline blur_pipeline{};
     nkgpu_pipeline drop_shadow_pipeline{};
-    nkgpu_pipeline ui_quad_pipeline{};
+    nkgpu_pipeline ui_fill_pipeline{};
+    nkgpu_pipeline ui_glyph_pipeline{};
+    nkgpu_pipeline ui_shadow_pipeline{};
     nkgpu_pipeline mask_pipeline{};
     nkgpu_pipeline surface_mesh_pipeline{};
     nkgpu_sampler sampler{};
@@ -426,6 +435,8 @@ struct UiRendererImpl::State {
     uint64_t transient_target_pool_misses = 0;
     std::unordered_map<uint64_t, EffectCacheEntry> effect_cache;
     std::unordered_map<uint64_t, EffectCacheEntry> raster_cache;
+    IntrusiveLru<EffectCacheEntry> raster_lru;
+    uint64_t raster_cache_bytes = 0;
     std::unordered_map<uint32_t, TargetAlias> target_aliases;
     uint64_t effect_cache_hits = 0;
     uint64_t effect_cache_misses = 0;
@@ -481,8 +492,8 @@ struct PathVertex {
     float v;
 };
 
-/* Paint selectors in a non-shadow ui_quad instance's `params.z` (see ui_quad.glsl). */
-inline constexpr float kQuadFill = -1.0f, kQuadAlphaGlyph = -2.0f, kQuadSdfGlyph = -3.0f, kQuadColorGlyph = -4.0f;
+/* Glyph atlas modes in a ui_quad instance's `params.z` (see ui_quad.glsl). */
+inline constexpr float kQuadAlphaGlyph = -2.0f, kQuadSdfGlyph = -3.0f, kQuadColorGlyph = -4.0f;
 
 /*
  * ui_quad.glsl's instance: one primitive, the two triangles (c0, c1, c2) and (c0, c2, c3) of its corners, with its
@@ -800,9 +811,10 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
 
 /**
  * Draws ui_quad primitives, one instance each, from one draw of the unit quad's six vertices; kept as an instanced
- * mesh while preparing. A batch that samples no image binds the white image, as the program declares one.
+ * mesh while preparing. Only glyphs need an atlas binding.
  */
-inline bool draw_quads(UiRendererImpl::State &state, std::span<const QuadInstance> quads, nkgpu_image image = {},
+inline bool draw_quads(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
+                       std::span<const QuadInstance> quads, nkgpu_image image = {},
                        nkgpu_sampler sampler = {}) {
     if (quads.empty()) return true;
     if ((!state.in_pass && !state.preparing) || quads.size() > UINT32_MAX / sizeof(QuadInstance))
@@ -811,7 +823,7 @@ inline bool draw_quads(UiRendererImpl::State &state, std::span<const QuadInstanc
     const auto bytes = static_cast<uint32_t>(quads.size_bytes());
     if (state.preparing) {
         GeometryMesh mesh;
-        mesh.pipeline = state.ui_quad_pipeline; mesh.sampler = sampler; mesh.image = image;
+        mesh.pipeline = pipeline; mesh.sampler = sampler; mesh.image = image;
         mesh.atlas = state.prepare_atlas; mesh.stride = sizeof(QuadInstance); mesh.instanced = true;
         mesh.vertices.assign(data, data + bytes);
         const std::array<float, 4> viewport{static_cast<float>(state.prepare_width),
@@ -827,13 +839,9 @@ inline bool draw_quads(UiRendererImpl::State &state, std::span<const QuadInstanc
     if (!reserve_stream(state, state.solid_vertices, bytes, page) ||
         !gpu_result(state, nkgpu_buffer_append(state.renderer, page, data, bytes, &offset)))
         return false;
-    if (!image.id) {
-        image = state.white_image;
-        sampler = state.white_sampler;
-    }
     const std::array<float, 4> viewport{static_cast<float>(state.width), static_cast<float>(state.height), 0, 0};
-    if (!emit_pipeline(state, state.ui_quad_pipeline) || !emit_vertex_buffer(state, 0, page, offset) ||
-        !emit_image(state, 0, image) || !emit_sampler(state, 0, sampler) ||
+    if (!emit_pipeline(state, pipeline) || !emit_vertex_buffer(state, 0, page, offset) ||
+        (image.id && !emit_image(state, 0, image)) || (sampler.id && !emit_sampler(state, 0, sampler)) ||
         !emit_uniforms(state, 0, reinterpret_cast<const uint8_t *>(viewport.data()), sizeof(viewport)) ||
         !emit_draw(state, 0, 6, static_cast<uint32_t>(quads.size())))
         return false;
@@ -857,6 +865,10 @@ uint64_t cached_effect_bytes(const UiRendererImpl::State &state);
 uint64_t cached_raster_bytes(const UiRendererImpl::State &state);
 void destroy_cached_effect(UiRendererImpl::State &state,
                            UiRendererImpl::State::EffectCacheEntry &entry);
+std::unordered_map<uint64_t, UiRendererImpl::State::EffectCacheEntry>::iterator
+erase_raster_cache_entry(
+    UiRendererImpl::State &state,
+    std::unordered_map<uint64_t, UiRendererImpl::State::EffectCacheEntry>::iterator it);
 UiRendererImpl::State::Target *resolve_target(UiRendererImpl::State &state, ResourceId id);
 void trim_depth_scratch(UiRendererImpl::State &state);
 uint64_t cache_resources(const UiRendererImpl::State &state);

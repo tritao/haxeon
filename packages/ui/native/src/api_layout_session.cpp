@@ -359,7 +359,7 @@ extern "C" nkui_result nkui_layout_session_measure_text(nkui_layout_session sess
             return NKUI_ERROR_INVALID_ARGUMENT;
         // A requirement for the box, not ink bounds: rounded outwards, so padding cannot leave the text a fraction short.
         result.width = *value ? std::ceil(metrics.bounds.width) : 0.0f;
-        result.height = fixed_lines ? options.line_height : (*value ? metrics.bounds.height : 0.0f);
+        result.height = *value ? metrics.bounds.height : (fixed_lines ? options.line_height : 0.0f);
         result.has_baseline = *value && metrics.has_baseline && std::isfinite(metrics.baseline);
         result.baseline = result.has_baseline ? metrics.baseline : 0.0f;
     } else {
@@ -370,9 +370,8 @@ extern "C" nkui_result nkui_layout_session_measure_text(nkui_layout_session sess
             if (!engine->layout_utf8(value, width, options, &shaped) || shaped.id == 0)
                 return NKUI_ERROR_INVALID_ARGUMENT;
             result.height = shaped.bounds.height;
-            const float baseline = engine->caret({0, 0}).y;
-            result.has_baseline = std::isfinite(baseline);
-            result.baseline = result.has_baseline ? baseline : 0.0f;
+            result.has_baseline = shaped.has_baseline && std::isfinite(shaped.baseline);
+            result.baseline = result.has_baseline ? shaped.baseline : 0.0f;
         }
     }
     *out_measure = result;

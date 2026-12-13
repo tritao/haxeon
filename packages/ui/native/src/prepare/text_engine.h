@@ -166,6 +166,8 @@ struct TextLayoutLine {
 struct TextLayoutResult {
     TextLayoutId id = 0;
     TextRect bounds{};
+    float baseline = 0.0f;
+    bool has_baseline = false;
     std::vector<TextLayoutLine> lines;
 };
 
