@@ -111,29 +111,50 @@ class Collector {
 		#elseif hl
 		switch mode {
 			case Throughput:
-				Natives.setConcurrentMark(presetConcurrentMark(false));
+				var cm = presetConcurrentMark(false);
 				Natives.setMinTrigger(384.0 * 1024.0 * 1024.0);
 				Natives.setLiveRatio(0.0);
-				Natives.setEvacuation(true);
-				Natives.setEvacuationBudget(0.20);
-				Natives.setEvacuationSparsity(0.25);
+				if (cm) {
+					presetEvacuationDisable();
+					Natives.setConcurrentMark(true);
+				} else {
+					Natives.setConcurrentMark(false);
+					presetEvacuation(true, 0.20, 0.25);
+				}
 			case Interactive:
-				Natives.setEvacuation(false);
+				presetEvacuationDisable();
 				Natives.setMinTrigger(32.0 * 1024.0 * 1024.0);
 				Natives.setLiveRatio(0.75);
 				Natives.setConcurrentMark(presetConcurrentMark(true));
 			case LowMemory:
-				Natives.setConcurrentMark(presetConcurrentMark(false));
+				var cm = presetConcurrentMark(false);
 				Natives.setMinTrigger(32.0 * 1024.0 * 1024.0);
 				Natives.setLiveRatio(0.50);
-				Natives.setEvacuation(true);
-				Natives.setEvacuationBudget(0.30);
-				Natives.setEvacuationSparsity(0.15);
+				if (cm) {
+					presetEvacuationDisable();
+					Natives.setConcurrentMark(true);
+				} else {
+					Natives.setConcurrentMark(false);
+					presetEvacuation(true, 0.30, 0.15);
+				}
 		}
 		#end
 	}
 
 	#if (hl && !haxeon)
+	static function presetEvacuationDisable():Void {
+		if (Sys.getEnv("HL_GC_EVAC") == null)
+			Natives.setEvacuation(false);
+	}
+
+	static function presetEvacuation(enabled:Bool, budget:Float, sparsity:Float):Void {
+		if (Sys.getEnv("HL_GC_EVAC") == null)
+			Natives.setEvacuation(enabled);
+		if (Sys.getEnv("HL_GC_EVAC_BUDGET_PCT") == null)
+			Natives.setEvacuationBudget(budget);
+		if (Sys.getEnv("HL_GC_EVAC_SPARSITY_PCT") == null)
+			Natives.setEvacuationSparsity(sparsity);
+	}
 	/** Concurrent marking for a preset that wants `preset`: what the environment pins, else `preset` (as Haxeon's `setMode`). */
 	static function presetConcurrentMark(preset:Bool):Bool {
 		var requested = Sys.getEnv("HAXEON_GC_CONCURRENT_MARK");

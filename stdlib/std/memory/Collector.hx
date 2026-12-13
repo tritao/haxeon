@@ -139,27 +139,49 @@ class Collector {
 	@:only(hl) public static function setMode(mode:CollectorMode):Void {
 		switch mode {
 			case Throughput:
-				setConcurrentMark(presetConcurrentMark(false));
+				var cm = presetConcurrentMark(false);
 				setMinimumTriggerBytes(Int64.ofInt(384 * 1024 * 1024));
 				setLiveTriggerRatio(0.0);
-				setEvacuation(true);
-				setEvacuationBudget(0.20);
-				setEvacuationSparsity(0.25);
+				if (cm) {
+					presetEvacuationDisable();
+					setConcurrentMark(true);
+				} else {
+					setConcurrentMark(false);
+					presetEvacuation(true, 0.20, 0.25);
+				}
 			case Interactive:
 				// Evacuation and concurrent marking are mutually exclusive in the runtime: disable evacuation first so
 				// `setConcurrentMark(true)` can turn concurrent marking on when threads are available.
-				setEvacuation(false);
+				presetEvacuationDisable();
 				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
 				setLiveTriggerRatio(0.75);
 				setConcurrentMark(presetConcurrentMark(true));
 			case LowMemory:
-				setConcurrentMark(presetConcurrentMark(false));
+				var cm = presetConcurrentMark(false);
 				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
 				setLiveTriggerRatio(0.50);
-				setEvacuation(true);
-				setEvacuationBudget(0.30);
-				setEvacuationSparsity(0.15);
+				if (cm) {
+					presetEvacuationDisable();
+					setConcurrentMark(true);
+				} else {
+					setConcurrentMark(false);
+					presetEvacuation(true, 0.30, 0.15);
+				}
 		}
+	}
+
+	@:only(hl) static function presetEvacuationDisable():Void {
+		if (Environment.variable("HL_GC_EVAC") == null)
+			setEvacuation(false);
+	}
+
+	@:only(hl) static function presetEvacuation(enabled:Bool, budget:Float, sparsity:Float):Void {
+		if (Environment.variable("HL_GC_EVAC") == null)
+			setEvacuation(enabled);
+		if (Environment.variable("HL_GC_EVAC_BUDGET_PCT") == null)
+			setEvacuationBudget(budget);
+		if (Environment.variable("HL_GC_EVAC_SPARSITY_PCT") == null)
+			setEvacuationSparsity(sparsity);
 	}
 
 	/** Concurrent marking for a preset that wants `preset`: what the environment pins, else `preset` (see `setMode`). */

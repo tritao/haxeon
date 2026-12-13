@@ -31,12 +31,6 @@ class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
-	/** A server's trigger: the bytes allocated since the last collection, as a multiple of what that collection found alive. */
-	static inline final SERVER_LIVE_RATIO = 0.75;
-
-	static inline final DEFAULT_EVAC_BUDGET = 0.20;
-	static inline final DEFAULT_EVAC_SPARSITY = 0.25;
-
 	/** Sets the policy of a process that compiles once and exits. */
 	public static function oneShotCompile():Void
 		applyProfile("throughput");
@@ -66,67 +60,16 @@ class ProcessMemory {
 			&& StringTools.trim(requested) != "" ? StringTools.trim(requested).toLowerCase() : defaultProfile;
 		switch profile {
 			case "throughput", "one-shot", "batch":
-				applyCollectorMode(Throughput);
-			case "interactive", "lsp":
-				applyCollectorMode(Interactive);
-				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
+				Collector.setMode(Throughput);
 			case "low-memory", "compact":
-				applyCollectorMode(LowMemory);
+				Collector.setMode(LowMemory);
 			case _:
+				// Both compile server ("server") and language server ("interactive", "lsp") use the `Interactive`
+				// preset (evacuation off, live-ratio 0.75, concurrent marking on) with the server's 64 MB floor.
+				Collector.setMode(Interactive);
 				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
-				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
-				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
-				applyConcurrentMarkDefault(true);
 		}
 		applyEnvironmentOverrides();
-	}
-
-	/**
-	 * Applies a `CollectorMode` preset while leaving any explicitly pinned `HL_GC_EVAC*` VM environment variables
-	 * untouched; the preset itself leaves a pinned `HL_GC_CONCURRENT_MARK` alone.
-	 */
-	static function applyCollectorMode(mode:CollectorMode):Void {
-		if (Sys.getEnv("HL_GC_EVAC") == null && Sys.getEnv("HL_GC_EVAC_BUDGET_PCT") == null
-			&& Sys.getEnv("HL_GC_EVAC_SPARSITY_PCT") == null) {
-			Collector.setMode(mode);
-			return;
-		}
-		switch mode {
-			case Throughput:
-				Collector.setMinimumTriggerBytes(384.0 * MEGABYTE);
-				Collector.setLiveTriggerRatio(0.0);
-				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
-			case Interactive:
-				Collector.setMinimumTriggerBytes(32.0 * MEGABYTE);
-				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
-				if (Sys.getEnv("HL_GC_EVAC") == null)
-					Collector.setEvacuation(false);
-				applyConcurrentMarkDefault(true);
-			case LowMemory:
-				Collector.setMinimumTriggerBytes(32.0 * MEGABYTE);
-				Collector.setLiveTriggerRatio(0.50);
-				applyEvacuationDefaults(true, 0.30, 0.15);
-		}
-	}
-
-	/**
-	 * Turns concurrent marking on or off unless the environment pins it: `HAXEON_GC_CONCURRENT_MARK`, which
-	 * `applyEnvironmentOverrides` applies, or `HL_GC_CONCURRENT_MARK`, which the VM read at startup. Turning it on collects
-	 * once with the world stopped, so a pinned off never turns it on first.
-	 */
-	static function applyConcurrentMarkDefault(enabled:Bool):Void {
-		if (parseBoolEnv("HAXEON_GC_CONCURRENT_MARK") == null && Sys.getEnv("HL_GC_CONCURRENT_MARK") == null)
-			Collector.setConcurrentMark(enabled);
-	}
-
-	/** Applies evacuation defaults unless the caller explicitly pinned the low-level `HL_GC_EVAC*` VM variables. */
-	static function applyEvacuationDefaults(enabled:Bool, budget:Float, sparsity:Float):Void {
-		if (Sys.getEnv("HL_GC_EVAC") == null)
-			Collector.setEvacuation(enabled);
-		if (Sys.getEnv("HL_GC_EVAC_BUDGET_PCT") == null)
-			Collector.setEvacuationBudget(budget);
-		if (Sys.getEnv("HL_GC_EVAC_SPARSITY_PCT") == null)
-			Collector.setEvacuationSparsity(sparsity);
 	}
 
 	static function applyEnvironmentOverrides():Void {
