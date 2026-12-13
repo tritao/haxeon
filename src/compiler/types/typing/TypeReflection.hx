@@ -25,13 +25,13 @@ import compiler.types.typing.calls.CallArguments;
 
 /**
  * The part of Haxe's `Type` API that makes objects (the rest is ordinary code in `Type`, over `Class<T>` and `Enum<T>`):
- * `createInstance` and `createEmptyInstance`, which `Type` does not declare: the typer expands each call. On a class named
- * where they are called (`Type.createInstance(Child, [1])`, with the arguments an array literal) they are the construction,
- * which needs no descriptor. On a class held as a value they are a call of `runtime.ClassOf`'s functions of the same names,
- * whose natives (`CREATE_NATIVE`, `CREATE_EMPTY_NATIVE`) call the class's **creator**: a helper per class,
- * `(arguments) -> Dynamic` or `() -> Dynamic`, typed from the same construction, that the native reaches through the
- * class's descriptor (docs/design/TYPE_VALUES.md, phase 3). Being expanded, a call on a named class reaches no body of
- * `runtime.ClassOf`, so it types no creator.
+ * `createInstance` and `createEmptyInstance`, intrinsics `Type` declares without a body (`StdlibNames.TYPE_CREATE_INSTANCE`):
+ * the typer expands each call. On a class named where they are called (`Type.createInstance(Child, [1])`, with the arguments
+ * an array literal) they are the construction, which needs no descriptor. On a class held as a value they are a call of
+ * `runtime.ClassOf`'s functions of the same names, whose natives (`CREATE_NATIVE`, `CREATE_EMPTY_NATIVE`) call the class's
+ * **creator**: a helper per class, `(arguments) -> Dynamic` or `() -> Dynamic`, typed from the same construction, that the
+ * native reaches through the class's descriptor (docs/design/TYPE_VALUES.md, phase 3). Being expanded, a call on a named
+ * class reaches no body of `runtime.ClassOf`, so it types no creator.
  */
 class TypeReflection {
 	/** The creator that runs a class's constructor on `Dynamic` arguments (`Type.createInstance`). */
@@ -40,7 +40,7 @@ class TypeReflection {
 	/** The creator that makes a class's object without running its constructor (`Type.createEmptyInstance`). */
 	public static inline final CREATE_EMPTY_PREFIX = "$class-create-empty:";
 
-	/** What a call on a class held as a value is expanded to. */
+	/** What a call on a class held as a value is, the `runtime.ClassOf` function of the intrinsic's signature. */
 	public static inline final CREATE_INSTANCE = "runtime.ClassOf.createInstance";
 
 	public static inline final CREATE_EMPTY_INSTANCE = "runtime.ClassOf.createEmptyInstance";
@@ -53,39 +53,35 @@ class TypeReflection {
 
 	public static inline final CREATE_EMPTY_NATIVE = "runtime.ClassOf.nativeCreateEmpty";
 
-	/** The calls expanded here. */
-	public static inline final TYPE_CREATE_INSTANCE = "Type.createInstance";
-
-	public static inline final TYPE_CREATE_EMPTY_INSTANCE = "Type.createEmptyInstance";
-
+	/** Whether the call of `name` is one expanded here. */
 	public static function handles(name:String):Bool
-		return name == TYPE_CREATE_INSTANCE || name == TYPE_CREATE_EMPTY_INSTANCE;
+		return name == StdlibNames.TYPE_CREATE_INSTANCE || name == StdlibNames.TYPE_CREATE_EMPTY_INSTANCE;
 
 	/**
 	 * The call of the `Type` function `name`: the construction on the class its first argument names, with `createInstance`'s
 	 * arguments an array literal; else the call of `runtime.ClassOf`'s function of that name, on the class as a value.
-	 * `typeExpression` types an expression it is written out as.
+	 * `typeExpression` types an expression it is written out as, and `typeHeld` the call as one of the function it names.
 	 */
 	public static function type(session:TypingSession, name:String, arguments:AstExprList, span:SourceSpan,
-			typeExpression:AstExpression->TypedExpression):TypedExpression {
-		var instance = name == TYPE_CREATE_INSTANCE, expected = instance ? 2 : 1;
+			typeExpression:AstExpression->TypedExpression, typeHeld:String->TypedExpression):TypedExpression {
+		var instance = name == StdlibNames.TYPE_CREATE_INSTANCE, expected = instance ? 2 : 1;
 		if (arguments.length != expected)
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects $expected argument${expected == 1 ? "" : "s"}, got ${arguments.length}',
 				span);
-		var held = Call(instance ? CREATE_INSTANCE : CREATE_EMPTY_INSTANCE, arguments.toSyntax(), span),
+		var held = instance ? CREATE_INSTANCE : CREATE_EMPTY_INSTANCE,
 			className = namedClass(session, arguments.syntax(0));
 		if (className == null)
-			return typeExpression(held);
+			return typeHeld(held);
 		if (instance)
-			return typeExpression(switch arguments.syntax(1) {
-				case ArrayLiteral(values, _): New(className, values, span);
-				default: held;
-			});
+			return switch arguments.syntax(1) {
+				case ArrayLiteral(values, _): typeExpression(New(className, values, span));
+				default: typeHeld(held);
+			};
 		var declaration = session.classDecls.required(className);
 		// A generic class named has no type arguments to make its object at: as a value, it is made at `Dynamic` ones.
 		if (declaration.typeParameters.length > 0)
-			return typeExpression(held);
+			return typeHeld(held);
 		// The object is made without running its constructor, so its variables hold their type's default, null for a
 		// reference: a field is never-null only where every object of the class is constructed (`IrNonNullFields`).
 		session.nullSafety.checkCreateEmptyInstance(className, span);

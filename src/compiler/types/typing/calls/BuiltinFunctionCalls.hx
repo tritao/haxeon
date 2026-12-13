@@ -400,9 +400,12 @@ class BuiltinFunctionCalls {
 				scope, expectedType);
 		}
 		if (EnumCreation.handles(name)) {
-			// An enum held as a value is created by `runtime.EnumOf`'s own code, through the enum's descriptor.
 			var expanded = EnumCreation.expand(session, name, arguments.toSyntax(), span, expectedType);
-			return expanded == null ? null : bodyTyper.typeExpression(expanded, scope, expectedType);
+			if (expanded != null)
+				return bodyTyper.typeExpression(expanded, scope, expectedType);
+			// An enum held as a value is created by `runtime.EnumOf`'s own code, through the enum's descriptor.
+			var held = EnumCreation.held(name);
+			return held == null ? null : calls.typeIntrinsicCallAs(name, held, arguments, span, scope, expectedType);
 		}
 		// The natives are ordinary calls; the code calling one asks for the enum or class creators it calls.
 		if (name == EnumCreation.CREATE_NATIVE)
@@ -412,7 +415,8 @@ class BuiltinFunctionCalls {
 		if (TypeReflection.handles(name))
 			// A class held as a value is made by `runtime.ClassOf`'s own code, through the class's descriptor.
 			return TypeReflection.type(session, name, arguments, span,
-				expression -> bodyTyper.typeExpression(expression, scope, expectedType));
+				expression -> bodyTyper.typeExpression(expression, scope, expectedType),
+				held -> calls.typeIntrinsicCallAs(name, held, arguments, span, scope, expectedType));
 		if (EnumCalls.enumValueFunction(name) != null) {
 			if (arguments.length == 0)
 				fail(DiagnosticCode.CALL_FORM,

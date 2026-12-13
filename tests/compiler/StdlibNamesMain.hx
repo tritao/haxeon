@@ -53,6 +53,25 @@ class StdlibNamesMain {
 		];
 		if (construction.length > 0)
 			fail('TypeReflection names ${construction.join(", ")}, which the standard library does not declare');
+		// A call of `Type`'s creation intrinsics on a class or enum held as a value is checked against the intrinsic and runs the
+		// `runtime` function it names (`CallResolver.typeIntrinsicCallAs`), so the two are declared alike.
+		var held = [
+			compiler.core.StdlibNames.TYPE_CREATE_INSTANCE => compiler.types.typing.TypeReflection.CREATE_INSTANCE,
+			compiler.core.StdlibNames.TYPE_CREATE_EMPTY_INSTANCE => compiler.types.typing.TypeReflection
+				.CREATE_EMPTY_INSTANCE
+		];
+		for (name in [
+			compiler.core.StdlibNames.TYPE_CREATE_ENUM,
+			compiler.core.StdlibNames.TYPE_CREATE_ENUM_INDEX,
+			compiler.core.StdlibNames.TYPE_ALL_ENUMS
+		])
+			held.set(name, compiler.types.typing.enums.EnumCreation.held(name));
+		for (intrinsic => runs in held) {
+			var declared = signature(intrinsic), running = runs == null ? null : signature(runs);
+			if (declared == null || declared != running)
+				fail('$intrinsic is declared ${declared ?? "nowhere"}, '
+					+ 'but $runs, which a call on a held value runs, ${running ?? "nowhere"}');
+		}
 		var tools = publicFunctions(classSource(compiler.core.StdlibNames.ENUM_VALUE_TOOLS)),
 			toolNames = compiler.core.StdlibNames.ENUM_VALUE_TOOL_NAMES.copy();
 		tools.sort(Reflect.compare);
@@ -120,6 +139,16 @@ class StdlibNamesMain {
 			fail('The standard library does not declare $path');
 		var rest = start.matchedRight(), next = ~/\n(class|interface|enum|abstract|typedef)\s/;
 		return next.match(rest) ? next.matchedLeft() : rest;
+	}
+
+	/** The type parameters, parameters and result the function `name` is declared with, as written; null where it is not. */
+	static function signature(name:String):Null<String> {
+		var dot = name.lastIndexOf("."), source = typeSource(name.substr(0, dot));
+		if (source == null)
+			return null;
+		var declaration = new EReg('function ${name.substr(dot + 1)}(<[^>(]*>|)\\(([^)]*)\\)\\s*:\\s*([^;{\n]+)', "");
+		return declaration.match(source)
+			? '${declaration.matched(1)}(${declaration.matched(2)}):${StringTools.trim(declaration.matched(3))}' : null;
 	}
 
 	static function declared(name:String):Bool {

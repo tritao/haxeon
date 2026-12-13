@@ -38,6 +38,18 @@ class StdlibNames {
 
 	public static inline final STD = "Std";
 
+	/**
+	 * Haxe's `Type` functions that make objects and enum values, intrinsics: on a class or enum named where they are called they
+	 * are written out (`TypeReflection`, `EnumCreation`), and on one held as a value they call `runtime.ClassOf`'s or
+	 * `runtime.EnumOf`'s function of the same name. Having no body, they reach nothing of it from a call on a named one.
+	 */
+	public static inline final TYPE_CREATE_INSTANCE = "Type.createInstance";
+
+	public static inline final TYPE_CREATE_EMPTY_INSTANCE = "Type.createEmptyInstance";
+	public static inline final TYPE_CREATE_ENUM = "Type.createEnum";
+	public static inline final TYPE_CREATE_ENUM_INDEX = "Type.createEnumIndex";
+	public static inline final TYPE_ALL_ENUMS = "Type.allEnums";
+
 	public static inline final STD_INT = "Std.int";
 	public static inline final STD_IS_OF_TYPE = "Std.isOfType";
 	public static inline final STD_IS_EXACT_TYPE = "Std.isExactType";
@@ -327,6 +339,11 @@ class StdlibNames {
 			STD_IS_OF_TYPE,
 			STD_IS_EXACT_TYPE,
 			STD_DOWNCAST,
+			TYPE_CREATE_INSTANCE,
+			TYPE_CREATE_EMPTY_INSTANCE,
+			TYPE_CREATE_ENUM,
+			TYPE_CREATE_ENUM_INDEX,
+			TYPE_ALL_ENUMS,
 			EQUALITY_EQUALS,
 			EQUALITY_SAME_FOR_CHANGE,
 			HASHING_HASH,
@@ -403,6 +420,11 @@ class StdlibNames {
 		STD_IS_OF_TYPE,
 		STD_IS_EXACT_TYPE,
 		STD_DOWNCAST,
+		TYPE_CREATE_INSTANCE,
+		TYPE_CREATE_EMPTY_INSTANCE,
+		TYPE_CREATE_ENUM,
+		TYPE_CREATE_ENUM_INDEX,
+		TYPE_ALL_ENUMS,
 		REFLECT,
 		REFLECT_COMPARE,
 		MATH,

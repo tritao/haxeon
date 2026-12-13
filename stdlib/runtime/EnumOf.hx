@@ -70,9 +70,10 @@ internal function create(type:TypeDescriptor, index:Int, arguments:Null<Array<Dy
 	return nativeCreate(type, index, arguments);
 
 /*
- * `Type.createEnumIndex`, `Type.createEnum` and `Type.allEnums`, which `Type` and `haxe.EnumTools` call, so the tools load no
- * more than this module. The typer writes a call of them out on an enum named where it is written (`EnumCreation`); these
- * bodies run on an enum held as a value, through the enum's creator, which the program makes once typed code calls the native.
+ * `Type.createEnumIndex`, `Type.createEnum` and `Type.allEnums` on an enum held as a value, which `haxe.EnumTools` calls too, so
+ * the tools load no more than this module. The typer writes a call of them out on an enum named where it is written
+ * (`EnumCreation`), and a call of `Type`'s, which have no body, as a call of these on any other; these bodies run on an enum
+ * held as a value, through the enum's creator, which the program makes once typed code calls the native.
  */
 
 /**
