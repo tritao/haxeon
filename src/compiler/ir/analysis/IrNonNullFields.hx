@@ -674,13 +674,24 @@ class IrNonNullFields {
 			var base = object.base, parent = base == null ? null : indices.get(base);
 			bases.push(parent == null ? -1 : parent);
 		}
-		for (_ in 0...slotCount)
-			candidates.push(false);
+		var declaredNonNull:Array<Bool> = [];
+		for (index in 0...objects.length) {
+			for (field in objects[index].fields) {
+				declaredNonNull.push(field.nonNull == true && isReference(field.type));
+				candidates.push(false);
+			}
+		}
 		for (_ in 0...keys.count())
 			resolved.push(UNRESOLVED);
 		functionIndices = directlyCalled(program, stores, children);
 		var inits = fieldInits(program, stores, children),
 			passes = argumentPasses(stores, functionIndices, children);
+		// ADR 0041 Stage 3: strict non-nullable reference fields are sealed at every untrusted boundary
+		// (constructors, Type.createEmptyInstance, Reflect, Dynamic/SafeCast, legacy-to-strict), so
+		// their declared non-nullability holds unconditionally and feeds transitively into returns/args/globals.
+		for (slot in 0...slotCount)
+			if (declaredNonNull[slot])
+				candidates[slot] = true;
 		initGlobals(program, stores, inits != null);
 		for (index in 0...functions.length) {
 			var fn = functions[index], unique = functionIndices.get(fn.name) == index;
@@ -694,7 +705,8 @@ class IrNonNullFields {
 				var index = 0, copied = stores[owner].copied;
 				while (index < copied.length) {
 					var field = resolve(copied[index]);
-					if (field >= 0 && candidates[field] && !holds(copied[index + 1], owner)) {
+					if (field >= 0 && candidates[field] && !declaredNonNull[field]
+						&& !holds(copied[index + 1], owner)) {
 						candidates[field] = false;
 						changed = true;
 					}
@@ -734,7 +746,7 @@ class IrNonNullFields {
 					changed = true;
 				}
 			}
-			if (inits != null && dropUnset(inits))
+			if (inits != null && dropUnset(inits, declaredNonNull))
 				changed = true;
 		}
 		for (index in 0...program.staticFields.length)
@@ -988,7 +1000,7 @@ class IrNonNullFields {
 	}
 
 	/** Drops each candidate field that an object of a class is not given before it escapes (`sets`); whether it dropped any. */
-	function dropUnset(inits:FieldInits):Bool {
+	function dropUnset(inits:FieldInits, declaredNonNull:Array<Bool>):Bool {
 		var changed = false;
 		for (type in 0...objects.length) {
 			var made = inits.sites[type];
@@ -999,7 +1011,7 @@ class IrNonNullFields {
 			while (owner >= 0 && depth++ < 256) {
 				var slot = slots[owner];
 				for (field in objects[owner].fields) {
-					if (candidates[slot])
+					if (candidates[slot] && !declaredNonNull[slot])
 						for (site in made)
 							if (!sets(site, field.name, inits.constructors, 0)) {
 								candidates[slot] = false;

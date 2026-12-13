@@ -451,17 +451,16 @@ Design debt and levers left once the peak work lands:
      non-nullability from the frontend into IR declarations/types instead of
      erasing `T` vs `Null<T>` and rediscovering it via whole-program heuristics.
      Enforce soundness once at untrusted boundaries:
-     - Done: `Array.resize` / `new Array(length)` (ADR 0030), out-of-bounds
-       index writes (ADR 0031), `Type.createEmptyInstance` on classes with
-       non-nullable stored fields under strict null safety (`NullSafetyMain`),
-       `IrObjectField.nonNull` + `Reflect.setField`/`Reflect.deleteField`
-       runtime guards on strict classes (`tests/programs/reflect-non-null-field.hx`),
-       `Dynamic`/`SafeCast` -> non-nullable reference checks in strict code
-       (`tests/programs/dynamic-non-null-cast.hx`), and legacy-to-strict
-       call/field-write boundary checks
-       (`tests/programs/legacy-to-strict-boundary.hx`).
-     - Left: Stage 3 — wire `IrObjectField.nonNull` (+ static/param/return/array
-       non-nullability) into `IrNonNullFacts` + `IrVerifier`. Keep
+     - Done: Stage 2 boundaries (`Array.resize` / `new Array(length)` per ADR 0030,
+       out-of-bounds index writes per ADR 0031, `Type.createEmptyInstance` on
+       strict classes, `IrObjectField.nonNull` + `Reflect.setField`/`deleteField`
+       guards, `Dynamic`/`SafeCast` -> non-nullable reference checks, and
+       legacy-to-strict call/field-write boundary checks) and Stage 3 Slice 1
+       (`IrNonNullFields` trusts `IrObjectField.nonNull` directly and propagates
+       it transitively into returns/args/globals; +2,013 proven fields, +73
+       returns, +404 args, -89.7 KB on the self-hosted `.hl`).
+     - Left: Stage 3 Slice 2 — carry `nonNull` on `IrGlobal`, `IrParam`, and
+       `IrFunction` return type into `IrNonNullFacts` + `IrVerifier`. Keep
        `IrNonNullFacts` for `Null<T>` flow narrowing.
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once
      all Haxeon code is converted (post-ADR 0006), make sound non-nullability
