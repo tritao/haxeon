@@ -73,6 +73,30 @@ static inline int realtime_utf8_encode_cp( int code, vbyte *out ) {
 	return 4;
 }
 
+extern void hl_gc_profile_stats( unsigned long long *allocated, unsigned long long *allocations, unsigned long long *heap,
+	unsigned long long *collections, unsigned long long *mark_micros );
+
+/* Per-thread cursor cache for non-ASCII UTF-16 indexing: turns sequential charCodeAt/substring scans over large
+   UTF-8 strings (e.g. JSON or C headers containing non-ASCII comments) from O(N^2) into O(N). Keyed by the
+   immutable bytes pointer, lengths, and the GC collection count so an entry is never reused after a collection
+   could have freed or moved the block. */
+typedef struct {
+	const vbyte *data;
+	int byte_len;
+	int utf16_len;
+	int byte_pos;
+	int utf16_pos;
+	unsigned long long collections;
+} realtime_utf16_cursor;
+
+#if defined(_MSC_VER)
+static __declspec(thread) realtime_utf16_cursor realtime_utf16_cursors[2];
+static __declspec(thread) int realtime_utf16_cursor_next = 0;
+#else
+static _Thread_local realtime_utf16_cursor realtime_utf16_cursors[2];
+static _Thread_local int realtime_utf16_cursor_next = 0;
+#endif
+
 /* Converts a UTF-16 unit index in `0..utf16_len` to a UTF-8 byte offset.
    If the index falls on the low surrogate of a 4-byte astral sequence, `*half` is set to 1
    and the byte offset of that 4-byte sequence is returned; otherwise `*half` is 0. */
@@ -82,17 +106,74 @@ static int realtime_utf16_to_byte( const vbyte *data, int byte_len, int utf16_le
 	if( unit_index >= utf16_len ) return byte_len;
 	if( byte_len == utf16_len ) return unit_index;
 	int pos = 0, units = 0;
+	realtime_utf16_cursor *slot = NULL;
+	unsigned long long collections = 0;
+	if( byte_len > 64 ) {
+		unsigned long long a, b, c, m;
+		hl_gc_profile_stats(&a, &b, &c, &collections, &m);
+		for( int i = 0; i < 2; i++ ) {
+			realtime_utf16_cursor *entry = &realtime_utf16_cursors[i];
+			if( entry->data == data && entry->byte_len == byte_len && entry->utf16_len == utf16_len
+				&& entry->collections == collections ) {
+				slot = entry;
+				break;
+			}
+		}
+		if( slot != NULL ) {
+			if( unit_index >= slot->utf16_pos ) {
+				pos = slot->byte_pos;
+				units = slot->utf16_pos;
+			} else if( slot->utf16_pos - unit_index < unit_index ) {
+				pos = slot->byte_pos;
+				units = slot->utf16_pos;
+				while( pos > 0 && units > unit_index ) {
+					int end = pos;
+					pos--;
+					while( pos > 0 && (data[pos] & 0xC0) == 0x80 )
+						pos--;
+					int w = end - pos;
+					int step = (w == 4 && realtime_utf8_seq_len(data[pos]) == 4) ? 2 : 1;
+					units -= step;
+				}
+				if( units < unit_index ) {
+					/* unit_index landed on the low surrogate of the 4-byte sequence at `pos`. */
+					slot->byte_pos = pos;
+					slot->utf16_pos = units;
+					if( half != NULL ) *half = 1;
+					return pos;
+				}
+				slot->byte_pos = pos;
+				slot->utf16_pos = units;
+				return pos;
+			}
+		} else {
+			slot = &realtime_utf16_cursors[realtime_utf16_cursor_next];
+			realtime_utf16_cursor_next ^= 1;
+			slot->data = data;
+			slot->byte_len = byte_len;
+			slot->utf16_len = utf16_len;
+			slot->collections = collections;
+		}
+	}
 	while( pos < byte_len && units < unit_index ) {
 		vbyte lead = data[pos];
 		int w = realtime_utf8_seq_len(lead);
 		if( pos + w > byte_len ) w = 1;
 		int step = (w == 4) ? 2 : 1;
 		if( units + step > unit_index ) {
+			if( slot != NULL ) {
+				slot->byte_pos = pos;
+				slot->utf16_pos = units;
+			}
 			if( half != NULL ) *half = 1;
 			return pos;
 		}
 		units += step;
 		pos += w;
+	}
+	if( slot != NULL ) {
+		slot->byte_pos = pos;
+		slot->utf16_pos = units;
 	}
 	return pos;
 }

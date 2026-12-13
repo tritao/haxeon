@@ -8,8 +8,6 @@ Longer-term direction is in `ROADMAP.md`.
   sources and no `[native.cmake]` cannot join a runner's graph. Under
   `--watch`, an edit to native code needs a restart.
 - **Rough edges met writing the user guides** (`docs/guides/03` to `05`).
-  - `--frames=N` counts drawn frames, and an idle window draws none, so an
-    app run with a large N (`--frames=400`) never stops.
   - Nothing installs the Android SDK and NDK into `.tools/android-sdk`, which
     the Android build requires; `docs/reference/ANDROID.md` says they live
     there but not how they get there.
