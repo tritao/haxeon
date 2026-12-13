@@ -741,3 +741,31 @@ across versions. All six cross-language programs produced identical
 HashLink bytecode and generated AOT C and header contents across versions.
 The HashLink sample outputs passed. The AOT comparison covered code
 generation only.
+
+### Array allocation after callback inference changes
+
+A release compiler built at `e95c0ef87` compiled the same 1,259 sources
+frozen at `023ae37b8` twice. Both outputs matched the baseline bytecode.
+A local HashLink probe captured three stack frames for initial array
+allocation and backing storage growth. The counts include each growth
+event separately. Bytes include the array header on creation and the
+storage type word and full requested capacity on each allocation. These
+figures measure cumulative traffic and do not estimate live memory.
+
+| Site | Events A | Events B | Bytes A | Bytes B |
+|---|---:|---:|---:|---:|
+| All array sites | 12,845,893 | 12,846,057 | 1,687,154,445 | 1,692,799,062 |
+| HashMap.set growth | 645,852 | 646,074 | 162,666,582 | 162,619,310 |
+| HashMap.growTable creation | 105,446 | 105,483 | 115,379,888 | 115,334,712 |
+| HashMap.set creation | 1,088,270 | 1,088,410 | 68,258,300 | 68,266,088 |
+| NonNullBodyFlow via IrPassScratch.filledInts | 7,004 | 7,100 | 51,742,352 | 52,439,368 |
+| IrPositionTable.intern | 2,904 | 2,904 | 31,427,088 | 31,427,088 |
+| IrFieldStores.new | 417,248 | 417,248 | 26,286,624 | 26,286,624 |
+
+The three HashMap rows cover multiple specializations and callers,
+including pushes attributed to the calling method. Together they account
+for about 20.5% of requested array bytes. For a smaller, focused experiment,
+measure which lists in each function's field summary remain empty when
+analysis ends. Check both fresh and deserialized summaries before changing
+their representation. The constructor counts alone cannot show how many
+lists could be omitted.
