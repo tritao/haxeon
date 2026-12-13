@@ -54,6 +54,9 @@ class CompilationContext {
 	/** `AnalysisRequest.tolerateUnresolved`: tolerate missing modules and unknown types or variables as `Dynamic`. */
 	public final tolerateUnresolved:Bool;
 
+	/** `AnalysisRequest.repairsSyntax`: type a module that does not parse as the parser repairs it. */
+	public final repairsSyntax:Bool;
+
 	/** `AnalysisRequest.indexedBodyModules`: modules whose typed bodies are indexed, or null for all. */
 	public final indexedBodyModules:Null<Map<String, Bool>>;
 
@@ -114,7 +117,8 @@ class CompilationContext {
 	final buildSemanticModels:Bool;
 
 	public function new(compiler:Compiler, state:SessionState, ?buildSemanticModels = true, ?requireEntry = false,
-			?lowers = true, ?tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>) {
+			?lowers = true, ?tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
+			?repairsSyntax = false) {
 		this.owner = compiler;
 		this.requireEntry = requireEntry;
 		this.lowers = lowers;
@@ -129,6 +133,7 @@ class CompilationContext {
 		livePatching = owner.livePatching;
 		analysisOnly = owner.analysisOnly;
 		this.tolerateUnresolved = tolerateUnresolved;
+		this.repairsSyntax = repairsSyntax;
 		this.indexedBodyModules = indexedBodyModules;
 		developmentMetadata = owner.developmentMetadata;
 		meterPasses = owner.meterPasses;
@@ -143,6 +148,7 @@ class CompilationContext {
 		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, defines,
 			owner.backendTarget, owner.sourceLoader.copy(), buildSemanticModels,
 			state.declarationOwners, buildSemanticModels, options.scriptModule, options, ffi);
+		moduleAnalyzer.repairsSyntax = repairsSyntax;
 	}
 
 	/**
@@ -158,7 +164,7 @@ class CompilationContext {
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext
 		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, lowers, tolerateUnresolved,
-			indexedBodyModules);
+			indexedBodyModules, repairsSyntax);
 
 	public function parse(module:ModuleState):Void {
 		var startedAt = Sys.time() * 1000.0, before = AllocationMeter.sample();

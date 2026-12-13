@@ -249,6 +249,12 @@ typedef AnalysisRequest = {
 	 * null for every module it types. Null by default.
 	 */
 	final ?indexedBodyModules:Map<String, Bool>;
+
+	/**
+	 * Type a module that does not parse as the parser repairs it (`Parser.parseProgramRecovering`), for the editor to index what
+	 * typing finds there; the analysis still fails, with the module's syntax errors. False by default.
+	 */
+	final ?repairsSyntax:Bool;
 }
 
 /**

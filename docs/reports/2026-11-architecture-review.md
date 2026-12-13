@@ -315,10 +315,9 @@ Can start alongside phase 1 (different packages), but 2.2 to 2.5 are in order. 2
   risk.
 - **2.4 Error recovery.** The typer records the diagnostic, produces an error-typed node and continues. Then delete
   the language service's approximate typer. Effort L. Recovery landed on 2026-11-17 (`7baff2763`): a function body or
-  field initializer that fails is dropped and typing continues, with one diagnostic per failed body. Deleting the
-  approximate typer remains: a failed body has no typed information, so the language service still falls back to syntax
-  inside it. Typing the parser's repaired syntax with the real typer is decided (2026-11-18) and queued for the service
-  lane after 2.7's stage 2 items 1 to 3.
+  field initializer that fails is dropped and typing continues, with one diagnostic per failed body. The approximate
+  typer was deleted on 2026-12-13: editor analyses type the parser's repaired syntax with the real typer, and type a
+  failed body again for the editor alone, keeping the statements that typed.
 - **2.5 Lazy declaration typing** (added 2026-11-17, design in
   [LAZY_DECLARATION_TYPING.md](../design/LAZY_DECLARATION_TYPING.md)). An unannotated field's type and an unannotated
   function's return and argument types are those of its typed initializer or body, typed once, on demand, in its own

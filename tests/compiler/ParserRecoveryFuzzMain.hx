@@ -4,17 +4,18 @@ import compiler.service.LanguageService;
 
 class ParserRecoveryFuzzMain {
 	static inline final CASES = 72;
-	// A mutation may take this many times the analysis of the valid source, so the bound follows the machine it runs on: a
-	// recovery that runs away still fails, while a slow or busy runner does not.
+	// A mutation may take this many times the analysis of the valid source after a declaration edit, so the bound follows the
+	// machine it runs on: a recovery that runs away still fails, while a slow or busy runner does not. The source a mutation
+	// leaves is typed as the parser repairs it, as a declaration edit's is typed, not reused as a comment edit's is.
 	static inline final MAX_CASE_FACTOR = 200.0;
 
 	static function main():Void {
 		var source =
-			"class Box { public var value:Int; public function read(scale:Int):Int { if (scale > 0) return value * scale; return 0; } } function helper(value:Int):Int return value; function main():Int { var box:Box = new Box(); var values = [1, 2]; var callback = (item:Int) -> item + 1; box.value; return switch (values[0]) { case 1: callback(helper(41)); default: box.read(1); }; }",
+			"class Box { public var value:Int; public function new() {} public function read(scale:Int):Int { if (scale > 0) return value * scale; return 0; } } function helper(value:Int):Int return value; function main():Int { var box:Box = new Box(); var values = [1, 2]; var callback = (item:Int) -> item + 1; box.value; return switch (values[0]) { case 1: callback(helper(41)); default: box.read(1); }; }",
 			service = new LanguageService("stdlib");
 		service.update("Main.hx", source);
 		service.analyze("Main");
-		var baselineMs = bestAnalysisMs(service, source);
+		var baselineMs = bestAnalysisMs(service, source, true);
 		var maxCaseMs = MAX_CASE_FACTOR * baselineMs;
 		var fragments = [";", ")", "}", ",", ".", ":", "=", "(", "[", "?"], totalMs = 0.0, maxMs = 0.0;
 		for (caseIndex in 0...CASES) {
@@ -51,12 +52,16 @@ class ParserRecoveryFuzzMain {
 		Sys.println('PASS: $CASES deterministic recovery mutations averaged ${totalMs / CASES}ms, max ${maxMs}ms (valid source ${baselineMs}ms)');
 	}
 
-	/** The shortest of a few analyses of `source`, each with a different trailing comment so none is a no-op. */
-	static function bestAnalysisMs(service:LanguageService, source:String):Float {
+	/**
+	 * The shortest of a few analyses of `source`, each with a different trailing declaration (`declared`) or comment so none is a
+	 * no-op.
+	 */
+	static function bestAnalysisMs(service:LanguageService, source:String, declared = false):Float {
 		var best = Math.POSITIVE_INFINITY;
 		for (round in 0...5) {
 			var started = Sys.time();
-			service.update("Main.hx", source + "\n// " + round);
+			service.update("Main.hx",
+				source + (declared ? '\nfunction extra$round():Int return $round;' : "\n// " + round));
 			try
 				service.analyze("Main")
 			catch (_:CompileError) {}

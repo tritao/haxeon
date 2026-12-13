@@ -125,6 +125,12 @@ class TypingContext {
 
 	public var loopDepth:Int = 0;
 
+	/**
+	 * Typed for the editor alone, after the body failed (`TypingSession.typePartialBodies`): a block keeps the statements that
+	 * typed and goes on past one that failed, and the checks of the body as a whole are left out. Its lambdas are typed so too.
+	 */
+	public var keepsPartial = false;
+
 	/** The switches with structure patterns being typed, by span, with the fields their tuples read (`StructurePatterns`). */
 	public var structureSwitches:Null<Array<{span:compiler.core.Source.SourceSpan, columns:Array<String>}>> = null;
 

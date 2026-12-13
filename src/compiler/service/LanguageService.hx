@@ -768,25 +768,13 @@ class LanguageService {
 					for (root in roots)
 						indexedBodies.set(root, true);
 			}
-			var result = if (roots != null && indexedBodies != null)
-				compiler.analyze(entryModule, token, {
-					roots: roots,
-					tolerateUnresolved: analysisOnly,
-					indexedBodyModules: indexedBodies
-				})
-				else if (roots != null)
-				compiler.analyze(entryModule, token, {
-					roots: roots,
-					tolerateUnresolved: analysisOnly
-				})
-				else if (indexedBodies != null)
-				compiler.analyze(entryModule, token, {
-					tolerateUnresolved: analysisOnly,
-					indexedBodyModules: indexedBodies
-				})
-				else compiler.analyze(entryModule, token, {
-					tolerateUnresolved: analysisOnly
-				});
+			// A module that does not parse is typed as the parser repairs it, so the editor has the typer's facts in it too.
+			var result = compiler.analyze(entryModule, token, {
+				roots: roots,
+				tolerateUnresolved: analysisOnly,
+				indexedBodyModules: indexedBodies,
+				repairsSyntax: true
+			});
 			lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
 			// dependent queued for diagnostics after an edit is usually in it, and analysing each again cost 2-3 s apiece.
@@ -847,9 +835,10 @@ class LanguageService {
 	}
 
 	/**
-	 * After a failed analysis of `entryModule`, a module of it left without a current syntax tree is parsed with recovery and
-	 * indexed from its syntax, unless the failed typing already left it the real typer's index of the bodies that typed
-	 * (`AnalysisTransaction`). The modules of it are the ones the analysis reached (`attempted`) and the ones the entry reaches
+	 * After a failed analysis of `entryModule`, a module of it left without a current syntax tree gets a model of its current
+	 * declarations (`recoverModuleSyntax`), unless the failed typing already left it the real typer's index of what it typed
+	 * (`AnalysisTransaction`), as it does once typing was reached, also in a module that does not parse
+	 * (`AnalysisRequest.repairsSyntax`). The modules of it are the ones the analysis reached (`attempted`) and the ones the entry reaches
 	 * through what each module depends on or imports. Not every module of the workspace: the language server holds the whole
 	 * workspace's sources, and recovering all of them once any analysis failed kept about 300 MB of syntax models of modules
 	 * no analysis had read.
@@ -919,6 +908,11 @@ class LanguageService {
 		return [];
 	}
 
+	/**
+	 * The model of `state`'s current declarations, as the parser repairs its source, where no typing reached it: the analysis
+	 * failed before (a declaration's error, a module it could not load). Its bodies are typed by the next analysis that gets as
+	 * far; nothing is guessed of them from their syntax. The parser's syntax errors are added to the module's.
+	 */
 	function recoverModuleSyntax(state:ModuleState):Void {
 		if (state.ast != null || state.recoveredSemanticModel != null)
 			return;
@@ -931,7 +925,6 @@ class LanguageService {
 			state.recoveredSemanticModel = new SemanticModel(recovered.program, state.source, state.name,
 				state.revision,
 				tokens);
-			state.recoveredSemanticModel.index.indexRecoveredSyntax(recovered.program);
 			for (diagnostic in recovered.diagnostics) {
 				var duplicate = -1;
 				for (index in 0...state.diagnostics.length) {
@@ -1217,7 +1210,8 @@ class LanguageService {
 			try {
 				compiler.analyze(state.name, token, {
 					tolerateUnresolved: analysisOnly,
-					indexedBodyModules: [state.name => true]
+					indexedBodyModules: [state.name => true],
+					repairsSyntax: true
 				});
 			} catch (cancelled:compiler.core.CancellationError) {
 				hydratingReleasedBodies = false;
@@ -1304,7 +1298,8 @@ class LanguageService {
 					compiler.analyze(releasedModules[0], token, {
 						roots: releasedModules,
 						tolerateUnresolved: analysisOnly,
-						indexedBodyModules: [for (name in releasedModules) name => true]
+						indexedBodyModules: [for (name in releasedModules) name => true],
+						repairsSyntax: true
 					});
 				} catch (cancelled:compiler.core.CancellationError) {
 					hydratingReleasedBodies = false;

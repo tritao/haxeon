@@ -50,11 +50,6 @@ class LanguageServiceCompletion {
 		if (qualifier != null) {
 			if (semanticContext != null && semanticContext.receiver != null)
 				addInstanceMembers(service, semanticContext.receiver, prefix, result, seen);
-			if (state.ast == null && state.recoveredAst != null) {
-				var recoveredReceiver = recoveredQualifierType(state.recoveredAst, qualifier, position);
-				if (recoveredReceiver != null)
-					addInstanceMembers(service, recoveredReceiver, prefix, result, seen);
-			}
 			for (enumDecl in ast.enums)
 				if (enumDecl.name == qualifier) {
 					for (caseDecl in enumDecl.cases)
@@ -116,8 +111,6 @@ class LanguageServiceCompletion {
 					addMember(local.name, "variable", local.name + ":" + LanguageService.compilerTypeName(local.type),
 						prefix, result, seen, semanticContext.expected != null
 						&& completionTypeCompatible(local.type, semanticContext.expected) ? 0 : 2);
-		if (!service.isCurrent(path))
-			addRecoveredLocals(ast, position, prefix, result, seen);
 		if (semanticContext != null && semanticContext.expected != null)
 			for (symbol in service.compiler.semanticWorkspace.enumCases(semanticContext.expected, token)) {
 				var label = LanguageService.sourceName(symbol.name);
@@ -502,105 +495,4 @@ class LanguageServiceCompletion {
 			default: false;
 		};
 	}
-
-	static function addRecoveredLocals(ast:compiler.syntax.Ast.AstProgram, position:Int, prefix:String,
-			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
-		for (fn in ast.functions)
-			addRecoveredFunctionLocals(fn, position, prefix, result, seen);
-		for (owner in ast.classes)
-			for (fn in owner.methods)
-				addRecoveredFunctionLocals(fn, position, prefix, result, seen);
-		for (owner in ast.interfaces)
-			for (fn in owner.methods)
-				addRecoveredFunctionLocals(fn, position, prefix, result, seen);
-		for (owner in ast.abstracts)
-			for (fn in owner.methods)
-				addRecoveredFunctionLocals(fn, position, prefix, result, seen);
-	}
-
-	static function addRecoveredFunctionLocals(fn:compiler.syntax.Ast.AstFunction, position:Int, prefix:String,
-			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
-		if (position < fn.span.start || position > fn.span.end)
-			return;
-		for (argument in fn.arguments)
-			addMember(argument.name, "variable", argument.name + ":" + LanguageService.typeName(argument.type), prefix,
-				result, seen, 2);
-		for (statement in fn.body.decode())
-			switch statement {
-				case UninitializedDeclaration(name, type, span, _) if (span.start <= position):
-					addMember(name, "variable", name + ":" + LanguageService.typeName(type), prefix, result, seen, 2);
-				case VarDeclaration(name, type, _, span, _) if (span.start <= position):
-					addMember(name, "variable",
-						name + ":" + (type == null ? "Dynamic" : LanguageService.typeName(type)), prefix, result, seen,
-						2);
-				default:
-			}
-	}
-
-	static function recoveredQualifierType(ast:compiler.syntax.Ast.AstProgram, qualifier:String,
-			position:Int):Null<CompilerType> {
-		for (fn in ast.functions) {
-			var found = recoveredFunctionLocalType(fn, qualifier, position);
-			if (found != null)
-				return found;
-		}
-		for (owner in ast.classes)
-			for (fn in owner.methods)
-				if (position >= fn.span.start && position <= fn.span.end) {
-					if (qualifier == "this")
-						return TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(owner.name), []);
-					var found = recoveredFunctionLocalType(fn, qualifier, position);
-					if (found != null)
-						return found;
-				}
-		return null;
-	}
-
-	static function recoveredFunctionLocalType(fn:compiler.syntax.Ast.AstFunction, name:String,
-			position:Int):Null<CompilerType> {
-		if (position < fn.span.start || position > fn.span.end)
-			return null;
-		for (argument in fn.arguments)
-			if (argument.name == name)
-				return recoveredCompilerType(argument.type);
-		var found:Null<CompilerType> = null;
-		for (statement in fn.body.decode())
-			switch statement {
-				case UninitializedDeclaration(local, type, span, _) if (local == name && span.start <= position):
-					found = recoveredCompilerType(type);
-				case VarDeclaration(local, type, initializer, span, _) if (local == name && span.start <= position):
-					found = type == null ? recoveredExpressionType(initializer) : recoveredCompilerType(type);
-				default:
-			}
-		return found;
-	}
-
-	static function recoveredExpressionType(expression:compiler.syntax.Ast.AstExpression):CompilerType
-		return switch expression {
-			case StringLiteral(_, _): TString;
-			case IntegerLiteral(_, _), HexBitsLiteral(_, _): TInt;
-			case FloatLiteral(_, _): TFloat;
-			case BoolLiteral(_, _): TBool;
-			case New(name, _, _),
-				NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
-			case ObjectInitializer(target, _, _): recoveredExpressionType(target);
-			case ArrayLiteral(_, _): TArray(TDynamic);
-			case MapLiteral(_, _): TMap(TDynamic, TDynamic);
-			default: TDynamic;
-		};
-
-	static function recoveredCompilerType(type:AstType):CompilerType
-		return switch type {
-			case IntType: TInt;
-			case BoolType: TBool;
-			case FloatType: TFloat;
-			case StringType: TString;
-			case VoidType: TVoid;
-			case ArrayType(element): TArray(recoveredCompilerType(element));
-			case MapType(key, value): TMap(recoveredCompilerType(key), recoveredCompilerType(value));
-			case NullableType(element): TNullable(recoveredCompilerType(element));
-			case NamedType(name),
-				AppliedType(name, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
-			default: TDynamic;
-		};
 }

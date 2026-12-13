@@ -261,6 +261,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public var keepsCheckedBodies = false;
 
+	/**
+	 * Whether a body whose typing fails is typed again, as far as it types, for the editor to index (`typePartialBodies`): for the
+	 * analyses that index what typing found, as `keepsCheckedBodies` is.
+	 */
+	public var keepsPartialBodies = false;
+
+	/** The bodies whose typing failed (`recordFailedBody`), by name, each with how to type it again as far as it types. */
+	final failedBodies:Array<{name:String, retype:() -> compiler.types.TypedAst.TypedFunction}> = [];
+
 	/** The checked bodies kept so far (`keepChecked`); `takeCheckedBodies` adds the abstracts' members nothing called. */
 	final checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody> = [];
 
@@ -835,12 +844,64 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		recordNullSafetyFindings();
 		if (recoveredErrors.length == 0)
 			return;
-		var table = types, checked = takeCheckedBodies(), lint = programOutput.records.lintFacts();
-		throw new TypingFailure(recoveredErrors.copy(), typed, lint.unboundLocals.copy(),
-			lint.nonExceptionThrows.copy(),
-			lint.lambdaTrailingValues.copy(),
-			table == null ? [] : table.knownFieldTypes(),
-			table == null ? [] : table.typedSignatures(), checked);
+		var table = types,
+			checked = takeCheckedBodies(),
+			lint = programOutput.records.lintFacts(),
+			errors = recoveredErrors.copy(),
+			unboundLocals = lint.unboundLocals.copy(),
+			nonExceptionThrows = lint.nonExceptionThrows.copy(),
+			lambdaTrailingValues = lint.lambdaTrailingValues.copy(),
+			fieldTypes:Map<String, CompilerType> = table == null ? [] : table.knownFieldTypes(),
+			signatures:Map<String, compiler.types.DeclarationTypes.InferredSignature> = table == null
+				? [] : table.typedSignatures();
+		// Last, as what it types is dropped: the failure is the program's as typing left it.
+		var partial = typePartialBodies();
+		throw new TypingFailure(errors, typed, unboundLocals, nonExceptionThrows, lambdaTrailingValues, fieldTypes,
+			signatures,
+			checked, partial);
+	}
+
+	/**
+	 * Records the syntax errors of the modules typed as the parser repaired them (`Typer.TypingRequest.repairedSyntax`): what is
+	 * typed of them is the editor's alone, so the typing fails with them first, as with a failed body's.
+	 */
+	public function recordRepairedSyntax(diagnostics:Array<Diagnostic>):Void
+		for (diagnostic in diagnostics)
+			recordRecovered(diagnostic);
+
+	/**
+	 * Records that the body `name` failed, for the editor (`keepsPartialBodies`): `retype` types it again as far as it types
+	 * (`typePartialBodies`). A body that fails again, typed for another body that uses it, is recorded once.
+	 */
+	public function recordFailedBody(name:String, @:escaping retype:() -> compiler.types.TypedAst.TypedFunction):Void {
+		if (!keepsPartialBodies)
+			return;
+		for (failed in failedBodies)
+			if (failed.name == name)
+				return;
+		failedBodies.push({name: name, retype: retype});
+	}
+
+	/**
+	 * Types each body that failed again, as far as it types (`TypingContext.keepsPartial`), for the editor to index what typing
+	 * found in it: once typing is over, so nothing typed for the program is typed in another order, and in an output that is
+	 * dropped, from where typing stands, to which it returns. The bodies with the lambdas written in them; one that stops part
+	 * way all the same is left out.
+	 */
+	public function typePartialBodies():Array<compiler.types.TypedAst.TypedFunction> {
+		var result:Array<compiler.types.TypedAst.TypedFunction> = [];
+		for (failed in failedBodies) {
+			var mark = checkpoint(), unit = beginDroppedUnit();
+			try {
+				result.push(failed.retype());
+				var conversion = unit.closureConversion;
+				for (index in 0...conversion.generatedFunctionCount())
+					result.push(conversion.generatedFunction(index));
+			} catch (_:CompileError) {}
+			rewind(mark);
+		}
+		failedBodies.truncate(0);
+		return result;
 	}
 
 	/** `error`, with the errors recovered before it first: what a typing that stops at `error` fails with. */

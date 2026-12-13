@@ -8,7 +8,6 @@ import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.SemanticIndex.SemanticSymbolId;
-import compiler.semantic.SemanticModel;
 import compiler.service.LanguageService.ApiEntry;
 import compiler.service.LanguageService.CallHierarchyItem;
 import compiler.service.LanguageService.CallHierarchyRelation;
@@ -502,53 +501,12 @@ class LanguageServiceNavigation {
 		else {
 			var declaration = typeDeclaration(context.model.index.typeAt(position));
 			if (declaration != null)
-				target = service.isCurrent(path) ? service.compiler.semanticWorkspace.resolveTypeSymbolId(declaration)
-					: recoveredTypeSymbol(service, context.model, declaration,
-					symbol == null ? position : symbol.symbol.declaration.start);
+				target = service.compiler.semanticWorkspace.resolveTypeSymbolId(declaration);
 		}
 		if (target == null)
 			return null;
 		var resolved = service.compiler.semanticWorkspace.indexedSymbol(target);
 		return resolved == null ? null : definitionLocation(service, resolved.state, resolved.symbol);
-	}
-
-	/** Resolve syntax-only type names in their declaring file; never guess between imports. */
-	static function recoveredTypeSymbol(service:LanguageService, model:SemanticModel, name:String,
-			position:Int):Null<SemanticSymbolId> {
-		var methods = model.program.functions.copy();
-		for (owner in model.program.classes) {
-			if (position >= owner.span.start && position <= owner.span.end && owner.typeParameters.indexOf(name) >= 0)
-				return null;
-			methods = methods.concat(owner.methods);
-		}
-		for (owner in model.program.abstracts) {
-			if (position >= owner.span.start && position <= owner.span.end && owner.typeParameters.indexOf(name) >= 0)
-				return null;
-			methods = methods.concat(owner.methods);
-		}
-		for (owner in model.program.interfaces) {
-			if (position >= owner.span.start && position <= owner.span.end && owner.typeParameters.indexOf(name) >= 0)
-				return null;
-			methods = methods.concat(owner.methods);
-		}
-		for (method in methods)
-			if (position >= method.span.start && position <= method.span.end
-				&& method.typeParameters.indexOf(name) >= 0)
-				return null;
-		if (name.indexOf(".") >= 0)
-			return service.compiler.semanticWorkspace.resolveTypeSymbolId(name);
-		for (symbol in model.index.symbols)
-			if (symbol.name == name && isTypeDeclaration(symbol.kind))
-				return symbol.id;
-		var imports:Array<String> = [];
-		for (entry in model.program.imports)
-			if ((entry.alias == name || entry.alias == null && StringTools.endsWith(entry.path, "." + name))
-				&& imports.indexOf(entry.path) < 0)
-				imports.push(entry.path);
-		if (imports.length > 0)
-			return imports.length == 1 ? service.compiler.semanticWorkspace.resolveTypeSymbolId(imports[0]) : null;
-		var prefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
-		return service.compiler.semanticWorkspace.resolveTypeSymbolId(prefix + name);
 	}
 
 	public static function implementations(service:LanguageService, path:String, position:Int,

@@ -60,6 +60,7 @@ class ParserRecoveryMain {
 		assertBlocklessClosureTerminators();
 		assertDeferSyntax();
 		assertTruncationRecovery();
+		assertRepairedSyntaxTyping();
 		Sys.println("PASS: incomplete member and type recovery support completion");
 	}
 
@@ -115,6 +116,42 @@ class ParserRecoveryMain {
 			throw 'nested recovery discarded its enclosing function for "$tail"';
 		if (service.diagnostics("Nested.hx").length > 20)
 			throw 'nested recovery exceeded its diagnostic budget for "$tail"';
+	}
+
+	static function assertRepairedSyntaxTyping():Void {
+		// Inferred types only the real typer knows: an initializer's type, a
+		// nested block left open, and a statement that failed between valid ones.
+		var service = new LanguageService("stdlib"),
+			source =
+				"class Box { public var value:Int; public function new() {} public function read():Int return value; }\n"
+				+ "function wrong():Int return \"text\";\n"
+				+ "function main():Int { var box = new Box(); var broken = box.missing + ; var after = box.read(); if (after > 0) { var inner = [after]; inner.";
+		service.update("Repaired.hx", source);
+		try
+			service.analyze("Repaired")
+		catch (_:CompileError) {}
+		var names = [for (item in service.complete("Repaired.hx", source.length)) item.label];
+		if (names.indexOf("push") < 0 || names.indexOf("length") < 0)
+			throw 'member access on an inferred local in an unclosed block did not complete its type: $names';
+		var locals = [for (item in service.complete("Repaired.hx", source.indexOf("inner.") - 1)) item.label];
+		for (name in ["box", "broken", "after", "inner"])
+			if (locals.indexOf(name) < 0)
+				throw 'repaired body lost local $name: $locals';
+		var afterHover = service.hover("Repaired.hx", source.indexOf("after =") + 1);
+		if (afterHover != "after:Int")
+			throw 'a local after a failed statement was not typed by its initializer: $afterHover';
+		var boxHover = service.hover("Repaired.hx", source.indexOf("box =") + 1);
+		if (boxHover != "box:Box")
+			throw 'an inferred local in a repaired body was not typed: $boxHover';
+		var readDefinition = service.definition("Repaired.hx", source.indexOf("read();") + 1);
+		if (readDefinition == null || readDefinition.span.start > source.indexOf("read():Int")
+			|| readDefinition.span.end < source.indexOf("read():Int"))
+			throw "a member call in a repaired body did not resolve to its declaration";
+		var messages = [for (diagnostic in service.diagnostics("Repaired.hx")) diagnostic.message].join("\n");
+		if (messages.indexOf("missing") < 0)
+			throw 'the failed statement in a repaired body was not reported: $messages';
+		if (messages.indexOf("String") < 0)
+			throw 'a type error in a valid function next to repaired syntax was not reported: $messages';
 	}
 
 	static function assertTruncationRecovery():Void {

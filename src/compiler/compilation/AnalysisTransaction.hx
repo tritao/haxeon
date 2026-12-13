@@ -68,6 +68,9 @@ class AnalysisTransaction {
 	/** Modules whose typed bodies are indexed (`AnalysisRequest.indexedBodyModules`), or null for all. */
 	final indexedBodyModules:Null<Map<String, Bool>>;
 
+	/** Type a module that does not parse as the parser repairs it (`AnalysisRequest.repairsSyntax`). */
+	final repairsSyntax:Bool;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
 			request:Compiler.AnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
@@ -76,6 +79,7 @@ class AnalysisTransaction {
 		this.roots = request.roots ?? [];
 		this.tolerateUnresolved = request.tolerateUnresolved ?? false;
 		this.indexedBodyModules = request.indexedBodyModules;
+		this.repairsSyntax = request.repairsSyntax ?? false;
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -105,7 +109,7 @@ class AnalysisTransaction {
 		}
 		try {
 			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
-				tolerateUnresolved, indexedBodyModules);
+				tolerateUnresolved, indexedBodyModules, repairsSyntax);
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);
@@ -114,6 +118,11 @@ class AnalysisTransaction {
 			var typed = frontend.typedProgram;
 			if (typed == null)
 				throw new InternalError("An analysis keeps its typed program");
+			// A module the parser repaired fails the analysis (`ModuleState.syntaxRepairs`): the typing did with its errors, and one
+			// outside the program, which nothing typed, does here.
+			for (state in candidate.modules)
+				if (state.syntaxRepairs.length > 0)
+					throw new CompileError(state.syntaxRepairs[0], state.syntaxRepairs.slice(1));
 			candidate.lastTypedProgram = typed;
 			candidate.lastProgramFacts = frontend.programFacts;
 			candidate.typedDeclarations = TypedDeclarations.of(typed);
@@ -298,7 +307,7 @@ class AnalysisTransaction {
 			token.check();
 
 		var context = new CompilationContext(compiler, snapshot, indexSemantics, requireEntry, lowers,
-			tolerateUnresolved, indexedBodyModules);
+			tolerateUnresolved, indexedBodyModules, repairsSyntax);
 		var writable = dirtyState.copy();
 		writable.diagnostics = [];
 		try
@@ -323,8 +332,9 @@ class AnalysisTransaction {
 		var targets = diffBodyOnly(dirtyState.name, oldAst, newAst, snapshot.purity);
 		if (targets == null)
 			return null;
-		// If the file had prior diagnostics and only whitespace/comments changed, let the normal path re-verify.
-		if (targets.length == 0 && dirtyState.diagnostics.length > 0)
+		// If the file had prior diagnostics and only whitespace/comments changed, let the normal path re-verify. So with syntax the
+		// parser repaired, which no body typed here fails.
+		if (targets.length == 0 && (dirtyState.diagnostics.length > 0 || writable.syntaxRepairs.length > 0))
 			return null;
 		if (PeakProbe.on())
 			PeakProbe.mark("fast-diff-done", "targets=" + targets.length);
@@ -379,6 +389,7 @@ class AnalysisTransaction {
 			typingSession.recordsLambdaTrailingValues = context.options.lambdaTrailingValues;
 			typingSession.nullSafety.rules = context.options.nullSafety;
 			typingSession.keepsCheckedBodies = true;
+			typingSession.keepsPartialBodies = true;
 			var bodyTyper = BodyTyper.fromSession(typingSession);
 
 			var moduleKeys:Array<compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys> = [];
@@ -418,7 +429,8 @@ class AnalysisTransaction {
 			if (PeakProbe.on())
 				PeakProbe.mark("fast-bind-done", "keys=" + moduleKeys.length);
 
-			var recoveredErrors:Array<Diagnostic> = [];
+			var recoveredErrors:Array<Diagnostic> = [],
+				partial:Array<TypedFunction> = [];
 			var targetSet:Map<String, Bool> = [];
 			for (entry in canonicalTargets)
 				targetSet.set(entry.target.canonicalName, true);
@@ -466,6 +478,9 @@ class AnalysisTransaction {
 							recoveredErrors.push(d);
 					}
 				}
+				// What the editor indexes of the bodies that failed (`TypingSession.typePartialBodies`).
+				if (recoveredErrors.length > 0)
+					partial = typingSession.typePartialBodies();
 			} catch (error:haxe.Exception) {
 				cleanupTypingBindings(semantic, typingSession);
 				if (PeakProbe.on())
@@ -479,6 +494,9 @@ class AnalysisTransaction {
 			if (PeakProbe.on())
 				PeakProbe.mark("fast-type-done", "typed=" + typedCount);
 
+			// A source the parser repaired fails with its syntax errors first (`ModuleState.syntaxRepairs`).
+			if (writable.syntaxRepairs.length > 0)
+				recoveredErrors = writable.syntaxRepairs.concat(recoveredErrors);
 			// Collect diagnostics (parse warnings + typing warnings + tolerated diagnostics + recovered errors).
 			var allDiagnostics:Array<Diagnostic> = [];
 			for (w in writable.parseWarnings)
@@ -498,9 +516,21 @@ class AnalysisTransaction {
 				if (liveState != null) {
 					liveState.diagnostics = allDiagnostics;
 					newModel.index.indexTypeReferences(snapshot.semanticWorkspace.resolveTypeSymbolId, token);
-					for (fn in typedFunctions)
+					var found = typedFunctions.concat(partial), indexed:Map<String, Bool> = [];
+					for (fn in found) {
 						newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
 							snapshot.semanticWorkspace.resolveEnumCaseId, token);
+						indexed.set(fn.name, true);
+					}
+					// The bodies not typed again are as the last analysis left them; a target that failed is in `partial`.
+					if (indexedBodyModules == null || indexedBodyModules.exists(dirtyState.name))
+						for (name => unit in writable.units.all) {
+							var fn = unit.typed;
+							if (fn != null && fn.releasedReaches == null && !indexed.exists(name)
+								&& !FrontendTypingPhase.selectedOrigin(fn, targetSet, writable.units, 0))
+								newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
+									snapshot.semanticWorkspace.resolveEnumCaseId, token);
+						}
 					liveState.recoveredAst = newAst;
 					liveState.recoveredTokens = writable.tokens;
 					liveState.recoveredSemanticModel = newModel;

@@ -760,7 +760,7 @@ class FrontendLoweringPhase {
 	}
 
 	/** Whether `fn` is a class's copy of an interface default, or made from one (a lambda in it). */
-	static function defaultCopy(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction):Bool {
+	public static function defaultCopy(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction):Bool {
 		var copies = build.semanticAssembly.defaultCopies, origin = fn.origin;
 		return copies.exists(fn.name) || origin != null && copies.exists(origin);
 	}

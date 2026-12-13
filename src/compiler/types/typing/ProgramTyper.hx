@@ -204,8 +204,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			keepCheckedBodies:Bool = false, ?unkeptSources:Map<String, Bool>,
 			?nativeOrder:Array<String>, ?lazySlots:LazyDeclarationSlots,
 			?previousSpecialization:(name:String) -> Null<RetainedFromPrevious.OwnerSpecialization>,
-			?invalidated:Map<String, Bool>):MeasuredTypedProgram {
+			?invalidated:Map<String, Bool>, ?repairedSyntax:Array<Diagnostic>):MeasuredTypedProgram {
 		session.keepsCheckedBodies = keepCheckedBodies;
+		if (repairedSyntax != null)
+			session.recordRepairedSyntax(repairedSyntax);
+		// The editor indexes what a failed body's statements that type give too.
+		session.keepsPartialBodies = keepCheckedBodies;
 		this.previousSpecialization = previousSpecialization;
 		this.invalidatedUnits = invalidated;
 		this.scratchOwnerMethodUnit = null;

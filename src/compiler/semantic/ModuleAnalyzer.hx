@@ -25,6 +25,9 @@ class ModuleAnalyzer {
 	final types:TypeRegistry;
 	final natives:NativeRegistry;
 	final buildSemanticModels:Bool;
+
+	/** Parse a module that does not parse as the parser repairs it (`AnalysisRequest.repairsSyntax`). */
+	public var repairsSyntax = false;
 	/**
 	 * Whether a module keeps its tokens after its parse: a kept session reads them again (`lastGoodTokens`, semantic models), but for
 	 * package code (`ModuleState.packageCode`) without semantic models, whose tokens are made again by the parse an edit brings.
@@ -183,8 +186,17 @@ class ModuleAnalyzer {
 		var preScanned:Null<ScannedDependencies> = null;
 		var preDeclared:Null<Array<PrecomputedClassDecl>> = null;
 		try {
-			var parsed = sourceParse(state);
+			var repairs:Array<compiler.core.Diagnostic> = [];
+			var parsed = try sourceParse(state) catch (error:CompileError) {
+				var repaired = repairsSyntax ? repairedParse(state, error, repairs) : null;
+				if (repaired == null)
+					throw error;
+				repaired;
+			};
 			lookupParses.remove(state.name);
+			state.syntaxRepairs = repairs;
+			for (diagnostic in repairs)
+				state.diagnostics.push(diagnostic);
 			state.conditionalDefines = parsed.defines;
 			state.embeddedInputs = parsed.embeddedInputs;
 			state.parseWarnings = parsed.warnings;
@@ -652,8 +664,28 @@ class ModuleAnalyzer {
 		}
 	}
 
-	/** The parse of `state`'s current source, including any declared embedded inputs. */
-	function parseText(state:ModuleState, preScan = false):LookupParse {
+	/**
+	 * The parse of `state`'s current source as the parser repairs it (`Parser.parseProgramRecovering`), its syntax errors added to
+	 * `repairs`, after its parse failed with `error`; null when it cannot be repaired. A repaired parse is never cached
+	 * (`lookupParses`): a build that does not repair fails on the source as it is.
+	 */
+	function repairedParse(state:ModuleState, error:CompileError,
+			repairs:Array<compiler.core.Diagnostic>):Null<LookupParse> {
+		if (state.name == scriptModule)
+			return null;
+		var parsed = try parseText(state, false, repairs) catch (_:CompileError) null;
+		// The analysis fails with them, whatever the parser reported repairing.
+		if (parsed != null && repairs.length == 0)
+			for (diagnostic in error.diagnostics)
+				repairs.push(diagnostic);
+		return parsed;
+	}
+
+	/**
+	 * The parse of `state`'s current source, including any declared embedded inputs; with `repairs`, as the parser repairs it
+	 * (`repairedParse`).
+	 */
+	function parseText(state:ModuleState, preScan = false, ?repairs:Array<compiler.core.Diagnostic>):LookupParse {
 		var keepTokens = buildSemanticModels || keepsTokens && !state.packageCode,
 			conditional = ConditionalCompilation.process(state.source, defines),
 			tokens = new Lexer(state.source, conditional.text).tokenizeTable(!keepTokens),
@@ -662,7 +694,12 @@ class ModuleAnalyzer {
 		parser.escapingByDefault = options != null
 			&& options.escapesByDefault(state.source.physicalPath, state.source.isStandardLibrarySource);
 		var program = try {
-			var parsed = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
+			var parsed = if (repairs != null) {
+				var recovered = parser.parseProgramRecovering();
+				for (diagnostic in recovered.diagnostics)
+					repairs.push(diagnostic);
+				recovered.program;
+			} else state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
 			if (!keepTokens)
 				Lexer.releaseBorrowed();
 			parsed;

@@ -73,6 +73,12 @@ typedef TypingRequest = {
 	/** Return the bodies typed for their errors alone (`TypingSession.keepChecked`), for the editor to index and lint to read. */
 	final ?keepCheckedBodies:Bool;
 
+	/**
+	 * The syntax errors of the modules typed as the parser repaired them (`ModuleState.syntaxRepairs`): the typing fails with them
+	 * first, as with a failed body's, once the bodies are typed.
+	 */
+	final ?repairedSyntax:Array<compiler.core.Diagnostic>;
+
 	/** Previous build's cached owner specialization by name, for per-method reuse when only some methods were invalidated. */
 	final ?previousSpecialization:(name:String) -> Null<OwnerSpecialization>;
 
@@ -93,5 +99,5 @@ class Typer {
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,
 			request.unkeptSources, request.nativeOrder, request.lazySlots, request.previousSpecialization,
-			request.invalidated);
+			request.invalidated, request.repairedSyntax);
 }

@@ -310,6 +310,8 @@ class ClosureTyper {
 			lambdaContext = session.enterBody(lambdaName, lambdaSubstitutions, null),
 			context = session.currentContext,
 			elaboration = generic == null ? null : new GenericElaboration([generic.owner], generic.erased, bodyTyper);
+		// A lambda of a body typed for the editor is typed as far as it types too.
+		context.keepsPartial = outerContext.keepsPartial;
 		if (session.immediateLambda != span)
 			context.nullSafetyClosure = true;
 		session.immediateLambda = null;
@@ -445,7 +447,7 @@ class ClosureTyper {
 			inferredResult = session.monomorphs.settled(inferredResult);
 		}
 		context.expectedReturnType = inferredResult;
-		if ((switch (inferredResult) {
+		if (!context.keepsPartial && (switch (inferredResult) {
 			case TVoid: false;
 			default: true;
 		}) && (compactBody == null || !ControlFlow.returnsOnEveryPathBody(compactBody,

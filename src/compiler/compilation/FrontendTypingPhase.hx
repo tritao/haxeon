@@ -17,8 +17,8 @@ import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.CanonicalDigest.PositionsCount;
-import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer;
 import compiler.types.typing.RetainedFromPrevious;
@@ -241,6 +241,7 @@ class FrontendTypingPhase {
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
 				keepCheckedBodies: build.indexSemantics,
+				repairedSyntax: repairedSyntax(build),
 				previousSpecialization: previousSpecialization(context.session),
 				invalidated: semanticAssembly.invalidated
 			}) catch (error:Dynamic) {
@@ -379,7 +380,8 @@ class FrontendTypingPhase {
 					nullSafety: context.options.nullSafety,
 					lambdaTrailingValues: context.options.lambdaTrailingValues,
 					defaults: selectedDefaults(build),
-					keepCheckedBodies: build.indexSemantics
+					keepCheckedBodies: build.indexSemantics,
+					repairedSyntax: repairedSyntax(build)
 				}) catch (error:Dynamic) {
 					semantic.declarations.bindTolerated(null, null);
 					semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
@@ -444,7 +446,8 @@ class FrontendTypingPhase {
 			for (diagnostic in error.diagnostics)
 				for (name in names) {
 					var state:compiler.modules.ModuleState = context.state.modules.get(name);
-					if (state.source.path == diagnostic.span.file.path)
+					// A repaired module's syntax errors are its own already (`ModuleState.syntaxRepairs`).
+					if (state.source.path == diagnostic.span.file.path && state.diagnostics.indexOf(diagnostic) < 0)
 						context.state.writableState(name, build.rollbackModules).diagnostics.push(diagnostic);
 				}
 			if (build.indexSemantics && (error is TypingFailure)) {
@@ -455,6 +458,18 @@ class FrontendTypingPhase {
 			}
 			throw error;
 		}
+	}
+
+	/** The syntax errors of the modules this build types as the parser repaired them (`ModuleState.syntaxRepairs`). */
+	static function repairedSyntax(build:FrontendBuild):Array<compiler.core.Diagnostic> {
+		var result:Array<compiler.core.Diagnostic> = [];
+		for (name in build.names) {
+			var state = build.context.state.modules.get(name);
+			if (state != null)
+				for (diagnostic in state.syntaxRepairs)
+					result.push(diagnostic);
+		}
+		return result;
 	}
 
 	static function verifyRestoredDeclarations(build:FrontendBuild, typedNew:TypedProgram,
@@ -1062,49 +1077,38 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * After a typing that recovered from failed bodies, the selected modules get new semantic models with the bodies that typed
-	 * indexed, as a successful build would index them, and the bodies that failed indexed from their syntax: an editor then has the
-	 * types the typer found everywhere but in a failed body. The build still fails; the models are only what the editor reads.
+	 * After a typing that recovered from failed bodies, the selected modules get new semantic models with what typing found indexed,
+	 * as a successful build would index it: the bodies that typed, the bodies that failed as far as they type
+	 * (`TypingFailure.partial`), and the bodies an earlier build typed that this one kept. An editor then has the types the typer
+	 * found everywhere, also around an error and in what the parser repaired. The build still fails; the models are only what the
+	 * editor reads.
 	 */
 	static function indexRecoveredTyping(build:FrontendBuild, failure:TypingFailure):Void {
 		rebuildSemanticIndex(build, failure.inferredFieldTypes);
-		var typed = failure.typed,
-			context = build.context,
+		var context = build.context,
 			owners = build.semanticAssembly.owners,
-			typedByName = [for (fn in typed) fn.name => fn],
-			indexedBodies = context.indexedBodyModules,
-			indexedSpans:Map<String, Map<Int, Bool>> = [];
-		for (fn in typed) {
+			selected = build.semanticAssembly.selected,
+			found = failure.typed.concat(failure.partial),
+			typedByName = [for (fn in found) fn.name => fn];
+		for (fn in found) {
 			var module = recoveredFunctionModule(fn, owners, typedByName, 0);
-			if (module == null || !build.reindexedModules.exists(module))
-				continue;
-			var state = context.state.modules.get(module),
-				model = state == null ? null : state.semanticModel;
-			if (model == null)
-				continue;
-			if (indexedBodies == null || indexedBodies.exists(module)) {
-				model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
-					context.state.semanticWorkspace.resolveEnumCaseId, build.token);
-				var spans = indexedSpans.get(module);
-				if (spans == null) {
-					spans = [];
-					indexedSpans.set(module, spans);
+			if (module != null && build.reindexedModules.exists(module))
+				indexRecoveredFunction(build, module, fn);
+		}
+		// What this build did not type is as the last build that typed it left it: not a body it selected, which it typed again,
+		// whatever became of it, nor a lambda of one.
+		for (module in build.reindexedModules.keys()) {
+			var state = context.state.modules.get(module);
+			if (state != null)
+				for (name => unit in state.units.all) {
+					var fn = unit.typed;
+					if (fn != null && fn.releasedReaches == null && !typedByName.exists(name)
+						&& !selectedOrigin(fn, selected, state.units, 0)
+						&& !FrontendLoweringPhase.defaultCopy(build, fn))
+						indexRecoveredFunction(build, module, fn);
 				}
-				spans.set(fn.span.start, true);
-			} else
-				model.index.indexTypedSignature(fn, context.state.semanticWorkspace.resolveSymbolId);
 		}
 		indexCheckedBodies(build, failure.checkedBodies);
-		for (module in build.reindexedModules.keys()) {
-			if (indexedBodies != null && !indexedBodies.exists(module))
-				continue;
-			var state = context.state.modules.get(module),
-				model = state == null ? null : state.semanticModel;
-			if (model != null && state != null) {
-				var spans = indexedSpans.get(module);
-				model.index.indexRecoveredSyntax(state.parsedAst(), spans == null ? [] : spans);
-			}
-		}
 		// The unannotated declarations that typed keep the types the table gave them, beside the error.
 		for (key => signature in failure.inferredSignatures) {
 			var module = owners.get(key);
@@ -1118,6 +1122,36 @@ class FrontendTypingPhase {
 				for (model in owning)
 					model.index.recordInferredField(key, type);
 		}
+	}
+
+	/** Indexes `fn`, a function of `module` a failed typing left, as `FrontendLoweringPhase.publishFunctions` indexes one. */
+	static function indexRecoveredFunction(build:FrontendBuild, module:String,
+			fn:compiler.types.TypedAst.TypedFunction):Void {
+		var context = build.context,
+			state = context.state.modules.get(module),
+			model = state == null ? null : state.semanticModel,
+			indexedBodies = context.indexedBodyModules;
+		if (model == null)
+			return;
+		if (indexedBodies == null || indexedBodies.exists(module))
+			model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
+				context.state.semanticWorkspace.resolveEnumCaseId, build.token);
+		else
+			model.index.indexTypedSignature(fn, context.state.semanticWorkspace.resolveSymbolId);
+	}
+
+	/** Whether `fn` is a body of `selected`, or a lambda written in one, through the functions of `units`. */
+	public static function selectedOrigin(fn:compiler.types.TypedAst.TypedFunction, selected:Map<String, Bool>,
+			units:compiler.modules.ModuleUnits, depth:Int):Bool {
+		if (selected.exists(fn.name))
+			return true;
+		var origin = fn.origin;
+		if (origin == null || depth > 64)
+			return false;
+		if (selected.exists(origin))
+			return true;
+		var parent = units.typed(origin);
+		return parent != null && selectedOrigin(parent, selected, units, depth + 1);
 	}
 
 	static function recordInferredSignature(context:CompilationContext, module:String, key:String,

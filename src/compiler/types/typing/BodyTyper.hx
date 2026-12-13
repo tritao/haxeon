@@ -330,11 +330,46 @@ class BodyTyper implements BodyTyping {
 			?substitutions:Map<String, CompilerType>, ?specializedName:String,
 			?abstractReceiver:CompilerType, ?physicalOwner:String,
 			?ownerTypeArguments:Array<CompilerType>,
-			?inference:DeclarationTypeTable.FunctionInference):TypedFunction
-		return typingFunction(specializedName == null
-			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName,
-			() -> typeFunctionBody(fn, owner, isStatic, substitutions, specializedName, abstractReceiver, physicalOwner,
-			ownerTypeArguments, inference));
+			?inference:DeclarationTypeTable.FunctionInference):TypedFunction {
+		var name = specializedName == null ? (owner == null ? fn.name : owner + "." + fn.name) : specializedName,
+			declarations = session.declarations,
+			enclosingFunction = declarations.typingFunction;
+		declarations.typingFunction = name;
+		try {
+			var typed = typeFunctionBody(fn, owner, isStatic, substitutions, specializedName, abstractReceiver,
+				physicalOwner, ownerTypeArguments, inference);
+			declarations.typingFunction = enclosingFunction;
+			return typed;
+		} catch (error:Dynamic) {
+			declarations.typingFunction = enclosingFunction;
+			// The editor indexes what the body's statements that type give (`TypingSession.typePartialBodies`): a declared body, as
+			// a specialization's is its generic function's. An unannotated one reads the signature the table settled then.
+			if (specializedName == null && (error is CompileError))
+				session.recordFailedBody(name, () -> typePartialFunction(() -> typeFunction(fn, owner, isStatic,
+					substitutions, null, abstractReceiver, physicalOwner, ownerTypeArguments)));
+			throw error;
+		}
+	}
+
+	/**
+	 * Whether the body `typeFunctionBody` or `typeGenericBody` types next is typed as far as it types, for the editor
+	 * (`TypingContext.keepsPartial`): set by `typePartialFunction` alone and taken by the body it types, so nothing that body types
+	 * on demand (another declaration's unit) is typed so.
+	 */
+	var partialBody = false;
+
+	/** Types a body that failed again with `type`, as far as it types (`partialBody`). */
+	function typePartialFunction(type:() -> TypedFunction):TypedFunction {
+		partialBody = true;
+		try {
+			var typed = type();
+			partialBody = false;
+			return typed;
+		} catch (error:Dynamic) {
+			partialBody = false;
+			throw error;
+		}
+	}
 
 	/** Runs `type`, which types the function `name`: what an editor's analysis tolerates there is its (`DeclarationIndex.toleratedIn`). */
 	function typingFunction<T>(name:String, type:() -> T):T {
@@ -356,7 +391,9 @@ class BodyTyper implements BodyTyping {
 			?ownerTypeArguments:Array<CompilerType>,
 			?inference:DeclarationTypeTable.FunctionInference):TypedFunction {
 		var functionName = specializedName == null
-			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName;
+			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName,
+			partial = partialBody;
+		partialBody = false;
 		// An interface's default as a class was given it (`InterfaceDefaults`): the interface's type parameters are what the class
 		// implements it with.
 		var copied = fn.interfaceDefault;
@@ -376,6 +413,7 @@ class BodyTyper implements BodyTyping {
 		if (functionContext == null)
 			functionContext = enterBody(functionName, substitutions, specializedName == null ? null : owner,
 				specializedName == null ? null : owner == null ? fn.name : owner + "." + fn.name);
+		functionContext.keepsPartial = partial;
 		// A specialization's body is the generic function's own, which its other specializations share.
 		var opened = openBody(fn, owner, isStatic, substitutions, functionName, abstractReceiver,
 			specializedName != null || fn.typeParameters != null && fn.typeParameters.length > 0, signature);
@@ -389,7 +427,7 @@ class BodyTyper implements BodyTyping {
 		var compactBody = typedBody.compact, decodedEarly = typedBody.decoded;
 		var statements:Array<TypedStatement> = EMPTY_STATEMENTS;
 		// Once per source function, on the body as typed (`ClosureEscapes`, `ScopedSpans`).
-		if (specializedName == null && (closureParameters.length > 0 || scopedParameters.length > 0)) {
+		if (specializedName == null && !partial && (closureParameters.length > 0 || scopedParameters.length > 0)) {
 			var checked:Null<Array<TypedStatement>> = null,
 				borrowed = context.borrowedArguments(),
 				builder = typedBody.builder;
@@ -418,7 +456,7 @@ class BodyTyper implements BodyTyping {
 				if (map != null)
 					compactBody = map.mapTypedBody(compactBody);
 			}
-			if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
+			if (!partial && compiler.types.analysis.NoReturnDeclarations.has(fn)) {
 				if (compiler.types.analysis.AstScan.returnsBody(fn.body))
 					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
 						fn.span);
@@ -426,7 +464,7 @@ class BodyTyper implements BodyTyping {
 					fail(DiagnosticCode.FUNCTION_COMPLETION,
 						'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
 			}
-			if ((switch (result) {
+			if (!partial && (switch (result) {
 				case TVoid: false;
 				default: true;
 			}) && !ControlFlow.returnsOnEveryPathBody(compactBody,
@@ -455,7 +493,9 @@ class BodyTyper implements BodyTyping {
 				settleInference(inference, declaration, monomorphs, argumentTypes, arguments, result, fn);
 			}
 			statements = inference == null ? settleMonomorphs(monomorphs, typedStatements) : typedStatements;
-			checkCompletion(fn, statements, result);
+			// What did not type leaves the body incomplete: it ends as its statements that typed do.
+			if (!partial)
+				checkCompletion(fn, statements, result);
 			// Once per source function: a specialization's body is the same code at other types.
 			if (specializedName == null)
 				compiler.types.analysis.LostStructChanges.check(statements, arguments, session.relations, session.warn);
@@ -752,13 +792,16 @@ class BodyTyper implements BodyTyping {
 	public function typeGenericBody(fn:AstFunction, owner:Null<String>, isStatic:Bool,
 			terms:() -> {substitutions:Map<String, CompilerType>, receiver:Null<CompilerType>}):GenericBody {
 		var name = owner == null ? fn.name : owner + "." + fn.name,
+			partial = partialBody,
 			mark = session.checkpoint(),
 			begun = session.beginGenericBody(),
 			typing = session.checkpoint(),
 			substitutions:Map<String, CompilerType> = [],
-			receiver:Null<CompilerType> = null;
+			receiver:Null<CompilerType> = null,
+			given:Null<{substitutions:Map<String, CompilerType>, receiver:Null<CompilerType>}> = null;
+		partialBody = false;
 		try {
-			var given = terms();
+			given = terms();
 			substitutions = given.substitutions;
 			receiver = given.receiver;
 			// An interface's default as a class was given it (`InterfaceDefaults`): the interface's type parameters are what the
@@ -769,11 +812,13 @@ class BodyTyper implements BodyTyping {
 			var typed = typingFunction(name, () -> {
 				var signature = bodySignature(fn, substitutions),
 					functionContext = session.enterGenericBody(name, substitutions);
+				functionContext.keepsPartial = partial;
 				var opened = openBody(fn, owner, isStatic, substitutions, name, receiver, true, signature),
 					monomorphs = session.monomorphs.begin(session.closureConversion.mark()),
 					typedBody = typeOpenedBody(fn, opened, true, true),
 					statements = settleMonomorphs(monomorphs, typedBody.decoded ?? EMPTY_STATEMENTS);
-				checkCompletion(fn, statements, opened.result);
+				if (!partial)
+					checkCompletion(fn, statements, opened.result);
 				var cells = [];
 				functionContext.storage.forEachBoundCell((local, cellClass, type, kind) -> cells.push({
 					local: local,
@@ -810,6 +855,11 @@ class BodyTyper implements BodyTyping {
 			session.rewind(typing);
 			var made = session.endGenericBody(begun);
 			session.rewind(mark);
+			// The editor indexes what its statements that type give, as of a declared body (`typeFunction`).
+			var known = given;
+			if (!partial && known != null)
+				session.recordFailedBody(name, () -> typePartialFunction(() -> checkedFunction(typeGenericBody(fn,
+					owner, isStatic, () -> known))));
 			return new GenericBody(name, fn, owner, isStatic, receiver, substitutions, made.reads, null, error);
 		}
 	}
@@ -1490,7 +1540,8 @@ class BodyTyper implements BodyTyping {
 					failed.push(diagnostic);
 			}
 		}
-		if (failed != null)
+		// Typed for the editor, the block is the statements that typed.
+		if (failed != null && !session.currentContext.keepsPartial)
 			throw new CompileError(failed[0], failed.slice(1));
 	}
 
@@ -1713,8 +1764,13 @@ class BodyTyper implements BodyTyping {
 			default:
 				return;
 		}
-		if (scope.bindingOf(temporary != null ? temporary.declaration : declaredAt.start) != null)
+		var declaredBinding = scope.bindingOf(temporary != null ? temporary.declaration : declaredAt.start);
+		if (declaredBinding != null) {
+			if (context.keepsPartial)
+				activeBuilder.pushStmt(activeBuilder.emitDeclare(declaredBinding.local, scope.typeOf(declaredBinding),
+					span));
 			return;
+		}
 		var type:CompilerType = TDynamic;
 		if (declared != null && !declared.match(InferredType))
 			try
@@ -1722,6 +1778,9 @@ class BodyTyper implements BodyTyping {
 			catch (_:CompileError) {}
 		var binding = scope.define(name, type, declaredAt, initialized, null, false, null, temporary);
 		bindCell(binding, type);
+		// Typed for the editor, the local is declared where the statement was, for the index to see.
+		if (context.keepsPartial)
+			activeBuilder.pushStmt(activeBuilder.emitDeclare(binding.local, type, span));
 	}
 
 	function knownExpressionType(expression:AstExpression, ?bindings:Map<String, CompilerType>):Null<CompilerType>

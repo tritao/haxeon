@@ -43,6 +43,12 @@ class ModuleState {
 
 	public var tokens = TokenTable.empty;
 	public var ast:Null<AstProgram>;
+
+	/**
+	 * The syntax errors of the source when `ast` is what the parser repaired of it (`AnalysisRequest.repairsSyntax`): an analysis
+	 * that parsed the module so fails with them. Empty for a module that parses.
+	 */
+	public var syntaxRepairs:Array<Diagnostic> = [];
 	public var recoveredAst:Null<AstProgram>;
 	public var recoveredTokens = TokenTable.empty;
 	public var recoveredSemanticModel:Null<SemanticModel>;
@@ -229,6 +235,7 @@ class ModuleState {
 	function clearParsed():Void {
 		tokens = TokenTable.empty;
 		ast = null;
+		syntaxRepairs = [];
 		recoveredAst = null;
 		recoveredTokens = TokenTable.empty;
 		recoveredSemanticModel = null;
@@ -279,6 +286,7 @@ class ModuleState {
 		result.packageCode = packageCode;
 		result.tokens = tokens;
 		result.ast = ast;
+		result.syntaxRepairs = syntaxRepairs;
 		result.recoveredAst = recoveredAst;
 		result.recoveredTokens = recoveredTokens;
 		result.recoveredSemanticModel = recoveredSemanticModel;

@@ -83,10 +83,15 @@ regular recursive generic enums are in the next section.
   ([GENERIC_TYPING_ONCE.md](docs/design/GENERIC_TYPING_ONCE.md), "typed once"). Typing the
   self-compile allocates 5% less. Left: measure typing on the UI showcase, where the check
   units were most of the repeated typing.
-  Service lane, after it:
-  1. Finish step 2.4: type the parser's repaired syntax with the real typer,
-     then delete the language service's approximate typer (the item below).
-  2. The Android reload crash (below).
+- **Error recovery (plan step 2.4) — done 2026-12-13.** The language service's
+  approximate typer (`SemanticIndex.indexRecoveredSyntax`, completion's recovered
+  locals and qualifier types, navigation's recovered type symbols) is gone. Editor
+  analyses parse a module that does not parse with the recovering parser and type
+  the repaired syntax with the real typer, and a body that fails is typed again for
+  the editor alone, keeping the statements that typed, so completion, hover and
+  definition inside the function being edited use typed information. The build
+  still fails on both, and neither changes the typed program. Next in the service
+  lane: the Android reload crash (below).
 - **Share the compile-server / query-engine session with `haxeon lint`.**
   Read-only typed rules (`unbound-local`, `throw-non-exception`,
   `module-namespace`, `integer-text`) now run in one grouped project
@@ -96,7 +101,7 @@ regular recursive generic enums are in the next section.
 - **Android: a body patch after a domain reload crashes.** The app gets SIGSEGV
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in
-  `ce88bb128`. Queued for the service lane after step 2.4.
+  `ce88bb128`. Next in the service lane.
 - **Android: a rejected edit leaves the server session ahead of the device.**
   The next edit is correct but cold. A refusal that reports the device's
   revision, as `LiveRefusal` does for the desktop host, would let the session
@@ -105,13 +110,6 @@ regular recursive generic enums are in the next section.
   gave a helper its subject's span, but its origin is still the first unit
   that asked for it. Fixing it needs the invalidation work in
   [HELPER_OWNERSHIP.md](docs/design/HELPER_OWNERSHIP.md) (ADR 0003 M4).
-- **Delete the language service's approximate typer (step 2.4, last piece).**
-  Since `7baff2763` a failed body is dropped and the rest is typed, but a
-  failed body has no typed information, so completion inside the function
-  being edited, and in a module that does not parse, still uses the syntax
-  fallback. Decided (2026-11-18): type the parser's repaired syntax with the
-  real typer. Queued for the service lane after stage 2 items 1 to 3 of
-  step 2.7.
 
 ### Structure after the memory work
 
