@@ -40,6 +40,7 @@ class StoredModulesRestartMain {
 		staticInitializerAfterRestart();
 		genericCallAfterOriginEdit();
 		sharedHelperAfterEntryEdit();
+		enumMethodAfterRestart();
 		for (program in PROGRAMS)
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
@@ -131,6 +132,27 @@ class StoredModulesRestartMain {
 			+ "for (i in 0...12) m.set(i,true); return m.exists(8) ? 42 : 1; } }";
 		var main = "function main():Int return Other.lookup();";
 		checkGeneratedTarget(["Other.hx" => other, "Main.hx" => main], "Main.hx", main + "\n// edit");
+	}
+
+	/** A kept method can be the only requester of another method. An edit must reach both. */
+	static function enumMethodAfterRestart():Void {
+		var operation = "enum Operation { Add; public function offset():Int return 1; "
+			+ "public function apply(n:Int):Int return n + this.offset(); }";
+		var sources = ["Operation.hx" => operation, "Main.hx" => "function main():Int return Operation.Add.apply(40);"];
+		var first = compiler(sources), built = first.compile("Main"), whole = save(first, true);
+		for (check in [false, true]) {
+			var restarted = loaded([whole], check);
+			update(restarted, sources);
+			var unchanged = restarted.compile("Main");
+			expect(unchanged.metrics.retypedFunctions == 0 && sameBytes(built, unchanged),
+				"an unchanged restart must retain the enum method and its dependency");
+			var edited = sources.copy();
+			edited.set("Operation.hx", StringTools.replace(operation, "return 1", "return 2"));
+			update(restarted, edited);
+			var changed = restarted.compile("Main");
+			expect(run(changed) == 42, "a changed enum method must invalidate its cached caller");
+			matchesFresh(restarted, changed, edited, "enum method edit after restart");
+		}
 	}
 
 	static function checkGeneratedTarget(sources:Map<String, String>, path:String, editedSource:String):Void {

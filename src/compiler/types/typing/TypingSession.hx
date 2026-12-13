@@ -1856,16 +1856,20 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			+ enumRepresentations.count() + Lambda.count(keyPaths.definitions) + anonymousUses;
 
 	/** Makes generated helper `helper` with `make`, recording what it reads as the helper's unit (`requestHelper`). */
-	public function typeHelper<T>(helper:String, make:() -> T):T {
-		var recording = beginHelperReads(helper);
+	public function typeHelper<T>(helper:String, make:() -> T, reusable:Bool = false):T {
+		var recorder = reads();
+		if (recorder == null)
+			return make();
+		recorder.begin(helper, false);
+		var before = reusable ? madeBesidesRequests() : -1;
 		try {
 			var made = make();
-			if (recording)
-				reads().end();
+			if (reusable && madeBesidesRequests() == before)
+				recorder.standalone.set(helper, true);
+			recorder.end();
 			return made;
 		} catch (error:haxe.Exception) {
-			if (recording)
-				reads().end();
+			recorder.end();
 			throw error;
 		}
 	}

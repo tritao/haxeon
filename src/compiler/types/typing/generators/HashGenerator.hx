@@ -13,7 +13,6 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
-import compiler.types.typing.AnonymousTypeRegistry;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.DiffIntrinsics;
 import compiler.types.typing.HelperNames;
@@ -88,6 +87,8 @@ class HashGenerator {
 			span = session.helperSpan(type, req.span),
 			value = new TypedExpression(TLocal(valueLocal), type, span),
 			statements:Array<TypedStatement> = [];
+		// The assembler registers the argument's structures, including anonymous records and
+		// key path descriptors, whether this helper is generated or reused.
 		switch type {
 			case TNativeScalar("f32"):
 				request(session, TFloat, req.span);
@@ -103,7 +104,6 @@ class HashGenerator {
 			case TString:
 				statements.push(TReturn(stringHash(value, span), span));
 			case TKeyPath(_, _, _):
-				new AnonymousTypeRegistry(session).register(type);
 				statements.push(TReturn(stringHash(new TypedExpression(TField(value, "$key"), TString, span), span),
 					span));
 			case TAbstract(_, _, representation):
@@ -120,7 +120,6 @@ class HashGenerator {
 					span));
 				statements.push(TReturn(call(element, present, span), span));
 			case TAnonymous(_, fields):
-				new AnonymousTypeRegistry(session).register(type);
 				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
 					span),
 					absent = new TypedExpression(TEqual(value, nil), TBool, span),

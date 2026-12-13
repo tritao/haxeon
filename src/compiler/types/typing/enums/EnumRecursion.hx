@@ -63,13 +63,12 @@ class EnumRecursion {
 	 * and return `false`.
 	 */
 	public function isNonRegularRecursive(name:String):Bool {
+		// Record the declaration dependencies for every caller, even on a cache hit.
+		if (!isRecursive(name))
+			return false;
 		var known = nonRegularResults.get(name);
 		if (known != null)
 			return known;
-		if (!isRecursive(name)) {
-			nonRegularResults.set(name, false);
-			return false;
-		}
 		var root = "enum:" + name,
 			rootNode = nodes.get(root);
 		if (rootNode == null || rootNode.parameters.length == 0) {

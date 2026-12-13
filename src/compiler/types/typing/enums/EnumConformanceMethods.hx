@@ -87,12 +87,11 @@ class EnumConformanceMethods {
 			for (key in pending) {
 				var requested = session.programOutput.requests.byKind().enumMethods.get(key);
 				if (requested == null) throw new InternalError('Missing enum method request "$key"');
-				generated.set(key, session.typeHelper(key, () -> {
-					var implementation = method(session, requested.type, requested.method);
-					if (implementation == null) throw new InternalError('Missing enum method implementation "$key"');
-					typeMethod(session, typer, requested.type, implementation,
-						requested.typeArguments);
-				}));
+				var implementation = method(session, requested.type, requested.method);
+				if (implementation == null) throw new InternalError('Missing enum method implementation "$key"');
+				var kept = session.keptHelper(key, implementation.span);
+				generated.set(key, kept ?? session.typeHelper(key, () ->
+					typeMethod(session, typer, requested.type, implementation, requested.typeArguments), true));
 			}
 		}
 		var keys = [for (key in generated.keys()) key];
