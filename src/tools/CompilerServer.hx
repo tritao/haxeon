@@ -12,6 +12,7 @@ import compiler.tools.CompilerDriver.FullModuleWrite;
 import compiler.tools.CompilerRequest;
 import compiler.tools.CompilerRequest.QueryStoreMode;
 import compiler.tools.CompilerServerProtocol;
+import compiler.tools.CompilerServerProtocol.LintRequest;
 import compiler.tools.CompilerSession;
 import compiler.tools.DiagnosticPrinter;
 import compiler.tools.ProcessMemory;
@@ -137,7 +138,7 @@ class CompilerServer {
 						break;
 					continue;
 				}
-				var client = listener.accept(), answered = false, activity = false, compiled = false;
+				var client = listener.accept(), answered = false, activity = false, compiled = false, status = 0;
 				// The request being served, once its arguments parsed: its diagnostics are printed as it asks.
 				var request:Null<CompilerRequest> = null;
 				// A request whose compile succeeded: its query store is written at the next pause (`saveQueryStore`).
@@ -210,13 +211,22 @@ class CompilerServer {
 								send(client,
 									Message('compiler: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped'));
 							}
+						case Lint(arguments, lint):
+							hadClient = true;
+							compiled = true;
+							if (once)
+								running = false;
+							var parsed = CompilerArguments.parse(once
+								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
+							request = parsed;
+							status = lintConnected(client, parsed, lint, session);
 					}
 					if (activity && running)
 						try
 							publishState()
 						catch (_:Dynamic) {}
 					if (!answered)
-						send(client, Status(0));
+						send(client, Status(status));
 				} catch (error:Dynamic) {
 					// A failed compile rolled back its own transaction (`CompilationTransaction`), so the session keeps the last good
 					// build and its live history: the edit that fixes the error patches the module the host runs.
@@ -469,6 +479,27 @@ class CompilerServer {
 	}
 
 	/**
+	 * Lints in the session a check with `request` prepares (`TypedLint.findInSession`), which is the check's own when `request` is
+	 * what the project's check sends, and returns the status `haxeon lint` exits with, or `LINT_OUTSIDE_PROGRAM` when a file is
+	 * not a source of the program. Nothing is built and nothing is published: the analysis leaves the session as a check leaves
+	 * it, typed, so the next check or lint of the project starts from it. The query store is not written for it, as it holds
+	 * nothing a build did not.
+	 */
+	static function lintConnected(client:Socket, request:CompilerRequest, lint:LintRequest,
+			session:CompilerSession):Int {
+		if (!request.noOutput)
+			throw new UsageError("A lint request prepares its session as a check does: its arguments take --no-output");
+		var compiler = session.prepare(request, _ -> {}),
+			report = TypedLint.findInSession(compiler, request.entry, lint.rule, lint.files,
+				line -> send(client, Diagnostics(line)));
+		if (report == null)
+			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
+		for (line in report.lines)
+			send(client, Message(line));
+		return report.lines.length > 0 || report.failed ? 1 : 0;
+	}
+
+	/**
 	 * Grace window after publishing the rendezvous before a worker that has not yet accepted a client request can be retired
 	 * by another build's budget sweep: gives its starter time to connect and send its first request without holding `sessions.lock`.
 	 */
@@ -506,7 +537,8 @@ class CompilerServer {
 				? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms'
 				: "query store not written: another process held the store lock");
 		} catch (error:haxe.Exception)
-			Sys.println("query store not written: " + (CompilerSession.traceFailures(request) ? error.details() : error.message));
+			Sys.println("query store not written: "
+				+ (CompilerSession.traceFailures(request) ? error.details() : error.message));
 	}
 
 	static function recordLiveState(session:CompilerSession):Void {

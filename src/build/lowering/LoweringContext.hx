@@ -40,6 +40,7 @@ typedef LoweringOptions = {
 	final ?webHost:String;
 	final ?nativesFromHost:Bool;
 	final ?api:ApiDescription;
+	final ?lint:build.execution.CompilerClient.ServedLint;
 	final ?wasmMemoryStats:Bool;
 	final ?wasmGcAllocationCount:Bool;
 }
@@ -111,6 +112,9 @@ class LoweringContext {
 	/** What a check also describes, and where it writes that (`haxeon doc`); null for none. */
 	public final api:Null<ApiDescription>;
 
+	/** The typed lint a check's compile server runs in place of the check (`haxeon lint`, `CompilerClient.lint`); null for none. */
+	public final lint:Null<build.execution.CompilerClient.ServedLint>;
+
 	/** A wasm32 module exports its allocator's statistics (`haxeon build --wasm-memory-stats`). */
 	public final wasmMemoryStats:Bool;
 
@@ -145,6 +149,7 @@ class LoweringContext {
 		this.webHost = given.webHost;
 		this.nativesFromHost = given.webHost != null || given.nativesFromHost == true;
 		this.api = given.api;
+		this.lint = given.lint;
 		this.wasmMemoryStats = given.wasmMemoryStats == true;
 		this.wasmGcAllocationCount = given.wasmGcAllocationCount == true;
 	}

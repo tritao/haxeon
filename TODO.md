@@ -83,12 +83,14 @@ regular recursive generic enums are in the next section.
   definition inside the function being edited use typed information. The build
   still fails on both, and neither changes the typed program. Next in the service
   lane: the Android reload crash (below).
-- **Share the compile-server / query-engine session with `haxeon lint`.**
-  Read-only typed rules (`unbound-local`, `throw-non-exception`,
-  `module-namespace`, `integer-text`) now run in one grouped project
-  `Compiler.analyze` pass per configuration without injecting `stdlib/` files
-  as duplicate workspace documents. Longer term, share the warm compile-server
-  session across `haxeon build`, the LSP, and `haxeon lint`.
+- **Share the compile-server session with `haxeon lint` — done 2026-12-13.**
+  `haxeon lint` runs the read-only typed rules (`unbound-local`,
+  `throw-non-exception`, `module-namespace`, `integer-text`) in the warm session
+  `haxeon check` keeps for the project (`CompilerServerProtocol.Lint`,
+  `TypedLint.findInSession`). Each body's lint facts are kept with its module and
+  in the query store, so a warm or restored session reports what the one-shot lint
+  does. `--no-server`, `--fix`, the other rules and files outside the program lint
+  in a process of their own. Left: share the session with the LSP.
 - **Android: a body patch after a domain reload crashes.** The app gets SIGSEGV
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in

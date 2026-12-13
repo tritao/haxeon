@@ -1,5 +1,6 @@
 package tools;
 
+import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
@@ -12,6 +13,7 @@ import compiler.semantic.AliasTable.ModuleNamespaceUse;
 import compiler.service.FunctionLambdas;
 import compiler.service.LanguageService;
 import compiler.service.SourceEdits;
+import compiler.tools.CompilerServerProtocol.LintedFile;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
@@ -26,6 +28,12 @@ import sys.io.File;
 typedef TypedFinding = {
 	final span:SourceSpan;
 	final message:String;
+}
+
+/** What a typed rule found: its lines, in file order and then source order, and whether a file's program did not type. */
+typedef TypedLintReport = {
+	final lines:Array<String>;
+	final failed:Bool;
 }
 
 /**
@@ -64,10 +72,22 @@ typedef TypedFinding = {
  * the bodies an earlier one typed too (`AnalysisResult.unboundLocals`). Module-namespace uses come from the
  * canonical code of the analyzed modules, which a failed analysis does not give. `haxeon lint` runs these in a tool of its own
  * (`LintMain`), since the command line does not link the compiler.
+ *
+ * The read-only rules of a project's files are read from a compile server's session instead (`findInSession`) when the command
+ * line reaches one: the warm compiler `haxeon check` keeps for the project, whose modules and bodies are not typed again.
  */
 class TypedLint {
-	final service:LanguageService;
+	/** The language service the files are typed through (`service`), made on first use: a session's lint has its compiler. */
+	var languageService:Null<LanguageService> = null;
+
+	/**
+	 * The compiler of the server session a lint reads (`findInSession`), whose spans name their files on disk; null for a lint
+	 * through the language service, whose spans name the workspace's compiler paths.
+	 */
+	final session:Null<Compiler>;
+
 	final workspace = new ProjectWorkspace();
+	final stdlib:String;
 	final stdlibRoot:String;
 
 	/** The typed rules, by name. */
@@ -107,14 +127,27 @@ class TypedLint {
 	/** For `function-lambda`: whether every typing of each lambda ending in an expression agrees with its arrow, by file and offset. */
 	final voidLambdas:Map<String, Map<Int, Bool>> = [];
 
-	function new(rule:String, stdlib:String) {
+	function new(rule:String, stdlib:String, ?session:Compiler) {
 		if (RULES.indexOf(rule) < 0)
 			throw new InternalError('Unknown typed lint rule "$rule"');
 		this.rule = rule;
-		this.stdlibRoot = Path.normalize(Path.isAbsolute(stdlib) ? stdlib : Path.join([Sys.getCwd(), stdlib]));
-		service = new LanguageService(stdlib);
-		service.recordsLambdaTrailingValues = rule == "function-lambda";
+		this.stdlib = stdlib;
+		this.session = session;
+		this.stdlibRoot = absolute(stdlib);
 	}
+
+	function service():LanguageService {
+		var made = languageService;
+		if (made == null) {
+			made = new LanguageService(stdlib);
+			made.recordsLambdaTrailingValues = rule == "function-lambda";
+			languageService = made;
+		}
+		return made;
+	}
+
+	static function absolute(path:String):String
+		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
 
 	/**
 	 * Reports what `rule` finds in `paths` (relative ones against `base`), one line each as `path:line: ...` with the path as given,
@@ -135,12 +168,9 @@ class TypedLint {
 
 	/** The lines `run` prints, in file order and then source order, and whether a file's program did not type. */
 	public static function find(rule:String, paths:Array<String>, base:String,
-			stdlib:String = "stdlib"):{
-				lines:Array<String>,
-				failed:Bool
-			} {
-		var lint = new TypedLint(rule, stdlib), failed = false, lines:Array<String> = [];
-		var files = [for (path in paths) {
+			stdlib:String = "stdlib"):TypedLintReport {
+		var lint = new TypedLint(rule, stdlib), failed = false;
+		var files:Array<LintedFile> = [for (path in paths) {
 			display: path,
 			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
 		}];
@@ -157,16 +187,69 @@ class TypedLint {
 		// An analysis that failed only on names an import brings in failed on this rule's findings.
 		if (rule == "missing-import")
 			failed = lint.errorLines.length > 0;
+		return {lines: lint.lines(files), failed: failed};
+	}
+
+	/**
+	 * What `find` reports for `rule`, one a compile server lints (`CompilerServerProtocol.LINT_RULES`), over `files`, sources of
+	 * the program in `session`: the warm compiler of a server's session (`CompilerSession`), prepared as a check of the files'
+	 * project prepares it, so what that check typed is not typed again. One analysis types the program from its `entry` with each
+	 * file's module a root, as `analyzeTogether` types a configuration's files, and requires the entry as the check does, so it is
+	 * the check's own analysis, off the editor's fast paths (`AnalysisTransaction.tryFastAnalysis`). The lint facts of what it does
+	 * not type again are those the session's modules keep (`AnalysisResult.unboundLocals`). Each error that is not a finding goes to
+	 * `error` as met, as a `cannot type` line. Null, without an analysis, when a file is not a source of the session's program.
+	 */
+	public static function findInSession(session:Compiler, entry:String, rule:String, files:Array<LintedFile>,
+			error:String->Void):Null<TypedLintReport> {
+		var lint = new TypedLint(rule, "", session);
+		lint.quiet = true;
+		var byPath:Map<String, String> = [];
+		for (name => state in session.modules)
+			byPath.set(absolute(state.source.physicalPath), name);
+		var roots:Array<String> = [];
 		for (file in files) {
-			var findings = lint.found.get(file.absolute);
+			var module = byPath.get(file.absolute);
+			if (module == null)
+				return null;
+			lint.linted.set(file.absolute, true);
+			if (roots.indexOf(module) < 0)
+				roots.push(module);
+		}
+		var failed = false;
+		try {
+			// No semantic models: the rules read none, and the modules the check parsed kept no tokens to build them from.
+			lint.collect(lint.findings(session.analyze(entry, null, {
+				requireEntry: true,
+				roots: roots,
+				repairsSyntax: true,
+				indexSemantics: false
+			})));
+		} catch (failure:TypingFailure) {
+			lint.collectFailed(failure);
+			lint.reportErrors(failure);
+			failed = true;
+		} catch (failure:CompileError) {
+			lint.reportErrors(failure);
+			failed = true;
+		}
+		for (line in lint.errorLines)
+			error(line);
+		return {lines: lint.lines(files), failed: failed};
+	}
+
+	/** The lines of the findings in `files`, in their order and then in source order. */
+	function lines(files:Array<LintedFile>):Array<String> {
+		var lines:Array<String> = [];
+		for (file in files) {
+			var findings = found.get(file.absolute);
 			if (findings == null)
 				continue;
-			lint.found.remove(file.absolute);
+			found.remove(file.absolute);
 			findings.sort((left, right) -> left.span.start - right.span.start);
 			for (finding in findings)
 				lines.push('${file.display}:${finding.span.file.lineColumnAt(finding.span.start).line}: ${finding.message}');
 		}
-		return {lines: lines, failed: failed};
+		return lines;
 	}
 
 	/**
@@ -285,6 +368,10 @@ class TypedLint {
 		return StringTools.startsWith(path, prefix) ? path.substr(prefix.length) : null;
 	}
 
+	/** The normalized absolute disk path of a span's file, the key of `linted` and `found`. */
+	function diskPathOf(file:SourceFile):String
+		return session != null ? absolute(file.physicalPath) : normalizedDiskPath(file.path);
+
 	/** Maps a compiler span file path back to the normalized absolute disk path used as keys in `linted` and `found`. */
 	function normalizedDiskPath(compilerPath:String):String {
 		var disk = workspace.diskPath(compilerPath);
@@ -306,13 +393,13 @@ class TypedLint {
 		for (path in paths) {
 			var stdRel = stdlibRelative(path), module:String, scope:String, configPath:Null<String>;
 			if (stdRel != null) {
-				service.update(stdRel, File.getContent(path), path);
+				service().update(stdRel, File.getContent(path), path);
 				module = ModulePath.fromFile(stdRel);
 				scope = "default";
 				configPath = null;
 			} else {
-				workspace.includeDocument(path, File.getContent(path), service, _ -> false);
-				module = ModulePath.fromFile(workspace.refresh(path, service, false));
+				workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
+				module = ModulePath.fromFile(workspace.refresh(path, service(), false));
 				var configuration = workspace.configurationFor(path);
 				scope = configuration == null ? "default" : configuration.id;
 				configPath = path;
@@ -332,17 +419,13 @@ class TypedLint {
 			var modules = groups.get(scope);
 			var sample = first.get(scope);
 			if (sample == null)
-				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+				service().configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
 			else
 				configureFor(sample);
 			try {
-				collect(findings(service.analyze(modules[0], null, modules)));
+				collect(findings(service().analyze(modules[0], null, modules)));
 			} catch (failure:TypingFailure) {
-				switch rule {
-					case "unbound-local": collect(unbound(failure.unboundLocals));
-					case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
-					default:
-				}
+				collectFailed(failure);
 				reportErrors(failure);
 				typedAll = false;
 			} catch (error:CompileError) {
@@ -353,20 +436,29 @@ class TypedLint {
 		return typedAll;
 	}
 
+	/** What this run's rule finds in the bodies that typed of an analysis that failed. */
+	function collectFailed(failure:TypingFailure):Void
+		switch rule {
+			case "unbound-local": collect(unbound(failure.unboundLocals));
+			case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
+			default:
+		}
+
 	function configureFor(path:String):Void {
 		var configuration = workspace.configurationFor(path);
 		if (configuration == null)
-			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+			service().configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
 		else
-			service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
+			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
+				configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
 				configuration.escapingClosures.copy());
 	}
 
 	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
 	function analyze(path:String):Bool {
-		workspace.includeDocument(path, File.getContent(path), service, _ -> false);
-		var compilerPath = workspace.refresh(path, service, false),
+		workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
+		var compilerPath = workspace.refresh(path, service(), false),
 			configuration = workspace.configurationFor(path),
 			scope = configuration == null ? "default" : configuration.id,
 			module = ModulePath.fromFile(compilerPath);
@@ -374,7 +466,7 @@ class TypedLint {
 		if (typed.exists(scope + ":" + module))
 			return true;
 		try {
-			var result = service.analyze(module);
+			var result = service().analyze(module);
 			// An analysis types the bodies its entry reaches, so a fix that needs every lambda of a file analyzes that file's own
 			// module, whatever an earlier one reached.
 			if (rule == "function-lambda") {
@@ -410,8 +502,8 @@ class TypedLint {
 	function findUnreachable(paths:Array<String>):Bool {
 		var configurations:Array<HaxeProjectConfiguration> = [], ids:Map<String, Bool> = [], failed = false;
 		for (path in paths) {
-			workspace.includeDocument(path, File.getContent(path), service, _ -> false);
-			workspace.refresh(path, service, false);
+			workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
+			workspace.refresh(path, service(), false);
 			for (configuration in workspace.configurationsOwning(path))
 				if (!ids.exists(configuration.id)) {
 					ids.set(configuration.id, true);
@@ -429,19 +521,20 @@ class TypedLint {
 					.writeString('haxeon lint: ${configuration.file}: no entry point, so nothing is unreachable from it\n');
 				continue;
 			}
-			service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
+			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
+				configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
 				configuration.escapingClosures.copy());
-			var options = service.compiler.options;
-			service.compiler.options = options.withInlining(false);
+			var options = service().compiler.options;
+			service().compiler.options = options.withInlining(false);
 			try {
 				for (entry in configuration.entries) {
 					entries.push(entry);
 					// The live host calls these by name; a live build exports them, so they are roots here too.
-					service.compiler.setExportedFunctions([for (point in LiveEntryPoints.ALL) entry + "." + point]);
-					var result = service.compile(entry);
+					service().compiler.setExportedFunctions([for (point in LiveEntryPoints.ALL) entry + "." + point]);
+					var result = service().compile(entry);
 					compiled.push([for (name in result.moduleNames) name => true]);
-					var found = compiler.service.UnreachableFunctions.find(service.compiler, result, entry,
+					var found = compiler.service.UnreachableFunctions.find(service().compiler, result, entry,
 						result.moduleNames);
 					for (unreachedFunction in found) {
 						functions.set(unreachedFunction.name, unreachedFunction);
@@ -452,8 +545,8 @@ class TypedLint {
 				reportErrors(error);
 				failed = true;
 			}
-			service.compiler.options = options;
-			service.compiler.setExportedFunctions([]);
+			service().compiler.options = options;
+			service().compiler.setExportedFunctions([]);
 		}
 		var described = entries.length == 1 ? 'the entry (${entries[0]})' : 'any entry (${entries.join(", ")})';
 		collect([
@@ -505,7 +598,7 @@ class TypedLint {
 
 	function collect(findings:Array<TypedFinding>):Void
 		for (finding in findings) {
-			var path = normalizedDiskPath(finding.span.file.path),
+			var path = diskPathOf(finding.span.file),
 				key = '$path:${finding.span.start}:${finding.message}';
 			if (seen.exists(key))
 				continue;
@@ -531,8 +624,8 @@ class TypedLint {
 			}
 			var span = diagnostic.span,
 				location = span.file.lineColumnAt(span.start),
-				line =
-					'${workspace.diskPath(span.file.path)}:${location.line}:${location.column}: ${diagnostic.code}: ${diagnostic.message}';
+				place = session != null ? absolute(span.file.physicalPath) : workspace.diskPath(span.file.path),
+				line = '$place:${location.line}:${location.column}: ${diagnostic.code}: ${diagnostic.message}';
 			if (reportedErrors.exists(line))
 				continue;
 			reportedErrors.set(line, true);

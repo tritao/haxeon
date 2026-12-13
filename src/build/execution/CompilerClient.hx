@@ -4,6 +4,7 @@ import build.execution.ExecutionAction.ActionFlags;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.tools.CompilerServerProtocol;
+import compiler.tools.CompilerServerProtocol.LintRequest;
 import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
@@ -17,6 +18,29 @@ import sys.net.Socket;
 private typedef Connection = {
 	final socket:Socket;
 	final token:String;
+}
+
+/**
+ * A typed lint the compile server of a project's check runs in the session that check keeps, in place of the check
+ * (`CompilerClient.lint`): `haxeon lint` builds the project as `haxeon check` does with one of these (`LoweringContext.lint`).
+ */
+class ServedLint {
+	public final request:LintRequest;
+
+	/**
+	 * Whether a compile server linted the files: false when none could be reached or started, or when a file is not a source of
+	 * the program it checks (`CompilerServerProtocol.LINT_OUTSIDE_PROGRAM`), and the command lints in a process of its own.
+	 */
+	public var served(default, null) = false;
+
+	public function new(request:LintRequest)
+		this.request = request;
+
+	/** The status a server answered with, which is the lint's unless it did not serve the files. */
+	public function answered(status:Int):Int {
+		served = status != CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
+		return served ? status : 0;
+	}
 }
 
 /**
@@ -110,12 +134,13 @@ class CompilerClient {
 	 */
 	public static function run(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
 			buildRoot:String, projectRoot:String, output:String, target:String, fallback:Void->Int,
-			?session:build.BuildSession, background:Bool = false, ?profilePort:Int):Int {
+			?session:build.BuildSession, background:Bool = false, ?profilePort:Int, ?lint:ServedLint):Int {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER");
+		// A one-shot server keeps no session for a lint to share.
 		if (serverMode == "once")
-			return background ? 0 : runOneShotServer(command, sources, arguments, buildRoot, fallback, session,
-				false, profilePort);
+			return background ? 0 : lint != null ? fallback() : runOneShotServer(command, sources, arguments, buildRoot,
+				fallback, session, false, profilePort);
 		// On Windows the interpreted CLI (scripts/haxeon.cmd) starts a worker but never connects to it, so only the
 		// compiled CLI uses one there.
 		if (serverMode == "0"
@@ -195,7 +220,8 @@ class CompilerClient {
 				var socket = connection.socket;
 				socket.setTimeout(600);
 				CompilerServerProtocol.writeRequest(socket.output, connection.token,
-					background ? Background(arguments) : Compile(withQueryStore(arguments, buildRoot, home)));
+					background ? Background(arguments) : lint != null ? Lint(withQueryStore(arguments, buildRoot, home),
+					lint.request) : Compile(withQueryStore(arguments, buildRoot, home)));
 				if (release != null)
 					release();
 				release = null;
@@ -225,7 +251,7 @@ class CompilerClient {
 									() -> retireWhenIdle(activeSession, directory, retiredVersion, retiredKey));
 							} else
 								retireOthers(directory, version, key);
-							return code;
+							return lint != null ? lint.answered(code) : code;
 					}
 				}
 			} catch (error:Dynamic) {
@@ -245,8 +271,8 @@ class CompilerClient {
 						continue;
 					}
 				}
-				build.BuildOutput.line("Compiler session unavailable; using one-shot compilation: "
-					+ Std.string(error));
+				build.BuildOutput.line((lint != null ? "Compiler session unavailable; linting in a process of its own: "
+					: "Compiler session unavailable; using one-shot compilation: ") + Std.string(error));
 				return fallback();
 			}
 		}
@@ -645,6 +671,17 @@ class CompilerClient {
 		return run(command, sources, arguments, buildRoot, projectRoot, output, target,
 			() -> runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
 			() -> interpret(sources.compilerSource, arguments, sources.home)), session, false, profilePort);
+
+	/**
+	 * Lints as `lint` asks in the session the project's compile server keeps for the check `arguments` describes
+	 * (`CompilerServerProtocol.Lint`), starting the server as a check does when none runs. The findings are printed as they
+	 * come, and the status is the lint's; when no server serves it (`ServedLint.served`), nothing is printed but why, and the
+	 * caller lints in a process of its own.
+	 */
+	public static function lint(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
+			buildRoot:String, projectRoot:String, output:String, target:String, lint:ServedLint):Int
+		return run(command, sources, arguments, buildRoot, projectRoot, output, target, () -> 0, null, false, null,
+			lint);
 
 	/**
 	 * `arguments`, a build the worker serves, with the build cache (query store) it keeps under the build root (ADR 0025, D1),

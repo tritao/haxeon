@@ -272,7 +272,7 @@ class CliHelp {
 					name: "lint",
 					summary: "Report (or fix) unused imports, imports out of order, redundant argument names, function lambdas and resize(0)",
 					details: [
-						"Usage: haxeon lint [--fix] [--only RULE] [--manifest FILE]... FILE...",
+						"Usage: haxeon lint [--fix] [--only RULE] [--no-server] [--manifest FILE]... FILE...",
 						"",
 						"  --fix                        Remove unused imports and sort them, drop redundant argument names, and",
 						"                               write as arrows the function lambdas an arrow means the same as,",
@@ -284,6 +284,9 @@ class CliHelp {
 						"                               opt-in: object-initializer, shared-mutable-static, prefer-final, shadowed-local,",
 						"                               unbound-local, module-namespace, throw-non-exception, integer-text, unreachable,",
 						"                               missing-import",
+						"  --no-server                  Run unbound-local, module-namespace, throw-non-exception and integer-text",
+						"                               in a process of their own, not in the compile server haxeon check",
+						"                               keeps for the files' project",
 						"  --manifest FILE              A haxeon.toml or haxeon.json whose source roots resolve imports",
 						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration"
 					]

@@ -410,6 +410,7 @@ class TestCatalog {
 		"LintThrowNonExceptionMain",
 		"LintIntegerTextMain",
 		"LintMissingImportMain",
+		"LintCompilerServerMain",
 		"LanguageServiceMain",
 		"LanguageServiceBuildCacheMain",
 		"ImplicitConstructorServiceMain",

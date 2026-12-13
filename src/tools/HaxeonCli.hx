@@ -245,10 +245,12 @@ class HaxeonCli {
 				case "devices": devices(arguments);
 				case "fmt": fmt(arguments);
 				case "lint":
-					var stdlib = HaxeonSdk.stdlib(haxeonHome());
-					LintCommand.run(arguments, stdlib,
-						(rule, files, fix) -> runCompilerRole("lint", "LintMain",
-						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)));
+					var stdlib = HaxeonSdk.stdlib(haxeonHome()),
+						server = arguments.indexOf(NO_SERVER) < 0;
+					LintCommand.run([for (argument in arguments) if (argument != NO_SERVER) argument], stdlib,
+						(rule, files,
+						fix) -> (server && !fix ? lintInCheckServer(rule, files) : null) ?? runCompilerRole("lint",
+						"LintMain", ['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)));
 				case "build": build(arguments, Build);
 				case "check": build(arguments, Check);
 				case "doc": build(arguments, Doc);
@@ -1471,6 +1473,46 @@ class HaxeonCli {
 	 * API model of the project's own modules, or of the standard library's (`--standard-library`), to `--output` (default
 	 * `build/api.json`, of the project or of the directory it was run from).
 	 */
+	/** `haxeon lint`'s option to lint every typed rule in a process of its own, never in a compile server (`lintInCheckServer`). */
+	static inline final NO_SERVER = "--no-server";
+
+	/**
+	 * Lints `files` with `rule`, a rule a compile server lints (`CompilerServerProtocol.LINT_RULES`), in the session `haxeon check`
+	 * keeps for their project: the project is built as the check builds it, and the check's compile server, started as the check
+	 * starts it when none runs, lints in place of checking (`CompilerClient.lint`), so what the last check or lint typed is not
+	 * typed again. The files must all be sources of one host program: the nearest haxeon.toml or haxeon.json above each is the
+	 * same, and names an entry. Null, having printed no finding, when they are not, when no server lints them (none could start,
+	 * `HAXEON_COMPILER_SERVER` asks for none or a one-shot one, or a file is not a source of the checked program), or when the
+	 * project does not build: the command then lints in a process of its own (`LintMain`), which finds each file's project.
+	 */
+	static function lintInCheckServer(rule:String, files:Array<String>):Null<Int> {
+		if (compiler.tools.CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0 || files.length == 0)
+			return null;
+		var manifest:Null<String> = null;
+		for (file in files) {
+			var nearest = LintCommand.nearestManifest(file);
+			if (nearest == null || manifest != null && nearest != manifest)
+				return null;
+			manifest = nearest;
+		}
+		if (manifest == null)
+			return null;
+		var started = Sys.time() * 1000.0,
+			project = try discoverProject(manifest) catch (_:Dynamic) null;
+		if (project == null || project.manifest.entry == null)
+			return null;
+		var target = Target.parse(project.manifest.target);
+		if (!target.equals(Target.detectHost()))
+			return null;
+		var cwd = Sys.getCwd(),
+			lint = new build.execution.CompilerClient.ServedLint({
+				rule: rule,
+				files: [for (file in files) {absolute: resolvePath(file, cwd), display: file}]
+			}),
+			status = checkBuild(parseBuildOptions([]), project, target, Sys.time() * 1000.0 - started, null, lint);
+		return lint.served ? status : null;
+	}
+
 	static function check(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
 			describe:Bool = false):Int {
 		var name = describe ? "doc" : "check";
@@ -1496,25 +1538,42 @@ class HaxeonCli {
 		var started = announceBuild(options, project,
 			target.isWasm() ? target.toString() : (target.isAndroid() ? "android" : "host"),
 			options.buildMode, true),
-			// Nothing is written there: it names the check's source list, beside the build's, in the build's directory.
-			output = Path.join([HaxeonProjectBuild.outputDirectory(project, false), name, "main"]),
-			status = HaxeonProjectBuild.build(project, home, output, {
-				defines: options.defines,
-				warnings: options.warnings,
-				buildCache: options.buildCache,
-				baseCache: options.baseCache,
-				jobs: options.jobs,
-				timings: options.timings,
-				resolutionMs: resolutionMs,
-				scope: Check,
-				developmentMetadata: options.buildMode == "development",
-				target: target,
-				style: options.style,
-				webHost: webHost,
-				api: api
-			});
+			status = checkBuild(options, project, target, resolutionMs, api, null, webHost);
 		reportBuilt(options, api == null ? null : api.output, status, started, describe ? null : "No errors");
 		return status;
+	}
+
+	/**
+	 * Builds `project` as `haxeon check` does, or `haxeon doc` with `api`, or, with `lint`, as the check does up to its compile,
+	 * which lints in the check's session instead (`lintInCheckServer`): the same compile request either way, so both reach the
+	 * same compile server and session.
+	 */
+	static function checkBuild(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
+			api:Null<build.lowering.LoweringContext.ApiDescription>,
+			lint:Null<build.execution.CompilerClient.ServedLint>,
+			?webHost:String):Int {
+		// Nothing is written there: it names the check's source list, beside the build's, in the build's directory.
+		var output = Path.join([
+			HaxeonProjectBuild.outputDirectory(project, false),
+			api != null ? "doc" : "check",
+			"main"
+		]);
+		return HaxeonProjectBuild.build(project, haxeonHome(), output, {
+			defines: options.defines,
+			warnings: options.warnings,
+			buildCache: options.buildCache,
+			baseCache: options.baseCache,
+			jobs: options.jobs,
+			timings: options.timings,
+			resolutionMs: resolutionMs,
+			scope: Check,
+			developmentMetadata: options.buildMode == "development",
+			target: target,
+			style: options.style,
+			webHost: webHost,
+			api: api,
+			lint: lint
+		});
 	}
 
 	/**

@@ -76,6 +76,9 @@ typedef ProjectBuildOptions = {
 	final ?consoleProgram:Bool;
 	final ?api:build.lowering.LoweringContext.ApiDescription;
 
+	/** With `scope` `Check`: the typed lint the check's compile server runs in its place (`LoweringContext.lint`). */
+	final ?lint:build.execution.CompilerClient.ServedLint;
+
 	/** A wasm32 module exports its allocator's statistics (`--wasm-memory-stats`). */
 	final ?wasmMemoryStats:Bool;
 
@@ -162,6 +165,7 @@ class HaxeonProjectBuild {
 				webHost: webHost,
 				nativesFromHost: nativesFromHost,
 				api: options.api,
+				lint: options.lint,
 				wasmMemoryStats: options.wasmMemoryStats,
 				wasmGcAllocationCount: options.wasmGcAllocationCount
 			}));

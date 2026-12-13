@@ -29,6 +29,23 @@ typedef CompilerServerState = {
 	final canRetire:Bool;
 }
 
+/** A file a typed lint rule reads: its absolute path, and the path as the command was given it, which its lines name. */
+typedef LintedFile = {
+	final absolute:String;
+	final display:String;
+}
+
+/**
+ * A read-only typed lint rule over files of a project (`tools.TypedLint.findInSession`), which a server reads from the session
+ * its check of the project keeps.
+ */
+typedef LintRequest = {
+	/** One of `CompilerServerProtocol.LINT_RULES`. */
+	final rule:String;
+
+	final files:Array<LintedFile>;
+}
+
 /** One request to a compile server. Each is sent on a connection of its own. */
 enum CompilerServerRequest {
 	/** Compiles with the compiler's own arguments (`CompilerArguments`); the answer is messages, then a status. */
@@ -39,6 +56,13 @@ enum CompilerServerRequest {
 	 * the session from a module it built before; later requests queue behind it.
 	 */
 	Background(arguments:Array<String>);
+
+	/**
+	 * Lints in the session a check with the compiler's own arguments (`--no-output`) prepares, which is the check's when they
+	 * are a check's, so a project's check and lint share one warm session. The answer is the findings as messages and the errors
+	 * that are not findings as diagnostics, then the status `haxeon lint` exits with.
+	 */
+	Lint(arguments:Array<String>, lint:LintRequest);
 
 	/** Counts as activity, so the server does not idle out. It is not answered. */
 	Ping;
@@ -73,6 +97,19 @@ class CompilerServerProtocol {
 	/** The largest request a server reads. */
 	public static inline final MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 
+	/**
+	 * The typed lint rules a server lints (`Lint`): those that only read a typed program. `unreachable` compiles each of a
+	 * file's projects whole, without inlining, and the fixes write files and type them again, so those run in a lint process
+	 * of their own (`LintMain`).
+	 */
+	public static final LINT_RULES = ["unbound-local", "module-namespace", "throw-non-exception", "integer-text"];
+
+	/**
+	 * The status a lint answers when a file it names is not a source of the program the session checks, without linting: the
+	 * command lints the files in a process of its own, which finds each file's project (`tools.TypedLint`).
+	 */
+	public static inline final LINT_OUTSIDE_PROGRAM = 3;
+
 	public static function encodeState(state:CompilerServerState):String
 		return Json.stringify({
 			port: state.port,
@@ -105,6 +142,7 @@ class CompilerServerProtocol {
 		var bytes = Bytes.ofString(Json.stringify(switch request {
 			case Compile(arguments): {token: token, arguments: arguments};
 			case Background(arguments): {token: token, arguments: arguments, background: true};
+			case Lint(arguments, lint): {token: token, arguments: arguments, lint: lint};
 			case Ping: {token: token, ping: true};
 			case Retire: {token: token, retire: true};
 			case Shutdown: {token: token, shutdown: true};
@@ -137,7 +175,26 @@ class CompilerServerProtocol {
 				throw new InternalError("Invalid compiler request: an argument is not a string");
 			arguments.push(item);
 		}
+		if (value.lint != null)
+			return Lint(arguments, readLint(value.lint));
 		return value.background == true ? Background(arguments) : Compile(arguments);
+	}
+
+	static function readLint(value:Dynamic):LintRequest {
+		var rule:Dynamic = value.rule, items:Dynamic = value.files;
+		if (!(rule is String) || LINT_RULES.indexOf(rule) < 0)
+			throw new InternalError("Invalid lint request: not a rule a server lints");
+		if (!(items is Array))
+			throw new InternalError("Invalid lint request: no files");
+		var entries:Array<Dynamic> = items, files:Array<LintedFile> = [];
+		for (entry in entries) {
+			var absolute:Dynamic = entry == null ? null : entry.absolute,
+				display:Dynamic = entry == null ? null : entry.display;
+			if (!(absolute is String) || !(display is String))
+				throw new InternalError("Invalid lint request: a file is not two paths");
+			files.push({absolute: absolute, display: display});
+		}
+		return {rule: rule, files: files};
 	}
 
 	public static function writeResponse(output:Output, response:CompilerServerResponse):Void {

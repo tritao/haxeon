@@ -234,12 +234,17 @@ class CompilerProvider {
 					project.root,
 					output, target, () -> 0, session, true, context.compilerProfilePort);
 			};
+		var lint = context.lint;
 		var invoke = function():Int {
 			var running = context.session;
 			if (context.live && running != null)
 				running.liveCompiled = true;
 			Directories.ensure(haxe.io.Path.directory(sourceManifest));
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
+			// The bootstrap compiler runs without a worker, so it has no session to lint in.
+			if (lint != null)
+				return context.selfHosted ? 0 : CompilerClient.lint(command, compilerDigest, reported,
+					context.environment.buildRoot, project.root, output, target, lint);
 			return context.selfHosted ? ProcessRunner.run(command, argumentsWithLauncher, directory,
 				environment) : CompilerClient.compile(command, compilerDigest, reported,
 				context.environment.buildRoot, project.root, output, target, context.session,
