@@ -27,11 +27,14 @@ class ReachabilityWarmEditMain {
 		+ "public static function two():Int return 2; public static function three():Int return 3; }";
 	static final spareSource = "class Spare { public static function run():Int return helper() + 1; "
 		+ "static function helper():Int return 4; }";
-	/** Gives each step after the prune that reads every function something to read: an enum, a closure, a nullable scalar. */
-	static final shapesSource = "enum Shape { Dot; Box(size:Int); }\n"
+	/** Gives each step after the prune that reads every function something to read: enums, a boxed struct-payload enum, a closure, a nullable scalar. */
+	static final shapesSource = "struct Dim { public var w:Int; public var label:String; public function new(w:Int, label:String) { this.w = w; this.label = label; } }\n"
+		+ "enum Flag { Off; On; }\nenum Shape { Dot; Box(size:Int); }\nenum Holder { Empty; Hold(d:Dim, next:Holder); }\n"
 		+ "class Shapes { var x:Null<Int>; public function new() x = 1; "
-		+ "public static function area(v:Int):Int { var s = v > 3 ? Box(v) : Dot; var g = (k:Int) -> k + v; "
-		+ "var o:Null<Int> = v > 2 ? v : null; return switch s { case Box(q): q + g(1) + (o == null ? 0 : o); case Dot: 1; }; } "
+		+ "public static function area(v:Int):Int { var f = v > 1 ? On : Off; var s = v > 3 ? Box(v) : Dot; "
+		+ "var h = v > 2 ? Hold(new Dim(v, \"a\"), Empty) : Empty; var hv = switch h { case Hold(d, _): d.w; case Empty: 0; }; "
+		+ "var g = (k:Int) -> k + v; var o:Null<Int> = v > 2 ? v : null; "
+		+ "return (f == On ? 1 : 0) + hv + switch s { case Box(q): q + g(1) + (o == null ? 0 : o); case Dot: 1; }; } "
 		+ "public function get():Int return x == null ? 0 : x; }";
 
 	static final mainSource =
@@ -50,6 +53,8 @@ class ReachabilityWarmEditMain {
 		return [
 			"scalar-argument-choice" => cast compiler.ir.passes.scalars.IrScalarArguments.CHOICE.of(memos),
 			"inline-enum-eligibility" => cast compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(memos),
+			"inline-enum-payloads-choice" => cast compiler.ir.passes.enums.IrInlineEnumPayloads.CHOICE.of(memos),
+			"closed-tag-choice" => cast compiler.ir.passes.enums.IrClosedEnumTagAbi.CHOICE.of(memos),
 			"enum-dispatch-reach" => cast compiler.ir.passes.enums.IrEnumDynamicDispatch.OBSERVED.of(memos),
 			"nullable-scalar-choice" => cast compiler.ir.passes.nullability.IrNullableScalarFlow.CHOICE.of(memos),
 			"optional-scalar-flow-choice" => cast compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE.of(memos)
@@ -170,6 +175,7 @@ class ReachabilityWarmEditMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var session = new Compiler("stdlib");
 		session.livePatching = false;
+		session.developmentMetadata = false;
 		session.options = new CompileOptions({inlining: false, checkReuse: check, verifyIr: true});
 		session.addSourceRoot("stdlib");
 		for (path => text in files)

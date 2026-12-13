@@ -47,7 +47,7 @@ class IrRuntimeSurface {
 			fastPaths = [for (_ in 0...input.count()) input.text()],
 			cNativeFunctions = [for (_ in 0...input.count()) input.text()];
 		new IrRuntimeSurfaceSummary(flags, fastPaths, cNativeFunctions);
-	}));
+	}), IrRuntimeNeeds.inert);
 	/**
 	 * The runtime surface of an assembled program: the runtime natives its calls need, the C native calls, the concrete enums, the
 	 * entry function that runs the static initializers and main, and the program itself (the `runtime-surface` stage of
@@ -876,6 +876,10 @@ class IrRuntimeNeeds {
 
 	public static function same(left:IrRuntimeNeeds, right:IrRuntimeNeeds):Bool
 		return left.flags == right.flags && left.calls.join(",") == right.calls.join(",");
+
+	/** Whether `needs` gives `IrRuntimeSurface.NEEDS_STEP` nothing (`IrWalkMemo.inertWhen`). */
+	public static function inert(needs:IrRuntimeNeeds):Bool
+		return needs.flags == 0 && needs.calls.length == 0;
 
 	public static function write(needs:IrRuntimeNeeds, _:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {

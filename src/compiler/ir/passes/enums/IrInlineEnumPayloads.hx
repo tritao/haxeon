@@ -72,7 +72,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		IrStepKey.withValues("inline-enum-payloads-choice", IrEnumPayloadEscapeRecord.same, ESCAPES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrEnumPayloadEscapeRecord.inert);
 
 	public static inline final STD_STRING_WRAPPER_NAME = "$enum-payload-std-string";
 	static inline final ENUM_TEXT_PREFIX = "$enum-payload-text:";
@@ -919,6 +919,11 @@ class IrEnumPayloadEscapeRecord {
 	public final kindTypes:Array<Int> = [];
 
 	function new() {}
+
+	/** Whether `record` gives `IrInlineEnumPayloads.CHOICE` nothing (`IrWalkMemo.inertWhen`). */
+	public static function inert(record:IrEnumPayloadEscapeRecord):Bool
+		return record == NONE || (record.escaped.length == 0 && record.callees.length == 0
+			&& record.closures.length == 0 && record.kindTypes.length == 0);
 
 	public static function of(fn:IrFunction):IrEnumPayloadEscapeRecord {
 		var record = read(fn.encodedBody());

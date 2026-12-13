@@ -51,7 +51,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		IrStepKey.withValues("closed-tag-choice", IrTagEscapeRecord.same, ESCAPES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrTagEscapeRecord.inert);
 
 	/** The fact of an enum tag: 1 when it is closed. */
 	static inline final CLOSED = 0;
@@ -786,6 +786,11 @@ class IrTagEscapeRecord {
 	public final kindTypes:Array<Int> = [];
 
 	function new() {}
+
+	/** Whether `record` gives `IrClosedEnumTagAbi.CHOICE` nothing (`IrWalkMemo.inertWhen`). */
+	public static function inert(record:IrTagEscapeRecord):Bool
+		return record == NONE || (record.escaped.length == 0 && record.callees.length == 0
+			&& record.closures.length == 0 && record.kindTypes.length == 0);
 
 	/** What `fn` lets escape, read from its body and its kind. */
 	public static function of(fn:IrFunction, builder:IrBodyBuilder):IrTagEscapeRecord {

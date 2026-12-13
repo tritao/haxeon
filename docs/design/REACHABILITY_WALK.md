@@ -308,8 +308,11 @@ changes, as before. Inert summaries, each a step's own (the class doc of the ste
 |------|---------------|
 | `scalar-argument-choice` (`IrScalarArguments`) | may not be a candidate and takes no closure (`IrScalarChoiceRead.inert`) |
 | `inline-enum-eligibility` (`IrInlineEnumEligibility`) | no enum event, descriptor, closure or map store (`IrInlineEnumUses.inert`) |
+| `inline-enum-payloads-choice` (`IrInlineEnumPayloads`) | no escaped types, callees, closures or kind types (`IrEnumPayloadEscapeRecord.inert`) |
+| `closed-tag-choice` (`IrClosedEnumTagAbi`) | no escaped types, callees, closures or kind types (`IrTagEscapeRecord.inert`) |
 | `enum-dispatch-reach` (`IrEnumEscapeReach.storesStep`) | no closure and no map store |
 | `nullable-scalar-choice`, `optional-scalar-flow-choice` | may not be a candidate (`NONE`) |
+| `runtime-surface-needs` (`IrRuntimeSurface.NEEDS_STEP`) | no runtime flags and no calls (`IrRuntimeNeeds.inert`) |
 
 A step whose walk follows edges by name (the dispatch walk's `enum-dispatch-dropped`, the inliner's components, the scalar closure
 choice, which asks whether a scalar clone exists by name) declares none: a function that joins changes what a lookup of its name
