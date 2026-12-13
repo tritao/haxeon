@@ -76,12 +76,18 @@ class IrObjectReflection {
 				used == null ? "" : [for (layout in used) layout.name].join("\n");
 		};
 		var symbols = helperSymbols();
-		var objectTable:Map<String, IrObject> = [for (object in objects) object.name => object];
+		var objectTable:Null<Map<String, IrObject>> = null;
+		inline function objectsByName():Map<String, IrObject> {
+			var known = objectTable;
+			if (known == null)
+				objectTable = known = [for (object in objects) object.name => object];
+			return known;
+		}
 		// When the compile checks its reuse (`checking`): the helpers generated for one native call exactly what its layouts need,
 		// and the walk was told at least that.
 		function verify(native:IrNative, used:Array<ReflectedLayout>, start:Int):Void
 			if (checking)
-				checkHelpers(native.symbol, used, functions.slice(start), objectTable, facts.observableFieldBits);
+				checkHelpers(native.symbol, used, functions.slice(start), objectsByName(), facts.observableFieldBits);
 		var remaining:Array<IrNative> = [],
 			layouts:Null<Array<ReflectedLayout>> = null;
 		for (native in natives) {
@@ -372,11 +378,13 @@ class IrObjectReflection {
 	 */
 	public static function usedByProgram(program:IrProgram):Bool {
 		var reached = program.reachedNatives;
-		return usesObjectLayouts(reached == null
-			? program.natives : [
-				for (native in program.natives)
-					if (reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name))) native
-			]);
+		if (reached == null)
+			return usesObjectLayouts(program.natives);
+		for (native in program.natives)
+			if ((isHashLinkReflection(native.symbol) || StringTools.startsWith(native.symbol, "__reflect_object_"))
+				&& reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name)))
+				return true;
+		return false;
 	}
 
 	/** Whether assembly will generate object-layout reflection helpers from this native surface. */

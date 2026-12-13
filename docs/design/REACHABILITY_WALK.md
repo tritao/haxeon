@@ -205,9 +205,9 @@ and the erasure's own devirtualization silently did not happen. Erased-owner nam
 Reflection helpers (`IrObjectReflection.generate`) are written for every class whenever a reflection native is declared, not on demand. Two places
 where the walk sees less than the program uses stop that today:
 
-1. **Dynamic field access** (`raw.x` on a Dynamic) becomes the reflection natives only at lowering, so no call names them and the walk never sees
-   the use. A filter on "natives something calls" dropped the helpers of a program that used them (`wasm-value-interface-reflection`, exit 3).
-   It belongs to a1's typed dynamic sites: the access must be a typed operation in the IR before the walk.
+1. **Dynamic field access** (`raw.x` on a Dynamic) — done: `IrWalkSummary.of` now records `FieldGet`/`FieldSet` on `Dyn`
+   receivers as calling `__reflect_field` / `__reflect_set_field`, so the reachability walk sees dynamic field access
+   before lowering.
 2. **Interface box classes** (`$value-interface-box:<Value>`) are created after the prune, so they are never in the walk's created set (a filter
    on created classes dropped their helpers). They must exist, or be declared as a provider for (type, box), before the walk: a 3b item with the
    provider generation on demand.

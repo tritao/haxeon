@@ -921,6 +921,12 @@ class IrWalkSummary {
 						types.push(op == IrOpcode.StructureGet
 							? body.valueTypeId(output) : body.valueTypeId(body.operand(row,
 							1)));
+					case IrOpcode.FieldGet:
+						if (body.valueType(body.operand(row, 0)).match(Dyn))
+							once(calls, IrSymbol.of("__reflect_field"));
+					case IrOpcode.FieldSet:
+						if (body.valueType(body.operand(row, 0)).match(Dyn))
+							once(calls, IrSymbol.of("__reflect_set_field"));
 					case IrOpcode.GlobalGet:
 						once(readGlobals, body.symbol(row));
 					case IrOpcode.MethodCall:
