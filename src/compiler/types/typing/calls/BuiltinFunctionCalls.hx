@@ -496,7 +496,7 @@ class BuiltinFunctionCalls {
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "String.fromCharCode" expects 1 argument, got ${arguments.length}', span);
 			// Where the runtime has no native for it (Wasm), the stdlib implements it in Haxe.
-			var library = session.signatures.get(StdlibNames.STRING_CODES_FROM_CHAR_CODE);
+			var library = session.signatureOf(StdlibNames.STRING_CODES_FROM_CHAR_CODE);
 			if (library != null) {
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.STRING_CODES);
 				return new TypedExpression(TCall(StdlibNames.STRING_CODES_FROM_CHAR_CODE,

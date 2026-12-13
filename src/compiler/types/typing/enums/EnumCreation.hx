@@ -76,7 +76,7 @@ class EnumCreation {
 				'Function "$name" expects ${allEnums ? "1 argument" : "2 or 3 arguments"}, got ${arguments.length}',
 				span);
 		var enumName = switch arguments[0] {
-			case Variable(value, _) if (session.enumDecls.exists(value)): value;
+			case Variable(value, _) if (session.hasEnum(value)): value;
 			default: return null;
 		},
 			declaration:AstEnum = session.enumDecls.get(enumName),

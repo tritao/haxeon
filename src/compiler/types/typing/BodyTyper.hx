@@ -595,7 +595,7 @@ class BodyTyper implements BodyTyping {
 		var scope = new Scope();
 		scope.setMapPrivacy(MapEscapeAnalysis.fromResolution(resolution, fn.arguments));
 		context.scope = scope;
-		var isConstructor = owner != null && session.classDecls.exists(owner) && fn.name == "new";
+		var isConstructor = owner != null && session.hasClass(owner) && fn.name == "new";
 		if (abstractReceiver != null) {
 			scope.defineReceiver(abstractReceiver, fn.span);
 		} else if (owner != null && !isStatic) {
@@ -1807,7 +1807,7 @@ class BodyTyper implements BodyTyping {
 			case New(typeName, _, span):
 				if (session.declarations.abstracts.exists(typeName)) session.declarations.resolve(NamedType(typeName),
 					span);
-				else session.classDecls.exists(typeName) ? CompilerTypes.bareInstance(NominalKind.Class,
+				else session.hasClass(typeName) ? CompilerTypes.bareInstance(NominalKind.Class,
 					DeclarationId.of(typeName)) : null;
 			default: null;
 		};
@@ -1844,7 +1844,7 @@ class BodyTyper implements BodyTyping {
 				if (session.declarations.abstracts.exists(typeName))
 					session.declarations.resolve(NamedType(typeName), body.exprSpanAt(cur));
 				else
-					session.classDecls.exists(typeName) ? CompilerTypes.bareInstance(NominalKind.Class,
+					session.hasClass(typeName) ? CompilerTypes.bareInstance(NominalKind.Class,
 						DeclarationId.of(typeName)) : null;
 			default: null;
 		};
@@ -1881,7 +1881,7 @@ class BodyTyper implements BodyTyping {
 
 	function knownCallType(name:String):Null<CompilerType> {
 		var signatureName = resolvedCallName(name);
-		if (!session.signatures.exists(signatureName))
+		if (!session.hasSignature(signatureName))
 			return null;
 		var signature = session.signatures.required(signatureName);
 		return isGeneric(signature) ? null : functionResultType(signature, signature.span);
@@ -2735,7 +2735,7 @@ class BodyTyper implements BodyTyping {
 					default:
 				}
 			}
-			if (owner != null && !session.enumAbstractDecls.exists(owner) && !session.enumDecls.exists(owner)
+			if (owner != null && !session.enumAbstractDecls.exists(owner) && !session.hasEnum(owner)
 				&& DynamicMethods.declaration(session, owner, resolvedName, true) == null) {
 				var ownStatic = findStaticFieldNullable(owner, resolvedName);
 				if (ownStatic != null && isFastIdentityType(ownStatic.type)) {
@@ -2762,18 +2762,18 @@ class BodyTyper implements BodyTyping {
 		}
 		if (binding == null && bound == null && expectedType == null) {
 			var staticName = session.staticReference(resolvedName);
-			if (staticName.indexOf(".") >= 0 && !session.signatures.exists(staticName)
+			if (staticName.indexOf(".") >= 0 && !session.hasSignature(staticName)
 				&& !session.externals.exists(staticName)) {
 				var abstractName = session.enumAbstractName(staticName);
 				if (abstractName != null) {
 					if (receiver)
 						return b.emitClassRef(abstractName, CompilerTypes.classValue(DeclarationId.of(abstractName)),
 							prefixSpan);
-				} else if (session.classDecls.exists(staticName)
+				} else if (session.hasClass(staticName)
 					&& (receiver || RuntimeTypes.coreType(staticName) == null)) {
 					return b.emitClassRef(staticName, CompilerTypes.classValue(DeclarationId.of(staticName)),
 						prefixSpan);
-				} else if (session.enumDecls.exists(staticName)) {
+				} else if (session.hasEnum(staticName)) {
 					return b.emitClassRef(staticName, CompilerTypes.enumValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				}
@@ -2960,7 +2960,7 @@ class BodyTyper implements BodyTyping {
 				TypeValues.interfaceReference(name, span);
 			else if (name == "String")
 				TypeValues.stringReference(span);
-			else if (session.classDecls.exists(TypeStatics.storageName(name))) {
+			else if (session.hasClass(TypeStatics.storageName(name))) {
 				// An abstract's statics, read through it (`Counter.count`), are its storage class's.
 				if (!receiver)
 					RuntimeTypes.rejectAbstract(name, span);
@@ -3060,7 +3060,7 @@ class BodyTyper implements BodyTyping {
 						isEnumAlias = resolvedEnumName != null && resolvedEnumName != enumName;
 					// A name that is no case of an enum with statics is one of them, read below through its storage class.
 					if (resolvedEnumName != null && !enumDeclaresCase(resolvedEnumName, enumCaseName)
-						&& session.classDecls.exists(TypeStatics.storageName(resolvedEnumName)))
+						&& session.hasClass(TypeStatics.storageName(resolvedEnumName)))
 						resolvedEnumName = null;
 					if (resolvedEnumName != null) {
 						enumName = resolvedEnumName;
@@ -3114,9 +3114,9 @@ class BodyTyper implements BodyTyping {
 						var abstractName = session.enumAbstractName(className);
 						if (abstractName != null)
 							className = abstractName;
-						else if (session.classDecls.exists(TypeStatics.storageName(className)))
+						else if (session.hasClass(TypeStatics.storageName(className)))
 							className = TypeStatics.storageName(className);
-						if (session.classDecls.exists(className) || abstractName != null
+						if (session.hasClass(className) || abstractName != null
 							|| PlatformAbi.isType(className)) {
 							var classObject = TypeValues.classReference(className, span);
 							for (index in classEnd...parts.length)
@@ -3347,7 +3347,7 @@ class BodyTyper implements BodyTyping {
 		}
 		if (b.exprKindAt(objId) == KClassRef) {
 			var className = b.stringAt(b.exprArg0At(objId));
-			if (session.enumDecls.exists(className)) {
+			if (session.hasEnum(className)) {
 				var enumDecl = session.enumDecls.required(className);
 				if (enumDecl.typeParameters == null || enumDecl.typeParameters.length == 0) {
 					for (cIdx in 0...enumDecl.cases.length) {
@@ -3358,7 +3358,7 @@ class BodyTyper implements BodyTyping {
 					}
 				}
 			}
-			if (!session.enumAbstractDecls.exists(className) && !session.enumDecls.exists(className)
+			if (!session.enumAbstractDecls.exists(className) && !session.hasEnum(className)
 				&& DynamicMethods.declaration(session, className, name, true) == null) {
 				var staticField = findStaticFieldNullable(className, name);
 				if (staticField != null && !staticField.type.match(TNullable(_))
@@ -3924,7 +3924,7 @@ class BodyTyper implements BodyTyping {
 	function tryFastEnumConstructId(className:String, caseName:String, callLabel:String, body:AstBody,
 			argStartSrc:Int, argCount:Int, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId {
-		if (!session.enumDecls.exists(className))
+		if (!session.hasEnum(className))
 			return compiler.types.TypedBody.TypedExprId.NONE;
 		var enumDecl = session.enumDecls.required(className);
 		if (enumDecl.typeParameters != null && enumDecl.typeParameters.length > 0)
@@ -4142,7 +4142,7 @@ class BodyTyper implements BodyTyping {
 		var b = activeBuilder;
 		var dot = name.lastIndexOf(".");
 		if (dot > 0) {
-			var method = session.signatures.get(name);
+			var method = session.signatureOf(name);
 			if (method != null && method.isExtern != true
 				&& (method.typeParameters == null || method.typeParameters.length == 0)
 				&& method.arguments.length == argCount && !hasRestParam(method)
@@ -4196,7 +4196,7 @@ class BodyTyper implements BodyTyping {
 		if (!plainArgs)
 			return compiler.types.TypedBody.TypedExprId.NONE;
 		var owner = context.lexicalOwner;
-		var baseAst = (owner != null && session.classDecls.exists(owner))
+		var baseAst = (owner != null && session.hasClass(owner))
 			? session.classDecls.required(owner).base : null;
 		if (baseAst == null)
 			return compiler.types.TypedBody.TypedExprId.NONE;
@@ -4206,7 +4206,7 @@ class BodyTyper implements BodyTyping {
 		switch baseInstance {
 			case TInstance(NominalKind.Class, baseName, args) if (args.length == 0):
 				var ctorKey = baseName.name + ".new";
-				var ctor = session.signatures.get(ctorKey);
+				var ctor = session.signatureOf(ctorKey);
 				if (ctor != null && ctor.isExtern != true
 					&& (ctor.typeParameters == null || ctor.typeParameters.length == 0)
 					&& ctor.arguments.length == argCount && !hasRestParam(ctor)) {
@@ -4307,7 +4307,7 @@ class BodyTyper implements BodyTyping {
 					name, body, argStartSrc, argCount, span, scope) : compiler.types.TypedBody.TypedExprId.NONE;
 				if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
 					return enumId;
-				if (!session.enumDecls.exists(prefix) && memberName != "match") {
+				if (!session.hasEnum(prefix) && memberName != "match") {
 					if (prefix == "this" && scope.receiverType() != null) {
 						var recvId = b.emitLocal(TypedLocal.RECEIVER, scope.receiverType(), span);
 						var fast = tryFastMethodCallOnId(recvId, memberName, body, argStartSrc, argCount,
@@ -4958,7 +4958,7 @@ class BodyTyper implements BodyTyping {
 			return inlineValue == null ? staticFieldValue(staticField.owner, name, staticField.type, span,
 				scope) : inlineValue;
 		}
-		if (session.classDecls.exists(name))
+		if (session.hasClass(name))
 			return TypeValues.classReference(name, span);
 		return null;
 	}
@@ -5193,7 +5193,7 @@ class BodyTyper implements BodyTyping {
 		var message =
 			new TypedExpression(TStringLiteral('Unmatched ${compiler.semantic.SemanticSignature.display(type)} value'),
 			TString, span);
-		if (!session.classDecls.exists(StdlibNames.UNMATCHED_VALUE))
+		if (!session.hasClass(StdlibNames.UNMATCHED_VALUE))
 			return message;
 		return new TypedExpression(TNew(StdlibNames.UNMATCHED_VALUE, [message], true),
 			CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.UNMATCHED_VALUE)), span);

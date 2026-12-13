@@ -85,7 +85,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var value = BodyTyper.unwrapNullable(receiver), library = builtinMethodModule(value.type, name);
 		if (library == null)
 			return null;
-		var fn = session.signatures.get(library + "." + name);
+		var fn = session.signatureOf(library + "." + name);
 		if (fn == null)
 			return null;
 		session.runtimeDependencyTracker.record(session.currentContext.name, library);

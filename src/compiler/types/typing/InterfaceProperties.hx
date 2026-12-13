@@ -133,7 +133,7 @@ class InterfaceProperties {
 			var found = MemberAccess.classField(session, classDecl.name, field.name, false);
 			if (found == null) {
 				var method = MemberAccess.methodInfo(session, classDecl.name, field.name),
-					declared = method == null ? null : session.signatures.get(method.owner + "." + field.name);
+					declared = method == null ? null : session.signatureOf(method.owner + "." + field.name);
 				fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					'Field ${field.name} has different property access than in $interfaceName (method should be ${kindOf(field)})',
 					declared == null ? classNameSpan(classDecl) : nameSpan(declared.span, field.name));

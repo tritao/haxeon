@@ -147,7 +147,7 @@ class StaticExtensions {
 		if (seen.exists(seenKey))
 			return null;
 		seen.set(seenKey, true);
-		var fn = session.signatures.get(key);
+		var fn = session.signatureOf(key);
 		if (fn == null || fn.arguments.length == 0 || !isStatic(owner, key, fn) || hasMetadata(fn, "noUsing")
 			|| hasMetadata(fn, "impl"))
 			return null;

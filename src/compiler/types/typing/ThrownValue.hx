@@ -46,7 +46,7 @@ class ThrownValue {
 	/** Whether the body is an abstract method's, whose throw the parser wrote, not its author. */
 	static function inAbstractMethod(session:TypingSession):Bool {
 		var context = session.currentContext;
-		var declared = context == null ? null : session.signatures.get(context.sourceFunctionName);
+		var declared = context == null ? null : session.signatureOf(context.sourceFunctionName);
 		return declared != null && declared.isAbstract == true;
 	}
 

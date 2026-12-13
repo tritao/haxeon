@@ -43,7 +43,7 @@ class EnumRuntimeRepresentations {
 		for (declaration in enums)
 			if (declaration.specializationOrigin != null
 				&& retained.exists(declaration.name)
-				&& session.enumDecls.exists(declaration.specializationOrigin)
+				&& session.hasEnum(declaration.specializationOrigin)
 				&& session.representation.typeNamesExist(declaration.specializationArguments))
 				discover(TInstance(NominalKind.Enum, DeclarationId.of(declaration.specializationOrigin),
 					declaration.specializationArguments));

@@ -1227,7 +1227,7 @@ class TypeRepresentation {
 	function enumContainsParameter(type:AstType, parameter:String, walk:EnumUseWalk):Bool return switch type {
 		case AppliedType(name, arguments):
 			var found = false, alias = session.declarations.aliases.get(name), owner = session.classDecls.get(name);
-			if (session.enumDecls.exists(name)) for (argument in arguments) if (containsSyntaxParameter(argument,
+			if (session.hasEnum(name)) for (argument in arguments) if (containsSyntaxParameter(argument,
 				parameter)) found = true;
 			if (alias != null) {
 				var key = "alias:" + name;

@@ -79,7 +79,7 @@ class TypeParameterMembers {
 			case TInstance(NominalKind.Class | NominalKind.Interface, owner, _):
 				MemberAccess.methodInfoById(session, owner, name) != null;
 			case TAbstract(owner, _, _):
-				session.signatures.exists(owner + "." + name);
+				session.hasSignature(owner + "." + name);
 			default: false;
 		};
 	}

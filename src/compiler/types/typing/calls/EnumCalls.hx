@@ -223,10 +223,10 @@ class EnumCalls {
 
 	/** The enum a written type name denotes, or null. */
 	public function enumTypeNamed(written:String):Null<String> {
-		if (session.enumDecls.exists(written))
+		if (session.hasEnum(written))
 			return written;
 		var referenced = calls.typeReference(written);
-		return referenced != null && session.enumDecls.exists(referenced) ? referenced : null;
+		return referenced != null && session.hasEnum(referenced) ? referenced : null;
 	}
 
 	/** A call of the enum `owner`'s static `method`: a helper function over the arguments alone. */

@@ -415,7 +415,7 @@ class GenericInstantiation {
 		if (session.declarations.abstracts.exists(owner))
 			return abstractReceiverType(owner, own);
 		var id = DeclarationId.of(owner),
-			kind = session.enumDecls.exists(owner)
+			kind = session.hasEnum(owner)
 				? compiler.types.Type.NominalKind.Enum : compiler.types.Type.NominalKind.Class;
 		return TInstance(kind, id, [for (parameter in ownerParameters) TTypeParameter(id, parameter)]);
 	}
@@ -430,7 +430,7 @@ class GenericInstantiation {
 		var classDecl = session.classDecls.get(owner);
 		if (classDecl != null)
 			return classDecl.typeParameters;
-		var enumDecl = session.enumDecls.exists(owner) ? session.enumDecls.get(owner) : null;
+		var enumDecl = session.hasEnum(owner) ? session.enumDecls.get(owner) : null;
 		return enumDecl == null ? [] : enumDecl.typeParameters;
 	}
 

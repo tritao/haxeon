@@ -89,7 +89,7 @@ class StatementTyper {
 	function aliasedFunction(declaration:Int, target:String, scope:Scope):Null<LocalFunction> {
 		var dispatched = DefaultArguments.dispatchTarget(target);
 		var referenced = dispatched == null ? target : dispatched;
-		var signature = session.signatures.get(referenced);
+		var signature = session.signatureOf(referenced);
 		if (signature == null || (signature.typeParameters != null && signature.typeParameters.length > 0))
 			return null;
 		var hasOptional = false;
@@ -1793,7 +1793,7 @@ class StatementTyper {
 						guard: arm.guard,
 						predicates: arm.predicates
 					}];
-			if (session.enumDecls.exists(enumName)) {
+			if (session.hasEnum(enumName)) {
 				var enumDecl = session.enumDecls.get(enumName);
 				for (index in 0...enumDecl.cases.length)
 					if (!seenCases.exists('enum:$enumName:$index')

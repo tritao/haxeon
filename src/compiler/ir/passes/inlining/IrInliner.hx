@@ -387,7 +387,7 @@ class IrInlineQueries {
 	/** Reusable per-run scratch arrays for `IrInliner` (object-holding arrays are truncated at run end). */
 	public final scratch = new IrInlinerScratch();
 
-	// Incremental O(changed) fast-path state (maintained only when `keepSession && !checkReuse && instrument == null`).
+	// Incremental O(changed) fast-path state (maintained only when `stageMemos != null && !checkReuse && instrument == null`).
 	public var fastReady = false;
 	public var reverseDepsReady = false;
 	public var fastInput:Array<IrFunction> = [];
@@ -489,7 +489,8 @@ class IrInlineQueries {
 		// Form and callee slots are dense. Source facts share a separate, sparse key space.
 		var formSizes = [for (_ in 0...forms.capacity()) 0],
 			calleeSizes = [for (_ in 0...callees.capacity()) 0],
-			formIdx = forms.index, calleeIdx = callees.index;
+			formIdx = forms.index,
+			calleeIdx = callees.index;
 		for (callerId in 0...count) {
 			var slot = fastSlots[callerId];
 			for (pos in 0...forms.readsMade(slot)) {
@@ -825,8 +826,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.loadStoreForwarding = options.loadStoreForwarding;
 		this.strengthReduction = options.strengthReduction;
 		this.checkingMemo = options.checkReuse;
-		this.memoizes = options.keepSession;
-		var memos = memoizes ? stageMemos : null;
+		this.memoizes = stageMemos != null;
+		var memos = stageMemos;
 		this.memos = memos;
 		var queries = memos == null ? null : memos.inliner();
 		this.queries = queries;
@@ -1226,7 +1227,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos,
 			?passScratch:IrPassScratch):Array<String> {
 		var settings = options == null ? new compiler.CompileOptions() : options;
-		if (stageMemos != null && settings.keepSession && !settings.checkReuse && instrument == null) {
+		if (stageMemos != null && !settings.checkReuse && instrument == null) {
 			var fastResult = runFast(program, cache, profile, settings, stageMemos, passScratch);
 			if (fastResult != null)
 				return fastResult;
@@ -1238,7 +1239,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			changed:Array<String> = [];
 		// Only a compile that keeps a session compiles on this state again and reads what this one published; one that keeps none
 		// publishes nothing, so the forms the stages after the inliner replace are not held to the end of the build.
-		var publishes = settings.keepSession,
+		var publishes = stageMemos != null || settings.keepSession,
 			published:Array<Null<IrFunction>> = [];
 		if (publishes)
 			published.resize(IrSymbol.functionKeysGiven());
@@ -3424,11 +3425,11 @@ private class IrMemoWaveWorker {
 	var absentNames:Null<Array<String>> = null;
 
 	public function new(objects:Map<String, IrObject>, subclasses:Map<String, Array<String>>, idsByKey:Array<Int>,
-			functions:Array<IrFunction>, resolved:IrMethodResolution, maxWalk:Int) {
-		table = new IrObjectTable(objects, subclasses);
-		table.consulted = consultedMap;
-		layout = new IrInlineValueLayout(table);
-		copyCallees = new IrMemoWaveCopyElisionCallees(idsByKey, functions, resolved, table, maxWalk);
+			functions:Array<IrFunction>, resolved:IrMethodResolution,
+			maxWalk:Int) {table = new IrObjectTable(objects, subclasses);
+	table.consulted = consultedMap;
+	layout = new IrInlineValueLayout(table);
+	copyCallees = new IrMemoWaveCopyElisionCallees(idsByKey, functions, resolved, table, maxWalk);
 	}
 
 	public function beginFunction():Void {
@@ -3575,8 +3576,7 @@ private class IrWaveWorker {
 	public var lastBody:Null<IrBody> = null;
 	public var lastUnchanged = false;
 
-	public function new(table:IrObjectTable) {
-		layout = new IrInlineValueLayout(table);
+	public function new(table:IrObjectTable) {layout = new IrInlineValueLayout(table);
 	}
 }
 

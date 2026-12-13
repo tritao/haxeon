@@ -58,7 +58,7 @@ class MemberAccess {
 	public static function classField(session:TypingSession, className:String, name:String,
 			isStatic:Bool):Null<DeclaredField> {
 		// An abstract's or enum's static variables are its storage class's (`TypeStatics`).
-		if (isStatic && (session.declarations.abstracts.exists(className) || session.enumDecls.exists(className)))
+		if (isStatic && (session.declarations.abstracts.exists(className) || session.hasEnum(className)))
 			className = TypeStatics.storageName(className);
 		return classFieldWalk(session, className, session.classDecls.get(className), name, isStatic);
 	}
@@ -345,7 +345,7 @@ class MemberAccess {
 		return {
 			owner: owner,
 			name: name,
-			visibility: session.interfaceDecls.exists(owner) ? AstVisibility.Public : declared.visibility
+			visibility: session.hasInterface(owner) ? AstVisibility.Public : declared.visibility
 				== AstVisibility.Unwritten
 				&& declared.isOverride == true ? overriddenVisibility(session, owner, name) : declared.visibility,
 			declaredIn: declared.span,
@@ -382,7 +382,7 @@ class MemberAccess {
 	static function isPublic(session:TypingSession, member:DeclaredMember):Bool {
 		if (member.visibility != AstVisibility.Unwritten)
 			return member.visibility.reachable(false);
-		if (session.interfaceDecls.exists(member.owner))
+		if (session.hasInterface(member.owner))
 			return true;
 		var classDecl = session.classDecls.get(member.owner);
 		if (classDecl != null && classDecl.isExtern == true)

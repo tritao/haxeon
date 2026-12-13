@@ -220,7 +220,7 @@ class ClassProperties {
 			requireStaticStorage(session, owner, name, true, span);
 			return null;
 		}
-		var method = session.signatures.get(getter);
+		var method = session.signatureOf(getter);
 		if (method == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
 		if (scope != null)
@@ -237,7 +237,7 @@ class ClassProperties {
 			requireStaticStorage(session, owner, name, false, span);
 			return null;
 		}
-		var method = session.signatures.get(setter);
+		var method = session.signatureOf(setter);
 		if (method == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
 		var argumentTypes = bodyTyper.argumentTypesOf(method);

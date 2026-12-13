@@ -80,7 +80,7 @@ class KeyPathTyping {
 			case NamedType(name):
 				var candidate = name, found = false;
 				while (candidate.length > 0) {
-					if (session.classDecls.exists(candidate) || session.declarations.aliases.exists(candidate)
+					if (session.hasClass(candidate) || session.declarations.aliases.exists(candidate)
 						|| session.currentContext.typeSubstitutions.exists(candidate)) {
 						rootSyntax = NamedType(candidate);
 						var tail = name.substr(candidate.length);
@@ -147,7 +147,7 @@ class KeyPathTyping {
 			+ (writable ? ":write" : ":read"),
 			name = LITERAL_PREFIX + identity;
 		var origin = switch root {
-			case TInstance(NominalKind.Class, owner, _) if (session.signatures.exists(owner + ".new")): owner + ".new";
+			case TInstance(NominalKind.Class, owner, _) if (session.hasSignature(owner + ".new")): owner + ".new";
 			default: session.currentContext.functionName;
 		};
 		session.keyPaths.setDefinition(name, {

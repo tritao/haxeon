@@ -548,7 +548,7 @@ class BuiltinMethodCalls {
 	 */
 	public function declaredBuiltinCall(library:String, kind:String, name:String, receiver:TypedExpression,
 			arguments:AstExprList, span:SourceSpan, scope:Scope):BuiltinCall {
-		var declared = session.signatures.get(library + "." + name);
+		var declared = session.signatureOf(library + "." + name);
 		if (declared == null)
 			throw new InternalError('Module "$library", which declares $kind.$name, is not in the program');
 		var given = [for (index in 0...arguments.length) if (arguments.kind(index) != KNamedArgument) index].length,
@@ -676,7 +676,7 @@ class BuiltinMethodCalls {
 	function typeLibraryMethod(library:String, kind:String, receiver:TypedExpression, name:String,
 			arguments:AstExprList, span:SourceSpan, scope:Scope):Null<TypedExpression> {
 		var methodKey = library + "." + name,
-			method = session.signatures.get(methodKey);
+			method = session.signatureOf(methodKey);
 		if (method == null)
 			return null;
 		if (arguments.length + 1 > method.arguments.length)

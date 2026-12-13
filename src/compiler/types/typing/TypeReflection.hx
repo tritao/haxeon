@@ -93,7 +93,7 @@ class TypeReflection {
 	/** The class `value` names, a declared class; null for anything else. */
 	static function namedClass(session:TypingSession, value:AstExpression):Null<String>
 		return switch value {
-			case Variable(name, _) if (session.classDecls.exists(name)): name;
+			case Variable(name, _) if (session.hasClass(name)): name;
 			default: null;
 		};
 
@@ -142,7 +142,7 @@ class TypeReflection {
 	static function makesObjects(session:TypingSession, name:String, declaration:AstClass):Bool
 		return declaration.isExtern != true && declaration.isAbstract != true && declaration.isStruct != true
 			&& !StringTools.startsWith(name, "runtime.") && (declaration.typeConstraints ?? []).length == 0
-			&& session.signatures.get(name + ".new") != null;
+			&& session.hasSignature(name + ".new");
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
@@ -234,7 +234,7 @@ class TypeReflection {
 	 */
 	static function construction(session:TypingSession, className:String, given:TemporaryLocal,
 			span:SourceSpan):AstExpression {
-		var constructor = session.signatures.get(className + ".new"),
+		var constructor = session.signatureOf(className + ".new"),
 			parameters = session.classDecls.required(className).typeParameters,
 			made:AstType = AppliedType(className, [for (_ in parameters) NamedType("Dynamic")]);
 		if (constructor == null)

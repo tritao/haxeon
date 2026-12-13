@@ -312,7 +312,7 @@ class ConstructionCalls {
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var decl = session.declarations.abstracts.required(name),
 			constructorName = name + ".new",
-			constructor = session.signatures.get(constructorName);
+			constructor = session.signatureOf(constructorName);
 		if (constructor == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Abstract "$name" has no constructor', span);
 		var inferred = typeArguments.length == 0
