@@ -318,10 +318,12 @@ internal class HostedUiApp implements App {
 		var nextFrame = animationAt >= 0.0 && caretAt >= 0.0 ? animationAt.min(caretAt)
 			: animationAt.max(caretAt);
 		var interval = context.pollIntervalSeconds;
-		var wake = onPoll != null ? (interval > 0.0 ? interval : 1.0 / options.targetFps) : 0.1;
+		var wake = onPoll == null ? Math.POSITIVE_INFINITY : (interval > 0.0 ? interval : 1.0 / options.targetFps);
 		if (nextInput != null) wake = wake.min(nextInput);
 		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
 		#if !wasm
+		// Keep the desktop loop's idle housekeeping cadence.
+		if (onPoll == null) wake = wake.min(0.1);
 		if (captureToken == null && (script == null || script.complete))
 			wake = wake.min(recorder.remainingCaptureSeconds());
 		if (nextFrame < 0.0 && nextInput == null && (frameLimit == null || !frameLimit.needsFrames())) frameGc.idle();

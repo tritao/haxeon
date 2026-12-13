@@ -30,6 +30,11 @@ class AppLoop implements Disposable {
 	var pending:Null<Int64>;
 	var submittedTiming:Null<SurfaceFrameTiming>;
 	var frameRan = false;
+	#if wasm
+	public var browserWakeDelay(default, null) = Math.POSITIVE_INFINITY;
+	public var browserSubmissions(default, null) = 0;
+	public var browserPresentations(default, null) = 0;
+	#end
 	var lastFrameAt:Null<Float>;
 	var stopped = false;
 	var surfaceLost = false;
@@ -151,12 +156,17 @@ class AppLoop implements Disposable {
 	/** After the events are polled: whether to stop, and how long to wait for the next (0: do not wait). */
 	function afterPoll(hadEvent:Bool, wait:Bool):Float {
 		stopped = stopped || app.shouldQuit();
-		var wake = stopped || poll == null ? 0.1 : poll();
+		var wake = stopped || poll == null ? Math.POSITIVE_INFINITY : poll();
 		stopped = stopped || app.shouldQuit();
-		if (stopped)
-			return wait && !hadEvent && !frameRan && pending != null ? 0.1 : 0.0;
 		if (wake.isNaN() || wake < 0.0)
 			wake = 0.0;
+		#if wasm
+		browserWakeDelay = stopped ? Math.POSITIVE_INFINITY : wake;
+		#else
+		if (poll == null) wake = 0.1;
+		#end
+		if (stopped)
+			return wait && !hadEvent && !frameRan && pending != null ? 0.1 : 0.0;
 		return wait && !hadEvent && !frameRan ? wake : 0.0;
 	}
 
@@ -165,6 +175,9 @@ class AppLoop implements Disposable {
 			return false;
 		try {
 			loop.step(wait ? afterPollWaiting : afterPollNotWaiting);
+			#if wasm
+			if (loop.batchExhausted) browserWakeDelay = 0.0;
+			#end
 			if (recorder != null) {
 				var timing = submittedTiming;
 				submittedTiming = null;
@@ -222,6 +235,9 @@ class AppLoop implements Disposable {
 			var timing = recorder == null ? null : recorder.begin(surface, tick.timeSeconds);
 			var frame = surface.acquireFrame();
 			defer {
+				#if wasm
+				if (frame.wasSubmitted() || frame.wasPresented()) browserSubmissions++;
+				#end
 				if (frame.wasSubmitted())
 					pending = frame.token();
 				else if (frame.wasPresented())
@@ -248,6 +264,9 @@ class AppLoop implements Disposable {
 	}
 
 	function presented():Void {
+		#if wasm
+		browserPresentations++;
+		#end
 		firstFramePresented = true;
 		limit.presented();
 		if (limit.reached) stopped = true;

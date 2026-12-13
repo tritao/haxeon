@@ -302,15 +302,59 @@ var HaxeonWasmHost = (() => {
   }
 
   /** Schedules the single platform loop registered by the guest's main. */
-  function runApp(exports, {onPresented, onFrame, onStopped, onError} = {}) {
+  function runApp(exports, {onPresented, onFrame, onStopped, onError, wakeOnDemand, frameStats} = {}, host) {
     const tick = exports["haxeon.platform.BrowserHost.tick"];
     if (typeof tick !== "function")
       throw new Error("The app is missing its platform tick export");
+    const wakeDelay = exports["haxeon.platform.BrowserHost.wakeDelay"];
+    const frameCount = exports["haxeon.platform.BrowserHost.frameCount"];
+    // Older hosts and apps that rely on continuous polling keep the animation-frame loop.
+    const canSleep = wakeOnDemand && host && typeof wakeDelay === "function";
     let presented = false;
+    let active = true;
+    let ticking = false;
+    let woken = false;
+    let queued = false;
+    let frame = null;
+    let timer = null;
+    if (frameStats) Object.assign(frameStats, {ticks: 0, submissions: 0, presentations: 0});
+
+    function wake() {
+      if (!active) return;
+      if (ticking) {
+        woken = true;
+        return;
+      }
+      if (queued) return;
+      if (frame !== null) cancelAnimationFrame(frame);
+      if (timer !== null) clearTimeout(timer);
+      frame = timer = null;
+      queued = true;
+      // Input and native frame callbacks can enqueue work before the browser paints.
+      queueMicrotask(advance);
+    }
+
+    function stop() {
+      active = false;
+      if (canSleep && host.haxeonWake === wake) delete host.haxeonWake;
+    }
+
     function advance() {
+      frame = timer = null;
+      queued = false;
+      ticking = true;
+      woken = false;
       try {
         const status = tick();
+        if (frameStats) {
+          frameStats.ticks++;
+          if (status !== 2 && typeof frameCount === "function") {
+            frameStats.submissions = frameCount(false);
+            frameStats.presentations = frameCount(true);
+          }
+        }
         if (status === 2) {
+          stop();
           announce("stopped");
           onStopped?.();
           return;
@@ -323,14 +367,20 @@ var HaxeonWasmHost = (() => {
           }
           onFrame?.(exports);
         }
-        requestAnimationFrame(advance);
+        const delay = canSleep && host.haxeonWakeSupported ? wakeDelay() : 0;
+        if (woken || delay <= 0) frame = requestAnimationFrame(advance);
+        else if (Number.isFinite(delay)) timer = setTimeout(advance, Math.min(delay * 1000, 2147483647));
       } catch (error) {
+        stop();
         announce("failed");
         if (onError) onError(reported(exports, error));
         else throw reported(exports, error);
+      } finally {
+        ticking = false;
       }
     }
-    requestAnimationFrame(advance);
+    if (canSleep) host.haxeonWake = wake;
+    frame = requestAnimationFrame(advance);
   }
 
   /**
@@ -384,7 +434,7 @@ var HaxeonWasmHost = (() => {
     } catch (error) {
       throw reported(guest.exports, error);
     }
-    runApp(guest.exports, callbacks);
+    runApp(guest.exports, callbacks, emscripten);
     return guest.exports;
   }
 

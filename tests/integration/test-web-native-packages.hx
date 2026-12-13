@@ -21,6 +21,10 @@ function main() {
 		Script.check("cmake", ["-E", "rm", "-rf", work]);
 	FileSystem.createDirectory(work);
 
+	var schedulerLog = Path.join([work, "wake-scheduler.log"]);
+	expectStatus(Script.run("node", [Path.join([root, "tests", "integration", "web-wake-scheduler.cjs"])],
+		{log: schedulerLog}), 0, schedulerLog, "browser wake scheduling");
+
 	var log = Path.join([work, "create.log"]);
 	expectStatus(haxeon(["create", "counter-app", "--platforms", "web"], work, log), 0, log, "create a web app");
 	var app = Path.join([work, "counter-app"]);

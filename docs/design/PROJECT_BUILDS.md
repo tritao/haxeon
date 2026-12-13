@@ -209,6 +209,11 @@ against the program's `haxeon.memory.contract` section, forwards each import to 
 program's callbacks to the host's function table (`addFunction`, `-sALLOW_TABLE_GROWTH`). The allocator is NativeKit's, so
 a host needs the `haxeon-nativekit` package in the graph, which every native package for the web builds on.
 
+An app with event-driven rendering can pass `wakeOnDemand: true` to `mountApp`. Native events and surface frame callbacks
+wake the guest. The app's poll interval, animation deadlines and caret timers can also schedule work. Apps that need to
+poll continuously can omit the option. Bundles with older hosts or guests keep the continuous loop until rebuilt with
+wake support.
+
 An app whose native packages are all in the SDK's **prebuilt host** (`platforms/web/host`: NativeKit, the UI and audio,
 exporting every function of their bindings) uses that one instead and needs no Emscripten; `scripts/build-web-sdk.sh`
 builds it with the same `haxeon_add_web_host`, from a fragment of its own. The UI package's showcase is such an app

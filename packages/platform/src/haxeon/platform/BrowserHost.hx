@@ -30,6 +30,20 @@ class BrowserHost {
 	public static function tick():BrowserAppStatus
 		return advance(null);
 
+	#if wasm
+	/** Seconds until the next poll deadline. Native events can wake the host earlier. */
+	public static function wakeDelay():Float {
+		var launch = active;
+		return launch == null ? Math.POSITIVE_INFINITY : launch.browserWakeDelay();
+	}
+
+	/** Cumulative submitted or presented frames for browser diagnostics. */
+	public static function frameCount(presented:Bool):Int {
+		var launch = active;
+		return launch == null ? 0 : launch.browserFrameCount(presented);
+	}
+	#end
+
 	/** Switches the app to explicit frame times for deterministic captures and benchmarks. */
 	public static function step(timeSeconds:Float):BrowserAppStatus {
 		if (!timeSeconds.isFinite() || timeSeconds < 0.0)

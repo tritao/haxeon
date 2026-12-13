@@ -40,6 +40,16 @@ class AppLaunch implements Disposable {
 	public function firstFramePresented():Bool
 		return loop.firstFramePresented;
 
+	#if wasm
+	@:allow(haxeon.platform.BrowserHost)
+	function browserWakeDelay():Float
+		return loop.browserWakeDelay;
+
+	@:allow(haxeon.platform.BrowserHost)
+	function browserFrameCount(presented:Bool):Int
+		return presented ? loop.browserPresentations : loop.browserSubmissions;
+	#end
+
 	@:allow(haxeon.platform.Runtime)
 	function run():Void {
 		defer dispose();
