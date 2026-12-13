@@ -1220,6 +1220,12 @@ class Parser {
 						try {
 							parseStatements();
 							b.dropMark(bMark);
+							// A statement recovery repaired without taking a token (a stray `,` after a block), its error reported, is
+							// skipped.
+							if (position == statementStart) {
+								stmtStack.push(b.emitErrorStmt(spanOf(current())));
+								synchronizeStatement(bodyStart, statementStart);
+							}
 						} catch (error:CompileError) {
 							rewindLambdas(statementLambdas);
 							stmtStack.truncate(stmtMark);
@@ -3364,6 +3370,8 @@ class Parser {
 			var start = spanOf(previous()), end = start, name = "this";
 			while (check(TokenKind.Dot) && peekKind(1) != TokenKind.Dot) {
 				advance();
+				if (missingMemberName())
+					break;
 				var part = consumeName();
 				name += "." + textOf(part);
 				end = spanOf(part);
@@ -3418,6 +3426,8 @@ class Parser {
 			var nameToken = consumeName(), name = textOf(nameToken), end = nameToken;
 			while (check(TokenKind.Dot) && peekKind(1) != TokenKind.Dot) {
 				advance();
+				if (missingMemberName())
+					break;
 				var part = consumeName();
 				name += "." + textOf(part);
 				end = part;
@@ -4032,8 +4042,13 @@ class Parser {
 		if (check(TokenKind.LeftBrace) && !(peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Colon))
 			return parseExpressionBranch();
 		var b = activeBuilder;
-		var mark = stmtStack.length, start = spanOf(current());
+		var mark = stmtStack.length, start = spanOf(current()), lastPosition = -1;
 		while (true) {
+			// Recovery repairs a missing expression without taking a token (`case 1: f();) default:`): what no turn of the loop takes
+			// is an error the enclosing statement's recovery skips.
+			if (recovering && position == lastPosition)
+				fail(current(), 'Unexpected ${kindOf(current())}');
+			lastPosition = position;
 			if (atSwitchBranchEnd() && stmtStack.length == mark)
 				return b.emitEmptyExpr(spanTo(start, current()));
 			if (atSwitchBranchEnd() && stmtStack.length > mark) {
@@ -4277,12 +4292,8 @@ class Parser {
 				continue;
 			}
 			if (match(TokenKind.Dot)) {
-				if (recovering && isExpressionTerminator(kindOf(current()))) {
-					var span = new SourceSpan(spanOf(current()).file, startOf(current()), startOf(current()));
-					recordRecoveryDiagnostic(new compiler.core.Diagnostic(DiagnosticCode.SYNTAX_ERROR,
-						"Expected member name", span));
+				if (missingMemberName())
 					break;
-				}
 				var nameToken = consumeName(), name = textOf(nameToken);
 				if (match(TokenKind.LeftParen)) {
 					var argCount = name == "match" ? parseMatchPattern(name) : parseCallArguments(name),
@@ -4657,6 +4668,19 @@ class Parser {
 		return token;
 	}
 
+	/**
+	 * Whether recovery repairs a member access whose name is missing (`value.` as it is typed): the access is left out, and the
+	 * value before the dot is what the expression is.
+	 */
+	function missingMemberName():Bool {
+		if (!recovering || !isExpressionTerminator(kindOf(current())))
+			return false;
+		var span = new SourceSpan(spanOf(current()).file, startOf(current()), startOf(current()));
+		recordRecoveryDiagnostic(new compiler.core.Diagnostic(DiagnosticCode.SYNTAX_ERROR, "Expected member name",
+			span));
+		return true;
+	}
+
 	function recoveringAtEnd():Bool
 		return recovering && check(TokenKind.Eof);
 
@@ -4710,6 +4734,10 @@ class Parser {
 	}
 
 	function recordRecoveryDiagnostic(diagnostic:compiler.core.Diagnostic):Void {
+		// A part parsed again after a rewind reports its error again.
+		for (known in recoveryDiagnostics)
+			if (known.span.start == diagnostic.span.start && known.message == diagnostic.message)
+				return;
 		if (recoveryDiagnostics.length < MAX_RECOVERY_DIAGNOSTICS)
 			recoveryDiagnostics.push(diagnostic);
 	}
