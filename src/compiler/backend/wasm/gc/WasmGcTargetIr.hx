@@ -6,13 +6,13 @@ import compiler.backend.wasm.lower.WasmFlattenValueFields;
 import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
-import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
-import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrReachability;
+import compiler.ir.passes.scalars.IrScalarReplacement;
 
 /**
  * The target layer of a Wasm GC build: every IR rewrite between the backend's stage lists (`WasmBackend`) and the module, and the

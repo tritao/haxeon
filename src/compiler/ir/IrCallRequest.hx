@@ -1,7 +1,7 @@
 package compiler.ir;
 
-import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.Ir.IrType;
+import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;

@@ -1,7 +1,6 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.Maps;
-import compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
@@ -14,12 +13,13 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
-import compiler.ir.IrVerifier;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir;

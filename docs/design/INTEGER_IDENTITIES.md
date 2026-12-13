@@ -249,21 +249,23 @@ byte-identical on the self-compile:
   W1004's scan).
 - **`LostStructChanges` (W1004)** keys its candidate, excluded and liveness sets by `TypedLocal` instead of local text,
   reading `local.sourceName` for diagnostics and checking `TypedLocal.RECEIVER`.
-
-Left, each for a reason:
-
-- **Walk and prune results by `SymbolId` (done).** `IrWalkResult.reached`, `IrWalkResult.readGlobals` (with
+- **Walk and prune results** by `SymbolId`: `IrWalkResult.reached`, `IrWalkResult.readGlobals` (with
   `IrWalkSummary.readGlobals` and `staticTypes`), `IrWalkResult.declarationOnly`, `IrWalkResult.calledNatives` /
   `IrPruneResult.calledNatives` / `IrProgram.reachedNatives`, `IrPruneResult.removed` / `stubbed`
   (`IrProgram.prunedFunctions` / `stubbedFunctions`), and `IrReachabilityWalk.reachable` (`IrReachability.functions`,
   `withGeneratedRuntimeRoots`, `prune`, `natives`) all key by `SymbolId` (`SymbolMap<Bool>`, serialized as sorted names
   with unchanged wire format), so `IrTypeAwareWalk`, `IrEntryPrune`, `IrPruneWatch`, `IrPipeline`, `IrObjectReflection`,
   `IrReachability`, `HlModuleAssembler`, and the Wasm module builders probe by symbol id directly.
+- **Initializer trims** (`IrEntryPrune`): an initializer's summary (`IrInitializerSummary`: its pure stores, the statics it
+  stores and its callees) holds `IrSymbol`s, so the unread-store probe asks the walk's `readGlobals` by symbol id; the
+  emptied initializers and the call trim's targets are a `SymbolMap`. The summary is still written to the query store
+  as text, so the store's format is unchanged; the facts a trim reads stay keyed by name.
+
+Left, each for a reason:
+
 - **Classes by name.** `IrType.Obj` carries the class's name, so tables of classes (the walks' created and instantiated
   sets, `IrProgramIndex.objectsByName` and its 38 callers, the escape reach) are asked by text; an id there costs an
   intern per question until IR types carry declaration ids ("Types", step 5's declaration side).
-- **Initializer trims.** `IrEntryPrune`'s unread-store and emptied-initializer probes ask the walk's `readGlobals` by a
-  row's `symbol.name`; they follow the walk results.
 - **Declaration tables in the typer**: "Declarations in the typer" below. (The IDE's `SemanticIndex` keys locals by
   text for completion and references, outside the compile.)
 

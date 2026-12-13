@@ -2,7 +2,6 @@ package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -18,6 +17,7 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;

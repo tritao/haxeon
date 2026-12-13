@@ -1,7 +1,6 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -11,6 +10,8 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
+import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -18,7 +19,6 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
-import compiler.ir.IrVerifier;
 
 /** An enum type a Dynamic operation needs helpers for, by its key. */
 private typedef EnumDynamicRequest = {

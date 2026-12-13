@@ -9,9 +9,10 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.IrSymbol;
 import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrReferenceIdentity;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
@@ -19,7 +20,6 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.passes.values.IrValueLaneRuntime;
-import compiler.ir.IrVerifier;
 
 class AuditVerifierMain {
 	static function verifyLaneArrayInvariant():Void {

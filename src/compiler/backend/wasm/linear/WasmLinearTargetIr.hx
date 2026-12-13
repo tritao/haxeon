@@ -8,11 +8,11 @@ import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
-import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrReachability;
 
 /**
  * The target layer of a Linear32 build: every IR rewrite between the backend's stage lists (`WasmBackend`) and the module, and

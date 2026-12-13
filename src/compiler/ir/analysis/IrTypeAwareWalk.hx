@@ -2,7 +2,6 @@ package compiler.ir.analysis;
 
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -12,6 +11,7 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.TypeKey;
+import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
