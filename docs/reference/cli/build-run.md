@@ -208,6 +208,10 @@ running program after `--`:
 haxeon run -- --verbose
 ```
 
+`--gc-concurrent-mark` forwards `--gc-concurrent-mark` to the launched host `hl` VM so startup SATB concurrent marking
+is enabled only for the launched program (including `--launch-plan`, `--profile`, and `--watch`) and not for the CLI,
+compiler worker, live-host build, or profiler.
+
 Every desktop app launched with `Runtime.launch` takes `--frames=N` after `--`, so a test or a script can run it
 without code of its own: the runtime requests redraws while idle and shuts down after the driven surface presents N
 frames. UI apps also take the UI host's flags (`haxeon.ui.host.HostDiagnostics.withArguments`), which refine a

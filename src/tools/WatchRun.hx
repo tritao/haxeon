@@ -39,7 +39,8 @@ class WatchRun {
 	public static function run(initial:ResolvedProject, runtime:String, output:String, arguments:Array<String>,
 			liveHost:Null<String>, entry:String,
 			profiling:Null<WatchProfiling>, rebuild:WatchChange->Null<ResolvedProject>, verbosity:Verbosity,
-			?session:build.BuildSession, runner:Bool = false, instrument:Bool = false):Int {
+			?session:build.BuildSession, runner:Bool = false, instrument:Bool = false,
+			gcConcurrentMark:Bool = false):Int {
 		var backend = Watcher.backend();
 		if (backend == null)
 			throw new InternalError("haxeon run --watch currently requires Linux, macOS or Windows");
@@ -53,7 +54,8 @@ class WatchRun {
 			baseline = snapshot(project, null, instrument),
 			logPath = output + ".watch.log",
 			profile = startProfile(profiling),
-			process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner),
+			process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner,
+				gcConcurrentMark),
 			logOffset = 0,
 			result = 0;
 		var watched = watchedDirectories(project, baseline), watcher = openWatcher(watched, project);
@@ -186,7 +188,8 @@ class WatchRun {
 				finishProfile(profile);
 				profile = startProfile(profiling);
 				WatchEvents.emit(events, "reload", build, null, null, null, null, "restarting the app");
-				process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner);
+				process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner,
+					gcConcurrentMark);
 				logOffset = 0;
 			}
 		} catch (error:haxe.Exception) {
@@ -361,8 +364,10 @@ class WatchRun {
 
 	static function launch(runtime:String, output:String, arguments:Array<String>, cwd:String, logPath:String,
 			liveHost:Null<String>, entry:String,
-			profile:Null<ProfileCapture>, runner:Bool):Process {
+			profile:Null<ProfileCapture>, runner:Bool, gcConcurrentMark:Bool):Process {
 		var runtimeOptions = profile == null ? [] : profile.runtimeArguments();
+		if (gcConcurrentMark && !runner)
+			runtimeOptions = runtimeOptions.concat(["--gc-concurrent-mark"]);
 		var program = liveHost == null ? [output].concat(arguments) : [
 			liveHost,
 			output,

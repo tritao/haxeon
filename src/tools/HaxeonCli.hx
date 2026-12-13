@@ -126,6 +126,9 @@ private typedef BuildOptions = {
 	/** `--strict-live`: report an edit that cannot patch instead of reloading the module, so unexpected reloads show. */
 	final strictLive:Bool;
 
+	/** `--gc-concurrent-mark` (`haxeon run` on host): enable startup SATB concurrent marking in the launched app's `hl` VM. */
+	final gcConcurrentMark:Bool;
+
 	/** `--wasm-memory-stats` (wasm32): the module exports its allocator's statistics (`haxeon.memory.*`) for a page to read. */
 	final wasmMemoryStats:Bool;
 
@@ -1052,6 +1055,8 @@ class HaxeonCli {
 			throw new UsageError('The self-hosted compiler is available for host, wasm32 and android builds only');
 		if (options.profile && (!launch || !hostBuild))
 			throw new UsageError('Profiling is currently available for "haxeon run" host builds only');
+		if (options.gcConcurrentMark && (command != Run || !hostBuild))
+			throw new UsageError('Option "--gc-concurrent-mark" is only valid with "haxeon run" on the host target');
 		// The instrument source runs the instrumented build flavor, which builds into a directory of its own.
 		var instrument = options.profile && options.profileSources.indexOf("instrument") >= 0;
 		ProfileCapture.controls = options.profileControls;
@@ -1071,6 +1076,8 @@ class HaxeonCli {
 			// An app builds through its runner project (docs/design/PROJECT_BUILDS.md); a script or another program as before.
 			if (app != null && options.profile)
 				throw new UsageError("Profiling an app through its runner is not supported yet");
+			if (app != null && options.gcConcurrentMark)
+				throw new UsageError('Option "--gc-concurrent-mark" is not supported with app runners yet');
 			if (app != null && !options.plan && !options.compilerOnly)
 				AppRunner.runnerDirectory(project, app, AppRunner.hostPlatform());
 			var appScope = app != null && !options.compilerOnly ? BuildScope.Module : scope(options);
@@ -1085,6 +1092,8 @@ class HaxeonCli {
 					+ " release build is compiled ahead of time and cannot be watched or patched live; use the development build mode");
 			if (consoleRelease && options.profile)
 				throw new UsageError("Profiling a console program's release build is not supported yet; profile its development build");
+			if (consoleRelease && options.gcConcurrentMark)
+				throw new UsageError('Option "--gc-concurrent-mark" is only available for host development builds');
 			// A watch patches the app in the live host when its entry class has the host's entry points, unless told to restart.
 			var live = options.patchable || options.watch && !options.restart && watchesLive(project, options);
 			var buildDirectory = HaxeonProjectBuild.outputDirectory(project, instrument);
@@ -1171,6 +1180,8 @@ class HaxeonCli {
 			if (options.debugPort != null)
 				arguments = runner == null ? ["--debug-wait", "--debug", Std.string(options.debugPort)]
 					: ['--vm-debug-port=${options.debugPort}'];
+			if (options.gcConcurrentMark && runner == null)
+				arguments.push("--gc-concurrent-mark");
 			if (runner == null)
 				arguments.push(output);
 			arguments = arguments.concat(options.runtimeArguments);
@@ -1179,13 +1190,16 @@ class HaxeonCli {
 			if (libraryPath != null)
 				environment.set(libraryPath.name, libraryPath.value);
 			if (options.launchPlan != null) {
+				var planEnvironment:Dynamic = {};
+				for (key => value in environment)
+					Reflect.setField(planEnvironment, key, value);
 				File.saveContent(resolvePath(options.launchPlan, invokedFrom), Json.stringify({
 					command: hashlink,
 					arguments: arguments,
 					cwd: cwd,
 					program: output,
 					classPaths: [for (resolved in project.packages.packages) for (root in resolved.sourceRoots) root],
-					environment: environment
+					environment: planEnvironment
 				}));
 				return 0;
 			}
@@ -1274,7 +1288,7 @@ class HaxeonCli {
 							OutputCapture.record("haxeon: " + Std.string(error) + "\n");
 							return null;
 						}
-					}, options.verbosity, session, runner != null, instrument);
+					}, options.verbosity, session, runner != null, instrument, options.gcConcurrentMark);
 			}
 			if (options.profile) {
 				var capture = options.profileOutput == null ? ProfileCapture.nextCapture(Path.join([
@@ -1283,7 +1297,7 @@ class HaxeonCli {
 				])) : resolvePath(options.profileOutput,
 					project.root);
 				return runProfiled(home, output, options.runtimeArguments, project.root, capture,
-					project.manifest.entry, options.profileSources);
+					project.manifest.entry, options.profileSources, options.gcConcurrentMark);
 			}
 			if (!options.quiet && options.verbosity.atLeast(Verbosity.Normal))
 				Sys.println('Launching ${runner != null ? runner : output}');
@@ -1441,8 +1455,8 @@ class HaxeonCli {
 			describe:Bool = false):Int {
 		var name = describe ? "doc" : "check";
 		if (options.plan || options.explain || options.compilerOnly || options.watch || options.restart
-			|| options.patchable || options.strictLive || options.wasmMemoryStats || options.wasmGcAllocationCount
-			|| options.profile || options.compilerProfilePort != null || options.quiet
+			|| options.patchable || options.strictLive || options.gcConcurrentMark || options.wasmMemoryStats
+			|| options.wasmGcAllocationCount || options.profile || options.compilerProfilePort != null || options.quiet
 			|| (options.output != null && !describe) || options.device != null
 			|| options.gradleInputs != null || options.runtimeArguments.length > 0)
 			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, --jobs, --timings, -v, --color'
@@ -1663,8 +1677,7 @@ class HaxeonCli {
 	}
 
 	static function runProfiled(home:String, output:String, runtimeArguments:Array<String>, projectDirectory:String,
-			capture:String, processName:String,
-			sources:Array<String>):Int {
+			capture:String, processName:String, sources:Array<String>, gcConcurrentMark:Bool = false):Int {
 		var runtime = Path.join([HashLinkPath.directory(home), "hl" + executableSuffix()]),
 			profiler = profilerTool(home);
 		if (!FileSystem.exists(runtime))
@@ -1673,7 +1686,10 @@ class HaxeonCli {
 			done = new sys.thread.Lock(),
 			readers = 0;
 		profile.keepBytecode(output);
-		var app = new sys.io.Process(runtime, profile.runtimeArguments().concat([output]).concat(runtimeArguments));
+		var vmArguments = profile.runtimeArguments();
+		if (gcConcurrentMark)
+			vmArguments = vmArguments.concat(["--gc-concurrent-mark"]);
+		var app = new sys.io.Process(runtime, vmArguments.concat([output]).concat(runtimeArguments));
 		Sys.println('Profiling $output -> $capture (diagnostics port ${profile.port})');
 		var profilerProcess = new sys.io.Process(profiler, profile.recorderArguments());
 		// Start both processes before creating reader threads. Forking a second
@@ -1913,6 +1929,7 @@ class HaxeonCli {
 			restart = false,
 			patchable = false,
 			strictLive = false,
+			gcConcurrentMark = false,
 			wasmMemoryStats = false,
 			wasmGcAllocationCount = false,
 			compilerProfilePort:Null<Int> = null,
@@ -1977,6 +1994,8 @@ class HaxeonCli {
 					+ '"haxeon build --compiler-only --patchable" builds a module later builds publish patches of');
 			else if (argument == "--strict-live")
 				strictLive = true;
+			else if (argument == "--gc-concurrent-mark")
+				gcConcurrentMark = true;
 			else if (argument == "--wasm-memory-stats")
 				wasmMemoryStats = true;
 			else if (argument == "--wasm-gc-allocation-count")
@@ -2144,6 +2163,7 @@ class HaxeonCli {
 			restart: restart,
 			patchable: patchable,
 			strictLive: strictLive,
+			gcConcurrentMark: gcConcurrentMark,
 			wasmMemoryStats: wasmMemoryStats,
 			wasmGcAllocationCount: wasmGcAllocationCount,
 			compilerProfilePort: compilerProfilePort,
@@ -2197,6 +2217,7 @@ class HaxeonCli {
 			restart: false,
 			patchable: false,
 			strictLive: false,
+			gcConcurrentMark: false,
 			wasmMemoryStats: false,
 			wasmGcAllocationCount: false,
 			compilerProfilePort: null,
