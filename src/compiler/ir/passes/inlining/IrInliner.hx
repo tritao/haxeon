@@ -469,7 +469,8 @@ class IrInlineQueries {
 		for (slot in 0...sizes.length) {
 			var size = sizes[slot];
 			if (size > 1) {
-				var callers = new Array<Int>(size);
+				var callers:Array<Int> = [];
+				callers.resize(size);
 				callers.truncate(0);
 				table[slot] = callers;
 			}
@@ -486,7 +487,8 @@ class IrInlineQueries {
 		for (i in 0...count)
 			outImpure[i] = false;
 		// Form and callee slots are dense. Source facts share a separate, sparse key space.
-		var formSizes = new Array<Int>(forms.capacity()), calleeSizes = new Array<Int>(callees.capacity()),
+		var formSizes = [for (_ in 0...forms.capacity()) 0],
+			calleeSizes = [for (_ in 0...callees.capacity()) 0],
 			formIdx = forms.index, calleeIdx = callees.index;
 		for (callerId in 0...count) {
 			var slot = fastSlots[callerId];
