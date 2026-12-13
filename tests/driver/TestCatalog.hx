@@ -402,6 +402,7 @@ class TestCatalog {
 		"LintFunctionLambdaMain",
 		"LintResizeToEmptyMain",
 		"LintObjectInitializerAndBooleanMain",
+		"LintPreferFinalShadowedLocalMain",
 		"LintSharedMutableStaticMain",
 		"LintUnboundLocalMain",
 		"LintModuleNamespaceMain",

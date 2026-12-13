@@ -125,6 +125,39 @@ into an object the job owns, or give it a reason. The compiler's own sources are
 held to it (`CompilerStaticsMain`), since a compile server runs one compile after
 another in one process.
 
+Two more opt-in rules read the bindings of each function body, resolved as the
+compiler scopes them (a sibling block, loop, catch, lambda or case pattern may
+declare a name again), and run only when `--only` names them:
+
+```bash
+haxeon lint --only prefer-final src
+haxeon lint --only shadowed-local src
+```
+
+```text
+src/Main.hx:4: local "total" is never reassigned; declare it final
+src/Main.hx:9: local "item" shadows the parameter declared on line 2
+```
+
+`prefer-final` names each `var` statement whose locals all have an initializer and
+are never written, and `--fix` writes its keyword `final`. A write is what the
+compiler rejects for a `final` local: an assignment, a compound assignment such as
+`+=`, `++` or `--`, in the body or in a lambda or local function that captures the
+local. Writing a field or an element of the local (`point.x = 1`, `list[0] = 1`)
+does not rebind it, so it does not count. `var a = 1, b = 2;` has one keyword, so it
+is named only when both qualify; a `var x;` without an initializer never is. A local
+whose name appears in code a `#if` leaves out may be written there, so it is not
+named.
+
+`shadowed-local` names each local, loop, catch, comprehension or pattern variable,
+lambda parameter or local function declared where another local or parameter of
+the function with its name is visible, which it then hides. The alternatives of one
+case (`case A(x) | B(x):`) bind one name and are not named against each other, nor
+is a name starting with `_`. It has no `--fix`: rename one of the two.
+
+Both read the code with no defines, so the code a `#if` leaves out is not checked,
+and a file that does not parse is skipped.
+
 The rule `unbound-local` needs
 types, so it is opt-in and runs only when `--only unbound-local` names it:
 

@@ -37,7 +37,9 @@ import sys.io.File;
  * so a file with `#if` is checked too; unused imports are not judged in such a file (see `run`). A file turns a
  * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in syntax rule `shared-mutable-static` (see
  * SharedMutableStatics) runs only when `--only` names it, since only code a process runs job after job must keep its statics
- * from holding state; it has no fix. The opt-in rules
+ * from holding state; it has no fix. The opt-in syntax rules `prefer-final` and `shadowed-local` (see LocalBindingLint) read each
+ * body's bindings: the first names `var` statements whose locals are never reassigned, which `--fix` declares `final`; the second
+ * names locals that hide another of the function's locals or parameters, and has no fix. The opt-in rules
  * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
  * compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
  * compiler; of those only `missing-import` has a fix.
@@ -63,7 +65,7 @@ class LintCommand {
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
-		+ "object-initializer, shared-mutable-static, "
+		+ "object-initializer, shared-mutable-static, prefer-final, shadowed-local, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import";
 
 	/**
@@ -93,7 +95,8 @@ class LintCommand {
 					throw new UsageError('Option "--only" requires a rule: $RULES');
 				switch arguments[index++] {
 					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
-						| "resize-to-empty" | "redundant-boolean" | "object-initializer" | "shared-mutable-static":
+						| "resize-to-empty" | "redundant-boolean" | "object-initializer" | "shared-mutable-static"
+						| "prefer-final" | "shadowed-local":
 						only = rule;
 					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
 						| "unreachable" | "missing-import":
@@ -120,7 +123,9 @@ class LintCommand {
 			checkResize = only == null || only == "resize-to-empty",
 			checkBooleans = only == null || only == "redundant-boolean",
 			checkInitializers = only == "object-initializer",
-			checkStatics = only == "shared-mutable-static";
+			checkStatics = only == "shared-mutable-static",
+			checkFinals = only == "prefer-final",
+			checkShadows = only == "shadowed-local";
 		if (pinWire != null) {
 			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
 				throw new UsageError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
@@ -130,6 +135,8 @@ class LintCommand {
 		if (fix && checkStatics)
 			throw new InternalError('Rule "shared-mutable-static" has no fix: move each static it names into an object '
 				+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")');
+		if (fix && checkShadows)
+			throw new InternalError('Rule "shadowed-local" has no fix: rename the inner local, or the outer one');
 		if (typedRule != null) {
 			if (fix && typedRule != "missing-import")
 				throw new InternalError(switch typedRule {
@@ -178,11 +185,17 @@ class LintCommand {
 				&& code != null ? ObjectInitializers.find(code, source) : [];
 			var statics = checkStatics && !off.exists("shared-mutable-static")
 				&& code != null ? SharedMutableStatics.find(code) : [];
+			var bindings = (checkFinals && !off.exists("prefer-final"))
+				|| (checkShadows && !off.exists("shadowed-local"))
+				? LocalBindingLint.find(path, source) : null;
+			var finals = checkFinals && bindings != null ? bindings.finals : [],
+				shadows = checkShadows && bindings != null ? bindings.shadows : [];
 			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
-				&& emptied.length == 0 && booleans.length == 0 && initializers.length == 0 && statics.length == 0)
+				&& emptied.length == 0 && booleans.length == 0 && initializers.length == 0 && statics.length == 0
+				&& finals.length == 0 && shadows.length == 0)
 				continue;
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
-				+ booleans.length + initializers.length + statics.length;
+				+ booleans.length + initializers.length + statics.length + finals.length + shadows.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -199,6 +212,14 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(shared.start)}: static ${shared.kind} ${shared.name} can keep state from one job '
 					+ 'for the next: move it into an object the job owns, or say why it may be shared with '
 					+ '@:processWide("reason") or @:threadScoped("reason")');
+			for (candidate in finals)
+				Sys.println('$path:${file.lineAt(candidate.start)}: '
+					+ (candidate.names.length == 1
+					? 'local "${candidate.names[0]}" is never reassigned; declare it final'
+					: 'locals ${[for (name in candidate.names) '"$name"'].join(", ")} are never reassigned; declare them final'));
+			for (shadow in shadows)
+				Sys.println('$path:${file.lineAt(shadow.start)}: ${shadow.what} "${shadow.name}" shadows the ${shadow.outerWhat} '
+					+ 'declared on line ${file.lineAt(shadow.outerStart)}');
 			for (lambda in lambdas)
 				Sys.println('$path:${file.lineAt(lambda.start)}: lambda "function(...)" is written "(...) -> ..."'
 					+ (lambda.proven ? ""
@@ -217,6 +238,8 @@ class LintCommand {
 					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 				for (item in initializers)
 					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				for (candidate in finals)
+					edits.replace(candidate.start, candidate.start + "var".length, "final");
 				for (lambda in lambdas)
 					if (lambda.proven)
 						FunctionLambdas.convert(edits, lambda);

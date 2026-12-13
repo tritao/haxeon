@@ -261,11 +261,13 @@ class CliHelp {
 						"  --fix                        Remove unused imports and sort them, drop redundant argument names, and",
 						"                               write as arrows the function lambdas an arrow means the same as,",
 						"                               and write resize(0) as truncate(0);",
-						"                               with --only missing-import, add the import a name needs when one does",
+						"                               with --only missing-import, add the import a name needs when one does;",
+						"                               with --only prefer-final, declare final the var locals never reassigned",
 						"  --only RULE                  unused-imports, import-order, redundant-argument-name, function-lambda,",
-						"                               resize-to-empty;",
-						"                               opt-in: shared-mutable-static, unbound-local, module-namespace, throw-non-exception,",
-						"                               integer-text, unreachable, missing-import",
+						"                               resize-to-empty, redundant-boolean;",
+						"                               opt-in: object-initializer, shared-mutable-static, prefer-final, shadowed-local,",
+						"                               unbound-local, module-namespace, throw-non-exception, integer-text, unreachable,",
+						"                               missing-import",
 						"  --manifest FILE              A haxeon.toml or haxeon.json whose source roots resolve imports",
 						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration"
 					]
