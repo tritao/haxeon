@@ -304,12 +304,12 @@ class IrBuilder {
 	public function unreachable():Void
 		terminating().row(IrOpcode.Unreachable, -1, 0, here());
 
-	/** Ends a block no path from the function entry reaches, unless it already ends, with a throw. */
+	/** Ends a block no path from the function entry reaches, unless it already ends, with `Unreachable`. */
 	public function markUnreachable():Void {
 		if (isTerminated())
 			return;
 		generated("unreachable-block");
-		throwValue(toDyn(constString("Reached compiler-generated unreachable block")));
+		unreachable();
 	}
 
 	/**

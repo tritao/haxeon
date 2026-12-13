@@ -121,11 +121,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function raiseFunction():Null<Int>
 		return gc.functions.get(StdlibNames.RUNTIME_ERROR_RAISE);
 
-	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult {
-		if (value == "Reached compiler-generated unreachable block")
-			return [Unreachable];
+	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult
 		return gc.stringLiteral(value, destination);
-	}
 
 	public function nullTest(type:IrType):WasmInstruction
 		return switch type {
