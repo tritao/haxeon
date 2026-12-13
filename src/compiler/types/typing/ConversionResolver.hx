@@ -739,7 +739,12 @@ class ConversionResolver {
 	 * from `Dynamic` or another type open the target shape and any structure reachable inside its fields. The `runtime` package is
 	 * trusted.
 	 */
-	public function recordStructureOpenings(source:CompilerType, target:CompilerType):Void {
+	public function recordStructureOpenings(source:CompilerType, target:CompilerType):Void
+		walkOpenings(source, target, false);
+
+	/** A mutable generic argument needs both directions. Carry that through matching containers
+	 * once, splitting into directed conversions only where their shapes differ. */
+	function walkOpenings(source:CompilerType, target:CompilerType, both:Bool):Void {
 		while (true) {
 			switch target {
 				case TNullable(inner): target = inner;
@@ -757,6 +762,8 @@ class ConversionResolver {
 				TFunction(_, _, _):
 			case TInstance(_, _, args) if (args.length > 0):
 			default:
+				if (both)
+					recordStructureOpenings(target, source);
 				return;
 		}
 		while (true) {
@@ -770,6 +777,34 @@ class ConversionResolver {
 				default: break;
 			}
 		}
+		switch [source, target] {
+			case [TArray(a), TArray(b)], [TIterator(a), TIterator(b)]:
+				walkOpenings(a, b, both);
+			case [TMap(kA, vA), TMap(kB, vB)]:
+				walkOpenings(kA, kB, both);
+				walkOpenings(vA, vB, both);
+			case [TKeyPath(rA, vA, _), TKeyPath(rB, vB, _)]:
+				walkOpenings(rA, rB, both);
+				walkOpenings(vA, vB, both);
+			// The converted instance is the same object, so what is written through it as the target reaches the source's fields
+			// too: a `Box<Dynamic>` view of a `Box<S>` (or of a `Derived<S>`) lets any value into `S`'s slots.
+			case [TInstance(_, nameA, argsA), TInstance(_, nameB, argsB)]
+				if (nameA.name == nameB.name && argsA.length == argsB.length):
+				for (index in 0...argsA.length)
+					walkOpenings(argsA[index], argsB[index], true);
+			case [TFunction(argsA, resA, _), TFunction(argsB, resB, _)] if (argsA.length == argsB.length):
+				for (index in 0...argsA.length)
+					walkOpenings(argsB[index], argsA[index], both);
+				walkOpenings(resA, resB, both);
+			default:
+				directedOpenings(source, target);
+				if (both)
+					recordStructureOpenings(target, source);
+		}
+	}
+
+	/** Different representations, structural iteration protocols and casts have directional rules. */
+	function directedOpenings(source:CompilerType, target:CompilerType):Void {
 		if (source.match(TNull) || source.match(TNever))
 			return;
 		if (source.match(TDynamic)) {
@@ -786,33 +821,14 @@ class ConversionResolver {
 			}
 		}
 		switch [source, target] {
-			case [TArray(a), TArray(b)], [TIterator(a), TIterator(b)]:
-				recordStructureOpenings(a, b);
-			case [TMap(kA, vA), TMap(kB, vB)]:
-				recordStructureOpenings(kA, kB);
-				recordStructureOpenings(vA, vB);
-			case [TKeyPath(rA, vA, _), TKeyPath(rB, vB, _)]:
-				recordStructureOpenings(rA, rB);
-				recordStructureOpenings(vA, vB);
-			// The converted instance is the same object, so what is written through it as the target reaches the source's fields
-			// too: a `Box<Dynamic>` view of a `Box<S>` (or of a `Derived<S>`) lets any value into `S`'s slots.
-			case [TInstance(_, nameA, argsA), TInstance(_, nameB, argsB)]:
-				if (nameA.name == nameB.name && argsA.length == argsB.length) {
-					for (index in 0...argsA.length) {
-						recordStructureOpenings(argsA[index], argsB[index]);
-						recordStructureOpenings(argsB[index], argsA[index]);
-					}
-				} else if (session.relations.isAssignable(source, target)) {
+			case [TInstance(_, _, argsA), TInstance(_, _, argsB)]:
+				if (session.relations.isAssignable(source, target)) {
 					if (containsDynamicTypeArg(argsA))
 						markOpenedStructures(target, null);
 					if (containsDynamicTypeArg(argsB))
 						markOpenedStructures(source, null);
 				} else
 					markOpenedStructures(target, null);
-			case [TFunction(argsA, resA, _), TFunction(argsB, resB, _)] if (argsA.length == argsB.length):
-				for (index in 0...argsA.length)
-					recordStructureOpenings(argsB[index], argsA[index]);
-				recordStructureOpenings(resA, resB);
 			case [TAnonymous(nameA, _), TAnonymous(nameB, _)]
 				if (nameA == nameB || compiler.types.Monomorphs.isOpenStructureName(nameA)):
 			case [TTypeParameter(ownerA, nameA), TTypeParameter(ownerB, nameB)]

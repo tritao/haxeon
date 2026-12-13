@@ -109,6 +109,15 @@ class StructureOpeningsMain {
 			"	return holder.value.x + holder.value.y;",
 			"}"
 		]);
+		opens("a write through a nested generic view opens the original element", [
+			"class Holder<T> { public var value:T; public function new(v:T) value = v; }",
+			"function main():Int {",
+			"	var holder = new Holder<Holder<Pair>>(new Holder<Pair>({x: 20, y: 22}));",
+			"	var view:Holder<Holder<Dynamic>> = cast holder;",
+			"	view.value.value = {x: 1, y: 2};",
+			"	return holder.value.value.x;",
+			"}"
+		]);
 		opens("Dynamic written through a Dynamic view of a generic subclass", [
 			"class Holder<T> {",
 			"	public var value:T;",
