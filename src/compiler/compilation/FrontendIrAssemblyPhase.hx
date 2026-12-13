@@ -101,15 +101,15 @@ class ObjectPublication {
 	public final kept:ComputedQueryKind<KeptStructureObjects>;
 	public final program:ComputedQueryKind<ProgramObjects>;
 
-	public function new(queries:QueryDatabase) {
-		inputs = queries.register(new ComputedQueryKind<ObjectInputs>("object-inputs",
-			(left, right) -> left.same(right)));
-		published = queries.register(new ComputedQueryKind<PublishedObjects>("published-objects",
-			(left, right) -> left == right));
-		kept = queries.register(new ComputedQueryKind<KeptStructureObjects>("kept-structure-objects",
-			(left, right) -> left == right));
-		program = queries.register(new ComputedQueryKind<ProgramObjects>("program-objects",
-			(left, right) -> left == right));
+	public function new(queries:QueryDatabase) {inputs =
+		queries.register(new ComputedQueryKind<ObjectInputs>("object-inputs",
+		(left, right) -> left.same(right)));
+	published = queries.register(new ComputedQueryKind<PublishedObjects>("published-objects",
+		(left, right) -> left == right));
+	kept = queries.register(new ComputedQueryKind<KeptStructureObjects>("kept-structure-objects",
+		(left, right) -> left == right));
+	program = queries.register(new ComputedQueryKind<ProgramObjects>("program-objects",
+		(left, right) -> left == right));
 	}
 
 	/** Drops every memo, as `SessionState.irObjects` is dropped: the values hold the typed program and its objects. */
@@ -244,6 +244,7 @@ class FrontendIrAssemblyPhase {
 			if (classDecl == before)
 				continue;
 			if (++typedAgain > 8 || classDecl.name != before.name || classDecl.isNativeValue != before.isNativeValue
+				|| (classDecl.isNullSafe == true) != (before.isNullSafe == true)
 				|| classDecl.specializationOrigin != before.specializationOrigin)
 				return null;
 			if (!classDecl.isNativeValue && keptClassObject(state, classDecl, inputs) == null) {
@@ -1430,6 +1431,7 @@ class FrontendIrAssemblyPhase {
 				isFlat: entry.isFlat,
 				isPortable: entry.isPortable,
 				isNativeValue: entry.isNativeValue,
+				isNullSafe: entry.isNullSafe,
 				nativeLayouts: entry.nativeLayouts,
 				base: entry.base,
 				interfaces: entry.interfaces,

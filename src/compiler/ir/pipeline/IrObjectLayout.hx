@@ -32,7 +32,8 @@ class IrObjectLayout {
 			default: 1;
 		};
 
-	public function add(name:String, type:IrType, fieldLayout:Null<IrObjectFieldNativeLayout>):Void {
+	public function add(name:String, type:IrType, fieldLayout:Null<IrObjectFieldNativeLayout>,
+			nonNull:Bool = false):Void {
 		if (splitNullable && IrNullableScalarFlow.inner(IrTypeTools.valueType(type)) != null) {
 			var slots = IrNullableScalarFlow.splitFields(name, type);
 			var size = width(slots[1].type);
@@ -50,7 +51,16 @@ class IrObjectLayout {
 			alignedToFour = width(type) >= 4;
 			if (!alignedToFour)
 				spareBytes = 0;
-			fields.push({name: name, type: type, nativeLayout: fieldLayout});
+			fields.push(nonNull ? {
+				name: name,
+				type: type,
+				nativeLayout: fieldLayout,
+				nonNull: true
+			} : {
+				name: name,
+				type: type,
+				nativeLayout: fieldLayout
+			});
 		}
 	}
 

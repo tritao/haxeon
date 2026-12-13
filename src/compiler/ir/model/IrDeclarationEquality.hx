@@ -21,6 +21,7 @@ class IrDeclarationEquality {
 		for (index in 0...a.fields.length) {
 			var left = a.fields[index], right = b.fields[index];
 			if (left.name != right.name || !IrTypeIdentity.same(left.type, right.type)
+				|| (left.nonNull == true) != (right.nonNull == true)
 				|| !sameFieldLayout(left.nativeLayout, right.nativeLayout))
 				return false;
 		}

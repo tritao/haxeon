@@ -478,6 +478,7 @@ reflect-copy-object-layout
 reflect-copy-typed-record
 reflect-delete-field
 reflect-delete-typed-field
+reflect-non-null-field
 reflect-object-dispatch
 reflect-string-fields
 reflect-typed-objects

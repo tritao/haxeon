@@ -1152,6 +1152,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isFlat: typed.isFlat,
 					isPortable: typed.isPortable,
 					isNativeValue: typed.isNativeValue,
+					isNullSafe: typed.isNullSafe,
 					nativeLayouts: typed.nativeLayouts,
 					base: typed.base,
 					interfaces: typed.interfaces,
@@ -1451,6 +1452,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isFlat: shape.isFlat,
 			isPortable: shape.isPortable,
 			isNativeValue: shape.isNativeValue,
+			isNullSafe: shape.isNullSafe,
 			nativeLayouts: shape.nativeLayouts,
 			base: shape.base,
 			interfaces: shape.interfaces,
@@ -1680,6 +1682,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (specialization == null)
 			session.declarations.validateInferredOverrides(classDecl);
 		var baseName = requestBaseOwner(classDecl, erasedSubstitutions);
+		var safety = session.nullSafety.declarationMode(classDecl.name),
+			isNullSafe = !safety.warns && (safety.mode == Strict || safety.mode == StrictThreaded);
 		return {
 			name: specialization == null ? classDecl.name : specialization.name,
 			genericParameters: specialization == null ? classDecl.typeParameters : [],
@@ -1689,6 +1693,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isFlat: propertyFacts.flat,
 			isPortable: propertyFacts.portable,
 			isNativeValue: isNativeValue,
+			isNullSafe: isNullSafe,
 			nativeLayouts: [],
 			base: baseName,
 			interfaces: [
@@ -2753,6 +2758,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						isFlat:typed.isFlat,
 						isPortable:typed.isPortable,
 						isNativeValue:typed.isNativeValue,
+						isNullSafe:typed.isNullSafe,
 						nativeLayouts:typed.nativeLayouts,
 						base:typed.base,
 						interfaces:typed.interfaces,
@@ -3014,6 +3020,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						isFlat:classDecl.isFlat,
 						isPortable:classDecl.isPortable,
 						isNativeValue:classDecl.isNativeValue,
+						isNullSafe:classDecl.isNullSafe,
 						nativeLayouts:nativeLayouts,
 						base:classDecl.base,
 						interfaces:classDecl.interfaces,

@@ -97,10 +97,11 @@ class IrObjectReflection {
 				case "__reflect_field", "__reflect_set_field", "__reflect_field_count", "__reflect_field_name": true;
 				default: false;
 			};
-			if (isHashLinkReflection(native.symbol) && hasSpecialFields(objects, projectValues)) {
+			var checkNonNull = native.symbol == "__reflect_set_field" || native.symbol == "__reflect_delete_field";
+			if (isHashLinkReflection(native.symbol) && hasSpecialFields(objects, projectValues, checkNonNull)) {
 				if (layouts == null)
 					layouts = layoutsOf(facts, objects, reflectable, functions, layoutsByName);
-				var affected = affectedLayouts(layouts, objects, projectValues);
+				var affected = affectedLayouts(layouts, objects, projectValues, checkNonNull);
 				if (affected.length > 0) {
 					var fallback = OPTIONAL_PREFIX + native.name;
 					remaining.push({
@@ -169,7 +170,7 @@ class IrObjectReflection {
 			layout.observable ? "observable" : ""
 		];
 		for (field in layout.fields)
-			parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}${layout.split.exists(field.name) ? " split" : ""}');
+			parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}${layout.split.exists(field.name) ? " split" : ""}${field.nonNull == true ? " non-null" : ""}');
 		for (method in layout.methods)
 			parts.push('method ${method.name} ${method.functionName} ${IrTypeIdentity.text(method.type)}');
 		var bits = layout.observableBits;
@@ -390,13 +391,13 @@ class IrObjectReflection {
 			default: false;
 		};
 
-	static function hasSpecialFields(objects:Array<IrObject>, projectValues:Bool):Bool {
+	static function hasSpecialFields(objects:Array<IrObject>, projectValues:Bool, checkNonNull:Bool):Bool {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		for (object in objects) {
 			if (StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
 				return true;
 			for (field in object.fields)
-				if (field.name == "$haxeonObservableState"
+				if (field.name == "$haxeonObservableState" || (checkNonNull && field.nonNull == true)
 					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					return true;
 		}
@@ -415,12 +416,13 @@ class IrObjectReflection {
 		};
 
 	static function affectedLayouts(layouts:Array<ReflectedLayout>, objects:Array<IrObject>,
-			projectValues:Bool):Array<ReflectedLayout> {
+			projectValues:Bool, checkNonNull:Bool):Array<ReflectedLayout> {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		return [for (layout in layouts) {
 			var affected = layout.payload != null || layout.observable;
 			for (field in layout.fields)
-				if (needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
+				if ((checkNonNull && field.nonNull == true)
+					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					affected = true;
 			if (affected) layout;
 		}];
@@ -459,6 +461,8 @@ class IrObjectReflection {
 				case "__reflect_set_field": (inner, entry, target, args) -> {
 						forEachField(inner, args[0], entry, field -> {
 							guardObservableWrite(inner, entry, target, field.name);
+							if (field.nonNull == true)
+								guardNonNullWrite(inner, entry.name, field.name, args[1]);
 							writeField(inner, entry, logicalObject(inner, entry, target), field,
 								(switch (IrTypeTools.valueType(field.type)) {
 									case Dyn: true;
@@ -598,6 +602,8 @@ class IrObjectReflection {
 		var value = arguments[1];
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
+			if (field.nonNull == true)
+				guardNonNullWrite(builder, layout.name, field.name, value);
 			writeField(builder, layout, logicalObject(builder, layout, typed), field,
 				(switch (IrTypeTools.valueType(field.type)) {
 					case Dyn: true;
@@ -632,11 +638,23 @@ class IrObjectReflection {
 			arguments:Array<IrValue>):Void {
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
-			writeField(builder, layout, logicalObject(builder, layout, typed), field,
-				IrInstructions.zero(builder, field.type));
-			builder.returnValue(builder.constBool(true));
+			if (field.nonNull == true) {
+				builder.throwValue(builder.toDyn(builder.constString('Cannot delete non-nullable field "${layout.name}.${field.name}"')));
+			} else {
+				writeField(builder, layout, logicalObject(builder, layout, typed), field,
+					IrInstructions.zero(builder, field.type));
+				builder.returnValue(builder.constBool(true));
+			}
 		});
 		builder.returnValue(builder.constBool(false));
+	}
+
+	static function guardNonNullWrite(builder:IrBuilder, owner:String, field:String, value:IrValue):Void {
+		var allowed = builder.createBlock(), denied = builder.createBlock();
+		builder.branch(builder.equal(value, builder.constNull(Dyn)), denied, allowed);
+		builder.select(denied);
+		builder.throwValue(builder.toDyn(builder.constString('Cannot set null on non-nullable field "$owner.$field"')));
+		builder.select(allowed);
 	}
 
 	static function guardObservableWrite(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:String):Void {

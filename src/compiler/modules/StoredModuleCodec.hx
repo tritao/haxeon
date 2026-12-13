@@ -92,7 +92,8 @@ class StoredModuleCodec {
 	static function sameSourceClass(left:TypedClass, right:TypedClass):Bool {
 		if (left.name != right.name || !sameTexts(left.genericParameters, right.genericParameters)
 			|| left.isValue != right.isValue || left.isFlat != right.isFlat || left.isPortable != right.isPortable
-			|| left.isNativeValue != right.isNativeValue || left.base != right.base
+			|| left.isNativeValue != right.isNativeValue || (left.isNullSafe == true) != (right.isNullSafe == true)
+			|| left.base != right.base
 			|| !sameTexts(left.interfaces, right.interfaces) || left.fields.length != right.fields.length
 			|| left.nativeLayouts.length != right.nativeLayouts.length || !sameSpan(left.span, right.span))
 			return false;
@@ -209,6 +210,7 @@ class StoredModuleCodec {
 		output.flag(entry.isFlat);
 		output.flag(entry.isPortable);
 		output.flag(entry.isNativeValue);
+		output.flag(entry.isNullSafe == true);
 		output.count(entry.nativeLayouts.length);
 		for (layout in entry.nativeLayouts) {
 			output.text(layout.target);
@@ -257,7 +259,8 @@ class StoredModuleCodec {
 			isValue = input.flag(),
 			isFlat = input.flag(),
 			isPortable = input.flag(),
-			isNativeValue = input.flag();
+			isNativeValue = input.flag(),
+			isNullSafe = input.flag();
 		var nativeLayouts:Array<TypedNativeLayout> = [for (_ in 0...input.count()) {
 			var target = input.text(), size = input.count(), alignment = input.count();
 			var layoutFields:Array<TypedNativeFieldLayout> = [for (_ in 0...input.count()) {
@@ -315,6 +318,7 @@ class StoredModuleCodec {
 			isFlat: isFlat,
 			isPortable: isPortable,
 			isNativeValue: isNativeValue,
+			isNullSafe: isNullSafe,
 			nativeLayouts: nativeLayouts,
 			base: base,
 			interfaces: interfaces,
@@ -600,6 +604,7 @@ class StoredModuleCodec {
 						isFlat:baseClass.isFlat,
 						isPortable:baseClass.isPortable,
 						isNativeValue:baseClass.isNativeValue,
+						isNullSafe:baseClass.isNullSafe,
 						nativeLayouts:baseClass.nativeLayouts,
 						base:baseClass.base,
 						interfaces:baseClass.interfaces,

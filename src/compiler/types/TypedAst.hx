@@ -896,6 +896,9 @@ typedef TypedClass = {
 	/** C-layout record with no HashLink object or value-structure representation. */
 	final isNativeValue:Bool;
 
+	/** Whether this class is checked under strict null safety without `warn` downgrade (ADR 0041). */
+	final ?isNullSafe:Bool;
+
 	/** Portable and selected-target layouts retained for compile-time layout queries. */
 	final nativeLayouts:haxe.ds.ReadOnlyArray<TypedNativeLayout>;
 

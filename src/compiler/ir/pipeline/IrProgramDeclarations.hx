@@ -181,7 +181,11 @@ class IrProgramDeclarations {
 						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
 					};
 				var type = declaredType(generator, field.type, abiTarget);
-				planner.add(field.name, type, fieldLayout);
+				var nonNull = classDecl.isNullSafe == true
+					&& !compiler.types.typing.NullSafety.acceptsNull(field.type)
+					&& !compiler.types.typing.NullSafety.turnsOff(field.metadata)
+					&& isNonNullReferenceIrType(type);
+				planner.add(field.name, type, fieldLayout, nonNull);
 			}
 		var fields = planner.finish();
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
@@ -242,6 +246,13 @@ class IrProgramDeclarations {
 			methods: methods
 		};
 	}
+
+	static function isNonNullReferenceIrType(type:IrType):Bool
+		return switch type {
+			case Obj(_), Array(_), Virtual(_), Structure(_), Function(_, _), Enum(_), Bytes, ManagedBytes,
+				Iterator(_): true;
+			default: false;
+		};
 
 	/** The objects of the cells and environments of `plan`'s closures. */
 	public static function closureObjectsFrom(generator:IrGenerator,

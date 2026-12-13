@@ -245,6 +245,7 @@ class ModuleRecordWriter {
 		output.flag(entry.isFlat);
 		output.flag(entry.isPortable);
 		output.flag(entry.isNativeValue);
+		output.flag(entry.isNullSafe == true);
 		optionalText(entry.base);
 		texts(entry.interfaces);
 		output.count(entry.fields.length);
@@ -494,6 +495,7 @@ class ModuleRecordReader {
 			isFlat = input.flag(),
 			isPortable = input.flag(),
 			isNativeValue = input.flag(),
+			isNullSafe = input.flag(),
 			base = optionalText(),
 			interfaces = texts();
 		var fields:Array<TypedField> = [for (_ in 0...input.count()) {
@@ -530,6 +532,7 @@ class ModuleRecordReader {
 			isFlat: isFlat,
 			isPortable: isPortable,
 			isNativeValue: isNativeValue,
+			isNullSafe: isNullSafe,
 			nativeLayouts: [],
 			base: base,
 			interfaces: interfaces,

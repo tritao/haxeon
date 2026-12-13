@@ -443,11 +443,13 @@ Design debt and levers left once the peak work lands:
      erasing `T` vs `Null<T>` and rediscovering it via whole-program heuristics.
      Enforce soundness once at untrusted boundaries:
      - Done: `Array.resize` / `new Array(length)` (ADR 0030), out-of-bounds
-       index writes (ADR 0031), and `Type.createEmptyInstance` on classes with
-       non-nullable stored fields under strict null safety (`NullSafetyMain`).
-     - Left: runtime boundary checks on `Reflect.setField`/`deleteField` and
-       `Dynamic`/`SafeCast` into non-nullable slots, legacy-to-strict boundary
-       checks, and carrying `nonNull` on IR declarations verified by
+       index writes (ADR 0031), `Type.createEmptyInstance` on classes with
+       non-nullable stored fields under strict null safety (`NullSafetyMain`),
+       and `IrObjectField.nonNull` + `Reflect.setField`/`Reflect.deleteField`
+       runtime guards on strict classes (`tests/programs/reflect-non-null-field.hx`).
+     - Left: runtime boundary checks on `Dynamic`/`SafeCast` into non-nullable
+       slots, legacy-to-strict boundary checks, and wiring `IrObjectField.nonNull`
+       (+ static/param/return/array non-nullability) into `IrNonNullFacts` +
        `IrVerifier`. Keep `IrNonNullFacts` for `Null<T>` flow narrowing.
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once
      all Haxeon code is converted (post-ADR 0006), make sound non-nullability

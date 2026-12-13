@@ -179,6 +179,7 @@ typedef IrObjectField = {
 	final name:String;
 	final type:IrType;
 	@:optional final nativeLayout:Null<IrObjectFieldNativeLayout>;
+	@:optional final nonNull:Bool;
 }
 
 /** Method name and implementing function attached to an IR object; the function by symbol, as a call names it. */
