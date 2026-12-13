@@ -7,6 +7,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleFields;
 import compiler.semantic.TypeStatics;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedExpression;
 
@@ -438,9 +439,9 @@ class StaticInitializationKept {
 		for (i in 0...left.fields.length) {
 			var a = left.fields[i], b = right.fields[i];
 			var aInit = a.isStatic && (a.isDynamicMethod == true || !a.isInline)
-				&& (a.initializer != null || a.hasStoredInitializer == true);
+				&& TypedAstTools.hasInitializer(a);
 			var bInit = b.isStatic && (b.isDynamicMethod == true || !b.isInline)
-				&& (b.initializer != null || b.hasStoredInitializer == true);
+				&& TypedAstTools.hasInitializer(b);
 			if (aInit != bInit)
 				return false;
 			if (aInit && a != b)

@@ -848,8 +848,16 @@ class TypedReaches {
 	}
 }
 
-/** Helpers for reading or releasing a `TypedFunction`'s body whether stored as `statements` or columnar `TypedBody`. */
+/** Access typed bodies and field initializers across their in-memory and stored representations. */
 class TypedAstTools {
+	/** An initializer can exist even when its expression was omitted from a restored header. */
+	public static inline function hasInitializer(field:TypedField):Bool
+		return field.initializer != null || field.hasStoredInitializer == true;
+
+	/** The stored build had an initializer but the expression is unavailable for lowering. */
+	public static inline function hasStrippedInitializer(field:TypedField):Bool
+		return field.initializer == null && field.hasStoredInitializer == true;
+
 	public static function statementsOf(fn:TypedFunction):Array<TypedStatement> {
 		if (fn.statements.length > 0)
 			return fn.statements;

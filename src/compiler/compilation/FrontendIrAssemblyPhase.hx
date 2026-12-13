@@ -20,6 +20,7 @@ import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedProgram;
 
 /**
@@ -638,7 +639,7 @@ class FrontendIrAssemblyPhase {
 		var storedInit = settledLazy;
 		if (!storedInit)
 			for (field in from)
-				if (field.initializer == null && field.hasStoredInitializer == true) {
+				if (TypedAstTools.hasStrippedInitializer(field)) {
 					storedInit = true;
 					break;
 				}

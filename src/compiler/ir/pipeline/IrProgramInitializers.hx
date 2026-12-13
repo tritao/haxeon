@@ -8,6 +8,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
@@ -67,12 +68,10 @@ class IrProgramInitializers {
 				throw new InternalError('Static field "${classDecl.name}.${field.name}" has no initializer to make again');
 			return TStaticFieldAssign(classDecl.name, field.name, initializer, field.span);
 		}
-		function hasInit(field:compiler.types.TypedAst.TypedField):Bool
-			return field.initializer != null || field.hasStoredInitializer == true;
 		var probes:Map<String, IrFunction> = [];
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && hasInit(field)) {
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && TypedAstTools.hasInitializer(field)) {
 					var global = classDecl.name + "." + field.name;
 					// Named for its field: a probe is never emitted, and a session keeps each by its name.
 					var probe = "__init$probe:" + global;
@@ -119,14 +118,14 @@ class IrProgramInitializers {
 		// Static method closures must exist when class initialization begins, including calls from __init__.
 		for (classDecl in classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && field.isDynamicMethod == true && hasInit(field)) {
+				if (field.isStatic && field.isDynamicMethod == true && TypedAstTools.hasInitializer(field)) {
 					var name = "__init$method" + functions.length;
 					functions.push(made(name, [field],
 						() -> initializerFunction(generator, name, [assign(classDecl, field)], field.span)));
 				}
 		for (classDecl in classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && hasInit(field)) {
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && TypedAstTools.hasInitializer(field)) {
 					spans.push(field.span);
 					owners.push(classDecl);
 					fields.push(field);
