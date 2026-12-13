@@ -43,6 +43,13 @@ class Paths {
 		return windows ? toLowerIfNeeded(normalized) : normalized;
 	}
 
+	/**
+	 * A key for a path returned by `FileSystem.fullPath`. POSIX realpath already resolved the segments.
+	 * A backslash still needs our separator policy, and Windows keys also need case folding.
+	 */
+	public static function resolvedKey(resolved:String):String
+		return !windows && resolved.indexOf("\\") < 0 ? resolved : key(resolved);
+
 	/** Whether two paths name the same normalized location (case-insensitive on Windows). */
 	public static function equals(first:String, second:String):Bool
 		return first == second || key(first) == key(second);

@@ -240,12 +240,19 @@ class CompilerSession {
 			}
 		// The request reads its sources before it calls `report`: a write after that point belongs to the next request.
 		var existing = compiler;
+		// Remember the exact spellings too. Resolving a path again after the callback could point to a
+		// different file or fail if it disappeared. read() still shares one snapshot across aliases.
+		var snapshot:Map<String, String> = [];
 		if (existing != null) {
 			for (path in request.paths)
-				read(path);
+				snapshot.set(path, read(path));
 			for (state in existing.modules)
 				if (Path.isAbsolute(state.source.path))
-					read(state.source.path);
+					snapshot.set(state.source.path, read(state.source.path));
+		}
+		function readSource(path:String):Null<String> {
+			var text = snapshot.get(path);
+			return text == null ? read(path) : text;
 		}
 		if (request.live)
 			takeBackRefusedRevisions(request, report);
@@ -300,13 +307,13 @@ class CompilerSession {
 			for (name => state in existing.modules) {
 				var path = state.source.path;
 				if (Path.isAbsolute(path)) {
-					var changed = readChanged(path);
+					var changed = readSource(path);
 					if (changed != null)
 						existing.refreshLoadedSource(name, changed);
 				}
 			}
 		}
-		SourceManifestLoader.load(compiler, request.roots, request.paths, request.packageRoots, readChanged,
+		SourceManifestLoader.load(compiler, request.roots, request.paths, request.packageRoots, readSource,
 			request.dependencyRoots, sourcePlaces);
 		// Wasm guests always carry the stdlib modules their host calls into.
 		for (name in hostModules(request))
@@ -777,7 +784,7 @@ class CompilerSession {
 		var resolved = FileSystem.fullPath(path);
 		if (resolved == null)
 			throw new InternalError('Source file does not exist: $path');
-		var key = Paths.key(resolved);
+		var key = Paths.resolvedKey(resolved);
 		var cached = requestSources.get(key);
 		if (cached != null)
 			return cached;
@@ -798,7 +805,4 @@ class CompilerSession {
 		requestSources.set(key, text);
 		return text;
 	}
-
-	function readChanged(path:String):Null<String>
-		return read(path);
 }

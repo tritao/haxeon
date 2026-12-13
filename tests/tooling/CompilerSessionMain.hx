@@ -105,6 +105,17 @@ class CompilerSessionMain {
 		expect(File.getContent(output + ".live.json") == initialManifest
 			&& File.getContent(output + ".live.stamp") == initialStamp,
 			"an unchanged build must preserve the last runtime publication");
+		// Once the request has captured its inputs, even removing a file must not cause another lookup.
+		var saved = File.getContent(value), removed = false;
+		var captured = CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output])),
+			message -> {
+				if (message == "reusing compiler session" && !removed) {
+					FileSystem.deleteFile(value);
+					removed = true;
+				}
+			}, session);
+		expect(removed && captured.unchanged, "a request must keep its source snapshot after a file disappears");
+		File.saveContent(value, saved);
 		var modified = false;
 		var snapshotBuild = CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + output])),
 			message -> {
