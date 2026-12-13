@@ -20,6 +20,15 @@ import sys.io.File;
  * the compiled module and every native package in one graph.
  */
 class AppRunner {
+	/** The runner template version written by `haxeon create` and checked by `haxeon build`. */
+	public static inline final RUNNER_VERSION = 1;
+
+	/** The oldest runner version this Haxeon builds with. */
+	public static inline final MIN_RUNNER_VERSION = 1;
+
+	/** The file each runner directory records its template version in. */
+	public static inline final RUNNER_VERSION_FILE = ".haxeon-runner-version";
+
 	/** The platform this machine builds for, as `[app].platforms` names it. */
 	public static function hostPlatform():String
 		return Target.osName(Target.detectHost().os);
@@ -37,7 +46,28 @@ class AppRunner {
 		};
 		if (!FileSystem.exists(Path.join([directory, entry])))
 			throw new UsageError('This app has no $platform runner ($directory/$entry); restore it with: haxeon create .');
+		checkRunnerVersion(directory, platform);
 		return directory;
+	}
+
+	/**
+	 * Checks the runner's recorded version (`.haxeon-runner-version`), when present. Older runners without the file are
+	 * accepted as version 1 so existing apps keep building; a runner older than `MIN_RUNNER_VERSION` fails with upgrade
+	 * instructions (`--fresh-runner`).
+	 */
+	public static function checkRunnerVersion(directory:String, platform:String):Void {
+		var versionPath = Path.join([directory, RUNNER_VERSION_FILE]);
+		if (!FileSystem.exists(versionPath))
+			return;
+		var raw = StringTools.trim(File.getContent(versionPath)),
+			parsed = Std.parseInt(raw);
+		if (parsed == null || parsed < MIN_RUNNER_VERSION)
+			throw new UsageError('This app\'s $platform runner is version ${parsed == null ? '"$raw"' : Std.string(parsed)}, '
+				+ 'but this Haxeon requires at least version $MIN_RUNNER_VERSION; '
+				+ 'write a fresh copy beside it with: haxeon create . --platforms $platform --fresh-runner');
+		if (parsed > RUNNER_VERSION)
+			throw new UsageError('This app\'s $platform runner is version $parsed, newer than this Haxeon (runner version $RUNNER_VERSION); '
+				+ 'upgrade Haxeon to build it');
 	}
 
 	/** The executable the runner's build makes: in a bundle on macOS (cmake/sdk/HaxeonApp.cmake). */

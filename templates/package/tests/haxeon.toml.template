@@ -1,0 +1,9 @@
+version = 1
+sourceRoots = ["src"]
+nullSafety = "strict"
+
+[package]
+name = "{{package}}-tests"
+
+[dependencies]
+{{package}} = { path = ".." }

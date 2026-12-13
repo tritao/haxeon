@@ -6,10 +6,12 @@
 | Placeholder | Value |
 | --- | --- |
 | `{{package}}` | the package name: the project directory's name |
+| `{{c_name}}` | the package name as a C identifier (`-` replaced by `_`, lowercased) |
 | `{{name}}` | the app's display name |
 | `{{id}}` | the app's reverse-domain identifier (`--org` and the package name) |
 | `{{platforms}}` | the app's platforms as a TOML array |
 | `{{haxeon_version}}` | Haxeon's major and minor version (`0.3`): the SDK a runner finds, the Haxeon the project is compatible with, and the range of the packages from the `haxeon` registry, versioned with it |
+| `{{runner_version}}` | the runner template version written to `.haxeon-runner-version` and checked by `haxeon build` |
 
 A top-level directory named after a platform (`linux/`, `macos/`, `windows/`, `android/`, `web/`) is that platform's
 runner project (docs/design/PROJECT_BUILDS.md), copied only for the platforms the app lists. A file whose name ends in

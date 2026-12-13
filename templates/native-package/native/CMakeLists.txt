@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.24)
+project({{c_name}} C)
+
+if(DEFINED HAXEON_NATIVE_OUTPUT_DIR)
+  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${HAXEON_NATIVE_OUTPUT_DIR}")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${HAXEON_NATIVE_OUTPUT_DIR}")
+endif()
+
+if(EMSCRIPTEN)
+  add_library({{c_name}} STATIC src/native.c)
+else()
+  add_library({{c_name}} SHARED src/native.c)
+endif()
+target_include_directories({{c_name}} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+if(MSVC)
+  set_target_properties({{c_name}} PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+endif()

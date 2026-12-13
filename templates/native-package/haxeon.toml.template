@@ -1,0 +1,22 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+nullSafety = "strict"
+
+[package]
+name = "{{package}}"
+
+[compatibility]
+haxeon = "^{{haxeon_version}}"
+
+[ffi]
+interfaces = ["bindings/native.hxi"]
+
+[native]
+supportedTargets = ["host", "android", "wasm32", "wasm-gc"]
+
+[native.cmake]
+source = "native"
+target = "{{c_name}}"
+library = "{{c_name}}"
+inputs = ["native/CMakeLists.txt", "native/include/native.h", "native/src/native.c"]

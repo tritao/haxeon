@@ -1,0 +1,4 @@
+interface NativeBindings @target("portable") @library("{{c_name}}") {
+	/** Adds `a` and `b` in C. */
+	extern fn {{c_name}}_add(a: i32, b: i32) -> i32;
+}
