@@ -61,6 +61,21 @@ class CompilerSessionMain {
 		expect(reused.artifact.hashLink().hashLinkBytes().flatten()
 			.compare(freshStart.artifact.hashLink().hashLinkBytes().flatten()) == 0,
 			"a fresh session builds the same module");
+		if (Sys.systemName() != "Windows") {
+			// Settle a regular file, then replace it with a link to a different file of the same size.
+			function buildValue():CompileResult
+				return CompilerDriver.compile(CompilerArguments.parse(sessionArgs), _ -> {}, modeSession);
+			buildValue();
+			expect(buildValue().unchanged, "the source version must be reusable before replacement");
+			var original = File.getContent(value), target = root + "/replacement.txt";
+			File.saveContent(target, StringTools.replace(original, "return 7;", "return 8;"));
+			FileSystem.deleteFile(value);
+			expect(Sys.command("ln", ["-s", target, value]) == 0, "could not link the replacement source");
+			expect(!buildValue().unchanged, "a link replacing a settled source must be followed");
+			FileSystem.deleteFile(value);
+			File.saveContent(value, original);
+			expect(!buildValue().unchanged, "restoring a regular source must discard the link's text");
+		}
 		var rejectedMode = false;
 		try CompilerArguments.parse(modeArgs.concat(["--session=sometimes"])) catch (_:Dynamic)
 			rejectedMode = true;

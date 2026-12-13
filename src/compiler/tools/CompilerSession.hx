@@ -29,6 +29,12 @@ import sys.FileSystem;
 import sys.io.File;
 import tools.LiveRefusal;
 
+private typedef SourceRead = {
+	final version:Bytes;
+	final text:String;
+	final settled:Bool;
+}
+
 /** One reusable semantic compiler, reset whenever its source/FFI configuration changes. */
 class CompilerSession {
 	var compiler:Null<Compiler>;
@@ -49,7 +55,7 @@ class CompilerSession {
 	 * file at it again, so a write that left the version as it was (the same size, within the file system's timestamp
 	 * resolution of the read) is read by that later request.
 	 */
-	var sourceReads:Map<String, {version:Bytes, text:String, settled:Bool}> = [];
+	var sourceReads:Map<String, SourceRead> = [];
 
 	/** Where the manifest's files were placed (`SourceManifestLoader.load`), for the same roots: the configuration names them. */
 	public var sourcePlaces(default, null) = new SourceManifestLoader.SourcePlaces();
@@ -801,7 +807,31 @@ class CompilerSession {
 		return marker + " " + portable.ContentDigest.makeHex(Bytes.ofString(configuration + "\n" + program()));
 	}
 
+	static inline function settledText(path:String, known:Null<SourceRead>):Null<String> {
+		if (known == null || !known.settled)
+			return null;
+		var stamp = FileStamp.read(path);
+		return stamp != null && stamp.compare(known.version) == 0 ? known.text : null;
+	}
+
+	// POSIX HashLink stamps include the device, inode and status-change time. Other hosts
+	// still resolve the path first, since size and modification time alone can match a replacement.
+	#if hl
+	static final checkDirectPath = Sys.systemName() != "Windows";
+	#end
+
 	function read(path:String):String {
+		#if hl
+		// Only an exact resolved key can hit here. stat follows links in every component, so
+		// a changed target, missing file or unconfirmed version goes through resolution below.
+		if (checkDirectPath) {
+			var direct = settledText(path, sourceReads.get(path));
+			if (direct != null) {
+				requestSources.set(path, direct);
+				return direct;
+			}
+		}
+		#end
 		// fullPath is null for a path that does not exist (a source list that names a deleted file).
 		var resolved = FileSystem.fullPath(path);
 		if (resolved == null)
@@ -810,11 +840,8 @@ class CompilerSession {
 		var cached = requestSources.get(key);
 		if (cached != null)
 			return cached;
-		var known = sourceReads.get(key), text:String;
-		var current = known != null && known.settled ? FileStamp.read(resolved) : null;
-		if (known != null && current != null && current.compare(known.version) == 0)
-			text = known.text;
-		else {
+		var known = sourceReads.get(key), text = settledText(resolved, known);
+		if (text == null) {
 			var read = FileVersion.readVersionedSource(resolved);
 			// The same text keeps the String the modules hold, which they then find unchanged without reading it.
 			text = known != null && known.text == read.text ? known.text : read.text;
