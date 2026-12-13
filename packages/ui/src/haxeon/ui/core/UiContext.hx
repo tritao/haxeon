@@ -188,6 +188,13 @@ class UiContext implements Disposable {
 	public var platformCoordinateScale:Float = 1.0;
 
 	/**
+	 * When true, off-focus `patchOnly` scroll frames defer accessibility projection and bridge sends until scroll
+	 * settles (`flushDeferredAccessibility`). Enabled automatically by `UiHost` on all platforms; off by default so
+	 * direct `UiContext.submit` callers without a host poll loop remain synchronous unless they opt in.
+	 */
+	public var coalesceScrollAccessibility:Bool = false;
+
+	/**
 	 * A UI context with its own state, focus and input routing. A host makes one per window; `session`, `fonts` and
 	 * `theme` default to fresh ones.
 	 */
@@ -632,14 +639,22 @@ class UiContext implements Disposable {
 			reuse = hoverPaintNodes >= 0;
 		}
 		var localPatchPending = buildContext.hasPendingRenderScopes() && !rootReactiveDirty;
-		var bindingOnly = rootUnchanged && sameSubmittedInputs(frame) && !rootReactiveDirty
-			&& buildContext.bindingRequestRevision != submitted.bindingRequestRevision
+		// A scroll within the materialized window only moves its layout anchor. Keep the
+		// submitted root and its claimed IDs while layout updates placement and hit testing.
+		var retainedWork = rootUnchanged && sameSubmittedInputs(frame) && !rootReactiveDirty
+			&& (buildContext.bindingRequestRevision != submitted.bindingRequestRevision
+				|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision)
 			&& interactionStates.revision == submitted.interactionRevision
 			&& buildContext.styleRevision == submitted.styleRevision;
 		// A reference build (updateInPlace off) rebuilds the whole view on every submit, so it never runs only components.
-		var patchOnly = buildContext.updateInPlace && !reuse && (localPatchPending || bindingOnly)
+		var patchOnly = buildContext.updateInPlace && !reuse && (localPatchPending || retainedWork)
 			&& (!reconcileNewFocus || rootUnchanged);
 		if (reuse) {
+			if (accessibilityDeferred) {
+				var projection = submitted.accessibility;
+				if (projection != null && !projection.canDefer(root, focus.focusedId, focus.trap, submitted.nodesById))
+					flushDeferredAccessibility(accessibilityFlushAt);
+			}
 			frameNumber++;
 			lastFrameMetrics = null;
 			pendingReusedMetrics = true;
@@ -673,7 +688,7 @@ class UiContext implements Disposable {
 		if (!patchOnly) buildContext.captureRootDependencies();
 		if (next == null
 			|| (!patchOnly && next.parent != null)) throw "A view must produce one unparented render tree root";
-		next = settleStructure(next);
+		next = settleStructure(next, patchOnly);
 		buildContext.flushBindings(next);
 		if (inspectionEnabled) appendInspectionOverlay(next, frame);
 		diagnosticStage = 5;
@@ -688,6 +703,11 @@ class UiContext implements Disposable {
 		var styleInvalidation = TreeDiff.compareFrame(next, submitted.nodesById, buildContext.patchedPriors(),
 			comparisonFrame, !touchedOnly);
 		submitted.keptRoot = next;
+		if (patchOnly) {
+			buildContext.settleDetachedScopes(submitted.nodesById, comparisonFrame.removed,
+				@:privateAccess comparisonFrame.replaced);
+			if (verifyRetentionEvery > 0 || buildContext.checkComponentRoots) buildContext.verifyComponentRoots();
+		}
 		if (touchedOnly && verifyRetentionEvery > 0)
 			reportKeptDifferences(comparisonFrame.differencesFromTree(next, submitted.nodesById));
 		buildContext.endPatchFrame();
@@ -819,11 +839,13 @@ class UiContext implements Disposable {
 		// Reconcile focus before releasing resources owned by unmounted widgets.
 		// Blur is the old tree's final lifecycle event, so its handlers must still
 		// be able to access widget state while that event is being dispatched.
+		var fullFrame = stateStore.frameActive;
 		stateStore.beginDroppedSweep();
-		buildContext.retainRenderScopeState(nodesById);
+		if (stateStore.frameActive) buildContext.retainRenderScopeState(nodesById);
 		stateStore.endFrame();
 		buildContext.pruneRetainedEdits(nodesById);
-		buildContext.pruneRenderScopes(nodesById);
+		if (patchOnly && !fullFrame && verifyRetentionEvery == 0) buildContext.pruneDisposedRenderScopes();
+		else buildContext.pruneRenderScopes(nodesById);
 		buildContext.pruneKeyCaches(nodesById);
 		submitted.interactionRevision = interactionStates.revision;
 		submitted.styleRevision = buildContext.styleRevision;
@@ -837,19 +859,35 @@ class UiContext implements Disposable {
 		submitted.forRoot = true;
 		submitted.theme = buildContext.theme;
 		submitted.styleSheet = buildContext.styleSheet;
+		var deferAx = false;
 		if (projection != null) {
-			// It holds what the frame changed, and does nothing when nothing did.
-			projection.update(next, focus.focusedId, focus.trap, submitted.nodesById);
 			var bridge = accessibilityBridge;
-			if (bridge != null) {
-				bridge.coordinateScale = platformCoordinateScale;
-				bridge.send(projection);
-			}
-			if (verifyRetentionEvery > 0) {
-				var difference = projection.differenceFromFull();
-				if (difference == null)
-					difference = projection.differenceFromLayout(submitted.nodesById, frame.width, frame.height);
-				if (difference != null) reportKeptDifferences([difference]);
+			var nowAx = PlatformClock.now();
+			var bridgeReady = bridge == null
+				|| (@:privateAccess bridge.sentOnce && @:privateAccess bridge.sentScale == platformCoordinateScale);
+			deferAx = coalesceScrollAccessibility
+				&& patchOnly && verifyRetentionEvery == 0 && !focusChanged
+				&& bridgeReady
+				&& projection.canDefer(next, focus.focusedId, focus.trap, submitted.nodesById);
+			if (deferAx) {
+				accessibilityDeferred = true;
+				accessibilityFlushAt = nowAx + 0.10;
+			} else {
+				// It holds what the frame changed, and does nothing when nothing did.
+				projection.update(next, focus.focusedId, focus.trap, submitted.nodesById);
+				if (bridge != null) {
+					bridge.coordinateScale = platformCoordinateScale;
+					bridge.send(projection);
+				}
+				accessibilityDeferred = false;
+				accessibilityFlushAt = -1.0;
+				accessibilityLastSentAt = nowAx;
+				if (verifyRetentionEvery > 0) {
+					var difference = projection.differenceFromFull();
+					if (difference == null)
+						difference = projection.differenceFromLayout(submitted.nodesById, frame.width, frame.height);
+					if (difference != null) reportKeptDifferences([difference]);
+				}
 			}
 		}
 		// Views composed before layout can observe the new focus on the next frame.
@@ -906,8 +944,8 @@ class UiContext implements Disposable {
 			buildFeedbackPass + 1, frameLayoutSolves);
 		lastFrameMetrics = metrics;
 		metrics.setLayoutWork(frameNodesLaidOut);
-		if (projection != null) metrics.setAccessibilityWork(projection.changedCount(),
-			projection.removed.length);
+		if (projection != null) metrics.setAccessibilityWork(deferAx ? 0 : projection.changedCount(),
+			deferAx ? 0 : projection.removed.length);
 		metrics.setSubmitPhases(viewBuiltAt - viewStartedAt,
 			nativeLayoutStartedAt - viewBuiltAt,
 			nativeLayoutEndedAt - nativeLayoutStartedAt,
@@ -936,6 +974,8 @@ class UiContext implements Disposable {
 	public function releaseRetained():Void {
 		ensureLive();
 		submitted = new SubmittedTree();
+		accessibilityDeferred = false;
+		accessibilityFlushAt = -1.0;
 		submittingView = null;
 		stateStore.releaseBuildCallbacks();
 		comparisonFrame.release();
@@ -953,6 +993,30 @@ class UiContext implements Disposable {
 	internal function getDiagnosticStage():Int return diagnosticStage;
 
 	/** Connects this frame's semantic projection to a NativeKit platform surface. */
+	var accessibilityDeferred:Bool = false;
+	var accessibilityFlushAt:Float = -1.0;
+	var accessibilityLastSentAt:Float = -1.0;
+
+	/** Monotonic timestamp when a deferred off-focus scroll accessibility update should flush, or < 0 if none. */
+	public function nextAccessibilityFlushAt():Float
+		return accessibilityDeferred ? accessibilityFlushAt : -1.0;
+
+	/** Flushes a deferred off-focus accessibility update once scroll settles, without triggering a redraw. */
+	public function flushDeferredAccessibility(now:Float):Void {
+		if (!accessibilityDeferred || now < accessibilityFlushAt) return;
+		accessibilityDeferred = false;
+		accessibilityFlushAt = -1.0;
+		var projection = submitted.accessibility;
+		var bridge = accessibilityBridge;
+		if (disposed || root == null || projection == null) return;
+		projection.update(root, focus.focusedId, focus.trap, submitted.nodesById);
+		if (bridge != null) {
+			bridge.coordinateScale = platformCoordinateScale;
+			bridge.send(projection);
+		}
+		accessibilityLastSentAt = now;
+	}
+
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed()) throw "Accessibility projection requires a live NativeKit surface";
@@ -971,6 +1035,9 @@ class UiContext implements Disposable {
 		projection.update(root, focus.focusedId, focus.trap, submitted.nodesById);
 		bridge.coordinateScale = platformCoordinateScale;
 		bridge.send(projection);
+		accessibilityDeferred = false;
+		accessibilityFlushAt = -1.0;
+		accessibilityLastSentAt = PlatformClock.now();
 	}
 
 	/** Builds, lays out and draws the UI into `surface` for `frame`. */
@@ -1314,11 +1381,12 @@ class UiContext implements Disposable {
 		return buildContext.hasPendingRenderScopes() || buildContext.rootDependenciesDirty();
 	}
 
-	function settleStructure(next:RenderNode):RenderNode {
+	function settleStructure(next:RenderNode, deferUnmount:Bool = false):RenderNode {
 		buildContext.flushRenderScopes(next, true);
 		next = buildContext.currentRoot(next);
-		buildContext.flushRenderScopes(next);
-		if (verifyRetentionEvery > 0 || buildContext.checkComponentRoots) buildContext.verifyComponentRoots();
+		buildContext.flushRenderScopes(next, deferUnmount);
+		if (!deferUnmount && (verifyRetentionEvery > 0 || buildContext.checkComponentRoots))
+			buildContext.verifyComponentRoots();
 		return next;
 	}
 
@@ -1542,6 +1610,8 @@ class UiContext implements Disposable {
 		buildContext.dispose();
 		interactionStates.dispose();
 		disposed = true;
+		accessibilityDeferred = false;
+		accessibilityFlushAt = -1.0;
 		accessibilityBridge = null;
 		accessibilitySurface = null;
 	}

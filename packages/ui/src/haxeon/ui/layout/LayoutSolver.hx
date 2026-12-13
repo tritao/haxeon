@@ -43,7 +43,7 @@ import haxeon.ui.LayoutStyle.LayoutWrapMode;
 internal class LayoutSolver {
 	/**
 	 * Whether this solver keeps each node's box on the node (ADR 0011, section 6), as a session's solver does: a box
-	 * lives as long as its node, and a node built again takes the box of the one it replaced. A solver that does not
+	 * follows a mounted node through replacements of the same ID. Detached storage can be reused. A solver that does not
 	 * (a verification reference, laying out the same nodes) keeps its boxes by node ID instead.
 	 */
 	final ownsNodes:Bool;
@@ -126,6 +126,7 @@ internal class LayoutSolver {
 		rootBox = top;
 		if (previousRoot != null && previousRoot != top) leaving.push(previousRoot);
 		for (box in leaving) detach(box);
+		compactStacking();
 		keepRechecked();
 		var kept = 0;
 		for (box in special) {
@@ -202,6 +203,9 @@ internal class LayoutSolver {
 	/** This solve's boxes that left the tree, and those whose content is measured again. */
 	final leaving:Array<LayoutBox> = [];
 	final remeasured:Array<LayoutBox> = [];
+	// Local to this solver. Visiting finishes before detachment, so a box freed in a solve
+	// can only be rebound in a later solve, after every old child list has been read.
+	final spareBoxes:Array<LayoutBox> = [];
 
 	/** Forgets the boxes of nodes the last solve did not collect, and what was measured of them. */
 	function prune():Void {
@@ -747,12 +751,25 @@ internal class LayoutSolver {
 			stackingChanged = true;
 			return;
 		}
-		var index = memberIndex(stacking.members, box);
-		if (index < 0) {
-			stackingChanged = true;
-			return;
+		if (stacking.removals++ == 0) changedContexts.push(stacking);
+	}
+
+	final changedContexts:Array<StackingContext> = [];
+
+	/** Remove all departing members in one pass per context before another solve can reuse their boxes. */
+	function compactStacking():Void {
+		for (context in changedContexts) {
+			var members = context.members;
+			var kept = 0;
+			for (member in members) if (member.stacked) {
+				if (members[kept] != member) members[kept] = member;
+				kept++;
+			}
+			if (members.length - kept != context.removals) stackingChanged = true;
+			members.truncate(kept);
+			context.removals = 0;
 		}
-		stacking.members.splice(index, 1);
+		changedContexts.truncate(0);
 	}
 
 	/**
@@ -1010,9 +1027,11 @@ internal class LayoutSolver {
 			// A node kept across a release still has the box an earlier solver made; this solver makes its own.
 			var box = node.layoutBox;
 			if (box == null || box.solver != this) {
-				box = new LayoutBox(node);
+				box = spareBoxes.pop();
+				if (box == null) box = new LayoutBox(node);
+				else box.node = node;
 				box.solver = this;
-				node.layoutBox = box;
+				node.attachBox(box);
 			}
 			return box;
 		}
@@ -1121,10 +1140,9 @@ internal class LayoutSolver {
 		}
 		var anchor = node.anchor;
 		if (anchor != null && (anchor.matchAnchor || anchor.limitToRoom)) dirty = true;
-		// The child list is built again in the spare list, made the first time it has children; the old one is kept to find
-		// the children that left. A box with no children before or now keeps its empty list.
+		// Only a nonempty previous list needs a second buffer to identify children that left.
 		var previous = box.children, spare = box.spareChildren;
-		var children = previous.length == 0 && node.children.length == 0 ? previous : spare != null ? spare : [];
+		var children = previous.length == 0 ? previous : spare != null ? spare : [];
 		children.truncate(0);
 		var signature = node.children.length, below = false, size = 1;
 		// The kept children in its stacking context keep their keys, which must still follow the child order (kept
@@ -1152,7 +1170,10 @@ internal class LayoutSolver {
 		}
 		box.children = children;
 		box.spareChildren = children == previous ? spare : previous;
-		for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
+		if (children != previous) {
+			for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
+			previous.truncate(0);
+		}
 		if (signature != box.childSignature) {
 			box.childSignature = signature;
 			dirty = true;
@@ -1222,6 +1243,18 @@ internal class LayoutSolver {
 		if (ownsNodes && byId.get(box.node.id) == box) byId.remove(box.node.id);
 		unstack(box);
 		for (child in box.children) detach(child);
+		if (!ownsNodes) return;
+		// Even a parent kept by its detached node must forget children whose boxes can be rebound.
+		var count = box.children.length;
+		box.children.truncate(0);
+		box.laidOut = false;
+		// A replacement can already own this box. Special and rechecked boxes are still
+		// referenced by the solve's work lists, and stacking contexts own their members.
+		if (box.node.layoutBox != box || box.special || box.rechecked || box.stacking != null
+			|| spareBoxes.length >= 128 || count > 64) return;
+		box.node.releaseBox();
+		box.recycle();
+		spareBoxes.push(box);
 	}
 
 	function rootSize(axis:LayoutAxis, fit:Float, minimum:Float, available:Float):Float {
@@ -1275,10 +1308,14 @@ internal class LayoutSolver {
 		if (session == null) {
 			size.unwrappedWidth = 0.0;
 			size.unwrappedHeight = size.lineHeight == null ? 0.0 : size.lineHeight;
+			size.unwrappedBaseline = 0.0;
+			size.unwrappedHasBaseline = false;
 		} else {
 			session.measureText(node.text, 0.0, node.peekTextStyle(), node.peekParagraphStyle(), measure);
 			size.unwrappedWidth = measure.width;
 			size.unwrappedHeight = measure.height;
+			size.unwrappedBaseline = measure.baseline;
+			size.unwrappedHasBaseline = measure.hasBaseline;
 		}
 		size.measured = true;
 		textSeconds += PlatformClock.now() - started;
@@ -1304,6 +1341,10 @@ internal class LayoutSolver {
 				size.height = size.lineHeight == null ? 0.0 : size.lineHeight;
 				size.hasBaseline = false;
 				size.baseline = 0.0;
+			} else if (canReuseUnwrapped(size, box.textWidth)) {
+				size.height = size.unwrappedHeight;
+				size.hasBaseline = size.unwrappedHasBaseline;
+				size.baseline = size.unwrappedBaseline;
 			} else {
 				session.measureText(size.shown != null ? size.shown : node.text, box.textWidth, node.peekTextStyle(),
 					node.peekParagraphStyle(), measure);
@@ -1316,6 +1357,18 @@ internal class LayoutSolver {
 			if (size.shown != before && ownsNodes) node.markPlacement();
 		}
 		box.textHeight = size.height;
+	}
+
+	/** Whether `size`'s unwrapped measurement has the same height and baseline as laying it out at `textWidth`. */
+	static function canReuseUnwrapped(size:TextSize, textWidth:Float):Bool {
+		if (textWidth <= 0.0 || size.shown != null || !size.measured) return false;
+		if (size.wrap != TextWrap.None && size.unwrappedWidth > textWidth) return false;
+		if (size.alignment != null && size.alignment != TextAlignment.Start) return false;
+		var text = size.text;
+		if (text == null || text.length == 0) return true;
+		if (text.indexOf("\n") >= 0 || text.indexOf("\r") >= 0) return false;
+		if (size.tabWidth > 0 && text.indexOf("\t") >= 0) return false;
+		return true;
 	}
 
 	/**
@@ -1856,7 +1909,7 @@ internal class LayoutSolver {
 	function placeBox(box:LayoutBox):Void {
 		place(box);
 		var placed = box.placed;
-		if (placed == null || !placed.matches(box)) {
+		if (!box.laidOut || placed == null || !placed.matches(box)) {
 			if (placed == null) placed = new PlacedGeometry();
 			placed.take(box);
 			box.placed = placed;
@@ -2194,6 +2247,8 @@ internal class LayoutSolver {
 internal class StackingContext {
 	/** The boxes it paints, in tree order: its owner and those below it in no other context. */
 	public final members:Array<LayoutBox> = [];
+	/** Members unstacked since the last compaction. */
+	public var removals = 0;
 	/** The contexts nested in it, floating and overlaid, as ranked in paint order. */
 	public final floatingChildren:Array<LayoutBox> = [];
 	public final overlayChildren:Array<LayoutBox> = [];
@@ -2209,7 +2264,18 @@ internal class StackingContext {
 
 /** A node's layout state: what the solver computed for it, and what it keeps of earlier solves. */
 internal class LayoutBox {
-	public var node:LayoutNode;
+	// Only a detached box on its solver's free list has no node.
+	var boundNode:Null<LayoutNode>;
+	public var node(get, set):LayoutNode;
+	inline function get_node():LayoutNode {
+		var current = boundNode;
+		if (current == null) throw "Layout box has no owner";
+		return current;
+	}
+	inline function set_node(value:LayoutNode):LayoutNode {
+		boundNode = value;
+		return value;
+	}
 	/**
 	 * Its parent's box, and its children's boxes in order as the last solve that visited it found them (with a spare
 	 * list the next visit builds into, once it has had children); and the boxes in its subtree, itself included.
@@ -2373,6 +2439,29 @@ internal class LayoutBox {
 
 	public function new(node:LayoutNode) {
 		this.node = node;
+	}
+
+	/** Forget the old binding. A fresh visit sizes, places and stacks the box before it is read again. */
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	function recycle():Void {
+		boundNode = null;
+		parentBox = owner = overlayOwner = null;
+		item = null;
+		text = textSize = null;
+		contentMeasures = null;
+		id = childSignature = floatSignature = contentVersion = passedOn = 0;
+		paintKey = OrderKeys.Unordered;
+		ownRank = layerRank = 0;
+		worldEpoch = visibleEpoch = itemEpoch = -1;
+		lastWidth = lastHeight = width = height = 0.0;
+		fitWidth = fitHeight = minWidth = minHeight = 0.0;
+		widthKept = measured = hasBaseline = ownBaseline = contentHasBaseline = false;
+		measuredWidth = measuredHeight = contentBaseline = baseline = 0.0;
+		textX = textY = textWidth = textHeight = 0.0;
+		line = lines = 0;
+		scrollX = scrollY = x = y = relX = relY = 0.0;
+		hidden = floating = false;
+		hitX = hitY = hitWidth = hitHeight = 0.0;
 	}
 
 	/** Starts its stacking afresh: an empty context of its own when it `owns` one, else none. */
@@ -2551,6 +2640,8 @@ private class TextSize {
 	public var measured:Bool = false;
 	public var unwrappedWidth:Float = 0.0;
 	public var unwrappedHeight:Float = 0.0;
+	public var unwrappedBaseline:Float = 0.0;
+	public var unwrappedHasBaseline:Bool = false;
 	/** The width it was last laid out at, and its height and baseline there. */
 	public var laidOutAt:Float = -1.0;
 	public var height:Float = 0.0;

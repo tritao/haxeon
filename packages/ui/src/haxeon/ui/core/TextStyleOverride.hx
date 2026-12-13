@@ -161,8 +161,10 @@ class ResolvedTextStyle {
 	}
 
 	/** Applies sparse local changes without mutating either input style. */
-	public function merge(override:Null<TextStyleOverride>):ResolvedTextStyle
+	public function merge(override:Null<TextStyleOverride>):ResolvedTextStyle {
+		if (override == null) return this;
 		return new ResolvedTextStyle(textStyle, paragraphStyle, textColor, override);
+	}
 
 	/** Returns this snapshot with a state-dependent foreground color. */
 	public function withTextColor(color:Color):ResolvedTextStyle {

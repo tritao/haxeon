@@ -64,17 +64,27 @@ class StyleTarget {
 		this.classes = shared(classes);
 		this.tags = shared(tags);
 		this.states = states;
+		selectorHash = computeSelectorHash(widgetType, key, id, this.classes, this.tags);
+	}
+
+	internal static function computeSelectorHash(widgetType:String, key:Null<String>, id:Null<String>,
+			classes:Array<String>, tags:Array<String>):Int {
 		var hash = hashString(widgetType, -2128831035);
 		hash = hashString(key, hash * 31 + 1);
 		hash = hashString(id, hash * 31 + 2);
-		hash = hashValues(this.classes, hash * 31 + 3);
-		selectorHash = hashValues(this.tags, hash * 31 + 4);
+		hash = hashValues(classes, hash * 31 + 3);
+		return hashValues(tags, hash * 31 + 4);
 	}
 
 	/** Whether both targets select on identical type, key, id, classes and tags (pseudo-state excluded). */
 	public function sameSelector(other:StyleTarget):Bool
-		return this == other || (widgetType == other.widgetType && key == other.key && id == other.id
-			&& sameValues(classes, other.classes) && sameValues(tags, other.tags));
+		return this == other || matchesIdentity(other.widgetType, other.key, other.id, other.classes, other.tags);
+
+	/** Whether this target selects on the given identity (pseudo-state excluded). */
+	internal function matchesIdentity(type:String, key:Null<String>, id:Null<String>,
+			classes:Array<String>, tags:Array<String>):Bool
+		return widgetType == type && this.key == key && this.id == id
+			&& sameValues(this.classes, classes) && sameValues(this.tags, tags);
 
 	/** Stable text form of the selector inputs, for diagnostics; the style cache compares structurally instead. */
 	public var selectorFingerprint(get, never):String;

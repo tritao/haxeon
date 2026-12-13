@@ -16,6 +16,8 @@ import haxeon.ui.theme.TextRole;
 
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
 class Text implements View {
+	static final identity = new StyleIdentity("text", null, null, null, ["text"]);
+
 	/** The text shown. */
 	public final value:String;
 
@@ -45,7 +47,6 @@ class Text implements View {
 	/** The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text does. */
 	public function makeNode(context:BuildContext):RenderNode {
 		var id = context.rootId("text");
-		var identity = new StyleIdentity("text", null, null, null, ["text"]);
 		var computed = context.resolveStyled(id, identity, style, null, color);
 		var node = createNode(context, id, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
@@ -72,8 +73,10 @@ class Text implements View {
 			null,
 			null,
 			computedColor));
-		if (color != null) resolved = resolved.withTextColor(color);
-		node.applyTextStyle(resolved);
+		if (color != null)
+			@:privateAccess node.applyTextComponents(resolved.textStyle, resolved.paragraphStyle, color);
+		else
+			node.applyTextStyle(resolved);
 		node.semantics = new Semantics(AccessibilityRole.Text, value);
 		return node;
 	}

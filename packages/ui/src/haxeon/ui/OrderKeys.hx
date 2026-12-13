@@ -39,7 +39,22 @@ internal class OrderKeys {
 	public static function order(keys:Array<Int>, low:Int = Unordered, high:Int = Limit):Bool {
 		if (ordered(keys, low, high)) return true;
 		var count = keys.length;
-		for (index in 0...count) if (keys[index] <= low || keys[index] >= high) keys[index] = Unordered;
+		// New siblings and sliding windows usually have just one gap among already
+		// ordered keys. Fill it directly without allocating the sorting tables.
+		var first = -1, end = -1, last = low, single = true;
+		for (index in 0...count) {
+			var key = keys[index];
+			if (key <= low || key >= high) {
+				keys[index] = Unordered;
+				if (first < 0) first = index;
+				else if (end != index) single = false;
+				end = index + 1;
+			} else {
+				if (key <= last) single = false;
+				last = key;
+			}
+		}
+		if (single && first >= 0 && fillGap(keys, first, end, low, high)) return true;
 		// The longest strictly increasing run of kept keys (patience sorting, with links back).
 		var tails:Array<Int> = [], links:Array<Int> = [for (_ in 0...count) -1];
 		for (index in 0...count) {
@@ -88,11 +103,19 @@ internal class OrderKeys {
 					var above = to >= count ? high : keys[to];
 					var members = to - from - 1;
 					if (above - below - 1 >= members * MinimumStep) {
-						var step = ((above - below) / (members + 1)).toInt();
 						if (below == Unordered && above == Limit) {
 							var first = Center - Spacing * (members >> 1);
 							for (offset in 0...members) keys[from + 1 + offset] = first + Spacing * offset;
-						} else for (offset in 0...members) keys[from + 1 + offset] = below + step * (offset + 1);
+						} else if (below == Unordered) {
+							var step = ((above - below - 1) / members).min(Spacing).toInt();
+							for (offset in 0...members) keys[from + 1 + offset] = above - step * (members - offset);
+						} else if (above == Limit) {
+							var step = ((above - below - 1) / members).min(Spacing).toInt();
+							for (offset in 0...members) keys[from + 1 + offset] = below + step * (offset + 1);
+						} else {
+							var step = ((above - below) / (members + 1)).toInt();
+							for (offset in 0...members) keys[from + 1 + offset] = below + step * (offset + 1);
+						}
 						for (offset in 0...members) keep[from + 1 + offset] = true;
 						break;
 					}

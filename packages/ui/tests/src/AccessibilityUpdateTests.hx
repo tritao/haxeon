@@ -8,6 +8,8 @@ import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.core.UiEvent.UiEventKind;
+import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.Semantics;
@@ -99,6 +101,62 @@ class Scene implements View {
 			dialog.add(confirm);
 			root.add(dialog);
 		}
+		return root;
+	}
+}
+
+/** A live-region component that patches independently so `patchOnly` reaches `canDefer`. */
+class LiveRegion implements View {
+	final key:String;
+	final role:AccessibilityRole;
+	final label:Signal<String>;
+
+	public function new(key:String, role:AccessibilityRole, label:Signal<String>) {
+		this.key = key;
+		this.role = role;
+		this.label = label;
+	}
+
+	public function scopeKey():Null<String> return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is LiveRegion)) return false;
+		var other:LiveRegion = cast previous;
+		return key == other.key && role == other.role && label == other.label;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var item = context.createNode(context.rootId(key), LayoutVisualKind.Box,
+			AccessibilityUpdateTests.columnStyle(160, 20));
+		item.semantics = new Semantics(role, label.value);
+		return item;
+	}
+}
+
+/** A scene with a scroll view, a focusable control, and Status/Alert live regions for coalescing checks. */
+class CoalesceScene implements View {
+	public final scroller = new ScrollController();
+	public final status = new Signal<String>("Ready");
+	public final alert = new Signal<String>("None");
+
+	public function new() {}
+
+	public function scopeKey():Null<String> return "coalesce-scene";
+
+	public function inputsEqual(previous:View):Bool return previous == this;
+
+	public function body(context:BuildContext):ViewRoot {
+		var root = context.createNode(context.rootId("coalesce-root"), LayoutVisualKind.Box,
+			AccessibilityUpdateTests.columnStyle(400, 0));
+		var button = AccessibilityUpdateTests.node(context, "focus-target", 120, 24, AccessibilityRole.Button,
+			"Action");
+		button.focusable = true;
+		root.add(button);
+		root.add(new LiveRegion("status-region", AccessibilityRole.Status, status).build(context));
+		root.add(new LiveRegion("alert-region", AccessibilityRole.Alert, alert).build(context));
+		var viewport = AccessibilityUpdateTests.columnStyle(200, 60);
+		root.add(new ScrollView("coalesce-scroll", new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
+			false).build(context));
 		return root;
 	}
 }
@@ -211,10 +269,95 @@ class AccessibilityUpdateTests {
 		step("verified again", () -> scene.second.value = ["x"]);
 		trace("accessibility updates: all checks passed");
 	}
+
+	public static function checkScrollAccessibilityCoalescing():Void {
+		scoped var runtime = Runtime.start();
+		var fonts = FontCollection.create();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts) {
+			verifyRetentionEvery = 1,
+			onRetentionMismatch = difference -> throw difference
+		};
+		var frame = new LayoutFrame(640.0, 480.0);
+		var scene = new CoalesceScene();
+		// Initial frame creates and verifies the projection synchronously.
+		ui.submit(scene, frame);
+		check(ui.nextAccessibilityFlushAt() < 0.0, "initial frame should not defer accessibility");
+		ui.verifyRetentionEvery = 0;
+		ui.coalesceScrollAccessibility = true;
+
+		// Off-focus patchOnly scroll frames defer projection updates until settle time.
+		scene.scroller.jumpTo(0.0, 30.0);
+		ui.submit(scene, frame);
+		var firstFlushAt = ui.nextAccessibilityFlushAt();
+		check(firstFlushAt >= 0.0, "off-focus scroll should defer accessibility");
+		check(changed(ui) == 0, "deferred scroll frame should report 0 accessibility changes, got " + changed(ui));
+
+		// Flushing before the deadline keeps the update deferred.
+		ui.flushDeferredAccessibility(firstFlushAt - 0.01);
+		check(ui.nextAccessibilityFlushAt() >= 0.0, "flush before deadline should remain deferred");
+
+		// A second scroll frame coalesces into the same deferred update.
+		scene.scroller.jumpTo(0.0, 60.0);
+		ui.submit(scene, frame);
+		var settledFlushAt = ui.nextAccessibilityFlushAt();
+		check(settledFlushAt >= 0.0, "second off-focus scroll should remain deferred");
+		check(changed(ui) == 0, "coalesced scroll frame should report 0 accessibility changes");
+
+		// Flushing at or after the deadline updates the exact settled tree.
+		ui.flushDeferredAccessibility(settledFlushAt);
+		check(ui.nextAccessibilityFlushAt() < 0.0, "flush at deadline should clear deferred state");
+		var projection = @:privateAccess ui.submitted.accessibility;
+		if (projection == null) throw "expected accessibility projection";
+		check(projection.changedCount() == 2,
+			"settled scroll flush should update content and transformed row, got " + projection.changedCount());
+		var diff = projection.differenceFromFull();
+		check(diff == null, "settled scroll flush differs from full projection: " + diff);
+		var layoutDiff = projection.differenceFromLayout(@:privateAccess ui.submitted.nodesById, frame.width,
+			frame.height);
+		check(layoutDiff == null, "settled scroll flush differs from layout: " + layoutDiff);
+
+		// A focus change flushes immediately without waiting for the scroll settle deadline.
+		scene.scroller.jumpTo(0.0, 90.0);
+		ui.submit(scene, frame);
+		check(ui.nextAccessibilityFlushAt() >= 0.0, "scroll before focus change should defer");
+		ui.key(UiEventKind.KeyDown, UiKey.Tab);
+		ui.submit(scene, frame);
+		check(ui.nextAccessibilityFlushAt() < 0.0, "focus change should flush deferred accessibility immediately");
+		diff = projection.differenceFromFull();
+		check(diff == null, "focus change flush differs from full projection: " + diff);
+
+		// A Status live-region patch flushes immediately without waiting.
+		scene.scroller.jumpTo(0.0, 110.0);
+		ui.submit(scene, frame);
+		check(ui.nextAccessibilityFlushAt() >= 0.0, "scroll before status update should defer");
+		scene.status.value = "Saved";
+		ui.submit(scene, frame);
+		check(ui.nextAccessibilityFlushAt() < 0.0, "Status live-region change should flush immediately");
+		diff = projection.differenceFromFull();
+		check(diff == null, "Status live-region flush differs from full projection: " + diff);
+
+		// An Alert live-region patch flushes immediately without waiting.
+		scene.scroller.jumpTo(0.0, 130.0);
+		ui.submit(scene, frame);
+		check(ui.nextAccessibilityFlushAt() >= 0.0, "scroll before alert update should defer");
+		scene.alert.value = "Connection lost";
+		ui.submit(scene, frame);
+		check(ui.nextAccessibilityFlushAt() < 0.0, "Alert live-region change should flush immediately");
+		diff = projection.differenceFromFull();
+		check(diff == null, "Alert live-region flush differs from full projection: " + diff);
+
+		ui.dispose();
+		fonts.dispose();
+		trace("scroll accessibility coalescing: all checks passed");
+	}
 }
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
 #if !wasm
 @:test function accessibilityUpdates():Void
 	AccessibilityUpdateTests.checkAccessibilityUpdates();
+
+@:test function scrollAccessibilityCoalescing():Void
+	AccessibilityUpdateTests.checkScrollAccessibilityCoalescing();
 #end

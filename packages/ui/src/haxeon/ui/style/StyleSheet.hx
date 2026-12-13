@@ -1,5 +1,6 @@
 package haxeon.ui.style;
 
+import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.AnimationController;
 import haxeon.ui.style.ComputedStyle.StyleSource;
 import haxeon.ui.style.StyleEnvironment;
@@ -24,6 +25,10 @@ class StyleSheet {
 
 	/** Counts the changes, so styles are resolved again. */
 	public var revision(default, null):Int;
+
+	var indexRevision:Int = -1;
+	final rulesByType:Map<String, Array<StyleRule>> = new Map();
+	final wildcardRules:Array<StyleRule> = [];
 
 	/** An empty sheet named `name`. */
 	public function new(?name:String) {identity = nextIdentity++;
@@ -79,6 +84,39 @@ class StyleSheet {
 				return transition;
 		return null;
 	}
+
+	function ensureRuleIndex():Void {
+		if (indexRevision == revision)
+			return;
+		indexRevision = revision;
+		rulesByType.clear();
+		wildcardRules.truncate(0);
+		for (rule in rules) {
+			var type = rule.selector.widgetType;
+			if (type == null) {
+				wildcardRules.push(rule);
+			} else {
+				var bucket = rulesByType.get(type);
+				if (bucket == null) {
+					bucket = [];
+					rulesByType.set(type, bucket);
+				}
+				bucket.push(rule);
+			}
+		}
+	}
+
+	/** Rules in this sheet targeting `widgetType`, in original sheet order, or null if none. */
+	internal function rulesForType(widgetType:String):Null<Array<StyleRule>> {
+		ensureRuleIndex();
+		return rulesByType.get(widgetType);
+	}
+
+	/** Rules in this sheet with no `widgetType` constraint, in original sheet order. */
+	internal function anyTypeRules():Array<StyleRule> {
+		ensureRuleIndex();
+		return wildcardRules;
+	}
 }
 
 /** One ordered typed selector/declaration rule. */
@@ -106,23 +144,37 @@ class StyleRule {
 		this.condition = condition;
 	}
 
+	internal static inline function assignsBackground(local:Null<LayoutStyle>):Bool
+		return local != null && (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
+
+	// One other declaration is enough to keep the state dependency, even for a mixed rule.
+	internal inline function backgroundOnly():Bool
+		return declarations.length == 1 && declarations[0].property == StyleProperty.Background;
+
 	/** Whether the rule applies to `target` in `environment`. */
 	public function matches(target:StyleTarget, ?environment:StyleEnvironment):Bool
-		return selector.matches(target)
+		return target != null && target.states.contains(selector.stateMask) && matchesWithoutStates(target, environment);
+
+	internal inline function matchesWithoutStates(target:StyleTarget, environment:Null<StyleEnvironment>):Bool
+		return selector.matchesWithoutStates(target)
 			&& (condition == null || (environment != null && condition.matches(environment)));
 
 	var source:Null<StyleSource> = null;
+	var coveredSource:Null<StyleSource> = null;
 
 	/**
 	 * Where the values it sets come from when its sheet is applied as `layer`: one object every style it sets shares, made
 	 * when the rule first applies, as the resolver's caches also take the rule to be fixed by then.
 	 */
-	internal function sourceIn(layer:String):StyleSource {
-		var known = source;
+	internal function sourceIn(layer:String, covered:Bool):StyleSource {
+		var known = covered ? coveredSource : source;
 		if (known != null && known.layer == layer)
 			return known;
 		var made = new StyleSource(stylesheet, selector.describe(), order, layer);
-		source = made;
+		if (covered) {
+			made.requiredStates = selector.stateMask;
+			coveredSource = made;
+		} else source = made;
 		return made;
 	}
 }
@@ -267,12 +319,12 @@ internal class StateRuleIndex {
 
 	public function new() {}
 
-	/**
-	 * The states a rule of `theme` or `application` that matches this identity selects on, whether or not the rule's
-	 * conditions hold now; `revision` names the sheets' state.
-	 */
-	public function states(theme:StyleSheet, application:StyleSheet, revision:Int, type:String, key:Null<String>,
-			id:Null<String>, classes:Array<String>, tags:Array<String>):StyleState {
+	/** States selected by the last lookup, including rules whose background is overridden. */
+	public var selected(default, null):StyleState = StyleState.empty();
+
+	/** Select the states for inspection, returning only the ones that can change the resolved values. */
+	public function dependencies(theme:StyleSheet, application:StyleSheet, revision:Int, type:String, key:Null<String>,
+			id:Null<String>, classes:Array<String>, tags:Array<String>, ownsBackground:Bool):StyleState {
 		// Most types no stateful rule names: answered from the types the current sheets name, without matching.
 		if (this.revision != revision) {
 			this.revision = revision;
@@ -281,10 +333,11 @@ internal class StateRuleIndex {
 			collect(theme);
 			collect(application);
 		}
+		selected = StyleState.empty();
 		var named = types.get(type);
 		if (((named == null ? 0 : named) | anyType) == 0) return StyleState.empty();
-		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, tags)
-			| sheetStates(application, type, key, id, classes, tags));
+		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, tags, ownsBackground)
+			| sheetStates(application, type, key, id, classes, tags, ownsBackground));
 	}
 
 	function collect(sheet:StyleSheet):Void {
@@ -300,13 +353,28 @@ internal class StateRuleIndex {
 		}
 	}
 
-	static function sheetStates(sheet:StyleSheet, type:String, key:Null<String>, id:Null<String>,
-			classes:Array<String>, tags:Array<String>):Int {
+	function sheetStates(sheet:StyleSheet, type:String, key:Null<String>, id:Null<String>,
+			classes:Array<String>, tags:Array<String>, ownsBackground:Bool):Int {
+		if (sheet.isEmpty()) return 0;
 		var result = 0;
-		for (rule in sheet.rules) {
+		var typed = sheet.rulesForType(type);
+		if (typed != null)
+			result = collectSheetStates(typed, result, type, key, id, classes, tags, ownsBackground);
+		var wildcards = sheet.anyTypeRules();
+		if (wildcards.length > 0)
+			result = collectSheetStates(wildcards, result, type, key, id, classes, tags, ownsBackground);
+		return result;
+	}
+
+	function collectSheetStates(rules:Array<StyleRule>, result:Int, type:String, key:Null<String>, id:Null<String>,
+			classes:Array<String>, tags:Array<String>, ownsBackground:Bool):Int {
+		for (rule in rules) {
 			var mask = rule.selector.stateMask.rawValue;
 			if (mask != 0 && (result | mask) != result
-				&& rule.selector.matchesIdentity(type, key, id, classes, tags)) result |= mask;
+				&& rule.selector.matchesIdentity(type, key, id, classes, tags)) {
+				selected |= rule.selector.stateMask;
+				if (!(ownsBackground && rule.backgroundOnly())) result |= mask;
+			}
 		}
 		return result;
 	}

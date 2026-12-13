@@ -134,6 +134,8 @@ internal class AccessibilityProjection {
 
 	/** The positions in `scratch` of projected nodes whose order keys are not given yet, by parent, as a stack. */
 	final siblings:Array<Int> = [];
+	// Ordering finishes before the next parent closes. Only the assigned keys escape.
+	final orderKeys:Array<Int> = [];
 
 	/** An empty projection; its first update projects everything. */
 	public function new() {byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);
@@ -172,6 +174,34 @@ internal class AccessibilityProjection {
 	/** Notes that the node `id` left the tree: its record goes, with its subtree's. */
 	public function noteRemoved(id:Int):Void {
 		removedIds.add(id);
+	}
+
+	static inline function isLiveRole(role:AccessibilityRole):Bool
+		return role == AccessibilityRole.Status || role == AccessibilityRole.Alert;
+
+	/** Whether this incremental update only affects off-focus, non-live-region nodes and can safely coalesce across scroll frames. */
+	public function canDefer(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
+			nodesById:Map<Int, RenderNode>):Bool {
+		if (everything) return false;
+		var nextSemanticRoot = trap != null ? trap : root;
+		if (idOf(root) != idOf(this.root) || idOf(nextSemanticRoot) != idOf(this.semanticRoot)) return false;
+		var nextFocused = focused == null ? Outside : focused.value;
+		if (nextFocused != this.focusedValue) return false;
+		if (nextFocused != Outside) {
+			if (deepIds.has(nextFocused) || removedIds.has(nextFocused) || placedIds.has(nextFocused)
+				|| visitedIds.has(nextFocused)) return false;
+		}
+		for (index in 0...deepIds.count()) {
+			var id = deepIds.at(index);
+			var node = nodesById.get(id);
+			if (node != null) {
+				var semantics = node.semantics;
+				if (semantics != null && isLiveRole(semantics.role)) return false;
+			}
+			var kept = records.get(id);
+			if (kept != null && isLiveRole(kept.role)) return false;
+		}
+		return true;
 	}
 
 	/**
@@ -227,7 +257,8 @@ internal class AccessibilityProjection {
 			for (index in 0...visitedIds.count()) refreshKept(visitedIds.at(index));
 			// A refresh can add a record to these sets or take it out, so they are walked as they were.
 			liveIds.copyTo(walked);
-			for (id in walked) refreshKept(id);
+			for (id in walked)
+				if (seenAt.get(id) != stamp) refreshKept(id);
 			if (placementsNoted) {
 				surfaceLocalIds.copyTo(walked);
 				for (id in walked) {
@@ -737,14 +768,17 @@ internal class AccessibilityProjection {
 			actions |= AccessibilityAction.Focus;
 		if (!enabled)
 			actions = AccessibilityAction.empty();
-		var bounds:Rect, flags:Int;
-		if (surfaceLocal) {
-			bounds = node.clippedViewportBounds();
-			flags = clips;
-		} else {
-			bounds = new Rect(world.x - originX, world.y - originY, world.width, world.height);
-			flags = RelativeBounds | clips;
-		}
+		// Pass each rectangle directly so Wasm can keep its four coordinates unboxed.
+		if (surfaceLocal)
+			return recordAt(node, parent, key, states, actions, node.clippedViewportBounds(), clips, semantics, kept);
+		return recordAt(node, parent, key, states, actions,
+			new Rect(world.x - originX, world.y - originY, world.width, world.height),
+			RelativeBounds | clips, semantics, kept);
+	}
+
+	static function recordAt(node:RenderNode, parent:Int, key:Int, states:AccessibilityState,
+			actions:AccessibilityAction, bounds:Rect, flags:Int, semantics:Semantics,
+			kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
 		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, semantics) ? kept
 			: new AccessibilitySnapshotNode(node.id.value, parent, key, semantics.role, states, actions, bounds, flags,
 			semantics);
@@ -799,9 +833,16 @@ internal class AccessibilityProjection {
 	 * children it no longer has, and drops them from the stack.
 	 */
 	function closeParent(parentId:Int, start:Int):Void {
-		orderSiblings(scratch, siblings, start);
 		var previous = childrenOf.get(parentId);
 		var count = siblings.length - start;
+		if (count == 0) {
+			if (previous != null) {
+				for (id in previous) dropped.push(id);
+				childrenOf.remove(parentId);
+			}
+			return;
+		}
+		orderSiblings(scratch, siblings, start);
 		var same = previous != null && previous.length == count;
 		if (same && previous != null) for (index in 0...count)
 			if (previous[index] != scratch[siblings[start + index]].id) {
@@ -814,11 +855,9 @@ internal class AccessibilityProjection {
 				var present:Map<Int, Bool> = [for (id in current) id => true];
 				for (id in previous) if (!present.exists(id)) dropped.push(id);
 			}
-			// A node without projected children keeps no list: most nodes are leaves.
-			if (count == 0) childrenOf.remove(parentId);
-			else childrenOf.set(parentId, current);
+			childrenOf.set(parentId, current);
 		}
-		siblings.resize(start);
+		siblings.truncate(start);
 	}
 
 	/** Keeps the walk's records, noting those that are new or differ. */
@@ -926,7 +965,7 @@ internal class AccessibilityProjection {
 	 * `start`, the positions in `output` of one parent's projected children, between `low` and `high`; false when a
 	 * bounded range has no room, for the caller to order all of them.
 	 */
-	static function orderSiblings(output:Array<AccessibilitySnapshotNode>, siblings:Array<Int>, start:Int,
+	function orderSiblings(output:Array<AccessibilitySnapshotNode>, siblings:Array<Int>, start:Int,
 			low:Int = UnorderedKey, high:Int = KeyLimit):Bool {
 		var last = low, ordered = true;
 		for (index in start...siblings.length) {
@@ -938,7 +977,9 @@ internal class AccessibilityProjection {
 			last = key;
 		}
 		if (ordered) return true;
-		var keys = [for (index in start...siblings.length) output[siblings[index]].childIndex];
+		var keys = orderKeys;
+		keys.truncate(0);
+		for (index in start...siblings.length) keys.push(output[siblings[index]].childIndex);
 		if (!OrderKeys.order(keys, low, high)) return false;
 		for (index in 0...keys.length) {
 			var position = siblings[start + index];

@@ -92,7 +92,7 @@ class BuildContext implements Disposable {
 	/** The height of the viewport the UI is built for, in logical pixels. */
 	public var viewportHeight(default, null):Float;
 
-	var styleParent:Null<ComputedStyle>;
+	@:allow(haxeon.ui.widgets.layout.LinearLayout) var styleParent:Null<ComputedStyle>;
 
 	/** Bumped when the theme, application sheet, or density changes, so swaps never reuse a fingerprint. */
 	var styleEpoch:Int = 0;
@@ -115,7 +115,7 @@ class BuildContext implements Disposable {
 	public var keyCachePrunes(default, null):Int;
 
 	var rootScope:KeyScope;
-	var scope:KeyScope;
+	@:allow(haxeon.ui.widgets.layout.LinearLayout) var scope:KeyScope;
 	var textStyleStack:Array<ResolvedTextStyle>;
 
 	/**
@@ -133,6 +133,12 @@ class BuildContext implements Disposable {
 	var submittedInstances:Null<Map<Int, RenderNode>>;
 
 	final renderScopes:Array<RenderScope> = [];
+	final renderScopeIndex:Map<Int, Int> = new Map();
+	final disposedScopeQueue:Array<RenderScope> = [];
+	final frameMountedScopes:Array<RenderScope> = [];
+	final mountedScopeRoots:Map<Int, RenderNode> = new Map();
+	final detachedScopeScratch:Array<RenderScope> = [];
+	final pendingScopes:Array<RenderScope> = [];
 	var bindings:Null<Array<NodeBinding>>;
 	var buildingRenderScope:Bool = false;
 	var activeRenderScope:Null<RenderScope>;
@@ -269,29 +275,27 @@ class BuildContext implements Disposable {
 	}
 
 	/**
-	 * The style of the widget `id` as `identity`, with `local` over the rules. It resolves from the widget's states that some
-	 * rule for the identity selects on, which are all a build that calls this depends on, and from the `authored` states its
-	 * widget sets itself (disabled, selected, checked). `inherit` false resolves without the inherited style, as an
-	 * indicator inside a control does.
+	 * The style of the widget `id` as `identity`, with `local` over the rules. A local background takes precedence
+	 * over background-only state rules, so changes to those states alone need no rebuild. `inherit` false resolves
+	 * without the inherited style, as an indicator inside a control does.
 	 */
 	public function resolveStyled(id:WidgetId, identity:StyleIdentity, ?local:LayoutStyle, ?authored:StyleState,
 			?localTextColor:haxeon.ui.Color, inherit:Bool = true):ComputedStyle {
-		var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes, identity.tags,
-			styleStates(id, identity, authored));
-		return styleResolver.resolve(target, inherit ? styleParent : null, theme.styles, styleSheet, local, environment,
-			localTextColor);
+		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local),
+			inherit ? styleParent : null, theme.styles, styleSheet, local, environment, localTextColor);
 	}
 
 	/**
-	 * The states the style of the widget `id` as `identity` resolves from: those of its states some rule for the identity
-	 * selects on, which are all a build that calls this depends on, and the `authored` ones its widget sets itself. For a
-	 * widget that resolves its own targets; `resolveStyled` does this for the others.
+	 * The states selected by rules for this widget, plus the widget's `authored` states. Pass the same `local`
+	 * style as to the resolver so the build can skip dependencies on overridden backgrounds.
 	 */
-	public function styleStates(id:WidgetId, identity:StyleIdentity, ?authored:StyleState):StyleState {
-		var selected = stateRules.states(theme.styles, styleSheet, styleRevision, identity.type, identity.key,
-			identity.id,
-			identity.classes, identity.tags);
-		var states = interactionStates.read(id, selected) & selected;
+	public function styleStates(id:WidgetId, identity:StyleIdentity, ?authored:StyleState,
+			?local:LayoutStyle):StyleState {
+		var ownsBackground = StyleRule.assignsBackground(local);
+		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
+			identity.key, identity.id, identity.classes, identity.tags, ownsBackground);
+		var selected = stateRules.selected;
+		var states = interactionStates.read(id, dependencies) & selected;
 		return authored == null ? states : states | authored;
 	}
 
@@ -587,8 +591,21 @@ class BuildContext implements Disposable {
 	public var onPatched:Null<RenderNode->Void> = null;
 
 	@:allow(haxeon.ui.core.RenderScope) function renderScopeRebuilt(root:RenderNode):Void {
+		mountedScopeRoots.set(root.id.value, root);
+		var scope = root.scopeOwner();
+		while (scope != null && scope.root == root) {
+			frameMountedScopes.push(scope);
+			scope = scope.parentScope;
+		}
 		var patched = onPatched;
 		if (patched != null) patched(root);
+	}
+
+	static function attachedToResolvedRoot(node:RenderNode, resolvedRoot:Null<RenderNode>):Bool {
+		if (resolvedRoot == null) return false;
+		var current = node;
+		while (current.parent != null) current = current.parent;
+		return current == resolvedRoot;
 	}
 
 	@:allow(haxeon.ui.core.RenderScope) @:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core
@@ -753,6 +770,7 @@ class BuildContext implements Disposable {
 
 	internal function endPatchFrame():Void {
 		frameTouched.truncate(0);
+		frameMountedScopes.truncate(0);
 		touchEpoch++;
 		patchPriors.clear();
 		submittedInstances = null;
@@ -836,6 +854,30 @@ class BuildContext implements Disposable {
 	 * own.
 	 */
 	public function withScope<T>(key:Key, build:Void->T):T return withScopeUnder(scope, key, build);
+
+	/** Claim a widget root inside its key, restoring the parent scope even if ID validation fails. */
+	internal function keyedRootId(key:Key, localKey:String):WidgetId {
+		var previous = scope;
+		scope = previous.child(key);
+		defer scope = previous;
+		return rootId(localKey);
+	}
+
+	/** Build a keyed child inheriting its container's style. */
+	internal function buildStyledChild(key:Key, parent:ComputedStyle, view:View):ViewRoot {
+		var previous = styleParent;
+		styleParent = parent;
+		defer styleParent = previous;
+		return buildKeyed(key, view);
+	}
+
+	/** Build a keyed child without allocating a closure to enter its scope. */
+	internal function buildKeyed(key:Key, view:View):ViewRoot {
+		var previous = scope;
+		scope = previous.child(key);
+		defer scope = previous;
+		return view.build(this);
+	}
 
 	/** The scope widgets built now are keyed under; withScopeUnder keys a deeper subtree by it. */
 	public function currentScope():KeyScope return scope;
@@ -928,7 +970,7 @@ class BuildContext implements Disposable {
 		var resourceId = stateStore.beginScope();
 		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, text);
 		owner.parentScope = activeRenderScope;
-		renderScopes.push(owner);
+		addRenderScope(owner);
 		try {
 			owner.mount(rootId);
 			stateStore.installScope(owner);
@@ -936,7 +978,7 @@ class BuildContext implements Disposable {
 			if (modifier != null) owner.setModifier(modifier);
 		} catch (error:Dynamic) {
 			owner.dispose();
-			renderScopes.remove(owner);
+			removeRenderScope(owner);
 			// A failed description did not replace the mounted instance. Its distinct
 			// lifetime ticket must still be touched before the frame's resource sweep.
 			for (previous in renderScopes) if (!previous.disposed
@@ -945,6 +987,8 @@ class BuildContext implements Disposable {
 		}
 		var mountedRoot = owner.root;
 		if (mountedRoot == null) throw "Mounted render scope has no root";
+		mountedScopeRoots.set(mountedRoot.id.value, mountedRoot);
+		frameMountedScopes.push(owner);
 		return mountedRoot;
 	}
 
@@ -1002,8 +1046,29 @@ class BuildContext implements Disposable {
 		return true;
 	}
 
+	function addRenderScope(owner:RenderScope):Void {
+		renderScopeIndex.set(owner.resourceId.rawValue, renderScopes.length);
+		renderScopes.push(owner);
+	}
+
+	function removeRenderScope(owner:RenderScope):Void {
+		var id = owner.resourceId.rawValue;
+		var index = renderScopeIndex.get(id);
+		if (index == null) return;
+		var slot:Int = index;
+		renderScopeIndex.remove(id);
+		var lastIndex = renderScopes.length - 1;
+		if (slot != lastIndex) {
+			var moved = renderScopes[lastIndex];
+			renderScopes[slot] = moved;
+			renderScopeIndex.set(moved.resourceId.rawValue, slot);
+		}
+		renderScopes.pop();
+	}
+
 	@:allow(haxeon.ui.core.RenderScope) function forgetScope(owner:RenderScope):Void {
 		if (mountedScopes.get(owner.identityId) == owner) mountedScopes.remove(owner.identityId);
+		if (renderScopeIndex.exists(owner.resourceId.rawValue)) disposedScopeQueue.push(owner);
 	}
 
 	/** The instance mounted for a root `mountComponent` returned: an equal description keeps the earlier one. */
@@ -1121,6 +1186,7 @@ class BuildContext implements Disposable {
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
 	public function retainRenderScopeState(mounted:Map<Int, RenderNode>):Void {
+		if (!stateStore.frameActive) return;
 		for (owner in renderScopes) {
 			var ownerRoot = owner.root;
 			if (!owner.disposed && ownerRoot != null && mounted.get(ownerRoot.id.value) == ownerRoot)
@@ -1137,52 +1203,160 @@ class BuildContext implements Disposable {
 		return false;
 	}
 
-	/** Runs scheduled structural computations before submitting their changed trees. */
+	@:allow(haxeon.ui.core.RenderScope)
+	function scheduleScope(owner:RenderScope):Void {
+		if (!owner.queued) {
+			owner.queued = true;
+			pendingScopes.push(owner);
+		}
+		requestBindingFrame();
+	}
+
+	/** A pending cached body waits for remount without requesting work while hidden. */
 	public function hasPendingRenderScopes():Bool {
-		for (owner in renderScopes) if (owner.mounted && !owner.disposed && owner.pending) return true;
+		for (owner in pendingScopes) if (owner.mounted && owner.pending) return true;
 		return false;
+	}
+
+	// A refresh can invalidate itself or another queued owner. Keep its slot until
+	// the entire pass settles, including when a body throws or is refreshed directly.
+	function compactPendingScopes():Void {
+		var kept = 0;
+		for (owner in pendingScopes) {
+			if (owner.pending) pendingScopes[kept++] = owner;
+			else owner.queued = false;
+		}
+		pendingScopes.truncate(kept);
 	}
 
 	internal function flushRenderScopes(submittedRoot:Null<RenderNode>, deferUnmount:Bool = false):Void {
 		var previous = buildingRenderScope;
 		buildingRenderScope = true;
 		defer buildingRenderScope = previous;
-		var progressed = true;
-		while (progressed) {
-			progressed = false;
-			var index = 0;
-			while (index < renderScopes.length) {
-				var owner = renderScopes[index++];
-				if (owner.disposed) continue;
-				if (stateStore.scopeOwner(owner.resourceId) != owner) {
-					owner.dispose();
-					progressed = true;
-				} else if (owner.mounted && owner.attached(submittedRoot)
-					&& owner.pending && !hasPendingScopeAncestor(owner)) {
-					owner.refresh();
-					progressed = true;
+		if (pendingScopes.length > 0) {
+			defer compactPendingScopes();
+			var progressed = true;
+			while (progressed) {
+				progressed = false;
+				var index = 0;
+				while (index < pendingScopes.length) {
+					var owner = pendingScopes[index++];
+					if (!owner.pending || !owner.mounted) continue;
+					if (stateStore.scopeOwner(owner.resourceId) != owner) {
+						owner.dispose();
+						progressed = true;
+					} else if (owner.attached(submittedRoot) && !hasPendingScopeAncestor(owner)) {
+						owner.refresh();
+						progressed = true;
+					}
 				}
 			}
 		}
 		if (deferUnmount) return;
+		var resolvedRoot = submittedRoot == null ? null : currentRoot(submittedRoot);
 		// Pending ancestors can adopt cached children; sweep only after structure settles.
 		if (stateStore.frameActive || buildFeedbackRequested) {
-			for (owner in renderScopes) if (!owner.disposed && owner.mounted && !owner.attached(submittedRoot))
-				owner.mounted = false;
+			for (owner in renderScopes) {
+				var ownerRoot = owner.root;
+				if (!owner.disposed && owner.mounted
+					&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot)))
+					owner.mounted = false;
+			}
 			return;
 		}
 		// A detached scope a detached parent still owns goes once that parent is disposed, whatever their storage order.
 		var disposed = true;
 		while (disposed) {
 			disposed = false;
-			for (owner in renderScopes) if (!owner.disposed && owner.mounted && !owner.attached(submittedRoot)
-				&& !owner.retainedByParent()) {
+			var detached = false;
+			for (owner in renderScopes) {
+				var ownerRoot = owner.root;
+				if (!owner.disposed && owner.mounted
+					&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot))) {
+					detached = true;
+					if (owner.retainedByParent()) continue;
+					owner.dispose();
+					disposed = true;
+				}
+			}
+			// Only detached scopes kept by a parent still need the unmount pass.
+			if (!detached) return;
+		}
+		for (owner in renderScopes) {
+			var ownerRoot = owner.root;
+			if (!owner.disposed && owner.mounted
+				&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot)))
+				owner.mounted = false;
+		}
+	}
+
+	/**
+	 * Settles render scopes detached by a patch-only frame using TreeDiff's removed and replaced nodes,
+	 * avoiding an O(all mounted scopes) parent-pointer walk when only a small part of the tree changed.
+	 */
+	internal function settleDetachedScopes(mounted:Map<Int, RenderNode>, removed:Array<Int>,
+			replaced:Map<Int, RenderNode>):Void {
+		var candidates = detachedScopeScratch;
+		candidates.truncate(0);
+		for (id in removed) {
+			var oldNode = mountedScopeRoots.get(id);
+			if (oldNode != null) {
+				if (mounted.get(id) != oldNode) mountedScopeRoots.remove(id);
+				collectDetachedFromNode(oldNode, mounted, candidates);
+			}
+		}
+		for (id => oldNode in replaced) {
+			if (mountedScopeRoots.get(id) == oldNode && mounted.get(id) != oldNode)
+				mountedScopeRoots.remove(id);
+			if (oldNode.scopeOwner() != null) collectDetachedFromNode(oldNode, mounted, candidates);
+		}
+		if (frameMountedScopes.length > 0) {
+			for (owner in frameMountedScopes) {
+				var ownerRoot = owner.root;
+				if (!owner.disposed && owner.mounted
+					&& (ownerRoot == null || mounted.get(ownerRoot.id.value) != ownerRoot)) {
+					if (ownerRoot != null && mountedScopeRoots.get(ownerRoot.id.value) == ownerRoot)
+						mountedScopeRoots.remove(ownerRoot.id.value);
+					candidates.push(owner);
+				}
+			}
+			frameMountedScopes.truncate(0);
+		}
+		if (candidates.length == 0) return;
+		// Pending ancestors can adopt cached children; sweep only after structure settles.
+		if (stateStore.frameActive || buildFeedbackRequested) {
+			for (owner in candidates) if (!owner.disposed && owner.mounted) owner.mounted = false;
+			candidates.truncate(0);
+			return;
+		}
+		// A detached scope a detached parent still owns goes once that parent is disposed, whatever their storage order.
+		var disposed = true;
+		while (disposed) {
+			disposed = false;
+			var detached = false;
+			for (owner in candidates) if (!owner.disposed && owner.mounted) {
+				detached = true;
+				if (owner.retainedByParent()) continue;
 				owner.dispose();
 				disposed = true;
 			}
+			// Only detached scopes kept by a parent still need the unmount pass.
+			if (!detached) {
+				candidates.truncate(0);
+				return;
+			}
 		}
-		for (owner in renderScopes) if (!owner.disposed && owner.mounted && !owner.attached(submittedRoot))
-			owner.mounted = false;
+		for (owner in candidates) if (!owner.disposed && owner.mounted) owner.mounted = false;
+		candidates.truncate(0);
+	}
+
+	function collectDetachedFromNode(node:RenderNode, mounted:Map<Int, RenderNode>,
+			out:Array<RenderScope>):Void {
+		var owner = node.scopeOwner();
+		while (owner != null && owner.root == node) {
+			if (!owner.disposed && owner.mounted && mounted.get(node.id.value) != node) out.push(owner);
+			owner = owner.parentScope;
+		}
 	}
 
 	/** Remounting a scope can put a retained child earlier in storage; ancestors still run first. */
@@ -1195,51 +1369,109 @@ class BuildContext implements Disposable {
 		return false;
 	}
 
+	/** Removes already-disposed scopes from storage in O(disposed) without rescanning mounted scopes. */
+	internal function pruneDisposedRenderScopes():Void {
+		if (disposedScopeQueue.length > 0) {
+			for (owner in disposedScopeQueue) removeRenderScope(owner);
+			disposedScopeQueue.truncate(0);
+		}
+		if (pendingScopes.length > 0) compactPendingScopes();
+	}
+
 	/** Releases subscriptions when the owning state is no longer retained by mounted or cached bodies. */
 	public function pruneRenderScopes(mounted:Map<Int, RenderNode>):Void {
+		if (disposedScopeQueue.length > 0) disposedScopeQueue.truncate(0);
 		var index = 0;
 		while (index < renderScopes.length) {
 			var owner = renderScopes[index];
 			var ownerRoot = owner.root;
-			owner.mounted = ownerRoot != null && mounted.get(ownerRoot.id.value) == ownerRoot;
+			var isMounted = ownerRoot != null && mounted.get(ownerRoot.id.value) == ownerRoot;
+			owner.mounted = isMounted;
+			if (ownerRoot != null) {
+				if (isMounted) mountedScopeRoots.set(ownerRoot.id.value, ownerRoot);
+				else if (mountedScopeRoots.get(ownerRoot.id.value) == ownerRoot)
+					mountedScopeRoots.remove(ownerRoot.id.value);
+			}
 			if (!owner.disposed && stateStore.scopeOwner(owner.resourceId) == owner) {
 				index++;
 				continue;
 			}
 			owner.dispose();
-			renderScopes[index] = renderScopes[renderScopes.length - 1];
-			renderScopes.pop();
+			removeRenderScope(owner);
 		}
+		if (disposedScopeQueue.length > 0) disposedScopeQueue.truncate(0);
+		if (pendingScopes.length > 0) compactPendingScopes();
+	}
+
+	// These are private snapshots. Public child lists stay with their original render nodes.
+	final spareScopeChildren:Array<Array<RenderNode>> = [];
+
+	@:allow(haxeon.ui.core.RenderScope)
+	function acquireScopeChildren():Array<RenderNode> {
+		var buffer = spareScopeChildren.pop();
+		return buffer == null ? [] : buffer;
+	}
+
+	@:allow(haxeon.ui.core.RenderScope)
+	function releaseScopeChildren(buffer:Array<RenderNode>):Void {
+		if (spareScopeChildren.length >= 64 || buffer.length > 64) return;
+		buffer.truncate(0);
+		spareScopeChildren.push(buffer);
 	}
 
 	function clearRenderScopes():Void {
 		for (owner in renderScopes) owner.dispose();
 		renderScopes.truncate(0);
+		renderScopeIndex.clear();
+		disposedScopeQueue.truncate(0);
+		frameMountedScopes.truncate(0);
+		mountedScopeRoots.clear();
+		detachedScopeScratch.truncate(0);
+		pendingScopes.truncate(0);
+		spareScopeChildren.truncate(0);
 		mountedScopes.clear();
 	}
 
 	function adoptRenderScopes(node:RenderNode, parent:Null<RenderScope>):Void {
 		var owner = node.scopeOwner();
+		var replaced = false;
 		if (owner != null && parent != null && (owner.disposed || owner.sameSlot(parent))) {
 			node.setScopeOwner(parent);
 			owner = parent;
+			replaced = true;
 		}
 		if (owner != null && !owner.disposed && (owner.root == node || owner == parent)) {
 			var outer = owner;
-			outer.mounted = true;
+			var intact = !replaced && outer.mounted && outer.root == node && outer != parent;
+			if (!outer.mounted) {
+				outer.mounted = true;
+				frameMountedScopes.push(outer);
+			}
 			while (outer.parentScope != null && outer.parentScope.root == node) {
 				var ancestor = outer.parentScope;
 				if (ancestor.disposed || parent != null && ancestor.sameSlot(parent)) {
 					outer.parentScope = ancestor.parentScope;
+					intact = false;
 					continue;
 				}
 				outer = ancestor;
-				outer.mounted = true;
+				if (!outer.mounted) {
+					outer.mounted = true;
+					frameMountedScopes.push(outer);
+					intact = false;
+				}
 			}
-			if (outer != parent) outer.parentScope = parent;
+			if (outer != parent) {
+				if (outer.parentScope != parent) intact = false;
+				outer.parentScope = parent;
+			} else {
+				intact = false;
+			}
+			if (intact) return;
+			if (owner.root == node) mountedScopeRoots.set(node.id.value, node);
 			parent = owner;
 		}
-		for (child in node.children) adoptRenderScopes(child, parent);
+		for (child in node.children) if (child.mayContainScope) adoptRenderScopes(child, parent);
 	}
 
 	/**
@@ -1333,7 +1565,7 @@ class BuildContext implements Disposable {
 	/** Claims IDs belonging to a retained render subtree without rebuilding it. */
 	public function claimRetainedTree(root:RenderNode):Void {
 		if (root == null) throw "A retained render subtree is required";
-		adoptRenderScopes(root, activeRenderScope);
+		if (root.mayContainScope) adoptRenderScopes(root, activeRenderScope);
 		// Independent builds claim their completed tree when it returns to the enclosing build.
 		if (buildingRenderScope) return;
 		claimRetainedIds(root);

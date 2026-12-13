@@ -182,6 +182,76 @@ internal class StyleResolver {
 				return found.style;
 			}
 		}
+		return resolveMiss(target, cacheFingerprint, parent, theme, application, local, environment, localTextColor);
+	}
+
+	/**
+	 * Resolves `identity` in `states` without allocating a `StyleTarget` on cache hits; only a cache miss constructs one.
+	 */
+	public function resolveIdentity(identity:StyleIdentity, states:StyleState, ?parent:ComputedStyle,
+			?theme:StyleSheet, ?application:StyleSheet, ?local:LayoutStyle,
+			?environment:StyleEnvironment, ?localTextColor:Color):ComputedStyle {
+		resolutionCount++;
+
+		var themeIdentity = theme == null ? -1 : theme.identity;
+		var themeRevision = theme == null ? -1 : theme.revision;
+		var applicationIdentity = application == null ? -1 : application.identity;
+		var applicationRevision = application == null ? -1 : application.revision;
+		var environmentIdentity = environment == null ? -1 : environment.identity;
+		var environmentRevision = environment == null ? -1 : environment.revision;
+		keepCacheFor(themeIdentity, themeRevision, applicationIdentity, applicationRevision, environmentIdentity,
+			environmentRevision);
+		var selectorHash = StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id,
+			identity.classes, identity.tags);
+		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
+			parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
+		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
+
+		var found:Null<StyleResolverCacheEntry> = null;
+		var foundBucket:Null<Array<StyleResolverCacheEntry>> = null;
+		var foundIndex = -1, foundOld = false;
+		for (generation in 0...2) {
+			var bucket = generation == 0 ? youngCache.get(cacheFingerprint) : oldCache.get(cacheFingerprint);
+			if (bucket == null) continue;
+			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
+			for (index in 0...bucket.length) {
+				var entry = bucket[index];
+				if (entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes, identity.tags)
+					&& entry.states == states
+					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+					&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
+					found = entry;
+					foundBucket = bucket;
+					foundIndex = index;
+					foundOld = generation == 1;
+					break;
+				}
+			}
+			if (found != null) break;
+		}
+		if (found != null) {
+			var settled = transitionsSettled(found.transitions);
+			if (foundOld) {
+				removeEntry(oldCache, cacheFingerprint, foundBucket, foundIndex);
+				oldCacheCount--;
+				if (settled) storeEntry(cacheFingerprint, found);
+			} else if (!settled) {
+				// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
+				removeEntry(youngCache, cacheFingerprint, foundBucket, foundIndex);
+				youngCacheCount--;
+			}
+			if (settled) {
+				cacheHitCount++;
+				return found.style;
+			}
+		}
+		var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes, identity.tags, states);
+		return resolveMiss(target, cacheFingerprint, parent, theme, application, local, environment, localTextColor);
+	}
+
+	function resolveMiss(target:StyleTarget, cacheFingerprint:Int, parent:Null<ComputedStyle>,
+			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:Null<LayoutStyle>,
+			environment:Null<StyleEnvironment>, localTextColor:Null<Color>):ComputedStyle {
 		cacheMissCount++;
 
 		var result = defaultStyle.edit();
@@ -193,8 +263,10 @@ internal class StyleResolver {
 
 		applySheet(result, target, theme, false, "theme", environment);
 		applySheet(result, target, application, false, "application", environment);
-		applySheet(result, target, theme, true, "theme-state", environment);
-		applySheet(result, target, application, true, "application-state", environment);
+		var ownsBackground = StyleRule.assignsBackground(local);
+		result.ruleStates = target.states;
+		applySheet(result, target, theme, true, "theme-state", environment, ownsBackground);
+		applySheet(result, target, application, true, "application-state", environment, ownsBackground);
 		applyLocal(result, local);
 		var transitions = applyTransitions(result, target, theme, application);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
@@ -303,23 +375,85 @@ internal class StyleResolver {
 
 
 	function applySheet(result:StyleBuilder, target:StyleTarget, sheet:Null<StyleSheet>,
-			stateRules:Bool, layer:String, environment:Null<StyleEnvironment>):Void {
+			stateRules:Bool, layer:String, environment:Null<StyleEnvironment>, ownsBackground:Bool = false):Void {
 		if (sheet == null || sheet.isEmpty())
 			return;
-		var matches:Array<StyleRule> = [];
-		for (rule in sheet.rules)
-			if (rule.selector.hasState() == stateRules && rule.matches(target, environment))
-				matches.push(rule);
+		var typed = sheet.rulesForType(target.widgetType);
+		var wildcards = sheet.anyTypeRules();
+		var hasTyped = typed != null && typed.length > 0;
+		var hasWildcards = wildcards.length > 0;
+		if (!hasTyped && !hasWildcards)
+			return;
+		// Most controls match zero or one rule per layer. Only competing rules require a sort.
+		var first:Null<StyleRule> = null;
+		var matches:Null<Array<StyleRule>> = null;
+		if (!hasWildcards) {
+			// Common case (e.g. Theme.light()): iterate type-specific rules directly in sheet order.
+			if (typed != null) {
+				for (rule in typed) {
+					if (!ruleApplies(rule, target, stateRules, environment, ownsBackground)) continue;
+					if (first == null) first = rule;
+					else if (matches == null) matches = [first, rule];
+					else matches.push(rule);
+				}
+			}
+		} else if (!hasTyped) {
+			for (rule in wildcards) {
+				if (!ruleApplies(rule, target, stateRules, environment, ownsBackground)) continue;
+				if (first == null) first = rule;
+				else if (matches == null) matches = [first, rule];
+				else matches.push(rule);
+			}
+		} else if (typed != null) {
+			// Merge-walk typed and wildcard rules by original sheet order so cascade order is preserved.
+			var typedIndex = 0;
+			var wildcardIndex = 0;
+			var typedLen = typed.length;
+			var wildcardLen = wildcards.length;
+			while (typedIndex < typedLen || wildcardIndex < wildcardLen) {
+				var rule:StyleRule;
+				if (wildcardIndex >= wildcardLen
+					|| (typedIndex < typedLen && typed[typedIndex].order < wildcards[wildcardIndex].order)) {
+					rule = typed[typedIndex];
+					typedIndex++;
+				} else {
+					rule = wildcards[wildcardIndex];
+					wildcardIndex++;
+				}
+				if (!ruleApplies(rule, target, stateRules, environment, ownsBackground)) continue;
+				if (first == null) first = rule;
+				else if (matches == null) matches = [first, rule];
+				else matches.push(rule);
+			}
+		}
+		if (matches == null) {
+			if (first != null) applyRule(result, first, layer, ownsBackground);
+			return;
+		}
 		matches.sort((left, right) -> {
 			var specificity = left.selector.specificity() - right.selector.specificity();
 			return specificity == 0 ? left.order - right.order : specificity;
 		});
-		for (rule in matches) {
-			var source = rule.sourceIn(layer);
-			result.recordMatch(source);
-			for (declaration in rule.declarations)
-				declaration.applyTo(result, source);
-		}
+		for (rule in matches) applyRule(result, rule, layer, ownsBackground);
+	}
+
+	static inline function ruleApplies(rule:StyleRule, target:StyleTarget, stateRules:Bool,
+			environment:Null<StyleEnvironment>, ownsBackground:Bool):Bool {
+		if (rule.selector.hasState() != stateRules) return false;
+		// A covered rule can match later without another build. Keep its source in
+		// cascade order for inspection, but never apply an inactive declaration.
+		if (!target.states.contains(rule.selector.stateMask)
+			&& !(ownsBackground && rule.backgroundOnly())) return false;
+		return rule.matchesWithoutStates(target, environment);
+	}
+
+	static function applyRule(result:StyleBuilder, rule:StyleRule, layer:String, ownsBackground:Bool):Void {
+		var covered = ownsBackground && rule.backgroundOnly();
+		var source = rule.sourceIn(layer, covered);
+		result.recordMatch(source);
+		if (covered) return;
+		for (declaration in rule.declarations)
+			declaration.applyTo(result, source);
 	}
 
 	/**
@@ -467,6 +601,8 @@ internal class StyleResolver {
 	function applyTransitions(result:StyleBuilder, target:StyleTarget,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>):Null<StyleResolverTransitions> {
 		if (scheduler == null) return null;
+		if ((theme == null || theme.transitions.length == 0)
+			&& (application == null || application.transitions.length == 0)) return null;
 		var applied:Null<StyleResolverTransitions> = null;
 		for (property in StyleProperty.all()) {
 			var transition = transitionFor(property, theme, application);

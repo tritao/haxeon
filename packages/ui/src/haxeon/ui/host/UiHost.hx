@@ -217,10 +217,13 @@ internal class HostedUiApp implements App {
 		if (!readyToStart || remaining != 0 || !ui.isActive() || ui.state == UiHostLifecycle.Running)
 			return;
 		ui.start(create, true);
-		#if !wasm
 		var app = ui.app();
-		if (app != null) app.context().diagnose(diagnostics);
-		#end
+		if (app != null) {
+			app.context().coalesceScrollAccessibility = true;
+			#if !wasm
+			app.context().diagnose(diagnostics);
+			#end
+		}
 		surface.requestFrame();
 	}
 
@@ -321,6 +324,13 @@ internal class HostedUiApp implements App {
 		var wake = onPoll == null ? Math.POSITIVE_INFINITY : (interval > 0.0 ? interval : 1.0 / options.targetFps);
 		if (nextInput != null) wake = wake.min(nextInput);
 		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
+		var currentApp = ui.app();
+		var appContext = currentApp == null ? null : currentApp.context();
+		if (appContext != null) {
+			appContext.flushDeferredAccessibility(now);
+			var axAt = appContext.nextAccessibilityFlushAt();
+			if (axAt >= 0.0) wake = wake.min((axAt - now).max(0.0));
+		}
 		#if !wasm
 		// Keep the desktop loop's idle housekeeping cadence.
 		if (onPoll == null) wake = wake.min(0.1);
