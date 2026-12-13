@@ -185,8 +185,11 @@ class IrObjectReflection {
 
 	/** The functions the helpers of `symbol` call for these layouts: the one definition of what a generated body needs (`guardObservableWrite`, `recordObservableCreation`). */
 	static function expectedCallees(layouts:Array<ReflectedLayout>, symbol:String):Map<String, Bool> {
-		var result:Map<String, Bool> = [];
+		var result:Map<String, Bool> = [], access = splitAccess(symbol);
 		for (layout in layouts) {
+			// A box copy transfers its payload intact, without visiting the logical fields.
+			if (layout.payload == null || access != SPLIT_COPY)
+				addSplitCallees(result, layout.split, access);
 			if (!layout.observable)
 				continue;
 			switch symbol {
@@ -220,8 +223,6 @@ class IrObjectReflection {
 				if (names.exists(target) || StringTools.startsWith(target, "__")
 					|| StringTools.startsWith(target, OPTIONAL_PREFIX))
 					continue;
-				if (HELPER_CALLEES.indexOf(target) < 0)
-					throw new InternalError('reflection helper "${fn.name}" calls "$target", which is not one of its declared dependencies (IrObjectReflection.HELPER_CALLEES)');
 				emitted.set(target, true);
 			}
 		}
@@ -243,15 +244,6 @@ class IrObjectReflection {
 
 	/** The name prefix of the native a layout-specific HashLink helper falls back to for any other value. */
 	static inline final OPTIONAL_PREFIX = "$" + "optional-reflect-native:";
-
-	/**
-	 * Every function a generated reflection helper calls that is not itself a generated helper or a runtime native: the one list, for the helper
-	 * bodies, for the walk (`dependencies`) and for the check-mode assertion in `generate`.
-	 */
-	static final HELPER_CALLEES:Array<String> = [
-		StdlibNames.RECORD_OBSERVABLE_CREATION,
-		StdlibNames.OBSERVABLE_WRITE_STATUS
-	];
 
 	/** Every `IrNative.symbol` whose declaration `generate` replaces with generated code. */
 	public static function helperSymbols():Array<String>
@@ -276,30 +268,39 @@ class IrObjectReflection {
 	 * replaces the native with `symbol`: a read joins, a write parts, and a copy does both.
 	 */
 	static function splitFieldHelpers(objects:Map<String, IrObject>, className:String, symbol:String):Array<String> {
-		var reads = false, writes = false;
-		switch symbol {
-			case "__reflect_field", "__reflect_object_field":
-				reads = true;
-			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
-				"__reflect_object_delete_field":
-				writes = true;
-			case "__reflect_copy", "__reflect_object_copy":
-				reads = writes = true;
-			default:
-		}
-		var object = objects.get(className);
-		if (object == null || !(reads || writes))
+		var access = splitAccess(symbol), object = objects.get(className);
+		if (object == null || access == 0)
 			return [];
 		var split:Map<String, IrType> = [];
 		for (owner in fieldOwnersOf(objects, object))
 			IrNullableScalarFlow.declaredFields(owner.fields, split);
 		var helpers:Map<String, Bool> = [];
-		for (scalar in split)
-			for (make in (reads && writes ? [true, false] : [reads]))
-				helpers.set(IrNullableScalarFlow.fieldHelperName(make, scalar), true);
+		addSplitCallees(helpers, split, access);
 		var names = [for (name in helpers.keys()) name];
 		names.sort(Reflect.compare);
 		return names;
+	}
+
+	static inline final SPLIT_READ = 1;
+	static inline final SPLIT_WRITE = 2;
+	static inline final SPLIT_COPY = SPLIT_READ | SPLIT_WRITE;
+
+	static function splitAccess(symbol:String):Int
+		return switch symbol {
+			case "__reflect_field", "__reflect_object_field": SPLIT_READ;
+			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
+				"__reflect_object_delete_field": SPLIT_WRITE;
+			case "__reflect_copy", "__reflect_object_copy": SPLIT_COPY;
+			default: 0;
+		};
+
+	static function addSplitCallees(helpers:Map<String, Bool>, split:Map<String, IrType>, access:Int):Void {
+		for (scalar in split) {
+			if ((access & SPLIT_READ) != 0)
+				helpers.set(IrNullableScalarFlow.fieldHelperName(true, scalar), true);
+			if ((access & SPLIT_WRITE) != 0)
+				helpers.set(IrNullableScalarFlow.fieldHelperName(false, scalar), true);
+		}
 	}
 
 	/** The payload a value-interface box holds, or null for an object that is not one. */

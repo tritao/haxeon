@@ -83,6 +83,15 @@ class ReflectionTagProjectionMain {
 			if (generated.exists(name)
 				|| !Lambda.exists(Needed.present(remaining, "the remaining natives"), native -> native.name == name))
 				throw "Unnecessary tag layout adapter: " + name;
+		// A non-null field requires a checked setter. Its nullable neighbor uses a split payload helper.
+		objects[0].fields.push({name: "label", type: Bytes, nonNull: true});
+		for (slot in compiler.ir.passes.nullability.IrNullableScalarFlow.splitFields("number", Nullable(I64)))
+			objects[0].fields.push(slot);
+		var checked:Array<IrFunction> = [];
+		compiler.ir.passes.objects.IrObjectReflection.generate(compiler.ir.pipeline.ProgramFacts.empty(),
+			natives, objects, ["Holder"], checked, false, null, true);
+		if (!Lambda.exists(checked, fn -> fn.name == "write"))
+			throw "Expected a checked setter for the split-field layout";
 		Sys.println("PASS: tag-only layouts share native checked field operations and listing");
 	}
 
