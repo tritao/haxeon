@@ -420,8 +420,10 @@ Design debt and levers left once the peak work lands:
      closure checking, constructorless-class `warn` reporting, constructorless
      `struct` init handling, per-package `CompilerInputs.ownPaths` scoping,
      strict null safety on all `packages/*` and `stdlib/std/*` (205 host /
-     160 wasm32 modules clean; left: wire `test-package-modules.sh` to guard
-     `stdlib/std/*` in-tree), `compiler.ir` `@:nullSafety(Strict)` (except
+     160 wasm32 modules clean; `haxeon doc --standard-library` checks `std`
+     strictly, so `test-package-modules.sh` guards all 205 on host in-tree;
+     left: a wasm32 guard, which needs the doc build to skip host-only
+     modules), `compiler.ir` `@:nullSafety(Strict)` (except
      `IrBodyColumns`), module-level function checking, and flipping
      `PackageManifest`'s default `nullSafety` from `Off` to `Strict` (keeping
      `off` / `warn` as explicit opt-outs and legacy Haxelib/program manifests

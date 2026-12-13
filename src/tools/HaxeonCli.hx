@@ -22,6 +22,8 @@ import build.native.ConsoleProgram;
 import build.native.HostCommand;
 import build.native.NativeCMakeProvider;
 import build.native.ToolchainCheck;
+import compiler.NullSafetyRule;
+import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
@@ -943,12 +945,14 @@ class HaxeonCli {
 	/**
 	 * What `haxeon doc --standard-library` builds: a program with no sources of its own, whose description is the standard
 	 * library's, each module of it (`--api-standard-library`), written to `build/api.json` in the directory it was run from unless
-	 * `--output` says where. The standard library requires its documentation, as a package that says so does.
+	 * `--output` says where. The standard library requires its documentation, as a package that says so does, and its `std`
+	 * package is strictly null-safe, as a Haxeon package is by default; the compatibility modules beside it (Haxe's API) are not.
 	 */
 	static function standardLibraryProgram():ProgramProject {
 		var directory = ProgramProject.directory("standard-library", null, "doc");
 		return new ProgramProject(directory,
-			PackageManifest.program("standard-library", null, [], [directory], true, [], null, [], null, true));
+			PackageManifest.program("standard-library", null, [], [directory], true, [], null, [],
+			[new NullSafetyRule("std", NullSafetyMode.Strict)], true));
 	}
 
 	/**
