@@ -1,9 +1,10 @@
 /**
  * Haxe's `Type` API, for code written for Haxe: each function reads the class's or enum's descriptor (`Class<T>`,
- * `Enum<T>`). The compiler writes out `createEnum`, `createEnumIndex` and `allEnums` on an enum named where they are called,
- * and `enumIndex`, `enumConstructor`, `enumParameters` and `enumEq` of a value whose enum it knows; on an enum held as a value
- * they run the bodies here. It provides `createInstance` and `createEmptyInstance`, expanding every call: on a class named
- * where they are called to the construction, on one held as a value to a call of `runtime.ClassOf`'s functions of those names.
+ * `Enum<T>`). The compiler writes out `enumIndex`, `enumConstructor`, `enumParameters` and `enumEq` of a value whose enum it
+ * knows, and runs the bodies here on any other. It expands every call of the functions that make objects and enum values,
+ * declared `extern` without a body: on a class or enum named where they are called to the construction or the case, on one
+ * held as a value to a call of `runtime.ClassOf`'s or `runtime.EnumOf`'s function of the same name. A call on a named class or
+ * enum so reaches no code that makes the values of every one.
  */
 class Type {
 	/** The class `o` is an object of, `String` for a string; null for null and for a value of no class. */
@@ -47,12 +48,25 @@ class Type {
 	 * The case `index` of the enum `e`, made with `params`. Throws for an index out of range, for a case with arguments given
 	 * none, and for a count of arguments the case does not take. A generic enum held as a value is made at `Dynamic` arguments.
 	 */
-	public static function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T
-		return runtime.EnumOf.createEnumIndex(e, index, params);
+	public static extern function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T;
 
 	/** The case of the enum `e` named `constr`, made with `params`, as `createEnumIndex` makes it; throws for an unknown name. */
-	public static function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T
-		return runtime.EnumOf.createEnum(e, constr, params);
+	public static extern function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T;
+
+	/**
+	 * An object of the class `cl` made by its constructor with `args`, each converted to its parameter's type as from `Dynamic`.
+	 * Throws for a count of arguments the constructor does not take, and for a class that is no class the program can make
+	 * objects of (an interface, an abstract or extern class, a value class, a class without a constructor). A generic class held
+	 * as a value is made at `Dynamic` arguments. On a class named where it is called, with `args` an array literal, it is the
+	 * construction, checked as `new` is.
+	 */
+	public static extern function createInstance<T>(cl:Class<T>, args:Array<Dynamic>):T;
+
+	/**
+	 * An object of the class `cl` made without running its constructor: its variables hold their type's default, null for a
+	 * reference. Throws for a class `createInstance` throws for.
+	 */
+	public static extern function createEmptyInstance<T>(cl:Class<T>):T;
 
 	/**
 	 * The class or interface whose path is `name` (`pack.Child`): any of the program's own modules, and a standard library one
@@ -66,8 +80,7 @@ class Type {
 		return cast runtime.EnumOf.resolve(name);
 
 	/** The values of the enum `e`'s cases without arguments, in declaration order. */
-	public static function allEnums<T>(e:Enum<T>):Array<T>
-		return runtime.EnumOf.allEnums(e);
+	public static extern function allEnums<T>(e:Enum<T>):Array<T>;
 
 	/** What kind of value `v` is, with its class or enum when it has one. */
 	public static function typeof(v:Dynamic):ValueType {

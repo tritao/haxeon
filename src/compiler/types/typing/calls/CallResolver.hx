@@ -538,6 +538,31 @@ class CallResolver {
 		throw new InternalError('Intrinsic method "$member" has no expansion');
 	}
 
+	/**
+	 * The call of the generic intrinsic `intrinsic` (`Type.createInstance`) as a call of `callee`, the library function that
+	 * runs it (`runtime.ClassOf.createInstance`), whose signature is the intrinsic's: the call is checked against the
+	 * intrinsic, so its errors name the function written, and `callee` is specialized for it.
+	 */
+	public function typeIntrinsicCallAs(intrinsic:String, callee:String, arguments:AstExprList, span:SourceSpan,
+			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+		var signature = session.signatures.required(intrinsic),
+			parameters = BodyTyper.functionTypeParameters(signature),
+			preset:Map<String, CompilerType> = [],
+			written = callArguments.bindTypeArguments(intrinsic, parameters, preset, span);
+		if (!written && expectedType != null && !TypeRelations.equals(expectedType, TVoid))
+			genericInstantiation.inferTypeParameters(signature.result, expectedType, parameters, preset, span);
+		var prepared = callArguments.typeGenericCallArguments(signature, arguments, scope, span, null, preset, written,
+			intrinsic),
+			expected = genericInstantiation.instantiateExpanded(intrinsic, signature, prepared.arguments, span, scope,
+				prepared.substitutions),
+			typed = [
+				for (index in 0...prepared.arguments.length)
+					bodyTyper.coerceArgument(prepared.arguments[index], expected[index], intrinsic, index + 1)
+			];
+		return genericInstantiation.specialize(callee, session.signatures.required(callee), typed, span, scope, null,
+			true, prepared.substitutions);
+	}
+
 	public function resolveFunctionCall(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		name = session.staticReference(name);

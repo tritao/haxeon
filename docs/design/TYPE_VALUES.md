@@ -63,8 +63,11 @@ code in `stdlib/runtime/EnumOf.hx`, which `Type` and `haxe.EnumTools` call, over
 - The two natives are in two modules, so a program that only asks for enums makes no class search and no descriptor of
   every class, and a program that asks for neither has none of it.
 - **Making a value of a held enum** (`Type.createEnumIndex(e, index, params)`, `createEnum`, `allEnums`, with `e` an
-  `Enum<T>`) runs `runtime.EnumOf`'s functions of those names (which `Type` and `haxe.EnumTools` call, so they load no more
-  than that module). They call `runtime.EnumOf.create`, whose native (`__type_enum_create`) is made per program that calls
+  `Enum<T>`) runs `runtime.EnumOf`'s functions of those names (which `haxe.EnumTools` calls too, so it loads no more than
+  that module). `Type` declares its three as intrinsics, without a body (`StdlibNames`): the typer writes a call out on an
+  enum named where it is written (`EnumCreation`), and checks one on a held enum against `Type`'s declaration, so its errors
+  name `Type`'s function, and makes it a call of `runtime.EnumOf`'s, which has the same signature
+  (`CallResolver.typeIntrinsicCallAs`). A call on an enum named so reaches no body that makes held values. They call `runtime.EnumOf.create`, whose native (`__type_enum_create`) is made per program that calls
   it, after the descriptors are known, as the held test's is: it compares the held descriptor with each enum descriptor the
   program has and calls that enum's **creator**, `(index, arguments) -> Dynamic`. The creator is typed from the same syntax
   as the calls on an enum named where they are written (`EnumCreation`), so both make the same values and throw the same
@@ -104,10 +107,11 @@ code in `stdlib/runtime/EnumOf.hx`, which `Type` and `haxe.EnumTools` call, over
   - The resolvers are made before the descriptors are known, so the descriptors they give are among the program's, with
     their bases; a program that never calls them has neither the natives nor any descriptor more.
 - **Making an object of a held class** (`Type.createInstance(c, args)`, `Type.createEmptyInstance(c)`, with `c` a
-  `Class<T>`): `Type` does not declare either. The typer expands every call (`TypeReflection`): on a class named where it is
-  written, with `createInstance`'s arguments an array literal, to the construction (`new`, or the object made without its
-  constructor), which needs no descriptor; on any other, to a call of `runtime.ClassOf.createInstance` or
-  `createEmptyInstance`. Those call `runtime.ClassOf.create` and `createEmpty`, whose natives (`__type_class_create`,
+  `Class<T>`): `Type` declares both as intrinsics, without a body (`StdlibNames`). The typer expands every call
+  (`TypeReflection`): on a class named where it is written, with `createInstance`'s arguments an array literal, to the
+  construction (`new`, or the object made without its constructor), which needs no descriptor; on any other, checked against
+  `Type`'s declaration as the held enum calls are, to a call of `runtime.ClassOf.createInstance` or `createEmptyInstance`.
+  Those call `runtime.ClassOf.create` and `createEmpty`, whose natives (`__type_class_create`,
   `__type_class_create_empty`) are made per program that calls them (`IrTypeDescriptors.classCreate`), as the enum one is:
   they compare the held descriptor with each class descriptor the program has and call that class's **creator**.
   - A creator (`$class-create:`, `$class-create-empty:`; provider operations `reflect-construct`,
@@ -123,8 +127,8 @@ code in `stdlib/runtime/EnumOf.hx`, which `Type` and `haxe.EnumTools` call, over
     reads the program's classes as a whole, so a warm build types it again, and asks again, once a class is added or removed
     (`HeldClassCreationWarmEditMain`); the dispatch calls only the creators of the classes with a descriptor.
   - A program that never makes an object of a held class types no creator: a call on a class named where it is written is
-    expanded, so it reaches no body of `runtime.ClassOf` (a body in `Type` would be reached by the demand walk, and type
-    every creator in a build that keeps what it types). Creators typed anyway are left out at assembly with the natives that
+    expanded, and `Type`'s declaration has no body, so it reaches no body of `runtime.ClassOf` (a body would be reached by the
+    demand walk, and type every creator in a build that keeps what it types). Creators typed anyway are left out at assembly with the natives that
     call them (`IrTypeDescriptors.withoutUnusedReflection`).
   - A generic class held as a value is made at `Dynamic` arguments, as a generic enum is (decision 6).
 

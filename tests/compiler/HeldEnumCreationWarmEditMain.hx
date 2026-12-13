@@ -7,9 +7,10 @@ import compiler.types.typing.enums.EnumEqualityGenerator;
 /**
  * An enum's creator, which makes values of the enum held as a value (`Type.createEnum` on an `Enum<T>`), is typed only in a
  * program whose code calls the native that makes them, which asks for the creators of all the program's enums
- * (`EnumEqualityGenerator.requestCreators`); naming an enum as a value or putting its values in `Dynamic` asks for none. A warm
- * build that starts making held values types the creators, one that declares another enum meanwhile types its creator too, and
- * one that stops drops them: the warm module is the fresh one's at each edit, in a build as it is and in one checking its reuse.
+ * (`EnumEqualityGenerator.requestCreators`); naming an enum as a value, putting its values in `Dynamic` or calling `Type`'s
+ * functions on the enum named asks for none. A warm build that starts making held values types the creators, one that declares
+ * another enum meanwhile types its creator too, and one that stops drops them: the warm module is the fresh one's at each edit,
+ * in a build as it is and in one checking its reuse.
  */
 class HeldEnumCreationWarmEditMain {
 	static function main():Void {
@@ -23,6 +24,10 @@ class HeldEnumCreationWarmEditMain {
 
 	static function edits(check:Bool, path:String):Void {
 		var holding = expect("Hold.held() != null && '${Hold.boxed()}' == 'Green(3)'"),
+			// `Type`'s functions are written out on an enum named where they are called, and have no body to reach.
+			naming =
+				expect("'${Type.createEnum(Color, \"Green\", [4])}' == 'Green(4)' && Type.allEnums(Color).length == 2 "
+				+ "&& Type.enumIndex(Type.createEnumIndex(Color, 2)) == 2 && '${Hold.boxed()}' == 'Green(3)'"),
 			making =
 				expect("'${Type.createEnum(Hold.held(), \"Green\", [4])}' == 'Green(4)' && '${Hold.boxed()}' == 'Green(3)'");
 		var files = [
@@ -34,6 +39,7 @@ class HeldEnumCreationWarmEditMain {
 		var compiler = newCompiler(files, check);
 		var steps:Array<{label:String, changes:Map<String, String>, creators:Bool}> = [
 			{label: "cold, holding the enum only", changes: [], creators: false},
+			{label: "making values of the enum named", changes: ["Main.hx" => naming], creators: false},
 			{label: "making a value of the held enum", changes: ["Main.hx" => making], creators: true},
 			{
 				label: "the held enum's declaration edited",
