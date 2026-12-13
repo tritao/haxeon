@@ -514,6 +514,10 @@ class IrNonNullFields {
 		return table;
 	}
 
+	/** The argument table is fresh for each solve and shared only together with the entire solution. */
+	public inline function sharesSolution(other:IrNonNullFields):Bool
+		return provenArguments == other.provenArguments;
+
 	/** Pre-populates `known` for every object so concurrent reads of `fieldsOf` never mutate it. */
 	public function warm():Void
 		for (object in objects)

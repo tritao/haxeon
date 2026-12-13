@@ -5,6 +5,14 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.Ir.IrObject;
 
+/** The tables and settings that determine all HashLink lowering facts for a run. */
+typedef HlLoweringInputs = {
+	final objects:Map<String, IrObject>;
+	final typedKeys:Map<String, String>;
+	final settings:String;
+	final fields:compiler.ir.analysis.IrNonNullFields;
+}
+
 /**
  * The answers lowering's facts were last worked out from, by fact (`IrStageFacts`), typed: an object, a class's non-null field
  * names (`IrNonNullFields.namesOf`), or a key's text. The session
@@ -102,6 +110,27 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		this.checkObjects = checkObjects;
 		if (queries != null)
 			queries.facts.run(queries.database, SPACE, this);
+	}
+
+	/** Keep just the inputs to `factOf`, without retaining this run's per-function lookup caches. */
+	public function inputs():Null<HlLoweringInputs> {
+		var fields = nonNullFields;
+		return fields == null ? null : {objects: objects, typedKeys: typedKeys, settings: settings, fields: fields};
+	}
+
+	/** Metadata lowering shares the immutable class table. Dispatcher keys are rebuilt, so compare their contents. */
+	public function sameFacts(previous:HlLoweringInputs):Bool {
+		var fields = nonNullFields;
+		if (fields == null)
+			return false;
+		if (settings != previous.settings || objects != previous.objects || !fields.sharesSolution(previous.fields))
+			return false;
+		if (compiler.core.Maps.size(typedKeys) != compiler.core.Maps.size(previous.typedKeys))
+			return false;
+		for (name => key in typedKeys)
+			if (previous.typedKeys.get(name) != key)
+				return false;
+		return true;
 	}
 
 	/** Makes `object` known: metadata lowering does this while it orders object types, before any fact is read. */

@@ -60,6 +60,11 @@ class HlFunctionQueries {
 	var loweringRun = 0;
 	var previousLowering = 0;
 
+	/** Only the immediately preceding run can establish that every lowering fact is unchanged. */
+	var lastInputs:Null<compiler.backend.hl.lower.HlLoweringView.HlLoweringInputs>;
+	var lastRevision = 0;
+	var lastRollbacks = 0;
+
 	/** Whether `lowered` has been loaded/used in this process (false on a fresh restart while lazy-load is still pending). */
 	public var loweredLoaded(default, null) = false;
 
@@ -163,14 +168,23 @@ class HlFunctionQueries {
 		return ++tablesNumbered;
 
 	/**
-	 * Starts lowering a build's functions in the run of lowering's facts in `space` (`HlLoweringView`): brings the facts the memos
+	 * Starts lowering a build's functions in the run of lowering's facts in `view.space` (`HlLoweringView`): brings the facts the memos
 	 * read up to date and marks the readers of those that changed, so `loweredFor` verifies only those.
 	 */
-	public function startLowering(space:Int):Void {
+	public function startLowering(view:compiler.backend.hl.lower.HlLoweringView):Void {
 		loweredLoaded = true;
-		facts.markReaders(database, space, loweredVisits);
-		loweringRun = facts.runOf(space);
+		var space = view.space, previous = lastInputs;
+		lastInputs = null;
 		previousLowering = facts.previousRun(space);
+		if (!database.checkReuse && previous != null && previousLowering == lastRevision
+			&& database.rollbacks == lastRollbacks && view.sameFacts(previous))
+			facts.markReadersUnchanged(database, space, loweredVisits);
+		else
+			facts.markReaders(database, space, loweredVisits);
+		loweringRun = facts.runOf(space);
+		lastInputs = view.inputs();
+		lastRevision = database.revision;
+		lastRollbacks = database.rollbacks;
 	}
 
 	/**

@@ -57,6 +57,14 @@ class NonNullWarmEditMain {
 		var compiler = newCompiler(files);
 		compiler.options = new CompileOptions({checkReuse: check});
 		var first = compiler.compile("Main").artifact.hashLink().module;
+		// First change only a literal. The lowering facts carry over until the next edit changes nullability.
+		var main = StringTools.replace(files.get("Main.hx") ?? "", "? 42 :", "? 43 :");
+		files.set("Main.hx", main);
+		compiler.update("Main.hx", main);
+		compiler.addSourceRoot("stdlib");
+		var unchangedFacts = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (unchangedFacts.compare(newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			throw 'a literal edit with unchanged $what facts differs from a fresh build';
 		files.set(path, StringTools.replace(files.get(path) ?? "", from, to));
 		compiler.update(path, files.get(path) ?? "");
 		compiler.addSourceRoot("stdlib");

@@ -1002,7 +1002,7 @@ class HlLower {
 			relocatedMoves:Array<Bool> = [];
 		if (memos != null) {
 			memos.lowered.reserve(program.functions.length, compiler.ir.model.IrSymbol.functionKeysGiven());
-			memos.startLowering(view.space);
+			memos.startLowering(view);
 		}
 		// The number of the tables this build makes, and of those it extends, whose functions it relocates as they were relocated
 		// there (`HlFunctionQueries.relocated`). A live build's tables extend the published ones (`HlPublishedFunctions.serial`).
