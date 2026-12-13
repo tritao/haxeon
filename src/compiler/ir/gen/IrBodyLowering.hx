@@ -3796,8 +3796,13 @@ class IrBodyLowering {
 			builder.select(present);
 			source = builder.load(sourceLocal, sourceType);
 		}
-		if (gen.sameIrType(source.type, target))
+		var needsNonNullCheck = body.exprKindAt(id) == KCast && body.exprArg1At(id) != 0
+			&& isCheckableNonNullTarget(gen, target);
+		if (gen.sameIrType(source.type, target)) {
+			if (needsNonNullCheck)
+				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [source], Void);
 			return source;
+		}
 		if (IrTypeTools.nullableElement(source.type) != null || IrTypeTools.nullableElement(target) != null)
 			return gen.abiBoundaryCast(builder, source, target);
 		if (target.match(Dyn | SharedRef))
@@ -3805,14 +3810,22 @@ class IrBodyLowering {
 		if (source.type.match(Dyn | SharedRef)) {
 			var casted = provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
 				: gen.checkedCast(builder, source, target);
-			if (body.exprKindAt(id) == KCast && body.exprArg1At(id) != 0 && isCheckableNonNullTarget(gen, target))
+			if (needsNonNullCheck)
 				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [casted], Void);
 			return casted;
 		}
-		if (gen.isUpcast(source.type, target))
-			return builder.upcast(source, target);
-		if (gen.referenceCastType(source.type) && gen.referenceCastType(target))
-			return gen.checkedCast(builder, builder.toDyn(source), target);
+		if (gen.isUpcast(source.type, target)) {
+			var upcasted = builder.upcast(source, target);
+			if (needsNonNullCheck)
+				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [upcasted], Void);
+			return upcasted;
+		}
+		if (gen.referenceCastType(source.type) && gen.referenceCastType(target)) {
+			var casted = gen.checkedCast(builder, builder.toDyn(source), target);
+			if (needsNonNullCheck)
+				builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [casted], Void);
+			return casted;
+		}
 		if (source.type.match(I64) && target.match(I32))
 			return builder.int64ToInt(source);
 		if (source.type.match(I32) && target.match(I64)) {

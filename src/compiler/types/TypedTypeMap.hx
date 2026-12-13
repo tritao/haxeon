@@ -273,7 +273,7 @@ class TypedTypeMap {
 		return new TypedExpression(expression, type, item.span, item.stableFlowValue,
 			item.mapKeySource == null ? null : this.expression(item.mapKeySource),
 			item.storageType == null ? null : map(item.storageType),
-			item.semanticReference, parameterSource(item.parameterSource));
+			item.semanticReference, parameterSource(item.parameterSource), item.nonNullCast);
 	}
 
 	function parameterSource(source:Null<TypedParameterSource>):Null<TypedParameterSource>

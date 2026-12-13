@@ -796,6 +796,7 @@ class StatementTyper {
 						scope.invalidateExpression(fieldPlace);
 						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, instanceField));
 					}
+					value = session.nullSafety.guardLegacyToStrictField(value, instanceField, thisType);
 					return b().emitFieldAssign(receiver, name,
 						session.representation.storedField(thisType, name, value, span), span);
 				}
@@ -891,7 +892,8 @@ class StatementTyper {
 								? b().emitExpressionStmt(setterStore(assigned, bodyTyper.propertySetterCall(object,
 								propertySetter, value, span)),
 								span)
-								: {value = session.representation.storedField(object.type, fieldName, value, span);
+								: {value = session.nullSafety.guardLegacyToStrictField(value, expected, object.type);
+							value = session.representation.storedField(object.type, fieldName, value, span);
 							b().emitFieldAssign(object, fieldName, value, span);
 							};
 						};
@@ -1078,6 +1080,7 @@ class StatementTyper {
 							scope.invalidateExpression(fieldPlace);
 							scope.refineExpression(fieldPlace, assignmentFlowType(assignedType, expected));
 						}
+						valId = session.nullSafety.guardLegacyToStrictFieldId(builder, valId, expected, className.name);
 						return builder.emitFieldAssignId(objId, fieldName, valId, span);
 					}
 				}
@@ -1137,6 +1140,7 @@ class StatementTyper {
 								bodyTyper.propertySetterCall(object, propertySetter, value,
 								span)), span)
 								else {
+								value = session.nullSafety.guardLegacyToStrictField(value, expected, object.type);
 								value = session.representation.storedField(object.type, fieldName, value, span);
 								b().emitFieldAssign(object, fieldName, value, span);
 							}
@@ -1189,6 +1193,7 @@ class StatementTyper {
 		if (setterCall != null)
 			return b().emitExpressionStmt(setterStore(assigned, setterCall), span);
 		refineStaticStore(scope, owner, name, assignedType, storedType);
+		value = session.nullSafety.guardLegacyToStrictFieldOwner(value, storedType, owner);
 		return b().emitStaticFieldAssign(owner, name, value, span);
 	}
 

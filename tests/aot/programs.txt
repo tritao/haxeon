@@ -314,6 +314,7 @@ known-null-field
 lambda
 lambda-count
 lambda-stdlib-dependency
+legacy-to-strict-boundary
 literal-postfix
 loadstore-array-alias
 loadstore-call-kill

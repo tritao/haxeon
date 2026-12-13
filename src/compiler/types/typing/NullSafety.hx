@@ -664,6 +664,101 @@ class NullSafety {
 			default: false;
 		};
 
+	/** Whether the current typing context is enforced strict null safety (not warn-only, not inside `@:nullSafety(Off)`). */
+	public function isStrictContext():Bool {
+		if (!session.hasBody())
+			return false;
+		var ctx = session.currentContext;
+		return ctx.nullSafetyOffDepth == 0 && !ctx.nullSafetyWarns
+			&& (ctx.nullSafetyMode == Strict || ctx.nullSafetyMode == StrictThreaded);
+	}
+
+	function needsRuntimeNonNullCheck(expected:CompilerType):Bool
+		return switch Monomorphs.follow(expected) {
+			case TTypeParameter(_, _) | TNever | TMonomorph(_): false;
+			default: !hasNaturalDefault(expected);
+		};
+
+	static function baseTypeName(owner:String):String {
+		var lt = owner.indexOf("<");
+		return lt < 0 ? owner : owner.substr(0, lt);
+	}
+
+	function isStrictClass(owner:String):Bool {
+		var name = baseTypeName(owner);
+		var decl = declarationOf(name);
+		if (decl == null)
+			return false;
+		var resolved = resolve(name, decl, []);
+		return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);
+	}
+
+	function isStrictFunction(callee:String):Bool {
+		if (callee.length == 0 || callee.indexOf("$") >= 0 || StringTools.startsWith(callee, "__"))
+			return false;
+		var lastDot = callee.lastIndexOf(".");
+		if (lastDot > 0) {
+			var owner = baseTypeName(callee.substr(0, lastDot));
+			var member = callee.substr(lastDot + 1);
+			var decl = declarationOf(owner);
+			if (decl != null) {
+				var memberMeta = decl.member(member);
+				if (memberMeta != null) {
+					var resolved = resolve(owner, decl, memberMeta);
+					return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);
+				}
+			}
+		}
+		var fn = session.signatures.get(callee);
+		if (fn == null || fn.name != callee || fn.isExtern == true)
+			return false;
+		var module = lastDot < 0 ? fileModule(fn.span) : callee.substr(0, lastDot);
+		var resolved = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
+			fn.metadata == null ? [] : fn.metadata);
+		return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);
+	}
+
+	/**
+	 * Whether a call argument to `callee` of type `expected` crosses from unchecked code into a strict function's
+	 * non-nullable reference parameter (ADR 0041 Stage 2).
+	 */
+	public function requiresLegacyToStrictFunctionCheck(callee:String, expected:CompilerType):Bool
+		return session.hasBody() && !isStrictContext() && needsRuntimeNonNullCheck(expected)
+			&& isStrictFunction(callee);
+
+	/** Guards a legacy-to-strict field write (columnar path) on `owner`. */
+	public function guardLegacyToStrictFieldId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
+			owner:String):TypedExprId {
+		if (!session.hasBody() || isStrictContext() || !needsRuntimeNonNullCheck(expected) || !isStrictClass(owner))
+			return valueId;
+		if (b.exprKindAt(valueId) == compiler.types.TypedBody.TypedExprKind.KCast && b.exprArg1At(valueId) != 0)
+			return valueId;
+		return b.emitCastId(valueId, expected, b.exprSpanAt(valueId), true);
+	}
+
+	/** Guards a legacy-to-strict field write (tree path) on class `owner`. */
+	public function guardLegacyToStrictFieldOwner(value:TypedExpression, expected:CompilerType,
+			owner:String):TypedExpression {
+		if (!session.hasBody() || isStrictContext() || !needsRuntimeNonNullCheck(expected) || !isStrictClass(owner))
+			return value;
+		if (value.nonNullCast)
+			return value;
+		return new TypedExpression(TCast(value), expected, value.span, false, null, null, null, null, true);
+	}
+
+	/** Guards a legacy-to-strict instance field write (tree path) on receiver type `receiverType`. */
+	public function guardLegacyToStrictField(value:TypedExpression, expected:CompilerType,
+			receiverType:CompilerType):TypedExpression {
+		if (!session.hasBody() || isStrictContext() || !needsRuntimeNonNullCheck(expected))
+			return value;
+		return switch Monomorphs.follow(receiverType) {
+			case TInstance(NominalKind.Class, owner, _):
+				guardLegacyToStrictFieldOwner(value, expected, owner.name);
+			default:
+				value;
+		};
+	}
+
 	public function checkReceiverId(b:TypedBodyBuilder, id:TypedExprId, member:String, span:SourceSpan):Void
 		if (active() && isNullableId(b, id))
 			report('Cannot access "$member" of a nullable value.', span);

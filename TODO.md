@@ -442,11 +442,13 @@ Design debt and levers left once the peak work lands:
        non-nullable stored fields under strict null safety (`NullSafetyMain`),
        `IrObjectField.nonNull` + `Reflect.setField`/`Reflect.deleteField`
        runtime guards on strict classes (`tests/programs/reflect-non-null-field.hx`),
-       and `Dynamic`/`SafeCast` -> non-nullable reference checks in strict code
-       (`tests/programs/dynamic-non-null-cast.hx`).
-     - Left: legacy-to-strict boundary checks, and wiring `IrObjectField.nonNull`
-       (+ static/param/return/array non-nullability) into `IrNonNullFacts` +
-       `IrVerifier`. Keep `IrNonNullFacts` for `Null<T>` flow narrowing.
+       `Dynamic`/`SafeCast` -> non-nullable reference checks in strict code
+       (`tests/programs/dynamic-non-null-cast.hx`), and legacy-to-strict
+       call/field-write boundary checks
+       (`tests/programs/legacy-to-strict-boundary.hx`).
+     - Left: Stage 3 — wire `IrObjectField.nonNull` (+ static/param/return/array
+       non-nullability) into `IrNonNullFacts` + `IrVerifier`. Keep
+       `IrNonNullFacts` for `Null<T>` flow narrowing.
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once
      all Haxeon code is converted (post-ADR 0006), make sound non-nullability
      unconditional in the Haxeon type system: remove `@:nullSafety(...)`

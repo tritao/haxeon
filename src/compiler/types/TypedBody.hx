@@ -1199,21 +1199,25 @@ final class TypedBody {
 		var type = types[exprTypeAt(id)];
 		var span = decodeExprSpan(id);
 		var stable = exprStableFlowAt(id);
+		var nonNullCast = exprKindAt(id) == KCast && exprArg1At(id) != 0;
 		var extraId = exprExtraAt(id);
 		var result:TypedExpression;
 		if (extraId < 0)
-			result = stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
+			result = stable || nonNullCast ? new TypedExpression(kind, type, span, stable, null, null, null, null,
+				nonNullCast) : new TypedExpression(kind, type, span);
 		else {
 			var coldData = cold;
 			var extraTable = coldData == null ? null : coldData.extras;
 			if (extraTable == null)
-				result = stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
+				result = stable || nonNullCast ? new TypedExpression(kind, type, span, stable, null, null, null, null,
+					nonNullCast) : new TypedExpression(kind, type, span);
 			else {
 				var extra = extraTable[extraId];
 				result = new TypedExpression(kind, type, span, stable || extra.stableFlowValue,
 					extra.mapKeySource == TypedExprId.NONE ? null : decodeExpr(extra.mapKeySource),
 					extra.storageType < 0 ? null : types[extra.storageType],
-					extra.semanticReference < 0 ? null : strings[extra.semanticReference], extra.parameterSource);
+					extra.semanticReference < 0 ? null : strings[extra.semanticReference], extra.parameterSource,
+					nonNullCast);
 			}
 		}
 		var bIds = activeBorrowedIds;
@@ -1699,17 +1703,20 @@ final class TypedBodyBuilder {
 		var packed = exprInts[b + 1];
 		var span = new SourceSpan(scratchFiles[exprSpanFiles[id]], unpackSpanStart(packed), unpackSpanEnd(packed));
 		var stable = exprStableFlowAt(id);
+		var nonNullCast = exprKindAt(id) == KCast && exprArg1At(id) != 0;
 		var kind = decodeBuilderExprKind(id);
 		var extraId = exprExtraAt(id);
 		var result:TypedExpression;
 		if (extraId < 0 || extras == null)
-			result = stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
+			result = stable || nonNullCast ? new TypedExpression(kind, type, span, stable, null, null, null, null,
+				nonNullCast) : new TypedExpression(kind, type, span);
 		else {
 			var ex = extras[extraId];
 			result = new TypedExpression(kind, type, span, stable || ex.stableFlowValue,
 				ex.mapKeySource == TypedExprId.NONE ? null : decodeExpr(ex.mapKeySource),
 				ex.storageType < 0 ? null : scratchTypes[ex.storageType],
-				ex.semanticReference < 0 ? null : scratchStrings[ex.semanticReference], ex.parameterSource);
+				ex.semanticReference < 0 ? null : scratchStrings[ex.semanticReference], ex.parameterSource,
+				nonNullCast);
 		}
 		if (borrowedSource != null && lastBorrowedExprIds.length > 0
 			&& TypedBody.containsSortedInt(lastBorrowedExprIds, id))
@@ -3103,7 +3110,7 @@ final class TypedBodyBuilder {
 			case TBreakExpression: emitExpr(expr, KBreakExpression, 0, 0, 0);
 			case TContinueExpression: emitExpr(expr, KContinueExpression, 0, 0, 0);
 			case TNoReturn(v): emitExpr(expr, KNoReturn, encodeExpr(v), 0, 0);
-			case TCast(v): emitExpr(expr, KCast, encodeExpr(v), 0, 0);
+			case TCast(v): emitExpr(expr, KCast, encodeExpr(v), expr.nonNullCast ? 1 : 0, 0);
 			case TAbiCast(v): emitExpr(expr, KAbiCast, encodeExpr(v), 0, 0);
 			case TParameterConversion(v, conv):
 				var kindCode = switch conv {

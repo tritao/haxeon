@@ -188,6 +188,8 @@ class ConversionResolver {
 		// The use is made only where the checker looks: a call coerces every argument of every body.
 		if (session.nullSafety.active())
 			session.nullSafety.checkConversion(value, expected, use == null ? Argument(callee, position) : use);
+		if (!converted.nonNullCast && session.nullSafety.requiresLegacyToStrictFunctionCheck(callee, expected))
+			return new TypedExpression(TCast(converted), expected, converted.span, false, null, null, null, null, true);
 		return converted;
 	}
 
@@ -204,6 +206,9 @@ class ConversionResolver {
 		var converted = convertId(b, valueId, expected, callee, position, DiagnosticCode.VALUE_CONVERSION);
 		if (session.nullSafety.active())
 			session.nullSafety.checkConversionId(b, valueId, expected, use == null ? Argument(callee, position) : use);
+		if (!(b.exprKindAt(converted) == KCast && b.exprArg1At(converted) != 0)
+			&& session.nullSafety.requiresLegacyToStrictFunctionCheck(callee, expected))
+			return b.emitCastId(converted, expected, b.exprSpanAt(converted), true);
 		return converted;
 	}
 
@@ -332,14 +337,8 @@ class ConversionResolver {
 		};
 	}
 
-	function requiresNonNullDynamicCast(expected:CompilerType):Bool {
-		var ctx = session.currentContext;
-		if (ctx.nullSafetyOffDepth > 0 || ctx.nullSafetyWarns)
-			return false;
-		if (ctx.nullSafetyMode != Strict && ctx.nullSafetyMode != StrictThreaded)
-			return false;
-		return !session.nullSafety.hasNaturalDefault(expected);
-	}
+	function requiresNonNullDynamicCast(expected:CompilerType):Bool
+		return session.nullSafety.isStrictContext() && !session.nullSafety.hasNaturalDefault(expected);
 
 	public function adaptFunctionId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
 			span:SourceSpan, checkNonNull:Bool = true):TypedExprId {

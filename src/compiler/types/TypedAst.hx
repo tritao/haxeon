@@ -55,17 +55,23 @@ class TypedExpression {
 	 */
 	public var parameterSource(get, never):Null<TypedParameterSource>;
 
-	static final STABLE_ONLY_EXTRA = new TypedExpressionExtra(true, null, null, null, null);
+	/** Whether a `TCast` carries a runtime non-null boundary check (ADR 0041 Stage 2). */
+	public var nonNullCast(get, never):Bool;
+
+	static final STABLE_ONLY_EXTRA = new TypedExpressionExtra(true, null, null, null, null, false);
+	static final NON_NULL_ONLY_EXTRA = new TypedExpressionExtra(false, null, null, null, null, true);
+	static final STABLE_NON_NULL_EXTRA = new TypedExpressionExtra(true, null, null, null, null, true);
 
 	public function new(expression, type, span, stableFlowValue:Bool = false, ?mapKeySource:TypedExpression,
 			?storageType:CompilerType,
-			?semanticReference:String, ?parameterSource:TypedParameterSource) {
+			?semanticReference:String, ?parameterSource:TypedParameterSource, nonNullCast:Bool = false) {
 		this.expression = expression;
 		this.type = type;
 		this.span = span;
 		this.extra = mapKeySource != null || storageType != null || semanticReference != null
 			|| parameterSource != null ? new TypedExpressionExtra(stableFlowValue, mapKeySource, storageType,
-			semanticReference, parameterSource) : (stableFlowValue ? STABLE_ONLY_EXTRA : null);
+			semanticReference, parameterSource, nonNullCast) : (stableFlowValue && nonNullCast ? STABLE_NON_NULL_EXTRA
+			: (stableFlowValue ? STABLE_ONLY_EXTRA : (nonNullCast ? NON_NULL_ONLY_EXTRA : null)));
 	}
 
 	inline function get_stableFlowValue():Bool {
@@ -92,6 +98,11 @@ class TypedExpression {
 		var extra = this.extra;
 		return extra == null ? null : extra.parameterSource;
 	}
+
+	inline function get_nonNullCast():Bool {
+		var extra = this.extra;
+		return extra != null && extra.nonNullCast;
+	}
 }
 
 /** What a `TypedExpression` holds beyond its kind, type and span, for the few that hold any of it. */
@@ -102,14 +113,16 @@ private final class TypedExpressionExtra {
 	public final storageType:Null<CompilerType>;
 	public final semanticReference:Null<String>;
 	public final parameterSource:Null<TypedParameterSource>;
+	public final nonNullCast:Bool;
 
 	public function new(stableFlowValue:Bool, mapKeySource:Null<TypedExpression>, storageType:Null<CompilerType>,
-			semanticReference:Null<String>, parameterSource:Null<TypedParameterSource>) {
+			semanticReference:Null<String>, parameterSource:Null<TypedParameterSource>, nonNullCast:Bool = false) {
 		this.stableFlowValue = stableFlowValue;
 		this.mapKeySource = mapKeySource;
 		this.storageType = storageType;
 		this.semanticReference = semanticReference;
 		this.parameterSource = parameterSource;
+		this.nonNullCast = nonNullCast;
 	}
 }
 
