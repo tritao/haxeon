@@ -29,6 +29,7 @@ import portable.CollectorMode;
  */
 class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 384.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
 	/** Sets the policy of a process that compiles once and exits. */
@@ -60,7 +61,11 @@ class ProcessMemory {
 			&& StringTools.trim(requested) != "" ? StringTools.trim(requested).toLowerCase() : defaultProfile;
 		switch profile {
 			case "throughput", "one-shot", "batch":
+				// One-shot compiles collect at phase boundaries (`PhaseCollections`), so keep a high fixed floor
+				// within each phase rather than scaling mid-phase marks with the growing compiler heap.
 				Collector.setMode(Throughput);
+				Collector.setMinimumTriggerBytes(ONE_SHOT_MIN_TRIGGER_BYTES);
+				Collector.setLiveTriggerRatio(0.0);
 			case "low-memory", "compact":
 				Collector.setMode(LowMemory);
 			case _:

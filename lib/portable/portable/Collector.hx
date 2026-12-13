@@ -112,8 +112,8 @@ class Collector {
 		switch mode {
 			case Throughput:
 				var cm = presetConcurrentMark(false);
-				Natives.setMinTrigger(384.0 * 1024.0 * 1024.0);
-				Natives.setLiveRatio(0.0);
+				Natives.setMinTrigger(64.0 * 1024.0 * 1024.0);
+				Natives.setLiveRatio(1.0);
 				if (cm) {
 					presetEvacuationDisable();
 					Natives.setConcurrentMark(true);
@@ -128,7 +128,7 @@ class Collector {
 				Natives.setConcurrentMark(presetConcurrentMark(true));
 			case LowMemory:
 				var cm = presetConcurrentMark(false);
-				Natives.setMinTrigger(32.0 * 1024.0 * 1024.0);
+				Natives.setMinTrigger(16.0 * 1024.0 * 1024.0);
 				Natives.setLiveRatio(0.50);
 				if (cm) {
 					presetEvacuationDisable();

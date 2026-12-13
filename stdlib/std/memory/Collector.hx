@@ -140,8 +140,8 @@ class Collector {
 		switch mode {
 			case Throughput:
 				var cm = presetConcurrentMark(false);
-				setMinimumTriggerBytes(Int64.ofInt(384 * 1024 * 1024));
-				setLiveTriggerRatio(0.0);
+				setMinimumTriggerBytes(Int64.ofInt(64 * 1024 * 1024));
+				setLiveTriggerRatio(1.0);
 				if (cm) {
 					presetEvacuationDisable();
 					setConcurrentMark(true);
@@ -158,7 +158,7 @@ class Collector {
 				setConcurrentMark(presetConcurrentMark(true));
 			case LowMemory:
 				var cm = presetConcurrentMark(false);
-				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
+				setMinimumTriggerBytes(Int64.ofInt(16 * 1024 * 1024));
 				setLiveTriggerRatio(0.50);
 				if (cm) {
 					presetEvacuationDisable();

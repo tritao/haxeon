@@ -42,16 +42,16 @@ function main():Int {
 		failures += 512;
 	// High-level mode presets configure trigger floor, live ratio, evacuation and concurrent marking together.
 	Collector.setMode(Throughput);
-	if (Collector.concurrentMark() || Collector.minimumTriggerBytes() != 384 * 1024 * 1024
-		|| Collector.liveTriggerRatio() != 0.0 || Collector.evacuationBudget() < 0.19
-		|| Collector.evacuationBudget() > 0.21)
+	if (Collector.concurrentMark() || Collector.minimumTriggerBytes() != 64 * 1024 * 1024
+		|| Collector.liveTriggerRatio() < 0.99 || Collector.liveTriggerRatio() > 1.01
+		|| Collector.evacuationBudget() < 0.19 || Collector.evacuationBudget() > 0.21)
 		failures += 1024;
 	Collector.setMode(Interactive);
 	if (Collector.evacuation() || Collector.minimumTriggerBytes() != 32 * 1024 * 1024
 		|| Collector.liveTriggerRatio() < 0.74 || Collector.liveTriggerRatio() > 0.76 || !Collector.concurrentMark())
 		failures += 2048;
 	Collector.setMode(LowMemory);
-	if (Collector.concurrentMark() || Collector.minimumTriggerBytes() != 32 * 1024 * 1024
+	if (Collector.concurrentMark() || Collector.minimumTriggerBytes() != 16 * 1024 * 1024
 		|| Collector.liveTriggerRatio() < 0.49 || Collector.liveTriggerRatio() > 0.51
 		|| Collector.evacuationBudget() < 0.29 || Collector.evacuationBudget() > 0.31)
 		failures += 4096;
