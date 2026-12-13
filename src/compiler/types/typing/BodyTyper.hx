@@ -660,6 +660,8 @@ class BodyTyper implements BodyTyping {
 			isInline: fn.isInline == true,
 			isKept: hasFunctionMetadata(fn, "keep"),
 			isExposed: hasFunctionMetadata(fn, "expose"),
+			isNullSafe: !functionContext.nullSafetyWarns
+				&& (functionContext.nullSafetyMode == Strict || functionContext.nullSafetyMode == StrictThreaded),
 			arguments: arguments,
 			result: result,
 			dispatchEntry: !isConstructor && abstractReceiver == null && arguments.length == fn.arguments.length

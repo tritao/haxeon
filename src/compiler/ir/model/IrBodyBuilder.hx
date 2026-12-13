@@ -256,8 +256,8 @@ class IrBodyBuilder {
 
 	/** The body made, named `name`, its result the type with id `result`: for a body rebuilt from a source (`startFrom`). */
 	public function finishAs(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention):IrBody
-		return new IrBody(this, name, kind, result, inlineHint, retention);
+			retention:IrRetention, nonNullMask:Int = 0):IrBody
+		return new IrBody(this, name, kind, result, inlineHint, retention, null, null, null, null, nonNullMask);
 
 	/**
 	 * Room for a body of `rows` rows, `operands` operands, `values` values and `blocks` blocks, each column sized once: for a
@@ -273,7 +273,8 @@ class IrBodyBuilder {
 
 	/** The body made, with `source`'s name, kind, result and flags. */
 	public function finishFrom(source:IrBody):IrBody
-		return new IrBody(this, source.name, source.kind, source.result, source.inlineHint, source.retention);
+		return new IrBody(this, source.name, source.kind, source.result, source.inlineHint, source.retention, null,
+			null, null, null, source.nonNullMask);
 
 	/** `source` without the rows its edits unlinked or the runs they left: its blocks, rows and bindings in order, rebuilt. */
 	public static function compact(source:IrBody, ?builder:IrBodyBuilder):IrBody {
@@ -294,7 +295,7 @@ class IrBodyBuilder {
 		var names = source.draftOf == null && source.valueNames.length == builder.valueNames.length ? source : null;
 		return new IrBody(builder, source.name, source.kind, source.result, source.inlineHint, source.retention, null,
 			null,
-			null, names);
+			null, names, source.nonNullMask);
 	}
 
 	/** Copies the linked rows and their values. The caller adds bindings before finishing the compact body. */
@@ -382,14 +383,15 @@ class IrBodyBuilder {
 
 	/** A copy of `source` with the same layout, column for column, which no edit made: freezing it keeps it as it is. */
 	public static function copy(source:IrBody, ?builder:IrBodyBuilder):IrBody
-		return copyAs(source, source.name, source.kind, source.result, source.inlineHint, source.retention, builder);
+		return copyAs(source, source.name, source.kind, source.result, source.inlineHint, source.retention, builder,
+			source.nonNullMask);
 
 	/**
 	 * A copy of `source`, column for column, as the function `name` of `kind` returning the type with id `result`: for a pass that
 	 * makes another function of a body's code and then edits it in place.
 	 */
 	public static function copyAs(source:IrBody, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention, ?builder:IrBodyBuilder):IrBody {
+			retention:IrRetention, ?builder:IrBodyBuilder, nonNullMask:Int = 0):IrBody {
 		if (builder == null)
 			builder = new IrBodyBuilder();
 		builder.reset();
@@ -416,7 +418,7 @@ class IrBodyBuilder {
 		}
 		source.readColumn(IrBody.BINDINGS, builder.bindings);
 		builder.operandsFrom = builder.operands.length;
-		return builder.finishAs(name, kind, result, inlineHint, retention);
+		return builder.finishAs(name, kind, result, inlineHint, retention, nonNullMask);
 	}
 
 	/** Adds a block with id `id` after the others and selects it. */
@@ -595,8 +597,8 @@ class IrBodyBuilder {
 	}
 
 	public function finish(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
-			retention:IrRetention):IrBody
-		return new IrBody(this, name, kind, typeId(result), inlineHint, retention);
+			retention:IrRetention, nonNullMask:Int = 0):IrBody
+		return new IrBody(this, name, kind, typeId(result), inlineHint, retention, null, null, null, null, nonNullMask);
 
 	/**
 	 * A body in this builder's own block (`draftBlock`) and over its own pools of floats and strings, not copies, for an owner
@@ -604,8 +606,8 @@ class IrBodyBuilder {
 	 * the next draft reuses. Nothing may hold it after that copy, and it is never frozen or released.
 	 */
 	public function draft(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
-			retention:IrRetention):IrBody
-		return new IrBody(null, name, kind, typeId(result), inlineHint, retention, null, this);
+			retention:IrRetention, nonNullMask:Int = 0):IrBody
+		return new IrBody(null, name, kind, typeId(result), inlineHint, retention, null, this, null, null, nonNullMask);
 
 	inline function symbol(name:String):Int
 		return symbolId(name);

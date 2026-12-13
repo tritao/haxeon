@@ -49,14 +49,13 @@ class IrWalkTables {
 		return made;
 	}
 
-	public function new(program:IrProgram) {
-		objects = program.objects.copy();
-		interfaces = program.interfaces.copy();
-		natives = program.natives.copy();
-		cNatives = program.cNatives.copy();
-		staticFields = program.staticFields.copy();
-		enums = program.enums.copy();
-		recordHeld(program);
+	public function new(program:IrProgram) {objects = program.objects.copy();
+	interfaces = program.interfaces.copy();
+	natives = program.natives.copy();
+	cNatives = program.cNatives.copy();
+	staticFields = program.staticFields.copy();
+	enums = program.enums.copy();
+	recordHeld(program);
 	}
 
 	inline function recordHeld(program:IrProgram):Void {
@@ -164,7 +163,7 @@ class IrWalkTables {
 
 	/** Whether two functions of one name have the same role in a walk: retention and provider row. */
 	public static function sameRole(left:IrFunction, right:IrFunction):Bool {
-		if (left.retention != right.retention)
+		if (left.retention != right.retention || left.nonNullMask != right.nonNullMask)
 			return false;
 		return switch [left.provides, right.provides] {
 			case [None, None]: true;

@@ -769,6 +769,9 @@ typedef TypedFunction = {
 	/** Declared `@:expose`: kept and exported to the host where the target has one. */
 	final ?isExposed:Bool;
 
+	/** True when the function was typed under enforced `@:nullSafety(Strict)` (ADR 0041). */
+	final ?isNullSafe:Bool;
+
 	final arguments:Array<TypedArgument>;
 	final result:CompilerType;
 

@@ -187,6 +187,7 @@ class TypedTypeMap {
 				isInline: fn.isInline,
 				isKept: fn.isKept,
 				isExposed: fn.isExposed,
+				isNullSafe: fn.isNullSafe,
 				arguments: [for (argument in fn.arguments) {
 					local: argument.local, type: map(argument.type)
 				}],
