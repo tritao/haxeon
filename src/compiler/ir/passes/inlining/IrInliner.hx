@@ -463,6 +463,19 @@ class IrInlineQueries {
 			list.remove(callerId);
 	}
 
+	/** Reserve the known fan-in before inserting callers. The regular insertion path still coalesces repeated reads. */
+	static function reserveCallers(table:Array<Null<Array<Int>>>, sizes:Array<Int>):Void {
+		table.resize(sizes.length);
+		for (slot in 0...sizes.length) {
+			var size = sizes[slot];
+			if (size > 1) {
+				var callers = new Array<Int>(size);
+				callers.truncate(0);
+				table[slot] = callers;
+			}
+		}
+	}
+
 	public function buildReverseDeps(count:Int, facts:Null<IrStageFacts>, sourceKind:Int, impureKind:Int):Void {
 		callersOfForm = [];
 		callersOfCallee = [];
@@ -472,12 +485,21 @@ class IrInlineQueries {
 		callersOfImpure = [];
 		for (i in 0...count)
 			outImpure[i] = false;
-		var fCap = forms.capacity();
-		if (fCap > 0)
-			callersOfForm.resize(fCap);
-		var cCap = callees.capacity();
-		if (cCap > 0)
-			callersOfCallee.resize(cCap);
+		// Form and callee slots are dense. Source facts share a separate, sparse key space.
+		var formSizes = new Array<Int>(forms.capacity()), calleeSizes = new Array<Int>(callees.capacity()),
+			formIdx = forms.index, calleeIdx = callees.index;
+		for (callerId in 0...count) {
+			var slot = fastSlots[callerId];
+			for (pos in 0...forms.readsMade(slot)) {
+				var read = forms.readMade(slot, pos), kind = QueryRead.kind(read);
+				if (kind == formIdx)
+					formSizes[QueryRead.key(read)]++;
+				else if (kind == calleeIdx)
+					calleeSizes[QueryRead.key(read)]++;
+			}
+		}
+		reserveCallers(callersOfForm, formSizes);
+		reserveCallers(callersOfCallee, calleeSizes);
 		for (callerId in 0...count)
 			addCallerDeps(callerId, fastSlots[callerId], facts, sourceKind, impureKind, true);
 	}
