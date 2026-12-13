@@ -8,6 +8,7 @@ import compiler.syntax.Ast.AstType;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 
 /**
  * `final` on a class field. An instance field can be assigned only through `this`, inside the constructor of the class that declares
@@ -42,7 +43,7 @@ class FinalFieldRules {
 		if (owner == null)
 			return;
 		var viaThis = switch object.expression {
-			case TLocal(local) if (local.text == "this"): true;
+			case TLocal(local) if (local == TypedLocal.RECEIVER): true;
 			default: false;
 		};
 		if (viaThis && session.currentContext.sourceFunctionName == owner + ".new")

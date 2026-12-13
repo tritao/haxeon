@@ -13,6 +13,7 @@ import compiler.types.StructProperties;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.MemberAccess.DeclaredField;
 
@@ -149,7 +150,7 @@ class ClassProperties {
 
 	static function isThis(receiver:TypedExpression):Bool
 		return switch receiver.expression {
-			case TLocal(local) if (local.text == "this"): true;
+			case TLocal(local) if (local == TypedLocal.RECEIVER): true;
 			case TCast(inner): isThis(inner);
 			default: false;
 		};

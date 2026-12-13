@@ -821,7 +821,7 @@ class ParallelSafetyChecker {
 		inline function noteTarget(expr:TypedExpression):Void {
 			var local = localRoot(expr);
 			if (local != null) {
-				if (hasReceiver && !ownerSafe && local.text == "this")
+				if (hasReceiver && !ownerSafe && local == TypedLocal.RECEIVER)
 					mask |= 1;
 				else {
 					var bit = paramBits.get(local);
@@ -837,7 +837,7 @@ class ParallelSafetyChecker {
 			inline function noteTargetId(exprId:TypedExprId):Void {
 				var local = localRootId(body, exprId);
 				if (local != null) {
-					if (hasReceiver && !ownerSafe && local.text == "this")
+					if (hasReceiver && !ownerSafe && local == TypedLocal.RECEIVER)
 						mask |= 1;
 					else {
 						var bit = paramBits.get(local);

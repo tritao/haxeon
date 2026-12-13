@@ -7,6 +7,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedAst.TypedSwitchArrayPattern;
@@ -98,7 +99,7 @@ class LostStructChanges {
 		// First check if any local/argument in the body is even a value class (zero-alloc flat check).
 		var hasValueLocal = false;
 		for (arg in arguments)
-			if (arg.local.text != "this" && relations.isValueClass(arg.type)) {
+			if (arg.local != TypedLocal.RECEIVER && relations.isValueClass(arg.type)) {
 				hasValueLocal = true;
 				break;
 			}
@@ -108,14 +109,14 @@ class LostStructChanges {
 				var kind = body.stmtKindAt(i);
 				if (kind == SVar) {
 					var local = body.locals[body.stmtArg0At(i)];
-					if (local.text != "this"
+					if (local != TypedLocal.RECEIVER
 						&& relations.isValueClass(body.types[body.exprTypeAt(body.stmtArg1At(i))])) {
 						hasValueLocal = true;
 						break;
 					}
 				} else if (kind == SDeclare) {
 					var local = body.locals[body.stmtArg0At(i)];
-					if (local.text != "this" && relations.isValueClass(body.types[body.stmtArg1At(i)])) {
+					if (local != TypedLocal.RECEIVER && relations.isValueClass(body.types[body.stmtArg1At(i)])) {
 						hasValueLocal = true;
 						break;
 					}
