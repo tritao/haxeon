@@ -86,6 +86,9 @@ class IrStaticNullChecks extends IrFunctionPass {
 	override public function usesParallelIndex():Bool
 		return false;
 
+	override public function skipsEmptySummary():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		var body = fn.encodedBody(),
 			flags = IrInitCalls.stores(fn, builder, stageMemos).relevant ? STORES : 0;

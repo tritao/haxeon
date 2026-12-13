@@ -389,6 +389,15 @@ class IrFunctionStages {
 			previous = facts.previousRun(space),
 			run = facts.runOf(space),
 			since = IrFunction.versionsGiven();
+		var skipEmpty = hasSummary && pass.skipsEmptySummary() && !checks;
+		// Record a changed input even when its summary rules out a rewrite. This replaces any old reads
+		// and helper requests, and a restart can reuse the summary without decoding the body.
+		function keepInput(slot:Int, fn:IrFunction):Void {
+			kind.begin(database, slot);
+			kind.endChanged(database, slot, fn);
+			stage.made(slot, fn.version, 0, null);
+			stage.visits.readersOf(slot, facts);
+		}
 		function copyFrom(source:Array<IrFunction>):Array<IrFunction> {
 			if (!shared)
 				return source.copy();
@@ -492,6 +501,10 @@ class IrFunctionStages {
 							if (hasRequests)
 								stage.replay(slot, pass);
 							askedNow = stage.asked(slot);
+						} else if (!made && skipEmpty && prevSummaries != null && prevSummaries[index] == 0) {
+							keepInput(slot, fn);
+							outFn = fn;
+							askedNow = null;
 						} else {
 							if (reader == null)
 								reader = new IrFactReader(pass, facts, database);
@@ -662,6 +675,10 @@ class IrFunctionStages {
 				var slot = slots[index], same = slot >= 0;
 				if (slot == SKIPPED)
 					continue;
+				if (!same && skipEmpty && summaries[index] == 0) {
+					keepInput(~slot, functions[index]);
+					continue;
+				}
 				if (fastVisits) {
 					if (same && kind.verifiedIn(slot) == previous) {
 						kind.hold(database, slot);
@@ -800,6 +817,10 @@ class IrFunctionStages {
 				// A function the pass does not rewrite is in the output as it is, as one a memo gives back unchanged is.
 				if (slot == SKIPPED)
 					continue;
+				if (!same && skipEmpty && summaries[index] == 0) {
+					keepInput(~slot, functions[index]);
+					continue;
+				}
 				if (fastVisits) {
 					if (same && kind.verifiedIn(slot) == previous) {
 						kind.hold(database, slot);

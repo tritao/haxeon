@@ -106,6 +106,9 @@ class IrValueScalarReplacement extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
+	override public function skipsEmptySummary():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		var mayPhi = fn.mayContain(IrOpcode.Phi);
 		var mayInit = fn.mayContain(IrOpcode.ValueInit);

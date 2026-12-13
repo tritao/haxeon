@@ -94,6 +94,9 @@ class IrValueConstructors extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
+	override public function skipsEmptySummary():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		if (!fn.mayContain(IrOpcode.MethodCall) && !fn.mayContain(IrOpcode.Call))
 			return 0;

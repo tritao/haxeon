@@ -194,6 +194,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return skipped == null || !skipped.exists(fn.name);
 	}
 
+	override public function skipsEmptySummary():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		var flags = 0, body = fn.encodedBody();
 		if (!body.mayContain(IrOpcode.Call) && !body.mayContain(IrOpcode.SafeCast))

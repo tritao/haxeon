@@ -53,6 +53,13 @@ class IrFunctionPass extends IrFactSource {
 	public function rewrites():Null<Array<compiler.ir.model.IrOpcode>>
 		return null;
 
+	/**
+	 * Whether a zero summary proves that `transform` returns the input without reading facts or asking for helpers.
+	 * The session can memoize that answer directly, keeping the summary for later builds and restarts.
+	 */
+	public function skipsEmptySummary():Bool
+		return false;
+
 	/** Whether `summarize` computes per-function information (false when `summarize` always returns 0). */
 	public function hasSummary():Bool
 		return true;

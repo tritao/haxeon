@@ -68,9 +68,35 @@ class WarmStageFactsMain {
 		edit(failures, "after another module stores null into a field a reader reads",
 			files -> files.set("Clear.hx",
 			StringTools.replace(clearSource, "return 0;", "{ cell.item = null; return 0; }")));
+		for (release in [false, true])
+			try {
+				toggleTypeTest(release);
+			} catch (error:Dynamic) {
+				failures.push("toggling a type test, release=" + release + ": " + Std.string(error));
+			}
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build after an edit of a fact a stage reads equals a fresh one");
+	}
+
+	/** An empty summary must drop the previous type-test helper request. Restoring the test must request it again. */
+	static function toggleTypeTest(release:Bool):Void {
+		var test = "class Probe { public static function run(x:Dynamic):Int return Std.isOfType(x, Cell) ? 1 : 0; }";
+		var files = [
+			"Cell.hx" => cellSource,
+			"Probe.hx" => test,
+			"Main.hx" => "class Main { static function main():Int return Probe.run(new Cell()); }"
+		];
+		var compiler = newCompiler(files, release, false);
+		compiler.compile("Main");
+		for (source in ["class Probe { public static function run(x:Dynamic):Int return 0; }", test]) {
+			files.set("Probe.hx", source);
+			compiler.update("Probe.hx", source);
+			compiler.addSourceRoot("stdlib");
+			var warm = compiler.compile("Main"), fresh = newCompiler(files, release, true).compile("Main");
+			if (warm.artifact.hashLink().hashLinkBytes().flatten().compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw 'warm and fresh modules differ for $source';
+		}
 	}
 
 	/** An edit built warm in development and in release mode (which alone closes enum tags), each as it is and checking its reuse. */

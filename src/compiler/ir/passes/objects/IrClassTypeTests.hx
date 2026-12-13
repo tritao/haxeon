@@ -132,6 +132,9 @@ class IrClassTypeTests extends IrFunctionPass {
 			default: null;
 		};
 
+	override public function skipsEmptySummary():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		if (!fn.mayContain(IrOpcode.TypeValue) || !fn.mayContain(IrOpcode.Call))
 			return 0;
