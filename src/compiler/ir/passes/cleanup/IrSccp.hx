@@ -283,9 +283,9 @@ class IrSccp {
 			while (firstNonPhi >= 0 && body.opcode(firstNonPhi) == IrOpcode.Phi)
 				firstNonPhi = body.nextRow(firstNonPhi);
 
-			// 1. Fold constant Phis.
+			// 1. Fold constant Phis. Stop as soon as `row` leaves the Phi prefix (including newly inserted constants).
 			var row = body.firstRow(b);
-			while (row >= 0 && row != firstNonPhi) {
+			while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
 				var next = body.nextRow(row);
 				var out = body.output(row);
 				if (out.exists()) {

@@ -3295,7 +3295,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			?physicalOwner:String):TypedFunction {
 		var named = physicalOwner ?? owner;
 		var argumentTypes = bodyTyper.argumentTypesOf(method, substitutions),
-			arguments = [for (index in 0...method.arguments.length)
+			arguments:Array<compiler.types.TypedAst.TypedArgument> = [for (index in 0...method.arguments.length)
 				{
 					local: new TypedLocal(method.arguments[index].name), type: argumentTypes[index]
 				}],
