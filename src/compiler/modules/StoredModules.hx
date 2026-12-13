@@ -355,7 +355,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (!restorable || state.typedDeclarations == null)
 			return;
 		var facts = state.declarationFacts;
-		var skipped:Map<String, Bool> = [];
+		var skipped:Map<String, Bool> = [], restoredHelpers:Map<String, Bool> = [];
 		for (name in names) {
 			var record = pending.get(name), module = state.modules.get(name);
 			if (record == null || module == null)
@@ -379,6 +379,26 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				try {
 					stored = readModule(input, fileOf, staticExtensionKey);
 				} catch (_:StaleRecord) {}
+			else {
+				// Helpers without a declaration live in the entry module, but do not depend on its text.
+				// Restore only their units. The edited module still needs parsing and typing.
+				var helpers:Array<RestoredUnit> = [];
+				try {
+					ModuleOutline.read(input);
+					input.text(); // canonical scope
+					readUnits(input, new ModuleRecordReader(input, fileOf), helpers, true);
+				} catch (_:StaleRecord) {
+					// The first source-bound header may be stale. Earlier complete units are still usable.
+				}
+				for (unit in helpers) {
+					var record = facts.unitRecord(facts.existing(FactAspect.Unit, unit.name));
+					if (!unit.recorded || record == null || record.module != name || !record.standalone
+						|| state.irGeneration.kept(IrSymbol.of(unit.name).id) == null)
+						continue;
+					applyUnit(unit, state.writableState(name, rollback), state);
+					restoredHelpers.set(unit.name, true);
+				}
+			}
 			if (stored == null || !complete(stored, state, facts)) {
 				skipped.set(name, true);
 				continue;
@@ -390,7 +410,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			restoredRecords++;
 		}
 		if (!compiler.core.Maps.isEmpty(skipped))
-			facts.invalidateMissingUnits(skipped, missingGeneratedBody);
+			facts.invalidateMissingUnits(skipped, unit -> !restoredHelpers.exists(unit) && missingGeneratedBody(unit));
 	}
 
 	// A generic function lives with its declaration. Shared helpers can live in a different
@@ -411,22 +431,25 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		return true;
 	}
 
+	static function applyUnit(unit:RestoredUnit, module:ModuleState, state:SessionState):Void {
+		var typed = unit.typed;
+		if (typed != null) {
+			module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses, unit.openedStructures);
+			module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
+			module.units.setMade(unit.name, unit.made);
+		} else if (unit.openedStructures != null)
+			module.units.setOpenedStructures(unit.name, unit.openedStructures);
+		if (unit.lintFacts != null)
+			module.units.setLintFacts(unit.name, unit.lintFacts);
+		if (unit.typedBody)
+			module.units.setTypedBody(unit.name, true);
+		if (unit.irPending)
+			module.units.setIrPending(unit.name, true);
+	}
+
 	static function apply(stored:RestoredModule, module:ModuleState, state:SessionState):Void {
-		for (unit in stored.units) {
-			var typed = unit.typed;
-			if (typed != null) {
-				module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses, unit.openedStructures);
-				module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
-				module.units.setMade(unit.name, unit.made);
-			} else if (unit.openedStructures != null)
-				module.units.setOpenedStructures(unit.name, unit.openedStructures);
-			if (unit.lintFacts != null)
-				module.units.setLintFacts(unit.name, unit.lintFacts);
-			if (unit.typedBody)
-				module.units.setTypedBody(unit.name, true);
-			if (unit.irPending)
-				module.units.setIrPending(unit.name, true);
-		}
+		for (unit in stored.units)
+			applyUnit(unit, module, state);
 		// The module was built at this text in the session the store was written from, as if this one had built it.
 		module.commitLastGood();
 		if (module.outline == null)
@@ -463,13 +486,21 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.text(state.staticExtensionKey);
 		ModuleOutline.write(output, state.outline);
 		output.text(state.canonicalScope);
-		var names =
-			[
-				for (name => unit in state.units.all)
-					if (unit.ir != null && unit.typed != null || unit.typedBody || unit.openedStructures != null
-					|| unit.lintFacts != null) name
-			];
+		// Put compiler-owned helpers first so an edited module can read them before any stale source span.
+		var helpers:Array<String> = [], names:Array<String> = [];
+		for (name => unit in state.units.all) {
+			var typed = unit.typed;
+			if (unit.ir != null && typed != null && !unit.irPending && independentHelper(typed))
+				helpers.push(name);
+			else if (unit.ir != null && typed != null || unit.typedBody || unit.openedStructures != null
+				|| unit.lintFacts != null)
+				names.push(name);
+		}
 		names.sort(Reflect.compare);
+		if (helpers.length > 0) {
+			helpers.sort(Reflect.compare);
+			names = helpers.concat(names);
+		}
 		output.count(names.length);
 		for (name in names) {
 			var unit = state.units.get(name);
@@ -633,17 +664,22 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}];
 	}
 
-	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>,
-			staticExtensionKey:String):RestoredModule {
-		var reader = new ModuleRecordReader(input, fileOf),
-			outline = ModuleOutline.read(input),
-			canonicalScope = input.text();
-		var units:Array<RestoredUnit> = [];
+	static function independentHelper(fn:TypedFunction):Bool
+		return fn.span.generatedReason != null && compiler.types.typing.HelperRequests.originSubject(fn.origin) == ""
+			&& compiler.compilation.ModuleFunctionEdges.sharedName(fn.name);
+
+	static function readUnits(input:QueryStoreReader, reader:ModuleRecordReader, units:Array<RestoredUnit>,
+			helpersOnly:Bool):Void {
 		for (_ in 0...input.count()) {
-			var name = input.text(), typedBody = input.flag(), irPending = input.flag();
+			var name = input.text();
+			if (helpersOnly && !compiler.compilation.ModuleFunctionEdges.sharedName(name))
+				break;
+			var typedBody = input.flag(), irPending = input.flag();
 			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var lintFacts = readLintFacts(input, reader, name);
 			if (!input.flag()) {
+				if (helpersOnly)
+					break;
 				var unit = new RestoredUnit(name, typedBody, null, null, opened, null);
 				unit.irPending = irPending;
 				unit.lintFacts = lintFacts;
@@ -651,6 +687,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				continue;
 			}
 			var recorded = input.flag(), typed = reader.header();
+			if (helpersOnly && !independentHelper(typed))
+				break;
 			var uses:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var made:Array<IrObject> = [
 				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
@@ -661,6 +699,15 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			unit.lintFacts = lintFacts;
 			units.push(unit);
 		}
+	}
+
+	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>,
+			staticExtensionKey:String):RestoredModule {
+		var reader = new ModuleRecordReader(input, fileOf),
+			outline = ModuleOutline.read(input),
+			canonicalScope = input.text();
+		var units:Array<RestoredUnit> = [];
+		readUnits(input, reader, units, false);
 		var inferredSignatures:Map<String, InferredSignature> = [];
 		for (_ in 0...input.count()) {
 			var key = input.text();
