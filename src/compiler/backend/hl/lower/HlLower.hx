@@ -328,7 +328,7 @@ class HlLower {
 	final developmentMetadata:Bool;
 
 	final typedInterfaces:HlTypedMethodTables;
-	final pureNativeCalls:Map<String, Bool>;
+	final pureNativeCalls:Map<Int, Bool>;
 	var metadataMs = 0.0;
 	var functionsMs = 0.0;
 	var debugMs = 0.0;

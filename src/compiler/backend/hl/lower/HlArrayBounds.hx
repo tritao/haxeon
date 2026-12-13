@@ -35,7 +35,8 @@ class HlArrayBounds {
 	var proofs = 0;
 
 	/** Bounds for a program whose calls of `pureCalls` resize no array (`IrLoopBounds.pureNativeCalls`). */
-	public function new(pureCalls:Map<String, Bool>) {loopTables = new IrLoopBoundsTables(pureCalls);
+	public function new(pureCalls:Map<Int, Bool>) {
+		loopTables = new IrLoopBoundsTables(pureCalls);
 	}
 
 	/** Starts the function `body`, whose graph `graph` is: the loops' proofs of the previous one are dropped. */

@@ -59,8 +59,8 @@ class HlcModule {
 	/** The program's objects and typed interface entries as `HlLower`'s analyses read them. */
 	public final view:compiler.backend.hl.lower.HlLoweringView;
 
-	/** The program's natives whose calls resize no array (`IrLoopBounds.pureNativeCalls`). */
-	public final pureCalls:Map<String, Bool>;
+	/** The program's natives whose calls resize no array, by symbol id (`IrLoopBounds.pureNativeCalls`). */
+	public final pureCalls:Map<Int, Bool>;
 
 	/** The program's ordinary C functions by name (`CNativeCall`). */
 	public final cNatives:Map<String, compiler.ir.model.Ir.IrCNative> = [];

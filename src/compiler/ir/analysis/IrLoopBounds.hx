@@ -141,10 +141,11 @@ class IrLoopBounds {
 	/**
 	 * Whitelist by ABI binding, not by source function name: `haxeon_runtime` natives that run no user code and shrink no
 	 * array. Math natives require scalar arguments and result; string, bytes, map, and append-only/allocating array runtime
-	 * natives never shrink any existing array.
+	 * natives never shrink any existing array. The natives are keyed by the id of their name's symbol (`IrSymbol.id`), as a call
+	 * row names its target.
 	 */
-	public static function pureNativeCalls(natives:Array<IrNative>):Map<String, Bool> {
-		var result:Map<String, Bool> = [];
+	public static function pureNativeCalls(natives:Array<IrNative>):Map<Int, Bool> {
+		var result:Map<Int, Bool> = [];
 		for (native in natives)
 			if (native.library == "haxeon_runtime") {
 				switch native.symbol {
@@ -155,10 +156,10 @@ class IrLoopBounds {
 							if (!isScalar(argument))
 								scalar = false;
 						if (scalar)
-							result.set(native.name, true);
+							result.set(IrSymbol.of(native.name).id, true);
 					default:
 						if (isNonShrinkingRuntimeSymbol(native.symbol))
-							result.set(native.name, true);
+							result.set(IrSymbol.of(native.name).id, true);
 				}
 			}
 		return result;
@@ -1221,7 +1222,7 @@ class IrLoopBounds {
 				var sym = body.symbol(row);
 				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
-					|| tables.pureCalls.exists(sym.name) || readsValueArray(sym.name);
+					|| tables.pureCalls.exists(sym.id) || readsValueArray(sym.name);
 			default: false;
 		};
 
@@ -1243,8 +1244,8 @@ class IrLoopBounds {
  */
 @:nullSafety(Strict)
 class IrLoopBoundsTables {
-	/** The calls of natives that resize no array (`IrLoopBounds.pureNativeCalls`). */
-	public final pureCalls:Map<String, Bool>;
+	/** The calls of natives that resize no array, by symbol id (`IrLoopBounds.pureNativeCalls`). */
+	public final pureCalls:Map<Int, Bool>;
 
 	/** By row, the id of the block that links it, or -1 (`IrLoopBounds.homeOf`). */
 	public final rowBlocks:Array<Int> = [];
@@ -1263,7 +1264,7 @@ class IrLoopBoundsTables {
 	/** Counts the proofs and walks of every body, so a mark one left in `seenValues` or `seenBlocks` is never current again. */
 	public var stamp = 0;
 
-	public function new(pureCalls:Map<String, Bool>) {
+	public function new(pureCalls:Map<Int, Bool>) {
 		this.pureCalls = pureCalls;
 	}
 }

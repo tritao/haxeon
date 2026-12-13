@@ -150,7 +150,7 @@ class IrOpportunityCensus {
 			+ ",\"weighted\":" + haxe.Json.stringify(weights) + "}\n");
 	}
 
-	static function inspect(fn:IrFunction, pureCalls:Map<String, Bool>, objects:Map<String, IrObject>, allowInline:Bool,
+	static function inspect(fn:IrFunction, pureCalls:Map<Int, Bool>, objects:Map<String, IrObject>, allowInline:Bool,
 			?smallFunctions:Map<String, Bool>):CensusRow {
 		var body = fn.encodedBody(),
 			bounds = new IrLoopBounds(new IrLoopBoundsTables(pureCalls), body, new IrBodyGraph().reset(body)),
@@ -387,7 +387,7 @@ class IrOpportunityCensus {
 
 	/** Count only a constant scalar field of a fresh, unpublished object, initialized outside every loop. */
 	static function constantField(body:IrBody, bounds:IrLoopBounds, definitions:Map<Int, Int>, row:Int, at:Int,
-			pureCalls:Map<String, Bool>):Bool {
+			pureCalls:Map<Int, Bool>):Bool {
 		if (bounds.depth(at) == 0 || body.opcode(row) != IrOpcode.FieldGet)
 			return false;
 		switch body.valueType(body.output(row)) {
@@ -415,7 +415,7 @@ class IrOpportunityCensus {
 								initialized = body.blockId(block);
 							default: return false;
 						}
-					case IrOpcode.Call if (pureCalls.exists(body.symbol(current).name)):
+					case IrOpcode.Call if (pureCalls.exists(body.symbol(current).id)):
 					case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.MethodCall, IrOpcode.CallClosure,
 						IrOpcode.MemoryStore,
 						IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:

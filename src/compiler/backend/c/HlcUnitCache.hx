@@ -287,7 +287,7 @@ class HlcUnitCache {
 	function digestEnvironment(d:WideDigest):Void {
 		d.string(FORMAT);
 		d.bool(module.inlineAllocation);
-		var pureNames = [for (name in module.pureCalls.keys()) name];
+		var pureNames = [for (id in module.pureCalls.keys()) compiler.ir.model.IrSymbol.at(id).name];
 		pureNames.sort(Reflect.compare);
 		d.int(pureNames.length);
 		for (name in pureNames)
