@@ -7,6 +7,7 @@ import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
@@ -16,6 +17,7 @@ import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -54,6 +56,7 @@ class IrDevirtualization extends IrFunctionPass {
 	static inline final EXACT_TARGET = 0;
 	static inline final UNIQUE_TARGET = 1;
 	static inline final METHOD_RECEIVER = 2;
+	static inline final INTERFACE_UNIQUE_TARGET = 3;
 
 	@:processWide("per-thread scratch for parallel IrDevirtualization")
 	static final threadScratch = new sys.thread.Tls<DevirtScratch>();
@@ -78,21 +81,16 @@ class IrDevirtualization extends IrFunctionPass {
 	/** Runs devirtualization on `program` in place (for standalone tests). */
 	public static function runProgram(program:IrProgram, ?scratch:IrPassScratch):IrProgram {
 		var passScratch = scratch == null ? new IrPassScratch() : scratch;
-		var pass = new IrDevirtualization(IrProgramIndex.of(program), passScratch, null, false, false);
+		var pass = new IrDevirtualization(IrProgramIndex.of(program), passScratch, null, false, false, program);
 		program.functions = IrFunctionStages.apply(STAGE, pass, program.functions);
 		return program;
 	}
 
 	public static inline function mayHaveBodyCandidates(body:IrBody):Bool
-		return body.mayContain(IrOpcode.MethodCall)
-			|| (body.mayContain(IrOpcode.Call)
-			&& (body.mayContain(IrOpcode.ToVirtual) || body.mayContain(IrOpcode.Upcast)
-			|| body.mayContain(IrOpcode.NewObject) || body.mayContain(IrOpcode.ExactCast)));
+		return body.mayContain(IrOpcode.MethodCall) || body.mayContain(IrOpcode.Call);
 
 	static inline function mayHaveCandidates(fn:IrFunction):Bool
-		return fn.mayContain(IrOpcode.MethodCall)
-			|| (fn.mayContain(IrOpcode.Call) && (fn.mayContain(IrOpcode.ToVirtual) || fn.mayContain(IrOpcode.Upcast)
-			|| fn.mayContain(IrOpcode.NewObject) || fn.mayContain(IrOpcode.ExactCast)));
+		return fn.mayContain(IrOpcode.MethodCall) || fn.mayContain(IrOpcode.Call);
 
 	final programIndex:IrProgramIndex;
 	var objectsCache:Null<Map<String, IrObject>> = null;
@@ -106,9 +104,11 @@ class IrDevirtualization extends IrFunctionPass {
 	final program:Null<IrProgram>;
 
 	var functions:Null<IrFunctionIndex> = null;
+	var hasForeignInterfaceMethod = false;
 	var devirtMonomorphic = 0;
 	var devirtExact = 0;
 	var devirtInterfaceConcrete = 0;
+	var devirtInterfaceMonomorphic = 0;
 	var checksInserted = 0;
 	var checksElided = 0;
 	var rewrittenFunctions = 0;
@@ -149,6 +149,7 @@ class IrDevirtualization extends IrFunctionPass {
 		objectsMap();
 		interfacesMap();
 		resolutionTable();
+		programIndex.implementorsOf("");
 	}
 
 	override public function parallel():Bool
@@ -178,8 +179,20 @@ class IrDevirtualization extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
-	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void
+	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		this.functions = names;
+		hasForeignInterfaceMethod = false;
+		var p = program;
+		if (p != null) {
+			for (native in p.natives) {
+				if (native.name == IrInterfaceDispatch.METHOD) {
+					hasForeignInterfaceMethod = true;
+					break;
+				}
+			}
+		}
+		programIndex.implementorsOf("");
+	}
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
@@ -206,6 +219,14 @@ class IrDevirtualization extends IrFunctionPass {
 				if (method.functionName.name == name)
 					return 1;
 			return 0;
+		}
+		if (kind == INTERFACE_UNIQUE_TARGET) {
+			if (hasForeignInterfaceMethod)
+				return stageMemos.stageFacts.intern("");
+			var resolved = uniqueInterfaceImplementation(owner, name);
+			if (resolved == null)
+				return stageMemos.stageFacts.intern("");
+			return stageMemos.stageFacts.intern(resolved.className + ":" + targetFactText(resolved.targetName));
 		}
 		var object = objectsMap().get(owner);
 		if (object == null || object.isValue)
@@ -327,6 +348,7 @@ class IrDevirtualization extends IrFunctionPass {
 		}
 
 		var voidType = -1;
+		var dynType = -1;
 		for (i in 0...count) {
 			var block = devirt.blocks[i];
 			var row = devirt.rows[i];
@@ -351,11 +373,32 @@ class IrDevirtualization extends IrFunctionPass {
 			} else if (statsEnabled) {
 				checksElided++;
 			}
+			if ((flags & DevirtScratch.FLAG_CAST_RECEIVER) != 0) {
+				var castClass = devirt.castClassNames[i];
+				if (castClass != null) {
+					var pos = edited.position(row);
+					if (dynType < 0)
+						dynType = edited.typeId(Dyn);
+					var dynVal = edited.newValue("$devirt-dyn", dynType);
+					edited.beginRow();
+					edited.pushOperand(recv);
+					var toDynRow = edited.endRow(IrOpcode.ToDyn, dynVal, 0, pos);
+					edited.linkBefore(block, row, toDynRow);
+					var castVal = edited.newValue("$devirt-cast", edited.typeId(Obj(castClass)));
+					edited.beginRow();
+					edited.pushOperand(dynVal);
+					var castRow = edited.endRow(IrOpcode.SafeCast, castVal, IrBuilder.PROVEN_CAST, pos);
+					edited.linkBefore(block, row, castRow);
+					recv = castVal;
+				}
+			}
 			if ((recv:Int) != (edited.operand(row, 0):Int))
 				edited.setOperand(row, 0, recv);
 			edited.setOperation(row, IrOpcode.Call, targetSym);
 			if (statsEnabled) {
-				if ((flags & DevirtScratch.FLAG_INTERFACE) != 0)
+				if ((flags & DevirtScratch.FLAG_CAST_RECEIVER) != 0)
+					devirtInterfaceMonomorphic++;
+				else if ((flags & DevirtScratch.FLAG_INTERFACE) != 0)
 					devirtInterfaceConcrete++;
 				else if ((flags & DevirtScratch.FLAG_EXACT) != 0)
 					devirtExact++;
@@ -447,32 +490,50 @@ class IrDevirtualization extends IrFunctionPass {
 			case Obj(name): name;
 			default: null;
 		};
-		if (owner == null)
-			return false;
-		var methodRes = resolutionTable();
-		var objMap = objectsMap();
-		var ownerSymId = materialize ? exactSymId : body.valueSymbolId(cur);
-		var ownerObject = !ownerSymId.isNone() ? methodRes.objectById(ownerSymId) : objMap.get(owner);
-		if (ownerObject == null || ownerObject.isValue)
-			return false;
-
 		var targetName:Null<String>;
+		var castClass:Null<String> = null;
 		var isExact = false;
-		if (exactClass != null) {
-			var exactObject = !exactSymId.isNone() ? methodRes.objectById(exactSymId) : objMap.get(exactClass);
-			if (exactObject == null || exactObject.isValue)
+		if (owner == null) {
+			if (!isDispatchEntry || hasForeignInterfaceMethod)
+				return false;
+			var interfaceName:Null<String> = switch receiverType {
+				case Virtual(name): name;
+				default: null;
+			};
+			if (interfaceName == null)
 				return false;
 			if (reader != null)
-				reader.read(factBase + EXACT_TARGET, exactClass + "\u0001" + methodName);
-			targetName = !exactSymId.isNone() ? methodRes.findById(exactSymId, methodName)
-				: methodRes.find(exactClass, methodName);
-			isExact = true;
+				reader.read(factBase + INTERFACE_UNIQUE_TARGET, interfaceName + "\u0001" + methodName);
+			var resolved = uniqueInterfaceImplementation(interfaceName, methodName);
+			if (resolved == null)
+				return false;
+			castClass = resolved.className;
+			targetName = resolved.targetName;
+			receiverType = Obj(castClass);
 		} else {
-			if (reader != null)
-				reader.read(factBase + UNIQUE_TARGET, owner + "\u0001" + methodName);
-			targetName = !isDispatchEntry && !ownerSymId.isNone()
-				? methodRes.uniqueImplementationReadOnlyById(ownerSymId, body.symbol(row))
-				: methodRes.uniqueImplementationReadOnly(owner, methodName);
+			var methodRes = resolutionTable();
+			var objMap = objectsMap();
+			var ownerSymId = materialize ? exactSymId : body.valueSymbolId(cur);
+			var ownerObject = !ownerSymId.isNone() ? methodRes.objectById(ownerSymId) : objMap.get(owner);
+			if (ownerObject == null || ownerObject.isValue)
+				return false;
+
+			if (exactClass != null) {
+				var exactObject = !exactSymId.isNone() ? methodRes.objectById(exactSymId) : objMap.get(exactClass);
+				if (exactObject == null || exactObject.isValue)
+					return false;
+				if (reader != null)
+					reader.read(factBase + EXACT_TARGET, exactClass + "\u0001" + methodName);
+				targetName = !exactSymId.isNone() ? methodRes.findById(exactSymId, methodName)
+					: methodRes.find(exactClass, methodName);
+				isExact = true;
+			} else {
+				if (reader != null)
+					reader.read(factBase + UNIQUE_TARGET, owner + "\u0001" + methodName);
+				targetName = !isDispatchEntry && !ownerSymId.isNone()
+					? methodRes.uniqueImplementationReadOnlyById(ownerSymId, body.symbol(row))
+					: methodRes.uniqueImplementationReadOnly(owner, methodName);
+			}
 		}
 		if (targetName == null)
 			return false;
@@ -500,7 +561,65 @@ class IrDevirtualization extends IrFunctionPass {
 		out.isExact = isExact;
 		out.isInterfaceConcrete = isDispatchEntry || unwrappedVirtual;
 		out.materialize = materialize;
+		out.castClassName = castClass;
 		return true;
+	}
+
+	/**
+	 * Closed-world monomorphic interface resolution: returns the sole concrete implementation `(className, targetName)`
+	 * when every non-value class implementing `interfaceName` resolves `methodName` to the exact same function under a
+	 * common base class, and no value-interface box implements `interfaceName`.
+	 */
+	function uniqueInterfaceImplementation(interfaceName:String,
+			methodName:String):Null<{
+				className:String,
+				targetName:String
+			}> {
+		var implementors = programIndex.implementorsOf(interfaceName);
+		if (implementors.length == 0)
+			return null;
+		var methodRes = resolutionTable();
+		var uniqueImpl:Null<String> = null;
+		var uniqueClass:Null<String> = null;
+		for (cand in implementors) {
+			if (cand.isValue)
+				continue;
+			if (StringTools.startsWith(cand.name, IrValueInterfaceBoxes.BOX_PREFIX))
+				return null;
+			var impl = methodRes.find(cand.name, methodName);
+			if (impl == null)
+				return null;
+			if (uniqueImpl == null) {
+				uniqueImpl = impl;
+				uniqueClass = cand.name;
+			} else if (impl != uniqueImpl) {
+				return null;
+			} else if (uniqueClass != null && cand.name != uniqueClass) {
+				if (isSubclass(cand.name, uniqueClass)) {
+					// `uniqueClass` already covers `cand.name`.
+				} else if (isSubclass(uniqueClass, cand.name)) {
+					uniqueClass = cand.name;
+				} else {
+					return null;
+				}
+			}
+		}
+		if (uniqueImpl == null || uniqueClass == null)
+			return null;
+		return {className: uniqueClass, targetName: uniqueImpl};
+	}
+
+	function isSubclass(child:String, ancestor:String):Bool {
+		var cur:Null<String> = child;
+		var depth = 0;
+		var objMap = objectsMap();
+		while (cur != null && depth++ < 64) {
+			if (cur == ancestor)
+				return true;
+			var obj = objMap.get(cur);
+			cur = obj == null ? null : obj.base;
+		}
+		return false;
 	}
 
 	/** Zero-allocation equivalent of `IrVerifier.compatibleType` for call operand verification. */
@@ -565,9 +684,9 @@ class IrDevirtualization extends IrFunctionPass {
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (statsEnabled) {
-			var total = devirtMonomorphic + devirtExact + devirtInterfaceConcrete;
+			var total = devirtMonomorphic + devirtExact + devirtInterfaceConcrete + devirtInterfaceMonomorphic;
 			Sys.stderr()
-				.writeString('IR_DEVIRT monomorphic=$devirtMonomorphic exact=$devirtExact interface_concrete=$devirtInterfaceConcrete total=$total checks_inserted=$checksInserted checks_elided=$checksElided functions=$rewrittenFunctions\n');
+				.writeString('IR_DEVIRT monomorphic=$devirtMonomorphic exact=$devirtExact interface_concrete=$devirtInterfaceConcrete interface_monomorphic=$devirtInterfaceMonomorphic total=$total checks_inserted=$checksInserted checks_elided=$checksElided functions=$rewrittenFunctions\n');
 		}
 		return functions;
 	}
@@ -582,6 +701,9 @@ private class DevirtScratch {
 	/** The receiver is a web of views of exact records: the call is given a phi of the records (`materializeRecord`). */
 	public static inline final FLAG_MATERIALIZE = 16;
 
+	/** Closed-world monomorphic interface receiver: cast `Virtual(I)` to `Obj(castClassName)` via `ToDyn` + `SafeCast`. */
+	public static inline final FLAG_CAST_RECEIVER = 32;
+
 	public var targetSymbol = 0;
 	public var receiver:IrValueId = IrValueId.of(-1);
 	public var nonNullFromDef = false;
@@ -589,12 +711,14 @@ private class DevirtScratch {
 	public var isExact = false;
 	public var isInterfaceConcrete = false;
 	public var materialize = false;
+	public var castClassName:Null<String> = null;
 
 	public final blocks:Array<Int> = [];
 	public final rows:Array<Int> = [];
 	public final receivers:Array<Int> = [];
 	public final targetSymbols:Array<Int> = [];
 	public final flags:Array<Int> = [];
+	public final castClassNames:Array<Null<String>> = [];
 	public var count = 0;
 
 	public function new() {}
@@ -606,19 +730,21 @@ private class DevirtScratch {
 		var i = count++;
 		var f = (nonNullFromDef ? FLAG_NON_NULL : 0) | (originalMethodCall ? FLAG_ORIG_METHOD : 0)
 			| (isExact ? FLAG_EXACT : 0) | (isInterfaceConcrete ? FLAG_INTERFACE : 0)
-			| (materialize ? FLAG_MATERIALIZE : 0);
+			| (materialize ? FLAG_MATERIALIZE : 0) | (castClassName != null ? FLAG_CAST_RECEIVER : 0);
 		if (i < blocks.length) {
 			blocks[i] = block;
 			rows[i] = row;
 			receivers[i] = receiver;
 			targetSymbols[i] = targetSymbol;
 			flags[i] = f;
+			castClassNames[i] = castClassName;
 		} else {
 			blocks.push(block);
 			rows.push(row);
 			receivers.push(receiver);
 			targetSymbols.push(targetSymbol);
 			flags.push(f);
+			castClassNames.push(castClassName);
 		}
 	}
 }

@@ -112,6 +112,7 @@ declared-equality
 default-parameter-inference
 defer-cleanup
 defer-exception-stack
+devirt-monomorphic-interface
 diff-stored-property
 do-while
 do-while-join
