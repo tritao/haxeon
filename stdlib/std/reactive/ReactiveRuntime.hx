@@ -1,14 +1,17 @@
 package std.reactive;
 
-/** Tracking is local to the executing thread; reactive graphs remain owned by their application thread. */
+/**
+ * Tracking is local to the executing thread; reactive graphs remain owned by their application thread. A Wasm module
+ * runs on one thread, which owns them.
+ */
 class ReactiveRuntime {
 	#if wasm
-	static final tracking = new sys.thread.Tls<ReactiveCollector>();
-	static final ownerThread:Int = sys.thread.ThreadState.current;
+	static var tracking:Null<ReactiveCollector>;
+	static var creationLog:Null<ReactiveCreationLog>;
 	#else
 	static final ownerClaimed:Bool = reactiveClaimOwner();
+	static final creationLogs = new std.thread.ThreadLocal<ReactiveCreationLog>();
 	#end
-	static final creationLogs = new sys.thread.Tls<ReactiveCreationLog>();
 	static final pendingEffects:Array<Effect> = [];
 	static var flushing:Bool = false;
 	// The queue has one owner and cannot be flushed recursively. Keeping its cursor with
@@ -43,7 +46,7 @@ class ReactiveRuntime {
 
 	static function currentCollector():Null<ReactiveCollector> {
 		#if wasm
-		return tracking.value;
+		return tracking;
 		#else
 		return reactiveCurrentCollector();
 		#end
@@ -51,30 +54,45 @@ class ReactiveRuntime {
 
 	static function setCollector(value:Null<ReactiveCollector>):Void {
 		#if wasm
-		tracking.value = value;
+		tracking = value;
 		#else
 		reactiveSetCollector(value);
+		#end
+	}
+
+	/** The calling thread's creation log, or null before it tracked a creation. */
+	static function currentCreationLog():Null<ReactiveCreationLog> {
+		#if wasm
+		return creationLog;
+		#else
+		return creationLogs.value;
 		#end
 	}
 
 	/** Records an Observable allocated by this tracking invocation without retaining it afterwards. */
 	public static function recordObservableCreation(object:Dynamic):Void {
 		if (!isTracking()) return;
-		var log = creationLogs.value;
+		var log = currentCreationLog();
 		if (log == null) {
 			log = new ReactiveCreationLog();
+			#if wasm
+			creationLog = log;
+			#else
 			creationLogs.value = log;
+			#end
 		}
 		log.append(object);
 	}
 
 	static function finishCreationScope(previousStart:Int, previousCount:Int, previous:Null<ReactiveCollector>):Void {
-		var log = creationLogs.value;
+		var log = currentCreationLog();
 		if (log != null) {
 			log.clearFrom(previousCount);
 			log.start = previousStart;
-			// A transient stand-in thread must not retain its log after its outermost scope.
+			#if !wasm
+			// A worker thread must not retain its log after its outermost scope.
 			if (previous == null && previousCount == 0 && !isOwnerThread()) creationLogs.value = null;
+			#end
 		}
 	}
 
@@ -86,7 +104,7 @@ class ReactiveRuntime {
 
 	static function isOwnerThread():Bool {
 		#if wasm
-		return ownerThread == sys.thread.ThreadState.current;
+		return true;
 		#else
 		return ownerClaimed && reactiveIsOwner();
 		#end
@@ -112,7 +130,7 @@ class ReactiveRuntime {
 	public static function enterTracking(collector:ReactiveCollector):TrackingFrame {
 		if (collector == null) throw "Reactive tracking requires a collector";
 		var previous = currentCollector();
-		var log = creationLogs.value;
+		var log = currentCreationLog();
 		var previousStart = log == null ? 0 : log.start;
 		var previousCount = log == null ? 0 : log.count;
 		if (log != null) log.start = previousCount;
@@ -197,7 +215,7 @@ class ReactiveRuntime {
 	/** 0 permits a write, 1 rejects a tracked write, and 2 rejects a write by another thread. */
 	public static function observableWriteStatus(source:Null<ObservableSource>, fieldBit:Int, owner:Dynamic):Int {
 		if (isTracking()) {
-			var log = creationLogs.value;
+			var log = currentCreationLog();
 			if (log == null || !log.contains(owner)) return 1;
 		}
 		if (source != null && source.hasFieldReaders(fieldBit) && !isOwnerThread()) return 2;

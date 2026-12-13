@@ -120,13 +120,6 @@ regular recursive generic enums are in the next section.
   C backend, wasm32, Wasm GC), so making them throw is a change to each, measured on the
   byte-heavy perf inputs; `tests/programs/bytes-bounds.hx` and the differential pair then
   change with it.
-- **Packages still on `sys.thread`.** `std.thread` landed with `sys.thread` as
-  adapters (ADR 0007, step 3); moving the users is step 4. The audio and
-  platform packages (`AudioPreparation`, `SoundFontCache`, `EventPump`,
-  `FileWatch`) also build for Wasm, where `std.thread` is not there, so each
-  move needs its Wasm path without threads. `std.reactive.ReactiveRuntime`'s
-  Wasm owner check exists for `sys.thread`'s stand-in threads; it moves with
-  `std.reactive`.
 - **Share the compile-server / query-engine session with `haxeon lint`.**
   Read-only typed rules (`unbound-local`, `throw-non-exception`,
   `module-namespace`, `integer-text`) now run in one grouped project

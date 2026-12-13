@@ -5,9 +5,9 @@ import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import std.fs.FileObservation;
 import std.fs.FileObservation.FileObserver;
+import std.thread.Mutex;
 import sys.FileSystem;
 import sys.io.File;
-import sys.thread.Mutex;
 
 /**
  * The files a program reads while it runs, for caches whose entries are only valid while those files are unchanged.

@@ -2,26 +2,26 @@
 import std.reactive.ReactiveDependencySet;
 import std.reactive.ReactiveSource;
 import std.reactive.Signal;
-import sys.thread.Lock;
-import sys.thread.Thread;
-function launch(sources:Array<ReactiveSource>, ready:Lock, go:Lock, done:Lock):Void {
-	Thread.create(() -> {
+import std.thread.Semaphore;
+import std.thread.Thread;
+function launch(sources:Array<ReactiveSource>, ready:Semaphore, go:Semaphore):Thread<Void> {
+	return Thread.spawn("reactive.sources", () -> {
 		ready.release();
-		go.wait();
+		go.acquire();
 		for (i in 0...2000) sources.push(new Signal<Int>(0));
-		done.release();
 	});
 }
 function main():Int {
-	var lists:Array<Array<ReactiveSource>>= [], ready = new Lock(), go = new Lock(), done = new Lock();
+	var lists:Array<Array<ReactiveSource>>= [], ready = new Semaphore(), go = new Semaphore();
+	var workers:Array<Thread<Void>> = [];
 	for (i in 0...8) {
 		var list:Array<ReactiveSource>= [];
 		lists.push(list);
-		launch(list, ready, go, done);
+		workers.push(launch(list, ready, go));
 	}
-	for (i in 0...8) ready.wait();
+	for (i in 0...8) ready.acquire();
 	for (i in 0...8) go.release();
-	for (i in 0...8) done.wait();
+	for (worker in workers) worker.join();
 	var sources:Array<ReactiveSource>= [];
 	for (list in lists) for (source in list) sources.push(source);
 	var reader = new ReactiveDependencySet();
