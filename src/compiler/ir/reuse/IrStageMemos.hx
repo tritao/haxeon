@@ -933,6 +933,8 @@ class IrStageRunState {
 	public var received:Null<Array<Int>> = null;
 	public var sent:Null<Array<Int>> = null;
 
+	/** Filled on the first warm lookup and discarded whenever the stage cannot prove stable input names. */
+	public var positions:Null<Array<Int>> = null;
 	public var lastInput:Null<Array<IrFunction>> = null;
 	public var lastBaseline:Null<Array<IrFunction>> = null;
 	public var lastSlots:Null<Array<Int>> = null;
@@ -949,6 +951,7 @@ class IrStageRunState {
 	public function reset():Void {
 		received = null;
 		sent = null;
+		positions = null;
 		lastInput = null;
 		lastBaseline = null;
 		lastSlots = null;

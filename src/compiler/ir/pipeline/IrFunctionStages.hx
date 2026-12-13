@@ -524,7 +524,12 @@ class IrFunctionStages {
 						break;
 					}
 				if (hasPrepare) {
-					preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
+					// Every dirty position passed the function-key check. Keep one lazy index per whole-program
+					// stage, never a dense column per part. The functions themselves come from this run.
+					if (part == null && runState.positions == null)
+						runState.positions = [];
+					preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null,
+						runState.positions);
 					pass.prepare(functions, prevSummaries ?? [], preparedNames);
 				}
 				preparedFast = true;
@@ -692,6 +697,7 @@ class IrFunctionStages {
 			}
 		}
 		if (!preparedFast) {
+			runState.positions = null;
 			if (hasPrepare) {
 				preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
 				pass.prepare(functions, summaries, preparedNames);

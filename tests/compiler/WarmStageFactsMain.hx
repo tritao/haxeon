@@ -1,6 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFunction;
+import compiler.ir.pipeline.IrFunctionIndex;
 
 /**
  * A warm build after an edit that changes only a fact an IR stage reads about another function or declaration, and not the
@@ -47,7 +50,31 @@ class WarmStageFactsMain {
 			"Main.hx" => mainSource
 		];
 
+	static function indexedFunction(name:String, value:Int):IrFunction {
+		var builder = new IrBuilder();
+		builder.returnValue(builder.constInt(value));
+		return builder.finish(name, I32, Ordinary);
+	}
+
+	static function stablePositions():Void {
+		var first = indexedFunction("indexed", 1), last = indexedFunction("indexed", 2),
+			helper = indexedFunction("extra", 3), positions:Array<Int> = [];
+		var before = new IrFunctionIndex("before", [first, last], null, positions);
+		before.materialize();
+		if (!before.holds(last) || before.holds(first))
+			throw "The last function of a name must win";
+		before.add(helper);
+		if (!before.holds(helper))
+			throw "An added function must be visible to its pass";
+		var replacement = indexedFunction("indexed", 4);
+		var after = new IrFunctionIndex("after", [first, replacement], null, positions);
+		if (after.find("indexed") != replacement || after.findSymbol(helper.symbol) != null
+			|| after.at(-1) != null || !before.holds(last))
+			throw "Reusing positions must read current functions and keep additions local";
+	}
+
 	static function main():Void {
+		stablePositions();
 		var failures:Array<String> = [];
 		edit(failures, "after the first callee a reader asks about stops being a nullable scalar candidate",
 			files -> files.set("Calc.hx",

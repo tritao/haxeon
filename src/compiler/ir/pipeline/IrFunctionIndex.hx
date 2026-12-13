@@ -16,7 +16,11 @@ class IrFunctionIndex {
 	final pass:String;
 	final column:IrFunctionColumn;
 
-	/** The functions this view indexes, written into the column on the first lookup. */
+	/** One-based positions for a stage whose input names have stayed in order. Never includes this view's additions. */
+	var positions:Null<Array<Int>>;
+	final inputCount:Int;
+
+	/** The functions this view indexes on its first lookup. */
 	final functions:Array<IrFunction>;
 
 	/** What `add` gave besides `functions`, written with them. */
@@ -25,22 +29,44 @@ class IrFunctionIndex {
 	/** The column's fill this view wrote (`IrFunctionColumn.fill`); 0 before the first lookup. */
 	var fill = 0;
 
-	/** A view of `functions` in `column`, the session's (`IrStageMemos.functions`), or in a column of its own. */
-	public function new(pass:String, functions:Array<IrFunction>, ?column:IrFunctionColumn) {
+	/**
+	 * A view backed by the session's column or a private one. Supply `positions` only for a stage that has proved
+	 * the same input names in the same order. An empty array starts a new index on the first lookup.
+	 */
+	public function new(pass:String, functions:Array<IrFunction>, ?column:IrFunctionColumn, ?positions:Array<Int>) {
+		this.positions = positions;
+		this.inputCount = functions.length;
 		this.pass = pass;
 		this.functions = functions;
 		this.column = column == null ? new IrFunctionColumn() : column;
 	}
 
-	/** Populates the lookup column eagerly so concurrent reads from parallel passes never race on lazy initialization. */
-	public function materialize():Void
-		current();
-
-	/** The column as this view sees it: written again when another view filled it since, so a view never reads another's list. */
-	inline function current():IrFunctionColumn {
-		if (fill == 0 || column.fill != fill)
+	/** Populates the index eagerly so concurrent reads from parallel passes never race on lazy initialization. */
+	public function materialize():Void {
+		var index = positions;
+		if (index != null) {
+			if (index.length == 0)
+				indexPositions(index);
+		} else if (fill == 0 || column.fill != fill)
 			write();
-		return column;
+	}
+
+	function indexPositions(index:Array<Int>):Void {
+		index.resize(IrSymbol.functionKeysGiven());
+		for (i in 0...inputCount) {
+			var key = functions[i].symbol.functionKey();
+			if (key >= index.length)
+				index.resize(key + 1 + (key >> 1));
+			index[key] = i + 1;
+		}
+	}
+
+	inline function lookup(key:Int):Null<IrFunction> {
+		var index = positions;
+		if (index == null)
+			return column.at(key);
+		var position = key < 0 || key >= index.length ? 0 : index[key];
+		return position == 0 ? null : functions[position - 1];
 	}
 
 	function write():Void {
@@ -56,8 +82,9 @@ class IrFunctionIndex {
 	/** The function `name`, without the prune's check (`get`). */
 	public function find(name:String):Null<IrFunction> {
 		// Written first: writing gives the functions' names their symbols and numbers.
-		var column = current(), symbol = IrSymbol.known(name);
-		return symbol == null ? null : column.at(symbol.givenFunctionKey());
+		materialize();
+		var symbol = IrSymbol.known(name);
+		return symbol == null ? null : lookup(symbol.givenFunctionKey());
 	}
 
 	public function get(name:String):Null<IrFunction> {
@@ -69,8 +96,8 @@ class IrFunctionIndex {
 
 	/** The function for `symbol`, without the prune's check (`getSymbol`), avoiding a string table lookup. */
 	public function findSymbol(symbol:IrSymbol):Null<IrFunction> {
-		var column = current();
-		return column.at(symbol.givenFunctionKey());
+		materialize();
+		return lookup(symbol.givenFunctionKey());
 	}
 
 	/** The function for `symbol`, with the prune's check (`get`), avoiding a string table lookup. */
@@ -82,12 +109,14 @@ class IrFunctionIndex {
 	}
 
 	/** The function whose name's number is `key` (`IrSymbol.functionKey`), without the prune's check; null for -1. */
-	public function at(key:Int):Null<IrFunction>
-		return current().at(key);
+	public function at(key:Int):Null<IrFunction> {
+		materialize();
+		return lookup(key);
+	}
 
 	/** Whether `fn` is the function the view holds for its name, the list's last of that name. */
 	public function holds(fn:IrFunction):Bool
-		return current().at(fn.symbol.functionKey()) == fn;
+		return at(fn.symbol.functionKey()) == fn;
 
 	public function exists(name:String):Bool {
 		var found = find(name) != null;
@@ -102,7 +131,10 @@ class IrFunctionIndex {
 		if (extra == null)
 			added = extra = [];
 		extra.push(fn);
-		current().put(fn.symbol.functionKey(), fn);
+		// An addition belongs to this view alone. Switch to the ordinary column before publishing it.
+		positions = null;
+		materialize();
+		column.put(fn.symbol.functionKey(), fn);
 	}
 }
 
