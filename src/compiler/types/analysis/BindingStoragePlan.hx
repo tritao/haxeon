@@ -135,14 +135,19 @@ class BindingStoragePlan {
 	}
 
 	/** Calls `each` with the class, value type and storage kind of each cell bound, in the order they were bound. */
-	public function forEachCell(each:(cellClass:String, type:CompilerType, kind:CellStorageKind) -> Void):Void {
+	public function forEachCell(each:(cellClass:String, type:CompilerType, kind:CellStorageKind) -> Void):Void
+		forEachBoundCell((_, cellClass, type, kind) -> each(cellClass, type, kind));
+
+	/** Calls `each` with the local, class, value type and storage kind of each cell bound, in the order they were bound. */
+	public function forEachBoundCell(each:(local:TypedLocal, cellClass:String, type:CompilerType,
+		kind:CellStorageKind) -> Void):Void {
 		var cells = bound;
 		if (cells == null)
 			return;
 		for (local => cellClass in cells.cells) {
 			var type = cells.types.get(local), kind = cells.kinds.get(local);
 			if (type != null && kind != null)
-				each(cellClass, type, kind);
+				each(local, cellClass, type, kind);
 		}
 	}
 }

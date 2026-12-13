@@ -25,6 +25,7 @@ private typedef UnitUse = {
 	final conversion:ClosureConversionMark;
 	final owners:Int;
 	final enums:Int;
+	final structures:Int;
 
 	/** The unit the shared unit's anonymous types are attributed to when this is its first use, or null for none. */
 	final anonymousOwner:Null<String>;
@@ -47,12 +48,6 @@ class TypingOutput {
 
 	/** How many body contexts were open when the unit began: a shared unit used from inside a body is part of its user's. */
 	public final baseDepth:Int;
-
-	/**
-	 * Whether the unit is typed for its errors alone and dropped (`TypingSession.beginCheckUnit`): nothing it meets becomes part of
-	 * the program, such as the anonymous types it uses.
-	 */
-	public final checkOnly:Bool;
 
 	public final requests = new HelperRequests();
 	public final closureConversion = new ClosureConversion();
@@ -89,10 +84,9 @@ class TypingOutput {
 	/** Whether this unit's output has already been merged into the program output. */
 	public var closed(default, null):Bool = false;
 
-	public function new(shared:Bool, baseDepth:Int, checkOnly:Bool = false) {
+	public function new(shared:Bool, baseDepth:Int) {
 		this.shared = shared;
 		this.baseDepth = baseDepth;
-		this.checkOnly = checkOnly;
 	}
 
 	/** Whether typing recorded nothing in this output, so it can be reused as scratch and omitted from per-method caches. */
@@ -219,14 +213,83 @@ class TypingOutput {
 		var made = uses;
 		if (made == null)
 			uses = made = [];
+		var pending = pendingStructures;
 		made.push({
 			name: name,
 			requests: requests.count(),
 			conversion: closureConversion.mark(),
 			owners: ownerCount(),
 			enums: enumCount(),
+			structures: pending == null ? 0 : pending.length,
 			anonymousOwner: anonymousOwner
 		});
+	}
+
+	/**
+	 * Makes again, where `session` types now, what this output's body made: a generic body typed once (`GenericBody`), for a
+	 * function made from it, whose names `copy` gives (`BodyRename`). The helper requests, closures, generic owners, enums,
+	 * structures and shared unit uses are made in the order the body's typing made them, then its records, counters and the
+	 * uses and names it left for the elaboration pass. This output is left as it is, for the next function made from it.
+	 */
+	public function replayInto(session:TypingSession, copy:compiler.types.TypedTypeMap):Void {
+		var requestsFrom = 0,
+			conversionFrom = ClosureConversion.START,
+			ownersFrom = 0,
+			enumsFrom = 0,
+			structuresFrom = 0,
+			unitUses = uses;
+		if (unitUses != null)
+			for (use in unitUses) {
+				replayRange(session, copy, requestsFrom, use.requests, conversionFrom, use.conversion, ownersFrom,
+					use.owners, enumsFrom, use.enums, structuresFrom, use.structures);
+				requestsFrom = use.requests;
+				conversionFrom = use.conversion;
+				ownersFrom = use.owners;
+				enumsFrom = use.enums;
+				structuresFrom = use.structures;
+				session.useSharedUnit(use.name);
+			}
+		var pending = pendingStructures;
+		replayRange(session, copy, requestsFrom, requests.count(), conversionFrom, closureConversion.mark(),
+			ownersFrom, ownerCount(), enumsFrom, enumCount(), structuresFrom, pending == null ? 0 : pending.length);
+		var target = session.output;
+		records.replayInto(target.records, copy.name);
+		records.forEachRecordedAnonymousUse(session.recordAnonymousUse);
+		var userUses = userAnonymousUses;
+		if (userUses != null)
+			for (name => fields in userUses)
+				session.recordAnonymousUse(name, fields);
+		counters.replayInto(session.counters, copy);
+		var deferred = parameterUses;
+		if (deferred != null)
+			for (use in deferred)
+				target.deferParameterUse(use.type, use.isEnum);
+		var names = parameterNames;
+		if (names != null)
+			for (provisional => deferredName in names)
+				target.deferParameterName(provisional, deferredName.type, deferredName.name);
+	}
+
+	function replayRange(session:TypingSession, copy:compiler.types.TypedTypeMap, requestsFrom:Int, requestsTo:Int,
+			conversionFrom:ClosureConversionMark, conversionTo:ClosureConversionMark, ownersFrom:Int, ownersTo:Int,
+			enumsFrom:Int, enumsTo:Int, structuresFrom:Int, structuresTo:Int):Void {
+		for (index in requestsFrom...requestsTo)
+			session.requestHelper(HelperRequests.withOrigin(requests.entry(index), copy.name));
+		closureConversion.copyTo(session.closureConversion, conversionFrom, conversionTo, copy);
+		var target = session.output, made = discovered;
+		if (made != null) {
+			for (index in ownersFrom...ownersTo)
+				target.requestOwner(made.owners[index]);
+			for (index in enumsFrom...enumsTo)
+				target.discoverEnum(made.enumKeys[index], made.enums[index]);
+		}
+		var pending = pendingStructures;
+		if (pending != null)
+			for (index in structuresFrom...structuresTo)
+				if (target.shared)
+					target.deferStructures(pending[index]);
+				else
+					pending[index].registerStructures(session);
 	}
 
 	/**

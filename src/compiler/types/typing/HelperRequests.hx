@@ -124,6 +124,57 @@ class HelperRequests {
 		return added;
 	}
 
+	/** The request at position `index`, in the order they were made. */
+	public function entry(index:Int):HelperRequest
+		return byKind().entries[index];
+
+	/** `request` asked for from the function `origin` renames its origin to. */
+	public static function withOrigin(request:HelperRequest, origin:String->String):HelperRequest
+		return switch request {
+			case WireCodecHelper(name, value): WireCodecHelper(name, {
+				type: value.type,
+				origin: origin(value.origin),
+				span: value.span
+			});
+			case JsonCodecHelper(name, value): JsonCodecHelper(name, {
+				type: value.type,
+				origin: origin(value.origin),
+				span: value.span
+			});
+			case ValueEqualityHelper(name, value): ValueEqualityHelper(name, equality(value, origin));
+			case EnumEqualityHelper(name, value): EnumEqualityHelper(name, equality(value, origin));
+			case ClassCreatorHelper(name, value): ClassCreatorHelper(name, equality(value, origin));
+			case EnumTextHelper(name, value): EnumTextHelper(name, equality(value, origin));
+			case EnumMethodHelper(name, value): EnumMethodHelper(name, {
+				type: value.type,
+				method: value.method,
+				typeArguments: value.typeArguments,
+				origin: origin(value.origin),
+				span: value.span
+			});
+			case EnumInterfaceAdapterHelper(name, value): EnumInterfaceAdapterHelper(name, {
+				type: value.type,
+				interfaceType: value.interfaceType,
+				origin: origin(value.origin),
+				span: value.span
+			});
+			case HashHelper(name, value): HashHelper(name, equality(value, origin));
+			case CompareHelper(name, value): CompareHelper(name, equality(value, origin));
+			case FlagsHelper(name, value): FlagsHelper(name, member(value, origin));
+			case RawEnumHelper(name, value): RawEnumHelper(name, member(value, origin));
+		};
+
+	static function equality(request:EqualityRequest, origin:String->String):EqualityRequest
+		return {type: request.type, origin: origin(request.origin), span: request.span};
+
+	static function member(request:MemberHelperRequest, origin:String->String):MemberHelperRequest
+		return {
+			owner: request.owner,
+			method: request.method,
+			origin: origin(request.origin),
+			span: request.span
+		};
+
 	/** Adds to `target` the requests from position `from` to `to` of this record, the first of each name winning. */
 	public function appendTo(target:HelperRequests, from:Int, to:Int):Void {
 		var made = tables;

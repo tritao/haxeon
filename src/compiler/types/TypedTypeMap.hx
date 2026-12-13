@@ -29,6 +29,24 @@ class TypedTypeMap {
 	public function type(value:CompilerType):CompilerType
 		return map(value);
 
+	/**
+	 * The name `value` has in the copy, where it names a function, a lambda's environment, a cell or a generated class: itself,
+	 * unless a subclass renames (`GenericElaboration`, which gives a generic body's names after the function it makes).
+	 */
+	public function name(value:String):String
+		return value;
+
+	/** The local `value` is in the copy: itself, unless a subclass renames it as `name` does. */
+	public function local(value:TypedLocal):TypedLocal
+		return value;
+
+	function optionalLocal(value:Null<TypedLocal>):Null<TypedLocal>
+		return value == null ? null : local(value);
+
+	/** Whether `mapTypedBody` releases the body it decodes: a subclass copying a body it must keep returns false. */
+	function releasesSource():Bool
+		return true;
+
 	public function statements(list:Array<TypedStatement>):Array<TypedStatement>
 		return [for (item in list) statement(item)];
 
@@ -44,7 +62,8 @@ class TypedTypeMap {
 	public function mapTypedBody(body:TypedBody):TypedBody {
 		if (isStructuralMap() || writesValues(body)) {
 			var mapped = statements(body.decode());
-			body.release();
+			if (releasesSource())
+				body.release();
 			return TypedBody.encode(mapped);
 		}
 		// Check if any non-dynamic KObjectLiteral requires wrapping a field value in TNullableWrap.
@@ -172,15 +191,16 @@ class TypedTypeMap {
 		} else {
 			mapped = statements(fn.statements);
 		}
-		return {name: fn.name,
+		var origin = fn.origin, owner = fn.owner, dispatchEntry = fn.dispatchEntry;
+		return {name: name(fn.name),
 			role: switch fn.role {
-				case ProviderFunction(subject, operation): ProviderFunction(map(subject), operation);
+				case ProviderFunction(subject, operation): ProviderFunction(map(subject), cast name(operation));
 				default: fn.role;
 			},
-				origin: fn.origin,
+				origin: origin == null ? null : name(origin),
 				originKind: fn.originKind,
 				typeArguments: fn.typeArguments == null ? null : [for (argument in fn.typeArguments) map(argument)],
-				owner: fn.owner,
+				owner: owner == null ? null : name(owner),
 				physicalOwner: fn.physicalOwner,
 				isStatic: fn.isStatic,
 				isConstructor: fn.isConstructor,
@@ -189,34 +209,66 @@ class TypedTypeMap {
 				isExposed: fn.isExposed,
 				isNullSafe: fn.isNullSafe,
 				arguments: [for (argument in fn.arguments) {
-					local: argument.local, type: map(argument.type)
+					local: local(argument.local), type: map(argument.type)
 				}],
 				result: map(fn.result),
-				dispatchEntry: fn.dispatchEntry,
+				dispatchEntry: dispatchEntry == null ? null : name(dispatchEntry),
 				statements: compactBody != null ? [] : mapped,
 				body: compactBody,
-				cells: fn.cells,
-				cellCaptures: fn.cellCaptures,
+				cells: cells(fn.cells),
+				cellCaptures: cellCaptures(fn.cellCaptures),
 				span: fn.span,
 				warnings: fn.warnings};
 	}
 
+	/** The cells of a function (`TypedFunction.cells`) in the copy: the same map where nothing in it is renamed. */
+	public function cells(cells:Map<TypedLocal, String>):Map<TypedLocal, String> {
+		var renamed:Null<Map<TypedLocal, String>> = null;
+		for (cellLocal => cellClass in cells)
+			if (local(cellLocal) != cellLocal || name(cellClass) != cellClass) {
+				renamed = [];
+				break;
+			}
+		if (renamed == null)
+			return cells;
+		for (cellLocal => cellClass in cells)
+			renamed.set(local(cellLocal), name(cellClass));
+		return renamed;
+	}
+
+	function cellCaptures(captures:Map<String, String>):Map<String, String> {
+		var renamed:Null<Map<String, String>> = null;
+		for (cellClass in captures)
+			if (name(cellClass) != cellClass) {
+				renamed = [];
+				break;
+			}
+		if (renamed == null)
+			return captures;
+		for (field => cellClass in captures)
+			renamed.set(field, name(cellClass));
+		return renamed;
+	}
+
 	public function capture(item:TypedCapture):TypedCapture
 		return {field: item.field,
-			local: item.local,
+			local: local(item.local),
 			type: map(item.type),
 			storageType: map(item.storageType),
 			source: switch item.source {
 				case CaptureExpression(value): CaptureExpression(expression(value));
-				default: item.source;
+				case CaptureLocal(captured): CaptureLocal(local(captured));
+				case CaptureCellLocal(captured, cellClass): CaptureCellLocal(local(captured), name(cellClass));
+				case CaptureCellEnvironmentField(field, cellClass): CaptureCellEnvironmentField(field, name(cellClass));
+				case CaptureReceiver, CaptureEnvironmentField(_): item.source;
 			}
 		};
 
 	public function statement(item:TypedStatement):TypedStatement
 		return switch item {
-			case TDeclare(name, type, span): TDeclare(name, map(type), span);
-			case TVar(name, initializer, span): TVar(name, expression(initializer), span);
-			case TAssign(name, value, span): TAssign(name, expression(value), span);
+			case TDeclare(declared, type, span): TDeclare(local(declared), map(type), span);
+			case TVar(declared, initializer, span): TVar(local(declared), expression(initializer), span);
+			case TAssign(assigned, value, span): TAssign(local(assigned), expression(value), span);
 			case TCapturedAssign(name, value, span): TCapturedAssign(name, expression(value), span);
 			case TFieldAssign(object, name, value, span): TFieldAssign(expression(object), name, expression(value),
 				span);
@@ -232,7 +284,7 @@ class TypedTypeMap {
 			case TDefer(body, span, scopedDisposal): TDefer(statements(body), span, scopedDisposal);
 			case TTry(tryBranch, catches, span): TTry(statements(tryBranch), [for (caught in catches)
 				{
-					local: caught.local,
+					local: local(caught.local),
 					type: map(caught.type),
 					subject: caught.subject,
 					statements: statements(caught.statements),
@@ -242,14 +294,16 @@ class TypedTypeMap {
 				statements(elseBranch), span);
 			case TWhile(condition, body, span): TWhile(expression(condition), statements(body), span);
 			case TDoWhile(body, condition, span): TDoWhile(statements(body), expression(condition), span);
-			case TForIn(keyName, valueName, iterable, body, span): TForIn(keyName, valueName, expression(iterable),
-				statements(body), span);
+			case TForIn(keyName, valueName, iterable, body, span): TForIn(optionalLocal(keyName),
+				optionalLocal(valueName),
+				expression(iterable), statements(body), span);
 			case TSwitch(subject, cases, defaultBranch, hasDefault, span): TSwitch(expression(subject),
 				[for (switchCase in cases)
 				{
 					arms: [for (arm in switchCase.arms) switchArm(arm)], statements: statements(switchCase.statements)
 				}], statements(defaultBranch), hasDefault, span);
-			case TIncrement(name, valueType, delta, span): TIncrement(name, map(valueType), delta, span);
+			case TIncrement(incremented, valueType, delta, span): TIncrement(local(incremented), map(valueType), delta,
+				span);
 			case TCapturedIncrement(name, valueType, delta, span): TCapturedIncrement(name, map(valueType), delta,
 				span);
 			case TExpression(value, span): TExpression(expression(value), span);
@@ -312,7 +366,7 @@ class TypedTypeMap {
 	function switchArm(arm:TypedSwitchArm):TypedSwitchArm
 		return {
 			value: expression(arm.value),
-			subjectBinding: arm.subjectBinding,
+			subjectBinding: optionalLocal(arm.subjectBinding),
 			arrayPattern: arrayPattern(arm.arrayPattern),
 			isCatchAll: arm.isCatchAll,
 			guard: optional(arm.guard),
@@ -334,10 +388,12 @@ class TypedTypeMap {
 			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_),
 				TBoolLiteral(_),
 				TEnumLiteral(_, _),
-				TNullLiteral, TUnreachable, TBreakExpression, TContinueExpression, TVoidLiteral, TLocal(_),
-				TCaptured(_),
-				TClassRef(_), TStaticField(_, _), TFunctionRef(_), TPostfixLocal(_, _), TPostfixCaptured(_, _),
-				TPostfixStaticField(_, _, _): item;
+				TNullLiteral, TUnreachable, TBreakExpression, TContinueExpression, TVoidLiteral, TCaptured(_),
+				TStaticField(_, _), TPostfixCaptured(_, _), TPostfixStaticField(_, _, _): item;
+			case TLocal(read): TLocal(local(read));
+			case TPostfixLocal(read, delta): TPostfixLocal(local(read), delta);
+			case TClassRef(className): TClassRef(name(className));
+			case TFunctionRef(functionName): TFunctionRef(name(functionName));
 			case TEnumConstruct(name, index, arguments): TEnumConstruct(name, index, expressions(arguments));
 			case TEnumIndex(value): TEnumIndex(expression(value));
 			case TEnumField(value, constructor, field): TEnumField(expression(value), constructor, field);
@@ -350,8 +406,8 @@ class TypedTypeMap {
 			case TTypeTest(value, target, kind): TTypeTest(expression(value), type(target), kind);
 			case TMethodRef(object, functionName, dynamicImplementation):
 				TMethodRef(expression(object), functionName, dynamicImplementation);
-			case TLambda(name, environment, captures): TLambda(name, environment,
-				[for (item in captures) capture(item)]);
+			case TLambda(lambda, environment, captures): TLambda(name(lambda),
+				environment == null ? null : name(environment), [for (item in captures) capture(item)]);
 			case TAdd(left, right): TAdd(expression(left), expression(right));
 			case TSub(left, right): TSub(expression(left), expression(right));
 			case TMul(left, right): TMul(expression(left), expression(right));
@@ -391,19 +447,22 @@ class TypedTypeMap {
 				key: expression(entry.key), value: expression(entry.value)
 			}]);
 			case TArrayComprehension(keyName, valueName, iterable, condition, value,
-				flattened): TArrayComprehension(keyName,
-				valueName, expression(iterable), optional(condition), expression(value), flattened);
-			case TMapComprehension(keyName, valueName, iterable, condition, key, value): TMapComprehension(keyName,
-				valueName,
-				expression(iterable), optional(condition), expression(key), expression(value));
+				flattened): TArrayComprehension(optionalLocal(keyName), optionalLocal(valueName), expression(iterable),
+				optional(condition), expression(value), flattened);
+			case TMapComprehension(keyName, valueName, iterable, condition, key,
+				value): TMapComprehension(optionalLocal(keyName),
+				optionalLocal(valueName), expression(iterable), optional(condition), expression(key),
+				expression(value));
 			case TRange(start, end): TRange(expression(start), expression(end));
-			case TCall(name, arguments): TCall(names == null ? name : names.get(name) ?? name, expressions(arguments));
+			case TCall(called, arguments): TCall(name(names == null ? called : names.get(called) ?? called),
+				expressions(arguments));
 			case TCNativeCall(name, arguments): TCNativeCall(name, expressions(arguments));
 			case TCollectionCall(receiver, operation, arguments): TCollectionCall(expression(receiver), operation,
 				expressions(arguments));
 			case TClosureCall(callee, arguments): TClosureCall(expression(callee), expressions(arguments));
 			case TToInterface(value, name): TToInterface(expression(value), name);
-			case TNew(typeName, arguments, hasConstructor): TNew(typeName, expressions(arguments), hasConstructor);
+			case TNew(typeName, arguments, hasConstructor): TNew(name(typeName), expressions(arguments),
+				hasConstructor);
 			case TNewArray(element, length): TNewArray(map(element), expression(length));
 			case TNewMap(key, value): TNewMap(map(key), map(value));
 			case TField(object, name): TField(expression(object), name);
@@ -445,7 +504,7 @@ class TypedTypeMap {
 			{
 				type: map(element.type),
 				value: optional(element.value),
-				subjectBinding: element.subjectBinding,
+				subjectBinding: optionalLocal(element.subjectBinding),
 				isCatchAll: element.isCatchAll,
 				constructorIndex: element.constructorIndex,
 				bindings: bindings(element.bindings),
@@ -455,7 +514,7 @@ class TypedTypeMap {
 	function bindings(list:Array<TypedSwitchBinding>):Array<TypedSwitchBinding>
 		return [for (binding in list)
 			{
-				local: binding.local,
+				local: local(binding.local),
 				type: map(binding.type),
 				fieldStorageType: map(binding.fieldStorageType),
 				index: binding.index,

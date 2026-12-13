@@ -12,14 +12,22 @@ import compiler.types.TypedTypeMap;
  * conversion the typer recorded where a type parameter meets another type (`TParameterConversion`) is made as typing the body
  * with the substituted types makes it, carrying the conversion it stands for (`TypedExpression.parameterSource`).
  *
- * It runs inside the body's typing context, before the context is left, so what a conversion asks for (a helper, an adapter)
- * is named and recorded as the body's typing would. A generic class's erased methods, each owner specialization's and each
- * specialization of a generic function, abstract member or enum method are made by it (ADR 0032).
+ * It runs in the typing context of the function it makes, so what a conversion asks for (a helper, an adapter) is named and
+ * recorded as typing that function would. A body is typed once, under its declaration's name (`GenericBody`): a function of
+ * another name made from it gets its names (`BodyRename`), and its decisions are made in its own contexts. A generic class's
+ * erased methods, each owner specialization's and each specialization of a generic function, abstract member or enum method
+ * are made by it (ADR 0032).
  */
 class GenericElaboration extends TypedTypeMap {
 	final owners:Array<String>;
 	final substitutions:Map<String, CompilerType>;
 	final typer:BodyTyping;
+
+	/** The names the body's typing gave after its declaration, given after the function made; null where that is the same. */
+	var rename:Null<BodyRename> = null;
+
+	/** The context a decision the body's typing left (`ParameterDecision.context`) is made in; null for its own. */
+	var contexts:Null<TypingContext->TypingContext> = null;
 
 	/**
 	 * The elaboration of the type parameters of `owners` (a class, or a function and its owner) as `substitutions` gives them, by
@@ -30,6 +38,25 @@ class GenericElaboration extends TypedTypeMap {
 		this.substitutions = substitutions;
 		this.typer = typer;
 		super(type -> substitute(type, owners, substitutions));
+	}
+
+	/**
+	 * Makes the function `rename.to` of a body typed as `rename.from`: its names are renamed, and each decision is made in the
+	 * context `contexts` gives for the one the body's typing left it in.
+	 */
+	public function forFunction(rename:Null<BodyRename>, @:escaping contexts:TypingContext->TypingContext):Void {
+		this.rename = rename;
+		this.contexts = contexts;
+	}
+
+	override public function name(value:String):String {
+		var renamed = rename;
+		return renamed == null ? value : renamed.name(value);
+	}
+
+	override public function local(value:compiler.types.TypedAst.TypedLocal):compiler.types.TypedAst.TypedLocal {
+		var renamed = rename;
+		return renamed == null ? value : renamed.local(value);
 	}
 
 	override function isStructuralMap():Bool
@@ -61,7 +88,8 @@ class GenericElaboration extends TypedTypeMap {
 				Lambda.exists(mapped.types, TypeRepresentation.mentionsTypeParameter)
 					? new TypedExpression(TParameterOperation(Represented(mapped), [expression(view)]), type(item.type),
 					item.span)
-					: expression(typer.elaborateDecision(decision, ParameterDecision.values(decision.shape, view),
+					: expression(typer.elaborateDecision(madeIn(decision),
+					ParameterDecision.values(decision.shape, view),
 					type));
 			case TParameterOperation(operation, arguments):
 				typer.elaborateOperation(switch operation {
@@ -71,6 +99,16 @@ class GenericElaboration extends TypedTypeMap {
 				}, [for (argument in arguments) expression(argument)], item.span);
 			default: super.expression(item);
 		};
+
+	/** `decision`, made in the context of the function this makes (`contexts`). */
+	function madeIn(decision:ParameterDecision):ParameterDecision {
+		var map = contexts;
+		if (map == null)
+			return decision;
+		var context = map(decision.context);
+		return context == decision.context ? decision : new ParameterDecision(decision.types, context, decision.shape,
+			decision.make);
+	}
 
 	static function withKind(item:TypedExpression, kind:compiler.types.TypedAst.TypedExpressionKind):TypedExpression
 		return new TypedExpression(kind, item.type, item.span, item.stableFlowValue, item.mapKeySource,

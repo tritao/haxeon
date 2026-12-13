@@ -130,8 +130,11 @@ interface BodyTyping {
 	function typeFunction(fn:AstFunction, ?owner:String, isStatic:Bool = false,
 			?substitutions:Map<String, CompilerType>,
 			?specializedName:String, ?abstractReceiver:CompilerType, ?physicalOwner:String,
-			?ownerTypeArguments:Array<CompilerType>, ?inference:DeclarationTypeTable.FunctionInference,
-			?elaboration:GenericElaboration):TypedFunction;
+			?ownerTypeArguments:Array<CompilerType>, ?inference:DeclarationTypeTable.FunctionInference):TypedFunction;
+	function typeGenericBody(fn:AstFunction, owner:Null<String>, isStatic:Bool,
+			terms:() -> {substitutions:Map<String, CompilerType>, receiver:Null<CompilerType>}):GenericBody;
+	function elaborateFunction(body:GenericBody, specializedName:Null<String>, physicalOwner:Null<String>,
+			ownerTypeArguments:Null<Array<CompilerType>>, elaboration:GenericElaboration):TypedFunction;
 	function argumentTypesOf(fn:AstFunction, ?substitutions:Map<String, CompilerType>):Array<CompilerType>;
 	function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression;
 	function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression;

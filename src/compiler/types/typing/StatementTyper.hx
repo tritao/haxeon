@@ -136,9 +136,12 @@ class StatementTyper {
 			span: lambdaSpan,
 			result: resultType
 		});
-		if (count > 0 && !session.output.checkOnly)
+		if (count > 0 && !checkingInlineBody)
 			checkInlineFunctionBody(arguments, body, start, count, resultType, lambdaSpan, scope);
 	}
+
+	/** Whether an inline function's body is being checked: one declared in it is checked by its calls, not again here. */
+	var checkingInlineBody = false;
 
 	function checkInlineFunctionBody(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int,
 			declaredResult:Null<AstType>, lambdaSpan:SourceSpan, scope:Scope):Void {
@@ -157,7 +160,8 @@ class StatementTyper {
 		var expectedReturn:Null<CompilerType> = declaredResult == null
 			? null : session.declarations.resolve(declaredResult,
 			lambdaSpan, context.typeSubstitutions);
-		var checkUnit = session.beginCheckUnit();
+		var checkUnit = session.beginDroppedUnit();
+		checkingInlineBody = true;
 		context.expectedReturnType = expectedReturn;
 		context.inferredResult = null;
 		context.contextualVoidLambda = false;
@@ -169,6 +173,7 @@ class StatementTyper {
 			context.expectedReturnType = savedExpectedReturn;
 			context.inferredResult = savedInferredResult;
 			context.contextualVoidLambda = savedContextualVoid;
+			checkingInlineBody = false;
 			session.endUnit(checkUnit);
 			throw error;
 		}
@@ -176,6 +181,7 @@ class StatementTyper {
 		context.expectedReturnType = savedExpectedReturn;
 		context.inferredResult = savedInferredResult;
 		context.contextualVoidLambda = savedContextualVoid;
+		checkingInlineBody = false;
 		session.endUnit(checkUnit);
 	}
 

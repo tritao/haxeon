@@ -62,6 +62,23 @@ class BodyCounters {
 		target.builtinTemporaries = raise(builtinTemporaries, target.builtinTemporaries);
 	}
 
+	/**
+	 * Adds these counts and lambdas, of a body typed once (`GenericBody`), to `target`'s for the function made from it: each key
+	 * names the body, so `copy` renames it, and the lambdas are copied as `copy` makes them.
+	 */
+	public function replayInto(target:BodyCounters, copy:compiler.types.TypedTypeMap):Void {
+		var lambdas = lambdaCache;
+		if (lambdas != null)
+			for (key => lambda in lambdas)
+				target.cacheLambda(copy.name(key), copy.expression(lambda));
+		target.lambdaVariants = raise(renamed(lambdaVariants, copy), target.lambdaVariants);
+		target.functionAdapters = raise(renamed(functionAdapters, copy), target.functionAdapters);
+		target.builtinTemporaries = raise(renamed(builtinTemporaries, copy), target.builtinTemporaries);
+	}
+
+	static function renamed(counts:Null<Map<String, Int>>, copy:compiler.types.TypedTypeMap):Null<Map<String, Int>>
+		return counts == null ? null : [for (key => count in counts) copy.name(key) => count];
+
 	/** `target` with each of `counts` raised to at least its count there: made for the first count. */
 	static function raise(counts:Null<Map<String, Int>>, target:Null<Map<String, Int>>):Null<Map<String, Int>> {
 		if (counts == null)

@@ -369,7 +369,7 @@ class GenericInstantiation {
 	 * or a type argument for a constrained parameter (`policies` has `constrained`), whose members are the argument's own
 	 * (`Value.read`) where the parameter reaches them through its bound (`Readable.read`, an interface call). Such a body is
 	 * typed for its arguments: the elaboration pass substitutes types, and resolves no loop, key path or member (ADR 0032).
-	 * Its own-parameter typing is still the body's one check.
+	 * Its body typed once (`genericBody`) is still its check.
 	 */
 	function typedForArguments(name:String, substitutions:Map<String, CompilerType>, policies:Array<String>):Bool {
 		if (policies.indexOf(GenericSpecializationPolicy.CONSTRAINED) >= 0)
@@ -382,28 +382,45 @@ class GenericInstantiation {
 	}
 
 	/**
-	 * The specialization `name` of `fn` made by the elaboration pass: the body typed with its own and its owner's type parameters
-	 * as themselves, then elaborated for `substitutions` (`GenericElaboration`).
+	 * The specialization `name` of `fn` made by the elaboration pass: from the body typed once with its own and its owner's type
+	 * parameters as themselves (`genericBody`), elaborated for `substitutions` (`GenericElaboration`).
 	 */
 	function elaboratedBody(name:String, fn:AstFunction, owner:Null<String>, isStatic:Bool, receiver:Null<CompilerType>,
 			substitutions:Map<String, CompilerType>):compiler.types.TypedAst.TypedFunction {
-		var key = owner == null ? fn.name : owner + "." + fn.name,
-			ownerParameters = ownerTypeParameters(owner),
-			own = BodyTyper.ownSubstitutions(owner ?? key, ownerParameters, key, fn);
-		// Any other substitution is the specialization's own, the same in both typings (an iteration argument's never reaches here,
-		// `typedForArguments`).
-		for (name => type in substitutions)
-			if (!own.exists(name) && ownerParameters.indexOf(name) < 0 && functionTypeParameters(fn).indexOf(name) < 0)
-				own.set(name, type);
-		var ownReceiver = receiver == null ? null : session.declarations.abstracts.exists(requiredString(owner))
-			? abstractReceiverType(requiredString(owner), own) : TInstance(Class,
-			DeclarationId.of(requiredString(owner)),
-			[for (parameter in ownerParameters) TTypeParameter(DeclarationId.of(requiredString(owner)), parameter)]);
-		return bodyTyper.typeFunction(fn, owner, isStatic, own, name, ownReceiver, null, null, null,
+		var key = owner == null ? fn.name : owner + "." + fn.name;
+		return bodyTyper.elaborateFunction(genericBody(fn, owner, isStatic, receiver != null), name, null, null,
 			new GenericElaboration(owner == null ? [key] : [requiredString(owner), key], substitutions, bodyTyper));
 	}
 
-	/** The type parameters of the class or abstract `owner`, none for a module function. */
+	/**
+	 * The body of `fn`, a generic function or a member of `owner` whose code is made per representation, typed once with its own
+	 * and its owner's type parameters as themselves (`GenericBody`): `receiver` when its receiver is its first argument, as each
+	 * specialization of an abstract's member or of an instance method, and each enum instance's method, takes it.
+	 */
+	public function genericBody(fn:AstFunction, owner:Null<String>, isStatic:Bool, receiver:Bool):GenericBody {
+		var key = owner == null ? fn.name : owner + "." + fn.name;
+		return session.genericBody(GenericBody.key(key, isStatic, receiver),
+			() -> bodyTyper.typeGenericBody(fn, owner, isStatic, () -> {
+				var ownerParameters = ownerTypeParameters(owner),
+					own = BodyTyper.ownSubstitutions(owner ?? key, ownerParameters, key, fn);
+				{
+					substitutions:own,
+						receiver:receiver ? ownReceiver(requiredString(owner), ownerParameters, own) : null
+				};
+			}));
+	}
+
+	/** The receiver of a member of `owner` in its own type parameters, `ownerParameters`, as `own` substitutes them. */
+	function ownReceiver(owner:String, ownerParameters:Array<String>, own:Map<String, CompilerType>):CompilerType {
+		if (session.declarations.abstracts.exists(owner))
+			return abstractReceiverType(owner, own);
+		var id = DeclarationId.of(owner),
+			kind = session.enumDecls.exists(owner)
+				? compiler.types.Type.NominalKind.Enum : compiler.types.Type.NominalKind.Class;
+		return TInstance(kind, id, [for (parameter in ownerParameters) TTypeParameter(id, parameter)]);
+	}
+
+	/** The type parameters of the class, abstract or enum `owner`, none for a module function. */
 	function ownerTypeParameters(owner:Null<String>):Array<String> {
 		if (owner == null)
 			return [];
@@ -411,7 +428,10 @@ class GenericInstantiation {
 		if (abstractDecl != null)
 			return abstractDecl.typeParameters;
 		var classDecl = session.classDecls.get(owner);
-		return classDecl == null ? [] : classDecl.typeParameters;
+		if (classDecl != null)
+			return classDecl.typeParameters;
+		var enumDecl = session.enumDecls.exists(owner) ? session.enumDecls.get(owner) : null;
+		return enumDecl == null ? [] : enumDecl.typeParameters;
 	}
 
 	/**

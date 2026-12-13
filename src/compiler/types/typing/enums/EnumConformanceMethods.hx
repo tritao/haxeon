@@ -112,19 +112,18 @@ class EnumConformanceMethods {
 			&& (method.typeConstraints == null || method.typeConstraints.length == 0);
 
 	/**
-	 * An instance's method made from its typing with the enum's and its own type parameters as themselves, elaborated for
-	 * `substitutions`, as a generic function's specialization is (`GenericInstantiation.elaboratedBody`).
+	 * An instance's method made from its typing with the enum's and its own type parameters as themselves
+	 * (`GenericInstantiation.genericBody`), elaborated for `substitutions`, as a generic function's specialization is.
 	 */
 	static function elaboratedMethod(typer:BodyTyper, declaration:AstEnum, method:AstFunction,
 			substitutions:Map<String, CompilerType>, name:String):TypedFunction {
-		var owner = DeclarationId.of(declaration.name),
-			key = declaration.name + "." + method.name,
-			own = BodyTyper.ownSubstitutions(declaration.name, declaration.typeParameters, key, method),
-			self = TInstance(NominalKind.Enum, owner, [
-				for (parameter in declaration.typeParameters) TTypeParameter(owner, parameter)
-			]);
-		return typer.typeFunction(method, declaration.name, true, own, name, method.isStatic ? null : self, null, null,
-			null, new GenericElaboration([declaration.name, key], substitutions, typer));
+		var key = declaration.name + "." + method.name;
+		return typer.elaborateFunction(typer.genericInstantiation.genericBody(method, declaration.name, true,
+			method.isStatic != true), name, null, null, new GenericElaboration([
+				declaration.name,
+				key
+			], substitutions,
+			typer));
 	}
 
 	public static function typeMethod(session:TypingSession, typer:BodyTyper, type:CompilerType, method:AstFunction,
