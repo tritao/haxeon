@@ -29,8 +29,14 @@ class Stock {
 		return true;
 	}
 
-	public function list():Array<Item>
-		return [for (name in order) items.get(name)];
+	public function list():Array<Item> {
+		return [for (name in order) {
+			var item = items.get(name);
+			if (item == null)
+				throw 'Missing stock item "$name"';
+			item;
+		}];
+	}
 
 	public function categories():Iterator<String> {
 		var seen = new Map<String, Bool>();
