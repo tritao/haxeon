@@ -241,7 +241,13 @@ class WasmFunctionLower {
 			live:Map<Int, Map<Int, Array<Int>>> = [],
 			scalarRoots:Map<Int, Array<Int>> = [],
 			synthetic = -1;
-		for (owner => locals in context.representation.model.scalarReferenceLocals()) {
+		var scalarRefLocals = context.representation.model.scalarReferenceLocals();
+		var scalarOwners = [for (owner in scalarRefLocals.keys()) owner];
+		scalarOwners.sort((left, right) -> left - right);
+		for (owner in scalarOwners) {
+			var locals = scalarRefLocals.get(owner);
+			if (locals == null)
+				continue;
 			var ids:Array<Int> = [];
 			for (local in locals) {
 				var id = synthetic--;

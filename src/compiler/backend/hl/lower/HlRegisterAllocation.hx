@@ -12,10 +12,12 @@ import compiler.backend.hl.HlOp;
  * stack slot: fewer registers make the module smaller and its frames smaller. Release builds only: a debugger shows a variable as
  * the register its assignment wrote, which a later value may then reuse.
  *
- * Live ranges are hulls in instruction order over a block-level liveness analysis, so they cover every point a register is live at;
- * registers are given slots by a linear scan per type. A trap's handler can be entered from any instruction while the trap is
- * active, so every register live into a handler is live throughout each block it protects. Arguments keep their registers, and a
- * register whose address is taken (`Ref`) keeps a slot of its own.
+ * Exact live intervals are computed in instruction order via a backward per-block walk over block-level liveness, using
+ * half-open sub-instruction positions (`2 * i` for reads, `2 * i + 1` for writes) so a register whose last use is at
+ * instruction `i` can share its slot with a register defined at `i`, and registers with lifetime holes can share slots
+ * across non-overlapping intervals. A trap's handler can be entered from any instruction while the trap is active, so
+ * every register live into a handler stays live throughout each block it protects. Arguments keep their registers, and
+ * a register whose address is taken (`Ref`) keeps a slot of its own.
  */
 @:nullSafety(Strict)
 class HlRegisterAllocation {
@@ -36,15 +38,19 @@ class HlRegisterAllocation {
 	final liveIn:Array<Int> = [];
 	final liveOut:Array<Int> = [];
 	final thrown:Array<Int> = [];
-	final first:Array<Int> = [];
-	final last:Array<Int> = [];
+	final regHead:Array<Int> = [];
+	final rangeStart:Array<Int> = [];
+	final rangeEnd:Array<Int> = [];
+	final rangeNext:Array<Int> = [];
 	final mapping:Array<Int> = [];
 	final order:Array<Int> = [];
 
-	/** Per instruction, how many registers start there, then where the first of them goes in `order`. */
+	/** Per sub-instruction position (`2 * length`), how many registers start there, then where the first goes in `order`. */
 	final firstCounts:Array<Int> = [];
 
-	final freeAt:Array<Int> = [];
+	final slotEnd:Array<Int> = [];
+	final slotIntervals:Array<Array<Int>> = [];
+	final mergedScratch:Array<Int> = [];
 	final slotsByType:Map<Int, Array<Int>> = [];
 
 	/** The types whose slots the last function used, emptied for the next; and the types of its slots. */
@@ -52,12 +58,16 @@ class HlRegisterAllocation {
 
 	final types:Array<Int> = [];
 
+	/** Scratch for per-instruction operand collection during the backward interval walk. */
+	final readRegs:Array<Int> = [];
+
+	var writtenReg = -1;
+
 	/** Bound callbacks for `HlRegisters.each`, avoiding per-function closure allocations. */
 	var noteRegister:(Int, Bool) -> Void = (_, _) -> {};
 
-	var coverRegisterAt:(Int, Bool) -> Void = (_, _) -> {};
+	var collectOp:(Int, Bool) -> Void = (_, _) -> {};
 	var livenessRow = 0;
-	var coverPosition = 0;
 
 	public function new() {
 		noteRegister = (register, written) -> {
@@ -67,17 +77,106 @@ class HlRegisterAllocation {
 			else if (defined[word] & bit == 0)
 				used[word] |= bit;
 		};
-		coverRegisterAt = (register, _) -> cover(register, coverPosition);
+		collectOp = (register, written) -> {
+			if (written)
+				writtenReg = register;
+			else
+				readRegs.push(register);
+		};
 	}
 
 	inline function blockEnd(block:Int, blocks:Int, length:Int):Int
 		return block + 1 < blocks ? blockStarts[block + 1] : length;
 
-	inline function cover(register:Int, position:Int):Void {
-		if (first[register] < 0 || position < first[register])
-			first[register] = position;
-		if (position > last[register])
-			last[register] = position;
+	inline function addRange(register:Int, startPos:Int, endPos:Int):Void {
+		if (pinned[register])
+			return;
+		var head = regHead[register];
+		if (head >= 0 && endPos >= rangeStart[head]) {
+			if (startPos < rangeStart[head])
+				rangeStart[head] = startPos;
+			if (endPos > rangeEnd[head])
+				rangeEnd[head] = endPos;
+		} else {
+			var id = rangeStart.length;
+			rangeStart.push(startPos);
+			rangeEnd.push(endPos);
+			rangeNext.push(head);
+			regHead[register] = id;
+		}
+	}
+
+	inline function noteDef(register:Int, defPos:Int, blockStartPos:Int, isThrown:Bool):Void {
+		if (pinned[register] || isThrown)
+			return;
+		var head = regHead[register];
+		if (head >= 0 && rangeStart[head] == blockStartPos)
+			rangeStart[head] = defPos;
+		else
+			addRange(register, defPos, defPos + 1);
+	}
+
+	function intervalsDisjoint(head:Int, slotList:Array<Int>):Bool {
+		var node = head, i = 0, slen = slotList.length;
+		while (node >= 0 && i < slen) {
+			var rs = rangeStart[node], re = rangeEnd[node];
+			var ss = slotList[i], se = slotList[i + 1];
+			if (re <= ss)
+				node = rangeNext[node];
+			else if (se <= rs)
+				i += 2;
+			else
+				return false;
+		}
+		return true;
+	}
+
+	function assignToSlot(head:Int, slot:Int):Void {
+		var slotList = slotIntervals[slot];
+		var firstStart = rangeStart[head];
+		if (slotEnd[slot] <= firstStart) {
+			var node = head, lastEnd = slotEnd[slot];
+			if (slotList.length > 0 && lastEnd == firstStart) {
+				slotList[slotList.length - 1] = rangeEnd[node];
+				lastEnd = rangeEnd[node];
+				node = rangeNext[node];
+			}
+			while (node >= 0) {
+				slotList.push(rangeStart[node]);
+				lastEnd = rangeEnd[node];
+				slotList.push(lastEnd);
+				node = rangeNext[node];
+			}
+			slotEnd[slot] = lastEnd;
+			return;
+		}
+		// Merge `head`'s ascending intervals into `slotList` (also ascending), coalescing adjacent intervals.
+		mergedScratch.truncate(0);
+		var node = head, i = 0, slen = slotList.length;
+		while (node >= 0 || i < slen) {
+			var s:Int, e:Int;
+			if (i >= slen || (node >= 0 && rangeStart[node] <= slotList[i])) {
+				s = rangeStart[node];
+				e = rangeEnd[node];
+				node = rangeNext[node];
+			} else {
+				s = slotList[i];
+				e = slotList[i + 1];
+				i += 2;
+			}
+			var mlen = mergedScratch.length;
+			if (mlen > 0 && mergedScratch[mlen - 1] >= s) {
+				if (e > mergedScratch[mlen - 1])
+					mergedScratch[mlen - 1] = e;
+			} else {
+				mergedScratch.push(s);
+				mergedScratch.push(e);
+			}
+		}
+		slotList.resize(mergedScratch.length);
+		for (k in 0...mergedScratch.length)
+			slotList[k] = mergedScratch[k];
+		slotEnd[slot] = slotList.length > 0 ? slotList[slotList.length - 1] : -1;
 	}
 
 	/** Renames the registers of `body` in place and returns the types of the registers that remain. */
@@ -190,49 +289,79 @@ class HlRegisterAllocation {
 				}
 			}
 		}
-		// The hull of each register's live points in instruction order.
-		fill(first, count, -1);
-		fill(last, count, -1);
-		for (block in 0...blocks) {
+		// Exact live intervals built by walking blocks and instructions backwards (producing ascending lists per register).
+		fill(regHead, count, -1);
+		rangeStart.truncate(0);
+		rangeEnd.truncate(0);
+		rangeNext.truncate(0);
+		var block = blocks;
+		while (block-- > 0) {
 			var start = blockStarts[block], end = blockEnd(block, blocks, length) - 1;
-			for (word in 0...words) {
-				var input = liveIn[block * words + word], output = liveOut[block * words + word];
-				if (input == 0 && output == 0)
-					continue;
-				for (bit in 0...32) {
-					var register = (word << 5) + bit;
-					if (register >= count)
-						break;
-					if (input & (1 << bit) != 0)
-						cover(register, start);
-					if (output & (1 << bit) != 0)
-						cover(register, end);
+			var blockStartPos = start << 1, blockEndPos = (end + 1) << 1;
+			var hasThrown = false;
+			if (handlers != null && handlers[block].length > 0) {
+				hasThrown = true;
+				for (word in 0...words)
+					thrown[word] = 0;
+				for (handler in handlers[block]) {
+					var from = handler * words;
+					for (word in 0...words)
+						thrown[word] |= liveIn[from + word];
 				}
 			}
-			for (index in start...end + 1) {
-				coverPosition = index;
-				HlRegisters.each(body, index, coverRegisterAt);
+			var base = block * words;
+			for (word in 0...words) {
+				var output = liveOut[base + word];
+				if (output == 0)
+					continue;
+				var regBase = word << 5;
+				while (output != 0) {
+					var bit = trailingZeros(output);
+					output &= output - 1;
+					var register = regBase + bit;
+					if (register < count)
+						addRange(register, blockStartPos, blockEndPos);
+				}
+			}
+			var index = end;
+			while (index >= start) {
+				writtenReg = -1;
+				readRegs.truncate(0);
+				HlRegisters.each(body, index, collectOp);
+				var defPos = (index << 1) + 1;
+				if (writtenReg >= 0) {
+					var isThrown = hasThrown && (thrown[writtenReg >> 5] & (1 << (writtenReg & 31))) != 0;
+					noteDef(writtenReg, defPos, blockStartPos, isThrown);
+				}
+				for (k in 0...readRegs.length)
+					addRange(readRegs[k], blockStartPos, defPos);
+				index--;
 			}
 		}
-		// Linear scan per type: a slot is free again after the last instruction of the register that held it. The registers are
-		// scanned by their first instruction, then by number: counted per instruction, then placed in number order.
-		fill(firstCounts, length, 0);
+		// Linear scan per type with exact interval overlap checks: registers are scanned by their earliest start position,
+		// then by number.
+		var posLimit = length << 1;
+		fill(firstCounts, posLimit, 0);
 		var scanned = 0;
-		for (register in 0...count)
-			if (!pinned[register] && first[register] >= 0) {
-				firstCounts[first[register]]++;
+		for (register in 0...count) {
+			var head = regHead[register];
+			if (!pinned[register] && head >= 0) {
+				firstCounts[rangeStart[head]]++;
 				scanned++;
 			}
+		}
 		var placed = 0;
-		for (index in 0...length) {
-			var registers = firstCounts[index];
-			firstCounts[index] = placed;
+		for (pos in 0...posLimit) {
+			var registers = firstCounts[pos];
+			firstCounts[pos] = placed;
 			placed += registers;
 		}
 		fill(order, scanned, 0);
-		for (register in 0...count)
-			if (!pinned[register] && first[register] >= 0)
-				order[firstCounts[first[register]]++] = register;
+		for (register in 0...count) {
+			var head = regHead[register];
+			if (!pinned[register] && head >= 0)
+				order[firstCounts[rangeStart[head]]++] = register;
+		}
 		fill(mapping, count, -1);
 		var types = this.types;
 		types.truncate(0);
@@ -245,9 +374,15 @@ class HlRegisterAllocation {
 				mapping[register] = types.length;
 				types.push(registerTypes[register]);
 			}
-		// `freeAt` runs beside `types`; the argument and pinned registers' slots are never shared, so nothing reads theirs.
-		freeAt.truncate(0);
-		freeAt.resize(types.length);
+		// `slotEnd` and `slotIntervals` run beside `types`; argument and pinned registers' slots are never shared.
+		slotEnd.truncate(0);
+		slotEnd.resize(types.length);
+		for (i in 0...types.length)
+			slotEnd[i] = -1;
+		while (slotIntervals.length < types.length)
+			slotIntervals.push([]);
+		for (i in 0...types.length)
+			slotIntervals[i].truncate(0);
 		for (type in typesWithSlots) {
 			var slots = slotsByType.get(type);
 			if (slots != null)
@@ -255,6 +390,7 @@ class HlRegisterAllocation {
 		}
 		typesWithSlots.truncate(0);
 		for (register in order) {
+			var head = regHead[register], firstStart = rangeStart[head];
 			var type = registerTypes[register], slots = slotsByType.get(type), chosen = -1;
 			if (slots == null) {
 				slots = [];
@@ -262,18 +398,30 @@ class HlRegisterAllocation {
 			}
 			if (slots.length == 0)
 				typesWithSlots.push(type);
+			// Fast path: reuse a slot whose live ranges all end at or before `firstStart`.
 			for (slot in slots)
-				if (freeAt[slot] < first[register]) {
+				if (slotEnd[slot] <= firstStart) {
 					chosen = slot;
 					break;
 				}
+			// Exact-hole path: reuse a slot whose intervals are disjoint from `register`'s intervals.
+			if (chosen < 0)
+				for (slot in slots)
+					if (intervalsDisjoint(head, slotIntervals[slot])) {
+						chosen = slot;
+						break;
+					}
 			if (chosen < 0) {
 				chosen = types.length;
 				types.push(type);
-				freeAt.push(-1);
+				slotEnd.push(-1);
+				if (slotIntervals.length <= chosen)
+					slotIntervals.push([]);
+				else
+					slotIntervals[chosen].truncate(0);
 				slots.push(chosen);
 			}
-			freeAt[chosen] = last[register];
+			assignToSlot(head, chosen);
 			mapping[register] = chosen;
 		}
 		if (types.length == count)
@@ -362,4 +510,27 @@ class HlRegisterAllocation {
 
 	static function exits(op:HlOp):Bool
 		return op == HlOp.Return || op == HlOp.Throw || op == HlOp.Rethrow;
+
+	static inline function trailingZeros(v:Int):Int {
+		var bit = 0;
+		if ((v & 0xFFFF) == 0) {
+			v >>>= 16;
+			bit += 16;
+		}
+		if ((v & 0xFF) == 0) {
+			v >>>= 8;
+			bit += 8;
+		}
+		if ((v & 0xF) == 0) {
+			v >>>= 4;
+			bit += 4;
+		}
+		if ((v & 0x3) == 0) {
+			v >>>= 2;
+			bit += 2;
+		}
+		if ((v & 0x1) == 0)
+			bit += 1;
+		return bit;
+	}
 }

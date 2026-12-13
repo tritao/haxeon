@@ -577,9 +577,12 @@ machine; re-measure on a quiet one before acting on a ratio.
   its limit and the adapter can go. Before that, check what still needs a
   byte region both sides address (buffers passed by pointer, audio worklet
   memory) and give those explicit shared buffers.
-- **Wasm32 output is not deterministic for a few programs.** Four Wasm32
-  modules of the driver suite differed between two runs of the same commit
-  (lengths 22396/22398 and 23806), seen on 2026-11-10; the source was not found.
+- **Wasm32 output determinism (fixed).** Audited all map iterations in
+  `src/compiler/backend/wasm/`; fixed the unsorted iteration over
+  `context.representation.model.scalarReferenceLocals()` in
+  `WasmFunctionLower.hx`, which assigned synthetic GC root IDs (`-1, -2, ...`)
+  in arbitrary map order and perturbed root-frame slot numbering/LEB128 lengths
+  for functions with multiple scalarized value objects holding reference fields.
 - **HashLink string maps stop a key at NUL.** `hl_hash_gen` and the key
   comparison in `vendor/hashlink/src/std/obj.c` read a NUL-terminated string,
   so `"a\0x"` and `"a\0y"` are one key in stock Haxe's `StringMap`. Haxeon
@@ -619,9 +622,14 @@ machine; re-measure on a quiet one before acting on a ratio.
   `struct.get 0` compare) lower exact object tests inline, and `WasmFunctionLower`
   uses `IrExactTypeFacts` + `PROVEN_CAST` to lower proven `SafeCast`s via
   `exactCast` without runtime checks.
-- **Register allocation uses conservative live ranges.** Each register's range
-  is the hull of its live points; exact live intervals would let more values
-  share a register.
+- **Register allocation exact live intervals (done).** `HlRegisterAllocation`
+  now computes exact half-open sub-instruction live intervals (`2 * i` for reads,
+  `2 * i + 1` for writes) via a backward per-block walk and allocates slots with
+  hole-aware linear scan (O(1) fast path + exact interval-disjointness check for
+  lifetime holes, keeping exception-handler `thrown` registers live across
+  protected blocks). On the 908-file `--build-mode=release` self-compile, `.hl`
+  size dropped by 98.7 KB (`9,888,792` -> `9,790,131` bytes, 3-stage
+  byte-identical).
 - **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
   4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
