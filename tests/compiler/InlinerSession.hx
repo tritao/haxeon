@@ -49,6 +49,14 @@ class InlinerSession {
 		return slot < 0 ? null : memos.inliner().cleanedOf(slot);
 	}
 
+	/** Has the memo of `name` keep `fn` as its cleaned form, as a reuse that went wrong would. */
+	public function keepCleaned(name:String, fn:IrFunction):Void {
+		var queries = memos.inliner(), slot = queries.forms.slotOf(IrSymbol.of(name).functionKey());
+		if (slot < 0)
+			throw 'no inline memo of $name';
+		queries.keepCleaned(slot, fn);
+	}
+
 	/** A speculative build's session: a copy of the cache, the memos shared, as a candidate state shares them. */
 	public function copy():InlinerSession
 		return new InlinerSession(cache.copy(), memos);

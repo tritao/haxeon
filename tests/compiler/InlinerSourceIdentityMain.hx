@@ -3,6 +3,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 
@@ -49,7 +50,91 @@ class InlinerSourceIdentityMain {
 		return p;
 	}
 
+	/**
+	 * `main` branches on `test(1, 1)`. A straight-line `test` (`splices`) is spliced into `main`, whose cleanup folds the branch; a
+	 * branching one no caller splices, which leaves `main` as it is.
+	 */
+	static function foldProgram(splices:Bool):IrProgram {
+		var p = new IrProgram("main"),
+			b = new IrBuilder(),
+			equal = b.equal(b.argument("x", I32), b.argument("y", I32));
+		if (splices)
+			b.returnValue(equal);
+		else {
+			var yes = b.createBlock(), no = b.createBlock();
+			b.branch(equal, yes, no);
+			b.select(yes);
+			b.returnValue(b.constBool(true));
+			b.select(no);
+			b.returnValue(b.constBool(false));
+		}
+		p.functions.push(b.finish("test", Bool, Ordinary));
+		b = new IrBuilder();
+		var yes = b.createBlock(), no = b.createBlock();
+		b.branch(b.call("test", [b.constInt(1), b.constInt(1)], Bool), yes, no);
+		b.select(yes);
+		b.returnValue(b.constInt(42));
+		b.select(no);
+		b.returnValue(b.constInt(1));
+		p.functions.push(b.finish("main", I32, Ordinary));
+		return p;
+	}
+
+	/** Whether function `name` of `program` still calls something. */
+	static function calls(program:IrProgram, name:String):Bool {
+		for (fn in program.functions)
+			if (fn.name == name) {
+				var body = fn.encodedBody();
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						if (body.opcode(row) == IrOpcode.Call)
+							return true;
+						row = body.nextRow(row);
+					}
+				}
+			}
+		return false;
+	}
+
+	/**
+	 * A caller the inlining leaves as it was again keeps the cleaned form of a build that left it so, never that of a build between
+	 * them that spliced a callee and folded it: the memo keeps the older form then, as the two are the same to callers. With
+	 * `--check-reuse` the source of a cleaned form kept so is cleaned up again, which a kept form that is not its cleanup fails.
+	 */
+	static function keptCleanups():Void {
+		for (checks in [false, true]) {
+			var session = new InlinerSession(), options = new compiler.CompileOptions({checkReuse: checks});
+			for (splices in [false, true, false]) {
+				var warm = foldProgram(splices), cold = foldProgram(splices);
+				session.run(warm, null, options);
+				IrInliner.run(cold, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+				if (calls(cold, "main") == splices)
+					throw 'main ${splices ? "still calls a spliced test" : "no longer calls test"} in a cold run';
+				same(warm, cold,
+					'main after test ${splices ? "starts" : "stops"} splicing differs from a cold run (checks: $checks)');
+			}
+		}
+		var session = new InlinerSession(), folded = foldProgram(true);
+		session.run(foldProgram(false));
+		IrInliner.run(folded, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		session.keepCleaned("main", [for (fn in folded.functions) if (fn.name == "main") fn][0]);
+		try {
+			// Other settings: the memo of main does not hold, and its inlining leaves it as it was.
+			session.run(foldProgram(false), null, new compiler.CompileOptions({
+				checkReuse: true,
+				strengthReduction: false
+			}));
+		} catch (error:compiler.core.InternalError) {
+			if (error.message.indexOf("kept for its unchanged source") < 0)
+				throw error;
+			return;
+		}
+		throw "--check-reuse took a kept cleaned form that is not the cleanup of its unchanged source";
+	}
+
 	static function main():Void {
+		keptCleanups();
 		var session = new InlinerSession(), first = program(1);
 		session.run(first);
 		var entry = session.computedIn("caller0");

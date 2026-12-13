@@ -915,8 +915,11 @@ The inliner's memo is a kind of the session's database, and its whole-program wa
 
 - **Forms.** What the inliner made of a function is a key of `IrInlineQueries.forms`, a `ComputedQueryKind<IrInlinedForm>` keyed
   by the number of the function's name: the inlined form a caller splices (no body when no caller may), with, as columns by the
-  kind's slot, the version of the function the memo was made from (`IrFunction.version`) and the function's cleaned form. A memo
-  holds while it was made from the same function object and nothing it read changed. A caller that splices a callee reads the
+  kind's slot, the version of the function the memo was made from (`IrFunction.version`), whether the inlining left it as it was,
+  and the function's cleaned form. A memo holds while it was made from the same function object and nothing it read changed. A
+  function inlined again that its inlining leaves as it was again takes the cleaned form of a memo made from the same source that
+  left it so too (`IrInlineQueries.cleanedSource`): recorded with the memo, not inferred from its form, which early cutoff may keep
+  from an older build than the cleaned form. A caller that splices a callee reads the
   callee's key: a callee inlined again to the same form (`IrInlinedForm.same`: neither may be spliced, or both may and their bodies
   are the same) keeps the form kept and the revision it changed at, so its callers hold (early cutoff). This replaces the entries
   (`IrStageMemo`, `IrStageEntry`), the output versions and the memo of forms by output version.
@@ -943,7 +946,7 @@ The inliner's memo is a kind of the session's database, and its whole-program wa
   the source keeps its own frozen body. The object facts' values moved to `IrInlineQueries`. The cache keeps what the last
   successful compile published (`published`, `instrumented`) and the frontend's positional prints.
 - **Check mode** inlines every held function again in a frame it then drops, and compares what the memo holds: the form a caller
-  reads and the cleaned form.
+  reads and the cleaned form. A cleaned form taken for a source left as it was again is cleaned up again and compared too.
 
 `IrFacts` keeps the answer facts of verification and lowering (slices 6 and 7); what served only the inliner went: `IrFactRecorder`,
 prints of values an `IrFactSource` works out, interning and the shared lists of reads.

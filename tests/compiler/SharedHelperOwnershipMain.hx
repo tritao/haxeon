@@ -11,8 +11,9 @@ import compiler.types.typing.HelperRequests;
  * not to the code that asked for it first (docs/design/HELPER_OWNERSHIP.md): its origin is the subject's and it is emitted into the
  * module declaring the subject, or the entry module for a type no declaration owns. Two requesters in two modules ask for the same
  * helpers. Asked for in either order, the helpers have the same owners and the module is the same; editing the first requester,
- * making it stop asking and removing it while the other still asks keeps the helpers, as a fresh build has them. Each warm build
- * is compared with a fresh one, in a build as it is and in one checking its reuse.
+ * making it stop asking and removing it while the other still asks keeps the helpers, as a fresh build has them, and a requester
+ * that `main` folded in while it did not ask is called again once it asks. Each warm build is compared with a fresh one, in a build
+ * as it is and in one checking its reuse.
  */
 class SharedHelperOwnershipMain {
 	static final keyModule =
@@ -26,6 +27,9 @@ class SharedHelperOwnershipMain {
 
 	static final notAsking = "x.a == y.a && x.b == y.b";
 
+	/** A requester that does not ask, small enough that `main` splices it and folds the call on its constant keys. */
+	static final folded = "x.a == y.a";
+
 	static function requester(name:String, body:String):String
 		return 'import haxeon.Hashing;\nclass $name { public static function check(x:Key, y:Key):Bool return $body; }';
 
@@ -36,6 +40,7 @@ class SharedHelperOwnershipMain {
 		for (check in [false, true]) {
 			requestOrder(check, temp + "/shared-helper-ownership-order.hl");
 			firstRequester(check, temp + "/shared-helper-ownership-first.hl");
+			foldedRequester(check, temp + "/shared-helper-ownership-folded.hl");
 			withoutEntry(check);
 		}
 		Sys.println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
@@ -102,6 +107,36 @@ class SharedHelperOwnershipMain {
 				throw 'the warm module differs from a fresh one: $where';
 			run(warmBytes, path, where);
 		}
+	}
+
+	/**
+	 * The first requester stops asking with a body `main` splices and folds, then asks again: `main` calls it again, as in a fresh
+	 * build, not the fold of the build before (the inliner's memo of `main` keeps the older form then, the same to callers).
+	 */
+	static function foldedRequester(check:Bool, path:String):Void {
+		var files = program(asking, asking), compiler = newCompiler(files, check);
+		compiler.compile("Main");
+		for (alpha in [folded, asking]) {
+			var where =
+				'first requester ${alpha == folded ? "folded into main" : "asks again after the fold"} (check: $check)';
+			files.set("Alpha.hx", requester("Alpha", alpha));
+			compiler.update("Alpha.hx", requester("Alpha", alpha));
+			var warm = compiler.compile("Main"), fresh = newCompiler(files, false).compile("Main");
+			if (callsAlpha(fresh) == (alpha == folded))
+				throw 'main ${alpha == folded ? "still calls" : "does not call"} the first requester in a fresh build: $where';
+			var warmBytes = bytes(warm);
+			if (warmBytes.compare(bytes(fresh)) != 0)
+				throw 'the warm module differs from a fresh one: $where';
+			run(warmBytes, path, where);
+		}
+	}
+
+	/** Whether `main` of `result` still calls `Alpha.check` or its scalar-argument entry. */
+	static function callsAlpha(result:compiler.Compiler.CompileResult):Bool {
+		for (fn in result.ir.functions)
+			if (fn.name == "main")
+				return compiler.ir.text.IrText.printBody(fn.encodedBody()).indexOf("Alpha.check") >= 0;
+		throw "no main in the program";
 	}
 
 	/**
@@ -191,9 +226,7 @@ class SharedHelperOwnershipMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		// Ownership does not depend on inlining; with it, an inlined requester's call folded in one build can outlive its edit
-		// (TODO.md), which is no helper's doing.
-		compiler.options = new CompileOptions({checkReuse: check, inlining: false});
+		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");
 		for (file => text in files)
 			compiler.update(file, text);

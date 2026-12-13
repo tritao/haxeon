@@ -268,6 +268,13 @@ class IrInlineQueries {
 	var cleaned:Array<Null<IrFunction>> = [];
 
 	/**
+	 * By slot, whether the inlining the memo was made by left the function's source as it was, so that its cleaned form is the
+	 * cleanup of the source alone (`cleanedSource`). Kept apart from the form: early cutoff (`IrInlinedForm.same`) keeps an older
+	 * build's form for one that is the same to callers, though its body is not this build's.
+	 */
+	var asIs:Array<Bool> = [];
+
+	/**
 	 * By object name, the object (null for one not in the program) and direct subclasses an object fact (`IrInliner.OBJECT`) last
 	 * worked its value out from, and that value: an object that compares the same part by part has it again, without its text. A
 	 * value is the number the session's facts interned for the text (`IrStageFacts.intern`), which no other text is ever given.
@@ -276,8 +283,8 @@ class IrInlineQueries {
 
 	/**
 	 * The inliner's kinds in `database`, persisted (ADR 0025, the step 3 plan's slice 3.4): a function's form as the number of its
-	 * body in `table`, with the function it was made from (as a version) and its cleaned form beside it; what a caller reads of a
-	 * callee as its two numbers.
+	 * body in `table`, with the function it was made from (as a version, and whether the inlining left it as it was) and its cleaned
+	 * form beside it; what a caller reads of a callee as its two numbers.
 	 */
 	public function new(database:QueryDatabase, table:compiler.ir.codec.IrFunctionTable) {
 		var name = (key:Int) -> IrSymbol.ofFunctionKey(key).name,
@@ -301,7 +308,7 @@ class IrInlineQueries {
 		output.int(form.splices ? 1 : 0);
 		output.int(form.allocationMask);
 		var input = slot < inputs.length ? inputs[slot] : 0;
-		output.int(input == 0 ? 0 : 1);
+		output.int(input == 0 ? 0 : asIs[slot] ? 2 : 1);
 		if (input != 0)
 			table.version(input, output);
 		var kept = cleanedOf(slot);
@@ -315,14 +322,14 @@ class IrInlineQueries {
 			allocationMask = input.int(),
 			form = body < 0 ? IrInlinedForm.NONE : IrInlinedForm.ofStored(table.loadedBodyLater(body), splices,
 				allocationMask),
-			from = input.int() == 0 ? 0 : table.loadedVersion(input),
+			made = input.int(),
+			from = made == 0 ? 0 : table.loadedVersion(input),
 			kept = input.int();
 		if (slot >= 0) {
-			if (slot >= inputs.length) {
-				QueryRead.extend(inputs, forms.capacity());
-				cleaned.resize(forms.capacity());
-			}
+			if (slot >= inputs.length)
+				extend();
 			inputs[slot] = from;
+			asIs[slot] = made == 2;
 			cleaned[slot] = kept < 0 ? null : table.loadedAt(kept);
 		}
 		return form;
@@ -340,26 +347,42 @@ class IrInlineQueries {
 		forms.begin(database, slot);
 		if (slot < inputs.length) {
 			inputs[slot] = 0;
+			asIs[slot] = false;
 			cleaned[slot] = null;
 		}
 	}
 
 	/**
-	 * Ends computing the memo in `slot` (`begin`), made from the function of version `input`, with `form`, and returns the form kept:
-	 * the memo's when it is the same (early cutoff); with `walked`, a form that depends on where the walk made it, `form`, changed now.
+	 * Ends computing the memo in `slot` (`begin`), made from the function of version `input`, which the inlining left as it was when
+	 * `unchanged`, with `form`, and returns the form kept: the memo's when it is the same (early cutoff); with `walked`, a form that
+	 * depends on where the walk made it, `form`, changed now.
 	 */
-	public function end(database:QueryDatabase, slot:Int, input:Int, form:IrInlinedForm, walked:Bool):IrInlinedForm {
-		if (slot >= inputs.length) {
-			QueryRead.extend(inputs, forms.capacity());
-			cleaned.resize(forms.capacity());
-		}
+	public function end(database:QueryDatabase, slot:Int, input:Int, unchanged:Bool, form:IrInlinedForm,
+			walked:Bool):IrInlinedForm {
+		if (slot >= inputs.length)
+			extend();
 		inputs[slot] = input;
+		asIs[slot] = unchanged;
 		return walked ? forms.endChanged(database, slot, form) : forms.end(database, slot, form);
+	}
+
+	/** Gives the slot columns the capacity of the kind. */
+	function extend():Void {
+		QueryRead.extend(inputs, forms.capacity());
+		asIs.resize(forms.capacity());
+		cleaned.resize(forms.capacity());
 	}
 
 	/** The cleaned form kept with the memo in `slot`, made from the function it was made from (`madeFrom`). */
 	public inline function cleanedOf(slot:Int):Null<IrFunction>
 		return slot < cleaned.length ? cleaned[slot] : null;
+
+	/**
+	 * The cleaned form kept with the memo in `slot` when the memo was made from the function of version `input` and its inlining
+	 * left that source as it was: the cleanup of the source alone, which an inlining that leaves it as it is again has too.
+	 */
+	public inline function cleanedSource(slot:Int, input:Int):Null<IrFunction>
+		return madeFrom(slot, input) && asIs[slot] ? cleaned[slot] : null;
 
 	/** Keeps `fn` as the cleaned form of the memo in `slot`, ended in this build or held. */
 	public inline function keepCleaned(slot:Int, fn:IrFunction):Void
@@ -2050,8 +2073,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var slot = queries == null ? -1 : slots[id];
 		// The cleaned form kept with a memo made from this source, which its inlining left as it was: when the inlining leaves it as it
 		// is again, the cleaned form is this compile's too.
-		var lastCleaned = queries == null || held || !queries.madeFrom(slot, original.version)
-			|| queries.forms.value(slot).body() != sourceBody(original) ? null : queries.cleanedOf(slot);
+		var lastCleaned = queries == null || held ? null : queries.cleanedSource(slot, original.version);
 		visiting[id] = true;
 		depth++;
 		frameIds.push(id);
@@ -2134,7 +2156,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				take(queries, id);
 				return;
 			}
-			queries.end(memos.database, slot, original.version, form, isImpure);
+			queries.end(memos.database, slot, original.version, unchanged, form, isImpure);
 		}
 		done[id] = result;
 		if (!finished[id]) {
@@ -2149,7 +2171,21 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (!unchanged)
 			cleanedForms[id] = result != null ? cleanUp(original, result, body) : cleanUp(original, body);
 		else if (lastCleaned != null)
-			cleanedForms[id] = lastCleaned;
+			cleanedForms[id] = keptCleanup(original, lastCleaned);
+	}
+
+	/**
+	 * `kept`, the cleaned form the memo keeps for `original`, which the inlining left as it was again
+	 * (`IrInlineQueries.cleanedSource`): with `--check-reuse`, the source is cleaned up again and must give the same.
+	 */
+	function keptCleanup(original:IrFunction, kept:IrFunction):IrFunction {
+		if (checkingMemo) {
+			var cleaned = cleanUp(original, sourceBody(original));
+			if (!IrFunctionStateEquality.same(kept, cleaned))
+				throw new InternalError('--check-reuse: the cleaned form of ${original.name} kept for its unchanged source '
+					+ 'differs from its cleanup (${IrFunctionStateEquality.difference(kept, cleaned)})');
+		}
+		return kept;
 	}
 
 	/** Records that the inlining under way read what a caller reads of function `id` before its form (`IrInlineQueries.callees`). */
@@ -3322,8 +3358,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var slot = slots[id],
 			original = functions[id],
 			source = sourceBody(original),
-			lastCleaned = !queries.madeFrom(slot, original.version)
-				|| queries.forms.value(slot).body() != source ? null : queries.cleanedOf(slot);
+			lastCleaned = queries.cleanedSource(slot, original.version);
 		queries.begin(memos.database, slot);
 		read(SETTINGS, "");
 		var rCallees = res.readCallees;
@@ -3358,7 +3393,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var form = IrInlinedForm.NONE;
 		if (result != null)
 			form = res.unchanged ? IrInlinedForm.of(result) : IrInlinedForm.ofRule(result, res.formRule);
-		queries.end(memos.database, slot, original.version, form, false);
+		queries.end(memos.database, slot, original.version, res.unchanged, form, false);
 		done[id] = result;
 		finished[id] = true;
 		splices[id] = ruleOfForm(form);
@@ -3372,7 +3407,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			else
 				throw new InternalError('Memoized wave result for ${original.name} had neither form nor cleaned body');
 		} else if (lastCleaned != null)
-			cleanedForms[id] = lastCleaned;
+			cleanedForms[id] = keptCleanup(original, lastCleaned);
 	}
 }
 
@@ -3426,10 +3461,11 @@ private class IrMemoWaveWorker {
 
 	public function new(objects:Map<String, IrObject>, subclasses:Map<String, Array<String>>, idsByKey:Array<Int>,
 			functions:Array<IrFunction>, resolved:IrMethodResolution,
-			maxWalk:Int) {table = new IrObjectTable(objects, subclasses);
-	table.consulted = consultedMap;
-	layout = new IrInlineValueLayout(table);
-	copyCallees = new IrMemoWaveCopyElisionCallees(idsByKey, functions, resolved, table, maxWalk);
+			maxWalk:Int) {
+		table = new IrObjectTable(objects, subclasses);
+		table.consulted = consultedMap;
+		layout = new IrInlineValueLayout(table);
+		copyCallees = new IrMemoWaveCopyElisionCallees(idsByKey, functions, resolved, table, maxWalk);
 	}
 
 	public function beginFunction():Void {
@@ -3576,7 +3612,8 @@ private class IrWaveWorker {
 	public var lastBody:Null<IrBody> = null;
 	public var lastUnchanged = false;
 
-	public function new(table:IrObjectTable) {layout = new IrInlineValueLayout(table);
+	public function new(table:IrObjectTable) {
+		layout = new IrInlineValueLayout(table);
 	}
 }
 
