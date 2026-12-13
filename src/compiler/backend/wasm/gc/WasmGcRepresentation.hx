@@ -937,9 +937,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function dynamicTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			exact:Bool = false):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [I32Const(0), LocalSet(outputLocal)];
-		var byClassId = !exact && gc.module.classSubtreeEnds >= 0 && plan.objectRootTypeIndex >= 0;
+		var byClassId = gc.module.classSubtreeEnds >= 0 && plan.objectRootTypeIndex >= 0;
 		if (byClassId)
-			body = body.concat(classIdTypeTest(valueLocal, typeLocal));
+			body = body.concat(classIdTypeTest(valueLocal, typeLocal, exact));
 		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
@@ -1019,7 +1019,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	 * id when `t <= c < end[t]` in the subtree table (`WasmModule.classSubtreeEnds`, in static data); an interface or a class without an
 	 * id covers its ranges (`WasmModuleSupport.classIdTests`).
 	 */
-	function classIdTypeTest(valueLocal:Int, typeLocal:Int):Array<WasmInstruction> {
+	function classIdTypeTest(valueLocal:Int, typeLocal:Int, exact:Bool = false):Array<WasmInstruction> {
 		var root = plan.objectRootTypeIndex, staticData = gc.globals.get(STATIC_DATA_GLOBAL);
 		if (staticData == null)
 			throw new InternalError("Wasm GC class subtree ends need the static data global");
@@ -1034,12 +1034,20 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalTee(classId), I32Const(count), I32LtU, If(null),
 			// Its own class.
 			LocalGet(typeLocal), LocalGet(classId), I32Const(base), I32Add, I32Eq, If(null), I32Const(1), Return, End,
-			LocalGet(typeLocal), I32Const(base), I32Sub, LocalTee(tested), I32Const(count), I32LtU, If(null),
-			LocalGet(classId), LocalGet(tested), I32Sub, GlobalGet(staticData), LocalGet(tested),
-			I32Const(gc.module.classSubtreeEnds >> 2), I32Add, ArrayGet(plan.staticDataTypeIndex), LocalGet(tested),
-			I32Sub, I32LtU,
-			Return, End
+			LocalGet(typeLocal), I32Const(base), I32Sub, LocalTee(tested), I32Const(count), I32LtU, If(null)
 		];
+		if (exact) {
+			body.push(I32Const(0));
+			body.push(Return);
+		} else {
+			body = body.concat([
+				LocalGet(classId), LocalGet(tested), I32Sub, GlobalGet(staticData), LocalGet(tested),
+				I32Const(gc.module.classSubtreeEnds >> 2), I32Add, ArrayGet(plan.staticDataTypeIndex), LocalGet(tested),
+				I32Sub, I32LtU,
+				Return
+			]);
+		}
+		body.push(End);
 		for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(plan.program, gc.module))
 			body = body.concat([LocalGet(typeLocal), I32Const(test.typeId), I32Eq, If(null)])
 				.concat(compiler.backend.wasm.WasmModuleSupport.classIdIn(classId, test.ranges))

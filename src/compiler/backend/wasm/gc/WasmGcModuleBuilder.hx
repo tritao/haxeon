@@ -323,7 +323,7 @@ class WasmGcModuleBuilder {
 						beforeData = module.data.length;
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, null,
-						-1, 0, 0, 0, gcContext.globals, [],
+						-1, null, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
@@ -332,7 +332,7 @@ class WasmGcModuleBuilder {
 				} else {
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
-						null, -1, 0, 0, 0, gcContext.globals, [],
+						null, -1, null, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
@@ -379,7 +379,7 @@ class WasmGcModuleBuilder {
 			unitCache.finalize(module);
 		WasmOpportunityCensus.report(module, "wasm-gc", options.irCensus == true);
 		return {
-			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
+			artifact: {target: options.target, bytes: WasmEncoder.encode(module, options.developmentMetadata == false)},
 			runtimeTypeIds: plan.runtimeTypeIds,
 			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
 		};
@@ -830,7 +830,7 @@ class WasmGcModuleBuilder {
 			if (used.exists(native.name)
 				&& !functions.exists(native.name)
 				&& (addressed.exists(native.name)
-				|| native.name == "__string_compare_full"
+				|| isOutlinedStringNative(native.symbol)
 				|| native.name == "__math_ceil"
 				|| native.name == "__math_floor"
 				|| native.name == "__math_round"
@@ -876,6 +876,21 @@ class WasmGcModuleBuilder {
 				functions.set(native.name,
 					module.addFunction(new WasmFunction(native.name, functionType, locals, body)));
 			}
+	}
+
+	/** String runtime natives emitted as shared module functions instead of inlined at every call site. */
+	@:allow(compiler.backend.wasm.gc.WasmGcStrings)
+	static function isOutlinedStringNative(symbol:String):Bool {
+		return switch (symbol) {
+			case "__string_compare_full", "__string_concat", "__string_equal", "__string_hash", "__string_length",
+				"__string_char_at", "__string_char_code_at", "__string_from_char_code", "__string_byte_slice",
+				"__string_starts_with", "__string_ends_with", "__string_index_of", "__string_index_of_from",
+				"__string_last_index_of", "__string_last_index_of_from", "__string_to_lower_case",
+				"__string_to_upper_case", "__string_split", "__string_substring", "__int64_to_string":
+				true;
+			default:
+				false;
+		};
 	}
 
 	/**

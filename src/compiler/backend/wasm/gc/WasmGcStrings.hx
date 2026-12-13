@@ -29,9 +29,21 @@ class WasmGcStrings {
 		plan = representation.plan;
 	}
 
-	/** Lowers a String runtime call inline, or returns UseDefault for any other call. */
+	/** Lowers a String runtime call inline (or via shared helper when outlined), or returns UseDefault for any other call. */
 	function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
+		if (WasmGcModuleBuilder.isOutlinedStringNative(name)) {
+			var fnIndex = gc.functions.get(name);
+			if (fnIndex != null) {
+				var call:Array<WasmInstruction> = [for (local in argumentLocals) LocalGet(local)];
+				call.push(Call(fnIndex));
+				if ((switch (output.type) {
+					case Void: false;
+					default: true;
+				})) call.push(LocalSet(outputLocal));
+				return Handled(call);
+			}
+		}
 		if (name == "__string_utf8_length") {
 			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1

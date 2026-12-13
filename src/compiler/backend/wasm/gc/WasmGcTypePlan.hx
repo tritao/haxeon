@@ -173,12 +173,10 @@ class WasmGcTypePlan {
 		reserveRuntimeTypes();
 		reserveGenericTypes();
 		validateCollectedValueTypes();
-		reserveFunctionTypes();
 		defineNamedTypes();
 		defineRuntimeTypes();
 		defineGenericTypes();
 		defineWalkRecordTypes();
-		defineFunctionTypes();
 		typeGroups = [RecGroup(subtypes.copy())];
 	}
 
