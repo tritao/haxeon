@@ -253,6 +253,10 @@ class IrGenericOwnerErasure {
 				fast = own != null && !own.isValue && ownArm != null && (ownArm.field != null || ownArm.method != null),
 				direct = fast && allInheritOwner(candidates, owner, byName)
 					&& (operation != "call" || candidates.length == 1);
+			var activeCount = 0;
+			for (arm in arms)
+				if (arm.field != null || arm.method != null)
+					activeCount++;
 			var plan:ErasedPlan = {
 				owner: owner,
 				operation: operation,
@@ -267,7 +271,7 @@ class IrGenericOwnerErasure {
 				functions.push(derived.make(name, reader -> {
 					reader.read(OPERATION, name);
 					dispatchOf(plan, name, name, byName, ProviderOperations.detailed(ProviderOperation.GenericErased,
-						operation + ":" + member));
+						operation + ":" + member), false, false);
 				}));
 				continue;
 			}
@@ -280,15 +284,23 @@ class IrGenericOwnerErasure {
 				}));
 				continue;
 			}
+			if (operation != "call" && activeCount <= 2) {
+				// At most two layouts (the owner and one specialization): inline both arms directly without a dispatch call.
+				functions.push(derived.make(name, reader -> {
+					reader.read(OPERATION, name);
+					dispatchOf(plan, name, name, byName, ProviderOperations.detailed(ProviderOperation.GenericErased,
+						operation + ":" + member), true, false);
+				}));
+				continue;
+			}
 			// When the owner's own class has the member, the operation's name is a fast path the inliner places at each call
-			// site: its own class's arm, else a call to the full accessor (the dispatch). An erased owner of a reference type
-			// argument is almost always its own class, so a read is a type compare and a field load.
+			// site: its own class's arm, else a call to the full accessor (the dispatch, which skips `own`).
 			var dispatch = GeneratedNames.erasedDispatch(owner, operation, member);
 			functions.push(derived.make(dispatch, reader -> {
 				reader.read(OPERATION, name);
 				dispatchOf(plan, name, dispatch, byName,
 					ProviderOperations.detailed(ProviderOperation.GenericErased,
-					operation + ":" + member + ":dispatch"));
+					operation + ":" + member + ":dispatch"), false, true);
 			}));
 			functions.push(derived.make(name, reader -> {
 				reader.read(OPERATION, name);
@@ -375,13 +387,13 @@ class IrGenericOwnerErasure {
 	 * no HashLink virtual that could stand for one, so a receiver no arm takes is invalid.
 	 */
 	static function dispatchOf(plan:ErasedPlan, name:String, functionName:String, byName:Map<String, IrObject>,
-			detail:ProviderOperation):IrFunction {
+			detail:ProviderOperation, inlineHint:Bool, skipOwn:Bool):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", Dyn),
 			arguments = [for (index in 1...plan.arguments.length) builder.argument('argument$index',
 				plan.arguments[index])];
 		for (arm in plan.arms) {
-			if (arm.field == null && arm.method == null)
+			if ((arm.field == null && arm.method == null) || (skipOwn && arm.object == plan.owner))
 				continue;
 			var matched = builder.createBlock(), next = builder.createBlock(), type:IrType = Obj(arm.object);
 			builder.branch(builder.exactTypeTest(receiver, type), matched,
@@ -391,7 +403,7 @@ class IrGenericOwnerErasure {
 			builder.select(next);
 		}
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for ${plan.owner}.${plan.member}')));
-		return builder.finish(functionName, plan.result, Provider(Obj(plan.owner), detail));
+		return builder.finish(functionName, plan.result, Provider(Obj(plan.owner), detail), null, inlineHint);
 	}
 
 	/** Direct straight-line accessor when every candidate layout inherits `Obj(plan.owner)` directly. */

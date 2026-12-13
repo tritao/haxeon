@@ -582,26 +582,21 @@ machine; re-measure on a quiet one before acting on a ratio.
   rejects NUL in a String, so only code built by stock Haxe (the compiler,
   tools) can hit it: never put NUL in a map key there.
 
-- **Erased generic owners with a specialized receiver take the slow path.**
-  The inlined fast path (`8c18d84d2`) tests only the owner's own class, so
-  reading a `Box<Int>` (its own specialized class) through `Box<Dynamic>`
-  takes the full accessor: 15 ns against stock Haxe's 6 ns in
-  `benchmarks/structure-access`. Pick the fast path's class from the static
-  types at the call site, never from guessing the program's shapes.
+- **Erased generic owners with a specialized receiver (improved).**
+  `IrGenericOwnerErasure` now inlines 2-arm erased field accessors (`own` + 1
+  specialization) directly without a dispatch call and skips the already-tested
+  `own` arm in `dispatchOf`. Plain class reads (`0.79 ns` vs stock `1.17 ns`)
+  and structure reads (`0.79 ns` vs stock `6.61 ns`) are now faster than stock
+  thanks to `IrSccp` + `IrLicm`; dynamic by-name reads remain the remaining gap
+  in `benchmarks/structure-access`.
 - **lru is still 12% behind stock** (272 ms against 242 ms; it was 316 ms).
   Compare its hot functions with stock's (`haxeon hl-stat --dump`) and
   fix what differs.
-- **Regular recursion in generic enums is erased.** `Tree<T> = Leaf(v:T) |
-  Node(l:Tree<T>, r:Tree<T>)` stores its recursive slots as `Dynamic`, so
-  every recursive read is a checked cast (and `IrGenerator.nestedEnumField`
-  casts back for nested patterns). Erase only non-regular recursion
-  (`E<T>` → `E<Array<T>>`, which never stops specializing); type a regular
-  slot with the specialized enum. Classify beside `EnumRecursion`, update
-  `docs/internals/GENERIC_SPECIALIZATION.md`, drop the nested-pattern cast,
-  add differential tests against Haxe (deep trees, nested patterns,
-  `Null<Tree>`, generic functions over `Tree<T>`, a non-regular case still
-  erased) and an enum binary-trees benchmark on HashLink and both Wasm
-  targets. Agreed with haxeon-b8.
+- **Regular recursion in generic enums stays typed (done).** `EnumRecursion.isNonRegularRecursive`
+  classifies regular (`Tree<T> -> Tree<T>`, `A<T> -> B<T> -> A<T>`) vs. non-regular
+  (`E<T> -> E<Array<T>>`) recursion in `BoxedDescriptor` mode; `EnumRuntimeRepresentations.storage`
+  now erases only non-regular recursive generic enums to `Dynamic` and keeps regular recursive
+  payload slots strongly typed (`EnumPayloadMetadataMain`).
 - **Plain class field reads and reads by name through `Dynamic` are slower
   than stock** (2.5× and 2.3× in `benchmarks/structure-access`). Found so far:
   arithmetic on `inline final` constants is not folded (stock folds

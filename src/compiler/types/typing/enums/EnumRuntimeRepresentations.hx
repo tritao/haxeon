@@ -78,10 +78,9 @@ class EnumRuntimeRepresentations {
 
 	public function storage(parameters:Array<String>, parameter:AstEnumParameter, instance:CompilerType):CompilerType {
 		var name = EnumRuntimeType.name(instance), origin = name == null ? null : EnumRuntimeType.declaration(name);
-		// The existing boxed generic transport needs a finite descriptor graph even for
-		// E<T> -> Array<E<Array<T>>>. This does not make a reference cycle recursive by
-		// value or reject its inline layout; source value transport remains a later step.
-		if (parameters.length > 0 && origin != null && descriptorRecursion.isRecursive(origin)) return TDynamic;
+		// Non-regular recursive generic enums (e.g. E<T> -> Array<E<Array<T>>>) have an unbounded specialization
+		// graph and keep Dynamic payload slots; regular recursive generic enums (e.g. Tree<T> -> Tree<T>) stay typed.
+		if (parameters.length > 0 && origin != null && descriptorRecursion.isNonRegularRecursive(origin)) return TDynamic;
 		return session.representation.enumParameterType(parameters, parameter, instance);
 	}
 

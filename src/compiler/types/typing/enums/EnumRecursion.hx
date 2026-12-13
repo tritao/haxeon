@@ -29,6 +29,7 @@ class EnumRecursion {
 	final nodes:Map<String, PayloadDependencyNode> = [];
 	final edges:Map<String, Map<String, Bool>> = [];
 	final results:Map<String, Bool> = [];
+	final nonRegularResults:Map<String, Bool> = [];
 	var changed = false;
 
 	public function new(session:TypingSession, kind:EnumDependencyKind = ValueLayout) {
@@ -53,6 +54,165 @@ class EnumRecursion {
 		var recursive = reaches(root, root, []);
 		results.set(name, recursive);
 		return recursive;
+	}
+
+	/**
+	 * Whether `name` participates in non-regular (polymorphic) recursion, where a type parameter grows inside a type
+	 * constructor along a cycle back to itself (e.g. `E<T> -> E<Array<T>>`, `A<T> -> B<Array<T>> -> A<Array<T>>`).
+	 * Regular recursive generic enums (`Tree<T> -> Tree<T>`, `A<T> -> B<T> -> A<T>`) have a finite specialization graph
+	 * and return `false`.
+	 */
+	public function isNonRegularRecursive(name:String):Bool {
+		var known = nonRegularResults.get(name);
+		if (known != null)
+			return known;
+		if (!isRecursive(name)) {
+			nonRegularResults.set(name, false);
+			return false;
+		}
+		var root = "enum:" + name,
+			rootNode = nodes.get(root);
+		if (rootNode == null || rootNode.parameters.length == 0) {
+			nonRegularResults.set(name, false);
+			return false;
+		}
+		var reachableNodes:Array<PayloadDependencyNode> = [],
+			seenNodes:Map<String, Bool> = [root => true],
+			queue = [root];
+		while (queue.length > 0) {
+			var currentKey = queue.pop();
+			var node = nodes.get(currentKey);
+			if (node != null)
+				reachableNodes.push(node);
+			var deps = edges.get(currentKey);
+			if (deps != null)
+				for (next in deps.keys())
+					if (!seenNodes.exists(next)) {
+						seenNodes.set(next, true);
+						queue.push(next);
+					}
+		}
+		// Build directed parameter edges `(nodeKey\u0001param) -> (targetKey\u0001targetParam, grows:Bool)`.
+		var paramEdges:Map<String, Array<{target:String, grows:Bool}>> = [];
+		function addParamEdge(from:String, to:String, grows:Bool):Void {
+			var list = paramEdges.get(from);
+			if (list == null) {
+				list = [];
+				paramEdges.set(from, list);
+			}
+			for (existing in list)
+				if (existing.target == to) {
+					if (grows && !existing.grows)
+						list.push({target: to, grows: true});
+					return;
+				}
+			list.push({target: to, grows: grows});
+		}
+		function collectParams(type:CompilerType, ownerName:String, out:Map<String, Bool>):Void
+			switch type {
+				case TTypeParameter(owner, param) if (owner.name == ownerName):
+					out.set(param, true);
+				case TInstance(_, _, arguments):
+					for (argument in arguments)
+						collectParams(argument, ownerName, out);
+				case TAbstract(_, arguments, representation):
+					for (argument in arguments)
+						collectParams(argument, ownerName, out);
+					collectParams(representation, ownerName, out);
+				case TNullable(element), TArray(element), TIterator(element):
+					collectParams(element, ownerName, out);
+				case TMap(key, value), TKeyPath(key, value, _):
+					collectParams(key, ownerName, out);
+					collectParams(value, ownerName, out);
+				case TFunction(arguments, result, _):
+					for (argument in arguments)
+						collectParams(argument, ownerName, out);
+					collectParams(result, ownerName, out);
+				case TAnonymous(_, fields):
+					for (field in fields)
+						collectParams(field.type, ownerName, out);
+				default:
+			}
+		function scanType(type:CompilerType, current:PayloadDependencyNode):Void
+			switch type {
+				case TInstance(nominalKind, targetName, arguments):
+					var targetKey = (nominalKind == NominalKind.Enum ? "enum:" : "value:") + targetName.name;
+					var target = nominalKind == NominalKind.Enum || nominalKind == NominalKind.Class
+						? nodes.get(targetKey) : null;
+					if (target != null) {
+						for (index in 0...arguments.length) {
+							if (index >= target.parameters.length)
+								continue;
+							var argument = arguments[index],
+								toVertex = targetKey + "\u0001" + target.parameters[index];
+							switch argument {
+								case TTypeParameter(owner, param) if (owner.name == current.name):
+									addParamEdge(current.key + "\u0001" + param, toVertex, false);
+								default:
+									var mentioned:Map<String, Bool> = [];
+									collectParams(argument, current.name, mentioned);
+									for (param in mentioned.keys())
+										addParamEdge(current.key + "\u0001" + param, toVertex, true);
+							}
+							scanType(argument, current);
+						}
+					} else if (kind == BoxedDescriptor) {
+						for (argument in arguments)
+							scanType(argument, current);
+					}
+				case TAbstract(_, _, representation), TNullable(representation):
+					scanType(representation, current);
+				case TArray(element), TIterator(element) if (kind == BoxedDescriptor):
+					scanType(element, current);
+				case TMap(key, value), TKeyPath(key, value, _) if (kind == BoxedDescriptor):
+					scanType(key, current);
+					scanType(value, current);
+				case TFunction(arguments, result, _) if (kind == BoxedDescriptor):
+					for (argument in arguments)
+						scanType(argument, current);
+					scanType(result, current);
+				case TAnonymous(_, fields) if (kind == BoxedDescriptor):
+					for (field in fields)
+						scanType(field.type, current);
+				default:
+			}
+		for (node in reachableNodes)
+			for (payload in node.payloads)
+				scanType(payload, node);
+		// Non-regular iff some `(root, p)` reaches itself via a path with at least one `grows == true` edge.
+		var nonRegular = false;
+		for (param in rootNode.parameters) {
+			var start = root + "\u0001" + param,
+				seenPlain:Map<String, Bool> = [],
+				seenGrown:Map<String, Bool> = [],
+				pending:Array<{vertex:String, grew:Bool}> = [{vertex: start, grew: false}];
+			while (pending.length > 0) {
+				var state = pending.pop();
+				if (state == null)
+					break;
+				var outs = paramEdges.get(state.vertex);
+				if (outs == null)
+					continue;
+				for (edge in outs) {
+					var nextGrew = state.grew || edge.grows;
+					if (edge.target == start && nextGrew) {
+						nonRegular = true;
+						break;
+					}
+					var seen = nextGrew ? seenGrown : seenPlain;
+					if (!seen.exists(edge.target)) {
+						seen.set(edge.target, true);
+						pending.push({vertex: edge.target, grew: nextGrew});
+					}
+				}
+				if (nonRegular)
+					break;
+			}
+			if (nonRegular)
+				break;
+		}
+		nonRegularResults.set(name, nonRegular);
+		return nonRegular;
 	}
 
 	/**

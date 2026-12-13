@@ -4936,12 +4936,14 @@ class BodyTyper implements BodyTyping {
 	function enumLiteralType(declaration:compiler.syntax.Ast.AstEnum, expectedType:Null<CompilerType>,
 			span:SourceSpan):CompilerType {
 		var expected = enumInstance(expectedType);
-		return switch expected {
+		var result = switch expected {
 			case TInstance(Enum, name, arguments) if (name.name == declaration.name
 				&& arguments.length == declaration.typeParameters.length):
 				expected;
 			default: genericInstantiation.constructedEnumType(declaration.name, declaration.typeParameters, null, span);
 		};
+		session.enumRepresentations.discover(result);
+		return result;
 	}
 
 	public function resolveReceiver(name:String, span:SourceSpan, reference:Null<AstReference>,

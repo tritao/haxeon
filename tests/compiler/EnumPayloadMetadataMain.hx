@@ -58,8 +58,32 @@ class EnumPayloadMetadataMain {
 
 		var recursive = Frontend.compile('enum Growing<T> { End; Next(value:T, tail:Growing<Array<T>>); } '
 			+ 'enum Indirect<T> { Stop; More(values:Array<Indirect<Array<T>>>); } '
+			+ 'enum Tree<T> { Leaf(value:T); Node(left:Tree<T>, right:Tree<T>); } '
 			+ 'enum Outer { Wrap(value:Growing<Int>); } '
-			+ 'function main():Int { var a:Growing<Int> = End; var b:Indirect<String> = Stop; return 42; }');
+			+ 'function sum(t:Tree<Int>):Int return switch t { case Leaf(v): v; case Node(l, r): sum(l) + sum(r); }; '
+			+ 'function main():Int { var a:Growing<Int> = End; var b:Indirect<String> = Stop; '
+			+ 'var t:Tree<Int> = Node(Leaf(20), Node(Leaf(12), Leaf(10))); return sum(t); }');
+		if (new IrInterpreter(recursive).run("main") != 42)
+			throw "Regular recursive generic enum execution failed";
+		var treeIntName = EnumRuntimeType.name(TInstance(NominalKind.Enum, DeclarationId.of("Tree"), [TInt]));
+		var treeChecked = false, growingChecked = false;
+		for (entry in recursive.enums) {
+			var origin = EnumRuntimeType.declaration(entry.name);
+			if (entry.name == treeIntName) {
+				treeChecked = true;
+				if (!IrVerifier.sameType(entry.cases[0].params[0], I32)
+					|| !IrVerifier.sameType(entry.cases[1].params[0], Enum(entry.name))
+					|| !IrVerifier.sameType(entry.cases[1].params[1], Enum(entry.name)))
+					throw 'Regular recursive generic enum should keep typed slots: ${entry.name} cases=${Std.string(entry.cases)}';
+			}
+			if (origin == "Growing" && entry.name != "Growing") {
+				growingChecked = true;
+				if (!IrVerifier.sameType(entry.cases[1].params[1], Dyn))
+					throw 'Non-regular recursive generic enum should erase recursive slot: ${entry.name}';
+			}
+		}
+		if (!treeChecked || !growingChecked)
+			throw "Missing specialized Tree or Growing descriptor";
 		if (declaredEnums(recursive, ["Growing", "Indirect", "Outer"]) > 6)
 			throw "Non-regular recursive enum expanded without a bound";
 		for (candidate in [recursive, CanonicalIrCodec.decode(CanonicalIrCodec.encode(recursive))]) {
@@ -111,7 +135,10 @@ class EnumPayloadMetadataMain {
 		check(compiler.compile("Main").ir);
 		compiler.update("Value.hx", StringTools.replace(declaration, "Items(values:Array<T>);",
 			"Items(values:Array<T>); Again(value:Value<T>);"));
-		check(compiler.compile("Main").ir, true);
+		check(compiler.compile("Main").ir, true, false);
+		compiler.update("Value.hx", StringTools.replace(declaration, "Items(values:Array<T>);",
+			"Items(values:Array<T>); Again(value:Value<Array<T>>);"));
+		check(compiler.compile("Main").ir, true, true);
 		compiler.update("Value.hx", declaration);
 		check(compiler.compile("Main").ir);
 		Sys.println("PASS: concrete enum payload types and recursive decisions survive cached callers and canonical IR");
@@ -121,7 +148,7 @@ class EnumPayloadMetadataMain {
 		DeclarationId.of("Value"),
 		[argument]));
 
-	static function check(program:IrProgram, boxedRecursive = false):Void {
+	static function check(program:IrProgram, boxedRecursive = false, erasedPayloads = false):Void {
 		for (argument in [TInt, TString, TFloat]) {
 			var expected:IrType = switch argument {
 				case TInt: I32;
@@ -134,10 +161,13 @@ class EnumPayloadMetadataMain {
 			if (declaration == null) throw 'Missing concrete enum metadata for $argument';
 			if ((declaration.isRecursive == true) != boxedRecursive)
 				throw "Cached recursive storage decision was not refreshed";
-			if (!IrVerifier.sameType(declaration.cases[1].params[0], boxedRecursive ? Dyn : I32)
-				|| !IrVerifier.sameType(declaration.cases[2].params[0], boxedRecursive ? Dyn : expected)
-				|| !IrVerifier.sameType(declaration.cases[3].params[0], boxedRecursive ? Dyn : Array(expected)))
+			if (!IrVerifier.sameType(declaration.cases[1].params[0], erasedPayloads ? Dyn : I32)
+				|| !IrVerifier.sameType(declaration.cases[2].params[0], erasedPayloads ? Dyn : expected)
+				|| !IrVerifier.sameType(declaration.cases[3].params[0], erasedPayloads ? Dyn : Array(expected)))
 				throw 'Wrong concrete payload types for $argument';
+			if (boxedRecursive && !erasedPayloads
+				&& !IrVerifier.sameType(declaration.cases[4].params[0], Enum(declaration.name)))
+				throw 'Regular recursive slot was erased for $argument';
 		}
 	}
 
