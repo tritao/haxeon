@@ -465,7 +465,8 @@ class RenderNode {
 	}
 
 	/** Copy complete typography without constructing a temporary ResolvedTextStyle. */
-	@:allow(haxeon.ui.widgets.text.TextField) function applyTextComponents(text:TextStyle,
+	@:allow(haxeon.ui.widgets.text.Text) @:allow(haxeon.ui.widgets.text
+		.TextField) function applyTextComponents(text:TextStyle,
 			paragraph:ParagraphStyle,
 			color:Color):RenderNode {
 		layout.textColor = color;
@@ -478,15 +479,7 @@ class RenderNode {
 	 * a target's default listener runs once, and an ancestor's default listener does not run for them. */
 	public function on(kind:String, @:escaping handler:UiEvent->Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
-		var delivery = switch phase {
-			case Capture:
-				CaptureHandler;
-			case Target:
-				TargetHandler;
-			case Bubble:
-				BubbleHandler;
-		};
-		return addHandler(kind, handler, delivery);
+		return addHandler(kind, handler, deliveryPhase(phase));
 	}
 
 	/** A target-only bubble listener keeps its normal order after target-phase listeners. */
@@ -496,10 +489,22 @@ class RenderNode {
 		return addHandler(kind, handler, TargetBubbleHandler);
 	}
 
-	function addHandler(kind:String, @:escaping handler:UiEvent->Void, phase:HandlerPhase):RenderNode {
+	static inline function deliveryPhase(phase:UiEventPhase):HandlerPhase {
+		return switch phase {
+			case Capture:
+				CaptureHandler;
+			case Target:
+				TargetHandler;
+			case Bubble:
+				BubbleHandler;
+		};
+	}
+
+	function addHandler(kind:String, @:escaping handler:UiEvent->Void, phase:HandlerPhase,
+			primaryClickAlso:Bool = false):RenderNode {
 		if (kind == null || kind.isEmpty() || handler == null) throw "Event handlers require a kind and callback";
 		if (handlers == null) handlers = [];
-		handlers.push(new HandlerEntry(kind, phase, handler));
+		handlers.push(new HandlerEntry(kind, phase, handler, primaryClickAlso));
 		return this;
 	}
 
@@ -508,10 +513,7 @@ class RenderNode {
 	 */
 	public function onActivate(@:escaping handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		if (handler == null) throw "Activation handlers require a callback";
-		on(UiEventKind.Click, event -> {
-			if (event.button == 0) handler(event);
-		}, phase);
-		return on(UiEventKind.Activate, handler, phase);
+		return addHandler(UiEventKind.Activate, handler, deliveryPhase(phase), true);
 	}
 
 	/** Runs when a pointer press targets a node outside this node's subtree. */
@@ -982,7 +984,8 @@ class RenderNode {
 	/** Whether this node can observe the routed event in its position on the path. */
 	@:allow(haxeon.ui.core.EventDispatcher) function hasEventHandler(kind:String, target:Bool):Bool {
 		var entries = handlers;
-		if (entries != null) for (entry in entries) if (entry.kind == kind && (target
+		if (entries != null) for (entry in entries) if ((entry.kind == kind
+			|| (entry.primaryClickAlso && kind == UiEventKind.Click)) && (target
 			? entry.phase != CaptureHandler : (entry.phase == CaptureHandler || entry.phase == BubbleHandler)))
 			return true;
 		return false;
@@ -999,21 +1002,16 @@ class RenderNode {
 	}
 
 	function invokePhase(event:UiEvent, phase:UiEventPhase):Void {
-		var delivery = switch phase {
-			case Capture:
-				CaptureHandler;
-			case Target:
-				TargetHandler;
-			case Bubble:
-				BubbleHandler;
-		};
+		var delivery = deliveryPhase(phase);
 		var entries = handlers;
 		if (entries == null) return;
 		// Handlers registered while one runs are visited too, as when each kind and phase had its own list.
 		var index = 0;
 		while (index < entries.length) {
 			var entry = entries[index++];
-			if (entry.kind != event.kind || (entry.phase != delivery
+			if ((entry.kind != event.kind
+				&& !(entry.primaryClickAlso && event.kind == UiEventKind.Click && event.button == 0))
+				|| (entry.phase != delivery
 				&& !(entry.phase == TargetBubbleHandler && phase == UiEventPhase.Bubble && event.target.equals(id))))
 				continue;
 			entry.handler(event);
@@ -1074,11 +1072,14 @@ private class HandlerEntry {
 	public final kind:String;
 	public final phase:HandlerPhase;
 	public final handler:UiEvent->Void;
+	public final primaryClickAlso:Bool;
 
-	public function new(kind:String, phase:HandlerPhase, @:escaping handler:UiEvent->Void) {
+	public function new(kind:String, phase:HandlerPhase, @:escaping handler:UiEvent->Void,
+			primaryClickAlso:Bool = false) {
 		this.kind = kind;
 		this.phase = phase;
 		this.handler = handler;
+		this.primaryClickAlso = primaryClickAlso;
 	}
 
 }

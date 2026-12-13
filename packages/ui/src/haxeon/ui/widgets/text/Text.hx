@@ -5,6 +5,7 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
@@ -51,32 +52,65 @@ class Text implements View {
 		var node = createNode(context, id, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
 		node.layout.text = value;
-		var resolved = context.resolveTextRole(role, textStyle);
-		var colorSource = computed.source(StyleProperty.TextColor);
-		var fontSource = computed.source(StyleProperty.FontSize);
-		var letterSource = computed.source(StyleProperty.LetterSpacing);
-		var computedFontSize:Null<Float> = (textStyle == null || textStyle.fontSize == null)
-			&& fontSource != null
+		var baseText:TextStyle;
+		var baseParagraph:ParagraphStyle;
+		var baseColor:Color;
+		var isRoleOverride = role != null && role != TextRole.Body;
+		if (isRoleOverride) {
+			var roleStyle = context.theme.textRole(role);
+			baseText = roleStyle.textStyle;
+			baseParagraph = roleStyle.paragraphStyle;
+			baseColor = roleStyle.color;
+		} else {
+			var inherited = context.currentTextStyle();
+			baseText = inherited.textStyle;
+			baseParagraph = inherited.paragraphStyle;
+			baseColor = inherited.textColor;
+		}
+		var styleOverride = textStyle;
+		var fontSource = styleOverride == null
+			|| styleOverride.fontSize == null ? computed.source(StyleProperty.FontSize) : null;
+		var letterSource = styleOverride == null
+			|| styleOverride.letterSpacing == null ? computed.source(StyleProperty.LetterSpacing) : null;
+		var colorSource = color == null ? computed.source(StyleProperty.TextColor) : null;
+		var computedFontSize:Null<Float> = fontSource != null
 			&& fontSource.layer != "framework" ? computed.getNumber(StyleProperty.FontSize) : null;
-		var computedLetterSpacing:Null<Float> = (textStyle == null || textStyle.letterSpacing == null) && letterSource
-			!= null && letterSource.layer != "framework" ? computed.getNumber(StyleProperty.LetterSpacing) : null;
-		var computedColor:Null<Color> = color == null
-			&& colorSource != null
+		var computedLetterSpacing:Null<Float> = letterSource != null
+			&& letterSource.layer != "framework" ? computed.getNumber(StyleProperty.LetterSpacing) : null;
+		var computedColor:Null<Color> = colorSource != null
 			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : null;
-		if (computedFontSize != null
-			|| computedLetterSpacing != null
-			|| computedColor != null) resolved = resolved.merge(new TextStyleOverride(null,
-			computedFontSize,
-			computedLetterSpacing,
-			null,
-			null,
-			null,
-			null,
-			computedColor));
-		if (color != null)
-			@:privateAccess node.applyTextComponents(resolved.textStyle, resolved.paragraphStyle, color);
-		else
-			node.applyTextStyle(resolved);
+
+		var overrideFont = styleOverride != null ? styleOverride.font : null;
+		var overrideFontSize:Null<Float> = styleOverride != null
+			&& styleOverride.fontSize != null ? styleOverride.fontSize : computedFontSize;
+		var overrideLetterSpacing:Null<Float> = styleOverride != null
+			&& styleOverride.letterSpacing != null ? styleOverride.letterSpacing : computedLetterSpacing;
+		var finalText = overrideFont == null && overrideFontSize == null && overrideLetterSpacing == null ? baseText
+			: new TextStyle(overrideFontSize == null ? baseText.fontSize : overrideFontSize,
+			overrideFont == null ? baseText.font : overrideFont,
+			overrideLetterSpacing == null ? baseText.letterSpacing : overrideLetterSpacing);
+
+		var needsRoleLineHeight = isRoleOverride && baseParagraph.lineHeight == null;
+		var hasParagraphOverride = needsRoleLineHeight
+			|| (styleOverride != null && (styleOverride.wrap != null || styleOverride.alignment != null
+			|| styleOverride.lineHeight != null || styleOverride.direction != null || styleOverride.tabWidth != null));
+		var finalParagraph = !hasParagraphOverride ? baseParagraph
+			: new ParagraphStyle(styleOverride == null
+			|| styleOverride.wrap == null ? baseParagraph.wrap : styleOverride.wrap,
+			styleOverride == null
+			|| styleOverride.alignment == null ? baseParagraph.alignment : styleOverride.alignment,
+			styleOverride != null && styleOverride.lineHeight != null ? styleOverride.lineHeight
+			: (needsRoleLineHeight ? 0.0 : baseParagraph.lineHeight),
+			styleOverride == null
+			|| styleOverride.direction == null ? baseParagraph.direction : styleOverride.direction,
+			styleOverride == null || styleOverride.tabWidth == null ? baseParagraph.tabWidth : styleOverride.tabWidth);
+
+		var finalColor:Color = if (color != null) color
+			else if (computedColor != null) computedColor
+			else if (styleOverride != null && styleOverride.color != null) styleOverride.color
+			else baseColor;
+
+		node.applyTextComponents(finalText, finalParagraph, finalColor);
 		node.semantics = new Semantics(AccessibilityRole.Text, value);
 		return node;
 	}

@@ -172,11 +172,17 @@ class Button implements View {
 		node.semantics = semanticDescription;
 		if (enabled && activation != null) {
 			// An equal description from a later parent run keeps this body: call its callback, not the one built here.
-			var latest = context.latestOf(this);
-			node.onActivate((event:UiEvent) -> {
-				var handler = latest().activation;
-				if (handler != null) handler(event);
-			});
+			var owner = context.activeScopeFor(this);
+			if (owner != null) {
+				final scope = owner;
+				node.onActivate((event:UiEvent) -> {
+					var current:Button = cast scope.latest;
+					var handler = current.activation;
+					if (handler != null) handler(event);
+				});
+			} else {
+				node.onActivate(activation);
+			}
 		}
 		var customLabel = labelView;
 		var leading = leadingView;

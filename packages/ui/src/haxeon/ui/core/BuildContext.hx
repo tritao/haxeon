@@ -1103,6 +1103,12 @@ class BuildContext implements Disposable {
 		return () -> cast owner.latest;
 	}
 
+	/** The active scope owning `component`, or null outside its component scope; lets internal widgets read `owner.latest` without an extra closure. */
+	internal function activeScopeFor(component:View):Null<RenderScope> {
+		var current = activeRenderScope;
+		return current != null && current.component == component ? current : null;
+	}
+
 	@:allow(haxeon.ui.component.TrackedScope) function deferRootIdentity():Null<WidgetId> {
 		var reserved = pendingScopeRootId;
 		pendingScopeRootId = null;
