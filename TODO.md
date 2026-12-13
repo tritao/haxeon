@@ -360,10 +360,11 @@ Design debt and levers left once the peak work lands:
        the unbox's) against its enum, as declared or as Wasm's Dynamic
        erasure, the closed enum tag ABI or the inline storage rewrites it
        (`AuditVerifierMain` rejects malformed ones). IR body codec 12,
-       canonical IR 33, query store 47. Output is byte-identical. Left: the
-       enum specialization marker (`EnumRuntimeType.declaration` splits a
-       specialized enum's name in three IR passes) needs the IR enum to carry
-       the declaration it specializes, from the typer; the request names
+       canonical IR 33, query store 47. Output is byte-identical. `IrEnum.declaration`
+       now carries the base enum declaration from `TypedEnum.specializationOrigin`
+       (canonical IR 35, query store 52), removing `EnumRuntimeType.declaration`
+       name splitting from `IrEnumRuntimeSpecializations`, `IrEnumDynamicDispatch`,
+       and `IrInlineEnumEligibility` (verified by `IrVerifier`). Left: the request names
        (`$enum-dynamic-box:`/`view:` encode their type, typed code calls
        `$enum-dynamic-reflect`, and the tag lowering recognizes tag adapter
        and inline enum escape calls by name) need a typed operation or a
@@ -688,10 +689,6 @@ typer's drain order) and 5 (live pruning).
     `paths` are part of its identity), a cold build of the whole program.
   - A failed build leaves what it wrote to the stage memos (36 MB on the
     self-compile) until the next build rolls the database back.
-  - On `origin/main` (2c30a298d) the replay's `--check-reuse` fails three of
-    the last six edits with "warm ProgramFacts differs from fresh
-    (enumConstructorCounts)", and `MultiEditRestartReplayMain` fails
-    "checked+shifted/settled-final: expected 0 stageRewrites, got 206".
 - **Signature edits.** perf-guard's signature edit retypes about 1,350
   functions, the callers of the edited constructor, which all change; the
   inliner now redoes only those (958 functions). Most of what is left is per

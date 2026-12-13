@@ -24,7 +24,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 34;
+	public static inline final VERSION:Int = 35;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -445,6 +445,9 @@ class CanonicalIrCodec {
 		output.writeByte(enumDecl.inlineStorage == null ? 0 : 1);
 		if (enumDecl.inlineStorage != null)
 			IrTypeCodec.writeString(output, enumDecl.inlineStorage);
+		output.writeByte(enumDecl.declaration == null ? 0 : 1);
+		if (enumDecl.declaration != null)
+			IrTypeCodec.writeString(output, enumDecl.declaration);
 		writeCount(output, enumDecl.cases.length);
 		for (constructor in enumDecl.cases) {
 			IrTypeCodec.writeString(output, constructor.name);
@@ -470,13 +473,18 @@ class CanonicalIrCodec {
 			if (hasStorage > 1)
 				throw new InternalError("Invalid inline enum storage flag");
 			var storage = hasStorage == 0 ? null : IrTypeCodec.readString(input, limit);
+			var hasDeclaration = input.readByte();
+			if (hasDeclaration > 1)
+				throw new InternalError("Invalid enum base declaration flag");
+			var declaration = hasDeclaration == 0 ? null : IrTypeCodec.readString(input, limit);
 			for (_ in 0...readCount(input))
 				cases.push({name: IrTypeCodec.readString(input, limit), params: readTypes(input, limit)});
 			result.push({
 				name: name,
 				cases: cases,
 				isRecursive: recursive == 1,
-				inlineStorage: storage
+				inlineStorage: storage,
+				declaration: declaration
 			});
 		}
 		return result;

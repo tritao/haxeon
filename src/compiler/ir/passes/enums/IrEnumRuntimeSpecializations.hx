@@ -8,16 +8,15 @@ import compiler.ir.model.IrTypeTools;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
-import compiler.types.typing.enums.EnumRuntimeType;
 
 /** Select concrete runtime descriptors from current and cached IR, never from an erased template. */
 @:nullSafety(Strict)
 class IrEnumRuntimeSpecializations {
-	/** The specialized enum `type` names (one whose declaration is another), each added to `names` once. */
+	/** The enum `type` names, each added to `names` once; `materialize` filters to specializations (`declaration != null`). */
 	static function mentions(type:IrType, names:Array<String>):Void
 		switch type {
 			case Enum(name), EnumTag(name):
-				if (EnumRuntimeType.declaration(name) != name && names.indexOf(name) < 0)
+				if (names.indexOf(name) < 0)
 					names.push(name);
 			case Array(element), Iterator(element), Nullable(element):
 				mentions(element, names);
@@ -107,15 +106,18 @@ class IrEnumRuntimeSpecializations {
 		var declarations:Map<String, IrEnum> = [for (item in enums) item.name => item],
 			required:Map<String, Bool> = [],
 			pending:Array<String> = [];
-		function require(name:String):Void
+		function require(name:String):Void {
+			var decl = declarations.get(name);
+			if (decl != null && decl.declaration == null)
+				return;
 			if (!required.exists(name)) {
 				required.set(name, true);
 				pending.push(name);
 			}
+		}
 		function visit(type:IrType):Void switch type {
 			case Enum(name), EnumTag(name):
-				if (EnumRuntimeType.declaration(name) != name)
-					require(name);
+				require(name);
 			case Array(element), Iterator(element), Nullable(element): visit(element);
 			case Function(arguments, result): for (argument in arguments) visit(argument);
 				visit(result);
@@ -123,7 +125,7 @@ class IrEnumRuntimeSpecializations {
 		}
 		for (name in asked)
 			require(name);
-		for (declaration in enums) if (EnumRuntimeType.declaration(declaration.name) == declaration.name)
+		for (declaration in enums) if (declaration.declaration == null)
 			for (constructor in declaration.cases) for (parameter in constructor.params) visit(parameter);
 		for (object in objects) for (field in object.fields) visit(IrTypeTools.valueType(field.type));
 		for (contract in interfaces) for (method in contract.methods) {
@@ -145,7 +147,7 @@ class IrEnumRuntimeSpecializations {
 			if (declaration == null) throw new InternalError('Missing concrete enum declaration "$name"');
 			for (constructor in declaration.cases) for (parameter in constructor.params) visit(parameter);
 		}
-		var result = [for (declaration in enums) if (EnumRuntimeType.declaration(declaration.name) == declaration.name
+		var result = [for (declaration in enums) if (declaration.declaration == null
 			|| required.exists(declaration.name)) declaration];
 		if (cached != null && sameEnumArray(cached.result, result))
 			result = cached.result;

@@ -591,7 +591,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 					params: plan.cases[i].expandedParams
 				}],
 				isRecursive: entry.isRecursive,
-				inlineStorage: entry.inlineStorage
+				inlineStorage: entry.inlineStorage,
+				declaration: entry.declaration
 			};
 		}];
 		var functions = rewritten;

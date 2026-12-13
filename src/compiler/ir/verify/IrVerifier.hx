@@ -506,6 +506,13 @@ class IrVerifier {
 		for (enumDecl in program.enums) {
 			if (enums.get(enumDecl.name) != enumDecl)
 				throw new InternalError('Duplicate IR enum "${enumDecl.name}"');
+			if (enumDecl.declaration != null) {
+				if (enumDecl.declaration == enumDecl.name)
+					throw new InternalError('IR enum "${enumDecl.name}" cannot specialize itself');
+				var base = enums.get(enumDecl.declaration);
+				if (base == null || base.declaration != null)
+					throw new InternalError('IR enum "${enumDecl.name}" references invalid base declaration "${enumDecl.declaration}"');
+			}
 			IrInlineEnumStorage.validate(enumDecl, objectTable);
 		}
 		var inlineEnums = inlineEnumChecks(program, flagsOf);

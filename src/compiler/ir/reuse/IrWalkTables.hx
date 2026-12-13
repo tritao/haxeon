@@ -292,7 +292,7 @@ class IrWalkTables {
 			if (left == right)
 				continue;
 			if (left.name != right.name || left.inlineStorage != right.inlineStorage
-				|| left.cases.length != right.cases.length)
+				|| left.declaration != right.declaration || left.cases.length != right.cases.length)
 				return false;
 			for (item in 0...left.cases.length)
 				if (!IrTypeIdentity.sameList(left.cases[item].params, right.cases[item].params))

@@ -1418,6 +1418,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					name: entry.name,
 					isRecursive: entry.isRecursive,
 					inlineStorage: entry.inlineStorage,
+					declaration: entry.declaration,
 					cases: [for (constructor in entry.cases)
 						{
 							name: constructor.name, params: [for (parameter in constructor.params) mapped(parameter)]

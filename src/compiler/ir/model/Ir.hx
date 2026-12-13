@@ -281,6 +281,9 @@ typedef IrEnum = {
 
 	/** Private value record used by typed storage; the public enum descriptor remains nominal. */
 	final ?inlineStorage:String;
+
+	/** Base enum declaration name when this enum is a concrete generic specialization; null for base declarations. */
+	final ?declaration:String;
 }
 
 /** Module-level storage slot required by an IR program. */

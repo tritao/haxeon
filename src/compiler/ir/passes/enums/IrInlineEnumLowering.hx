@@ -733,7 +733,8 @@ class IrInlineEnumSetup {
 				name: entry.name,
 				cases: entry.cases,
 				isRecursive: entry.isRecursive,
-				inlineStorage: nextStorage
+				inlineStorage: nextStorage,
+				declaration: entry.declaration
 			};
 		}];
 		interfaces = mapInterfaces(selectedShapes, program.interfaces);

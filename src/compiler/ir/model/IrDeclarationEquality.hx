@@ -53,7 +53,7 @@ class IrDeclarationEquality {
 		if (a == b)
 			return true;
 		if (a.name != b.name || (a.isRecursive == true) != (b.isRecursive == true) || a.inlineStorage != b.inlineStorage
-			|| a.cases.length != b.cases.length)
+			|| a.declaration != b.declaration || a.cases.length != b.cases.length)
 			return false;
 		for (index in 0...a.cases.length) {
 			var left = a.cases[index], right = b.cases[index];

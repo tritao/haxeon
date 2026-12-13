@@ -16,7 +16,6 @@ import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.verify.IrVerifier;
 import compiler.semantic.SemanticSignature;
-import compiler.types.typing.enums.EnumRuntimeType;
 
 private typedef EnumUseNode = {
 	final parents:Array<Int>;
@@ -608,13 +607,18 @@ class IrInlineEnumEligibility {
 		var found = false;
 		for (part in parts)
 			switch part {
-				case Enum(name) if (planner.shape(name) != null && EnumRuntimeType.declaration(name) == name
+				case Enum(name) if (planner.shape(name) != null && isBaseEnum(name)
 					&& !nativePayload(Enum(name))):
 					found = true;
 				default:
 					if (hasSelectedEnum(part, [])) return false;
 			}
 		return found;
+	}
+
+	inline function isBaseEnum(name:String):Bool {
+		var entry = declarations.get(name);
+		return entry == null || entry.declaration == null;
 	}
 
 	function hasSelectedEnum(type:IrType, seenValues:Array<String>):Bool

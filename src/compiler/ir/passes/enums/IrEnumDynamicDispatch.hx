@@ -19,7 +19,6 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.verify.IrVerifier;
-import compiler.types.typing.enums.EnumRuntimeType;
 
 /** An enum type a Dynamic operation needs helpers for, by its key. */
 private typedef EnumDynamicRequest = {
@@ -782,8 +781,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		if (derived != null)
 			derived.print = (_, name) -> inputs.get(name) ?? "";
 		var derivedStart = rewritten.length;
+		var enumDecls:Null<Map<String, IrEnum>> = reflectionProgram == null ? null : [
+			for (entry in reflectionProgram.enums) entry.name => entry
+		];
 		for (entry in tests) {
-			var candidates = testCandidates(entry.test.type, requested);
+			var candidates = testCandidates(entry.test.type, requested, enumDecls);
 			rewritten.push(derivedHelper(derived, inputs, entry.name, [for (type in candidates) key(type)].join("\n"),
 				() -> typeTest(entry.name, entry.test.type, entry.test.exact, candidates)));
 		}
@@ -899,20 +901,28 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		});
 	}
 
+	static function enumDeclarationOf(name:String, enums:Null<Map<String, IrEnum>>):String {
+		if (enums == null)
+			return name;
+		var entry = enums.get(name);
+		return entry == null || entry.declaration == null ? name : entry.declaration;
+	}
+
 	/** The requested types a type test of `type` tries first: `type` itself, and each of its family when it declares one. */
-	static function testCandidates(type:IrType, requested:Array<EnumDynamicRequest>):Array<IrType> {
+	static function testCandidates(type:IrType, requested:Array<EnumDynamicRequest>,
+			enums:Null<Map<String, IrEnum>>):Array<IrType> {
 		var targetName = switch type {
 			case Enum(value): value;
 			default: "";
 		},
-			declaration = EnumRuntimeType.declaration(targetName), family = declaration == targetName;
+			declaration = enumDeclarationOf(targetName, enums), family = declaration == targetName;
 		return [for (request in requested) {
 			var candidate = request.type, candidateName = switch candidate {
 				case Enum(value): value;
 				default: "";
 			};
 			if (IrVerifier.sameType(candidate, type)
-				|| family && EnumRuntimeType.declaration(candidateName) == declaration) candidate;
+				|| family && enumDeclarationOf(candidateName, enums) == declaration) candidate;
 		}];
 	}
 

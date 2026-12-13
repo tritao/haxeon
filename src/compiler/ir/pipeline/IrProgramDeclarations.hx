@@ -113,6 +113,7 @@ class IrProgramDeclarations {
 		return {
 			name: enumDecl.name,
 			isRecursive: enumDecl.isRecursive,
+			declaration: enumDecl.specializationOrigin,
 			cases: [for (caseDecl in enumDecl.cases)
 				{
 					name: caseDecl.name,
