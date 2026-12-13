@@ -1379,7 +1379,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			inlinerQueries.scratch.release();
 			inlinerQueries.scratch.releaseFast();
 		}
-		IrOpportunityCensus.report(program, inliner.allowInline);
+		IrOpportunityCensus.report(program, inliner.allowInline, options != null && options.irCensus);
 		cache.published = published;
 		cache.instrumented = instrumented;
 		return changed;
@@ -1436,7 +1436,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				nextPub.resize(keysGiven);
 				cache.published = nextPub;
 			}
-			IrOpportunityCensus.report(program, options.inlining);
+			IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 			return [];
 		}
 		var nextDirtyEdges:Array<IrCallEdges> = [];
@@ -1618,7 +1618,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (id in potentialIds)
 			potential[id] = false;
 		program.functions = output;
-		IrOpportunityCensus.report(program, options.inlining);
+		IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 		cache.published = published;
 		cache.instrumented = null;
 		return changed;

@@ -42,7 +42,7 @@ class WasmGcTargetIr {
 	public final exportAdapters:Map<String, String>;
 	public final scalarAbi:WasmScalarAbi;
 	public final preferredEntry:String;
-	public final reachable:Map<String, Bool>;
+	public final reachable:compiler.core.Symbol.SymbolMap<Bool>;
 	public final usedNatives:Map<String, Bool>;
 	public final usedCNatives:Map<String, Bool>;
 
@@ -107,7 +107,7 @@ class WasmGcTargetIr {
 					inlineEnum:object.inlineEnum
 			}]);
 		bodies = [for (fn in program.functions) {
-			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
+			if (!reachable.exists(fn.symbol.symbolId()) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				null;
 			else {
 				var signature = abi.signatures.get(fn.name);

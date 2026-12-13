@@ -148,14 +148,14 @@ class WasmLinearClosureAdapters {
 					case IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
 						var type = body.valueType(body.output(row));
 						noteType(type);
-						if (reachable.exists(fn.name) && !scalarClosures.exists(IrTypeIdentity.text(type))
+						if (reachable.exists(fn.symbol.symbolId()) && !scalarClosures.exists(IrTypeIdentity.text(type))
 							&& crossesDynamic(type))
 							planned.set(closureKey(type), type);
 					case IrOpcode.SafeCast:
 						var type = body.valueType(body.output(row));
 						if (type.match(Function(_, _))) {
 							noteType(type);
-							if (reachable.exists(fn.name) && crossesDynamic(type))
+							if (reachable.exists(fn.symbol.symbolId()) && crossesDynamic(type))
 								planned.set(closureKey(type), type);
 						}
 					case IrOpcode.TypeValue:
@@ -210,7 +210,7 @@ class WasmLinearClosureAdapters {
 		}
 		var keys = [for (key in planned.keys()) key];
 		keys.sort(Reflect.compare);
-		var varargs = reachable.exists(WasmDynamicCalls.VARARGS_TARGET),
+		var varargs = reachable.exists(compiler.core.Symbol.SymbolTable.intern(WasmDynamicCalls.VARARGS_TARGET)),
 			byArity:Map<Int, Array<IrType>> = [];
 		for (key in keys) {
 			var type = planned.get(key), arity = arguments(type).length;

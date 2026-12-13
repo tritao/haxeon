@@ -81,7 +81,7 @@ class WasmGcClosureAdapters {
 	 */
 	public static function reserve(module:WasmModule, plan:WasmGcTypePlan, functions:Map<String, Int>,
 			program:IrProgram,
-			reachable:Map<String, Bool>):WasmGcClosureAdapters {
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):WasmGcClosureAdapters {
 		var adapters = new WasmGcClosureAdapters(module, plan),
 			created:Map<Int, Bool> = [],
 			castTo:Map<Int, Bool> = [];
@@ -97,7 +97,7 @@ class WasmGcClosureAdapters {
 			castTo.set(key, true);
 		}
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {

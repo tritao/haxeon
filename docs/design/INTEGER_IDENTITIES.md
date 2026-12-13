@@ -252,12 +252,13 @@ byte-identical on the self-compile:
 
 Left, each for a reason:
 
-- **Walk and prune results by name.** `IrWalkResult.reached`, `IrWalkResult.readGlobals` (with `IrWalkSummary.readGlobals`
-  and `staticTypes`), `IrWalkResult.declarationOnly`, `IrWalkResult.calledNatives` / `IrPruneResult.calledNatives` /
-  `IrProgram.reachedNatives`, and `IrPruneResult.removed` / `stubbed` (`IrProgram.prunedFunctions` / `stubbedFunctions`)
-  now key by `SymbolId` (`SymbolMap<Bool>`, serialized as sorted names with unchanged wire format), so `IrTypeAwareWalk`,
-  `IrEntryPrune`, `IrPruneWatch`, `IrPipeline`, `IrObjectReflection`, `IrReachability.pruneBySymbol`, and `HlModuleAssembler`
-  probe by symbol id directly. `IrReachability.reachable` remains a name set until its downstream Wasm readers hold symbols.
+- **Walk and prune results by `SymbolId` (done).** `IrWalkResult.reached`, `IrWalkResult.readGlobals` (with
+  `IrWalkSummary.readGlobals` and `staticTypes`), `IrWalkResult.declarationOnly`, `IrWalkResult.calledNatives` /
+  `IrPruneResult.calledNatives` / `IrProgram.reachedNatives`, `IrPruneResult.removed` / `stubbed`
+  (`IrProgram.prunedFunctions` / `stubbedFunctions`), and `IrReachabilityWalk.reachable` (`IrReachability.functions`,
+  `withGeneratedRuntimeRoots`, `prune`, `natives`) all key by `SymbolId` (`SymbolMap<Bool>`, serialized as sorted names
+  with unchanged wire format), so `IrTypeAwareWalk`, `IrEntryPrune`, `IrPruneWatch`, `IrPipeline`, `IrObjectReflection`,
+  `IrReachability`, `HlModuleAssembler`, and the Wasm module builders probe by symbol id directly.
 - **Classes by name.** `IrType.Obj` carries the class's name, so tables of classes (the walks' created and instantiated
   sets, `IrProgramIndex.objectsByName` and its 38 callers, the escape reach) are asked by text; an id there costs an
   intern per question until IR types carry declaration ids ("Types", step 5's declaration side).

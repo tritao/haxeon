@@ -115,8 +115,8 @@ class IrOpportunityCensus {
 		"erasedOwnerCalls"
 	];
 
-	public static function report(program:IrProgram, allowInline:Bool):Void {
-		if (Sys.getEnv("HAXEON_IR_CENSUS") != "1")
+	public static function report(program:IrProgram, allowInline:Bool, enabled = false):Void {
+		if (!enabled)
 			return;
 		var rows:Array<CensusRow> = [],
 			totals:Array<Int> = [for (_ in labels) 0],

@@ -27,6 +27,9 @@ typedef BackendOptions = {
 
 	/** The backend's own passes check what they reuse and prune, as the compile does (`CompileOptions.checkReuse`). */
 	final ?checkReuse:Bool;
+
+	/** Emit IR/backend opportunity and size census to stderr (`CompileOptions.irCensus`). */
+	final ?irCensus:Bool;
 	final ?exports:Array<String>;
 
 	/** The C runtime linked into wasm32 modules; defaults to `haxeon/wasm/linear-runtime.wasm` of `standardLibrary`. */

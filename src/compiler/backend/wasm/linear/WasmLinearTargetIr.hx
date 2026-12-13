@@ -41,7 +41,7 @@ class WasmLinearTargetIr {
 	public final runtimeTypeIds:WasmTypeIdPlan;
 
 	public final preferredEntry:String;
-	public final reachable:Map<String, Bool>;
+	public final reachable:compiler.core.Symbol.SymbolMap<Bool>;
 	public final usedNatives:Map<String, Bool>;
 	public final usedCNatives:Map<String, Bool>;
 
@@ -171,7 +171,7 @@ class WasmLinearTargetIr {
 	 * place-method clone stands for, the virtual targets of scalar dispatch and the closure cast a reachable cast calls.
 	 */
 	static function retainedReachable(program:IrProgram, roots:Array<String>, abi:WasmScalarAbi,
-			fields:WasmFlattenValueFields, adapters:WasmLinearClosureAdapters):Map<String, Bool> {
+			fields:WasmFlattenValueFields, adapters:WasmLinearClosureAdapters):compiler.core.Symbol.SymbolMap<Bool> {
 		var preferredEntry = entryOf(program),
 			reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
 		var plannedFunctions:Map<String, Bool> = [],
@@ -188,7 +188,7 @@ class WasmLinearTargetIr {
 			for (root in roots)
 				rootSet.set(root, true);
 			for (fn in program.functions)
-				if (reachable.exists(fn.name)) {
+				if (reachable.exists(fn.symbol.symbolId())) {
 					var body = fn.encodedBody();
 					for (row in body.rows())
 						if (body.opcode(row) == IrOpcode.SafeCast) {

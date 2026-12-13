@@ -357,15 +357,15 @@ class IrTypeAwareWalk {
 			}
 		var providersToday = 0;
 		for (fn in program.functions)
-			if (today.exists(fn.name))
+			if (today.exists(fn.symbol.symbolId()))
 				switch fn.provides {
 					case Serves(_, _):
 						providersToday++;
 					case None:
 				}
 		return [
-			'functions: all ${program.functions.length}, today ${count(today)}, type-aware ${countSymbols(wide.reached)} (called methods only: ${countSymbols(strict.reached)})',
-			'objects with a reached method: all ${program.objects.length}, today ${objectsKept(program, today)}, type-aware ${objectsKeptSymbols(program, wide.reached)} (called methods only: ${objectsKeptSymbols(program, strict.reached)})',
+			'functions: all ${program.functions.length}, today ${countSymbols(today)}, type-aware ${countSymbols(wide.reached)} (called methods only: ${countSymbols(strict.reached)})',
+			'objects with a reached method: all ${program.objects.length}, today ${objectsKeptSymbols(program, today)}, type-aware ${objectsKeptSymbols(program, wide.reached)} (called methods only: ${objectsKeptSymbols(program, strict.reached)})',
 			'providers: all $providersAll, today $providersToday, type-aware ${wide.providersReached} (called methods only: ${strict.providersReached})',
 			'created classes: ${count(wide.createdClasses)}',
 			'kindless helpers: ${kindlessHelpers(program).length}'

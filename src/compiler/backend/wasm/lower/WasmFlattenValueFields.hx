@@ -95,10 +95,10 @@ class WasmFlattenValueFields {
 		return result;
 	}
 
-	public function retainOriginals(reachable:Map<String, Bool>, roots:Array<String>):Bool {
+	public function retainOriginals(reachable:compiler.core.Symbol.SymbolMap<Bool>, roots:Array<String>):Bool {
 		var added = false;
 		for (method in methods)
-			if (reachable.exists(method.name) && roots.indexOf(method.original) < 0) {
+			if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(method.name)) && roots.indexOf(method.original) < 0) {
 				roots.push(method.original);
 				added = true;
 			}

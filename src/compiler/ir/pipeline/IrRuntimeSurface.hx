@@ -347,6 +347,62 @@ class IrRuntimeSurface {
 		return program;
 	}
 
+	/**
+	 * Registers every standard `haxeon_runtime` native that `program.functions` call and `program.natives` does not yet declare.
+	 * Gives hand-built test programs the same runtime native registration `IrRuntimeSurface.assemble` uses.
+	 */
+	public static function ensureRuntimeNatives(program:IrProgram):Void {
+		var existing = program.natives.copy(),
+			needFlags = 0,
+			stringFastPathNames:Map<String, Bool> = [];
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					switch body.opcode(row) {
+						case IrOpcode.Call:
+							var needs = IrRuntimeNeeds.ofCall(false, body.symbol(row).name);
+							needFlags |= needs.flags;
+							for (name in needs.fastPaths)
+								stringFastPathNames.set(name, true);
+						case IrOpcode.IteratorNext
+							if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
+								|| body.valueType(body.output(row)).match(Structure(_))):
+							needFlags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
+						case IrOpcode.Unreachable:
+							needFlags |= IrRuntimeNeeds.UNREACHABLE;
+						default:
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		var staged = new IrProgram(program.entryPoint);
+		staged.objects = program.objects;
+		declareCoreNatives(staged, existing, needFlags);
+		if (needFlags & IrRuntimeNeeds.ARRAY != 0)
+			ensureArrayRuntime(staged, needFlags & IrRuntimeNeeds.TYPED_REF_ARRAY != 0,
+				needFlags & IrRuntimeNeeds.ARRAY_CAST != 0, needFlags & IrRuntimeNeeds.ANY_ARRAY != 0);
+		declareStringFastPaths(staged, existing, stringFastPathNames);
+		if (needFlags & IrRuntimeNeeds.STRING != 0) {
+			staged.natives.push({
+				name: "__string_concat",
+				library: "haxeon_runtime",
+				symbol: "__string_concat",
+				arguments: [Bytes, Bytes],
+				result: Bytes
+			});
+			declareStringOperations(staged);
+		}
+		var seen:Map<String, Bool> = [for (native in program.natives) native.name => true];
+		for (native in staged.natives)
+			if (!seen.exists(native.name)) {
+				seen.set(native.name, true);
+				program.natives.push(native);
+			}
+	}
+
 	static function declareCoreNatives(program:IrProgram, natives:Array<IrNative>, needFlags:Int):Void {
 		program.natives.push({
 			name: "__exit",

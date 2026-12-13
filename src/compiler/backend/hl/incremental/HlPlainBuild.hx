@@ -21,7 +21,7 @@ class HlPlainBuild {
 	 */
 	public static function reachable(program:IrProgram, checkReuse:Bool = false, ?queries:HlFunctionQueries):{
 		program:IrProgram,
-		reachable:Map<String, Bool>
+		reachable:compiler.core.Symbol.SymbolMap<Bool>
 	} {
 		if (queries == null)
 			return walk(program, null);
@@ -92,7 +92,7 @@ class HlPlainBuild {
 	/** The walk of `program` from its entry and the trim of its tables, reading each reached function's edges from `step`. */
 	static function walk(program:IrProgram, step:Null<IrWalkMemo<IrBodyEdges, HlPlainNames>>):{
 		program:IrProgram,
-		reachable:Map<String, Bool>
+		reachable:compiler.core.Symbol.SymbolMap<Bool>
 	} {
 		var pruned = program.copy(),
 			edges = step == null ? null : step.summary,
@@ -104,7 +104,10 @@ class HlPlainBuild {
 	}
 
 	/** The plain program a walk that kept `names` makes of `program`, which gives it what it read. */
-	static function apply(program:IrProgram, names:HlPlainNames):{program:IrProgram, reachable:Map<String, Bool>} {
+	static function apply(program:IrProgram, names:HlPlainNames):{
+		program:IrProgram,
+		reachable:compiler.core.Symbol.SymbolMap<Bool>
+	} {
 		var pruned = new IrProgram(program.entryPoint);
 		pruned.cNatives = program.cNatives;
 		pruned.interfaces = program.interfaces;
@@ -127,7 +130,7 @@ class HlPlainBuild {
 			fns:Array<compiler.ir.model.IrFunction> = [];
 		for (i in 0...program.functions.length) {
 			var fn = program.functions[i];
-			if (names.reachable.exists(fn.name)) {
+			if (names.reachable.exists(fn.symbol.symbolId())) {
 				keptIndices.push(i);
 				fns.push(fn);
 			}
@@ -136,7 +139,9 @@ class HlPlainBuild {
 		pruned.natives = [for (native in program.natives) if (names.natives.exists(native.name)) native];
 		pruned.staticFields = [for (field in program.staticFields) if (names.globals.exists(field.name)) field];
 		pruned.objects = [for (object in program.objects) if (names.classes.exists(object.name)) {
-			var methods = [for (method in object.methods) if (names.reachable.exists(method.functionName.name)) method];
+			var methods = [
+				for (method in object.methods) if (names.reachable.exists(method.functionName.symbolId())) method
+			];
 			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
 		}];
 		names.cache = {
@@ -183,7 +188,7 @@ class HlPlainBuild {
 
 /** What a plain build's walk and trim kept (`HlPlainBuild.reachable`): the reachable functions, and the natives, globals and classes. */
 typedef HlPlainNames = {
-	final reachable:Map<String, Bool>;
+	final reachable:compiler.core.Symbol.SymbolMap<Bool>;
 	final natives:Map<String, Bool>;
 	final globals:Map<String, Bool>;
 	final classes:Map<String, Bool>;

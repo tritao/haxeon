@@ -65,7 +65,8 @@ class WasmBackendSession implements BackendSession {
 			target: target,
 			debugNames: true,
 			developmentMetadata: context.developmentMetadata,
-			checkReuse: context.options.checkReuse
+			checkReuse: context.options.checkReuse,
+			irCensus: context.options.irCensus
 		};
 	}
 

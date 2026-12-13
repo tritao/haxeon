@@ -289,7 +289,7 @@ class WasmBackendMain {
 		// What the program reaches from its entry, as a build keeps it: the standard library it loaded beside it is not the program.
 		var scalarProgram = Frontend.compile("function main():Int { var value = 40; return value + 2; }"),
 			reached = compiler.ir.analysis.IrReachability.withGeneratedRuntimeRoots(scalarProgram, "main");
-		scalarProgram.functions = [for (fn in scalarProgram.functions) if (reached.exists(fn.name)) fn];
+		scalarProgram.functions = [for (fn in scalarProgram.functions) if (reached.exists(fn.symbol.symbolId())) fn];
 		var runtimeOps = WasmRuntimeAbi.operations(scalarProgram);
 		if (runtimeOps.length != 0)
 			throw "Scalar Wasm IR should not require runtime operations";
@@ -337,11 +337,12 @@ class WasmBackendMain {
 			generatedFunctionDependencies: ["runtime.FloatText.format"]
 		});
 		var generatedNativeReachable = IrReachability.withGeneratedRuntimeRoots(generatedNativeProgram, "main");
-		if (!generatedNativeReachable.exists("runtime.FloatText.format"))
+		if (!generatedNativeReachable.exists(compiler.core.Symbol.SymbolTable.intern("runtime.FloatText.format")))
 			throw "Wasm reachability must retain runtime helpers called by generated native wrappers";
 		var unusedRuntimeProgram = Frontend.compile("function main():Int return 42;");
 		unusedRuntimeProgram.functions.push(floatTextFormat());
-		if (IrReachability.withGeneratedRuntimeRoots(unusedRuntimeProgram, "main").exists("runtime.FloatText.format"))
+		if (IrReachability.withGeneratedRuntimeRoots(unusedRuntimeProgram,
+			"main").exists(compiler.core.Symbol.SymbolTable.intern("runtime.FloatText.format")))
 			throw "Wasm reachability must not root unused generated runtime helpers";
 		var intrinsicCompiler = new Compiler("stdlib");
 		intrinsicCompiler.update("Main.hx", "function main():Int { var text = \"value=\" + 42; return text.length; }");

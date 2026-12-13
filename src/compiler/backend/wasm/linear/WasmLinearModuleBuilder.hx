@@ -55,7 +55,7 @@ class WasmLinearModuleBuilder {
 	final boundaryExportNames:Array<String>;
 	final boundaryExportAdapters:Map<String, String>;
 	final preferredEntry:String;
-	final reachable:Map<String, Bool>;
+	final reachable:compiler.core.Symbol.SymbolMap<Bool>;
 	var stringifiableEnums:Map<String, Bool>;
 	final usedCNatives:Map<String, Bool>;
 	final usedNatives:Map<String, Bool>;
@@ -156,7 +156,7 @@ class WasmLinearModuleBuilder {
 			WasmFuelMetering.instrument(module, requiredFuelFunction(), [pendingExport]);
 		if (unitCache != null)
 			unitCache.finalize(module);
-		WasmOpportunityCensus.report(module, "wasm32");
+		WasmOpportunityCensus.report(module, "wasm32", options.irCensus == true);
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
 			runtimeTypeIds: module.runtimeTypeIds,
@@ -223,7 +223,7 @@ class WasmLinearModuleBuilder {
 		staticClosureDescriptors = [];
 		staticClosureRecords = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {
@@ -400,7 +400,7 @@ class WasmLinearModuleBuilder {
 			for (method in object.methods)
 				methods.set(object.name + "." + method.name, method.functionName.name);
 		for (fn in program.functions) {
-			if (!reachable.exists(fn.name))
+			if (!reachable.exists(fn.symbol.symbolId()))
 				continue;
 			if (fn.name == "__entry" && preferredEntry != "__entry")
 				continue;
@@ -457,7 +457,7 @@ class WasmLinearModuleBuilder {
 
 	function lowerFunctions():haxe.io.Bytes {
 		var metadata = WasmGcRoots.encodeAndVisit(program, (fn, rootPoints) -> {
-			if (!reachable.exists(fn.name)
+			if (!reachable.exists(fn.symbol.symbolId())
 				|| (fn.name == "__entry" && preferredEntry != "__entry")
 				|| fn.name == WasmLinearClosureAdapters.SIGNATURE_FUNCTION)
 				return;

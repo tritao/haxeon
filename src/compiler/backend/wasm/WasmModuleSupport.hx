@@ -65,7 +65,7 @@ class WasmModuleSupport {
 	/** Enum values that can escape from already-reached code or enter through a host boundary.
 	 * Dynamic stringification is an any-subject operation, so any such value may reach it.
 	 */
-	public static function stringifiableEnums(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
+	public static function stringifiableEnums(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var roots:Array<Int> = [],
 			result:Map<String, Bool> = [],
 			arbitraryDynamic = false;
@@ -82,7 +82,7 @@ class WasmModuleSupport {
 			IrEnumEscapeReach.addNativeRoot(roots, type);
 		}
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var sourceFunction = switch fn.kind {
 					case Ordinary, GenericSpecialization(_), SourceLambda: true;
 					default: false;
@@ -127,10 +127,10 @@ class WasmModuleSupport {
 	}
 
 	/** Linear GC needs every cached enum root before its collector is generated. */
-	public static function nullaryEnumKeys(program:IrProgram, reachable:Map<String, Bool>):Array<String> {
+	public static function nullaryEnumKeys(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Array<String> {
 		var used:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					if (body.opcode(row) == IrOpcode.MakeEnum && body.operandCount(row) == 0
@@ -196,10 +196,10 @@ class WasmModuleSupport {
 		return result;
 	}
 
-	public static function reachableCNatives(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
+	public static function reachableCNatives(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {
@@ -223,7 +223,7 @@ class WasmModuleSupport {
 	 * (`WasmModule.classHashTable`).
 	 */
 	public static function placeStaticData(program:IrProgram, module:WasmModule, start:Int,
-			reachable:Map<String, Bool>):{
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):{
 				addresses:Map<String, Int>,
 				end:Int
 			} {
@@ -237,7 +237,7 @@ class WasmModuleSupport {
 	 * Assign each distinct static data blob an 8-byte-aligned address from `start`, then the classes' stable hashes of `module`'s
 	 * type ids, whose address becomes its `classHashTable`, and their subtree ends (`classSubtreeEnds`) when the ids number the tree.
 	 */
-	public static function layoutStaticData(program:IrProgram, start:Int, reachable:Map<String, Bool>,
+	public static function layoutStaticData(program:IrProgram, start:Int, reachable:compiler.core.Symbol.SymbolMap<Bool>,
 			module:WasmModule):{
 				addresses:Map<String, Int>,
 				segments:Array<WasmDataSegment>,
@@ -245,7 +245,7 @@ class WasmModuleSupport {
 			} {
 		var addresses:Map<String, Int> = [], segments:Array<WasmDataSegment> = [], next = start;
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {

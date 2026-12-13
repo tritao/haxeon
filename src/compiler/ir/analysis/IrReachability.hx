@@ -31,7 +31,7 @@ import compiler.semantic.SemanticSignature;
 class IrReachability {
 	/** The functions reachable from `entry` and `additionalRoots` by calls, closures and method calls. */
 	public static function functions(program:IrProgram, entry:String,
-			?additionalRoots:Array<String>):Map<String, Bool> {
+			?additionalRoots:Array<String>):compiler.core.Symbol.SymbolMap<Bool> {
 		var walk = new IrReachabilityWalk(program);
 		walk.visit(entry);
 		if (additionalRoots != null)
@@ -47,7 +47,7 @@ class IrReachability {
 	 * from what it has reached whenever a new root appears, so it visits every function once.
 	 */
 	public static function withGeneratedRuntimeRoots(program:IrProgram, entry:String, ?additionalRoots:Array<String>,
-			keepLiveClasses = false):Map<String, Bool>
+			keepLiveClasses = false):compiler.core.Symbol.SymbolMap<Bool>
 		return walkWithGeneratedRuntimeRoots(program, entry, additionalRoots, keepLiveClasses).reachable;
 
 	/**
@@ -99,19 +99,7 @@ class IrReachability {
 	 * Removes the functions that are not in `reachable` from `program`, and their methods from its classes' tables (a class with no
 	 * unreachable method is the same object). The classes themselves stay: their layouts are still the program's.
 	 */
-	public static function prune(program:IrProgram, reachable:Map<String, Bool>,
-			?alsoKept:Map<String, Bool>):Void {
-		inline function kept(name:String):Bool
-			return reachable.exists(name) || (alsoKept != null && alsoKept.exists(name));
-		program.functions = [for (fn in program.functions) if (kept(fn.name)) fn];
-		program.objects = [for (object in program.objects) {
-			var methods = [for (method in object.methods) if (kept(method.functionName.name)) method];
-			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
-		}];
-	}
-
-	/** `prune` keyed by `SymbolId` for `IrWalkResult.reached`. */
-	public static function pruneBySymbol(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
+	public static function prune(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
 			?alsoKept:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		inline function kept(sym:IrSymbol):Bool
 			return reachable.exists(sym.symbolId()) || (alsoKept != null && alsoKept.exists(sym.symbolId()));
@@ -121,6 +109,11 @@ class IrReachability {
 			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
 		}];
 	}
+
+	/** `prune` keyed by `SymbolId` for `IrWalkResult.reached`. */
+	public static inline function pruneBySymbol(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
+			?alsoKept:compiler.core.Symbol.SymbolMap<Bool>):Void
+		prune(program, reachable, alsoKept);
 
 	/**
 	 * Removes from `program` the natives no reached function calls, the classes no reached function, kept declaration or kept class mentions,
@@ -283,10 +276,10 @@ class IrReachability {
 		return IrProgramIndex.of(program).findMethod(objectName, "__string");
 
 	/** The names of the functions and natives called by the reachable functions (and the element reader dynamic iterators use). */
-	public static function natives(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
+	public static function natives(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
+			if (reachable.exists(fn.symbol.symbolId()))
 				IrReachabilityWalk.collectCalled(fn, result);
 		return result;
 	}
@@ -512,7 +505,7 @@ class IrBodyEdges {
  */
 @:nullSafety(Strict)
 class IrReachabilityWalk {
-	public final reachable:Map<String, Bool> = [];
+	public final reachable = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	public var count(default, null) = 0;
 
@@ -588,7 +581,7 @@ class IrReachabilityWalk {
 			if (fn == null)
 				continue;
 			unreached.remove(symbol.id);
-			reachable.set(symbol.name, true);
+			reachable.set(symbol.symbolId(), true);
 			count++;
 			if (keepLiveClasses) {
 				var reads = signature;

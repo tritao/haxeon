@@ -139,12 +139,12 @@ class HlFunctionQueries {
 		plainReach = database.register(new IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
 			IrBodyEdges.same))
 			.persistResultAs(table, bodyEdges.of, (names, _, output) -> {
-				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.reachable, output);
+				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(names.reachable, output);
 				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.natives, output);
 				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.globals, output);
 				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.classes, output);
 			}, (_, input) -> {
-			var reachable = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+			var reachable = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
 				natives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				globals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				classes = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input);

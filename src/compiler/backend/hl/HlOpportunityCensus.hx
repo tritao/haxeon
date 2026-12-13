@@ -8,8 +8,9 @@ class HlOpportunityCensus {
 	 * Report the actual lowered HashLink operations, after register allocation, and the sizes of the module's parts: of `sections`
 	 * when the build writes module sections, else of `code` as HlWriter writes it.
 	 */
-	public static function report(code:HlCode, indices:Map<String, Int>, ?sections:portable.io.SegmentedBytes):Void {
-		if (Sys.getEnv("HAXEON_IR_CENSUS") != "1")
+	public static function report(code:HlCode, indices:Map<String, Int>, ?sections:portable.io.SegmentedBytes,
+			enabled = false):Void {
+		if (!enabled)
 			return;
 		if (sections == null)
 			HlWriter.reportSize(code);

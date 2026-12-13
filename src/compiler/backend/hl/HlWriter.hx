@@ -126,8 +126,6 @@ class HlWriter {
 
 	/** Measure exactly the components written by writeCode, without changing the module. */
 	public static function reportSize(code:HlCode):Void {
-		if (Sys.getEnv("HAXEON_IR_CENSUS") != "1")
-			return;
 		var writer = new HlWriter();
 		writer.prepareDebugFiles(code);
 		var part = new HlWriter();

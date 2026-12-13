@@ -20,6 +20,7 @@ typedef CompileOptionsInit = {
 	final ?verifyIr:Bool;
 	final ?checkIrBody:Bool;
 	final ?phaseCollections:Bool;
+	final ?irCensus:Bool;
 	final ?inlineAllocation:Bool;
 	final ?requireDocumentation:Bool;
 	final ?lambdaTrailingValues:Bool;
@@ -115,6 +116,9 @@ class CompileOptions {
 	 */
 	public final phaseCollections:Bool;
 
+	/** Emit IR/backend opportunity and size census to stderr (`--ir-census`). Changes no output, so `key` leaves it out. */
+	public final irCensus:Bool;
+
 	/**
 	 * Allocate objects in a `--target=hlc` build's C from the thread's allocation buffer inline, as the JIT does on Linux.
 	 * Off by default: the C build allocates through `hl_alloc_obj` unless asked.
@@ -191,6 +195,7 @@ class CompileOptions {
 		checkIrBody = init != null && init.checkIrBody == true;
 		verifyIr = checkIrBody || init == null || init.verifyIr != false;
 		phaseCollections = init == null || init.phaseCollections == null ? !keepSession : init.phaseCollections;
+		irCensus = init != null && init.irCensus == true;
 		inlineAllocation = init != null && init.inlineAllocation == true;
 		requireDocumentation = init != null && init.requireDocumentation == true;
 		lambdaTrailingValues = init != null && init.lambdaTrailingValues == true;
@@ -263,6 +268,7 @@ class CompileOptions {
 			verifyIr: verifyIr,
 			checkIrBody: checkIrBody,
 			phaseCollections: phaseCollections,
+			irCensus: irCensus,
 			inlineAllocation: inlineAllocation,
 			requireDocumentation: requireDocumentation,
 			lambdaTrailingValues: lambdaTrailingValues,
@@ -306,6 +312,8 @@ class CompileOptions {
 			flags.push(PHASE_COLLECTIONS);
 		if (!phaseCollections && !keepSession)
 			flags.push(NO_PHASE_COLLECTIONS);
+		if (irCensus)
+			flags.push(IR_CENSUS);
 		if (inlineAllocation)
 			flags.push(INLINE_ALLOCATION);
 		if (requireDocumentation)
@@ -383,6 +391,9 @@ class CompileOptions {
 	/** Leaves collections to the byte trigger alone in a compile that keeps no session. */
 	public static inline final NO_PHASE_COLLECTIONS = "--no-phase-collections";
 
+	/** Emits the IR and backend opportunity/size census to stderr (`irCensus`). */
+	public static inline final IR_CENSUS = "--ir-census";
+
 	/**
 	 * One spelling of the options that change what a compile makes, for a session's identity, a query store's and a cached result's
 	 * key: their flags, or "" for the defaults. How many threads parse, the warning rules, the reuse checks (`checkReuse`, which
@@ -394,7 +405,7 @@ class CompileOptions {
 			for (flag in arguments())
 				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
-				&& flag != NO_PHASE_COLLECTIONS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
+				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
 		].join(" ");
 
 	/**
@@ -410,7 +421,7 @@ class CompileOptions {
 				&& !StringTools.startsWith(flag, ESCAPING_CLOSURES) && !StringTools.startsWith(flag, SCRIPT_MODULE)
 				&& !isScopedNullSafety(flag)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
-				&& flag != NO_PHASE_COLLECTIONS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
+				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
 		].join(" ");
 
 	static function isScopedNullSafety(flag:String):Bool {
@@ -427,7 +438,7 @@ class CompileOptions {
 				CHECK_REUSE, SHIFT_STORE_IDS,
 				"--wasm-legacy-exceptions", "--reverse-typing-order": true;
 			case NO_KEEP_SESSION, KEEP_IR, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS,
-				NO_PHASE_COLLECTIONS,
+				NO_PHASE_COLLECTIONS, IR_CENSUS,
 				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES, WASM_HOST_STACKS: true;
 			default: StringTools.startsWith(argument, PARSE_THREADS) || StringTools.startsWith(argument, NULL_SAFETY)
 				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
@@ -454,6 +465,7 @@ class CompileOptions {
 			checkIrBody: arguments.indexOf(CHECK_IR_BODY) >= 0,
 			phaseCollections: arguments.indexOf(PHASE_COLLECTIONS) >= 0 ? true : arguments.indexOf(NO_PHASE_COLLECTIONS)
 				>= 0 ? false : null,
+			irCensus: arguments.indexOf(IR_CENSUS) >= 0 || Sys.getEnv("HAXEON_IR_CENSUS") == "1",
 			inlineAllocation: arguments.indexOf(INLINE_ALLOCATION) >= 0,
 			requireDocumentation: arguments.indexOf(REQUIRE_DOCS) >= 0,
 			lambdaTrailingValues: arguments.indexOf(LAMBDA_TRAILING_VALUES) >= 0,

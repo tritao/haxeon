@@ -50,6 +50,10 @@ class IrProgramAssembler {
 		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrRuntimeNeeds>("ir-runtime-needs",
 		IrRuntimeNeeds.same, IrRuntimeNeeds.write, IrRuntimeNeeds.readStored);
 
+	/** Registers every standard runtime native called by `program.functions` that `program.natives` does not yet declare. */
+	public static function ensureRuntimeNatives(program:IrProgram):Void
+		IrRuntimeSurface.ensureRuntimeNatives(program);
+
 	/** The function a live build adds to initialize an object's added fields on existing instances. */
 	public static inline final LIVE_INITIALIZER:String = "__liveinit";
 

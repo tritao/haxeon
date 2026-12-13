@@ -254,7 +254,7 @@ class HashLinkBackendSession implements BackendSession {
 			candidateAssembler.loweredTables = loweredTables;
 			// Manifest digests and full-program section metadata are only consumed on cold/restarted builds (`loweredTables == null`).
 			// Warm builds reuse `loweredTables` and `HlSectionLayout` directly, so skip manifest work and invalidate any held manifest.
-			if (loweredTables == null && Sys.getEnv("HAXEON_IR_CENSUS") != "1")
+			if (loweredTables == null && !context.options.irCensus)
 				candidateAssembler.manifestInputs = {
 					manifest: queries.storedManifest.current(),
 					previousSections: previousSections,
@@ -420,7 +420,8 @@ class HashLinkBackendSession implements BackendSession {
 		// `sections`, and `queries.lowered`, so keeping `candidateAssembler` would only retain dead symbol/function tables.
 		var keptAssembler = plainBuild ? new HlModuleAssembler() : candidateAssembler;
 		assembler = keptAssembler;
-		compiler.backend.hl.HlOpportunityCensus.report(assembly.module, assembly.functionIndices, sections);
+		compiler.backend.hl.HlOpportunityCensus.report(assembly.module, assembly.functionIndices, sections,
+			context.options.irCensus);
 		return {
 			artifact: HashLinkBuild({
 				module: assembly.module,
@@ -679,11 +680,11 @@ class HashLinkBackendSession implements BackendSession {
 			queries:Null<HlFunctionQueries>):{program:IrProgram, regenerated:Array<String>} {
 		var plain = HlPlainBuild.reachable(ir, context.options.checkReuse, queries),
 			reachable = plain.reachable,
-			names = [for (name in regenerated) if (reachable.exists(name)) name];
+			names = [for (name in regenerated) if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(name))) name];
 		if (!context.options.keepIr && !context.options.checkReuse) {
 			var sole = compiler.ir.model.IrFunction.soleBodies(ir.functions);
 			for (fn in ir.functions)
-				if (!reachable.exists(fn.name) && sole.get(fn.body) == true)
+				if (!reachable.exists(fn.symbol.symbolId()) && sole.get(fn.body) == true)
 					fn.body.release();
 		}
 		return {program: plain.program, regenerated: names};

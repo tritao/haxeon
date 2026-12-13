@@ -75,43 +75,6 @@ class IteratorTypeDescriptorMain {
 		b.select(fail);
 		b.returnValue(b.constInt(1));
 		var program = new IrProgram("main");
-		program.natives = [
-			{
-				name: "__array_alloc_i32",
-				library: "haxeon_runtime",
-				symbol: "__array_alloc_i32",
-				arguments: [I32],
-				result: Array(I32)
-			},
-			{
-				name: "__array_alloc_bytes",
-				library: "haxeon_runtime",
-				symbol: "__array_alloc_bytes",
-				arguments: [I32],
-				result: Array(Bytes)
-			},
-			{
-				name: "__array_alloc_ref",
-				library: "haxeon_runtime",
-				symbol: "__array_alloc_ref",
-				arguments: [I32],
-				result: Array(Dyn)
-			},
-			{
-				name: "__array_alloc_typed_ref",
-				library: "haxeon_runtime",
-				symbol: "__array_alloc_typed_ref",
-				arguments: [I32, TypeRef],
-				result: Array(Dyn)
-			},
-			{
-				name: "__std_is_of_type",
-				library: "haxeon_runtime",
-				symbol: "__std_is_of_type",
-				arguments: [Dyn, TypeRef],
-				result: Bool
-			}
-		];
 		program.functions = [b.finish("main", I32, Ordinary)];
 		program.objects.push({
 			name: "Holder",
@@ -155,6 +118,7 @@ class IteratorTypeDescriptorMain {
 		program.functions.push(write.finish("erasedWrite", I32, Ordinary));
 		compiler.ir.passes.objects.IrGenericOwnerErasure.generate(compiler.ir.pipeline.ProgramFacts.empty(),
 			program.functions, compiler.ir.model.IrProgramIndex.of(program));
+		compiler.ir.pipeline.IrProgramAssembler.ensureRuntimeNatives(program);
 		IrVerifier.verify(program);
 		if (new IrInterpreter(program).run() != 42) throw "interpreter lost an iterator element type";
 		if (new IrInterpreter(program).run("erasedWrite") != 42)

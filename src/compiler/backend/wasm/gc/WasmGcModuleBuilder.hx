@@ -105,7 +105,7 @@ class WasmGcModuleBuilder {
 			if (usedNatives.exists(native.name) && native.symbol == "structGetUtf8")
 				requiresLinearMemory = true;
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {
@@ -158,7 +158,7 @@ class WasmGcModuleBuilder {
 			for (method in object.methods)
 				methods.set(object.name + "." + method.name, method.functionName.name);
 		for (fn in program.functions) {
-			if (!reachable.exists(fn.name))
+			if (!reachable.exists(fn.symbol.symbolId()))
 				continue;
 			if (fn.name == "__entry" && preferredEntry != "__entry")
 				continue;
@@ -219,7 +219,7 @@ class WasmGcModuleBuilder {
 			});
 		var receiverExceptions = false;
 		for (name => signature in scalarAbi.signatures)
-			if (signature.throwsReceiver && reachable.exists(name))
+			if (signature.throwsReceiver && reachable.exists(compiler.core.Symbol.SymbolTable.intern(name)))
 				receiverExceptions = true;
 		var exceptionTagType:Null<Int> = (WasmModuleSupport.hasExceptions(program) || receiverExceptions)
 			? module.typeIndex({
@@ -378,7 +378,7 @@ class WasmGcModuleBuilder {
 			instrumentGcAllocations(module);
 		if (unitCache != null)
 			unitCache.finalize(module);
-		WasmOpportunityCensus.report(module, "wasm-gc");
+		WasmOpportunityCensus.report(module, "wasm-gc", options.irCensus == true);
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
 			runtimeTypeIds: plan.runtimeTypeIds,
@@ -459,7 +459,7 @@ class WasmGcModuleBuilder {
 	}
 
 	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
-	static function validateGcSubset(program:IrProgram, reachable:Map<String, Bool>, preferredEntry:String):Void {
+	static function validateGcSubset(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>, preferredEntry:String):Void {
 		var usedNatives = IrReachability.natives(program, reachable),
 			directCNatives = WasmModuleSupport.reachableCNatives(program, reachable),
 			usedCNatives = reachableGcCNatives(program, reachable);
@@ -502,7 +502,7 @@ class WasmGcModuleBuilder {
 			declaredCNatives.set(native.name, true);
 		var bodyGraph = new IrBodyGraph();
 		for (fn in program.functions) {
-			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
+			if (!reachable.exists(fn.symbol.symbolId()) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				continue;
 			var body = fn.encodedBody(), graph = bodyGraph.reset(body);
 			for (id in graph.order) {
@@ -1271,7 +1271,7 @@ class WasmGcModuleBuilder {
 	}
 
 	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
-	static function reachableGcCNatives(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
+	static function reachableGcCNatives(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result = WasmModuleSupport.reachableCNatives(program, reachable);
 		for (native in program.cNatives)
 			if (result.exists(native.name)) {
@@ -1356,10 +1356,10 @@ class WasmGcModuleBuilder {
 
 	static function addGcClosureThunks(module:WasmModule, plan:WasmGcTypePlan, functions:Map<String, Int>,
 			program:IrProgram,
-			reachable:Map<String, Bool>):Void {
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		var targets:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					if (body.opcode(row) == IrOpcode.InstanceClosure)
@@ -1411,7 +1411,7 @@ class WasmGcModuleBuilder {
 	public static inline function gcClosureThunkName(target:String):String
 		return "__haxeon_gc_closure_thunk_" + target;
 
-	static function gcPointerReleaseSymbols(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
+	static function gcPointerReleaseSymbols(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [],
 			usedCNatives = WasmModuleSupport.reachableCNatives(program, reachable);
 		for (native in program.cNatives)
@@ -1425,7 +1425,7 @@ class WasmGcModuleBuilder {
 				}) && native.pointerLength != null)))
 					result.set(native.pointerRelease, true);
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody(), strings:Map<Int, String> = [];
 				for (row in body.rows())
 					if (body.opcode(row) == IrOpcode.ConstString)
@@ -1449,7 +1449,7 @@ class WasmGcModuleBuilder {
 		return name;
 	}
 
-	static function gcPointerReleaseFunctionIndices(program:IrProgram, reachable:Map<String, Bool>,
+	static function gcPointerReleaseFunctionIndices(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
 			functions:Map<String, Int>):Map<String, Int> {
 		var result:Map<String, Int> = [],
 			symbols = [for (symbol in gcPointerReleaseSymbols(program, reachable).keys()) symbol];

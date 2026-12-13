@@ -351,7 +351,7 @@ class WasmScalarAbi {
 				excluded.set(closureKey(native.result), true);
 		}
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {
@@ -399,7 +399,7 @@ class WasmScalarAbi {
 					}
 			}
 		for (fn in program.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {
@@ -435,7 +435,7 @@ class WasmScalarAbi {
 			// Cast adapters can receive any created signature of the same arity.
 			var remove:Array<String> = [];
 			for (fn in program.functions)
-				if (reachable.exists(fn.name)) {
+				if (reachable.exists(fn.symbol.symbolId())) {
 					var body = fn.encodedBody();
 					for (row in body.rows())
 						switch body.opcode(row) {
@@ -882,7 +882,7 @@ class WasmScalarAbi {
 	}
 
 	/** Keep the source ABI entry alongside a reachable scalar clone for closures and patch publication. */
-	public function retainOriginals(reachable:Map<String, Bool>, roots:Array<String>):Bool {
+	public function retainOriginals(reachable:compiler.core.Symbol.SymbolMap<Bool>, roots:Array<String>):Bool {
 		var added = false;
 		var names = [for (original in directClones.keys()) original];
 		for (original in methodClones.keys())
@@ -891,7 +891,7 @@ class WasmScalarAbi {
 		names.sort(Reflect.compare);
 		for (original in names) {
 			var clone = directClones.exists(original) ? directClones.get(original) : methodClones.get(original);
-			if (clone != null && reachable.exists(clone) && roots.indexOf(original) < 0) {
+			if (clone != null && reachable.exists(compiler.core.Symbol.SymbolTable.intern(clone)) && roots.indexOf(original) < 0) {
 				roots.push(original);
 				added = true;
 			}
@@ -899,10 +899,10 @@ class WasmScalarAbi {
 		return added;
 	}
 
-	public function retainVirtualTargets(lowered:IrProgram, reachable:Map<String, Bool>, roots:Array<String>):Bool {
+	public function retainVirtualTargets(lowered:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>, roots:Array<String>):Bool {
 		var added = false;
 		for (fn in lowered.functions)
-			if (reachable.exists(fn.name)) {
+			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					if (body.opcode(row) == IrOpcode.MethodCall) {

@@ -553,11 +553,12 @@ The Haxe code Haxeon rejects or runs differently is listed in
   accepts it and drops the result; Haxeon rejects it. Decide whether that
   stays with `Void` as the unit type ([ERROR_MODEL.md](docs/design/ERROR_MODEL.md))
   or follows Haxe.
-- **`new` through a typedef, edge cases.** `typedef Q<T> = Box<Array<T>>`
-  then `new Q(5)` types as `Box<Int>`, where Haxe rejects it: the typedef's
-  own parameters are not inferred through its target. And `new` through a
-  typedef of an interface or a structure reports `E1007` "Unknown class",
-  where Haxe says the type has no constructor or cannot be constructed.
+- **`new` through a typedef, edge cases (done).** `ConstructionCalls` now
+  rejects omitting type arguments on a generic typedef whose target wraps its
+  parameters (such as `typedef Q<T> = Box<Array<T>>` with `new Q(5)`), and
+  reports `E1004` (`Cannot construct interface` / `Type "..." cannot be
+  constructed`) instead of `E1007` "Unknown class" for interface and structure
+  typedefs.
 - **Lone surrogates.** Printing a String with a lone high surrogate swallows
   the next code unit (the newline of `Sys.println`): the UTF-16 to UTF-8
   conversion takes it as the pair's low half.
@@ -628,13 +629,14 @@ machine; re-measure on a quiet one before acting on a ratio.
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
 - **Code size, smaller items:** shorter anonymous-structure names and a
   size-aware inlining budget.
-- **Hand-built test programs declare runtime natives themselves.** A pass
-  that starts calling a new runtime function breaks them
-  (`IteratorTypeDescriptorMain`, fixed in `aefdb62c5`). Give
-  `IrProgramAssembler`'s native registration one entry point,
-  `ensureRuntimeNatives(program)`, and use it from those tests too.
-- **The IR census is switched on by `HAXEON_IR_CENSUS=1`.** Behaviour switches
-  belong in `CompileOptions` with a CLI flag; convert it.
+- **Hand-built test programs runtime native registration (done).**
+  `IrProgramAssembler.ensureRuntimeNatives(program)` (backed by
+  `IrRuntimeSurface.ensureRuntimeNatives`) registers all standard runtime
+  natives called by `program.functions`, used by `IteratorTypeDescriptorMain`.
+- **The IR census is a `CompileOptions` field (`--ir-census`, done).**
+  `CompileOptions.irCensus` (`--ir-census`, with `HAXEON_IR_CENSUS=1` kept as
+  a fallback in `CompileOptions.fromArguments`) drives `IrOpportunityCensus`,
+  `HlOpportunityCensus`, `WasmOpportunityCensus`, and `HashLinkBackendSession`.
 - **The HashLink fork carries fixes upstream lacks:** a block that jumps to
   its own start is a loop (`696b2c1`), catch slots (`56f9452`), referenced
   registers in one stack home (`e289d5c`; upstream loses a callee's write

@@ -5,8 +5,8 @@ import compiler.ir.tools.IrOpportunityCensus;
 /** The Wasm part of the `IrOpportunityCensus`: what the module builders emitted. */
 class WasmOpportunityCensus {
 	/** Report the final Wasm instruction model; linked pre-encoded functions are explicitly marked opaque. */
-	public static function report(module:WasmModule, target:String):Void {
-		if (Sys.getEnv("HAXEON_IR_CENSUS") != "1")
+	public static function report(module:WasmModule, target:String, enabled = false):Void {
+		if (!enabled)
 			return;
 		var segments = [
 			for (segment in module.data)

@@ -220,7 +220,9 @@ class ConstructionCalls {
 				'Class "$typeName" is abstract: construct one of its subclasses', span);
 		if (hasExplicitTypeArguments) {
 			var classDecl = session.classDecls.get(typeName);
-			if (classDecl == null || session.hasInterface(typeName))
+			if (classDecl == null && session.hasInterface(typeName))
+				fail(DiagnosticCode.CALL_FORM, 'Cannot construct interface "$typeName"', span);
+			if (classDecl == null)
 				throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					UnresolvedNameKind.WantedClass, typeName, span));
 			var valueType = session.representation.semanticType(AppliedType(typeName, typeArguments), span,
@@ -249,8 +251,9 @@ class ConstructionCalls {
 			return new TypedExpression(TNew(typeName, typed, hasRuntimeCtor), valueType, span);
 		}
 		var classDecl = session.classDecls.get(typeName);
-		if ((classDecl == null && !PlatformAbi.isType(typeName))
-			|| (classDecl == null && session.hasInterface(typeName)))
+		if (classDecl == null && session.hasInterface(typeName))
+			fail(DiagnosticCode.CALL_FORM, 'Cannot construct interface "$typeName"', span);
+		if (classDecl == null && !PlatformAbi.isType(typeName))
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedClass, typeName, span));
 		if (classDecl != null && classDecl.typeParameters.length > 0)
@@ -298,14 +301,31 @@ class ConstructionCalls {
 		}
 		return switch target {
 			case NamedType(name): typeConstruction(name, [], arguments, span, scope, expectedType, false);
-			case AppliedType(name, _) if (inferred): typeConstruction(name, [], arguments, span, scope, expectedType,
-				false);
+			case AppliedType(name, targetArguments) if (inferred):
+				if (!isDirectParameterForwarding(alias.typeParameters, targetArguments))
+					fail(DiagnosticCode.TYPE_CONSTRAINT,
+						'Cannot infer type parameters for typedef "${alias.name}"; specify them explicitly', span);
+				typeConstruction(name, [], arguments, span, scope, expectedType, false);
 			case AppliedType(name, targetArguments): typeConstruction(name, targetArguments, arguments, span, scope,
 				expectedType, true);
 			default:
-				throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
-					UnresolvedNameKind.WantedClass, alias.name, span));
+				throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
+					'Type "${alias.name}" cannot be constructed', span));
 		};
+	}
+
+	static function isDirectParameterForwarding(parameters:Array<String>, targetArguments:Array<AstType>):Bool {
+		if (parameters.length != targetArguments.length)
+			return false;
+		var seen:Map<String, Bool> = [];
+		for (argument in targetArguments)
+			switch argument {
+				case NamedType(name) if (parameters.indexOf(name) >= 0 && !seen.exists(name)):
+					seen.set(name, true);
+				default:
+					return false;
+			}
+		return true;
 	}
 
 	function typeAbstractConstruction(name:String, typeArguments:Array<AstType>, arguments:AstExprList,

@@ -87,14 +87,14 @@ class UnreachableFunctions {
 				default:
 			}
 		for (name => source in sourceOf)
-			if (reachable.exists(name))
+			if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(name)))
 				sources.set(source, true);
 		// A reached method makes the methods it overrides reached: walk each class's base chain.
 		var objects:Map<String, compiler.ir.model.Ir.IrObject> =
 			[for (object in program.objects) object.name => object];
 		for (object in program.objects)
 			for (method in object.methods)
-				if (reachable.exists(method.functionName.name)) {
+				if (reachable.exists(method.functionName.symbolId())) {
 					var base = object.base;
 					while (base != null) {
 						var ancestor = objects.get(base);
