@@ -15,6 +15,7 @@
 #define AK_RETURNS_BORROWED_UTF8 __attribute__((annotate("hxi:returns_borrowed_utf8")))
 #define AK_BOOL32 __attribute__((annotate("hxi:bool32")))
 #define AK_STRUCT_SIZE __attribute__((annotate("hxi:struct_size")))
+#define AK_NULLABLE _Nullable
 #else
 #define AK_OUT
 #define AK_INOUT
@@ -27,6 +28,7 @@
 #define AK_RETURNS_BORROWED_UTF8
 #define AK_BOOL32
 #define AK_STRUCT_SIZE
+#define AK_NULLABLE
 #endif
 
 #if defined(_WIN32)
@@ -240,7 +242,7 @@ AK_API ak_result AK_CALL ak_instance_set_layer(ak_instance_handle instance, uint
  * the next evaluation. A null ik or zero weight disables the chain.
  */
 AK_API ak_result AK_CALL ak_instance_set_ik(ak_instance_handle instance, uint32_t chain,
-    const ak_two_bone_ik *ik);
+    const ak_two_bone_ik *AK_NULLABLE ik);
 /**
  * Turns one joint by a rotation (x, y, z, w) about its own local axes, on top of its animated pose and
  * before inverse kinematics, so the turn carries the joint's children: fingers curl, a spine leans. The
