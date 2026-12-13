@@ -444,7 +444,8 @@ class CallArguments {
 			fallbacks:Array<String>):CompilerType {
 		var open = copyMap(substitutions), made:Map<String, CompilerType> = [];
 		for (parameter in parameters)
-			if (isUninferredParameter(parameter, open)) {
+			// An unrelated variable would make later callbacks appear ready before their inputs are known.
+			if (isUninferredParameter(parameter, open) && mentions(result, parameter)) {
 				var variable = session.monomorphs.create('the type parameter "$parameter" of a callback\'s result',
 					argumentSpan);
 				if (variable == null)
@@ -506,24 +507,30 @@ class CallArguments {
 		};
 
 	static function mentionsUnbound(type:AstType, parameters:Array<String>,
-			substitutions:Map<String, CompilerType>):Bool
+			substitutions:Map<String, CompilerType>):Bool {
+		for (parameter in parameters)
+			if (isUninferredParameter(parameter, substitutions) && mentions(type, parameter))
+				return true;
+		return false;
+	}
+
+	static function mentions(type:AstType, parameter:String):Bool
 		return switch type {
-			case NamedType(name): parameters.indexOf(name) >= 0 && isUninferredParameter(name, substitutions);
-			case AppliedType(_, arguments): anyMentionsUnbound(arguments, parameters, substitutions);
-			case ArrayType(element), NullableType(element): mentionsUnbound(element, parameters, substitutions);
-			case MapType(key, value): mentionsUnbound(key, parameters, substitutions)
-				|| mentionsUnbound(value, parameters, substitutions);
-			case FunctionType(arguments, result, _): mentionsUnbound(result, parameters,
-				substitutions) || anyMentionsUnbound(arguments, parameters, substitutions);
-			case AnonymousType(fields): anyMentionsUnbound([for (field in fields) field.type], parameters,
-				substitutions);
+			case NamedType(name): name == parameter;
+			case AppliedType(_, arguments): anyMentions(arguments, parameter);
+			case ArrayType(element), NullableType(element): mentions(element, parameter);
+			case MapType(key, value): mentions(key, parameter) || mentions(value, parameter);
+			case FunctionType(arguments, result, _): mentions(result, parameter) || anyMentions(arguments, parameter);
+			case AnonymousType(fields):
+				for (field in fields)
+					if (mentions(field.type, parameter)) return true;
+				false;
 			default: false;
 		};
 
-	static function anyMentionsUnbound(types:Array<AstType>, parameters:Array<String>,
-			substitutions:Map<String, CompilerType>):Bool {
+	static function anyMentions(types:Array<AstType>, parameter:String):Bool {
 		for (type in types)
-			if (mentionsUnbound(type, parameters, substitutions))
+			if (mentions(type, parameter))
 				return true;
 		return false;
 	}
