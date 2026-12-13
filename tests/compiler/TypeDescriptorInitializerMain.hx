@@ -1,4 +1,12 @@
 import compiler.Frontend;
+import compiler.core.Source.SourceFile;
+import compiler.ir.model.Ir.IrNative;
+import compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept;
+import compiler.ir.pipeline.IrProgramDeclarations;
+import compiler.ir.pipeline.ProgramFacts;
+import compiler.ir.pipeline.TargetProfile;
+import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.objects.IrTypeDescriptors;
 
@@ -42,7 +50,44 @@ class TypeDescriptorInitializerMain {
 		if (made < count || bases < count - 1 || parts < 6)
 			throw 'Expected $count descriptors and ${count - 1} bases in at least 6 parts, found $made and $bases in $parts';
 		checkMemberlessClassDescriptors();
+		checkDescriptorReuse();
 		Sys.println("PASS: type descriptors are made 128 at a time, each live only while its own fields are set");
+	}
+
+	/** A warm build may discover the same specializations in a different order. Only changes to the lookups matter. */
+	static function checkDescriptorReuse():Void {
+		var source = "class First {} class Second {} function main():Int return 0;",
+			typed = Frontend.type(source),
+			kept = new IrTypeDescriptorsKept();
+		var natives:Array<IrNative> = [
+			{name: "classOf", library: "test", symbol: IrTypeDescriptors.CLASS_OF, arguments: [Dyn], result: Dyn}
+		];
+		var made = IrTypeDescriptors.ofValues(natives, [], () -> IrProgramDeclarations.classDeclarations(typed),
+			() -> [], [], () -> []);
+		kept.keepOfValues(natives, [], typed, [], [], made);
+		typed.classes.reverse();
+		if (!kept.ofValuesHolds(natives, [], typed, [], []))
+			throw "Reordering classes invalidated class lookup";
+		var changed = Frontend.type("class First {} class Third {} function main():Int return 0;");
+		if (kept.ofValuesHolds(natives, [], changed, [], []))
+			throw "Replacing a class kept stale class lookup";
+
+		var program = new Parser(new Lexer(new SourceFile("types.hx", source)).tokenize()).parseProgram(),
+			declarations = compiler.types.DeclarationIndex.validated(program),
+			facts = ProgramFacts.empty(), profile = TargetProfile.hashLink;
+		var descriptors:Array<compiler.types.TypeDescriptorContents> = [];
+		natives = [{name: "isInstance", library: "test", symbol: IrTypeDescriptors.IS_INSTANCE,
+			arguments: [Dyn, Dyn, Bool], result: Bool}];
+		facts.genericClasses = ["First" => true, "Second" => true];
+		facts.genericOwnerAliases = ["A" => "First", "B" => "Second"];
+		kept.keepIsInstance(natives, descriptors, declarations, profile, facts, null);
+		facts.genericClasses = ["Second" => true, "First" => true];
+		facts.genericOwnerAliases = ["B" => "Second", "A" => "First"];
+		if (!kept.isInstanceHolds(natives, descriptors, declarations, profile, facts))
+			throw "Reordering generic facts invalidated instance tests";
+		facts.genericOwnerAliases.set("A", "Second");
+		if (kept.isInstanceHolds(natives, descriptors, declarations, profile, facts))
+			throw "Changing an alias kept stale instance tests";
 	}
 
 	static function checkMemberlessClassDescriptors():Void {

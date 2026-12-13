@@ -1,6 +1,7 @@
 package compiler.ir.passes.objects;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
 import compiler.ir.codec.IrFunctionStateEquality;
@@ -16,6 +17,7 @@ import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.pipeline.ProgramFacts;
+import compiler.ir.pipeline.IrProgramDeclarations;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.types.DeclarationIndex;
@@ -798,8 +800,7 @@ class IrTypeDescriptorsKept {
 	var parametersNativeName = "";
 	var parametersNativeResult = "";
 	var nonValueObjectNames:Array<String> = [];
-	var classNames:Array<String> = [];
-	var classOrigins:Array<String> = [];
+	var classOrigins:Map<String, String> = [];
 	var enumNames:Array<String> = [];
 	var enumOrigins:Array<String> = [];
 	var enumLayoutNames:Array<String> = [];
@@ -862,7 +863,6 @@ class IrTypeDescriptorsKept {
 		resolvers.clear();
 		ofValuesKept = false;
 		nonValueObjectNames = [];
-		classNames = [];
 		classOrigins = [];
 		enumNames = [];
 		enumOrigins = [];
@@ -1069,24 +1069,23 @@ class IrTypeDescriptorsKept {
 		return true;
 	}
 
+	// The type tests query these maps by name. Their iteration order can change as a warm build restores specializations.
 	static function sameStringSet(keys:Array<String>, map:Map<String, Bool>):Bool {
-		var count = 0;
-		for (key in map.keys()) {
-			if (count >= keys.length || keys[count] != key)
+		if (Maps.size(map) != keys.length)
+			return false;
+		for (key in keys)
+			if (!map.exists(key))
 				return false;
-			count++;
-		}
-		return count == keys.length;
+		return true;
 	}
 
 	static function sameStringMap(keys:Array<String>, values:Array<String>, map:Map<String, String>):Bool {
-		var count = 0;
-		for (key => value in map) {
-			if (count >= keys.length || keys[count] != key || values[count] != value)
+		if (Maps.size(map) != keys.length)
+			return false;
+		for (index in 0...keys.length)
+			if (map.get(keys[index]) != values[index])
 				return false;
-			count++;
-		}
-		return count == keys.length;
+		return true;
 	}
 
 	public function ofValuesHolds(natives:Array<IrNative>, objects:Array<IrObject>, typed:TypedProgram,
@@ -1112,17 +1111,17 @@ class IrTypeDescriptorsKept {
 				}
 			if (objectIndex != nonValueObjectNames.length)
 				return false;
-			var classIndex = 0;
+			// classOf looks up each object's declaration by name and orders its dispatch by hash.
+			var classCount = 0;
 			for (classDecl in typed.classes) {
 				var origin = classDecl.specializationOrigin ?? classDecl.name;
 				if (!classDecl.isNativeValue && !classDecl.isValue && !StringTools.startsWith(origin, "runtime.")) {
-					if (classIndex >= classNames.length || classNames[classIndex] != classDecl.name
-						|| classOrigins[classIndex] != origin)
+					if (classOrigins.get(classDecl.name) != origin)
 						return false;
-					classIndex++;
+					classCount++;
 				}
 			}
-			if (classIndex != classNames.length)
+			if (classCount != Maps.size(classOrigins))
 				return false;
 		}
 		if (enumNative != null || indexNative != null || parametersNative != null) {
@@ -1201,16 +1200,7 @@ class IrTypeDescriptorsKept {
 		parametersNativeName = parametersNative == null ? "" : parametersNative.name;
 		parametersNativeResult = parametersNative == null ? "" : IrTypeIdentity.text(parametersNative.result);
 		nonValueObjectNames = classNative == null ? [] : [for (object in objects) if (!object.isValue) object.name];
-		classNames = [];
-		classOrigins = [];
-		if (classNative != null)
-			for (classDecl in typed.classes) {
-				var origin = classDecl.specializationOrigin ?? classDecl.name;
-				if (!classDecl.isNativeValue && !classDecl.isValue && !StringTools.startsWith(origin, "runtime.")) {
-					classNames.push(classDecl.name);
-					classOrigins.push(origin);
-				}
-			}
+		classOrigins = classNative == null ? [] : IrProgramDeclarations.classDeclarations(typed);
 		enumNames = [];
 		enumOrigins = [];
 		if (enumNative != null || indexNative != null || parametersNative != null)
