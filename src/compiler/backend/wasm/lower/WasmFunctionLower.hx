@@ -138,24 +138,31 @@ class WasmFunctionLower {
 
 	/** The class or record an object type names, for `dereferencedValue`. */
 	final objectNamed:String->Null<compiler.ir.model.Ir.IrObject>;
+	final exactTypes:compiler.ir.analysis.IrExactTypeFacts;
 	final nullValues:Map<Int, Bool> = [];
+	final typeValues:Map<Int, IrType> = [];
 
 	function new(context:WasmFunctionLowerContext) {
 		this.context = context;
 		ir = context.body;
 		var resolution = compiler.ir.analysis.IrMethodResolution.ofProgram(context.program),
-			receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(ir);
+			receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(ir),
+			graph = new IrBodyGraph().reset(ir);
 		objectNamed = resolution.object;
-		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, new IrBodyGraph().reset(ir),
+		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, graph,
 			new compiler.ir.model.IrPassScratch.IrNonNullScratch(),
 			receiverClass != null
 			&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(ir, objectNamed(receiverClass)),
 			compiler.ir.analysis.IrNonNullFields.of(context.program).fieldsOf);
+		exactTypes = new compiler.ir.analysis.IrExactTypeFacts().reset(ir, graph);
 		for (block in 0...ir.blockCount()) {
 			var row = ir.firstRow(block);
 			while (row >= 0) {
-				if (ir.opcode(row) == IrOpcode.ConstNull)
+				var opcode = ir.opcode(row);
+				if (opcode == IrOpcode.ConstNull)
 					nullValues.set(ir.output(row), true);
+				else if (opcode == IrOpcode.TypeValue)
+					typeValues.set(ir.output(row), ir.typeOperand(row));
 				row = ir.nextRow(row);
 			}
 		}
@@ -546,7 +553,7 @@ class WasmFunctionLower {
 							GlobalSet(requiredPendingExceptionValue())
 						]);
 					var start = covered.length;
-					lowerInstruction(covered, row, state.values, state.functions, state.layout, state.allocator,
+					lowerInstruction(covered, block, row, state.values, state.functions, state.layout, state.allocator,
 						state.globals, state.strings, state.methods, state.closureTypes, nonNull.has(row));
 					if (neutral && containsCall(covered.slice(start)))
 						emitPendingCallBranch(covered);
@@ -749,6 +756,7 @@ class WasmFunctionLower {
 	}
 
 	function lowerInstruction(body:Array<WasmInstruction>,
+			blockId:Int,
 			row:Int,
 			values:Map<Int, Int>,
 			functions:Map<String, Int>,
@@ -901,6 +909,19 @@ class WasmFunctionLower {
 					allocator));
 			case IrOpcode.SafeCast:
 				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
+				var provenExact = switch output.type {
+					case Obj(name):
+						var obj = objectNamed(name);
+						(obj == null || !obj.isValue)
+							&& (ir.aux(row) == compiler.ir.model.IrBuilder.PROVEN_CAST
+								|| exactTypes.exactType(blockId, value.id) == name
+								|| exactTypes.isInstance(blockId, value.id, name));
+					default: false;
+				};
+				if (provenExact)
+					emit(body, context.representation.values.exactCast(output, requiredLocal(values, output.id),
+						requiredLocal(values, value.id)));
+				else {
 				var represented = context.representation.values.safeCast(output,
 					value,
 					requiredLocal(values, output.id),
@@ -1002,6 +1023,7 @@ class WasmFunctionLower {
 							LocalGet(requiredLocal(values, value.id)),
 							LocalSet(requiredLocal(values, output.id))
 						]);
+				}
 				}
 			case IrOpcode.BeginTry, IrOpcode.EndTry:
 				throw new InternalError('A try region is laid out by the structured lowering, not lowered as an instruction');
@@ -1942,7 +1964,16 @@ class WasmFunctionLower {
 						arguments,
 						outputLocal,
 						[for (argument in arguments) requiredLocal(values, argument.id)]);
-					if (emitIfHandled(body, represented)) {} else {
+					if (emitIfHandled(body, represented)) {} else if (runtimeName == "__std_is_exact_type"
+						&& arguments.length == 2
+						&& outputLocal >= 0
+						&& (switch typeValues.get(arguments[1].id) {
+							case Obj(_): true;
+							default: false;
+						})) {
+						emit(body, context.representation.model.exactTypeTest(requiredLocal(values, arguments[0].id),
+							requiredLocal(values, arguments[1].id), outputLocal));
+					} else {
 						var fallback =
 							context.representation.model.runtimeCallFallback(runtimeName
 							== compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY ? name.name : runtimeName,

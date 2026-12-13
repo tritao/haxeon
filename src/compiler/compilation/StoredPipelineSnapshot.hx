@@ -160,8 +160,8 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		writeOptionalSubtrees(ir.classIds.subtrees, output);
 		writeFunctions(ir.functions, output);
 		writeStringMap(ir.positionalFingerprints, output);
-		writeFlagMap(ir.prunedFunctions, output);
-		writeFlagMap(ir.stubbedFunctions, output);
+		writeSymbolSet(ir.prunedFunctions, output);
+		writeSymbolSet(ir.stubbedFunctions, output);
 		writeFlagMap(ir.uninitializedGlobals, output);
 		writeOptionalSymbolSet(ir.reachedNatives, output);
 		writeOptionalFlagMap(ir.createdClasses, output);
@@ -213,8 +213,8 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 				};
 				ir.functions = readFunctions(input);
 				ir.positionalFingerprints = readStringMap(input);
-				ir.prunedFunctions = readFlagMap(input);
-				ir.stubbedFunctions = readFlagMap(input);
+				ir.prunedFunctions = readSymbolSet(input);
+				ir.stubbedFunctions = readSymbolSet(input);
 				ir.uninitializedGlobals = readFlagMap(input);
 				ir.reachedNatives = readOptionalSymbolSet(input);
 				ir.createdClasses = readOptionalFlagMap(input);
@@ -336,11 +336,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	static function readOptionalFlagMap(input:QueryStoreReader):Null<Map<String, Bool>>
 		return input.flag() ? readFlagMap(input) : null;
 
-	static function writeOptionalSymbolSet(values:Null<compiler.core.Symbol.SymbolMap<Bool>>,
-			output:QueryStoreWriter):Void {
-		output.flag(values != null);
-		if (values == null)
-			return;
+	static function writeSymbolSet(values:compiler.core.Symbol.SymbolMap<Bool>, output:QueryStoreWriter):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
 		keys.sort(Reflect.compare);
 		output.count(keys.length);
@@ -348,14 +344,22 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			output.text(key);
 	}
 
-	static function readOptionalSymbolSet(input:QueryStoreReader):Null<compiler.core.Symbol.SymbolMap<Bool>> {
-		if (!input.flag())
-			return null;
+	static function readSymbolSet(input:QueryStoreReader):compiler.core.Symbol.SymbolMap<Bool> {
 		var result = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (_ in 0...input.count())
 			result.set(compiler.core.Symbol.SymbolTable.intern(input.text()), true);
 		return result;
 	}
+
+	static function writeOptionalSymbolSet(values:Null<compiler.core.Symbol.SymbolMap<Bool>>,
+			output:QueryStoreWriter):Void {
+		output.flag(values != null);
+		if (values != null)
+			writeSymbolSet(values, output);
+	}
+
+	static function readOptionalSymbolSet(input:QueryStoreReader):Null<compiler.core.Symbol.SymbolMap<Bool>>
+		return input.flag() ? readSymbolSet(input) : null;
 }
 
 private typedef RecordedSnapshot = {

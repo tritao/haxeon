@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import compiler.core.Symbol.SymbolTable;
 
 /**
  * HashLink drops what nothing reaches. A function nothing calls leaves the module; a class no reachable function mentions loses its
@@ -56,7 +57,8 @@ class ReachabilityPruneMain {
 		// A live build prunes as a one-shot build does, but its layout keeps every declared method, one nothing reaches as a stub.
 		expect(!liveNames.exists("Main.unusedFree") && !liveNames.exists("unusedFree"),
 			"a live build drops a function nothing calls");
-		expect(liveNames.exists("Dead.never") && live.ir.stubbedFunctions.exists("Dead.never"),
+		expect(liveNames.exists("Dead.never")
+			&& live.ir.stubbedFunctions.exists(SymbolTable.intern("Dead.never")),
 			"a live build keeps the method of a class nothing mentions as a declaration stub");
 		expect(GeneratedProgramRunner.exitCode(live) == 42, "the pruned live program runs");
 		// A call on a class nothing constructs keeps the method's slot, as a stub that throws; what the body called is gone.

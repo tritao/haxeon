@@ -75,7 +75,7 @@ class PatchPlanner {
 	 */
 	public static function plan(previous:Null<RuntimeAbiDescriptor>, next:RuntimeAbiDescriptor,
 			addsFunctions:Bool = false,
-			checksObjectMembers:Bool = false, ?unreached:Map<String, Bool>):PatchDecision {
+			checksObjectMembers:Bool = false, ?unreached:compiler.core.Symbol.SymbolMap<Bool>):PatchDecision {
 		if (previous == null)
 			return Patch;
 		var reasons:Array<AbiChange> = [];
@@ -83,7 +83,8 @@ class PatchPlanner {
 			if (oldValue == null)
 				return FunctionAdded(name);
 			if (newValue == null)
-				return unreached != null && unreached.exists(name) ? null : FunctionRemoved(name);
+				return unreached != null && unreached.exists(compiler.core.Symbol.SymbolTable.intern(name)) ? null
+					: FunctionRemoved(name);
 			return FunctionSignatureChanged(name);
 		}, reasons);
 		var objectReasons:Array<AbiChange> = [];

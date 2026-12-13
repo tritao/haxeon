@@ -359,13 +359,13 @@ class IrProgram {
 	public var classIds:IrClassIdState = {ids: [], next: 0, ofProgram: false, parents: null, subtrees: null};
 
 	/** The functions the early prune (`IrEntryPrune`) removed, for its check mode: no later pass may call one. Empty without the prune. */
-	public var prunedFunctions:Map<String, Bool> = [];
+	public var prunedFunctions:compiler.core.Symbol.SymbolMap<Bool> = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	/**
 	 * The functions the early prune gave a declaration stub in place of their body: methods nothing can receive, and in a live
 	 * layout every method nothing reaches (`IrEntryPrune.run`). Empty without the prune.
 	 */
-	public var stubbedFunctions:Map<String, Bool> = [];
+	public var stubbedFunctions:compiler.core.Symbol.SymbolMap<Bool> = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	/**
 	 * The statics the program does not initialize, though they have an initializer: nothing reached reads them, and the early prune

@@ -28,7 +28,7 @@ import compiler.ir.reuse.IrStageMemos.IrWalkKey;
  */
 /** What the prune removed, and the natives reached code calls. */
 typedef IrPruneResult = {
-	final removed:Map<String, Bool>;
+	final removed:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** The (class, method) table entries removed, as `class\u0001method`. */
 	final removedMethods:Map<String, Bool>;
@@ -36,7 +36,7 @@ typedef IrPruneResult = {
 	final calledNatives:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** The functions the prune gave a declaration stub in place of their body (`declarationStub`). */
-	final stubbed:Map<String, Bool>;
+	final stubbed:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** The statics whose initializer stores the prune removed, since nothing reached reads them (`IrEntryPrune.run`). */
 	final uninitialized:Map<String, Bool>;
@@ -51,16 +51,16 @@ typedef IrPruneResult = {
  */
 @:nullSafety(Strict)
 class IrPruneWatch {
-	final functions:Map<String, Bool>;
+	final functions:compiler.core.Symbol.SymbolMap<Bool>;
 	final methods:Map<String, Bool>;
 
-	public function new(functions:Map<String, Bool>, methods:Map<String, Bool>) {
+	public function new(functions:compiler.core.Symbol.SymbolMap<Bool>, methods:Map<String, Bool>) {
 		this.functions = functions;
 		this.methods = methods;
 	}
 
 	public function noteLookup(pass:String, name:String):Void
-		if (functions.exists(name))
+		if (functions.exists(compiler.core.Symbol.SymbolTable.intern(name)))
 			throw new InternalError('early prune: pass "$pass" looked up function "$name", which the prune removed');
 
 	public function noteMethodLookup(className:String, method:String):Void
@@ -156,7 +156,7 @@ class IrEntryPrune {
 				if (fn == prev)
 					continue;
 				if (fn.name != prev.name || cache.initializerSet.exists(fn.name)
-					|| cache.result.stubbed.exists(fn.name)) {
+					|| cache.result.stubbed.exists(fn.symbol.symbolId())) {
 					ok = false;
 					break;
 				}
@@ -164,7 +164,7 @@ class IrEntryPrune {
 					if (dirtyKept == null)
 						dirtyKept = [];
 					dirtyKept.push(i);
-				} else if (declaredMethods || !cache.result.removed.exists(fn.name)) {
+				} else if (declaredMethods || !cache.result.removed.exists(fn.symbol.symbolId())) {
 					ok = false;
 					break;
 				}
@@ -207,7 +207,7 @@ class IrEntryPrune {
 			for (object in program.objects)
 				for (method in object.methods)
 					declared.set(method.functionName.name, true);
-		var stubbed:Map<String, Bool> = [],
+		var stubbed:compiler.core.Symbol.SymbolMap<Bool> = new compiler.core.Symbol.SymbolMap<Bool>(),
 			hasStubs = false,
 			stubSlots:Array<Int> = [];
 		var stubsKind = stageMemos != null && !stageMemos.checks ? STUBS.of(stageMemos) : null;
@@ -221,22 +221,22 @@ class IrEntryPrune {
 					if (s >= 0)
 						stubSlots.push(s);
 				}
-				stubbed.set(fn.name, true);
+				stubbed.set(fn.symbol.symbolId(), true);
 				hasStubs = true;
 			}
 		}
 		inline function kept(fn:IrFunction):Bool
-			return reachable.exists(fn.symbol.symbolId()) || (hasStubs && stubbed.exists(fn.name));
-		var removed:Map<String, Bool> = [];
+			return reachable.exists(fn.symbol.symbolId()) || (hasStubs && stubbed.exists(fn.symbol.symbolId()));
+		var removed:compiler.core.Symbol.SymbolMap<Bool> = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in program.functions)
 			if (!kept(fn))
-				removed.set(fn.name, true);
+				removed.set(fn.symbol.symbolId(), true);
 		// Only methods whose function was present and pruned belong in `removedMethods`: demand typing leaves an unconstructed
 		// library class's methods untyped (never in `program.functions`), so `IrReachability.prune` merely drops their dangling
 		// table entries as `IrProgramAssembler.generate` does for unpruned programs.
 		for (object in program.objects)
 			for (method in object.methods)
-				if (removed.exists(method.functionName.name))
+				if (removed.exists(method.functionName.symbolId()))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
 		IrReachability.pruneBySymbol(program, reachable, hasStubs ? stubbed : null);
 		if (cache != null && stageMemos != null && cacheInputObjs != null
@@ -286,12 +286,12 @@ class IrEntryPrune {
 				}
 				program.functions = [for (fn in program.functions) if (!emptied.exists(fn.name)) fn];
 				for (name in emptied.keys())
-					removed.set(name, true);
+					removed.set(compiler.core.Symbol.SymbolTable.intern(name), true);
 			}
 		}
 		var unreachedBodies = beforeBodies == null ? null : [
 			for (fn in beforeBodies)
-				if (removed.exists(fn.name) || stubbed.exists(fn.name)) fn
+				if (removed.exists(fn.symbol.symbolId()) || stubbed.exists(fn.symbol.symbolId())) fn
 		];
 		var result:IrPruneResult = {
 			removed: removed,
@@ -626,13 +626,16 @@ class IrEntryPrune {
 	}
 
 	/** After `pass`: no function calls or closes over a function that `run` removed and no pass created again. */
-	public static function checkRemoved(pass:String, functions:Array<IrFunction>, removed:Map<String, Bool>):Void {
-		var present:Map<String, Bool> = [];
+	public static function checkRemoved(pass:String, functions:Array<IrFunction>,
+			removed:compiler.core.Symbol.SymbolMap<Bool>):Void {
+		var present = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in functions)
-			present.set(fn.name, true);
-		function require(caller:String, callee:String):Void
-			if (removed.exists(callee) && !present.exists(callee))
-				throw new InternalError('early prune: after "$pass", "$caller" calls "$callee", which the prune removed');
+			present.set(fn.symbol.symbolId(), true);
+		function require(caller:String, callee:compiler.ir.model.IrSymbol):Void {
+			var id = callee.symbolId();
+			if (removed.exists(id) && !present.exists(id))
+				throw new InternalError('early prune: after "$pass", "$caller" calls "${callee.name}", which the prune removed');
+		}
 		for (fn in functions) {
 			var body = fn.encodedBody();
 			for (block in 0...body.blockCount()) {
@@ -640,7 +643,7 @@ class IrEntryPrune {
 				while (row >= 0) {
 					switch body.opcode(row) {
 						case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-							require(fn.name, body.symbol(row).name);
+							require(fn.name, body.symbol(row));
 						default:
 					}
 					row = body.nextRow(row);

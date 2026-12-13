@@ -1291,9 +1291,9 @@ class FrontendIrAssemblyPhase {
 		var freshIr = freshBuild.ir;
 		var difference = PipelineSnapshot.irDifference(freshIr, ir);
 		if (difference == null)
-			for (name in ir.stubbedFunctions.keys())
-				if (!freshIr.stubbedFunctions.exists(name))
-					difference = 'function $name is a stub';
+			for (id in ir.stubbedFunctions.keys())
+				if (!freshIr.stubbedFunctions.exists(id))
+					difference = 'function ${id.name()} is a stub';
 		if (difference != null)
 			throw new InternalError('--check-reuse: the live program differs from the one a fresh build of the same tree makes ($difference)');
 	}

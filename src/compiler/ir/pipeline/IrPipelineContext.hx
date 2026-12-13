@@ -77,7 +77,7 @@ class IrPipelineContext {
 	public var pruneFromEntry:Bool = false;
 
 	/** What the prune removed; empty without it. */
-	public var pruned:Map<String, Bool> = [];
+	public var pruned:compiler.core.Symbol.SymbolMap<Bool> = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	/**
 	 * The prune keeps every method of every class in its table, one nothing reaches with a declaration stub: a live layout, which
@@ -86,7 +86,7 @@ class IrPipelineContext {
 	public var declaredMethods:Bool = false;
 
 	/** The functions the prune gave a declaration stub; empty without it. */
-	public var stubbed:Map<String, Bool> = [];
+	public var stubbed:compiler.core.Symbol.SymbolMap<Bool> = new compiler.core.Symbol.SymbolMap<Bool>();
 
 	/** The statics whose initializer stores the prune removed; empty without it. */
 	public var uninitialized:Map<String, Bool> = [];

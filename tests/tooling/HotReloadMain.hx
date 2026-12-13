@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler.CompileResult;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.hl.HlCode;
@@ -570,7 +571,8 @@ class HotReloadMain {
 			areaSlot = hashLink.functionIndices.get("Shape.area");
 		if (hashLink.functionIndices.exists("StringTools.hex"))
 			throw "a live build kept a standard-library function nothing calls";
-		if (!hashLink.functionIndices.exists("Square.area") || !first.ir.stubbedFunctions.exists("Square.area"))
+		if (!hashLink.functionIndices.exists("Square.area")
+			|| !first.ir.stubbedFunctions.exists(SymbolTable.intern("Square.area")))
 			throw "a live layout must keep the override of a class nothing creates, as a stub";
 		if (loaded.callInt(main) != 1)
 			throw "the pruned live module does not run";

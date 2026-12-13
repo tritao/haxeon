@@ -950,7 +950,7 @@ class HlModuleAssembler {
 		var stubbed = program.stubbedFunctions;
 		return [
 			for (fn in program.functions)
-				if (stubbed.exists(fn.name) && cache.userSlots.exists(fn.name) && !stubs.exists(fn.name)
+				if (stubbed.exists(fn.symbol.symbolId()) && cache.userSlots.exists(fn.name) && !stubs.exists(fn.name)
 				&& cache.signatureOf(fn.name) == HlFunctionCache.signature(fn)) fn
 		];
 	}
@@ -962,7 +962,7 @@ class HlModuleAssembler {
 	function enteringReach(program:IrProgram):Array<String> {
 		var stubbed = program.stubbedFunctions, result:Array<String> = [];
 		for (fn in program.functions) {
-			if (!cache.userSlots.exists(fn.name) || stubbed.exists(fn.name))
+			if (!cache.userSlots.exists(fn.name) || stubbed.exists(fn.symbol.symbolId()))
 				continue;
 			if (stubs.exists(fn.name))
 				result.push(fn.name);
@@ -976,9 +976,9 @@ class HlModuleAssembler {
 	}
 
 	/** Records which of `functions`, now in the cache, are declaration stubs (`stubs`). */
-	function noteStubs(functions:Array<IrFunction>, stubbed:Map<String, Bool>):Void
+	function noteStubs(functions:Array<IrFunction>, stubbed:compiler.core.Symbol.SymbolMap<Bool>):Void
 		for (fn in functions)
-			if (stubbed.exists(fn.name))
+			if (stubbed.exists(fn.symbol.symbolId()))
 				stubs.set(fn.name, true);
 			else
 				stubs.remove(fn.name);
@@ -1057,7 +1057,9 @@ class HlModuleAssembler {
 			if (moves.moved.length > 0)
 				for (name in callersOfMoved(moves.moved, tag, present))
 					regenerate(name);
-			var declared:Map<String, Bool> = [for (name in program.prunedFunctions.keys()) name => true];
+			var declared:Map<String, Bool> = [
+				for (id in program.prunedFunctions.keys()) compiler.core.Symbol.SymbolTable.nameOf(id) => true
+			];
 			for (fn in retained)
 				declared.set(fn.name, true);
 			guards = moves.guards.concat(dropGuards(present, [for (name in moves.adapted) name => true], declared,

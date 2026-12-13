@@ -112,9 +112,9 @@ class IrReachability {
 
 	/** `prune` keyed by `SymbolId` for `IrWalkResult.reached`. */
 	public static function pruneBySymbol(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
-			?alsoKept:Map<String, Bool>):Void {
+			?alsoKept:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		inline function kept(sym:IrSymbol):Bool
-			return reachable.exists(sym.symbolId()) || (alsoKept != null && alsoKept.exists(sym.name));
+			return reachable.exists(sym.symbolId()) || (alsoKept != null && alsoKept.exists(sym.symbolId()));
 		program.functions = [for (fn in program.functions) if (kept(fn.symbol)) fn];
 		program.objects = [for (object in program.objects) {
 			var methods = [for (method in object.methods) if (kept(method.functionName)) method];

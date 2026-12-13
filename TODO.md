@@ -613,9 +613,11 @@ machine; re-measure on a quiet one before acting on a ratio.
 - **`IrClassTypeTests.CLASS_ID` / `__object_class_id` stays a call**, separate
   from the unguarded `IrOpcode.ClassId`: it takes any `Dyn` value and returns
   `-1` for null, primitives and closures.
-- **The Wasm targets call a runtime function for the exact object test** and
-  keep their checked casts after it. Lower it inline (a type id compare on
-  Wasm32, `ref.test` on Wasm GC) and use `IrExactTypeFacts` there too.
+- **Wasm exact object tests and `IrExactTypeFacts` (done).** Both Wasm32
+  (`exactTypeTest` type-id load + compare) and Wasm GC (`ref.test` / root
+  `struct.get 0` compare) lower exact object tests inline, and `WasmFunctionLower`
+  uses `IrExactTypeFacts` + `PROVEN_CAST` to lower proven `SafeCast`s via
+  `exactCast` without runtime checks.
 - **Register allocation uses conservative live ranges.** Each register's range
   is the hull of its live points; exact live intervals would let more values
   share a register.
