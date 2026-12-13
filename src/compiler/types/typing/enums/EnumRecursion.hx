@@ -42,7 +42,7 @@ class EnumRecursion {
 		var recorder = session.declarations.reads;
 		if (recorder != null) {
 			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Kind,
-				compiler.semantic.DeclarationFacts.KIND_ENUMS);
+				compiler.semantic.DeclarationFacts.KIND_ENUM_SHAPES);
 			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Kind,
 				compiler.semantic.DeclarationFacts.KIND_CLASSES);
 		}

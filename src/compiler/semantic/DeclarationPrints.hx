@@ -128,7 +128,9 @@ class DeclarationPrints {
 	static inline final ACCESSORS = 64;
 	static inline final OVERRIDES = 128;
 	static inline final FUNCTIONS = 256;
-	static inline final KIND_MASK = 511;
+	// The next two bits are already used by body tags in stored prints.
+	static inline final ENUM_SHAPES = 2048;
+	static inline final KIND_MASK = 511 | ENUM_SHAPES;
 
 	/**
 	 * A body entry's tag bit: the function leaves its signature, in part, to its body (`AstFunctions.leavesSignatureToInference`),
@@ -212,6 +214,8 @@ class DeclarationPrints {
 		for (bit in 0...KINDS.length)
 			if ((prints.changedKinds & (1 << bit)) != 0)
 				prints.changedDeclaration(facts.id(FactAspect.Kind, KINDS[bit]));
+		if ((prints.changedKinds & ENUM_SHAPES) != 0)
+			prints.changedDeclaration(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
 		return {prints: current, changed: prints.declarationsChanged};
 	}
 
@@ -389,7 +393,8 @@ class DeclarationPrints {
 		canonical.enumDeclaration(decl, PositionsCount.Lines);
 		entry(membersId, FACT, ENUMS);
 		canonical.enumDeclaration(decl, PositionsCount.Ignored, ENUM_WIRE_PARTS);
-		entry(wireId, FACT, 0);
+		// Recursion and constructor lookup depend on exactly the parts the wire shape includes.
+		entry(wireId, FACT, ENUM_SHAPES);
 		var through = shapesOf([for (enumCase in decl.cases) for (parameter in enumCase.params) parameter.type]);
 		facts.setDependencies(shapeId, null);
 		facts.setDependencies(membersId, through);

@@ -726,7 +726,7 @@ class PurityInference {
 	}
 
 	public function isConstructor(name:String):Bool {
-		note(FactAspect.Kind, DeclarationFacts.KIND_ENUMS);
+		note(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES);
 		return constructors.exists(name);
 	}
 

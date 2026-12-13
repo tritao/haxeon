@@ -1,5 +1,5 @@
 import compiler.CompileOptions;
-import compiler.types.typing.generators.HashGenerator;
+import compiler.types.typing.enums.EnumConformanceMethods;
 import compiler.Compiler;
 import compiler.backend.hl.HlStaticLink;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
@@ -132,13 +132,13 @@ class StoredModulesRestartMain {
 		var other = "class Other { public static function lookup():Int { var m:Map<Int,Bool> = []; "
 			+ "for (i in 0...12) m.set(i,true); return m.exists(8) ? 42 : 1; } }";
 		var main = "function main():Int return Other.lookup();";
-		checkGeneratedTarget(["Other.hx" => other, "Main.hx" => main], "Main.hx", main + "\n// edit", true);
+		checkGeneratedTarget(["Other.hx" => other, "Main.hx" => main], "Main.hx", main + "\n// edit", 0);
 		// The source-bound enum method follows the generated helper in the store. Its stale span
 		// must not discard the helper. The map methods in the other module must stay cached.
 		var mixed = "enum Op { Add; public function run():Int return Other.lookup() + 1; } "
 			+ "function main():Int return Op.Add.run();";
 		checkGeneratedTarget(["Other.hx" => other, "Main.hx" => mixed], "Main.hx",
-			StringTools.replace(mixed, "+ 1;", "+ 2;"), true);
+			StringTools.replace(mixed, "+ 1;", "+ 2;"), 2);
 	}
 
 	/** A kept method can be the only requester of another method. An edit must reach both. */
@@ -163,7 +163,7 @@ class StoredModulesRestartMain {
 	}
 
 	static function checkGeneratedTarget(sources:Map<String, String>, path:String, editedSource:String,
-			keepMapHelpers = false):Void {
+			?maxRetyped:Int):Void {
 		var first = compiler(sources);
 		first.livePatching = false;
 		first.compile("Main", null, false);
@@ -177,11 +177,13 @@ class StoredModulesRestartMain {
 			restarted.livePatching = false;
 			update(restarted, sources);
 			var edited = restarted.compile("Main", null, false);
-			if (keepMapHelpers)
+			if (maxRetyped != null) {
+				expect(edited.retyped.length <= maxRetyped,
+					'an entry edit retyped unrelated functions: ${edited.retyped.join(",")}');
 				for (name in edited.retyped)
-					expect(!StringTools.startsWith(name, HashGenerator.HASH_PREFIX)
-						&& name.indexOf("std.collections.HashMap") < 0,
-						'an entry edit should retain the hash helper and its map callers, retyped $name');
+					expect(name == "main" || StringTools.startsWith(name, EnumConformanceMethods.PREFIX),
+						'an entry edit retyped $name outside the edited enum and its caller');
+			}
 			expect(restoredModules(edited) > 0 && sameBytes(expected, edited),
 				'an unchanged caller must keep its generated target after editing $path (checkReuse=$check)');
 		}

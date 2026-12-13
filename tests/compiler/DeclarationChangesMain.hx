@@ -13,6 +13,7 @@ import compiler.semantic.DeclarationFacts.UnitReads;
 class DeclarationChangesMain {
 	static function main():Void {
 		sharedReadsAcrossRollback();
+		enumShapeChanges();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
 		expectChange("a body edit of a function whose result is inferred",
@@ -39,6 +40,26 @@ class DeclarationChangesMain {
 			"@:wire class Wire { @:id(2) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			true);
 		Sys.println("PASS: declaration changes");
+	}
+
+	/** A method edit moves the whole enum table. Only constructor edits also move the payload dependency. */
+	static function enumShapeChanges():Void {
+		var compiler = new Compiler("stdlib"), facts = compiler.state.declarationFacts;
+		function build(payload:String, result:Int):Void {
+			compiler.update("Main.hx", 'enum Item { Value(v:$payload); public function count():Int return $result; } '
+				+ "function main():Int return 0;");
+			compiler.compile("Main");
+		}
+		build("Int", 1);
+		var shapes = facts.id(Kind, DeclarationFacts.KIND_ENUM_SHAPES),
+			enums = facts.id(Kind, DeclarationFacts.KIND_ENUMS), before = facts.revision;
+		build("Int", 2);
+		if (facts.changedRevision(shapes) > before || facts.changedRevision(enums) <= before)
+			throw new InternalError("an enum method edit must change the members but preserve the payloads");
+		before = facts.revision;
+		build("String", 2);
+		if (facts.changedRevision(shapes) <= before)
+			throw new InternalError("an enum payload edit must invalidate constructor readers");
 	}
 
 	/** Rebuild with overlapping reads in two modules and both versions of a unit that moved between them. */

@@ -123,6 +123,8 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public static inline final KIND_CLASSES = "classes";
 	public static inline final KIND_ENUMS = "enums";
+	/** Enum declarations and their constructors, excluding methods. */
+	public static inline final KIND_ENUM_SHAPES = "enum-shapes";
 	public static inline final KIND_ABSTRACTS = "abstracts";
 	public static inline final KIND_ENUM_ABSTRACTS = "enum-abstracts";
 	public static inline final KIND_INTERFACES = "interfaces";
