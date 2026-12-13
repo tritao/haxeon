@@ -31,6 +31,12 @@ class Surface implements Disposable {
 	/** The step handles a frame of this surface submits, kept so a frame makes no array. */
 	@:allow(haxeon.platform.SurfaceFrame)
 	final stepHandles:Array<Int> = [];
+	#if wasm
+	@:allow(haxeon.platform.AppLoop)
+	var browserDraining:Bool = false;
+	@:allow(haxeon.platform.AppLoop)
+	var browserFrameRequested:Bool = false;
+	#end
 
 	@:allow(haxeon.platform.Window)
 	private function new(value:SurfaceHandle, ownsHandle:Bool, events:Null<EventPump>) {
@@ -197,6 +203,12 @@ class Surface implements Disposable {
 	/** Queues a redraw, including when the surface is in on-demand mode. */
 	public function requestFrame():Void {
 		ensureLive();
+		#if wasm
+		if (browserDraining) {
+			browserFrameRequested = true;
+			return;
+		}
+		#end
 		NativeKit.nk_surface_request_frame_checked(value);
 	}
 

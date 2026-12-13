@@ -139,6 +139,9 @@ class AppLoop implements Disposable {
 	function stepFrame(timeSeconds:Float):Bool {
 		if (!manualFrames) {
 			manualFrames = true;
+			#if wasm
+			frameWidth = frameHeight = 0;
+			#end
 			if (frameSubscription != null) {
 				frameSubscription.dispose();
 				frameSubscription = null;
@@ -153,6 +156,23 @@ class AppLoop implements Disposable {
 		else draw(size.out_width, size.out_height, timeSeconds);
 		return advance(false);
 	}
+
+	#if wasm
+	var frameWidth = 0;
+	var frameHeight = 0;
+
+	function queueFrame(width:Int, height:Int):Void {
+		frameWidth = width;
+		frameHeight = height;
+	}
+
+	function drawQueuedFrame():Void {
+		var width = frameWidth;
+		var height = frameHeight;
+		frameWidth = frameHeight = 0;
+		draw(width, height);
+	}
+	#end
 
 	/** After the events are polled: whether to stop, and how long to wait for the next (0: do not wait). */
 	function afterPoll(hadEvent:Bool, wait:Bool):Float {
@@ -175,9 +195,35 @@ class AppLoop implements Disposable {
 		if (disposed)
 			return false;
 		try {
-			loop.step(wait ? afterPollWaiting : afterPollNotWaiting);
 			#if wasm
+			// A frame notification can precede edits already queued by the browser.
+			// Drain input before publishing text and selection back to the DOM.
+			// If draining input requests a redraw while the on-demand frame loop is disarmed,
+			// draw in this same animation frame instead of waiting an extra rAF.
+			surface.browserFrameRequested = false;
+			surface.browserDraining = !manualFrames && started && !stopped && !surfaceLost;
+			var hadEvent = false;
+			{
+				defer surface.browserDraining = false;
+				hadEvent = loop.drain();
+			}
+			if (surface.browserFrameRequested) {
+				surface.browserFrameRequested = false;
+				if (frameWidth == 0 && !loop.batchExhausted && !stopped && !surfaceLost && pending == null) {
+					var size = nativekit.ffi.NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
+					if (size.status == NativeResult.Ok && size.out_width > 0 && size.out_height > 0)
+						queueFrame(size.out_width, size.out_height);
+					else
+						surface.requestFrame();
+				} else if (loop.batchExhausted || pending != null) {
+					surface.requestFrame();
+				}
+			}
+			if (frameWidth > 0 && !loop.batchExhausted) drawQueuedFrame();
+			afterPollNotWaiting(hadEvent);
 			if (loop.batchExhausted) browserWakeDelay = 0.0;
+			#else
+			loop.step(wait ? afterPollWaiting : afterPollNotWaiting);
 			#end
 			if (recorder != null) {
 				var timing = submittedTiming;
@@ -213,7 +259,11 @@ class AppLoop implements Disposable {
 			app.ready();
 			started = true;
 			if (!manualFrames) {
+				#if wasm
+				frameSubscription = surface.onFrame(queueFrame);
+				#else
 				frameSubscription = surface.onFrame((w, h) -> draw(w, h));
+				#end
 				if (limit.needsFrames()) surface.requestFrame();
 			}
 		} catch (error:haxe.Exception) fail(error);
