@@ -26,7 +26,9 @@ import compiler.ir.reuse.IrStageMemos;
  * Walks the dominator tree in DFS preorder with a scoped expression hash table (undo-on-exit)
  * and eliminates dominated redundant computations:
  * 1. Pure non-trapping arithmetic, bitwise, shift, non-branch-fused comparison, numeric conversion,
- *    `Upcast`, `ClassId`, and `EnumIndex` instructions (normalizing operand order for commutative ops).
+ *    `Upcast`, `ClassId`, `ExactTypeTest`, `EnumIndex`, non-value `SafeCast`/`ExactCast` (dominated
+ *    by an identical cast), and reference-type `ToDyn` instructions (normalizing operand order for
+ *    commutative ops).
  * 2. Redundant `ArraySize` loads (across the dominator tree when no instruction in the function can
  *    resize any array; otherwise block-locally between array-length barriers).
  * 3. Redundant `FieldGet` loads on non-value objects (across the dominator tree when no instruction
@@ -34,8 +36,9 @@ import compiler.ir.reuse.IrStageMemos;
  *
  * Soundness invariants:
  * - Functions with exception handlers (`graph.hasTry`) are skipped completely.
- * - `Const*`, trapping ops (`Div`/`Mod`/`UnsignedDiv`/`UnsignedMod`, `FloatToInt`, `SafeCast`,
- *   `ExactCast`, `ToDyn`, `ToVirtual`), and calls/allocations are never deduplicated.
+ * - `Const*`, trapping arithmetic (`Div`/`Mod`/`UnsignedDiv`/`UnsignedMod`, `FloatToInt`),
+ *   `ToVirtual`, boxing `ToDyn` (scalars/value objects), value-object casts, and calls/allocations
+ *   are never deduplicated.
  * - Comparisons that directly feed their block's `Branch` terminator are preserved so `HlLower`
  *   keeps fused compare+branch instructions.
  * - Replacement values always have the exact same `IrTypeId` as the eliminated instruction's output.
@@ -225,13 +228,18 @@ class IrGvn extends IrFunctionPass {
 								default:
 							}
 						}
-					case IrOpcode.GlobalGet, IrOpcode.EnumField:
+					case IrOpcode.GlobalGet, IrOpcode.EnumField, IrOpcode.SafeCast, IrOpcode.ExactCast:
 						var out = body.output(row);
 						if (out.exists()) {
 							switch body.valueType(out) {
 								case Obj(name): reader.read(objectIsValueKind, name);
 								default:
 							}
+						}
+					case IrOpcode.ToDyn:
+						switch body.valueType(body.operand(row, 0)) {
+							case Obj(name): reader.read(objectIsValueKind, name);
+							default:
 						}
 					default:
 				}
@@ -271,6 +279,8 @@ class IrBodyGvn {
 	static inline final BIT_ENUM_FIELD = 1 << 25;
 	static inline final BIT_GLOBAL_GET = 1 << 26;
 	static inline final BIT_PURE_CALL = 1 << 27;
+	static inline final BIT_SAFE_CAST = 1 << 28;
+	static inline final BIT_TO_DYN = 1 << 29;
 
 	static final OPCODE_BIT:Array<Int> = buildOpcodeBits();
 
@@ -304,6 +314,9 @@ class IrBodyGvn {
 		bits[IrOpcode.FieldGet] = BIT_FIELD_GET;
 		bits[IrOpcode.EnumField] = BIT_ENUM_FIELD;
 		bits[IrOpcode.GlobalGet] = BIT_GLOBAL_GET;
+		bits[IrOpcode.SafeCast] = BIT_SAFE_CAST;
+		bits[IrOpcode.ExactCast] = BIT_SAFE_CAST;
+		bits[IrOpcode.ToDyn] = BIT_TO_DYN;
 		return bits;
 	}
 
@@ -678,6 +691,31 @@ class IrBodyGvn {
 					} else {
 						insert(IrOpcode.Call, outTypeId, symId, a, b, outId);
 					}
+				} else if (bit == BIT_SAFE_CAST) {
+					if (!isExcludedObject(body, out, objects)) {
+						var a = resolveCanon(body.operand(row, 0));
+						var outTypeId = body.valueTypeId(out);
+						var prev = lookup(IrOpcode.SafeCast, outTypeId, 0, a, -1);
+						if (prev >= 0) {
+							recordElimination(blockIdx, row, outId, prev);
+							lastPure++;
+						} else {
+							insert(IrOpcode.SafeCast, outTypeId, 0, a, -1, outId);
+						}
+					}
+				} else if (bit == BIT_TO_DYN) {
+					var src = body.operand(row, 0);
+					if (isReferenceForToDyn(body, src, objects)) {
+						var a = resolveCanon(src);
+						var outTypeId = body.valueTypeId(out);
+						var prev = lookup(IrOpcode.ToDyn, outTypeId, 0, a, -1);
+						if (prev >= 0) {
+							recordElimination(blockIdx, row, outId, prev);
+							lastPure++;
+						} else {
+							insert(IrOpcode.ToDyn, outTypeId, 0, a, -1, outId);
+						}
+					}
 				} else {
 					var pureSafe = if (op == IrOpcode.Equal)
 						isPureEqual(body, row);
@@ -1034,6 +1072,13 @@ class IrBodyGvn {
 			default: false;
 		};
 
+	static inline function isReferenceForToDyn(body:IrBody, value:IrValueId, objects:Null<IrObjectTable>):Bool
+		return switch body.valueType(value) {
+			case Obj(_): !isExcludedObject(body, value, objects);
+			case Array(_), Function(_, _), Virtual(_): true;
+			default: false;
+		};
+
 	static function isPureScalarMathCall(body:IrBody, row:Int, name:String):Bool {
 		switch name {
 			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
@@ -1140,7 +1185,7 @@ class IrBodyGvn {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
+				IrOpcode.SafeCast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.StructureSet, IrOpcode.ArrayGet, IrOpcode.ArraySize,
@@ -1180,7 +1225,7 @@ class IrBodyGvn {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet, IrOpcode.GlobalSet,
+				IrOpcode.SafeCast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet, IrOpcode.GlobalSet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField,

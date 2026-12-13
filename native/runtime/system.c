@@ -229,8 +229,47 @@ HL_PRIM int HL_NAME(__sys_command)( vstring *command ) {
 DEFINE_PRIM(_I32,__sys_command,_STRING);
 
 HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
-	/* Unlike paths and process strings, sys_print always accepts HashLink's
-	   UTF-16 string representation and performs its own console conversion. */
-	hl_sys_print((vbyte *)realtime_string_ustr(value));
+#if defined(_WIN32)
+	if( value == NULL ) {
+		hl_sys_print(NULL);
+		return;
+	}
+	uchar *ustr = (uchar *)realtime_string_ustr(value);
+	int len = value->length;
+	for( int i = 0; i < len; i++ ) {
+		unsigned int c = (unsigned int)ustr[i];
+		if( c >= 0xD800u && c <= 0xDBFFu ) {
+			if( i + 1 < len && (unsigned int)ustr[i + 1] >= 0xDC00u && (unsigned int)ustr[i + 1] <= 0xDFFFu )
+				i++;
+			else
+				ustr[i] = 0xFFFD;
+		} else if( c >= 0xDC00u && c <= 0xDFFFu ) {
+			ustr[i] = 0xFFFD;
+		}
+	}
+	hl_sys_print((vbyte *)ustr);
+#else
+	if( value == NULL ) {
+		fputs("null", stdout);
+		fflush(stdout);
+		return;
+	}
+	const vbyte *src = (const vbyte *)value->bytes;
+	int len = value->byte_length;
+	int run_start = 0;
+	for( int i = 0; i < len; i++ ) {
+		if( src[i] == 0xED && i + 2 < len && src[i + 1] >= 0xA0 && src[i + 1] <= 0xBF
+			&& (src[i + 2] & 0xC0) == 0x80 ) {
+			if( i > run_start )
+				fwrite(src + run_start, 1, (size_t)(i - run_start), stdout);
+			fwrite("\xEF\xBF\xBD", 1, 3, stdout);
+			i += 2;
+			run_start = i + 1;
+		}
+	}
+	if( run_start < len )
+		fwrite(src + run_start, 1, (size_t)(len - run_start), stdout);
+	fflush(stdout);
+#endif
 }
 DEFINE_PRIM(_VOID,__sys_print,_STRING);

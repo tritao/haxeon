@@ -519,9 +519,14 @@ The Haxe code Haxeon rejects or runs differently is listed in
   `TypeRepresentation.ownerNestsInStructure` checks both annotated signatures
   (`3c1041b09`) and unannotated field initializers / method bodies constructing
   structures holding the owner's type parameter (`generic-structure-member.hx`).
-- **A failed bounds check reports the wrong line on HashLink:** an uncaught
+- **A failed bounds check reports the wrong line on HashLink (VM limitation):** an uncaught
   out-of-range read is reported at the function's `return`, where the C
-  backend reports the access.
+  backend reports the access. Root cause is in the HashLink submodule
+  (`vendor/hashlink/src/jit_x86_64.c:1119`, `OJitArrayGet`): every array bounds
+  check in a function jumps to a single shared cold out-of-bounds stub emitted
+  past the last bytecode op's PC, so `hl_module_resolve_pos` maps the stub PC
+  to the function's final op. Fixing it requires per-op OOB stubs or a PC-to-line
+  override in `vendor/hashlink`.
 - **Anonymous structure field order** differs between a stock-built and a
   Haxeon-built program (watch-event JSON: alphabetical against declaration
   order). Haxe leaves it unspecified; decide what Haxeon guarantees and match
@@ -551,9 +556,11 @@ The Haxe code Haxeon rejects or runs differently is listed in
   reports `E1004` (`Cannot construct interface` / `Type "..." cannot be
   constructed`) instead of `E1007` "Unknown class" for interface and structure
   typedefs.
-- **Lone surrogates.** Printing a String with a lone high surrogate swallows
-  the next code unit (the newline of `Sys.println`): the UTF-16 to UTF-8
-  conversion takes it as the pair's low half.
+- **Lone surrogates (done).** `HL_NAME(__sys_print)` in `native/runtime/system.c`
+  now writes UTF-8 directly on POSIX (replacing 3-byte WTF-8 lone surrogates
+  `0xED 0xA0..0xBF 0x80..0xBF` with U+FFFD `"\xEF\xBF\xBD"` instead of round-tripping
+  through `hl_sys_print`'s UTF-16->UTF-8 converter, which swallowed the following `\n`)
+  and sanitizes lone UTF-16 surrogates to `0xFFFD` on `_WIN32`.
 
 ## Generated code, HashLink and Wasm (haxeon-e4's lane)
 
@@ -586,9 +593,13 @@ machine; re-measure on a quiet one before acting on a ratio.
   and structure reads (`0.79 ns` vs stock `6.61 ns`) are now faster than stock
   thanks to `IrSccp` + `IrLicm`; dynamic by-name reads remain the remaining gap
   in `benchmarks/structure-access`.
-- **lru is still 12% behind stock** (272 ms against 242 ms; it was 316 ms).
-  Compare its hot functions with stock's (`haxeon hl-stat --dump`) and
-  fix what differs.
+- **lru parity with stock (done).** `benchmarks/cross-lang/lru/1.hx` is now at
+  parity with stock Haxe (`1000 1000000`: min 151.1 ms vs stock 153.9 ms;
+  `10000 2000000`: min 289.6 ms vs stock 286.4 ms, within ~1%). `IrGvn` now also
+  eliminates dominated redundant non-value `SafeCast`/`ExactCast` and reference-type
+  `ToDyn` operations and treats `SafeCast` as non-mutating for field/array barriers,
+  cutting `LinkedList.__remove` from 10 to 5 `SafeCast`s (41 -> 36 insns) and
+  removing duplicate `SafeCast`s in `LRU.put`.
 - **Regular recursion in generic enums stays typed (done).** `EnumRecursion.isNonRegularRecursive`
   classifies regular (`Tree<T> -> Tree<T>`, `A<T> -> B<T> -> A<T>`) vs. non-regular
   (`E<T> -> E<Array<T>>`) recursion in `BoxedDescriptor` mode; `EnumRuntimeRepresentations.storage`
