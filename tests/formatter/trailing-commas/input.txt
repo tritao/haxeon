@@ -1,0 +1,23 @@
+function main():Int {
+  var point:{x:Int, y:Int,} = {x: 1, y: 2,};
+  var named = {
+    label: "Größe → ü",
+    count: 2, // the last field
+  };
+  var style = new Style {
+    width = 1,
+    height = 2,
+  };
+  var oneLine = new Style {width = 1,};
+  var list = [1, 2,];
+  var lines = [
+    "a",
+    "b",
+  ];
+  call(1, 2,);
+  switch point {
+    case {x: 1,}: return 1;
+    default:
+  }
+  return point.x + named.count + "{a,}".length;
+}

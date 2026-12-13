@@ -100,9 +100,6 @@ regular recursive generic enums are in the next section.
   `Compiler.analyze` pass per configuration without injecting `stdlib/` files
   as duplicate workspace documents. Longer term, share the warm compile-server
   session across `haxeon build`, the LSP, and `haxeon lint`.
-- **Additional lint & formatter polish:** opt-in `prefer-final` (`--fix` for
-  never-reassigned locals), `shadowed-local`, and consistent trailing commas on
-  multi-line object initializers / literals.
 - **Android: a body patch after a domain reload crashes.** The app gets SIGSEGV
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in

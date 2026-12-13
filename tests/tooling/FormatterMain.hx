@@ -3,6 +3,7 @@ import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.FormatScanner;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.Formatter;
+import compiler.formatter.ProjectFormat;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token.TokenKind;
 
@@ -21,6 +22,19 @@ class FormatterMain {
 		}
 		if (!commentRefused)
 			throw "Token guard accepted a changed comment";
+		// The formatter drops the comma that ends a brace's list, and no other token.
+		compiler.formatter.TokenPreservation.verify("commas.hx", "var p = {x: 1, y: 2,};\n", "var p = {x: 1, y: 2};\n");
+		for (output in ["var p = [1, 2];\n", "var p = {x: 1 y: 2,};\n"]) {
+			var refused = false;
+			try {
+				compiler.formatter.TokenPreservation.verify("commas.hx",
+					output.indexOf("[") >= 0 ? "var p = [1, 2,];\n" : "var p = {x: 1, y: 2,};\n", output);
+			} catch (error:compiler.formatter.TokenPreservation.TokenMismatch) {
+				refused = true;
+			}
+			if (!refused)
+				throw 'Token guard accepted a dropped comma that does not end a brace\'s list: $output';
+		}
 		for (output in ["var x = a +++ b;", "var x = a + ++c;", "var x = a + ++b; extra;"]) {
 			var refused = false;
 			try {
@@ -167,6 +181,17 @@ class FormatterMain {
 	}
 
 	/** A script's `#!` first line is kept as it is, and the code after it is formatted as usual. */
+	/**
+	 * A comma before a brace's `}` with a directive between them is kept: another configuration may need it. The golden case
+	 * `trailing-commas` holds the others.
+	 */
+	static function assertTrailingCommaBeforeDirective():Void {
+		var formatted = Formatter.format("var p = {\n\tx: 1,\n\t#if debug\n\ty: 2,\n\t#end\n};\n",
+			ProjectFormat.standard());
+		if (formatted == null || formatted.indexOf("y: 2,") < 0 || formatted.indexOf("x: 1,") < 0)
+			throw 'A comma before a directive was dropped:\n$formatted';
+	}
+
 	static function assertShebang():Void {
 		var source = "#!/usr/bin/env haxeon\nfunction main() {\n\tSys.println(\"script\");\n}\n",
 			once = Formatter.format(source, FormatConfigTools.make(4, false));
@@ -220,6 +245,7 @@ class FormatterMain {
 		assertHouseLayout();
 		assertOpenFormatterOff();
 		assertTrailingComments();
+		assertTrailingCommaBeforeDirective();
 		assertShebang();
 		assertLayoutFixes();
 		assertBeyondParser();

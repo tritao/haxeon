@@ -36,7 +36,11 @@ lineWidth = 100
 a tab counts for), `lineWidth` the column limit; every key is optional and an
 unknown key or bad value is an error. The formatter accepts any source that lexes
 and whose brackets balance, including Haxe that Haxeon's compiler does not support
-yet, and refuses output that changes a token or a comment's text. A file that must
+yet, and refuses output that changes a token or a comment's text, but for one comma:
+an object literal, object initializer or structure type ends at its last field, so
+the comma written after it (`{x: 1, y: 2,}`, `new T {a = 1,}`) is dropped, on one
+line or many. A comma before `]` or `)` is kept as written, and so is one with a
+`#if` line between it and the brace. A file that must
 keep its layout says `@formatter:off` in a comment; without `@formatter:on` the
 rest of the file is kept as written.
 

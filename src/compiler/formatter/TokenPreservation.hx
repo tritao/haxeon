@@ -21,7 +21,10 @@ private class TokenizationFailure extends haxe.Exception {
 	}
 }
 
-/** Every formatter shares this lexical refusal boundary, before publishing its output. */
+/**
+ * Every formatter shares this lexical refusal boundary, before publishing its output: the output's tokens are the input's, but
+ * for a comma the input ends a brace's list with, which the formatter drops.
+ */
 class TokenPreservation {
 	public static function verify(path:String, source:String, formatted:String):Void {
 		var before:Array<PreservedToken>;
@@ -37,12 +40,19 @@ class TokenPreservation {
 			after = error.prefix;
 			after.push({kind: "Invalid", text: error.diagnostic});
 		}
-		var count = Std.int(Math.max(before.length, after.length));
-		for (index in 0...count) {
-			var left = index < before.length ? before[index] : null;
-			var right = index < after.length ? after[index] : null;
-			if (left == null || right == null || left.kind != right.kind || left.text != right.text)
-				throw new TokenMismatch('Formatter changed tokens in $path at token ${index + 1}: expected ${describe(left)}, got ${describe(right)}');
+		var input = 0, output = 0;
+		while (input < before.length || output < after.length) {
+			var left = input < before.length ? before[input] : null;
+			var right = output < after.length ? after[output] : null;
+			if (left != null && right != null && left.kind == right.kind && left.text == right.text) {
+				input++;
+				output++;
+			} else if (left != null && left.kind == "Comma" && input + 1 < before.length
+				&& before[input + 1].kind == "RightBrace")
+				// The formatter drops the comma that ends a brace's list (Formatter.dropTrailingCommas).
+				input++;
+			else
+				throw new TokenMismatch('Formatter changed tokens in $path at token ${input + 1}: expected ${describe(left)}, got ${describe(right)}');
 		}
 		var commentsBefore = comments(path, source), commentsAfter = comments(path, formatted);
 		for (index in 0...Std.int(Math.max(commentsBefore.length, commentsAfter.length))) {

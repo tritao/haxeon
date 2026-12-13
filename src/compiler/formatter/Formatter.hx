@@ -29,8 +29,9 @@ private typedef Replacement = {
 /**
  * Token/CST formatter facade. It formats any source that lexes and whose brackets balance, including Haxe that Haxeon's parser does
  * not accept yet (stock-Haxe tools in this repository use rest arguments, `using`, untyped catches, quoted object fields): the layout
- * works on tokens, and TokenPreservation refuses any output whose tokens or comments differ from the input. Unbalanced brackets, as
- * in code being typed, are refused, since their layout would only confuse.
+ * works on tokens, and TokenPreservation refuses any output whose tokens or comments differ from the input, but for one token it
+ * drops: the comma that ends the fields of an object literal or initializer (`dropTrailingCommas`). Unbalanced brackets, as in
+ * code being typed, are refused, since their layout would only confuse.
  */
 final class Formatter {
 	public static function format(source:String, config:FormatConfig, ?rangeStart:Int, ?rangeEnd:Int,
@@ -40,7 +41,7 @@ final class Formatter {
 		try {
 			var conditional = ConditionalCompilation.process(file, [], false);
 			requireBalanced(new Lexer(file, conditional.text).tokenize());
-			var tokens = TypeArguments.splitAssignments(new FormatScanner(file).scan()),
+			var tokens = dropTrailingCommas(TypeArguments.splitAssignments(new FormatScanner(file).scan())),
 				comments = CommentAttachmentTools.attach(tokens),
 				syntax = SyntaxAnnotator.annotate(tokens),
 				units = UnwrappedLineBuilder.build(tokens, syntax, comments),
@@ -57,6 +58,30 @@ final class Formatter {
 		}
 		TokenPreservation.verify(file.path, source, result);
 		return result;
+	}
+
+	/**
+	 * `tokens` without the commas that end a brace's list (`{x: 1, y: 2,}`, `new T {a = 1,}`, `{x:Int,}`), so an object literal
+	 * or initializer ends at its last field on one line or many, however it was written. A brace closes nothing else a comma can
+	 * end. A comma before `]` or `)` is kept as written, and so is one with a directive or an unformatted region between it and
+	 * the brace, which another configuration may need.
+	 */
+	static function dropTrailingCommas(tokens:Array<FormatToken>):Array<FormatToken> {
+		var kept:Array<FormatToken> = [];
+		for (index in 0...tokens.length) {
+			if (FormatTokenTools.syntaxKind(tokens[index]) == TokenKind.Comma) {
+				var next = index + 1;
+				while (next < tokens.length && switch tokens[next].kind {
+					case Whitespace | Newline | LineComment | BlockComment | DocComment: true;
+					default: false;
+				})
+					next++;
+				if (next < tokens.length && FormatTokenTools.syntaxKind(tokens[next]) == TokenKind.RightBrace)
+					continue;
+			}
+			kept.push(tokens[index]);
+		}
+		return kept;
 	}
 
 	/** Throws unless every bracket closes the one opened last; conditional branches not taken are already blanked out. */
