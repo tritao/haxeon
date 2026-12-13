@@ -4,6 +4,7 @@ import compiler.ir.codec.IrIdentities.IrIdentityReader;
 import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBody.IrBodyTrial;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -49,6 +50,25 @@ class IrBodyMain {
 		expect(IrFunction.ofOwnedBody(renamed.body, fn).arguments[0].name == "other", "argument name changes");
 		body.setArguments([]);
 		expect(IrFunction.ofOwnedBody(body, changed).arguments.length == 0, "dropped arguments");
+	}
+
+	static function checkTemporaryNames():Void {
+		var fn = built("temporaryNames", [new IrValue(0, "input", I32), new IrValue(1, "", I32)], Void, []);
+		var frozen = fn.body.freeze(true), copy = frozen.thaw(), type = IrTypeIds.id(I32);
+		var temporary = copy.newValue("", type);
+		copy.beginTrial(new IrBodyTrial());
+		var trial = copy.newValue("trial", type);
+		copy.rollback();
+		var replacement = copy.newValue("", type);
+		expect(replacement == trial && copy.valueName(replacement) == "", "rolled-back name was reused");
+		var last = copy.newValue("last", type), trailing = copy.newValue("", type);
+		for (body in [copy, IrBodyBuilder.compact(copy), IrBodyBuilder.copy(copy)]) {
+			expect(body.valueName(IrValueId.of(0)) == "input" && body.valueName(temporary) == ""
+				&& body.valueName(replacement) == "" && body.value(last).name == "last"
+				&& body.valueName(trailing) == "", "value names across gaps and trailing temporaries");
+			check(IrFunction.ofOwnedBody(body));
+		}
+		expect(frozen.valueLimit() == 2 && frozen.valueName(IrValueId.of(1)) == "", "thaw changed frozen names");
 	}
 
 	static function checkScratchBindings():Void {
@@ -159,6 +179,7 @@ class IrBodyMain {
 
 	static function main():Void {
 		checkSignatures();
+		checkTemporaryNames();
 		checkScratchBindings();
 		checkPhiInputs();
 		checkTrivialPhis();

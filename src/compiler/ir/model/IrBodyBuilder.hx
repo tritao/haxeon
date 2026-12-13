@@ -3,6 +3,7 @@ package compiler.ir.model;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody.IrBodyBlock;
+import compiler.ir.model.IrBody.IrBodyColumns;
 import compiler.ir.model.IrFunction;
 import haxe.ds.ReadOnlyArray;
 
@@ -159,10 +160,10 @@ class IrBodyBuilder {
 	public function startFrom(source:IrBody):Void {
 		reset();
 		var limit = source.valueLimit();
-		for (id in 0...limit) {
+		for (id in 0...limit)
 			values.push2(source.valueTypeId(IrValueId.of(id)), -1);
-			valueNames.push(source.valueNames[id]);
-		}
+		for (name in source.valueNames)
+			valueNames.push(name);
 		for (index in 0...source.argumentCount())
 			argumentIds.push(source.argument(index));
 	}
@@ -226,7 +227,7 @@ class IrBodyBuilder {
 		var id:Int = value;
 		valuesUpTo(id + 1);
 		values[id << 1] = typeId;
-		valueNames[id] = name;
+		IrBodyColumns.setName(valueNames, id, name);
 	}
 
 	/**
@@ -235,10 +236,8 @@ class IrBodyBuilder {
 	 */
 	public function valuesUpTo(limit:Int):Void {
 		var targetLen = limit << 1;
-		while (values.length < targetLen) {
+		while (values.length < targetLen)
 			values.push2(-1, -1);
-			valueNames.push("");
-		}
 	}
 
 	/** Empties the arguments, for a body whose arguments differ from its source's (`startFrom`). */
@@ -326,7 +325,7 @@ class IrBodyBuilder {
 		var idx = id << 1;
 		if (values[idx] < 0) {
 			values[idx] = source.valueTypeId(value);
-			valueNames[id] = source.valueName(value);
+			IrBodyColumns.setName(valueNames, id, source.valueName(value));
 		}
 		return id;
 	}
@@ -377,7 +376,7 @@ class IrBodyBuilder {
 		var result = values.length >> 1;
 		ids[id] = result;
 		values.push2(source.valueTypeId(IrValueId.of(id)), -1);
-		valueNames.push(source.valueNames[id]);
+		IrBodyColumns.setName(valueNames, result, source.valueName(IrValueId.of(id)));
 		return result;
 	}
 
@@ -491,7 +490,7 @@ class IrBodyBuilder {
 		var idx = id << 1, typeId = values[idx];
 		if (typeId < 0) {
 			values[idx] = this.typeId(value.type);
-			valueNames[id] = value.name;
+			IrBodyColumns.setName(valueNames, id, value.name);
 		} else if (!IrTypeIdentity.same(known == null ? IrTypeIds.type(typeId) : known.type, value.type))
 			// A body has one type per value: a second one is a bug the body would otherwise hide.
 			throw new InternalError('IR body value $id is ${IrTypeIds.type(typeId)} and ${value.type}');

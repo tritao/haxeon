@@ -568,7 +568,6 @@ class IrBodyCodec {
 		}
 
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
-		var valueNamesArr = body.valueNames;
 		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
@@ -581,7 +580,7 @@ class IrBodyCodec {
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			bytes.setInt32(types + id * 4, type(typeId));
 			if (!fingerprint)
-				bytes.setInt32(names + id * 4, string(valueNamesArr[id]));
+				bytes.setInt32(names + id * 4, string(body.valueName(IrValueId.of(id))));
 		}
 		var blockIds = base + offsets[BLOCK_IDS],
 			blockRows = base + offsets[BLOCK_ROWS],
@@ -943,7 +942,6 @@ class IrBodyCodec {
 		for (index in 0...body.bindingCount())
 			named[body.bindingValue(index)] = true;
 
-		var valueNamesArr = body.valueNames;
 		for (id in 0...limit) {
 			if (!named[id])
 				continue;
@@ -952,7 +950,7 @@ class IrBodyCodec {
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			if (identities.knownType(typeId) < 0)
 				missing.addType(typeId);
-			var vName = valueNamesArr[id];
+			var vName = body.valueName(IrValueId.of(id));
 			if (identities.knownString(vName) < 0)
 				missing.addString(vName);
 		}
@@ -1046,7 +1044,6 @@ class IrBodyCodec {
 			at += 4;
 		}
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
-		var valueNamesArr = body.valueNames;
 		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
@@ -1061,7 +1058,7 @@ class IrBodyCodec {
 				noteMissing().addType(typeId);
 			else if (tryMissing == null)
 				bytes.setInt32(types + id * 4, tIdx);
-			var vName = valueNamesArr[id];
+			var vName = body.valueName(IrValueId.of(id));
 			var sIdx = identities.knownString(vName);
 			if (sIdx < 0)
 				noteMissing().addString(vName);
@@ -1386,7 +1383,6 @@ class IrBodyCodec {
 			at += 4;
 		}
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
-		var valueNamesArr = body.valueNames;
 		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
@@ -1397,7 +1393,7 @@ class IrBodyCodec {
 			if (typeId < 0)
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			bytes.setInt32(types + id * 4, identities.knownType(typeId));
-			bytes.setInt32(names + id * 4, identities.knownString(valueNamesArr[id]));
+			bytes.setInt32(names + id * 4, identities.knownString(body.valueName(IrValueId.of(id))));
 		}
 		var blockIds = base + offsets[BLOCK_IDS],
 			blockRows = base + offsets[BLOCK_ROWS],
@@ -1672,12 +1668,10 @@ private class IrBodyReader {
 		for (id in 0...valueCount) {
 			var typeIndex = valueTypes[id], nameIndex = bytes.getInt32(names + id * 4);
 			if (typeIndex >= 0) {
-				valueNames.push(text(nameIndex));
+				IrBodyColumns.setName(valueNames, id, text(nameIndex));
 				valueTypes[id] = type(typeIndex);
 			} else if (nameIndex != -1)
 				throw new InternalError('IR body names value $id, which has no type');
-			else
-				valueNames.push("");
 		}
 		// The ids past the last value named stay taken, so an edit of the loaded body numbers the values it adds as one of the body
 		// written would.

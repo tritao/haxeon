@@ -167,6 +167,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	var floats:Array<Float>;
 	var strings:Array<String>;
+	// Only the prefix through the last named value is stored. Later ids are unnamed temporaries.
 	var valueNames:Array<String>;
 	var bindingIdentities:Array<String>;
 	var bindingNames:Array<String>;
@@ -1176,11 +1177,11 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** The source name of `value`, or `""` for a temporary. */
 	public inline function valueName(value:IrValueId):String
-		return valueNames[value];
+		return (value:Int) < valueNames.length ? valueNames[value] : "";
 
 	/** Value `value` as an `IrValue` (its id, name and type), for code that reads values as objects. */
 	public function value(value:IrValueId):IrValue
-		return new IrValue(value, valueNames[value], valueType(value));
+		return new IrValue(value, valueName(value), valueType(value));
 
 	/** The operands of `row` from `from` on, as `IrValue`s (`value`). */
 	public function operandValues(row:Int, from:Int):Array<IrValue>
@@ -1302,7 +1303,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		if (frozen || sharing || draftOf != null || trial != null || (aliases != null && aliases.length > 0))
 			return false;
 		var limit = valueLimit();
-		if (valueNames.length != limit)
+		if (valueNames.length > limit)
 			return false;
 		var row = 0, operandAt = 0, intAt = 0, floatAt = 0, stringAt = 0, set0 = 0, set1 = 0, set2 = 0;
 		for (block in 0...numBlocks) {
@@ -1640,16 +1641,14 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 */
 	public function declareValue(value:IrValueId, name:String, typeId:Int):Void {
 		appending();
-		var valueNames = ownValueNames();
 		var id:Int = value, targetLen = (id + 1) << 1;
-		while (valuesLength < targetLen) {
+		while (valuesLength < targetLen)
 			pushValue(-1, -1);
-			valueNames.push("");
-		}
 		var idx = id << 1, known = valuesCell(idx);
 		if (known < 0) {
 			setValuesCell(idx, typeId);
-			valueNames[id] = name;
+			if (name != "")
+				IrBodyColumns.setName(ownValueNames(), id, name);
 		} else if (known != typeId && !IrTypeIdentity.same(IrTypeIds.type(known), IrTypeIds.type(typeId)))
 			throw new InternalError('IR body value $id is ${IrTypeIds.type(known)} and ${IrTypeIds.type(typeId)}');
 	}
@@ -1659,7 +1658,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		appending();
 		var id = valuesLength >> 1;
 		pushValue(typeId, -1);
-		ownValueNames().push(name);
+		if (name != "")
+			IrBodyColumns.setName(ownValueNames(), id, name);
 		return IrValueId.of(id);
 	}
 
@@ -1890,7 +1890,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		into.ints = intsLength;
 		into.floats = floats.length;
 		into.strings = strings.length;
-		into.values = valueLimit();
+		into.nameCount = valueNames.length;
 		into.numBlocks = numBlocks;
 		readColumn(ROW_DATA, into.rowData);
 		readColumn(BLOCKS, into.blocks);
@@ -1919,7 +1919,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		truncateColumn(INTS, saved.ints);
 		floats.truncate(saved.floats);
 		strings.truncate(saved.strings);
-		valueNames.truncate(saved.values);
+		valueNames.truncate(saved.nameCount);
 		assignColumn(ROW_DATA, saved.rowData);
 		assignColumn(BLOCKS, saved.blocks);
 		numBlocks = saved.numBlocks;
@@ -2062,7 +2062,7 @@ class IrBodyTrial {
 	var ints = 0;
 	var floats = 0;
 	var strings = 0;
-	var values = 0;
+	var nameCount = 0;
 	var numBlocks = 0;
 	final rowData = new IrColumn();
 	final blocks = new IrColumn();
@@ -2085,6 +2085,17 @@ class IrBodyTrial {
  */
 @:nullSafety(Off)
 class IrBodyColumns {
+	/** Keep names indexed by value id without extending the array for trailing temporaries. */
+	public static function setName(names:Array<String>, id:Int, name:String):Void {
+		if (id < names.length)
+			names[id] = name;
+		else if (name != "") {
+			while (names.length < id)
+				names.push("");
+			names.push(name);
+		}
+	}
+
 	public var opcodes:IrByteColumn;
 	public var outputs:IrColumn;
 	public var auxes:IrColumn;
