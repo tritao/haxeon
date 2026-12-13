@@ -117,3 +117,32 @@ The following medians compare `0ccb4a9d6` with the revised pass on the same base
 Every run preserved its expected checksum, last coordinate and allocation count. The six cross-language programs and the register allocator microbenchmarks produced identical release HashLink bytecode on both builds.
 
 A separate 61-run JIT comparison after rebasing onto `3493aee50` measured 56.26 ms before the pressure limit (`48f00839c`), 57.37 ms with the original limit and 56.59 ms with product priority. That leaves a 0.6% gap on this longer loop.
+
+## Nested guards with a shared join
+
+When both guards skip directly to the same field read, the join has three predecessors. The previous two-predecessor check left the allocation at entry. The compiler now follows single-entry guard blocks to the publishing arm. Every skipped edge supplies the original field value. The publishing edge reloads the field after mutation. An object use in an intervening guard prevents this move.
+
+The release HashLink probe below used IR verification and compared against `964106f99`. The point has the same inline constructor as in the first probe.
+
+```haxe
+static var last:Point;
+
+@:noInline static function test(x:Int, enabled:Bool, save:Bool):Int {
+    var p = new Point(x, x + 1);
+    if (enabled) {
+        if (save) {
+            last = p;
+            p.x += 10;
+        }
+    }
+    return p.x + p.y;
+}
+```
+
+For each mask, sum `test(i & 255, (i & mask) == 0, (i & mask) == mask || mask == 1023)` over `0...100000`. Measure the change in `std.memory.Collector.allocations()` across the loop.
+
+| Mask | Objects saved | Allocations before | Allocations after | Sum on both builds |
+| --- | ---: | ---: | ---: | ---: |
+| 131071 | 0 | 100,000 | 0 | 25,584,640 |
+| 1023 | 98 | 100,000 | 98 | 25,585,620 |
+| 0 | 100,000 | 100,000 | 100,000 | 26,584,640 |

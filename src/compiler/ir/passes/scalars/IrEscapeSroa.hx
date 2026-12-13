@@ -2598,7 +2598,7 @@ class IrBodyEscapeSroa {
 		if (!maySink)
 			return false;
 		var body = requireBody();
-		// Bound repeated walks of overlapping dominator subtrees.
+		// Bound repeated walks of overlapping dominator subtrees and the extra inputs of wide joins.
 		sinkBudget = 4 * (body.valueLimit() + body.blockCount());
 		for (c in 0...candValues.length) {
 			if (candKinds[c] != KIND_OBJECT || candStates[c] != STATE_ESCAPED || candHasCastAlias[c])
@@ -2618,7 +2618,6 @@ class IrBodyEscapeSroa {
 				if (arm == other || arm == homeId || other == homeId || graph.indexOf(arm) == 0
 					|| graph.predecessorCount(arm) != 1)
 					continue;
-				var target = graph.indexOf(arm), first = afterPhis(target);
 				var uses = publishingArmUses(arm, object, candUses[c] - localUses);
 				if (uses == 0)
 					continue;
@@ -2630,14 +2629,25 @@ class IrBodyEscapeSroa {
 					// that edge, after all calls and before the unconditional jump.
 					if (bypass == 0)
 						continue;
-					if (graph.predecessorCount(other) != 1) {
-						if (graph.predecessorCount(other) != 2)
-							continue;
-						var from = graph.predecessor(other, graph.predecessor(other, 0) == homeId ? 1 : 0);
-						if (!dominates(arm, from))
-							continue;
-						exit = graph.indexOf(from);
-						if (body.opcode(body.terminatorRow(exit)) != IrOpcode.Jump)
+					var inputs = graph.predecessorCount(other);
+					if (inputs > 1) {
+						if (inputs > 2) {
+							// Several guards can jump straight to the same join. Moving past them
+							// is safe only if the deeper arm still accounts for every arm use.
+							arm = guardedArm(arm, other, inputs - 2);
+							if (arm < 0 || publishingArmUses(arm, object, uses) != uses)
+								continue;
+						}
+						// The guards account for all but one edge. The publishing region
+						// must end in an unconditional jump so its reload runs only there.
+						for (i in 0...inputs) {
+							var from = graph.predecessor(other, i), block = graph.indexOf(from);
+							if (body.opcode(body.terminatorRow(block)) == IrOpcode.Jump && dominates(arm, from)) {
+								exit = block;
+								break;
+							}
+						}
+						if (exit < 0)
 							continue;
 					}
 					var row = afterPhis(bypass);
@@ -2647,6 +2657,12 @@ class IrBodyEscapeSroa {
 						if (field < 0 || currentVal[field] < 0
 							|| body.valueTypeId(body.output(row)) != body.valueTypeId(IrValueId.of(currentVal[field])))
 							break;
+						// Each forwarded field needs one extra phi input per additional guard.
+						if (inputs > 2) {
+							sinkBudget -= inputs - 2;
+							if (sinkBudget < 0)
+								break;
+						}
 						remaining--;
 						row = body.nextRow(row);
 					}
@@ -2654,7 +2670,8 @@ class IrBodyEscapeSroa {
 				if (remaining != 0)
 					continue;
 				if (apply) {
-					sinkObject(home, allocation, target, first, bypass, exit);
+					var target = graph.indexOf(arm);
+					sinkObject(home, allocation, target, afterPhis(target), bypass, exit);
 					pruneBindingsFor(object, -1);
 				}
 				return true;
@@ -2709,6 +2726,23 @@ class IrBodyEscapeSroa {
 		while (row >= 0 && body.opcode(row) == IrOpcode.Phi)
 			row = body.nextRow(row);
 		return row;
+	}
+
+	/** Follow single-entry branches whose other edge skips publication and goes directly to the join. */
+	function guardedArm(arm:Int, join:Int, guards:Int):Int {
+		var body = requireBody();
+		for (_ in 0...guards) {
+			if (--sinkBudget < 0 || body.opcode(body.terminatorRow(graph.indexOf(arm))) != IrOpcode.Branch
+				|| graph.successorCount(arm) != 2)
+				return -1;
+			var left = graph.successor(arm, 0), right = graph.successor(arm, 1);
+			if (left != join && right != join)
+				return -1;
+			arm = left == join ? right : left;
+			if (arm == join || graph.indexOf(arm) == 0 || graph.predecessorCount(arm) != 1)
+				return -1;
+		}
+		return arm;
 	}
 
 	/** Count uses dominated by the proposed new definition. Phi operands belong to incoming edges. */
@@ -2782,10 +2816,14 @@ class IrBodyEscapeSroa {
 				body.linkBefore(exit, body.terminatorRow(exit),
 					body.endRow(IrOpcode.FieldGet, loaded, symbol, where));
 				body.beginRow();
-				body.pushOperand(local);
-				body.pushOperand(loaded);
-				var start = body.pushInt(body.blockId(home));
-				body.pushInt(body.blockId(exit));
+				var join = body.blockId(bypass), start = -1;
+				for (i in 0...graph.predecessorCount(join)) {
+					var from = graph.predecessor(join, i);
+					body.pushOperand(from == body.blockId(exit) ? loaded : local);
+					var at = body.pushInt(from);
+					if (i == 0)
+						start = at;
+				}
 				body.linkAfter(bypass, -1, body.endRow(IrOpcode.Phi, output, start, where));
 			} else
 				body.alias(output, local);

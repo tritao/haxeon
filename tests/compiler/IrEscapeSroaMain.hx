@@ -1441,6 +1441,46 @@ class IrEscapeSroaMain {
 			var interp = new IrInterpreter(program);
 			expect(interp.run(mode, [false]) == 7 && interp.run(mode, [true]) == 42, "wrong field value in " + mode);
 		}
+
+		// Three guards share one join. Only the publishing edge can see the mutation in change().
+		for (earlyUse in [false, true]) {
+			var b = new IrBuilder();
+			var enabled = b.argument("enabled", Bool), skip = b.argument("skip", Bool), save = b.argument("save", Bool);
+			var point = b.newObject("Pair");
+			b.fieldSet(point, "x", b.constInt(7));
+			b.fieldSet(point, "y", b.constInt(2));
+			var second = b.createBlock(), third = b.createBlock(), publish = b.createBlock(), join = b.createBlock();
+			b.branch(enabled, second, join);
+			b.select(second);
+			if (earlyUse)
+				b.call("change", [point], I32);
+			b.branch(skip, join, third);
+			b.select(third);
+			b.branch(save, publish, join);
+			b.select(publish);
+			b.call("change", [point], I32);
+			b.jump(join);
+			b.select(join);
+			b.returnValue(b.add(b.fieldGet(point, "x", I32), b.fieldGet(point, "y", I32)));
+			var fn = b.finish("guarded", I32, Ordinary);
+			fn.freeze(new compiler.ir.model.IrBodyBuilder());
+			var out = runPass(fn, false), body = out.encodedBody();
+			if (earlyUse)
+				expect(out == fn, "do not move an allocation past a guard that publishes it");
+			else {
+				expect(IrRows.count(out, IrOpcode.NewObject) == 1 && body.opcode(body.firstRow(3)) == IrOpcode.NewObject,
+					"allocate only after all guards pass");
+				expect(IrRows.count(out, IrOpcode.Phi) == 2, "merge both fields across all incoming edges");
+			}
+			var program = makeProgram([out, change]);
+			IrVerifier.verify(program);
+			var interp = new IrInterpreter(program);
+			for (on in [false, true])
+				for (off in [false, true])
+					for (keep in [false, true])
+						expect(interp.run("guarded", [on, off, keep]) == (on && (earlyUse || !off && keep) ? 44 : 9),
+							"guarded mutation must reach the join only when executed");
+		}
 	}
 
 	static function main():Void {
