@@ -49,9 +49,14 @@ class IrTypeIds {
 		if (simple >= 0)
 			return simple;
 		lock.acquire();
-		var result = intern(type);
-		lock.release();
-		return result;
+		try {
+			var result = intern(type);
+			lock.release();
+			return result;
+		} catch (error:Dynamic) {
+			lock.release();
+			throw error;
+		}
 	}
 
 	/** Whether two lists of type ids name the same types, in order. */
