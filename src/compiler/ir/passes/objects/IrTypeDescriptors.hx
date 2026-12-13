@@ -265,7 +265,7 @@ class IrTypeDescriptors {
 	 * the search holds (`resolvable`), in turn, as a field is found by its name (`IrObjectReflection`), and gives its descriptor;
 	 * null for any other name. Made before the descriptors are known, so the ones they give are the program's.
 	 */
-	public static function resolvers(natives:Array<IrNative>, declarations:DeclarationIndex):Null<ClassOf> {
+	public static function resolvers(natives:Array<IrNative>, namesFor:Bool->Array<String>):Null<ClassOf> {
 		var classNative = nativeOf(natives, RESOLVE_CLASS), enumNative = nativeOf(natives, RESOLVE_ENUM);
 		if (classNative == null && enumNative == null)
 			return null;
@@ -285,9 +285,9 @@ class IrTypeDescriptors {
 			return builder.finish(native.name, native.result, Ordinary);
 		}
 		if (classNative != null)
-			functions.push(resolver(classNative, resolvable(declarations, false)));
+			functions.push(resolver(classNative, namesFor(false)));
 		if (enumNative != null)
-			functions.push(resolver(enumNative, resolvable(declarations, true)));
+			functions.push(resolver(enumNative, namesFor(true)));
 		given.sort(Reflect.compare);
 		return {
 			natives: [for (native in natives) if (native != classNative && native != enumNative) native],
@@ -306,7 +306,7 @@ class IrTypeDescriptors {
 		var names:Array<String> = [];
 		function add(name:String, span:compiler.core.Source.SourceSpan,
 				metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Void
-			if (!StringTools.startsWith(name, "runtime.") && (!span.file.isStandardLibrarySource || kept(metadata)))
+			if (compiler.types.TypeDescriptorContents.resolvable(name, span, metadata))
 				names.push(name);
 		if (enums)
 			for (name => declaration in declarations.enums.readAll())
@@ -319,14 +319,6 @@ class IrTypeDescriptors {
 		}
 		names.sort(Reflect.compare);
 		return names;
-	}
-
-	static function kept(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
-		if (metadata != null)
-			for (entry in metadata)
-				if (entry.name == ":keep" || entry.name == "keep")
-					return true;
-		return false;
 	}
 
 	/**

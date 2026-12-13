@@ -8,17 +8,21 @@ import compiler.semantic.ProgramNames.ModuleNameParts;
 import compiler.semantic.StaticExtensionTable;
 import compiler.semantic.StaticExtensionTable.StaticExtensionOutline;
 import compiler.syntax.AstFunctions;
+import compiler.types.TypeDescriptorContents;
 
 /**
  * The syntactic outline of one parsed module (ADR 0025, F4.1): its resolved dependencies, what resolving them read of the module
  * set (`ModuleState.resolutionReads`), its declared classes in initialization order, its executable entry point, its `ProgramNames`
- * parts, and what a `using` reads of it (`StaticExtensionTable.offeredKey`). Persisted alongside the module's record in
+ * parts, names available for runtime type resolution, and what a `using` reads of it (`StaticExtensionTable.offeredKey`). Persisted alongside the module's record in
  * `StoredModules` so a restarted session resolves the module graph without parsing unchanged files.
  */
 class ModuleOutline {
 	public final dependencies:Array<String>;
 	public final resolutionReads:Array<Int>;
 	public final classes:Array<String>;
+	/** Canonical names exposed by Type.resolveClass (including interfaces) and Type.resolveEnum. */
+	public final resolvableClasses:Array<String>;
+	public final resolvableEnums:Array<String>;
 	public final entryPoint:String;
 	public final inferredMain:Bool;
 	public final nameParts:ModuleNameParts;
@@ -27,10 +31,12 @@ class ModuleOutline {
 
 	public function new(dependencies:Array<String>, resolutionReads:Array<Int>, classes:Array<String>,
 			entryPoint:String, inferredMain:Bool, nameParts:ModuleNameParts, staticExtensions:StaticExtensionOutline,
-			offeredKey:String) {
+			offeredKey:String, resolvableClasses:Array<String>, resolvableEnums:Array<String>) {
 		this.dependencies = dependencies;
 		this.resolutionReads = resolutionReads;
 		this.classes = classes;
+		this.resolvableClasses = resolvableClasses;
+		this.resolvableEnums = resolvableEnums;
 		this.entryPoint = entryPoint;
 		this.inferredMain = inferredMain;
 		this.nameParts = nameParts;
@@ -49,6 +55,22 @@ class ModuleOutline {
 			for (classDecl in ast.classes)
 				ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name, classDecl.visibility)
 		];
+		var resolvableClasses = [], resolvableEnums = [];
+		for (index in 0...classes.length) {
+			var decl = ast.classes[index];
+			if (TypeDescriptorContents.resolvable(classes[index], decl.span, decl.metadata))
+				resolvableClasses.push(classes[index]);
+		}
+		for (decl in ast.interfaces) {
+			var name = ModuleCanonicalizer.typePath(state.name, ast.packageName, decl.name, decl.visibility);
+			if (TypeDescriptorContents.resolvable(name, decl.span, decl.documentationMetadata))
+				resolvableClasses.push(name);
+		}
+		for (decl in ast.enums) {
+			var name = ModuleCanonicalizer.typePath(state.name, ast.packageName, decl.name, decl.visibility);
+			if (TypeDescriptorContents.resolvable(name, decl.span, decl.metadata))
+				resolvableEnums.push(name);
+		}
 		var entryPoint = "main", hasTopLevelMain = false, inferredMain = false;
 		for (fn in ast.functions)
 			if (fn.name == "main") {
@@ -74,7 +96,7 @@ class ModuleOutline {
 		var staticExtensions = StaticExtensionTable.outlineOf(state.name, ast);
 		var offeredKey = staticExtensions.offeredKey();
 		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, inferredMain, nameParts,
-			staticExtensions, offeredKey);
+			staticExtensions, offeredKey, resolvableClasses, resolvableEnums);
 	}
 
 	/** The module's `ModuleNameParts` for a program whose entry is `entryModule`. */
@@ -88,7 +110,9 @@ class ModuleOutline {
 		if (entryPoint != other.entryPoint || inferredMain != other.inferredMain || offeredKey != other.offeredKey
 			|| !staticExtensions.same(other.staticExtensions))
 			return false;
-		if (!sameStrings(dependencies, other.dependencies) || !sameStrings(classes, other.classes))
+		if (!sameStrings(dependencies, other.dependencies) || !sameStrings(classes, other.classes)
+			|| !sameStrings(resolvableClasses, other.resolvableClasses)
+			|| !sameStrings(resolvableEnums, other.resolvableEnums))
 			return false;
 		if (resolutionReads.length != other.resolutionReads.length)
 			return false;
@@ -109,6 +133,8 @@ class ModuleOutline {
 		output.count(outline.resolutionReads.length);
 		output.ints(outline.resolutionReads, 0, outline.resolutionReads.length);
 		writeTexts(output, outline.classes);
+		writeTexts(output, outline.resolvableClasses);
+		writeTexts(output, outline.resolvableEnums);
 		output.text(outline.entryPoint);
 		output.flag(outline.inferredMain);
 		outline.nameParts.write(output);
@@ -121,13 +147,14 @@ class ModuleOutline {
 		var dependencies = readTexts(input);
 		var resolutionReads = [for (_ in 0...input.count()) input.scalar()];
 		var classes = readTexts(input);
+		var resolvableClasses = readTexts(input), resolvableEnums = readTexts(input);
 		var entryPoint = input.text();
 		var inferredMain = input.flag();
 		var nameParts = ModuleNameParts.read(input);
 		var staticExtensions = StaticExtensionOutline.read(input);
 		var offeredKey = staticExtensions.offeredKey();
 		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, inferredMain, nameParts,
-			staticExtensions, offeredKey);
+			staticExtensions, offeredKey, resolvableClasses, resolvableEnums);
 	}
 
 	static function writeTexts(output:QueryStoreWriter, values:Array<String>):Void {
