@@ -275,9 +275,7 @@ class DeclarationTable<T> {
 		if (materializeAll != null)
 			materializeAll();
 		var byIdCopy = entriesById == null ? null : entriesById.copy();
-		var made = new DeclarationTable<T>(aspect, presence, kind, null, false, byIdCopy);
-		for (name => value in entries)
-			made.entries.set(name, value);
+		var made = new DeclarationTable<T>(aspect, presence, kind, entries.copy(), false, byIdCopy);
 		made.reads = reads;
 		made.onMiss = onMiss;
 		made.onReadAll = onReadAll;
