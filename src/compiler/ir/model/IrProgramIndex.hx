@@ -228,13 +228,18 @@ class IrProgramIndex {
 		implementors = null;
 	}
 
-	/** The objects and interfaces indexed as the program holds them now; what was derived from older ones is dropped. */
-	function classes():Void {
+	/** The objects indexed by name as the program holds them now; interfaces are built only if asked for. */
+	inline function syncObjects():Void {
 		syncClasses();
 		if (!objectMapReady) {
 			objectMap = objectTable.over(objects());
 			objectMapReady = true;
 		}
+	}
+
+	/** The interfaces indexed by name as the program holds them now; objects are built only if asked for. */
+	inline function syncInterfaces():Void {
+		syncClasses();
 		if (!interfaceMapReady) {
 			interfaceMap = interfaceTable.over(interfaces());
 			interfaceMapReady = true;
@@ -259,12 +264,12 @@ class IrProgramIndex {
 	 * program is given later gets a map of its own, so this one stays the objects as they were when asked for.
 	 */
 	public function objectsByName():Map<String, IrObject> {
-		classes();
+		syncObjects();
 		return objectMap;
 	}
 
 	public function object(name:String):Null<IrObject> {
-		classes();
+		syncObjects();
 		return objectMap.get(name);
 	}
 
@@ -284,13 +289,13 @@ class IrProgramIndex {
 		return objectsById().get(id);
 
 	public function interfaceOf(name:String):Null<IrInterface> {
-		classes();
+		syncInterfaces();
 		return interfaceMap.get(name);
 	}
 
 	/** The interfaces by name, as `objectsByName`. */
 	public function interfacesByName():Map<String, IrInterface> {
-		classes();
+		syncInterfaces();
 		return interfaceMap;
 	}
 
@@ -453,7 +458,7 @@ class IrProgramIndex {
 	}
 
 	public function isObjectSubtype(actual:String, expected:String):Bool {
-		classes();
+		syncObjects();
 		var current:Null<String> = actual;
 		while (current != null) {
 			if (current == expected)
@@ -465,7 +470,8 @@ class IrProgramIndex {
 	}
 
 	public function implementsInterface(objectName:String, interfaceName:String):Bool {
-		classes();
+		syncObjects();
+		syncInterfaces();
 		var current:Null<String> = objectName;
 		while (current != null) {
 			var object = objectMap.get(current);
@@ -482,7 +488,7 @@ class IrProgramIndex {
 	public function interfaceExtends(actual:String, expected:String):Bool {
 		if (actual == expected)
 			return true;
-		classes();
+		syncInterfaces();
 		var interfaceDecl = interfaceMap.get(actual);
 		if (interfaceDecl != null)
 			for (base in interfaceDecl.bases)
@@ -492,7 +498,7 @@ class IrProgramIndex {
 	}
 
 	public function inheritanceDepth(typeName:String):Int {
-		classes();
+		syncObjects();
 		var depth = 0, object = objectMap.get(typeName);
 		while (object != null && object.base != null) {
 			depth++;
@@ -508,7 +514,7 @@ class IrProgramIndex {
 
 	/** `findMethod` giving the function's symbol, for a caller that keys functions by `IrSymbol.id`. */
 	public function findMethodSymbol(objectName:String, methodName:String):Null<IrSymbol> {
-		classes();
+		syncObjects();
 		var current:Null<String> = objectName;
 		while (current != null) {
 			var object = objectMap.get(current);
@@ -525,7 +531,7 @@ class IrProgramIndex {
 
 	/** For each class name, the names whose class extends it directly, in declaration order; nothing may write it. */
 	public function subclasses():Map<String, Array<String>> {
-		classes();
+		syncObjects();
 		var children = subclassNames;
 		if (children == null) {
 			children = [];
@@ -585,7 +591,7 @@ class IrProgramIndex {
 
 	/** Classes that are `typeName` or extend it, in declaration order. */
 	public function subtypesOf(typeName:String):Array<IrObject> {
-		classes();
+		syncObjects();
 		var result = subtypes.get(typeName);
 		if (result == null) {
 			var children = subclasses(), posMap = positions();
@@ -616,7 +622,8 @@ class IrProgramIndex {
 
 	/** Classes implementing `interfaceName` directly or through a base, in declaration order. */
 	public function implementorsOf(interfaceName:String):Array<IrObject> {
-		classes();
+		syncObjects();
+		syncInterfaces();
 		var byInterface = implementors;
 		if (byInterface == null) {
 			byInterface = [];

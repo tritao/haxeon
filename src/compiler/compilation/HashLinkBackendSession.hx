@@ -558,30 +558,37 @@ class HashLinkBackendSession implements BackendSession {
 	function notePlacedFiles(code:HlCode,
 			?plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
 		var files:Map<String, Bool> = [], sources = code.sources;
-		// Most anchors in a row are in one file, which is noted once (as `HlSectionWriter.filePathsOf` lists them).
-		var last:Null<String> = null;
+		// Anchors are dense indices into `code.sources`, so mark each anchor once before hashing its path.
+		var seenAnchors:Array<Bool> = [], lastAnchor = -1, last:Null<String> = null;
+		inline function noteAnchor(anchor:Int):Void {
+			if (anchor == lastAnchor)
+				return;
+			lastAnchor = anchor;
+			if (anchor >= 0 && anchor < seenAnchors.length && seenAnchors[anchor])
+				return;
+			if (anchor >= 0) {
+				if (anchor >= seenAnchors.length)
+					seenAnchors.resize(anchor + 1 + (anchor >> 2));
+				seenAnchors[anchor] = true;
+			}
+			var path = sources.path(anchor);
+			if (path != last) {
+				last = path;
+				files.set(path, true);
+			}
+		}
 		if (plan != null) {
 			for (id in 0...plan.manifest.sections.length)
 				if (!plan.dirtySections[id])
 					for (path in plan.manifest.sections[id].filePaths)
 						files.set(path, true);
 			for (position in plan.dirtyPositions)
-				for (anchor in code.functions[position].anchors()) {
-					var path = sources.path(anchor);
-					if (path != last) {
-						last = path;
-						files.set(path, true);
-					}
-				}
+				for (anchor in code.functions[position].anchors())
+					noteAnchor(anchor);
 		} else {
 			for (fn in code.functions)
-				for (anchor in fn.anchors()) {
-					var path = sources.path(anchor);
-					if (path != last) {
-						last = path;
-						files.set(path, true);
-					}
-				}
+				for (anchor in fn.anchors())
+					noteAnchor(anchor);
 		}
 		placedFiles = files;
 	}

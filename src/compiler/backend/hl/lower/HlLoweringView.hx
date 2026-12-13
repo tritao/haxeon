@@ -22,8 +22,8 @@ typedef HlLoweringInputs = {
 @:nullSafety(Strict)
 class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	public final objects:Array<Null<IrObject>> = [];
-	/** By fact id, only for the non-null fields facts, which are few beside the others. */
-	public final fieldNames:Map<Int, haxe.ds.ReadOnlyArray<String>> = [];
+	/** By fact id, the non-null field names for `NON_NULL` facts. */
+	public final fieldNames:Array<Null<haxe.ds.ReadOnlyArray<String>>> = [];
 	public final texts:Array<Null<String>> = [];
 
 	/** By fact id, whether this process has the fact's answer, which for an object fact may be null. */
@@ -36,7 +36,9 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			return null;
 		return switch kind {
 			case HlLoweringView.OBJECT: HlLoweringView.objectPrint(objects[id]);
-			case HlLoweringView.NON_NULL: (fieldNames.get(id) ?? []).join(",");
+			case HlLoweringView.NON_NULL:
+				var names = id < fieldNames.length ? fieldNames[id] : null;
+				names == null ? "" : names.join(",");
 			case _: texts[id];
 		};
 	}
@@ -313,15 +315,19 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		}
 		if (kind == NON_NULL) {
 			// Compared in place: the names are made only when they changed.
-			var fields = nonNullFields, before = answers.fieldNames.get(id);
+			var fields = nonNullFields,
+				fieldNameAnswers = answers.fieldNames;
+			if (id >= fieldNameAnswers.length)
+				fieldNameAnswers.resize(id + 1 + (id >> 2));
+			var before = fieldNameAnswers[id];
 			var same = !loaded && before != null
 				&& (fields == null ? before.length == 0 : fields.hasNames(key, before));
 			if (!same) {
 				var names:haxe.ds.ReadOnlyArray<String> = fields == null ? [] : fields.namesOf(key);
-				answers.fieldNames.set(id, names);
+				fieldNameAnswers[id] = names;
 			}
 			if (loaded)
-				return kept.facts.internedAs((answers.fieldNames.get(id) ?? []).join(",")) == last ? last : last + 1;
+				return kept.facts.internedAs((fieldNameAnswers[id] ?? []).join(",")) == last ? last : last + 1;
 			return known && same ? last : last + 1;
 		}
 		var text = kind == TYPED ? typedKeys.get(key)
