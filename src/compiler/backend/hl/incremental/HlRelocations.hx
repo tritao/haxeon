@@ -13,8 +13,11 @@ import compiler.ir.model.Ir;
  * tables number now, and a section whose functions and entries read the same is kept (`HlSectionWriter`).
  */
 class HlRelocations {
-	/** By position in the module's functions, the lowered function, its requests with the answers its code uses. */
-	public final lowered:Array<HlLoweredFunction>;
+	/** Per-function requests and answers for reuse or relocation. A one-shot identity layout needs none. */
+	public final lowered:Null<Array<HlLoweredFunction>>;
+
+	/** The same array as HlCode.functions. A dense reader materializes each function from its original indices. */
+	final functions:Array<HlFunction>;
 
 	/** By position, the function's index in this build's layout. */
 	public final functionIndices:Array<Int>;
@@ -48,9 +51,11 @@ class HlRelocations {
 	/** Whether a function of `changed` may have another type than there: what imports it then reads another type. */
 	public final retyped:Bool;
 
-	public function new(lowered:Array<HlLoweredFunction>, functionIndices:Array<Int>, functionTypes:Array<Int>,
+	public function new(functions:Array<HlFunction>, lowered:Null<Array<HlLoweredFunction>>,
+			functionIndices:Array<Int>, functionTypes:Array<Int>,
 			moves:Array<Bool>, answers:Null<HlRequestAnswers>, chain:Int, serial:Int = 0, extended:Int = 0,
 			?changed:Array<Int>, retyped:Bool = true) {
+		this.functions = functions;
 		this.chain = chain;
 		this.lowered = lowered;
 		this.functionIndices = functionIndices;
@@ -64,26 +69,27 @@ class HlRelocations {
 	}
 
 	/**
-	 * The relocations of a live build's functions: the live tables only grow within a module identity and never renumber, so each
+	 * The relocations of a live or one-shot build. Live tables only grow within a module identity and never renumber, so each
 	 * function keeps its slot and every index its code uses, and one run of builds (`chain`) lasts while the layout does. Tables
 	 * numbered `serial` that extend the published ones (`extended`) say which functions were lowered again (`changed`).
 	 */
-	public static function identity(lowered:Array<HlLoweredFunction>, chain:Int, serial:Int = 0, extended:Int = 0,
+	public static function identity(functions:Array<HlFunction>, lowered:Null<Array<HlLoweredFunction>>,
+			chain:Int, serial:Int = 0, extended:Int = 0,
 			?changed:Array<Int>, retyped:Bool = true):HlRelocations {
 		var indices:Array<Int> = [], types:Array<Int> = [], moves:Array<Bool> = [];
-		for (entry in lowered) {
-			indices.push(entry.fn.functionIndex);
-			types.push(entry.fn.type);
+		for (fn in functions) {
+			indices.push(fn.functionIndex);
+			types.push(fn.type);
 			moves.push(false);
 		}
-		return new HlRelocations(lowered, indices, types, moves, null, chain, serial, extended, changed, retyped);
+		return new HlRelocations(functions, lowered, indices, types, moves, null, chain, serial, extended, changed, retyped);
 	}
 
 	/** Fills `remap` with where this build's tables hold each index the function at `position` uses. */
 	public function fill(position:Int, remap:HlRemap):Void {
 		var known = answers;
-		if (known == null)
-			throw new InternalError('HashLink sections: ${lowered[position].name} has identity relocations');
+		if (known == null || lowered == null)
+			throw new InternalError('HashLink sections: function at $position has identity relocations');
 		var conflict = HlLink.fill(lowered[position], known, remap);
 		if (conflict != null)
 			throw new InternalError('HashLink sections: ${lowered[position].name} was kept although $conflict');
@@ -91,7 +97,7 @@ class HlRelocations {
 
 	/** The function at `position` with this build's indices, for a reader of the dense module: itself when none moved. */
 	public function materialize(position:Int, remap:HlRemap):HlFunction {
-		var fn = lowered[position].fn;
+		var fn = functions[position];
 		if (!moves[position] && functionIndices[position] == fn.functionIndex)
 			return fn;
 		fill(position, remap);

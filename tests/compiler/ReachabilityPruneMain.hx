@@ -34,6 +34,21 @@ class ReachabilityPruneMain {
 			"a mentioned class keeps the methods nothing calls too: they can be reached by name");
 		expect(GeneratedProgramRunner.exitCode(result) == 42,
 			"a method reached only by name through Reflect.field runs");
+		var once = new Compiler("stdlib");
+		once.livePatching = false;
+		once.options = new compiler.CompileOptions({keepSession: false});
+		once.update("Main.hx", source);
+		var artifact = once.compile("Main", null, false).artifact.hashLink(),
+			module = artifact.module, layout = module.relocations;
+		expect(layout != null && layout.lowered == null, "one-shot sections need no per-function request records");
+		if (layout != null) {
+			var remap = new compiler.backend.hl.incremental.HlSymbolRequest.HlRemap();
+			for (position in 0...module.functions.length)
+				expect(layout.materialize(position, remap) == module.functions[position],
+					"one-shot functions already have their final indices");
+		}
+		expect(artifact.hashLinkBytes().equals(result.artifact.hashLink().hashLinkBytes()),
+			"one-shot and session builds write identical sections");
 		var liveCompiler = new Compiler("stdlib");
 		liveCompiler.update("Main.hx", source);
 		var live = liveCompiler.compile("Main", null, false),

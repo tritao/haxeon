@@ -155,8 +155,6 @@ class HlLower {
 	/** Whether this lowering builds a sectioned module (`lowerStableMeasured`), which needs identity `HlRelocations`. */
 	final sectioned:Bool;
 
-	static final EMPTY_INTS:haxe.ds.ReadOnlyArray<Int> = [];
-
 	/**
 	 * The run of live builds this one belongs to (`HlRelocations.chain`): a live build's functions keep their slots and indices,
 	 * so they have identity relocations, and its sections are kept from the last build of the run.
@@ -904,7 +902,7 @@ class HlLower {
 			code.globals = symbols.globalTable();
 			code.functionNames = [for (fn in program.functions) fn.name];
 			code.globalNames = symbols.globalNames();
-			code.relocations = new compiler.backend.hl.incremental.HlRelocations(relocated,
+			code.relocations = new compiler.backend.hl.incremental.HlRelocations(code.functions, relocated,
 				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, null, 0, 0, 0,
 				[], false);
 			var finalizedAt = Sys.time() * 1000.0;
@@ -1041,7 +1039,7 @@ class HlLower {
 		}
 		var parallelThreads = canParallel ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (parallelThreads > 1 && !relocatable)
-			lowerFunctionsParallel(program, parallelThreads, relocated);
+			lowerFunctionsParallel(program, parallelThreads);
 		else if (parallelThreads > 1 && relocatable)
 			retyped = lowerFunctionsRelocatableParallel(program, parallelThreads, memos, activePlan, current, serial,
 				extendedSerial, changed, relocated, relocatedTypes, relocatedMoves);
@@ -1162,10 +1160,6 @@ class HlLower {
 							code.functions.push(lowered);
 						} else {
 							code.functions.push(lowered);
-							if (sectioned)
-								relocated.push(new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, null,
-									lowered,
-									EMPTY_INTS, EMPTY_INTS));
 						}
 					} catch (error:InternalError) {
 						throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
@@ -1346,12 +1340,12 @@ class HlLower {
 		if (trustCache)
 			code.typeKeys = symbols.renamedTypeKeys();
 		if (relocatable && fnIndices != null)
-			code.relocations = new compiler.backend.hl.incremental.HlRelocations(relocated,
+			code.relocations = new compiler.backend.hl.incremental.HlRelocations(code.functions, relocated,
 				fnIndices, relocatedTypes, relocatedMoves, current,
 				chain, serial, extendedSerial, changed, retyped);
 		else if (trustCache || sectioned)
-			code.relocations = compiler.backend.hl.incremental.HlRelocations.identity(relocated, liveChain, serial,
-				extendedSerial, changed, retyped);
+			code.relocations = compiler.backend.hl.incremental.HlRelocations.identity(code.functions,
+				trustCache ? relocated : null, liveChain, serial, extendedSerial, changed, retyped);
 		var finalizedAt = Sys.time() * 1000.0;
 		var allocationAfterFinalize = AllocationMeter.sample();
 		allocationPhases = [
@@ -1375,8 +1369,7 @@ class HlLower {
 	 * - Phase 2 (sequential in program order): replays each function's pending symbol log against `symbols` and remaps its
 	 *   temporary local indices in-place, preserving 100% byte-for-byte identical output with single-threaded lowering.
 	 */
-	function lowerFunctionsParallel(program:IrProgram, threads:Int,
-			relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>):Void {
+	function lowerFunctionsParallel(program:IrProgram, threads:Int):Void {
 		var functions = program.functions, count = functions.length;
 		view.warmForParallel();
 		symbols.warmTypeIndex(program.objects, program.enums);
@@ -1442,10 +1435,6 @@ class HlLower {
 					fnFloatStart[position], fnStrStart[position], fnGlobalTypeStart[position]);
 			}
 			code.functions.push(lowered);
-			if (sectioned)
-				relocated.push(new compiler.backend.hl.incremental.HlLoweredFunction(functions[position].name, null,
-					lowered,
-					EMPTY_INTS, EMPTY_INTS));
 		}
 	}
 
@@ -2351,9 +2340,6 @@ class HlLower {
 				relocatedMoves[position] = false;
 			} else {
 				code.functions[position] = lowered;
-				if (sectioned)
-					relocated[position] = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, null, lowered,
-						EMPTY_INTS, EMPTY_INTS);
 			}
 		} catch (error:InternalError) {
 			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',

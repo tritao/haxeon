@@ -1632,9 +1632,12 @@ private class SectionEncoder {
 		return uses;
 	}
 
-	/** `usesOf` the function at `position`, made once for the function object. */
+	/** Only builds that keep lowered functions memoize their uses across sections and builds. */
 	function usesAt(position:Int):Array<Int> {
-		var entry = relocations.lowered[position], known = entry.uses;
+		var lowered = relocations.lowered;
+		if (lowered == null)
+			return usesOf(code.functions[position]);
+		var entry = lowered[position], known = entry.uses;
 		if (known == null) {
 			known = usesOf(entry.fn);
 			entry.uses = known;
@@ -1723,16 +1726,20 @@ private class SectionEncoder {
 			useType(code.globals[global]);
 		// The section's uses sized at once: a section of many functions names many thousands.
 		var found = tables.uses, count = 0;
-		for (position in owned)
-			count += usesAt(position).length >> 1;
+		for (position in owned) {
+			var uses = usesAt(position);
+			tables.functionUses.push(uses);
+			count += uses.length >> 1;
+		}
 		found.resize(count);
 		count = 0;
-		for (position in owned) {
+		for (index in 0...owned.length) {
+			var position = owned[index];
 			// A function whose requests have the answers its code names needs no remap.
 			var moves = relocations.moves[position];
 			if (moves)
 				relocations.fill(position, remap);
-			var uses = usesAt(position), at = 0;
+			var uses = tables.functionUses[index], at = 0;
 			tables.useStarts.push(count);
 			while (at < uses.length) {
 				var kind = uses[at],
@@ -1819,7 +1826,7 @@ private class SectionEncoder {
 
 	/** Gives `functionLocal` the section's index of everything the function at `functions[index]` of the section names. */
 	function localizeFunction(index:Int):Void {
-		var t = tables, uses = usesAt(t.functions[index]), start = t.useStarts[index], at = 0, target = functionLocal;
+		var t = tables, uses = t.functionUses[index], start = t.useStarts[index], at = 0, target = functionLocal;
 		while (at < uses.length) {
 			var kind = uses[at], from = uses[at + 1], to = localIndex(kind, t.uses[start + (at >> 1)]);
 			at += 2;
@@ -1878,7 +1885,7 @@ private class SectionEncoder {
 	function readNamed(reads:HlSectionReads):Bool {
 		var t = tables, types = code.types, strings = code.strings, globals = code.globals;
 		for (index in 0...t.functions.length) {
-			var uses = usesAt(t.functions[index]), start = t.useStarts[index], at = 0;
+			var uses = t.functionUses[index], start = t.useStarts[index], at = 0;
 			while (at < uses.length) {
 				reads.int(localIndex(uses[at], t.uses[start + (at >> 1)]));
 				at += 2;
@@ -2361,6 +2368,9 @@ private class HlSectionTables {
 	public final files:Array<String> = [];
 	public final fileIndices:Map<String, Int> = [];
 
+	/** The use pairs for this section only. A one-shot build drops them when the section is done. */
+	public final functionUses:Array<Array<Int>> = [];
+
 	/** For each of `functions`, where its entries in `uses` start. */
 	public final useStarts:Array<Int> = [];
 
@@ -2392,6 +2402,7 @@ private class HlSectionTables {
 		strings.truncate(0);
 		files.truncate(0);
 		fileIndices.clear();
+		functionUses.truncate(0);
 		useStarts.truncate(0);
 		uses.truncate(0);
 		nameIndices.clear();

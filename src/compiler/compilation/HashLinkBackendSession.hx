@@ -11,6 +11,7 @@ import compiler.abi.RuntimeAbi;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.backend.hl.incremental.HlRelocations.HlLoweredTables;
+import compiler.backend.hl.incremental.HlFunctionQueries;
 import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.core.CancellationToken;
@@ -197,13 +198,9 @@ class HashLinkBackendSession implements BackendSession {
 			// encoded, and a class no reachable function mentions loses its methods. The program in the result keeps everything
 			// (other backends and tools read it). A live module was pruned with the same walk and keeps every class, global and
 			// declared method, so a reachability change moves nothing in its layout (docs/design/LIVE_PRUNING.md).
-			var plain = HlPlainBuild.reachable(ir, context.options.checkReuse, queries),
-				reachable = plain.reachable;
+			var plain = preparePlain(context, ir, regenerated, queries);
 			assemblyIr = plain.program;
-			regenerated = [for (name in regenerated) if (reachable.exists(name)) name];
-			// A compile that keeps no IR reads none of a function the entry does not reach again.
-			if (!context.options.keepIr && !context.options.checkReuse)
-				releaseUnreachedBodies(ir, reachable);
+			regenerated = plain.regenerated;
 		}
 		// Lambdas are named by their position among their siblings. When an edit moved those names onto other functions, give
 		// the running module's lambdas the names their functions have now (see `LambdaAlignment`), so the plan compares, and
@@ -677,11 +674,18 @@ class HashLinkBackendSession implements BackendSession {
 		return false;
 	}
 
-	/** Separate frame so `sole` (`ObjectMap<IrBody, Bool>`) is not pinned on `assemble`'s stack across backend assembly. */
-	static function releaseUnreachedBodies(ir:IrProgram, reachable:Map<String, Bool>):Void {
-		var sole = compiler.ir.model.IrFunction.soleBodies(ir.functions);
-		for (fn in ir.functions)
-			if (!reachable.exists(fn.name) && sole.get(fn.body) == true)
-				fn.body.release();
+	/** Keep the reachability map and the ownership check off the assembly stack once pruning is done. */
+	static function preparePlain(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
+			queries:Null<HlFunctionQueries>):{program:IrProgram, regenerated:Array<String>} {
+		var plain = HlPlainBuild.reachable(ir, context.options.checkReuse, queries),
+			reachable = plain.reachable,
+			names = [for (name in regenerated) if (reachable.exists(name)) name];
+		if (!context.options.keepIr && !context.options.checkReuse) {
+			var sole = compiler.ir.model.IrFunction.soleBodies(ir.functions);
+			for (fn in ir.functions)
+				if (!reachable.exists(fn.name) && sole.get(fn.body) == true)
+					fn.body.release();
+		}
+		return {program: plain.program, regenerated: names};
 	}
 }
