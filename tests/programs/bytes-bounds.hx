@@ -15,15 +15,21 @@ function main():Int {
 	var bytes = Bytes.alloc(8);
 	for (index in 0...8)
 		bytes.set(index, index + 1);
-	if (!rejects(() -> _ = bytes.get(-1)) || !rejects(() -> _ = bytes.get(8))
-		|| !rejects(() -> _ = bytes.get(0x7FFFFFFF))
-		|| bytes.get(7) != 8)
-		return 1;
-	if (!rejects(() -> _ = bytes.getInt32(5)) || !rejects(() -> _ = bytes.getInt32(-1))
-		|| bytes.getInt32(4) != 0x08070605)
+	// Every read, at a negative position, one past its last whole value, and where `pos + width` overflows.
+	var outside = [-1, -8, -0x7FFFFFFF - 1, 0x7FFFFFFF, 0x7FFFFFFE, 0x7FFFFFFC, 0x7FFFFFF9];
+	for (pos in outside)
+		if (!rejects(() -> _ = bytes.get(pos)) || !rejects(() -> _ = bytes.getUInt16(pos))
+			|| !rejects(() -> _ = bytes.getInt32(pos)) || !rejects(() -> _ = bytes.getInt64(pos))
+			|| !rejects(() -> _ = bytes.getFloat(pos)) || !rejects(() -> _ = bytes.getDouble(pos)))
+			return 1;
+	if (!rejects(() -> _ = bytes.get(8)) || !rejects(() -> _ = bytes.getUInt16(7))
+		|| !rejects(() -> _ = bytes.getInt32(5))
+		|| !rejects(() -> _ = bytes.getInt64(1)) || !rejects(() -> _ = bytes.getFloat(5))
+		|| !rejects(() -> _ = bytes.getDouble(1)))
 		return 2;
-	if (!rejects(() -> _ = bytes.getFloat(5)) || !rejects(() -> _ = bytes.getDouble(1))
-		|| !rejects(() -> _ = bytes.getDouble(-8)))
+	if (bytes.get(7) != 8 || bytes.getUInt16(6) != 0x0807 || bytes.getInt32(4) != 0x08070605
+		|| bytes.getInt64(0).high != 0x08070605 || bytes.getInt64(0).low != 0x04030201
+		|| !(bytes.getFloat(4) > 0) || !(bytes.getDouble(0) > 0))
 		return 3;
 	if (!rejects(() -> bytes.set(-1, 0)) || !rejects(() -> bytes.set(8, 0)) || !rejects(() -> bytes.setInt32(5, 0))
 		|| !rejects(() -> bytes.setFloat(5, 0)) || !rejects(() -> bytes.setDouble(1, 0)))

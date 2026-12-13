@@ -113,13 +113,6 @@ regular recursive generic enums are in the next section.
   1. Finish step 2.4: type the parser's repaired syntax with the real typer,
      then delete the language service's approximate typer (the item below).
   2. The Android reload crash (below).
-- **A Bytes read outside the bytes should throw, as a write does.** `std.bytes` moved with
-  Haxe's HashLink reads kept: `get`, `getUInt16`, `getInt32`, `getInt64`, `getFloat` and
-  `getDouble` answer 0 outside the bytes, where every write, `sub` and `getString` throw.
-  The reads are runtime natives and inlined fast paths on each backend (HL, HL/C, the AOT
-  C backend, wasm32, Wasm GC), so making them throw is a change to each, measured on the
-  byte-heavy perf inputs; `tests/programs/bytes-bounds.hx` and the differential pair then
-  change with it.
 - **Share the compile-server / query-engine session with `haxeon lint`.**
   Read-only typed rules (`unbound-local`, `throw-non-exception`,
   `module-namespace`, `integer-text`) now run in one grouped project
