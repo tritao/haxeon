@@ -214,7 +214,7 @@ class IrEntryPrune {
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index];
 			if ((walked.declarationOnly.exists(fn.symbol.symbolId()) || declared.exists(fn.name))
-				&& !reachable.exists(fn.name)) {
+				&& !reachable.exists(fn.symbol.symbolId())) {
 				program.functions[index] = declarationStub(fn, stageMemos);
 				if (stubsKind != null) {
 					var s = stubsKind.slotOf(compiler.ir.model.IrSymbol.of(fn.name).functionKey());
@@ -225,11 +225,11 @@ class IrEntryPrune {
 				hasStubs = true;
 			}
 		}
-		inline function kept(name:String):Bool
-			return reachable.exists(name) || (hasStubs && stubbed.exists(name));
+		inline function kept(fn:IrFunction):Bool
+			return reachable.exists(fn.symbol.symbolId()) || (hasStubs && stubbed.exists(fn.name));
 		var removed:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (!kept(fn.name))
+			if (!kept(fn))
 				removed.set(fn.name, true);
 		// Only methods whose function was present and pruned belong in `removedMethods`: demand typing leaves an unconstructed
 		// library class's methods untyped (never in `program.functions`), so `IrReachability.prune` merely drops their dangling
@@ -238,7 +238,7 @@ class IrEntryPrune {
 			for (method in object.methods)
 				if (removed.exists(method.functionName.name))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
-		IrReachability.prune(program, reachable, hasStubs ? stubbed : null);
+		IrReachability.pruneBySymbol(program, reachable, hasStubs ? stubbed : null);
 		if (cache != null && stageMemos != null && cacheInputObjs != null
 			&& cache.rollbacks == stageMemos.database.rollbacks)
 			keepPrunedObjects(program.objects, cacheInputObjs, cache);

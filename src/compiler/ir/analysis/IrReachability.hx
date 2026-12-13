@@ -110,6 +110,18 @@ class IrReachability {
 		}];
 	}
 
+	/** `prune` keyed by `SymbolId` for `IrWalkResult.reached`. */
+	public static function pruneBySymbol(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
+			?alsoKept:Map<String, Bool>):Void {
+		inline function kept(sym:IrSymbol):Bool
+			return reachable.exists(sym.symbolId()) || (alsoKept != null && alsoKept.exists(sym.name));
+		program.functions = [for (fn in program.functions) if (kept(fn.symbol)) fn];
+		program.objects = [for (object in program.objects) {
+			var methods = [for (method in object.methods) if (kept(method.functionName)) method];
+			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
+		}];
+	}
+
 	/**
 	 * Removes from `program` the natives no reached function calls, the classes no reached function, kept declaration or kept class mentions,
 	 * and the globals no reached function reads or writes, so a module is written from the reached program alone (an unused module that
@@ -544,15 +556,14 @@ class IrReachabilityWalk {
 	final signature:Null<IrFunction->Void>;
 
 	public function new(program:IrProgram, keepLiveClasses = false, ?edges:IrFunction->IrBodyEdges,
-			?signature:IrFunction->Void) {
-		index = IrProgramIndex.of(program);
-		this.keepLiveClasses = keepLiveClasses;
-		this.edges = edges;
-		this.signature = signature;
-		for (fn in program.functions)
-			unreached.set(fn.symbol.id, fn);
-		nativeResults = IrConstructed.nativeResults(program);
-		arrayGetAny = IrSymbol.of("__array_get_any");
+			?signature:IrFunction->Void) {index = IrProgramIndex.of(program);
+	this.keepLiveClasses = keepLiveClasses;
+	this.edges = edges;
+	this.signature = signature;
+	for (fn in program.functions)
+		unreached.set(fn.symbol.id, fn);
+	nativeResults = IrConstructed.nativeResults(program);
+	arrayGetAny = IrSymbol.of("__array_get_any");
 	}
 
 	/** Whether a function reached so far calls `name`, or references it as a static closure. */

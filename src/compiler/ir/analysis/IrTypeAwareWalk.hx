@@ -27,8 +27,8 @@ typedef IrWalkRoots = {
 
 /** The outcome of one walk. The program is never changed. */
 typedef IrWalkResult = {
-	/** Names of the functions reached. */
-	final reached:Map<String, Bool>;
+	/** Symbol ids of the functions reached. */
+	final reached:compiler.core.Symbol.SymbolMap<Bool>;
 
 	/** Names of the classes that can exist at run time (the coarse set: see `IrTypeAwareWalk`). */
 	final createdClasses:Map<String, Bool>;
@@ -261,7 +261,7 @@ class IrTypeAwareWalk {
 	/** Codec for persisting an `IrWalkResult` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
 	public static function resultCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>
 		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>((result, _, output) -> {
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.reached, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.reached, output);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.createdClasses, output);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.demanded, output);
 			output.int(result.missingProviders.length);
@@ -272,7 +272,7 @@ class IrTypeAwareWalk {
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.calledNatives, output);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.readGlobals, output);
 		}, (_, input) -> {
-			var reached = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+			var reached = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
 				createdClasses = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				demanded = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				missingProviders = [for (_ in 0...input.count()) input.text()],
@@ -303,7 +303,7 @@ class IrTypeAwareWalk {
 					return false;
 			return true;
 		}
-		return same(left.reached, right.reached)
+		return compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.reached, right.reached)
 			&& same(left.createdClasses, right.createdClasses) && same(left.demanded, right.demanded)
 			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.declarationOnly, right.declarationOnly)
 			&& compiler.ir.model.IrDeclarationEquality.sameSymbolSet(left.calledNatives, right.calledNatives)
@@ -364,8 +364,8 @@ class IrTypeAwareWalk {
 					case None:
 				}
 		return [
-			'functions: all ${program.functions.length}, today ${count(today)}, type-aware ${count(wide.reached)} (called methods only: ${count(strict.reached)})',
-			'objects with a reached method: all ${program.objects.length}, today ${objectsKept(program, today)}, type-aware ${objectsKept(program, wide.reached)} (called methods only: ${objectsKept(program, strict.reached)})',
+			'functions: all ${program.functions.length}, today ${count(today)}, type-aware ${countSymbols(wide.reached)} (called methods only: ${countSymbols(strict.reached)})',
+			'objects with a reached method: all ${program.objects.length}, today ${objectsKept(program, today)}, type-aware ${objectsKeptSymbols(program, wide.reached)} (called methods only: ${objectsKeptSymbols(program, strict.reached)})',
 			'providers: all $providersAll, today $providersToday, type-aware ${wide.providersReached} (called methods only: ${strict.providersReached})',
 			'created classes: ${count(wide.createdClasses)}',
 			'kindless helpers: ${kindlessHelpers(program).length}'
@@ -379,12 +379,32 @@ class IrTypeAwareWalk {
 		return total;
 	}
 
+	static function countSymbols(set:compiler.core.Symbol.SymbolMap<Bool>):Int {
+		var total = 0;
+		for (_ in set.keys())
+			total++;
+		return total;
+	}
+
 	static function objectsKept(program:IrProgram, reached:Map<String, Bool>):Int {
 		var total = 0;
 		for (object in program.objects) {
 			var any = false;
 			for (method in object.methods)
 				if (reached.exists(method.functionName.name))
+					any = true;
+			if (any)
+				total++;
+		}
+		return total;
+	}
+
+	static function objectsKeptSymbols(program:IrProgram, reached:compiler.core.Symbol.SymbolMap<Bool>):Int {
+		var total = 0;
+		for (object in program.objects) {
+			var any = false;
+			for (method in object.methods)
+				if (reached.exists(method.functionName.symbolId()))
 					any = true;
 			if (any)
 				total++;
@@ -425,10 +445,8 @@ private class IrTypeAwareWalkState {
 	/** Operation, then the id of the type served (`IrTypeIds`), to the functions serving it. */
 	final providers:Map<String, Map<Int, Array<IrFunction>>> = [];
 
-	/** The functions reached, by name: the walk's result, which `reachedIds` holds by the id of each name. */
-	final reached:Map<String, Bool> = [];
-
-	final reachedIds:Map<Int, Bool> = [];
+	/** The functions reached, by symbol id. */
+	final reached = new compiler.core.Symbol.SymbolMap<Bool>();
 	/** The ids of the types created: the classes, and each enum in both its forms (`create`). */
 	final created:Map<Int, Bool> = [];
 
@@ -544,7 +562,7 @@ private class IrTypeAwareWalkState {
 
 	function reach(symbol:IrSymbol, root:Bool):Void {
 		var fn = functions.get(symbol.id);
-		if (fn != null && !reachedIds.exists(symbol.id)) {
+		if (fn != null && !reached.exists(symbol.symbolId())) {
 			pending.push(fn);
 			if (root) {
 				var session = memo;
@@ -562,11 +580,10 @@ private class IrTypeAwareWalkState {
 			var fn = pending.pop();
 			if (fn == null)
 				break;
-			var id = fn.symbol.id;
-			if (reachedIds.exists(id))
+			var symId = fn.symbol.symbolId();
+			if (reached.exists(symId))
 				continue;
-			reachedIds.set(id, true);
-			reached.set(fn.name, true);
+			reached.set(symId, true);
 			switch fn.provides {
 				case Serves(_, _):
 					providersReached++;
@@ -736,7 +753,7 @@ private class IrTypeAwareWalkState {
 			// exist (a base class nothing constructs); only the declaration is needed, the body is not (see `declarationOnly`).
 			if (!site.isInterface) {
 				var declared = index.findMethodSymbol(site.typeName, site.method);
-				if (declared != null && !reachedIds.exists(declared.id))
+				if (declared != null && !reached.exists(declared.symbolId()))
 					declarationOnly.set(declared.symbolId(), true);
 			}
 			var candidates = site.isInterface ? index.implementorsOf(site.typeName) : index.subtypesOf(site.typeName);

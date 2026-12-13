@@ -14,6 +14,7 @@ import compiler.semantic.SemanticSignature;
 import compiler.semantic.SemanticTypeMap;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstEnumParameter;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
@@ -87,6 +88,91 @@ private class ParameterEnumUsage extends compiler.types.analysis.GenericEnumUsag
 
 	override function mentions(type:AstType):Bool
 		return representation.enumContainsParameter(type, parameter, walk);
+}
+
+/**
+ * Walks an unannotated instance member's body or field initializer to detect whether it constructs a structure
+ * holding a generic owner's type parameter `parameter` (e.g. `function wrap(key:Int) return {key: key, value: item};`).
+ */
+private class ParameterStructureUsage extends compiler.types.analysis.BindingWalker {
+	final parameter:String;
+	final paramNames:Map<String, Bool>;
+	var inObjectLiteral = 0;
+	var found = false;
+
+	public function new(parameter:String, fieldNames:Map<String, Bool>) {
+		super();
+		this.parameter = parameter;
+		this.paramNames = fieldNames.copy();
+	}
+
+	public function usesMethod(fn:AstFunction):Bool {
+		found = false;
+		inObjectLiteral = 0;
+		walkFunctionBody(fn.arguments, fn.body);
+		return found;
+	}
+
+	public function usesExpression(expr:AstExpression):Bool {
+		found = false;
+		inObjectLiteral = 0;
+		expression(expr);
+		return found;
+	}
+
+	override function declared(name:String, declaration:Int, kind:compiler.types.analysis.BindingWalker.BindingKind,
+			type:Null<AstType>, initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
+		if (type != null && TypeRepresentation.containsSyntaxParameter(type, parameter))
+			paramNames.set(name, true);
+	}
+
+	override function expression(value:AstExpression):Void {
+		if (found)
+			return;
+		switch value {
+			case ObjectLiteral(_, _):
+				inObjectLiteral++;
+				super.expression(value);
+				inObjectLiteral--;
+				return;
+			case Variable(name, _, _) if (inObjectLiteral > 0 && paramNames.exists(name)):
+				found = true;
+				return;
+			case Member(Variable("this", _, _), fieldName, _) if (inObjectLiteral > 0 && paramNames.exists(fieldName)):
+				found = true;
+				return;
+			default:
+		}
+		super.expression(value);
+	}
+
+	override function columnarExpression(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId):Void {
+		if (found)
+			return;
+		switch body.exprKindAt(id) {
+			case KObjectLiteral:
+				inObjectLiteral++;
+				super.columnarExpression(body, id);
+				inObjectLiteral--;
+				return;
+			case KVariable:
+				if (inObjectLiteral > 0 && paramNames.exists(body.strings[body.exprArg0At(id)])) {
+					found = true;
+					return;
+				}
+			case KMember:
+				if (inObjectLiteral > 0) {
+					var recv = body.exprArg0At(id);
+					if (body.exprKindAt(recv) == KVariable && body.strings[body.exprArg0At(recv)] == "this"
+						&& paramNames.exists(body.strings[body.exprArg1At(id)])) {
+						found = true;
+						return;
+					}
+				}
+			default:
+		}
+		super.columnarExpression(body, id);
+	}
 }
 
 /**
@@ -1019,8 +1105,41 @@ class TypeRepresentation {
 	 * owner is specialized, as one holding a generic enum is.
 	 */
 	function ownerNestsInStructure(owner:AstClass, parameter:String):Bool
-		return ownerSignaturesHold(owner, parameter, "structure",
-			type -> structureHolds(type, owner.name, parameter, []));
+		return kept(signatureUses, "structure:" + owner.name + ":" + parameter,
+			() -> signatureHolds(owner, parameter, type -> structureHolds(type, owner.name, parameter, []))
+			|| inferredMemberNestsInStructure(owner, parameter));
+
+	/**
+	 * Checks unannotated instance fields and methods of `owner` whose inferred type constructs a structure
+	 * holding `parameter`, recording body/initializer reads so warm rebuilds invalidate if they change.
+	 */
+	function inferredMemberNestsInStructure(owner:AstClass, parameter:String):Bool {
+		var paramFields:Map<String, Bool> = [];
+		for (field in owner.fields)
+			if (!field.isStatic && field.type != null && containsSyntaxParameter(field.type, parameter))
+				paramFields.set(field.name, true);
+		for (field in owner.fields)
+			if (!field.isStatic && (field.type == null || field.type.match(InferredType))
+				&& field.initializer != null) {
+				session.readMember(compiler.semantic.DeclarationFacts.FactAspect.Initializer, owner.name, field.name);
+				if (new ParameterStructureUsage(parameter, paramFields).usesExpression(field.initializer))
+					return true;
+			}
+		for (method in owner.methods) {
+			if (method.isStatic || (method.typeParameters != null && method.typeParameters.indexOf(parameter) >= 0))
+				continue;
+			if (method.result != null && !method.result.match(InferredType))
+				continue;
+			if (method.body == null)
+				continue;
+			var fullName = owner.name + "." + method.name;
+			session.readSignature(fullName);
+			session.readBody(fullName);
+			if (new ParameterStructureUsage(parameter, paramFields).usesMethod(method))
+				return true;
+		}
+		return false;
+	}
 
 	/**
 	 * Whether an instance member's declared type is a map whose values are `parameter` (`var entries:Map<String, T>`). A map holds a
@@ -1258,7 +1377,7 @@ class TypeRepresentation {
 		default: false;
 	};
 
-	static function containsSyntaxParameter(type:AstType, parameter:String):Bool return switch type {
+	public static function containsSyntaxParameter(type:AstType, parameter:String):Bool return switch type {
 		case NamedType(name): name == parameter;
 		case AppliedType(_, arguments):
 			var found = false;

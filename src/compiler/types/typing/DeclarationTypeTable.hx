@@ -345,65 +345,93 @@ class DeclarationTypeTable implements DeclarationTypes {
 	}
 
 	/**
-	 * `type` with each type parameter `substitutions` names replaced. A field's type mentions one only inside the types that can
-	 * hold it (`ProgramTyper.typeFieldInitializer` rejects a structure that would), so a structure is left as it is.
+	 * `type` with each type parameter `substitutions` names replaced, including inside anonymous structures
+	 * (e.g. body-inferred methods returning `{key: Int, value: T}`).
 	 */
 	public static function substitute(type:CompilerType, substitutions:Null<Map<String, CompilerType>>):CompilerType {
 		if (substitutions == null || compiler.types.DeclarationIndex.isEmpty(substitutions))
 			return type;
-		var replaced = substituteOrNull(type, substitutions);
+		var replaced = substituteOrNull(type, substitutions, null);
 		return replaced == null ? type : replaced;
 	}
 
-	static function substituteOrNull(type:CompilerType,
-			substitutions:Map<String, CompilerType>):Null<CompilerType>
+	static function substituteOrNull(type:CompilerType, substitutions:Map<String, CompilerType>,
+			seen:Null<Array<{from:Array<compiler.types.Type.AnonymousField>, to:CompilerType}>>):Null<CompilerType>
 		return switch type {
 			case TTypeParameter(_, name):
 				substitutions.get(name);
 			case TNullable(element):
-				var next = substituteOrNull(element, substitutions);
+				var next = substituteOrNull(element, substitutions, seen);
 				next == null ? null : CompilerTypes.nullable(next);
 			case TArray(element):
-				var next = substituteOrNull(element, substitutions);
+				var next = substituteOrNull(element, substitutions, seen);
 				next == null ? null : CompilerTypes.array(next);
 			case TIterator(element):
-				var next = substituteOrNull(element, substitutions);
+				var next = substituteOrNull(element, substitutions, seen);
 				next == null ? null : CompilerTypes.iterator(next);
 			case TMap(key, value):
-				var nextKey = substituteOrNull(key, substitutions);
-				var nextValue = substituteOrNull(value, substitutions);
+				var nextKey = substituteOrNull(key, substitutions, seen);
+				var nextValue = substituteOrNull(value, substitutions, seen);
 				nextKey == null && nextValue == null ? null : CompilerTypes.map(nextKey == null ? key : nextKey,
 					nextValue == null ? value : nextValue);
 			case TKeyPath(root, value, writable):
-				var nextRoot = substituteOrNull(root, substitutions);
-				var nextValue = substituteOrNull(value, substitutions);
+				var nextRoot = substituteOrNull(root, substitutions, seen);
+				var nextValue = substituteOrNull(value, substitutions, seen);
 				nextRoot == null && nextValue == null ? null : TKeyPath(nextRoot == null ? root : nextRoot,
 					nextValue == null ? value : nextValue, writable);
 			case TFunction(arguments, result, flags):
-				var nextArguments = substituteEachOrNull(arguments, substitutions);
-				var nextResult = substituteOrNull(result, substitutions);
+				var nextArguments = substituteEachOrNull(arguments, substitutions, seen);
+				var nextResult = substituteOrNull(result, substitutions, seen);
 				nextArguments == null && nextResult == null ? null : CompilerTypes.fn(nextArguments == null
 					? arguments : nextArguments, nextResult == null ? result : nextResult, flags);
 			case TInstance(kind, name, arguments):
 				if (arguments.length == 0)
 					null;
 				else {
-					var nextArguments = substituteEachOrNull(arguments, substitutions);
+					var nextArguments = substituteEachOrNull(arguments, substitutions, seen);
 					nextArguments == null ? null : CompilerTypes.instance(kind, name, nextArguments);
 				}
 			case TAbstract(name, arguments, representation):
-				var nextArguments = arguments.length == 0 ? null : substituteEachOrNull(arguments, substitutions);
-				var nextRep = substituteOrNull(representation, substitutions);
+				var nextArguments = arguments.length == 0 ? null : substituteEachOrNull(arguments, substitutions, seen);
+				var nextRep = substituteOrNull(representation, substitutions, seen);
 				nextArguments == null && nextRep == null ? null : CompilerTypes.abstractType(name,
 					nextArguments == null ? arguments : nextArguments, nextRep == null ? representation : nextRep);
+			case TAnonymous(name, fields):
+				if (seen != null)
+					for (entry in seen)
+						if (entry.from == fields)
+							return entry.to;
+				var active = seen == null ? [] : seen;
+				var made:Array<compiler.types.Type.AnonymousField> = [];
+				var result = TAnonymous(name, made);
+				var entry = {from: fields, to: result};
+				active.push(entry);
+				var changed = false;
+				for (field in fields) {
+					var next = substituteOrNull(field.type, substitutions, active);
+					if (next != null) {
+						changed = true;
+						made.push({
+							name: field.name,
+							type: next,
+							optional: field.optional,
+							isFinal: field.isFinal
+						});
+					} else {
+						made.push(field);
+					}
+				}
+				active.pop();
+				changed ? result : null;
 			default: null;
 		};
 
-	static function substituteEachOrNull(types:Array<CompilerType>,
-			substitutions:Map<String, CompilerType>):Null<Array<CompilerType>> {
+	static function substituteEachOrNull(types:Array<CompilerType>, substitutions:Map<String, CompilerType>,
+			seen:Null<Array<{from:Array<compiler.types.Type.AnonymousField>,
+		to:CompilerType}>>):Null<Array<CompilerType>> {
 		var copied:Null<Array<CompilerType>> = null;
 		for (index in 0...types.length) {
-			var next = substituteOrNull(types[index], substitutions);
+			var next = substituteOrNull(types[index], substitutions, seen);
 			if (next != null) {
 				if (copied == null) {
 					copied = types.copy();

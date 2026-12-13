@@ -47,9 +47,10 @@ class IrLiveness {
 		});
 
 	/** The liveness of the function `name` in `walk`. */
-	public static function of(walk:IrWalkResult, name:String):IrLivenessState
-		return walk.reached.exists(name) ? Reached
-			: walk.declarationOnly.exists(compiler.core.Symbol.SymbolTable.intern(name)) ? DeclarationOnly : Unreached;
+	public static function of(walk:IrWalkResult, name:String):IrLivenessState {
+		var sym = compiler.core.Symbol.SymbolTable.intern(name);
+		return walk.reached.exists(sym) ? Reached : walk.declarationOnly.exists(sym) ? DeclarationOnly : Unreached;
+	}
 
 	final memos:IrStageMemos;
 	final key:IrKeptKey<IrLivenessState>;

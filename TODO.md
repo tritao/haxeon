@@ -525,10 +525,10 @@ The Haxe code Haxeon rejects or runs differently is listed in
   display names in `CompilerType`.
 - **Maps.** Enum keys iterate in insertion order where Haxe on HashLink
   prints them in declaration order.
-- **Generic owners specialized only from annotated members.** An owner whose
-  member holds its parameter inside a structure is specialized (`3c1041b09`),
-  but only when the member's type is written; one inferred from the body is not
-  checked.
+- **Generic owners specialized from annotated and body-inferred members (done).**
+  `TypeRepresentation.ownerNestsInStructure` checks both annotated signatures
+  (`3c1041b09`) and unannotated field initializers / method bodies constructing
+  structures holding the owner's type parameter (`generic-structure-member.hx`).
 - **A failed bounds check reports the wrong line on HashLink:** an uncaught
   out-of-range read is reported at the function's `return`, where the C
   backend reports the access.

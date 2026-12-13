@@ -24,6 +24,16 @@ class Box<T> {
 		slot = entry;
 }
 
+class InferredBox<T> {
+	final item:T;
+
+	public function new(item:T)
+		this.item = item;
+
+	public function wrap(key:Int)
+		return {key: key, value: item};
+}
+
 function count<T>(items:Items<T>):Int {
 	var result = 0;
 	for (_ in items)
@@ -61,5 +71,10 @@ function main():Int {
 	box.get().value = "z";
 	if (box.slot.value != "z")
 		failures.push("structure identity");
+	// Body-inferred method returning a structure holding T specializes the owner too.
+	var inferredStr = new InferredBox("hi").wrap(2);
+	var inferredInt = new InferredBox(40).wrap(2);
+	if (inferredStr.value != "hi" || inferredStr.key != 2 || inferredInt.key + inferredInt.value != 42)
+		failures.push("inferred structure result");
 	return failures.length == 0 ? 42 : failures.length;
 }

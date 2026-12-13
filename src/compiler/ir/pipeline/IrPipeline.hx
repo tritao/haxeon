@@ -366,7 +366,7 @@ class IrPipeline {
 				walkCache.walked = walk;
 				assembly.unreached = reusedUnreached;
 			} else {
-				var unreached = [for (fn in functions) if (!walk.reached.exists(fn.name)) fn.name => true];
+				var unreached = [for (fn in functions) if (!walk.reached.exists(fn.symbol.symbolId())) fn.name => true];
 				assembly.unreached = unreached;
 				if (memos != null && liveness != null && !memos.checks)
 					memos.dispatchWalkCache = {
@@ -461,7 +461,7 @@ class IrPipeline {
 			var filteredFunctions:Array<IrFunction> = [];
 			for (i in 0...functions.length) {
 				var fn = functions[i];
-				if (walk.reached.exists(fn.name)) {
+				if (walk.reached.exists(fn.symbol.symbolId())) {
 					reachedPosOfIndex[i] = filteredFunctions.length;
 					filteredFunctions.push(fn);
 				} else {

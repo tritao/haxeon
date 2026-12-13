@@ -68,14 +68,16 @@ class TypeAwareWalkMain {
 			empty("unusedHelper", Ordinary)
 		];
 		var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
-		expect(result.reached.exists("main"), "main is reached");
-		expect(result.reached.exists("$eq_Seen"), "the equality of a created enum is reached by a dynamic equality");
-		expect(!result.reached.exists("$eq_Unseen"), "the equality of an enum nothing creates is not reached");
-		expect(!result.reached.exists("unusedHelper"), "a function nothing calls is not reached");
+		expect(result.reached.exists(sym("main")), "main is reached");
+		expect(result.reached.exists(sym("$eq_Seen")),
+			"the equality of a created enum is reached by a dynamic equality");
+		expect(!result.reached.exists(sym("$eq_Unseen")),
+			"the equality of an enum nothing creates is not reached");
+		expect(!result.reached.exists(sym("unusedHelper")), "a function nothing calls is not reached");
 		expect(result.providersReached == 1, "one provider reached, got " + result.providersReached);
 		// A root can say a type exists.
 		var rooted = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Enum("Unseen"))]});
-		expect(rooted.reached.exists("$eq_Unseen"), "a type named by a root is created");
+		expect(rooted.reached.exists(sym("$eq_Unseen")), "a type named by a root is created");
 		expect(spare != null, "keeps the unused value in the test");
 	}
 
@@ -139,11 +141,11 @@ class TypeAwareWalkMain {
 				];
 			var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
 			expect(result.createdClasses.exists("Base"), kind + ": the result type of a called native is created");
-			expect(result.reached.exists("Base.update"),
+			expect(result.reached.exists(sym("Base.update")),
 				kind + ": the method of the class a native returns is reached");
-			expect(!result.reached.exists("Derived.update"),
+			expect(!result.reached.exists(sym("Derived.update")),
 				kind + ": a subclass of the declared result is not created: the contract is the declared class");
-			expect(!result.reached.exists("Unrelated.update") && !result.createdClasses.exists("Unrelated"),
+			expect(!result.reached.exists(sym("Unrelated.update")) && !result.createdClasses.exists("Unrelated"),
 				kind + ": the class of an argument is not created by the native");
 			// A native declared to return the subclass creates it.
 			program.natives = [for (native in program.natives) {
@@ -166,7 +168,7 @@ class TypeAwareWalkMain {
 			}];
 			var subclass = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
 			expect(subclass.createdClasses.exists("Derived"), kind + ": a native's subclass result is created");
-			expect(subclass.reached.exists("Derived.update"),
+			expect(subclass.reached.exists(sym("Derived.update")),
 				kind + ": the override on a class only native code makes is reached");
 			// No call, no creation.
 			var idle = new IrBuilder();
@@ -195,13 +197,14 @@ class TypeAwareWalkMain {
 			empty("onlyFromBase", Ordinary)
 		];
 		var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
-		expect(!result.reached.exists("Base.update"), "the method of a class nothing constructs is not reached");
-		expect(result.declarationOnly.exists(compiler.core.Symbol.SymbolTable.intern("Base.update")),
+		expect(!result.reached.exists(sym("Base.update")),
+			"the method of a class nothing constructs is not reached");
+		expect(result.declarationOnly.exists(sym("Base.update")),
 			"it is kept as a declaration for the call that names it");
-		expect(!result.reached.exists("onlyFromBase"), "what its body calls is not reached");
+		expect(!result.reached.exists(sym("onlyFromBase")), "what its body calls is not reached");
 		// Once something constructs the class the method is reached, with its body.
 		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj("Base"))]});
-		expect(grown.reached.exists("Base.update") && grown.reached.exists("onlyFromBase"),
+		expect(grown.reached.exists(sym("Base.update")) && grown.reached.exists(sym("onlyFromBase")),
 			"a created class's method is reached with its body");
 	}
 
@@ -220,20 +223,20 @@ class TypeAwareWalkMain {
 			empty("Idle.area", Ordinary, [Obj("Idle")], I32)
 		];
 		var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
-		expect(result.reached.exists("Used.area"), "the implementation of a created implementor is reached");
-		expect(!result.reached.exists("Idle.area"),
+		expect(result.reached.exists(sym("Used.area")), "the implementation of a created implementor is reached");
+		expect(!result.reached.exists(sym("Idle.area")),
 			"the implementation of an implementor nothing creates is not reached");
 		// Once the second implementor is created by a root, its implementation is reached too: the edge is re-derived as types grow.
 		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj("Idle"))]});
-		expect(grown.reached.exists("Idle.area"),
+		expect(grown.reached.exists(sym("Idle.area")),
 			"a created implementor's implementation is reached when the root creates it");
 		// Keeping the methods of a created class, as reflection by name needs, reaches the ones nothing calls.
 		program.objects = [object("Used", ["Shape"], ["area", "spare"]), object("Idle", ["Shape"], ["area"])];
 		program.functions.push(empty("Used.spare", Ordinary, [Obj("Used")], I32));
-		expect(!IrTypeAwareWalk.run(program, {functions: ["main"], types: []}).reached.exists("Used.spare"),
+		expect(!IrTypeAwareWalk.run(program, {functions: ["main"], types: []}).reached.exists(sym("Used.spare")),
 			"an uncalled method is not reached");
 		expect(IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, false,
-			true).reached.exists("Used.spare"),
+			true).reached.exists(sym("Used.spare")),
 			"every method of a created class is reached when asked");
 	}
 
@@ -264,10 +267,13 @@ class TypeAwareWalkMain {
 			Dyn));
 		var served = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
 		expect(served.missingProviders.length == 0, "no problem when the row exists");
-		expect(served.reached.exists("$box_Color"), "the provider of the subject is reached");
-		expect(!served.reached.exists("$view_Color"), "the provider of another operation is not");
-		expect(!served.reached.exists("$other"), "the provider of another subject is not");
+		expect(served.reached.exists(sym("$box_Color")), "the provider of the subject is reached");
+		expect(!served.reached.exists(sym("$view_Color")), "the provider of another operation is not");
+		expect(!served.reached.exists(sym("$other")), "the provider of another subject is not");
 		program.functions.push(empty("$helper", Ordinary));
 		expect(IrTypeAwareWalk.kindlessHelpers(program).join(",") == "$helper", "a $ function with no kind is listed");
 	}
+
+	static inline function sym(name:String):compiler.core.Symbol.SymbolId
+		return compiler.core.Symbol.SymbolTable.intern(name);
 }
