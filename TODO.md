@@ -471,10 +471,14 @@ Design debt and levers left once the peak work lands:
 - **Does a plain `Compiler` build live by default?** The Compiler API with
   default options builds live (field migrations and all); decide whether that
   is the intended default.
-- **The one-shot collection policy.** The peak is the last collection's
-  survivors plus the 1 GB trigger; a trigger tied to the live data, as the
-  compile server now uses (`ProcessMemory.compileServer`), is a policy to
-  measure for one-shot compiles too, not necessarily more collections.
+- **The one-shot collection policy (measured 2026-12-13 — keeping `Throughput`).**
+  `ProcessMemory.oneShotCompile` uses `CollectorMode.Throughput` (384 MB floor,
+  `live_ratio=0`). Measured on the 905-file self-compile: `Throughput` averages
+  15.5s wall / 38.3s user / 1,004 MB peak RSS; tying one-shot triggers to live
+  data (`min=64 MB, ratio=0.50` -> 17.4s / 788 MB; `min=256 MB, ratio=0.75` ->
+  17.5s / 899 MB; `low-memory` -> 18.3s / 790 MB) saves 10–21% RSS at a 12–19%
+  wall-time cost from mid-phase re-marking. Keep `Throughput` as the default;
+  `HAXEON_GC_PROFILE=low-memory` covers RAM-constrained environments.
 
 ### Generated code optimizations
 
