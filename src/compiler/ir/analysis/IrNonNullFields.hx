@@ -599,8 +599,11 @@ class IrNonNullFields {
 			byName = index.objectsByName(),
 			byId = last == null ? index.objectsById() : null,
 			graph = new IrBodyGraph(),
-			scratch = new IrNonNullScratch(),
-			contributions = [for (fn in functions) storesOf(fn, byName, byId, kept, keys, graph, scratch)],
+			scratch = new IrNonNullScratch();
+		// One reader per pass. A warm build usually has a cached contribution for every function but the edits.
+		function contribution(fn:IrFunction):IrFieldStores
+			return read(fn, byName, byId, keys, graph, scratch);
+		var contributions = [for (fn in functions) kept == null ? contribution(fn) : kept.made(fn, contribution)],
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives,
 				program.staticFields, functions, program.entryPoint),
 			lastRead = last == null ? null : last.inputs;
@@ -1423,13 +1426,6 @@ class IrNonNullFields {
 				return true;
 		return false;
 	}
-
-	/** The contribution of `fn`: the one `stores` keeps for it, or one read now and kept (`IrFunctionValues.made`). */
-	static function storesOf(fn:IrFunction, objects:Map<String, IrObject>, objectsById:Null<SymbolMap<IrObject>>,
-			stores:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, graph:IrBodyGraph,
-			scratch:IrNonNullScratch):IrFieldStores
-		return stores == null ? read(fn, objects, objectsById, keys, graph, scratch)
-			: stores.made(fn, fn -> read(fn, objects, objectsById, keys, graph, scratch));
 
 	static function read(fn:IrFunction, objects:Map<String, IrObject>, objectsById:Null<SymbolMap<IrObject>>,
 			keys:IrFieldKeys, graph:IrBodyGraph, scratch:IrNonNullScratch):IrFieldStores {
