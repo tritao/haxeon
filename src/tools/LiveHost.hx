@@ -214,11 +214,14 @@ class LiveHost {
 	static function reloadModule(current:LoadedModule, previous:LiveDescription, next:LiveDescription, bytes:FullModule,
 			entry:String,
 			arguments:String):Null<LoadedModule> {
-		var state:String;
-		try
-			state = current.callString(entryPoint(current, entry + "." + LiveEntryPoints.SAVE_STATE))
-		catch (error:Dynamic) {
-			report('haxeon: could not save live state; keeping revision ${previous.revision}: ${Std.string(error)}');
+		var state = try current.callString(entryPoint(current, entry + "." + LiveEntryPoints.SAVE_STATE))
+			catch (error:Dynamic) {
+				report('haxeon: could not save live state; keeping revision ${previous.revision}: ${Std.string(error)}');
+				return null;
+			}
+		if (state == null) {
+			report('haxeon: could not save live state; keeping revision ${previous.revision}: '
+				+ '$entry.${LiveEntryPoints.SAVE_STATE} returned null');
 			return null;
 		}
 		var replacement:LoadedModule;
@@ -383,8 +386,10 @@ class LiveHost {
 
 	/** The full description of the summary's publication, or null when another build has replaced it since. */
 	static function completeDescription(path:String, summary:LiveDescription):Null<LiveDescription> {
-		var full = try readDescription(path) catch (_:Dynamic) null;
-		return full != null && publicationKey(full) == publicationKey(summary) ? full : null;
+		var full = try readDescription(path) catch (_:Dynamic) {
+			return null;
+		}
+		return publicationKey(full) == publicationKey(summary) ? full : null;
 	}
 
 	/** A live entry point of the running module, found by its name as the module names it. */

@@ -78,23 +78,24 @@ class SourceFile {
 			lineStarts = viewOf.lineStarts;
 			hash = viewOf.hash;
 			secondHash = viewOf.secondHash;
-			return;
+		} else {
+			bytes = haxe.io.Bytes.ofString(text);
+			byteLength = bytes.length;
+			lineStarts = [0];
+			var contentHash:Int = cast 0x811C9DC5;
+			var second:Int = cast 0x2545F491;
+			for (index in 0...bytes.length) {
+				var code = bytes.get(index);
+				contentHash = (contentHash ^ code) * 16777619;
+				second = (((second << 5) | (second >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
+				if (code == "\n".code)
+					lineStarts.push(index + 1);
+			}
+			hash = contentHash;
+			secondHash = second;
+			// Last: `this` escapes only once every other field is set.
+			origin = this;
 		}
-		origin = this;
-		bytes = haxe.io.Bytes.ofString(text);
-		byteLength = bytes.length;
-		lineStarts = [0];
-		var contentHash:Int = cast 0x811C9DC5;
-		var second:Int = cast 0x2545F491;
-		for (index in 0...bytes.length) {
-			var code = bytes.get(index);
-			contentHash = (contentHash ^ code) * 16777619;
-			second = (((second << 5) | (second >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
-			if (code == "\n".code)
-				lineStarts.push(index + 1);
-		}
-		hash = contentHash;
-		secondHash = second;
 	}
 
 	/** Process-wide dense id for compact `SourceSpan` packing, assigned lazily so unspanned temporary files are not retained. */
@@ -126,17 +127,21 @@ class SourceFile {
 
 	/** Canonical lookup key for `path` (`Paths.key`), computed once on demand. */
 	public function pathKey():String {
-		var key = cachedPathKey;
-		if (key == null)
-			cachedPathKey = key = Paths.key(path);
+		var cached = cachedPathKey;
+		if (cached != null)
+			return cached;
+		var key = Paths.key(path);
+		cachedPathKey = key;
 		return key;
 	}
 
 	/** Canonical lookup key for `physicalPath` (`Paths.key`), computed once on demand. */
 	public function physicalPathKey():String {
-		var key = cachedPhysicalPathKey;
-		if (key == null)
-			cachedPhysicalPathKey = key = physicalPath == path ? pathKey() : Paths.key(physicalPath);
+		var cached = cachedPhysicalPathKey;
+		if (cached != null)
+			return cached;
+		var key = physicalPath == path ? pathKey() : Paths.key(physicalPath);
+		cachedPhysicalPathKey = key;
 		return key;
 	}
 
