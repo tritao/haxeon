@@ -3,6 +3,7 @@ package compiler.ir.passes.target;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
@@ -32,7 +33,7 @@ import compiler.ir.verify.IrVerifier;
  *   and so does one of an array of shared references (`IrType.SharedRef`) unless the target's reference storage is uniform
  *   (`TargetProfile.uniformReferenceStorage`), where it stays a reference array's access; a
  *   cast of a Dynamic to an array of other elements checks them (`__array_check_cast`); an array of other references is
- *   allocated typed (`IrArrayFactory.NAME`);
+ *   allocated typed (`IrArrayFactory.NAME`), and so is an empty array of them (`IrArrayFactory.EMPTY_TYPED`);
  * - natives that join several strings and print a number without boxing it (`nativeStringFastPaths`): a concatenation of N
  *   parts is made of concatenations of up to eight (`__string_concat<N>`), and the text of an Int or a Float
  *   (`__std_string` or `runtime.ValueText.of` of its box) `__string_from_int` or `__string_from_f64`; elsewhere a
@@ -94,8 +95,8 @@ class IrTargetLowering extends IrFunctionPass {
 		if (StringTools.startsWith(name, STRING_CONCAT))
 			return name != STRING_CONCAT;
 		return switch name {
-			case "__string_from_int", "__string_from_f64", IrArrayFactory.NAME: true;
-			default: StringTools.startsWith(name, IrArrayFactory.EMPTY_TYPED_PREFIX);
+			case "__string_from_int", "__string_from_f64", IrArrayFactory.NAME, IrArrayFactory.EMPTY_TYPED: true;
+			default: false;
 		};
 	}
 
@@ -189,8 +190,8 @@ class IrTargetLowering extends IrFunctionPass {
 					profile.kind == TargetKind.HashLink;
 				else if (name == ARRAY_ALLOC_REF)
 					arrays && typedElement(body.valueType(body.output(row))) != null;
-				else if (StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
-					arrays && typedEmptyName(body, row) != null;
+				else if (name == IrArrayFactory.EMPTY)
+					arrays && typedEmpty(body, row);
 				else
 					arrays && anyArrayNative(body, row) != null;
 			case IrOpcode.ArrayGet:
@@ -230,11 +231,10 @@ class IrTargetLowering extends IrFunctionPass {
 			default: null;
 		};
 
-	/** The typed empty array helper the empty array helper call `row` becomes; null when it stays. */
-	static function typedEmptyName(body:IrBody, row:Int):Null<String> {
+	/** Whether the empty array request `row` is of references allocated typed, as `ARRAY_ALLOC_REF`'s arrays are. */
+	static function typedEmpty(body:IrBody, row:Int):Bool {
 		var element = typedElement(body.valueType(body.output(row)));
-		return element != null && body.symbol(row).name == IrArrayFactory.emptyHelperName(ARRAY_ALLOC_REF, element)
-			? IrArrayFactory.emptyHelperName(IrArrayFactory.NAME, element) : null;
+		return element != null && IrArrayNatives.kindOf(element) == "ref";
 	}
 
 	/**
@@ -394,8 +394,8 @@ private class IrTargetBodyLowering {
 			body.setOperation(row, IrOpcode.Call, symbol(IrHlFrameStorage.FRAME_BYTES));
 		else if (name == "__array_alloc_ref")
 			body.setOperation(row, IrOpcode.Call, symbol(IrArrayFactory.NAME));
-		else if (StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
-			body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.typedEmptyName(body, row) ?? name));
+		else if (name == IrArrayFactory.EMPTY)
+			body.setOperation(row, IrOpcode.Call, symbol(IrArrayFactory.EMPTY_TYPED));
 		else
 			lowerAnyArrayNative(block, row);
 	}

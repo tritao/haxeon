@@ -731,12 +731,12 @@ class IrValueAndArrayLowering {
 			object != null && object.isValue;
 		});
 
-	/** The empty `ReadOnlyArray` of `element`; a target whose arrays record their element type allocates it typed (`IrTargetLowering`). */
-	static function lowerEmptyReadOnlyArray(gen:IrGenerator, builder:IrBuilder, element:CompilerType):IrValue {
-		var elementIr = gen.lowerArrayElement(element);
-		return builder.call(IrArrayFactory.emptyHelperName(arrayAllocatorName(gen, element), elementIr), [],
-			Array(elementIr));
-	}
+	/**
+	 * The empty `ReadOnlyArray` of `element`, a request that names no storage (`IrArrayFactory.EMPTY`): the array factory
+	 * picks its singleton after storage selection, typed where a target's arrays record their element type (`IrTargetLowering`).
+	 */
+	static function lowerEmptyReadOnlyArray(gen:IrGenerator, builder:IrBuilder, element:CompilerType):IrValue
+		return builder.call(IrArrayFactory.EMPTY, [], Array(gen.lowerArrayElement(element)));
 
 	/** A new array of `element`; a target whose arrays record their element type allocates it typed (`IrTargetLowering`). */
 	static function lowerArrayAllocation(gen:IrGenerator, builder:IrBuilder, element:CompilerType,

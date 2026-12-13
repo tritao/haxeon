@@ -61,7 +61,8 @@ class IrVerifier {
 	/**
 	 * Generated IR is the same for every target (ADR 0003 layer 4): it calls nothing the target lowering makes in a target's
 	 * place (`IrTargetLowering.isTargetName`: typed array allocation, the runtime's concatenations of several strings and
-	 * its unboxed number texts, `$hl:` and `$wasm` helpers) and nothing of the value array's storage, which the value array
+	 * its unboxed number texts, `$hl:` and `$wasm` helpers), no empty array's singleton, which the array factory picks for
+	 * its element's storage (`IrArrayFactory.EMPTY_PREFIX`), and nothing of the value array's storage, which the value array
 	 * rewrite chooses (`IrValueArrayElementRewrite.isValueArrayName`), nor of an optional field's: its slots and helpers
 	 * (`IrOptionalFieldStorage.isSlotName`, `isHelperName`), which it names as places (`IrOptionalFieldPlaces`), though it does
 	 * name the slots the declarations hold (a nullable scalar's, ADR 0023), and an optional
@@ -76,6 +77,8 @@ class IrVerifier {
 					var name = body.symbol(row).name;
 					if (compiler.ir.passes.target.IrTargetLowering.isTargetName(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only a target makes');
+					if (StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
+						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the array factory makes');
 					if (IrValueArrayElementRewrite.isValueArrayName(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the value array rewrite makes');
 					if (IrOptionalFieldStorage.isHelperName(name))
@@ -2113,6 +2116,8 @@ class IrVerifier {
 		var name = body.symbol(row).name, count = body.operandCount(row);
 		inline function argumentType(index:Int):IrType
 			return body.valueType(body.operand(row, index));
+		if (IrArrayFactory.isEmptyRequest(name))
+			throw new InternalError('The array factory left the empty array request "$name"');
 		if (name == IrArrayFactory.NAME) {
 			if (native)
 				throw new InternalError("Array factory is not a C native");

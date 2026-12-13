@@ -331,8 +331,7 @@ class IrValueArrayProgramRewrite {
 				// A call of an element helper needs no case: its array operand is an argument or an output, of a value array type.
 				if (opcode == IrOpcode.Call) {
 					var name = body.symbol(row).name;
-					if ((includeFactory && name == IrArrayFactory.NAME)
-						|| StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
+					if ((includeFactory && name == IrArrayFactory.NAME) || IrArrayFactory.isEmptyRequest(name))
 						return true;
 				}
 				if (dynamicViewKind(body, row, arrayDyn, dyn) != 0)

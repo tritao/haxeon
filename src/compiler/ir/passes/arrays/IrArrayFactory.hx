@@ -3,12 +3,14 @@ package compiler.ir.passes.arrays;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.pipeline.IrProgramAssembler;
 
 /** Typed allocation request. Its result records the element until storage selection is complete.
@@ -18,13 +20,45 @@ import compiler.ir.pipeline.IrProgramAssembler;
 @:nullSafety(Strict)
 class IrArrayFactory {
 	public static inline final NAME = "$array:allocate";
+
+	/**
+	 * Generated IR's empty `ReadOnlyArray` of its result's element, with no operand: one shared array per element, which the
+	 * factory names after storage selection (`EMPTY_PREFIX`), from the element as it is then. The generator names no
+	 * storage for it (ADR 0003 layer 4); none is left after the factory (`IrVerifier`).
+	 */
+	public static inline final EMPTY = "$array:empty";
+
+	/** `EMPTY` on a target whose arrays record their element type, for a reference element (`IrTargetLowering`). */
+	public static inline final EMPTY_TYPED = "$array:empty-typed";
+
+	/** The factory's lazily made singleton helpers for `EMPTY` and `EMPTY_TYPED`, named by allocator and element. */
 	public static inline final EMPTY_PREFIX = "$array:empty:";
-	public static inline final EMPTY_TYPED_PREFIX = "$array:empty:typed:";
+
+	static inline final EMPTY_TYPED_PREFIX = "$array:empty:typed:";
 	static inline final EMPTY_GLOBAL_PREFIX = "$empty-readonly-array:";
 
-	/** Canonical helper name for a lazy-initialized singleton empty `ReadOnlyArray` of `element`. */
-	public static function emptyHelperName(allocator:String, element:IrType):String
-		return EMPTY_PREFIX + (allocator == NAME ? "typed" : allocator) + ":" + typeKey(element);
+	/** Whether the helper `name` names allocates its array typed (`__array_alloc_typed_ref`). */
+	public static inline function isTypedEmptyHelper(name:String):Bool
+		return StringTools.startsWith(name, EMPTY_TYPED_PREFIX);
+
+	/** Whether `name` is an empty array request the factory resolves (`EMPTY`, `EMPTY_TYPED`). */
+	public static inline function isEmptyRequest(name:String):Bool
+		return name == EMPTY || name == EMPTY_TYPED;
+
+	/**
+	 * The singleton helper an empty array request `name` of `arrayType` calls: one allocated typed when the request is
+	 * `EMPTY_TYPED` and the element is still a reference, else one from the allocator of the element's kind
+	 * (`IrArrayNatives.kindOf`).
+	 */
+	public static function emptyHelperName(name:String, arrayType:IrType):String {
+		var element = switch arrayType {
+			case Array(element): element;
+			default: throw new InternalError('Empty array request "$name" requires an array type');
+		};
+		var kind = IrArrayNatives.kindOf(element);
+		return name == EMPTY_TYPED && kind == "ref" && !IrTypeTools.isDynamic(element)
+			? EMPTY_TYPED_PREFIX + typeKey(element) : EMPTY_PREFIX + "__array_alloc_" + kind + ":" + typeKey(element);
+	}
 
 	public static function emptyGlobalName(helperName:String):String
 		return EMPTY_GLOBAL_PREFIX + helperName.substr(EMPTY_PREFIX.length);
@@ -62,15 +96,14 @@ class IrArrayFactory {
 				+ typeKey(result);
 		};
 
-	/** Whether `body` calls any `$array:empty:*` singleton helper. */
+	/** Whether `body` makes any empty array request (`isEmptyRequest`). */
 	public static function hasEmptyRequests(body:IrBody):Bool {
 		if (!body.mayContain(IrOpcode.Call))
 			return false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call
-					&& StringTools.startsWith(body.symbol(row).name, EMPTY_PREFIX))
+				if (body.opcode(row) == IrOpcode.Call && isEmptyRequest(body.symbol(row).name))
 					return true;
 				row = body.nextRow(row);
 			}
@@ -78,17 +111,18 @@ class IrArrayFactory {
 		return false;
 	}
 
-	/** Reports every `$array:empty:*` call in `body` to `visit(helperName, arrayType)`. */
-	public static function collectEmptyRequests(body:IrBody, visit:(String, IrType) -> Void):Void {
-		if (!body.mayContain(IrOpcode.Call))
-			return;
+	/** Makes each empty array request of `body` a call of its helper, in place, and reports it to `visit(helperName, arrayType)`. */
+	public static function emitEmpty(body:IrBody, visit:(String, IrType) -> Void):Void {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call) {
-					var callee = body.symbol(row).name;
-					if (StringTools.startsWith(callee, EMPTY_PREFIX))
-						visit(callee, body.valueType(body.output(row)));
+				if (body.opcode(row) == IrOpcode.Call && isEmptyRequest(body.symbol(row).name)) {
+					if (body.operandCount(row) != 0)
+						throw new InternalError("Invalid empty array request arguments");
+					var arrayType = body.valueType(body.output(row)),
+						helperName = emptyHelperName(body.symbol(row).name, arrayType);
+					body.setOperation(row, IrOpcode.Call, IrSymbol.of(helperName).id);
+					visit(helperName, arrayType);
 				}
 				row = body.nextRow(row);
 			}
@@ -228,9 +262,10 @@ class IrArrayFactory {
 }
 
 /**
- * The array factory lowering per function (`IrFunctionPass`): a function that calls the factory has its calls made allocations;
- * it depends on the function alone. One that makes a typed reference array asks for the array runtime (`TYPED`), which `finish`
- * adds once. With lanes to check, every function lowered is checked against them, which it reads as a fact (`LANES`).
+ * The array factory lowering per function (`IrFunctionPass`): a function that calls the factory has its calls made allocations,
+ * and its empty array requests calls of their singleton helpers; it depends on the function alone. One that makes a typed
+ * reference array asks for the array runtime (`TYPED`), and each helper it calls for itself (`EMPTY`), which `finish` adds
+ * once. With lanes to check, every function lowered is checked against them, which it reads as a fact (`LANES`).
  */
 class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	public static inline final STAGE = "array-factory";
@@ -303,16 +338,20 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
-		var body = fn.encodedBody(), lowered = fn;
-		if (IrArrayFactory.requests(body, name)) {
+		var body = fn.encodedBody(),
+			lowered = fn,
+			allocates = IrArrayFactory.requests(body, name),
+			empties = IrArrayFactory.hasEmptyRequests(body);
+		if (allocates || empties) {
 			var edited = body.forEditing(memos == null || reader.isRecording()
 				? compiler.ir.model.IrBodyBuilder.worker() : builder);
-			if (IrArrayFactory.emit(edited, name))
+			if (allocates && IrArrayFactory.emit(edited, name))
 				reader.request(TYPED, Void);
+			if (empties)
+				IrArrayFactory.emitEmpty(edited,
+					(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
 			lowered = IrFunction.ofOwnedBody(edited);
 		}
-		IrArrayFactory.collectEmptyRequests(lowered.encodedBody(),
-			(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
 		var checked = lanes;
 		if (checked != null) {
 			reader.read(LANES, "");
@@ -326,7 +365,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 			typed = true;
 		else if (kind == EMPTY && name != null) {
 			emptyHelpers.set(name, type);
-			if (StringTools.startsWith(name, IrArrayFactory.EMPTY_TYPED_PREFIX))
+			if (IrArrayFactory.isTypedEmptyHelper(name))
 				typed = true;
 		}
 	}

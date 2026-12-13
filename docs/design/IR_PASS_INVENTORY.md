@@ -273,6 +273,7 @@ reruns only the functions whose operations or recorded reads changed. `--verify-
 | --- | --- | --- | --- |
 | target storage and runtime natives (TODO step 1) | n-ary `__string_concat`, boxed number text, `runtime.DynamicObject`, `$frame-bytes`, untyped allocators, plain element access | `IrTargetLowering` | done |
 | value-array shapes | plain element access and array natives; `$array:clear-slot`, `$array:remove-at` for what no native does for every storage | `IrValueArrayElementRewrite`, per element type | done; the generator still skips the empty `ReadOnlyArray` singleton for value elements |
+| empty `ReadOnlyArray` singletons | `$array:empty` of the result's element, no storage or allocator | `IrTargetLowering` marks typed reference ones (`$array:empty-typed`); `IrArrayFactory` names the singleton after storage selection, from the element then | done: generated IR names no representation helper; lane elements (value objects, tags) are left, see below |
 | inline enum storage | enum values and arrays as declared | `IrInlineEnumLowering`, per enum | done: a function reads the layout of each selected enum it names |
 | optional fields | places in an optional value field (`$optional-place:`: presence, value, read and write whole, method call, copy) | `IrOptionalFieldPlaces` right after the target lowering, per declared place type; the copy at `IrOptionalFieldStorage` | done; the passes before the storage stage still read its slots and helpers, so the places are resolved first |
 
@@ -431,6 +432,15 @@ sequence. Ordinary checked reference allocations acquire their descriptors only
 when that physical factory is emitted. The interpreter executes the typed
 intrinsic directly; standalone backends use the same physical factory on an
 immutable program view if no frontend lane pipeline has run.
+
+`IrArrayFactory.EMPTY` (`$array:empty`) is the empty `ReadOnlyArray` the same
+way: generated IR names only the element, the target lowering makes a typed
+reference one `EMPTY_TYPED`, and the factory names each one's lazily made
+singleton (`$array:empty:<allocator>:<element>`) from its element after storage
+selection: the allocator of the element's kind (`IrArrayNatives.kindOf`), or a
+typed one. No lane factory takes the request yet, so the generator skips value
+elements, and an element that lane selection makes a tag (`EnumTag`) still gets
+a typed reference singleton, which fails at run time.
 
 The reach query memoizes value and reference shapes independently, indexes static
 fields by owner and map writes/captured receivers by their semantic carrier, and

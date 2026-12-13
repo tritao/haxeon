@@ -154,9 +154,13 @@ Design debt and levers left once the peak work lands:
        bodies are copied once more. When a summary pass moves to layer 6,
        measure merging this rewrite into the first rewrite that already
        copies those bodies.
-     - Generated IR still names one representation helper, typed empty
-       arrays (`$array:empty:`); it moves with its summary (the value-array
-       family and the optional fields moved in step 2).
+     - Done: generated IR names no representation helper. An empty
+       `ReadOnlyArray` is `$array:empty` of its element; the target lowering
+       makes a typed reference one `$array:empty-typed`, and the array factory
+       names its singleton after storage selection (`$array:empty:<allocator>:`),
+       from the element then (`IrArrayNatives.kindOf`), so a nullary enum's
+       empty array the enum lowering made `I32` is an `i32` one. `--verify-ir`
+       rejects the singletons in generated IR and any request left.
      - Map `values()` of boxed values calls `__array_check_cast` explicitly,
        and stdlib's `JsonParser` calls `__reflect_dynamic_object`, so the
        verifier allows both names.
@@ -177,9 +181,11 @@ Design debt and levers left once the peak work lands:
        and natives in generated IR and any logical operation the rewrite
        leaves (`IrValueArrayLanes`). Output is byte-identical. Left: the
        generator still skips the empty `ReadOnlyArray` singleton for value
-       elements, since the array factory builds that helper after storage
-       selection from an ordinary allocator, and an `$array:empty:` request
-       names the runtime allocator kind (`__array_alloc_<kind>`).
+       elements, since no lane factory takes an `$array:empty` request (as
+       one takes `$array:allocate`); the array factory makes every singleton
+       from an ordinary allocator. A tag element (`EnumTag`) is not skipped
+       and gets a typed reference singleton that fails at run time on
+       HashLink, and an inline-stored enum's fails `--verify-ir`.
      - Done: inline enum storage. The summary is the eligibility's decision
        (`IrInlineEnumEligibility.STEP`, from each function's uses) and, per
        selected enum, the text of its layout (its storage and lanes, and the

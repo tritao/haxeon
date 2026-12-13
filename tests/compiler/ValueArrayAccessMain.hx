@@ -8,6 +8,7 @@ import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrValueArrayBridge;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.arrays.IrValueArrayElements;
@@ -56,8 +57,54 @@ class ValueArrayAccessMain {
 		Sys.println("PASS: generated IR names no value array storage; the rewrite resolves its logical operations");
 	}
 
+	/**
+	 * Generated IR names no empty array's storage either: an empty `ReadOnlyArray` is a request of its element
+	 * (`IrArrayFactory.EMPTY`), which the array factory makes its singleton helper's call after storage selection.
+	 */
+	static function emptyArrays():Void {
+		var source = 'import haxe.ds.ReadOnlyArray; class EmptyBox { public function new() {} } '
+			+ 'function ints():ReadOnlyArray<Int> return []; function boxes():ReadOnlyArray<EmptyBox> return []; '
+			+ 'function main():Int return ints().length + boxes().length == 0 && ints() == ints() ? 42 : 1;';
+		var program = compiler.Frontend.compile(source);
+		function calling(program:IrProgram, name:String):Bool
+			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
+		var declarations = [for (object in program.objects) object.name => object];
+		for (fn in program.functions)
+			IrVerifier.verifyTargetFree(fn, declarations);
+		if (!calling(program, IrArrayFactory.EMPTY)
+			|| Lambda.exists(program.functions, fn -> IrRows.has(fn, IrOpcode.Call,
+			(body, row) -> StringTools.startsWith(body.symbol(row).name, IrArrayFactory.EMPTY_PREFIX))))
+			throw "An empty read-only array must reach the array factory as a request that names no storage";
+		var physical = IrArrayFactory.physical(program);
+		if (calling(physical, IrArrayFactory.EMPTY)
+			|| !calling(physical, IrArrayFactory.EMPTY_PREFIX + "__array_alloc_i32:i32"))
+			throw "The array factory must make each empty array request its element's singleton";
+		if (new compiler.ir.tools.IrInterpreter(physical).run("main") != 42)
+			throw "An empty read-only array must be one array per element";
+		function rejects(name:String, check:IrFunction->Void):Void {
+			var builder = new IrBuilder();
+			builder.returnValue(builder.call(name, [], Array(I32)));
+			var fn = builder.finish("main", Array(I32), Ordinary);
+			try {
+				check(fn);
+			} catch (_:compiler.core.InternalError) {
+				return;
+			}
+			throw 'IR naming "$name" was accepted';
+		}
+		rejects(IrArrayFactory.EMPTY_PREFIX + "__array_alloc_i32:i32", fn -> IrVerifier.verifyTargetFree(fn, []));
+		rejects(IrArrayFactory.EMPTY_TYPED, fn -> IrVerifier.verifyTargetFree(fn, []));
+		rejects(IrArrayFactory.EMPTY, fn -> {
+			var left = new IrProgram("main");
+			left.functions = [fn];
+			IrVerifier.verify(left);
+		});
+		Sys.println("PASS: generated IR names no empty array storage; the array factory resolves its requests");
+	}
+
 	static function main():Void {
 		logicalOperations();
+		emptyArrays();
 		var boxedRangeSource = 'struct BoxedPoint { public var x:Int; public function new(x:Int) this.x=x; } '
 			+ 'function main():Int { var source:Array<BoxedPoint>=[new BoxedPoint(1),new BoxedPoint(2)]; '
 			+ 'var copied=source.copy(); var sliced=source.slice(0,1); var joined=source.concat(source); source[0].x=9; '
