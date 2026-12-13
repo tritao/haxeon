@@ -14,7 +14,10 @@
 | `{{runner_version}}` | the runner template version written to `.haxeon-runner-version` and checked by `haxeon build` |
 
 A top-level directory named after a platform (`linux/`, `macos/`, `windows/`, `android/`, `web/`) is that platform's
-runner project (docs/design/PROJECT_BUILDS.md), copied only for the platforms the app lists. A file whose name ends in
+runner project (docs/design/PROJECT_BUILDS.md). Apps use SDK-managed runners by default (materialized under
+`build/generated/<platform>/runner/` on build) and only copy platform runner directories into the project when the user
+runs `haxeon create . --eject [PLATFORM[,...]]`; ejected runners are updated in place with
+`haxeon create . --update-runner`. A file whose name ends in
 `.template` loses that suffix when it is copied, so a template can hold a file the repository
 would otherwise treat as its own (a `haxeon.toml`). Each template is created, built and run by
 `tests/integration/test-project-templates.hx`.

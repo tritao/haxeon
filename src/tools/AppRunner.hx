@@ -29,31 +29,46 @@ class AppRunner {
 	/** The file each runner directory records its template version in. */
 	public static inline final RUNNER_VERSION_FILE = ".haxeon-runner-version";
 
+	/** The file an ejected runner records its template file digests in, for in-place `--update-runner`. */
+	public static inline final RUNNER_MANIFEST_FILE = ".haxeon-runner-manifest";
+
 	/** The platform this machine builds for, as `[app].platforms` names it. */
 	public static function hostPlatform():String
 		return Target.osName(Target.detectHost().os);
 
-	/** The runner directory of `platform`, checked: the app lists the platform and has its runner. */
-	public static function runnerDirectory(project:ResolvedProject, app:AppManifest, platform:String):String {
+	/**
+	 * The runner directory of `platform`: the app's ejected `<platform>/` directory when present (checked against
+	 * `MIN_RUNNER_VERSION`), or the SDK-managed runner materialized into `build/generated/<platform>/runner/`.
+	 */
+	public static function runnerDirectory(project:ResolvedProject, app:AppManifest, home:String,
+			platform:String):String {
 		if (app.platforms.indexOf(platform) < 0)
 			throw new UsageError('This app does not build for $platform ([app].platforms is [${app.platforms.join(", ")}]); '
-				+ 'add it with: haxeon create . --platforms $platform');
+				+ 'add "$platform" to [app].platforms in haxeon.toml');
 		var directory = Path.join([project.root, platform]);
 		var entry = switch platform {
 			case "android": "settings.gradle";
 			case "web": "index.html";
 			case _: "CMakeLists.txt";
 		};
-		if (!FileSystem.exists(Path.join([directory, entry])))
-			throw new UsageError('This app has no $platform runner ($directory/$entry); restore it with: haxeon create .');
-		checkRunnerVersion(directory, platform);
-		return directory;
+		if (FileSystem.exists(Path.join([directory, entry]))) {
+			checkRunnerVersion(directory, platform);
+			return directory;
+		}
+		var managed = Path.join([
+			HaxeonProjectBuild.outputDirectory(project, false),
+			"generated",
+			platform,
+			"runner"
+		]);
+		ProjectCreator.materializeRunner(project, app, home, platform, managed);
+		return managed;
 	}
 
 	/**
-	 * Checks the runner's recorded version (`.haxeon-runner-version`), when present. Older runners without the file are
+	 * Checks an ejected runner's recorded version (`.haxeon-runner-version`), when present. Older runners without the file are
 	 * accepted as version 1 so existing apps keep building; a runner older than `MIN_RUNNER_VERSION` fails with upgrade
-	 * instructions (`--fresh-runner`).
+	 * instructions (`--update-runner`).
 	 */
 	public static function checkRunnerVersion(directory:String, platform:String):Void {
 		var versionPath = Path.join([directory, RUNNER_VERSION_FILE]);
@@ -64,7 +79,8 @@ class AppRunner {
 		if (parsed == null || parsed < MIN_RUNNER_VERSION)
 			throw new UsageError('This app\'s $platform runner is version ${parsed == null ? '"$raw"' : Std.string(parsed)}, '
 				+ 'but this Haxeon requires at least version $MIN_RUNNER_VERSION; '
-				+ 'write a fresh copy beside it with: haxeon create . --platforms $platform --fresh-runner');
+				+ 'update it in place with: haxeon create . --update-runner --platforms $platform '
+				+ '(or remove $platform/ to use the SDK-managed runner)');
 		if (parsed > RUNNER_VERSION)
 			throw new UsageError('This app\'s $platform runner is version $parsed, newer than this Haxeon (runner version $RUNNER_VERSION); '
 				+ 'upgrade Haxeon to build it');
@@ -90,7 +106,7 @@ class AppRunner {
 		var app = project.manifest.app;
 		if (app == null)
 			throw new UsageError("This project is not an app: it has no [app] section");
-		var runner = runnerDirectory(project, app, platform),
+		var runner = runnerDirectory(project, app, home, platform),
 			fragment = writeFragment(project, app, home, platform, module, aheadOfTime);
 		// The SDK's Windows libraries are MSVC's (HaxeonConfig.cmake selects lib/windows-ARCH-msvc), so the runner builds with
 		// MSVC, in its developer environment, whatever compiler comes first on PATH.
@@ -98,11 +114,10 @@ class AppRunner {
 		if (msvc && !MsvcEnvironment.ensure(Target.detectHost().arch))
 			throw new UsageError("Building a Windows app needs MSVC: install Visual Studio's C++ tools");
 		var ninja = NativeCMakeProvider.ninjaExecutable(home);
-		// A configure that failed leaves the cache without Ninja's graph, and `cmake --build` would then fail on every later build
-		// without saying why; such a tree is configured again.
+		// A configure that failed leaves the cache without Ninja's graph, and switching between the SDK-managed runner and an
+		// ejected runner changes CMAKE_HOME_DIRECTORY; either way, configure fresh.
 		var binary = buildDirectory(project, platform),
-			configure = !FileSystem.exists(Path.join([binary, "CMakeCache.txt"]))
-				|| !FileSystem.exists(Path.join([binary, "build.ninja"]));
+			configure = needsReconfigure(binary, runner);
 		if (configure) {
 			var status = ProcessRunner.run("cmake", [
 				"-S",
@@ -171,15 +186,12 @@ class AppRunner {
 		if (!builtByRunner(project, host))
 			return;
 		var binary = webNativeDirectory(project);
-		var runner = runnerDirectory(project, app, "web");
+		var runner = runnerDirectory(project, app, home, "web");
 		if (!FileSystem.exists(Path.join([runner, "CMakeLists.txt"])))
 			throw new UsageError('The SDK\'s prebuilt web host lacks native packages this app depends on (${hostPackages(project).join(", ")}), '
-				+ 'which its web runner builds with web/CMakeLists.txt; restore it with: haxeon create .');
+				+ 'which its web runner builds with web/CMakeLists.txt; restore it with: haxeon create . --update-runner --platforms web');
 		var fragment = writeFragment(project, app, home, "web", module);
-		if (FileSystem.exists(Path.join([binary, "CMakeCache.txt"])) && FileSystem.exists(Path.join([
-			binary,
-			"build.ninja"
-		])))
+		if (!needsReconfigure(binary, runner))
 			return;
 		var emcmake = emcmake(home);
 		if (emcmake == null)
@@ -213,7 +225,7 @@ class AppRunner {
 			module:String,
 			host:Null<String>, quiet:Bool):String {
 		var platform = "web",
-			runner = runnerDirectory(project, app, platform),
+			runner = runnerDirectory(project, app, home, platform),
 			targetName = target.toString(),
 			bundle = Path.join([buildDirectory(project, platform), targetName]),
 			binary = webNativeDirectory(project);
@@ -225,8 +237,8 @@ class AppRunner {
 			writeFragment(project, app, home, platform, module);
 		FileSystem.createDirectory(bundle);
 		for (entry in FileSystem.readDirectory(runner))
-			// The host's CMake project builds the host; it is not part of the page.
-			if (entry != "CMakeLists.txt")
+			// The host's CMake project and runner metadata are not part of the page.
+			if (entry != "CMakeLists.txt" && !StringTools.startsWith(entry, ".haxeon-runner-"))
 				copy(Path.join([runner, entry]), Path.join([bundle, entry]), project);
 		File.copy(Path.join([home, "platforms", "web", "haxeon-host.js"]), Path.join([bundle, "haxeon-host.js"]));
 		if (host != null)
@@ -406,6 +418,35 @@ class AppRunner {
 
 	static function buildDirectory(project:ResolvedProject, platform:String):String
 		return Path.join([HaxeonProjectBuild.outputDirectory(project, false), platform]);
+
+	/**
+	 * Whether `binary` needs a fresh CMake configure for `runner`: when the cache or Ninja graph is missing, or when the
+	 * cached `CMAKE_HOME_DIRECTORY` points at a different runner directory (for example, after `--eject` or removing an
+	 * ejected runner). In the latter case the stale cache and Ninja file are removed so CMake reconfigures cleanly.
+	 */
+	static function needsReconfigure(binary:String, runner:String):Bool {
+		var cache = Path.join([binary, "CMakeCache.txt"]),
+			ninjaFile = Path.join([binary, "build.ninja"]);
+		if (!FileSystem.exists(cache) || !FileSystem.exists(ninjaFile))
+			return true;
+		var cachedSource = cmakeHomeDirectory(cache);
+		if (cachedSource != null && Path.normalize(cachedSource) != Path.normalize(runner)) {
+			FileSystem.deleteFile(cache);
+			if (FileSystem.exists(ninjaFile))
+				FileSystem.deleteFile(ninjaFile);
+			return true;
+		}
+		return false;
+	}
+
+	static function cmakeHomeDirectory(cachePath:String):Null<String> {
+		for (line in File.getContent(cachePath).split("\n")) {
+			var prefix = "CMAKE_HOME_DIRECTORY:INTERNAL=";
+			if (StringTools.startsWith(line, prefix))
+				return StringTools.trim(line.substr(prefix.length));
+		}
+		return null;
+	}
 
 	/**
 	 * The fragment: data only (docs/design/SDK_LAYOUT.md). The app's fields and module, the SDK's CMake package as a hint for the

@@ -1079,7 +1079,7 @@ class HaxeonCli {
 			if (app != null && options.gcConcurrentMark)
 				throw new UsageError('Option "--gc-concurrent-mark" is not supported with app runners yet');
 			if (app != null && !options.plan && !options.compilerOnly)
-				AppRunner.runnerDirectory(project, app, AppRunner.hostPlatform());
+				AppRunner.runnerDirectory(project, app, home, AppRunner.hostPlatform());
 			var appScope = app != null && !options.compilerOnly ? BuildScope.Module : scope(options);
 			// A release build is compiled ahead of time: its program is C, which an app's runner compiles into the app's
 			// executable (docs/design/PROJECT_BUILDS.md) and which a console program's build compiles into one that ships with
@@ -1308,7 +1308,7 @@ class HaxeonCli {
 		if (targetInfo.isWasm()) {
 			var targetName = targetInfo.toString();
 			if (app != null && !options.compilerOnly)
-				AppRunner.runnerDirectory(project, app, "web");
+				AppRunner.runnerDirectory(project, app, home, "web");
 			var output = options.output == null ? Path.join([
 				HaxeonProjectBuild.outputDirectory(project, false),
 				targetName,
@@ -1363,7 +1363,8 @@ class HaxeonCli {
 			throw new UsageError("The Android live-patch host requires development build mode");
 		if (app == null && !options.compilerOnly)
 			throw new UsageError("Packaging for Android requires an app with an Android runner");
-		var runner = app != null && !options.compilerOnly ? AppRunner.runnerDirectory(project, app, "android") : null,
+		var runner = app != null
+			&& !options.compilerOnly ? AppRunner.runnerDirectory(project, app, home, "android") : null,
 			applicationId = app == null ? null : app.id;
 		configureAndroidEnvironment(home);
 		// A watch keeps the session so edits reach the compiler worker that built the module.

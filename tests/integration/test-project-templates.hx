@@ -59,6 +59,10 @@ function main() {
 	])
 		if (manifest.indexOf(text) < 0)
 			Script.fail('FAIL: the app manifest lacks $text:\n$manifest');
+	// Apps use SDK-managed runners by default: no platform runner directories are committed until --eject.
+	for (dir in ["android", "linux", "macos", "web", "windows"])
+		if (FileSystem.exists(Path.join([app, dir])))
+			Script.fail('FAIL: haxeon create wrote $dir/ by default instead of using an SDK-managed runner');
 	// Both web targets use the same page, the SDK loader and the SDK's prebuilt native host, which has the UI's packages.
 	var webSdk = Path.join([root, "out", "sdk", "platforms", "web", "host"]);
 	for (target in FileSystem.exists(webSdk) ? ["wasm32", "wasm-gc"] : []) {
@@ -94,6 +98,12 @@ function main() {
 	for (file in [built.executable, built.module, built.library])
 		if (!FileSystem.exists(file))
 			Script.fail('FAIL: the runner did not make $file');
+	// Eject this platform's runner, verify plain cmake builds it, and verify --update-runner preserves user edits in place.
+	log = Path.join([work, "eject.log"]);
+	expectStatus(haxeon(["create", ".", "--eject", platform], app, log), 0, log, 'ejecting the $platform runner');
+	for (file in ["CMakeLists.txt", ".haxeon-runner-version", ".haxeon-runner-manifest"])
+		if (!FileSystem.exists(Path.join([app, platform, file])))
+			Script.fail('FAIL: --eject $platform did not write $platform/$file');
 	// Ninja from PATH where the bootstrap pins none (on Windows, Visual Studio's).
 	var plain = Path.join([work, "plain-cmake"]),
 		ninja = Path.join([root, ".tools", "ninja", "ninja"]);
@@ -105,6 +115,24 @@ function main() {
 	expectStatus(Script.run("cmake", ["--build", plain], {log: log}), 0, log, "building the runner with cmake alone");
 	if (!FileSystem.exists(appFiles(Path.join([plain, "app"]), platform).executable))
 		Script.fail("FAIL: cmake alone did not make the app's executable");
+
+	// Outdated runner version fails with --update-runner hint; --update-runner preserves customized files without .new dirs.
+	var cmakePath = Path.join([app, platform, "CMakeLists.txt"]),
+		versionPath = Path.join([app, platform, ".haxeon-runner-version"]);
+	File.saveContent(versionPath, "0\n");
+	log = Path.join([work, "outdated-runner.log"]);
+	expectStatus(haxeon(["build"], app, log), 2, log, "building with an outdated ejected runner");
+	expectText(log, "--update-runner", "outdated runner hint");
+	File.saveContent(cmakePath, File.getContent(cmakePath) + "# user customization\n");
+	log = Path.join([work, "update-runner.log"]);
+	expectStatus(haxeon(["create", ".", "--update-runner", "--platforms", platform], app, log), 0, log,
+		"updating the ejected runner in place");
+	if (File.getContent(cmakePath).indexOf("# user customization") < 0)
+		Script.fail("FAIL: --update-runner overwrote a user-modified runner file");
+	if (FileSystem.exists(Path.join([app, platform + ".new"])))
+		Script.fail('FAIL: --update-runner left a $platform.new directory behind');
+	if (StringTools.trim(File.getContent(versionPath)) != "1")
+		Script.fail("FAIL: --update-runner did not update .haxeon-runner-version");
 
 	// A release build compiles the program ahead of time into the runner's executable: no module beside it, and it runs.
 	log = Path.join([work, "release.log"]);

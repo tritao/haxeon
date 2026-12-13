@@ -215,13 +215,22 @@ builds it with the same `haxeon_add_web_host`, from a fragment of its own. The U
 (`packages/ui/examples/ui_showcase_web`): its diagnostics C is a native package of its own, so it builds its host, and its
 runner subsets the fonts its page loads into the host's `fonts/`.
 
-## Runner versions
+## Runner versions, SDK-managed defaults, and ejection
 
-A runner is written once and then the app's, so a later Haxeon must not silently need a different one. The runner keeps
-as little as it can: the main, the build logic and the platform glue live in the SDK and the generated fragment. It
-records the runner version it was written from, and `haxeon build` checks the fragment's against it: a runner that is
-too old is an error that names what to change. `haxeon create . --platforms PLATFORM --fresh-runner` writes the current
-runner beside the old one (`linux.new/`) for the user to merge.
+By default, `haxeon create` does not commit platform runner directories (`linux/`, `macos/`, `windows/`, `android/`,
+`web/`) into the app repository. Instead, `haxeon build` materializes the SDK's current runner template into
+`build/generated/<platform>/runner/` whenever `<platform>/` is absent, writing only changed files so incremental builds
+stay fast. SDK upgrades therefore update default runners automatically with zero boilerplate in the app repo.
+
+When an app needs to customize a platform's packaging, icons, manifests, or native build, `haxeon create . --eject [PLATFORM[,...]]`
+copies the runner project into `<platform>/` along with `.haxeon-runner-version` and `.haxeon-runner-manifest` (recording
+each template file's SHA-256 digest). Deleting `<platform>/` later reverts seamlessly to the SDK-managed runner, and
+`haxeon build` automatically reconfigures CMake when switching between the two.
+
+For ejected runners, `haxeon build` checks `.haxeon-runner-version`: a runner older than `MIN_RUNNER_VERSION` fails with
+upgrade instructions. `haxeon create . --update-runner [--platforms LIST]` updates ejected runners in place — missing
+template files are added, files unmodified since ejection (matching `.haxeon-runner-manifest`) are updated silently, and
+user-modified files are kept untouched with a unified diff printed against the new template.
 
 ## What this replaces and what stays
 
@@ -242,4 +251,4 @@ runner beside the old one (`linux.new/`) for the user to merge.
 3. The Windows and macOS runners, checked by CI. Done.
 4. The Android runner per app, replacing the shared Gradle project. Implemented.
 5. The web runner for managed apps, with native packages built by Emscripten. Implemented.
-6. Runner versions and `--fresh-runner`; the `package` and `native-package` templates. Done.
+6. SDK-managed default runners, `--eject`, in-place `--update-runner`, and the `package` and `native-package` templates. Done.

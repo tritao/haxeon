@@ -65,15 +65,18 @@ class CliHelp {
 					name: "create",
 					summary: "Create a project from a template, or add what one lacks",
 					details: [
-						"Usage: haxeon create DIRECTORY [-t|--template app|console|package|native-package] [--platforms LIST] [--org PREFIX] [--fresh-runner]",
+						"Usage: haxeon create DIRECTORY [-t|--template app|console|package|native-package] [--platforms LIST] [--org PREFIX]",
+						"       haxeon create DIRECTORY --eject [PLATFORM[,...]]",
+						"       haxeon create DIRECTORY --update-runner [--platforms LIST]",
 						"",
 						"  DIRECTORY                    A new directory, or . to add the template's missing files here",
 						"  -t, --template NAME          app (default), console, package (library with tests), or native-package (C library with CMake)",
 						"  --platforms LIST             An app's platforms, comma-separated (default: every platform the template has a runner for)",
 						"  --org PREFIX                 The app identifier's prefix (default com.example)",
-						"  --fresh-runner               Write fresh runner copies (<platform>.new/) beside existing runners to merge",
+						"  --eject [PLATFORMS]          Copy platform runner project(s) into <platform>/ for customization",
+						"  --update-runner              Update ejected runner(s) in place, preserving modified files",
 						"",
-						"  Existing files are never overwritten."
+						"  Apps use SDK-managed runners by default. Existing files are never overwritten unless --update-runner updates an unmodified runner file."
 					]
 				},
 				{
