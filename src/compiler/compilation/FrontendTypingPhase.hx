@@ -272,7 +272,7 @@ class FrontendTypingPhase {
 			build.typedNew = typedNew;
 			context.state.lastBuildAnonymousTypes = typedNew.anonymousTypes;
 			var allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
-				typedResult.typedUnits, semanticAssembly.invalidated);
+				typedResult.typedUnits, semanticAssembly.invalidated, settledLazy);
 			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))
 				verifyRestoredDeclarations(build, typedNew, allOpenedStructures);
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
@@ -533,7 +533,7 @@ class FrontendTypingPhase {
 		expectedAnonNames.sort(Reflect.compare);
 		checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
 		// A settled restart types no unit: its openings are those the restored units recorded (ADR 0040), resolved as typing's are.
-		var settledOpened = collectAllOpenedStructures(context, names, settledTyped, [], []),
+		var settledOpened = collectAllOpenedStructures(context, names, settledTyped, [], [], true),
 			settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped, context.livePatching, settledOpened),
 			freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching, openedStructures),
 			factsDiff = settledFacts.difference(freshFacts);
@@ -760,7 +760,7 @@ class FrontendTypingPhase {
 	 */
 	static function collectAllOpenedStructures(context:CompilationContext, names:Array<String>,
 			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>,
-			invalidated:Map<String, Bool>):Map<String, Bool> {
+			invalidated:Map<String, Bool>, settled:Bool = false):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		if (context.livePatching)
 			return result;
@@ -781,7 +781,7 @@ class FrontendTypingPhase {
 		for (name in names) {
 			var modState = context.state.modules.get(name);
 			if (modState != null && modState.units.anyOpenedStructures())
-				modState.units.collectOpenedStructures(typedUnits, skip, typedByName, raw);
+				modState.units.collectOpenedStructures(typedUnits, skip, typedByName, raw, settled);
 		}
 		var openedParams:Null<Map<String, Bool>> = null,
 			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,

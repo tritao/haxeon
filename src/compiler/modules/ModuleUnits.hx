@@ -221,7 +221,7 @@ class ModuleUnits {
 
 	/** Adds opened structure shapes of every unit not in `skip` into `target`. */
 	public function collectOpenedStructures(typedUnits:Map<String, Bool>, skip:Map<String, Bool>,
-			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, target:Map<String, Bool>):Void {
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, target:Map<String, Bool>, settled:Bool):Void {
 		if (openedStructuresCount == 0)
 			return;
 		for (name => unit in units) {
@@ -234,11 +234,12 @@ class ModuleUnits {
 				continue;
 			if (current != null && typedUnits.exists(name))
 				continue;
-			// A shared helper outside this build's program was asked for by no code of it: what it opened opens nothing.
+			// A settled restart emits no typed functions. Its restored helpers still belong to the
+			// program. After typing, only helpers requested by the current program contribute.
 			if (current == null
 				&& (skip.exists(name)
 				|| typed != null && typed.origin != null && typed.originKind != FunctionOriginKind.Specialization
-				&& (skip.exists(typed.origin) || HelperRequests.originSubject(typed.origin) != null)))
+				&& (skip.exists(typed.origin) || !settled && HelperRequests.originSubject(typed.origin) != null)))
 				continue;
 			for (shape in opened.keys())
 				target.set(shape, true);

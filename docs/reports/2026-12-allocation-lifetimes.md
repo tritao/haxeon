@@ -805,9 +805,22 @@ shared-machine runs establish no elapsed-time or peak memory benefit.
 Both release compilers reused unchanged whole-build results from their
 own stores. After appending a comment to the frozen compiler entry file,
 each failed on its own store at the same missing generated hash equality
-function in `HashMap<Int, Bool>.addTable`. This remains a separate restart
-issue. A smaller project with a changed method body retyped one function
+function in `HashMap<Int, Bool>.addTable`. A smaller project with a changed method body retyped one function
 on restart, emitted the same bytecode as a fresh build and returned 42.
 The field-summary codec test also checks that decoding leaves absent
 lists unallocated and that appending to a decoded list leaves the original
 summary unchanged.
+
+### Follow-up on generated helpers after a restart
+
+The entry module held the primitive hash helper. A comment edit caused
+the loader to skip that module while restoring the helper's callers.
+The loader now marks missing shared helpers through the same dependency
+index as missing generic functions. On a restart that skips typing
+entirely, restored helpers still contribute the structure layouts they
+recorded.
+
+Repeating the comment edit on the frozen 1,259 sources restored 855 of
+1,260 module records, retyped 114 functions and re-encoded zero of 790
+sections. The output matched both the initial build and the frozen
+baseline byte for byte.
