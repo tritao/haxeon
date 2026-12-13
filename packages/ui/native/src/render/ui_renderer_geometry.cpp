@@ -691,7 +691,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                     auto &built = out.streamed_indices;
                     auto &copy = out.streamed_vertices;
                     const std::size_t built_at = built.size(), copy_at = copy.size();
-                    const std::size_t copy_bytes = copied ? std::size_t{vertices} * stride : 0;
+                    const std::size_t copy_bytes = copied ? static_cast<std::size_t>(vertices) * stride : 0;
                     const auto build = [&] {
                         built.resize(built_at + index_count);
                         uint32_t *at = built.data() + built_at;

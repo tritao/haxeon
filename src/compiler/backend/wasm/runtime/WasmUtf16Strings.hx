@@ -589,7 +589,7 @@ class WasmUtf16Strings {
 		return body;
 	}
 
-	/** The UTF-16 unit at `index`, which must be in the string: an ASCII string's byte there, read directly. */
+	/** The UTF-16 unit at `index`, or `-1` outside the string: an ASCII string's byte there, read directly. */
 	public static function charCodeAt(text:Utf8String, allocate:Void->Int, index:Int,
 			destination:Int):Array<WasmInstruction> {
 		var byteLength = text.byteLength,
@@ -607,7 +607,13 @@ class WasmUtf16Strings {
 			LocalSet(offset),
 			I32Const(0),
 			LocalSet(units),
+			I32Const(-1),
+			LocalSet(destination),
 			Block(null),
+			LocalGet(index),
+			I32Const(0),
+			I32LtS,
+			BrIf(0),
 			Loop(null),
 			LocalGet(offset),
 			LocalGet(size),
@@ -746,7 +752,7 @@ class WasmUtf16Strings {
 			Unreachable,
 			End
 		]);
-		// Outside the string, the scan below traps as it did before the cache.
+		// Outside the string, the scan below leaves `destination` at -1.
 		return ascii(text, allocate, isAscii).concat([
 			LocalGet(isAscii),
 			LocalGet(index),
