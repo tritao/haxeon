@@ -42,7 +42,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			output.count(types.length);
 			for (type in types)
 				output.int(table.typeIndex(type));
-		}, (table, input) -> [for (_ in 0...input.count()) table.typeAt(input.int())]));
+		}, (table, input) -> [for (_ in 0...input.count()) table.typeAt(input.int())]),
+		uses -> uses.inert());
 
 	/**
 	 * The runtime symbol of every closure receiver query: whether a closure's target is a probe's, and then its receiver. Each closure
@@ -253,6 +254,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				excludeNested(type);
 			excludeNested(native.result);
 		}
+		if (walk != null)
+			walk.presence(program.entryPoint);
 		var entry = names.get(program.entryPoint);
 		if (entry != null) {
 			if (walk != null)
@@ -281,13 +284,25 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					case IrClosureUses.EXCLUDE:
 						excludeNested(type);
 					case IrClosureUses.STATIC:
-						if (note(type) && !names.exists(IrScalarArguments.PREFIX + uses.names[events[index + 2]]))
-							excluded.set(key(type), true);
+						if (note(type)) {
+							var clone = IrScalarArguments.PREFIX + uses.names[events[index + 2]];
+							if (walk != null)
+								walk.presence(clone);
+							if (!names.exists(clone))
+								excluded.set(key(type), true);
+						}
 					default:
-						if (note(type)
-							&& (isValue(IrTypeIds.type(events[index + 3]))
-							|| !names.exists(IrScalarArguments.PREFIX + uses.names[events[index + 2]])))
-							excluded.set(key(type), true);
+						if (note(type)) {
+							if (isValue(IrTypeIds.type(events[index + 3])))
+								excluded.set(key(type), true);
+							else {
+								var clone = IrScalarArguments.PREFIX + uses.names[events[index + 2]];
+								if (walk != null)
+									walk.presence(clone);
+								if (!names.exists(clone))
+									excluded.set(key(type), true);
+							}
+						}
 				}
 				index += events[index] == IrClosureUses.INSTANCE ? 4 : events[index] == IrClosureUses.STATIC ? 3 : 2;
 			}
@@ -1327,6 +1342,9 @@ class IrClosureUses {
 			return read(fn.encodedBody(), useCounts);
 		return IrScalarClosures.USES.of(stageMemos).made(fn, fn -> read(fn.encodedBody(), useCounts));
 	}
+
+	public inline function inert():Bool
+		return events.length == 0;
 
 	public static function same(left:IrClosureUses, right:IrClosureUses):Bool
 		return left == right || IrTypeIds.sameList(left.events, right.events)

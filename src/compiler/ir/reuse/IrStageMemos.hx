@@ -1360,11 +1360,14 @@ class IrWalkKey<R> implements IrStepDeclaration {
 	final kindName:String;
 	final resultCodec:IrResultCodec<R>;
 	final usesWalkSummaries:Bool;
+	final inert:Null<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary->Bool>;
 
-	public function new(kindName:String, resultCodec:IrResultCodec<R>, usesWalkSummaries:Bool = true) {
+	public function new(kindName:String, resultCodec:IrResultCodec<R>, usesWalkSummaries:Bool = true,
+			?inert:compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary->Bool) {
 		this.kindName = kindName;
 		this.resultCodec = resultCodec;
 		this.usesWalkSummaries = usesWalkSummaries;
+		this.inert = inert;
 	}
 
 	public function name():String
@@ -1375,7 +1378,10 @@ class IrWalkKey<R> implements IrStepDeclaration {
 			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made =
 			database.register(new IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, R>(kindName,
-			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same));
+			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same)),
+			quiet = inert;
+		if (quiet != null)
+			made.inertWhen(quiet);
 		made.persistResultAs(table, usesWalkSummaries ? walkSummaries.of : null, resultCodec.writeResult,
 			resultCodec.readResult);
 		return cast made;

@@ -135,8 +135,11 @@ class IrTypeAwareWalk {
 		}
 		// The targets by the id of their names: every edge of every function is checked against them.
 		var byId:Map<Int, IrFunction> = [];
-		for (name => target in targets)
+		for (name => target in targets) {
+			if (memo != null)
+				memo.presence(name);
 			byId.set(IrSymbol.of(name).id, target);
+		}
 		var pending:Array<IrFunction> = [], scratch = IrWalkSummary.scratch();
 		function mark(symbol:IrSymbol):Void {
 			var target = byId.get(symbol.id);
@@ -146,6 +149,8 @@ class IrTypeAwareWalk {
 			}
 		}
 		for (name in roots) {
+			if (memo != null)
+				memo.presence(name);
 			var symbol = IrSymbol.known(name);
 			if (symbol != null)
 				mark(symbol);

@@ -72,6 +72,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 */
 	var readMarks:Array<Int> = [];
 
+	/** Function keys whose presence in the walk's function list was checked (`presence`), invalidating `settleMembership` if one joins or leaves. */
+	final presenceReads:Array<Int> = [];
+
+	/** By function key, the walk (`walks`) that last recorded its presence in `presenceReads`. */
+	var presenceMarks:Array<Int> = [];
+
 	var walks = 0;
 
 	/** How a persisted memo is written to a store and read back (`persistAs`); null for a memo a new process starts without. */
@@ -404,6 +410,13 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			if (before[left++] != now[right++])
 				return false;
 		}
+		// Any function whose presence the walk looked up by name cannot join or leave without re-walking.
+		for (key in presenceReads) {
+			var wasIn = key < inBefore.length && inBefore[key] != 0,
+				nowIn = key < inNow.length && inNow[key] != 0;
+			if (wasIn != nowIn)
+				return false;
+		}
 		inline function quiet(fn:IrFunction):Bool
 			return fn.retention == Reachable && fn.provides.match(None) && !methods.exists(fn.name);
 		var signatureReads:Null<Map<Int, Bool>> = null, leavers:Array<Int> = [];
@@ -517,6 +530,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		joinedInert = false;
 		reads.truncate(0);
 		reads.push(0);
+		presenceReads.truncate(0);
 		recording = true;
 	}
 
@@ -567,6 +581,22 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		if (recording && readMarks[key] & 2 == 0) {
 			readMarks[key] |= 2;
 			reads.push(2 * key + 2);
+		}
+	}
+
+	/**
+	 * Records that the walk under way checked whether a function named `name` is present in its settled functions. If that
+	 * function later joins or leaves the walk's input, `settleMembership` declines to hold the memo.
+	 */
+	public function presence(name:String):Void {
+		if (!recording)
+			return;
+		var key = compiler.ir.model.IrSymbol.of(name).functionKey();
+		if (key >= presenceMarks.length)
+			QueryRead.extend(presenceMarks, key + 1 + (key >> 2));
+		if (presenceMarks[key] != walks) {
+			presenceMarks[key] = walks;
+			presenceReads.push(key);
 		}
 	}
 
@@ -632,6 +662,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		output.int(reads.length);
 		for (read in reads)
 			output.int(read == 0 ? 0 : 2 * places[(read - 1) >> 1] + ((read - 1) & 1) + 1);
+		output.int(presenceReads.length);
+		for (key in presenceReads)
+			output.text(compiler.ir.model.IrSymbol.ofFunctionKey(key).name);
 		writeResult(known, table, output);
 	}
 
@@ -685,10 +718,20 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			for (_ in 0...readCount)
 				input.int();
 		}
+		var presenceCount = input.int();
+		if (valid) {
+			presenceReads.resize(presenceCount);
+			for (i in 0...presenceCount)
+				presenceReads[i] = compiler.ir.model.IrSymbol.of(input.text()).functionKey();
+		} else {
+			for (_ in 0...presenceCount)
+				input.text();
+		}
 		var value = readResult(table, input);
 		if (!valid) {
 			order = [];
 			reads.truncate(0);
+			presenceReads.truncate(0);
 			return;
 		}
 		var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
@@ -731,6 +774,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		summaries = [];
 		maxChangedRevision = 0;
 		readMarks = [];
+		presenceReads.truncate(0);
+		presenceMarks = [];
 		result = null;
 		reader = null;
 		reads.truncate(0);

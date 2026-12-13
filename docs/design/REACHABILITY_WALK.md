@@ -307,6 +307,8 @@ changes, as before. Inert summaries, each a step's own (the class doc of the ste
 | Step | Inert summary |
 |------|---------------|
 | `scalar-argument-choice` (`IrScalarArguments`) | may not be a candidate and takes no closure (`IrScalarChoiceRead.inert`) |
+| `scalar-closure-choice` (`IrScalarClosures`) | no closure events (`IrClosureUses.inert`), plus `presence` of looked-up scalar clones and entry |
+| `enum-dispatch-dropped` (`IrEnumDynamicDispatch.DROPPED`) | no calls or closures, plus `presence` of roots and reflective equality targets |
 | `inline-enum-eligibility` (`IrInlineEnumEligibility`) | no enum event, descriptor, closure or map store (`IrInlineEnumUses.inert`) |
 | `inline-enum-payloads-choice` (`IrInlineEnumPayloads`) | no escaped types, callees, closures or kind types (`IrEnumPayloadEscapeRecord.inert`) |
 | `closed-tag-choice` (`IrClosedEnumTagAbi`) | no escaped types, callees, closures or kind types (`IrTagEscapeRecord.inert`) |
@@ -314,9 +316,7 @@ changes, as before. Inert summaries, each a step's own (the class doc of the ste
 | `nullable-scalar-choice`, `optional-scalar-flow-choice` | may not be a candidate (`NONE`) |
 | `runtime-surface-needs` (`IrRuntimeSurface.NEEDS_STEP`) | no runtime flags and no calls (`IrRuntimeNeeds.inert`) |
 
-A step whose walk follows edges by name (the dispatch walk's `enum-dispatch-dropped`, the inliner's components, the scalar closure
-choice, which asks whether a scalar clone exists by name) declares none: a function that joins changes what a lookup of its name
-finds, whatever its own summary. The edit that made a function live changed a reached caller's edges anyway, so those decide again.
+`inliner-components` declares none: its result is position-indexed and any edit that makes a function live or dead changes a reached caller's call edges anyway.
 
 With `--check-reuse` a step held across such a change is walked again and its result's digest compared with the held one's
 (`IrWalkMemo.checkedJoins` counts the comparisons). `ReachabilityWarmEditMain` makes a static function of a loaded class live and

@@ -52,6 +52,7 @@ class ReachabilityWarmEditMain {
 	static function inertSteps(memos:IrStageMemos):Map<String, compiler.ir.reuse.IrWalkMemo<Dynamic, Dynamic>>
 		return [
 			"scalar-argument-choice" => cast compiler.ir.passes.scalars.IrScalarArguments.CHOICE.of(memos),
+			"scalar-closure-choice" => cast compiler.ir.passes.scalars.IrScalarClosures.CHOICE.of(memos),
 			"inline-enum-eligibility" => cast compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(memos),
 			"inline-enum-payloads-choice" => cast compiler.ir.passes.enums.IrInlineEnumPayloads.CHOICE.of(memos),
 			"closed-tag-choice" => cast compiler.ir.passes.enums.IrClosedEnumTagAbi.CHOICE.of(memos),

@@ -54,7 +54,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final DROPPED =
 		new IrWalkKey<Map<String, Bool>>("enum-dispatch-dropped",
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), true,
+		summary -> summary.calls.length == 0 && summary.staticClosures.length == 0
+			&& summary.instanceClosures.length == 0);
 
 	public static inline final EQUAL = "$enum-dynamic-equal";
 	public static inline final REFLECT = "$enum-dynamic-reflect";
