@@ -1,4 +1,5 @@
 import haxe.ds.ObjectMap;
+import haxe.io.Bytes;
 
 interface Named {
 	function name():String;
@@ -96,6 +97,16 @@ function main():Int {
 	nullable.set(keys[0], 4);
 	if (nullable.get(null) != 3 || !nullable.remove(null) || nullable.exists(null) || nullable.get(keys[0]) != 4)
 		return 15;
+
+	// Bytes are no object on HashLink: passed as Dynamic, a key is boxed anew each time, and is still found by identity.
+	var blocks = [for (index in 0...100) Bytes.alloc(8 + index)];
+	var byBytes = new ObjectMap<Bytes, Int>();
+	for (index in 0...blocks.length)
+		byBytes.set(blocks[index], index);
+	byBytes.set(blocks[3], 300);
+	if (byBytes.size() != 100 || byBytes.get(blocks[3]) != 300 || byBytes.get(blocks[99]) != 99
+		|| byBytes.exists(Bytes.alloc(8)))
+		return 18;
 
 	// `Map` with an object key is an `ObjectMap`.
 	var map:Map<Key, Int> = [];

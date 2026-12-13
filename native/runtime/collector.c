@@ -26,8 +26,20 @@ static double micros_to_seconds( double micros ) {
 }
 
 /* runtime.IdentityHash: an object's identity hash, which the collector keeps across a block move. Keys are block starts,
-   so the fast path skips the page lookup while blocks cannot move. */
+   so the fast path skips the page lookup while blocks cannot move. A value that is no object (bytes, a type, an abstract,
+   a reference) reaches here in a box of its own, a new one each time it is passed as Dynamic: it hashes as the pointer it
+   holds, which its identity is, as the VM's object map keys it (hl_hofilter). */
 HL_PRIM int HL_NAME(__identity_hash)( vdynamic *value ) {
+	if( value )
+		switch( value->t->kind ) {
+		case HBYTES:
+		case HTYPE:
+		case HABSTRACT:
+		case HREF:
+			return (int)hl_gc_obj_hash(value->v.ptr);
+		default:
+			break;
+		}
 	return (int)hl_gc_obj_hash(value);
 }
 DEFINE_PRIM(_I32,__identity_hash,_DYN);
