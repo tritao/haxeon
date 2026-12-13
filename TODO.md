@@ -15,11 +15,6 @@ Longer-term direction is in `ROADMAP.md`.
   its GNU ABI mixes with the MSVC-built VM and runtime. macOS keeps the Xcode
   tools (Apple's SDK is not redistributable) and Android the NDK either way.
 
-- **A `Dynamic` cast straight to an array of structures fails at run time.**
-  `var points:Array<{x:Int}> = dynamicValue;` throws "Array element type
-  mismatch" when the array holds records of another anonymous type; Haxe
-  accepts it unchecked. The array is kept as a storage view, and only an array
-  inside a record is copied (`ConversionResolver.structuralCopyTarget`).
 - **No HTTP server.** NativeKit has the `nk_http` client and `nk_transport`
   listeners, but nothing serves HTTP. Beartooth needs one for the game
   server's asset endpoint and for its asset service (Beartooth

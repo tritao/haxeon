@@ -224,10 +224,10 @@ class IrTargetLowering extends IrFunctionPass {
 		};
 	}
 
-	/** The element of an array type allocated typed: a reference that is neither Dynamic nor nullable; else null. */
+	/** The element of an array type allocated typed: a reference that is neither Dynamic, nullable, shared, nor a structure; else null. */
 	static function typedElement(type:IrType):Null<IrType>
 		return switch type {
-			case Array(element) if (!IrTypeTools.isDynamic(element)): element;
+			case Array(element) if (!IrTypeTools.isDynamic(element) && !element.match(Structure(_))): element;
 			default: null;
 		};
 
@@ -488,7 +488,7 @@ private class IrTargetBodyLowering {
 		if (name == null)
 			return;
 		switch body.valueType(body.output(row)) {
-			case Array(Nullable(_)):
+			case Array(Nullable(_) | Structure(_)):
 				var where = body.position(row),
 					array = emit(block, row, IrOpcode.Call, Array(Dyn), symbol(name),
 						[for (index in 0...body.operandCount(row)) body.operand(row, index)], where);

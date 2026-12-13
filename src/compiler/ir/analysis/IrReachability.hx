@@ -622,8 +622,8 @@ class IrReachabilityWalk {
 						pending.push(target);
 					case IrOpcode.InstanceClosure:
 						pending.push(body.symbol(row));
-					// Dynamic iterators read through the Array<Dynamic> element reader, as Wasm reads shared references.
-					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
+					// Dynamic and structure iterators read through the Array<Dynamic> element reader, as Wasm reads shared references.
+					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef | Structure(_))):
 						used.set(arrayGetAny.id, true);
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						IrStructureAccess.eachRequiredHelper(body, row, name -> {
@@ -757,8 +757,8 @@ class IrReachabilityWalk {
 			switch body.opcode(row) {
 				case IrOpcode.Call, IrOpcode.StaticClosure:
 					into.set(body.symbol(row).name, true);
-				// Dynamic iterators read through the Array<Dynamic> element reader.
-				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn | SharedRef)):
+				// Dynamic and structure iterators read through the Array<Dynamic> element reader.
+				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn | SharedRef | Structure(_))):
 					into.set("__array_get_any", true);
 				case IrOpcode.StructureGet, IrOpcode.StructureSet:
 					IrStructureAccess.eachRequiredHelper(body, row, name -> into.set(name, true));

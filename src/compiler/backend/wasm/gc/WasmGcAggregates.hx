@@ -1682,9 +1682,9 @@ class WasmGcAggregates {
 			LocalGet(iteratorLocal),
 			StructGet(iteratorType, WasmGcTypePlan.iteratorArrayFieldIndex())
 		];
-		// Dynamic iterators may walk storage of any element type; read it like Array<Dynamic>.
+		// Dynamic and structure iterators may walk storage of any element type; read it like Array<Dynamic>.
 		var readAny = (switch (element) {
-			case Dyn: true;
+			case Dyn, Structure(_): true;
 			default: false;
 		}) ? gc.functions.get("__array_get_any") : null;
 		body = body.concat(readAny != null ? [

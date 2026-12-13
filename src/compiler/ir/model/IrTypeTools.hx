@@ -46,7 +46,7 @@ class IrTypeTools {
 	 */
 	public static function mayViewOtherStorage(type:IrType):Bool
 		return switch type {
-			case Array(Dyn | Nullable(_)): true;
+			case Array(Dyn | Nullable(_) | Structure(_)): true;
 			default: false;
 		};
 

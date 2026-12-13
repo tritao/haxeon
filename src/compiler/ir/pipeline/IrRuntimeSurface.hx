@@ -248,7 +248,9 @@ class IrRuntimeSurface {
 									var needs = callOf(body.symbol(row).name);
 									flags |= needs.flags;
 									take(needs);
-								case IrOpcode.IteratorNext if (IrTypeTools.isDynamic(body.valueType(body.output(row)))):
+								case IrOpcode.IteratorNext
+									if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
+										|| body.valueType(body.output(row)).match(Structure(_))):
 									flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
 								case IrOpcode.Unreachable:
 									flags |= IrRuntimeNeeds.UNREACHABLE;
@@ -904,8 +906,10 @@ class IrRuntimeNeeds {
 				switch body.opcode(row) {
 					case IrOpcode.Call:
 						once(needs.calls, body.symbol(row).name);
-					// Dynamic iterators read through the storage element type, like Array<Dynamic> reads.
-					case IrOpcode.IteratorNext if (IrTypeTools.isDynamic(body.valueType(body.output(row)))):
+					// Dynamic and structure iterators read through the storage element type, like Array<Dynamic> reads.
+					case IrOpcode.IteratorNext
+						if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
+							|| body.valueType(body.output(row)).match(Structure(_))):
 						flags |= ARRAY | ANY_ARRAY;
 					case IrOpcode.Unreachable:
 						flags |= UNREACHABLE;

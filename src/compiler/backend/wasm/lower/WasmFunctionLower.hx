@@ -1639,7 +1639,7 @@ class WasmFunctionLower {
 					// Dynamic iterators may walk storage of any element type; read it like Array<Dynamic>. Without
 					// dynamic array views every array an iterator walks as Dynamic stores references.
 					var readAny = (switch (output.type) {
-						case Dyn:
+						case Dyn, Structure(_):
 							true;
 						default:
 							false;
