@@ -4548,7 +4548,7 @@ class HlLower {
 		instructions.emit(HlOp.JumpNull, destination, make);
 		instructions.emit(HlOp.Jump, done);
 		instructions.emit(HlOp.Label, make);
-		instructions.emitPool(HlOp.MakeEnum, destination, constructor, []);
+		instructions.emit(HlOp.MakeEnum, destination, constructor, instructions.pool.length, 0);
 		instructions.emit(HlOp.GlobalSet, global, destination);
 		instructions.emit(HlOp.Label, done);
 	}

@@ -538,6 +538,32 @@ class BuiltinMethodCalls {
 		throw calls.missingOn(receiver, name, span);
 	}
 
+	/** The receiver occupies the first parameter and is never optional. */
+	static function requiredArguments(method:AstFunction):Int {
+		var required = method.arguments.length;
+		while (required > 1 && AstPredicates.isOptionalArgument(method.arguments[required - 1]))
+			required--;
+		return required - 1;
+	}
+
+	/** Named calls use the declaration. Positional calls take the first matching form. */
+	static function builtinForm(declared:AstFunction, arguments:AstExprList, kind:String, name:String,
+			span:SourceSpan):AstFunction {
+		for (index in 0...arguments.length)
+			if (arguments.kind(index) == KNamedArgument) return declared;
+		var given = arguments.length;
+		if (given >= requiredArguments(declared) && given < declared.arguments.length) return declared;
+		var counts:Array<String> = [];
+		for (form in AstFunctions.forms(declared)) {
+			var required = requiredArguments(form), total = form.arguments.length - 1;
+			if (given >= required && given <= total) return form;
+			counts.push(required == total ? '$required' : '$required to $total');
+		}
+		var expected = counts.join(" or ");
+		throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
+			'$kind.$name expects $expected argument${expected == "1" ? "" : "s"}, got $given', span));
+	}
+
 	/**
 	 * `receiver.name(arguments)`, of a method the compiler implements, typed as a call of its declaration in `library`
 	 * (`kind` names the type in diagnostics): the receiver's type arguments are the call's, as a generic class's are its
@@ -549,33 +575,19 @@ class BuiltinMethodCalls {
 		var declared = session.signatureOf(library + "." + name);
 		if (declared == null)
 			throw new InternalError('Module "$library", which declares $kind.$name, is not in the program');
-		var given = [for (index in 0...arguments.length) if (arguments.kind(index) != KNamedArgument) index].length,
-			named = arguments.length - given,
-			method:Null<AstFunction> = null,
-			counts:Array<String> = [];
-		// The first form whose parameter count fits; with named arguments, the declaration's own.
-		for (form in AstFunctions.forms(declared)) {
-			var required = form.arguments.length;
-			while (required > 1 && AstPredicates.isOptionalArgument(form.arguments[required - 1]))
-				required--;
-			if (method == null
-				&& (named > 0 ? form == declared : given >= required - 1 && given <= form.arguments.length - 1))
-				method = form;
-			counts.push(required == form.arguments.length
-				? '${required - 1}' : '${required - 1} to ${form.arguments.length - 1}');
-		}
-		if (method == null) {
-			var expected = counts.join(" or ");
-			throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
-				'$kind.$name expects $expected argument${expected == "1" ? "" : "s"}, got $given', span));
-		}
+		var method = builtinForm(declared, arguments, kind, name, span);
 		session.runtimeDependencyTracker.record(session.currentContext.name, library);
 		var parameters = BodyTyper.functionTypeParameters(method), preset:Map<String, CompilerType> = [];
 		genericInstantiation.inferArgumentTypeParameters(method, 0, method.arguments[0], receiver.type, parameters,
 			preset,
 			receiver.span);
-		var fixed = [for (parameter in parameters) if (!preset.exists(parameter)) parameter].length == 0,
-			callName = '$kind.$name',
+		var fixed = true;
+		for (parameter in parameters)
+			if (!preset.exists(parameter)) {
+				fixed = false;
+				break;
+			}
+		var callName = '$kind.$name',
 			prepared = calls.callArguments.typeGenericCallArguments(method, arguments, scope, span, [receiver], preset,
 				fixed, callName),
 			expected = genericInstantiation.instantiateExpanded(callName, method, prepared.arguments, span, scope,
@@ -584,9 +596,10 @@ class BuiltinMethodCalls {
 			for (index in 1...prepared.arguments.length)
 				bodyTyper.coerceArgument(prepared.arguments[index], expected[index], callName, index)
 		];
-		// A callback the declaration does not mark @:escaping is only called while the method runs.
-		bodyTyper.recordBorrowedArguments(typed, expected.slice(1),
-			ArgumentFlags.ofArguments(method.arguments).slice(1));
+		// The declaration includes the receiver. The written arguments start at parameter one.
+		for (index in 0...typed.length)
+			bodyTyper.recordBorrowedArgument(typed[index], expected[index + 1],
+				ArgumentFlags.ofArgument(method.arguments[index + 1]));
 		return {
 			receiver: receiver,
 			arguments: typed,

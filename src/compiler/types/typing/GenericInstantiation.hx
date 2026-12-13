@@ -110,8 +110,7 @@ class GenericInstantiation {
 				if (IterationProtocol.name(expected) != null)
 					concrete.push(expected);
 				var coerced = bodyTyper.coerceArgument(argument, expected, baseName, index + 1);
-				bodyTyper.recordBorrowedArguments([coerced], [expected],
-					[ArgumentFlags.ofArgument(fn.arguments[index])]);
+				bodyTyper.recordBorrowedArgument(coerced, expected, ArgumentFlags.ofArgument(fn.arguments[index]));
 				semanticArguments.push(coerced);
 			}
 		}

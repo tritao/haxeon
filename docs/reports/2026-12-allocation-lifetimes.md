@@ -715,3 +715,29 @@ All trial compilers emitted identical bytecode for the same 1,259-source
 input. One build with one-pass compaction took 19.00 s versus 14.53 and
 16.14 s for baseline builds on the shared machine. All three allocated
 about 3.78 GB. These samples do not establish an end-to-end speedup.
+
+### Temporary arrays in call typing and enum lowering
+
+Generic calls now record borrowing one argument at a time. Built-in calls
+use the receiver offset directly and check the primary signature before
+building overload diagnostics. The typer allocates a pending list only for
+callbacks and compacts it in place between inference passes. It revisits
+skipped defaults starting at the first gap. Lowering a nullary enum
+constructor emits an empty operand range directly.
+
+Two release compilers built the same 1,259 sources frozen at `023ae37b8`
+on HashLink. A local probe read `hl_gc_profile_stats` at process exit.
+The run order was candidate, baseline, baseline, candidate.
+
+| Compiler | Mean allocations | Mean bytes allocated | Collections per run |
+|---|---:|---:|---:|
+| Baseline | 58,122,107 | 3,774,216,968 | 9 |
+| Candidate | 57,789,519.5 | 3,765,517,528 | 9 |
+
+The compiler made about 332,588 fewer allocations per build (0.57%).
+Elapsed times ranged from 16.39 to 26.29 seconds on a shared machine.
+These runs establish no timing improvement. Compiler bytecode matched
+across versions. All six cross-language programs produced identical
+HashLink bytecode and generated AOT C and header contents across versions.
+The HashLink sample outputs passed. The AOT comparison covered code
+generation only.

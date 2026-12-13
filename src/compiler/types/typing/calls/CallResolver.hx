@@ -602,8 +602,7 @@ class CallResolver {
 			return genericInstantiation.specialize(name, signature, prepared.arguments, span, scope, infoOwner,
 				infoStatic, prepared.substitutions);
 		}
-		var expectedArguments:Array<CompilerType> = [],
-			result:CompilerType = TVoid;
+		var expectedArguments:Array<CompilerType>, result:CompilerType;
 		if (signature != null) {
 			expectedArguments = bodyTyper.argumentTypesOf(signature);
 			result = bodyTyper.functionResultType(signature, signature.span);

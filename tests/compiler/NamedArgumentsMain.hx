@@ -56,7 +56,13 @@ class NamedArgumentsMain {
 	static function main():Void {
 		var result = compiler();
 		accept(result);
+		result.update("Main.hx", "function main():Int { var a = [40]; a.resize(length: 2); "
+			+ "a.resize(3, 2); return a[0] + a[1] + a[2]; }");
+		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 42)
+			throw "built-in argument binding or overload selection failed";
 		for (candidate in [result, compiler()]) {
+			reject(candidate, "{ var a = [1]; a.resize(); 0; }", "Array.resize expects 1 or 2 arguments, got 0");
+			reject(candidate, "[1].push()", "Array.push expects 1 argument, got 0");
 			reject(candidate, "Shapes.area(2, depth: 3)", 'has no parameter named "depth"');
 			reject(candidate, "Shapes.area(2, scale: 2, height: 3)", "in the order they are declared");
 			reject(candidate, "Shapes.area(2, height: 2, height: 3)", "in the order they are declared");

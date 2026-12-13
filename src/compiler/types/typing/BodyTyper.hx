@@ -4670,14 +4670,14 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
 			flags:Array<Int>):Void {
-		if (!session.inBody())
-			return;
-		var borrowed = session.currentContext.borrowedArguments();
 		for (index in 0...arguments.length)
-			if (index < types.length
-				&& (ClosureEscapes.isBorrowedParameter(types[index], ArgumentFlags.flag(flags, index))
-				|| ArgumentFlags.isScoped(flags, index)))
-				borrowed.set(ClosureEscapes.core(arguments[index]), true);
+			if (index < types.length)
+				recordBorrowedArgument(arguments[index], types[index], ArgumentFlags.flag(flags, index));
+	}
+
+	public function recordBorrowedArgument(argument:TypedExpression, type:CompilerType, flag:Int):Void {
+		if (session.inBody() && (ClosureEscapes.isBorrowedParameter(type, flag) || (flag & ArgumentFlags.SCOPED) != 0))
+			session.currentContext.borrowedArguments().set(ClosureEscapes.core(argument), true);
 	}
 
 	/** Whether `type` is a span (`RawMemoryCalls.isSpan`), for the `ScopedSpans` analysis. */

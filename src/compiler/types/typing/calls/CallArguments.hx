@@ -267,9 +267,9 @@ class CallArguments {
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null ? [] : copyMap(presetSubstitutions),
 			typed:Array<Null<TypedExpression>> = [],
 			offset = leading == null ? 0 : leading.length,
-			lambdas:Array<Int> = [],
+			lambdas:Null<Array<Int>> = null,
 			// Parameters skipped before a named one: their defaults are typed once the arguments have fixed the types.
-			skipped:Array<Int> = [];
+			firstSkipped = arguments.length;
 		// A parameter a `Dynamic` expectation of the result gives (`trace(one(i -> p))`) is what the arguments leave it: Dynamic
 		// only where they fix nothing, as Haxe's Dynamic unifies with any type. An owner's parameter is the receiver's, and a
 		// `Dynamic` the call writes (`written`) is Dynamic.
@@ -298,11 +298,12 @@ class CallArguments {
 			}
 		for (index in 0...arguments.length) {
 			if (NamedArguments.isDefault(arguments, index)) {
-				skipped.push(index);
+				if (firstSkipped == arguments.length) firstSkipped = index;
 				typed.push(null);
 				continue;
 			}
 			if (isLambdaLiteral(arguments, index)) {
+				if (lambdas == null) lambdas = [];
 				lambdas.push(index);
 				typed.push(null);
 				continue;
@@ -320,15 +321,19 @@ class CallArguments {
 				argument = bodyTyper.coerceArgument(argument, expected, callName, index + 1);
 			typed.push(argument);
 		}
-		while (lambdas.length > 0) {
-			var progressed = false;
-			for (index in lambdas.copy()) {
+		// Keep unresolved callbacks at the front in source order. Each write is at or behind the read cursor.
+		while (lambdas != null && lambdas.length > 0) {
+			var remaining = 0, pending = lambdas.length;
+			for (position in 0...pending) {
+				var index = lambdas[position];
 				var declared = declaredArguments[offset + index],
 					opened:Map<String, CompilerType> = [],
 					expected = lambdaExpectation(declared.type, declared.span,
 						arguments.span(index), parameters, substitutions, opened, fallbacks);
-				if (expected == null && !lambdaParametersAnnotated(arguments.syntax(index)))
+				if (expected == null && !lambdaParametersAnnotated(arguments.syntax(index))) {
+					lambdas[remaining++] = index;
 					continue;
+				}
 				var argument = typeCallArgument(arguments, index, scope, expected, expected != null);
 				if (!written)
 					genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared, argument.type,
@@ -339,10 +344,9 @@ class CallArguments {
 					if (isUninferredParameter(parameter, substitutions))
 						substitutions.set(parameter, variable);
 				typed[offset + index] = argument;
-				lambdas.remove(index);
-				progressed = true;
 			}
-			if (!progressed && !settleFallbacks() && !genericInstantiation.settleNullArguments(substitutions)) {
+			lambdas.truncate(remaining);
+			if (remaining == pending && !settleFallbacks() && !genericInstantiation.settleNullArguments(substitutions)) {
 				// No callback supplies the missing parameter context. Preserve the
 				// ordinary inference diagnostic rather than assuming Dynamic.
 				var index = lambdas[0];
@@ -351,7 +355,8 @@ class CallArguments {
 			}
 		}
 		settleFallbacks();
-		for (index in skipped) {
+		for (index in firstSkipped...arguments.length) {
+			if (!NamedArguments.isDefault(arguments, index)) continue;
 			var declared = declaredArguments[offset + index];
 			if (declared.defaultValue == null) {
 				typed[offset + index] = new TypedExpression(TNullLiteral, TNull, span);

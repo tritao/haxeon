@@ -78,6 +78,9 @@ interface BodyTyping {
 	/** Fails unless parameter `name`, marked `@:scoped`, is a span. */
 	function rejectUnscopable(name:String, type:CompilerType, span:compiler.core.Source.SourceSpan):Void;
 
+	/** Records one argument against its corresponding parameter. */
+	function recordBorrowedArgument(argument:TypedExpression, type:CompilerType, flag:Int):Void;
+
 	/** Records the arguments a call passes to parameters that do not keep them (`TypingContext.borrowedArguments`). */
 	function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
 			flags:Array<Int>):Void;

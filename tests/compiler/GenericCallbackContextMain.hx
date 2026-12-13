@@ -7,6 +7,8 @@ class GenericCallbackContextMain {
 		+ 'class Factory<C> { public function new() {} public function make<T>(tag:C, create:Void->T, dispose:T->Void):T { var value = create(); dispose(value); return value; } } '
 		+ 'class Resources { public static function make<T>(create:Void->T, dispose:T->Void):T { var value = create(); dispose(value); return value; } '
 		+ 'public static function reversed<T>(dispose:T->Void, create:Void->T):T { var value = create(); dispose(value); return value; } '
+		+ 'public static function chain<T>(read:T->Int, make:Void->T, extra:T->Int, a:Int=1, b:Int=2, c:Int=3):Int '
+		+ 'return read(make()) + extra(make()) + a + b + c; '
 		+ 'public static function implicit():Int return make(function() return new Item(), function(value) { value.dispose(); }).value; } ';
 
 	static function accepted(expression:String):Void {
@@ -17,6 +19,8 @@ class GenericCallbackContextMain {
 	}
 
 	static function main():Void {
+		// Both readers depend on the factory result. The named argument skips two defaults.
+		accepted('Resources.chain(x -> x.value, () -> new Item(), y -> y.value - 41, c: -2)');
 		accepted('Resources.implicit()');
 		accepted('Resources.make(function() return new Item(), function(value) { value.dispose(); }).value');
 		accepted('Resources.reversed(function(value) { value.dispose(); }, function() return new Item()).value');
