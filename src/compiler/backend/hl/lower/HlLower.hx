@@ -549,7 +549,7 @@ class HlLower {
 	public static function carryRuntimeNatives(byName:Map<String, IrNative>, changed:Array<IrFunction>,
 			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Bool {
 		for (fn in changed) {
-			if (compiler.ir.passes.objects.IrTypedDispatch.isDispatchEntry(fn.name))
+			if (fn.symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH))
 				if (!byName.exists(HlTypedMethodTables.SLOT_NATIVE)
 					|| !byName.exists(HlTypedMethodTables.ENTRY_NATIVE))
 					return false;
@@ -597,7 +597,7 @@ class HlLower {
 			program:IrProgram, selected:Null<Array<String>>,
 			memo:Null<compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>>):Void {
 		if (Lambda.exists(program.functions,
-			fn -> compiler.ir.passes.objects.IrTypedDispatch.isDispatchEntry(fn.name))) {
+			fn -> fn.symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH))) {
 			addNative(runtimeNatives, byName, {
 				name: HlTypedMethodTables.SLOT_NATIVE,
 				library: "std",

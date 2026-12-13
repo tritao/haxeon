@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import sys.thread.Mutex;
 
 /**
@@ -48,6 +49,11 @@ final class IrSymbol {
 
 	/** Symbol is `__string_equal`. */
 	public static inline final FLAG_STRING_EQUAL = 1024;
+
+	/** Typed interface dispatchers and their per-class adapters, including entries wrapped by ABI lowering. */
+	public static inline final FLAG_TYPED_DISPATCH = 2048;
+
+	public static inline final FLAG_TYPED_ADAPTER = 4096;
 
 	/** The bits of `flags` above the `FLAG_*` ones hold the symbol's intrinsic (`intrinsic`). */
 	static inline final INTRINSIC_SHIFT = 16;
@@ -110,6 +116,11 @@ final class IrSymbol {
 				return FLAG_ENUM_DYNAMIC_BOX;
 			if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
 				return FLAG_ENUM_DYNAMIC_VIEW;
+			var original = IrTypedDispatch.originalEntryName(name);
+			if (StringTools.startsWith(original, IrTypedDispatch.PREFIX))
+				return FLAG_TYPED_DISPATCH;
+			if (StringTools.startsWith(original, IrTypedDispatch.ADAPTER_PREFIX))
+				return FLAG_TYPED_ADAPTER;
 			return 0;
 		}
 		if (first != 95 || StringTools.fastCodeAt(name, 1) != 95)

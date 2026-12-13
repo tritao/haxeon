@@ -3,6 +3,7 @@ package compiler.backend.hl.lower;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.verify.IrVerifier;
 
@@ -29,13 +30,13 @@ class HlTypedMethodTables {
 			dispatcherAt:Map<String, Int> = [],
 			adapters:Array<{entry:IrFunction, original:String}> = [];
 		for (fn in program.functions) {
-			var original = IrTypedDispatch.originalEntryName(fn.name);
-			if (StringTools.startsWith(original, IrTypedDispatch.PREFIX)) {
+			var symbol = fn.symbol;
+			if (symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH)) {
 				if (fn.arguments.length == 0) throw new InternalError("Typed dispatcher has no receiver");
 				dispatcherAt.set(fn.name, dispatchers.length);
 				dispatchers.push(fn);
-			} else if (StringTools.startsWith(original, IrTypedDispatch.ADAPTER_PREFIX))
-				adapters.push({entry: fn, original: original});
+			} else if (symbol.hasFlag(IrSymbol.FLAG_TYPED_ADAPTER))
+				adapters.push({entry: fn, original: IrTypedDispatch.originalEntryName(fn.name)});
 		}
 		if (dispatchers.length == 0 || adapters.length == 0) return;
 		var objectAt:Map<String, Int> = [];
@@ -75,7 +76,7 @@ class HlTypedMethodTables {
 					throw new InternalError('Wrong private typed method argument $i in "${entry.name}"');
 				var methods = entries.get(objectName);
 				if (methods == null) entries.set(objectName, methods = []);
-				methods.push({name: key, functionName: compiler.ir.model.IrSymbol.of(entry.name)});
+				methods.push({name: key, functionName: entry.symbol});
 			}
 			keys.set(fn.name, key);
 		}

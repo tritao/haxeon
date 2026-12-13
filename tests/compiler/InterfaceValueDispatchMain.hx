@@ -2,6 +2,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.verify.IrVerifier;
 
@@ -13,6 +14,14 @@ class InterfaceValueDispatchMain {
 			|| !IrTypedDispatch.isAdapterEntry(nested
 			+ IrTypedDispatch.adapterName(IrTypedDispatch.PREFIX + "6:Reader:read:key", "Owner")))
 			throw "Optional value ABI entries lost their dispatch identity";
+		var dispatch = IrTypedDispatch.PREFIX + "6:Reader:read:key";
+		for (prefix in ["", nested])
+			for (name in [dispatch, IrTypedDispatch.adapterName(dispatch, "Owner"), "Owner.read"]) {
+				var full = prefix + name, symbol = IrSymbol.of(full);
+				if (symbol.hasFlag(IrSymbol.FLAG_TYPED_DISPATCH) != IrTypedDispatch.isDispatchEntry(full)
+					|| symbol.hasFlag(IrSymbol.FLAG_TYPED_ADAPTER) != IrTypedDispatch.isAdapterEntry(full))
+					throw 'Wrong typed interface role for $full';
+			}
 		var value:IrObject = {
 			name: "Value",
 			isValue: true,
