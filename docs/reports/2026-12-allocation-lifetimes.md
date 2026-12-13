@@ -550,3 +550,52 @@ directly to a comparison. Neither build had a matching chain or recursive
 graph. Counts include an allocation in a builder and its callers as
 separate sites. They cannot be summed as runtime allocations. Measure
 execution frequency and bytes at these sites before changing storage.
+
+### Dynamic array traffic at the single-block sites
+
+At `074cf0a0b`, a release HashLink compiler compiled its own 1,259-source
+input twice. Both outputs matched the uninstrumented bytecode byte for
+byte. The same compiler built the cross-language LRU source as `App.hx`
+for both Wasm targets. The release CLI installed one local path dependency
+requiring Haxeon `>=0.3.0 <0.4.0`.
+
+Temporary VM counters recorded successful `hl_alloc_array` calls and
+`hl_array_reserve` growth separately. Initial bytes include the array
+header, storage type word and initial capacity. Growth bytes count the
+whole replacement backing store. These are cumulative requests before
+allocator rounding. They measure neither retained memory nor elapsed time.
+
+A temporary lowering log mapped IR values to calls by function, callee
+and occurrence in emission order. We used the final bytecode call order
+because offsets change during lowering. JIT return addresses identified
+the allocation and its caller, including results of direct builders.
+All 41 compiler and two CLI single-block loop sites mapped. Five compiler
+and two CLI sites outside loops lacked a matching call and are excluded.
+The loop columns count initial allocations only.
+
+| Workload | Loop allocations | Loop bytes | All initial array bytes | All growth bytes |
+|---|---:|---:|---:|---:|
+| Compiler self-build | 7,379 | 413,224 | 952,987,390 | 740,334,557 |
+| Compiler self-build, repeat | 7,449 | 417,144 | 956,415,988 | 742,295,841 |
+| LRU to wasm32 | 51 | 2,856 | 21,866,646 | 24,687,399 |
+| LRU to wasm-gc | 54 | 3,024 | 18,642,853 | 24,281,672 |
+| CLI install | 4 | 224 | 230,352 | 5,941 |
+
+Only `GenericInstantiation.specialize` and `IrClassTypeTests.transform`
+hit the loop candidates in the self-builds. The first run recorded 4,390
+and 2,989 allocations respectively. The CLI made two calls at each of
+the two version comparison sites. Even eliminating all initial allocation
+at the mapped single-block sites, including those outside loops, would
+cover less than 0.23% of initial array bytes in either self-build.
+
+The larger opportunity spans many callers. Across `HashMap` specializations,
+`rebuild` requested 115,356,616 and 115,397,456 bytes for new tables.
+Backing stores grown by `set` requested another 162,526,917 and 162,611,144
+bytes. Together these accounted for about 16.4% of all array traffic in
+both builds. A third stack frame on the repeat traced the largest single
+table growth call site to `AliasTable.set` (4,514,016 bytes).
+
+Test capacity hints for maps populated from known-size inputs before
+pursuing managed arenas for these loop sites. Measure small and sparse
+maps too. Reserving for every input can waste space when keys repeat or
+only a fraction of the input is inserted.
