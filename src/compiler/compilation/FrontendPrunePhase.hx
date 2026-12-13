@@ -338,11 +338,9 @@ class FrontendPrunePhase {
 	}
 
 	/**
-	 * Takes the module's last prune as it is (`SessionState.modulePrunes`) when what it read of this build is as it was: none of
-	 * the generated functions it kept (those with an origin, `applyPrune` holds it to that), nor their origins, was typed again or
-	 * invalidated, each specialization and shared helper among them is still one of the program's units (`ProgramUnits`; a shared
-	 * helper kept only for its origin makes the module prune in full), and the specialized owners they are members of are still the program's. The kept
-	 * functions get the module as their owner again, as the prune gave them, which every build's owners need.
+	 * Reuse the last prune only while the generated functions, their origins and their specialized owners remain valid.
+	 * Specializations without a physical owner and shared helpers must still be program units. A helper retained only
+	 * for its origin requires a full prune. Each build needs the owners of the kept functions restored.
 	 */
 	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int,
 			reached:ProgramUnits.ProgramUnitsMark):Bool {
@@ -361,8 +359,16 @@ class FrontendPrunePhase {
 				if (fn == null)
 					return false;
 				var origin = fn.origin;
-				if (typedByName.exists(name) || invalidated.exists(name) || origin == null
-					|| typedByName.exists(origin) || invalidated.exists(origin))
+				if (origin == null || invalidated.exists(name) || invalidated.exists(origin))
+					return false;
+				// Publication can replay the very same generated function. As in pruneModule, a function in
+				// this typing survives its origin being typed again, but never a move to another module.
+				var published = typedByName.get(name);
+				if (published == null) {
+					if (typedByName.exists(origin))
+						return false;
+				} else if (published != fn || build.semanticAssembly.owners.get(name) != state.name
+					|| !originDeclared(build, origin, build.semanticAssembly.owners))
 					return false;
 				var physicalOwner = fn.physicalOwner;
 				if (physicalOwner != null) {
