@@ -1121,10 +1121,13 @@ class IrBodyGvn {
 			|| StringTools.startsWith(name, "__array_set_");
 	}
 
-	static function readsValueArray(name:String):Bool
+	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+		if (IrScalarWordBits.isTransport(sym.intrinsic()))
+			return true;
+		var name = sym.name;
 		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized"
-			|| IrScalarWordBits.matches(name);
+			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
+	}
 
 	/**
 	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot resize any array.
@@ -1164,7 +1167,7 @@ class IrBodyGvn {
 				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
 					|| isPureScalarMathCall(body, row, sym.name)
-					|| readsValueArray(sym.name)
+					|| readsValueArray(sym)
 					|| isLengthPreservingRuntimeCall(sym.name);
 			default:
 				false;
@@ -1196,7 +1199,7 @@ class IrBodyGvn {
 				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
 					|| isPureScalarMathCall(body, row, sym.name)
-					|| readsValueArray(sym.name)
+					|| readsValueArray(sym)
 					|| isLengthPreservingRuntimeCall(sym.name)
 					|| isFieldPreservingArrayCall(sym.name));
 			default:

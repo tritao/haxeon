@@ -247,6 +247,8 @@ byte-identical on the self-compile:
 - **Provisional locals' settled values** (`FrameSettlement.values`, `TypedTypeMap`) are keyed by the `TypedLocal`.
 - **The receiver** is told by `TypedLocal.RECEIVER`, not the text `this` (final fields, properties, parallel safety,
   W1004's scan).
+- **`LostStructChanges` (W1004)** keys its candidate, excluded and liveness sets by `TypedLocal` instead of local text,
+  reading `local.sourceName` for diagnostics and checking `TypedLocal.RECEIVER`.
 
 Left, each for a reason:
 
@@ -259,10 +261,8 @@ Left, each for a reason:
   intern per question until IR types carry declaration ids ("Types", step 5's declaration side).
 - **Initializer trims.** `IrEntryPrune`'s unread-store and emptied-initializer probes ask the walk's `readGlobals` by a
   row's `symbol.name`; they follow the walk results.
-- **`LostStructChanges`** (W1004) keys its liveness sets by a local's text, which its warning prints and its columnar
-  pre-scan reads; moving it to the `TypedLocal` is a change of the analysis's set type, with the diagnostics as the
-  check. The IDE's `SemanticIndex` keys locals by text for completion and references, outside the compile.
-- **Declaration tables in the typer**: "Declarations in the typer" below.
+- **Declaration tables in the typer**: "Declarations in the typer" below. (The IDE's `SemanticIndex` keys locals by
+  text for completion and references, outside the compile.)
 
 ## Declarations in the typer (steps 3 and 6)
 

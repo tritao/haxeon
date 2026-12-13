@@ -13,8 +13,9 @@ class IrScalarWordBits {
 	public static inline final PACK = "$word:scalar-pack";
 	public static inline final UNPACK = "$word:scalar-unpack";
 
-	/** Whether `name` is the linkage of either transport, for the passes that list the calls they may move by name. */
-	public static function matches(name:String):Bool return name == PACK || name == UNPACK;
+	/** Whether `intrinsic` is either scalar word transport (`ScalarWordPack` or `ScalarWordUnpack`). */
+	public static inline function isTransport(intrinsic:IrIntrinsic):Bool
+		return intrinsic == IrIntrinsic.ScalarWordPack || intrinsic == IrIntrinsic.ScalarWordUnpack;
 
 	public static function scalar(type:IrType):Bool return switch type {
 		case RawPtr, TypeRef, Abstract("native_callback"): true;

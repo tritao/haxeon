@@ -1166,10 +1166,13 @@ class IrLoopBounds {
 	 * Calls that leave every array's size as it is: the runtime's value array reads and checks, and the conversions of a
 	 * scalar to and from its storage word (`IrScalarWordBits`).
 	 */
-	static function readsValueArray(name:String):Bool
+	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+		if (IrScalarWordBits.isTransport(sym.intrinsic()))
+			return true;
+		var name = sym.name;
 		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized"
-			|| IrScalarWordBits.matches(name);
+			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
+	}
 
 	/**
 	 * Whether row `row` of the body being read leaves every array at least as long as it is: it runs no code of the
@@ -1222,7 +1225,7 @@ class IrLoopBounds {
 				var sym = body.symbol(row);
 				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
-					|| tables.pureCalls.exists(sym.id) || readsValueArray(sym.name);
+					|| tables.pureCalls.exists(sym.id) || readsValueArray(sym);
 			default: false;
 		};
 

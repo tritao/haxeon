@@ -326,9 +326,10 @@ Design debt and levers left once the peak work lands:
        signature; the Wasm storage builders and the native C generator read
        it and each policy function's `ValueLaneRuntime(role)` instead of
        names (`AuditVerifierMain` rejects malformed ones). Persisted formats
-       unchanged. Output is byte-identical. Left: the four
-       `readsValueArray` lists (one in `IrLicm`) still match the word
-       transports by name; `$wasm`.
+       unchanged. Output is byte-identical. Left: `$wasm` (`readsValueArray`
+       in `IrLoopBounds`, `IrLicm`, `IrBoundsCheckElimination`, `IrGvn`, and
+       `IrLoadStoreForwarding` now check `IrScalarWordBits.isTransport(sym.intrinsic())`,
+       and `IrScalarWordBits.matches` is gone).
      - Done for the helpers: value Dynamic, value interface, typed dispatch,
        checked cast and generic erasure. Each helper already declared its
        operation as a provider of its subject; `--verify-ir` now checks each
@@ -404,8 +405,8 @@ Design debt and levers left once the peak work lands:
   ids (declaration numbers, `TypedLocal`) and the cold function and native
   tables (plain reachability walk, native results, pure natives) are done.
   Left ("Cold tables left by text"): walk and prune results as name sets,
-  class tables until `IrType` carries ids, W1004's sets by local text, and the
-  typer's declaration tables by id.
+  class tables until `IrType` carries ids, and the typer's declaration tables
+  by id (`LostStructChanges` W1004 now keys its liveness sets by `TypedLocal`).
 - **Cached compilation units** (ADR 0005): class-body typing, memoized IR
   passes, HL lowering/relocation, and `DigestStore` are parallelized; persistent
   compilation-unit caching remains.

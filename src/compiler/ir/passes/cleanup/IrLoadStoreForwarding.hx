@@ -218,7 +218,7 @@ private class IrBodyLoadStoreForwarding {
 							|| isPureScalarMathCall(body, row, sym.name, true)) {
 							// Pure non-escaping runtime helper: preserves fields, array elements, and fresh object.
 						} else if (sym.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
-							|| readsValueArray(sym.name)
+							|| readsValueArray(sym)
 							|| isArrayPreservingRuntimeCall(sym.name)) {
 							fresh = -1;
 						} else if (isFieldPreservingArrayCall(sym.name)) {
@@ -423,7 +423,7 @@ private class IrBodyLoadStoreForwarding {
 				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
 					|| isPureScalarMathCall(body, row, sym.name, false)
-					|| readsValueArray(sym.name)
+					|| readsValueArray(sym)
 					|| isLengthPreservingRuntimeCall(sym.name)
 					|| isFieldPreservingArrayCall(sym.name));
 			// A terminator is no instruction: it forgets nothing.
@@ -567,10 +567,13 @@ private class IrBodyLoadStoreForwarding {
 			|| StringTools.startsWith(name, "__array_set_");
 	}
 
-	static function readsValueArray(name:String):Bool
+	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+		if (IrScalarWordBits.isTransport(sym.intrinsic()))
+			return true;
+		var name = sym.name;
 		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized"
-			|| IrScalarWordBits.matches(name);
+			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
+	}
 
 	static function primitiveOperand(body:IrBody, row:Int, index:Int, resolved:Bool):Bool {
 		var value = body.operand(row, index);

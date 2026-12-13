@@ -31,13 +31,13 @@ class LostStructChanges {
 	final relations:TypeRelations;
 
 	/** The locals analyzed: struct locals and parameters that no lambda captures and no `defer` reads. */
-	final candidates:Map<String, Bool> = [];
+	final candidates:Map<TypedLocal, Bool> = [];
 
-	/** Names that must not be analyzed: captured, or read in a `defer`. */
-	final excluded:Map<String, Bool> = [];
+	/** Locals that must not be analyzed: captured, or read in a `defer`. */
+	final excluded:Map<TypedLocal, Bool> = [];
 
 	/** Per write, by its span's start: whether the last pass found it read afterwards, with the local and span. */
-	final writes:Map<Int, {name:String, span:SourceSpan, live:Bool}> = [];
+	final writes:Map<Int, {local:TypedLocal, span:SourceSpan, live:Bool}> = [];
 
 	/** The innermost loops, for `break` and `continue`: what is live after the loop and at its next iteration. */
 	final loops:Array<{exit:Live, next:Live}> = [];
@@ -58,17 +58,17 @@ class LostStructChanges {
 			return;
 		var analysis = new LostStructChanges(relations);
 		for (argument in arguments)
-			analysis.consider(argument.local.text, argument.type);
+			analysis.consider(argument.local, argument.type);
 		analysis.declarations(statements);
-		for (name in analysis.excluded.keys())
-			analysis.candidates.remove(name);
+		for (local in analysis.excluded.keys())
+			analysis.candidates.remove(local);
 		if (!analysis.candidates.iterator().hasNext())
 			return;
 		analysis.block(statements, new Live());
 		var lost = [for (write in analysis.writes) if (!write.live) write];
 		lost.sort((a, b) -> a.span.start - b.span.start);
 		for (write in lost) {
-			var shown = displayName(write.name);
+			var shown = displayName(write.local);
 			warn(new Diagnostic(DiagnosticCode.LOST_STRUCT_CHANGE,
 				'This changes "$shown", a struct value of its own, and nothing reads "$shown" afterwards, so the change is lost; '
 				+ 'change the value where it is kept, or assign "$shown" back to it',
@@ -76,15 +76,18 @@ class LostStructChanges {
 		}
 	}
 
-	/** A local's name as written: a binding id is `$l<number>:<name>`. */
-	static function displayName(id:String):String {
+	/** A local's name as written: `sourceName`, or the suffix after `:` of a binding id `$l<number>:<name>`. */
+	static function displayName(local:TypedLocal):String {
+		if (local.sourceName != null)
+			return local.sourceName;
+		var id = local.text;
 		var colon = id.lastIndexOf(":");
 		return StringTools.startsWith(id, "$l") && colon >= 0 ? id.substr(colon + 1) : id;
 	}
 
-	function consider(name:String, type:CompilerType):Void
-		if (name != "this" && relations.isValueClass(type))
-			candidates.set(name, true);
+	function consider(local:TypedLocal, type:CompilerType):Void
+		if (local != TypedLocal.RECEIVER && relations.isValueClass(type))
+			candidates.set(local, true);
 
 	/** Zero-allocation columnar entry point: skips >95% of functions via flat scan without decoding. */
 	public static function checkBody(body:compiler.types.TypedBody, arguments:Array<TypedArgument>,
@@ -149,11 +152,11 @@ class LostStructChanges {
 	}
 
 	static function baseLocalInBody(body:compiler.types.TypedBody,
-			id:compiler.types.TypedBody.TypedExprId):Null<String> {
+			id:compiler.types.TypedBody.TypedExprId):Null<TypedLocal> {
 		var cur = id;
 		while (true) {
 			switch body.exprKindAt(cur) {
-				case KLocal: return body.locals[body.exprArg0At(cur)].text;
+				case KLocal: return body.locals[body.exprArg0At(cur)];
 				case KField: cur = body.exprArg0At(cur);
 				default: return null;
 			}
@@ -205,28 +208,28 @@ class LostStructChanges {
 		return StringTools.startsWith(functionName.substr(functionName.lastIndexOf(".") + 1), "set_");
 
 	/** The local at the base of a chain of field accesses, or null. */
-	static function baseLocal(place:TypedExpression):Null<String>
+	static function baseLocal(place:TypedExpression):Null<TypedLocal>
 		return switch place.expression {
-			case TLocal(local): local.text;
+			case TLocal(local): local;
 			case TField(object, _): baseLocal(object);
 			default: null;
 		};
 
-	/** Finds the struct locals, and the names to leave alone: captured by a lambda, or read in a `defer`. */
+	/** Finds the struct locals, and the locals to leave alone: captured by a lambda, or read in a `defer`. */
 	function declarations(list:Array<TypedStatement>):Void
 		for (item in list)
 			switch item {
 				case TVar(local, initializer, _):
-					consider(local.text, initializer.type);
+					consider(local, initializer.type);
 					reads(initializer);
 				case TDeclare(local, type, _):
-					consider(local.text, type);
+					consider(local, type);
 				case TDefer(body, _, _):
 					var saved = found;
 					found = new Live();
 					nestedStatements(body);
-					for (name in found.names())
-						excluded.set(name, true);
+					for (local in found.locals())
+						excluded.set(local, true);
 					found = saved;
 				case TTry(body, catches, _):
 					declarations(body);
@@ -271,9 +274,9 @@ class LostStructChanges {
 	function statement(item:TypedStatement, after:Live):Live
 		return switch item {
 			case TDeclare(local, _, _):
-				after.without(local.text);
+				after.without(local);
 			case TVar(local, value, _), TAssign(local, value, _):
-				after.without(local.text).union(reads(value));
+				after.without(local).union(reads(value));
 			case TCapturedAssign(_, value, _), TStaticFieldAssign(_, _, value, _):
 				after.union(reads(value));
 			case TFieldAssign(object, _, value, span):
@@ -343,9 +346,9 @@ class LostStructChanges {
 					var next = after.union(block(body, head));
 					loops.pop();
 					if (keyLocal != null)
-						next = next.without(keyLocal.text);
+						next = next.without(keyLocal);
 					if (valueLocal != null)
-						next = next.without(valueLocal.text);
+						next = next.without(valueLocal);
 					if (next.equals(head))
 						break;
 					head = next;
@@ -380,16 +383,16 @@ class LostStructChanges {
 		};
 
 	/** The analyzed local whose own storage `place` is (the local, or a struct field held inline in it), or null. */
-	function storageOf(place:TypedExpression):Null<String>
+	function storageOf(place:TypedExpression):Null<TypedLocal>
 		return switch place.expression {
-			case TLocal(local) if (candidates.exists(local.text)): local.text;
+			case TLocal(local) if (candidates.exists(local)): local;
 			case TField(object, _) if (relations.isValueClass(place.type)): storageOf(object);
 			default: null;
 		};
 
 	/** Records a write and whether something reads its local afterwards; a loop's last pass, with its final sets, decides. */
-	function wrote(name:String, span:SourceSpan, live:Bool):Void
-		writes.set(span.start, {name: name, span: span, live: live});
+	function wrote(local:TypedLocal, span:SourceSpan, live:Bool):Void
+		writes.set(span.start, {local: local, span: span, live: live});
 
 	// What an expression reads: every local it names, in any position, and every local its lambdas capture.
 
@@ -411,8 +414,8 @@ class LostStructChanges {
 		return result;
 	}
 
-	inline function read(name:String):Void
-		found.add(name);
+	inline function read(local:TypedLocal):Void
+		found.add(local);
 
 	function optional(item:Null<TypedExpression>):Void
 		if (item != null)
@@ -423,12 +426,12 @@ class LostStructChanges {
 			expression(item);
 
 	function capture(item:TypedCapture):Void {
-		read(item.local.text);
-		excluded.set(item.local.text, true);
+		read(item.local);
+		excluded.set(item.local, true);
 		switch item.source {
 			case CaptureLocal(local), CaptureCellLocal(local, _):
-				read(local.text);
-				excluded.set(local.text, true);
+				read(local);
+				excluded.set(local, true);
 			case CaptureExpression(value):
 				expression(value);
 			default:
@@ -504,7 +507,7 @@ class LostStructChanges {
 			expression(item.mapKeySource);
 		switch item.expression {
 			case TLocal(local):
-				read(local.text);
+				read(local);
 			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_),
 				TBoolLiteral(_),
 				TEnumLiteral(_, _), TNullLiteral, TUnreachable, TBreakExpression, TContinueExpression, TVoidLiteral,
@@ -582,36 +585,36 @@ class LostStructChanges {
 	}
 }
 
-/** A set of local names, live at a point of a function. Small: a function has few struct locals. */
+/** A set of locals, live at a point of a function. Small: a function has few struct locals. */
 private class Live {
-	final items:Array<String>;
+	final items:Array<TypedLocal>;
 
-	public function new(?items:Array<String>)
+	public function new(?items:Array<TypedLocal>)
 		this.items = items ?? [];
 
 	public function isEmpty():Bool
 		return items.length == 0;
 
-	public function has(name:String):Bool
-		return items.indexOf(name) >= 0;
+	public function has(local:TypedLocal):Bool
+		return items.indexOf(local) >= 0;
 
-	public function add(name:String):Void
-		if (items.indexOf(name) < 0)
-			items.push(name);
+	public function add(local:TypedLocal):Void
+		if (items.indexOf(local) < 0)
+			items.push(local);
 
-	public function names():Array<String>
+	public function locals():Array<TypedLocal>
 		return items;
 
-	public function with(name:String):Live {
-		if (has(name))
+	public function with(local:TypedLocal):Live {
+		if (has(local))
 			return this;
 		var result = items.copy();
-		result.push(name);
+		result.push(local);
 		return new Live(result);
 	}
 
-	public function without(name:String):Live {
-		var index = items.indexOf(name);
+	public function without(local:TypedLocal):Live {
+		var index = items.indexOf(local);
 		if (index < 0)
 			return this;
 		var result = items.copy();
@@ -622,12 +625,12 @@ private class Live {
 	public function union(other:Live):Live {
 		if (other.items.length == 0)
 			return this;
-		var result:Null<Array<String>> = null;
-		for (name in other.items)
-			if (items.indexOf(name) < 0) {
+		var result:Null<Array<TypedLocal>> = null;
+		for (local in other.items)
+			if (items.indexOf(local) < 0) {
 				if (result == null)
 					result = items.copy();
-				result.push(name);
+				result.push(local);
 			}
 		return result == null ? this : new Live(result);
 	}
@@ -635,8 +638,8 @@ private class Live {
 	public function equals(other:Live):Bool {
 		if (items.length != other.items.length)
 			return false;
-		for (name in items)
-			if (other.items.indexOf(name) < 0)
+		for (local in items)
+			if (other.items.indexOf(local) < 0)
 				return false;
 		return true;
 	}

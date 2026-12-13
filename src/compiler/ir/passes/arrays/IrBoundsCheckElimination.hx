@@ -1553,10 +1553,13 @@ class IrBodyBoundsCheckElimination {
 		}
 	}
 
-	static function readsValueArray(name:String):Bool
+	static function readsValueArray(sym:compiler.ir.model.IrSymbol):Bool {
+		if (IrScalarWordBits.isTransport(sym.intrinsic()))
+			return true;
+		var name = sym.name;
 		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized"
-			|| IrScalarWordBits.matches(name);
+			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
+	}
 
 	/**
 	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot shrink any array.
@@ -1598,7 +1601,7 @@ class IrBodyBoundsCheckElimination {
 				var sym = body.symbol(row);
 				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
-					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym)
 					|| IrLoopBounds.isNonShrinkingRuntimeSymbol(sym.name);
 			default:
 				false;
