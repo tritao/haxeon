@@ -310,15 +310,16 @@ class IrOptionalHelpers {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (body.opcode(row) == IrOpcode.Call) {
-					var name = body.symbol(row).name, kind = IrOptionalValueFlow.helperKind(name);
-					if (kind >= 0) {
-						var value = IrOptionalValueFlow.helperValue(kind, name);
-						if (reader == null)
-							add(kind, value);
-						else if (!asked.exists(name)) {
-							asked.set(name, true);
-							reader.request(kind, Obj(value));
-						}
+					var sym = body.symbol(row);
+					switch sym.request {
+						case OptionalValue(value, kind):
+							if (reader == null)
+								add(kind, value);
+							else if (!asked.exists(sym.name)) {
+								asked.set(sym.name, true);
+								reader.request(kind, Obj(value));
+							}
+						default:
 					}
 				}
 				row = body.nextRow(row);

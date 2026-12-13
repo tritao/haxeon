@@ -383,7 +383,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
 				IrOpcode.SpanGet, IrOpcode.IteratorNew, IrOpcode.MethodCall, IrOpcode.EnumIndex, IrOpcode.EnumField: 1;
 			case IrOpcode.Call if (body.operandCount(row) == 2
-				&& IrOptionalFieldPlaces.isCopyName(body.symbol(row).name)): 2;
+				&& body.symbol(row).request.match(OptionalPlace(Copy(_, _, _, _)))): 2;
 			case _: 0;
 		};
 	}

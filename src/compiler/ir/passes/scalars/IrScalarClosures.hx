@@ -554,7 +554,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					type: mapType(field.type),
 					nativeLayout: field.nativeLayout
 				}],
-			methods: object.methods
+			methods: object.methods,
+			boxedValue: object.boxedValue,
+			inlineEnum: object.inlineEnum
 		};
 	}
 

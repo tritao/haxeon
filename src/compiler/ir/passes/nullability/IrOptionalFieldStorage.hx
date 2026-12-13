@@ -172,7 +172,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					base:object.base,
 					interfaces:object.interfaces,
 					fields:fields,
-					methods:object.methods
+					methods:object.methods,
+					boxedValue:object.boxedValue,
+					inlineEnum:object.inlineEnum
 			};
 		}];
 	}
@@ -312,22 +314,23 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.Call:
-						var name = body.symbol(row).name;
-						if (IrOptionalFieldPlaces.isCopyName(name)) {
-							var fields = IrOptionalFieldPlaces.copyFields(name);
-							if (fields.length == 4) {
-								reader.read(RECEIVER, fields[0]);
-								reader.read(RECEIVER, fields[2]);
-							}
-							changes = true;
-						} else if (StringTools.startsWith(name, METHOD_PREFIX)) {
-							var known = specialized;
-							if (known == null)
-								specialized = known = [];
-							if (!known.exists(name)) {
-								known.set(name, true);
-								reader.request(METHOD, Void, name);
-							}
+						var sym = body.symbol(row);
+						switch sym.request {
+							case OptionalPlace(Copy(targetOwner, _, sourceOwner, _)):
+								reader.read(RECEIVER, targetOwner);
+								reader.read(RECEIVER, sourceOwner);
+								changes = true;
+							default:
+								var name = sym.name;
+								if (StringTools.startsWith(name, METHOD_PREFIX)) {
+									var known = specialized;
+									if (known == null)
+										specialized = known = [];
+									if (!known.exists(name)) {
+										known.set(name, true);
+										reader.request(METHOD, Void, name);
+									}
+								}
 						}
 					case IrOpcode.FieldGet, IrOpcode.FieldSet:
 						switch body.valueType(body.operand(row, 0)) {
@@ -715,16 +718,24 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			while (row >= 0) {
 				var following = body.nextRow(row);
 				switch body.opcode(row) {
-					case IrOpcode.Call if (IrOptionalFieldPlaces.isCopyName(body.symbol(row).name)):
-						var name = body.symbol(row).name, out = body.output(row);
-						var fields = IrOptionalFieldPlaces.copyFields(name);
-						if (fields.length != 4 || body.operandCount(row) != 2 || (switch body.valueType(out) {
+					case IrOpcode.Call if (body.symbol(row).request.match(OptionalPlace(Copy(_, _, _, _)))):
+						var sym = body.symbol(row), name = sym.name, out = body.output(row);
+						var targetOwner = "", targetField = "", sourceOwner = "", sourceField = "";
+						switch sym.request {
+							case OptionalPlace(Copy(to, tf, so, sf)):
+								targetOwner = to;
+								targetField = tf;
+								sourceOwner = so;
+								sourceField = sf;
+							default:
+						}
+						if (body.operandCount(row) != 2 || (switch body.valueType(out) {
 							case Void: false;
 							default: true;
 						}))
 							throw new InternalError('Invalid optional field copy "$name"');
-						var target = planFor(fields[0], fields[1]),
-							source = planFor(fields[2], fields[3]);
+						var target = planFor(targetOwner, targetField),
+							source = planFor(sourceOwner, sourceField);
 						if (target == null || source == null)
 							throw new InternalError('Incompatible optional field copy "$name"');
 						if (!IrTypeIdentity.same(target.type, source.type)

@@ -8,6 +8,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
@@ -223,17 +224,21 @@ class IrGenericOwnerErasure {
 		for (entry in sorted) {
 			var name = entry.name,
 				signature = entry.signature,
-				parts = GeneratedNames.erasedOperationPath(name).split(":");
-			if (parts.length != 3 || signature.arguments.length == 0
-				|| (switch (signature.arguments[0]) {
-					case Dyn: false;
-					default: true;
-				}))
+				owner = "",
+				operation = "",
+				member = "";
+			switch IrSymbol.of(name).request {
+				case GenericErased(o, op, m) if (signature.arguments.length > 0 && (switch (signature.arguments[0]) {
+					case Dyn: true;
+					default: false;
+				})):
+					owner = o;
+					operation = op;
+					member = m;
+				default:
 					throw new InternalError('Invalid erased generic operation "$name"');
-			var owner = parts[0],
-				operation = parts[1],
-				member = parts[2],
-				candidates = candidatesByOwner.get(owner);
+			}
+			var candidates = candidatesByOwner.get(owner);
 			if (candidates == null) {
 				candidates =
 					[for (object in objects) if (!object.isValue && derivesFrom(facts, object, owner, byName)) object];
@@ -442,10 +447,15 @@ class IrGenericOwnerErasure {
 		var names = [for (name in requests.keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
-			var parts = name.substr(TYPE_TEST_PREFIX.length).split(":"), exact = parts[0] == "exact";
-			if (parts.length != 2
-				|| (!exact && parts[0] != "instance")) throw new InternalError('Invalid generic type test "$name"');
-			var owner = parts[1], candidates = tested.get(owner);
+			var owner = "", exact = false;
+			switch IrSymbol.of(name).request {
+				case GenericTypeTest(o, e):
+					owner = o;
+					exact = e;
+				default:
+					throw new InternalError('Invalid generic type test "$name"');
+			}
+			var candidates = tested.get(owner);
 			if (candidates == null) {
 				candidates = [for (object in objects) if (facts.genericOwnerOrigin(object.name) == owner) object.name];
 				candidates.sort(Reflect.compare);

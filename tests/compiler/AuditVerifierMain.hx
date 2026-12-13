@@ -635,7 +635,8 @@ class AuditVerifierMain {
 				base: null,
 				interfaces: [],
 				methods: [],
-				fields: [{name: "tag", type: I32}, {name: "scalar0", type: I32}]
+				fields: [{name: "tag", type: I32}, {name: "scalar0", type: I32}],
+				inlineEnum: "L"
 			});
 			made.enums.push({name: "E", cases: [{name: "A", params: []}]});
 			made.enums.push({

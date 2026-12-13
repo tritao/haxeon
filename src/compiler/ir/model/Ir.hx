@@ -197,6 +197,12 @@ typedef IrObject = {
 	final interfaces:Array<String>;
 	final fields:Array<IrObjectField>;
 	final methods:Array<IrObjectMethod>;
+
+	/** Value class this generated reference box wraps (`IrValueInterfaceBoxes`), or null for ordinary objects. */
+	@:optional final boxedValue:Null<String>;
+
+	/** Enum this generated value record stores inline (`IrInlineEnumLayout`), or null for ordinary objects. */
+	@:optional final inlineEnum:Null<String>;
 }
 
 /** Copies of an IR object that change one part and carry every other field over, including ones added later. */
@@ -216,6 +222,7 @@ class IrObjectTools {
 		if (left == right)
 			return true;
 		if (left.name != right.name || left.isValue != right.isValue || left.base != right.base
+			|| left.boxedValue != right.boxedValue || left.inlineEnum != right.inlineEnum
 			|| !sameNames(left.interfaces, right.interfaces) || left.fields.length != right.fields.length
 			|| left.methods.length != right.methods.length || !sameNativeLayout(left.nativeLayout, right.nativeLayout))
 			return false;

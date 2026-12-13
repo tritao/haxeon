@@ -183,12 +183,12 @@ class IrValueArrayBridge {
 	 */
 	function holdsPrivateLanes(type:IrType, seen:Array<String>):Bool
 		return switch type {
-			case Obj(name) if (StringTools.startsWith(name, IrInlineEnumLayout.VALUE_PREFIX)): true;
 			case Obj(name):
 				var object = objects.get(name);
-				object != null && object.isValue && !seen.contains(name)
+				object != null && (object.inlineEnum != null
+					|| object.isValue && !seen.contains(name)
 					&& Lambda.exists(object.fields,
-					field -> holdsPrivateLanes(IrTypeTools.valueType(field.type), seen.concat([name])));
+					field -> holdsPrivateLanes(IrTypeTools.valueType(field.type), seen.concat([name]))));
 			case Nullable(inner), Array(inner), Iterator(inner): holdsPrivateLanes(inner, seen);
 			case Function(arguments, result):
 				holdsPrivateLanes(result, seen)

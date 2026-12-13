@@ -161,7 +161,9 @@ class WasmLinearTargetIr {
 				base: object.base,
 				interfaces: object.interfaces,
 				fields: values.fields(object.fields),
-				methods: object.methods
+				methods: object.methods,
+				boxedValue: object.boxedValue,
+				inlineEnum: object.inlineEnum
 			}];
 
 	/**

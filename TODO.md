@@ -339,14 +339,16 @@ Design debt and levers left once the peak work lands:
        arms go in type order. No wire format changes; the compiler's output
        is byte-identical, and of the fixtures only
        `struct-array-dynamic-equality` changes: the arms of its two
-       colliding type ids swap. Left: the request names `$typed-dispatch:`,
-       `$generic-erased:` and `$generic-type-test:`, which a later stage
-       parses for the contract and method or owner and member, need a call
-       that names a helper by its declaration (a declared callee the body
-       codec writes) or a typed operation; the typed dispatch tables and the
-       inliner read entry names, also of scalar-ABI copies, which do not
-       carry the original's declaration; value interface box objects are
-       recognized by name, as an object has no declaration.
+       colliding type ids swap. `IrObject.boxedValue` and `IrObject.inlineEnum`
+       now carry structured object roles from `IrValueInterfaceBoxes` and
+       `IrInlineEnumLayout` (canonical IR 36, query store 53, verified by
+       `IrVerifier`), eliminating `$value-interface-box:` and `$inline-enum:`
+       prefix checks across IR passes. `IrSymbol.request` (`IrCallRequest`)
+       decodes `$typed-dispatch:`, `$generic-erased:`, `$generic-type-test:`,
+       `$enum-dynamic-box:`/`view:`, `$optional-value:`, and `$optional-place:`
+       requests once on symbol interning instead of re-parsing strings/JSON/Base64
+       in every pass. Left: the typed dispatch tables and the inliner still read
+       entry names of scalar-ABI copies, which do not carry the original's declaration.
      - Done for the helpers: enum Dynamic test and equality/reflection and
        inline enum case helpers. Each declares what it is by kind:
        `EnumDynamicBox(type, view)` (the type-aware walk's `BoxDynamic`/
@@ -364,11 +366,11 @@ Design debt and levers left once the peak work lands:
        now carries the base enum declaration from `TypedEnum.specializationOrigin`
        (canonical IR 35, query store 52), removing `EnumRuntimeType.declaration`
        name splitting from `IrEnumRuntimeSpecializations`, `IrEnumDynamicDispatch`,
-       and `IrInlineEnumEligibility` (verified by `IrVerifier`). Left: the request names
-       (`$enum-dynamic-box:`/`view:` encode their type, typed code calls
-       `$enum-dynamic-reflect`, and the tag lowering recognizes tag adapter
-       and inline enum escape calls by name) need a typed operation or a
-       declared callee; inline enum value records are recognized by name.
+       and `IrInlineEnumEligibility` (verified by `IrVerifier`). `IrObject.inlineEnum`
+       identifies inline enum value records and `IrSymbol.request` decodes
+       `$enum-dynamic-box:`/`view:` once on symbol interning. Left: typed code
+       calls `$enum-dynamic-reflect`, and the tag lowering recognizes tag adapter
+       and inline enum escape calls by name.
      - Done for the helpers: optional field, optional value and nullable
        scalar helpers, and the nullable scalar flow's call boundary. An
        optional field's helpers declare `OptionalField(owner, field, path,
@@ -381,11 +383,10 @@ Design debt and levers left once the peak work lands:
        checks each declaration's signature (the optional value's copy, box
        and unbox too), an optional field's against the owner's physical
        slots (`AuditVerifierMain` rejects malformed ones). IR body codec 13,
-       canonical IR 34, query store 48. Output is byte-identical. Left: the
-       request names (`$optional-value:` helpers, `$optional-place:`
-       operations and copies, `$optional-field:method:`), which are parsed
-       for what they ask for, need a typed operation or a declared callee;
-       the components wrappers and result pairs are recognized by name.
+       canonical IR 34, query store 48. Output is byte-identical. `IrSymbol.request`
+       decodes `$optional-value:` and `$optional-place:` operations/copies once on
+       symbol interning. Left: `$optional-field:method:` and the components
+       wrappers / result pairs are recognized by name.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

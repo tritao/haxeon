@@ -347,7 +347,7 @@ class IrInlineEnumEligibility {
 				// one even when it was created inside a Dynamic object literal.
 				if (!object.isValue && SemanticSignature.isAnonymousName(object.name))
 					reflected.set(object.name, true);
-				if (object.isValue || StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
+				if (object.isValue || object.boxedValue != null)
 					reflected.set(object.name, true);
 			}
 			var unsupported = reflectedUnsupportedEnums(reflected);

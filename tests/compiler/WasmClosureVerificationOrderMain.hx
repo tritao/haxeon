@@ -62,7 +62,8 @@ class WasmClosureVerificationOrderMain {
 				base: null,
 				interfaces: [],
 				methods: [],
-				fields: [{name: "tag", type: I32}, {name: "scalar0", type: I32}]
+				fields: [{name: "tag", type: I32}, {name: "scalar0", type: I32}],
+				inlineEnum: "Forged"
 			}
 		];
 		var builder = new IrBuilder();

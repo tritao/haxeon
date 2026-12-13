@@ -179,7 +179,8 @@ class IrInlineEnumLayout {
 			base: null,
 			interfaces: [],
 			fields: fields,
-			methods: []
+			methods: [],
+			inlineEnum: name
 		};
 		localObjects.set(valueObject.name, valueObject);
 		var result:IrInlineEnumShape = {
@@ -232,7 +233,7 @@ class IrInlineEnumLayout {
 	/** Enum value declarations created while planning the requested shapes, in deterministic order. */
 	public function generatedObjects():Array<IrObject> {
 		var generated = [for (name => object in localObjects)
-			if (StringTools.startsWith(name, VALUE_PREFIX)) {
+			if (object.inlineEnum != null) {
 				name: name, object: object
 			}];
 		generated.sort((a, b) -> Reflect.compare(a.name, b.name));
@@ -285,7 +286,9 @@ class IrInlineEnumLayout {
 			base: object.base,
 			interfaces: object.interfaces,
 			fields: fields,
-			methods: object.methods
+			methods: object.methods,
+			boxedValue: object.boxedValue,
+			inlineEnum: object.inlineEnum
 		});
 		return name;
 	}

@@ -441,7 +441,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			base: null,
 			interfaces: value.interfaces.copy(),
 			fields: [{name: PAYLOAD, type: Obj(valueName)}],
-			methods: methods
+			methods: methods,
+			boxedValue: valueName
 		};
 		// `boxes` keeps the run from making it again; the program's objects gain it from `made`.
 		made.push(box);

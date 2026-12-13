@@ -908,9 +908,9 @@ class IrPipeline {
 		var known:Map<String, Bool> = [for (name in reflectable) name => true];
 		for (object in objects)
 			if ((object.isValue
-				|| StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX)
+				|| object.boxedValue != null
 				|| compiler.semantic.SemanticSignature.isAnonymousName(object.name))
-				&& !StringTools.startsWith(object.name, IrInlineEnumLayout.VALUE_PREFIX)
+				&& object.inlineEnum == null
 				&& !IrNullableScalarFlow.isResultObject(object.name)
 				&& !known.exists(object.name)) {
 				reflectable.push(object.name);

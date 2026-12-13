@@ -1118,7 +1118,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				case IrOpcode.SafeCast if (alias.exists(out) && values.exists(operand(row, 0))):
 				case IrOpcode.Equal if ((values.exists(operand(row, 0)) && nulls.exists(operand(row, 1)))
 					|| (values.exists(operand(row, 1)) && nulls.exists(operand(row, 0)))):
-				case IrOpcode.Call if (IrOptionalValueFlow.isCopyName(body.symbol(row).name) && values.exists(out)
+				case IrOpcode.Call if (body.symbol(row).request.match(OptionalValue(_, 0)) && values.exists(out)
 					&& body.operandCount(row) == 1 && values.exists(operand(row, 0))):
 				case IrOpcode.Call if (isCandidate(body.symbol(row).name)
 					|| hasAlias(operandsFrom(body, row, 0), alias)):
@@ -1574,7 +1574,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 							no = define("$optional-absent", Bool);
 						constBool(no, false);
 						emit(IrOpcode.Equal, out, 0, [partsAt(value)[0], no]);
-					case IrOpcode.Call if (IrOptionalValueFlow.isCopyName(body.symbol(row).name)
+					case IrOpcode.Call if (body.symbol(row).request.match(OptionalValue(_, 0))
 						&& components.exists(out)
 						&& body.operandCount(row) == 1 && components.exists(operand(0))):
 						var from = partsAt(operand(0)), to = component(out);

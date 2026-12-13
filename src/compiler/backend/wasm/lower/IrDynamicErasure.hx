@@ -37,7 +37,9 @@ class IrDynamicErasure {
 						name: field.name, type: IrTypeTools.erase(field.type),
 						nativeLayout: field.nativeLayout
 					}],
-				methods: object.methods
+				methods: object.methods,
+				boxedValue: object.boxedValue,
+				inlineEnum: object.inlineEnum
 			}];
 		result.interfaces = [for (entry in program.interfaces)
 			{

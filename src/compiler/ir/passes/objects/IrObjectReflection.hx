@@ -306,8 +306,7 @@ class IrObjectReflection {
 
 	/** The payload a value-interface box holds, or null for an object that is not one. */
 	static function boxPayload(object:IrObject):Null<String>
-		return StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX)
-			? object.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length) : null;
+		return object.boxedValue;
 
 	/** `object` and the classes it extends, the root first. */
 	static function baseChain(objects:Map<String, IrObject>, object:IrObject):Array<IrObject> {
@@ -399,7 +398,7 @@ class IrObjectReflection {
 	static function hasSpecialFields(objects:Array<IrObject>, projectValues:Bool, checkNonNull:Bool):Bool {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		for (object in objects) {
-			if (StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
+			if (object.boxedValue != null)
 				return true;
 			for (field in object.fields)
 				if (field.name == "$haxeonObservableState" || (checkNonNull && field.nonNull == true)

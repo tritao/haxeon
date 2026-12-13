@@ -645,16 +645,18 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	function mentionsInlineEnum(type:IrType, visited:Map<String, Bool>):Bool
 		return switch type {
 			case Obj(name):
-				if (StringTools.startsWith(name, IrInlineEnumLayout.VALUE_PREFIX))
-					return true;
 				if (visited.exists(name))
 					return false;
 				visited.set(name, true);
 				var object = objects.get(name);
-				if (object != null && object.isValue)
-					for (field in object.fields)
-						if (mentionsInlineEnum(IrTypeTools.valueType(field.type), visited))
-							return true;
+				if (object != null) {
+					if (object.inlineEnum != null)
+						return true;
+					if (object.isValue)
+						for (field in object.fields)
+							if (mentionsInlineEnum(IrTypeTools.valueType(field.type), visited))
+								return true;
+				}
 				false;
 			case Array(inner) | Iterator(inner) | Nullable(inner):
 				mentionsInlineEnum(inner, visited);

@@ -116,9 +116,9 @@ class IrVerifier {
 
 	/** Throws when row `row` of `fn` names an optional field place its stage left (`IrOptionalFieldPlaces`, the storage's copy). */
 	static function placeResolved(fn:IrFunction, body:IrBody, row:Int):Void {
-		var name = body.symbol(row).name;
-		if (IrOptionalFieldPlaces.isLogicalOperation(name))
-			throw new InternalError('IR verification failed for ${fn.name}: "$name" was left by the optional field stages');
+		var sym = body.symbol(row);
+		if (sym.request.match(OptionalPlace(_)) || IrOptionalFieldPlaces.isLogicalOperation(sym.name))
+			throw new InternalError('IR verification failed for ${fn.name}: "${sym.name}" was left by the optional field stages');
 	}
 
 	/** Physical values must not retain an inline enum's nominal boxed carrier. */
@@ -481,9 +481,25 @@ class IrVerifier {
 						throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slot.arguments.slice(1)} and returns ${slot.result}');
 				}
 		// Private enum records and values containing opaque references need logical escape adapters.
-		for (object in program.objects)
-			if (object.isValue && StringTools.startsWith(object.name, IrInlineEnumLayout.VALUE_PREFIX))
+		for (object in program.objects) {
+			if (object.boxedValue != null && object.inlineEnum != null)
+				throw new InternalError('IR object "${object.name}" cannot be both a value box and an inline enum');
+			if (object.boxedValue != null) {
+				if (object.isValue || object.boxedValue == object.name)
+					throw new InternalError('Invalid IR value box object "${object.name}"');
+				var target = objects.get(object.boxedValue);
+				if (target == null || !target.isValue)
+					throw new InternalError('IR value box "${object.name}" references non-value "${object.boxedValue}"');
+			}
+			if (object.inlineEnum != null) {
+				if (!object.isValue)
+					throw new InternalError('IR inline enum storage "${object.name}" must be a value object');
+				var owner = enums.get(object.inlineEnum);
+				if (owner != null && owner.inlineStorage != object.name)
+					throw new InternalError('IR inline enum storage "${object.name}" does not match enum "${object.inlineEnum}"');
 				physicalValues.set(object.name, true);
+			}
+		}
 		var physicalTable = new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES,
 			(key:String) -> physicalValues.get(key),
 			(key:String) -> physicalValues.exists(key));
@@ -1690,9 +1706,9 @@ class IrVerifier {
 				expect(body, out, Bool);
 			case IrOpcode.ConstNull:
 				switch outType {
-					case Obj(name) if (StringTools.startsWith(name, IrInlineEnumLayout.VALUE_PREFIX)):
-						var declaration = enums.get(name.substr(IrInlineEnumLayout.VALUE_PREFIX.length));
-						if (declaration != null && declaration.inlineStorage == name)
+					case Obj(name):
+						var object = objects.get(name);
+						if (object != null && object.inlineEnum != null)
 							throw new InternalError("IR inline enum null must use a tag-zero packet");
 					default:
 				}

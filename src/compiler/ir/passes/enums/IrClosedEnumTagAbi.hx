@@ -457,7 +457,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			for (object in program.objects)
 				if (object.isValue
 					|| compiler.semantic.SemanticSignature.isAnonymousName(object.name)
-					|| StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
+					|| object.boxedValue != null)
 					escape(Obj(object.name));
 		}
 		for (name in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
@@ -600,7 +600,9 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 						type: physical(field.type),
 						nativeLayout: field.nativeLayout
 					}],
-				methods: object.methods
+				methods: object.methods,
+				boxedValue: object.boxedValue,
+				inlineEnum: object.inlineEnum
 			};
 		}];
 		result.interfaces = [for (entry in program.interfaces) {

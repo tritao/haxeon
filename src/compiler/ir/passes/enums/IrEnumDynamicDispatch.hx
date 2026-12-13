@@ -146,10 +146,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	/** The enum type a box or view helper's name names, or null for any other symbol. */
 	public static function helperType(symbol:IrSymbol):Null<IrType> {
-		if (!symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX | IrSymbol.FLAG_ENUM_DYNAMIC_VIEW))
-			return null;
-		var prefix = symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX) ? BOX_PREFIX : VIEW_PREFIX;
-		return compiler.ir.codec.IrTypeCodec.decode(haxe.crypto.Base64.decode(symbol.name.substr(prefix.length)));
+		return switch symbol.request {
+			case EnumDynamic(type, _): type;
+			default: null;
+		};
 	}
 
 	static function encoded(type:IrType):String

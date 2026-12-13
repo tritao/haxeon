@@ -3,6 +3,7 @@ package compiler.ir.model;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
+import compiler.ir.model.IrCallRequest.IrCallRequests;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
@@ -84,6 +85,9 @@ final class IrSymbol {
 	 */
 	public final flags:Int;
 
+	/** Structured helper/place request decoded once on creation, or `IrCallRequest.None` for ordinary symbols. */
+	public final request:IrCallRequest;
+
 	/** The dense number of this name among the names of functions (`functionKey`); -1 before one is given. */
 	var knownFunctionKey = -1;
 
@@ -97,6 +101,7 @@ final class IrSymbol {
 		this.id = id;
 		this.name = name;
 		this.flags = classifyFlags(name);
+		this.request = IrCallRequests.of(name);
 	}
 
 	static function classifyFlags(name:String):Int {

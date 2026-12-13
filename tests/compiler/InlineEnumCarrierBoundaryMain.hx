@@ -82,7 +82,8 @@ class InlineEnumCarrierBoundaryMain {
 							base: null,
 							interfaces: [],
 							methods: [],
-							fields: [{name: "tag", type: I32}, {name: "scalar0", type: I32}]
+							fields: [{name: "tag", type: I32}, {name: "scalar0", type: I32}],
+							inlineEnum: "Scalar"
 						}
 					];
 					var b = new IrBuilder(),

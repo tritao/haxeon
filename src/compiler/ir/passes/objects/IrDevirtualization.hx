@@ -584,7 +584,7 @@ class IrDevirtualization extends IrFunctionPass {
 		for (cand in implementors) {
 			if (cand.isValue)
 				continue;
-			if (StringTools.startsWith(cand.name, IrValueInterfaceBoxes.BOX_PREFIX))
+			if (cand.boxedValue != null)
 				return null;
 			var impl = methodRes.find(cand.name, methodName);
 			if (impl == null)

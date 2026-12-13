@@ -183,18 +183,6 @@ class IrTypedDispatch {
 			+ compiler.core.TextDigest.sha256(signature).substr(0, 32);
 	}
 
-	/** The contract and the method a dispatcher's name (`callName`) holds, or null when it is no such name. */
-	static function nameParts(name:String):Null<{contract:String, method:String}> {
-		var rest = name.substr(PREFIX.length),
-			colon = rest.indexOf(":"),
-			length = colon < 0 ? null : Std.parseInt(rest.substr(0, colon));
-		if (length == null || length <= 0 || colon + 1 + length >= rest.length
-			|| rest.charAt(colon + 1 + length) != ":")
-			return null;
-		var contract = rest.substr(colon + 1, length), tail = rest.substr(colon + 2 + length).split(":");
-		return tail.length == 2 && tail[0] != "" ? {contract: contract, method: tail[0]} : null;
-	}
-
 	/**
 	 * The dispatchers `functions` call or take as a method value, each request of a name and signature once: in a session, the
 	 * summary of what each function asks for at `site` (`IrContributionSummary`), read again only of a function that changed;
@@ -396,12 +384,18 @@ class IrTypedDispatch {
 			}
 		}
 		for (entry in sorted) {
-			var name = entry.name, signature = entry.signature, parts = nameParts(name);
-			if (parts == null || signature.arguments.length == 0)
-				throw new InternalError('Invalid typed dispatch "$name"');
-			var contract = parts.contract,
-				method = parts.method,
-				receiverType = signature.arguments[0];
+			var name = entry.name,
+				signature = entry.signature,
+				contract = "",
+				method = "";
+			switch IrSymbol.of(name).request {
+				case TypedDispatch(c, m) if (signature.arguments.length > 0):
+					contract = c;
+					method = m;
+				default:
+					throw new InternalError('Invalid typed dispatch "$name"');
+			}
+			var receiverType = signature.arguments[0];
 			if (!IrVerifier.sameType(receiverType, Virtual(contract)))
 				throw new InternalError('Invalid typed dispatch receiver for "$name"');
 			var existing = byFunction.get(name);
@@ -428,8 +422,7 @@ class IrTypedDispatch {
 			// accessor, each with what its entry calls, reads or writes (`IrInterfaceDispatch.memberOf`).
 			var targets:Array<TypedTarget> = [];
 			for (candidate in candidates) {
-				var valueName = StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX)
-					? candidate.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length) : null;
+				var valueName = candidate.boxedValue;
 				var member = IrInterfaceDispatch.memberOf(valueName ?? candidate.name, method,
 					signature.arguments.length,
 					declarations, byName, byFunction);

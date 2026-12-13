@@ -102,7 +102,9 @@ class WasmGcTargetIr {
 					base:object.base,
 					interfaces:object.interfaces,
 					fields:layout.fields(object.fields),
-					methods:object.methods
+					methods:object.methods,
+					boxedValue:object.boxedValue,
+					inlineEnum:object.inlineEnum
 			}]);
 		bodies = [for (fn in program.functions) {
 			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))

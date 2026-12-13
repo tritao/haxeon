@@ -915,6 +915,8 @@ class IrInlineEnumSetup {
 					base: object.base,
 					interfaces: object.interfaces,
 					methods: object.methods,
+					boxedValue: object.boxedValue,
+					inlineEnum: object.inlineEnum,
 					fields: [for (field in fields) {
 						!willMap(shapes, field.type) ? field : {
 							name: field.name,

@@ -797,7 +797,7 @@ class IrConstructed {
 	public static function withoutConstruction(typeName:String, object:Null<IrObject>):Bool
 		return object == null
 			|| object.isValue
-			|| StringTools.startsWith(typeName, IrValueInterfaceBoxes.BOX_PREFIX)
+			|| object.boxedValue != null
 			|| SemanticSignature.isAnonymousName(typeName);
 
 	/** The class a native's result type names (an optional one too), or null when the result is not an object. */

@@ -525,8 +525,7 @@ class IrInterfaceDispatch {
 			var id = classIds.get(candidate.name);
 			if (candidate.isValue || id == null)
 				continue;
-			var valueName = StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX)
-				? candidate.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length) : null,
+			var valueName = candidate.boxedValue,
 				owner = valueName == null ? candidate.name : valueName,
 				member = memberOf(owner, method, signature.arguments.length, declarations, byName, byFunction);
 			if (member != null) {
@@ -797,7 +796,7 @@ class IrInterfaceDispatchPlan {
 				}
 		// A target's value name is its class name's own part, so a class it was is checked by that name.
 		var className = target == null
-			? (StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX) ? null : candidate.name)
+			? (candidate.boxedValue != null ? null : candidate.name)
 			: target.valueName ?? target.object;
 		if (className == null)
 			return -1;

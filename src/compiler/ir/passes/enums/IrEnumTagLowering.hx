@@ -1344,6 +1344,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					base: object.base,
 					interfaces: object.interfaces,
 					methods: object.methods,
+					boxedValue: object.boxedValue,
+					inlineEnum: object.inlineEnum,
 					fields: [for (field in object.fields)
 						{
 							name: field.name,

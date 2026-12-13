@@ -155,16 +155,19 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 		return IrFunction.ofOwnedBody(edited);
 	}
 
-	/** Whether a row of `body` names a place this stage resolves. */
+	/** Whether `body` has a row naming an optional field place this stage resolves. */
 	static function names(body:IrBody):Bool {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.Call, IrOpcode.FieldGet, IrOpcode.FieldSet:
-						var name = body.symbol(row).name;
-						if (isLogicalOperation(name) && !isCopyName(name))
-							return true;
+						switch body.symbol(row).request {
+							case OptionalPlace(Copy(_, _, _, _)):
+							case OptionalPlace(_):
+								return true;
+							default:
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -180,9 +183,13 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.Call, IrOpcode.FieldGet, IrOpcode.FieldSet:
-						var name = body.symbol(row).name;
-						if (isLogicalOperation(name) && !isCopyName(name))
-							body.setAux(row, IrSymbol.of(resolved(body, row, name, reader)).id);
+						var sym = body.symbol(row);
+						switch sym.request {
+							case OptionalPlace(Copy(_, _, _, _)):
+							case OptionalPlace(op):
+								body.setAux(row, IrSymbol.of(resolved(body, row, sym.name, op, reader)).id);
+							default:
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -190,40 +197,35 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 		}
 	}
 
-	/** The slot or helper the place operation `name` of row `row` is. */
-	static function resolved(body:IrBody, row:Int, name:String, reader:IrFactReader):String {
+	/** The slot or helper the place operation `op` of row `row` is. */
+	static function resolved(body:IrBody, row:Int, name:String, op:compiler.ir.model.IrCallRequest.IrOptionalPlaceOp,
+			reader:IrFactReader):String {
 		if (body.opcode(row) != IrOpcode.Call) {
-			var presence = StringTools.startsWith(name, PRESENT), parts = components(name, presence ? PRESENT : VALUE);
-			return IrInlineValueLayout.slotName(parts[0], parts.slice(1), presence);
+			return switch op {
+				case Present(field, path): IrInlineValueLayout.slotName(field, path, true);
+				case Value(field, path): IrInlineValueLayout.slotName(field, path, false);
+				default: throw new InternalError('Unknown optional field place operation "$name"');
+			};
 		}
 		var owner = switch body.valueType(body.operand(row, 0)) {
 			case Obj(declaring): declaring;
 			default: throw new InternalError('The owner of the optional field place "$name" is no class');
 		};
-		if (StringTools.startsWith(name, GET))
-			return getter(owner, components(name, GET), body.valueType(body.output(row)), reader);
-		if (StringTools.startsWith(name, SET)) {
-			var parts = components(name, SET);
-			return IrOptionalFieldStorage.placeSetterName(owner, parts[0], parts.slice(1));
-		}
-		var parts = components(name, CALL);
-		return IrOptionalFieldStorage.placeMethodName(owner, parts[0], parts.slice(2), parts[1]);
+		return switch op {
+			case Get(field, path): getter(owner, field, path, body.valueType(body.output(row)), reader);
+			case Set(field, path): IrOptionalFieldStorage.placeSetterName(owner, field, path);
+			case Call(field, method, path): IrOptionalFieldStorage.placeMethodName(owner, field, path, method);
+			default: throw new InternalError('Unknown optional field place operation "$name"');
+		};
 	}
 
-	/** The getter that reads the place of `parts` (`[field, ...path]`) in `owner` whole as `type`. */
-	static function getter(owner:String, parts:Array<String>, type:IrType, reader:IrFactReader):String {
-		var path = parts.slice(1);
+	/** The getter that reads the place of `field` and `path` in `owner` whole as `type`. */
+	static function getter(owner:String, field:String, path:Array<String>, type:IrType, reader:IrFactReader):String {
 		return path.length > 0
-			&& reader.read(UNWRAPPED, haxe.Json.stringify([owner].concat(parts)) + "\n" + IrTypeIdentity.text(type))
+			&& reader.read(UNWRAPPED, haxe.Json.stringify([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
 			== 1
-			? IrOptionalFieldStorage.placeUnwrappedGetterName(owner, parts[0],
-			path) : IrOptionalFieldStorage.placeGetterName(owner, parts[0], path);
-	}
-
-	static function components(name:String, prefix:String):Array<String> {
-		if (!StringTools.startsWith(name, prefix))
-			throw new InternalError('Unknown optional field place operation "$name"');
-		return haxe.Json.parse(name.substr(prefix.length));
+			? IrOptionalFieldStorage.placeUnwrappedGetterName(owner, field,
+			path) : IrOptionalFieldStorage.placeGetterName(owner, field, path);
 	}
 
 	/** The type `owner` declares its `field` of, and the value fields along `path` inside it, of. */
