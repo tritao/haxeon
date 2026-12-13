@@ -1,5 +1,9 @@
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.analysis.IrNonNullFields;
+import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
+import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -19,7 +23,32 @@ class NonNullFactsMain {
 		return {block: b.currentBlock().id, index: b.instructionCount() - 1};
 	}
 
+	static function sparseSummaries():Void {
+		var keys = new IrFieldKeys(), empty = new IrFieldStores(), summary = new IrFieldStores();
+		var key = keys.key("Box", "value");
+		summary.nullable = IrFieldStores.append(summary.nullable, key);
+		summary.methodCallees = [keys.key("Box", "set")];
+		summary.methodPassed = [1, 1, key];
+		summary.dynamicCalls = ["write", "Box", "value"];
+		expect(empty.settled() == IrFieldStores.NONE && empty.nullable == null, "an empty summary stays empty");
+
+		var output = @:privateAccess new QueryStoreWriter();
+		IrFieldStores.write(empty.settled(), keys, output);
+		IrFieldStores.write(summary, keys, output);
+		var input = @:privateAccess QueryStoreReader.open(output.finish([]).bytes());
+		if (input == null)
+			throw "field summary segment did not open";
+		expect(IrFieldStores.read(keys, input) == IrFieldStores.NONE, "empty summary marker survives restart");
+		var restored = IrFieldStores.read(keys, input);
+		expect(restored.same(summary) && restored.callees == null && restored.globalInits == null,
+			"restart preserves populated lists and leaves absent lists unallocated");
+		restored.nullable = IrFieldStores.append(restored.nullable, key);
+		expect(!restored.same(summary) && IrFieldStores.ints(summary.nullable).length == 1,
+			"restored storage belongs to its summary");
+	}
+
 	static function main():Void {
+		sparseSummaries();
 		var b = new IrBuilder(), receiver = b.argument("receiver", Obj("Box"));
 		var unknown = check(b, receiver),
 			repeated = check(b, receiver),

@@ -769,3 +769,45 @@ measure which lists in each function's field summary remain empty when
 analysis ends. Check both fresh and deserialized summaries before changing
 their representation. The constructor counts alone cannot show how many
 lists could be omitted.
+
+### Lazily populated field summaries
+
+A diagnostic build counted the 16 lists in each function's field
+summary on the same frozen input. Of 417,232 lists in 26,077 newly
+analyzed summaries, 375,579 were empty (90.0%). The shared empty
+summary accounts for the other 16 arrays in the earlier constructor
+profile. An unchanged restart returned the stored output directly.
+After a comment edit forced a rebuild, 228,531 of the 270,048 lists in
+the 16,878 decoded summaries were empty (84.6%). The instrumented
+restart subsequently failed during HashLink lowering on an unresolved
+generated hash equality function. Those counts describe the decoded
+summaries only.
+
+A missing list now represents zero entries. Readers use read-only empty
+views and the first append allocates storage owned by the summary. The
+query store still encodes zero counts for absent lists. Direct and virtual
+call argument lists start with a count only when a call contributes an
+argument.
+
+Release builds used the same frozen 1,259 sources and exit counters as
+above. The order was candidate, baseline, baseline, candidate. All four
+outputs matched byte for byte.
+
+| Compiler | Mean allocations | Mean bytes allocated | Mean peak RSS (KiB) | Collections per run |
+|---|---:|---:|---:|---:|
+| Baseline at `0c124c28d` | 57,775,558 | 3,763,406,916 | 992,066 | 9 |
+| Lazy lists | 57,033,127 | 3,746,440,808 | 998,300 | 9 |
+
+The compiler averaged 742,431 fewer allocations (1.29%) and 16,966,108
+fewer allocated bytes (0.45%). Mean peak RSS rose by 6,234 KiB. These
+shared-machine runs establish no elapsed-time or peak memory benefit.
+
+Both release compilers reused unchanged whole-build results from their
+own stores. After appending a comment to the frozen compiler entry file,
+each failed on its own store at the same missing generated hash equality
+function in `HashMap<Int, Bool>.addTable`. This remains a separate restart
+issue. A smaller project with a changed method body retyped one function
+on restart, emitted the same bytecode as a fresh build and returned 42.
+The field-summary codec test also checks that decoding leaves absent
+lists unallocated and that appending to a decoded list leaves the original
+summary unchanged.

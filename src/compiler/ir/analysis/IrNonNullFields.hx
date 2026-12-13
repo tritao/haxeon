@@ -92,14 +92,37 @@ class IrFieldStores {
 	@:processWide("the contribution of a function that stores, makes and reflects nothing, never changed")
 	public static final NONE = new IrFieldStores();
 
+	// An absent list has no entries. Readers share immutable empty views. Only writers allocate storage.
+	@:processWide("read-only empty field keys")
+	static final EMPTY_KEYS:haxe.ds.ReadOnlyArray<Int> = [];
+	@:processWide("read-only empty field names")
+	static final EMPTY_NAMES:haxe.ds.ReadOnlyArray<String> = [];
+	@:processWide("read-only empty initializations")
+	static final EMPTY_INITS:haxe.ds.ReadOnlyArray<IrObjectInit> = [];
+
+	public static inline function ints(values:Null<Array<Int>>):haxe.ds.ReadOnlyArray<Int>
+		return values == null ? EMPTY_KEYS : values;
+
+	public static inline function texts(values:Null<Array<String>>):haxe.ds.ReadOnlyArray<String>
+		return values == null ? EMPTY_NAMES : values;
+
+	public static inline function objects(values:Null<Array<IrObjectInit>>):haxe.ds.ReadOnlyArray<IrObjectInit>
+		return values == null ? EMPTY_INITS : values;
+
+	public static inline function append<T>(values:Null<Array<T>>, value:T):Array<T> {
+		if (values == null) return [value];
+		values.push(value);
+		return values;
+	}
+
 	/** The fields it may store null in. */
-	public final nullable:Array<Int> = [];
+	public var nullable:Null<Array<Int>>;
 
 	/** Pairs of a field and the field whose value it stores: non-null when the second is. */
-	public final copied:Array<Int> = [];
+	public var copied:Null<Array<Int>>;
 
 	/** Field names it writes on a receiver that is no class (dynamic, structural); `*` for any name. */
-	public final anyOwner:Array<String> = [];
+	public var anyOwner:Null<Array<String>>;
 
 	/**
 	 * Triples of a callee, a receiver class and a field name for its calls that pass a dynamic first argument with another after
@@ -107,64 +130,64 @@ class IrFieldStores {
 	 * and the callee when a call returned it (no class's when that makes a dynamic object), or `*` when it cannot be told; the
 	 * name when it is a constant string, else `*`.
 	 */
-	public final dynamicCalls:Array<String> = [];
+	public var dynamicCalls:Null<Array<String>>;
 
 	/**
 	 * The objects it makes, or the receiver it initializes when it is a constructor (`IrObjectInit`), each with what it sets
 	 * before the object escapes.
 	 */
-	public final inits:Array<IrObjectInit> = [];
+	public var inits:Null<Array<IrObjectInit>>;
 
 	/** The functions it makes a closure of, which whatever holds the closure may call with any argument. */
-	public final closures:Array<String> = [];
+	public var closures:Null<Array<String>>;
 
 	/**
 	 * Its direct calls that pass an argument that may be null and is not non-null at a glance, but of runtime functions: the callee
 	 * of each in `callees`, and in `passed` the number of such arguments, then the index and the source (`IrObjectInit.UNKNOWN`, a
 	 * field key or one of its own arguments, `IrObjectInit.argument`) of each.
 	 */
-	public final callees:Array<String> = [];
+	public var callees:Null<Array<String>>;
 
-	public final passed:Array<Int> = [];
+	public var passed:Null<Array<Int>>;
 
 	/**
 	 * Its virtual method calls (`IrOpcode.MethodCall`) on a concrete class receiver that pass at least one argument (at index >= 1)
 	 * that may be null and is not non-null at a glance: the `(class, method)` key of each in `methodCallees`, and in `methodPassed`
 	 * the number of such arguments, then the index and the source of each, as in `passed`.
 	 */
-	public final methodCallees:Array<Int> = [];
+	public var methodCallees:Null<Array<Int>>;
 
-	public final methodPassed:Array<Int> = [];
+	public var methodPassed:Null<Array<Int>>;
 
 	/** Method names called or read on a receiver that is no concrete class (dynamic, virtual, structural). */
-	public final dynamicMethods:Array<String> = [];
+	public var dynamicMethods:Null<Array<String>>;
 
 	/** Whether any `Return` terminator returns a value that may be null and is not a tracked source. */
 	public var returnNullable:Bool = false;
 
 	/** Field keys, call-return keys, global keys, or own-argument sources returned by `Return` terminators. */
-	public final returnSources:Array<Int> = [];
+	public var returnSources:Null<Array<Int>>;
 
 	/** Static field keys (`GLOBAL_OWNER`) written by `GlobalSet` with a value not proven non-null. */
-	public final globalNullable:Array<Int> = [];
+	public var globalNullable:Null<Array<Int>>;
 
 	/** Pairs of `(globalKey, source)` for `GlobalSet` storing a tracked source. */
-	public final globalCopied:Array<Int> = [];
+	public var globalCopied:Null<Array<Int>>;
 
 	/** Static field keys unconditionally set in this boot/entry function's entry block before any read or branch. */
-	public final globalInits:Array<Int> = [];
+	public var globalInits:Null<Array<Int>>;
 
 	/** Boot initializer callees unconditionally called in this boot/entry function's entry block. */
-	public final globalInitCalls:Array<String> = [];
+	public var globalInitCalls:Null<Array<String>>;
 
 	public function new() {}
 
 	inline function isEmpty():Bool
-		return nullable.length == 0 && copied.length == 0 && anyOwner.length == 0 && dynamicCalls.length == 0
-			&& inits.length == 0 && closures.length == 0 && callees.length == 0 && methodCallees.length == 0
-			&& dynamicMethods.length == 0 && !returnNullable && returnSources.length == 0
-			&& globalNullable.length == 0 && globalCopied.length == 0 && globalInits.length == 0
-			&& globalInitCalls.length == 0;
+		return nullable == null && copied == null && anyOwner == null && dynamicCalls == null
+			&& inits == null && closures == null && callees == null && methodCallees == null
+			&& dynamicMethods == null && !returnNullable && returnSources == null
+			&& globalNullable == null && globalCopied == null && globalInits == null
+			&& globalInitCalls == null;
 
 	/** This contribution, or `NONE` when it has nothing. */
 	public function settled():IrFieldStores
@@ -172,20 +195,20 @@ class IrFieldStores {
 
 	/** Whether `other` reads the same as this (`--check-reuse`). */
 	public function same(other:IrFieldStores):Bool {
-		if (!sameInts(nullable, other.nullable) || !sameInts(copied, other.copied)
-			|| anyOwner.join("\n") != other.anyOwner.join("\n")
-			|| dynamicCalls.join("\n") != other.dynamicCalls.join("\n")
-			|| closures.join("\n") != other.closures.join("\n") || callees.join("\n") != other.callees.join("\n")
-			|| !sameInts(passed, other.passed) || !sameInts(methodCallees, other.methodCallees)
-			|| !sameInts(methodPassed, other.methodPassed)
-			|| dynamicMethods.join("\n") != other.dynamicMethods.join("\n")
-			|| returnNullable != other.returnNullable || !sameInts(returnSources, other.returnSources)
-			|| !sameInts(globalNullable, other.globalNullable) || !sameInts(globalCopied, other.globalCopied)
-			|| !sameInts(globalInits, other.globalInits)
-			|| globalInitCalls.join("\n") != other.globalInitCalls.join("\n") || inits.length != other.inits.length)
+		if (!sameValues(nullable, other.nullable) || !sameValues(copied, other.copied)
+			|| !sameValues(anyOwner, other.anyOwner)
+			|| !sameValues(dynamicCalls, other.dynamicCalls)
+			|| !sameValues(closures, other.closures) || !sameValues(callees, other.callees)
+			|| !sameValues(passed, other.passed) || !sameValues(methodCallees, other.methodCallees)
+			|| !sameValues(methodPassed, other.methodPassed)
+			|| !sameValues(dynamicMethods, other.dynamicMethods)
+			|| returnNullable != other.returnNullable || !sameValues(returnSources, other.returnSources)
+			|| !sameValues(globalNullable, other.globalNullable) || !sameValues(globalCopied, other.globalCopied)
+			|| !sameValues(globalInits, other.globalInits)
+			|| !sameValues(globalInitCalls, other.globalInitCalls) || objects(inits).length != objects(other.inits).length)
 			return false;
-		for (index in 0...inits.length)
-			if (!inits[index].same(other.inits[index]))
+		for (index in 0...objects(inits).length)
+			if (!objects(inits)[index].same(objects(other.inits)[index]))
 				return false;
 		return true;
 	}
@@ -200,8 +223,9 @@ class IrFieldStores {
 		writeKeys(stores.copied, keys, output);
 		writeTexts(stores.anyOwner, output);
 		writeTexts(stores.dynamicCalls, output);
-		output.count(stores.inits.length);
-		for (init in stores.inits) {
+		var inits = objects(stores.inits);
+		output.count(inits.length);
+		for (init in inits) {
 			output.text(init.type);
 			output.flag(init.constructor);
 			writeTexts(init.names, output);
@@ -213,26 +237,28 @@ class IrFieldStores {
 			output.flag(init.contained);
 		}
 		writeTexts(stores.closures, output);
-		output.count(stores.callees.length);
+		var callees = texts(stores.callees), passed = ints(stores.passed);
+		output.count(callees.length);
 		var at = 0;
-		for (callee in stores.callees) {
+		for (callee in callees) {
 			output.text(callee);
-			var count = stores.passed[at++];
+			var count = passed[at++];
 			output.count(count);
 			for (_ in 0...count) {
-				output.int(stores.passed[at++]);
-				writeKey(stores.passed[at++], keys, output);
+				output.int(passed[at++]);
+				writeKey(passed[at++], keys, output);
 			}
 		}
-		output.count(stores.methodCallees.length);
+		var methodCallees = ints(stores.methodCallees), methodPassed = ints(stores.methodPassed);
+		output.count(methodCallees.length);
 		at = 0;
-		for (callee in stores.methodCallees) {
+		for (callee in methodCallees) {
 			writeKey(callee, keys, output);
-			var count = stores.methodPassed[at++];
+			var count = methodPassed[at++];
 			output.count(count);
 			for (_ in 0...count) {
-				output.int(stores.methodPassed[at++]);
-				writeKey(stores.methodPassed[at++], keys, output);
+				output.int(methodPassed[at++]);
+				writeKey(methodPassed[at++], keys, output);
 			}
 		}
 		writeTexts(stores.dynamicMethods, output);
@@ -249,10 +275,10 @@ class IrFieldStores {
 		if (input.flag())
 			return NONE;
 		var stores = new IrFieldStores();
-		readKeys(stores.nullable, keys, input);
-		readKeys(stores.copied, keys, input);
-		readTexts(stores.anyOwner, input);
-		readTexts(stores.dynamicCalls, input);
+		stores.nullable = readKeys(null, keys, input);
+		stores.copied = readKeys(null, keys, input);
+		stores.anyOwner = readTexts(null, input);
+		stores.dynamicCalls = readTexts(null, input);
 		for (_ in 0...input.count()) {
 			var init = new IrObjectInit(input.text(), input.flag());
 			readTexts(init.names, input);
@@ -261,39 +287,40 @@ class IrFieldStores {
 			if (input.flag())
 				init.called = input.text();
 			init.contained = input.flag();
-			stores.inits.push(init);
+			stores.inits = append(stores.inits, init);
 		}
-		readTexts(stores.closures, input);
+		stores.closures = readTexts(null, input);
 		for (_ in 0...input.count()) {
-			stores.callees.push(input.text());
+			stores.callees = append(stores.callees, input.text());
 			var count = input.count();
-			stores.passed.push(count);
+			stores.passed = append(stores.passed, count);
 			for (_ in 0...count) {
-				stores.passed.push(input.int());
-				stores.passed.push(readKey(keys, input));
+				stores.passed = append(stores.passed, input.int());
+				stores.passed = append(stores.passed, readKey(keys, input));
 			}
 		}
 		for (_ in 0...input.count()) {
-			stores.methodCallees.push(readKey(keys, input));
+			stores.methodCallees = append(stores.methodCallees, readKey(keys, input));
 			var count = input.count();
-			stores.methodPassed.push(count);
+			stores.methodPassed = append(stores.methodPassed, count);
 			for (_ in 0...count) {
-				stores.methodPassed.push(input.int());
-				stores.methodPassed.push(readKey(keys, input));
+				stores.methodPassed = append(stores.methodPassed, input.int());
+				stores.methodPassed = append(stores.methodPassed, readKey(keys, input));
 			}
 		}
-		readTexts(stores.dynamicMethods, input);
+		stores.dynamicMethods = readTexts(null, input);
 		stores.returnNullable = input.flag();
-		readKeys(stores.returnSources, keys, input);
-		readKeys(stores.globalNullable, keys, input);
-		readKeys(stores.globalCopied, keys, input);
-		readKeys(stores.globalInits, keys, input);
-		readTexts(stores.globalInitCalls, input);
+		stores.returnSources = readKeys(null, keys, input);
+		stores.globalNullable = readKeys(null, keys, input);
+		stores.globalCopied = readKeys(null, keys, input);
+		stores.globalInits = readKeys(null, keys, input);
+		stores.globalInitCalls = readTexts(null, input);
 		return stores;
 	}
 
-	static function writeKeys(values:Array<Int>, keys:IrFieldKeys,
+	static function writeKeys(items:Null<Array<Int>>, keys:IrFieldKeys,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var values = ints(items);
 		output.count(values.length);
 		for (value in values)
 			writeKey(value, keys, output);
@@ -309,26 +336,36 @@ class IrFieldStores {
 			output.text(keys.fields[value]);
 		}
 
-	static function readKeys(into:Array<Int>, keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Void
+	static function readKeys(into:Null<Array<Int>>, keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Null<Array<Int>> {
 		for (_ in 0...input.count())
-			into.push(readKey(keys, input));
+			into = append(into, readKey(keys, input));
+		return into;
+	}
 
 	static function readKey(keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Int {
 		var owner = input.text();
 		return owner == "" ? input.int() : keys.key(owner, input.text());
 	}
 
-	static function writeTexts(values:Array<String>, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+	static function writeTexts(items:Null<Array<String>>, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var values = texts(items);
 		output.count(values.length);
 		for (value in values)
 			output.text(value);
 	}
 
-	static function readTexts(into:Array<String>, input:compiler.query.QueryStore.QueryStoreReader):Void
+	static function readTexts(into:Null<Array<String>>, input:compiler.query.QueryStore.QueryStoreReader):Null<Array<String>> {
 		for (_ in 0...input.count())
-			into.push(input.text());
+			into = append(into, input.text());
+		return into;
+	}
 
-	public static function sameInts(a:Array<Int>, b:Array<Int>):Bool {
+	public static function sameInts(a:Array<Int>, b:Array<Int>):Bool
+		return sameValues(a, b);
+
+	static function sameValues<T>(a:Null<Array<T>>, b:Null<Array<T>>):Bool {
+		if (a == null || b == null)
+			return a == b;
 		if (a.length != b.length)
 			return false;
 		for (index in 0...a.length)
@@ -734,7 +771,7 @@ class IrNonNullFields {
 		while (changed) {
 			changed = false;
 			for (owner in 0...stores.length) {
-				var index = 0, copied = stores[owner].copied;
+				var index = 0, copied = IrFieldStores.ints(stores[owner].copied);
 				while (index < copied.length) {
 					var field = resolve(copied[index]);
 					if (field >= 0 && candidates[field] && !declaredNonNull[field]
@@ -745,7 +782,7 @@ class IrNonNullFields {
 					index += 2;
 				}
 				index = 0;
-				var gCopied = stores[owner].globalCopied;
+				var gCopied = IrFieldStores.ints(stores[owner].globalCopied);
 				while (index < gCopied.length) {
 					var gIndex = globalIndices.get(keys.fields[gCopied[index]]);
 					if (gIndex != null && globals[gIndex] && !declaredNonNullGlobals[gIndex]
@@ -769,7 +806,7 @@ class IrNonNullFields {
 				if (!returns[owner] || declaredNonNullReturns[owner])
 					continue;
 				var list = stores[owner], ok = true;
-				for (source in list.returnSources)
+				for (source in IrFieldStores.ints(list.returnSources))
 					if (!holds(source, owner)) {
 						ok = false;
 						break;
@@ -863,12 +900,12 @@ class IrNonNullFields {
 			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
 				continue;
 			var list = stores[ownerIndex];
-			for (name in list.anyOwner)
+			for (name in IrFieldStores.texts(list.anyOwner))
 				anyOwner.set(name, true);
-			var index = 0;
-			while (index < list.dynamicCalls.length) {
-				if (reflective.exists(list.dynamicCalls[index])) {
-					var owner = list.dynamicCalls[index + 1], name = list.dynamicCalls[index + 2];
+			var index = 0, calls = IrFieldStores.texts(list.dynamicCalls);
+			while (index < calls.length) {
+				if (reflective.exists(calls[index])) {
+					var owner = calls[index + 1], name = calls[index + 2];
 					if (StringTools.startsWith(owner, "()"))
 						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
 					if (owner == "*")
@@ -892,9 +929,9 @@ class IrNonNullFields {
 					continue;
 				visited.set(current, true);
 				var list = stores[current];
-				for (key in list.globalInits)
+				for (key in IrFieldStores.ints(list.globalInits))
 					bootSet.set(keys.fields[key], true);
-				for (callee in list.globalInitCalls) {
+				for (callee in IrFieldStores.texts(list.globalInitCalls)) {
 					var target = functionIndices.get(callee);
 					if (target != null && target >= 0 && !visited.exists(target))
 						pending.push(target);
@@ -913,7 +950,7 @@ class IrNonNullFields {
 			globals[index] = true;
 		}
 		for (list in stores)
-			for (key in list.globalNullable) {
+			for (key in IrFieldStores.ints(list.globalNullable)) {
 				var index = globalIndices.get(keys.fields[key]);
 				if (index != null)
 					globals[index] = false;
@@ -961,12 +998,12 @@ class IrNonNullFields {
 			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
 				continue;
 			var list = stores[ownerIndex];
-			for (name in list.anyOwner)
+			for (name in IrFieldStores.texts(list.anyOwner))
 				anyOwner.set(name, true);
-			var index = 0;
-			while (index < list.dynamicCalls.length) {
-				if (reflective.exists(list.dynamicCalls[index])) {
-					var owner = list.dynamicCalls[index + 1], name = list.dynamicCalls[index + 2];
+			var index = 0, calls = IrFieldStores.texts(list.dynamicCalls);
+			while (index < calls.length) {
+				if (reflective.exists(calls[index])) {
+					var owner = calls[index + 1], name = calls[index + 2];
 					// A dynamic object a call made is no class's.
 					if (StringTools.startsWith(owner, "()"))
 						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
@@ -1021,7 +1058,7 @@ class IrNonNullFields {
 		for (ownerIndex in 0...stores.length) {
 			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
 				continue;
-			for (key in stores[ownerIndex].nullable) {
+			for (key in IrFieldStores.ints(stores[ownerIndex].nullable)) {
 				var slot = resolve(key);
 				if (slot >= 0)
 					candidates[slot] = false;
@@ -1056,7 +1093,7 @@ class IrNonNullFields {
 		var constructors:Map<String, OwnedInit> = [],
 			sites:Array<Null<Array<OwnedInit>>> = [for (_ in 0...objects.length) null];
 		for (owner in 0...stores.length)
-			for (init in stores[owner].inits)
+			for (init in IrFieldStores.objects(stores[owner].inits))
 				if (init.constructor)
 					constructors.set(init.type, new OwnedInit(init, owner));
 				else {
@@ -1138,15 +1175,15 @@ class IrNonNullFields {
 			called.set(native.name, true);
 		var anyOwnerMethod:Map<String, Bool> = [], readMethods:Array<String> = [];
 		for (list in stores) {
-			for (name in list.closures)
+			for (name in IrFieldStores.texts(list.closures))
 				called.set(name, true);
-			for (name in list.dynamicMethods)
+			for (name in IrFieldStores.texts(list.dynamicMethods))
 				anyOwnerMethod.set(name, true);
-			var index = 0;
-			while (index < list.dynamicCalls.length) {
-				var callee = list.dynamicCalls[index];
+			var index = 0, calls = IrFieldStores.texts(list.dynamicCalls);
+			while (index < calls.length) {
+				var callee = calls[index];
 				if (reflectiveReads.exists(callee) || REFLECTIVE_READS.exists(callee)) {
-					var owner = list.dynamicCalls[index + 1], name = list.dynamicCalls[index + 2];
+					var owner = calls[index + 1], name = calls[index + 2];
 					if (StringTools.startsWith(owner, "()"))
 						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
 					if (owner == "*")
@@ -1221,14 +1258,14 @@ class IrNonNullFields {
 		var passes:Array<Int> = [];
 		var targetCache:Map<Int, Array<Int>> = [];
 		for (owner in 0...stores.length) {
-			var list = stores[owner], at = 0;
-			for (callee in list.callees) {
-				var count = list.passed[at++],
+			var list = stores[owner], at = 0, passed = IrFieldStores.ints(list.passed);
+			for (callee in IrFieldStores.texts(list.callees)) {
+				var count = passed[at++],
 					target = functionIndices.get(callee) ?? -1,
 					first = target < 0 ? -1 : argumentSlots[target],
 					arity = first < 0 ? 0 : functions[target].arguments.length;
 				for (_ in 0...count) {
-					var argument = list.passed[at++], source = list.passed[at++];
+					var argument = passed[at++], source = passed[at++];
 					if (argument >= arity)
 						continue;
 					var slot = first + argument;
@@ -1244,8 +1281,9 @@ class IrNonNullFields {
 				}
 			}
 			at = 0;
-			for (calleeKey in list.methodCallees) {
-				var count = list.methodPassed[at++], startAt = at;
+			var methodPassed = IrFieldStores.ints(list.methodPassed);
+			for (calleeKey in IrFieldStores.ints(list.methodCallees)) {
+				var count = methodPassed[at++], startAt = at;
 				at += count * 2;
 				var targets = targetCache.get(calleeKey);
 				if (targets == null) {
@@ -1256,7 +1294,7 @@ class IrNonNullFields {
 				for (target in targets) {
 					var first = argumentSlots[target], arity = functions[target].arguments.length, pos = startAt;
 					for (_ in 0...count) {
-						var argument = list.methodPassed[pos++], source = list.methodPassed[pos++];
+						var argument = methodPassed[pos++], source = methodPassed[pos++];
 						if (argument >= arity)
 							continue;
 						var slot = first + argument;
@@ -1468,14 +1506,14 @@ class IrNonNullFields {
 						var gKey = keys.globalKeyBySymbol(globalSym);
 						var readMap = bootReadGlobals;
 						if (bootActive && (readMap == null || !readMap.exists(globalSym.id)))
-							made.globalInits.push(gKey);
+							made.globalInits = IrFieldStores.append(made.globalInits, gKey);
 						var source = flow != null && flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value,
 							receiver, keys);
 						if (source == NOT_FRESH)
-							made.globalNullable.push(gKey);
+							made.globalNullable = IrFieldStores.append(made.globalNullable, gKey);
 						else if (source != IrObjectInit.FRESH) {
-							made.globalCopied.push(gKey);
-							made.globalCopied.push(source);
+							made.globalCopied = IrFieldStores.append(made.globalCopied, gKey);
+							made.globalCopied = IrFieldStores.append(made.globalCopied, source);
 						}
 					}
 				case IrOpcode.FieldSet:
@@ -1494,27 +1532,27 @@ class IrNonNullFields {
 								var source = flowProven ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 								var ownerId = body.valueSymbolId(objVal);
 								if (source == NOT_FRESH)
-									made.nullable.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+									made.nullable = IrFieldStores.append(made.nullable, !ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
 										: keys.key(type, name));
 								else if (source != IrObjectInit.FRESH) {
-									made.copied.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+									made.copied = IrFieldStores.append(made.copied, !ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
 										: keys.key(type, name));
-									made.copied.push(source);
+									made.copied = IrFieldStores.append(made.copied, source);
 								}
 							}
 						default:
-							made.anyOwner.push(name);
+							made.anyOwner = IrFieldStores.append(made.anyOwner, name);
 					}
 				case IrOpcode.FieldGet:
 					switch body.valueType(body.operand(row, 0)) {
 						case Obj(_):
 						default:
-							made.dynamicMethods.push(body.symbol(row).name);
+							made.dynamicMethods = IrFieldStores.append(made.dynamicMethods, body.symbol(row).name);
 					}
 				case IrOpcode.StructureGet:
 					switch body.valueType(body.output(row)) {
 						case Function(_, _), Dyn, SharedRef:
-							made.dynamicMethods.push(compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
+							made.dynamicMethods = IrFieldStores.append(made.dynamicMethods, compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
 						default:
 					}
 				case IrOpcode.StructureSet:
@@ -1524,12 +1562,12 @@ class IrNonNullFields {
 					if (isReference(body.valueType(value))
 						&& (flow == null || !flow.isNonNull(value))
 						&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
-						made.anyOwner.push(compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
+						made.anyOwner = IrFieldStores.append(made.anyOwner, compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
 				case IrOpcode.Call:
 					if (bootActive) {
 						var sym = body.symbol(row);
 						if (isBootCallee(sym.name))
-							made.globalInitCalls.push(sym.name);
+							made.globalInitCalls = IrFieldStores.append(made.globalInitCalls, sym.name);
 						else if (!isBoot && !sym.hasFlag(IrSymbol.FLAG_NON_NULL_RETURN))
 							bootActive = false;
 					}
@@ -1548,10 +1586,10 @@ class IrNonNullFields {
 						case Obj(type):
 							passedMethodArguments(body, row, objVal, type, methodSym, receiver, keys, flow, made);
 						default:
-							made.dynamicMethods.push(methodSym.name);
+							made.dynamicMethods = IrFieldStores.append(made.dynamicMethods, methodSym.name);
 					}
 				case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-					made.closures.push(body.symbol(row).name);
+					made.closures = IrFieldStores.append(made.closures, body.symbol(row).name);
 				case IrOpcode.NewObject:
 					// One made inside a try region counts with nothing set: the handler could see it at any point.
 					var type = body.symbol(row).name,
@@ -1560,7 +1598,7 @@ class IrNonNullFields {
 						byId = objectsById,
 						object = byId != null && !outId.isNone() ? byId.get(outId) : objects.get(type);
 					if (object != null && !object.isValue)
-						made.inits.push(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
+						made.inits = IrFieldStores.append(made.inits, tries ? new IrObjectInit(type, false) : initOf(body, block, row,
 							outVal, type, false, receiver, keys, flowFreshFieldSets));
 				case IrOpcode.Return if (checkReturns && !made.returnNullable && body.operandCount(row) > 0):
 					recordReturn(body, body.operand(row, 0), receiver, keys, flow, made);
@@ -1582,7 +1620,7 @@ class IrNonNullFields {
 			}
 		}
 		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
-			made.inits.push(body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
+			made.inits = IrFieldStores.append(made.inits, body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
 				flowFreshFieldSets) : initOf(body, 0, -1, receiver, receiverClass, true, receiver, keys,
 				flowFreshFieldSets));
 		return made.settled();
@@ -1630,7 +1668,7 @@ class IrNonNullFields {
 		if (source == IrObjectInit.FRESH)
 			return;
 		if (source != NOT_FRESH) {
-			made.returnSources.push(source);
+			made.returnSources = IrFieldStores.append(made.returnSources, source);
 			return;
 		}
 		made.returnNullable = true;
@@ -1751,14 +1789,19 @@ class IrNonNullFields {
 				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 			if (source == IrObjectInit.FRESH)
 				continue;
-			if (count < 0) {
-				made.callees.push(body.symbol(row).name);
-				count = made.passed.length;
-				made.passed.push(0);
+			var arguments = made.passed;
+			if (arguments == null) {
+				arguments = [];
+				made.passed = arguments;
 			}
-			made.passed[count]++;
-			made.passed.push(index);
-			made.passed.push(source);
+			if (count < 0) {
+				made.callees = IrFieldStores.append(made.callees, body.symbol(row).name);
+				count = arguments.length;
+				arguments.push(0);
+			}
+			arguments[count]++;
+			arguments.push(index);
+			arguments.push(source);
 		}
 	}
 
@@ -1777,16 +1820,21 @@ class IrNonNullFields {
 				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 			if (source == IrObjectInit.FRESH)
 				continue;
+			var arguments = made.methodPassed;
+			if (arguments == null) {
+				arguments = [];
+				made.methodPassed = arguments;
+			}
 			if (count < 0) {
 				var ownerId = body.valueSymbolId(objVal);
-				made.methodCallees.push(!ownerId.isNone() ? keys.keyById(ownerId, type, methodSym)
+				made.methodCallees = IrFieldStores.append(made.methodCallees, !ownerId.isNone() ? keys.keyById(ownerId, type, methodSym)
 					: keys.key(type, methodSym.name));
-				count = made.methodPassed.length;
-				made.methodPassed.push(0);
+				count = arguments.length;
+				arguments.push(0);
 			}
-			made.methodPassed[count]++;
-			made.methodPassed.push(index);
-			made.methodPassed.push(source);
+			arguments[count]++;
+			arguments.push(index);
+			arguments.push(source);
 		}
 	}
 
@@ -1806,9 +1854,9 @@ class IrNonNullFields {
 				default:
 			}
 		var name = body.definingRow(body.operand(row, 1));
-		made.dynamicCalls.push(body.symbol(row).name);
-		made.dynamicCalls.push(owner);
-		made.dynamicCalls.push(name >= 0 && body.opcode(name) == IrOpcode.ConstString ? body.string(name) : "*");
+		made.dynamicCalls = IrFieldStores.append(made.dynamicCalls, body.symbol(row).name);
+		made.dynamicCalls = IrFieldStores.append(made.dynamicCalls, owner);
+		made.dynamicCalls = IrFieldStores.append(made.dynamicCalls, name >= 0 && body.opcode(name) == IrOpcode.ConstString ? body.string(name) : "*");
 	}
 
 	/**
