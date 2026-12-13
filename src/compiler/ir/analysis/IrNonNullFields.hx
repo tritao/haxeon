@@ -833,15 +833,29 @@ class IrNonNullFields {
 		}
 		if (!allowReflectiveFree || program.staticFields.length == 0)
 			return;
-		var anyOwner:Map<String, Bool> = [], reflective:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
+		var anyOwner:Map<String, Bool> = [],
+			reflective:Map<String, Bool> = [],
+			dynamicObjects:Map<String, Bool> = [],
+			wrappedReflective:Array<String> = [];
 		for (native in program.natives) {
-			if (REFLECTIVE_WRITES.exists(native.symbol))
+			if (REFLECTIVE_WRITES.exists(native.symbol)) {
 				reflective.set(native.name, true);
+				if (StringTools.startsWith(native.name,
+					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
+					var wrapped =
+						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
+					reflective.set(wrapped, true);
+					wrappedReflective.push(wrapped);
+				}
+			}
 			if (native.symbol == DYNAMIC_OBJECT)
 				dynamicObjects.set(native.name, true);
 		}
 		var writtenPairs:Map<String, Bool> = [];
-		for (list in stores) {
+		for (ownerIndex in 0...stores.length) {
+			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
+				continue;
+			var list = stores[ownerIndex];
 			for (name in list.anyOwner)
 				anyOwner.set(name, true);
 			var index = 0;
@@ -899,6 +913,14 @@ class IrNonNullFields {
 			}
 	}
 
+	static function isReflectiveWrapper(fnName:String, wrapped:Array<String>):Bool {
+		for (prefix in wrapped)
+			if (fnName == prefix || (StringTools.startsWith(fnName, prefix)
+				&& fnName.length > prefix.length && fnName.charCodeAt(prefix.length) == ".".code))
+				return true;
+		return false;
+	}
+
 	/**
 	 * Makes the fields that may be never null candidates before any store or initialization is read, and answers what tells
 	 * which of them every object is given; null when no field can be one, and none is.
@@ -906,18 +928,32 @@ class IrNonNullFields {
 	function fieldInits(program:IrProgram, stores:Array<IrFieldStores>,
 			children:Map<String, Array<Int>>):Null<FieldInits> {
 		// Any field name written where its owner cannot be told, and the classes something other than the program makes.
-		var anyOwner:Map<String, Bool> = [], reflective:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
+		var anyOwner:Map<String, Bool> = [],
+			reflective:Map<String, Bool> = [],
+			dynamicObjects:Map<String, Bool> = [],
+			wrappedReflective:Array<String> = [];
 		for (native in program.natives) {
 			if (INSTANCE_ALLOCATIONS.exists(native.library + "." + native.symbol))
 				return null;
-			if (REFLECTIVE_WRITES.exists(native.symbol))
+			if (REFLECTIVE_WRITES.exists(native.symbol)) {
 				reflective.set(native.name, true);
+				if (StringTools.startsWith(native.name,
+					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
+					var wrapped =
+						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
+					reflective.set(wrapped, true);
+					wrappedReflective.push(wrapped);
+				}
+			}
 			if (native.symbol == DYNAMIC_OBJECT)
 				dynamicObjects.set(native.name, true);
 		}
 		// Reflective writes on a receiver of a known class, by class: the names they write, `*` for any.
 		var written:Array<String> = [];
-		for (list in stores) {
+		for (ownerIndex in 0...stores.length) {
+			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
+				continue;
+			var list = stores[ownerIndex];
 			for (name in list.anyOwner)
 				anyOwner.set(name, true);
 			var index = 0;
@@ -975,12 +1011,15 @@ class IrNonNullFields {
 					candidates[slot++] = isReference(IrTypeTools.valueType(field.type)) && !anyOwner.exists(field.name);
 			}
 		}
-		for (list in stores)
-			for (key in list.nullable) {
+		for (ownerIndex in 0...stores.length) {
+			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
+				continue;
+			for (key in stores[ownerIndex].nullable) {
 				var slot = resolve(key);
 				if (slot >= 0)
 					candidates[slot] = false;
 			}
+		}
 		// A reflective write reaches the fields of its receiver's class, its bases and, for an object of a subclass, theirs.
 		var index = 0;
 		while (index < written.length) {

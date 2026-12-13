@@ -194,12 +194,18 @@ class IrVerifier {
 		}
 
 		for (object in program.objects)
-			for (field in object.fields)
+			for (field in object.fields) {
 				if (fails(field.type))
 					check(field.type, 'field ${object.name}.${field.name}');
-		for (field in program.staticFields)
+				if (field.nonNull == true && !validDeclaredNonNullType(field.type))
+					throw new InternalError('IR object field ${object.name}.${field.name} is marked nonNull with non-reference type ${field.type}');
+			}
+		for (field in program.staticFields) {
 			if (fails(field.type))
 				check(field.type, 'static field ${field.name}');
+			if (field.nonNull == true && !validDeclaredNonNullType(field.type))
+				throw new InternalError('IR static field ${field.name} is marked nonNull with non-reference type ${field.type}');
+		}
 		for (contract in program.interfaces)
 			for (method in contract.methods) {
 				for (argument in method.arguments)
@@ -1073,6 +1079,12 @@ class IrVerifier {
 			default: false;
 		});
 
+	static function validDeclaredNonNullType(type:IrType):Bool
+		return switch type {
+			case Void | Nullable(_) | Dyn | SharedRef: false;
+			default: true;
+		};
+
 	static function validAggregateLayout(size:Int, alignment:Int):Bool
 		return size > 0 && size <= 0x10000000 && alignment > 0 && alignment <= 0x10000
 			&& (alignment & (alignment - 1)) == 0;
@@ -1083,6 +1095,17 @@ class IrVerifier {
 			interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>, globals:IrVerifyTable<IrType>,
 			scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>, physicalValues:IrVerifyTable<Bool>,
 			closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>):Void {
+		if (fn.hasNonNullReturn() && !validDeclaredNonNullType(fn.result))
+			throw new InternalError('IR function ${fn.name} is marked nonNullReturn with non-reference result ${fn.result}');
+		if ((fn.nonNullMask & ~IrBody.NON_NULL_RETURN) != 0) {
+			for (argIndex in 0...30)
+				if (fn.hasNonNullArgument(argIndex)) {
+					if (argIndex >= fn.arguments.length)
+						throw new InternalError('IR function ${fn.name} marks out-of-range argument $argIndex nonNull');
+					if (!validDeclaredNonNullType(fn.arguments[argIndex].type))
+						throw new InternalError('IR function ${fn.name} marks non-reference argument $argIndex (${fn.arguments[argIndex].type}) nonNull');
+				}
+		}
 		if (IrHlFrameStorage.isArea(fn.result))
 			throw new InternalError("A result area cannot be returned");
 		if (IrValueLaneReference.isCarrier(fn.result)
@@ -2428,14 +2451,13 @@ class IrValueArrayLanes {
 	final lanes:Array<Int> = [];
 	var frozen = false;
 
-	public function new(program:IrProgram) {
-		valueObjects =
-			[for (object in program.objects) if (object.isValue) object.name => true];
-		valueEnums =
-			[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
-		for (native in program.natives)
-			if (ordinaryRef(native.symbol))
-				ordinaryRefNatives.set(native.name, true);
+	public function new(program:IrProgram) {valueObjects =
+		[for (object in program.objects) if (object.isValue) object.name => true];
+	valueEnums =
+		[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
+	for (native in program.natives)
+		if (ordinaryRef(native.symbol))
+			ordinaryRefNatives.set(native.name, true);
 	}
 
 	/** What the check depends on, as text: the value classes, the inline enums and the reference natives, each sorted. */
