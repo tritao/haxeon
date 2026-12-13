@@ -5,6 +5,7 @@ import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
 import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypeDescriptorContents.StoredTypeDescriptor;
 import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedAnonymous;
@@ -102,6 +103,7 @@ class StoredModuleCodec {
 			if (lf.name != rf.name || !compiler.types.TypeRelations.equals(lf.type, rf.type)
 				|| lf.isDynamicMethod != rf.isDynamicMethod || lf.readAccess != rf.readAccess
 				|| lf.writeAccess != rf.writeAccess || lf.isStatic != rf.isStatic || lf.isInline != rf.isInline
+				|| TypedAstTools.hasInitializer(lf) != TypedAstTools.hasInitializer(rf)
 				|| lf.isFinal != rf.isFinal || !sameSpan(lf.span, rf.span))
 				return false;
 		}
@@ -237,7 +239,7 @@ class StoredModuleCodec {
 			output.flag(field.isInline);
 			output.flag(field.isFinal);
 			writer.texts([for (meta in field.metadata) meta.name]);
-			output.flag(field.initializer != null || field.hasStoredInitializer == true);
+			output.flag(TypedAstTools.hasInitializer(field));
 			writer.span(field.span);
 			var fieldWarnings = field.warnings;
 			writer.diagnostics(fieldWarnings == null || fieldWarnings.length == 0 ? null : fieldWarnings);

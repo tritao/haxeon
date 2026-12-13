@@ -17,6 +17,7 @@ import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.CanonicalDigest.PositionsCount;
+import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer;
@@ -558,8 +559,7 @@ class FrontendTypingPhase {
 	public static function hasStrippedStaticInitializers(classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
 		for (cls in classes)
 			for (field in cls.fields)
-				if (field.isStatic && !field.isInline && field.initializer == null
-					&& field.hasStoredInitializer == true)
+				if (field.isStatic && !field.isInline && TypedAstTools.hasStrippedInitializer(field))
 					return true;
 		return false;
 	}
@@ -568,7 +568,7 @@ class FrontendTypingPhase {
 		for (cls in classes)
 			for (field in cls.fields)
 				if (field.isStatic && !field.isInline
-					&& (field.initializer != null || field.hasStoredInitializer == true))
+					&& TypedAstTools.hasInitializer(field))
 					return true;
 		return false;
 	}
@@ -578,7 +578,7 @@ class FrontendTypingPhase {
 		for (cls in classes)
 			for (field in cls.fields)
 				if (field.isStatic && !field.isInline && field.isDynamicMethod == true
-					&& (field.initializer != null || field.hasStoredInitializer == true))
+					&& TypedAstTools.hasInitializer(field))
 					count++;
 		return count;
 	}
@@ -597,8 +597,7 @@ class FrontendTypingPhase {
 		var checkedPart = false, methodIndex = 0;
 		for (cls in classes)
 			for (field in cls.fields)
-				if (field.isStatic && !field.isInline && field.initializer == null
-					&& field.hasStoredInitializer == true) {
+				if (field.isStatic && !field.isInline && TypedAstTools.hasStrippedInitializer(field)) {
 					if (field.isDynamicMethod == true) {
 						if (generation.kept(IrSymbol.of("__init$method" + methodIndex).id) == null)
 							return true;
