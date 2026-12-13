@@ -526,7 +526,7 @@ class IrReachabilityWalk {
 	final dispatches:Array<{type:String, isInterface:Bool, method:String}> = [];
 
 	/** The class each native's result is an instance of, for natives that return objects, by the native's symbol id. */
-	final nativeResults:Map<Int, String> = [];
+	final nativeResults:Map<Int, String>;
 
 	/** The element reader dynamic iterators read through (`__array_get_any`). */
 	final arrayGetAny:IrSymbol;
@@ -551,8 +551,7 @@ class IrReachabilityWalk {
 		this.signature = signature;
 		for (fn in program.functions)
 			unreached.set(fn.symbol.id, fn);
-		for (name => result in IrConstructed.nativeResults(program))
-			nativeResults.set(IrSymbol.of(name).id, result);
+		nativeResults = IrConstructed.nativeResults(program);
 		arrayGetAny = IrSymbol.of("__array_get_any");
 	}
 
@@ -798,18 +797,21 @@ class IrConstructed {
 			default: null;
 		};
 
-	/** The class each native, `IrNative` or `IrCNative`, returns an instance of, by native name. */
-	public static function nativeResults(program:IrProgram):Map<String, String> {
-		var results:Map<String, String> = [];
+	/**
+	 * The class each native, `IrNative` or `IrCNative`, returns an instance of, by the symbol id of the native's name (`IrSymbol.id`), as
+	 * a call row names it.
+	 */
+	public static function nativeResults(program:IrProgram):Map<Int, String> {
+		var results:Map<Int, String> = [];
 		for (native in program.natives) {
 			var result = resultClass(native.result);
 			if (result != null)
-				results.set(native.name, result);
+				results.set(IrSymbol.of(native.name).id, result);
 		}
 		for (native in program.cNatives) {
 			var result = resultClass(native.result);
 			if (result != null)
-				results.set(native.name, result);
+				results.set(IrSymbol.of(native.name).id, result);
 		}
 		return results;
 	}

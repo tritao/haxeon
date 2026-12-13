@@ -417,7 +417,8 @@ private class IrTypeAwareWalkState {
 
 	final natives:Map<Int, IrNative> = [];
 	final cNatives:Map<Int, IrCNative> = [];
-	final nativeResults:Map<String, String>;
+	/** The class each native returns an instance of, by the symbol id of its name (`IrConstructed.nativeResults`). */
+	final nativeResults:Map<Int, String>;
 	final staticTypes:Map<String, IrType> = [];
 
 	/** Operation, then the id of the type served (`IrTypeIds`), to the functions serving it. */
@@ -587,7 +588,7 @@ private class IrTypeAwareWalkState {
 			createClass(name);
 		for (symbol in summary.calls) {
 			// A native returns an instance of the class its declaration names (`IrConstructed`).
-			var made = nativeResults.get(symbol.name);
+			var made = nativeResults.get(symbol.id);
 			if (made != null)
 				createClass(made);
 			callTarget(symbol);
