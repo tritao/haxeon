@@ -11,6 +11,21 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStageQueries;
 import compiler.ir.reuse.IrWalkTables;
 
+/** Changes between two runs of the preceding pass in a single stage list. */
+class IrStageChanges {
+	public var previous:Null<Array<Int>> = null;
+	public var current:Null<Array<Int>> = null;
+	/** The producer's input length. Its finish may have appended helpers after this prefix. */
+	public var prefix = 0;
+
+	public function new() {}
+
+	public function clear():Void {
+		previous = null;
+		current = null;
+	}
+}
+
 /**
  * The driver of the per-function stages (`IrFunctionPass`), on the session's query database or, in a compile that keeps no
  * session, without it (docs/design/QUERY_ENGINE.md, the stage driver).
@@ -365,13 +380,15 @@ class IrFunctionStages {
 	}
 
 	public static function run(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
-			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String):Array<IrFunction>
+			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String,
+			?changes:IrStageChanges):Array<IrFunction>
 		return memos == null ? runCold(name, pass, functions, part) : runMemoized(name, pass, functions, memos, builder,
-			part);
+			part, changes);
 
 	/** `run` on the session's database (`memos`). */
 	static function runMemoized(name:String, pass:IrFunctionPass, functions:Array<IrFunction>, memos:IrStageMemos,
-			builder:Null<compiler.ir.model.IrBodyBuilder>, part:Null<String>):Array<IrFunction> {
+			builder:Null<compiler.ir.model.IrBodyBuilder>, part:Null<String>,
+			changes:Null<IrStageChanges>):Array<IrFunction> {
 		var count = functions.length, opcodes = pass.rewrites();
 		var database = memos.database,
 			stage = memos.stage(name),
@@ -448,6 +465,15 @@ class IrFunctionStages {
 			preparedFast = false,
 			preparedNames:Null<IrFunctionIndex> = null,
 			anyMarkedFast = false;
+		// A different predecessor, skipped run or plain run must never inherit the old positions.
+		var candidates = changes != null && changes.previous != null && changes.previous == runState.received
+			? changes.current : null;
+		var scanFrom = changes != null && candidates != null ? changes.prefix : 0;
+		var received = changes == null ? null : changes.current, previousOutput = runState.sent;
+		runState.sent = null;
+		runState.received = null;
+		if (changes != null)
+			changes.clear();
 		if (!checks && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
 			&& runState.lastRunRevision == previous && previous != 0
 			&& runState.lastRollbacks == database.rollbacks
@@ -456,22 +482,27 @@ class IrFunctionStages {
 			if (maxDirty < 16)
 				maxDirty = 16;
 			var canFast = true;
-			for (index in 0...count)
+			// Filter rewrites that settled back to their previous output. Always compare any
+			// appended helpers, or the whole list when the input's provenance is unknown.
+			if (candidates != null)
+				for (index in candidates)
+					if (functions[index] != prevInput[index])
+						dirty.push(index);
+			for (index in scanFrom...count)
 				if (functions[index] != prevInput[index]) {
 					if (dirty.length >= maxDirty) {
 						canFast = false;
 						break;
 					}
-					if (functions[index].symbol.functionKey() != prevInput[index].symbol.functionKey()) {
-						canFast = false;
-						break;
-					}
-					if (opcodes != null && (prevSlots[index] == SKIPPED) == rewritten(functions[index], opcodes)) {
-						canFast = false;
-						break;
-					}
 					dirty.push(index);
 				}
+			if (canFast)
+				for (index in dirty)
+					if (functions[index].symbol.functionKey() != prevInput[index].symbol.functionKey()
+						|| opcodes != null && (prevSlots[index] == SKIPPED) == rewritten(functions[index], opcodes)) {
+						canFast = false;
+						break;
+					}
 			if (canFast) {
 				var summariesChanged = false;
 				if (hasSummary && prevSummaries != null)
@@ -587,7 +618,15 @@ class IrFunctionStages {
 						runState.lastBaseline = output.copy();
 					runState.lastRunRevision = stageRev;
 					runState.lastRollbacks = database.rollbacks;
-					return finishMemoized(output ?? functions);
+					var result = finishMemoized(output ?? functions);
+					runState.received = received;
+					if (changes != null && pass.appendsOnly() && result.length >= count) {
+						changes.prefix = count;
+						runState.sent = dirty;
+						changes.previous = previousOutput;
+						changes.current = dirty;
+					}
+					return result;
 				}
 			}
 		}

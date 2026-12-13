@@ -929,6 +929,10 @@ class IrStageQueries {
  */
 @:nullSafety(Strict)
 class IrStageRunState {
+	/** Each fast run makes a fresh list. Its identity ties a consumer's saved input to that exact producer run. */
+	public var received:Null<Array<Int>> = null;
+	public var sent:Null<Array<Int>> = null;
+
 	public var lastInput:Null<Array<IrFunction>> = null;
 	public var lastBaseline:Null<Array<IrFunction>> = null;
 	public var lastSlots:Null<Array<Int>> = null;
@@ -943,6 +947,8 @@ class IrStageRunState {
 	public function new() {}
 
 	public function reset():Void {
+		received = null;
+		sent = null;
 		lastInput = null;
 		lastBaseline = null;
 		lastSlots = null;

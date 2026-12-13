@@ -2,6 +2,7 @@ package compiler.ir.pipeline;
 
 import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.model.IrFunction;
+import compiler.ir.pipeline.IrFunctionStages.IrStageChanges;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.analysis.IrEntryPrune.IrPruneWatch;
 
@@ -224,6 +225,7 @@ class IrStageList {
 	public function run(program:IrProgram, context:IrPipelineContext):IrProgram {
 		if (context.stageMemos == null && context.meter == null)
 			return runColdFused(program, context);
+		var changes = new IrStageChanges();
 		for (stage in stages) {
 			var enabled = stage.enabled;
 			if (enabled == null || enabled(program, context)) {
@@ -235,8 +237,16 @@ class IrStageList {
 					program = stage.run(program, context);
 					meter.stop(stage.name, before);
 					IrStageHooks.census(stage.name, input, program.functions, meter);
-				} else
-					program = stage.run(program, context);
+				} else {
+					var make = stage.makePass;
+					if (make != null && stage.donePass == null)
+						program.functions = IrFunctionStages.run(stage.name, make(program, context), program.functions,
+							context.stageMemos, context.passScratch.bodyBuilder, null, changes);
+					else {
+						changes.clear();
+						program = stage.run(program, context);
+					}
+				}
 				IrStageHooks.reading(context, reader);
 				IrStageHooks.mark(stage.name);
 			}
@@ -474,6 +484,7 @@ class IrAssemblyStageList {
 					index += 1 + followerStages.length;
 				}
 			} else {
+				var changes = new IrStageChanges();
 				for (stage in stages) {
 					var enabled = stage.enabled;
 					if (enabled == null || enabled(assembly, context)) {
@@ -485,8 +496,16 @@ class IrAssemblyStageList {
 							assembly = stage.runSettled(assembly, context);
 							meter.stop(stage.name, before);
 							IrStageHooks.census(stage.name, input, assembly.functions, meter);
-						} else
-							assembly = stage.runSettled(assembly, context);
+						} else {
+							var make = stage.makePass;
+							if (memos != null && make != null && stage.donePass == null)
+								assembly.functions = IrFunctionStages.run(stage.name, make(assembly, context), assembly.functions,
+									memos, context.passScratch.bodyBuilder, null, changes);
+							else {
+								changes.clear();
+								assembly = stage.runSettled(assembly, context);
+							}
+						}
 						IrStageHooks.reading(context, reader);
 						IrStageHooks.mark(stage.name);
 					}

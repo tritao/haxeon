@@ -57,8 +57,39 @@ class ScalarArgumentsWarmEditMain {
 			throw "Scalar clones lost the input functions' order";
 	}
 
+	/** A scalar clone is appended after the functions visited by the pass. Editing its source
+	 * must refresh that appended position in the next pass as well as the original position. */
+	static function checkCloneEdits():Void {
+		var files = initialSources(), session = newCompiler(files, false);
+		session.compile("Main");
+		var stage = session.sessionScope.stageMemos.stage("scalar-closures").unpartedRun;
+		function cloneVersion():Int {
+			var input = stage.lastInput;
+			if (input != null)
+				for (fn in input)
+					if (StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) && StringTools.endsWith(fn.name, "Twice.of"))
+						return fn.version;
+			throw "The scalar closure pass did not receive the Twice.of clone";
+		}
+		var previous = cloneVersion();
+		for (factor in [3, 4, 2]) {
+			var text = StringTools.replace(twiceSource, "p.x * 2", "p.x * " + factor);
+			files.set("Twice.hx", text);
+			session.update("Twice.hx", text);
+			session.addSourceRoot("stdlib");
+			var warm = session.compile("Main"), fresh = newCompiler(files, true).compile("Main");
+			var current = cloneVersion();
+			if (current == previous)
+				throw 'Stale Twice.of clone after changing its factor to $factor';
+			previous = current;
+			if (warm.artifact.hashLink().hashLinkBytes().flatten().compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw 'Warm and fresh modules differ for factor $factor';
+		}
+	}
+
 	static function main():Void {
 		checkCloneOrder();
+		checkCloneEdits();
 		var failures:Array<String> = [];
 		edit(failures, "a body edit that changes no candidate", files -> files.set("Plain.hx",
 			StringTools.replace(plainSource, "n + 1", "n + 2")), ["Twice.of"], ["Plain.next"], [
