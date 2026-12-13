@@ -637,3 +637,39 @@ no clear end-to-end gain. Elapsed time ranged from 13.97 to 14.87 seconds
 before and 14.45 to 14.47 after. Both allocated about 3.77 GB and peaked
 near 975 MiB RSS. The candidate reproduced its own bytecode in both runs.
 The 20.5% allocation reduction applies to the dense construction test.
+
+### Reserving the key and value arrays
+
+`values.reserve(n)` hints at a total capacity while keeping every element
+and the current length. HashLink and native AOT use the runtime's existing
+growth rules for ordinary arrays and inline value lanes, including arrays
+seen through a dynamic view. This requires no default element. Wasm and
+the IR interpreter currently ignore array capacity hints.
+
+`HashMap.reserve(n)` reserves the table and asks the key and value arrays
+for space. The compiler calls it under the same distinct-key conditions
+as the earlier table hint. Callers that only want the table can still use
+`reserveTable`. Maps grown by individual calls to `set` without any hint
+retain the old growth policy.
+
+The same workloads and protocol as above compared `fd040a5df` with that
+revision plus array reservation. Both binaries ran on the same VM with
+the new native available. All checksums matched.
+
+| Integer map workload | Allocated bytes before / after | Peak KiB before / after | Seconds before / after |
+|---|---:|---:|---:|
+| Dense | 107,164,472 / 59,029,768 | 72,152 / 66,332 | 0.15 / 0.15 |
+| Small | 86,401,144 / 86,401,144 | 74,724 / 74,728 | 0.14 / 0.13 |
+| Sparse | 61,729,120 / 61,729,120 | 67,940 / 68,060 | 0.12 / 0.10 |
+| Duplicate | 9,877,608 / 9,877,608 | 17,236 / 17,232 | 0.05 / 0.04 |
+
+The dense test allocated 44.9% fewer bytes and peak RSS fell 8.1%.
+The other tests allocated identical byte counts. Machine load exceeded
+20 on 16 CPUs during the run, so the timings cannot establish a speedup.
+
+Both self-builds reproduced the compiler bytecode. On the same 1,259
+sources the baseline took 16.44 and 21.68 seconds and the candidate took
+21.62 and 28.39 seconds in an alternating order (baseline first and last).
+Each allocated about 3.77 GB and peaked between 992,020 and 997,668 KiB.
+This workload showed no meaningful memory gain. Recheck the slower
+candidate times on an idle runner before attributing them to the change.

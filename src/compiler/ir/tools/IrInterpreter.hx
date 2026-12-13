@@ -566,6 +566,7 @@ class IrInterpreter {
 			case "__math_floor": Std.int(Math.floor(arguments[0]));
 			case "__std_string": Std.string(arguments[0]);
 			case "__dynamic_equal": dynamicEqual(arguments[0], arguments[1]);
+			case "__array_reserve": null;
 			case "__identity_hash":
 				var source:InterpObject = cast arguments[0];
 				if (source == null) 0 else if (identityHashes.exists(source)) identityHashes.get(source) else {

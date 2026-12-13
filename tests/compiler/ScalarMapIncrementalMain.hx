@@ -32,10 +32,12 @@ class ScalarMapIncrementalMain {
 		for (fn in result.ir.functions) {
 			var body = fn.body;
 			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, ".reserveTable"))
+				if (body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, ".reserve"))
 					hints++;
 		}
-		if (hints != expected) throw 'Expected $expected map table hints, got $hints';
+		if (hints != expected) throw 'Expected $expected map capacity hints, got $hints';
+		if (new compiler.ir.tools.IrInterpreter(result.ir).run("main") != 42)
+			throw "map capacity hint changed the interpreted result";
 		if (GeneratedProgramRunner.exitCode(result) != 42) throw "map capacity hint changed the result";
 	}
 }

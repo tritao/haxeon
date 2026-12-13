@@ -6,6 +6,16 @@ package std.builtin;
 	(ADR 0020). An `extern` one is implemented by the compiler; the others are written here.
 **/
 class ArrayMethods {
+	/**
+		Hints at space for `capacity` elements in total. Length and elements stay unchanged, even for
+		types without a default. Smaller or negative hints do nothing. Wasm currently ignores the hint.
+	**/
+	public static inline function reserve<T>(values:Array<T>, capacity:Int):Void {
+		#if !wasm
+		reserveStorage(cast values, capacity);
+		#end
+	}
+
 	/** `values.push(value)`: adds `value` at the end and gives the new length. */
 	public static extern function push<T>(values:Array<T>, value:T):Int;
 
@@ -193,3 +203,8 @@ class ArrayKeyValueIterator<T> {
 		return {key: key, value: values[key]};
 	}
 }
+
+#if !wasm
+@:hlNative("haxeon_runtime", "__array_reserve")
+internal extern function reserveStorage(values:Array<Dynamic>, capacity:Int):Void;
+#end

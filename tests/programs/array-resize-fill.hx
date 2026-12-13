@@ -28,6 +28,21 @@ function shortened<T>(values:Array<T>, length:Int):Int {
 	return values.length;
 }
 
+function reserved<T>(values:Array<T>, capacity:Int):Array<T> {
+	values.reserve(capacity);
+	return values;
+}
+
+struct Label {
+	public final name:String;
+	public final index:Int;
+
+	public function new(name:String, index:Int) {
+		this.name = name;
+		this.index = index;
+	}
+}
+
 function main():Int {
 	var names = ["a"];
 	var alias = names;
@@ -72,5 +87,22 @@ function main():Int {
 		return 9;
 	if (shortened([new Point(1), new Point(2)], 1) != 1 || shortened([Light], 4) != 1)
 		return 10;
+	var labels = [new Label("one", 1)];
+	var view = reserved(labels, 100);
+	view.reserve(0);
+	view.reserve(-1);
+	if (view.length != 1 || labels[0].name != "one" || view[0].index != 1) return 11;
+	labels.push(new Label("two", 2));
+	if (view.length != 2 || view[1].name != "two") return 12;
+	var empty:Array<Box> = [];
+	empty.reserve(50);
+	if (empty.length != 0) return 13;
+	empty.push(new Box(9));
+	var more = empty.reserve;
+	more(90);
+	if (empty.length != 1 || empty[0].value != 9) return 14;
+	var ints = reserved([1, 2], 100);
+	ints.resize(3);
+	if (ints[0] != 1 || ints[1] != 2 || ints[2] != 0) return 15;
 	return 42;
 }

@@ -1043,8 +1043,8 @@ class ParallelSafetyChecker {
 
 	static function isMutatingCollectionOp(op:String):Bool
 		return switch op {
-			case "set", "push", "pop", "shift", "unshift", "remove", "clear", "resize", "truncate", "sort", "reverse",
-				"splice", "insert", "blit", "fill", "add", "addChar", "addSub":
+			case "set", "push", "pop", "shift", "unshift", "remove", "clear", "resize", "truncate", "reserve", "reserveTable",
+				"sort", "reverse", "splice", "insert", "blit", "fill", "add", "addChar", "addSub":
 				true;
 			default: false;
 		};

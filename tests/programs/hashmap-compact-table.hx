@@ -313,6 +313,7 @@ function tableHints():Bool {
 	map.remove(1);
 	model.remove(1);
 	map.reserveTable(9);
+	map.reserve(9);
 	if (!sameEntries(map, model)) return false;
 	for (i in 4...37) {
 		map.set(i, i);
@@ -320,10 +321,10 @@ function tableHints():Bool {
 	}
 	map.remove(10);
 	model.remove(10);
-	for (hint in [200, 200, 5]) map.reserveTable(hint);
+	for (hint in [200, 200, 5]) map.reserve(hint);
 	if (!sameEntries(map, model)) return false;
 	map.clear();
-	map.reserveTable(513);
+	map.reserve(513);
 	map.set(7, 42);
 	return map.size() == 1 && map.get(7) == 42;
 }

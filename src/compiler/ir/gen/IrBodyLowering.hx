@@ -3320,7 +3320,7 @@ class IrBodyLowering {
 				builder.store(mapLocal, map);
 				var eStart = body.exprArg0At(id), eCount = body.exprArg1At(id);
 				if (eCount > 4 && distinctLiteralKeys(body, eStart, eCount))
-					IrMapLowering.reserveTable(gen, builder, map, types.key, types.value, builder.constInt(eCount));
+					IrMapLowering.reserve(gen, builder, map, types.key, types.value, builder.constInt(eCount));
 				for (i in 0...eCount) {
 					var kVal = lowerExpr(gen, body, body.poolAt(eStart + i * 2), builder, localTypes);
 					if (builder.isTerminated())
@@ -4176,11 +4176,11 @@ class IrBodyLowering {
 		if (!jumps && condId == TypedExprId.NONE && keyLocal != null && body.exprKindAt(keyExprId) == KLocal
 			&& body.locals[body.exprArg0At(keyExprId)] == keyLocal) {
 			if (walkKey != null && walkVal != null)
-				IrMapLowering.reserveTable(gen, builder, map, resultKey, resultVal,
+				IrMapLowering.reserve(gen, builder, map, resultKey, resultVal,
 					gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
 						[builder.load(walkNames.map, mapIrType)], I32));
 			else if (body.exprKindAt(iterableId) == KRange)
-				IrMapLowering.reserveTable(gen, builder, map, resultKey, resultVal,
+				IrMapLowering.reserve(gen, builder, map, resultKey, resultVal,
 					builder.arraySize(builder.load(inputLocal, inputType)));
 		}
 		builder.store(indexLocal, builder.constInt(0));

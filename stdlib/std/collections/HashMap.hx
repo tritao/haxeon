@@ -34,6 +34,10 @@ internal inline final SMALL_ENTRIES = 4;
 /** The buckets of a map's first table, made when it outgrows `SMALL_ENTRIES`: room for eight entries. */
 internal inline final FIRST_BUCKETS = 16;
 
+// The rounded table takes three 32-bit words per entry and its byte length must fit in an Int.
+internal inline function canReserve(expected:Int):Bool
+	return expected > SMALL_ENTRIES && expected <= (1 << 27);
+
 /**
  * A map whose keys are compared by value, through their `Hashable` conformance: two equal keys are one key. Entries are
  * kept in the order they were added, with open-addressed buckets over them. A removed entry stays in place, cleared, as
@@ -118,13 +122,29 @@ class HashMap<K:Hashable, V> {
 		return buckets == null ? (mask >> position) & 1 != 0 : buckets[mask + 1 + position] != 0;
 	}
 
+	/** Hints at the total number of distinct keys, including space for the keys and values. */
+	public function reserve(expected:Int):Void {
+		if (!canReserve(expected)) return;
+		reserveTable(expected);
+		var keys = keySlots, values = valueSlots;
+		if (keys == null || values == null) {
+			keys = [];
+			values = [];
+			keySlots = keys;
+			valueSlots = values;
+		}
+		// The bootstrap compiler can call the library function before it knows the array method.
+		std.builtin.ArrayMethods.reserve(keys, expected);
+		std.builtin.ArrayMethods.reserve(values, expected);
+	}
+
 	/**
 	 * Hints at the total number of distinct keys expected. Only the hash table is reserved.
 	 * Key and value arrays still grow with insertions. Small hints and hints too large for
 	 * the table's signed byte length are ignored. Never shrinks an existing table.
 	 */
 	public function reserveTable(expected:Int):Void {
-		if (expected <= SMALL_ENTRIES || expected > (1 << 27)) return;
+		if (!canReserve(expected)) return;
 		var current = table, slots = FIRST_BUCKETS;
 		if (current != null) {
 			slots = mask + 1;

@@ -217,6 +217,20 @@ HL_PRIM bool HL_NAME(__value_array_is)(varray *array) {
 }
 DEFINE_PRIM(_BOOL,__value_array_is,_ARR);
 
+/* A capacity hint never publishes an element. Both forms of inline array use the lane policy. */
+HL_PRIM void HL_NAME(__array_reserve)(varray *array, int requested) {
+	if( array == NULL || requested <= array->capacity ) return;
+	if( HL_NAME(__value_array_is)(array) ) {
+		realtime_lane_reserve(array, requested);
+		return;
+	}
+	/* hl_array_reserve may round up by half. Keep its backing byte count in signed range. */
+	int stride = hl_type_size(array->at);
+	if( stride > 0 && (int64)requested + requested / 2 <= (INT_MAX - HL_WSIZE) / stride )
+		hl_array_reserve(array, requested);
+}
+DEFINE_PRIM(_VOID,__array_reserve,_ARR _I32);
+
 HL_PRIM bool HL_NAME(__value_array_compatible)(varray *left, varray *right) {
 	if( !HL_NAME(__value_array_is)(left) || !HL_NAME(__value_array_is)(right) ) return false;
 	realtime_value_array *a = realtime_value_array_require(left), *b = realtime_value_array_require(right);
