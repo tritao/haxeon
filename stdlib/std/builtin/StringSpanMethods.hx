@@ -20,7 +20,6 @@ class StringSpanMethods {
 		return writeUtf8Into(text, into, offset);
 }
 
-#if wasm
 /**
 	Writes the UTF-8 of `text` into `into` from `offset` and returns how many bytes it took: its bytes as they are stored,
 	with one bounds check before them.
@@ -34,38 +33,6 @@ internal function writeUtf8Into(text:String, @:scoped into:Span<UInt8>, offset:I
 		out.offset(index).store(cast Storage.byteAt(text, index));
 	return length;
 }
-#else
-/**
-	Writes the UTF-8 of `text` into `into` from `offset` and returns how many bytes it took: each code point encoded from its
-	UTF-16 units, checked against `into` before it is written. A surrogate without its pair takes the three bytes of itself.
-**/
-internal function writeUtf8Into(text:String, @:scoped into:Span<UInt8>, offset:Int):Int {
-	var capacity = into.length;
-	if (offset < 0 || offset > capacity)
-		utf8Overflow(offset, 0, capacity);
-	var out = into.base, written = offset, unit = 0, end = text.length;
-	while (unit < end) {
-		var code = Storage.codePointAt(text, unit);
-		unit += code >= 0x10000 ? 2 : 1;
-		var size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-		if (size > capacity - written)
-			utf8Overflow(offset, written - offset + size, capacity);
-		var at = out.offset(written);
-		if (size == 1)
-			at.store(cast code);
-		else {
-			var shift = 6 * (size - 1);
-			at.store(cast((size == 2 ? 0xC0 : size == 3 ? 0xE0 : 0xF0) | (code >> shift)));
-			for (index in 1...size) {
-				shift -= 6;
-				at.offset(index).store(cast(0x80 | ((code >> shift) & 0x3F)));
-			}
-		}
-		written += size;
-	}
-	return written - offset;
-}
-#end
 
 /** Raises the out-of-bounds error of at least `bytes` bytes of UTF-8 written from `offset` into a span of `capacity`. */
 @:noReturn
