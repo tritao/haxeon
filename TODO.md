@@ -75,10 +75,6 @@ regular recursive generic enums are in the next section.
   specializations depend on the program), once the typer runs on the query
   engine and memos own their outputs (ADR 0003 decisions 11 and 14).
 
-- **Root cause of `ce0f9ab00`.** That commit fixed a failure seen only under
-  the self-hosted compiler by marking a function inferred where the signature
-  table holds it too. Why it failed is not fully understood; object identity
-  across `SemanticProgram.replaceBodies` is the suspect.
 - **Generic code is typed once (plan step 2.7) — done 2026-12-13.** Each generic body is
   typed once under its declaration's name and every function made from it is that typing
   copied, renamed and elaborated; the check units `checkGeneric`, `checkAbstractMember`'s

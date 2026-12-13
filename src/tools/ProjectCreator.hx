@@ -12,15 +12,16 @@ private typedef CreateOptions = {
 	final template:String;
 	final platforms:Null<Array<String>>;
 	final org:String;
+	final freshRunner:Bool;
 }
 
 /**
- * `haxeon create DIRECTORY [--template app|console] [--platforms LIST] [--org PREFIX]`: makes a project from a template in
- * the SDK's templates (`HaxeonSdk.templates`, templates/README.md), or, in a directory that has some of it, adds the files it lacks and leaves every file
- * there as it is (docs/design/PROJECT_BUILDS.md).
+ * `haxeon create DIRECTORY [--template app|console|package|native-package] [--platforms LIST] [--org PREFIX] [--fresh-runner]`:
+ * makes a project from a template in the SDK's templates (`HaxeonSdk.templates`, templates/README.md), or, in a directory that
+ * has some of it, adds the files it lacks and leaves every file there as it is (docs/design/PROJECT_BUILDS.md).
  */
 class ProjectCreator {
-	public static final TEMPLATES = ["app", "console"];
+	public static final TEMPLATES = ["app", "console", "package", "native-package"];
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		var options = parse(arguments),
@@ -32,6 +33,8 @@ class ProjectCreator {
 		if (!isPackageName(packageName))
 			throw new UsageError('"$packageName" cannot name a package: use letters, digits, "-" and "_", starting with a letter');
 		var existing = FileSystem.exists(target) ? PackageManifest.find(target) : null;
+		if (options.freshRunner)
+			return writeFreshRunners(options, target, existing, templateDirectory, packageName);
 		if (existing != null && options.platforms != null)
 			throw new UsageError('Adding platforms to an existing project is not supported yet; edit [app].platforms in $existing');
 		// An existing app keeps its platforms; a new one takes --platforms, or every platform the template has a runner for, so
@@ -39,14 +42,7 @@ class ProjectCreator {
 		var existingApp = existing == null ? null : PackageManifest.parse(existing, File.getContent(existing)).app,
 			platforms = existingApp != null ? existingApp.platforms : options.platforms == null
 				? runnerPlatforms(templateDirectory) : options.platforms,
-			values = [
-				"package" => packageName,
-				"name" => displayName(packageName),
-				"id" => options.org + "." + identifierPart(packageName),
-				"platforms" => "[" + [for (platform in platforms) '"$platform"'].join(", ") + "]",
-				// The major and minor version the runner finds the SDK at (find_package(Haxeon 0.3)).
-				"haxeon_version" => project.PackageCompatibility.CURRENT_HAXEON.split(".").slice(0, 2).join(".")
-			];
+			values = templateValues(packageName, options.org, platforms);
 		// The template's runners are its platforms (docs/design/PROJECT_BUILDS.md): an app for one it has none for could not build.
 		if (existingApp == null && options.template == "app")
 			for (platform in platforms)
@@ -60,13 +56,22 @@ class ProjectCreator {
 			Sys.println('Nothing to add: $shown already has every file of the ${options.template} template');
 			return 0;
 		}
-		Sys.println('Created ${options.template == "app" ? "an app" : "a console program"} in $shown: ${created.join(", ")}');
+		var kind = switch options.template {
+			case "app": "an app";
+			case "console": "a console program";
+			case "package": "a package";
+			case "native-package": "a native package";
+			case _: options.template;
+		};
+		Sys.println('Created $kind in $shown: ${created.join(", ")}');
 		if (kept.length > 0)
 			Sys.println('Kept as they are: ${kept.join(", ")}');
 		Sys.println("Next:");
 		if (options.directory != ".")
 			Sys.println('  cd ${options.directory}');
-		if (options.template == "console" || platforms.contains(AppRunner.hostPlatform())) {
+		if (options.template == "package" || options.template == "native-package") {
+			Sys.println("  haxeon test --project tests");
+		} else if (options.template == "console" || platforms.contains(AppRunner.hostPlatform())) {
 			Sys.println("  haxeon run");
 			if (options.template == "app")
 				Sys.println("  haxeon run --watch             (edit src/Main.hx while it runs)");
@@ -79,8 +84,58 @@ class ProjectCreator {
 		return 0;
 	}
 
+	static function templateValues(packageName:String, org:String, platforms:Array<String>):Map<String, String>
+		return [
+			"package" => packageName,
+			"c_name" => identifierPart(packageName),
+			"name" => displayName(packageName),
+			"id" => org + "." + identifierPart(packageName),
+			"platforms" => "[" + [for (platform in platforms) '"$platform"'].join(", ") + "]",
+			// The major and minor version the runner finds the SDK at (find_package(Haxeon 0.3)).
+			"haxeon_version" => project.PackageCompatibility.CURRENT_HAXEON.split(".").slice(0, 2).join("."),
+			"runner_version" => Std.string(AppRunner.RUNNER_VERSION)
+		];
+
+	/** Writes fresh runner copies (`<platform>.new/`) beside the app's existing runners for the user to merge. */
+	static function writeFreshRunners(options:CreateOptions, target:String, existing:Null<String>,
+			templateDirectory:String, packageName:String):Int {
+		if (options.template != "app")
+			throw new UsageError('Option "--fresh-runner" is for apps');
+		if (existing == null)
+			throw new UsageError('Option "--fresh-runner" requires an existing app project in ${options.directory}');
+		var manifest = PackageManifest.parse(existing, File.getContent(existing)),
+			app = manifest.app;
+		if (app == null)
+			throw new UsageError('Project in ${options.directory} is not an app: it has no [app] section');
+		var platforms = options.platforms != null ? options.platforms : app.platforms;
+		for (platform in platforms)
+			if (!FileSystem.exists(Path.join([templateDirectory, platform])))
+				throw new UsageError('The app template has no $platform runner; it has: '
+					+ runnerPlatforms(templateDirectory).join(", "));
+		var values = templateValues(manifest.packageName, options.org, app.platforms);
+		values.set("name", app.name);
+		values.set("id", app.id);
+		var written:Array<String> = [];
+		for (platform in platforms) {
+			var destination = Path.join([target, platform + ".new"]);
+			if (FileSystem.exists(destination))
+				throw new UsageError('Fresh runner directory already exists ($platform.new); merge or remove it first');
+			var created:Array<String> = [], kept:Array<String> = [];
+			copy(Path.join([templateDirectory, platform]), destination, platform + ".new", values, created, kept,
+				platforms);
+			written.push(platform + ".new/");
+		}
+		Sys.println('Wrote fresh runners: ${written.join(", ")}');
+		Sys.println("Merge any changes into the existing runner directories, then remove the .new directories.");
+		return 0;
+	}
+
 	static function parse(arguments:Array<String>):CreateOptions {
-		var directory:Null<String> = null, template = "app", platforms:Null<Array<String>> = null, org = "com.example";
+		var directory:Null<String> = null,
+			template = "app",
+			platforms:Null<Array<String>> = null,
+			org = "com.example",
+			freshRunner = false;
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++], name = argument, value:Null<String> = null;
@@ -93,6 +148,10 @@ class ProjectCreator {
 			if (name == "-t")
 				name = "--template";
 			switch name {
+				case "--fresh-runner":
+					if (value != null)
+						throw new UsageError('Option "--fresh-runner" takes no value');
+					freshRunner = true;
 				case "--template" | "--platforms" | "--org":
 					if (value == null) {
 						if (index >= arguments.length)
@@ -125,12 +184,13 @@ class ProjectCreator {
 		if (directory == null)
 			throw new UsageError("haxeon create needs a directory: haxeon create my_app, or haxeon create . for this one");
 		if (template != "app" && platforms != null)
-			throw new UsageError('Option "--platforms" is for apps; a console program has no platforms');
+			throw new UsageError('Option "--platforms" is for apps; template "$template" has no platforms');
 		return {
 			directory: directory,
 			template: template,
 			platforms: platforms,
-			org: org
+			org: org,
+			freshRunner: freshRunner
 		};
 	}
 

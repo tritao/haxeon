@@ -65,12 +65,13 @@ class CliHelp {
 					name: "create",
 					summary: "Create a project from a template, or add what one lacks",
 					details: [
-						"Usage: haxeon create DIRECTORY [-t|--template app|console] [--platforms LIST] [--org PREFIX]",
+						"Usage: haxeon create DIRECTORY [-t|--template app|console|package|native-package] [--platforms LIST] [--org PREFIX] [--fresh-runner]",
 						"",
 						"  DIRECTORY                    A new directory, or . to add the template's missing files here",
-						"  -t, --template NAME          app (default: a window, with an [app] section) or console (a console program)",
+						"  -t, --template NAME          app (default), console, package (library with tests), or native-package (C library with CMake)",
 						"  --platforms LIST             An app's platforms, comma-separated (default: every platform the template has a runner for)",
 						"  --org PREFIX                 The app identifier's prefix (default com.example)",
+						"  --fresh-runner               Write fresh runner copies (<platform>.new/) beside existing runners to merge",
 						"",
 						"  Existing files are never overwritten."
 					]

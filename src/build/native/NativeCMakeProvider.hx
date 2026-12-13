@@ -88,6 +88,7 @@ class NativeCMakeProvider {
 				buildDirectory,
 				"-DHAXEON_NATIVE_OUTPUT_DIR=" + outputDirectory,
 				"-DHAXEON_TARGET=" + context.environment.target.toString(),
+				"-DHAXEON_SDK_DIR=" + context.compilerHome,
 				"-DCMAKE_BUILD_TYPE="
 					+ configuration
 			].concat(cached ? publishedRunPath(context, dependencies) : [])

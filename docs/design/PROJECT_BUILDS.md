@@ -242,4 +242,4 @@ runner beside the old one (`linux.new/`) for the user to merge.
 3. The Windows and macOS runners, checked by CI. Done.
 4. The Android runner per app, replacing the shared Gradle project. Implemented.
 5. The web runner for managed apps, with native packages built by Emscripten. Implemented.
-6. Runner versions and `--fresh-runner`; the `package` and `native-package` templates.
+6. Runner versions and `--fresh-runner`; the `package` and `native-package` templates. Done.
