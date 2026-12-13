@@ -322,13 +322,33 @@ class HashMap<K:Hashable, V> {
 		var keys = keySlots, values = valueSlots, buckets = table, record = walk;
 		if (record != null) walk = record.cleared();
 		if (keys == null || values == null) return;
-		keys.truncate(0);
-		values.truncate(0);
 		if (buckets != null)
-			for (index in 0...buckets.length) buckets[index] = 0;
+			clearTable(buckets, keys.length);
 		else
 			mask = 0;
+		keys.truncate(0);
+		values.truncate(0);
 		count = 0;
+	}
+
+	/**
+	 * Empties `buckets`, the table of `entries` entries, tombstones included. A map cleared and filled again keeps its
+	 * table, which the most entries it ever held sized: with few entries and no tombstone, each entry's bucket is found
+	 * from its hash, as `remove` finds it, so a clear costs the entries, not the buckets. The probe looks for the entry's
+	 * position, so it passes the buckets already emptied.
+	 */
+	function clearTable(buckets:Array<Int>, entries:Int):Void {
+		var mask = this.mask, hashesAt = mask + 1;
+		if (entries == count && entries * 4 < hashesAt) {
+			for (entry in 0...entries) {
+				var at = buckets[hashesAt + entry] & mask;
+				while (buckets[at] & mask != entry + 1)
+					at = (at + 1) & mask;
+				buckets[at] = 0;
+				buckets[hashesAt + entry] = 0;
+			}
+		} else
+			for (index in 0...hashesAt + entries) buckets[index] = 0;
 	}
 
 	/** How many keys the map has. */

@@ -3,6 +3,56 @@ function fill(map:Map<Int, Int>, start:Int, count:Int):Void {
 		map.set(start + i, (start + i) * 2);
 }
 
+class Key {
+	public final id:Int;
+
+	public function new(id:Int)
+		this.id = id;
+}
+
+/**
+ * A map grown large and then cleared after holding only a few entries: the clear empties those entries' buckets alone,
+ * and the next fill must find none of the old keys and every new one, including keys that collide in the large table.
+ */
+function sparseClears():Int {
+	var failures = 0;
+	var ints:Map<Int, Int> = new Map(), names:Map<String, Int> = new Map(), objects:Map<Key, Int> = new Map();
+	var keys = [for (i in 0...2000) new Key(i)];
+	for (i in 0...2000) {
+		ints.set(i * 1024, i);
+		names.set("n" + i, i);
+		objects.set(keys[i], i);
+	}
+	ints.clear();
+	names.clear();
+	objects.clear();
+	for (round in 0...5) {
+		var count = 3 + round * 4;
+		for (i in 0...count) {
+			ints.set((round * 64 + i) * 1024, i);
+			names.set("r" + round + "_" + i, i);
+			objects.set(keys[round * 64 + i], i);
+		}
+		for (i in 0...count)
+			if (ints.get((round * 64 + i) * 1024) != i || names.get("r" + round + "_" + i) != i
+				|| objects.get(keys[round * 64 + i]) != i)
+				failures++;
+		var seen = 0;
+		for (_ in ints.keys())
+			seen++;
+		for (_ in objects.keys())
+			seen++;
+		if (seen != count * 2 || ints.exists(1999 * 1024) || names.exists("n5") || objects.exists(keys[1999]))
+			failures += 100;
+		ints.clear();
+		names.clear();
+		objects.clear();
+		if (ints.exists(round * 64 * 1024) || names.exists("r" + round + "_0") || objects.exists(keys[round * 64]))
+			failures += 1000;
+	}
+	return failures;
+}
+
 function main():Int {
 	var failures = 0;
 	var ints:Map<Int, Int> = new Map();
@@ -43,5 +93,6 @@ function main():Int {
 		if (names.exists("k" + round + "_5"))
 			failures += 64;
 	}
+	failures += sparseClears() * 128;
 	return failures == 0 ? 42 : failures;
 }

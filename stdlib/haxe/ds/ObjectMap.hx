@@ -200,10 +200,31 @@ class ObjectMap<K, V> implements IMap<K, V> {
 		if (record != null) walk = record.cleared();
 		if (buckets == null) return;
 		if (keys == null || values == null) throw "Invalid map storage";
+		clearTable(buckets, keys.length);
 		keys.truncate(0);
 		values.truncate(0);
-		for (index in 0...buckets.length) buckets[index] = 0;
 		count = 0;
+	}
+
+	/**
+	 * Empties `buckets`, the table of `entries` entries, tombstones included. A map cleared and filled again keeps its
+	 * table, which the most entries it ever held sized: with few entries and no tombstone, each entry's bucket is found
+	 * from its hash, so a clear costs the entries, not the buckets. The probe looks for the entry's position, so it passes
+	 * the buckets already emptied.
+	 */
+	function clearTable(buckets:Array<Int>, entries:Int):Void {
+		var mask = this.mask, hashesAt = mask + 2;
+		if (entries == count && entries * 8 < hashesAt) {
+			for (entry in 0...entries) {
+				var at = (buckets[hashesAt + entry] << 1) & mask;
+				while (buckets[at] != entry + 1)
+					at = (at + 2) & mask;
+				buckets[at] = 0;
+				buckets[at + 1] = 0;
+				buckets[hashesAt + entry] = 0;
+			}
+		} else
+			for (index in 0...hashesAt + entries) buckets[index] = 0;
 	}
 
 	/** How many keys the map has. */
