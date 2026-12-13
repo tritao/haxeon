@@ -116,7 +116,7 @@ typedef ProgramUnitsBuild = {
  * declares, a field's initializer, a struct's constructor); the specialized owners the program has and their members; and what the
  * program's set-up asks for. A unit of the program makes part of it what its record read of `Unit` facts (the specializations and
  * helpers its typing asked for, which include every shared helper its code calls), what was made for it (its lambdas, its dispatch
- * entry, the helpers it first asked for), and the specialized owner it is a member of. A unit invalidated and not typed again is
+ * entry; a shared helper is made for its subject, `HelperRequests.subjectOrigin`, so only its uses keep it), and the specialized owner it is a member of. A unit invalidated and not typed again is
  * stale and not the program's, nor is what a unit typed again made in an earlier typing and did not make again.
  *
  * Adding units and edges cannot take a unit out, so a build that can lose none extends the last build's mark from what it typed and

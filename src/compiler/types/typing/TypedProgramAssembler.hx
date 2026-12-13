@@ -246,7 +246,7 @@ class TypedProgramAssembler {
 				classDecl.specializationArguments ?? [for (_ in classDecl.genericParameters) TDynamic]);
 			if (!session.representation.containsTypeParameter(type, [])
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-				ValueEqualityGenerator.request(session, type, origin, classDecl.span);
+				ValueEqualityGenerator.request(session, type, classDecl.span);
 		}
 		return isEquatableValue;
 	}

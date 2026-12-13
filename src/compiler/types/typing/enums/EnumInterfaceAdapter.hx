@@ -111,7 +111,7 @@ class EnumInterfaceAdapter {
 					type: session.declarations.resolve(argument.type, argument.span, enumSubstitutions)
 				}];
 				var result = session.declarations.types.resultType(implementation, enumSubstitutions);
-				EnumConformanceMethods.request(session, request.type, contract.name, request.origin, span);
+				EnumConformanceMethods.request(session, request.type, contract.name, span);
 				var callArguments = [payload];
 				for (argument in args) callArguments.push(new TypedExpression(TLocal(argument.local),
 					argument.type,

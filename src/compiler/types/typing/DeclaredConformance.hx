@@ -144,7 +144,8 @@ class DeclaredConformance {
 			case TNullable(element): supportsCompare(session, element);
 			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
 				&& hasId(session, type, DeclarationId.COMPARABLE);
-			case TInstance(NominalKind.Enum, _, _), TTypeParameter(_, _): hasId(session, type, DeclarationId.COMPARABLE);
+			case TInstance(NominalKind.Enum, _, _),
+				TTypeParameter(_, _): hasId(session, type, DeclarationId.COMPARABLE);
 			default: false;
 		};
 
@@ -191,15 +192,15 @@ class DeclaredConformance {
 		if (session.isPayloadEnumKey(type)) {
 			if (!has(session, type, StdlibNames.HASHABLE))
 				BodyTyper.fail(DiagnosticCode.CONFORMANCE, capabilityError(session, type, StdlibNames.HASHABLE), span);
-			HashGenerator.request(session, type, session.currentContext.name, span);
-			EnumEqualityGenerator.request(session, type, session.currentContext.name, span);
+			HashGenerator.request(session, type, span);
+			EnumEqualityGenerator.request(session, type, span);
 			return;
 		}
 		if (!RuntimeType.isBuiltinMapKey(type)) {
 			if (has(session, type, StdlibNames.HASHABLE)) {
-				HashGenerator.request(session, type, session.currentContext.name, span);
+				HashGenerator.request(session, type, span);
 				if (usesEquality(session, type))
-					ValueEqualityGenerator.request(session, type, session.currentContext.name, span);
+					ValueEqualityGenerator.request(session, type, span);
 			} else
 				BodyTyper.fail(DiagnosticCode.CONFORMANCE, capabilityError(session, type, StdlibNames.HASHABLE), span);
 		}

@@ -40,7 +40,7 @@ typedef RetentionEntry = {
 /** Precomputed shared-helper edges of one `ModuleState` (`ModuleFunctionEdges.stillCalledCached`). */
 typedef ModuleHelperCalls = {
 	final state:ModuleState;
-	final sharedHelpers:Array<{name:String, origin:Null<String>, uses:Null<Array<String>>}>;
+	final sharedHelpers:Array<{name:String, uses:Null<Array<String>>}>;
 	final callerUses:Array<{caller:String, uses:Array<String>}>;
 }
 
@@ -144,8 +144,8 @@ class ModuleFunctionEdges {
 
 	/**
 	 * Whether `fn` is written in its origin's body and goes with it: a lambda, or an adapter the body makes for one of its values
-	 * (an iteration or function adapter). A helper that serves every function asking for it (a provider, or a method of an enum's
-	 * interface adapter) names only its first requester as its origin, and belongs to none.
+	 * (an iteration or function adapter). A helper that serves every function asking for it belongs to none: a provider's origin is
+	 * its subject (`HelperRequests.subjectOrigin`), and a method of an enum's interface adapter names only its first requester.
 	 */
 	static function writtenInOrigin(fn:TypedFunction):Bool
 		return fn.origin != null && switch fn.originKind {
@@ -230,7 +230,7 @@ class ModuleFunctionEdges {
 	/** Computes the shared helpers and non-empty shared-helper callers of `state` once for cached `stillCalled` walks. */
 	public static function collectModuleHelperCalls(state:ModuleState, facts:compiler.semantic.DeclarationFacts,
 			irFacts:Null<IrFunctionValues<UnitIrFacts>>):ModuleHelperCalls {
-		var sharedHelpers:Array<{name:String, origin:Null<String>, uses:Null<Array<String>>}> = [],
+		var sharedHelpers:Array<{name:String, uses:Null<Array<String>>}> = [],
 			callerUses:Array<{caller:String, uses:Array<String>}> = [];
 		var hasShared = state.units.anySharedHelpers();
 		for (name => unit in state.units.all) {
@@ -239,7 +239,7 @@ class ModuleFunctionEdges {
 				continue;
 			var uses = helperUses(name, unit, facts, irFacts);
 			if (hasShared && typed != null && shared(typed))
-				sharedHelpers.push({name: name, origin: typed.origin, uses: uses});
+				sharedHelpers.push({name: name, uses: uses});
 			if (uses != null)
 				callerUses.push({caller: name, uses: uses});
 		}
@@ -262,7 +262,7 @@ class ModuleFunctionEdges {
 		}
 		var reachable = [for (name in names) name => true];
 		var holders:Map<String, ModuleState> = [],
-			holderEntries:Map<String, {name:String, origin:Null<String>, uses:Null<Array<String>>}> = [],
+			holderEntries:Map<String, {name:String, uses:Null<Array<String>>}> = [],
 			kept:Map<String, Bool> = [],
 			pending:Array<String> = [];
 		for (name => state in modules) {
@@ -276,11 +276,7 @@ class ModuleFunctionEdges {
 					holders.set(helper, state);
 					holderEntries.set(helper, entry);
 				}
-				if (!inProgram)
-					continue;
-				var origin = entry.origin;
-				if (typedAgain(state, helper) || origin != null && owners.exists(origin)
-					&& !invalidated.exists(origin)) {
+				if (inProgram && typedAgain(state, helper)) {
 					kept.set(helper, true);
 					pending.push(helper);
 				}
@@ -330,10 +326,10 @@ class ModuleFunctionEdges {
 	}
 
 	/**
-	 * The shared helpers still used (`HelperEdge.uses`), directly or through other helpers, by a function of `names`' modules that stays and is not
-	 * typed again (`typedAgain`), or by a helper that stays on its own (typed again, or made for an origin that stays and is not
-	 * invalidated). A shared helper has one recorded origin: when that origin is edited or stops asking for it, pruning by origin
-	 * alone would drop a dependency of another caller that stays. The modules holding such helpers join `names`, which is sorted.
+	 * The shared helpers still used (`HelperEdge.uses`), directly or through other helpers, by a function of `names`' modules that
+	 * stays and is not typed again (`typedAgain`), or by a helper typed again. A shared helper is no function's (its origin is its
+	 * subject, `HelperRequests.subjectOrigin`), so it stays exactly while something that stays uses it, whichever code asked for it
+	 * first. The modules holding such helpers join `names`, which is sorted.
 	 */
 	public static function stillCalled(modules:Map<String, ModuleState>, names:Array<String>,
 			typedAgain:(ModuleState, String) -> Bool, owners:Map<String, String>,
@@ -353,11 +349,7 @@ class ModuleFunctionEdges {
 					continue;
 				if (!holders.exists(helper) || inProgram)
 					holders.set(helper, state);
-				if (!inProgram)
-					continue;
-				var origin = fn.origin;
-				if (typedAgain(state, helper) || origin != null && owners.exists(origin)
-					&& !invalidated.exists(origin)) {
+				if (inProgram && typedAgain(state, helper)) {
 					kept.set(helper, true);
 					pending.push(helper);
 				}
@@ -408,8 +400,51 @@ class ModuleFunctionEdges {
 	}
 
 	/**
-	 * Check mode: every shared helper is named as `sharedPrefixes` say, so no call of one goes unrecorded, and every kept
-	 * `UnitIrFacts` entry agrees with the function's IR.
+	 * The shared helpers that functions of `names`' modules typed again (`typedAgain`) used, directly or through other shared helpers,
+	 * as the last build recorded them (`HelperEdge.uses`), each with the module holding it: typing those functions again asks again
+	 * for what they still use, so until then such a helper counts only where something that stays still uses it (`stillCalled`).
+	 */
+	public static function usedByTypedAgain(modules:Map<String, ModuleState>, names:Iterator<String>,
+			typedAgain:(ModuleState, String) -> Bool, facts:compiler.semantic.DeclarationFacts,
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Map<String, String> {
+		var used:Array<String> = [];
+		for (name in names) {
+			var state = modules.get(name);
+			if (state != null)
+				for (caller => unit in state.units.all)
+					if ((unit.typed != null || unit.ir != null) && typedAgain(state, caller)) {
+						var helpers = helperUses(caller, unit, facts, irFacts);
+						if (helpers != null)
+							for (helper in helpers)
+								used.push(helper);
+					}
+		}
+		var result:Map<String, String> = [];
+		if (used.length == 0)
+			return result;
+		var holders:Map<String, ModuleState> = [];
+		for (state in modules)
+			if (state.units.anySharedHelpers())
+				for (helper => unit in state.units.all)
+					if (unit.typed != null && shared(unit.typed))
+						holders.set(helper, state);
+		while (used.length > 0) {
+			var helper = used.pop(), holder = holders.get(helper);
+			if (holder == null || result.exists(helper))
+				continue;
+			result.set(helper, holder.name);
+			var helpers = helperUses(helper, holder.units.get(helper), facts, irFacts);
+			if (helpers != null)
+				for (next in helpers)
+					used.push(next);
+		}
+		return result;
+	}
+
+	/**
+	 * Check mode: every shared helper is named as `sharedPrefixes` say, so no call of one goes unrecorded, and has its subject as
+	 * its origin (`HelperRequests.subjectOrigin`), so no requester decides its module; and every kept `UnitIrFacts` entry agrees with
+	 * the function's IR.
 	 */
 	public static function check(session:SessionState, names:Array<String>,
 			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Void {
@@ -419,8 +454,16 @@ class ModuleFunctionEdges {
 				continue;
 			for (fnName => unit in state.units.all) {
 				var fn = unit.typed;
-				if (fn != null && shared(fn) && !sharedName(fnName))
-					throw new InternalError('shared helper "$fnName" is not named as a shared helper');
+				if (fn != null && shared(fn)) {
+					if (!sharedName(fnName))
+						throw new InternalError('shared helper "$fnName" is not named as a shared helper');
+					var subject = switch fn.role {
+						case ProviderFunction(type, _): compiler.types.typing.HelperRequests.subjectOrigin(type);
+						default: null;
+					};
+					if (fn.origin != subject)
+						throw new InternalError('shared helper "$fnName" is made for "${fn.origin}", not its subject "$subject"');
+				}
 				var ir = unit.ir, stored = ir == null ? null : irFacts.of(ir);
 				if (ir != null && stored != null && !UnitIrFacts.same(stored, UnitIrFacts.of(ir)))
 					throw new InternalError('--check-reuse: the IR facts kept for "$fnName" differ from its IR');

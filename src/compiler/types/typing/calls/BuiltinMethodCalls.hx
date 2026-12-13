@@ -156,10 +156,9 @@ class BuiltinMethodCalls {
 			if (!DeclaredConformance.has(session, value, StdlibNames.EQUATABLE))
 				fail(DiagnosticCode.CONFORMANCE,
 					'Enum "${compiler.semantic.SemanticSignature.display(value)}" does not conform to Equatable', span);
-			var origin = session.currentContext.name;
 			// Code generation names the helper after the element's settled type.
 			session.monomorphs.afterKnown(element,
-				known -> EnumEqualityGenerator.request(session, known, origin, span));
+				known -> EnumEqualityGenerator.request(session, known, span));
 			return;
 		}
 		if (!session.relations.isValueClass(value))
@@ -167,8 +166,7 @@ class BuiltinMethodCalls {
 		if (!DeclaredConformance.has(session, value, StdlibNames.EQUATABLE))
 			fail(DiagnosticCode.CONFORMANCE,
 				'Struct "${compiler.semantic.SemanticSignature.display(value)}" does not conform to Equatable', span);
-		var origin = session.currentContext.name;
-		session.monomorphs.afterKnown(element, known -> ValueEqualityGenerator.request(session, known, origin, span));
+		session.monomorphs.afterKnown(element, known -> ValueEqualityGenerator.request(session, known, span));
 	}
 
 	/**

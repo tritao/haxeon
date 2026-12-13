@@ -34,11 +34,10 @@ class ValueEqualityGenerator {
 	 * reaches closed, since the helper is a unit of its own, as the body being typed represents it (`TypingSession.helperType`).
 	 * Name the helper from that type.
 	 */
-	public static function request(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
 		type = erasedStructs(session, session.helperType(type));
 		var name = session.helperNames.named(PREFIX, type);
-		session.requestHelper(ValueEqualityHelper(name, {type: type, origin: origin, span: span}));
+		session.requestHelper(ValueEqualityHelper(name, {type: type, span: span}));
 		return type;
 	}
 
@@ -62,16 +61,15 @@ class ValueEqualityGenerator {
 	 * Requests the helper comparing values of `type` and returns its name, for a call of it: once the type variables `type`
 	 * mentions are filled (`TypingSession.representedName`), so the helper is the one for the type the values end with.
 	 */
-	public static function requestName(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):String
+	public static function requestName(session:TypingSession, type:CompilerType, span:SourceSpan):String
 		return session.representedName(type,
-			known -> session.helperNames.named(PREFIX, request(session, known, origin, span)));
+			known -> session.helperNames.named(PREFIX, request(session, known, span)));
 
 	public static function generate(session:TypingSession,
 			compare:(TypedExpression, TypedExpression, SourceSpan) -> TypedExpression):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
-		// Discover the full helper graph from source requests before typing any generated helper. This gives nested
-		// helpers the origin of a real caller, so they are emitted into that caller's module and remain traceable when
-		// incremental compilation prunes the generated module graph.
+		// Discover the full helper graph from source requests before typing any generated helper, so the nested helpers are
+		// requested even where the helper that compares them is kept as the last build made it.
 		var roots = [for (name in session.programOutput.requests.byKind().valueEqualities.keys()) name];
 		roots.sort(Reflect.compare);
 		var seen:Map<String, Bool> = [];
@@ -92,14 +90,13 @@ class ValueEqualityGenerator {
 				var requested = session.programOutput.requests.byKind().valueEqualities.get(name);
 				if (requested == null)
 					throw new InternalError('Missing value equality request "$name"');
-				var kept = session.keptHelper(name, requested.origin,
+				var kept = session.keptHelper(name,
 					session.helperSpan(requested.type, requested.span));
 				if (kept != null) {
 					generated.set(name, kept);
 					continue;
 				}
-				// Helpers can originate in a lambda after its typing context has already been popped.
-				var context = session.enterHelperBody(name, requested.origin, "$value-equality");
+				var context = session.enterHelperBody(name, requested.type, "$value-equality");
 				try {
 					generated.set(name, compareFunction(session, requested, compare));
 					session.leaveBody(context);
@@ -123,29 +120,29 @@ class ValueEqualityGenerator {
 		seen.set(name, true);
 		switch type {
 			case TAbstract(_, _, representation) if (DeclaredConformance.usesEquality(session, representation)):
-				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
+				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 				collect(session, representation, root, requests, seen);
 			case TNullable(element) if (DeclaredConformance.has(session, element, StdlibNames.EQUATABLE)
 				|| DeclaredConformance.usesEquality(session, element)):
-				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
+				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 				collect(session, element, root, requests, seen);
 			case TArray(element) if (DeclaredConformance.supportsEquality(session, element)):
-				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
+				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 				if (needsHelper(session, element))
 					collect(session, element, root, requests, seen);
 			case TAnonymous(_, fields) if (DeclaredConformance.supportsEquality(session, type)):
-				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
+				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 				for (field in fields)
 					if (needsHelper(session, field.type))
 						collect(session, field.type, root, requests, seen);
 			case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session, type)):
-				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
+				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 			case TInstance(NominalKind.Class, className, _)
 				if (session.relations.isStruct(type) && DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
 				var declaration = session.classDecls.getById(className.symbol);
 				if (declaration == null)
 					throw new InternalError('Missing value type declaration "$className"');
-				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
+				requests.add(ValueEqualityHelper(name, {type: type, span: root.span}));
 				if (DiffIntrinsics.conformanceMethod(session, type, "equals") == null) {
 					for (entry in DiffIntrinsics.conformanceFields(session, type)) {
 						var fieldType = entry.type;
@@ -174,7 +171,7 @@ class ValueEqualityGenerator {
 	static function compareValue(session:TypingSession, left:TypedExpression, right:TypedExpression, span:SourceSpan,
 			compare:(TypedExpression, TypedExpression, SourceSpan) -> TypedExpression):TypedExpression {
 		if (DeclaredConformance.usesEquality(session, left.type)) {
-			request(session, left.type, session.currentContext.name, span);
+			request(session, left.type, span);
 			return new TypedExpression(TCall(session.helperNames.named(PREFIX, left.type), [left, right]), TBool, span);
 		}
 		return compare(left, right, span);
@@ -298,7 +295,7 @@ class ValueEqualityGenerator {
 		return {
 			name: session.helperNames.named(PREFIX, type),
 			role: ProviderFunction(type, Equals),
-			origin: request.origin,
+			origin: HelperRequests.subjectOrigin(type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,

@@ -252,7 +252,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		declarationsKept = keptTyped != null;
 		previousClasses = ProgramTyperReuse.indexPreviousClasses(keptTyped, retained, selected);
 		session.keptHelpers = retained == null ? null : retained.helpers;
-		session.declaresFunction = declaresFunction;
 		assembler.bindKeptUses(kept == null ? null : kept.typeUses, kept == null ? null : kept.keepTypeUses,
 			kept != null && kept.check);
 		session.bindSemantic(semantic, bodyTyper.defaultValueType, this, kept == null ? null : kept.moduleKeys,
@@ -803,7 +802,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var reflectedClassIndex = lazyPartial ? typedClasses.length : usedSummary ? summaryBaseCount : 0,
 			reflectedEnums = new SymbolMap<Bool>(),
 			trackedReflectedIndices:Null<Array<Int>> = !usedSummary && canTrackSummary ? [] : null;
-		function replayReflected(entries:Array<ProgramTypeUses.ReflectedEnumUse>, origin:String):Void
+		function replayReflected(entries:Array<ProgramTypeUses.ReflectedEnumUse>):Void
 			for (entry in entries) {
 				if (entry.bareEnumId >= 0) {
 					var symbol = compiler.core.Symbol.SymbolId.fromInt(entry.bareEnumId);
@@ -811,9 +810,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						continue;
 					reflectedEnums.set(symbol, true);
 				}
-				EnumEqualityGenerator.requestReflective(session, entry.type, origin, entry.span);
+				EnumEqualityGenerator.requestReflective(session, entry.type, entry.span);
 				if (DeclaredConformance.hasId(session, entry.type, DeclarationId.EQUATABLE))
-					EnumEqualityGenerator.request(session, entry.type, origin, entry.span);
+					EnumEqualityGenerator.request(session, entry.type, entry.span);
 			}
 		function dedupeReflected(collected:Array<ProgramTypeUses.ReflectedEnumUse>):Array<ProgramTypeUses.ReflectedEnumUse> {
 			if (collected.length <= 1)
@@ -827,10 +826,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			return unique;
 		}
 		function requestFieldReflection(classDecl:TypedClass):Void {
-			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : typedFunctions.length > 0
-				? typedFunctions[0].name : null;
-			if (origin == null)
-				return;
 			var uses = assembler.settledClassUses(classDecl.name, classDecl.fields);
 			if (uses != null) {
 				if (!uses.hasReflectedEnums)
@@ -838,18 +833,18 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var cached = uses.cachedReflected;
 				if (uses.cachedReflectedReady) {
 					if (cached != null)
-						replayReflected(cached, origin);
+						replayReflected(cached);
 					return;
 				}
 				var collected:Array<ProgramTypeUses.ReflectedEnumUse> = [];
 				for (field in classDecl.fields)
-					EnumDynamicBox.requestReflectedTypes(session, field.type, origin, field.span, null,
+					EnumDynamicBox.requestReflectedTypes(session, field.type, field.span, null,
 						reflectedEnums, collected);
 				uses.setCachedReflected(dedupeReflected(collected));
 				return;
 			}
 			for (field in classDecl.fields)
-				EnumDynamicBox.requestReflectedTypes(session, field.type, origin, field.span, null,
+				EnumDynamicBox.requestReflectedTypes(session, field.type, field.span, null,
 					reflectedEnums);
 		}
 		if (lazyPartial) {
@@ -908,14 +903,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					var cached = nativesUses.cachedReflected;
 					if (nativesUses.cachedReflectedReady) {
 						if (cached != null)
-							replayReflected(cached, owner.name);
+							replayReflected(cached);
 					} else {
 						var collected:Array<ProgramTypeUses.ReflectedEnumUse> = [];
 						for (native in typedNatives) {
 							for (argument in native.arguments)
-								EnumDynamicBox.requestReflectedTypes(session, argument, owner.name, owner.span, null,
+								EnumDynamicBox.requestReflectedTypes(session, argument, owner.span, null,
 									reflectedEnums, collected);
-							EnumDynamicBox.requestReflectedTypes(session, native.result, owner.name, owner.span, null,
+							EnumDynamicBox.requestReflectedTypes(session, native.result, owner.span, null,
 								reflectedEnums, collected);
 						}
 						nativesUses.setCachedReflected(dedupeReflected(collected));
@@ -924,9 +919,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			} else {
 				for (native in typedNatives) {
 					for (argument in native.arguments)
-						EnumDynamicBox.requestReflectedTypes(session, argument, owner.name, owner.span, null,
+						EnumDynamicBox.requestReflectedTypes(session, argument, owner.span, null,
 							reflectedEnums);
-					EnumDynamicBox.requestReflectedTypes(session, native.result, owner.name, owner.span, null,
+					EnumDynamicBox.requestReflectedTypes(session, native.result, owner.span, null,
 						reflectedEnums);
 				}
 			}
@@ -982,11 +977,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					assembler.registerFunction(method);
 				assembler.registerClass(adapter, adapter.methods.length > 0 ? adapter.methods[0].name : null);
 			}
-			for (hash in HashGenerator.generate(session, bodyTyper)) {
+			for (hash in HashGenerator.generate(session)) {
 				hashes.set(hash.name, hash);
 				assembler.registerFunction(hash);
 			}
-			for (compare in CompareGenerator.generate(session, bodyTyper)) {
+			for (compare in CompareGenerator.generate(session)) {
 				compares.set(compare.name, compare);
 				assembler.registerFunction(compare);
 			}
@@ -1743,9 +1738,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				default: false;
 			};
 			if (enumField && DeclaredConformance.supportsEquality(session, fieldType))
-				EnumEqualityGenerator.request(session, fieldType, classDecl.name + ".new", field.span);
+				EnumEqualityGenerator.request(session, fieldType, field.span);
 			else if (DeclaredConformance.usesEquality(session, fieldType))
-				ValueEqualityGenerator.request(session, fieldType, classDecl.name + ".new", field.span);
+				ValueEqualityGenerator.request(session, fieldType, field.span);
 		}
 	}
 

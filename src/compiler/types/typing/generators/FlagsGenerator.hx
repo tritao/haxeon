@@ -16,6 +16,7 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.InlineConstantEvaluator;
 import compiler.core.StdlibNames;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.enums.EnumAbstractValues;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.DeclaredConformance;
@@ -134,7 +135,6 @@ class FlagsGenerator {
 		session.requestHelper(FlagsHelper(name, {
 			owner: owner,
 			method: method,
-			origin: session.generatedFunctionOrigin(),
 			span: span
 		}));
 		return name;
@@ -261,7 +261,7 @@ class FlagsGenerator {
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.Flags,
 				method)),
-			origin: request.origin,
+			origin: HelperRequests.declarationOrigin(request.owner),
 			originKind: Helper,
 			owner: null,
 			isStatic: true,

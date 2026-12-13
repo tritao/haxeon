@@ -123,9 +123,6 @@ class ProgramTypeEnv {
 	/** The helpers the last build made that this one may keep (`keptHelper`). */
 	public var keptHelpers:Null<Map<String, TypedFunction>> = null;
 
-	/** Whether a function name is declared by a module in the current program (`KeptDeclarations.declares`). */
-	public var declaresFunction:Null<String->Bool> = null;
-
 	var enumsByFile:Null<Map<String, Array<{name:String, declaration:AstEnum}>>> = null;
 
 	var enumAbstractsByFile:Null<Map<String, Array<AstAbstract>>> = null;
@@ -432,15 +429,12 @@ class ProgramTypeEnv {
 	}
 
 	/**
-	 * Helper `helper` as the last build made it, for a request from `origin` placed at `span` (`helperSpan`), or null when it is
-	 * made again.
+	 * Helper `helper` as the last build made it, placed at `span` (`helperSpan`), or null when it is made again. Its origin is its
+	 * subject's (`HelperRequests.subjectOrigin`), whichever code asks for it, so no requester decides whether it is kept.
 	 */
-	public function keptHelper(helper:String, origin:String, span:SourceSpan):Null<TypedFunction> {
+	public function keptHelper(helper:String, span:SourceSpan):Null<TypedFunction> {
 		var kept = keptHelpers == null ? null : keptHelpers.get(helper);
-		if (kept == null || !samePlace(kept.span, span))
-			return null;
-		return kept.origin == origin
-			|| kept.origin != null && declaresFunction != null && declaresFunction(kept.origin) ? kept : null;
+		return kept == null || !samePlace(kept.span, span) ? null : kept;
 	}
 
 	/** Whether two spans are the same place of the same parse, or the same compiler-owned place. */

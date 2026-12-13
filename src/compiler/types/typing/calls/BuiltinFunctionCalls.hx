@@ -64,12 +64,12 @@ class BuiltinFunctionCalls {
 	/** `Hashing.hash` of `value`, with the helper its type asks for. */
 	/** How `left` and `right`, of one `Comparable` type, are ordered, by the helper their type asks for (`CompareGenerator`). */
 	public function compareCall(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		var helper = CompareGenerator.requestName(session, left.type, session.currentContext.name, span);
+		var helper = CompareGenerator.requestName(session, left.type, span);
 		return new TypedExpression(TCall(helper, [left, right]), TInt, span);
 	}
 
 	public function hashCall(value:TypedExpression, span:SourceSpan):TypedExpression {
-		var helper = HashGenerator.requestName(session, value.type, session.currentContext.name, span);
+		var helper = HashGenerator.requestName(session, value.type, span);
 		return new TypedExpression(TCall(helper, [value]), TInt, span);
 	}
 
@@ -137,11 +137,11 @@ class BuiltinFunctionCalls {
 				fail(DiagnosticCode.CONFORMANCE,
 					'Enum "${compiler.semantic.SemanticSignature.display(left.type)}" does not conform to Equatable',
 					span);
-			var helper = EnumEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+			var helper = EnumEqualityGenerator.requestName(session, left.type, span);
 			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		if (DeclaredConformance.usesEquality(session, left.type) && !typeParameter) {
-			var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+			var helper = ValueEqualityGenerator.requestName(session, left.type, span);
 			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		return new TypedExpression(TEqual(left, right), TBool, span);
@@ -229,10 +229,9 @@ class BuiltinFunctionCalls {
 	 * the type the code being typed stands for (`TypingSession.representedName`).
 	 */
 	function codecName(type:CompilerType, span:SourceSpan, json:Bool, encode:Bool):String {
-		var origin = session.currentContext.name;
 		return session.representedName(type, known -> {
-			var keyed = json ? WireCodecGenerator.requestJson(session, known, origin,
-				span) : WireCodecGenerator.request(session, known, origin, span);
+			var keyed = json ? WireCodecGenerator.requestJson(session, known,
+				span) : WireCodecGenerator.request(session, known, span);
 			return json ? (encode ? WireCodecGenerator.jsonEncodeName(keyed) : WireCodecGenerator.jsonDecodeName(keyed))
 				: (encode ? WireCodecGenerator.encodeName(keyed) : WireCodecGenerator.decodeName(keyed));
 		}, true);

@@ -132,7 +132,8 @@ class TypingWarnings {
 				if (declared == null)
 					declared = declarations(state, entryModule);
 				var copied = defaultCopies.get(key);
-				if (declared.exists(declarationOf(key)) || copied != null && defaultUnits.get(copied) == name)
+				if (declared.exists(declarationOf(key)) || copied != null && defaultUnits.get(copied) == name
+					|| heldHelper(state, key))
 					next.set(key, warnings);
 				else
 					pruned = true;
@@ -191,9 +192,20 @@ class TypingWarnings {
 		}
 	}
 
-	/** The source function a typed function belongs to: its own name, or the function it was written in or specialized from. */
+	/**
+	 * The source function a typed function belongs to: its own name, or the function it was written in or specialized from. A
+	 * shared helper is its own (its origin is its subject, `HelperRequests.subjectOrigin`): an enum's custom method typed from source
+	 * warns as itself, whichever code asked for it.
+	 */
 	static function ownerKey(fn:TypedFunction):String
-		return fn.origin == null ? fn.name : fn.origin;
+		return fn.origin == null
+			|| compiler.types.typing.HelperRequests.originSubject(fn.origin) != null ? fn.name : fn.origin;
+
+	/** Whether `key` names a shared helper `state` still holds, whose warnings stand while it is kept (`ownerKey`). */
+	static function heldHelper(state:ModuleState, key:String):Bool {
+		var fn = state.units.typed(key);
+		return fn != null && ModuleFunctionEdges.shared(fn);
+	}
 
 	/** The declaration a key names: the function itself, or the class of a field initializer. */
 	static function declarationOf(key:String):String {

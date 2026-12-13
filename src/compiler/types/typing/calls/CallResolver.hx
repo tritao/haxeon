@@ -407,15 +407,14 @@ class CallResolver {
 					receiver.type,
 					"enum equality operand");
 				session.invalidateUnknownCall(scope);
-				var helper = EnumEqualityGenerator.requestName(session, receiver.type, session.currentContext.name,
-					span);
+				var helper = EnumEqualityGenerator.requestName(session, receiver.type, span);
 				return new TypedExpression(TCall(helper, [receiver, other]), TBool, span);
 			}
 			if (name == "hash") {
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM, 'Method "hash" expects 0 arguments, got ${arguments.length}', span);
 				session.invalidateUnknownCall(scope);
-				var helper = HashGenerator.requestName(session, receiver.type, session.currentContext.name, span);
+				var helper = HashGenerator.requestName(session, receiver.type, span);
 				return new TypedExpression(TCall(helper, [receiver]), TInt, span);
 			}
 			var substitutions:Map<String, CompilerType> = [];

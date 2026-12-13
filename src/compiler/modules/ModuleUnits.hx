@@ -5,6 +5,7 @@ import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.IrFunction;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.typing.HelperRequests;
 
 /**
  * A function a module holds, and what typing and IR generation made of it. A module keeps one of these per unit
@@ -218,10 +219,11 @@ class ModuleUnits {
 				continue;
 			if (current != null && typedUnits.exists(name))
 				continue;
+			// A shared helper outside this build's program was asked for by no code of it: what it opened opens nothing.
 			if (current == null
 				&& (skip.exists(name)
 				|| typed != null && typed.origin != null && typed.originKind != FunctionOriginKind.Specialization
-				&& skip.exists(typed.origin)))
+				&& (skip.exists(typed.origin) || HelperRequests.originSubject(typed.origin) != null)))
 				continue;
 			for (shape in opened.keys())
 				target.set(shape, true);

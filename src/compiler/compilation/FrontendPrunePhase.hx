@@ -94,7 +94,8 @@ class FrontendPrunePhase {
 					holders.set(name, state);
 					var origin = fn.origin;
 					// What was made for a function lives with it, as the prune keeps it: its parts (lambdas, its dispatch entry)
-					// and the helpers it first asked for. A specialization lives only while something asks for it.
+					// and the adapters made for it. A specialization, or a shared helper (made for its subject), lives only while
+					// something asks for it.
 					if (origin != null && fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Specialization) {
 						var made = madeFor.get(origin);
 						if (made == null) {
@@ -585,7 +586,7 @@ class FrontendPrunePhase {
 			for (functionName in ownedFunctions)
 				if (!selected.exists(functionName) || typedByName.exists(functionName))
 					valid.set(functionName, true);
-		// A helper typed again this build is the copy of the module that asked for it now: an earlier owner's copy is stale.
+		// A helper typed again this build is the copy of its subject's module now: a copy another module held before is stale.
 		if (state.units.anySharedHelpers())
 			for (cached => unit in state.units.all) {
 				var fn = unit.typed;
@@ -624,7 +625,7 @@ class FrontendPrunePhase {
 			// earlier typing (an edit moved them, so they are named by another offset) and must not outlive it.
 			var retyped = typedByName.exists(cached),
 				supersededByRetyping = !retyped && origin != null && typedByName.exists(origin);
-			// Shared helpers may move to another requesting module. Keep only the fresh owner's copy,
+			// A function typed again this build may now be another module's. Keep only the fresh owner's copy,
 			// otherwise assembling cached bodies can resurrect the previous owner's stale IR.
 			var supersededOwner = retyped && owners.get(cached) != name;
 			// Even when the generic origin is unchanged, a specialization can depend on a changed type's

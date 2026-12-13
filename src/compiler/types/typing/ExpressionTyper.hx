@@ -3853,8 +3853,7 @@ class ExpressionTyper {
 				if (!DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
 					fail(DiagnosticCode.CONFORMANCE, 'Enum "${id.name}" does not conform to Equatable',
 						comparison.span);
-				var helper = EnumEqualityGenerator.requestName(session, type, session.currentContext.name,
-					comparison.span);
+				var helper = EnumEqualityGenerator.requestName(session, type, comparison.span);
 				return new TypedExpression(TCall(helper, [left, right]), TBool, comparison.span);
 			default:
 				return comparison;
@@ -3952,7 +3951,7 @@ class ExpressionTyper {
 	 */
 	function equalAs(type:CompilerType, left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
 		if (DeclaredConformance.isEquatableInterface(session, type)) {
-			var helper = ValueEqualityGenerator.requestName(session, type, session.currentContext.name, span);
+			var helper = ValueEqualityGenerator.requestName(session, type, span);
 			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		return new TypedExpression(TEqual(left, right), TBool, span);
@@ -4041,7 +4040,7 @@ class ExpressionTyper {
 			};
 			if ((session.relations.isNullableValueClass(left.type) || declaredNullable) && !isNullOperand(left)
 				&& !isNullOperand(right)) {
-				var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+				var helper = ValueEqualityGenerator.requestName(session, left.type, span);
 				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 			}
 			return new TypedExpression(TEqual(left, right), TBool, span);
@@ -4055,7 +4054,7 @@ class ExpressionTyper {
 			};
 			if (nullableElement != null) {
 				right = bodyTyper.coerce(right, left.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-				var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+				var helper = ValueEqualityGenerator.requestName(session, left.type, span);
 				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 			}
 			nullableElement = switch right.type {
@@ -4065,7 +4064,7 @@ class ExpressionTyper {
 			};
 			if (nullableElement != null) {
 				left = bodyTyper.coerce(left, right.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-				var helper = ValueEqualityGenerator.requestName(session, right.type, session.currentContext.name, span);
+				var helper = ValueEqualityGenerator.requestName(session, right.type, span);
 				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 			}
 		}
@@ -4084,7 +4083,7 @@ class ExpressionTyper {
 				default:
 			}
 		if (operation == 2 && TypeRelations.equals(left.type, right.type) && usesOperatorEquality(left.type)) {
-			var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+			var helper = ValueEqualityGenerator.requestName(session, left.type, span);
 			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		// A Dynamic meets a typed value as a Dynamic, as in Haxe: the typed side is boxed and the runtime compares the values.

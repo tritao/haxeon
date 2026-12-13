@@ -7,8 +7,8 @@ Status: accepted. Helpers, specializations and structures are built (steps 1 to 
 A warm build keeps what earlier builds typed: functions, specializations, helpers, and the structures their units met. Whether the
 program still has each one is answered in four places, by four rules:
 
-- **Shared helpers** stay while a function that stays uses them (`ModuleFunctionEdges.stillCalled`, over helper edges), or while
-  their first requester (`origin`) stays and is not invalidated (`pruneModule`).
+- **Shared helpers** stay while a function that stays uses them (`ModuleFunctionEdges.stillCalled`, over helper edges). Their
+  `origin` names their subject, not a requester ([HELPER_OWNERSHIP.md](HELPER_OWNERSHIP.md)).
 - **Specializations of generic functions** stay while a unit asks for one (`reachedSpecializations`, over the askers' records).
 - **Library bodies** stay while the walk or typed code reaches them (`sweepUnreachedBodies`, a mark over units). It runs only after an
   edit that can drop a reach.
@@ -49,15 +49,14 @@ A function its module does not hold is no root, though its record stays: a body 
 **Edges.** A marked unit marks:
 - what its record read of `Unit` facts: the specializations and helpers its typing asked for, including those asked for while
   boxing to `Dynamic`;
-- what was made for it: its lambdas, its dispatch entry, and the helpers it first asked for;
+- what was made for it: its lambdas, its dispatch entry, and the per-use helpers made for it (an enum's interface adapter);
 - its physical owner.
 
 Asking for a shared helper records a read of it (`TypingSession.requestHelper`), so the records hold every helper a unit's code
 calls; the mark does not read IR. With the sweep (step 4) it also follows what typed code reaches (`ReachedBodies.reachesOf`, or
 the kept `TypedReaches`) and, for a created class, its members, constructor, instance initializers and bases.
 
-A helper's `origin` then decides only which module holds it, not whether it stays. That leaves HELPER_OWNERSHIP.md's open question
-about origins to ownership alone.
+A shared helper's `origin` is its subject (HELPER_OWNERSHIP.md): it decides which module holds the helper, not whether it stays.
 
 ### Cost
 

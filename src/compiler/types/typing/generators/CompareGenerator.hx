@@ -14,6 +14,7 @@ import compiler.types.typing.BodyTyper;
 import compiler.types.typing.DiffIntrinsics;
 import compiler.types.typing.HelperNames;
 import compiler.types.typing.HelperRequests.EqualityRequest;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.EnumConformanceMethods;
@@ -31,11 +32,10 @@ class CompareGenerator {
 		return HelperNames.nameOf(COMPARE_PREFIX, type);
 
 	/** Requests the helper ordering values of `type`, and returns the type it is keyed by (see `HashGenerator.request`). */
-	public static function request(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		var name = session.helperNames.named(COMPARE_PREFIX, type);
-		session.requestHelper(CompareHelper(name, {type: type, origin: origin, span: span}));
+		session.requestHelper(CompareHelper(name, {type: type, span: span}));
 		return type;
 	}
 
@@ -43,11 +43,11 @@ class CompareGenerator {
 	 * Requests the helper ordering values of `type` and returns its name, for a call of it: once the type variables `type`
 	 * mentions are filled (`TypingSession.representedName`), so the helper is the one for the type the values end with.
 	 */
-	public static function requestName(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):String
+	public static function requestName(session:TypingSession, type:CompilerType, span:SourceSpan):String
 		return session.representedName(type,
-			known -> session.helperNames.named(COMPARE_PREFIX, request(session, known, origin, span)));
+			known -> session.helperNames.named(COMPARE_PREFIX, request(session, known, span)));
 
-	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
+	public static function generate(session:TypingSession):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending =
@@ -60,22 +60,15 @@ class CompareGenerator {
 				var requested = session.programOutput.requests.byKind().compares.get(name);
 				if (requested == null)
 					throw new InternalError('Missing compare-generation request "$name"');
-				var kept = session.keptHelper(name, requested.origin,
+				var kept = session.keptHelper(name,
 					session.helperSpan(requested.type, requested.span));
 				if (kept != null && EnumConformanceMethods.method(session, requested.type, "compare") == null) {
 					generated.set(name, kept);
 					continue;
 				}
-				var context = session.enterHelperBody(name, requested.origin, "$compare");
+				var context = session.enterHelperBody(name, requested.type, "$compare");
 				try {
 					generated.set(name, compareFunction(session, requested));
-					var custom = EnumConformanceMethods.method(session, requested.type, "compare");
-					if (custom != null) {
-						var customName = EnumConformanceMethods.name(requested.type, "compare");
-						if (!generated.exists(customName))
-							generated.set(customName,
-								EnumConformanceMethods.typeMethod(session, typer, requested.type, custom, name));
-					}
 					session.leaveBody(context);
 				} catch (error:haxe.Exception) {
 					session.leaveBody(context);
@@ -123,7 +116,7 @@ class CompareGenerator {
 			case TString:
 				statements = stringStatements(left, right, span);
 			case TAbstract(_, _, representation):
-				request(session, representation, req.origin, req.span);
+				request(session, representation, req.span);
 				statements.push(TReturn(call(representation, new TypedExpression(TCast(left), representation, span),
 					new TypedExpression(TCast(right), representation, span), span), span));
 			case TNullable(element):
@@ -131,7 +124,7 @@ class CompareGenerator {
 					span),
 					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, span),
 					rightAbsent = new TypedExpression(TEqual(right, nil), TBool, span);
-				request(session, element, req.origin, req.span);
+				request(session, element, req.span);
 				statements.push(TIf(leftAbsent, [
 					TReturn(new TypedExpression(TConditional(rightAbsent, int(0), int(-1)), TInt, span), span)
 				], [], span));
@@ -144,6 +137,8 @@ class CompareGenerator {
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 						'Cannot synthesize Comparable for "$name": declaration is unavailable', req.span);
 				if (EnumConformanceMethods.method(session, type, "compare") != null) {
+					// The enum's own method is a shared helper of its own, asked for as any code calling it asks.
+					EnumConformanceMethods.request(session, type, "compare", req.span);
 					statements.push(TReturn(new TypedExpression(TCall(EnumConformanceMethods.name(type, "compare"),
 						[left, right]), TInt, span), span));
 				} else {
@@ -167,7 +162,7 @@ class CompareGenerator {
 							function payload(value:TypedExpression):TypedExpression
 								return session.representation.boundaryCast(new TypedExpression(TEnumField(value,
 									constructorIndex, fieldIndex), storageType, span), fieldType);
-							request(session, fieldType, req.origin, parameter.span);
+							request(session, fieldType, parameter.span);
 							fieldStep(body, call(fieldType, payload(left), payload(right), span), span);
 						}
 						if (body.length == 0)
@@ -198,7 +193,7 @@ class CompareGenerator {
 						function fieldOf(value:TypedExpression):TypedExpression
 							return session.representation.boundaryCast(new TypedExpression(TField(value, field.name),
 								physical, span), fieldType);
-						request(session, fieldType, req.origin, field.span);
+						request(session, fieldType, field.span);
 						fieldStep(statements, call(fieldType, fieldOf(left), fieldOf(right), span), span);
 					}
 					statements.push(TReturn(int(0), span));
@@ -211,7 +206,7 @@ class CompareGenerator {
 		return {
 			name: compareName(type),
 			role: ProviderFunction(type, Compare),
-			origin: req.origin,
+			origin: HelperRequests.subjectOrigin(req.type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,

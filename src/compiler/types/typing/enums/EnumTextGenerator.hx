@@ -9,6 +9,7 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.HelperRequests.EqualityRequest;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 
@@ -34,22 +35,22 @@ class EnumTextGenerator {
 
 	/** The call that converts `value`, of an enum type or a nullable one (`prints`), to a String. */
 	public static function call(session:TypingSession, value:TypedExpression):TypedExpression
-		return new TypedExpression(TCall(requestName(session, value.type, session.currentContext.name, value.span),
+		return new TypedExpression(TCall(requestName(session, value.type, value.span),
 			[value]), TString, value.span);
 
 	/**
 	 * Requests the helper printing values of `type` and returns its name: once the type variables `type` mentions are filled
 	 * (`TypingSession.representedName`), so the helper is the one for the type the values end with.
 	 */
-	static function requestName(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):String
+	static function requestName(session:TypingSession, type:CompilerType, span:SourceSpan):String
 		return session.representedName(type, known -> session.helperNames.named(PREFIX, request(session, known,
-			origin, span)));
+			span)));
 
 	/** Requests the helper printing values of `type`, and returns the type it is keyed by. */
-	static function request(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):CompilerType {
+	static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		session.requestHelper(EnumTextHelper(session.helperNames.named(PREFIX, type),
-			{type: type, origin: origin, span: span}));
+			{type: type, span: span}));
 		return type;
 	}
 
@@ -67,12 +68,12 @@ class EnumTextGenerator {
 				var request = session.programOutput.requests.byKind().enumTexts.get(name);
 				if (request == null)
 					throw new InternalError('Missing enum text request "$name"');
-				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span));
+				var kept = session.keptHelper(name, session.helperSpan(request.type, request.span));
 				if (kept != null) {
 					generated.set(name, kept);
 					continue;
 				}
-				var context = session.enterHelperBody(name, request.origin, "$enum-text");
+				var context = session.enterHelperBody(name, request.type, "$enum-text");
 				try {
 					generated.set(name, textFunction(session, name, request));
 					session.leaveBody(context);
@@ -101,7 +102,7 @@ class EnumTextGenerator {
 		function print(field:TypedExpression):TypedExpression
 			return prints(session, field.type)
 				? new TypedExpression(TCall(session.helperNames.named(PREFIX, request(session,
-				field.type, req.origin, span)), [field]), TString, span) : new TypedExpression(TCall("__std_string", [
+				field.type, span)), [field]), TString, span) : new TypedExpression(TCall("__std_string", [
 					new TypedExpression(TToDynamic(field), TDynamic, span)
 				]), TString, span);
 		switch type {
@@ -147,7 +148,7 @@ class EnumTextGenerator {
 		return {
 			name: name,
 			role: ProviderFunction(type, EnumText),
-			origin: req.origin,
+			origin: HelperRequests.subjectOrigin(req.type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,

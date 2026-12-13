@@ -176,7 +176,7 @@ class EnumCalls {
 	function typeEnumEq(leftValue:TypedExpression, rightValue:TypedExpression, span:SourceSpan):TypedExpression {
 		if (EnumReflection.enumType(leftValue.type) != null) {
 			var helper = EnumEqualityGenerator.requestReflectiveName(session, leftValue.type,
-				session.currentContext.name, span);
+				span);
 			return new TypedExpression(TCall(helper, [
 				leftValue,
 				bodyTyper.coerce(rightValue, leftValue.type, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING)
@@ -277,13 +277,12 @@ class EnumCalls {
 		}
 		// The instance is named for the types the body stands for, as its receiver's enum is (`TypingSession.representedName`).
 		var result = session.declarations.types.resultType(method, substitutions),
-			origin = session.currentContext.name,
 			methodName = method.name,
 			helper = session.representedName(compiler.types.CompilerTypes.fn(typeArguments, type, []),
 				instance -> switch instance {
 					case TFunction(arguments, enumType, _):
 						EnumConformanceMethods.name(EnumConformanceMethods.request(session, enumType, methodName,
-							origin, span,
+							span,
 							arguments), methodName, arguments);
 					default: throw new InternalError("An enum method's instance is no function type");
 				}, true);

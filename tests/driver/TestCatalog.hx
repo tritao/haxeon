@@ -235,6 +235,7 @@ class TestCatalog {
 		"DeterministicNamesMain",
 		"SourceRevisionDeterminismMain",
 		"EnumEqualityHelperReuseMain",
+		"SharedHelperOwnershipMain",
 		"GeneratedEqualityProvenanceMain",
 		"NestedAdapterRetentionMain",
 		"ExternMain",

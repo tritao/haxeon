@@ -156,7 +156,7 @@ committed; status is `done`, `active` or `queued`. The declaration model it rest
 | Value-constructor destination through the scalar ABI: design note for dev-71 review | a1 | `a1-value-constructor-design` | active (claimed 2026-11-13) |
 | Documentation cleanup into `docs/history/` | a1 | `a1-internals` | done (2026-11-12) |
 | §13 reachability walk over declared providers, pruning before the passes, one frontend pass | dev-c5 | `warm-rebuild-reuse` | queued; waits on the §13 design decisions |
-| Warm-rebuild correctness: the edit sweep, the shared-helper origin (`docs/design/HELPER_OWNERSHIP.md`) | dev-c5 | `warm-rebuild-reuse` | active |
+| Warm-rebuild correctness: the edit sweep, the shared-helper origin (`docs/design/HELPER_OWNERSHIP.md`, done) | dev-c5 | `warm-rebuild-reuse` | active |
 | Engine core (ADR 0003 M4a, [QUERY_ENGINE.md](QUERY_ENGINE.md)), then the M2 framework on it and the (a) ports of step 2 | haxeon-e4 | `main` | active (claimed 2026-11-18, reordered 2026-11-19) |
 | Cold-build performance and the measure and gate scripts (`scripts/perf-guard.py`, `scripts/test.sh --gate`) | dev-c5 | `warm-rebuild-reuse` | active |
 | The provider model itself (`IrFunctionKind`, `ProviderOperation`, the provider table and its checks); a1 adds families to it, changes to the model go through dev-c5 | dev-c5 | `warm-rebuild-reuse` | active |

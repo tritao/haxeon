@@ -19,6 +19,7 @@ import compiler.types.typing.DiffIntrinsics;
 import compiler.types.typing.HelperNames;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 import compiler.types.typing.HelperRequests.HelperRequest;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.EnumConformanceMethods;
@@ -31,11 +32,10 @@ class HashGenerator {
 		return HelperNames.nameOf(HASH_PREFIX, type);
 
 	/** Requests the helper hashing values of `type`, and returns the type it is keyed by (see `ValueEqualityGenerator.request`). */
-	public static function request(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		var name = session.helperNames.named(HASH_PREFIX, type);
-		session.requestHelper(HashHelper(name, {type: type, origin: origin, span: span}));
+		session.requestHelper(HashHelper(name, {type: type, span: span}));
 		return type;
 	}
 
@@ -43,11 +43,11 @@ class HashGenerator {
 	 * Requests the helper hashing values of `type` and returns its name, for a call of it: once the type variables `type`
 	 * mentions are filled (`TypingSession.representedName`), so the helper is the one for the type the values end with.
 	 */
-	public static function requestName(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):String
+	public static function requestName(session:TypingSession, type:CompilerType, span:SourceSpan):String
 		return session.representedName(type,
-			known -> session.helperNames.named(HASH_PREFIX, request(session, known, origin, span)));
+			known -> session.helperNames.named(HASH_PREFIX, request(session, known, span)));
 
-	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
+	public static function generate(session:TypingSession):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending =
@@ -59,22 +59,15 @@ class HashGenerator {
 				var requested = session.programOutput.requests.byKind().hashes.get(name);
 				if (requested == null)
 					throw new InternalError('Missing hash-generation request "$name"');
-				var kept = session.keptHelper(name, requested.origin,
+				var kept = session.keptHelper(name,
 					session.helperSpan(requested.type, requested.span));
 				if (kept != null && EnumConformanceMethods.method(session, requested.type, "hash") == null) {
 					generated.set(name, kept);
 					continue;
 				}
-				var context = session.enterHelperBody(name, requested.origin, "$hash");
+				var context = session.enterHelperBody(name, requested.type, "$hash");
 				try {
 					generated.set(name, hashFunction(session, requested));
-					var custom = EnumConformanceMethods.method(session, requested.type, "hash");
-					if (custom != null) {
-						var customName = EnumConformanceMethods.name(requested.type, "hash");
-						if (!generated.exists(customName))
-							generated.set(customName,
-								EnumConformanceMethods.typeMethod(session, typer, requested.type, custom, name));
-					}
 					session.leaveBody(context);
 				} catch (error:haxe.Exception) {
 					session.leaveBody(context);
@@ -97,7 +90,7 @@ class HashGenerator {
 			statements:Array<TypedStatement> = [];
 		switch type {
 			case TNativeScalar("f32"):
-				request(session, TFloat, req.origin, req.span);
+				request(session, TFloat, req.span);
 				statements.push(TReturn(call(TFloat, new TypedExpression(TCast(value), TFloat, span), span), span));
 			case TInt, TBool, TNativeScalar(_):
 				statements.push(TReturn(primitiveHash(type, value, span), span));
@@ -105,7 +98,7 @@ class HashGenerator {
 				statements.push(TReturn(new TypedExpression(TCall(StdlibNames.INT64_TO_INT, [value]), TInt, span),
 					span));
 			case TFloat:
-				session.runtimeDependencyTracker.record(req.origin, StdlibNames.FLOAT_BITS);
+				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.FLOAT_BITS);
 				statements = floatHashStatements(value, span);
 			case TString:
 				statements.push(TReturn(stringHash(value, span), span));
@@ -115,14 +108,14 @@ class HashGenerator {
 					span));
 			case TAbstract(_, _, representation):
 				var castExpression = new TypedExpression(TCast(value), representation, span);
-				request(session, representation, req.origin, req.span);
+				request(session, representation, req.span);
 				statements.push(TReturn(call(representation, castExpression, span), span));
 			case TNullable(element):
 				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
 					span),
 					absent = new TypedExpression(TEqual(value, nil), TBool, span),
 					present = new TypedExpression(TCast(value), element, span);
-				request(session, element, req.origin, req.span);
+				request(session, element, req.span);
 				statements.push(TIf(absent, [TReturn(new TypedExpression(TIntLiteral(0), TInt, span), span)], [],
 					span));
 				statements.push(TReturn(call(element, present, span), span));
@@ -137,7 +130,7 @@ class HashGenerator {
 				statements.push(TVar(hashName, new TypedExpression(TIntLiteral(17), TInt, span), span));
 				for (field in fields) {
 					var fieldValue = new TypedExpression(TField(value, field.name), field.type, span);
-					request(session, field.type, req.origin, req.span);
+					request(session, field.type, req.span);
 					var running = new TypedExpression(TLocal(hashName), TInt, span),
 						mixed = new TypedExpression(TAdd(new TypedExpression(TMul(running,
 							new TypedExpression(TIntLiteral(31), TInt, span)), TInt, span),
@@ -154,6 +147,8 @@ class HashGenerator {
 						req.span);
 				var custom = EnumConformanceMethods.method(session, type, "hash");
 				if (custom != null) {
+					// The enum's own method is a shared helper of its own, asked for as any code calling it asks.
+					EnumConformanceMethods.request(session, type, "hash", req.span);
 					statements.push(TReturn(new TypedExpression(TCall(EnumConformanceMethods.name(type, "hash"),
 						[value]), TInt, span), span));
 				} else {
@@ -176,7 +171,7 @@ class HashGenerator {
 								fieldValue = session.representation
 									.boundaryCast(new TypedExpression(TEnumField(value, constructorIndex, fieldIndex),
 									storageType, span), fieldType);
-							request(session, fieldType, req.origin, parameter.span);
+							request(session, fieldType, parameter.span);
 							var running = new TypedExpression(TLocal(hashName), TInt, span),
 								mixed = new TypedExpression(TAdd(new TypedExpression(TMul(running,
 									new TypedExpression(TIntLiteral(31), TInt, span)), TInt,
@@ -212,7 +207,7 @@ class HashGenerator {
 							physical = session.representation.resolveField(type, field.name, field.span).physical,
 							fieldValue = session.representation.boundaryCast(new TypedExpression(TField(value,
 								field.name), physical, span), fieldType);
-						request(session, fieldType, req.origin, field.span);
+						request(session, fieldType, field.span);
 						var running = new TypedExpression(TLocal(hashName), TInt, span),
 							mixed = new TypedExpression(TAdd(new TypedExpression(TMul(running,
 								new TypedExpression(TIntLiteral(31), TInt, span)), TInt, span),
@@ -230,7 +225,7 @@ class HashGenerator {
 		return {
 			name: hashName(type),
 			role: ProviderFunction(type, Hash),
-			origin: req.origin,
+			origin: HelperRequests.subjectOrigin(req.type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,

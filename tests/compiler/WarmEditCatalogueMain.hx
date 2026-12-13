@@ -710,10 +710,6 @@ class WarmEditCatalogueMain {
 				edit: [
 					"First.hx" => null,
 					"Main.hx" => "class Main { static function main():Int return Second.of(Red(2)); }"
-				],
-				known: [
-					Plain => "a helper is held by its first requester's module, which the edit removes",
-					Live => "a helper is held by its first requester's module, which the edit removes"
 				]
 			},
 			{

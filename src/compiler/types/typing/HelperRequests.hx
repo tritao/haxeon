@@ -3,15 +3,17 @@ package compiler.types.typing;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 
+/**
+ * A request for a shared helper of `type`. `span` is the use that asked, where an error generating the helper is reported; the helper
+ * itself carries nothing of the use (its origin is its subject's, `HelperRequests.subjectOrigin`, its span its subject's declaration).
+ */
 typedef WireCodecRequest = {
 	final type:CompilerType;
-	final origin:String;
 	final span:SourceSpan;
 }
 
 typedef EqualityRequest = {
 	final type:CompilerType;
-	final origin:String;
 	final span:SourceSpan;
 }
 
@@ -22,10 +24,10 @@ typedef EnumMethodRequest = {
 	/** The method's own type arguments, in its type parameters' order; empty when it declares none. */
 	final typeArguments:Array<CompilerType>;
 
-	final origin:String;
 	final span:SourceSpan;
 }
 
+/** An adapter is a class made for the code that converts the enum value, not a shared helper: it keeps its first requester. */
 typedef EnumInterfaceAdapterRequest = {
 	final type:CompilerType;
 	final interfaceType:CompilerType;
@@ -37,7 +39,6 @@ typedef EnumInterfaceAdapterRequest = {
 typedef MemberHelperRequest = {
 	final owner:String;
 	final method:String;
-	final origin:String;
 	final span:SourceSpan;
 }
 
@@ -62,9 +63,10 @@ enum HelperRequest {
 }
 
 /**
- * The generated helpers typed code asks for, by helper name. The first request of a name decides its origin: the function
- * the helper is typed in the context of and emitted beside. A unit's output keeps the requests its unit made, in order; the
+ * The generated helpers typed code asks for, by helper name. A unit's output keeps the requests its unit made, in order; the
  * program's keeps them merged in unit order (see `TypingOutput`), and `ProgramTyper` generates them once the bodies are typed.
+ * Which use asked first decides nothing a helper is made of: a shared helper's origin is its subject (`subjectOrigin`), so fresh and
+ * warm builds, which see different requesters, make the same helper in the same module (docs/design/HELPER_OWNERSHIP.md).
  */
 @:lifetime(typed)
 class HelperRequests {
@@ -128,54 +130,53 @@ class HelperRequests {
 	public function entry(index:Int):HelperRequest
 		return byKind().entries[index];
 
-	/** `request` asked for from the function `origin` renames its origin to. */
+	/**
+	 * `request` made again for the copy `origin` renames functions to: an interface adapter, made for the code that converts the
+	 * value, follows that code; a shared helper has no requester to rename (`subjectOrigin`).
+	 */
 	public static function withOrigin(request:HelperRequest, origin:String->String):HelperRequest
 		return switch request {
-			case WireCodecHelper(name, value): WireCodecHelper(name, {
-				type: value.type,
-				origin: origin(value.origin),
-				span: value.span
-			});
-			case JsonCodecHelper(name, value): JsonCodecHelper(name, {
-				type: value.type,
-				origin: origin(value.origin),
-				span: value.span
-			});
-			case ValueEqualityHelper(name, value): ValueEqualityHelper(name, equality(value, origin));
-			case EnumEqualityHelper(name, value): EnumEqualityHelper(name, equality(value, origin));
-			case ClassCreatorHelper(name, value): ClassCreatorHelper(name, equality(value, origin));
-			case EnumTextHelper(name, value): EnumTextHelper(name, equality(value, origin));
-			case EnumMethodHelper(name, value): EnumMethodHelper(name, {
-				type: value.type,
-				method: value.method,
-				typeArguments: value.typeArguments,
-				origin: origin(value.origin),
-				span: value.span
-			});
 			case EnumInterfaceAdapterHelper(name, value): EnumInterfaceAdapterHelper(name, {
 				type: value.type,
 				interfaceType: value.interfaceType,
 				origin: origin(value.origin),
 				span: value.span
 			});
-			case HashHelper(name, value): HashHelper(name, equality(value, origin));
-			case CompareHelper(name, value): CompareHelper(name, equality(value, origin));
-			case FlagsHelper(name, value): FlagsHelper(name, member(value, origin));
-			case RawEnumHelper(name, value): RawEnumHelper(name, member(value, origin));
+			default: request;
 		};
 
-	static function equality(request:EqualityRequest, origin:String->String):EqualityRequest
-		return {type: request.type, origin: origin(request.origin), span: request.span};
+	/** What the origin of a shared helper starts with (`subjectOrigin`). */
+	public static inline final SUBJECT_ORIGIN_PREFIX = "$helper-subject:";
 
-	static function member(request:MemberHelperRequest, origin:String->String):MemberHelperRequest
-		return {
-			owner: request.owner,
-			method: request.method,
-			origin: origin(request.origin),
-			span: request.span
+	/**
+	 * The origin of every shared helper of values of `type`, whichever code asks for it: its subject, the declaration of `type`
+	 * (through `Nullable`), which decides the module the helper is emitted into (`originSubject`). A structural type (an array, a
+	 * map, an anonymous structure, a function) or a builtin one has no declaration, and its helpers belong to the program's entry
+	 * module (`FrontendBuild.subjectModule`). The rule is `TypingSession.helperSpan`'s, so a helper's span and module come from the same declaration.
+	 */
+	public static function subjectOrigin(type:CompilerType):String
+		return declarationOrigin(subjectDeclaration(type) ?? "");
+
+	/** The origin of the shared helpers whose subject is declaration `name` (`subjectOrigin`); "" for none. */
+	public static inline function declarationOrigin(name:String):String
+		return SUBJECT_ORIGIN_PREFIX + name;
+
+	/**
+	 * The declaration a shared helper's origin names (`subjectOrigin`): "" for a helper of a type with none, null when `origin` is
+	 * no subject's (a function the helper was made for).
+	 */
+	public static function originSubject(origin:Null<String>):Null<String>
+		return origin != null && StringTools.startsWith(origin, SUBJECT_ORIGIN_PREFIX)
+			? origin.substr(SUBJECT_ORIGIN_PREFIX.length) : null;
+
+	static function subjectDeclaration(type:CompilerType):Null<String>
+		return switch type {
+			case TNullable(element): subjectDeclaration(element);
+			case TInstance(_, declaration, _), TAbstract(declaration, _, _): declaration.name;
+			default: null;
 		};
 
-	/** Adds to `target` the requests from position `from` to `to` of this record, the first of each name winning. */
+	/** Adds to `target` the requests from position `from` to `to` of this record, the first of each name kept. */
 	public function appendTo(target:HelperRequests, from:Int, to:Int):Void {
 		var made = tables;
 		if (made != null)

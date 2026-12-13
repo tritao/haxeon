@@ -31,6 +31,7 @@ import compiler.syntax.Ast.AstTypeAlias;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.types.typing.HelperRequests.WireCodecRequest;
 import compiler.core.StdlibNames;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.BodyTyper;
@@ -94,25 +95,22 @@ class WireCodecGenerator {
 	 * Register one source-level encode/decode request for later code generation, and return the type it is keyed by (see
 	 * `ValueEqualityGenerator.request`): name the codec from that type.
 	 */
-	public static function request(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):CompilerType {
-		return registerRequest(session, type, origin, span, false);
+	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
+		return registerRequest(session, type, span, false);
 	}
 
-	public static function requestJson(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):CompilerType {
-		return registerRequest(session, type, origin, span, true);
+	public static function requestJson(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
+		return registerRequest(session, type, span, true);
 	}
 
-	static function registerRequest(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan, json:Bool):CompilerType {
+	static function registerRequest(session:TypingSession, type:CompilerType, span:SourceSpan, json:Bool):CompilerType {
 		type = session.helperType(type);
 		if (!isRequestType(session, type)) {
 			var format = json ? "JSON" : "MessagePack";
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 				'$format does not support type "$type" in the current wire profile', span);
 		}
-		var key = typeKey(type), request:WireCodecRequest = {type: type, origin: origin, span: span};
+		var key = typeKey(type), request:WireCodecRequest = {type: type, span: span};
 		var added = session.requestHelper(json ? JsonCodecHelper(key, request) : WireCodecHelper(key, request));
 		// Helpers are emitted after the requesting unit's read sink has closed.
 		var reads = session.declarations.reads;
@@ -168,7 +166,7 @@ class WireCodecGenerator {
 			path:Array<String> = [];
 		for (request in roots)
 			collectType(session, request.type, classesByName, enumsByName, reachable, visiting, path,
-				request.origin, request.span);
+				request.span);
 		var keys = [for (key in reachable.keys()) key];
 		keys.sort(Reflect.compare);
 		var result:Array<TypedFunction> = [];
@@ -177,11 +175,9 @@ class WireCodecGenerator {
 			enumComparatorTypes:Map<String, CompilerType> = [];
 		for (key in keys) {
 			var reached = reachable.get(key), root = requested.get(key), type = reached.type;
-			// Use a caller that reaches this codec so unrelated edits cannot retire it.
-			// A type's span keeps the generated function independent of which caller was typed first.
+			// A codec is its type's: its span and its origin (`generatedFunction`) are the type's, whichever caller was typed first.
 			var request:WireCodecRequest = {
 				type: type,
-				origin: root == null ? reached.origin : root.origin,
 				span: canonicalSpan(session, type, classesByName, enumsByName)
 			};
 			if (switch type {
@@ -214,8 +210,7 @@ class WireCodecGenerator {
 		}
 		// The comparators are shared by every codec, so nothing in which codecs a run happened to request may reach them.
 		var shared:WireCodecRequest = {
-			type: roots[0].type,
-			origin: roots[0].origin,
+			type: TInt,
 			span: canonicalSpan(session, TInt, classesByName, enumsByName)
 		};
 		if (needsIntComparator)
@@ -488,7 +483,7 @@ class WireCodecGenerator {
 
 	function collectType(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>,
-			reachable:Map<String, WireCodecRequest>, visiting:Map<String, Bool>, path:Array<String>, origin:String,
+			reachable:Map<String, WireCodecRequest>, visiting:Map<String, Bool>, path:Array<String>,
 			span:SourceSpan):Void {
 		if (!isRequestType(session, type))
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
@@ -507,7 +502,7 @@ class WireCodecGenerator {
 		visiting.set(key, true);
 		path.push(key);
 		function visit(child:CompilerType, childSpan:SourceSpan):Void
-			collectType(session, child, classes, enums, reachable, visiting, path, origin, childSpan);
+			collectType(session, child, classes, enums, reachable, visiting, path, childSpan);
 		switch type {
 			case TAnonymous(_, _):
 				for (wireField in anonymousWireFields(session, type, span))
@@ -549,7 +544,7 @@ class WireCodecGenerator {
 		}
 		path.pop();
 		visiting.remove(key);
-		reachable.set(key, {type: type, origin: origin, span: span});
+		reachable.set(key, {type: type, span: span});
 	}
 
 	function serializableFields(session:TypingSession, declaration:TypedClass):Array<WireField> {
@@ -1582,7 +1577,7 @@ class WireCodecGenerator {
 		return {
 			name: name, role: ProviderFunction(type,
 				ProviderOperations.detailed(jsonMode ? ProviderOperation.Json : ProviderOperation.Wire, kind)),
-			origin: request.origin,
+			origin: HelperRequests.subjectOrigin(type),
 			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
 			typeArguments: null,
 			owner: null,

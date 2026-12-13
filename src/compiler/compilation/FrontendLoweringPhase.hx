@@ -96,9 +96,11 @@ class FrontendLoweringPhase {
 			}
 		}
 		var retyped = build.retyped;
+		// A one-shot build keeps nothing: a shared helper, made for no function (`HelperRequests.subjectOrigin`), was typed now.
 		for (fn in functions) {
 			var origin = fn.origin;
-			if (invalidated.exists(fn.name) || origin != null && invalidated.exists(origin))
+			if (invalidated.exists(fn.name) || origin != null && invalidated.exists(origin)
+				|| compiler.types.typing.HelperRequests.originSubject(origin) != null)
 				retyped.push(fn.name);
 		}
 		generatedIr.sort((left, right) -> Reflect.compare(left.name, right.name));
@@ -194,7 +196,7 @@ class FrontendLoweringPhase {
 				var fn = publishOrder[pos];
 				if (fn.releasedReaches != null)
 					continue;
-				var module = resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes),
+				var module = resolveFunctionModule(build, fn, owners, typedByName, null, typedNew.classes),
 					current:ModuleState = modules.get(module),
 					unit = current == null ? null : current.units.get(fn.name);
 				if (unit != null && unit.typed == fn && !unit.irPending && unit.ir != null)
@@ -232,7 +234,8 @@ class FrontendLoweringPhase {
 			checkLambdaOrigin(fn);
 			var owner = owners.get(fn.name),
 				generated = generatedFlags[pos],
-				module = owner != null ? owner : resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes);
+				module = owner != null ? owner : resolveFunctionModule(build, fn, owners, typedByName, null,
+					typedNew.classes);
 			if (generated) {
 				var generatedNames:Map<String, Bool>;
 				if (generatedByModule.exists(module))
@@ -262,8 +265,12 @@ class FrontendLoweringPhase {
 				heldIr = unit == null || unit.irPending ? null : unit.ir,
 				factsChanged = loweringFactsChanged && heldIr != null
 					&& lowering.staleIr(queries, generation, heldIr.symbol.id, heldIr),
+				// A shared helper is made for no function (`HelperRequests.subjectOrigin`): it was typed again when this build made
+				// it anew rather than keeping the last build's.
 				semanticallyInvalidated = hasInvalidated && (invalidated.exists(fn.name)
-					|| semanticOrigin != null && invalidated.exists(semanticOrigin));
+					|| semanticOrigin != null && invalidated.exists(semanticOrigin))
+					|| compiler.types.typing.HelperRequests.originSubject(semanticOrigin) != null
+					&& (unit == null || unit.typed != fn);
 			if (semanticallyInvalidated)
 				retyped.push(fn.name);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
@@ -314,8 +321,8 @@ class FrontendLoweringPhase {
 					kept = generation.kept(key);
 				if (releasesBodies && fn.releasedReaches == null)
 					build.releasedBodies.push(fn);
-				// A helper is owned by the module of the code that asked for it first, which another build can ask from elsewhere:
-				// the IR it had is the database's, under its name.
+				// A generated function can move to another module (a specialization goes with the code that asked for it first,
+				// a shared helper with its subject's declaration): the IR it had is the database's, under its name.
 				if (previous == null && generated)
 					previous = kept;
 				state.units.setIrPending(fn.name, false);
@@ -360,7 +367,7 @@ class FrontendLoweringPhase {
 		for (unit => shapes in opened) {
 			if (build.typedByName.exists(unit))
 				continue;
-			var module = unitModule(unit, owners, build.typedByName),
+			var module = unitModule(build, unit, owners),
 				state = module == null ? null : context.state.modules.get(module);
 			if (module == null || state == null)
 				continue;
@@ -369,7 +376,7 @@ class FrontendLoweringPhase {
 		for (unit in build.typedUnits.keys()) {
 			if (build.typedByName.exists(unit) || opened.exists(unit))
 				continue;
-			var module = unitModule(unit, owners, build.typedByName),
+			var module = unitModule(build, unit, owners),
 				state = module == null ? null : context.state.modules.get(module);
 			if (module == null || state == null)
 				continue;
@@ -542,7 +549,7 @@ class FrontendLoweringPhase {
 			owners = build.semanticAssembly.owners;
 		var specializationMethods:Null<Map<String, String>> = null;
 		for (unit => read in reads.units) {
-			var module = unitModule(unit, owners, build.typedByName)
+			var module = unitModule(build, unit, owners)
 				?? build.semanticAssembly.defaultUnits.get(unit);
 			if (module == null && compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)) {
 				if (specializationMethods == null)
@@ -553,7 +560,7 @@ class FrontendLoweringPhase {
 					];
 				var method = specializationMethods.get(unit);
 				if (method != null)
-					module = unitModule(method, owners, build.typedByName)
+					module = unitModule(build, method, owners)
 						?? build.semanticAssembly.defaultUnits.get(method);
 			}
 			// A unit no function holds (a generic body typed for its errors alone) is read by nothing; an interface's default is
@@ -605,7 +612,7 @@ class FrontendLoweringPhase {
 				made = origin;
 				fn = build.typedByName.get(origin);
 			}
-			var module = unitModule(unit, owners, build.typedByName),
+			var module = unitModule(build, unit, owners),
 				state = module == null ? null : context.state.modules.get(module);
 			if (module == null || state == null)
 				return;
@@ -657,17 +664,16 @@ class FrontendLoweringPhase {
 	}
 
 	/**
-	 * The module whose state holds unit `unit`: its function's, the class's for a field initializer or an inline constant, and the
-	 * module of the code that first asked for a specialization.
+	 * The module whose state holds unit `unit`: its function's, the class's for a field initializer or an inline constant, the
+	 * module of the code that first asked for a specialization, and its subject's for a shared helper.
 	 */
-	static function unitModule(unit:String, owners:Map<String, String>,
-			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>):Null<String> {
-		var owner = owners.get(unit);
+	static function unitModule(build:FrontendBuild, unit:String, owners:Map<String, String>):Null<String> {
+		var typedByName = build.typedByName, owner = owners.get(unit);
 		if (owner != null)
 			return owner;
 		var typed = typedByName.get(unit);
 		if (typed != null)
-			return resolveFunctionModule(typed, owners, typedByName, null);
+			return resolveFunctionModule(build, typed, owners, typedByName, null);
 		if (StringTools.startsWith(unit, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX)) {
 			var field = unit.substr(compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX.length);
 			return owners.get(QualifiedName.parentOrEmpty(field) + ".new");
@@ -826,8 +832,8 @@ class FrontendLoweringPhase {
 	];
 
 	/**
-	 * Check mode, at publication: every call of a generated helper in a function of the program names a function the program holds. A helper dropped with
-	 * its first requester while another function still calls it would otherwise surface as an unknown call when the IR is verified, or not at all.
+	 * Check mode, at publication: every call of a generated helper in a function of the program names a function the program holds. A helper
+	 * dropped while another function still calls it would otherwise surface as an unknown call when the IR is verified, or not at all.
 	 */
 	public static function checkHelperCalls(modules:Map<String, ModuleState>, names:Array<String>):Void {
 		var held:Map<String, Bool> = [];
@@ -878,9 +884,13 @@ class FrontendLoweringPhase {
 			throw new InternalError('Typed function "${fn.name}" disagrees about being a lambda: named like one: $named, origin kind lambda: $kind, origin: ${fn.origin}');
 	}
 
-	static function resolveFunctionModule(fn:compiler.types.TypedAst.TypedFunction, owners:Map<String, String>,
-			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, visiting:Null<Map<String, Bool>>,
-			?classes:Array<compiler.types.TypedAst.TypedClass>):String {
+	/**
+	 * The module of typed function `fn`: its declaration's, or for a generated function its origin's (`FrontendBuild.subjectModule`
+	 * for a shared helper's subject), followed through the functions generated functions are made for.
+	 */
+	static function resolveFunctionModule(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction,
+			owners:Map<String, String>, typedByName:Map<String, compiler.types.TypedAst.TypedFunction>,
+			visiting:Null<Map<String, Bool>>, ?classes:Array<compiler.types.TypedAst.TypedClass>):String {
 		var existing = owners.get(fn.name);
 		if (existing != null)
 			return existing;
@@ -890,7 +900,7 @@ class FrontendLoweringPhase {
 		if (origin == null)
 			throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
 		var module:String;
-		var originOwner = owners.get(origin);
+		var originOwner = owners.get(origin) ?? build.subjectModule(origin);
 		if (originOwner != null)
 			module = originOwner;
 		else {
@@ -905,7 +915,7 @@ class FrontendLoweringPhase {
 			else if (originFn != null) {
 				var active = visiting ?? new Map<String, Bool>();
 				active.set(fn.name, true);
-				module = resolveFunctionModule(originFn, owners, typedByName, active, classes);
+				module = resolveFunctionModule(build, originFn, owners, typedByName, active, classes);
 				active.remove(fn.name);
 			} else
 				throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');

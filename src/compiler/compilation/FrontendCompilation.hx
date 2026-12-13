@@ -254,6 +254,31 @@ class FrontendBuild {
 		this.lowerToIr = lowerToIr;
 		this.indexSemantics = indexSemantics;
 	}
+
+	/**
+	 * The module a shared helper whose origin is `origin` is emitted into: the module declaring its subject
+	 * (`HelperRequests.subjectOrigin`), or the entry module for a helper of a type no declaration owns; an analysis without an
+	 * entry, which types its roots alone, has no entry module, and gives such a helper to its first root instead. Null when `origin`
+	 * is no subject's. Which code asked for the helper, or first, has no part in it (docs/design/HELPER_OWNERSHIP.md).
+	 */
+	public function subjectModule(origin:String):Null<String> {
+		var subject = compiler.types.typing.HelperRequests.originSubject(origin);
+		if (subject == null)
+			return null;
+		if (subject == "") {
+			if (entryModule != compiler.modules.ModuleReachability.NO_ENTRY)
+				return entryModule;
+			if (context.rootModules.length == 0)
+				throw new compiler.core
+					.InternalError("A shared helper of a type no declaration owns, in a build without an entry or roots");
+			return context.rootModules[0];
+		}
+		var module = context.state.declarationOwners.get(subject);
+		if (module == null)
+			throw new compiler.core
+				.InternalError('No source module declares "$subject", the subject of a shared helper');
+		return module;
+	}
 }
 
 /** What a previous IR function names that `FrontendTypingPhase.retainedFromPrevious` may retain: classes and enums, each once. */
@@ -287,8 +312,8 @@ class AssemblyOrder {
 	public function new() {}
 
 	/**
-	 * `functions` in the kept order, one per name, when they have its names; else null. A name two modules hold (a helper the
-	 * module that asked for it first held before) is the function `owned` gives it.
+	 * `functions` in the kept order, one per name, when they have its names; else null. A name two modules hold (a generated
+	 * function another module held before) is the function `owned` gives it.
 	 */
 	public function arranged(functions:Array<IrFunction>, owned:String->IrFunction):Null<Array<IrFunction>> {
 		if (functions.length < names.length)

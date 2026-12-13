@@ -316,7 +316,7 @@ class FrontendTypingPhase {
 			context.state.loweringChangesSeen = lowering.changedAt;
 			var needFlippedRetype = false;
 			if (build.loweringFactsChanged) {
-				if (selectReleasedStaleUnits(context, names, selected, semanticAssembly.invalidated))
+				if (selectReleasedStaleUnits(context, names, selected, semanticAssembly.invalidated, typedNew))
 					needFlippedRetype = true;
 				if (build.lowerToIr && keptTyped != null && hasStrippedStaticInitializers(keptTyped.classes)) {
 					if (lazyRestart) {
@@ -808,16 +808,39 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * Selects every unit kept from an earlier build whose IR read a lowering fact that changed since (`LoweringFacts.staleIr`),
-	 * so it is typed and lowered again: its body may be released, and the IR of a unit typing does
-	 * not visit is the one it kept. Returns whether any unit was added.
+	 * Selects every unit of `program` kept from an earlier build whose IR read a lowering fact that changed since
+	 * (`LoweringFacts.staleIr`), so it is typed and lowered again: its body may be released, and the IR of a unit typing does
+	 * not visit is the one it kept. A generated function is typed with what it is made for; a shared helper is no function's (its
+	 * origin is its subject), so it is invalidated and the functions of `program` using it, directly or through other shared
+	 * helpers, are typed again and ask for it again. A stale unit `program` no longer has is invalidated and not typed: what typing
+	 * it met and asked for (its structures, the helpers it calls) is no part of the program, and the prune drops it. Returns
+	 * whether any unit was selected.
 	 */
 	static function selectReleasedStaleUnits(context:CompilationContext, names:Array<String>,
-			selected:Map<String, Bool>, invalidated:Map<String, Bool>):Bool {
+			selected:Map<String, Bool>, invalidated:Map<String, Bool>,
+			program:compiler.types.TypedAst.TypedProgram):Bool {
 		var added = false,
 			queries = context.state.queries,
 			generation = context.state.irGeneration,
-			lowering = context.state.loweringFacts;
+			lowering = context.state.loweringFacts,
+			staleHelpers:Map<String, Bool> = [],
+			reached:Null<Map<String, Bool>> = null;
+		function inProgram(unitName:String):Bool {
+			if (reached == null)
+				reached = [for (fn in program.functions) fn.name => true];
+			return reached.exists(unitName);
+		}
+		function select(unitName:String, fn:compiler.types.TypedAst.TypedFunction):Void {
+			if (ModuleFunctionEdges.shared(fn)) {
+				staleHelpers.set(unitName, true);
+				invalidated.set(unitName, true);
+			} else {
+				var target = fn.origin != null ? fn.origin : unitName;
+				selected.set(target, true);
+				invalidated.set(target, true);
+			}
+			added = true;
+		}
 		for (name in names) {
 			var modState = context.state.modules.get(name);
 			if (modState == null)
@@ -827,10 +850,34 @@ class FrontendTypingPhase {
 				if (fn == null || ir == null || unit.irPending || selected.exists(unitName)
 					|| !lowering.staleIr(queries, generation, ir.symbol.id, ir))
 					continue;
-				var target = fn.origin != null ? fn.origin : unitName;
-				selected.set(target, true);
-				invalidated.set(target, true);
-				added = true;
+				if (inProgram(unitName))
+					select(unitName, fn);
+				else
+					invalidated.set(unitName, true);
+			}
+		}
+		var facts = context.state.declarationFacts,
+			irFacts = context.session == null ? null : context.session.unitIrFacts,
+			users:Map<String, Bool> = [],
+			growing = !Maps.isEmpty(staleHelpers);
+		while (growing) {
+			growing = false;
+			for (name in names) {
+				var modState = context.state.modules.get(name);
+				if (modState != null)
+					for (unitName => unit in modState.units.all) {
+						var fn = unit.typed;
+						if (fn == null || users.exists(unitName) || staleHelpers.exists(unitName)
+							|| !inProgram(unitName))
+							continue;
+						var edge = ModuleFunctionEdges.helperEdge(modState, unitName, facts, irFacts),
+							uses = edge == null ? null : edge.uses;
+						if (uses != null && Lambda.exists(uses, helper -> staleHelpers.exists(helper))) {
+							users.set(unitName, true);
+							select(unitName, fn);
+							growing = growing || staleHelpers.exists(unitName);
+						}
+					}
 			}
 		}
 		return added;
@@ -1091,7 +1138,7 @@ class FrontendTypingPhase {
 			found = failure.typed.concat(failure.partial),
 			typedByName = [for (fn in found) fn.name => fn];
 		for (fn in found) {
-			var module = recoveredFunctionModule(fn, owners, typedByName, 0);
+			var module = recoveredFunctionModule(build, fn, owners, typedByName, 0);
 			if (module != null && build.reindexedModules.exists(module))
 				indexRecoveredFunction(build, module, fn);
 		}
@@ -1163,8 +1210,9 @@ class FrontendTypingPhase {
 	}
 
 	/** The module of a function a failed typing made, as `resolveFunctionModule` finds it, or null when its origin is not known. */
-	static function recoveredFunctionModule(fn:compiler.types.TypedAst.TypedFunction, owners:Map<String, String>,
-			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, depth:Int):Null<String> {
+	static function recoveredFunctionModule(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction,
+			owners:Map<String, String>, typedByName:Map<String, compiler.types.TypedAst.TypedFunction>,
+			depth:Int):Null<String> {
 		if (owners.exists(fn.name))
 			return owners.get(fn.name);
 		var origin = fn.origin;
@@ -1172,11 +1220,14 @@ class FrontendTypingPhase {
 			return null;
 		if (owners.exists(origin))
 			return owners.get(origin);
+		var subject = build.subjectModule(origin);
+		if (subject != null)
+			return subject;
 		var initializer = FrontendCompilation.initializerModule(origin, owners);
 		if (initializer != null)
 			return initializer;
 		var parent = typedByName.get(origin);
-		return parent == null ? null : recoveredFunctionModule(parent, owners, typedByName, depth + 1);
+		return parent == null ? null : recoveredFunctionModule(build, parent, owners, typedByName, depth + 1);
 	}
 
 	/** The types typing gave the unannotated fields of the typed program, by key. */
@@ -2083,10 +2134,16 @@ class FrontendTypingPhase {
 					if (!ModuleFunctionEdges.generatedTypeName(name))
 						throw new InternalError('generated type "$name" is not named as one');
 
+		// A shared helper is held by its subject's module, not by the code that uses it: one that code typed again used counts only
+		// where something that stays still uses it, so its module's entries are filtered one by one as the typed modules' are.
+		var usedAgain = ModuleFunctionEdges.usedByTypedAgain(session.modules, selectedModules(selected, owners).keys(),
+			(holder, name) -> typedAgainIn(holder, selected, name), facts, scope.unitIrFacts);
+		for (holder in usedAgain)
+			excludedModules.set(holder, true);
 		var anySelected = !Maps.isEmpty(selected),
 			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners, scope.unitIrFacts,
 				activeCache,
-				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse),
+				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse, usedAgain),
 			pending:Array<RetentionEntry> = [],
 			reachedUnits:Map<String, Bool> = [];
 
@@ -2226,23 +2283,20 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * The helpers made for a function this build types again, directly or for such a helper, each with whether it still counts
-	 * for `retainedFromPrevious`. Typing the function makes the helper again if it still asks for it, and asks then for what the
-	 * helper names; otherwise the prune keeps the helper only for a unit that stays and asked for it (`ProgramUnits`, after typing),
-	 * which before typing `ModuleFunctionEdges.stillCalled` estimates from the calls, so only then does it count before typing. A helper is held by the module of its origin, so only
-	 * the modules of the functions typed again are read.
+	 * The helpers made for a function this build types again, directly or for such a helper, and the shared helpers such a function
+	 * used (`ModuleFunctionEdges.usedByTypedAgain`), each with whether it still counts for `retainedFromPrevious`. Typing the function
+	 * makes the helper again if it still asks for it, and asks then for what the helper names; otherwise the prune keeps the helper
+	 * only for a unit that stays and asked for it (`ProgramUnits`, after typing), which before typing `ModuleFunctionEdges.stillCalled`
+	 * estimates from the calls, so only then does it count before typing. A helper made for a function is held by its module, so
+	 * only the modules of the functions typed again are read for those.
 	 */
 	static function helpersMadeAgain(session:SessionState, modules:Array<String>, selected:Map<String, Bool>,
 			invalidated:Map<String, Bool>, owners:Map<String, String>,
 			irFacts:Null<compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>>, ?cache:RetentionCache,
 			?excludedModules:Map<String, Bool>, anySelected:Bool = false,
-			?refreshedHelperMods:Map<String, Bool>, checkReuse:Bool = false):Map<String, Bool> {
-		var result:Map<String, Bool> = [], holders:Map<String, Bool> = [];
-		for (name in selected.keys()) {
-			var module = owners.get(name) ?? FrontendCompilation.initializerModule(name, owners);
-			if (module != null)
-				holders.set(module, true);
-		}
+			?refreshedHelperMods:Map<String, Bool>, checkReuse:Bool = false,
+			?usedAgain:Map<String, String>):Map<String, Bool> {
+		var result:Map<String, Bool> = [], holders = selectedModules(selected, owners);
 		for (module in holders.keys()) {
 			var state = session.modules.get(module);
 			if (state == null)
@@ -2264,6 +2318,11 @@ class FrontendTypingPhase {
 					result.set(name, false);
 			}
 		}
+		if (usedAgain == null)
+			usedAgain = ModuleFunctionEdges.usedByTypedAgain(session.modules, holders.keys(),
+				(holder, name) -> typedAgainIn(holder, selected, name), session.declarationFacts, irFacts);
+		for (helper in usedAgain.keys())
+			result.set(helper, false);
 		if (!Maps.isEmpty(result)) {
 			var needsStillCalled = checkReuse || cache == null || excludedModules == null;
 			if (!needsStillCalled && cache != null && excludedModules != null) {
@@ -2304,6 +2363,17 @@ class FrontendTypingPhase {
 			}
 		}
 		return result;
+	}
+
+	/** The modules holding the functions of `selected`. */
+	static function selectedModules(selected:Map<String, Bool>, owners:Map<String, String>):Map<String, Bool> {
+		var modules:Map<String, Bool> = [];
+		for (name in selected.keys()) {
+			var module = owners.get(name) ?? FrontendCompilation.initializerModule(name, owners);
+			if (module != null)
+				modules.set(module, true);
+		}
+		return modules;
 	}
 
 	/**

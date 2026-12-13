@@ -20,8 +20,7 @@ class EnumDynamicBox {
 		};
 
 	/** Reflection may expose enum values nested in any field container or generic owner. */
-	public static function requestReflectedTypes(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan,
+	public static function requestReflectedTypes(session:TypingSession, type:CompilerType, span:SourceSpan,
 			?seen:Array<Array<compiler.types.Type.AnonymousField>>,
 			?seenEnums:SymbolMap<Bool>,
 			?collected:Array<ReflectedEnumUse>):Void {
@@ -50,9 +49,9 @@ class EnumDynamicBox {
 							seenEnums.set(id.symbol, true);
 						}
 					}
-					EnumEqualityGenerator.requestReflective(session, type, origin, span);
+					EnumEqualityGenerator.requestReflective(session, type, span);
 					if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
-						EnumEqualityGenerator.request(session, type, origin, span);
+						EnumEqualityGenerator.request(session, type, span);
 				} else {
 					if (!session.representation.containsTypeParameter(type, [])) {
 						if (collected != null) {
@@ -65,33 +64,33 @@ class EnumDynamicBox {
 									helperType)
 							});
 						}
-						EnumEqualityGenerator.requestReflective(session, type, origin, span);
+						EnumEqualityGenerator.requestReflective(session, type, span);
 						if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
 							EnumEqualityGenerator.request(session,
-								type, origin, span);
+								type, span);
 					}
-					for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen,
+					for (argument in arguments) requestReflectedTypes(session, argument, span, seen,
 						seenEnums, collected);
 				}
 			case TInstance(_, _, arguments): for (argument in arguments) requestReflectedTypes(session, argument,
-				origin, span, seen, seenEnums, collected);
+				span, seen, seenEnums, collected);
 			case TAbstract(_, arguments, representation):
-				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums,
+				for (argument in arguments) requestReflectedTypes(session, argument, span, seen, seenEnums,
 					collected);
-				requestReflectedTypes(session, representation, origin, span, seen, seenEnums, collected);
+				requestReflectedTypes(session, representation, span, seen, seenEnums, collected);
 			case TNullable(element), TArray(element),
-				TIterator(element): requestReflectedTypes(session, element, origin, span, seen, seenEnums, collected);
-			case TMap(key, value): requestReflectedTypes(session, key, origin, span, seen, seenEnums, collected);
-				requestReflectedTypes(session, value, origin, span, seen, seenEnums, collected);
+				TIterator(element): requestReflectedTypes(session, element, span, seen, seenEnums, collected);
+			case TMap(key, value): requestReflectedTypes(session, key, span, seen, seenEnums, collected);
+				requestReflectedTypes(session, value, span, seen, seenEnums, collected);
 			case TFunction(arguments, result, _):
-				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums,
+				for (argument in arguments) requestReflectedTypes(session, argument, span, seen, seenEnums,
 					collected);
-				requestReflectedTypes(session, result, origin, span, seen, seenEnums, collected);
+				requestReflectedTypes(session, result, span, seen, seenEnums, collected);
 			case TAnonymous(_, fields):
 				var visited = seen == null ? [] : seen;
 				if (visited.indexOf(fields) < 0) {
 					visited.push(fields);
-					for (field in fields) requestReflectedTypes(session, field.type, origin, span, visited, seenEnums,
+					for (field in fields) requestReflectedTypes(session, field.type, span, visited, seenEnums,
 						collected);
 					visited.pop();
 				}
@@ -118,11 +117,10 @@ class EnumDynamicBox {
 	 * that type is known (`var o = None;` boxes an `Opt<Dynamic>` unless a later statement fixes its parameter).
 	 */
 	static function requestEscaped(session:TypingSession, type:CompilerType, span:SourceSpan):Void {
-		var origin = session.currentContext.name;
 		session.monomorphs.afterKnown(type, known -> {
-			EnumEqualityGenerator.requestReflective(session, known, origin, span);
+			EnumEqualityGenerator.requestReflective(session, known, span);
 			if (DeclaredConformance.hasId(session, known, DeclarationId.EQUATABLE))
-				EnumEqualityGenerator.request(session, known, origin, span);
+				EnumEqualityGenerator.request(session, known, span);
 		});
 	}
 }

@@ -136,7 +136,6 @@ and no edge between declarations is kept by hand.
 
 ## Open items
 
-- **A shared helper's origin** is its first requester's ([HELPER_OWNERSHIP.md](HELPER_OWNERSHIP.md)).
 - **Live builds are not pruned.** A live host can call any function by id, and a patch cannot add or drop functions and
   class-table entries. Pruning them needs a rule for host-called functions (the live protocol on the entry class: `start`,
   `tick`, `close`, `saveState`, `restoreState`, `liveRelease`, `liveRebuild`), keeping every constructor, every function the

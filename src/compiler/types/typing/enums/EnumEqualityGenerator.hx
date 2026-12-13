@@ -18,6 +18,7 @@ import compiler.types.typing.DeclaredConformance;
 import compiler.types.typing.HelperNames;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 import compiler.types.typing.HelperRequests.HelperRequest;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.generators.ValueEqualityGenerator;
@@ -41,10 +42,9 @@ class EnumEqualityGenerator {
 		return HelperNames.nameOf(REFLECTIVE_PREFIX, type);
 
 	/** Requests the helper comparing values of `type`, and returns the type it is keyed by (see `ValueEqualityGenerator.request`). */
-	public static function request(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
 		type = session.helperType(type);
-		requestNamed(session, session.helperNames.named(EQUALS_PREFIX, type), type, origin, span);
+		requestNamed(session, session.helperNames.named(EQUALS_PREFIX, type), type, span);
 		return type;
 	}
 
@@ -55,13 +55,12 @@ class EnumEqualityGenerator {
 	 * code asking for them is what puts the enum's values in `Dynamic`, so a warm build asks again exactly when it should; one
 	 * no such operation reaches is dropped from the program.
 	 */
-	public static function requestReflective(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):CompilerType {
+	public static function requestReflective(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
 		type = session.helperType(type);
-		// Asked for with the comparison, by the code that first asks for that: each build's program-wide requests repeat it.
-		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span)
+		// Asked for with the comparison: each build's program-wide requests repeat it.
+		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, span)
 			&& hasArguments(session, type))
-			requestNamed(session, session.helperNames.named(PARAMETERS_PREFIX, type), type, origin, span);
+			requestNamed(session, session.helperNames.named(PARAMETERS_PREFIX, type), type, span);
 		return type;
 	}
 
@@ -86,12 +85,11 @@ class EnumEqualityGenerator {
 	 * one is added or removed, and the dispatch the IR makes calls only the creators of the enums with a descriptor.
 	 */
 	public static function requestCreators(session:TypingSession, span:SourceSpan):Void {
-		var origin = session.currentContext.name,
-			names = [for (name in session.enumDecls.readAll().keys()) name];
+		var names = [for (name in session.enumDecls.readAll().keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var type = creatorType(name, session.enumDecls.get(name).typeParameters.length);
-			requestNamed(session, session.helperNames.named(CREATE_PREFIX, type), type, origin, span);
+			requestNamed(session, session.helperNames.named(CREATE_PREFIX, type), type, span);
 		}
 	}
 
@@ -99,20 +97,18 @@ class EnumEqualityGenerator {
 	 * Requests the helper comparing values of `type` and returns its name, for a call of it: once the type variables `type`
 	 * mentions are filled (`TypingSession.representedName`), so the helper is the one for the type the values end with.
 	 */
-	public static function requestName(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):String
+	public static function requestName(session:TypingSession, type:CompilerType, span:SourceSpan):String
 		return session.representedName(type,
-			known -> session.helperNames.named(EQUALS_PREFIX, request(session, known, origin, span)));
+			known -> session.helperNames.named(EQUALS_PREFIX, request(session, known, span)));
 
 	/** `requestName` for the structural comparison `Type.enumEq` makes. */
-	public static function requestReflectiveName(session:TypingSession, type:CompilerType, origin:String,
-			span:SourceSpan):String
+	public static function requestReflectiveName(session:TypingSession, type:CompilerType, span:SourceSpan):String
 		return session.representedName(type,
-			known -> session.helperNames.named(REFLECTIVE_PREFIX, requestReflective(session, known, origin, span)));
+			known -> session.helperNames.named(REFLECTIVE_PREFIX, requestReflective(session, known, span)));
 
 	/** Requests helper `name`; returns whether this unit had not asked for it yet (`TypingSession.requestHelper`). */
-	static function requestNamed(session:TypingSession, name:String, type:CompilerType, origin:String,
-			span:SourceSpan):Bool
-		return session.requestHelper(EnumEqualityHelper(name, {type: type, origin: origin, span: span}));
+	static function requestNamed(session:TypingSession, name:String, type:CompilerType, span:SourceSpan):Bool
+		return session.requestHelper(EnumEqualityHelper(name, {type: type, span: span}));
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
@@ -130,7 +126,7 @@ class EnumEqualityGenerator {
 					throw new InternalError('Missing enum equality request "$name"');
 				// Which helper it is reads from its name's prefix. One that calls the enum's own `equals` makes that method too,
 				// which a kept helper would not.
-				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span)),
+				var kept = session.keptHelper(name, session.helperSpan(request.type, request.span)),
 					parameters = StringTools.startsWith(name, PARAMETERS_PREFIX),
 					creator = StringTools.startsWith(name, CREATE_PREFIX),
 					reflective = StringTools.startsWith(name, REFLECTIVE_PREFIX);
@@ -139,19 +135,11 @@ class EnumEqualityGenerator {
 					generated.set(name, kept);
 					continue;
 				}
-				var context = session.enterHelperBody(name, request.origin, "$enum-equality");
+				var context = session.enterHelperBody(name, request.type, "$enum-equality");
 				try {
-					var custom = reflective || parameters || creator ? null : EnumConformanceMethods.method(session,
-						request.type, "equals");
 					generated.set(name,
 						parameters ? parametersFunction(session, typer, request) : creator ? creatorFunction(session,
 						typer, request) : equalityFunction(session, request, reflective));
-					if (custom != null) {
-						var customName = EnumConformanceMethods.name(request.type, "equals");
-						if (!generated.exists(customName))
-							generated.set(customName,
-								EnumConformanceMethods.typeMethod(session, typer, request.type, custom, name));
-					}
 					session.leaveBody(context);
 				} catch (error:haxe.Exception) {
 					session.leaveBody(context);
@@ -183,7 +171,7 @@ class EnumEqualityGenerator {
 		return {
 			name: session.helperNames.named(PARAMETERS_PREFIX, type),
 			role: ProviderFunction(type, ReflectParameters),
-			origin: req.origin,
+			origin: HelperRequests.subjectOrigin(req.type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,
@@ -223,7 +211,7 @@ class EnumEqualityGenerator {
 		return {
 			name: session.helperNames.named(CREATE_PREFIX, type),
 			role: ProviderFunction(type, ReflectCreate),
-			origin: req.origin,
+			origin: HelperRequests.subjectOrigin(req.type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,
@@ -255,9 +243,9 @@ class EnumEqualityGenerator {
 					leftValue = new TypedExpression(TCast(left), element, span),
 					rightValue = new TypedExpression(TCast(right), element, span);
 				if (reflective)
-					requestReflective(session, element, req.origin, span);
+					requestReflective(session, element, span);
 				else
-					request(session, element, req.origin, span);
+					request(session, element, span);
 				statements.push(TIf(leftAbsent, [TReturn(rightAbsent, span)], [], span));
 				statements.push(TIf(rightAbsent, [TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)],
 					[], span));
@@ -268,6 +256,8 @@ class EnumEqualityGenerator {
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE, 'Type.enumEq cannot resolve enum "$name"', span);
 				var custom = reflective ? null : EnumConformanceMethods.method(session, type, "equals");
 				if (custom != null) {
+					// The enum's own method is a shared helper of its own, asked for as any code calling it asks.
+					EnumConformanceMethods.request(session, type, "equals", span);
 					statements.push(TReturn(new TypedExpression(TCall(EnumConformanceMethods.name(type, "equals"), [
 						left,
 						right
@@ -319,7 +309,7 @@ class EnumEqualityGenerator {
 		return {
 			name: session.helperNames.named(reflective ? REFLECTIVE_PREFIX : EQUALS_PREFIX, type),
 			role: ProviderFunction(type, reflective ? ReflectEquals : Equals),
-			origin: req.origin,
+			origin: HelperRequests.subjectOrigin(req.type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,
@@ -348,22 +338,22 @@ class EnumEqualityGenerator {
 		var span = left.span;
 		if (enumType(type)) {
 			if (reflective)
-				requestReflective(session, type, requestInfo.origin, span);
+				requestReflective(session, type, span);
 			else
-				request(session, type, requestInfo.origin, span);
+				request(session, type, span);
 			return call(session, type, left, right, span, reflective);
 		}
 		if (DeclaredConformance.usesEquality(session, type)) {
-			ValueEqualityGenerator.request(session, type, requestInfo.origin, span);
+			ValueEqualityGenerator.request(session, type, span);
 			var helper = session.helperNames.named(ValueEqualityGenerator.PREFIX, type);
 			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		return switch type {
 			case TNullable(element) if (enumType(element)):
 				if (reflective)
-					requestReflective(session, element, requestInfo.origin, span);
+					requestReflective(session, element, span);
 				else
-					request(session, element, requestInfo.origin, span);
+					request(session, element, span);
 				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, left.span)), type,
 					left.span),
 					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, left.span),

@@ -1122,13 +1122,6 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function inBody():Bool
 		return bodyContexts.length > 0;
 
-	/** Helpers requested while checking defaults belong to the callee's real function, not its pseudo-body. */
-	public function generatedFunctionOrigin():String {
-		var name = currentContext.name;
-		return StringTools.startsWith(name, DEFAULT_ARGUMENT_PREFIX)
-			? name.substr(name.indexOf(DEFAULT_ARGUMENT_SEPARATOR) + 1) : name;
-	}
-
 	/** The name prefix of the pseudo-body a default argument value is typed in. */
 	public static inline final DEFAULT_ARGUMENT_PREFIX = "$default:";
 
@@ -1143,51 +1136,52 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
 			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
-			?workerSource:TypingSession) {output = programOutput;
-	if (workerSource != null) {
-		this.env = workerSource.env;
-		this.genericSpecializations = workerSource.genericSpecializations.copy();
-		this.keyPaths = workerSource.keyPaths.workerCopy();
-		this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+			?workerSource:TypingSession) {
+		output = programOutput;
+		if (workerSource != null) {
+			this.env = workerSource.env;
+			this.genericSpecializations = workerSource.genericSpecializations.copy();
+			this.keyPaths = workerSource.keyPaths.workerCopy();
+			this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+			this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
+			this.representation = new TypeRepresentation(this);
+			this.representation.seedFrom(workerSource.representation);
+			this.enumRepresentations = new EnumRuntimeRepresentations(this);
+			this.nullSafety = new NullSafety(this);
+			this.nullSafety.rules = workerSource.nullSafety.rules;
+			var parentReads = env.declarations.reads,
+				workerReads = parentReads == null ? null : parentReads.workerClone();
+			this.workerFactMap = workerReads == null ? null : [];
+			this.declarations = env.declarations.workerClone(workerReads);
+			this.relations = new TypeRelations(this.declarations);
+			this.signatures = env.signatures.withReads(workerReads);
+			this.classDecls = this.declarations.classes;
+			this.interfaceDecls = this.declarations.interfaces;
+			this.enumDecls = this.declarations.enums;
+			this.enumAbstractDecls = this.declarations.enumAbstracts;
+			this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
+			this.constants.seedFrom(workerSource.constants);
+			for (k => v in workerSource.anonymousTypes)
+				this.anonymousTypes.set(k, v);
+			for (k => v in workerSource.emittedGenericBodies)
+				this.emittedGenericBodies.set(k, v);
+			for (k => v in workerSource.sharedOutputs)
+				this.sharedOutputs.set(k, v);
+			for (k => v in workerSource.mergedUnits)
+				this.mergedUnits.set(k, v);
+			this.addedAnonymousTypes = [];
+			this.addedSharedOutputs = [];
+			this.addedTypedUnits = [];
+			return;
+		}
+		this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
+		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
+		this.keyPaths = new KeyPathState();
+		anonymousTypeRegistry = new AnonymousTypeRegistry(this);
 		this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
 		this.representation = new TypeRepresentation(this);
-		this.representation.seedFrom(workerSource.representation);
 		this.enumRepresentations = new EnumRuntimeRepresentations(this);
 		this.nullSafety = new NullSafety(this);
-		this.nullSafety.rules = workerSource.nullSafety.rules;
-		var parentReads = env.declarations.reads,
-			workerReads = parentReads == null ? null : parentReads.workerClone();
-		this.workerFactMap = workerReads == null ? null : [];
-		this.declarations = env.declarations.workerClone(workerReads);
-		this.relations = new TypeRelations(this.declarations);
-		this.signatures = env.signatures.withReads(workerReads);
-		this.classDecls = this.declarations.classes;
-		this.interfaceDecls = this.declarations.interfaces;
-		this.enumDecls = this.declarations.enums;
-		this.enumAbstractDecls = this.declarations.enumAbstracts;
-		this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
-		this.constants.seedFrom(workerSource.constants);
-		for (k => v in workerSource.anonymousTypes)
-			this.anonymousTypes.set(k, v);
-		for (k => v in workerSource.emittedGenericBodies)
-			this.emittedGenericBodies.set(k, v);
-		for (k => v in workerSource.sharedOutputs)
-			this.sharedOutputs.set(k, v);
-		for (k => v in workerSource.mergedUnits)
-			this.mergedUnits.set(k, v);
-		this.addedAnonymousTypes = [];
-		this.addedSharedOutputs = [];
-		this.addedTypedUnits = [];
-		return;
-	}
-	this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
-	this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
-	this.keyPaths = new KeyPathState();
-	anonymousTypeRegistry = new AnonymousTypeRegistry(this);
-	this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
-	this.representation = new TypeRepresentation(this);
-	this.enumRepresentations = new EnumRuntimeRepresentations(this);
-	this.nullSafety = new NullSafety(this);
 	}
 
 	/** Pre-warms every lazy read-only cache so parallel workers can share `env` safely. */
@@ -1791,12 +1785,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/**
-	 * Enters the body of `origin`, the code generated helper `helper` was first requested from, to type the helper as that code
-	 * sees it; `ownerless` is the owner when `origin` has none. It is no unit of `origin`'s, which would replace what `origin` read
-	 * in a build that keeps its body: what it reads is the helper's unit's (`typeHelper`).
+	 * Enters the body of generated helper `helper` of values of `type`, owned by its subject's declaration (`HelperRequests.subjectOrigin`);
+	 * `ownerless` is the owner when the subject has none. No code that asked for the helper lends it a context: a fresh and a warm
+	 * build type it alike, whoever asked first. What it reads is the helper's unit's (`typeHelper`).
 	 */
-	public function enterHelperBody(helper:String, origin:String, ownerless:String):TypingContext {
-		var body = enter(origin, null, parentPath(origin) ?? ownerless, null, false);
+	public function enterHelperBody(helper:String, type:CompilerType, ownerless:String):TypingContext {
+		var subject = HelperRequests.originSubject(HelperRequests.subjectOrigin(type)),
+			body = enter(helper, null, subject == null || subject == "" ? ownerless : subject, null, false);
 		body.recordsReads = beginHelperReads(helper);
 		body.helper = helper;
 		body.madeAtEntry = madeBesidesRequests();
@@ -1804,24 +1799,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/**
-	 * Helper `helper` as the last build made it, for a request from `origin` placed at `span` (`helperSpan`), or null when it is
-	 * made again. A helper is a unit: the last build's is kept while nothing it read changed (`RetainedFromPrevious.helpers`), it
-	 * is asked for from the same code, its declaration is where it was in the same parse of its file (`helperSpan`), and typing it
-	 * made nothing but the function and the helpers it asked for (`UnitReads.standalone`), which the prune keeps with it
-	 * (`ProgramUnits`).
+	 * Helper `helper` as the last build made it, placed at `span` (`helperSpan`), or null when it is made again. A helper is a
+	 * unit: the last build's is kept while nothing it read changed (`RetainedFromPrevious.helpers`), its declaration is where it
+	 * was in the same parse of its file (`helperSpan`), and typing it made nothing but the function and the helpers it asked for
+	 * (`UnitReads.standalone`), which the prune keeps with it (`ProgramUnits`). Which code asks for it does not matter.
 	 */
-	public inline function keptHelper(helper:String, origin:String,
-			span:SourceSpan):Null<compiler.types.TypedAst.TypedFunction>
-		return env.keptHelper(helper, origin, span);
-
-	/** Whether a function name is declared by a module in the current program (`KeptDeclarations.declares`). */
-	public var declaresFunction(get, set):Null<String->Bool>;
-
-	inline function get_declaresFunction():Null<String->Bool>
-		return env.declaresFunction;
-
-	inline function set_declaresFunction(value:Null<String->Bool>):Null<String->Bool>
-		return env.declaresFunction = value;
+	public inline function keptHelper(helper:String, span:SourceSpan):Null<compiler.types.TypedAst.TypedFunction>
+		return env.keptHelper(helper, span);
 
 	/** The helpers the last build made that this one may keep (`keptHelper`). */
 	public var keptHelpers(get, set):Null<Map<String, compiler.types.TypedAst.TypedFunction>>;

@@ -15,6 +15,7 @@ import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.HelperRequests.MemberHelperRequest;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 
 /** A raw-value enum's `rawValue`, `fromRaw()` and `toString()`, synthesized from its cases, never from runtime reflection. */
@@ -80,7 +81,6 @@ class RawEnumGenerator {
 		session.requestHelper(RawEnumHelper(helper, {
 			owner: owner,
 			method: method,
-			origin: session.generatedFunctionOrigin(),
 			span: span
 		}));
 		return helper;
@@ -215,7 +215,7 @@ class RawEnumGenerator {
 			name: helper,
 			role: ProviderFunction(nominal, compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.RawEnum, request.method)),
-			origin: request.origin,
+			origin: HelperRequests.subjectOrigin(nominal),
 			originKind: Helper,
 			owner: null,
 			isStatic: true,

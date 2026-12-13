@@ -93,10 +93,11 @@ regular recursive generic enums are in the next section.
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in
   `ce88bb128`. Next in the service lane.
-- **A shared helper's owning module is its first requester's.** `ff7e29aac`
-  gave a helper its subject's span, but its origin is still the first unit
-  that asked for it. Fixing it needs the invalidation work in
-  [HELPER_OWNERSHIP.md](docs/design/HELPER_OWNERSHIP.md) (ADR 0003 M4).
+- **The inliner keeps a stale fold across a warm build.** With inlining on,
+  a caller keeps a fold of a callee after the callee changes back to calling
+  shared helpers, where a fresh build calls the callee's scalar-argument
+  entry; `--check-reuse` does not see it. `SharedHelperOwnershipMain` turns
+  inlining off until this is fixed.
 
 ### Structure after the memory work
 

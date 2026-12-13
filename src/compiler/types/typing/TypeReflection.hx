@@ -116,11 +116,10 @@ class TypeReflection {
 	 * dispatch the IR makes calls only the creators of the classes with a descriptor.
 	 */
 	public static function requestCreators(session:TypingSession, span:SourceSpan, empty:Bool):Void {
-		var origin = session.currentContext.name,
-			made = [
-				for (name => declaration in session.classDecls.readAll())
-					if (makesObjects(session, name, declaration)) {name: name, arity: declaration.typeParameters.length}
-			];
+		var made = [
+			for (name => declaration in session.classDecls.readAll())
+				if (makesObjects(session, name, declaration)) {name: name, arity: declaration.typeParameters.length}
+		];
 		made.sort((left, right) -> Reflect.compare(left.name, right.name));
 		for (entry in made) {
 			var type = creatorType(entry.name, entry.arity);
@@ -128,7 +127,6 @@ class TypeReflection {
 				? CREATE_EMPTY_PREFIX : CREATE_PREFIX,
 				type), {
 					type: type,
-					origin: origin,
 					span: span
 				}));
 		}
@@ -156,12 +154,12 @@ class TypeReflection {
 				var request = requests.get(name);
 				if (request == null)
 					throw new InternalError('Missing class creator request "$name"');
-				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span));
+				var kept = session.keptHelper(name, session.helperSpan(request.type, request.span));
 				if (kept != null) {
 					generated.set(name, kept);
 					continue;
 				}
-				var context = session.enterHelperBody(name, request.origin, "$class-creation");
+				var context = session.enterHelperBody(name, request.type, "$class-creation");
 				try {
 					generated.set(name,
 						creatorFunction(session, typer, request, StringTools.startsWith(name, CREATE_EMPTY_PREFIX)));
@@ -210,7 +208,7 @@ class TypeReflection {
 		return {
 			name: session.helperNames.named(empty ? CREATE_EMPTY_PREFIX : CREATE_PREFIX, type),
 			role: ProviderFunction(type, empty ? ReflectConstructEmpty : ReflectConstruct),
-			origin: req.origin,
+			origin: HelperRequests.subjectOrigin(req.type),
 			originKind: Helper,
 			typeArguments: null,
 			owner: null,

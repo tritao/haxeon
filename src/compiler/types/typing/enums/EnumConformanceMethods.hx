@@ -18,6 +18,7 @@ import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.GenericElaboration;
 import compiler.types.typing.HelperRequests.HelperRequest;
+import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 
 /**
@@ -61,8 +62,8 @@ class EnumConformanceMethods {
 	 * Requests `method` of the enum `type`, with the method's own closed `typeArguments`, and returns the type it is keyed
 	 * by (see `ValueEqualityGenerator.request`).
 	 */
-	public static function request(session:TypingSession, type:CompilerType, method:String, origin:String,
-			span:SourceSpan, ?typeArguments:Array<CompilerType>):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType, method:String, span:SourceSpan,
+			?typeArguments:Array<CompilerType>):CompilerType {
 		type = session.helperType(type);
 		var arguments = typeArguments == null ? [] : typeArguments,
 			key = name(type, method, arguments);
@@ -70,7 +71,6 @@ class EnumConformanceMethods {
 			type: type,
 			method: method,
 			typeArguments: arguments,
-			origin: origin,
 			span: span
 		}));
 		return type;
@@ -90,7 +90,7 @@ class EnumConformanceMethods {
 				generated.set(key, session.typeHelper(key, () -> {
 					var implementation = method(session, requested.type, requested.method);
 					if (implementation == null) throw new InternalError('Missing enum method implementation "$key"');
-					typeMethod(session, typer, requested.type, implementation, requested.origin,
+					typeMethod(session, typer, requested.type, implementation,
 						requested.typeArguments);
 				}));
 			}
@@ -126,8 +126,8 @@ class EnumConformanceMethods {
 			typer));
 	}
 
-	public static function typeMethod(session:TypingSession, typer:BodyTyper, type:CompilerType, method:AstFunction,
-			origin:String, ?typeArguments:Array<CompilerType>):TypedFunction {
+	static function typeMethod(session:TypingSession, typer:BodyTyper, type:CompilerType, method:AstFunction,
+			?typeArguments:Array<CompilerType>):TypedFunction {
 		return switch type {
 			case TInstance(NominalKind.Enum, owner, arguments):
 				// Typed from the enum's method as the program has it.
@@ -151,7 +151,8 @@ class EnumConformanceMethods {
 					: typer.typeFunction(method, owner.name, true, substitutions, name(type, method.name, given),
 					method.isStatic ? null : type);
 				{
-					name:typed.name, role:ProviderFunction(type, operation(method.name, given)), origin:origin,
+					name:typed.name, role:ProviderFunction(type, operation(method.name, given)),
+						origin:HelperRequests.subjectOrigin(type),
 						originKind:Helper, typeArguments:null, owner:null,
 						isStatic:true, isConstructor:false, isInline:typed.isInline, isKept:false, isExposed:false,
 						arguments:typed.arguments, result:typed.result, statements:typed.statements, body:typed.body,
