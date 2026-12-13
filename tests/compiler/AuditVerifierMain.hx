@@ -531,6 +531,9 @@ class AuditVerifierMain {
 			helper("cast", [Dyn], I32, I32, ProviderOperation.CheckedCast),
 			// The closed enum tag ABI carries the enum as its tag and keeps the declaration.
 			helper("enum-cast", [Dyn], EnumTag("E"), Enum("E"), ProviderOperation.CheckedCast),
+			// The scalar closure ABI rewrites a closure's signature (e.g. a struct result area) and keeps the declaration.
+			helper("closure-cast", [Dyn], Function([Abstract("$hl:result-area")], I32), Function([], value),
+				ProviderOperation.CheckedCast),
 			helper("unbox", [Dyn], value, value, ProviderOperation.InterfaceUnbox),
 			helper("interface-cast", [Dyn], contract, contract, ProviderOperation.InterfaceCast),
 			helper("test", [Dyn], Bool, value,
@@ -552,6 +555,10 @@ class AuditVerifierMain {
 			{helper: helper("cast", [I32], I32, I32, ProviderOperation.CheckedCast), expected: misfit},
 			{
 				helper: helper("enum-cast", [Dyn], EnumTag("F"), Enum("E"), ProviderOperation.CheckedCast),
+				expected: misfit
+			},
+			{
+				helper: helper("closure-cast", [Dyn], I32, Function([], value), ProviderOperation.CheckedCast),
 				expected: misfit
 			},
 			{helper: helper("unbox", [Dyn], value, contract, ProviderOperation.InterfaceUnbox), expected: misfit},

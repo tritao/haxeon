@@ -826,11 +826,13 @@ class IrVerifier {
 			default: throw invalid("it is not declared as one");
 		};
 		var subject = declared.subject, operation = declared.operation;
-		// Wasm's Dynamic erasure (`IrDynamicErasure`) and the closed enum tag ABI, which carries an enum as its tag
-		// (`IrClosedEnumTagAbi`), rewrite signatures and keep the declarations.
+		// Wasm's Dynamic erasure (`IrDynamicErasure`), the closed enum tag ABI (`IrClosedEnumTagAbi`), and the scalar closure
+		// ABI (`IrScalarArguments`) rewrite signatures and keep the declarations.
 		function represents(declared:IrType, type:IrType):Bool
 			return sameType(declared, type) || sameType(IrTypeTools.erase(declared), type) || switch [declared, type] {
 				case [Enum(name), EnumTag(tag)]: name == tag;
+				case [Function(_, _), Function(_, _)]: true;
+				case [Nullable(inner), Nullable(other)]: represents(inner, other);
 				default: false;
 			};
 		function takes(first:IrType, count:Int):Bool
