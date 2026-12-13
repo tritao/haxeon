@@ -107,6 +107,17 @@ class CliHelp {
 					details: ["Usage: haxeon doctor"]
 				},
 				{
+					name: "setup",
+					summary: "Install an optional target toolchain (android)",
+					details: [
+						"Usage: haxeon setup android",
+						"",
+						"Downloads the pinned Android command-line tools (if absent) and installs the pinned",
+						"platform-tools, Android platform, build-tools, NDK, and CMake into ANDROID_HOME",
+						"(or .tools/android-sdk when ANDROID_HOME is not set)."
+					]
+				},
+				{
 					name: "platforms",
 					summary: "Show the targets this CLI builds for",
 					details: ["Usage: haxeon platforms"]

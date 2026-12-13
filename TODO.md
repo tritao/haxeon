@@ -3,10 +3,6 @@
 Concrete gaps found while compiling Materia and while matching stock Haxe.
 Longer-term direction is in `ROADMAP.md`.
 
-- **Rough edges met writing the user guides** (`docs/guides/03` to `05`).
-  - Nothing installs the Android SDK and NDK into `.tools/android-sdk`, which
-    the Android build requires; `docs/reference/ANDROID.md` says they live
-    there but not how they get there.
 - **Spike: bundle a C compiler with Haxeon** (after the app template). Apps
   that use native packages build C and C++ with the user's toolchain
   (`docs/design/WEBSITE.md`, native code), which on Windows means Visual

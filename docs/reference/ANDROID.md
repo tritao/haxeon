@@ -10,9 +10,19 @@ haxeon devices
 haxeon run --target android --device SERIAL
 ```
 
-Set `ANDROID_HOME` to the Android SDK. Run `haxeon doctor` to check the SDK, NDK, adb and Haxeon host AAR.
+Install the pinned Android SDK, NDK, build-tools, and CMake (bootstrapping the Android command-line tools automatically if
+not already present):
 
-The app owns `android/`, including the Gradle project, manifest and resources.
+```sh
+haxeon setup android
+```
+
+(Or invoke the underlying CMake script directly: `cmake -P cmake/haxeon-android-toolchain.cmake`.)
+This installs into `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) when set, or Haxeon's default SDK tools directory otherwise.
+Run `haxeon doctor` to check the SDK, NDK, adb and Haxeon host AAR.
+
+By default `haxeon create` uses the SDK-managed Android runner; run `haxeon create . --eject android` when you want to
+commit and customize `android/` (Gradle project, manifest, resources).
 Set the application ID, launcher label and version using `id`, `name` and
 `version` in `[app]`. Use a `main():Void` entry point on Android.
 

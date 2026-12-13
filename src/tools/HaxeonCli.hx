@@ -240,6 +240,7 @@ class HaxeonCli {
 				case "publish": publish(arguments);
 				case "package": packageCommand(arguments);
 				case "doctor": doctor(arguments);
+				case "setup": setup(arguments);
 				case "platforms": platforms(arguments);
 				case "devices": devices(arguments);
 				case "fmt": fmt(arguments);
@@ -641,6 +642,24 @@ class HaxeonCli {
 		var exists = FileSystem.exists(path);
 		Sys.println('${exists ? "ok" : (required ? "missing" : "not built")}: $label ($path)');
 		return required && !exists;
+	}
+
+	static function setup(arguments:Array<String>):Int {
+		if (arguments.length != 1 || arguments[0] != "android")
+			throw new UsageError("Usage: haxeon setup android");
+		var java = javaExecutable();
+		if (ProcessRunner.run(java, ["-version"], Sys.getCwd(), null, false) != 0)
+			throw new UsageError('Installing the Android toolchain requires a JDK ("$java" failed; install a JDK and set JAVA_HOME or put java on PATH)');
+		var home = haxeonHome(),
+			script = Path.join([home, "cmake", "haxeon-android-toolchain.cmake"]);
+		if (!FileSystem.exists(script)) {
+			var source = HaxeonSdk.source(home);
+			if (source != null)
+				script = Path.join([source, "cmake", "haxeon-android-toolchain.cmake"]);
+		}
+		if (!FileSystem.exists(script))
+			throw new InternalError('Android toolchain installer script is missing at $script');
+		return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), null, true);
 	}
 
 	static function platforms(arguments:Array<String>):Int {
@@ -1831,7 +1850,7 @@ class HaxeonCli {
 
 	/** How to install the pinned Android toolchain into the SDK the CLI uses (ANDROID_HOME, or .tools/android-sdk). */
 	static function androidInstallHint(home:String):String
-		return 'install the pinned toolchain with: cmake -P ${Path.join([home, "cmake", "haxeon-android-toolchain.cmake"])}';
+		return "install the pinned toolchain with: haxeon setup android";
 
 	static function androidSdkDirectory(home:String):String {
 		for (variable in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
