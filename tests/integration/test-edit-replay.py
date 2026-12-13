@@ -21,6 +21,7 @@ message, and the replay starts at the newest one, with fewer edits while fewer f
 """
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -113,7 +114,8 @@ def main(arguments):
     warm_arguments = guard.compiler_arguments("sources.txt", "warm.hl") + ["--check-reuse"]
     if restart:
         # Each restart numbers the identity tables otherwise than the server that wrote the store: an id the store leaks fails.
-        warm_arguments += ["--query-store=" + os.path.join(out, "store"), "--shift-store-ids"]
+        warm_arguments += ["--query-store=" + os.path.abspath(os.path.join(out, "store")), "--shift-store-ids",
+                           "--verbosity=detailed"]
 
     def start(step):
         # A stopped server's state file names its socket; the next server writes its own.
@@ -156,6 +158,12 @@ def main(arguments):
                 failures.append(f"{label}: only the {failing} build failed; log: {os.path.join(out, f'{failing}-{step}.log')}")
                 sys.stderr.write("\n".join(messages[-20:]) + "\n")
                 continue
+            if restart and step:
+                restored = re.search(r"stored modules restored: (\d+)", "\n".join(messages))
+                if not restored or not int(restored[1]):
+                    failures.append(f"{label}: restart restored no modules from the query store; see warm-{step}.log")
+                else:
+                    print(f"edit-replay:   restored {restored[1]} modules from the query store")
             for suffix in OUTPUTS:
                 with open(os.path.join(tree, "warm.hl" + suffix), "rb") as warm, open(os.path.join(tree, "cold.hl" + suffix),
                                                                                        "rb") as fresh:
