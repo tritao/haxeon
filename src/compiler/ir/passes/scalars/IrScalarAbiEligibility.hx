@@ -35,8 +35,11 @@ class IrScalarAbiEligibility {
 				}
 			// An inline enum's case helper, which the lowering calls where it does not inline it.
 			case EnumEquality(_), InlineEnumCase(_, _): true;
-			case NullableScalarArguments, WasmClosureRestore: wasm;
+			// A specialization of a function in the scalar call ABI stays in it, as the function does.
+			case NullableScalarArguments(scalarAbi): wasm && !scalarAbi;
+			case WasmClosureRestore: wasm;
 			case GeneratedHelper, ScalarArguments, ValueArraySlot(_, _, _), EnumDynamicUnbox(_),
+				OptionalField(_, _, _, _), NullableScalar(_, _),
 				EnumDynamicBox(_, _), EnumDynamicTest(_, _), EnumDynamicEquality(_),
 				EnumTagAdapter(_, _), ScalarClosure(_, _), ValueLaneRuntime(_): false;
 		};

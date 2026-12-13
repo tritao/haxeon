@@ -409,7 +409,8 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case DefaultArgumentsEntry: "default-arguments";
 			case GeneratedHelper: "helper";
 			case ScalarArguments: "scalar-arguments";
-			case NullableScalarArguments: "nullable-scalar-arguments";
+			case NullableScalarArguments(scalarAbi): scalarAbi
+				? "nullable-scalar-arguments scalar-abi" : "nullable-scalar-arguments";
 			case WasmClosureRestore: "closure-restore";
 			case GenericSpecialization(generic): "generic " + generic;
 			case Provider(subject, operation): "provider " + parts([IrTypeIdentity.text(subject), operation]);
@@ -422,6 +423,11 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case EnumDynamicEquality(reflective): "dynamic-equality " + reflective;
 			case InlineEnumCase(type, role): "inline-case " + IrFunction.inlineEnumCaseDetail(role) + " "
 				+ IrTypeIdentity.text(type);
+			case OptionalField(owner, field, path, role): "optional-field " + IrFunction.optionalFieldDetail(field,
+				path, role)
+				+ " " + IrTypeIdentity.text(owner);
+			case NullableScalar(scalar, role): "nullable-scalar " + IrFunction.nullableScalarDetail(role) + " "
+				+ IrTypeIdentity.text(scalar);
 			case ClosureAdapter(source, target): "adapter " + parts([
 				IrTypeIdentity.text(source),
 				IrTypeIdentity.text(target)

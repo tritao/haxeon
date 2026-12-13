@@ -248,7 +248,8 @@ class IrStateEqualityMain {
 			OptionalScalar(null),
 			OptionalScalar("owner.method"),
 			Provider(I32, compiler.core.Provides.ProviderOperation.OptionalBox),
-			NullableScalarArguments,
+			NullableScalarArguments(false),
+			NullableScalarArguments(true),
 			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayGet),
 			WasmClosureRestore,
 			EnumEquality(true),
@@ -267,6 +268,17 @@ class IrStateEqualityMain {
 			InlineEnumCase(Enum("Example"), NullValue),
 			InlineEnumCase(Enum("Example"), Index),
 			InlineEnumCase(Enum("Example"), IsNull),
+			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.FieldRead),
+			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.FieldWrite),
+			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.PlaceRead(true)),
+			OptionalField(Obj("Owner"), "field", ["a", "b"], IrOptionalFieldRole.PlaceRead(false)),
+			OptionalField(Obj("Owner"), "field", ["a"], IrOptionalFieldRole.PlaceWrite),
+			OptionalField(Obj("Owner"), "field", ["a"], IrOptionalFieldRole.PlaceMethod("Value.method")),
+			NullableScalar(I32, IrNullableScalarRole.Require),
+			NullableScalar(F64, IrNullableScalarRole.Equal),
+			NullableScalar(Bool, IrNullableScalarRole.Make),
+			NullableScalar(I64, IrNullableScalarRole.Payload),
+			NullableScalar(I32, IrNullableScalarRole.Normalize(1, true)),
 			ValueLaneRuntime(IrValueLaneRole.CapacityFor),
 			ValueLaneRuntime(IrValueLaneRole.Reverse)
 		]) {
@@ -291,6 +303,12 @@ class IrStateEqualityMain {
 		if (IrFunctionStateEquality.same(slotA, slotB))
 			throw "Distinct slot paths must differ";
 		compare(slotA, slotB);
+		var placeA = body.copyAs(body.name,
+			OptionalField(Obj("Owner"), "field", ["a"], IrOptionalFieldRole.PlaceWrite)),
+			placeB = body.copyAs(body.name,
+				OptionalField(Obj("Owner"), "field", ["b"], IrOptionalFieldRole.PlaceWrite));
+		if (IrFunctionStateEquality.same(placeA, placeB))
+			throw "Distinct optional field paths must differ";
 		var renamedSlot = body.copyAs(body.name, ValueArraySlot(4, Obj("Element"), Read(2, ["a"], true)));
 		if (IrBodyCodec.codeFingerprint(slotA) != IrBodyCodec.codeFingerprint(renamedSlot))
 			throw "Slot linkage IDs must not change code fingerprints";

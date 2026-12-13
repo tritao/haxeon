@@ -77,7 +77,28 @@ interpolation are not markers.
   copies, whose kind does not carry the original's declaration (the scalar-arguments family above). Value interface box objects are
   recognized by `$value-interface-box:`: an object has no declaration to carry it, and passes rebuild objects from literals.
   Deferred: do when this code is next touched.
-- [ ] Optional field/value/scalar and nullable scalar helper markers, including wrappers and call boundaries.
+- [x] Optional field/value/scalar and nullable scalar helpers, and the nullable scalar flow's call boundary: each declares what it
+  is by kind. An optional field's accessors, place readers and writers and the value methods run on a place declare
+  `OptionalField(owner, field, path, role)` (`IrOptionalFieldRole`: the field read or written whole, a place read, unwrapped or
+  as declared, a place written, a place method), a nullable scalar's require, equality, make, payload and width normalizer
+  declare `NullableScalar(scalar, role)` (`IrNullableScalarRole`), in place of providers detailed by the helper's own name; the
+  optional value's copy, box and unbox keep their `OptionalCopy`/`OptionalBox`/`OptionalUnbox` provider; a nullable scalar
+  specialization of a function already in the scalar call ABI declares `NullableScalarArguments(true)` in place of
+  `GeneratedHelper`. The flows read these, not names: the nullable scalar flow builds each helper from its requested role (its
+  choice keeps the role with the name) and tells its own specializations and field helpers from candidates by kind, and the
+  optional scalar flow its clones (`OptionalScalar`); a call of a split field's make or payload helper is the call of the
+  scalar's helper, by symbol. `--verify-ir` checks each declaration's signature: the optional value's against its value class
+  and components wrapper, the nullable scalar's against its scalar (a normalizer's width against the integer), and an optional
+  field's against its owner, whose declarations the storage stage makes physical as it makes the helpers, so a place is
+  optional exactly where the owner keeps a flag slot for it; a type matches as declared or as Wasm's Dynamic erasure rewrites
+  it. Names are linkage only. Left: the request names, which name a helper before it exists and are parsed for what it is
+  for: the optional value's `$optional-value:copy:`/`box:`/`unbox:` (`IrOptionalHelpers.scan` reads the value class back),
+  the generator's place operations (`$optional-place:`, which `IrOptionalFieldPlaces` resolves) and the storage's copy and
+  method requests (`$optional-place:copy:`, `$optional-field:method:`, which the type-aware walk reads too) need a typed
+  operation or a declared callee, as the other request names do; the components wrappers (`$optional-components:`) and
+  result pairs (`$nullable-scalar:result:`) are recognized by name, as an object has no declaration; the target-free check's
+  namespace tests read no meaning from the names. An optional field helper's check reads optionality, not the value class,
+  from the physical slots: checking the class at a place needs the logical field types the storage stage drops.
 - [ ] Typing-generated flags, raw-value enum, equality/hash, wire/JSON, key-path and receiver-readonly markers; runtime
   type dependencies and fresh-constructor markers where consumed as compiler metadata. Deferred: do when this code is next touched.
 - [ ] Wasm GC holder/place and lane-storage markers, and backend-generated array accessors and runtime names that are parsed.
@@ -127,7 +148,7 @@ committed; status is `done`, `active` or `queued`. The declaration model it rest
 | Item | Owner | Branch | Status |
 | --- | --- | --- | --- |
 | Closure adapter and cast signatures; function origins and scalar-ABI roles; value-array slot declarations; enum box, view, unbox and tag operations | a1 (Codex, driver dev-18) | `a1-internals` | done (checked above) |
-| The deferred marker families in the checklist above: scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures and value-array names done), the enum specialization marker and the enum request names (enum test, equality and inline enum helpers done), the value dynamic/interface/typed-dispatch/generic-erasure request names and box objects (their helpers done); plus the optional, typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
+| The deferred marker families in the checklist above: scalar word/lane and HL scalar references, scalar arguments and Wasm scalar markers (scalar closures and value-array names done), the enum specialization marker and the enum request names (enum test, equality and inline enum helpers done), the value dynamic/interface/typed-dispatch/generic-erasure request names and box objects (their helpers done), the optional request names, components wrappers and result pairs (the optional and nullable scalar helpers done); plus the typing-generated and Wasm GC families | a1 | `a1-internals` | queued, each family when its code is next touched |
 | The runtime-array native registry (value-array names done) | a1 | `a1-internals` | queued |
 | Enum-pass consolidation: a phase-order document first (reviewed by dev-71 before code), adapter escapes expressed as typed operations | a1 | `a1-internals` | active: phase-order proposal for dev-71 review |
 | Typed dynamic sites: producer and backend boundary proposal | a1 | `a1-internals` | active (claimed 2026-11-12) |

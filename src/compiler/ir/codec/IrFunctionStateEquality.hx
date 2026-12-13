@@ -164,7 +164,7 @@ class IrFunctionStateEquality {
 			case [Provider(aSubject, aOperation), Provider(bSubject, bOperation)]:
 				aOperation == bOperation && IrTypeIdentity.same(aSubject, bSubject);
 			case [OptionalScalar(aOrigin), OptionalScalar(bOrigin)]: aOrigin == bOrigin;
-			case [NullableScalarArguments, NullableScalarArguments]: true;
+			case [NullableScalarArguments(a), NullableScalarArguments(b)]: a == b;
 			case [EnumEquality(aReflective), EnumEquality(bReflective)]: aReflective == bReflective;
 			case [EnumDynamicUnbox(a), EnumDynamicUnbox(b)]: IrVerifier.sameType(a, b);
 			case [EnumTagAdapter(a, ab), EnumTagAdapter(b, bb)]: ab == bb && IrVerifier.sameType(a, b);
@@ -188,6 +188,12 @@ class IrFunctionStateEquality {
 			case [EnumDynamicEquality(a), EnumDynamicEquality(b)]: a == b;
 			case [InlineEnumCase(a, aRole), InlineEnumCase(b, bRole)]: IrFunction.inlineEnumCaseDetail(aRole)
 				== IrFunction.inlineEnumCaseDetail(bRole) && IrVerifier.sameType(a, b);
+			case [OptionalField(a, aField, aPath, aRole), OptionalField(b, bField, bPath, bRole)]:
+				IrFunction.optionalFieldDetail(aField, aPath, aRole) == IrFunction.optionalFieldDetail(bField, bPath,
+					bRole)
+					&& IrVerifier.sameType(a, b);
+			case [NullableScalar(a, aRole), NullableScalar(b, bRole)]: IrFunction.nullableScalarDetail(aRole)
+				== IrFunction.nullableScalarDetail(bRole) && IrVerifier.sameType(a, b);
 			default: false;
 		};
 

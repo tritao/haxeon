@@ -345,7 +345,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	function mayBeCandidate(fn:IrFunction):Bool {
-		if (StringTools.startsWith(fn.name, PREFIX))
+		if (fn.kind.match(OptionalScalar(_)))
 			return false;
 		if (optional(fn.result) != null)
 			return true;

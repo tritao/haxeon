@@ -26,10 +26,9 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkTables;
 
 import compiler.core.InternalError;
-import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrFunction.IrNullableScalarRole;
 
 /**
  * Keep nonescaping nullable scalars in presence/payload SSA form across control-flow joins. Runs on bodies
@@ -50,10 +49,16 @@ import compiler.ir.model.IrFunction;
  * a call of its class's entry by now (`IrInterfaceDispatch`), a function like any other. The candidates' specializations and the helpers are made in `finish`
  * (`IrFunctionStages.derived`), so a session reuses them too.
  */
-/** The candidates `IrNullableScalarFlow` chose, by name, and the helpers their analysis called for. */
+/** The candidates `IrNullableScalarFlow` chose, by name, and the helpers their analysis called for, by name. */
 private typedef NullableScalarChoice = {
 	final candidates:Map<String, Int>;
-	final helpers:Map<String, IrType>;
+	final helpers:Map<String, NullableScalarHelper>;
+}
+
+/** A helper the flow's rewrites call (`IrNullableScalarFlow.helperName` names it): its role for its scalar. */
+typedef NullableScalarHelper = {
+	final role:IrNullableScalarRole;
+	final scalar:IrType;
 }
 
 /** How a specialization returns its result split, the target's own way to return several values from a direct call. */
@@ -146,7 +151,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	/** By candidate, what its specialization splits (`splitsArgument`, `splitsResult`). */
 	final shapes:Map<String, Int> = [];
 
-	final helpers:Map<String, IrType> = [];
+	final helpers:Map<String, NullableScalarHelper> = [];
 
 	/** How a result comes back split, if it does. */
 	final results:NullableScalarResults;
@@ -217,9 +222,11 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		if (isSpecialization(fn.name) || StringTools.startsWith(fn.name, PAYLOAD_PREFIX)
-			|| StringTools.startsWith(fn.name, MAKE_PREFIX))
-			return 0;
+		switch fn.kind {
+			case NullableScalarArguments(_), NullableScalar(_, Make | Payload):
+				return 0;
+			default:
+		}
 		if (inner(fn.result) != null)
 			return results != Boxed ? MAY_BE_CANDIDATE : 0;
 		for (arg in fn.arguments)
@@ -258,10 +265,10 @@ class IrNullableScalarFlow extends IrFunctionPass {
 					shapes.set(fn.name, shape);
 				}
 			}
-			for (name => type in kept.helpers)
-				helpers.set(name, type);
+			for (name => helper in kept.helpers)
+				helpers.set(name, helper);
 			if (checks) {
-				var now:Map<String, IrType> = [], nowShapes:Map<String, Int> = [];
+				var now:Map<String, NullableScalarHelper> = [], nowShapes:Map<String, Int> = [];
 				choose(functions, summaries, new Map(), nowShapes, now, null);
 				if (!sameShapes(nowShapes, shapes) || !sameNames(now, helpers))
 					throw new InternalError('--check-reuse: the nullable scalar flow reused a choice that differs from choosing now');
@@ -293,24 +300,25 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		}
 		output.int(helpers.length);
 		for (name in helpers) {
-			var type = choice.helpers.get(name);
-			if (type == null)
+			var helper = choice.helpers.get(name);
+			if (helper == null)
 				throw new InternalError('the nullable scalar choice lost its helper $name');
 			output.text(name);
-			output.int(table.typeIndex(type));
+			output.int(requestOf(helper.role));
+			output.int(table.typeIndex(helper.scalar));
 		}
 	}
 
 	static function readChoice(table:compiler.ir.codec.IrFunctionTable,
 			input:compiler.query.QueryStore.QueryStoreReader):NullableScalarChoice {
-		var candidates:Map<String, Int> = [], helpers:Map<String, IrType> = [];
+		var candidates:Map<String, Int> = [], helpers:Map<String, NullableScalarHelper> = [];
 		for (_ in 0...input.int()) {
 			var name = input.text();
 			candidates.set(name, input.int());
 		}
 		for (_ in 0...input.int()) {
-			var name = input.text();
-			helpers.set(name, table.typeAt(input.int()));
+			var name = input.text(), role = roleOf(input.int());
+			helpers.set(name, {role: role, scalar: table.typeAt(input.int())});
 		}
 		return {candidates: candidates, helpers: helpers};
 	}
@@ -326,7 +334,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * no candidate. In a session each candidate is read through `memo`, the choice's step.
 	 */
 	function choose(functions:Array<IrFunction>, summaries:Array<Int>, chosen:Map<String, IrFunction>,
-			shapes:Map<String, Int>, needs:Map<String, IrType>,
+			shapes:Map<String, Int>, needs:Map<String, NullableScalarHelper>,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrNullableCandidateRead, NullableScalarChoice>>):Void {
 		// Whether a function may be a candidate is read of every function: it changes with the signature.
 		for (index in 0...functions.length) {
@@ -430,7 +438,27 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
-		helpers.set(helperName(kind, type), type);
+		helpers.set(helperName(kind, type), {role: roleOf(kind), scalar: type});
+
+	/** The role of the helper a request of `kind` asks for. */
+	public static function roleOf(kind:Int):IrNullableScalarRole
+		return switch kind {
+			case REQUIRE: Require;
+			case EQUAL: Equal;
+			case MAKE: Make;
+			case PAYLOAD: Payload;
+			default: throw new InternalError('Invalid nullable scalar helper request $kind');
+		};
+
+	/** The request kind that asks for the helper of `role`. */
+	static function requestOf(role:IrNullableScalarRole):Int
+		return switch role {
+			case Require: REQUIRE;
+			case Equal: EQUAL;
+			case Make: MAKE;
+			case Payload: PAYLOAD;
+			case Normalize(_, _): throw new InternalError("The nullable scalar flow asks for no normalizer");
+		};
 
 	public static function helperName(kind:Int, type:IrType):String
 		return switch kind {
@@ -469,9 +497,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 					ok = false;
 				else {
 					for (i in 0...cache.helperNames.length) {
-						var helperName = cache.helperNames[i], t = helpers.get(helperName);
-						if (t == null || (input != null && input.exists(helperName))
-							|| !IrTypeIdentity.same(t, cache.helperTypes[i])) {
+						var helperName = cache.helperNames[i], helper = helpers.get(helperName);
+						if (helper == null || (input != null && input.exists(helperName))
+							|| !IrTypeIdentity.same(helper.scalar, cache.helperTypes[i])) {
 							ok = false;
 							break;
 						}
@@ -516,10 +544,10 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				result = functions.copy();
 			names.sort(Reflect.compare);
 			for (name in names) {
-				var type = helpers.get(name);
-				if (type != null)
+				var request = helpers.get(name);
+				if (request != null)
 					result.push(IrFunctionStages.derived(STAGE, name, this, IrFunctionStages.FROM_NAME, memos, builder,
-						_ -> helper(name, type)));
+						_ -> helper(name, request)));
 			}
 		}
 		if (choiceKept && memos != null && !checks) {
@@ -540,7 +568,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				candidateVersions: [for (fn in orderedCandidates) inputs.get(fn.name) ?? 0],
 				candidateShapes: [for (fn in orderedCandidates) shapes.get(fn.name) ?? 0],
 				helperNames: names,
-				helperTypes: [for (name in names) helpers.get(name) ?? Void],
+				helperTypes: [for (name in names) helpers.get(name)?.scalar ?? Void],
 				appended: appended,
 				derivedSlots: derivedSlots
 			};
@@ -548,14 +576,20 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		return result;
 	}
 
-	/** The require or equality helper `name` for the scalar `type`. */
-	static function helper(name:String, type:IrType):IrFunction {
-		if (StringTools.startsWith(name, MAKE_PREFIX) || StringTools.startsWith(name, PAYLOAD_PREFIX))
-			return fieldHelper(StringTools.startsWith(name, MAKE_PREFIX), type);
+	/** The helper `name` that `request` asks for. */
+	static function helper(name:String, request:NullableScalarHelper):IrFunction {
+		var type = request.scalar;
+		switch request.role {
+			case Make, Payload:
+				return fieldHelper(request.role.match(Make), type);
+			case Normalize(_, _):
+				throw new InternalError('The nullable scalar flow makes no normalizer "$name"');
+			case Require, Equal:
+		}
 		var builder = new IrBuilder(),
 			present = builder.argument("present", Bool),
 			payload = builder.argument("payload", type);
-		if (StringTools.startsWith(name, EQUAL_PREFIX)) {
+		if (request.role.match(Equal)) {
 			var otherPresent = builder.argument("other-present", Bool),
 				otherPayload = builder.argument("other-payload", type),
 				same = builder.createBlock(),
@@ -571,8 +605,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			builder.returnValue(builder.constBool(true));
 			builder.select(compare);
 			builder.returnValue(builder.equal(payload, otherPayload));
-			return builder.finish(name, Bool, Provider(type,
-				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "equal")));
+			return builder.finish(name, Bool, NullableScalar(type, Equal));
 		}
 		var yes = builder.createBlock(), no = builder.createBlock();
 		builder.branch(present, yes, no);
@@ -580,8 +613,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		builder.returnValue(payload);
 		builder.select(no);
 		builder.throwValue(builder.toDyn(builder.constString("Null access")));
-		return builder.finish(name, type,
-			Provider(type, ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "require")));
+		return builder.finish(name, type, NullableScalar(type, Require));
 	}
 
 	/** `fn` with its nullable scalars split, or its specialization (`clone`); `fn` itself when nothing changes. */
@@ -794,8 +826,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			builder.returnValue(builder.toDyn(payload, nullable));
 			builder.select(no);
 			builder.returnValue(builder.constNull(nullable));
-			return builder.finish(name, nullable, Provider(type,
-				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "make")));
+			return builder.finish(name, nullable, NullableScalar(type, Make));
 		}
 		var value = builder.argument("value", nullable),
 			absent = builder.createBlock(),
@@ -809,13 +840,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		});
 		builder.select(present);
 		builder.returnValue(builder.safeCast(value, type));
-		return builder.finish(name, type,
-			Provider(type, ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "payload")));
+		return builder.finish(name, type, NullableScalar(type, Payload));
 	}
-
-	static function isSpecialization(name:String):Bool
-		return StringTools.startsWith(name, SPLIT_PREFIX)
-			|| StringTools.startsWith(name, IrScalarArguments.PREFIX + SPLIT_PREFIX);
 
 	public static function inner(type:IrType):Null<IrType>
 		return switch type {
@@ -844,7 +870,11 @@ class IrBodyNullableScalars {
 	final scratch:IrPassScratch;
 	final functions:Map<String, IrFunction>;
 	final shapes:Map<String, Int>;
-	final checks:Map<String, IrType>;
+	final checks:Map<String, NullableScalarHelper>;
+
+	/** By scalar and helper, the symbol id of a split field's make or payload helper, or -1 until asked (`fieldHelperId`). */
+	final fieldHelperIds:Array<Int> = [for (_ in 0...10) -1];
+
 	/** The pass this runs for, whose `resolveMethod` says what a call runs. */
 	final pass:IrNullableScalarFlow;
 
@@ -873,7 +903,7 @@ class IrBodyNullableScalars {
 	var anyRead = false;
 
 	public function new(scratch:IrPassScratch, functions:Map<String, IrFunction>, shapes:Map<String, Int>,
-			checks:Map<String, IrType>, pass:IrNullableScalarFlow) {
+			checks:Map<String, NullableScalarHelper>, pass:IrNullableScalarFlow) {
 		this.scratch = scratch;
 		this.functions = functions;
 		this.shapes = shapes;
@@ -1071,7 +1101,7 @@ class IrBodyNullableScalars {
 		if (current != null)
 			current.request(kind, type);
 		else
-			checks.set(name, type);
+			checks.set(name, {role: IrNullableScalarFlow.roleOf(kind), scalar: type});
 	}
 
 	function isEqualityOfNullables(body:IrBody, row:Int):Bool {
@@ -1149,10 +1179,32 @@ class IrBodyNullableScalars {
 				false;
 		};
 
-	/** Whether `row` calls a split field's make helper (`make`) or payload helper. */
-	static function isFieldHelperCall(body:IrBody, row:Int, make:Bool):Bool
-		return StringTools.startsWith(body.symbol(row).name,
-			make ? IrNullableScalarFlow.MAKE_PREFIX : IrNullableScalarFlow.PAYLOAD_PREFIX);
+	/**
+	 * Whether `row` calls a split field's make helper (`make`) or payload helper: the one of the scalar it makes or takes
+	 * (`IrNullableScalarFlow.fieldHelperName`).
+	 */
+	function isFieldHelperCall(body:IrBody, row:Int, make:Bool):Bool {
+		if (body.opcode(row) != IrOpcode.Call || body.operandCount(row) != (make ? 2 : 1)
+			|| make && !body.output(row).exists())
+			return false;
+		var scalar = IrNullableScalarFlow.inner(body.valueType(make ? body.output(row) : body.operand(row, 0)));
+		return scalar != null && body.symbol(row).id == fieldHelperId(make, scalar);
+	}
+
+	/** The symbol id of the make helper (`make`) or the payload helper of `scalar`, found once each. */
+	function fieldHelperId(make:Bool, scalar:IrType):Int {
+		var index = (switch scalar {
+			case I32: 0;
+			case I64: 1;
+			case F32: 2;
+			case F64: 3;
+			default: 4;
+		}) * 2 + (make ? 1 : 0);
+		var id = fieldHelperIds[index];
+		if (id < 0)
+			fieldHelperIds[index] = id = IrSymbol.of(IrNullableScalarFlow.fieldHelperName(make, scalar)).id;
+		return id;
+	}
 
 	/** The scalar that `value`, a candidate, holds when present. */
 	static function scalarOf(body:IrBody, value:IrValueId):IrType {
@@ -1272,8 +1324,8 @@ class IrBodyNullableScalars {
 		}
 		var kind = clone ? (switch body.kind {
 			// The restored call of a scalar closure is itself in the scalar call ABI, as a scalar-arguments copy is.
-			case ScalarArguments, ScalarClosure(_, RestoredCall): GeneratedHelper;
-			default: NullableScalarArguments;
+			case ScalarArguments, ScalarClosure(_, RestoredCall): NullableScalarArguments(true);
+			default: NullableScalarArguments(false);
 		}) : body.kind;
 		return builder.finishAs(clone ? pass.specializationOf(body.name, own) : body.name, kind,
 			IrNullableScalarFlow.splitsResult(own) ? body.typeId(splitResultType(body)) : body.result, body.inlineHint,

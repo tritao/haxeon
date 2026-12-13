@@ -1,6 +1,8 @@
 import compiler.Frontend;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction.IrFunctionKind;
+import compiler.ir.model.IrFunction.IrNullableScalarRole;
+import compiler.ir.model.IrFunction.IrOptionalFieldRole;
 import compiler.ir.passes.scalars.IrScalarAbiEligibility;
 import sys.io.File;
 
@@ -32,8 +34,14 @@ class ScalarAbiEligibilityMain {
 			Provider(I32, compiler.core.Provides.ProviderOperation.OptionalBox),
 			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayGet)
 		]) check(kind, true, true);
-		for (kind in [NullableScalarArguments, WasmClosureRestore]) check(kind, false, true);
-		for (kind in [GeneratedHelper, ScalarArguments]) check(kind, false, false);
+		for (kind in [NullableScalarArguments(false), WasmClosureRestore]) check(kind, false, true);
+		for (kind in [
+			GeneratedHelper,
+			ScalarArguments,
+			NullableScalarArguments(true),
+			OptionalField(Obj("Owner"), "field", [], IrOptionalFieldRole.FieldRead),
+			NullableScalar(I32, IrNullableScalarRole.Require)
+		]) check(kind, false, false);
 		var source:IrType = Function([I32], I32), target:IrType = Function([Dyn], Dyn);
 		for (kind in [ClosureAdapter(source, target), ClosureCast(target), ClosureVarargs(target)]) check(kind, true,
 			true);

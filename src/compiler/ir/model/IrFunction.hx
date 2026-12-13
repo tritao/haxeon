@@ -104,6 +104,54 @@ enum IrInlineEnumCaseRole {
 }
 
 /**
+ * What a helper of an optional value field (`IrOptionalFieldStorage`) does at its place: the field its kind names, of the class
+ * its kind names as the owner, and the path of value fields inside the field's value. Each takes the owner first.
+ */
+enum IrOptionalFieldRole {
+	/** `(owner) -> T?`: the field read whole, as its optional value (the path is empty). */
+	FieldRead;
+
+	/** `(owner, T?) -> Void`: the field written whole (the path is empty). */
+	FieldWrite;
+
+	/**
+	 * `(owner) -> type`: the value object at the place read whole, of the type declared there, or with `unwrapped` the value
+	 * object a present optional value there is. The field's own place (the empty path) is read so, unwrapped.
+	 */
+	PlaceRead(unwrapped:Bool);
+
+	/** `(owner, type) -> Void`: a value object written whole at the place, of the type declared there. */
+	PlaceWrite;
+
+	/** `(owner, arguments...) -> result`: the value method whose function is `method`, run on the place as its receiver. */
+	PlaceMethod(method:String);
+}
+
+/**
+ * What a nullable scalar helper does for its scalar `T` (`IrNullableScalarFlow`, which splits a nullable scalar into a flag and a
+ * payload, and `IrNullableScalarFields`).
+ */
+enum IrNullableScalarRole {
+	/** `(present, payload) -> T`: the payload, throwing when it is absent. */
+	Require;
+
+	/** `(present, payload, present, payload) -> Bool`: whether two split values are equal. */
+	Equal;
+
+	/** `(present, payload) -> T?`: the nullable scalar a split one is. */
+	Make;
+
+	/** `(T?) -> T`: the payload, or zero when it is null, as a field stored split holds it. */
+	Payload;
+
+	/**
+	 * `(T?) -> T?`: the value with its payload kept to `size` bytes, sign-extended when `signed`, as a field of that storage
+	 * holds it (`IrNullableScalarFields`).
+	 */
+	Normalize(size:Int, signed:Bool);
+}
+
+/**
  * What a function is, declared by the generator that made it. A function that serves an operation on a type is a `Provider` (the
  * provider table, `IrProviders`, is an index over these); the others are copies or boundary functions of another function, and a
  * function with no declaration is `Ordinary`. Every `$`-named function in the final IR must be something other than `Ordinary`
@@ -158,6 +206,15 @@ enum IrFunctionKind {
 	/** A case helper of the inline-stored enum `type` (`IrInlineEnumCaseRole`). */
 	InlineEnumCase(type:IrType, role:IrInlineEnumCaseRole);
 
+	/**
+	 * A helper of the optional value field `field` of the class `owner` (`Obj`), at `path` inside the field's value
+	 * (`IrOptionalFieldRole`, `IrOptionalFieldStorage`).
+	 */
+	OptionalField(owner:IrType, field:String, path:Array<String>, role:IrOptionalFieldRole);
+
+	/** A helper of the nullable scalar `Nullable(scalar)` (`IrNullableScalarRole`). */
+	NullableScalar(scalar:IrType, role:IrNullableScalarRole);
+
 	/** A generated function that serves no type: runtime, ABI or backend plumbing (the entry's wrappers). */
 	GeneratedHelper;
 
@@ -165,7 +222,14 @@ enum IrFunctionKind {
 	ScalarArguments;
 
 	OptionalScalar(original:Null<String>);
-	NullableScalarArguments;
+
+	/**
+	 * A nullable scalar flow's specialization of a function, taking the nullable scalars it splits as a flag and a payload. With
+	 * `scalarAbi`, of a function already in the scalar call ABI (a scalar-arguments copy or a scalar closure's restored call),
+	 * which it stays in.
+	 */
+	NullableScalarArguments(scalarAbi:Bool);
+
 	WasmClosureRestore;
 
 	/** Compiler-declared semantic signatures of closure boundary functions. */
@@ -392,7 +456,33 @@ class IrFunction {
 				view ? ProviderOperation.ViewDynamic : ProviderOperation.BoxDynamic);
 			case InlineEnumCase(type, role): Serves(type,
 				ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, inlineEnumCaseDetail(role)));
+			case OptionalField(owner, field, path, role): Serves(owner,
+				ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper,
+				optionalFieldDetail(field, path, role)));
+			case NullableScalar(scalar, role): Serves(scalar,
+				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, nullableScalarDetail(role)));
 			default: None;
+		};
+
+	/** The detail words of an optional field helper's operation: its role, then its field, method and path. */
+	public static function optionalFieldDetail(field:String, path:Array<String>, role:IrOptionalFieldRole):String
+		return switch role {
+			case FieldRead: "read:" + haxe.Json.stringify([field].concat(path));
+			case FieldWrite: "write:" + haxe.Json.stringify([field].concat(path));
+			case PlaceRead(unwrapped): (unwrapped ? "place-read-unwrapped:" : "place-read:")
+				+ haxe.Json.stringify([field].concat(path));
+			case PlaceWrite: "place-write:" + haxe.Json.stringify([field].concat(path));
+			case PlaceMethod(method): "method:" + haxe.Json.stringify([field, method].concat(path));
+		};
+
+	/** The detail word of a nullable scalar helper's operation: its role, and a normalizer's storage. */
+	public static function nullableScalarDetail(role:IrNullableScalarRole):String
+		return switch role {
+			case Require: "require";
+			case Equal: "equal";
+			case Make: "make";
+			case Payload: "payload";
+			case Normalize(size, signed): 'normalize:$size:$signed';
 		};
 
 	/** The detail word of an inline enum case helper's operation: its role and the case and field it reads. */

@@ -4,6 +4,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrFunction.IrOptionalFieldRole;
 import compiler.ir.model.IrInstructions;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -21,8 +22,6 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
 import compiler.core.InternalError;
-import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 
@@ -268,8 +267,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				var rootReader = new IrBuilder(),
 					rootOwner = rootReader.argument("owner", Obj(plan.owner));
 				rootReader.returnValue(readValue(rootReader, plan, rootOwner, Obj(element), []));
-				rootReader.finish(rootName, Obj(element), Provider(Obj(plan.owner),
-					ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, rootName)));
+				rootReader.finish(rootName, Obj(element),
+					OptionalField(Obj(plan.owner), plan.field, [], IrOptionalFieldRole.PlaceRead(true)));
 			});
 			appendPlaceSetters(helper, plan, Obj(element), []);
 		}
@@ -558,9 +557,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			}
 		}
 		return IrFunction.ofOwnedBody(rows.finishAs(name,
-			Provider(Obj(request.owner),
-			ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, name)),
-			source.result, fn.inlineHint, Reachable));
+			OptionalField(Obj(request.owner), request.field, request.path,
+			IrOptionalFieldRole.PlaceMethod(request.method)), source.result,
+			fn.inlineHint, Reachable));
 	}
 
 	function getterFor(plan:OptionalFieldPlan, path:Array<String>, requested:IrType):String {
@@ -649,8 +648,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							reader.returnValue(readValue(reader, plan, source, IrTypeTools.valueType(field.type),
 								childPath));
 							reader.finish(getter, IrTypeTools.valueType(field.type),
-								Provider(Obj(plan.owner),
-								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, getter)));
+								OptionalField(Obj(plan.owner), plan.field, childPath,
+								IrOptionalFieldRole.PlaceRead(false)));
 						});
 						switch IrTypeTools.valueType(field.type) {
 							case Nullable(Obj(child)) if (isValue(child)):
@@ -660,9 +659,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 										sourceOwner = unwrapped.argument("owner", Obj(plan.owner));
 									unwrapped.returnValue(readValue(unwrapped, plan, sourceOwner, Obj(child),
 										childPath));
-									unwrapped.finish(unwrappedGetter, Obj(child), Provider(Obj(plan.owner),
-										ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper,
-										unwrappedGetter)));
+									unwrapped.finish(unwrappedGetter, Obj(child),
+										OptionalField(Obj(plan.owner), plan.field, childPath,
+										IrOptionalFieldRole.PlaceRead(true)));
 								});
 							default:
 						}
@@ -673,8 +672,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 								value = builder.argument("value", IrTypeTools.valueType(field.type));
 							writeValue(builder, plan, owner, IrTypeTools.valueType(field.type), childPath, value);
 							builder.returnValue(builder.constVoid());
-							builder.finish(setter, Void, Provider(Obj(plan.owner),
-								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, setter)));
+							builder.finish(setter, Void,
+								OptionalField(Obj(plan.owner), plan.field, childPath, IrOptionalFieldRole.PlaceWrite));
 						});
 					}
 					appendPlaceSetters(helper, plan, IrTypeTools.valueType(field.type), childPath);
@@ -793,8 +792,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			builder.returnValue(builder.constVoid());
 		} else
 			builder.returnValue(readValue(builder, plan, owner, plan.type, []));
-		return builder.finish(accessorName(plan, write), write ? Void : plan.type, Provider(Obj(plan.owner),
-			ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, accessorName(plan, write))));
+		return builder.finish(accessorName(plan, write), write ? Void : plan.type,
+			OptionalField(Obj(plan.owner), plan.field, [],
+			write ? IrOptionalFieldRole.FieldWrite : IrOptionalFieldRole.FieldRead));
 	}
 
 	function readValue(builder:IrBuilder, plan:OptionalFieldPlan, owner:IrValue, type:IrType,

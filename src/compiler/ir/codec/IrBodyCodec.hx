@@ -35,7 +35,7 @@ import haxe.io.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 12;
+	public static inline final VERSION = 13;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -355,7 +355,6 @@ class IrBodyCodec {
 				case 5: SourceLambda;
 				case 6: IterationAdapter;
 				case 7: GeneratedHelper;
-				case 9: NullableScalarArguments;
 				case 10: WasmClosureRestore;
 				case 11: ScalarArguments;
 				case 17: DefaultArgumentsEntry;
@@ -745,8 +744,9 @@ class IrBodyCodec {
 			case OptionalScalar(original):
 				out.push(8);
 				out.push(original == null ? -1 : string(original));
-			case NullableScalarArguments:
+			case NullableScalarArguments(scalarAbi):
 				out.push(9);
+				out.push(scalarAbi ? 1 : 0);
 			case WasmClosureRestore:
 				out.push(10);
 			case ScalarArguments:
@@ -829,6 +829,42 @@ class IrBodyCodec {
 						out.push(3);
 					case IsNull:
 						out.push(4);
+				}
+			case OptionalField(owner, field, path, role):
+				out.push(24);
+				out.push(typeOf(owner));
+				out.push(string(field));
+				writePath(out, path);
+				switch role {
+					case FieldRead:
+						out.push(0);
+					case FieldWrite:
+						out.push(1);
+					case PlaceRead(unwrapped):
+						out.push(2);
+						out.push(unwrapped ? 1 : 0);
+					case PlaceWrite:
+						out.push(3);
+					case PlaceMethod(method):
+						out.push(4);
+						out.push(string(method));
+				}
+			case NullableScalar(scalar, role):
+				out.push(25);
+				out.push(typeOf(scalar));
+				switch role {
+					case Require:
+						out.push(0);
+					case Equal:
+						out.push(1);
+					case Make:
+						out.push(2);
+					case Payload:
+						out.push(3);
+					case Normalize(size, signed):
+						out.push(4);
+						out.push(size);
+						out.push(signed ? 1 : 0);
 				}
 		}
 
@@ -1893,7 +1929,7 @@ private class IrKindReader {
 			case 8:
 				var original = next();
 				OptionalScalar(original < 0 ? null : identities.text(original));
-			case 9: NullableScalarArguments;
+			case 9: NullableScalarArguments(flag());
 			case 10: WasmClosureRestore;
 			case 11: ScalarArguments;
 			case 12:
@@ -1957,6 +1993,30 @@ private class IrKindReader {
 					case 4: IsNull;
 					default: throw new InternalError("Invalid inline enum case role");
 				});
+			case 24:
+				var owner = type(), field = text(), path = path();
+				OptionalField(owner, field, path, switch next() {
+					case 0: FieldRead;
+					case 1: FieldWrite;
+					case 2: PlaceRead(flag());
+					case 3: PlaceWrite;
+					case 4: PlaceMethod(text());
+					default: throw new InternalError("Invalid optional field role");
+				});
+			case 25:
+				var scalar = type();
+				NullableScalar(scalar, switch next() {
+					case 0: Require;
+					case 1: Equal;
+					case 2: Make;
+					case 3: Payload;
+					case 4:
+						var size = next();
+						if (size <= 0)
+							throw new InternalError("Invalid nullable scalar storage size");
+						Normalize(size, flag());
+					default: throw new InternalError("Invalid nullable scalar role");
+				});
 			default: throw new InternalError("Invalid IR function kind");
 		};
 		if (at != ints.length)
@@ -1986,7 +2046,7 @@ private class IrKindReader {
 	function path():Array<String> {
 		var count = next();
 		if (count < 0 || count > ints.length)
-			throw new InternalError("Invalid value-array slot path");
+			throw new InternalError("Invalid IR function kind path");
 		return [for (_ in 0...count) text()];
 	}
 
@@ -2076,7 +2136,8 @@ private class SharedCompressWorker {
 	public var lastLength:Int = 0;
 	public var lastMissing:Null<MissingIdentities> = null;
 
-	public function new(identities:IrIdentityWriter) {codec = new IrBodyCodec(identities, true);
+	public function new(identities:IrIdentityWriter) {
+		codec = new IrBodyCodec(identities, true);
 	}
 
 	public function tryEncodeAndCompress(body:IrBody, metaData:Array<Int>, metaBase:Int, kindData:Array<Int>,

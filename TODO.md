@@ -384,6 +384,23 @@ Design debt and levers left once the peak work lands:
        `$enum-dynamic-reflect`, and the tag lowering recognizes tag adapter
        and inline enum escape calls by name) need a typed operation or a
        declared callee; inline enum value records are recognized by name.
+     - Done for the helpers: optional field, optional value and nullable
+       scalar helpers, and the nullable scalar flow's call boundary. An
+       optional field's helpers declare `OptionalField(owner, field, path,
+       role)` and a nullable scalar's `NullableScalar(scalar, role)`, in
+       place of providers detailed by the helper's name; a specialization of
+       a scalar-ABI function declares `NullableScalarArguments(true)`, not
+       `GeneratedHelper`. The nullable scalar flow builds its helpers from
+       the requested role (kept in its choice) and tells its own functions
+       apart by kind, the optional scalar flow its clones; `--verify-ir`
+       checks each declaration's signature (the optional value's copy, box
+       and unbox too), an optional field's against the owner's physical
+       slots (`AuditVerifierMain` rejects malformed ones). IR body codec 13,
+       canonical IR 34, query store 48. Output is byte-identical. Left: the
+       request names (`$optional-value:` helpers, `$optional-place:`
+       operations and copies, `$optional-field:method:`), which are parsed
+       for what they ask for, need a typed operation or a declared callee;
+       the components wrappers and result pairs are recognized by name.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

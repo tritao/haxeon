@@ -16,6 +16,7 @@ import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
+import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.ir.verify.IrVerifier;
@@ -701,6 +702,223 @@ class AuditVerifierMain {
 				+ malformed.expected);
 	}
 
+	/**
+	 * The declared optional and nullable helpers: an optional value's copy, box and unbox, an optional field's readers, writers and
+	 * place method, and a nullable scalar's require, equality, make, payload and normalizer. A program of each verifies, and each
+	 * malformed declaration is rejected.
+	 */
+	static function verifyOptionalHelperDeclarations():Void {
+		var value:IrType = Obj("V"),
+			optional:IrType = Nullable(Obj("V")),
+			inner:IrType = Obj("W"),
+			optionalInner:IrType = Nullable(Obj("W")),
+			owner:IrType = Obj("O"),
+			wrapper:IrType = Obj(IrOptionalScalarFlow.wrapperName("V"));
+		function helper(name:String, arguments:Array<IrType>, result:IrType, kind:IrFunctionKind):IrFunction {
+			var builder = new IrBuilder();
+			for (index in 0...arguments.length)
+				builder.argument('argument$index', arguments[index]);
+			builder.returnValue(switch result {
+				case Void: builder.constVoid();
+				case Bool: builder.constBool(false);
+				case I32: builder.constInt(0);
+				case Obj("V"):
+					var made = builder.valueInit("V");
+					builder.fieldSet(made, "x", builder.constInt(0));
+					builder.fieldSet(made, "inner", builder.constNull(optionalInner));
+					builder.fieldSet(made, "pair", builder.valueInit("W"));
+					made;
+				case Obj("W"):
+					var made = builder.valueInit("W");
+					builder.fieldSet(made, "y", builder.constInt(0));
+					made;
+				default: builder.constNull(result);
+			});
+			return builder.finish(name, result, kind);
+		}
+		function program(helpers:Array<IrFunction>):IrProgram {
+			var made = new IrProgram("main");
+			made.objects.push({
+				name: "O",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				methods: [],
+				// The optional field `f` as the storage stage leaves its owner: its slots, a flag for it and for `inner`.
+				fields: [
+					{name: IrInlineValueLayout.slotName("f", [], true), type: Bool},
+					{name: IrInlineValueLayout.slotName("f", ["x"], false), type: I32},
+					{name: IrInlineValueLayout.slotName("f", ["inner"], true), type: Bool},
+					{name: IrInlineValueLayout.slotName("f", ["inner", "y"], false), type: I32},
+					{name: IrInlineValueLayout.slotName("f", ["pair", "y"], false), type: I32},
+					{name: "n", type: I32}
+				]
+			});
+			made.objects.push({
+				name: "V",
+				isValue: true,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: [{name: "x", type: I32}, {name: "inner", type: optionalInner}, {name: "pair", type: inner}]
+			});
+			made.objects.push({
+				name: "W",
+				isValue: true,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: [{name: "y", type: I32}]
+			});
+			made.objects.push({
+				name: IrOptionalScalarFlow.wrapperName("V"),
+				isValue: false,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: []
+			});
+			var main = new IrBuilder();
+			main.returnValue(main.constInt(0));
+			made.functions.push(main.finish("main", I32, Ordinary));
+			for (extra in helpers)
+				made.functions.push(extra);
+			return made;
+		}
+		function field(path:Array<String>, role:IrOptionalFieldRole):IrFunctionKind
+			return OptionalField(owner, "f", path, role);
+		IrVerifier.verify(program([
+			helper("copy", [optional], optional, Provider(value, ProviderOperation.OptionalCopy)),
+			helper("box", [wrapper], optional, Provider(value, ProviderOperation.OptionalBox)),
+			helper("unbox", [optional], wrapper, Provider(value, ProviderOperation.OptionalUnbox)),
+			helper("read", [owner], optional, field([], IrOptionalFieldRole.FieldRead)),
+			helper("write", [owner, optional], Void, field([], IrOptionalFieldRole.FieldWrite)),
+			helper("place-read", [owner], value, field([], IrOptionalFieldRole.PlaceRead(true))),
+			helper("inner-read", [owner], optionalInner, field(["inner"], IrOptionalFieldRole.PlaceRead(false))),
+			helper("inner-unwrapped", [owner], inner, field(["inner"], IrOptionalFieldRole.PlaceRead(true))),
+			helper("inner-write", [owner, optionalInner], Void, field(["inner"], IrOptionalFieldRole.PlaceWrite)),
+			helper("pair-read", [owner], inner, field(["pair"], IrOptionalFieldRole.PlaceRead(false))),
+			helper("method", [owner, I32], I32, field([], IrOptionalFieldRole.PlaceMethod("V.method"))),
+			helper("require", [Bool, I32], I32, NullableScalar(I32, IrNullableScalarRole.Require)),
+			helper("equal", [Bool, I32, Bool, I32], Bool, NullableScalar(I32, IrNullableScalarRole.Equal)),
+			helper("make", [Bool, I32], Nullable(I32), NullableScalar(I32, IrNullableScalarRole.Make)),
+			helper("payload", [Nullable(I32)], I32, NullableScalar(I32, IrNullableScalarRole.Payload)),
+			helper("normalize", [Nullable(I32)], Nullable(I32),
+				NullableScalar(I32, IrNullableScalarRole.Normalize(1, true))),
+			helper("normalize-wide", [Nullable(I64)], Nullable(I64),
+				NullableScalar(I64, IrNullableScalarRole.Normalize(4, false)))
+		]));
+		final misfit = "its signature does not fit its declaration";
+		for (malformed in [
+			{
+				helper: helper("copy", [optional], Bool, Provider(value, ProviderOperation.OptionalCopy)),
+				expected: misfit
+			},
+			{
+				helper: helper("box", [optional], optional, Provider(value, ProviderOperation.OptionalBox)),
+				expected: misfit
+			},
+			{
+				helper: helper("unbox", [optional], optional, Provider(value, ProviderOperation.OptionalUnbox)),
+				expected: misfit
+			},
+			{
+				helper: helper("box", [wrapper], optional, Provider(owner, ProviderOperation.OptionalBox)),
+				expected: "it is not declared for a value class"
+			},
+			{
+				helper: helper("read", [owner], optional,
+					OptionalField(Obj("Z"), "f", [], IrOptionalFieldRole.FieldRead)),
+				expected: "it is not declared for a class of the program"
+			},
+			{
+				helper: helper("read", [owner], optional,
+					OptionalField(owner, "missing", [], IrOptionalFieldRole.FieldRead)),
+				expected: 'O stores no optional field "missing"'
+			},
+			{
+				helper: helper("read", [owner], I32, OptionalField(owner, "n", [], IrOptionalFieldRole.FieldRead)),
+				expected: 'O stores no optional field "n"'
+			},
+			{
+				helper: helper("x-read", [owner], I32, field(["x"], IrOptionalFieldRole.PlaceRead(false))),
+				expected: misfit
+			},
+			{
+				helper: helper("inner-read", [owner], inner, field(["inner"], IrOptionalFieldRole.PlaceRead(false))),
+				expected: misfit
+			},
+			{
+				helper: helper("pair-read", [owner], Nullable(inner),
+					field(["pair"], IrOptionalFieldRole.PlaceRead(false))),
+				expected: misfit
+			},
+			{
+				helper: helper("read", [owner], optionalInner, field(["inner"], IrOptionalFieldRole.FieldRead)),
+				expected: misfit
+			},
+			{helper: helper("read", [owner], value, field([], IrOptionalFieldRole.FieldRead)), expected: misfit},
+			{helper: helper("write", [owner, value], Void, field([], IrOptionalFieldRole.FieldWrite)),
+				expected: misfit},
+			{
+				helper: helper("write", [owner, optional], I32, field([], IrOptionalFieldRole.FieldWrite)),
+				expected: misfit
+			},
+			{
+				helper: helper("place-read", [owner], optional, field([], IrOptionalFieldRole.PlaceRead(false))),
+				expected: misfit
+			},
+			{
+				helper: helper("place-read", [owner], optional, field([], IrOptionalFieldRole.PlaceRead(true))),
+				expected: misfit
+			},
+			{
+				helper: helper("pair-read", [owner], inner, field(["pair"], IrOptionalFieldRole.PlaceRead(true))),
+				expected: misfit
+			},
+			{
+				helper: helper("place-write", [owner, value], Void, field([], IrOptionalFieldRole.PlaceWrite)),
+				expected: misfit
+			},
+			{
+				helper: helper("inner-write", [owner, inner], Void, field(["inner"], IrOptionalFieldRole.PlaceWrite)),
+				expected: misfit
+			},
+			{
+				helper: helper("method", [I32], I32, field([], IrOptionalFieldRole.PlaceMethod("V.method"))),
+				expected: misfit
+			},
+			{
+				helper: helper("require", [Bool, value], value, NullableScalar(value, IrNullableScalarRole.Require)),
+				expected: "it is not declared for a scalar"
+			},
+			{
+				helper: helper("require", [Bool, I32], Bool, NullableScalar(I32, IrNullableScalarRole.Require)),
+				expected: misfit
+			},
+			{
+				helper: helper("equal", [Bool, I32], Bool, NullableScalar(I32, IrNullableScalarRole.Equal)),
+				expected: misfit
+			},
+			{helper: helper("make", [Bool, I32], I32, NullableScalar(I32, IrNullableScalarRole.Make)),
+				expected: misfit},
+			{helper: helper("payload", [I32], I32, NullableScalar(I32, IrNullableScalarRole.Payload)),
+				expected: misfit},
+			{
+				helper: helper("normalize", [Nullable(I32)], Nullable(I32),
+					NullableScalar(I32, IrNullableScalarRole.Normalize(4, true))),
+				expected: misfit
+			},
+			{
+				helper: helper("normalize", [Nullable(F64)], Nullable(F64),
+					NullableScalar(F64, IrNullableScalarRole.Normalize(4, true))),
+				expected: "a normalizer serves an integer"
+			}
+		])
+			rejected(program([malformed.helper]), "Invalid optional helper \"" + malformed.helper.name + "\": "
+				+ malformed.expected);
+	}
+
 	static function rejected(program:IrProgram, expected:String):Void {
 		try {
 			IrVerifier.verify(program);
@@ -829,6 +1047,7 @@ class AuditVerifierMain {
 		verifyIntrinsicDeclarations();
 		verifyDynamicHelperDeclarations();
 		verifyEnumHelperDeclarations();
+		verifyOptionalHelperDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
 		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));

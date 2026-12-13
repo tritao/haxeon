@@ -1,8 +1,6 @@
 package compiler.ir.passes.nullability;
 
 import compiler.core.InternalError;
-import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -153,9 +151,7 @@ class IrNullableScalarFields {
 		builder.returnValue(value);
 		builder.select(changed);
 		builder.returnValue(builder.toDyn(normalized, type));
-		helpers.set(name,
-			builder.finish(name, type,
-			Provider(type, ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, name))));
+		helpers.set(name, builder.finish(name, type, NullableScalar(element, Normalize(storage.size, storage.signed))));
 		return name;
 	}
 

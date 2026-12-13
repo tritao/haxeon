@@ -568,6 +568,8 @@ class IrVerifier {
 				verifyDynamicHelper(functions[position]);
 			if (flagsOf[position] & ENUM_HELPER != 0)
 				verifyEnumHelper(functions[position], enums);
+			if (flagsOf[position] & OPTIONAL_HELPER != 0)
+				verifyOptionalHelper(functions[position], objects);
 		}
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		var carrierSlots:Map<String, Bool> = [];
@@ -949,6 +951,131 @@ class IrVerifier {
 				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
 				+ IrTypeIdentity.text(fn.result));
 	}
+
+	/**
+	 * An optional or nullable helper's declaration against its signature. An optional value's (`IrOptionalValueFlow`), of a value
+	 * class: its copy takes and gives the optional value, its box takes the value's components wrapper
+	 * (`IrOptionalScalarFlow.wrapperName`) and gives the optional value, its unbox the reverse. An optional field's
+	 * (`IrOptionalFieldStorage`), of a field its owner class stores inline, at a path of value fields inside it: each takes the
+	 * owner first; the field's reader gives and its writer takes an optional value object, a place's reader gives and its writer
+	 * takes a value object, optional exactly where the owner keeps a flag for the place (a reader that unwraps gives the value
+	 * object of an optional one), and a method run on the place takes the owner as its receiver. A nullable scalar's (`IrNullableScalarFlow`,
+	 * `IrNullableScalarFields`), of a nullable scalar type: require takes the flag and the payload and gives the payload,
+	 * equality takes two of them and gives a `Bool`, make takes them and gives the nullable scalar, payload takes the nullable
+	 * scalar and gives the payload, and a normalizer takes and gives the nullable scalar, of an integer wider than its storage.
+	 * A type matches as declared, or as Wasm's Dynamic erasure rewrites it.
+	 */
+	static function verifyOptionalHelper(fn:IrFunction, objects:Map<String, IrObject>):Void {
+		function invalid(why:String):InternalError
+			return new InternalError('Invalid optional helper "${fn.name}": $why');
+		function declaredClass(type:IrType):IrObject {
+			var found = switch type {
+				case Obj(name): objects.get(name);
+				default: null;
+			};
+			if (found == null)
+				throw invalid('it is not declared for a class of the program: ${IrTypeIdentity.text(type)}');
+			return found;
+		}
+		function valueClass(type:IrType):Null<IrObject> {
+			var found = switch type {
+				case Obj(name): objects.get(name);
+				default: null;
+			};
+			return found != null && found.isValue ? found : null;
+		}
+		function represents(declared:IrType, type:IrType):Bool
+			return sameType(declared, type) || sameType(IrTypeTools.erase(declared), type);
+		function fits(expected:Array<IrType>, result:IrType):Bool {
+			if (fn.arguments.length != expected.length || !represents(result, fn.result))
+				return false;
+			for (index in 0...expected.length)
+				if (!represents(expected[index], fn.arguments[index].type))
+					return false;
+			return true;
+		}
+		var valid = switch fn.kind {
+			case Provider(subject, operation) if (isOptionalValueOperation(IrProviders.base(operation))):
+				var value = valueClass(subject);
+				if (value == null)
+					throw invalid('it is not declared for a value class: ${IrTypeIdentity.text(subject)}');
+				var optional:IrType = Nullable(subject),
+					wrapper:IrType = Obj(IrOptionalScalarFlow.wrapperName(value.name));
+				switch IrProviders.base(operation) {
+					case ProviderOperation.OptionalCopy: fits([optional], optional);
+					case ProviderOperation.OptionalBox: fits([wrapper], optional);
+					default: fits([optional], wrapper);
+				}
+			case OptionalField(owner, field, path, role):
+				// The storage stage makes the declarations physical as it makes these helpers: the owner stores the field as its
+				// slots (`IrInlineValueLayout.slotName`), with a flag for the field and for each optional value inside it.
+				var declaring = declaredClass(owner);
+				function flagged(at:Array<String>):Bool {
+					var slot = IrInlineValueLayout.slotName(field, at, true);
+					for (declared in declaring.fields)
+						if (declared.name == slot)
+							return true;
+					return false;
+				}
+				if (!flagged([]))
+					throw invalid('${declaring.name} stores no optional field "$field"');
+				var optional = path.length == 0 || flagged(path), arguments = fn.arguments;
+				// A value object at the place as the signature has it: optional exactly where the owner keeps a flag, unless
+				// unwrapped. Wasm's Dynamic erasure gives an optional one as `Dynamic`.
+				function atPlace(type:IrType, unwrapped:Bool):Bool
+					return switch type {
+						case Nullable(inner): optional && !unwrapped && valueClass(inner) != null;
+						case Dyn: optional && !unwrapped;
+						case Obj(_): (unwrapped ? optional : !optional) && valueClass(type) != null;
+						default: false;
+					};
+				function takesOwner(count:Int):Bool
+					return (count < 0 ? arguments.length >= -count : arguments.length == count)
+						&& represents(owner, arguments[0].type);
+				switch role {
+					case FieldRead: path.length == 0 && takesOwner(1) && atPlace(fn.result, false);
+					case FieldWrite: path.length == 0 && takesOwner(2) && atPlace(arguments[1].type, false)
+						&& sameType(fn.result, Void);
+					// The field itself is read whole by its reader; its place, unwrapped.
+					case PlaceRead(unwrapped): (unwrapped || path.length > 0) && takesOwner(1)
+						&& atPlace(fn.result, unwrapped);
+					case PlaceWrite: path.length > 0 && takesOwner(2) && atPlace(arguments[1].type, false)
+						&& sameType(fn.result, Void);
+					case PlaceMethod(_): takesOwner(-1);
+				}
+			case NullableScalar(scalar, role):
+				switch scalar {
+					case I32, I64, F32, F64, Bool:
+					default: throw invalid('it is not declared for a scalar: ${IrTypeIdentity.text(scalar)}');
+				}
+				var nullable:IrType = Nullable(scalar);
+				switch role {
+					case Require: fits([Bool, scalar], scalar);
+					case Equal: fits([Bool, scalar, Bool, scalar], Bool);
+					case Make: fits([Bool, scalar], nullable);
+					case Payload: fits([nullable], scalar);
+					case Normalize(size, _):
+						var bits = switch scalar {
+							case I32: 32;
+							case I64: 64;
+							default: throw invalid("a normalizer serves an integer");
+						};
+						size > 0 && size * 8 < bits && fits([nullable], nullable);
+				}
+			default: throw invalid("it is not declared as one");
+		};
+		if (!valid)
+			throw invalid('its signature does not fit its declaration (${IrVerifyAnswers.kindPrint(fn.kind)}): ('
+				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
+				+ IrTypeIdentity.text(fn.result));
+	}
+
+	/** Whether `operation` (without its detail) is one an optional value's helper declares (`IrOptionalValueFlow`). */
+	public static function isOptionalValueOperation(operation:String):Bool
+		return switch operation {
+			case ProviderOperation.OptionalCopy, ProviderOperation.OptionalBox, ProviderOperation.OptionalUnbox: true;
+			default: false;
+		};
 
 	/**
 	 * Whether `operation` (without its detail) is one a Dynamic boundary helper declares, which `prepare` checks against its
@@ -2225,7 +2352,7 @@ class IrVerifier {
 	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
 	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, a provider, which may be an inline
 	 * enum's escape helper, and a scalar closure helper, a value array helper, a value-lane runtime helper, a Dynamic boundary
-	 * helper and an enum helper, whose declarations `prepare` checks against their signatures.
+	 * helper, an enum helper and an optional or nullable helper, whose declarations `prepare` checks against their signatures.
 	 */
 	public static inline final CLOSURE_CAST = 1;
 
@@ -2237,6 +2364,7 @@ class IrVerifier {
 	public static inline final VALUE_LANE_RUNTIME = 64;
 	public static inline final DYNAMIC_HELPER = 128;
 	public static inline final ENUM_HELPER = 256;
+	public static inline final OPTIONAL_HELPER = 512;
 
 	public static function functionFlags(fn:IrFunction):Int {
 		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
@@ -2246,11 +2374,14 @@ class IrVerifier {
 			case Provider(_,
 				operation) if (isValueArrayOperation(IrProviders.base(operation))): PROVIDER | VALUE_ARRAY_HELPER;
 			case Provider(_, operation) if (isDynamicOperation(IrProviders.base(operation))): PROVIDER | DYNAMIC_HELPER;
+			case Provider(_,
+				operation) if (isOptionalValueOperation(IrProviders.base(operation))): PROVIDER | OPTIONAL_HELPER;
 			case Provider(_, _): PROVIDER;
 			case ScalarClosure(_, _): SCALAR_CLOSURE;
 			case ValueLaneRuntime(_): VALUE_LANE_RUNTIME;
 			case EnumDynamicBox(_, _), EnumDynamicTest(_, _), EnumDynamicEquality(_), EnumDynamicUnbox(_),
 				InlineEnumCase(_, _): ENUM_HELPER;
+			case OptionalField(_, _, _, _), NullableScalar(_, _): OPTIONAL_HELPER;
 			default: 0;
 		};
 	}
@@ -2451,13 +2582,14 @@ class IrValueArrayLanes {
 	final lanes:Array<Int> = [];
 	var frozen = false;
 
-	public function new(program:IrProgram) {valueObjects =
-		[for (object in program.objects) if (object.isValue) object.name => true];
-	valueEnums =
-		[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
-	for (native in program.natives)
-		if (ordinaryRef(native.symbol))
-			ordinaryRefNatives.set(native.name, true);
+	public function new(program:IrProgram) {
+		valueObjects =
+			[for (object in program.objects) if (object.isValue) object.name => true];
+		valueEnums =
+			[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
+		for (native in program.natives)
+			if (ordinaryRef(native.symbol))
+				ordinaryRefNatives.set(native.name, true);
 	}
 
 	/** What the check depends on, as text: the value classes, the inline enums and the reference natives, each sorted. */
