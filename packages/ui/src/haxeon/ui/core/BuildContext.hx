@@ -845,22 +845,24 @@ class BuildContext implements Disposable {
 	 */
 	public function pruneKeyCaches(mounted:Map<Int, RenderNode>, force:Bool = false):Void {
 		// Entries counted since the last prune of the tree: dropping paths lowers what that is measured from.
-		var scopeEntries = rootScope.cachedEntries();
-		if (scopeEntries < prunedScopeEntries) prunedScopeEntries = scopeEntries;
 		var ids = rootScope.cachedIds();
+		var scopes = rootScope.cachedEntries() - ids;
+		if (scopes < prunedScopeEntries) prunedScopeEntries = scopes;
 		if (ids < prunedIdCount) prunedIdCount = ids;
 		var quarter = Std.int(prunedIdCount / 4);
 		var allowance = quarter > ID_GROWTH_PRUNE ? quarter : ID_GROWTH_PRUNE;
+		var scopeQuarter = Std.int(prunedScopeEntries / 4);
+		var scopeAllowance = scopeQuarter > SCOPE_GROWTH_PRUNE ? scopeQuarter : SCOPE_GROWTH_PRUNE;
 		var grown = ids - prunedIdCount;
-		var scopesGrown = scopeEntries - prunedScopeEntries;
-		if (!force && grown < allowance && scopesGrown < SCOPE_GROWTH_PRUNE) return;
+		var scopesGrown = scopes - prunedScopeEntries;
+		if (!force && grown < allowance && scopesGrown < scopeAllowance) return;
 		keyCachePrunes++;
-		idKeep.mountedOrHeld(mounted, stateStore);
+		var retained = idKeep.mountedOrHeld(mounted, stateStore);
 		rootScope.pruneIds(idKeep);
 		idKeep.clear();
-		stateStore.prunePaths(mounted);
-		prunedScopeEntries = rootScope.cachedEntries();
+		stateStore.prunePathsWithRetained(mounted, retained);
 		prunedIdCount = rootScope.cachedIds();
+		prunedScopeEntries = rootScope.cachedEntries() - prunedIdCount;
 	}
 
 	/** Drops the component bodies, which hold the build closures of the retained tree; the next frame builds afresh. */
@@ -1348,17 +1350,22 @@ class BuildContext implements Disposable {
 			replaced:Map<Int, RenderNode>):Void {
 		var candidates = detachedScopeScratch;
 		candidates.truncate(0);
-		for (id in removed) {
-			var oldNode = mountedScopeRoots.get(id);
-			if (oldNode != null) {
-				if (mounted.get(id) != oldNode) mountedScopeRoots.remove(id);
-				collectDetachedFromNode(oldNode, mounted, candidates);
+		if (removed.length > 0 && mountedScopeRoots.size() > 0) {
+			for (id in removed) {
+				var oldNode = mountedScopeRoots.get(id);
+				if (oldNode != null && mounted.get(id) != oldNode) {
+					mountedScopeRoots.remove(id);
+					collectDetachedFromNode(oldNode, candidates);
+				}
 			}
 		}
-		for (id => oldNode in replaced) {
-			if (mountedScopeRoots.get(id) == oldNode && mounted.get(id) != oldNode)
-				mountedScopeRoots.remove(id);
-			if (oldNode.scopeOwner() != null) collectDetachedFromNode(oldNode, mounted, candidates);
+		if (replaced.size() > 0) {
+			for (id => oldNode in replaced) {
+				if (mounted.get(id) != oldNode) {
+					if (mountedScopeRoots.get(id) == oldNode) mountedScopeRoots.remove(id);
+					if (oldNode.scopeOwner() != null) collectDetachedFromNode(oldNode, candidates);
+				}
+			}
 		}
 		if (frameMountedScopes.length > 0) {
 			for (owner in frameMountedScopes) {
@@ -1400,11 +1407,10 @@ class BuildContext implements Disposable {
 		candidates.truncate(0);
 	}
 
-	function collectDetachedFromNode(node:RenderNode, mounted:Map<Int, RenderNode>,
-			out:Array<RenderScope>):Void {
+	function collectDetachedFromNode(node:RenderNode, out:Array<RenderScope>):Void {
 		var owner = node.scopeOwner();
 		while (owner != null && owner.root == node) {
-			if (!owner.disposed && owner.mounted && mounted.get(node.id.value) != node) out.push(owner);
+			if (!owner.disposed && owner.mounted) out.push(owner);
 			owner = owner.parentScope;
 		}
 	}
@@ -1706,10 +1712,12 @@ private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
 		retained = null;
 	}
 
-	public function mountedOrHeld(mounted:Map<Int, RenderNode>, states:StateStore):Void {
+	public function mountedOrHeld(mounted:Map<Int, RenderNode>, states:StateStore):IdSet {
 		this.mounted = mounted;
 		this.states = states;
-		retained = @:privateAccess states.retainedWidgetIds(mounted);
+		var ids = @:privateAccess states.retainedWidgetIds(mounted);
+		retained = ids;
+		return ids;
 	}
 
 	public function keeps(id:Int):Bool {

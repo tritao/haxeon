@@ -87,15 +87,18 @@ class TreeDiff {
 			priors:Map<Int, RenderNode>, frame:TreeDiffFrame, whole:Bool):TreeDiff {
 		var result = new TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0, false, false);
 		frame.beginVisit();
-		if (whole) visitTouched(current, true, priors, currentIndex, frame, result);
+		var hasPriors = priors.size() > 0;
+		if (whole) visitTouched(current, true, priors, hasPriors, currentIndex, frame, result);
 		else {
 			for (node in frame.context.touchedNodes()) frame.mark(node, current);
-			for (id => _ in priors) {
-				var live = currentIndex.get(id);
-				if (live != null) frame.mark(live, current);
+			if (hasPriors) {
+				for (id => _ in priors) {
+					var live = currentIndex.get(id);
+					if (live != null) frame.mark(live, current);
+				}
 			}
 			frame.markChangedContent(currentIndex, current);
-			if (frame.marked(current)) visitTouched(current, false, priors, currentIndex, frame, result);
+			if (frame.marked(current)) visitTouched(current, false, priors, hasPriors, currentIndex, frame, result);
 		}
 		if (whole ? frame.unmountUnvisited(currentIndex) : frame.unmountRemoved(currentIndex)) result.treeChanged =
 			true;
@@ -111,24 +114,37 @@ class TreeDiff {
 		return result;
 	}
 
-	static function visitTouched(node:RenderNode, whole:Bool, priors:Map<Int, RenderNode>,
+	static function visitTouched(node:RenderNode, whole:Bool, priors:Map<Int, RenderNode>, hasPriors:Bool,
 			currentIndex:Map<Int, RenderNode>, frame:TreeDiffFrame, result:TreeDiff):Void {
 		var id = node.id.value;
 		var kept = currentIndex.get(id);
-		var prior = priors.get(id);
+		var prior = hasPriors ? priors.get(id) : null;
 		if (prior == null) prior = kept;
-		if (kept != null && kept != node) {
-			frame.replace(id, kept);
-			// A node built again in the place of another takes its place in layout, which compares the two for its marks.
-			node.layout.adopt(kept.layout);
+		if (kept != null) {
+			frame.noteVisitedExisting(node);
+			if (kept != node) {
+				frame.replace(id, kept);
+				// A node built again in the place of another takes its place in layout, which compares the two for its marks.
+				node.layout.adopt(kept.layout);
+				currentIndex.set(id, node);
+			}
+		} else {
+			currentIndex.set(id, node);
 		}
-		currentIndex.set(id, node);
 		compareOne(node, prior, frame, result);
-		for (child in node.children) {
-			if (whole || frame.marked(child)) visitTouched(child, whole, priors, currentIndex, frame, result);
-			// One that was not this node's child, or is another node than the one indexed, came with its subtree.
-			else if (frame.topology.parent(child.id.value) != id || currentIndex.get(child.id.value) != child)
-				visitTouched(child, true, priors, currentIndex, frame, result);
+		var children = node.children;
+		if (whole) {
+			for (index in 0...children.length)
+				visitTouched(children[index], true, priors, hasPriors, currentIndex, frame, result);
+		} else {
+			for (index in 0...children.length) {
+				var child = children[index];
+				if (frame.marked(child))
+					visitTouched(child, false, priors, hasPriors, currentIndex, frame, result);
+				// One that was not this node's child, or is another node than the one indexed, came with its subtree.
+				else if (frame.topology.parent(child.id.value) != id || currentIndex.get(child.id.value) != child)
+					visitTouched(child, true, priors, hasPriors, currentIndex, frame, result);
+			}
 		}
 	}
 
@@ -151,21 +167,59 @@ class TreeDiff {
 		}
 		if (prior == null) {
 			result.treeChanged = true;
-		} else {
-			var priorParent = frame != null ? frame.topology.parent(node.id.value) : prior.parent == null
-				? 0 : prior.parent.id.value;
-			var currentParent = node.parent == null ? 0 : node.parent.id.value;
-			if (priorParent != currentParent || prior.layout.visualKind != node.layout.visualKind
-				|| !sameChildOrder(prior, node, frame == null ? null : frame.topology))
-				result.treeChanged = true;
+			if (hasAnyStyleProperty(node.computedStyle))
+				result.styleChangedNodes++;
+			else
+				result.styleUnchangedNodes++;
+			if (frame == null || !frame.preserveRevisions) {
+				node.syncRevisions(null, StyleDiff.compare(null, null), false);
+				result.invalidationFlags |= node.invalidationFlags;
+				result.layoutInvalidatedNodes++;
+				result.textLayoutInvalidatedNodes++;
+				result.paintInvalidatedNodes++;
+				result.compositeInvalidatedNodes++;
+				result.semanticsInvalidatedNodes++;
+				result.hitGeometryInvalidatedNodes++;
+			} else {
+				accumulateFlags(node.invalidationFlags, result);
+			}
+			return false;
 		}
-		var diff = StyleDiff.compare(prior == null ? null : prior.computedStyle, node.computedStyle);
+		if (!result.treeChanged) {
+			if (prior.layout.visualKind != node.layout.visualKind) {
+				result.treeChanged = true;
+			} else if (frame != null) {
+				if (!frame.topology.sameParentAndChildren(node)) result.treeChanged = true;
+			} else {
+				var priorParent = prior.parent == null ? 0 : prior.parent.id.value;
+				var currentParent = node.parent == null ? 0 : node.parent.id.value;
+				if (priorParent != currentParent || !sameChildOrder(prior, node, null))
+					result.treeChanged = true;
+			}
+		}
+		var diff = StyleDiff.compare(prior.computedStyle, node.computedStyle);
 		if (frame == null || !frame.preserveRevisions) node.syncRevisions(prior, diff, false);
-		var flags = node.invalidationFlags;
 		if (diff.changed)
 			result.styleChangedNodes++;
 		else
 			result.styleUnchangedNodes++;
+		accumulateFlags(node.invalidationFlags, result);
+		return true;
+	}
+
+	static function hasAnyStyleProperty(style:Null<ComputedStyle>):Bool {
+		if (style == null) return false;
+		var codes = @:privateAccess style.codes;
+		var len = codes.length;
+		var index = 0;
+		while (index < len) {
+			if (codes.getUInt16(index) != 0) return true;
+			index += 2;
+		}
+		return false;
+	}
+
+	static inline function accumulateFlags(flags:UiDirtyFlag, result:TreeDiff):Void {
 		result.invalidationFlags |= flags;
 		if (flags.contains(UiDirtyFlag.NeedsLayout)) result.layoutInvalidatedNodes++;
 		if (flags.contains(UiDirtyFlag.NeedsTextLayout)) result.textLayoutInvalidatedNodes++;
@@ -173,7 +227,6 @@ class TreeDiff {
 		if (flags.contains(UiDirtyFlag.NeedsComposite)) result.compositeInvalidatedNodes++;
 		if (flags.contains(UiDirtyFlag.NeedsSemantics)) result.semanticsInvalidatedNodes++;
 		if (flags.contains(UiDirtyFlag.NeedsHitGeometry)) result.hitGeometryInvalidatedNodes++;
-		return prior != null;
 	}
 
 	static function sameChildOrder(previous:RenderNode, current:RenderNode, ?topology:RenderTreeTopology):Bool {
@@ -195,6 +248,8 @@ internal class TreeDiffFrame {
 	public var preserveRevisions:Bool = false;
 	/** The nodes the last comparison visited, in visiting order. */
 	public final visited:Array<RenderNode> = [];
+	/** Subset of `visited` that already existed in `currentIndex` before this comparison. */
+	final visitedExisting:Array<RenderNode> = [];
 	/** The nodes carrying intrinsic content, whose version is read each frame. */
 	final contentIds:Map<Int, Bool> = new Map();
 	/** The nodes marking window decoration regions. */
@@ -218,17 +273,21 @@ internal class TreeDiffFrame {
 
 	internal function beginVisit():Void {
 		visited.truncate(0);
+		visitedExisting.truncate(0);
 		removed.truncate(0);
-		replaced.clear();
+		if (replaced.size() > 0) replaced.clear();
 		markedIds.clear();
 		visitedIds.clear();
 	}
+
+	internal inline function noteVisitedExisting(node:RenderNode):Void visitedExisting.push(node);
 
 	internal function replace(id:Int, submitted:RenderNode):Void replaced.set(id, submitted);
 
 	/** Lets go of every node kept from earlier comparisons, as when the context releases its tree; the next compares whole. */
 	internal function release():Void {
 		visited.truncate(0);
+		visitedExisting.truncate(0);
 		removed.truncate(0);
 		replaced.clear();
 		decorations.clear();
@@ -243,9 +302,13 @@ internal class TreeDiffFrame {
 	internal function mountedInTreeOrder(kept:Map<Int, RenderNode>, index:Map<Int, RenderNode>,
 			out:Array<RenderNode>):Void {
 		out.truncate(0);
+		if (kept.size() == 0) return;
 		for (id => node in kept) if (index.get(id) == node && node.layout.isLaidOut()) out.push(node);
-		if (out.length > 1) out.sort((a, b) -> a.layout.precedes(b.layout) ? -1 : b.layout.precedes(a.layout) ? 1 : 0);
+		if (out.length > 1) out.sort(compareTreeOrder);
 	}
+
+	static function compareTreeOrder(a:RenderNode, b:RenderNode):Int
+		return a.layout.precedes(b.layout) ? -1 : b.layout.precedes(a.layout) ? 1 : 0;
 
 	/** The node submitted with `id`: the one the last comparison replaced, or the one still indexed. */
 	internal function submittedNode(id:Int, currentIndex:Map<Int, RenderNode>):Null<RenderNode> {
@@ -271,6 +334,7 @@ internal class TreeDiffFrame {
 
 	/** Marks `node` and its ancestors when it is in the tree under `root`. */
 	internal function mark(node:RenderNode, root:RenderNode):Void {
+		if (marked(node)) return;
 		var top = node;
 		while (top.parent != null) top = top.parent;
 		if (top != root) return;
@@ -283,6 +347,7 @@ internal class TreeDiffFrame {
 
 	/** Marks the content nodes whose content's version moved since they were compared. */
 	internal function markChangedContent(currentIndex:Map<Int, RenderNode>, root:RenderNode):Void {
+		if (contentIds.size() == 0) return;
 		for (id => _ in contentIds) {
 			var node = currentIndex.get(id);
 			var content = node == null ? null : node.layout.intrinsicContent;
@@ -295,9 +360,9 @@ internal class TreeDiffFrame {
 	 * has, with their subtrees, unless the comparison met them elsewhere. Returns whether any left.
 	 */
 	internal function unmountRemoved(currentIndex:Map<Int, RenderNode>):Bool {
-		for (node in visited) {
+		for (node in visitedExisting) {
 			var before = topology.childrenOf(node.id.value);
-			if (before == null || topology.sameChildren(node)) continue;
+			if (before == null || sameChildIds(before, node.children)) continue;
 			childIds.clear();
 			for (child in node.children) childIds.set(child.id.value, 0);
 			for (child in before) if (childIds.get(child) < 0) unmount(child, currentIndex);
@@ -305,11 +370,18 @@ internal class TreeDiffFrame {
 		return removed.length > 0;
 	}
 
+	static function sameChildIds(before:Array<Int>, current:Array<RenderNode>):Bool {
+		var len = current.length;
+		if (before.length != len) return false;
+		for (index in 0...len)
+			if (before[index] != current[index].id.value) return false;
+		return true;
+	}
+
 	final childIds:IntIndex = new IntIndex();
 
 	function unmount(id:Int, currentIndex:Map<Int, RenderNode>):Void {
-		var node = currentIndex.get(id);
-		if (node != null && wasVisited(node)) return;
+		if (wasVisitedId(id)) return;
 		currentIndex.remove(id);
 		removed.push(id);
 		var children = topology.childrenOf(id);
@@ -321,34 +393,46 @@ internal class TreeDiffFrame {
 		if (everything) {
 			// The tree's shape is kept, entry by entry, and only what the comparison did not meet is dropped below: clearing
 			// it made every node's entry again after each whole comparison.
-			contentIds.clear();
-			decorations.clear();
-			geometryNodes.clear();
-			paintNodes.clear();
-			trapNodes.clear();
+			if (contentIds.size() > 0) contentIds.clear();
+			if (decorations.size() > 0) decorations.clear();
+			if (geometryNodes.size() > 0) geometryNodes.clear();
+			if (paintNodes.size() > 0) paintNodes.clear();
+			if (trapNodes.size() > 0) trapNodes.clear();
 		}
-		for (id in removed) {
-			topology.remove(id);
-			contentIds.remove(id);
-			decorations.remove(id);
-			geometryNodes.remove(id);
-			paintNodes.remove(id);
-			trapNodes.remove(id);
+		if (removed.length > 0) {
+			var hasContent = !everything && contentIds.size() > 0;
+			var hasDeco = !everything && decorations.size() > 0;
+			var hasGeo = !everything && geometryNodes.size() > 0;
+			var hasPaint = !everything && paintNodes.size() > 0;
+			var hasTrap = !everything && trapNodes.size() > 0;
+			for (id in removed) {
+				topology.remove(id);
+				if (hasContent) contentIds.remove(id);
+				if (hasDeco) decorations.remove(id);
+				if (hasGeo) geometryNodes.remove(id);
+				if (hasPaint) paintNodes.remove(id);
+				if (hasTrap) trapNodes.remove(id);
+			}
 		}
+		var hasContent = !everything && contentIds.size() > 0;
+		var hasDeco = !everything && decorations.size() > 0;
+		var hasGeo = !everything && geometryNodes.size() > 0;
+		var hasPaint = !everything && paintNodes.size() > 0;
+		var hasTrap = !everything && trapNodes.size() > 0;
 		for (node in visited) {
 			var id = node.id.value;
-			topology.set(node);
+			var isNew = topology.set(node);
 			if (node.layout.intrinsicContent != null) contentIds.set(id, true);
-			else contentIds.remove(id);
+			else if (!isNew && hasContent) contentIds.remove(id);
 			if (node.windowDecoration != null) decorations.set(id, node);
-			else decorations.remove(id);
+			else if (!isNew && hasDeco) decorations.remove(id);
 			if (node.resolvedHandlerCount() > 0) geometryNodes.set(id, node);
-			else geometryNodes.remove(id);
+			else if (!isNew && hasGeo) geometryNodes.remove(id);
 			if (node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
 				|| node.cachePolicy != CachePolicy.None) paintNodes.set(id, node);
-			else paintNodes.remove(id);
+			else if (!isNew && hasPaint) paintNodes.remove(id);
 			if (node.focusTrap) trapNodes.set(id, node);
-			else trapNodes.remove(id);
+			else if (!isNew && hasTrap) trapNodes.remove(id);
 		}
 		if (everything)
 			topology.retainOnly(wasVisitedId, unvisitedIds);
@@ -391,25 +475,42 @@ internal class TreeDiffFrame {
 /** The shape of a submitted tree, by node ID. Rebuilding reparents retained nodes, so their old place cannot be read live. */
 internal class RenderTreeTopology {
 	final entries:Map<Int, TopologyEntry> = new Map();
+	// Only numeric child IDs are kept here. An entry belongs to a single submitted tree.
+	final spareEntries:Array<TopologyEntry> = [];
 
 	public function new() {}
 
-	public function clear():Void entries.clear();
+	public function clear():Void {
+		entries.clear();
+		spareEntries.truncate(0);
+	}
 
 	public function has(id:Int):Bool return entries.exists(id);
 
-	public function set(node:RenderNode):Void {
+	public function set(node:RenderNode):Bool {
 		var entry = entries.get(node.id.value);
+		var isNew = entry == null;
 		if (entry == null) {
-			entry = new TopologyEntry();
+			entry = spareEntries.pop();
+			if (entry == null) entry = new TopologyEntry();
 			entries.set(node.id.value, entry);
 		}
-		entry.parent = node.parent == null ? 0 : node.parent.id.value;
+		var parent = node.parent;
+		entry.parent = parent == null ? 0 : parent.id.value;
 		entry.children.truncate(0);
 		for (child in node.children) entry.children.push(child.id.value);
+		return isNew;
 	}
 
-	public function remove(id:Int):Void entries.remove(id);
+	public function remove(id:Int):Void {
+		var entry = entries.get(id);
+		if (entry == null) return;
+		entries.remove(id);
+		if (spareEntries.length >= 256 || entry.children.length > 64) return;
+		entry.children.truncate(0);
+		entry.parent = 0;
+		spareEntries.push(entry);
+	}
 
 	/** Forgets every node `kept` says is not: after a comparison that met the whole tree. `scratch` holds the ids it drops. */
 	public function retainOnly(kept:Int->Bool, scratch:Array<Int>):Void {
@@ -417,8 +518,7 @@ internal class RenderTreeTopology {
 		for (id in entries.keys())
 			if (!kept(id))
 				scratch.push(id);
-		for (id in scratch)
-			entries.remove(id);
+		for (id in scratch) remove(id);
 		scratch.truncate(0);
 	}
 
@@ -430,6 +530,20 @@ internal class RenderTreeTopology {
 	public function childrenOf(id:Int):Null<Array<Int>> {
 		var entry = entries.get(id);
 		return entry == null ? null : entry.children;
+	}
+
+	public function sameParentAndChildren(node:RenderNode):Bool {
+		var entry = entries.get(node.id.value);
+		if (entry == null) return false;
+		var parent = node.parent;
+		var currentParent = parent == null ? 0 : parent.id.value;
+		if (entry.parent != currentParent) return false;
+		var children = node.children;
+		var len = children.length;
+		if (entry.children.length != len) return false;
+		for (index in 0...len)
+			if (entry.children[index] != children[index].id.value) return false;
+		return true;
 	}
 
 	public function sameChildren(node:RenderNode):Bool {

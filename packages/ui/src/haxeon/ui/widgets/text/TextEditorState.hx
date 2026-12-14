@@ -45,6 +45,10 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	// Real width arrives during measurement. Avoid a one-pixel provisional
 	// layout that creates a visual line per character across large documents.
 	static inline var initialLayoutWidth:Float = 1.0e30;
+	// Full text is exposed directly for small/medium documents; larger documents expose a bounded
+	// surrounding window around the caret so typing never marshals the whole document string.
+	static inline var maxFullSemanticsCodepoints:Int = 8192;
+	static inline var semanticsWindowRadius:Int = 2048;
 
 	/** The text being edited. */
 	public var text(get, never):String;
@@ -99,9 +103,11 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Cached conversions between document code points, UTF-8 bytes and UTF-16 units. */
 	var offsets:TextDocumentBuffer;
 	var sharedDocument:Null<TextDocument>;
-	/** The document and its revision that `semanticsRevision` last counted. */
+	/** The document, revision, and window bounds that `semanticsRevision` last counted. */
 	var semanticsDocument:Null<TextDocumentBuffer>;
 	var semanticsDocumentRevision:Int;
+	var semanticsWindowStartCached:Int;
+	var semanticsWindowEndCached:Int;
 	var semanticsRevision:Int;
 	/** Measurement-only provider for widgets that place painting in separate layers. */
 	public final renderMeasurement:LayoutMeasuredContent;
@@ -257,6 +263,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		caretBlinkResetTime = 0.0;
 		semanticsDocument = null;
 		semanticsDocumentRevision = -1;
+		semanticsWindowStartCached = -1;
+		semanticsWindowEndCached = -1;
 		semanticsRevision = 0;
 		disposed = false;
 	}
@@ -558,6 +566,29 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (historyKind == TextEditorHistoryKind.Generic && (edit.action == TextEditAction.Compose
 			|| (edit.action == TextEditAction.Commit && compositionStart >= 0)))
 			historyKind = TextEditorHistoryKind.Composition;
+		#if wasm
+		// Browser typing and custom-editor navigation reach the same event
+		// queue. Resolve ordinary insertions against the selection after
+		// preceding events have run, even if the DOM still has the old caret.
+		if (edit.action == TextEditAction.Commit && historyKind == TextEditorHistoryKind.Paste)
+			return insert(edit.text ?? "", historyKind);
+		if (edit.action == TextEditAction.Commit
+			&& (historyKind == TextEditorHistoryKind.Typing || historyKind == TextEditorHistoryKind.Generic))
+			return insert(edit.text ?? "", selectionStart == selectionEnd
+				? TextEditorHistoryKind.Typing : TextEditorHistoryKind.Generic);
+		if (edit.action == TextEditAction.Compose
+			|| (edit.action == TextEditAction.Commit && historyKind == TextEditorHistoryKind.Composition)) {
+			var first = compositionStart >= 0 ? compositionStart : selectionStart;
+			var last = compositionStart >= 0 ? compositionEnd : selectionEnd;
+			var offset = first - edit.replaceStart;
+			return applyTransaction(new TextEditTransaction(first, last, edit.text,
+				edit.selectionStart + offset, edit.selectionEnd + offset,
+				edit.action == TextEditAction.Compose,
+				edit.compositionStart < 0 ? -1 : edit.compositionStart + offset,
+				edit.compositionEnd < 0 ? -1 : edit.compositionEnd + offset,
+				edit.selectionAffinity, null, historyKind));
+		}
+		#end
 		var previousStart = selectionStart;
 		var previousEnd = selectionEnd;
 		var previousCompositionStart = compositionStart;
@@ -1213,14 +1244,50 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	function get_text():String
 		return offsets.text;
 
-	public function semanticsValue():String
-		return offsets.text;
+	function semanticsWindowStart():Int {
+		if (offsets.codepointCount <= maxFullSemanticsCodepoints) return 0;
+		var first = selectionFocus;
+		if (compositionStart >= 0 && compositionEnd >= compositionStart)
+			first = first.min(compositionStart);
+		return (first - semanticsWindowRadius).max(0);
+	}
 
-	/** Advances when the text changes, including when the editor switches to another document. */
+	function semanticsWindowEnd():Int {
+		var count = offsets.codepointCount;
+		if (count <= maxFullSemanticsCodepoints) return count;
+		var last = selectionFocus;
+		if (compositionStart >= 0 && compositionEnd >= compositionStart)
+			last = last.max(compositionEnd);
+		return count.min(last + semanticsWindowRadius);
+	}
+
+	/** Populates value source, document range, and clamped selection on `semantics` without assembling full text. */
+	internal function writeSemanticsText(semantics:Semantics):Void {
+		var start = semanticsWindowStart();
+		var end = semanticsWindowEnd();
+		semantics.setValueSource(this, offsets.codepointCount);
+		semantics.textStart = start;
+		semantics.selectionStart = start.max(end.min(selectionStart));
+		semantics.selectionEnd = start.max(end.min(selectionEnd));
+	}
+
+	/** The accessible text value: the whole document when small, or a bounded surrounding window when large. */
+	public function semanticsValue():String {
+		if (offsets.codepointCount <= maxFullSemanticsCodepoints)
+			return offsets.text;
+		return surroundingText(semanticsWindowRadius, semanticsWindowRadius).text;
+	}
+
+	/** Advances when the text or exposed window changes, including when the editor switches to another document. */
 	public function semanticsValueRevision():Int {
-		if (offsets != semanticsDocument || offsets.revision != semanticsDocumentRevision) {
+		var start = semanticsWindowStart();
+		var end = semanticsWindowEnd();
+		if (offsets != semanticsDocument || offsets.revision != semanticsDocumentRevision
+			|| start != semanticsWindowStartCached || end != semanticsWindowEndCached) {
 			semanticsDocument = offsets;
 			semanticsDocumentRevision = offsets.revision;
+			semanticsWindowStartCached = start;
+			semanticsWindowEndCached = end;
 			semanticsRevision++;
 		}
 		return semanticsRevision;

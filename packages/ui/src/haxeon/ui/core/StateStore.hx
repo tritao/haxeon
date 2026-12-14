@@ -119,8 +119,10 @@ class StateStore implements Disposable {
 	}
 
 	/** Keep diagnostic paths only for mounted nodes or retained application state. */
-	public function prunePaths(mounted:Map<Int, RenderNode>):Void {
-		var retained = retainedWidgetIds(mounted);
+	public function prunePaths(mounted:Map<Int, RenderNode>):Void
+		prunePathsWithRetained(mounted, retainedWidgetIds(mounted));
+
+	internal function prunePathsWithRetained(mounted:Map<Int, RenderNode>, retained:IdSet):Void {
 		var read = 0, write = 0;
 		while (read < pathIds.length) {
 			var id = pathIds[read++];

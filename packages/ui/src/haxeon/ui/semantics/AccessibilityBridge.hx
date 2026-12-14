@@ -28,6 +28,10 @@ internal class AccessibilityBridge implements Disposable {
 	var sentFocus:Int = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
 	/** The records one `send` passes on, kept so that a frame sending nothing allocates nothing. */
 	final sending:Array<AccessibilitySnapshotNode> = [];
+	// Only synchronous sends borrow this storage. Publicly returned batches own their records.
+	final nativeNodes:Array<AccessibilityNode> = [];
+	final nativeUpdate = new AccessibilityUpdate();
+	var removedIds = haxe.io.Bytes.alloc(0);
 	var disposed:Bool;
 
 	/** A bridge publishing to `surface`'s accessibility tree. */
@@ -61,9 +65,10 @@ internal class AccessibilityBridge implements Disposable {
 		var sent = sending;
 		if (!all && sent.length == 0 && projection.removed.length == 0 && focus == sentFocus) return;
 		var removed = sentOnce ? projection.removed : [];
-		var batch = batchOf(sent, removed, focus, coordinateScale);
+		prepareUpdate(nativeUpdate, nativeNodes, sent, focus, coordinateScale);
+		removedIds = packRemoved(removed, removedIds);
 		NativeKit.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
-			batch.nativeUpdate, batch.removedNodeIds);
+			nativeUpdate, removedIds);
 		sentOnce = true;
 		sentScale = coordinateScale;
 		sentFocus = focus;
@@ -101,20 +106,32 @@ internal class AccessibilityBridge implements Disposable {
 				focusTarget = item.id;
 				break;
 			}
-		return batchOf(sent, removed, focusTarget, coordinateScale);
+		var update = new AccessibilityUpdate();
+		prepareUpdate(update, [], sent, focusTarget, coordinateScale);
+		return new AccessibilityUpdateBatch(update, packRemoved(removed, null), removed.length);
 	}
 
-	/** The update that sends `sent`, parent first, removes the subtrees `removed` roots and focuses `focus`. */
-	static function batchOf(sent:Array<AccessibilitySnapshotNode>, removed:Array<Int>, focus:Int,
-			coordinateScale:Float):AccessibilityUpdateBatch {
-		var nodes = [for (item in sent) toNativeNode(item, coordinateScale)];
-		var update = new AccessibilityUpdate {
-			struct_size = AccessibilityUpdate.byteSize(),
-			flags = AccessibilityUpdateFlags.Focus
-		};
+	static function prepareUpdate(update:AccessibilityUpdate, nodes:Array<AccessibilityNode>,
+			sent:Array<AccessibilitySnapshotNode>, focus:Int, coordinateScale:Float):Void {
+		// Drop obsolete records and their string roots when the batch shrinks.
+		if (nodes.length > sent.length) nodes.truncate(sent.length);
+		for (index in 0...sent.length) {
+			if (index == nodes.length) nodes.push(new AccessibilityNode());
+			writeNode(nodes[index], sent[index], coordinateScale);
+		}
+		update.struct_size = AccessibilityUpdate.byteSize();
+		update.flags = AccessibilityUpdateFlags.Focus;
 		update.set_nodes(nodes);
 		update.node_count = nodes.length;
-		var removedBytes = haxe.io.Bytes.alloc(removed.length * 4);
+		update.removed_node_count = 0;
+		update.focus = focus;
+		update.reserved = 0;
+	}
+
+	static function packRemoved(removed:Array<Int>, previous:Null<haxe.io.Bytes>):haxe.io.Bytes {
+		// The native caller infers the count from the exact byte length.
+		var size = removed.length * 4;
+		var removedBytes = previous != null && previous.length == size ? previous : haxe.io.Bytes.alloc(size);
 		for (index in 0...removed.length) {
 			var offset = index * 4;
 			var id = removed[index];
@@ -123,18 +140,18 @@ internal class AccessibilityBridge implements Disposable {
 			removedBytes.set(offset + 2, (id >>> 16) & 0xff);
 			removedBytes.set(offset + 3, (id >>> 24) & 0xff);
 		}
-		update.removed_node_count = 0;
-		update.focus = focus;
-		update.reserved = 0;
-		return new AccessibilityUpdateBatch(update, removedBytes, removed.length);
+		return removedBytes;
 	}
 
 	/** Serializes every record in a semantic snapshot into native ABI structures. */
 	public static function buildNodes(snapshot:Array<AccessibilitySnapshotNode>,
 			coordinateScale:Float = 1.0):Array<AccessibilityNode> {
 		var result:Array<AccessibilityNode> = [];
-		for (item in snapshot)
-			result.push(toNativeNode(item, coordinateScale));
+		for (item in snapshot) {
+			var node = new AccessibilityNode();
+			writeNode(node, item, coordinateScale);
+			result.push(node);
+		}
 		return result;
 	}
 
@@ -147,41 +164,38 @@ internal class AccessibilityBridge implements Disposable {
 		disposed = true;
 	}
 
-	static function toNativeNode(item:AccessibilitySnapshotNode, coordinateScale:Float = 1.0):AccessibilityNode {
-		var node = new AccessibilityNode {
-			struct_size = AccessibilityNode.byteSize(),
-			id = item.id,
-			parent_id = item.parentId,
-			child_index = item.childIndex,
-			role = item.role,
-			states = item.states,
-			actions = item.actions,
-			flags = cast item.flags,
-			x = item.bounds.x * coordinateScale,
-			y = item.bounds.y * coordinateScale,
-			width = item.bounds.width * coordinateScale,
-			height = item.bounds.height * coordinateScale,
-			label = item.label,
-			value = item.value,
-			numeric_value = item.numericValue,
-			numeric_minimum = item.numericMinimum,
-			numeric_maximum = item.numericMaximum,
-			text_start = item.textStart,
-			document_length = item.documentLength,
-			selection_start = item.selectionStart,
-			selection_end = item.selectionEnd,
-			set_size = item.setSize,
-			position_in_set = item.positionInSet,
-			row_count = item.rowCount,
-			column_count = item.columnCount,
-			row_index = item.rowIndex,
-			column_index = item.columnIndex,
-			row_span = item.rowSpan,
-			column_span = item.columnSpan,
-			hierarchy_level = item.hierarchyLevel,
-			orientation = item.orientation
-		};
-		return node;
+	static function writeNode(node:AccessibilityNode, item:AccessibilitySnapshotNode, coordinateScale:Float):Void {
+		node.struct_size = AccessibilityNode.byteSize();
+		node.id = item.id;
+		node.parent_id = item.parentId;
+		node.child_index = item.childIndex;
+		node.role = item.role;
+		node.states = item.states;
+		node.actions = item.actions;
+		node.flags = cast item.flags;
+		node.x = item.bounds.x * coordinateScale;
+		node.y = item.bounds.y * coordinateScale;
+		node.width = item.bounds.width * coordinateScale;
+		node.height = item.bounds.height * coordinateScale;
+		node.label = item.label;
+		node.value = item.value;
+		node.numeric_value = item.numericValue;
+		node.numeric_minimum = item.numericMinimum;
+		node.numeric_maximum = item.numericMaximum;
+		node.text_start = item.textStart;
+		node.document_length = item.documentLength;
+		node.selection_start = item.selectionStart;
+		node.selection_end = item.selectionEnd;
+		node.set_size = item.setSize;
+		node.position_in_set = item.positionInSet;
+		node.row_count = item.rowCount;
+		node.column_count = item.columnCount;
+		node.row_index = item.rowIndex;
+		node.column_index = item.columnIndex;
+		node.row_span = item.rowSpan;
+		node.column_span = item.columnSpan;
+		node.hierarchy_level = item.hierarchyLevel;
+		node.orientation = item.orientation;
 	}
 
 	function ensureLive():Void {
@@ -262,6 +276,9 @@ internal class AccessibilitySnapshotNode {
 	/** Its value, as projected. */
 	public final value:Null<String>;
 
+	final valueSource:Null<SemanticsValueSource>;
+	final valueRevision:Int;
+
 	/** Its numeric value and range. */
 	public final numericValue:Float;
 
@@ -302,6 +319,8 @@ internal class AccessibilitySnapshotNode {
 		orientation = semantics.orientation;
 		// Copied: a semantics object can change in place, and the record must keep what was sent.
 		label = semantics.label;
+		valueSource = @:privateAccess semantics.valueSource;
+		valueRevision = semantics.currentValueRevision();
 		value = semantics.value;
 		numericValue = semantics.numericValue;
 		numericMinimum = semantics.numericMinimum;
@@ -329,7 +348,7 @@ internal class AccessibilitySnapshotNode {
 		return this.parentId == parentId && this.flags == flags && this.childIndex == childIndex
 			&& role == semantics.role
 			&& this.states == states && this.actions == actions && haxeon.Equality.equals(this.bounds, bounds)
-			&& label == semantics.label && value == semantics.value && sameFloat(numericValue, semantics.numericValue)
+			&& label == semantics.label && sameValueAs(semantics) && sameFloat(numericValue, semantics.numericValue)
 			&& sameFloat(numericMinimum, semantics.numericMinimum)
 			&& sameFloat(numericMaximum, semantics.numericMaximum)
 			&& textStart == semantics.textStart && documentLength == semantics.documentLength
@@ -346,7 +365,7 @@ internal class AccessibilitySnapshotNode {
 		return id == other.id && flags == other.flags && parentId == other.parentId && childIndex == other.childIndex
 			&& role == other.role
 			&& states == other.states && actions == other.actions && haxeon.Equality.equals(bounds, other.bounds)
-			&& label == other.label && value == other.value && sameFloat(numericValue, other.numericValue)
+			&& label == other.label && sameSnapshotValue(other) && sameFloat(numericValue, other.numericValue)
 			&& sameFloat(numericMinimum, other.numericMinimum) && sameFloat(numericMaximum, other.numericMaximum)
 			&& textStart == other.textStart && documentLength == other.documentLength
 			&& selectionStart == other.selectionStart && selectionEnd == other.selectionEnd && setSize == other.setSize
@@ -354,6 +373,19 @@ internal class AccessibilitySnapshotNode {
 			&& rowIndex == other.rowIndex && columnIndex == other.columnIndex && rowSpan == other.rowSpan
 			&& columnSpan == other.columnSpan && hierarchyLevel == other.hierarchyLevel
 			&& orientation == other.orientation;
+	}
+
+	function sameValueAs(other:Semantics):Bool {
+		var otherSource = @:privateAccess other.valueSource;
+		if (valueSource != null && valueSource == otherSource)
+			return valueRevision == other.currentValueRevision();
+		return value == other.value;
+	}
+
+	function sameSnapshotValue(other:AccessibilitySnapshotNode):Bool {
+		if (valueSource != null && valueSource == other.valueSource && valueRevision == other.valueRevision)
+			return true;
+		return value == other.value;
 	}
 
 	/** NaN, which unset numeric values hold, equals itself here. */

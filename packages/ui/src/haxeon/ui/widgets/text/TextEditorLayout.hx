@@ -406,11 +406,31 @@ class TextEditorLayout implements Disposable {
 	}
 
 	/** A paragraph's visual rows relative to its own start and top, followed by the row of a caret after its end. */
-	static function measureRows(record:TextEditorParagraphRecord):Array<TextEditorParagraphRow> {
+	function measureRows(record:TextEditorParagraphRecord):Array<TextEditorParagraphRow> {
 		var rows:Array<TextEditorParagraphRow> = [];
 		var length = record.end - record.start;
 		var records = record.layout.lineRectBuffer(0, length, -1.0e30, 1.0e30);
-		for (index in 0...(records.length / TextLayout.lineRectRecordBytes).toInt()) {
+		var lineCount = (records.length / TextLayout.lineRectRecordBytes).toInt();
+		if (paragraphStyle.wrap == haxeon.ui.TextStyle.TextWrap.None && lineCount == record.paragraphCount
+			&& lineCount > 0) {
+			var firstParagraph = offsets.paragraphIndexAtOffset(record.start);
+			if (offsets.paragraphRangeAtIndex(firstParagraph).start == record.start) {
+				var rowStart = 0;
+				for (index in 0...lineCount) {
+					var rect = TextLayout.lineRectAt(records, index * TextLayout.lineRectRecordBytes);
+					var rowEnd = index + 1 < lineCount
+						? offsets.paragraphRangeAtIndex(firstParagraph + index + 1).start - record.start
+						: length;
+					rows.push(new TextEditorParagraphRow(rowStart, rowEnd, rect.y, rect.y + rect.height));
+					rowStart = rowEnd;
+				}
+				var last = record.layout.caretAt(length, 0);
+				rows.push(new TextEditorParagraphRow(length, length, last.y + last.ascender.min(last.descender),
+					last.y + last.ascender.max(last.descender)));
+				return rows;
+			}
+		}
+		for (index in 0...lineCount) {
 			var rect = TextLayout.lineRectAt(records, index * TextLayout.lineRectRecordBytes);
 			var hit = record.layout.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = record.layout.lineRangeAt(hit.offset);
@@ -493,8 +513,9 @@ class TextEditorLayout implements Disposable {
 			else merged.push(range);
 		}
 		if (mode != "all" && merged.length == 0) return;
+		var dots = [new haxeon.ui.Path.PathBuilder(), new haxeon.ui.Path.PathBuilder()];
 		var arrows = [new haxeon.ui.Path.PathBuilder(), new haxeon.ui.Path.PathBuilder()];
-		var arrowCounts = [0, 0];
+		var dotCounts = [0, 0], arrowCounts = [0, 0];
 		var rangeIndex = 0;
 		var low = 0, high = paragraphs.length;
 		while (low < high) {
@@ -542,11 +563,9 @@ class TextEditorLayout implements Disposable {
 				var y = top + height * 0.55;
 				if (token.kind == 0) {
 					var diameter = (textStyle.fontSize * 0.1).max(1.2);
-					var ink = selected ? selectedColor : color;
-					canvas.save();
-					canvas.translate((left + right - diameter) / 2, y - diameter / 2);
-					canvas.fillRectIfPositive(new Rect(0.0, 0.0, diameter, diameter), ink);
-					canvas.restore();
+					dots[target].roundRect((left + right - diameter) / 2, y - diameter / 2, diameter, diameter,
+						diameter / 2);
+					dotCounts[target]++;
 				} else {
 					var padding = token.kind == 2 ? 0.0 : ((right - left) * 0.15).min(2);
 					var from = left + padding, to = right - padding;
@@ -573,6 +592,7 @@ class TextEditorLayout implements Disposable {
 		}
 		for (index in 0...2) {
 			var ink = index == 1 ? selectedColor : color;
+			if (dotCounts[index] > 0) canvas.fillTransient(dots[index].build(), ink);
 			if (arrowCounts[index] > 0) canvas.strokeTransient(arrows[index].build(), ink,
 				(textStyle.fontSize / 18).max(0.7));
 		}
@@ -1167,21 +1187,31 @@ class TextEditorLayout implements Disposable {
 		firstBaseline = 0.0;
 		hasBaseline = false;
 		placing = true;
+		var estimate = paragraphStyle.wrap == haxeon.ui.TextStyle.TextWrap.None;
 		// The first group is always shaped: it gives the baseline and the row height the others are estimated with.
 		estimatedRowHeight = 0.0;
 		if (paragraphs.length > 0) {
 			var first = paragraphs[0];
 			measureRecord(first);
-			var rows = first.rows == null ? (first.rows = measureRows(first)) : first.rows;
-			estimatedRowHeight = (first.height / (rows.length - 1).max(1)).max(1.0);
+			if (estimate && paragraphs.length > 1) {
+				var rows = first.rows;
+				var rowCount = rows != null ? (rows.length - 1).max(1) : first.paragraphCount.max(1);
+				estimatedRowHeight = (first.height / rowCount).max(1.0);
+			}
 		}
-		var estimate = paragraphStyle.wrap == haxeon.ui.TextStyle.TextWrap.None;
-		for (record in paragraphs) {
+		for (index in 0...paragraphs.length) {
+			var record = paragraphs[index];
 			record.y = contentHeight;
-			if (record.laidOut || !estimate) measureRecord(record);
-			else record.height = estimatedHeight(record);
+			if (index > 0) {
+				if (record.laidOut || !estimate) measureRecord(record);
+				else record.height = estimatedHeight(record);
+			}
 			if (!hasBaseline && record.laidOut) {
-				firstBaseline = record.y + record.layout.caretAt(0, 0).y;
+				if (!record.hasFirstCaretY) {
+					record.firstCaretY = record.layout.caretAt(0, 0).y;
+					record.hasFirstCaretY = true;
+				}
+				firstBaseline = record.y + record.firstCaretY;
 				hasBaseline = firstBaseline.isFinite() && firstBaseline >= 0.0;
 			}
 			contentHeight += record.height;
@@ -1194,14 +1224,24 @@ class TextEditorLayout implements Disposable {
 
 	/** Sets a shaped group's height from its layout, and widens the content to it. */
 	function measureRecord(record:TextEditorParagraphRecord):Void {
+		if (record.laidOut && record.metricsValid) {
+			record.height = record.measuredHeight;
+			contentWidth = contentWidth.max(record.measuredWidth);
+			return;
+		}
 		var metrics = record.layout.measure();
 		var lineHeight = paragraphStyle.lineHeight == null ? 0.0 : paragraphStyle.lineHeight;
 		if (lineHeight <= 0.0) {
 			var caret = record.layout.caretAt(0, 0);
+			record.firstCaretY = caret.y;
+			record.hasFirstCaretY = true;
 			lineHeight = (caret.descender - caret.ascender).abs();
 		}
-		record.height = metrics.height.max(lineHeight.max(1.0));
-		contentWidth = contentWidth.max(metrics.width);
+		record.measuredWidth = metrics.width;
+		record.measuredHeight = metrics.height.max(lineHeight.max(1.0));
+		record.metricsValid = true;
+		record.height = record.measuredHeight;
+		contentWidth = contentWidth.max(record.measuredWidth);
 	}
 
 	/** Shapes a group when its geometry is first needed. */
@@ -1302,6 +1342,11 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public var text:String;
 	public var y:Float;
 	public var height:Float;
+	public var measuredWidth:Float = 0.0;
+	public var measuredHeight:Float = 0.0;
+	public var metricsValid:Bool = false;
+	public var firstCaretY:Float = 0.0;
+	public var hasFirstCaretY:Bool = false;
 	public var renderColor:Null<Color>;
 	public var renderRanges:Null<Array<TextColorRange>>;
 	/** Visual rows of this paragraph's current layout (see TextEditorLayout.measureRows); null until measured. */
@@ -1373,6 +1418,8 @@ internal class TextEditorParagraphRecord implements Disposable {
 			value = current;
 			// Rows estimated before it was shaped give way to measured ones.
 			rows = null;
+			metricsValid = false;
+			hasFirstCaretY = false;
 			owner.shaped(this);
 		}
 		return current;
@@ -1384,6 +1431,8 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public function setText(next:String, width:Float, textStyle:TextStyle, paragraphStyle:ParagraphStyle):Void {
 		text = next;
 		endsWithCr = StringTools.endsWith(next, "\r");
+		metricsValid = false;
+		hasFirstCaretY = false;
 		if (value != null) value.update(next, width, textStyle, paragraphStyle);
 	}
 
@@ -1391,12 +1440,16 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public function editText(start:Int, end:Int, replacement:String, next:String):Void {
 		text = next;
 		endsWithCr = StringTools.endsWith(next, "\r");
+		metricsValid = false;
+		hasFirstCaretY = false;
 		if (value != null) value.edit(start, end, replacement, next);
 	}
 
 	public function dispose():Void {
 		if (value != null) value.dispose();
 		value = null;
+		metricsValid = false;
+		hasFirstCaretY = false;
 	}
 
 	public function new(text:String, owner:TextEditorLayout) {
