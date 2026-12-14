@@ -166,8 +166,7 @@ class ScalarClosureCarrierMain {
 		var main = new IrBuilder();
 		main.returnValue(main.constInt(42));
 		p.functions.push(main.finish("main", I32, Ordinary));
-		compiler.ir.passes.IrInliner.run(p, new compiler.ir.passes.IrInliner.IrInlineCache(),
-			compiler.ir.pipeline.TargetProfile.wasm,
+		compiler.ir.passes.IrInliner.run(p, compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		compiler.ir.IrVerifier.verify(p);
 		var root = Sys.getEnv("TMPDIR");

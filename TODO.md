@@ -87,8 +87,7 @@ Design debt and levers left once the peak work lands:
 - **Ownership by lifetime instead of one-shot switches (done).** What only a
   next build reads is in `SessionScope` (stage memos, HashLink function
   queries, published objects, owner specializations, the pipeline snapshot and
-  its stored form, the stored HLC/Wasm units, the inline cache, the pipeline
-  inputs, type uses, registration, parallel-safety, retention, assembly
+  its stored form, the stored HLC/Wasm units, the pipeline inputs, type uses, registration, parallel-safety, retention, assembly
   snapshot, and program-units caches). A build reaches it only as
   `CompilationContext.session`, null without a session, so a one-shot build
   never writes it and the release hooks for it are gone;
@@ -106,7 +105,23 @@ Design debt and levers left once the peak work lands:
   purity, dependencies, key path uses, loaded text, canonical constructors and
   generated-function lists). The inliner memoizes and publishes its forms only
   when it has the session's stage memos (`IrInliner.run`), so no IR stage reads
-  the switch.
+  the switch; what it published is a written value of the session's database
+  (`IrInlineQueries.runs`), undone with a build that is not taken.
+- **The rest of the side caches as written values (ADR 0003 decisions 11 and
+  14).** The inliner's published run moved onto the query database as a
+  `WrittenQueryKind`, written in the build's transaction, so a build not taken
+  leaves the last one's without a copy per state. Left with the same shape:
+  `SessionScope`'s plain values that `forCandidate` copies (pipeline snapshot,
+  pipeline inputs, type uses, registration, retention, reachability, the
+  HashLink function indices, the assembly snapshot, program units), and the
+  warm paths that keep a last input and guard it with
+  `QueryDatabase.rollbacks` (`IrFunctionStages` run state, `IrEntryPrune`,
+  `IrLiveness`, `IrValueConstructorJoins`, `IrStaticNullChecks`,
+  `IrEnumDynamicDispatch`, `IrValueDynamicDispatch`, `IrClosedEnumTagAbi`,
+  `IrNullableScalarFlow`), which a build not taken leaves behind. The
+  inliner's layout keeps its rollback guard too: a rollback that drops memos
+  frees the slots it names (`IrInlineLayout.rollbacks`); a drop count per
+  computed kind would say so exactly.
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**
   `IrGenerator` is target-free (`IrTargetLowering` + `IrVerifier.verifyTargetFree`),
   all representation passes are query-engine summaries + local rewrites, Wasm

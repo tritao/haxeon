@@ -174,8 +174,6 @@ class InlineEnumPayloadMain {
 		];
 		compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(p);
 		compiler.ir.passes.IrInliner.run(p,
-			new compiler.ir.passes.IrInliner
-			.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		compiler.ir.IrVerifier.verify(p);

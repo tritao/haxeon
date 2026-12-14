@@ -270,7 +270,7 @@ Everything below keeps results across builds outside the engine. Lines are the f
 | `IrSourceRehash`, `irSources` | 130 | function → file hashes its locations name | frontend | gone with relative positions (the hash is added at encode), else a derived query |
 | `TypingWarnings` (`ModuleState.typingWarnings`, `generationWarnings`) | 243 | module, then source function or initializer → warnings; replaced when typed again, dropped when the declaration goes | `FrontendCompilation` (each build reconciles every module's map and rewrites its diagnostics) | warnings carried by the typed unit's recorded result and the generated function's computed result; a module's diagnostics a summary over them (DEAD_CODE_WARNINGS.md, "Typing warnings and the query engine") |
 | ~~`IrVerifyMemo`~~ | 190 | function name → function and answer facts | `IrVerifier` | computed query per function; done (slice 6: a stage of the driver, `IrVerifyStage`) |
-| `IrInlineCache` and the inliner's memo plumbing | ~170, ~100 | name → original body, instrumented form, published form, object facts, positional prints; maps replaced per run | `IrInliner`, `Compiler` (published) | inlined form per function; done (slice 5: a kind of forms, the components a step, the original bodies gone); `published`, the instrumented forms and the positional prints stay, live state |
+| `IrInlineCache` and the inliner's memo plumbing | ~170, ~100 | name → original body, instrumented form, published form, object facts, positional prints; maps replaced per run | `IrInliner`, `Compiler` (published) | inlined form per function; done (slice 5: a kind of forms, the components a step, the original bodies gone); the published and instrumented forms done (a written kind, `IrInlineQueries.runs`, which `IrInlineCache` went with) |
 | `PipelineSnapshot` | 157 | tables' encoding, functions' identity, environment text; last plain build | `CompilationPipeline`, backends | the root query (final IR, module); done (slice 7): the tables and program facts compared by their parts, not encoded, the encodings kept as `--check-reuse`'s check; stays a value of the state, which a rollback returns to ("Slice 7 as built") |
 | ~~`HlLoweredCache`, `HlLoweredFunction`, `HlLoweringView` facts~~ | 83, 45, 162 | name and lowering environment; the build's entries; facts never swept | `HlLower` | computed query per function: relocatable code, reading object facts as engine reads; done (slice 7: `HlFunctionQueries.lowered`) |
 | Link and replay: `HlRequestKeys`, `HlRequestAnswers`, `HlSymbolRequest`, `HlLink`, `HlLinkRecord`/`HlKeptTables`, parts of `HlSymbolTable` and `HlLower` | 196, 66, 102, 120, 251, ~150, ~290 | request numbers (grow only); last build's tables with each position's first requests | `HlLower` | module sections ([MODULE_SECTIONS.md](MODULE_SECTIONS.md)) |
@@ -943,8 +943,8 @@ The inliner's memo is a kind of the session's database, and its whole-program wa
   functions are numbered in program order and no longer sorted by name. Each function's parameter types are interned once for its
   summary (`IrCallEdges.parameters`). This replaces the memos of call edges and parameters by version.
 - **What the cache kept.** `IrInlineCache.originals` (each source's frozen body, kept while the source was the same object) is gone:
-  the source keeps its own frozen body. The object facts' values moved to `IrInlineQueries`. The cache keeps what the last
-  successful compile published (`published`, `instrumented`) and the frontend's positional prints.
+  the source keeps its own frozen body. The object facts' values moved to `IrInlineQueries`. What the last successful compile
+  published (`published`, `instrumented`) moved later into the database too (below, "The inliner's run as a written value").
 - **Check mode** inlines every held function again in a frame it then drops, and compares what the memo holds: the form a caller
   reads and the cleaned form. A cleaned form taken for a source left as it was again is cleaned up again and compared too.
 
@@ -967,8 +967,8 @@ Design changes from the plan, with the reasons:
   cleaned form, which is what such a memo holds of the function. A memo with the source's body as such a form (an inlining that left
   its source as it was) compared that body as a value: on the signature edit, 552 callers were inlined again for callees whose
   source changed, none of which they could splice.
-- **`published` stays in the cache**, with the instrumented forms: it is what the next patch is computed against, live state for
-  module sections (slice B) and the root query (7).
+- **`published` stayed in the cache**, with the instrumented forms: it is what the next patch is computed against. It is now a
+  written value of the database (below).
 
 Measured, the stage benchmark's inliner case (`benchmarks/query-stages`, instructions per function of a warm build, 9,000 functions,
 three splices each; the stage driver's cases are unchanged):
@@ -993,6 +993,31 @@ Lines in `src/`: 739 deleted and 545 added, against the estimated −300 / +150;
 rewritten around the new memo. The deleted mechanism is about 450 lines (the entries and their memo, `IrFactRecorder` and the rest of
 `IrFacts` that served the inliner, the output versions, the forms', calls' and parameters' memos, the original bodies), the added
 engine code about 250 (`IrInlineQueries`, `IrInlineCallee`, the verification order, the components' step).
+
+### The inliner's run as a written value
+
+What a build's inliner published was the last of the inliner's state outside the database: `IrInlineCache` (by name the published
+form, by name the instrumented form with the cleaned form and scope it was made from), which every candidate state copied
+(`SessionScope.forCandidate`) so that a build not taken left the last one's, and the state of the warm path that inlines only what
+changed (the last run's input and output functions, its slots, components, call edges, objects, enums and settings), which no
+rollback reached: a counter of rollbacks guarded it, and a build not taken left its inputs and outputs behind.
+
+- **Written kinds.** A `WrittenQueryKind<V>` holds by key a value a build writes as what it made, for the next build to start
+  from, which no memo reads. A write goes in the build's transaction with what undoes it, as a recorded kind's results
+  (`RecordedQueryKind`): the database keeps it when the build is taken and undoes it when the session returns to a state before
+  it. Undoing one says it undid nothing a memo read (`QueryKindBase.undoAfter`), so it drops no memo, and the kind is not persisted.
+- **The run.** The inliner writes one value per build at key 0 of `IrInlineQueries.runs`: an `IrInlineRun`, by function id the
+  function it was given, what it published and the call edges it read, the instrumented forms' sources and scope, and the layout a
+  next build may start from (`IrInlineLayout`: slots, components, objects, enums, settings, the database's rollbacks), shared by
+  the runs over the same functions. A run is never changed once written, so a build that starts from it copies the columns it
+  changes. `IrInlineCache`, its copy and `SessionScope.inlineCache` are gone, and a compile without the session's memos has no run
+  to compare with.
+- **The memos stay as they are.** A build not taken leaves its memos (a memo is a function of its reads), so after one the run it
+  returns to may be older than some memos. The warm path takes as changed a function that is not the run's or whose memo was not
+  made from it (`IrInlineQueries.madeFrom`), so it inlines again what such a build left, and a caller of it through the index of
+  who read what, which follows the memos' reads and is kept for the layout it was made for (`IrInlineQueries.indexed`, none while a
+  run changes it).
+- **Who read what stays an index**, not a value of the database: it is made from the memos' reads, which a rollback keeps.
 
 ### The value array rewrite as built
 

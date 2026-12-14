@@ -3,9 +3,9 @@ import compiler.backend.BackendTarget;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.enums.IrInlineEnumWordAccess;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
-import compiler.ir.inspect.IrInterpreter;
 
 /** Execute packed payload access, including fields split between two words, on every runtime. */
 class InlineEnumWordMain {
@@ -219,8 +219,7 @@ class InlineEnumWordMain {
 			for (fn in program.functions)
 				compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false)
 		];
-		compiler.ir.passes.IrInliner.run(program, new compiler.ir.passes.IrInliner.IrInlineCache(),
-			compiler.ir.pipeline.TargetProfile.wasm,
+		compiler.ir.passes.IrInliner.run(program, compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		compiler.ir.IrVerifier.verify(program);
 		if (new IrInterpreter(program).run() != 42)

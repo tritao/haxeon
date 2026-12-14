@@ -1,10 +1,9 @@
 import compiler.Frontend;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
-import compiler.ir.passes.IrInliner;
-import compiler.ir.passes.IrInliner.IrInlineCache;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrAllocationReport;
 import compiler.ir.inspect.IrAllocationReport.AllocationRootReport;
+import compiler.ir.passes.IrInliner;
 
 class AllocationReportMain {
 	static final source =
@@ -59,7 +58,7 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 
 	static function main():Void {
 		var built = Frontend.compileWithSources(source), program = built.program;
-		IrInliner.run(program, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(program, compiler.ir.pipeline.TargetProfile.wasm);
 		var before = [for (fn in program.functions) IrBodyCodec.encode(fn)];
 		var rows = IrAllocationReport.analyze(program, ["T.*"], built.sources);
 

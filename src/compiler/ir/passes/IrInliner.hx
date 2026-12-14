@@ -41,6 +41,7 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
+import compiler.query.WrittenQueryKind;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 
 /** A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it. */
@@ -204,41 +205,94 @@ class IrObjectFact {
 }
 
 /**
- * The inliner's output as the session last published it: `published` is the inlined form each function had after the last successful
- * compile, which is what a patch has to be computed against, and `instrumented` its instrumented form; a compile without the
- * session's stage memos leaves `published` empty (`IrInliner.run`). What the stage reuses from one build to the next is the session's database's
- * (`IrInlineQueries`).
+ * What the inliner made of the program in the last build that ran it with the session's memos (`IrInlineQueries.runs`): by function,
+ * the function it was given and what it published, which is what the next build compares its forms with (a function whose published
+ * form differs is lowered and patched again) and, when it may (`layout`), starts from to inline only what changed (`IrInliner.runFast`).
+ * A value of the session's database written in the build's transaction, so a build that is not taken leaves the last taken build's.
+ * Never changed once written: a build writes a new one.
  */
 @:nullSafety(Strict)
-class IrInlineCache {
-	public var published:Array<Null<IrFunction>> = [];
+class IrInlineRun {
+	/** By the number of a function's name (`IrSymbol.functionKey`), its id below; -1, or past the end, for none. */
+	public final idsByKey:Array<Int>;
 
-	/** Each function's instrumented form, kept while its inlined form and the scope are unchanged. */
-	public var instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = null;
+	/** By id, the function the inliner was given. */
+	public final sources:Array<IrFunction>;
 
-	public function new() {}
+	/** By id, what the inliner published: the function's cleaned form, or its instrumented form. */
+	public final published:Array<IrFunction>;
 
-	/** Where the cache keeps a function that is not frozen, or null when everything it keeps is (`--check-reuse`). */
-	public function unfrozen():Null<String> {
-		for (f in published)
-			if (f != null && IrInlineQueries.thawed(f))
-				return 'published ${f.name}';
-		if (instrumented != null)
-			for (entry in instrumented) {
-				if (IrInlineQueries.thawed(entry.source))
-					return 'instrumented source ${entry.source.name}';
-				if (IrInlineQueries.thawed(entry.result))
-					return 'instrumented ${entry.result.name}';
-			}
-		return null;
+	/** With instrumentation, by id, the cleaned form each instrumented form was made from; null without. */
+	public final instrumentedFrom:Null<Array<IrFunction>>;
+
+	/** The instrumentation scope (`IrInstrumentationScope.key`) the instrumented forms were made in; null without. */
+	public final scope:Null<String>;
+
+	/** What the next build may start from (`IrInliner.runFast`); null for a run it may not (`--check-reuse`, instrumentation). */
+	public final layout:Null<IrInlineLayout>;
+
+	/** By id, what each source calls (`IrCallEdges`), as far as the run read it; null for not read. */
+	public final edges:Array<Null<IrCallEdges>>;
+
+	public function new(idsByKey:Array<Int>, sources:Array<IrFunction>, published:Array<IrFunction>,
+			instrumentedFrom:Null<Array<IrFunction>>, scope:Null<String>, layout:Null<IrInlineLayout>,
+			edges:Array<Null<IrCallEdges>>) {
+		this.idsByKey = idsByKey;
+		this.sources = sources;
+		this.published = published;
+		this.instrumentedFrom = instrumentedFrom;
+		this.scope = scope;
+		this.layout = layout;
+		this.edges = edges;
 	}
 
-	public function copy():IrInlineCache {
-		// Each array/map is replaced as a whole by the run that changes it, never changed in place, so the copy shares them.
-		var result = new IrInlineCache();
-		result.published = published;
-		result.instrumented = instrumented;
-		return result;
+	/** The id of the function whose name's number is `key`, or -1. */
+	public inline function idOf(key:Int):Int
+		return key >= 0 && key < idsByKey.length ? idsByKey[key] : -1;
+
+	/** Where the run keeps a function that is not frozen, or null when everything it keeps is (`--check-reuse`). */
+	public function unfrozen():Null<String> {
+		for (fn in published)
+			if (IrInlineQueries.thawed(fn))
+				return 'published ${fn.name}';
+		var from = instrumentedFrom;
+		if (from != null)
+			for (fn in from)
+				if (IrInlineQueries.thawed(fn))
+					return 'instrumented source ${fn.name}';
+		return null;
+	}
+}
+
+/**
+ * What a run left for the next build to inline only the functions that changed and the callers they reach (`IrInliner.runFast`):
+ * by function id, its slots in the stage's kinds (`IrInlineQueries.forms`, `callees`) and its component of the call graph, with
+ * what the run read of the whole program. Runs over the same functions share it; it is never changed once made.
+ */
+@:nullSafety(Strict)
+class IrInlineLayout {
+	public final slots:Array<Int>;
+	public final calleeSlots:Array<Int>;
+	public final components:Array<Int>;
+	public final objects:Array<IrObject>;
+	public final enums:Array<IrEnum>;
+	public final settings:String;
+
+	/**
+	 * The database's rollbacks when it was made (`QueryDatabase.rollbacks`): a rollback since then may have dropped memos in its
+	 * slots, which only a build that inlines them all gives again.
+	 */
+	public final rollbacks:Int;
+
+	public function new(slots:Array<Int>, calleeSlots:Array<Int>, components:Array<Int>, objects:Array<IrObject>,
+			enums:Array<IrEnum>, settings:String, rollbacks:Int) {
+		this.slots = slots;
+		this.calleeSlots = calleeSlots;
+		this.components = components;
+		this.objects = objects;
+		this.enums = enums;
+		this.settings = settings;
+		this.rollbacks = rollbacks;
 	}
 }
 
@@ -249,10 +303,12 @@ class IrInlineCache {
  * (`IrFunction.version`) and the function's cleaned form. A memo holds while it was made from the same function object and nothing it
  * read changed, so a callee inlined again to the same form holds its callers (early cutoff, `IrInlinedForm.same`).
  *
- * What a caller reads of a function before its form is a kind of its own (`callees`), put for every function each build.
+ * What a caller reads of a function before its form is a kind of its own (`callees`), put for every function each build, and what
+ * the last build's run published is a written value (`runs`).
  *
  * The copies of the session state share it, as they share the stage memos: what a rolled-back build computed is dropped with its
- * memos (`QueryDatabase.rollBack`), and a column of a slot is read only while the slot's memo is the one it was kept with.
+ * memos (`QueryDatabase.rollBack`), and a column of a slot is read only while the slot's memo is the one it was kept with; what it
+ * published is undone with its transaction, so the next build starts from the run of the state it is copied from.
  */
 @:nullSafety(Strict)
 class IrInlineQueries {
@@ -260,6 +316,9 @@ class IrInlineQueries {
 
 	/** By the number of a function's name, what a caller reads of it before its form (`IrInlineCallee`), put each build. */
 	public final callees:ComputedQueryKind<IrInlineCallee>;
+
+	/** What the last run published, at key 0 (`IrInlineRun`): written in the build's transaction, so undone with a build not taken. */
+	public final runs:WrittenQueryKind<IrInlineRun>;
 
 	/** By slot, the version of the function the memo was made from; 0 while it is being made or for none. */
 	var inputs:Array<Int> = [];
@@ -290,6 +349,7 @@ class IrInlineQueries {
 		var name = (key:Int) -> IrSymbol.ofFunctionKey(key).name,
 			identity = compiler.ir.reuse.IrStageMemos.functionKeyIdentity;
 		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null, name));
+		runs = database.register(new WrittenQueryKind<IrInlineRun>("inliner-runs"));
 		callees = database.register(new ComputedQueryKind<IrInlineCallee>("inliner-callees", IrInlineCallee.same, null,
 			name)
 			.persistAs(identity, new compiler.query.QueryStore.QueryValueCodec<IrInlineCallee>((callee, _,
@@ -396,6 +456,9 @@ class IrInlineQueries {
 
 	/** Where the memo keeps a body that is not frozen, or null when everything it keeps is (`--check-reuse`). */
 	public function unfrozen():Null<String> {
+		var run = lastRun(), published = run == null ? null : run.unfrozen();
+		if (published != null)
+			return published;
 		for (slot in 0...cleaned.length) {
 			var fn = cleaned[slot];
 			if (fn != null && thawed(fn))
@@ -410,20 +473,18 @@ class IrInlineQueries {
 	/** Reusable per-run scratch arrays for `IrInliner` (object-holding arrays are truncated at run end). */
 	public final scratch = new IrInlinerScratch();
 
-	// Incremental O(changed) fast-path state (maintained only with stage memos, `!checkReuse` and `instrument == null`).
-	public var fastReady = false;
-	public var reverseDepsReady = false;
-	public var fastInput:Array<IrFunction> = [];
-	public var fastOutput:Array<IrFunction> = [];
-	public var fastIdsByKey:Array<Int> = [];
-	public var fastSlots:Array<Int> = [];
-	public var fastCalleeSlots:Array<Int> = [];
-	public var fastComponents:Array<Int> = [];
-	public var fastEdges:Array<Null<IrCallEdges>> = [];
-	public var fastObjects:Array<IrObject> = [];
-	public var fastEnums:Array<IrEnum> = [];
-	public var fastSettings = "";
-	public var fastRollbacks = 0;
+	/** What the last run published (`runs`), or null before one. */
+	public inline function lastRun():Null<IrInlineRun>
+		return runs.value(0);
+
+	/**
+	 * Who read what, for the runs of one layout (`IrInliner.runFast`): by slot of `forms` and of `callees`, the ids of the functions
+	 * whose memos read it; by fact of the stage's space, the ids whose memos read the source it names; and the ids whose memos read
+	 * the fact of a walk-dependent form (`outImpure`, `callersOfImpure`). Made from the memos' reads, and kept up to date as a run
+	 * computes memos again, while `indexed` is the layout it was made for; null while a run changes it, so a run that stops leaves
+	 * none.
+	 */
+	public var indexed(default, null):Null<IrInlineLayout> = null;
 
 	public var callersOfForm:Array<Null<Array<Int>>> = [];
 	public var callersOfCallee:Array<Null<Array<Int>>> = [];
@@ -435,33 +496,32 @@ class IrInlineQueries {
 	public function clear():Void {
 		forms.clear();
 		callees.clear();
+		runs.clear();
 		inputs = [];
 		cleaned = [];
 		objectFacts.clear();
 		scratch.release();
 		scratch.releaseFast();
-		clearFast();
+		forgetIndex();
 	}
 
-	public function clearFast():Void {
-		fastReady = false;
-		reverseDepsReady = false;
-		fastInput = [];
-		fastOutput = [];
-		fastIdsByKey = [];
-		fastSlots = [];
-		fastCalleeSlots = [];
-		fastComponents = [];
-		fastEdges = [];
-		fastObjects = [];
-		fastEnums = [];
-		fastSettings = "";
+	/** Lets go of who read what (`indexed`). */
+	public function forgetIndex():Void {
+		indexed = null;
 		callersOfForm = [];
 		callersOfCallee = [];
 		callersOfSource = [];
 		outImpure = [];
 		callersOfImpure = [];
 	}
+
+	/** Takes who read what as kept up to date for `layout` again, once a run has changed it (`changingIndex`). */
+	public inline function indexFor(layout:IrInlineLayout):Void
+		indexed = layout;
+
+	/** Says that a run changes who read what: until it ends (`indexFor`), the index is for no layout. */
+	public inline function changingIndex():Void
+		indexed = null;
 
 	static function addReverseEdge(table:Array<Null<Array<Int>>>, targetSlot:Int, callerId:Int, ordered:Bool):Void {
 		if (targetSlot >= table.length)
@@ -500,7 +560,10 @@ class IrInlineQueries {
 		}
 	}
 
-	public function buildReverseDeps(count:Int, facts:Null<IrStageFacts>, sourceKind:Int, impureKind:Int):Void {
+	/** Makes who read what (`indexed`) for `layout`, from the reads of its functions' memos. */
+	public function buildReverseDeps(layout:IrInlineLayout, facts:Null<IrStageFacts>, sourceKind:Int,
+			impureKind:Int):Void {
+		var count = layout.slots.length, slots = layout.slots;
 		callersOfForm = [];
 		callersOfCallee = [];
 		callersOfSource = [];
@@ -515,7 +578,7 @@ class IrInlineQueries {
 			formIdx = forms.index,
 			calleeIdx = callees.index;
 		for (callerId in 0...count) {
-			var slot = fastSlots[callerId];
+			var slot = slots[callerId];
 			for (pos in 0...forms.readsMade(slot)) {
 				var read = forms.readMade(slot, pos), kind = QueryRead.kind(read);
 				if (kind == formIdx)
@@ -527,7 +590,8 @@ class IrInlineQueries {
 		reserveCallers(callersOfForm, formSizes);
 		reserveCallers(callersOfCallee, calleeSizes);
 		for (callerId in 0...count)
-			addCallerDeps(callerId, fastSlots[callerId], facts, sourceKind, impureKind, true);
+			addCallerDeps(callerId, slots[callerId], facts, sourceKind, impureKind, true);
+		indexed = layout;
 	}
 
 	public function removeCallerDeps(callerId:Int, slot:Int, facts:Null<IrStageFacts>, sourceKind:Int,
@@ -794,7 +858,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	final subclasses:Map<String, Array<String>>;
 
-	final cache:IrInlineCache;
 	final allowInline:Bool;
 
 	/** What every function's inlining depends on, whatever it looks at (`SETTINGS`). */
@@ -843,8 +906,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	final strengthReduction:Bool;
 
-	function new(program:IrProgram, cache:IrInlineCache, profile:TargetProfile, options:compiler.CompileOptions,
-			stageMemos:Null<IrStageMemos>, ?passScratch:IrPassScratch, fastMode:Bool = false) {
+	/**
+	 * An inliner of `program`; with `last`, a run that inlines only what changed since that run (`runFast`), over its layout, with
+	 * `edges` for the edges of the functions as they are now.
+	 */
+	function new(program:IrProgram, profile:TargetProfile, options:compiler.CompileOptions,
+			stageMemos:Null<IrStageMemos>, ?passScratch:IrPassScratch, ?last:IrInlineRun,
+			?lastLayout:IrInlineLayout, ?edges:Array<Null<IrCallEdges>>) {
 		this.allowInline = options.inlining;
 		this.loadStoreForwarding = options.loadStoreForwarding;
 		this.strengthReduction = options.strengthReduction;
@@ -854,6 +922,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.memos = memos;
 		var queries = memos == null ? null : memos.inliner();
 		this.queries = queries;
+		var fastMode = last != null && lastLayout != null && edges != null;
 		this.fastMode = fastMode;
 		var runScratch = queries != null ? queries.scratch : new IrInlinerScratch();
 		this.passScratch = passScratch != null ? passScratch : new IrPassScratch();
@@ -862,35 +931,26 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.program = program;
 		this.programIndex = IrProgramIndex.of(program);
 		entryPoint = program.entryPoint;
-		this.cache = cache;
-		if (fastMode && queries != null && memos != null) {
-			var count = program.functions.length;
-			runScratch.ensureFastCapacity(count);
-			var localIdsByKey = queries.fastIdsByKey;
-			var keysGiven = IrSymbol.functionKeysGiven();
-			if (localIdsByKey.length < keysGiven) {
-				var start = localIdsByKey.length;
-				localIdsByKey.resize(keysGiven);
-				for (i in start...keysGiven)
-					localIdsByKey[i] = -1;
-			}
+		if (last != null && lastLayout != null && edges != null && queries != null && memos != null) {
+			runScratch.ensureFastCapacity(program.functions.length);
 			var localObjects = programIndex.objectsByName();
 			var localSubclasses = programIndex.subclasses();
-			this.idsByKey = localIdsByKey;
+			// The layout's columns are only read: a key named since the run has no function of the program (`idOfKey`).
+			this.idsByKey = last.idsByKey;
 			this.functions = program.functions;
 			this.done = runScratch.done;
 			this.heldForms = runScratch.heldForms;
 			this.finished = runScratch.finished;
 			this.splices = runScratch.splices;
-			this.slots = queries.fastSlots;
-			this.calleeSlots = queries.fastCalleeSlots;
+			this.slots = lastLayout.slots;
+			this.calleeSlots = lastLayout.calleeSlots;
 			this.sourceUnchanged = runScratch.sourceUnchanged;
 			this.cleanedForms = runScratch.cleanedForms;
-			this.edges = queries.fastEdges;
+			this.edges = edges;
 			this.visiting = runScratch.visiting;
 			this.potential = runScratch.potential;
-			this.components = queries.fastComponents;
-			this.settings = queries.fastSettings;
+			this.components = lastLayout.components;
+			this.settings = lastLayout.settings;
 			this.objects = localObjects;
 			this.subclasses = localSubclasses;
 			this.table = new IrObjectTable(localObjects, localSubclasses);
@@ -1239,37 +1299,36 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * function that had a call inlined and returns the names whose inlined form differs from the one published by the previous
 	 * compile. Those functions must be re-lowered and patched even when their own source did not change, because a callee they
 	 * inlined did. With `stageMemos`, the session's, a function whose memo holds (`IrInlineQueries`) is not inlined again: its forms
-	 * are the memo's, and this compile's are published for the next; without them nothing is memoized or published.
+	 * are the memo's, and this compile's are published for the next (`IrInlineQueries.runs`, written in the build's transaction);
+	 * without them nothing is memoized or published, and every function counts as changed.
 	 *
 	 * The stage runs on bodies (docs/design/IR_CORE_COLUMNS.md): each function is encoded when it is first inlined, inlined,
 	 * forwarded, reduced and cleaned up in place, and frozen at the end: `program.functions` holds each as its body
 	 * (`IrFunction.ofBody`), which the HashLink lowering reads, decoded only for what still reads objects.
 	 */
-	public static function run(program:IrProgram, cache:IrInlineCache, profile:TargetProfile,
-			?options:compiler.CompileOptions,
+	public static function run(program:IrProgram, profile:TargetProfile, ?options:compiler.CompileOptions,
 			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos,
 			?passScratch:IrPassScratch):Array<String> {
 		var settings = options == null ? new compiler.CompileOptions() : options;
 		if (stageMemos != null && !settings.checkReuse && instrument == null) {
-			var fastResult = runFast(program, cache, profile, settings, stageMemos, passScratch);
+			var fastResult = runFast(program, profile, settings, stageMemos, passScratch);
 			if (fastResult != null)
 				return fastResult;
 		}
-		var inliner = new IrInliner(program, cache, profile, settings, stageMemos, passScratch),
+		var inliner = new IrInliner(program, profile, settings, stageMemos, passScratch),
 			inputFunctions = program.functions,
 			unique = inliner.functions.length == inputFunctions.length,
 			output:Null<Array<IrFunction>> = null,
 			changed:Array<String> = [];
 		// Only a compile with the session's memos compiles on this state again and reads what this one published; one without them
-		// publishes nothing, so the forms the stages after the inliner replace are not held to the end of the build.
-		var publishes = inliner.memoizes,
-			published:Array<Null<IrFunction>> = [];
-		if (publishes)
-			published.resize(IrSymbol.functionKeysGiven());
-		var prevPublished = cache.published,
-			prevInstrumented = cache.instrumented,
-			instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = instrument == null
-				? null : [];
+		// publishes nothing, so the forms the stages after the inliner replace are not held to the end of the build. By function id,
+		// each filled in below.
+		var queries = inliner.queries,
+			last = queries == null ? null : queries.lastRun(),
+			published:Null<Array<IrFunction>> = queries == null ? null : inliner.functions.copy(),
+			instrumentedFrom:Null<Array<IrFunction>> = queries == null
+				|| instrument == null ? null : inliner.functions.copy(),
+			scope = instrument == null ? null : instrument.key();
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		if (!inliner.memoizes && unique && inputFunctions.length >= 64)
@@ -1336,18 +1395,22 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				result = inliner.cleanUp(fn, inlined);
 			else
 				throw new InternalError('The inline memo of ${fn.name} keeps neither its inlined form nor its cleaned one');
-			var cleaned = result;
-			// Probes go in after inlining, into the published form only: a caller that inlines this function inlines it
-			// without them.
-			if (instrument != null && instrumented != null) {
-				var known = prevInstrumented == null ? null : prevInstrumented.get(fn.name),
-					scopeKey = instrument.key();
-				if (known == null || known.source != result || known.scope != scopeKey)
-					known = {source: result, scope: scopeKey, result: IrInstrumentation.apply(result, instrument)};
-				instrumented.set(fn.name, known);
-				result = known.result;
+			var cleaned = result, lastId = -1, previous:Null<IrFunction> = null;
+			if (last != null) {
+				lastId = last.idOf(key);
+				if (lastId >= 0)
+					previous = last.published[lastId];
 			}
-			var previous = key < prevPublished.length ? prevPublished[key] : null;
+			// Probes go in after inlining, into the published form only: a caller that inlines this function inlines it
+			// without them. The last run's instrumented form holds while it was made from this cleaned form, in this scope.
+			if (instrument != null) {
+				var from = last == null || last.scope != scope ? null : last.instrumentedFrom;
+				result = from != null && lastId >= 0 && from[lastId] == result
+					&& previous != null ? previous : IrInstrumentation.apply(result,
+					instrument);
+				if (instrumentedFrom != null)
+					instrumentedFrom[id] = cleaned;
+			}
 			if (previous != null && previous != result) {
 				// Generated functions (initializers, the entry) are rebuilt on every compile; only different code counts.
 				if (IrFunctionStateEquality.same(previous, result)) {
@@ -1366,45 +1429,24 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				output[index] = result;
 			} else if (output != null)
 				output[index] = result;
-			if (publishes)
-				published[key] = result;
-			var instrumentedEntry = instrumented == null ? null : instrumented.get(fn.name);
-			if (instrumentedEntry != null)
-				instrumentedEntry.result = result;
+			if (published != null)
+				published[id] = result;
 		}
 		if (output != null)
 			program.functions = output;
-		var inlinerQueries = inliner.queries;
-		var inlinerMemos = inliner.memos;
-		if (inlinerQueries != null) {
-			if (inlinerMemos != null && !inliner.checkingMemo && instrument == null && unique) {
-				inlinerQueries.fastInput = inputFunctions.copy();
-				inlinerQueries.fastOutput = (output == null ? inputFunctions : output).copy();
-				inlinerQueries.fastIdsByKey = inliner.idsByKey.copy();
-				inlinerQueries.fastSlots = inliner.slots.copy();
-				inlinerQueries.fastCalleeSlots = inliner.calleeSlots.copy();
-				inlinerQueries.fastComponents = inliner.components.copy();
-				inlinerQueries.fastEdges = inliner.edges.copy();
-				inlinerQueries.fastObjects = program.objects.copy();
-				inlinerQueries.fastEnums = program.enums.copy();
-				inlinerQueries.fastSettings = inliner.settings;
-				inlinerQueries.fastRollbacks = inlinerMemos.database.rollbacks;
-				inlinerQueries.reverseDepsReady = false;
-				inlinerQueries.callersOfForm = [];
-				inlinerQueries.callersOfCallee = [];
-				inlinerQueries.callersOfSource = [];
-				inlinerQueries.outImpure = [];
-				inlinerQueries.callersOfImpure = [];
-				inlinerQueries.fastReady = true;
-			} else {
-				inlinerQueries.clearFast();
-			}
-			inlinerQueries.scratch.release();
-			inlinerQueries.scratch.releaseFast();
+		var memos = inliner.memos;
+		if (queries != null && memos != null && published != null) {
+			// The next build may start from this run when it made or checked the memo of every function as given, once each.
+			var layout = !inliner.checkingMemo && instrument == null && unique
+				? new IrInlineLayout(inliner.slots.copy(), inliner.calleeSlots.copy(), inliner.components.copy(),
+				program.objects.copy(), program.enums.copy(), inliner.settings, memos.database.rollbacks) : null;
+			queries.runs.write(0, new IrInlineRun(inliner.idsByKey.copy(), inliner.functions.copy(), published,
+				instrumentedFrom, scope, layout, layout == null ? [] : inliner.edges.copy()));
+			queries.forgetIndex();
+			queries.scratch.release();
+			queries.scratch.releaseFast();
 		}
 		IrOpportunityCensus.report(program, inliner.allowInline, options != null && options.irCensus);
-		cache.published = published;
-		cache.instrumented = instrumented;
 		return changed;
 	}
 
@@ -1419,70 +1461,78 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return true;
 	}
 
-	static function runFast(program:IrProgram, cache:IrInlineCache, profile:TargetProfile,
-			options:compiler.CompileOptions, stageMemos:IrStageMemos,
-			passScratch:Null<IrPassScratch>):Null<Array<String>> {
-		var queries = stageMemos.inliner(), inputFunctions = program.functions, count = inputFunctions.length;
-		if (!queries.fastReady || count == 0 || queries.fastInput.length != count
-			|| queries.fastRollbacks != stageMemos.database.rollbacks || queries.forms.hasGrown()
-			|| queries.callees.hasGrown())
+	/**
+	 * Inlines only what changed since the last run (`IrInlineQueries.lastRun`) when the program may start from it: the run left a
+	 * layout (`IrInlineRun.layout`) of the same functions in the same order, under the same settings, objects and enums, no rollback
+	 * since dropped memos in its slots, and few functions changed, none of them in what it calls. The functions whose source changed,
+	 * those whose memos read what changed of them (`IrInlineQueries.indexed`) or depend on the walk, and the callers their forms
+	 * reach are inlined again; the rest are the run's. Returns null when the program may not start from it.
+	 */
+	static function runFast(program:IrProgram, profile:TargetProfile, options:compiler.CompileOptions,
+			stageMemos:IrStageMemos, passScratch:Null<IrPassScratch>):Null<Array<String>> {
+		var queries = stageMemos.inliner(),
+			last = queries.lastRun(),
+			inputFunctions = program.functions,
+			count = inputFunctions.length,
+			db = stageMemos.database;
+		if (last == null)
+			return null;
+		var layout = last.layout;
+		if (layout == null || count == 0 || last.sources.length != count || layout.rollbacks != db.rollbacks
+			|| queries.forms.hasGrown() || queries.callees.hasGrown())
 			return null;
 		var wantSettings = settingsText(program.entryPoint, profile, options.inlining, options.loadStoreForwarding,
 			options.strengthReduction);
-		if (queries.fastSettings != wantSettings
-			|| !sameEnumArray(queries.fastEnums, program.enums)
-			|| !compiler.ir.reuse.IrWalkTables.sameObjectList(queries.fastObjects, program.objects))
+		if (layout.settings != wantSettings
+			|| !sameEnumArray(layout.enums, program.enums)
+			|| !compiler.ir.reuse.IrWalkTables.sameObjectList(layout.objects, program.objects))
 			return null;
 		var maxDirty = count >> 4;
 		if (maxDirty < 16)
 			maxDirty = 16;
-		var dirty:Array<Int> = [], prevInput = queries.fastInput;
-		for (i in 0...count)
-			if (inputFunctions[i] != prevInput[i]) {
-				if (dirty.length >= maxDirty
-					|| inputFunctions[i].symbol.functionKey() != prevInput[i].symbol.functionKey())
+		// A function changed when it is not the run's, or when its memo was not made from it: the run is undone with a build that is
+		// not taken, its memos are not, so after one they may be that build's.
+		var dirty:Array<Int> = [], prevInput = last.sources, slots = layout.slots;
+		for (i in 0...count) {
+			var fn = inputFunctions[i];
+			if (fn != prevInput[i] || !queries.madeFrom(slots[i], fn.version)) {
+				if (dirty.length >= maxDirty || fn.symbol.functionKey() != prevInput[i].symbol.functionKey())
 					return null;
 				dirty.push(i);
 			}
-		var db = stageMemos.database;
-		var facts = stageMemos.stageFacts;
-		if (!queries.reverseDepsReady) {
-			queries.buildReverseDeps(count, facts, SOURCE, IMPURE);
-			queries.reverseDepsReady = true;
 		}
+		var facts = stageMemos.stageFacts;
+		if (queries.indexed != layout)
+			queries.buildReverseDeps(layout, facts, SOURCE, IMPURE);
 		if (dirty.length == 0 && queries.callersOfImpure.length == 0) {
-			program.functions = queries.fastOutput.copy();
+			// The last run holds as it is.
+			program.functions = last.published.copy();
 			facts.markStageLive(db, STAGE);
-			var keysGiven = IrSymbol.functionKeysGiven();
-			if (cache.published.length < keysGiven) {
-				var nextPub = cache.published.copy();
-				nextPub.resize(keysGiven);
-				cache.published = nextPub;
-			}
 			IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 			return [];
 		}
 		var nextDirtyEdges:Array<IrCallEdges> = [];
 		var stored = CALL_EDGES.of(stageMemos);
-		var fastEdges = queries.fastEdges;
 		for (d in dirty) {
 			var nextFn = inputFunctions[d];
 			var nextBody = nextFn.encodedBody();
 			nextFn.freezeBody(passScratch != null ? passScratch.bodyBuilder : null);
 			var nextEdge = IrCallEdges.read(nextBody);
-			var prevEdge = fastEdges[d];
-			if (prevEdge == null) {
+			var prevEdge = last.edges[d];
+			if (prevEdge == null)
 				prevEdge = stored.made(prevInput[d], fn -> IrCallEdges.read(fn.encodedBody()));
-				fastEdges[d] = prevEdge;
-			}
 			if (!IrCallEdges.sameCalls(prevEdge, nextEdge))
 				return null;
 			nextDirtyEdges.push(nextEdge);
 		}
-		for (k in 0...dirty.length)
-			fastEdges[dirty[k]] = nextDirtyEdges[k];
+		// This run's own columns by function: the last run's, with the functions that changed.
+		var edges = last.edges.copy(), sources = prevInput.copy();
+		for (k in 0...dirty.length) {
+			edges[dirty[k]] = nextDirtyEdges[k];
+			sources[dirty[k]] = inputFunctions[dirty[k]];
+		}
 
-		var inliner = new IrInliner(program, cache, profile, options, stageMemos, passScratch, true);
+		var inliner = new IrInliner(program, profile, options, stageMemos, passScratch, last, layout, edges);
 		var touchedIds:Array<Int> = [];
 		inliner.touchedIds = touchedIds;
 		var potential = inliner.potential;
@@ -1498,9 +1548,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 		var callees = queries.callees,
 			forms = queries.forms,
-			components = queries.fastComponents,
-			calleeSlots = queries.fastCalleeSlots,
-			slots = queries.fastSlots,
+			components = layout.components,
+			calleeSlots = layout.calleeSlots,
 			callersOfCallee = queries.callersOfCallee,
 			callersOfSource = queries.callersOfSource,
 			callersOfForm = queries.callersOfForm,
@@ -1537,6 +1586,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (impId in queries.callersOfImpure)
 			seeds.push(impId);
 
+		// Who read what is changed in place from here: a run that stops before the end leaves it for no layout.
+		queries.changingIndex();
 		if (seeds.length == 1) {
 			var d = seeds[0], slot = slots[d], beforeRev = forms.valueChangedRevision(slot);
 			addPotential(d);
@@ -1585,16 +1636,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				inliner.finish(id);
 		}
 
-		var prevPublished = cache.published,
-			keysGiven = IrSymbol.functionKeysGiven(),
-			published = prevPublished.copy();
-		if (published.length < keysGiven)
-			published.resize(keysGiven);
-		var output = queries.fastOutput.copy(),
+		var output = last.published.copy(),
 			changed:Array<String> = [];
 		for (id in potentialIds) {
 			var fn = inputFunctions[id],
-				key = fn.symbol.functionKey(),
 				early = inliner.cleanedForms[id],
 				inlined = early == null ? inliner.finishedForm(id) : null,
 				result:IrFunction;
@@ -1604,23 +1649,19 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				result = inliner.cleanUp(fn, inlined);
 			else
 				throw new InternalError('The inline memo of ${fn.name} keeps neither its inlined form nor its cleaned one');
-			var cleaned = result;
-			var previous = key < prevPublished.length ? prevPublished[key] : null;
-			if (previous != null && previous != result) {
+			var cleaned = result, previous = last.published[id];
+			if (previous != result) {
 				if (IrFunctionStateEquality.same(previous, result)) {
 					result = previous;
 					cleaned = previous;
 				} else
 					changed.push(fn.name);
-			} else if (previous == null)
-				changed.push(fn.name);
+			}
 			inliner.keepCleaned(id, cleaned);
 			output[id] = result;
-			published[key] = result;
-			prevInput[id] = fn;
-			queries.fastOutput[id] = result;
 			queries.addCallerDeps(id, slots[id], facts, SOURCE, IMPURE, false);
 		}
+		queries.indexFor(layout);
 		if (callees.hasGrown())
 			for (cSlot in calleeSlots)
 				callees.hold(db, cSlot);
@@ -1640,10 +1681,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		for (id in potentialIds)
 			potential[id] = false;
+		queries.runs.write(0, new IrInlineRun(last.idsByKey, sources, output.copy(), null, null, layout, edges));
 		program.functions = output;
 		IrOpportunityCensus.report(program, options.inlining, options.irCensus);
-		cache.published = published;
-		cache.instrumented = null;
 		return changed;
 	}
 

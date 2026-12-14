@@ -13,7 +13,6 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds;
@@ -127,7 +126,7 @@ class IrProgramAssembler {
 			staticInitializersFrom(generator, typed, null, functions, descriptors),
 			null,
 			cNativesFrom(generator, typed),
-			reflectableObjectsFrom(typed), new IrInlineCache(), null, null, Whole);
+			reflectableObjectsFrom(typed), null, null, Whole);
 	}
 
 	/** The program of `functions`, generated IR, and the tables, assembled for the target `profile` (`IrPipeline.assembly`). */
@@ -135,7 +134,6 @@ class IrProgramAssembler {
 			natives:Array<IrNative>, objects:Array<IrObject>, interfaces:Array<IrInterface>, enums:Array<IrEnum>,
 			staticFields:Array<IrStaticField>, staticInitializers:Array<IrFunction>, entryPoint:Null<String>,
 			cNatives:Array<IrCNative>, reflectableObjects:Array<String>,
-			?inlineCache:IrInlineCache,
 			?valueTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget,
 			?exportedFunctions:Array<String>,
 			mode:IrAssemblyMode,
@@ -174,7 +172,6 @@ class IrProgramAssembler {
 		context.classIds = classIds;
 		context.entryPoint = entryPoint;
 		context.staticInitializers = staticInitializers;
-		context.inlineCache = inlineCache;
 		context.exportedFunctions = exportedFunctions;
 		context.canonicalObjects = canonicalObjects;
 		// Every build with an entry prunes from it (plain HashLink, live HashLink, Wasm32 and Wasm GC); a live HashLink layout

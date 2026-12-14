@@ -292,7 +292,6 @@ class Compiler {
 	 */
 	public var sessionScope(get, never):compiler.compilation.SessionScope;
 
-	public var inlineCache(get, never):compiler.ir.passes.IrInliner.IrInlineCache;
 	public var pipelineSnapshot(get, never):Null<compiler.compilation.PipelineSnapshot>;
 	public var backend(get, never):BackendSession;
 	public var configurationIdentity(default, null):String = "default";
@@ -1207,9 +1206,6 @@ class Compiler {
 
 	function get_sessionScope():compiler.compilation.SessionScope
 		return state.sessionScope;
-
-	function get_inlineCache():compiler.ir.passes.IrInliner.IrInlineCache
-		return state.sessionScope.inlineCache;
 
 	function get_pipelineSnapshot():Null<compiler.compilation.PipelineSnapshot>
 		return state.sessionScope.pipelineSnapshot;

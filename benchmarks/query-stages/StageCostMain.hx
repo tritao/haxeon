@@ -1,7 +1,7 @@
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -169,7 +169,6 @@ class StageCostMain {
 		var database = new QueryDatabase();
 		var memos = new IrStageMemos(database,
 			database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)));
-		var cache = new compiler.ir.passes.IrInliner.IrInlineCache();
 		var leaves = count >> 2, functions:Array<IrFunction> = [];
 		for (index in 0...count) {
 			var builder = new IrBuilder(), value = builder.argument("value", IrType.I32);
@@ -193,7 +192,7 @@ class StageCostMain {
 			program.functions = copies ? [for (fn in functions) fn.withBlocks(fn.blocks)] : functions.copy();
 			memos.startBuild(program.functions, false);
 			memos.bodies = true;
-			compiler.ir.passes.IrInliner.run(program, cache, compiler.ir.pipeline.TargetProfile.hashLink,
+			compiler.ir.passes.IrInliner.run(program, compiler.ir.pipeline.TargetProfile.hashLink,
 				new compiler.CompileOptions({keepSession: true}), null, memos);
 		};
 	}

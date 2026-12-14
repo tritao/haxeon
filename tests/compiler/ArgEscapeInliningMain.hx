@@ -1,18 +1,17 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
-import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrArgEscapeSummary;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.IrInliner;
-import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.pipeline.TargetProfile;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 
 /**
  * The parameters a function keeps local (`IrArgEscapeSummary.noEscapeArgMask`), and the inliner's splice of a callee over its
@@ -82,7 +81,7 @@ class ArgEscapeInliningMain {
 			+ "function viaKeeper(p:Point):Int return keep(p) + 1; "
 			+ "function main():Int { var p = new Point(1, 2); return viaReader(p) + viaKeeper(p); }");
 		expectMask(program, "viaReader", 0, "before inlining, a parameter passed to a helper");
-		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		IrInliner.run(program, TargetProfile.hashLink);
 		IrVerifier.verify(program);
 		expectMask(program, "viaReader", 1, "after inlining, a parameter the inlined helper only reads");
 		expectMask(program, "viaKeeper", 0, "after inlining, a parameter the inlined helper stores into a static");
@@ -113,7 +112,7 @@ class ArgEscapeInliningMain {
 				'$name is over the budget of a call that passes no allocation (${form.instructionCount()} instructions)');
 			expect(IrInliner.allocationMaskOf(form) & 1 != 0, '$name keeps its first parameter local');
 		}
-		IrInliner.run(program, new IrInlineCache(), profile);
+		IrInliner.run(program, profile);
 		IrVerifier.verify(program);
 		var sroa = runEscapeSroa(program);
 		IrVerifier.verify(program);
@@ -140,7 +139,7 @@ class ArgEscapeInliningMain {
 			+ "function readRetained(i:Int):Int return retained(i).x; "
 			+ "function main():Int return width(3, 10) + chained(40, 5);";
 		var program = Frontend.compile(source);
-		IrInliner.run(program, new IrInlineCache(), profile);
+		IrInliner.run(program, profile);
 		IrVerifier.verify(program);
 		runEscapeSroa(program);
 		IrVerifier.verify(program);
@@ -165,7 +164,7 @@ class ArgEscapeInliningMain {
 			+ "function existing(p:Point, k:Int):Int return score(p, k); "
 			+ "function main():Int return stored(1) + returned(2).x + twice(3) + wrongCase(4) + shortArray(5) "
 			+ "+ existing(new Point(1, 2), 6);");
-		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		IrInliner.run(program, TargetProfile.hashLink);
 		IrVerifier.verify(program);
 		for (caller in [
 			["stored", "score", "an allocation stored into a static"],
@@ -198,7 +197,9 @@ class ArgEscapeInliningMain {
 	}
 
 	static function followsResultEscapeInASession():Void {
-		var session = new InlinerSession(), caller = Frontend.functionName("width"), callee = Frontend.functionName("ordered");
+		var session = new InlinerSession(),
+			caller = Frontend.functionName("width"),
+			callee = Frontend.functionName("ordered");
 		function rebuild(escapes:Bool):Void {
 			var source = escapes ? StringTools.replace(factories, "return new Point(i, j);",
 				"var p = new Point(i, j); Store.kept = p; return p;") : factories;

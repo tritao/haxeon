@@ -6,8 +6,8 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 import sys.io.File;
 
 /** The Wasm iterator header retains its semantic element type without another allocation. */
@@ -206,8 +206,6 @@ class IteratorTypeDescriptorMain {
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
 			compiler.ir.passes.IrInliner.run(program,
-				new compiler.ir.passes.IrInliner
-				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var wasm = new WasmBackend().compile(program, {
 				target: target,
@@ -249,8 +247,6 @@ class IteratorTypeDescriptorMain {
 			]);
 			var program = runtime.compile("Main").ir;
 			compiler.ir.passes.IrInliner.run(program,
-				new compiler.ir.passes.IrInliner
-				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var wasm = new WasmBackend().compile(program, {
 				target: target,

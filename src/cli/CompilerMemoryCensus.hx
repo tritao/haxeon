@@ -2,9 +2,8 @@ package cli;
 
 import compiler.Compiler;
 import compiler.backend.hl.incremental.HlModuleAssembler;
-import compiler.ir.passes.IrInliner.IrInlineCache;
-import compiler.syntax.TokenTable;
 import compiler.driver.CompilerSession;
+import compiler.syntax.TokenTable;
 import portable.Collector;
 import sys.FileSystem;
 import sys.io.File;
@@ -71,8 +70,8 @@ class CompilerMemoryCensus {
 				}
 			},
 				{
-					name: "inline cache",
-					release: () -> compiler.sessionScope.inlineCache = new IrInlineCache()
+					name: "inliner runs (published forms)",
+					release: () -> compiler.sessionScope.stageMemos.inliner().runs.clear()
 				},
 				{name: "objects",
 				release: () -> {

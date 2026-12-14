@@ -6,7 +6,6 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrPassScratch;
 import compiler.ir.Ir.IrClassIdState;
 import compiler.ir.Ir.IrObject;
-import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.pipeline.TargetProfile.TargetKind;
@@ -50,7 +49,6 @@ class IrPipelineContext {
 	public var sources = new compiler.core.SourceAnchor.SourceAnchors([]);
 
 	public var reflectable:Null<Array<String>> = null;
-	public var inlineCache:Null<IrInlineCache> = null;
 	public var instrumentScope:Null<IrInstrumentationScope> = null;
 
 	/** The tables the passes over bodies before the inliner reuse. */

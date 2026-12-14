@@ -8,9 +8,9 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.IrVerifier;
 
 /** Reference cycles have finite inline size; their payloads remain traced through a carrier's only root. */
 class InlineEnumReferenceCycleMain {
@@ -102,8 +102,6 @@ function main():Int return 42;
 			table, scalarScratch, false,
 			target == HashLink)];
 		compiler.ir.passes.IrInliner.run(program,
-			new compiler.ir.passes.IrInliner
-			.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		IrVerifier.verify(program);

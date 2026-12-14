@@ -4,17 +4,16 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.IrSymbol;
 import compiler.ir.IrReceiverCheck;
-import compiler.ir.passes.cleanup.IrPostInlineCleanup;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.IrInliner;
-import compiler.ir.passes.IrInliner.IrInlineCache;
+import compiler.ir.passes.cleanup.IrPostInlineCleanup;
 import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 
 class IrDevirtualizationMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -550,7 +549,7 @@ class IrDevirtualizationMain {
 		b.returnValue(b.methodCall(merged, "get", [], I32));
 		var program = makeProgram([b.finish("main", I32, Ordinary)]);
 		IrDevirtualization.runProgram(program);
-		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		IrInliner.run(program, TargetProfile.hashLink);
 		var cleanup = new IrPostInlineCleanup(IrObjectTable.of([for (object in program.objects) object.name => object]),
 			new IrPassScratch(), null, false, false);
 		program.functions = [

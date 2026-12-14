@@ -1,6 +1,5 @@
 package compiler.compilation;
 
-import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.query.ComputedQueryKind;
 import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
 
@@ -120,9 +119,6 @@ class SessionScope {
 	 */
 	public var pipelineSnapshot:Null<PipelineSnapshot> = null;
 
-	/** The inliner's output as the last build published it (`IrInlineCache`). */
-	public var inlineCache:IrInlineCache = new IrInlineCache();
-
 	/** Cached derived string segments for `FrontendIrAssemblyPhase.pipelineInputs`. */
 	public var pipelineInputsCache:Null<PipelineInputsCache> = null;
 
@@ -190,7 +186,6 @@ class SessionScope {
 			storedPurity,
 			unitIrFacts);
 		result.pipelineSnapshot = pipelineSnapshot;
-		result.inlineCache = inlineCache.copy();
 		result.pipelineInputsCache = pipelineInputsCache;
 		result.programTypeUses = programTypeUses;
 		result.registrationSummary = registrationSummary;

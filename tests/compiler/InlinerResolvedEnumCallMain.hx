@@ -2,9 +2,8 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
-import compiler.ir.passes.IrInliner;
-import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.IrVerifier;
+import compiler.ir.passes.IrInliner;
 
 /** A resolved enum boundary stays a call to its provider when an adapter is inlined. */
 class InlinerResolvedEnumCallMain {
@@ -43,10 +42,9 @@ class InlinerResolvedEnumCallMain {
 					provider.finish("resolved_provider", resultType, EnumTagAdapter(tag, box))
 				];
 				IrVerifier.verify(program);
-				var cache = new IrInlineCache();
-				IrInliner.run(program, cache, profile);
+				IrInliner.run(program, profile);
 				IrVerifier.verify(program);
-				IrInliner.run(program, cache, profile);
+				IrInliner.run(program, profile);
 				IrVerifier.verify(program);
 				var caller = program.functions[0],
 					body = caller.body,

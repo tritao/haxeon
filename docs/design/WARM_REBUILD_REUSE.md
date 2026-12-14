@@ -35,7 +35,17 @@ makes from the same sources, and its work is proportional to the edit.
 - **Steps over the final IR:** what the HashLink backend's whole-program steps read of each function alone (its ABI signature,
   the natives its rows call, its field stores, its form with shared runtime calls, the enums it may box) is a kind of the
   database kept while the function is the same object (`HlFunctionQueries`).
-- **Inlining:** `IrInlineCache` keeps each inlined function with everything its result depended on.
+- **Inlining:** what the inliner made of each function is a kind of the session's database (`IrInlineQueries.forms`), whose reads
+  are the forms of the callees it spliced, what a caller reads of each callee before its form (`IrInlineQueries.callees`) and the
+  facts it read (`IrStageFacts`); a callee inlined again to the same form holds its callers. With each memo, by the kind's slot, are
+  the version of the function it was made from, its cleaned form and whether its inlining left the source as it was
+  (`IrInlineQueries.cleanedSource`), all read only while the memo is the one they were kept with. What a build published, by
+  function the function it was given and its published form, is a value written in the build's transaction
+  (`IrInlineQueries.runs`, a `WrittenQueryKind`): the next build reports the functions whose form differs from it, so their
+  lowering and patches are made again, and keeps the published object for a form that is the same. A run over the same functions,
+  few of them changed and none in what it calls, inlines only the functions that changed or whose memo was not made from them
+  (as after a build that was not taken), those whose memos read what changed of them, and the callers their forms reach
+  (`IrInliner.runFast`, from who read what for the run's layout, `IrInlineLayout`).
 - **The program index's tables:** the lookups over the objects and interfaces (by name and `SymbolId`, bases, subclasses,
   implementors, method resolution: `IrClassTables`) and over the enums (`IrEnumTables`) depend on nothing but the elements
   of their arrays. Each is made from a copy of them, and the session keeps those the last build used (`IrIndexTablesKept`,
@@ -76,8 +86,10 @@ makes from the same sources, and its work is proportional to the edit.
   lowers the renamed functions and the code reaching their slots again, without patching them (`HlModuleAssembler.renamed`).
 
 A failed or rejected build leaves every cache as the last successful build left it: a build works on a copy of the
-`SessionState` it started from, and what its units read is written in a transaction of the session's query database that only
-the build taken commits ([QUERY_ENGINE.md](QUERY_ENGINE.md), "Results computed outside the engine").
+`SessionState` it started from, and what its units read and what its inliner published are written in a transaction of the
+session's query database that only the build taken commits ([QUERY_ENGINE.md](QUERY_ENGINE.md), "Results computed outside the
+engine"). A memo a computed kind holds is a function of its reads, whichever build made it, so a rollback keeps it, and a reader
+that starts from a written value checks that the memos it takes were made from what it is given.
 
 ## Typing: recorded reads
 

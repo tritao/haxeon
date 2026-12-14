@@ -112,7 +112,10 @@ class QueryKindBase {
 	@:allow(compiler.query.QueryDatabase)
 	function commitWrites(commit:Int):Void {}
 
-	/** Undoes the writes of the commits after `commit` and those no commit took; whether there were any. */
+	/**
+	 * Undoes the writes of the commits after `commit` and those no commit took; whether it undid a result a memo may have read (a
+	 * value no memo reads, `WrittenQueryKind`'s, is undone without it).
+	 */
 	@:allow(compiler.query.QueryDatabase)
 	function undoAfter(commit:Int):Bool
 		return false;

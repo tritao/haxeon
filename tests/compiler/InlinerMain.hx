@@ -1,13 +1,12 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
-import compiler.ir.passes.IrInliner;
-import compiler.ir.passes.IrInliner.IrInlineCache;
-import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.IrVerifier;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.passes.IrInliner;
+import compiler.ir.passes.scalars.IrScalarArguments;
 
 class InlinerMain {
 	static function main():Void {
@@ -17,7 +16,7 @@ class InlinerMain {
 			+ "function loop(value:Pair):Int { var total = 0; for (i in 0...4) total += read(value); return total; } "
 			+ "function main():Int return loop(new Pair(1, 2));");
 		IrScalarArguments.rewrite(scalarCalls);
-		IrInliner.run(scalarCalls, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
+		IrInliner.run(scalarCalls, compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(scalarCalls);
 		expect(allocations(programFunction(scalarCalls, named("loop"))) == 0,
@@ -32,7 +31,7 @@ class InlinerMain {
 			+ "return value.inner.n + value.inner.label.length; } "
 			+ "function main():Int return read(new Outer(new Inner(1, 'a')));");
 		IrScalarArguments.rewrite(nestedCalls);
-		IrInliner.run(nestedCalls, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
+		IrInliner.run(nestedCalls, compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(nestedCalls);
 		expect(allocations(programFunction(nestedCalls, "$scalar-arguments:" + named("read"))) == 0,
@@ -46,7 +45,7 @@ class InlinerMain {
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(receiverProgram);
 		IrScalarArguments.rewrite(receiverProgram);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(receiverProgram);
-		IrInliner.run(receiverProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
+		IrInliner.run(receiverProgram, compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(receiverProgram);
 		expect(allocations(programFunction(receiverProgram, named("read"))) == 0,
@@ -62,7 +61,7 @@ class InlinerMain {
 		compiler.ir.passes.values.IrValueConstructors.rewrite(nestedConstructors);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(nestedConstructors);
 		IrScalarArguments.rewrite(nestedConstructors);
-		IrInliner.run(nestedConstructors, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
+		IrInliner.run(nestedConstructors, compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(nestedConstructors);
 		expect(allocations(programFunction(nestedConstructors, "$scalar-arguments:" + named("make"))) == 0,
@@ -78,7 +77,7 @@ class InlinerMain {
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(equality);
 		IrScalarArguments.rewrite(equality);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(equality);
-		IrInliner.run(equality, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
+		IrInliner.run(equality, compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(equality);
 		expect(allocations(programFunction(equality, named("same"))) == 0,
@@ -100,7 +99,7 @@ class InlinerMain {
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(capturedValue);
 		IrScalarArguments.rewrite(capturedValue);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(capturedValue);
-		IrInliner.run(capturedValue, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
+		IrInliner.run(capturedValue, compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(capturedValue);
 		expect(allocations(programFunction(capturedValue, named("capture"))) == 2,
@@ -166,7 +165,7 @@ class InlinerMain {
 			+ "public function sum():Int return a + b; } function keep(p:P):Int { var t = 0; for (i in 0...3) t += p.a * i; return t; } "
 			+ "function gone():Int { var p = new P(1, 2); return p.sum(); } "
 			+ "function escapes():Int { var p = new P(1, 2); return keep(p); } function main():Int return gone() + escapes();");
-		IrInliner.run(scalarProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(scalarProgram, compiler.ir.pipeline.TargetProfile.wasm);
 		IrVerifier.verify(scalarProgram);
 		expect(allocations(programFunction(scalarProgram, named("gone"))) == 0,
 			"an object used only through fields in one block should be scalar replaced");
@@ -185,7 +184,7 @@ class InlinerMain {
 			+ "function late(n:Int):Int { var a = new Acc(); for (i in 0...n) a.add(i); return keep(a); } "
 			+ "function guarded(n:Int):Int { var a = new Acc(); try { a.add(n); } catch (e:Dynamic) { return -1; } return a.total; } "
 			+ "function main():Int return branches(true) + loops(3) + perIteration(4) + perIterationNested(2) + late(3) + guarded(2);");
-		IrInliner.run(flowProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(flowProgram, compiler.ir.pipeline.TargetProfile.wasm);
 		IrVerifier.verify(flowProgram);
 		for (name in ["branches", "loops"])
 			expect(allocations(programFunction(flowProgram, named(name))) == 1,
@@ -197,7 +196,7 @@ class InlinerMain {
 			Frontend.compile("@:value class Box { public var value:Int; public function new(value:Int) this.value = value; } "
 			+ "function identity(box:Box):Box return box; function main():Int { var original = new Box(1); var copy = original; copy.value = 2; "
 			+ "var returned = identity(copy); returned.value = 3; return original.value; }");
-		IrInliner.run(returnedValue, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(returnedValue, compiler.ir.pipeline.TargetProfile.wasm);
 		if (new compiler.ir.inspect.IrInterpreter(returnedValue).run("main") != 1)
 			throw "a value copy returned by a read-only callee must remain independent of its source";
 		for (name in ["perIteration", "perIterationNested"])
@@ -211,7 +210,7 @@ class InlinerMain {
 			+ "class H { public var s:S; public function new() { s = new S(0, 0); } public function set(a:Int):Void { s = new S(a, 1); } } "
 			+ "function main():Int { var h = new H(); h.set(3); return h.s.a; }";
 		var slotProgram = Frontend.compile(slotSource);
-		IrInliner.run(slotProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink);
+		IrInliner.run(slotProgram, compiler.ir.pipeline.TargetProfile.hashLink);
 		IrVerifier.verify(slotProgram);
 		expect(allocations(programFunction(slotProgram, "H.set")) == 0,
 			"storing a new value into an inline field should not allocate");
@@ -220,12 +219,12 @@ class InlinerMain {
 			+ "class Holder { public var value:Outer; public function new() {} public function set(a:Int):Void { value = new Outer(a); } } "
 			+ "function main():Int { var h = new Holder(); h.set(3); return h.value.inner.a; }";
 		var nestedSlotProgram = Frontend.compile(nestedSlotSource);
-		IrInliner.run(nestedSlotProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink);
+		IrInliner.run(nestedSlotProgram, compiler.ir.pipeline.TargetProfile.hashLink);
 		IrVerifier.verify(nestedSlotProgram);
 		expect(allocations(programFunction(nestedSlotProgram, "Holder.set")) == 0,
 			"constructing a nested value into an inline field should not allocate");
 		var boxedProgram = Frontend.compile(slotSource);
-		IrInliner.run(boxedProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(boxedProgram, compiler.ir.pipeline.TargetProfile.wasm);
 		expect(allocations(programFunction(boxedProgram, "H.set")) == 1,
 			"a target without inline value fields keeps the allocation");
 		// A copy stays whenever the callee could observe the difference.
@@ -295,7 +294,7 @@ class InlinerMain {
 			"a function moved down its file by lines inserted above it is unchanged");
 		// It is the function a cold compile of the moved text makes.
 		var coldProgram = Frontend.compile(shiftedSource);
-		IrInliner.run(coldProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(coldProgram, compiler.ir.pipeline.TargetProfile.wasm);
 		expect(IrBodyCodec.encode(programFunction(shiftedProgram, named("stay")))
 			.compare(IrBodyCodec.encode(programFunction(coldProgram, named("stay")))) == 0,
 			"a function that only moved is the one a cold compile makes");
@@ -320,7 +319,7 @@ class InlinerMain {
 			+ "public function value():Int return v; } class LeafChild extends Leaf { public function new(v:Int) super(v); } "
 			+ "function viaBase(b:Base):Int return b.get() + b.twice(); function viaLeaf(l:Leaf):Int return l.value() + 1; "
 			+ "function main():Int return viaBase(new Derived(1)) + viaLeaf(new LeafChild(2));");
-		IrInliner.run(hierarchy, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(hierarchy, compiler.ir.pipeline.TargetProfile.wasm);
 		IrVerifier.verify(hierarchy);
 		var baseCalls = callsIn(programFunction(hierarchy, named("viaBase")));
 		expect(baseCalls.indexOf("get") >= 0, "an overridden method must stay a virtual call");
@@ -414,9 +413,7 @@ class InlinerMain {
 		expect(cache.run(program).length == 0,
 			"an unchanged program must report no changed functions");
 		expect(programFunction(program, "main") == inlinedMain, "an unchanged caller keeps its inlined identity");
-		expect(cleanedMain != null && cache.cleaned("main") == cleanedMain
-			&& cache.copy().cleaned("main") == cleanedMain,
-			"unchanged cleanup is reused and retained when copying the incremental cache");
+		expect(cleanedMain != null && cache.cleaned("main") == cleanedMain, "unchanged cleanup is reused");
 		// Editing a callee changes exactly the functions that inlined it.
 		var edited = Frontend.compile(StringTools.replace(source, "function twice(x:Int):Int return x + x;",
 			"function twice(x:Int):Int return x * 2;"));
@@ -439,13 +436,14 @@ class InlinerMain {
 			"a repeated compile of the edit reports no changed functions");
 		expect(programFunction(program, "main") == editedMain,
 			"the caller keeps the identity of the edited inlined form");
-		// A rolled-back candidate must not disturb the published cache.
-		var branch = cache.copy();
+		// A build that is not taken leaves what the taken one published: its run is undone with its transaction.
 		program.functions = originals.copy();
-		branch.run(program);
+		expect(cache.runDiscarded(program).indexOf("main") >= 0,
+			"a discarded build of the old callee changes the caller");
 		program.functions = hybrid;
-		expect(cache.run(program).length == 0,
-			"the published cache is unaffected by a discarded copy");
+		expect(cache.run(program).length == 0, "what a taken build published is unaffected by a discarded build");
+		expect(programFunction(program, "main") == editedMain,
+			"the caller keeps the identity the taken build published");
 		Sys.println("PASS: inliner replaces small calls, keeps recursion and handlers, verifies, and leaves cached IR alone");
 	}
 

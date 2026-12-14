@@ -5,10 +5,10 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
-import compiler.ir.IrVerifier;
 
 /** The tag retains nominal identity while its physical carrier is exactly I32. */
 class EnumTagStorageMain {
@@ -333,7 +333,6 @@ class EnumTagStorageMain {
 					var p = arrays ? arrayProgram(laneTarget) : variant == 2 ? nativeProgram() : program();
 					p = compiler.ir.codec.CanonicalIrCodec.decode(compiler.ir.codec.CanonicalIrCodec.encode(p));
 					compiler.ir.passes.IrInliner.run(p,
-						new compiler.ir.passes.IrInliner.IrInlineCache(),
 						target == HashLink
 						? compiler.ir.pipeline.TargetProfile.hashLink : compiler.ir.pipeline.TargetProfile.wasm,
 						new CompileOptions({inlining: inlineEnabled}));

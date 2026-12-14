@@ -1167,18 +1167,13 @@ class IrPipeline {
 
 	/** Runs also when only load/store forwarding is enabled: it compares and publishes the final IR. */
 	static function inliner(program:IrProgram, context:IrPipelineContext):IrProgram {
-		var cache = context.inlineCache;
-		if (cache == null)
-			throw new InternalError("The inliner stage needs an inline cache");
-		context.inlinerChanged = IrInliner.run(program, cache, context.profile, context.options,
-			context.instrumentScope, context.stageMemos, context.passScratch);
+		context.inlinerChanged = IrInliner.run(program, context.profile, context.options, context.instrumentScope,
+			context.stageMemos, context.passScratch);
 		compiler.ir.inspect.IrAllocationReport.report(program, context.sources);
 		var memos = context.stageMemos;
 		// `--check-reuse`: what the session keeps for the next compile is frozen, so no stage of this one changed it in place.
 		if (context.options.checkReuse && memos != null) {
-			var unfrozen = cache.unfrozen();
-			if (unfrozen == null && memos != null)
-				unfrozen = memos.inliner().unfrozen();
+			var unfrozen = memos.inliner().unfrozen();
 			if (unfrozen != null)
 				throw new InternalError('--check-reuse: the inliner keeps $unfrozen with a body that is not frozen');
 		}

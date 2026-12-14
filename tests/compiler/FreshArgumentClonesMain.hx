@@ -1,22 +1,21 @@
 import compiler.Frontend;
-import compiler.ir.analysis.IrArgEscapeSummary;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrArgEscapeSummary;
+import compiler.ir.codec.IrFunctionStateEquality;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.IrInliner;
-import compiler.ir.passes.IrInliner.IrInlineCache;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.passes.scalars.IrFreshArgumentClones;
 import compiler.ir.passes.scalars.IrFreshArgumentClones.IrParameterReads;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 
@@ -156,7 +155,7 @@ class FreshArgumentClonesMain {
 			+ "+ later(2, true) + earlier(1, true);";
 		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
 		var program = Frontend.compile(source);
-		IrInliner.run(program, new IrInlineCache(), profile);
+		IrInliner.run(program, profile);
 		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
 		IrVerifier.verify(program);
 		expect(clonesCalled(programFunction(program, Frontend.functionName("nested"))) == 2,
@@ -198,7 +197,7 @@ class FreshArgumentClonesMain {
 			+ "+ scoreOrNull(null, 2);";
 		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
 		var program = Frontend.compile(source);
-		IrInliner.run(program, new IrInlineCache(), profile);
+		IrInliner.run(program, profile);
 		IrVerifier.verify(program);
 		var redirected = [
 			["freshPoint", "score"],
@@ -247,7 +246,7 @@ class FreshArgumentClonesMain {
 			+ "+ existing(new Point(1, 2), 6) + writtenThrough(7) + storedThrough(8) + closureThrough(9) + comparedThrough(10);";
 		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
 		var program = Frontend.compile(source);
-		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		IrInliner.run(program, TargetProfile.hashLink);
 		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
 		IrVerifier.verify(program);
 		for (caller in [
@@ -302,7 +301,7 @@ class FreshArgumentClonesMain {
 			+ "+ freshRelayOnly(7) + freshTwice(8) + freshGuarded(9) + guarded(null, 2) + relay(new Point(1, 2), 3);";
 		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
 		var program = Frontend.compile(source);
-		IrInliner.run(program, new IrInlineCache(), profile);
+		IrInliner.run(program, profile);
 		IrVerifier.verify(program);
 		var redirected = [
 			["freshRelay", "relay"],
@@ -385,7 +384,7 @@ class FreshArgumentClonesMain {
 			+ "+ freshPong(3) + freshChain1(2) + freshChain2(2);";
 		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
 		var program = Frontend.compile(source);
-		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		IrInliner.run(program, TargetProfile.hashLink);
 		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
 		IrVerifier.verify(program);
 		for (caller in [
@@ -451,7 +450,7 @@ class FreshArgumentClonesMain {
 				+ "function main():Int return fresh(3);";
 		function compiled(field:String, write:String):IrProgram {
 			var program = Frontend.compile(source(field, write));
-			IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+			IrInliner.run(program, TargetProfile.hashLink);
 			return program;
 		}
 		function rebuild(program:IrProgram, field:String, write:String):Void {
@@ -509,7 +508,7 @@ class FreshArgumentClonesMain {
 				+ "function main():Int return fresh(3);";
 		function rebuild(field:String, write:String):IrProgram {
 			var program = Frontend.compile(source(field, write));
-			IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+			IrInliner.run(program, TargetProfile.hashLink);
 			FreshArgumentClonesMain.build(program, checks);
 			var expected = new IrInterpreter(Frontend.compile(source(field, write))).run("main");
 			expect(new IrInterpreter(program).run("main") == expected,
@@ -553,7 +552,7 @@ class FreshArgumentClonesMain {
 			+ "function arrayReads(a:Array<Int>, k:Int):Int { " + mix("a[2]", "a.length") + "return s; } "
 			+ "function fresh(k:Int):Int return relay(new Point(k, 1), k) + relayShape(Rect(k, 2), k) + twice(new Point(k, 3), k); "
 			+ "function main():Int return fresh(3) + arrayReads(new Array<Int>(5), 3);");
-		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		IrInliner.run(program, TargetProfile.hashLink);
 		build(program, false);
 		var kept = IrFreshArgumentClones.READS.of(memos), records:Array<IrParameterReads> = [];
 		for (fn in program.functions) {

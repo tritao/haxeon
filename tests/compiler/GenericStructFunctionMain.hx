@@ -74,8 +74,6 @@ class GenericStructFunctionMain {
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
 			compiler.ir.passes.IrInliner.run(program,
-				new compiler.ir.passes.IrInliner
-				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {
 				target: WasmGc,

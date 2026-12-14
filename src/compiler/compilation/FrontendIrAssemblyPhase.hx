@@ -9,12 +9,11 @@ import compiler.core.AllocationMeter;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
-import compiler.ir.passes.IrInliner.IrInlineCache;
+import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.query.ComputedQueryKind;
@@ -107,15 +106,16 @@ class ObjectPublication {
 	public final kept:ComputedQueryKind<KeptStructureObjects>;
 	public final program:ComputedQueryKind<ProgramObjects>;
 
-	public function new(queries:QueryDatabase) {inputs =
-		queries.register(new ComputedQueryKind<ObjectInputs>("object-inputs",
-		(left, right) -> left.same(right)));
-	published = queries.register(new ComputedQueryKind<PublishedObjects>("published-objects",
-		(left, right) -> left == right));
-	kept = queries.register(new ComputedQueryKind<KeptStructureObjects>("kept-structure-objects",
-		(left, right) -> left == right));
-	program = queries.register(new ComputedQueryKind<ProgramObjects>("program-objects",
-		(left, right) -> left == right));
+	public function new(queries:QueryDatabase) {
+		inputs =
+			queries.register(new ComputedQueryKind<ObjectInputs>("object-inputs",
+			(left, right) -> left.same(right)));
+		published = queries.register(new ComputedQueryKind<PublishedObjects>("published-objects",
+			(left, right) -> left == right));
+		kept = queries.register(new ComputedQueryKind<KeptStructureObjects>("kept-structure-objects",
+			(left, right) -> left == right));
+		program = queries.register(new ComputedQueryKind<ProgramObjects>("program-objects",
+			(left, right) -> left == right));
 	}
 
 	/** Drops every memo, as `SessionState.irObjects` is dropped: the values hold the typed program and its objects. */
@@ -873,7 +873,8 @@ class FrontendIrAssemblyPhase {
 					names.push(name);
 			}
 			names.sort(Reflect.compare);
-			if (checkReuse && !SessionState.sameDependencies(names, IrTypeDescriptors.resolvable(resolvedSemantic.declarations, enums)))
+			if (checkReuse && !SessionState.sameDependencies(names,
+				IrTypeDescriptors.resolvable(resolvedSemantic.declarations, enums)))
 				throw new InternalError("--check-reuse: type resolver names differ from the module outlines");
 			return names;
 		}
@@ -1079,8 +1080,6 @@ class FrontendIrAssemblyPhase {
 			var canonicalObjects = build.canonicalObjects;
 			var meter = context.meterPasses ? new compiler.core.IrPassMeter() : null;
 			var assembleInput = cached;
-			// Without a session the inliner's published forms are this build's alone, and go with it.
-			var inlineCache = session == null ? new IrInlineCache() : session.inlineCache;
 			var retention = context.retentionPolicy(build.lowerToIr, build.indexSemantics);
 			// On a one-shot plain build, nothing reads the pre-pipeline generated IR after `assemble` consumes it:
 			// release `build.cached`, `cached`, and `state.irFunctions` before running the 30 assembly stages so
@@ -1111,8 +1110,7 @@ class FrontendIrAssemblyPhase {
 			ir = IrProgramAssembler.assemble(generator, context.targetProfile(), assembleInput, irNatives, objects,
 				build.interfaces,
 				build.enums, build.staticFields,
-				build.initializers, entryPoint, irCNatives, build.reflectable,
-				inlineCache, context.valueArrayTarget(),
+				build.initializers, entryPoint, irCNatives, build.reflectable, context.valueArrayTarget(),
 				context.exportedFunctions(), context.livePatching ? Live : Plain,
 				canonicalList, context.options, meter, session == null ? null : session.stageMemos,
 				context.state.classIds);
@@ -1174,7 +1172,6 @@ class FrontendIrAssemblyPhase {
 			passes.developmentMetadata = context.developmentMetadata;
 			passes.sources = context.sourceAnchors();
 			passes.reflectable = build.reflectable;
-			passes.inlineCache = inlineCache;
 			passes.options = context.options;
 			passes.meter = meter;
 			passes.instrumentScope = build.instrumentScope;

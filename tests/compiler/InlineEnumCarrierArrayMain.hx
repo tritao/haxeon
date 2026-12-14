@@ -81,8 +81,7 @@ class InlineEnumCarrierArrayMain {
 			b.finish("main", I32, Ordinary)
 		].concat(helpers.functions());
 		p.natives = factory.natives().concat(helpers.natives());
-		compiler.ir.passes.IrInliner.run(p, new compiler.ir.passes.IrInliner.IrInlineCache(),
-			compiler.ir.pipeline.TargetProfile.wasm,
+		compiler.ir.passes.IrInliner.run(p, compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		compiler.ir.IrVerifier.verify(p);
 		var entry = new IrBuilder(), captures:Array<{path:String, count:Int}>= [];

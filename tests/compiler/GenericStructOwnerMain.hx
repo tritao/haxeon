@@ -118,8 +118,6 @@ class GenericStructOwnerMain {
 			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
 			var program = Frontend.compile(source, target == Wasm32 ? "wasm32" : "wasm-gc");
 			compiler.ir.passes.IrInliner.run(program,
-				new compiler.ir.passes.IrInliner
-				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {
 				target: target,
@@ -306,8 +304,6 @@ class GenericStructOwnerMain {
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
 			compiler.ir.passes.IrInliner.run(program,
-				new compiler.ir.passes.IrInliner
-				.IrInlineCache(),
 				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
 			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {
 				target: WasmGc,

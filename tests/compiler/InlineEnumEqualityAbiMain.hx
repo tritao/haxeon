@@ -192,8 +192,6 @@ class InlineEnumEqualityAbiMain {
 			table, scalarScratch, false,
 			target == HashLink)];
 		compiler.ir.passes.IrInliner.run(program,
-			new compiler.ir.passes.IrInliner
-			.IrInlineCache(),
 			target == HashLink ? compiler.ir.pipeline.TargetProfile.hashLink : compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
 		compiler.ir.IrVerifier.verify(program);

@@ -1,13 +1,12 @@
 import compiler.Frontend;
-import compiler.ir.analysis.IrLoopBounds;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.passes.IrInliner;
-import compiler.ir.passes.IrInliner.IrInlineCache;
+import compiler.ir.analysis.IrLoopBounds;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrGraphLifetime;
 import compiler.ir.inspect.IrOpportunityCensus;
+import compiler.ir.passes.IrInliner;
 
 @:access(compiler.ir.inspect.IrOpportunityCensus)
 class OpportunityCensusMain {
@@ -75,8 +74,11 @@ class OpportunityCensusMain {
 		var program = new IrProgram("use");
 		// A prepend loop, with a second variant that retains a node separately.
 		for (name in ["chain", "retained"]) {
-			var b = new IrBuilder(), entry = b.currentBlock(), header = b.createBlock(),
-				step = b.createBlock(), done = b.createBlock();
+			var b = new IrBuilder(),
+				entry = b.currentBlock(),
+				header = b.createBlock(),
+				step = b.createBlock(),
+				done = b.createBlock();
 			var empty = b.constNull(Obj("Link"));
 			var heads:Array<IrPhiInput> = [{block: entry.id, value: empty}];
 			b.jump(header);
@@ -138,7 +140,7 @@ class OpportunityCensusMain {
 		var source =
 			'class Box { public var value:Int; public function new() { value=7; } } function scan():Int { var b=new Box(); var sum=0; for(i in 0...10) sum+=b.value; return sum; } function main():Int return 0;';
 		var program = Frontend.compile(source);
-		IrInliner.run(program, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		IrInliner.run(program, compiler.ir.pipeline.TargetProfile.wasm);
 		var objects:Map<String, IrObject> = [];
 		for (object in program.objects)
 			objects.set(object.name, object);

@@ -8,6 +8,7 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrValueArrayBridge;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
@@ -19,7 +20,6 @@ import compiler.ir.passes.arrays.IrValueArraySlotHelpers;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.IrVerifier;
 
 /** Execute compiler-generated lane operations through the production HashLink native ABI. */
 class ValueArrayAccessMain {
@@ -2300,9 +2300,8 @@ class ValueArrayAccessMain {
 							IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 					];
 					compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(rangeProgram);
-					compiler.ir.passes.IrInliner.run(rangeProgram, new compiler.ir.passes.IrInliner
-						.IrInlineCache(),
-						compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
+					compiler.ir.passes.IrInliner.run(rangeProgram, compiler.ir.pipeline.TargetProfile.wasm,
+						new CompileOptions({inlining: inlineEnabled}));
 					var backendTarget:compiler.backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
 					var bytes = new compiler.backend.wasm.WasmBackend().compile(rangeProgram, {
 						target: backendTarget,
