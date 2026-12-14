@@ -2,6 +2,7 @@ package compiler.types.analysis;
 
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.DeclarationTable;
 import compiler.syntax.Ast;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstExprId;
@@ -40,6 +41,15 @@ interface PurityNames {
 
 	/** Whether `name` names a type. */
 	function isTypeName(name:String):Bool;
+}
+
+/** Declaration-derived indexes shared by local purity walks, independent of function bodies. */
+typedef PurityTables = {
+	final overridden:Map<String, Bool>;
+	final overrideFamilies:Map<String, Array<String>>;
+	final getters:Map<String, Array<String>>;
+	final setters:Map<String, Bool>;
+	final constructors:Map<String, Bool>;
 }
 
 @:nullSafety(Strict)
@@ -111,7 +121,7 @@ class PurityInference {
 	 * `tables` when given, an inference over the same declarations' shapes, and are made from the declarations otherwise.
 	 */
 	function new(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>, enums:Map<String, AstEnum>,
-			names:PurityNames, ?tables:PurityInference) {
+			names:PurityNames, ?tables:PurityTables) {
 		this.signatures = signatures;
 		this.names = names;
 		this.classes = classes;
@@ -154,7 +164,12 @@ class PurityInference {
 	 * `--check-reuse`: the first of the tables in which `kept`, taken for declarations, differs from `fresh`, made from them; null
 	 * when none does. Lists are compared as sets, as the inference reads them.
 	 */
-	public static function differentTable(kept:PurityInference, fresh:PurityInference):Null<String> {
+	public static function differentTable(kept:PurityInference, fresh:PurityInference):Null<String>
+		return differentIndexes(kept.indexes(), fresh.indexes());
+
+	public static function differentIndexes(kept:Null<PurityTables>, fresh:Null<PurityTables>):Null<String> {
+		if (kept == null || fresh == null)
+			return kept == fresh ? null : "missing tables";
 		if (!sameKeys(kept.overridden, fresh.overridden))
 			return "overridden methods";
 		if (!sameLists(kept.overrideFamilies, fresh.overrideFamilies))
@@ -316,7 +331,7 @@ class PurityInference {
 	/** Whether `owner` declares an instance field `name` that a store in its setter of `property` writes directly. */
 	public function plainStoreInSetter(owner:String, property:String, name:String):Bool {
 		note(FactAspect.Members, owner);
-		var declaration = classes.get(owner);
+		var declaration = classOf(owner);
 		if (declaration == null)
 			return false;
 		for (field in declaration.fields)
@@ -339,14 +354,41 @@ class PurityInference {
 		return false;
 	}
 
-	/** An inference over these declarations; with `tables`, one over the same declarations' shapes whose tables it takes. */
+	/** An inference over these declarations. */
 	public static function create(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>,
 			enums:Map<String, AstEnum>,
-			names:PurityNames, ?tables:PurityInference):PurityInference
-		return new PurityInference(signatures, classes, enums, names, tables);
+			names:PurityNames):PurityInference
+		return new PurityInference(signatures, classes, enums, names);
 
 	/** What inference takes a function for (`roleOf`): a candidate, published when pure. */
 	public static inline final CANDIDATE = 1;
+
+	public function indexes():PurityTables
+		return {
+			overridden: overridden,
+			overrideFamilies: overrideFamilies,
+			getters: getters,
+			setters: setters,
+			constructors: constructors
+		};
+
+	var localClasses:Null<DeclarationTable<AstClass>>;
+	var localSignatures:Null<DeclarationTable<AstFunction>>;
+
+	inline function classOf(name:String):Null<AstClass>
+		return localClasses == null ? classes.get(name) : localClasses.entry(name);
+
+	inline function signatureOf(name:String):Null<AstFunction>
+		return localSignatures == null ? signatures.get(name) : localSignatures.entry(name);
+
+	/** With complete indexes, a local walk needs only the declarations it actually looks up. */
+	public static function createLocal(signatures:DeclarationTable<AstFunction>, classes:DeclarationTable<AstClass>,
+			names:PurityNames, tables:PurityTables):PurityInference {
+		var result = new PurityInference(signatures.loadedEntries(), classes.loadedEntries(), [], names, tables);
+		result.localClasses = classes;
+		result.localSignatures = signatures;
+		return result;
+	}
 
 	/** An abstract's operator or conversion: inference is used only when all of them are pure. */
 	public static inline final OPERATOR = 2;
@@ -364,7 +406,7 @@ class PurityInference {
 		var owner = compiler.core.QualifiedName.parent(name), role = isCandidate(name) ? CANDIDATE : 0;
 		if (isOperatorMethod(fn, owner, abstracts))
 			role |= OPERATOR;
-		if (!fn.isStatic && fn.name == "toString" && owner != null && classes.exists(owner))
+		if (!fn.isStatic && fn.name == "toString" && owner != null && classOf(owner) != null)
 			role |= STRING;
 		return role;
 	}
@@ -560,7 +602,7 @@ class PurityInference {
 		var seen:Map<String, Bool> = [], current = name;
 		while (true) {
 			note(FactAspect.Shape, current);
-			var declaration = classes.get(current);
+			var declaration = classOf(current);
 			if (declaration == null || declaration.isExtern == true || declaration.typeParameters.length != 0
 				|| seen.exists(current))
 				return null;
@@ -569,7 +611,7 @@ class PurityInference {
 			if (base == null)
 				return constructorFact(name);
 			switch base {
-				case NamedType(baseName) if (classes.exists(baseName)):
+				case NamedType(baseName) if (classOf(baseName) != null):
 					current = baseName;
 				default:
 					return null;
@@ -580,11 +622,11 @@ class PurityInference {
 	/** The construction fact of `name`'s base class, which its constructor's `super(...)` call depends on, or null. */
 	public function freshBaseKey(name:String):Null<String> {
 		note(FactAspect.Shape, name);
-		var declaration = classes.get(name);
+		var declaration = classOf(name);
 		if (declaration == null)
 			return null;
 		var base = switch declaration.base {
-			case NamedType(baseName) if (classes.exists(baseName)): baseName;
+			case NamedType(baseName) if (classOf(baseName) != null): baseName;
 			default: null;
 		};
 		return base == null ? null : freshConstructorKey(base);
@@ -593,7 +635,7 @@ class PurityInference {
 	/** A direct stored field of the fresh receiver; properties and static fields may have visible effects. */
 	public function freshField(owner:String, name:String):Bool {
 		note(FactAspect.Members, owner);
-		var declaration = classes.get(owner);
+		var declaration = classOf(owner);
 		if (declaration == null) return false;
 		for (field in declaration.fields)
 			if (!field.isStatic && field.name == name)
@@ -635,14 +677,14 @@ class PurityInference {
 			default: return null;
 		};
 		note(FactAspect.Shape, name);
-		return classes.exists(name) ? name : null;
+		return classOf(name) != null ? name : null;
 	}
 
 	public function resolveCall(name:String, functionName:String):Null<String> {
 		var keys = name.indexOf(".") >= 0 ? [name] : [sibling(functionName, name), name];
 		for (key in keys) {
 			noteAnnotation(key);
-			if (signatures.exists(key) || names.isAnnotatedPure(key))
+			if (signatureOf(key) != null || names.isAnnotatedPure(key))
 				return key;
 		}
 		return null;
@@ -651,7 +693,7 @@ class PurityInference {
 	/** Whether the direct call declares a numeric result, recording the signature it resolved to. */
 	public function callReturnsNumber(name:String, functionName:String):Bool {
 		var key = resolveCall(name, functionName);
-		var fn = key == null ? null : signatures.get(key);
+		var fn = key == null ? null : signatureOf(key);
 		return fn != null && PurityWalker.isNumericType(fn.result);
 	}
 
@@ -659,7 +701,7 @@ class PurityInference {
 	public function resolveOwnMethod(name:String, functionName:String):Null<String> {
 		var key = sibling(functionName, name);
 		note(FactAspect.Signature, key);
-		return signatures.exists(key) ? key : null;
+		return signatureOf(key) != null ? key : null;
 	}
 
 	public function resolveStatic(typeName:String, method:String, functionName:String):Null<String> {
@@ -672,7 +714,7 @@ class PurityInference {
 			noteAnnotation(candidate);
 			if (names.isAnnotatedPure(candidate))
 				return candidate;
-			var signature = signatures.get(candidate);
+			var signature = signatureOf(candidate);
 			if (signature != null && signature.isStatic)
 				return candidate;
 		}
@@ -683,7 +725,7 @@ class PurityInference {
 	public function resolveInstance(className:String, method:String):Null<String> {
 		var candidate = className + "." + method;
 		note(FactAspect.Signature, candidate);
-		return signatures.exists(candidate) ? candidate : null;
+		return signatureOf(candidate) != null ? candidate : null;
 	}
 
 	/** Functions whose calls always reach the analysed body: statics, module functions, and
@@ -692,7 +734,7 @@ class PurityInference {
 	 */
 	public function isCandidate(key:String):Bool {
 		noteAnnotation(key);
-		var fn = signatures.get(key);
+		var fn = signatureOf(key);
 		if (fn == null || fn.isExtern == true)
 			return names.isAnnotatedPure(key);
 		if (fn.isDynamic == true)
@@ -702,7 +744,7 @@ class PurityInference {
 		var owner = compiler.core.QualifiedName.parent(key);
 		if (owner == null || !names.isTypeName(owner))
 			return true;
-		return classes.exists(owner) && fn.name != "new";
+		return classOf(owner) != null && fn.name != "new";
 	}
 
 	/** Getter keys a property read depends on; null when the name has no getter. */
@@ -716,7 +758,7 @@ class PurityInference {
 		if (owner == null)
 			return null;
 		note(FactAspect.Members, owner);
-		var classDecl = classes.get(owner);
+		var classDecl = classOf(owner);
 		if (classDecl == null)
 			return null;
 		for (field in classDecl.fields)

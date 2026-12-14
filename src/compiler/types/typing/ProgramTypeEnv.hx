@@ -25,6 +25,7 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedNativeLayout;
 import compiler.types.analysis.PurityAnnotations;
 import compiler.types.analysis.PurityInference;
+import compiler.types.analysis.PurityInference.PurityTables;
 import compiler.types.analysis.PurityInference.PurityNames;
 import compiler.types.analysis.ReceiverMutationInference;
 import compiler.types.typing.generators.FlagsGenerator;
@@ -110,10 +111,10 @@ class ProgramTypeEnv {
 	public var inferredPureFunctions:Map<String, Bool> = [];
 
 	/** Shared precomputed purity tables (overridden methods, accessors, constructors) reused by workers. */
-	public var sharedPurityTables(default, null):Null<PurityInference> = null;
+	public var sharedPurityTables(default, null):Null<PurityTables> = null;
 
 	/** Gives the inference the program's purity was found with, whose tables `createLocalPurity` takes (`ProgramFacts.inference`). */
-	var programInference:Null<() -> Null<PurityInference>> = null;
+	var programInference:Null<() -> Null<PurityTables>> = null;
 
 	/** `--check-reuse`: the tables taken from `programInference` are compared with tables made from this session's declarations. */
 	var checkPurityTables = false;
@@ -409,7 +410,7 @@ class ProgramTypeEnv {
 	 * Takes the pure functions as already inferred, over the program this environment describes, and the tables of the inference
 	 * that found them (`ProgramFacts.inference`); `check` (`--check-reuse`) compares those with tables made from the declarations.
 	 */
-	public function usePureFunctions(known:Map<String, Bool>, @:escaping inference:Null<() -> Null<PurityInference>>,
+	public function usePureFunctions(known:Map<String, Bool>, @:escaping inference:Null<() -> Null<PurityTables>>,
 			check:Bool):Void {
 		sharedPurityTables = null;
 		programInference = inference;
@@ -433,12 +434,12 @@ class ProgramTypeEnv {
 			names:PurityNames):PurityInference {
 		var shared = sharedPurityTables;
 		if (shared != null)
-			return PurityInference.create(sessionSignatures.withoutReads(), sessionClassDecls.withoutReads(),
-				sessionEnumDecls.withoutReads(), names, shared);
+			return PurityInference.createLocal(sessionSignatures, sessionClassDecls, names, shared);
 		var program = programInference, tables = program == null ? null : program();
 		programInference = null;
-		var inference = PurityInference.create(sessionSignatures.withoutReads(), sessionClassDecls.withoutReads(),
-			sessionEnumDecls.withoutReads(), names, tables);
+		var inference = tables != null ? PurityInference.createLocal(sessionSignatures, sessionClassDecls, names,
+			tables) : PurityInference.create(sessionSignatures.withoutReads(), sessionClassDecls.withoutReads(),
+			sessionEnumDecls.withoutReads(), names);
 		if (tables != null && checkPurityTables) {
 			var different = PurityInference.differentTable(inference,
 				PurityInference.create(sessionSignatures.withoutReads(), sessionClassDecls.withoutReads(),
@@ -446,7 +447,7 @@ class ProgramTypeEnv {
 			if (different != null)
 				throw new InternalError('--check-reuse: the program purity\'s $different are not those the typed declarations give');
 		}
-		sharedPurityTables = inference;
+		sharedPurityTables = inference.indexes();
 		return inference;
 	}
 

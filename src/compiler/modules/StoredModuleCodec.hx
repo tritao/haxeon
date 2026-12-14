@@ -1,6 +1,8 @@
 package compiler.modules;
 
 import compiler.compilation.SessionState;
+import compiler.types.analysis.PurityInference;
+import compiler.types.analysis.PurityInference.PurityTables;
 import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
 import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.query.QueryStore.QueryStoreReader;
@@ -29,7 +31,7 @@ typedef RestoredDeclarations = {
 	declarations:TypedDeclarations,
 	pure:Array<String>,
 	noReturn:Array<String>,
-	annotatedPure:Array<String>,
+	annotatedPure:Array<String>, purityTables:Null<PurityTables>,
 	moduleOrder:Array<String>,
 	entryModule:String,
 	aliasUniverseDigest:String,
@@ -517,6 +519,25 @@ class StoredModuleCodec {
 			case _: throw new compiler.core.InternalError("invalid field access in a module declaration record");
 		};
 
+	static function sortedKeys<T>(values:Map<String, T>):Array<String> {
+		var keys = [for (name in values.keys()) name];
+		keys.sort(Reflect.compare);
+		return keys;
+	}
+
+	static function writeLists(writer:ModuleRecordWriter, values:Map<String, Array<String>>):Void {
+		var keys = sortedKeys(values);
+		writer.texts(keys);
+		for (key in keys) {
+			var list = (values.get(key) ?? []).copy();
+			list.sort(Reflect.compare);
+			writer.texts(list);
+		}
+	}
+
+	static function readLists(reader:ModuleRecordReader):Map<String, Array<String>>
+		return [for (key in reader.texts()) key => reader.texts()];
+
 	/**
 	 * The declarations retention takes from the last build (`FrontendCompilation.retainedFromPrevious`): the classes and enums no
 	 * source declares, and the generic instances mapped to their owners. A source declaration is typed again after a restart, which
@@ -558,6 +579,15 @@ class StoredModuleCodec {
 		writer.texts(declarations.pure);
 		writer.texts(declarations.noReturn);
 		writer.texts(declarations.annotatedPure);
+		var tables = declarations.purityTables;
+		output.flag(tables != null);
+		if (tables != null) {
+			writer.texts(sortedKeys(tables.overridden));
+			writeLists(writer, tables.overrideFamilies);
+			writeLists(writer, tables.getters);
+			writer.texts(sortedKeys(tables.setters));
+			writer.texts(sortedKeys(tables.constructors));
+		}
 		writer.texts(declarations.moduleOrder);
 		output.text(declarations.entryModule);
 		output.text(declarations.aliasUniverseDigest);
@@ -640,6 +670,13 @@ class StoredModuleCodec {
 		var pure = reader.texts(),
 			noReturn = reader.texts(),
 			annotatedPure = reader.texts(),
+			purityTables:Null<PurityTables> = input.flag() ? {
+				overridden: [for (key in reader.texts()) key => true],
+				overrideFamilies: readLists(reader),
+				getters: readLists(reader),
+				setters: [for (key in reader.texts()) key => true],
+				constructors: [for (key in reader.texts()) key => true]
+			} : null,
 			moduleOrder = reader.texts(),
 			entryModule = input.text(),
 			aliasUniverseDigest = input.text(),
@@ -688,7 +725,7 @@ class StoredModuleCodec {
 			declarations: new TypedDeclarations(classes, enums, [], [], aliases),
 			pure: pure,
 			noReturn: noReturn,
-			annotatedPure: annotatedPure,
+			annotatedPure: annotatedPure, purityTables: purityTables,
 			moduleOrder: moduleOrder,
 			entryModule: entryModule,
 			aliasUniverseDigest: aliasUniverseDigest,
@@ -720,6 +757,7 @@ class StoredDeclarations {
 	public final pure:Array<String>;
 	public final noReturn:Array<String>;
 	public final annotatedPure:Array<String>;
+	public final purityTables:Null<PurityTables>;
 	public final moduleOrder:Array<String>;
 	public final entryModule:String;
 	public final aliasUniverseDigest:String;
@@ -733,7 +771,8 @@ class StoredDeclarations {
 	public final lifetimeGroups:Array<String>;
 
 	function new(present:Bool, classes:Array<TypedClass>, enums:Array<TypedEnum>, aliases:Array<String>,
-			pure:Array<String>, noReturn:Array<String>, annotatedPure:Array<String>, moduleOrder:Array<String>,
+			pure:Array<String>, noReturn:Array<String>, annotatedPure:Array<String>, purityTables:Null<PurityTables>,
+			moduleOrder:Array<String>,
 			entryModule:String, aliasUniverseDigest:String, nativeAbiTarget:String, nativeOrder:Array<String>,
 			demandRoots:String, typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
 			lifetimeGroups:Array<String>) {
@@ -744,6 +783,7 @@ class StoredDeclarations {
 		this.pure = pure;
 		this.noReturn = noReturn;
 		this.annotatedPure = annotatedPure;
+		this.purityTables = purityTables;
 		this.moduleOrder = moduleOrder;
 		this.entryModule = entryModule;
 		this.aliasUniverseDigest = aliasUniverseDigest;
@@ -757,7 +797,7 @@ class StoredDeclarations {
 
 	public static function of(declarations:Null<TypedDeclarations>, state:Null<SessionState>):StoredDeclarations {
 		if (declarations == null)
-			return new StoredDeclarations(false, [], [], [], [], [], [], [], "", "", "", [], "", [], [], []);
+			return new StoredDeclarations(false, [], [], [], [], [], [], null, [], "", "", "", [], "", [], [], []);
 		var keys = [for (key in declarations.genericOwnerAliases.keys()) key], aliases:Array<String> = [];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
@@ -771,6 +811,7 @@ class StoredDeclarations {
 				|| compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name)) entry
 		],
 			enums = [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry];
+		var tables = state == null ? null : state.purity.currentTables();
 		var pure = state == null ? [] : state.purity.sortedPureKeys(),
 			noReturn = state == null ? [] : state.purity.sortedNoReturnKeys(),
 			annotatedPure = state == null ? [] : state.purity.sortedAnnotatedPureKeys(),
@@ -808,7 +849,8 @@ class StoredDeclarations {
 				lifetimeGroups.push(state.lifetimeGroups.get(key) ?? "");
 			}
 		}
-		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, annotatedPure, moduleOrder,
+		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, annotatedPure,
+			tables, moduleOrder,
 			entryModule, aliasUniverseDigest, nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors,
 			anonymousTypes, lifetimeGroups);
 	}
@@ -830,6 +872,7 @@ class StoredDeclarations {
 			|| other.typeDescriptors.length != typeDescriptors.length
 			|| other.anonymousTypes.length != anonymousTypes.length || !sameArray(pure, other.pure)
 			|| !sameArray(noReturn, other.noReturn) || !sameArray(annotatedPure, other.annotatedPure)
+			|| PurityInference.differentIndexes(purityTables, other.purityTables) != null
 			|| !sameArray(moduleOrder, other.moduleOrder)
 			|| !sameArray(nativeOrder, other.nativeOrder) || !sameArray(lifetimeGroups, other.lifetimeGroups))
 			return false;

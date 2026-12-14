@@ -202,7 +202,18 @@ class ModuleRecordWriter {
 		optionalText(fn.dispatchEntry);
 		cells(fn);
 		textMap(fn.cellCaptures);
-		span(fn.span);
+		// A specialization can outlive an edit elsewhere in its module. Require its exact
+		// declaration at the same position. Diagnostics still require their original files.
+		var source = fn.span;
+		if (fn.role == GenericFunction && source.generatedReason == null && source.end > source.start) {
+			output.scalar(SpanTag.DECLARATION);
+			output.text(source.file.path);
+			output.count(source.start);
+			output.count(source.end);
+			output.count(source.file.lineAt(source.start));
+			output.text(SourceFile.hashBytes(source.file.bytes.sub(source.start, source.end - source.start)));
+		} else
+			span(source);
 		diagnostics(fn.warnings);
 		var reaches = fn.releasedReaches ?? TypedReaches.ofFunction(fn);
 		texts(reaches.values);
@@ -306,6 +317,18 @@ class ModuleRecordReader {
 		var tag = input.scalar();
 		if (tag == SpanTag.GENERATED)
 			return SourceSpan.generated(input.text());
+		if (tag == SpanTag.DECLARATION) {
+			var path = input.text(),
+				start = input.count(),
+				end = input.count(),
+				line = input.count(),
+				hash = input.text(),
+				found = fileOf(path);
+			if (found == null || end <= start || end > found.bytes.length || found.lineAt(start) != line
+				|| SourceFile.hashBytes(found.bytes.sub(start, end - start)) != hash)
+				throw new StaleRecord(path);
+			return new SourceSpan(found, start, end);
+		}
 		var file = file(), length = file.bytes.length, start = input.count(), end = input.count();
 		if (end > length)
 			end = length;
@@ -570,4 +593,5 @@ private class SpanTag {
 	public static inline final PLAIN = 0;
 	public static inline final GENERATED = 1;
 	public static inline final GENERATED_IN = 2;
+	public static inline final DECLARATION = 3;
 }

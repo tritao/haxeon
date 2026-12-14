@@ -1,5 +1,4 @@
 import compiler.CompileOptions;
-import compiler.types.typing.enums.EnumConformanceMethods;
 import compiler.Compiler;
 import compiler.backend.hl.HlStaticLink;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
@@ -7,6 +6,7 @@ import compiler.ir.inspect.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.ProgramNames.ModuleNames;
 import compiler.semantic.StaticExtensionTable;
+import compiler.types.typing.enums.EnumConformanceMethods;
 
 /**
  * A session restarted from its query store keeps what typing made of each module (`StoredModules`, ADR 0025 F3 c): a restart of an
@@ -117,14 +117,17 @@ class StoredModulesRestartMain {
 			"restored static initializers must preserve the cold build without parsing");
 	}
 
-	/** An unrelated edit drops the holder's stored specializations, including ones only a restored lambda asks for. */
+	/** A specialization requested only by a restored lambda survives an unrelated edit in its module. */
 	static function genericCallAfterOriginEdit():Void {
 		var lib = "class Lib { public static function invoke<T>(f:() -> T):T return f(); "
-			+ "public static function other():Int return 1; }";
+			+ "public static function other():Int { var n = 1; for (i in 0...3) n += i; return n; } }";
 		var main = "function reader():() -> Int return () -> Lib.invoke(() -> 7); "
 			+ "function main():Int return reader()() + Lib.other();";
 		checkGeneratedTarget(["Lib.hx" => lib, "Main.hx" => main], "Lib.hx",
-			StringTools.replace(lib, "return 1", "return 2"));
+			StringTools.replace(lib, "n = 1", "n = 2"), 1, "Lib.other", 9);
+		var pick = "class Lib { public static function pick<T>(a:T,b:T):T return a; }";
+		checkGeneratedTarget(["Lib.hx" => pick, "Main.hx" => "function main():Int return Lib.pick(1,2);"], "Lib.hx",
+			StringTools.replace(pick, "return a", "return b"));
 	}
 
 	/** The entry module holds the hash helper used by a different module's specialized map. */
@@ -163,7 +166,7 @@ class StoredModulesRestartMain {
 	}
 
 	static function checkGeneratedTarget(sources:Map<String, String>, path:String, editedSource:String,
-			?maxRetyped:Int):Void {
+			?maxRetyped:Int, editedFunction:String = "main", ?maxParsed:Int):Void {
 		var first = compiler(sources);
 		first.livePatching = false;
 		first.compile("Main", null, false);
@@ -177,12 +180,16 @@ class StoredModulesRestartMain {
 			restarted.livePatching = false;
 			update(restarted, sources);
 			var edited = restarted.compile("Main", null, false);
+			if (!check && maxParsed != null)
+				expect(edited.metrics.modulesParsed <= maxParsed,
+					'local purity analysis loaded ${edited.metrics.modulesParsed} modules for one loop');
 			if (maxRetyped != null) {
 				expect(edited.retyped.length <= maxRetyped,
-					'an entry edit retyped unrelated functions: ${edited.retyped.join(",")}');
+					'editing $editedFunction retyped unrelated functions: ${edited.retyped.join(",")}');
 				for (name in edited.retyped)
-					expect(name == "main" || StringTools.startsWith(name, EnumConformanceMethods.PREFIX),
-						'an entry edit retyped $name outside the edited enum and its caller');
+					expect(name == editedFunction
+						|| (editedFunction == "main" && StringTools.startsWith(name, EnumConformanceMethods.PREFIX)),
+						'editing $editedFunction unexpectedly retyped $name');
 			}
 			expect(restoredModules(edited) > 0 && sameBytes(expected, edited),
 				'an unchanged caller must keep its generated target after editing $path (checkReuse=$check)');

@@ -1669,7 +1669,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * them (`ProgramFacts.inference`); `check` (`--check-reuse`) compares those with tables made from this session's declarations.
 	 */
 	public function usePureFunctions(known:Map<String, Bool>,
-			@:escaping inference:Null<() -> Null<compiler.types.analysis.PurityInference>>, check:Bool):Void {
+			@:escaping inference:Null<() -> Null<compiler.types.analysis.PurityInference.PurityTables>>,
+			check:Bool):Void {
 		localPurity = null;
 		env.usePureFunctions(known, inference, check);
 	}

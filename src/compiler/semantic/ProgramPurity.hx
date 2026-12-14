@@ -7,6 +7,7 @@ import compiler.syntax.Ast;
 import compiler.types.analysis.NoReturnDeclarations;
 import compiler.types.analysis.PurityAnnotations;
 import compiler.types.analysis.PurityInference;
+import compiler.types.analysis.PurityInference.PurityTables;
 import compiler.types.analysis.ReceiverMutationInference;
 
 /** What one module contributed to the program purity is inferred over: its canonical declarations, as its state holds them. */
@@ -106,6 +107,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** True when `pure` / `noReturn` were restored from the query store and have not yet been solved anew. */
 	var restoredAnswers = false;
+	var restoredTables:Null<PurityTables>;
 
 	/** `@:pure`-annotated functions from the restored build, for `moves` comparison when `solveAnew` runs after a restart. */
 	var restoredAnnotatedPure:Map<String, Bool> = [];
@@ -132,6 +134,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		pure = [];
 		noReturn = [];
 		restoredAnswers = false;
+		restoredTables = null;
 		restoredAnnotatedPure = [];
 		reset();
 		solvedAt = -1;
@@ -143,12 +146,13 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * persisted `StoredPurity` nodes.
 	 */
 	public function restoreFromStore(pureKeys:Array<String>, noReturnKeys:Array<String>,
-			?annotatedPureKeys:Array<String>):Void {
+			?annotatedPureKeys:Array<String>, ?tables:PurityTables):Void {
 		reset();
 		pure = [for (key in pureKeys) key => true];
 		noReturn = [for (key in noReturnKeys) key => true];
 		restoredAnnotatedPure = annotatedPureKeys == null ? [] : [for (key in annotatedPureKeys) key => true];
 		restoredAnswers = true;
+		restoredTables = tables;
 		solvedAt = -1;
 	}
 
@@ -428,6 +432,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				|| compiler.types.typing.DiffIntrinsics.isConstant(name)),
 			moves = hadLive || restoredAnswers;
 		restoredAnswers = false;
+		restoredTables = null;
 		restoredAnnotatedPure = [];
 		pure = [];
 		noReturn = [];
@@ -743,11 +748,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function newInference():PurityInference
 		return PurityInference.create(signatures, classes, enums, this);
 
-	/**
-	 * The inference over the program the last update was over, made when first asked for after it was let go; null when this
-	 * purity only holds answers restored from a store and has no loaded declaration tables.
-	 */
-	public function currentInference():Null<PurityInference> {
+	/** Declaration indexes for local walks. A restart can supply these before any ASTs are loaded. */
+	public function currentTables():Null<PurityTables> {
+		if (restoredAnswers)
+			return restoredTables;
 		if (!contributed.iterator().hasNext())
 			return null;
 		var current = inference;
@@ -755,7 +759,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			current = newInference();
 			inference = current;
 		}
-		return current;
+		return current.indexes();
 	}
 
 	public function isAnnotatedPure(name:String):Bool
