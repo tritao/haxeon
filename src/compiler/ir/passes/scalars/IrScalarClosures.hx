@@ -81,7 +81,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	static final NO_KEYS:Array<String> = [];
 
 	final program:IrProgram;
-	var objectsCache:Null<Map<String, IrObject>> = null;
+	var objectsCache:Null<IrObjectTable> = null;
 	var inlineEnumsCache:Null<Map<String, String>> = null;
 	var layoutsCache:Null<IrInlineValueLayout> = null;
 	final candidates:Map<String, IrType> = [];
@@ -136,11 +136,11 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		this.scratch = scratch;
 	}
 
-	function objectsMap():Map<String, IrObject> {
+	function objectsMap():IrObjectTable {
 		var known = objectsCache;
 		if (known != null)
 			return known;
-		var built = IrProgramIndex.of(program).objectsByName();
+		var built = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		objectsCache = built;
 		return built;
 	}
@@ -161,7 +161,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		var known = layoutsCache;
 		if (known != null)
 			return known;
-		var built = new IrInlineValueLayout(IrObjectTable.ofIndex(IrProgramIndex.of(program)));
+		var built = new IrInlineValueLayout(objectsMap());
 		layoutsCache = built;
 		return built;
 	}

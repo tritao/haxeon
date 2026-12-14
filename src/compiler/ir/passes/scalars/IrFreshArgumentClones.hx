@@ -585,14 +585,17 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * the calls they pass a parameter taken apart on to (`passOn`), until none asks for another.
 	 */
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
-		var published:Map<String, IrFunction> = [], names:Array<String> = [];
+		var published = new compiler.core.Symbol.SymbolMap<IrFunction>(), names:Array<String> = [];
 		while (true) {
-			var pending = [for (name in wanted.keys()) if (!published.exists(name)) name];
+			var pending = [for (name in wanted.keys()) {
+				var id = compiler.core.Symbol.SymbolTable.known(name);
+				if (id.isNone() || !published.exists(id)) name;
+			}];
 			if (pending.length == 0)
 				break;
 			pending.sort(Reflect.compare);
 			for (name in pending) {
-				published.set(name, publish(name));
+				published.set(compiler.core.Symbol.SymbolTable.intern(name), publish(name));
 				names.push(name);
 			}
 		}
@@ -611,7 +614,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		names.sort(Reflect.compare);
 		rewritten = rewritten.copy();
 		for (name in names) {
-			var fn = published.get(name);
+			var id = compiler.core.Symbol.SymbolTable.known(name);
+			var fn = id.isNone() ? null : published.get(id);
 			if (fn != null)
 				rewritten.push(fn);
 		}

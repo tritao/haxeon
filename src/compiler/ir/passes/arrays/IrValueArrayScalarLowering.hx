@@ -1,6 +1,8 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -32,7 +34,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	 * By name, the element's helpers as the stage started: the function, whose body is read only where a call of it is expanded,
 	 * so a restart that expands nothing decodes none (`copies` holds the ones the stage may edit in place).
 	 */
-	final helpers:Map<String, IrFunction>;
+	final helpers:SymbolMap<IrFunction>;
 
 	final helperFunctions:Array<IrFunction>;
 
@@ -42,7 +44,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	final scratch:IrPassScratch;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 
-	function new(part:String, helpers:Map<String, IrFunction>, helperFunctions:Array<IrFunction>,
+	function new(part:String, helpers:SymbolMap<IrFunction>, helperFunctions:Array<IrFunction>,
 			copies:Map<String, IrBody>,
 			scratch:IrPassScratch, stageMemos:Null<compiler.ir.reuse.IrStageMemos>) {
 		this.part = part;
@@ -65,17 +67,17 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		var builder = scratch.bodyBuilder;
 		// The helpers as they are before any expansion: a helper's own body may be expanded below, in place unless it is frozen. A
 		// body a store holds and nothing read yet is frozen once read.
-		var helpers:Map<String, IrFunction> = [],
+		var helpers = new SymbolMap<IrFunction>(),
 			helperFunctions:Array<IrFunction> = [],
 			copies:Map<String, IrBody> = [];
 		for (fn in generated)
 			if (expands(fn, element, expandAll)) {
-				helpers.set(fn.name, fn);
+				helpers.set(fn.symbol.symbolId(), fn);
 				helperFunctions.push(fn);
 				if (fn.bodyDecoded() && !fn.encodedBody().frozen)
 					copies.set(fn.name, IrBodyBuilder.copy(fn.encodedBody(), builder));
 			}
-		if (Maps.isEmpty(helpers))
+		if (helpers.isEmpty())
 			return functions;
 		var part = compiler.ir.IrTypeIdentity.text(element);
 		return compiler.ir.pipeline.IrFunctionStages.run(STAGE,
@@ -99,7 +101,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && helpers.exists(body.symbol(row).name))
+				if (body.opcode(row) == IrOpcode.Call && helpers.exists(body.symbol(row).symbolId()))
 					return CALLS;
 				row = body.nextRow(row);
 			}
@@ -128,7 +130,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** A helper's fact is the helper (0 outside a session), or -1 when the program has no helper of that name. */
 	override public function fact(kind:Int, key:String):Int {
-		var fn = helpers.get(key);
+		var keyId = SymbolTable.known(key), fn = keyId.isNone() ? null : helpers.get(keyId);
 		if (fn == null)
 			return -1;
 		return stageMemos == null ? 0 : functionValue(fn);
@@ -141,7 +143,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && helpers.exists(body.symbol(row).name))
+				if (body.opcode(row) == IrOpcode.Call && helpers.exists(body.symbol(row).symbolId()))
 					reader.read(HELPER, body.symbol(row).name);
 				row = body.nextRow(row);
 			}
@@ -160,10 +162,10 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	function helperCall(body:IrBody, row:Int):Null<IrBody> {
 		if (body.opcode(row) != IrOpcode.Call)
 			return null;
-		var name = body.symbol(row).name;
+		var sym = body.symbol(row), name = sym.name;
 		if (name == body.name)
 			return null;
-		var helper = helpers.get(name);
+		var helper = helpers.get(sym.symbolId());
 		if (helper == null || helper.arguments.length != body.operandCount(row))
 			return null;
 		return copies.get(name) ?? helper.encodedBody();

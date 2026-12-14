@@ -19,6 +19,8 @@ import compiler.ir.IrProviders;
 import compiler.ir.IrSymbol;
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.Ir;
 import compiler.ir.IrTypeIdentity;
@@ -108,10 +110,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	final index:IrProgramIndex;
 	final declarations:Array<IrObject>;
-	var objects:Null<Map<String, IrObject>> = null;
+	var objects:Null<IrObjectTable> = null;
 	var layouts:Null<IrInlineValueLayout> = null;
-	final wrappers:Map<String, IrObject> = [];
-	var candidates:Map<String, IrFunction> = [];
+	final wrappers = new SymbolMap<IrObject>();
+	var candidates = new SymbolMap<IrFunction>();
 
 	/** The stage's input functions by name, made when first looked up. */
 	var inputIndex:Null<IrFunctionIndex> = null;
@@ -188,11 +190,11 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		this.program = program;
 	}
 
-	function objectsMap():Map<String, IrObject> {
+	function objectsMap():IrObjectTable {
 		var known = objects;
 		if (known != null)
 			return known;
-		var built = index.objectsByName();
+		var built = IrObjectTable.ofIndex(index);
 		objects = built;
 		return built;
 	}
@@ -210,7 +212,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		var known = layouts;
 		if (known != null)
 			return known;
-		var built = new IrInlineValueLayout(IrObjectTable.ofIndex(index));
+		var built = new IrInlineValueLayout(objectsMap());
 		layouts = built;
 		return built;
 	}
@@ -293,14 +295,14 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			for (index in 0...functions.length) {
 				var fn = functions[index];
 				if (summaries[index] & NULLABLE_OBJECTS != 0 && kept.exists(fn.name)) {
-					candidates.set(fn.name, fn);
+					candidates.set(fn.symbol.symbolId(), fn);
 					ordered.push(fn);
 				}
 			}
 			if (known != null && known.checks) {
-				var now:Map<String, IrFunction> = [];
+				var now = new SymbolMap<IrFunction>();
 				chooseCandidates(functions, summaries, now, null);
-				if (!sameCandidateNames(now, candidates))
+				if (!sameCandidateSymbols(now, candidates))
 					throw new InternalError('--check-reuse: the optional scalar flow reused a choice that differs from choosing now');
 			}
 		} else {
@@ -309,19 +311,19 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			chooseCandidates(functions, summaries, candidates, memo);
 			// A candidate is chosen among the functions with nullable objects alone.
 			for (index in 0...functions.length)
-				if (summaries[index] & NULLABLE_OBJECTS != 0 && candidates.exists(functions[index].name))
+				if (summaries[index] & NULLABLE_OBJECTS != 0 && candidates.exists(functions[index].symbol.symbolId()))
 					ordered.push(functions[index]);
 			if (memo != null && known != null) {
 				var saved:Map<String, Bool> = [];
-				for (name in candidates.keys())
-					saved.set(name, true);
+				for (fn in candidates)
+					saved.set(fn.name, true);
 				memo.end(known.database, saved);
 			}
 		}
-		anyCandidate = !Maps.isEmpty(candidates);
+		anyCandidate = !candidates.isEmpty();
 		if (known != null)
-			for (name => fn in candidates)
-				versions.set(name, fn.version);
+			for (fn in candidates)
+				versions.set(fn.name, fn.version);
 		if (known != null && !known.checks) {
 			var cache = known.optionalScalarFlowCache;
 			if (choiceKept && cache != null
@@ -359,8 +361,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				}
 			}
 			var savedCandidates:Map<String, Bool> = [];
-			for (name in candidates.keys())
-				savedCandidates.set(name, true);
+			for (fn in candidates)
+				savedCandidates.set(fn.name, true);
 			pendingCache = {
 				rollbacks: known.database.rollbacks,
 				preparedRun: stageRun == null ? 0 : stageRun.number,
@@ -386,7 +388,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	function candidateRead(fn:IrFunction):IrOptionalCandidateRead
 		return mayBeCandidate(fn) ? new IrOptionalCandidateRead(fn) : IrOptionalCandidateRead.NONE;
 
-	function chooseCandidates(functions:Array<IrFunction>, summaries:Array<Int>, chosen:Map<String, IrFunction>,
+	function chooseCandidates(functions:Array<IrFunction>, summaries:Array<Int>, chosen:SymbolMap<IrFunction>,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrOptionalCandidateRead, Map<String, Bool>>>):Void {
 		for (index in 0...functions.length) {
 			var fn = functions[index];
@@ -394,38 +396,52 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				memo.summary(fn);
 			if (summaries[index] & NULLABLE_OBJECTS == 0 || !mayBeCandidate(fn))
 				continue;
-			chosen.set(fn.name, fn);
+			chosen.set(fn.symbol.symbolId(), fn);
 		}
 		var saved = chosen == candidates ? null : candidates.copy();
 		if (saved != null) {
 			candidates.clear();
-			for (name => fn in chosen)
-				candidates.set(name, fn);
+			for (id => fn in chosen)
+				candidates.set(id, fn);
 		}
 		var changed = true;
 		while (changed) {
 			changed = false;
-			for (fn in functions)
-				if (chosen.exists(fn.name) && !eligible(fn)) {
-					chosen.remove(fn.name);
+			for (fn in functions) {
+				var fnId = fn.symbol.symbolId();
+				if (chosen.exists(fnId) && !eligible(fn)) {
+					chosen.remove(fnId);
 					if (saved != null)
-						candidates.remove(fn.name);
+						candidates.remove(fnId);
 					changed = true;
 				}
+			}
 		}
 		if (saved != null) {
 			candidates.clear();
-			for (name => fn in saved)
-				candidates.set(name, fn);
+			for (id => fn in saved)
+				candidates.set(id, fn);
 		}
 	}
 
-	static function sameCandidateNames<A, B>(left:Map<String, A>, right:Map<String, B>):Bool {
-		for (name in left.keys())
-			if (!right.exists(name))
+	static function sameCandidateSymbols(left:SymbolMap<IrFunction>, right:SymbolMap<IrFunction>):Bool {
+		for (id in left.keys())
+			if (!right.exists(id))
 				return false;
-		for (name in right.keys())
-			if (!left.exists(name))
+		for (id in right.keys())
+			if (!left.exists(id))
+				return false;
+		return true;
+	}
+
+	static function sameCandidateNames(left:Map<String, Bool>, right:SymbolMap<IrFunction>):Bool {
+		for (name in left.keys()) {
+			var id = SymbolTable.known(name);
+			if (id.isNone() || !right.exists(id))
+				return false;
+		}
+		for (fn in right)
+			if (!left.exists(fn.name))
 				return false;
 		return true;
 	}
@@ -438,7 +454,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			case VALUE: isValueName(key) ? 1 : 0;
 			case ANY: anyCandidate ? 1 : 0;
 			case CANDIDATE:
-				var called = candidates.get(key), known = stageMemos;
+				var keyId = SymbolTable.known(key), called = keyId.isNone() ? null : candidates.get(keyId), known = stageMemos;
 				// Without a session a read is answered here and checked by nothing, so no text is made for it.
 				called == null ? 0 : known == null ? 1 : known.stageFacts.intern(candidateText(called));
 			case _:
@@ -537,15 +553,13 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		for (entry in checked)
 			made.push(derive(entry.name, IrFunctionStages.FROM_NAME,
 				() -> receiverCheckFunction(entry.name, entry.typeName)));
-		var wrapped = [for (name => declared in wrappers) {
-			name: name, declared: declared
-		}];
-		wrapped.sort((a, b) -> Reflect.compare(a.name, b.name));
+		var wrapped = [for (declared in wrappers) declared];
+		wrapped.sort((a, b) -> Reflect.compare(a.optionalComponents ?? a.name, b.optionalComponents ?? b.name));
 		var targetDeclarations = declarations;
 		if (wrapped.length > 0) {
 			targetDeclarations = program != null && stageMemos != null ? declarations.copy() : declarations;
-			for (entry in wrapped)
-				targetDeclarations.push(entry.declared);
+			for (declared in wrapped)
+				targetDeclarations.push(declared);
 			updatedDeclarations = targetDeclarations;
 		}
 		var combined = made.length == 0 ? rewritten : rewritten.concat(made);
@@ -616,7 +630,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		if (!mayCall())
 			return false;
 		record(CANDIDATE, name);
-		return candidates.exists(name);
+		var id = SymbolTable.known(name);
+		return !id.isNone() && candidates.exists(id);
 	}
 
 	/**
@@ -713,7 +728,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	function declareWrapper(name:String):IrObject {
-		var known = wrappers.get(name);
+		var id = SymbolTable.intern(name);
+		var known = wrappers.get(id);
 		if (known != null)
 			return known;
 		var fields:Array<IrObjectField> = [];
@@ -729,7 +745,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			methods: [],
 			optionalComponents: name
 		};
-		wrappers.set(name, made);
+		wrappers.set(id, made);
 		return made;
 	}
 

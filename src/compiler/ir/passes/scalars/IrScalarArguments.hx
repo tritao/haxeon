@@ -1,6 +1,8 @@
 package compiler.ir.passes.scalars;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrPosition;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -166,7 +168,6 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		};
 
 	final program:IrProgram;
-	var objectsCache:Null<Map<String, IrObject>> = null;
 	var tableCache:Null<IrObjectTable> = null;
 	var layoutsCache:Null<IrInlineValueLayout> = null;
 	var resolutionCache:Null<IrMethodResolution> = null;
@@ -174,8 +175,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	final argumentsOnly:Bool;
 	/** The stage's input by name, given in `prepare`. */
 	var byName:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
-	final candidates:Map<String, IrFunction> = [];
-	final pinnedCandidates:Map<String, IrFunction> = [];
+	final candidates = new SymbolMap<IrFunction>();
+	final pinnedCandidates = new SymbolMap<IrFunction>();
 	final freshOnly:Map<String, Bool> = [];
 	final terminalOnly:Map<String, Bool> = [];
 	final methodNames:Map<String, Bool> = [];
@@ -233,13 +234,24 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		layouts = IrInlineValueLayout.layoutFacts(layoutsTable, stageMemos);
 	}
 
-	function objectsMap():Map<String, IrObject> {
-		var known = objectsCache;
-		if (known != null)
-			return known;
-		var built = IrProgramIndex.of(program).objectsByName();
-		objectsCache = built;
-		return built;
+	inline function candidateOf(name:String):Null<IrFunction> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : candidates.get(id);
+	}
+
+	inline function hasCandidate(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && candidates.exists(id);
+	}
+
+	inline function pinnedOf(name:String):Null<IrFunction> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : pinnedCandidates.get(id);
+	}
+
+	inline function hasPinned(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && pinnedCandidates.exists(id);
 	}
 
 	function objectTable():IrObjectTable {
@@ -272,7 +284,6 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	override public function prepareParallel():Void {
 		if (!anyCandidate)
 			return;
-		objectsMap();
 		objectTable();
 		layoutsTable();
 		resolutionTable();
@@ -300,7 +311,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var known = stageMemos;
 		if (known == null) {
 			choose(functions, summaries, null);
-			anyCandidate = !Maps.isEmpty(candidates) || !Maps.isEmpty(pinnedCandidates);
+			anyCandidate = !candidates.isEmpty() || !pinnedCandidates.isEmpty();
 			return;
 		}
 		var memo = CHOICE.of(known),
@@ -312,12 +323,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			pinnedOrder = kept.pinned;
 			for (name in kept.candidates) {
 				var fn = candidateNamed(name);
-				candidates.set(name, fn);
+				candidates.set(fn.symbol.symbolId(), fn);
 				inputs.set(name, fn.version);
 			}
 			for (name in kept.pinned) {
 				var fn = candidateNamed(name);
-				pinnedCandidates.set(name, fn);
+				pinnedCandidates.set(fn.symbol.symbolId(), fn);
 				inputs.set(name, fn.version);
 			}
 			for (name in kept.freshOnly)
@@ -332,12 +343,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			memo.begin(known.database);
 			choose(functions, summaries, memo);
 			memo.end(known.database, chosen());
-			for (name => fn in candidates)
-				inputs.set(name, fn.version);
-			for (name => fn in pinnedCandidates)
-				inputs.set(name, fn.version);
+			for (fn in candidates)
+				inputs.set(fn.name, fn.version);
+			for (fn in pinnedCandidates)
+				inputs.set(fn.name, fn.version);
 		}
-		anyCandidate = !Maps.isEmpty(candidates) || !Maps.isEmpty(pinnedCandidates);
+		anyCandidate = !candidates.isEmpty() || !pinnedCandidates.isEmpty();
 	}
 
 	/** The function `name` of the program, a candidate. */
@@ -473,21 +484,23 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			if (argumentCount > MaxArguments)
 				eligible = false;
 			if (hasValue && eligible) {
-				candidates.set(fn.name, fn);
+				candidates.set(fn.symbol.symbolId(), fn);
 				candidateOrder.push(fn.name);
 			}
 			if (pinnedArgumentCount > MaxArguments || isValue(resultType) && !hasScalarLayout(resultType))
 				pinnedEligible = false;
 			if (pinnedEligible && pinnedHasValue && body.argumentCount() > 0
 				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0)))) {
-				pinnedCandidates.set(fn.name, fn);
+				pinnedCandidates.set(fn.symbol.symbolId(), fn);
 				pinnedOrder.push(fn.name);
 			}
 		}
 		for (object in program.objects)
-			for (method in object.methods)
-				if (candidates.exists(method.functionName.name) || pinnedCandidates.exists(method.functionName.name))
+			for (method in object.methods) {
+				var methodId = method.functionName.symbolId();
+				if (candidates.exists(methodId) || pinnedCandidates.exists(methodId))
 					methodNames.set(method.name, true);
+			}
 		// Do not redirect a call if reconstructing its value arguments would allocate in the clone. In particular,
 		// handler edges can keep an otherwise field-only value alive across blocks.
 		var changed = true;
@@ -495,12 +508,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			changed = false;
 			clones = [];
 			pinnedClones = [];
-			var candidateBodies = [for (name => candidate in candidates) name => candidate.encodedBody()],
+			var candidateBodies = [for (candidate in candidates) candidate.name => candidate.encodedBody()],
 				allCandidates = candidateBodies.copy();
-			for (name => pinned in pinnedCandidates)
-				allCandidates.set(name, pinned.encodedBody());
+			for (pinned in pinnedCandidates)
+				allCandidates.set(pinned.name, pinned.encodedBody());
 			for (fn in functions) {
-				var candidate = candidates.get(fn.name), body = candidate == null ? null : candidate.encodedBody();
+				var fnId = fn.symbol.symbolId(),
+					candidate = candidates.get(fnId), body = candidate == null ? null : candidate.encodedBody();
 				if (body != null) {
 					var retainedValue = false;
 					for (index in 0...body.argumentCount()) {
@@ -518,14 +532,15 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					if (keepsValue(body, specialized, 0))
 						retainedValue = true;
 					if (retainedValue && !closureTargets.exists(body.name)) {
-						candidates.remove(body.name);
+						candidates.remove(fnId);
 						changed = true;
 					} else
 						clones.set(body.name, specialized);
 				}
 			}
 			for (fn in functions) {
-				var candidate = pinnedCandidates.get(fn.name),
+				var fnId = fn.symbol.symbolId(),
+					candidate = pinnedCandidates.get(fnId),
 					body = candidate == null ? null : candidate.encodedBody();
 				if (body != null) {
 					var retainedValue = false;
@@ -538,7 +553,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					if (keepsValue(body, specialized, 1))
 						retainedValue = true;
 					if (retainedValue) {
-						pinnedCandidates.remove(body.name);
+						pinnedCandidates.remove(fnId);
 						changed = true;
 					} else
 						pinnedClones.set(body.name, specialized);
@@ -546,8 +561,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		}
 		// Specialization can reject an initially eligible function.
-		candidateOrder = [for (name in candidateOrder) if (candidates.exists(name)) name];
-		pinnedOrder = [for (name in pinnedOrder) if (pinnedCandidates.exists(name)) name];
+		candidateOrder = [for (name in candidateOrder) if (hasCandidate(name)) name];
+		pinnedOrder = [for (name in pinnedOrder) if (hasPinned(name)) name];
 	}
 
 	override public function summarize(fn:IrFunction):Int {
@@ -607,13 +622,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * redirected call is made from, its arguments' names and types and its result.
 	 */
 	function candidateText(name:String):Null<String> {
-		var pinned = pinnedCandidates.get(name), fn:Null<IrFunction> = candidates.get(name);
+		var pinned = pinnedOf(name), fn:Null<IrFunction> = candidateOf(name);
 		if (fn == null)
 			fn = pinned;
 		if (fn == null)
 			return null;
 		var text = new StringBuf();
-		text.add(candidates.exists(name) ? "c" : "-");
+		text.add(hasCandidate(name) ? "c" : "-");
 		text.add(pinned != null ? "p" : "-");
 		text.add(freshOnly.exists(name) ? "f" : "-");
 		text.add(terminalOnly.exists(name) ? "t" : "-");
@@ -647,7 +662,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			return fn;
 		reader.read(CANDIDATE, fn.name);
 		// A candidate's body lives on in its clone; the original forwards to it.
-		if (candidates.exists(fn.name)) {
+		if (candidates.exists(fn.symbol.symbolId())) {
 			readLayouts(body, reader);
 			var forwarding = forwarder(body);
 			if (forwarding != null)
@@ -663,7 +678,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** Asks, through `reader`, for each receiver-preserving clone `body` calls (`PINNED_CALL`). */
 	function requestPinnedCalls(body:IrBody, reader:compiler.ir.reuse.IrFactReader):Void {
-		if (Maps.isEmpty(pinnedCandidates))
+		if (pinnedCandidates.isEmpty())
 			return;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -711,9 +726,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 							calls = true;
 						}
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-						var name = body.symbol(row).name;
+						var sym = body.symbol(row), name = sym.name, symId = sym.symbolId();
 						reader.read(CANDIDATE, name);
-						if (candidates.exists(name) || pinnedCandidates.exists(name)) {
+						if (candidates.exists(symId) || pinnedCandidates.exists(symId)) {
 							readSignatureLayouts(name, reader);
 							calls = true;
 						}
@@ -753,9 +768,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** Reads, through `reader`, the layouts of the objects the signature of the candidate `name` names (`LAYOUT`). */
 	function readSignatureLayouts(name:String, reader:compiler.ir.reuse.IrFactReader):Void {
-		var fn:Null<IrFunction> = candidates.get(name);
+		var fn:Null<IrFunction> = candidateOf(name);
 		if (fn == null)
-			fn = pinnedCandidates.get(name);
+			fn = pinnedOf(name);
 		if (fn == null || stageMemos == null)
 			return;
 		for (argument in fn.arguments)
@@ -781,7 +796,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		if (kind != PINNED_CALL || name == null)
 			throw new InternalError("The scalar ABI asks only for the receiver-preserving clones its calls select");
 		var source = name.substr(PINNED_PREFIX.length);
-		if (pinnedCandidates.exists(source) && !calledPinnedSet.exists(source)) {
+		if (hasPinned(source) && !calledPinnedSet.exists(source)) {
 			calledPinnedSet.set(source, true);
 			calledPinned.push(source);
 		}
@@ -799,13 +814,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			return rewritten;
 		// Receiver-preserving variants are only useful when a rewritten call selects one: those the rewrites asked for, and those
 		// the clones published here ask for in turn (`PINNED_CALL`). An unused variant still consumes module and JIT metadata.
-		var published:Map<String, IrFunction> = [], next = 0;
+		var published = new SymbolMap<IrFunction>(), next = 0;
 		while (next < calledPinned.length) {
 			var source = calledPinned[next++];
-			published.set(source, publish(source, true));
+			published.set(SymbolTable.intern(source), publish(source, true));
 		}
 		for (name in pinnedOrder) {
-			var clone = published.get(name);
+			var id = SymbolTable.known(name);
+			var clone = id.isNone() ? null : published.get(id);
 			if (clone != null)
 				rewritten.push(clone);
 		}
@@ -854,7 +870,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		rewriteCalls(specialized);
 		// Scalar call rewriting can introduce value constructions into a join. Split those joins before
 		// judging whether the specialized callee can keep its value arguments and result in registers.
-		specialized = IrValuePhiScalarization.runBody(specialized, objectsMap(), objectTable(), layoutsTable(), null,
+		specialized = IrValuePhiScalarization.runBody(specialized, objectTable(), layoutsTable(), null,
 			scratch);
 		IrScalarReplacement.runBody(specialized, objectTable(), scratch, true, true);
 		return specialized;
@@ -867,7 +883,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * type it keeps boxed costs the clone no more than the original.
 	 */
 	function keepsValue(body:IrBody, specialized:IrBody, first:Int):Bool {
-		var places = new IrScalarValuePlaces(specialized, name -> objectsMap().get(name)),
+		var places = new IrScalarValuePlaces(specialized, name -> objectTable().get(name)),
 			resultType = IrTypeIds.type(body.result),
 			valueResult = isValue(resultType);
 		for (block in 0...specialized.blockCount()) {
@@ -932,7 +948,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	function cloneOf(name:String, pinned:Bool):IrBody {
 		var made = pinned ? pinnedClones : clones, known = made.get(name);
 		if (known == null) {
-			var candidate = (pinned ? pinnedCandidates : candidates).get(name);
+			var candidate = pinned ? pinnedOf(name) : candidateOf(name);
 			if (candidate == null)
 				throw new InternalError('Missing scalar ABI candidate "$name"');
 			known = specialize(candidate.encodedBody(), pinned);
@@ -1018,7 +1034,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			applyCalls(body, plans);
 	}
 
-	static function isValueIn(type:IrType, objects:Map<String, IrObject>):Bool
+	static function isValueIn(type:IrType, objects:IrObjectTable):Bool
 		return switch type {
 			case Obj(name):
 				var object = objects.get(name);
@@ -1027,7 +1043,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		};
 
 	inline function isValue(type:IrType):Bool
-		return isValueIn(type, objectsMap());
+		return isValueIn(type, objectTable());
 
 	function hasScalarLayout(type:IrType):Bool {
 		for (slot in slots(type))
@@ -1235,7 +1251,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * its signature: its body may be another worker's to rewrite while this stage runs in parallel.
 	 */
 	function freshForCandidate(body:IrBody, receiver:IrValueId, name:String):Bool {
-		var candidate = candidates.get(name);
+		var candidate = candidateOf(name);
 		var safe = candidate != null && candidate.arguments.length > 0
 			&& candidate.arguments[0].name == "this" ? name : null;
 		return freshReceiver(body, receiver, safe);
@@ -1417,12 +1433,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-						var name = body.symbol(row).name;
-						if (candidates.exists(name) || pinnedCandidates.exists(name)) {
+						var sym = body.symbol(row), symId = sym.symbolId();
+						if (candidates.exists(symId) || pinnedCandidates.exists(symId)) {
 							if (closures == null)
 								closures = [];
 							closures.set(body.output(row), {
-								name: name,
+								name: sym.name,
 								receiver: body.opcode(row) == IrOpcode.InstanceClosure ? body.operand(row, 0) : null
 							});
 						}
@@ -1465,13 +1481,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			case IrOpcode.MethodCall if (methodNames.exists(body.symbol(row).name)):
 				var receiver = body.operand(row, 0),
 					resolved = resolveMethod(body.valueType(receiver), body.symbol(row).name);
-				if (resolved == null || !candidates.exists(resolved) && !pinnedCandidates.exists(resolved))
+				if (resolved == null || !hasCandidate(resolved) && !hasPinned(resolved))
 					return null;
 				if (terminalOnly.exists(resolved) && (body.aux(row) & 1) != 0)
 					terminalFresh = freshForTerminal(body, receiver, resolved);
 				var ordinaryFresh = !terminalOnly.exists(resolved) && freshForCandidate(body, receiver, resolved);
 				if (((argumentsOnly || freshOnly.exists(resolved))
-					&& !pinnedCandidates.exists(resolved)
+					&& !hasPinned(resolved)
 					&& !terminalFresh
 					&& !ordinaryFresh
 					&& !(argumentsOnly
@@ -1486,15 +1502,16 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				for (index in 0...body.operandCount(row))
 					arguments.push(body.operand(row, index));
 			case IrOpcode.Call:
-				name = body.symbol(row).name;
-				if (!candidates.exists(name) && !pinnedCandidates.exists(name))
+				var sym = body.symbol(row), symId = sym.symbolId();
+				if (!candidates.exists(symId) && !pinnedCandidates.exists(symId))
 					return null;
+				name = sym.name;
 				arguments = [for (index in 0...body.operandCount(row)) body.operand(row, index)];
 			default:
 				return null;
 		}
-		var qualifies = (candidates.exists(name) || pinnedCandidates.exists(name))
-			&& (pinnedCandidates.exists(name)
+		var qualifies = (hasCandidate(name) || hasPinned(name))
+			&& (hasPinned(name)
 			|| !freshOnly.exists(name)
 			|| terminalFresh
 			|| !terminalOnly.exists(name)
@@ -1510,8 +1527,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			|| freshValueArguments(body, row, arguments)));
 		if (!qualifies)
 			return null;
-		var pinned = pinnedCandidates.exists(name)
-			&& (!candidates.exists(name)
+		var pinned = hasPinned(name)
+			&& (!hasCandidate(name)
 			|| freshOnly.exists(name)
 			&& !terminalFresh
 			&& arguments.length > 0
@@ -1549,7 +1566,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				emit(IrOpcode.Call, checked, IrReceiverCheck.symbol());
 			}
 			// The target's signature, not its body, which may be another worker's to rewrite while this stage runs in parallel.
-			var target = plan.pinned ? pinnedCandidates.get(plan.name) : candidates.get(plan.name),
+			var target = plan.pinned ? pinnedOf(plan.name) : candidateOf(plan.name),
 				expanded:Array<IrValueId> = [];
 			if (target == null)
 				throw new InternalError('Missing scalar call target "${plan.name}"');
@@ -1667,7 +1684,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			case Obj(value): value;
 			default: throw new InternalError("Invalid scalar field owner");
 		};
-		var object = objectsMap().get(objectName);
+		var object = objectTable().get(objectName);
 		if (object != null)
 			for (field in object.fields)
 				if (field.name == name)
@@ -1680,7 +1697,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			case Obj(value): value;
 			default: return null;
 		};
-		var root = objectsMap().get(name);
+		var root = objectTable().get(name);
 		if (root == null)
 			return null;
 		var methodRes = resolutionTable();

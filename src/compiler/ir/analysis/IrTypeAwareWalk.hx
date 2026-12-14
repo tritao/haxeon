@@ -112,10 +112,10 @@ class IrTypeAwareWalk {
 	 */
 	public static function referenced(key:IrWalkKey<Map<String, Bool>>,
 			program:Null<IrProgram>, functions:Array<IrFunction>,
-			targets:Map<String, IrFunction>, roots:Array<String>, transitive:Bool,
+			targets:compiler.core.Symbol.SymbolMap<IrFunction>, roots:Array<String>, transitive:Bool,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Map<String, Bool> {
 		var live:Map<String, Bool> = [];
-		if (Maps.isEmpty(targets))
+		if (targets.isEmpty())
 			return live;
 		var memo:Null<compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>>> = null;
 		if (program != null && stageMemos != null) {
@@ -133,16 +133,12 @@ class IrTypeAwareWalk {
 			session.begin(stageMemos.database);
 			memo = session;
 		}
-		// The targets by the id of their names: every edge of every function is checked against them.
-		var byId:Map<Int, IrFunction> = [];
-		for (name => target in targets) {
-			if (memo != null)
-				memo.presence(name);
-			byId.set(IrSymbol.of(name).id, target);
-		}
+		if (memo != null)
+			for (target in targets)
+				memo.presence(target.name);
 		var pending:Array<IrFunction> = [], scratch = IrWalkSummary.scratch();
 		function mark(symbol:IrSymbol):Void {
-			var target = byId.get(symbol.id);
+			var target = targets.get(symbol.symbolId());
 			if (target != null && !live.exists(symbol.name)) {
 				live.set(symbol.name, true);
 				pending.push(target);
@@ -165,7 +161,7 @@ class IrTypeAwareWalk {
 				mark(symbol);
 		}
 		for (fn in functions)
-			if (!transitive || !byId.exists(fn.symbol.id))
+			if (!transitive || !targets.exists(fn.symbol.symbolId()))
 				scan(fn);
 			else if (fn.retention != compiler.ir.IrFunction.IrRetention.Reachable)
 				mark(fn.symbol);

@@ -9,6 +9,7 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrProviders;
@@ -50,7 +51,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	var requested:Array<IrValueDynamicRequest> = [];
 	var needsEqual = false;
 	var names:Null<IrFunctionIndex> = null;
-	var objectsByName:Null<Map<String, IrObject>> = null;
+	var objectsByName:Null<IrObjectTable> = null;
 
 	static function isValueEquality(fn:IrFunction):Bool
 		return switch fn.provides {
@@ -276,10 +277,10 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		return functions;
 	}
 
-	function objectsMap():Map<String, IrObject> {
+	function objectsMap():IrObjectTable {
 		var known = objectsByName;
 		if (known == null) {
-			known = declarations.objectsByName();
+			known = IrObjectTable.ofIndex(declarations);
 			objectsByName = known;
 		}
 		return known;

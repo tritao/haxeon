@@ -33,7 +33,7 @@ class IrInitializationCalls {
 	final find:String->Null<IrFunction>;
 	final summaries:Map<String, IrInitCalls> = [];
 	final detail:IrFunction->IrInitCalls;
-	final objects:Map<String, IrObject>;
+	final objects:compiler.ir.IrObjectTable;
 
 	/** The same objects as a list, for the walk over all of them. */
 	final objectList:Array<IrObject>;
@@ -57,7 +57,7 @@ class IrInitializationCalls {
 		this.functions = functions;
 		this.find = find;
 		this.detail = detail;
-		objects = declarations == null ? [] : declarations.objectsByName();
+		objects = declarations == null ? compiler.ir.IrObjectTable.of([]) : compiler.ir.IrObjectTable.ofIndex(declarations);
 		objectList = declarations == null ? [] : declarations.objects();
 		var relevant:Array<Int> = [], flows:Array<Array<IrInitFlow>> = [];
 		for (index in 0...functions.length) {
@@ -193,7 +193,7 @@ class IrInitializationCalls {
 	}
 
 	function methodTargets(owner:Null<String>, method:String):Array<String> {
-		if (owner == null || !objects.exists(owner))
+		if (owner == null || objects.get(owner) == null)
 			return byMethod().get(method) ?? [];
 		var key = owner + "." + method, known = resolvedMethods.get(key);
 		if (known != null)

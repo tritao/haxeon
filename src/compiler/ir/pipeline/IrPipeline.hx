@@ -308,13 +308,13 @@ class IrPipeline {
 	static function pruneDependencies(assembly:IrAssembly,
 			functions:Array<IrFunction>):compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies {
 		var facts = assembly.generator.facts,
-			objectTable:Null<Map<String, IrObject>> = null,
+			objectTable:Null<IrObjectTable> = null,
 			present:Map<String, Bool> = [];
 		// The tables are made on the walk's first question: a walk a session keeps asks none.
 		function dependencies(className:String, symbol:String):Array<String> {
 			var objects = objectTable;
 			if (objects == null) {
-				objects = [for (object in assembly.objects) object.name => object];
+				objects = IrObjectTable.ofIndex(IrProgramIndex.ofAssembly(assembly));
 				objectTable = objects;
 				for (fn in functions)
 					present.set(fn.name, true);

@@ -5,6 +5,7 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
@@ -35,7 +36,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 
 	/** The objects by name (`IrProgramIndex`), which nothing here writes. */
 	final indexRef:IrProgramIndex;
-	final declarations:Map<String, IrObject>;
+	final declarations:IrObjectTable;
 	final helpers:Map<String, String> = [];
 	final generated:Array<IrFunction> = [];
 	final existingFunctions:Null<Array<IrFunction>>;
@@ -54,7 +55,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			checkValueObjects:Bool, checkFunctionCasts:Bool, stage = STAGE, ?stageMemos:IrStageMemos,
 			?builder:IrBodyBuilder) {
 		indexRef = index;
-		declarations = index.objectsByName();
+		declarations = IrObjectTable.ofIndex(index);
 		this.existingFunctions = existingFunctions;
 		this.checkObjects = checkObjects;
 		this.checkValueObjects = checkValueObjects;

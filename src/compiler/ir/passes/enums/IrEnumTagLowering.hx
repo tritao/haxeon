@@ -1,6 +1,8 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
@@ -1032,7 +1034,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	var nativeWrappers:Map<String, String> = [];
 	var generated:Array<IrFunction> = [];
 	var input:Null<IrFunctionIndex> = null;
-	var generatedByName:Map<String, IrFunction> = [];
+	var generatedByName = new SymbolMap<IrFunction>();
 	var cachedRewrittenGenerated:Null<Array<IrFunction>> = null;
 	var cachedWrapperRequired:Null<Array<String>> = null;
 	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumTagLoweringCache> = null;
@@ -1343,7 +1345,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			nativeWrapper(native.name, native.arguments, native.result, false);
 		for (native in program.cNatives)
 			nativeWrapper(native.name, native.arguments, native.result, true);
-		generatedByName = [for (fn in generated) fn.name => fn];
+		generatedByName = new SymbolMap<IrFunction>();
+		for (fn in generated)
+			generatedByName.set(fn.symbol.symbolId(), fn);
 		// A declaration with no type to change is kept as it is, so what compares the tables compares it by identity.
 		var nextObjects:Null<Array<IrObject>> = null;
 		for (i in 0...program.objects.length) {
@@ -1458,7 +1462,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 
 	function argumentsOf(name:String):Null<Array<IrType>> {
-		var made = generatedByName.get(name);
+		var nameId = SymbolTable.known(name);
+		var made = nameId.isNone() ? null : generatedByName.get(nameId);
 		if (made != null)
 			return [for (argument in made.arguments) argument.type];
 		var functions = input, fn = functions == null ? null : functions.get(name);
@@ -1635,21 +1640,23 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		if (!Maps.isEmpty(tagEqualities)) {
 			// A tag equality nothing calls goes: its callers compare tags. The wrappers are made each build, so what they call is
 			// a root, as are the entry, the methods and what natives depend on.
-			var equalities:Map<String, IrFunction> = [],
+			var equalities = new SymbolMap<IrFunction>(),
 				eqNames:Map<String, Bool> = [],
 				roots:Array<String> = [],
 				scratch = IrWalkSummary.scratch();
 			for (pos in equalityIndices) {
 				var fn = functions[pos];
 				if (tagEqualities.exists(fn.name)) {
-					equalities.set(fn.name, fn);
+					equalities.set(fn.symbol.symbolId(), fn);
 					eqNames.set(fn.name, true);
 				}
 			}
 			equalityNames = eqNames;
-			function root(name:String):Void
-				if (equalities.exists(name))
+			function root(name:String):Void {
+				var id = SymbolTable.known(name);
+				if (!id.isNone() && equalities.exists(id))
 					roots.push(name);
+			}
 			root(program.entryPoint);
 			for (fn in generated) {
 				if (fn.retention != Reachable)
@@ -1673,13 +1680,13 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				equalities, roots, false, memos);
 			kept = keptMap;
 			var dropped = false;
-			for (name in equalities.keys())
-				if (!keptMap.exists(name)) {
+			for (fn in equalities)
+				if (!keptMap.exists(fn.name)) {
 					dropped = true;
 					break;
 				}
 			if (dropped)
-				result = [for (fn in functions) if (!equalities.exists(fn.name) || keptMap.exists(fn.name)) fn];
+				result = [for (fn in functions) if (!equalities.exists(fn.symbol.symbolId()) || keptMap.exists(fn.name)) fn];
 		}
 		var canCache = memos != null && !memos.checks && (preparedFromCache || prepareFunctions.length > 0),
 			baselineIn = canCache ? functions.copy() : null,

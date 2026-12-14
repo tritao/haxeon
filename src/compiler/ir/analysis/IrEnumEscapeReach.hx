@@ -25,10 +25,10 @@ class IrEnumEscapeReach {
 		(table, input) -> compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input));
 
 	// The program's tables by name, made when the reach first walks (`index`): a session that keeps the walk reads none of them.
-	final objects:Map<String, IrObject> = [];
+	var objects = new compiler.core.Symbol.SymbolMap<IrObject>();
 	final contracts:Map<String, IrInterface> = [];
 	final declarations:Map<String, IrEnum> = [];
-	final functions:Map<String, IrFunction> = [];
+	var functions:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
 	final staticFieldsByOwner:Map<String, Array<IrStaticField>> = [];
 	final subclasses:Map<String, Array<IrObject>> = [];
 	final closureEnvironments = new IrTypeMap<Array<IrType>>();
@@ -37,6 +37,11 @@ class IrEnumEscapeReach {
 	final objectClosures:Map<String, Map<String, Bool>> = [];
 	var implementersBuilt = false;
 	var indexed = false;
+
+	inline function objectOf(name:String):Null<IrObject> {
+		var id = compiler.core.Symbol.SymbolTable.known(name);
+		return id.isNone() ? null : objects.get(id);
+	}
 
 	/** The program this reach was made for (`collectEach`). */
 	final program:IrProgram;
@@ -169,19 +174,18 @@ class IrEnumEscapeReach {
 			environments.push(IrTypeIds.type(closureLog[position + 1]));
 			position += 2;
 		}
-		for (entry in program.objects)
-			objects.set(entry.name, entry);
+		objects = compiler.ir.IrProgramIndex.of(program).objectsById();
 		for (entry in program.interfaces)
 			contracts.set(entry.name, entry);
 		for (entry in program.enums)
 			declarations.set(entry.name, entry);
-		for (entry in program.functions)
-			functions.set(entry.name, entry);
+		functions = new compiler.ir.pipeline.IrFunctionIndex("enum-escape-reach", program.functions);
 		for (field in program.staticFields) {
 			var separator = field.name.indexOf(".");
 			while (separator >= 0) {
 				var owner = field.name.substr(0, separator);
-				if (objects.exists(owner)) {
+				var ownerId = compiler.core.Symbol.SymbolTable.known(owner);
+				if (!ownerId.isNone() && objects.exists(ownerId)) {
 					var fields = staticFieldsByOwner.get(owner);
 					if (fields == null) {
 						fields = [];
@@ -237,7 +241,7 @@ class IrEnumEscapeReach {
 					values(argument, output, seen);
 				values(result, output, seen);
 			case Obj(name):
-				var object = objects.get(name);
+				var object = objectOf(name);
 				if (object != null && object.isValue && !seen.exists(name)) {
 					seen.set(name, true);
 					for (field in object.fields)
@@ -381,7 +385,7 @@ class IrEnumEscapeReach {
 				return existing;
 			if (path.contains(name))
 				return [];
-			var object = objects.get(name);
+			var object = objectOf(name);
 			if (object == null)
 				return [];
 			var result:Map<String, Bool> = [], next = path.concat([name]);
@@ -439,7 +443,7 @@ class IrEnumEscapeReach {
 					if (referenceObjects.exists(name))
 						return;
 					referenceObjects.set(name, true);
-					var child = objects.get(name);
+					var child = objectOf(name);
 					if (child != null) {
 						if (child.isValue)
 							for (field in child.fields)
@@ -463,7 +467,7 @@ class IrEnumEscapeReach {
 					if (referenceVirtuals.exists(name))
 						return;
 					referenceVirtuals.set(name, true);
-					var anonymous = objects.get(name);
+					var anonymous = objectOf(name);
 					if (anonymous != null && SemanticSignature.isAnonymousName(name))
 						walk(anonymous);
 					buildInterfaceImplementers();
@@ -489,7 +493,7 @@ class IrEnumEscapeReach {
 					walkReferences(IrTypeTools.valueType(field.type));
 				}
 			for (method in current.methods) {
-				var fn = functions.get(method.functionName.name);
+				var fns = functions, fn = fns == null ? null : fns.findSymbol(method.functionName);
 				if (fn != null) {
 					var record = recordSignature;
 					if (record != null)
@@ -500,7 +504,7 @@ class IrEnumEscapeReach {
 				}
 			}
 			if (current.base != null) {
-				var base = objects.get(current.base);
+				var base = objectOf(current.base);
 				if (base != null)
 					walk(base);
 			}

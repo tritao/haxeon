@@ -51,7 +51,7 @@ private class ValueArrayFunctionIndex {
 
 	final builder:IrBodyBuilder;
 	var summaries:Map<String, ValueArraySummary> = [];
-	var dynamicDone:Map<String, IrFunction> = [];
+	var dynamicDone = new compiler.core.Symbol.SymbolMap<IrFunction>();
 
 	/**
 	 * By element key, the positions in the program's functions of the functions whose types name an array of that element, in
@@ -295,7 +295,7 @@ private class ValueArrayFunctionIndex {
 			selected:Array<Int> = listed == null ? [] : listed.copy();
 		for (position in dynamicPositions) {
 			var fn = functions[position];
-			if (dynamicDone.get(fn.name) != fn)
+			if (dynamicDone.get(fn.symbol.symbolId()) != fn)
 				selected.push(position);
 		}
 		dynamicPositions = [];
@@ -317,10 +317,10 @@ private class ValueArrayFunctionIndex {
 	}
 
 	public function needsDynamic(fn:IrFunction):Bool
-		return dynamicDone.get(fn.name) != fn && summary(fn).dynamicViews;
+		return dynamicDone.get(fn.symbol.symbolId()) != fn && summary(fn).dynamicViews;
 
 	public function finish(fn:IrFunction):Void
-		dynamicDone.set(fn.name, fn);
+		dynamicDone.set(fn.symbol.symbolId(), fn);
 
 	/** Functions that only need dynamic-view rewriting (no concrete value-array element), for parallel cold hoisting. */
 	public function dynamicOnlyIndices(functions:Array<IrFunction>):Array<Int> {
@@ -328,7 +328,7 @@ private class ValueArrayFunctionIndex {
 		for (index in 0...functions.length) {
 			var fn = functions[index], entry = summaries.get(fn.name);
 			if (entry != null && entry.source == fn && entry.dynamicViews
-				&& (entry.elements == null || Maps.isEmpty(entry.elements)) && dynamicDone.get(fn.name) != fn)
+				&& (entry.elements == null || Maps.isEmpty(entry.elements)) && dynamicDone.get(fn.symbol.symbolId()) != fn)
 				result.push(index);
 		}
 		return result;
@@ -339,7 +339,7 @@ private class ValueArrayFunctionIndex {
 		var prev = summaries.get(rewritten.name);
 		if (prev != null)
 			summaries.set(rewritten.name, new ValueArraySummary(rewritten, prev.elements, false));
-		dynamicDone.set(rewritten.name, rewritten);
+		dynamicDone.set(rewritten.symbol.symbolId(), rewritten);
 	}
 }
 

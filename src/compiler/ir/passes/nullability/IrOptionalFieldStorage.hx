@@ -7,6 +7,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrOptionalFieldRole;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrObjectTable;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
@@ -72,7 +73,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	static inline final ACCESSES = 1;
 
 	final declarations:Array<IrObject>;
-	final objects:Map<String, IrObject>;
+	final objects:IrObjectTable;
 	final layouts:IrInlineValueLayout;
 	final stageMemos:Null<IrStageMemos>;
 	var builder:Null<IrBodyBuilder>;
@@ -100,8 +101,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		this.declarations = declarations;
 		this.stageMemos = stageMemos;
 		this.builder = builder;
-		objects = [for (object in declarations) object.name => object];
-		layouts = new IrInlineValueLayout(IrObjectTable.of(objects));
+		objects = IrObjectTable.ofIndex(IrProgramIndex.ofTables(declarations));
+		layouts = new IrInlineValueLayout(objects);
 		for (object in declarations)
 			for (field in object.fields)
 				switch IrTypeTools.valueType(field.type) {

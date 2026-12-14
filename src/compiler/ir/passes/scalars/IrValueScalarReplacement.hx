@@ -35,7 +35,6 @@ class IrValueScalarReplacement extends IrFunctionPass {
 	static inline final HAS_OBJECT_PHI = 1;
 	static inline final HAS_OBJECT_VALUE_INIT = 2;
 
-	final objectsMap:Map<String, IrObject>;
 	final table:IrObjectTable;
 	final layouts:IrInlineValueLayout;
 	final packets:Map<String, Bool>;
@@ -49,8 +48,7 @@ class IrValueScalarReplacement extends IrFunctionPass {
 	public function new(program:IrProgram, scalarObjects:Null<IrObjectTable>, hashLink:Bool, scratch:IrPassScratch,
 			memos:Null<IrStageMemos>) {
 		this.program = program;
-		this.objectsMap = IrProgramIndex.of(program).objectsByName();
-		this.table = scalarObjects != null ? scalarObjects : IrObjectTable.of(objectsMap);
+		this.table = scalarObjects != null ? scalarObjects : IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		this.layouts = new IrInlineValueLayout(table);
 		var packetMap:Map<String, Bool> = [];
 		for (declaration in program.enums) {
@@ -189,7 +187,7 @@ class IrValueScalarReplacement extends IrFunctionPass {
 				localScratch = s;
 				var thawed = currentBody.forEditing(s.bodyBuilder);
 				var before = thawed.edits;
-				var result = IrValuePhiScalarization.runBody(thawed, objectsMap, table, layouts, packets, s);
+				var result = IrValuePhiScalarization.runBody(thawed, table, layouts, packets, s);
 				if (result != thawed || thawed.edits != before) {
 					edited = result;
 					currentBody = result;

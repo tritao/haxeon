@@ -102,7 +102,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	final builder:IrBodyBuilder;
 	final stageMemos:Null<IrStageMemos>;
 	final isHashLink:Bool;
-	final objects:Map<String, IrObject>;
+	final objects:IrObjectTable;
 	final table:IrObjectTable;
 	final layouts:IrInlineValueLayout;
 	final declarations:() -> Int;
@@ -122,8 +122,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		this.stageMemos = stageMemos;
 		this.isHashLink = isHashLink;
 		var index = IrProgramIndex.of(program);
-		objects = index.objectsByName();
 		table = IrObjectTable.ofIndex(index);
+		objects = table;
 		layouts = new IrInlineValueLayout(table);
 		declarations = IrInlineValueLayout.declarationsFact(program.objects, stageMemos);
 	}

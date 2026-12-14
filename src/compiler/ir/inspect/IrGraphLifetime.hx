@@ -20,12 +20,11 @@ private enum GraphUse {
  */
 @:nullSafety(Strict)
 class IrGraphLifetime {
-	final functions:Map<String, IrFunction> = [];
+	final functions:compiler.ir.pipeline.IrFunctionIndex;
 	final builders:Map<String, String> = [];
 
 	public function new(program:IrProgram) {
-		for (fn in program.functions)
-			functions.set(fn.name, fn);
+		functions = new compiler.ir.pipeline.IrFunctionIndex("graph-lifetime", program.functions);
 		for (fn in program.functions) {
 			if (buildsGraph(fn))
 				builders.set(fn.name, "recursive");
@@ -261,7 +260,7 @@ class IrGraphLifetime {
 										&& body.opcode(source) == IrOpcode.NewObject))
 									return Blocked("reference store in " + item.fn.name);
 							case IrOpcode.Call:
-								var name = body.symbol(row).name, callee = functions.get(name);
+								var sym = body.symbol(row), name = sym.name, callee = functions.findSymbol(sym);
 								if (callee == null || i >= callee.encodedBody().argumentCount())
 									return Blocked("unknown call " + name);
 								var args = seen.get(name);

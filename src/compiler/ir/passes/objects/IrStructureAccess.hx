@@ -61,7 +61,6 @@ class IrStructureAccess extends IrFunctionPass {
 	/** The objects as the stage was given them, which its facts are computed from (`factsUnchanged`). */
 	final objectList:Array<IrObject>;
 
-	var objectMap:Null<Map<String, IrObject>> = null;
 	var objectTable:Null<IrObjectTable> = null;
 	final stageMemos:Null<IrStageMemos>;
 	final builder:IrBodyBuilder;
@@ -94,17 +93,10 @@ class IrStructureAccess extends IrFunctionPass {
 		this.demotion = new IrStructureDemotion(scratch);
 	}
 
-	function objectsTable():Map<String, IrObject> {
-		var known = objectMap;
-		if (known == null)
-			objectMap = known = [for (object in objectList) object.name => object];
-		return known;
-	}
-
 	function irObjectTable():IrObjectTable {
 		var known = objectTable;
 		if (known == null)
-			objectTable = known = IrObjectTable.of(objectsTable());
+			objectTable = known = IrObjectTable.ofIndex(IrProgramIndex.ofTables(objectList));
 		return known;
 	}
 
@@ -225,7 +217,7 @@ class IrStructureAccess extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int {
 		var split = key.indexOf("\u0001"), shape = key.substr(0, split), field = key.substr(split + 1);
 		return IrStructureDemotion.storageCode(declaredPlain(shape, field),
-			IrNullableScalarFlow.splitScalar(objectsTable(), shape, field));
+			IrNullableScalarFlow.splitScalar(irObjectTable(), shape, field));
 	}
 
 	/**

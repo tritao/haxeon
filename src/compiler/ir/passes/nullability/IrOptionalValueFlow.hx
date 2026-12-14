@@ -9,6 +9,7 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -78,7 +79,7 @@ class IrOptionalValueFlow {
 		if (Maps.isEmpty(needed) && Maps.isEmpty(boxes) && Maps.isEmpty(unboxes))
 			return functions;
 		var made = derive ?? (_, _, make) -> make();
-		var declarations:Map<String, IrObject> = [for (object in objects) object.name => object];
+		var declarations = IrObjectTable.ofIndex(IrProgramIndex.ofTables(objects));
 		var result = functions.copy();
 		if (!Maps.isEmpty(needed)) {
 			var names = [for (name in needed.keys()) name];
@@ -94,7 +95,7 @@ class IrOptionalValueFlow {
 				}));
 		}
 		if (!Maps.isEmpty(boxes) || !Maps.isEmpty(unboxes)) {
-			var shapes = new IrInlineValueLayout(IrObjectTable.of(declarations));
+			var shapes = new IrInlineValueLayout(declarations);
 			var allBoxes = [for (name in boxes.keys()) name];
 			allBoxes.sort(Reflect.compare);
 			for (name in allBoxes)
@@ -107,7 +108,7 @@ class IrOptionalValueFlow {
 		return result;
 	}
 
-	static function boxHelper(name:String, objects:Map<String, IrObject>, shapes:IrInlineValueLayout):IrFunction {
+	static function boxHelper(name:String, objects:IrObjectTable, shapes:IrInlineValueLayout):IrFunction {
 		var builder = new IrBuilder(),
 			wrapper = builder.argument("components", Obj(IrOptionalScalarFlow.wrapperName(name))),
 			type:IrType = Nullable(Obj(name)),
@@ -171,7 +172,7 @@ class IrOptionalValueFlow {
 		return builder.finish(boxName(name), type, Provider(Obj(name), ProviderOperation.OptionalBox));
 	}
 
-	static function unboxHelper(name:String, objects:Map<String, IrObject>, shapes:IrInlineValueLayout):IrFunction {
+	static function unboxHelper(name:String, objects:IrObjectTable, shapes:IrInlineValueLayout):IrFunction {
 		var builder = new IrBuilder(),
 			type:IrType = Nullable(Obj(name)),
 			input = builder.argument("value", type),
@@ -210,12 +211,12 @@ class IrOptionalValueFlow {
 	}
 
 	/** Whether `name` is a value class of `objects`. */
-	static function isValueIn(name:String, objects:Map<String, IrObject>):Bool {
+	static function isValueIn(name:String, objects:IrObjectTable):Bool {
 		var object = objects.get(name);
 		return object != null && object.isValue;
 	}
 
-	static function isOptionalValue(type:IrType, objects:Map<String, IrObject>):Bool
+	static function isOptionalValue(type:IrType, objects:IrObjectTable):Bool
 		return switch type {
 			case Nullable(Obj(name)):
 				var object = objects.get(name);
@@ -223,7 +224,7 @@ class IrOptionalValueFlow {
 			default: false;
 		};
 
-	static function findField(objects:Map<String, IrObject>, type:IrType, field:String):IrObjectField {
+	static function findField(objects:IrObjectTable, type:IrType, field:String):IrObjectField {
 		var name:Null<String> = switch type {
 			case Obj(value): value;
 			default: throw new InternalError("Invalid optional value field");
@@ -240,7 +241,7 @@ class IrOptionalValueFlow {
 		throw new InternalError('Missing optional value field "$field"');
 	}
 
-	static function copyOptional(builder:IrBuilder, value:IrValue, name:String, objects:Map<String, IrObject>):IrValue {
+	static function copyOptional(builder:IrBuilder, value:IrValue, name:String, objects:IrObjectTable):IrValue {
 		var type:IrType = Nullable(Obj(name)),
 			absent = builder.createBlock(),
 			present = builder.createBlock(),
@@ -260,7 +261,7 @@ class IrOptionalValueFlow {
 		return builder.phi(type, [{block: absentBlock.id, value: nil}, {block: presentBlock.id, value: boxed}]);
 	}
 
-	static function copyValue(builder:IrBuilder, source:IrValue, name:String, objects:Map<String, IrObject>):IrValue {
+	static function copyValue(builder:IrBuilder, source:IrValue, name:String, objects:IrObjectTable):IrValue {
 		var object = objects.get(name);
 		if (object == null || !object.isValue)
 			throw new InternalError('Unknown optional value "$name"');

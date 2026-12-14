@@ -6,6 +6,8 @@ import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -124,9 +126,7 @@ class IrOpportunityCensus {
 			totals:Array<Int> = [for (_ in labels) 0],
 			weights:Array<Float> = [for (_ in labels) 0.0];
 		var pureCalls = IrLoopBounds.pureNativeCalls(program.natives),
-			objects:Map<String, IrObject> = [];
-		for (object in program.objects)
-			objects.set(object.name, object);
+			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var inlineMode = allowInline;
 		var smallFunctions:Map<String, Bool> = [];
 		for (fn in program.functions) {
@@ -166,7 +166,7 @@ class IrOpportunityCensus {
 			+ ",\"weighted\":" + haxe.Json.stringify(weights) + "}\n");
 	}
 
-	static function inspect(fn:IrFunction, pureCalls:Map<Int, Bool>, objects:Map<String, IrObject>, allowInline:Bool,
+	static function inspect(fn:IrFunction, pureCalls:Map<Int, Bool>, objects:IrObjectTable, allowInline:Bool,
 			?smallFunctions:Map<String, Bool>, ?lifetimes:IrGraphLifetime):CensusRow {
 		var graphs:Array<GraphSite> = [];
 		var body = fn.encodedBody(),
@@ -464,7 +464,7 @@ class IrOpportunityCensus {
 			&& bounds.dominates(initialized, at);
 	}
 
-	static function allocationInfo(body:IrBody, value:IrValueId, objects:Map<String, IrObject>,
+	static function allocationInfo(body:IrBody, value:IrValueId, objects:IrObjectTable,
 			allowInline:Bool):CensusAllocation {
 		var escape = localUseFailure(body, value), local = escape == null, type = body.valueType(value);
 		var kind = switch type {

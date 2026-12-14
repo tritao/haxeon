@@ -1559,7 +1559,7 @@ typedef IrEnumTagLoweringCache = {
 	final equalityIndices:Array<Int>;
 	final nativeWrappers:Map<String, String>;
 	final generated:Array<IrFunction>;
-	final generatedByName:Map<String, IrFunction>;
+	final generatedByName:compiler.core.Symbol.SymbolMap<IrFunction>;
 	final rewrittenGenerated:Array<IrFunction>;
 	final wrapperRequired:Array<String>;
 	final objectsOut:Array<compiler.ir.Ir.IrObject>;
@@ -1796,10 +1796,10 @@ typedef IrOverrideBridgesCache = {
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final methodNames:Map<String, Bool>;
-	final byName:Map<String, compiler.ir.Ir.IrObject>;
+	final byName:compiler.ir.IrObjectTable;
 	final bridges:Array<IrFunction>;
 	final objectsOut:Array<compiler.ir.Ir.IrObject>;
-	final rewrittenByName:Map<String, compiler.ir.Ir.IrObject>;
+	final rewrittenByName:compiler.ir.IrObjectTable;
 }
 
 typedef IrStaticNullChecksCache = {
@@ -1868,11 +1868,10 @@ typedef IrValueConstructorJoinsCache = {
 	final enumsIn:Array<compiler.ir.Ir.IrEnum>;
 	final functionsIn:Array<IrFunction>;
 	final candidateKeys:Map<String, Bool>;
-	final objectsMap:Map<String, compiler.ir.Ir.IrObject>;
 	final table:compiler.ir.IrObjectTable;
 	final layouts:compiler.ir.passes.values.IrInlineValueLayout;
 	final packets:Map<String, Bool>;
-	final valueObjects:Map<String, compiler.ir.Ir.IrObject>;
+	final valueObjects:compiler.ir.IrObjectTable;
 	final prepared:Map<String, compiler.ir.IrBody>;
 	final branches:Map<String, compiler.ir.IrBody>;
 	final accessors:Map<String, compiler.ir.IrBody>;

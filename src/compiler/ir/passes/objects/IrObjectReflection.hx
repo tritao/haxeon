@@ -6,6 +6,8 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIdentity;
@@ -76,11 +78,11 @@ class IrObjectReflection {
 				used == null ? "" : [for (layout in used) layout.name].join("\n");
 		};
 		var symbols = helperSymbols();
-		var objectTable:Null<Map<String, IrObject>> = null;
-		inline function objectsByName():Map<String, IrObject> {
+		var objectTable:Null<IrObjectTable> = null;
+		inline function objectsByName():IrObjectTable {
 			var known = objectTable;
 			if (known == null)
-				objectTable = known = [for (object in objects) object.name => object];
+				objectTable = known = IrObjectTable.ofIndex(IrProgramIndex.ofTables(objects));
 			return known;
 		}
 		// When the compile checks its reuse (`checking`): the helpers generated for one native call exactly what its layouts need,
@@ -218,7 +220,7 @@ class IrObjectReflection {
 	 * helpers generated with them and runtime natives, and the walk was told every one of them (`dependencies`), so none is missing at link time.
 	 */
 	static function checkHelpers(symbol:String, used:Array<ReflectedLayout>, generated:Array<IrFunction>,
-			objects:Map<String, IrObject>,
+			objects:IrObjectTable,
 			observableBits:Map<String, Map<String, Int>>):Void {
 		var names:Map<String, Bool> = [for (fn in generated) fn.name => true], emitted:Map<String, Bool> = [];
 		for (fn in generated) {
@@ -274,7 +276,7 @@ class IrObjectReflection {
 	 * The helpers that join (`readSplit`) or part (`writeSplit`) the split fields of the class `className` in the helper that
 	 * replaces the native with `symbol`: a read joins, a write parts, and a copy does both.
 	 */
-	static function splitFieldHelpers(objects:Map<String, IrObject>, className:String, symbol:String):Array<String> {
+	static function splitFieldHelpers(objects:IrObjectTable, className:String, symbol:String):Array<String> {
 		var access = splitAccess(symbol), object = objects.get(className);
 		if (object == null || access == 0)
 			return [];
@@ -315,7 +317,7 @@ class IrObjectReflection {
 		return object.boxedValue;
 
 	/** `object` and the classes it extends, the root first. */
-	static function baseChain(objects:Map<String, IrObject>, object:IrObject):Array<IrObject> {
+	static function baseChain(objects:IrObjectTable, object:IrObject):Array<IrObject> {
 		var chain:Array<IrObject> = [object], base = object.base;
 		while (base != null) {
 			var owner = objects.get(base);
@@ -328,7 +330,7 @@ class IrObjectReflection {
 	}
 
 	/** The objects whose fields reflection on `object` sees: its class chain, or a box's payload. */
-	static function fieldOwnersOf(objects:Map<String, IrObject>, object:IrObject):Array<IrObject> {
+	static function fieldOwnersOf(objects:IrObjectTable, object:IrObject):Array<IrObject> {
 		var payload = boxPayload(object);
 		if (payload == null)
 			return baseChain(objects, object);
@@ -337,7 +339,7 @@ class IrObjectReflection {
 	}
 
 	/** Whether the class, or one it extends, has the observable-state field that makes its layout observable. */
-	public static function isObservableClass(objects:Map<String, IrObject>, className:String):Bool {
+	public static function isObservableClass(objects:IrObjectTable, className:String):Bool {
 		var current = objects.get(className);
 		while (current != null) {
 			for (field in current.fields)
@@ -353,7 +355,7 @@ class IrObjectReflection {
 	 * before `generate`: copy records the creation of an observable class, and set and delete check the write status of an observable class that
 	 * has field bits. A missing function is an internal error: the helper would not link, and nothing may skip the call silently.
 	 */
-	public static function dependencies(objects:Map<String, IrObject>, observableBits:Map<String, Map<String, Int>>,
+	public static function dependencies(objects:IrObjectTable, observableBits:Map<String, Map<String, Int>>,
 			className:String, symbol:String,
 			hasFunction:String->Bool):Array<String> {
 		var needed = splitFieldHelpers(objects, className, symbol);
@@ -510,7 +512,7 @@ class IrObjectReflection {
 	static function layoutsOf(facts:ProgramFacts, objects:Array<IrObject>, reflectable:Array<String>,
 			functions:Array<IrFunction>, byLayoutName:Map<String, ReflectedLayout>):Array<ReflectedLayout> {
 		var functionsByName = new IrFunctionIndex("object-reflection", functions);
-		var byName:Map<String, IrObject> = [for (object in objects) object.name => object],
+		var byName = IrObjectTable.ofIndex(IrProgramIndex.ofTables(objects)),
 			result:Array<{layout:ReflectedLayout, depth:Int}> = [];
 		for (name in reflectable) {
 			var object = byName.get(name);

@@ -68,7 +68,7 @@ class IrVerifier {
 	 * value's boxes, which the optional scalar flow makes (`IrOptionalValueFlow.isBoundaryHelper`); an `ArraySet`'s auxiliary field says only whether it
 	 * stores into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`).
 	 */
-	public static function verifyTargetFree(fn:IrFunction, declarations:Map<String, IrObject>):Void {
+	public static function verifyTargetFree(fn:IrFunction, declarations:IrObjectTable):Void {
 		var body = fn.encodedBody();
 		for (row in body.rows())
 			switch body.opcode(row) {
@@ -96,7 +96,7 @@ class IrVerifier {
 	}
 
 	/** Whether the class of `type` or a base declares `field`: a nullable scalar's slot is declared (ADR 0023), an optional field's is not yet. */
-	static function declares(declarations:Map<String, IrObject>, type:IrType, field:String):Bool {
+	static function declares(declarations:IrObjectTable, type:IrType, field:String):Bool {
 		var name:Null<String> = switch type {
 			case Obj(owner): owner;
 			default: null;
@@ -417,7 +417,7 @@ class IrVerifier {
 			if (functionsByName.find(name) != null)
 				throw new InternalError('Duplicate IR function "$name"');
 		var objects = index.objectsByName(), enums = index.enumsByName(), objectTable = IrObjectTable.ofIndex(index);
-		var held = new IrVerifyFunctions(program, functions, functionsByName, natives, objects, enums, objectTable,
+		var held = new IrVerifyFunctions(program, functions, functionsByName, natives, enums, objectTable,
 			eagerSignatures);
 		var signature = held.signature;
 		for (position in 0...functions.length)
@@ -490,7 +490,7 @@ class IrVerifier {
 					var own = natives.get(method.functionName.name);
 					if (own == null)
 						continue;
-					var slot = slotSignature(objects, object.base, method.name, signature);
+					var slot = slotSignature(objectTable, object.base, method.name, signature);
 					if (slot != null && !sameSlotSignature(own, slot))
 						throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slot.arguments.slice(1)} and returns ${slot.result}');
 				}
@@ -565,7 +565,7 @@ class IrVerifier {
 			if (globals.get(field.name) != field)
 				throw new InternalError('Duplicate IR static field "${field.name}"');
 		for (position in 0...functions.length)
-			checkHelper(functions[position], flagsOf[position], objects, enums, functionsByName);
+			checkHelper(functions[position], flagsOf[position], objectTable, enums, functionsByName);
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		for (position in 0...functions.length)
 			if (flagsOf[position] & LANE_CHECKED != 0)
@@ -613,7 +613,7 @@ class IrVerifier {
 	 * and its lane carrier slot: of a scalar closure, value array, value-lane runtime, Dynamic boundary, enum or optional helper,
 	 * and of a copy in another ABI.
 	 */
-	static function checkHelper(fn:IrFunction, flags:Int, objects:Map<String, IrObject>,
+	static function checkHelper(fn:IrFunction, flags:Int, objects:IrObjectTable,
 			enums:Map<String, IrEnum>, functions:compiler.ir.pipeline.IrFunctionIndex):Void {
 		if (flags & ABI_COPY != 0)
 			verifyCopy(fn, functions);
@@ -826,7 +826,7 @@ class IrVerifier {
 	 * and returns as `Dynamic` and `Bool` exactly, the erased closure type exactly, and the closures it takes or returns in the scalar
 	 * call ABI by their shape, nullable only for the roles that serve a nullable closure type.
 	 */
-	static function verifyScalarClosure(fn:IrFunction, objects:Map<String, IrObject>):Void {
+	static function verifyScalarClosure(fn:IrFunction, objects:IrObjectTable):Void {
 		function invalid(why:String):InternalError
 			return new InternalError('Invalid scalar closure helper "${fn.name}": $why');
 		var declared = switch fn.kind {
@@ -1031,7 +1031,7 @@ class IrVerifier {
 	 * scalar and gives the payload, and a normalizer takes and gives the nullable scalar, of an integer wider than its storage.
 	 * A type matches as declared, or as Wasm's Dynamic erasure rewrites it.
 	 */
-	static function verifyOptionalHelper(fn:IrFunction, objects:Map<String, IrObject>):Void {
+	static function verifyOptionalHelper(fn:IrFunction, objects:IrObjectTable):Void {
 		function invalid(why:String):InternalError
 			return new InternalError('Invalid optional helper "${fn.name}": $why');
 		function declaredClass(type:IrType):IrObject {
@@ -2316,7 +2316,7 @@ class IrVerifier {
 		return true;
 	}
 
-	static function slotSignature(objects:Map<String, IrObject>, objectName:String, name:String,
+	static function slotSignature(objects:IrObjectTable, objectName:String, name:String,
 			signature:String->Null<IrSignature>):Null<IrSignature> {
 		var found:Null<IrSignature> = null,
 			current = objects.get(objectName);
@@ -2808,7 +2808,6 @@ class IrVerifyFunctions {
 	final entryPoint:String;
 	final objectList:Array<IrObject>;
 	final natives:Map<String, IrSignature>;
-	final objects:Map<String, IrObject>;
 	final enums:Map<String, IrEnum>;
 	final enumList:Array<IrEnum>;
 	final objectTable:IrObjectTable;
@@ -2844,13 +2843,12 @@ class IrVerifyFunctions {
 	var distinct:Bool;
 
 	public function new(program:IrProgram, functions:Array<IrFunction>, index:compiler.ir.pipeline.IrFunctionIndex,
-			natives:Map<String, IrSignature>, objects:Map<String, IrObject>, enums:Map<String, IrEnum>,
+			natives:Map<String, IrSignature>, enums:Map<String, IrEnum>,
 			objectTable:IrObjectTable, eagerSignatures:Bool) {
 		this.functions = functions.copy();
 		this.index = index;
 		distinct = distinctKeys(functions);
 		this.natives = natives;
-		this.objects = objects;
 		this.enums = enums;
 		this.objectTable = objectTable;
 		entryPoint = program.entryPoint;
@@ -3035,7 +3033,7 @@ class IrVerifyFunctions {
 						casts = [];
 					casts.set(castTo, true);
 				}
-				IrVerifier.checkHelper(fn, own, objects, enums, names);
+				IrVerifier.checkHelper(fn, own, objectTable, enums, names);
 				if (own & IrVerifier.LANE_CHECKED != 0)
 					IrVerifier.carrierSlot(fn, enumList, objectTable, laneValues);
 			}

@@ -1,11 +1,14 @@
 package compiler.ir.passes.nullability;
 
 import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPassScratch.IrValueMarks;
@@ -144,7 +147,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	final scratch:IrPassScratch;
 	final stageMemos:Null<IrStageMemos>;
 	final checks:Bool;
-	final candidates:Map<String, IrFunction> = [];
+	final candidates = new SymbolMap<IrFunction>();
 	final orderedCandidates:Array<IrFunction> = [];
 
 	/** By candidate, what its specialization splits (`splitsArgument`, `splitsResult`). */
@@ -269,7 +272,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 					continue;
 				var fn = functions[index], shape = kept.candidates.get(fn.name);
 				if (shape != null) {
-					candidates.set(fn.name, fn);
+					candidates.set(fn.symbol.symbolId(), fn);
 					orderedCandidates.push(fn);
 					shapes.set(fn.name, shape);
 				}
@@ -278,7 +281,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				helpers.set(name, helper);
 			if (checks) {
 				var now:Map<String, NullableScalarHelper> = [], nowShapes:Map<String, Int> = [];
-				choose(functions, summaries, new Map(), nowShapes, now, null);
+				choose(functions, summaries, new SymbolMap<IrFunction>(), nowShapes, now, null);
 				if (!sameShapes(nowShapes, shapes) || !sameNames(now, helpers))
 					throw new InternalError('--check-reuse: the nullable scalar flow reused a choice that differs from choosing now');
 			}
@@ -287,14 +290,14 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				memo.begin(known.database);
 			choose(functions, summaries, candidates, shapes, helpers, memo);
 			for (fn in functions)
-				if (candidates.exists(fn.name))
+				if (candidates.exists(fn.symbol.symbolId()))
 					orderedCandidates.push(fn);
 			if (memo != null && known != null)
 				memo.end(known.database, {candidates: shapes.copy(), helpers: helpers.copy()});
 		}
 		if (known != null)
-			for (name => fn in candidates)
-				inputs.set(name, fn.version);
+			for (fn in candidates)
+				inputs.set(fn.name, fn.version);
 		anyCandidate = orderedCandidates.length > 0;
 	}
 
@@ -342,7 +345,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * argument and its result, and loses what its analysis rejects until nothing changes: a function left splitting nothing is
 	 * no candidate. In a session each candidate is read through `memo`, the choice's step.
 	 */
-	function choose(functions:Array<IrFunction>, summaries:Array<Int>, chosen:Map<String, IrFunction>,
+	function choose(functions:Array<IrFunction>, summaries:Array<Int>, chosen:SymbolMap<IrFunction>,
 			shapes:Map<String, Int>, needs:Map<String, NullableScalarHelper>,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrNullableCandidateRead, NullableScalarChoice>>):Void {
 		// Whether a function may be a candidate is read of every function: it changes with the signature.
@@ -355,7 +358,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 					if (argument < SHAPE_ARGUMENTS && inner(fn.arguments[argument].type) != null)
 						shape |= 2 << argument;
 				if (shape != 0) {
-					chosen.set(fn.name, fn);
+					chosen.set(fn.symbol.symbolId(), fn);
 					shapes.set(fn.name, shape);
 				}
 			}
@@ -369,7 +372,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				if (shape != shapes.get(fn.name)) {
 					changed = true;
 					if (shape == 0) {
-						chosen.remove(fn.name);
+						chosen.remove(fn.symbol.symbolId());
 						shapes.remove(fn.name);
 					} else
 						shapes.set(fn.name, shape);
@@ -412,7 +415,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			return known == null ? 0 : known.stageFacts.intern(resolveMethod(key.substr(0, split),
 				key.substr(split + 1)) ?? "");
 		}
-		var called = candidates.get(key), known = stageMemos;
+		var keyId = SymbolTable.known(key), called = keyId.isNone() ? null : candidates.get(keyId), known = stageMemos;
 		if (called == null)
 			return 0;
 		// A call of a candidate reads its arity, its shape and, for a split result, the scalar it returns.
@@ -694,7 +697,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		}];
 
 	/** The scalar the field `field` of `owner` or of one of its bases holds when it is stored split, or null. */
-	public static function splitScalar(objects:Map<String, IrObject>, owner:String, field:String):Null<IrType> {
+	public static function splitScalar(objects:IrObjectTable, owner:String, field:String):Null<IrType> {
 		var name:Null<String> = owner, payload = IrInlineValueLayout.fieldSlot(field, false);
 		while (name != null) {
 			var object = objects.get(name);
@@ -874,7 +877,7 @@ class IrBodyNullableScalars {
 	static inline final NULL = 2;
 
 	final scratch:IrPassScratch;
-	final functions:Map<String, IrFunction>;
+	final functions:SymbolMap<IrFunction>;
 	final shapes:Map<String, Int>;
 	final checks:Map<String, NullableScalarHelper>;
 
@@ -908,7 +911,7 @@ class IrBodyNullableScalars {
 	/** Whether the body being rewritten read yet whether there is any candidate (`IrNullableScalarFlow.ANY`). */
 	var anyRead = false;
 
-	public function new(scratch:IrPassScratch, functions:Map<String, IrFunction>, shapes:Map<String, Int>,
+	public function new(scratch:IrPassScratch, functions:SymbolMap<IrFunction>, shapes:Map<String, Int>,
 			checks:Map<String, NullableScalarHelper>, pass:IrNullableScalarFlow) {
 		this.scratch = scratch;
 		this.functions = functions;
@@ -1025,7 +1028,7 @@ class IrBodyNullableScalars {
 
 	/** The candidate function a call row targets, when it passes as many arguments as that function takes, or null. */
 	function calledCandidate(body:IrBody, row:Int):Null<IrFunction> {
-		var called = candidate(body.symbol(row).name);
+		var called = candidateSymbol(body.symbol(row));
 		return called != null && called.arguments.length == body.operandCount(row) ? called : null;
 	}
 
@@ -1056,7 +1059,7 @@ class IrBodyNullableScalars {
 	/** The candidate a call or method call row runs, through its specialization when the call passes it what it splits, or null. */
 	function calledSpecialization(body:IrBody, row:Int):Null<IrFunction> {
 		var called = switch body.opcode(row) {
-			case IrOpcode.Call: candidate(body.symbol(row).name) != null ? calledCandidate(body, row) : null;
+			case IrOpcode.Call: candidateSymbol(body.symbol(row)) != null ? calledCandidate(body, row) : null;
 			case IrOpcode.MethodCall: methodCandidate(body, row);
 			default: null;
 		};
@@ -1066,7 +1069,7 @@ class IrBodyNullableScalars {
 	/** The candidate a call row runs whose specialization returns its result split, or null; whether the call reaches it yet or not. */
 	function splitResultCall(body:IrBody, row:Int):Null<IrFunction> {
 		var called = switch body.opcode(row) {
-			case IrOpcode.Call: candidate(body.symbol(row).name) != null ? calledCandidate(body, row) : null;
+			case IrOpcode.Call: candidateSymbol(body.symbol(row)) != null ? calledCandidate(body, row) : null;
 			case IrOpcode.MethodCall: methodCandidate(body, row);
 			default: null;
 		};
@@ -1076,6 +1079,16 @@ class IrBodyNullableScalars {
 	inline function shapeOf(called:IrFunction):Int
 		return shapes.get(called.name) ?? 0;
 
+	/** The candidate `symbol`, read as a fact while a function is rewritten (lock-free `SymbolId` lookup). */
+	function candidateSymbol(symbol:IrSymbol):Null<IrFunction> {
+		if (!mayCall())
+			return null;
+		var current = reader;
+		if (current != null)
+			current.read(IrNullableScalarFlow.CANDIDATE, symbol.name);
+		return functions.get(symbol.symbolId());
+	}
+
 	/** The candidate `name`, read as a fact while a function is rewritten. */
 	function candidate(name:String):Null<IrFunction> {
 		if (!mayCall())
@@ -1083,7 +1096,8 @@ class IrBodyNullableScalars {
 		var current = reader;
 		if (current != null)
 			current.read(IrNullableScalarFlow.CANDIDATE, name);
-		return functions.get(name);
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : functions.get(id);
 	}
 
 	/**
@@ -1132,7 +1146,7 @@ class IrBodyNullableScalars {
 				}
 			case IrOpcode.MethodCall if (methodCandidate(body, row) != null):
 				rejectCall(body, row, methodCandidate(body, row));
-			case IrOpcode.Call if (candidate(body.symbol(row).name) != null):
+			case IrOpcode.Call if (candidateSymbol(body.symbol(row)) != null):
 				rejectCall(body, row, calledCandidate(body, row));
 			case IrOpcode.Call if (isEqualityOfNullables(body, row)):
 				if (!isCandidate(body.operand(row, 0)) || !isCandidate(body.operand(row, 1))) {

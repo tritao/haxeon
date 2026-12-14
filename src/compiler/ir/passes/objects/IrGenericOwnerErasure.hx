@@ -7,6 +7,7 @@ import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
@@ -181,7 +182,7 @@ class IrGenericOwnerErasure {
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?helpers:IrDerivedHelpers):Void {
 		var objects = declarations.objects(),
 			derived = helpers ?? new IrDerivedHelpers(STAGE),
-			byName = declarations.objectsByName(),
+			byName = IrObjectTable.ofIndex(declarations),
 			plans:Map<String, ErasedPlan> = [],
 			tested:Map<String, Array<String>> = [];
 		derived.print = (kind, key) -> switch kind {
@@ -312,7 +313,7 @@ class IrGenericOwnerErasure {
 	public static inline final STAGE = "generic-owner-erasure";
 
 	/** The arm of `operation` on `object`: the field it reads or writes, or the method it calls, found along its bases. */
-	static function armOf(object:IrObject, operation:String, member:String, byName:Map<String, IrObject>,
+	static function armOf(object:IrObject, operation:String, member:String, byName:IrObjectTable,
 			byFunction:IrFunctionIndex):ErasedArm
 		return {
 			object: object.name,
@@ -321,7 +322,7 @@ class IrGenericOwnerErasure {
 		};
 
 	/** The text of what an operation's functions are made of: its signature, its arms and the conversions they make. */
-	static function operationText(plan:ErasedPlan, byName:Map<String, IrObject>):String {
+	static function operationText(plan:ErasedPlan, byName:IrObjectTable):String {
 		var parts = [
 			'${plan.owner} ${plan.operation} ${plan.member}',
 			[for (argument in plan.arguments) IrTypeIdentity.text(argument)].join(" "),
@@ -348,7 +349,7 @@ class IrGenericOwnerErasure {
 	/** The operation on one class, its receiver already cast to it, emitted by `b` with its arguments `values`. */
 	static function emitArm(b:IrBuilder, plan:ErasedPlan, name:String, values:Array<IrValue>, arm:ErasedArm,
 			target:IrValue,
-			byName:Map<String, IrObject>):Void {
+			byName:IrObjectTable):Void {
 		var field = arm.field, method = arm.method;
 		switch plan.operation {
 			case "get" if (field != null):
@@ -386,7 +387,7 @@ class IrGenericOwnerErasure {
 	 * type compare and a cast that cannot fail (IrExactTypeFacts). Every object of the family is of one of those classes: Haxeon makes
 	 * no HashLink virtual that could stand for one, so a receiver no arm takes is invalid.
 	 */
-	static function dispatchOf(plan:ErasedPlan, name:String, functionName:String, byName:Map<String, IrObject>,
+	static function dispatchOf(plan:ErasedPlan, name:String, functionName:String, byName:IrObjectTable,
 			detail:ProviderOperation, inlineHint:Bool, skipOwn:Bool):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", Dyn),
@@ -407,7 +408,7 @@ class IrGenericOwnerErasure {
 	}
 
 	/** Direct straight-line accessor when every candidate layout inherits `Obj(plan.owner)` directly. */
-	static function directPathOf(plan:ErasedPlan, name:String, byName:Map<String, IrObject>):IrFunction {
+	static function directPathOf(plan:ErasedPlan, name:String, byName:IrObjectTable):IrFunction {
 		var own = plan.own;
 		if (own == null)
 			throw new InternalError('The erased operation "$name" has no direct path');
@@ -425,7 +426,7 @@ class IrGenericOwnerErasure {
 	}
 
 	/** The fast path `name` of an operation whose owner's own class has the member: that class's arm, else `dispatch`. */
-	static function fastPathOf(plan:ErasedPlan, name:String, dispatch:String, byName:Map<String, IrObject>):IrFunction {
+	static function fastPathOf(plan:ErasedPlan, name:String, dispatch:String, byName:IrObjectTable):IrFunction {
 		var own = plan.own;
 		if (own == null)
 			throw new InternalError('The erased operation "$name" has no fast path');
@@ -498,7 +499,7 @@ class IrGenericOwnerErasure {
 	 * What `convert` reads of `objects` to convert a value to `type`, as text: the type, and whether the object it names, or the
 	 * element of the array it is, is a value.
 	 */
-	public static function conversionText(type:IrType, objects:Map<String, IrObject>):String {
+	public static function conversionText(type:IrType, objects:IrObjectTable):String {
 		var named = switch type {
 			case Obj(name), Array(Obj(name)), Array(Nullable(Obj(name))): name;
 			default: null;
@@ -510,7 +511,7 @@ class IrGenericOwnerErasure {
 	}
 
 	public static function convert(builder:IrBuilder, value:IrValue, type:IrType,
-			objects:Map<String, IrObject>):IrValue {
+			objects:IrObjectTable):IrValue {
 		// A sized result is returned in its compute type (`IrBuilder.call`).
 		type = IrTypeTools.valueType(type);
 		if (IrTypeIdentity.same(value.type, type)) return value;
@@ -572,7 +573,7 @@ class IrGenericOwnerErasure {
 		};
 	}
 
-	static function isLaneElement(type:IrType, objects:Map<String, IrObject>):Bool {
+	static function isLaneElement(type:IrType, objects:IrObjectTable):Bool {
 		var element = switch type {
 			case Nullable(inner): inner;
 			default: type;
@@ -590,7 +591,7 @@ class IrGenericOwnerErasure {
 		return true;
 	}
 
-	static function allInheritOwner(candidates:Array<IrObject>, owner:String, objects:Map<String, IrObject>):Bool {
+	static function allInheritOwner(candidates:Array<IrObject>, owner:String, objects:IrObjectTable):Bool {
 		if (candidates.length == 0)
 			return false;
 		for (candidate in candidates) {
@@ -608,7 +609,7 @@ class IrGenericOwnerErasure {
 		return true;
 	}
 
-	static function derivesFrom(facts:ProgramFacts, object:IrObject, owner:String, objects:Map<String, IrObject>):Bool {
+	static function derivesFrom(facts:ProgramFacts, object:IrObject, owner:String, objects:IrObjectTable):Bool {
 		var current:Null<IrObject> = object;
 		while (current != null) {
 			if (facts.genericOwnerOrigin(current.name) == owner) return true;
@@ -617,7 +618,7 @@ class IrGenericOwnerErasure {
 		return false;
 	}
 
-	static function depth(object:IrObject, objects:Map<String, IrObject>):Int {
+	static function depth(object:IrObject, objects:IrObjectTable):Int {
 		var result = 0, current:Null<IrObject> = object;
 		while (current != null) {
 			result++;
@@ -627,7 +628,7 @@ class IrGenericOwnerErasure {
 	}
 
 	/** The field `name` of `object` or of a base, as declared: a field stored split (ADR 0023) by its nullable type. */
-	public static function findField(object:IrObject, name:String, objects:Map<String, IrObject>):Null<IrObjectField> {
+	public static function findField(object:IrObject, name:String, objects:IrObjectTable):Null<IrObjectField> {
 		var current:Null<IrObject> = object;
 		while (current != null) {
 			for (field in current.fields) if (field.name == name) return field;
@@ -637,7 +638,7 @@ class IrGenericOwnerErasure {
 		return scalar == null ? null : {name: name, type: Nullable(scalar)};
 	}
 
-	public static function findMethod(object:IrObject, name:String, objects:Map<String, IrObject>,
+	public static function findMethod(object:IrObject, name:String, objects:IrObjectTable,
 			functions:IrFunctionIndex):Null<IrFunction> {
 		var current:Null<IrObject> = object;
 		while (current != null) {

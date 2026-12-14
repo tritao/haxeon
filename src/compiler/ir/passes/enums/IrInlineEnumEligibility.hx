@@ -7,6 +7,7 @@ import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
@@ -105,7 +106,7 @@ class IrInlineEnumEligibility {
 	/** Type descriptors that describe a verified callable boundary for a selected enum. */
 	public final callableDescriptors:Map<String, Map<Int, Bool>> = [];
 
-	final objects:Map<String, IrObject>;
+	final objects:IrObjectTable;
 	final contracts:Map<String, IrInterface>;
 	final declarations:Map<String, IrEnum>;
 	final planner:IrInlineEnumLayout;
@@ -135,7 +136,7 @@ class IrInlineEnumEligibility {
 		this.stageMemos = stageMemos;
 		var index = IrProgramIndex.of(program);
 		declarations = index.enumsByName();
-		objects = index.objectsByName();
+		objects = IrObjectTable.ofIndex(index);
 		contracts = index.interfacesByName();
 		// Tag enums have no payload storage to classify. Exclude them before allocating graph bitsets.
 		names = [for (declaration in program.enums) if (!IrEnumTagStorage.eligible(declaration)) declaration.name];

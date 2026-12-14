@@ -7,6 +7,7 @@ import compiler.ir.IrArrayNatives;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrProgramIndex;
@@ -74,13 +75,13 @@ class IrTargetLowering extends IrFunctionPass {
 
 	final profile:TargetProfile;
 	final indexRef:IrProgramIndex;
-	final declarations:Map<String, IrObject>;
+	final declarations:IrObjectTable;
 	final verifyGenerated:Bool;
 
 	public function new(profile:TargetProfile, index:IrProgramIndex, verifyGenerated:Bool) {
 		this.profile = profile;
 		indexRef = index;
-		declarations = index.objectsByName();
+		declarations = IrObjectTable.ofIndex(index);
 		this.verifyGenerated = verifyGenerated;
 	}
 

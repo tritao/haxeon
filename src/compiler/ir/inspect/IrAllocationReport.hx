@@ -169,8 +169,8 @@ class IrAllocationReport {
 
 @:nullSafety(Strict)
 private class Walker {
-	final byName:Map<String, IrFunction> = [];
-	final objects:Map<String, IrObject> = [];
+	final byName:compiler.ir.pipeline.IrFunctionIndex;
+	final objects:compiler.core.Symbol.SymbolMap<IrObject>;
 	final children:Map<String, Array<String>> = [];
 	final interfaces:Map<String, IrInterface> = [];
 	final implementorCache:Map<String, Array<String>> = [];
@@ -182,10 +182,9 @@ private class Walker {
 
 	public function new(program:IrProgram, sources:compiler.core.SourceAnchor.SourceAnchors) {
 		this.sources = sources;
-		for (fn in program.functions)
-			byName.set(fn.name, fn);
+		byName = new compiler.ir.pipeline.IrFunctionIndex("allocation-report", program.functions);
+		objects = compiler.ir.IrProgramIndex.of(program).objectsById();
 		for (object in program.objects) {
-			objects.set(object.name, object);
 			if (object.base != null) {
 				var base = Std.string(object.base);
 				var list = children.get(base);
@@ -256,7 +255,7 @@ private class Walker {
 				while (row >= 0 && row != terminator) {
 					switch body.opcode(row) {
 						case IrOpcode.NewObject:
-							var typeName = body.symbol(row).name, object = objects.get(typeName);
+							var sym = body.symbol(row), typeName = sym.name, object = objects.get(sym.symbolId());
 							found(row, IrAllocationReport.Alloc, object != null
 								&& object.isValue ? "value-class temporary " + typeName : "new " + typeName);
 						case IrOpcode.MakeEnum:
@@ -353,7 +352,7 @@ private class Walker {
 	function implementationIn(typeName:String, method:String):Null<String> {
 		var name:Null<String> = typeName, steps = 0;
 		while (name != null && steps < 64) {
-			var descriptor = objects.get(name);
+			var id = compiler.core.Symbol.SymbolTable.known(name), descriptor = id.isNone() ? null : objects.get(id);
 			if (descriptor == null)
 				return null;
 			for (candidate in descriptor.methods)
@@ -403,10 +402,10 @@ private class Walker {
 						}
 		}
 		var direct:Array<String> = [];
-		for (name => object in objects)
+		for (object in objects)
 			for (implemented in object.interfaces)
 				if (names.exists(implemented)) {
-					direct.push(name);
+					direct.push(object.name);
 					break;
 				}
 		direct.sort(Reflect.compare);

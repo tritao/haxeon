@@ -848,14 +848,14 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	 */
 	static function droppedReflectiveHelpers(functions:Array<IrFunction>, roots:Array<String>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>, program:Null<IrProgram>):Map<String, Bool> {
-		var helpers:Map<String, IrFunction> = [];
+		var helpers = new compiler.core.Symbol.SymbolMap<IrFunction>();
 		for (fn in functions) switch fn.kind {
-			case EnumEquality(true): helpers.set(fn.name, fn);
+			case EnumEquality(true): helpers.set(fn.symbol.symbolId(), fn);
 			default:
 		}
 		var live = compiler.ir.analysis.IrTypeAwareWalk.referenced(DROPPED, program, functions, helpers, roots, true,
 			stageMemos);
-		return [for (name in helpers.keys()) if (!live.exists(name)) name => true];
+		return [for (fn in helpers) if (!live.exists(fn.name)) fn.name => true];
 	}
 
 	static function isEnum(type:IrType):Bool return switch type {

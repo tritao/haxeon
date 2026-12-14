@@ -174,8 +174,9 @@ Design debt and levers left once the peak work lands:
   [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
   `IrSymbol` unification (`SymbolTable`), `IrBuilder` symbol caching, binding
   ids (declaration numbers, `TypedLocal`), walk/prune results and entry-prune
-  initializer trims (`SymbolMap<Bool>`), `IrObjectTable.ofIndex` across all
-  `IrProgramIndex`-backed IR passes, `IrTypeIds.symbolId` (covering `Obj`,
+  initializer trims (`SymbolMap<Bool>`), `IrObjectTable` / `IrFunctionIndex` /
+  `SymbolMap` migration across 52 IR files (`Map<String, IrObject|IrFunction>`
+  cut from 154 to 11, zero `Map<String, IrFunction>` left), `IrTypeIds.symbolId` (covering `Obj`,
   `Enum`, `EnumTag`, `Virtual`, `Abstract`, and `Structure`) with `SymbolId`
   lookups in `IrVerifier` and `IrProgramIndex.isObjectSubtypeById`,
   `DeclarationFacts` owner-`SymbolId` member lookups, and hot typer

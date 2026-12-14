@@ -80,7 +80,7 @@ class IrInlineEnumLowering {
 		var decisionLayout = kept != null && !checks
 			? kept.decisionLayout
 			: new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
-			canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsByName());
+			canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsById());
 		var eligibility = new IrInlineEnumEligibility(program, decisionLayout, reflectableObjects, builder, stageMemos);
 		if (stageMemos != null && kept == null)
 			stageMemos.inlineEnumSetup = null;
@@ -697,7 +697,7 @@ class IrInlineEnumSetup {
 	/** The given enums and objects by name: what an enum's layout is laid out from (`layoutText`). */
 	final declarations:Map<String, IrEnum>;
 
-	final objectsByName:Map<String, IrObject>;
+	final objectsByName:IrObjectTable;
 
 	/** By type id: 1 when the type contains a selected enum, 0 when not, -1 not known yet. */
 	public final mentions:Array<Int> = [];
@@ -734,9 +734,9 @@ class IrInlineEnumSetup {
 		this.decisionLayout = decisionLayout;
 		var programIndex = IrProgramIndex.of(program);
 		declarations = programIndex.enumsByName();
-		objectsByName = programIndex.objectsByName();
+		objectsByName = IrObjectTable.ofIndex(programIndex);
 		planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
-			canonicalObjects, false, allowed, stageMemos, objectsByName, decisionLayout.sharedDecisionPlanner());
+			canonicalObjects, false, allowed, stageMemos, programIndex.objectsById(), decisionLayout.sharedDecisionPlanner());
 		var selectedStorage:Map<String, String> = [];
 		for (entry in program.enums)
 			if (allowed.exists(entry.name)) {

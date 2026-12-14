@@ -1,6 +1,9 @@
 package compiler.ir.pipeline;
 
 import compiler.core.Diagnostic;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.DiagnosticCode;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -71,7 +74,7 @@ class StaticInitializationOrder {
 	/** Instance methods: Haxe does not follow them. */
 	final instanceMethods:Map<String, Bool> = [];
 
-	final initializers:Map<String, IrFunction>;
+	final initializers:SymbolMap<IrFunction>;
 	final functions:IrFunctionIndex;
 	final placing:Map<String, Bool> = [];
 	final placed:Map<String, Bool> = [];
@@ -89,7 +92,7 @@ class StaticInitializationOrder {
 	 * within a module); `initializers` holds a function per initialized static field (`Class.field`) that evaluates its
 	 * initializer, and `program` the program's functions by name.
 	 */
-	public static function of(classes:Array<TypedClass>, initializers:Map<String, IrFunction>,
+	public static function of(classes:Array<TypedClass>, initializers:SymbolMap<IrFunction>,
 			program:IrFunctionIndex, ?references:IrFunction->IrStaticReferences):{
 				order:Array<TypedClass>,
 				loops:Array<TypedClass>
@@ -99,7 +102,7 @@ class StaticInitializationOrder {
 	}
 
 	/** Same as `of`, also returning the map of all member/init names consulted by the walk. */
-	public static function ofWalk(classes:Array<TypedClass>, initializers:Map<String, IrFunction>,
+	public static function ofWalk(classes:Array<TypedClass>, initializers:SymbolMap<IrFunction>,
 			program:IrFunctionIndex, ?references:IrFunction->IrStaticReferences):{
 				order:Array<TypedClass>,
 				loops:Array<TypedClass>,
@@ -114,7 +117,7 @@ class StaticInitializationOrder {
 	/** What each function references (`IrStaticReferences`): a session keeps it while the function is the same. */
 	final referencesOf:IrFunction->IrStaticReferences;
 
-	function new(classList:Array<TypedClass>, initializers:Map<String, IrFunction>, program:IrFunctionIndex,
+	function new(classList:Array<TypedClass>, initializers:SymbolMap<IrFunction>, program:IrFunctionIndex,
 			@:escaping referencesOf:IrFunction->IrStaticReferences) {
 		this.initializers = initializers;
 		this.referencesOf = referencesOf;
@@ -163,7 +166,8 @@ class StaticInitializationOrder {
 		];
 		statics.sort(Reflect.compare);
 		for (field in statics) {
-			var initializer = initializers.get(name + "." + field);
+			var id = SymbolTable.known(name + "." + field);
+			var initializer = id.isNone() ? null : initializers.get(id);
 			if (initializer != null)
 				walk(initializer);
 		}
@@ -184,7 +188,8 @@ class StaticInitializationOrder {
 		if (walked.exists(member))
 			return;
 		walked.set(member, true);
-		var fn = initializers.get(member);
+		var memberId = SymbolTable.known(member);
+		var fn = memberId.isNone() ? null : initializers.get(memberId);
 		if (fn == null)
 			fn = functions.get(member);
 		if (fn != null)
@@ -349,7 +354,7 @@ class StaticInitializers {
 @:nullSafety(Strict)
 class StaticInitializationKept {
 	var classes:Array<TypedClass> = [];
-	var initializerNames:Array<String> = [];
+	var initializerIds:Array<SymbolId> = [];
 	var initializers:Array<IrFunction> = [];
 	var functions:Array<IrFunction> = [];
 	var order:Array<Int> = [];
@@ -385,7 +390,7 @@ class StaticInitializationKept {
 	/** Drops the order, the places and the memo: they hold the typed program and its functions. */
 	public function clear():Void {
 		classes = [];
-		initializerNames = [];
+		initializerIds = [];
 		initializers = [];
 		functions = [];
 		order = [];
@@ -540,7 +545,7 @@ class StaticInitializationKept {
 	}
 
 	/** Whether the order kept was worked out from these inputs. */
-	public function holds(classes:Array<TypedClass>, initializers:Map<String, IrFunction>,
+	public function holds(classes:Array<TypedClass>, initializers:SymbolMap<IrFunction>,
 			functions:Array<IrFunction>):Bool {
 		if (!kept || classes.length != this.classes.length || functions.length != this.functions.length)
 			return false;
@@ -548,12 +553,12 @@ class StaticInitializationKept {
 			if (functions[index] != this.functions[index])
 				return false;
 		var index = 0;
-		for (name => fn in initializers) {
-			if (index >= initializerNames.length || initializerNames[index] != name || this.initializers[index] != fn)
+		for (id => fn in initializers) {
+			if (index >= initializerIds.length || initializerIds[index] != id || this.initializers[index] != fn)
 				return false;
 			index++;
 		}
-		if (index != initializerNames.length)
+		if (index != initializerIds.length)
 			return false;
 		for (index in 0...classes.length)
 			if (!sameForOrder(classes[index], this.classes[index]))
@@ -568,13 +573,13 @@ class StaticInitializationKept {
 	public function loopsOf(classes:Array<TypedClass>):Array<TypedClass>
 		return [for (index in loops) classes[index]];
 
-	public function keep(classes:Array<TypedClass>, initializers:Map<String, IrFunction>, functions:Array<IrFunction>,
+	public function keep(classes:Array<TypedClass>, initializers:SymbolMap<IrFunction>, functions:Array<IrFunction>,
 			order:Array<TypedClass>, loops:Array<TypedClass>, inits:Array<IrFunction>):Void {
 		var places:Map<String, Int> = [];
 		for (index in 0...classes.length)
 			places.set(classes[index].name, index);
 		this.classes = classes.copy();
-		initializerNames = [for (name in initializers.keys()) name];
+		initializerIds = [for (id in initializers.keys()) id];
 		this.initializers = [for (fn in initializers) fn];
 		this.functions = functions.copy();
 		this.order = [for (classDecl in order) places.get(classDecl.name) ?? -1];

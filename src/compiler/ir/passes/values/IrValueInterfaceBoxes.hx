@@ -7,6 +7,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
@@ -74,7 +75,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	final interfacesList:Array<IrInterface>;
 	final existingFunctions:Null<Array<IrFunction>>;
 	/** The declarations' maps (`IrProgramIndex`), which nothing here writes. */
-	final objectMap:Map<String, IrObject>;
+	final objectMap:IrObjectTable;
 	final interfaceMap:Map<String, IrInterface>;
 	var functionMap:Null<IrFunctionIndex> = null;
 	final boxes:Map<String, String> = [];
@@ -110,7 +111,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		objects = declarations.objects();
 		interfacesList = declarations.interfaces();
 		this.existingFunctions = existingFunctions;
-		objectMap = declarations.objectsByName();
+		objectMap = IrObjectTable.ofIndex(declarations);
 		interfaceMap = declarations.interfacesByName();
 		derived = helpers ?? new IrDerivedHelpers(STAGE);
 		derived.print = print;
@@ -424,7 +425,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		if (value == null || !value.isValue) throw new InternalError('Missing value layout "$valueName"');
 		var boxName = BOX_PREFIX + valueName;
 		boxes.set(valueName, boxName);
-		if (objectMap.exists(boxName)) return boxName;
+		if (objectMap.get(boxName) != null) return boxName;
 		var plan = boxPlan(valueName, value), methods:Array<IrObjectMethod> = [];
 		boxPlans.set(valueName, plan);
 		for (method in plan) {

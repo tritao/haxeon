@@ -2517,7 +2517,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		body.sweepAliases();
 		var removedInstanceClosure = removeDeadClosures(body, passScratch);
 		if (expanded)
-			body = IrValuePhiScalarization.runBody(body, objects, table, phiLayout(), packetNames(), passScratch);
+			body = IrValuePhiScalarization.runBody(body, table, phiLayout(), packetNames(), passScratch);
 		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, removedInstanceClosure);
 		while (removedInstanceClosure && removeDeadClosures(body, passScratch))
 			IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, true);
@@ -3013,7 +3013,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		body.sweepAliases();
 		var removedInstanceClosure = removeDeadClosures(body, scratch);
 		if (expanded)
-			body = IrValuePhiScalarization.runBody(body, objects, table, worker.layout, prePackets, scratch);
+			body = IrValuePhiScalarization.runBody(body, table, worker.layout, prePackets, scratch);
 		IrScalarReplacement.runBody(body, table, scratch, false, profile.packedValueFields, removedInstanceClosure);
 		while (removedInstanceClosure && removeDeadClosures(body, scratch))
 			IrScalarReplacement.runBody(body, table, scratch, false, profile.packedValueFields, true);
@@ -3304,7 +3304,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		body.sweepAliases();
 		var removedInstanceClosure = removeDeadClosures(body, scratch);
 		if (expanded)
-			body = IrValuePhiScalarization.runBody(body, objects, workerTable, worker.layout, prePackets, scratch);
+			body = IrValuePhiScalarization.runBody(body, workerTable, worker.layout, prePackets, scratch);
 		IrScalarReplacement.runBody(body, workerTable, scratch, false, profile.packedValueFields,
 			removedInstanceClosure);
 		while (removedInstanceClosure && removeDeadClosures(body, scratch))

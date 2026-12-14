@@ -30,14 +30,14 @@ class IrValueAndArrayLowering {
 
 	static function flatValueObjectName(gen:IrGenerator, type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(NominalKind.Class, name, []) if (gen.flatValueObjects.exists(name.name)): name.name;
+			case TInstance(NominalKind.Class, name, []) if (gen.flatValueObjects.exists(name.symbol)): name.name;
 			case TAbstract(_, _, representation): flatValueObjectName(gen, representation);
 			case _: null;
 		};
 
 	static function flatObjectName(gen:IrGenerator, type:IrType):Null<String>
 		return switch type {
-			case Obj(name) if (gen.flatValueObjects.exists(name)): name;
+			case Obj(name) if (gen.hasFlatValueObject(name)): name;
 			case _: null;
 		};
 
@@ -66,7 +66,7 @@ class IrValueAndArrayLowering {
 			default: return null;
 		};
 		while (name != null) {
-			var object = gen.inlineValueObjects.get(name);
+			var object = gen.inlineValueObject(name);
 			if (object == null)
 				return null;
 			for (candidate in object.fields)
@@ -93,7 +93,7 @@ class IrValueAndArrayLowering {
 			default: throw new InternalError('Optional field owner must be an object');
 		};
 		while (name != null) {
-			var object = gen.inlineValueObjects.get(name);
+			var object = gen.inlineValueObject(name);
 			if (object == null)
 				break;
 			for (candidate in object.fields)
@@ -114,7 +114,7 @@ class IrValueAndArrayLowering {
 		var ownerLocal = new TypedLocal('$' + 'optional-place-owner:${owner.id}');
 		localTypes.set(ownerLocal, owner.type);
 		builder.store(ownerLocal, owner);
-		var declaring = gen.inlineValueObjects.get(optionalFieldOwner(gen, owner.type, field)),
+		var declaring = gen.inlineValueObject(optionalFieldOwner(gen, owner.type, field)),
 			fieldType:Null<IrType> = null;
 		if (declaring == null)
 			throw new InternalError('Missing optional field owner');
@@ -144,7 +144,7 @@ class IrValueAndArrayLowering {
 				var name = switch fieldType {
 					case Obj(value): value;
 					default: throw new InternalError("Invalid optional field path");
-				}, object = gen.inlineValueObjects.get(name), component = pathParts[index], next:Null<IrType> = null;
+				}, object = gen.inlineValueObject(name), component = pathParts[index], next:Null<IrType> = null;
 				if (object == null || !object.isValue)
 					throw new InternalError('Invalid optional value path through "$name"');
 				for (candidate in object.fields)
@@ -167,7 +167,7 @@ class IrValueAndArrayLowering {
 			throw new InternalError('Empty Flat field path for "$recordName"');
 		var currentName = recordName, offset = 0, selected:Null<IrObjectField> = null;
 		for (index in 0...path.length) {
-			var object = gen.flatValueObjects.get(currentName);
+			var object = gen.flatValueObject(currentName);
 			if (object == null)
 				throw new InternalError('Missing Flat value layout for "$currentName"');
 			var field:Null<IrObjectField> = null;
@@ -204,7 +204,7 @@ class IrValueAndArrayLowering {
 			visiting:Array<String>):IrValue {
 		if (visiting.indexOf(name) >= 0)
 			throw new InternalError('Recursive Flat value layout while loading "$name"');
-		var object = gen.flatValueObjects.get(name);
+		var object = gen.flatValueObject(name);
 		if (object == null)
 			throw new InternalError('Missing Flat value layout for "$name"');
 		var result = builder.valueInit(name),
@@ -234,7 +234,7 @@ class IrValueAndArrayLowering {
 			visiting:Array<String>):Void {
 		if (visiting.indexOf(name) >= 0)
 			throw new InternalError('Recursive Flat value layout while storing "$name"');
-		var object = gen.flatValueObjects.get(name);
+		var object = gen.flatValueObject(name);
 		if (object == null)
 			throw new InternalError('Missing Flat value layout for "$name"');
 		var nextVisiting = visiting.concat([name]);
@@ -727,7 +727,7 @@ class IrValueAndArrayLowering {
 	/** Whether an array of `type` is a value array, whose operations need the element's declared value semantics. */
 	static function arrayValueElement(gen:IrGenerator, type:IrType):Bool
 		return IrValueArrayProgramRewrite.holdsValueObjects(type, name -> {
-			var object = gen.inlineValueObjects.get(name);
+			var object = gen.inlineValueObject(name);
 			object != null && object.isValue;
 		});
 

@@ -1,6 +1,9 @@
 package compiler.ir.passes.nullability;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
+import compiler.ir.IrObjectTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -19,12 +22,12 @@ import compiler.ir.IrTypeTools;
 @:nullSafety(Strict)
 class IrNullableScalarFields {
 	final objectList:Array<IrObject>;
-	final objects:Map<String, IrObject>;
-	final helpers:Map<String, IrFunction> = [];
+	final objects:IrObjectTable;
+	final helpers = new SymbolMap<IrFunction>();
 
 	public function new(declarations:IrProgramIndex) {
 		objectList = declarations.objects();
-		objects = declarations.objectsByName();
+		objects = IrObjectTable.ofIndex(declarations);
 	}
 
 	/** All program object declarations seen by this pass. */
@@ -42,14 +45,10 @@ class IrNullableScalarFields {
 
 	/** The rewritten functions with the normalizers made, which come last. */
 	public function withHelpers(rewritten:Array<IrFunction>):Array<IrFunction> {
-		var names = [for (name in helpers.keys()) name];
-		names.sort(Reflect.compare);
-		for (name in names) {
-			var helper = helpers.get(name);
-			if (helper == null)
-				throw new InternalError('Missing nullable scalar helper "$name"');
+		var sorted = [for (helper in helpers) helper];
+		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
+		for (helper in sorted)
 			rewritten.push(helper);
-		}
 		return rewritten;
 	}
 
@@ -130,7 +129,8 @@ class IrNullableScalarFields {
 		if (width <= 0 || width >= bits)
 			throw new InternalError('Invalid nullable scalar width $width for $type');
 		var name = '$' + 'nullable-scalar-normalize:' + bits + ':' + width + ':' + storage.signed;
-		if (helpers.exists(name))
+		var id = SymbolTable.intern(name);
+		if (helpers.exists(id))
 			return name;
 		var builder = new IrBuilder(), value = builder.argument("value", type);
 		var absent = builder.createBlock(),
@@ -151,7 +151,7 @@ class IrNullableScalarFields {
 		builder.returnValue(value);
 		builder.select(changed);
 		builder.returnValue(builder.toDyn(normalized, type));
-		helpers.set(name, builder.finish(name, type, NullableScalar(element, Normalize(storage.size, storage.signed))));
+		helpers.set(id, builder.finish(name, type, NullableScalar(element, Normalize(storage.size, storage.signed))));
 		return name;
 	}
 

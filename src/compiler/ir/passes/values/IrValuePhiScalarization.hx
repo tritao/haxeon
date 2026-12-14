@@ -38,7 +38,6 @@ class IrValuePhiScalarization {
 	public static function pass(program:IrProgram, scratch:IrPassScratch,
 			?stageMemos:compiler.ir.reuse.IrStageMemos):IrValueObjectRows {
 		var index = IrProgramIndex.of(program),
-			objects = index.objectsByName(),
 			table = IrObjectTable.ofIndex(index),
 			layouts = new IrInlineValueLayout(table),
 			packets = [
@@ -49,7 +48,7 @@ class IrValuePhiScalarization {
 			IrOpcode.Phi,
 			table,
 			scratch.bodyBuilder,
-			fn -> rewriteBody(fn, objects, table, layouts, packets,
+			fn -> rewriteBody(fn, table, layouts, packets,
 				IrPassScratch.worker()),
 			// What a rewrite reads of the declarations: the value objects, and which of them are enum packets.
 			IrInlineValueLayout.declarationsFact(program.objects, stageMemos,
@@ -59,14 +58,14 @@ class IrValuePhiScalarization {
 	}
 
 	/** `runBody` on `fn`'s body: `fn` itself when nothing changes. */
-	public static function rewriteBody(fn:IrFunction, objects:Map<String, IrObject>, table:IrObjectTable,
+	public static function rewriteBody(fn:IrFunction, table:IrObjectTable,
 			layouts:IrInlineValueLayout, alwaysPresent:Null<Map<String, Bool>>,
 			scratch:IrPassScratch):IrFunction {
 		var builder = scratch.bodyBuilder, body = fn.encodedBody();
-		if (!hasValuePhi(body, objects))
+		if (!hasValuePhi(body, table))
 			return fn;
 		var edited = body.forEditing(builder), before = edited.edits;
-		var result = new IrBodyValuePhis(objects, table, layouts, alwaysPresent, scratch).run(edited);
+		var result = new IrBodyValuePhis(table, layouts, alwaysPresent, scratch).run(edited);
 		if (result == edited && edited.edits == before)
 			return fn;
 		return IrFunction.ofOwnedBody(result);
@@ -76,27 +75,35 @@ class IrValuePhiScalarization {
 	 * Drops chains of one-input value phis in `body`, which the caller owns, and splits the value phis whose inputs can be
 	 * snapshotted, when scalar replacement then removes every split value's allocation: `body`, or the copy the split was made on.
 	 */
-	public static function runBody(body:IrBody, objects:Map<String, IrObject>, table:IrObjectTable,
+	public static function runBody(body:IrBody, table:IrObjectTable,
 			layouts:IrInlineValueLayout, alwaysPresent:Null<Map<String, Bool>>, scratch:IrPassScratch):IrBody
-		return hasValuePhi(body, objects) ? new IrBodyValuePhis(objects, table, layouts, alwaysPresent,
+		return hasValuePhi(body, table) ? new IrBodyValuePhis(table, layouts, alwaysPresent,
 			scratch).run(body) : body;
 
-	static function hasValuePhi(body:IrBody, objects:Map<String, IrObject>):Bool {
+	static function hasValuePhi(body:IrBody, table:IrObjectTable):Bool {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Phi && valueObject(body.valueType(body.output(row)), objects) != null)
-					return true;
+				if (body.opcode(row) == IrOpcode.Phi) {
+					var out = body.output(row);
+					var sym = body.valueSymbolId(out);
+					if (!sym.isNone()) {
+						var object = table.getById(sym);
+						if (object != null && object.isValue)
+							return true;
+					} else if (valueObject(body.valueType(out), table) != null)
+						return true;
+				}
 				row = body.nextRow(row);
 			}
 		}
 		return false;
 	}
 
-	static function valueObject(type:IrType, objects:Map<String, IrObject>):Null<String>
+	static function valueObject(type:IrType, table:IrObjectTable):Null<String>
 		return switch type {
 			case Obj(name):
-				var object = objects.get(name);
+				var object = table.get(name);
 				object != null && object.isValue ? name : null;
 			default: null;
 		};
@@ -105,15 +112,13 @@ class IrValuePhiScalarization {
 /** Value phi scalarization of one body, in place. */
 @:nullSafety(Strict)
 private class IrBodyValuePhis {
-	final objects:Map<String, IrObject>;
 	final table:IrObjectTable;
 	final layouts:IrInlineValueLayout;
 	final alwaysPresent:Null<Map<String, Bool>>;
 	final scratch:IrPassScratch;
 
-	public function new(objects:Map<String, IrObject>, table:IrObjectTable, layouts:IrInlineValueLayout,
+	public function new(table:IrObjectTable, layouts:IrInlineValueLayout,
 			alwaysPresent:Null<Map<String, Bool>>, scratch:IrPassScratch) {
-		this.objects = objects;
 		this.table = table;
 		this.layouts = layouts;
 		this.alwaysPresent = alwaysPresent;
@@ -121,7 +126,7 @@ private class IrBodyValuePhis {
 	}
 
 	inline function valueName(body:IrBody, value:IrValueId):Null<String>
-		return @:privateAccess IrValuePhiScalarization.valueObject(body.valueType(value), objects);
+		return @:privateAccess IrValuePhiScalarization.valueObject(body.valueType(value), table);
 
 	inline function packet(name:Null<String>):Bool
 		return alwaysPresent != null && name != null && alwaysPresent.exists(name);
@@ -303,7 +308,7 @@ private class IrBodyValuePhis {
 			default: throw new InternalError("Invalid value phi field");
 		};
 		while (name != null) {
-			var object = objects.get(name);
+			var object = table.get(name);
 			if (object == null)
 				break;
 			for (candidate in object.fields)
@@ -317,7 +322,7 @@ private class IrBodyValuePhis {
 	function optionalValue(field:IrObjectField):Bool
 		return switch IrTypeTools.valueType(field.type) {
 			case Nullable(Obj(name)):
-				var object = objects.get(name);
+				var object = table.get(name);
 				object != null && object.isValue;
 			default: false;
 		};

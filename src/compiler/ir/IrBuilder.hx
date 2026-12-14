@@ -36,7 +36,7 @@ class IrBuilder {
 	final scratch:Null<IrBuilderScratch>;
 
 	/** The program's objects: a nullable scalar field they store split is read and written as its flag and payload. */
-	final objects:Null<Map<String, IrObject>>;
+	final objects:Null<IrObjectTable>;
 
 	/**
 	 * Whether a `Dyn` boxed as a `Dyn` is itself (`toDyn`), as values lowered from typed source are, where an erased type
@@ -83,7 +83,7 @@ class IrBuilder {
 	 * and holds the function's rows until `finish`. `objects` are the program's, for fields stored split (`fieldGet`), and
 	 * `sourceBoxing` boxes as typed source does (`toDyn`).
 	 */
-	public function new(?locals:IrBuilderScratch, ?objects:Map<String, IrObject>, sourceBoxing = false) {
+	public function new(?locals:IrBuilderScratch, ?objects:IrObjectTable, sourceBoxing = false) {
 		this.objects = objects;
 		this.sourceBoxing = sourceBoxing;
 		scratch = locals;

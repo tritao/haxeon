@@ -4,6 +4,9 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.reuse.IrFactReader;
@@ -46,14 +49,14 @@ class IrOverrideBridges extends IrFunctionPass {
 	/** The objects, with the slots of the bridged overrides pointing at their bridges after `prepare`. */
 	public var objects(default, null):Array<IrObject>;
 
-	var byName:Map<String, IrObject> = [];
+	var byName:IrObjectTable = IrObjectTable.of([]);
 	var index:Null<IrFunctionIndex> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
 	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
 	var bridges:Array<IrFunction> = [];
-	var rewrittenByName:Map<String, IrObject> = [];
-	var adapters:Map<String, IrFunction> = [];
+	var rewrittenByName:IrObjectTable = IrObjectTable.of([]);
+	var adapters = new SymbolMap<IrFunction>();
 
 	final declarations:IrProgramIndex;
 
@@ -151,7 +154,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			}
 		}
 		var inputObjects = memos != null && !memos.checks ? objects.copy() : null;
-		byName = declarations.objectsByName();
+		byName = IrObjectTable.ofIndex(declarations);
 		var functionIndex = names, bridged:Map<String, Bool> = [];
 		index = functionIndex;
 		var rewritten = [for (object in objects) {
@@ -180,7 +183,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			}
 		}];
 		if (bridges.length > 0) {
-			rewrittenByName = [for (object in rewritten) object.name => object];
+			rewrittenByName = IrObjectTable.ofIndex(IrProgramIndex.ofTables(rewritten));
 			objects = rewritten;
 		}
 		if (memos != null && !memos.checks && inputObjects != null) {
@@ -254,9 +257,10 @@ class IrOverrideBridges extends IrFunctionPass {
 			output = body.valueType(body.output(row));
 		if (callMatches(slot, argumentTypes, output))
 			return null;
-		var name = callAdapterName(receiver, method, argumentTypes, output);
-		if (!adapters.exists(name))
-			adapters.set(name, callAdapter(name, receiver, method, argumentTypes, output, slot, rewrittenByName));
+		var name = callAdapterName(receiver, method, argumentTypes, output),
+			id = SymbolTable.intern(name);
+		if (!adapters.exists(id))
+			adapters.set(id, callAdapter(name, receiver, method, argumentTypes, output, slot, rewrittenByName));
 		return name;
 	}
 
@@ -265,13 +269,11 @@ class IrOverrideBridges extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (bridges.length == 0)
 			return functions;
-		var made = [for (name => adapter in adapters) {
-			name: name, adapter: adapter
-		}];
+		var made = [for (adapter in adapters) adapter];
 		made.sort((a, b) -> Reflect.compare(a.name, b.name));
 		var result = functions.copy();
-		for (entry in made)
-			result.push(entry.adapter);
+		for (adapter in made)
+			result.push(adapter);
 		for (bridge in bridges)
 			result.push(bridge);
 		return result;
@@ -309,7 +311,7 @@ class IrOverrideBridges extends IrFunctionPass {
 
 	/** The slot entry for `implementation`: `root`'s signature, with `implementation`'s own receiver. */
 	static function bridge(name:String, implementation:IrFunction, root:IrFunction,
-			objects:Map<String, IrObject>):IrFunction {
+			objects:IrObjectTable):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", implementation.arguments[0].type),
 			arguments = [
@@ -331,7 +333,7 @@ class IrOverrideBridges extends IrFunctionPass {
 	/** A virtual call of `method` made with the caller's types, converted to and from the slot's signature. */
 	static function callAdapter(name:String, receiverType:IrType, method:String, argumentTypes:Array<IrType>,
 			resultType:IrType, slot:IrFunction,
-			objects:Map<String, IrObject>):IrFunction {
+			objects:IrObjectTable):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", receiverType),
 			arguments = [

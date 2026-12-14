@@ -3,7 +3,10 @@ package compiler.ir.passes.values;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
@@ -52,7 +55,7 @@ class IrValueConstructors extends IrFunctionPass {
 	var accessors:Map<String, IrBody> = [];
 
 	/** By name, the struct objects of the program, for resolving a method call on one. */
-	var valueObjects:Map<String, IrObject> = [];
+	var valueObjects:IrObjectTable = IrObjectTable.of([]);
 
 	/**
 	 * By constructor or accessor, the fact of its form (`CONSTRUCTOR`): the function it was made from, or null when its form is not
@@ -114,19 +117,19 @@ class IrValueConstructors extends IrFunctionPass {
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		var objects = IrProgramIndex.of(program).objectsByName();
+		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		// Callees are frozen, or copies: the functions they were made from are edited in place below.
 		var constructors:Map<String, IrBody> = [],
 			straight:Map<String, IrBody> = [],
-			made:Map<String, IrFunction> = [];
-		valueObjects = [for (name => object in objects) if (object.isValue) name => object];
+			made = new SymbolMap<IrFunction>();
+		valueObjects = objects;
 		for (fn in functions) {
 			if (!mayBeAccessor(fn))
 				continue;
 			var body = fn.encodedBody();
 			if (isAccessor(body)) {
 				accessors.set(body.name, snapshot(body));
-				made.set(body.name, fn);
+				made.set(fn.symbol.symbolId(), fn);
 			}
 		}
 		for (fn in functions) {
@@ -156,7 +159,7 @@ class IrValueConstructors extends IrFunctionPass {
 				}
 			}
 			if (safe && count <= 64) {
-				made.set(body.name, fn);
+				made.set(fn.symbol.symbolId(), fn);
 				if (body.blockCount() == 1) {
 					var terminator = body.terminatorRow(0);
 					if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
@@ -172,12 +175,18 @@ class IrValueConstructors extends IrFunctionPass {
 			branches.set(name, expandStraightLine(body, prepared, true));
 		var known = stageMemos;
 		if (known != null) {
-			for (name => _ in accessors)
-				forms.set(name, made.get(name));
-			for (name => body in prepared)
-				forms.set(name, body == straight.get(name) ? made.get(name) : null);
-			for (name => body in branches)
-				forms.set(name, body == constructors.get(name) ? made.get(name) : null);
+			for (name => _ in accessors) {
+				var id = SymbolTable.known(name);
+				forms.set(name, id.isNone() ? null : made.get(id));
+			}
+			for (name => body in prepared) {
+				var id = SymbolTable.known(name);
+				forms.set(name, body == straight.get(name) && !id.isNone() ? made.get(id) : null);
+			}
+			for (name => body in branches) {
+				var id = SymbolTable.known(name);
+				forms.set(name, body == constructors.get(name) && !id.isNone() ? made.get(id) : null);
+			}
 		}
 	}
 
@@ -283,12 +292,17 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `Type.method`) of one block ending in a return, within the budget the inliner gives an `inline` method, no row a call or a
 	 * handler.
 	 */
+	inline function isValueStruct(name:String):Bool {
+		var object = valueObjects.get(name);
+		return object != null && object.isValue;
+	}
+
 	/** Whether `fn`'s signature lets it be an accessor (`isAccessor`): only then is its body read. */
 	function mayBeAccessor(fn:IrFunction):Bool {
 		if (!fn.inlineHint || fn.arguments.length == 0 || fn.arguments[0].name != "this")
 			return false;
 		return switch fn.arguments[0].type {
-			case Obj(owner) if (valueObjects.exists(owner)):
+			case Obj(owner) if (isValueStruct(owner)):
 				StringTools.startsWith(fn.name, owner + ".") && fn.name != owner + SUFFIX;
 			default: false;
 		};
@@ -299,7 +313,7 @@ class IrValueConstructors extends IrFunctionPass {
 			|| body.valueName(body.argument(0)) != "this")
 			return false;
 		var owner = switch body.valueType(body.argument(0)) {
-			case Obj(name) if (valueObjects.exists(name)): name;
+			case Obj(name) if (isValueStruct(name)): name;
 			default: return false;
 		};
 		if (!StringTools.startsWith(body.name, owner + ".") || body.name == owner + SUFFIX)
@@ -330,7 +344,7 @@ class IrValueConstructors extends IrFunctionPass {
 		if (body.operandCount(row) == 0)
 			return null;
 		return switch body.valueType(body.operand(row, 0)) {
-			case Obj(name) if (valueObjects.exists(name)): name + "." + body.symbol(row).name;
+			case Obj(name) if (isValueStruct(name)): name + "." + body.symbol(row).name;
 			default: null;
 		};
 	}

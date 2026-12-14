@@ -6,6 +6,7 @@ import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
@@ -53,11 +54,11 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 	static inline final UNWRAPPED = 0;
 
 	final index:IrProgramIndex;
-	final objects:Map<String, IrObject>;
+	final objects:IrObjectTable;
 
 	public function new(index:IrProgramIndex) {
 		this.index = index;
-		objects = index.objectsByName();
+		objects = IrObjectTable.ofIndex(index);
 	}
 
 	/** The `FieldGet` symbol of whether the value at the place of `field` and `path` is there. */

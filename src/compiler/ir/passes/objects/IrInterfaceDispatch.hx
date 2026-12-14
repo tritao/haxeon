@@ -4,6 +4,7 @@ import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrProviders;
@@ -358,7 +359,7 @@ class IrInterfaceDispatch {
 		}
 		var cacheInput = memos != null && !memos.checks ? functions.copy() : null;
 		var helpers = new compiler.ir.pipeline.IrDerivedHelpers("interface-dispatch", memos, builder),
-			byName = declarations.objectsByName(),
+			byName = IrObjectTable.ofIndex(declarations),
 			byInterface = declarations.interfacesByName(),
 			byFunction = new IrFunctionIndex("interface-dispatch", functions,
 				memos == null ? null : memos.functions),
@@ -443,7 +444,7 @@ class IrInterfaceDispatch {
 	}
 
 	/** Whether `object` is undeclared (0), a value (1) or a reference (2) in `byName`: what a plan reads of each object it names. */
-	static function kindOf(byName:Map<String, IrObject>, object:String):Int {
+	static function kindOf(byName:IrObjectTable, object:String):Int {
 		var found = byName.get(object);
 		return found == null ? 0 : found.isValue ? 1 : 2;
 	}
@@ -453,13 +454,13 @@ class IrInterfaceDispatch {
 	 * for it, as its callers type the call; null when there is none.
 	 */
 	static function contractOf(owner:String, method:String, isClass:Bool, declarations:IrProgramIndex,
-			byInterface:Map<String, IrInterface>, byName:Map<String, IrObject>,
+			byInterface:Map<String, IrInterface>, byName:IrObjectTable,
 			byFunction:IrFunctionIndex):Null<{
 				arguments:Array<IrType>,
 				result:IrType
 			}> {
 		if (isClass) {
-			var functionSymbol = byName.exists(owner) ? declarations.findMethodSymbol(owner, method) : null,
+			var functionSymbol = byName.get(owner) != null ? declarations.findMethodSymbol(owner, method) : null,
 				found = functionSymbol == null ? null : byFunction.getSymbol(functionSymbol);
 			return found == null ? null : {
 				arguments: [Obj(owner)].concat([for (index in 1...found.arguments.length) found.arguments[index].type]),
@@ -479,7 +480,7 @@ class IrInterfaceDispatch {
 	 * runs a kept method `method` that takes the entry's arguments.
 	 */
 	static function classTargetsOf(className:String, method:String, signature:{arguments:Array<IrType>, result:IrType},
-			declarations:IrProgramIndex, byName:Map<String, IrObject>, byFunction:IrFunctionIndex,
+			declarations:IrProgramIndex, byName:IrObjectTable, byFunction:IrFunctionIndex,
 			classIds:Map<String, Int>):Array<DispatchTarget> {
 		var targets:Array<DispatchTarget> = [];
 		for (candidate in compiler.ir.analysis.IrMethodResolution.of(declarations).subtreeOf(className)) {
@@ -508,7 +509,7 @@ class IrInterfaceDispatch {
 	 * place. A dynamic method's accessors and a struct's are methods. Null when it has neither.
 	 */
 	public static function memberOf(className:String, method:String, arity:Int, declarations:IrProgramIndex,
-			byName:Map<String, IrObject>, byFunction:IrFunctionIndex):Null<DispatchMember> {
+			byName:IrObjectTable, byFunction:IrFunctionIndex):Null<DispatchMember> {
 		var object = byName.get(className);
 		if (object == null)
 			return null;
@@ -530,7 +531,7 @@ class IrInterfaceDispatch {
 	 * implements it through its box), has an id, and has a kept method `method` that takes the entry's arguments.
 	 */
 	static function targetsOf(interfaceName:String, method:String, signature:{arguments:Array<IrType>, result:IrType},
-			declarations:IrProgramIndex, byName:Map<String, IrObject>, byFunction:IrFunctionIndex,
+			declarations:IrProgramIndex, byName:IrObjectTable, byFunction:IrFunctionIndex,
 			classIds:Map<String, Int>):Array<DispatchTarget> {
 		var targets:Array<DispatchTarget> = [];
 		for (candidate in declarations.implementorsOf(interfaceName)) {
@@ -562,7 +563,7 @@ class IrInterfaceDispatch {
 	 */
 	static function entryOf(name:String, owner:String, method:String, isClass:Bool,
 			signature:{arguments:Array<IrType>, result:IrType}, targets:Array<DispatchTarget>,
-			byName:Map<String, IrObject>, foreignObjects:Bool, spliced:Bool, idsProveClasses:Bool):IrFunction {
+			byName:IrObjectTable, foreignObjects:Bool, spliced:Bool, idsProveClasses:Bool):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", signature.arguments[0]),
 			arguments = [for (index in 1...signature.arguments.length) builder.argument('argument$index',
@@ -639,7 +640,7 @@ class IrInterfaceDispatch {
 	 * converted between the contract's carriers and the implementation's (a generic contract's `T` is a Dynamic, an implementation's an Int).
 	 */
 	static function callTarget(builder:IrBuilder, signature:{arguments:Array<IrType>, result:IrType},
-			arguments:Array<IrValue>, target:DispatchTarget, concrete:IrValue, byName:Map<String, IrObject>):Void {
+			arguments:Array<IrValue>, target:DispatchTarget, concrete:IrValue, byName:IrObjectTable):Void {
 		var valueName = target.valueName,
 			receiver = valueName == null ? concrete : builder.fieldGet(concrete, IrValueInterfaceBoxes.PAYLOAD,
 				Obj(valueName)),
@@ -666,7 +667,7 @@ class IrInterfaceDispatch {
 	 */
 	public static function accessField(builder:IrBuilder, signature:{arguments:Array<IrType>, result:IrType},
 			arguments:Array<IrValue>, className:String, field:IrObjectField, receiver:IrValue,
-			byName:Map<String, IrObject>):Void {
+			byName:IrObjectTable):Void {
 		var scalar = IrNullableScalarFlow.splitScalar(byName, className, field.name),
 			type = compiler.ir.IrTypeTools.valueType(field.type);
 		if (arguments.length == 0) {
@@ -702,7 +703,7 @@ class IrInterfaceDispatch {
 	 * and whether each object those types name is a value, which the conversions read.
 	 */
 	static function planText(signature:{arguments:Array<IrType>, result:IrType}, targets:Array<DispatchTarget>,
-			named:Array<String>, objects:Map<String, IrObject>):String {
+			named:Array<String>, objects:IrObjectTable):String {
 		var lines = [IrTypeIdentity.listText(signature.arguments) + ":" + IrTypeIdentity.text(signature.result)];
 		for (target in targets) {
 			var implementation = target.implementation,
@@ -791,7 +792,7 @@ class IrInterfaceDispatchPlan {
 	}
 
 	/** Checks one candidate class against `targets`: -1 on mismatch, 0 when skipped, 1 when matched. */
-	function checkCandidate(candidate:IrObject, declarations:IrProgramIndex, byName:Map<String, IrObject>,
+	function checkCandidate(candidate:IrObject, declarations:IrProgramIndex, byName:IrObjectTable,
 			byFunction:IrFunctionIndex, classIds:Map<String, Int>):Int {
 		var id = classIds.get(candidate.name);
 		if (candidate.isValue || id == null)
@@ -826,10 +827,10 @@ class IrInterfaceDispatchPlan {
 	 * signature) as `IrInterfaceDispatch.targetsOf` or `classTargetsOf` would find them, and the same kind of each object named.
 	 */
 	public function holds(byInterface:Map<String, IrInterface>, declarations:IrProgramIndex,
-			byName:Map<String, IrObject>,
+			byName:IrObjectTable,
 			byFunction:IrFunctionIndex, classIds:Map<String, Int>):Bool {
 		if (isClass) {
-			var functionSymbol = byName.exists(owner) ? declarations.findMethodSymbol(owner, method) : null,
+			var functionSymbol = byName.get(owner) != null ? declarations.findMethodSymbol(owner, method) : null,
 				found = functionSymbol == null ? null : byFunction.getSymbol(functionSymbol);
 			if (found == null || found.arguments.length != signature.arguments.length
 				|| !IrTypeIdentity.same(found.result, signature.result))
@@ -1008,7 +1009,7 @@ class IrInterfaceCalls extends IrFunctionPass {
 	static inline final DISPATCHED = 1;
 
 	final builder:Null<IrBodyBuilder>;
-	final objects:Map<String, IrObject>;
+	final objects:IrObjectTable;
 	final resolution:compiler.ir.analysis.IrMethodResolution;
 
 	/** Whether a call that carries a nullable scalar calls the class's entry, which `IrNullableScalarFlow` splits. */
@@ -1018,7 +1019,7 @@ class IrInterfaceCalls extends IrFunctionPass {
 		this.declarations = declarations;
 		this.nullableScalars = nullableScalars;
 		this.builder = builder;
-		objects = declarations.objectsByName();
+		objects = IrObjectTable.ofIndex(declarations);
 		resolution = compiler.ir.analysis.IrMethodResolution.of(declarations);
 	}
 

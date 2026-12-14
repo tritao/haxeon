@@ -9,6 +9,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
@@ -93,7 +94,7 @@ class IrDevirtualization extends IrFunctionPass {
 		return fn.mayContain(IrOpcode.MethodCall) || fn.mayContain(IrOpcode.Call);
 
 	final programIndex:IrProgramIndex;
-	var objectsCache:Null<Map<String, IrObject>> = null;
+	var objectsCache:Null<IrObjectTable> = null;
 	var interfacesCache:Null<Map<String, IrInterface>> = null;
 	var resolutionCache:Null<IrMethodResolution> = null;
 	final scratch:IrPassScratch;
@@ -124,10 +125,10 @@ class IrDevirtualization extends IrFunctionPass {
 		this.program = program;
 	}
 
-	inline function objectsMap():Map<String, IrObject> {
+	inline function objectsMap():IrObjectTable {
 		var known = objectsCache;
 		if (known == null)
-			objectsCache = known = programIndex.objectsByName();
+			objectsCache = known = IrObjectTable.ofIndex(programIndex);
 		return known;
 	}
 

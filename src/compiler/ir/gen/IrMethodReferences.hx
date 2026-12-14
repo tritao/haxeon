@@ -6,6 +6,7 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
@@ -81,7 +82,7 @@ class IrMethodReferences {
 		if (compiler.core.Maps.isEmpty(requests))
 			return;
 		var derived = helpers ?? new IrDerivedHelpers(STAGE),
-			byName = declarations.objectsByName(),
+			byName = IrObjectTable.ofIndex(declarations),
 			byFunction = new IrFunctionIndex(STAGE, functions, stageMemos == null ? null : stageMemos.functions),
 			targets:Map<String, Null<IrFunction>> = [],
 			names = [for (name in requests.keys()) name];

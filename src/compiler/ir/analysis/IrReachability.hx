@@ -124,7 +124,7 @@ class IrReachability {
 	public static function trimTables(program:IrProgram, walk:IrReachabilityWalk,
 			?edges:IrFunction->IrBodyEdges):Void {
 		var fatal = false, globals:Map<String, Bool> = [];
-		var objects:Map<String, IrObject> = [for (object in program.objects) object.name => object];
+		var objects = compiler.ir.IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var kept:Map<String, Bool> = [], classes:Array<String> = [];
 		function keep(name:String):Void
 			if (!kept.exists(name)) {

@@ -24,7 +24,7 @@ import compiler.runtime.RuntimeType;
 @:nullSafety(Strict)
 class IrInterpreter {
 	final program:IrProgram;
-	final functions:Map<String, IrFunction> = [];
+	final functions:compiler.ir.pipeline.IrFunctionIndex;
 	final enumKindQueries:Map<String, Bool> = [];
 
 	/** The runtime symbol of each native declared under another name (a stdlib extern), which it executes as. */
@@ -45,8 +45,7 @@ class IrInterpreter {
 					runtimeSymbols.set(native.name, native.symbol);
 			}
 		this.maxSteps = maxSteps;
-		for (fn in program.functions)
-			functions.set(fn.name, fn);
+		functions = new compiler.ir.pipeline.IrFunctionIndex("interpreter", program.functions);
 		for (field in program.staticFields)
 			globals.set(field.name, defaultValue(IrTypeTools.valueType(field.type)));
 	}
@@ -311,7 +310,7 @@ class IrInterpreter {
 			case IrOpcode.StaticClosure:
 				var name = body.symbol(row).name;
 				new InterpClosure(functions.get(name), null, outType, null, functions.exists(name) ? null : name);
-			case IrOpcode.InstanceClosure: new InterpClosure(functions.get(body.symbol(row).name), input(0), outType);
+			case IrOpcode.InstanceClosure: new InterpClosure(functions.findSymbol(body.symbol(row)), input(0), outType);
 			case IrOpcode.CallClosure:
 				var callable:InterpClosure = cast input(0);
 				invokeClosure(callable, inputs(1));

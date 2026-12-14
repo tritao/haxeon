@@ -11,6 +11,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrFunctionKind;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -73,7 +74,7 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	static inline final EXACT = 2;
 
-	final objects:Map<String, IrObject>;
+	final objects:IrObjectTable;
 	final interfaces:Map<String, IrInterface>;
 	final index:IrProgramIndex;
 	final classIds:Map<String, Int>;
@@ -91,7 +92,7 @@ class IrClassTypeTests extends IrFunctionPass {
 	public function new(index:IrProgramIndex, classIds:IrClassIdState, ?memos:compiler.ir.reuse.IrStageMemos,
 			?builder:IrBodyBuilder) {
 		this.index = index;
-		objects = index.objectsByName();
+		objects = IrObjectTable.ofIndex(index);
 		interfaces = index.interfacesByName();
 		this.classIds = classIds.ids;
 		var ranges = classIds.subtrees;

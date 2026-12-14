@@ -31,7 +31,6 @@ class IrValueConstructorJoins extends IrValueConstructors {
 	static inline final HAS_OBJECT_PHI = 2;
 
 	final scalarizeJoins:Bool;
-	var objectsMap:Map<String, IrObject>;
 	var table:IrObjectTable;
 	var layouts:IrInlineValueLayout;
 	var packets:Map<String, Bool>;
@@ -51,7 +50,6 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)
 			&& compiler.ir.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)) {
 			cacheHit = cache;
-			this.objectsMap = cache.objectsMap;
 			this.table = cache.table;
 			this.layouts = cache.layouts;
 			this.packets = cache.packets;
@@ -60,7 +58,6 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			this.phiDeclarations = () -> cachedPhiFact;
 		} else {
 			var index = IrProgramIndex.of(program);
-			this.objectsMap = index.objectsByName();
 			this.table = IrObjectTable.ofIndex(index);
 			this.layouts = new IrInlineValueLayout(table);
 			var packetMap:Map<String, Bool> = [];
@@ -92,7 +89,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			return true;
 		return switch fn.result {
 			case Obj(name):
-				var obj = objectsMap.get(name);
+				var obj = table.get(name);
 				obj != null && obj.isValue && fn.name == name + ".new";
 			default: false;
 		};
@@ -153,7 +150,6 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				enumsIn: program.enums.copy(),
 				functionsIn: functions.copy(),
 				candidateKeys: keys,
-				objectsMap: objectsMap,
 				table: table,
 				layouts: layouts,
 				packets: packets,
@@ -279,7 +275,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				if (edited == null) {
 					var thawed = currentBody.forEditing(s.bodyBuilder);
 					var before = thawed.edits;
-					var result = IrValuePhiScalarization.runBody(thawed, objectsMap, table, layouts, packets, s);
+					var result = IrValuePhiScalarization.runBody(thawed, table, layouts, packets, s);
 					if (result != thawed || thawed.edits != before) {
 						edited = result;
 						currentBody = result;
@@ -287,7 +283,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 					}
 				} else {
 					var before = edited.edits;
-					var result = IrValuePhiScalarization.runBody(edited, objectsMap, table, layouts, packets, s);
+					var result = IrValuePhiScalarization.runBody(edited, table, layouts, packets, s);
 					if (result != edited || edited.edits != before) {
 						edited = result;
 						currentBody = result;

@@ -2,6 +2,7 @@ package compiler.ir;
 
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 
 /**
@@ -13,16 +14,16 @@ import compiler.ir.Ir;
  */
 @:nullSafety(Strict)
 class IrObjectTable {
-	final objects:Map<String, IrObject>;
+	final objects:Null<Map<String, IrObject>>;
 	final objectsById:Null<SymbolMap<IrObject>>;
 	final children:Map<String, Array<String>>;
-	final overlay:Null<Map<String, IrObject>>;
+	final overlay:Null<SymbolMap<IrObject>>;
 
 	/** Where the names looked up are recorded, or null to record nothing. */
 	public var consulted:Null<Map<String, Bool>> = null;
 
-	public function new(objects:Map<String, IrObject>, children:Map<String, Array<String>>,
-			?overlay:Map<String, IrObject>, ?objectsById:SymbolMap<IrObject>) {
+	public function new(objects:Null<Map<String, IrObject>>, children:Map<String, Array<String>>,
+			?overlay:SymbolMap<IrObject>, ?objectsById:SymbolMap<IrObject>) {
 		this.objects = objects;
 		this.children = children;
 		this.overlay = overlay;
@@ -30,32 +31,54 @@ class IrObjectTable {
 	}
 
 	/** A table over `objects` alone, with an optional read-first `overlay`, for a pass tried by itself; no object has subclasses. */
-	public static function of(objects:Map<String, IrObject>, ?overlay:Map<String, IrObject>,
+	public static function of(objects:Map<String, IrObject>, ?overlay:SymbolMap<IrObject>,
 			?objectsById:SymbolMap<IrObject>):IrObjectTable
 		return new IrObjectTable(objects, [], overlay, objectsById);
 
+	/** A table backed solely by `objectsById`, with an optional read-first `overlay`; no object has subclasses. */
+	public static function ofSymbolMap(objectsById:SymbolMap<IrObject>, ?overlay:SymbolMap<IrObject>):IrObjectTable
+		return new IrObjectTable(null, [], overlay, objectsById);
+
 	/** A table backed by `index` with both `String` and `SymbolId` fast lookups; no object has subclasses. */
-	public static function ofIndex(index:IrProgramIndex, ?overlay:Map<String, IrObject>):IrObjectTable
+	public static function ofIndex(index:IrProgramIndex, ?overlay:SymbolMap<IrObject>):IrObjectTable
 		return new IrObjectTable(index.objectsByName(), [], overlay, index.objectsById());
 
 	public function get(name:String):Null<IrObject> {
 		if (consulted != null)
 			consulted.set(name, true);
-		if (overlay != null) {
-			var found = overlay.get(name);
-			if (found != null)
-				return found;
+		var ov = overlay;
+		if (ov != null) {
+			var id = SymbolTable.known(name);
+			if (!id.isNone()) {
+				var found = ov.get(id);
+				if (found != null)
+					return found;
+			}
 		}
-		return objects.get(name);
+		var byName = objects;
+		if (byName != null)
+			return byName.get(name);
+		var byId = objectsById;
+		if (byId != null) {
+			var id = SymbolTable.known(name);
+			return id.isNone() ? null : byId.get(id);
+		}
+		return null;
 	}
 
-	/** Fast `SymbolId` lookup (zero string hashing when `objectsById` is available and no `overlay`/`consulted` is active). */
+	/** Fast `SymbolId` lookup (zero string hashing when `objectsById` is available and no `consulted` is active). */
 	public inline function getById(id:SymbolId):Null<IrObject> {
 		if (consulted != null)
 			consulted.set(id.name(), true);
-		var found:Null<IrObject> = overlay == null ? null : overlay.get(id.name());
+		var ov = overlay;
+		var found:Null<IrObject> = ov == null ? null : ov.get(id);
+		if (found != null)
+			return found;
 		var byId = objectsById;
-		return found != null ? found : (byId != null ? byId.get(id) : objects.get(id.name()));
+		if (byId != null)
+			return byId.get(id);
+		var byName = objects;
+		return byName == null ? null : byName.get(id.name());
 	}
 
 	/** The classes that extend `name` directly; what the answer is depends on `name`, so asking records it. */

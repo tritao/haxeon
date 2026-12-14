@@ -5,6 +5,8 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
@@ -34,9 +36,9 @@ class IrInlineEnumLayout {
 	public static inline final VALUE_PREFIX = "$inline-enum:";
 	final declarations:Map<String, IrEnum>;
 	/** Read-only program objects map (shared with `IrProgramIndex.objectsByName` when passed); never mutated. */
-	final baseObjects:Map<String, IrObject>;
+	final baseObjects:SymbolMap<IrObject>;
 	/** Generated case/packet records and mapped value-object copies overlaid on `baseObjects`. */
-	final localObjects:Map<String, IrObject> = [];
+	final localObjects = new SymbolMap<IrObject>();
 	final pointerBits:Int;
 	final target:IrValueLaneTarget;
 	final canonical:Bool;
@@ -58,7 +60,7 @@ class IrInlineEnumLayout {
 	 */
 	public function new(enums:Array<IrEnum>, objects:Array<IrObject>, pointerBits:Int, target:IrValueLaneTarget,
 			?classificationObjects:Array<IrObject>, canonical:Bool = false, ?eligible:Map<String, Bool>,
-			?stageMemos:IrStageMemos, ?objectsByName:Map<String, IrObject>,
+			?stageMemos:IrStageMemos, ?objectsById:SymbolMap<IrObject>,
 			?sharedDecisionPlanner:IrInlineEnumLayout) {
 		if (classificationObjects != null && classificationObjects != objects && sharedDecisionPlanner == null) {
 			var values = [for (object in classificationObjects) if (object.isValue) object.name => true];
@@ -67,7 +69,14 @@ class IrInlineEnumLayout {
 					throw new InternalError('Missing canonical value object "${object.name}" for inline enum classification');
 		}
 		declarations = [for (declaration in enums) declaration.name => declaration];
-		this.baseObjects = objectsByName != null ? objectsByName : [for (object in objects) object.name => object];
+		if (objectsById != null)
+			this.baseObjects = objectsById;
+		else {
+			var map = new SymbolMap<IrObject>();
+			for (object in objects)
+				map.set(SymbolTable.intern(object.name), object);
+			this.baseObjects = map;
+		}
 		this.pointerBits = pointerBits;
 		this.target = target;
 		this.canonical = canonical;
@@ -99,8 +108,11 @@ class IrInlineEnumLayout {
 		return decisionPlanner;
 
 	inline function objectOf(name:String):Null<IrObject> {
-		var local = localObjects.get(name);
-		return local != null ? local : baseObjects.get(name);
+		var id = SymbolTable.known(name);
+		if (id.isNone())
+			return null;
+		var local = localObjects.get(id);
+		return local != null ? local : baseObjects.get(id);
 	}
 
 	/**
@@ -149,7 +161,7 @@ class IrInlineEnumLayout {
 				fields: fields,
 				methods: []
 			};
-			localObjects.set(caseName, object);
+			localObjects.set(SymbolTable.intern(caseName), object);
 			cases.push({name: constructor.name, object: object});
 		}
 		var lanes = lanesOf(name, cases), wordBits = lanes.wordBits;
@@ -182,7 +194,7 @@ class IrInlineEnumLayout {
 			methods: [],
 			inlineEnum: name
 		};
-		localObjects.set(valueObject.name, valueObject);
+		localObjects.set(SymbolTable.intern(valueObject.name), valueObject);
 		var result:IrInlineEnumShape = {
 			name: name,
 			wordBits: wordBits,
@@ -207,7 +219,7 @@ class IrInlineEnumLayout {
 			kept:Null<IrInlineEnumLanes> = kind == null ? null : kind.kept(key);
 		if (memos != null && kind != null && kept != null && kept.holds(objectOf, cases.length) && !memos.checks)
 			return kind.put(memos.database, key, kept);
-		var table = IrObjectTable.of(baseObjects, localObjects), consulted:Map<String, Bool> = [];
+		var table = IrObjectTable.ofSymbolMap(baseObjects, localObjects), consulted:Map<String, Bool> = [];
 		if (kind != null)
 			table.consulted = consulted;
 		var lanes = new IrValueLaneLayout(table, pointerBits, target), wordBits = canonical ? 64 : 32;
@@ -232,12 +244,10 @@ class IrInlineEnumLayout {
 
 	/** Enum value declarations created while planning the requested shapes, in deterministic order. */
 	public function generatedObjects():Array<IrObject> {
-		var generated = [for (name => object in localObjects)
-			if (object.inlineEnum != null) {
-				name: name, object: object
-			}];
+		var generated = [for (object in localObjects)
+			if (object.inlineEnum != null) object];
 		generated.sort((a, b) -> Reflect.compare(a.name, b.name));
-		return [for (entry in generated) entry.object];
+		return generated;
 	}
 
 	/** The mapped form of a source value used in a planned enum payload. */
@@ -279,7 +289,7 @@ class IrInlineEnumLayout {
 		// A record's field keeps its declared width; only a payload is held in its compute type.
 		name: field.name, type: IrTypeTools.declaresWidth(field.type) ? field.type : payloadType(field.type),
 			nativeLayout: field.nativeLayout}];
-		localObjects.set(name, {
+		localObjects.set(SymbolTable.intern(name), {
 			name: name,
 			isValue: true,
 			nativeLayout: object.nativeLayout,

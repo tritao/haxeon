@@ -1,6 +1,9 @@
 package compiler.ir.gen;
 
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBuilder;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
@@ -159,9 +162,10 @@ class IrGenerator {
 	 * The program's objects by name, and those with a selected native layout (flat records copied as RawPtr aggregates); see
 	 * `withObjects`. A function's field accesses read its classes' layouts from them (`IrBuilder.fieldGet`).
 	 */
-	var inlineValueObjects:Map<String, IrObject> = [];
+	var inlineValueObjects = new SymbolMap<IrObject>();
+	var inlineValueTable:IrObjectTable = IrObjectTable.ofSymbolMap(new SymbolMap<IrObject>());
 
-	var flatValueObjects:Map<String, IrObject> = [];
+	var flatValueObjects = new SymbolMap<IrObject>();
 
 	/**
 	 * The owner `facts.genericOwnerAliases` names for each type, by type: generation asks per map operation and per type it lowers.
@@ -214,6 +218,7 @@ class IrGenerator {
 	public function workerClone():IrGenerator {
 		var clone = new IrGenerator(facts);
 		clone.inlineValueObjects = inlineValueObjects;
+		clone.inlineValueTable = inlineValueTable;
 		clone.flatValueObjects = flatValueObjects;
 		clone.recordsReads = recordsReads;
 		return clone;
@@ -245,12 +250,30 @@ class IrGenerator {
 			add(objects);
 	}
 
-	function add(objects:Array<IrObject>):Void
+	inline function inlineValueObject(name:String):Null<IrObject> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : inlineValueObjects.get(id);
+	}
+
+	inline function flatValueObject(name:String):Null<IrObject> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : flatValueObjects.get(id);
+	}
+
+	inline function hasFlatValueObject(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && flatValueObjects.exists(id);
+	}
+
+	function add(objects:Array<IrObject>):Void {
 		for (object in objects) {
-			inlineValueObjects.set(object.name, object);
+			var id = SymbolTable.intern(object.name);
+			inlineValueObjects.set(id, object);
 			if (object.isValue && object.nativeLayout != null)
-				flatValueObjects.set(object.name, object);
+				flatValueObjects.set(id, object);
 		}
+		inlineValueTable = IrObjectTable.ofSymbolMap(inlineValueObjects);
+	}
 
 	/**
 	 * The same generator once the program's objects are known. Generating the objects (`IrProgramAssembler.objectsFrom`) needs a
@@ -279,10 +302,11 @@ class IrGenerator {
 	public function withObjectsAdded(objects:Array<IrObject>):IrGenerator {
 		var result = new IrGenerator(facts);
 		result.recordsReads = recordsReads;
-		for (name => object in inlineValueObjects)
-			result.inlineValueObjects.set(name, object);
-		for (name => object in flatValueObjects)
-			result.flatValueObjects.set(name, object);
+		for (id => object in inlineValueObjects)
+			result.inlineValueObjects.set(id, object);
+		for (id => object in flatValueObjects)
+			result.flatValueObjects.set(id, object);
+		result.inlineValueTable = IrObjectTable.ofSymbolMap(result.inlineValueObjects);
 		result.add(objects);
 		return result;
 	}
@@ -413,7 +437,7 @@ class IrGenerator {
 
 	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.IrFunction.IrFunctionKind,
 			retention:compiler.ir.IrFunction.IrRetention):IrFunction {
-		var builder = new IrBuilder(builderScratch, inlineValueObjects, true), localTypes = builder.localTypes();
+		var builder = new IrBuilder(builderScratch, inlineValueTable, true), localTypes = builder.localTypes();
 		loopContexts.truncate(0);
 		// Arguments are defined at entry, before anything the body emits.
 		var receiverType = implicitReceiverType(fn),

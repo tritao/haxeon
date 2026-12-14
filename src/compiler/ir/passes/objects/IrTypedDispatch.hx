@@ -4,6 +4,7 @@ import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrProviders;
@@ -304,7 +305,7 @@ class IrTypedDispatch {
 		var cacheInput = stageMemos != null && !stageMemos.checks ? functions.copy() : null;
 		// In a session each dispatcher and entry is last build's while what it is made of prints the same.
 		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site.name, stageMemos, builder);
-		var byName = declarations.objectsByName(),
+		var byName = IrObjectTable.ofIndex(declarations),
 			byInterface = declarations.interfacesByName(),
 			byFunction = new IrFunctionIndex("typed-interface-dispatch", functions,
 				stageMemos == null ? null : stageMemos.functions),
@@ -581,7 +582,7 @@ class IrTypedDispatch {
 	 * that method's signature, and whether each object those types name is a value, which their conversions read.
 	 */
 	static function planText(signature:{arguments:Array<IrType>, result:IrType}, targets:Array<TypedTarget>,
-			objects:Map<String, IrObject>):String {
+			objects:IrObjectTable):String {
 		var lines = [IrTypeIdentity.listText(signature.arguments) + ":" + IrTypeIdentity.text(signature.result)],
 			named:Map<String, Bool> = [];
 		function note(type:IrType):Void
@@ -638,7 +639,7 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 	static inline final CONTRACT = 1;
 
 	/** The declarations' maps (`IrProgramIndex`), which nothing here writes. */
-	final objects:Map<String, IrObject>;
+	final objects:IrObjectTable;
 
 	final contracts:Map<String, IrInterface>;
 
@@ -646,7 +647,7 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 
 	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
 		this.declarations = declarations;
-		objects = declarations.objectsByName();
+		objects = IrObjectTable.ofIndex(declarations);
 		contracts = declarations.interfacesByName();
 		this.builder = builder;
 	}

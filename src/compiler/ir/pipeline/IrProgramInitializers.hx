@@ -1,6 +1,8 @@
 package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.gen.IrGenerator;
@@ -68,14 +70,14 @@ class IrProgramInitializers {
 				throw new InternalError('Static field "${classDecl.name}.${field.name}" has no initializer to make again');
 			return TStaticFieldAssign(classDecl.name, field.name, initializer, field.span);
 		}
-		var probes:Map<String, IrFunction> = [];
+		var probes = new SymbolMap<IrFunction>();
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields)
 				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && TypedAstTools.hasInitializer(field)) {
 					var global = classDecl.name + "." + field.name;
 					// Named for its field: a probe is never emitted, and a session keeps each by its name.
 					var probe = "__init$probe:" + global;
-					probes.set(global, made(probe, [field],
+					probes.set(SymbolTable.intern(global), made(probe, [field],
 						() -> initializerFunction(generator, probe, [assign(classDecl, field)], field.span)));
 				}
 		var classes:Array<compiler.types.TypedAst.TypedClass> = [],
