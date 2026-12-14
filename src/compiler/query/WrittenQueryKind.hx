@@ -4,7 +4,9 @@ import compiler.query.QueryKind.QueryKindBase;
 
 /**
  * A kind whose values a build writes as what it made, for the next build to start from, and that no memo reads: what the inliner
- * published (`compiler.ir.passes.IrInliner.IrInlineQueries.runs`), which the next build compares its forms with. A value is written
+ * published (`compiler.ir.passes.IrInliner.IrInlineQueries.runs`), which the next build compares its forms with, and what the session
+ * scope keeps for the next build as a whole (`compiler.compilation.SessionScope`: the pipeline snapshot, the type uses, the
+ * reachability, the HashLink function indices, the assembly snapshot, the program units, ...). A value is written
  * by key in the transaction of the build in progress (`write`), as a recorded kind's results are (`RecordedQueryKind`): the database
  * keeps it when the build is taken (`QueryDatabase.commit`) and undoes it when the session returns to a state before it
  * (`QueryDatabase.rollBack`). So a failed or rejected build leaves the values the state it started from had, without a copy of them
@@ -86,6 +88,13 @@ class WrittenQueryKind<V> extends QueryKindBase {
 			count++;
 		if (count == 0)
 			return;
+		// A plain session forgets every undo at each commit: emptied in place, without the arrays a splice returns.
+		if (count == undoCommits.length) {
+			undoCommits.truncate(0);
+			undoKeys.truncate(0);
+			undoValues.truncate(0);
+			return;
+		}
 		undoCommits.splice(0, count);
 		undoKeys.splice(0, count);
 		undoValues.splice(0, count);

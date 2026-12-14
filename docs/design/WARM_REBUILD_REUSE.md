@@ -97,9 +97,11 @@ makes from the same sources, and its work is proportional to the edit.
   anchors afresh.
 
 A failed or rejected build leaves every cache as the last successful build left it: a build works on a copy of the
-`SessionState` it started from, and what its units read and what its inliner published are written in a transaction of the
-session's query database that only the build taken commits ([QUERY_ENGINE.md](QUERY_ENGINE.md), "Results computed outside the
-engine"). A memo a computed kind holds is a function of its reads, whichever build made it, so a rollback keeps it, and a reader
+`SessionState` it started from, and what its units read, what its inliner published and what the session scope keeps for the next
+build (the pipeline snapshot, type uses, reachability, HashLink function indices, assembly snapshot, program units, ...:
+`SessionScope`) are written in a transaction of the session's query database that only the build taken commits, and that a build
+not taken undoes as it ends ([QUERY_ENGINE.md](QUERY_ENGINE.md), "Results computed outside the engine" and "The session scope's
+values as written values"). A memo a computed kind holds is a function of its reads, whichever build made it, so a rollback keeps it, and a reader
 that starts from a written value checks that the memos it takes were made from what it is given.
 
 ## Typing: recorded reads

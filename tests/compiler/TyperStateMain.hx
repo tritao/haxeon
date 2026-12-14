@@ -354,14 +354,16 @@ class TyperStateMain {
 		}
 		for (step in steps)
 			try {
-				var uses = compiler.sessionScope.programTypeUses.get("Source"),
+				var typeUses = compiler.sessionScope.programTypeUses,
+					uses = typeUses == null ? null : typeUses.get("Source"),
 					before = uses == null ? null : @:privateAccess uses.resolved;
 				if (before == null)
 					throw "Source keeps no resolved owners";
 				files.set(step.path, step.text);
 				compiler.update(step.path, step.text);
 				var warm = compiler.compile("Main"),
-					keptUses = compiler.sessionScope.programTypeUses.get("Source"),
+					warmTypeUses = compiler.sessionScope.programTypeUses,
+					keptUses = warmTypeUses == null ? null : warmTypeUses.get("Source"),
 					after = keptUses == null ? null : @:privateAccess keptUses.resolved;
 				if (step.keeps != null && step.keeps != (keptUses == uses))
 					throw step.keeps ? "the build did not keep Source's uses" : "the build kept Source's uses";

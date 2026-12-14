@@ -197,7 +197,7 @@ class SessionState {
 	/**
 	 * What only the session's next build reads (`SessionScope`). Builds reach it through `CompilationContext.session`, which is null
 	 * when the compile keeps no session, so they cannot write it then; the compiler that owns the session reads it as
-	 * `Compiler.sessionScope`.
+	 * `Compiler.sessionScope`. Every copy shares it, as all of it is in the session's database, which rolls it back with the state.
 	 */
 	@:allow(compiler.Compiler)
 	@:allow(compiler.compilation.CompilationContext)
@@ -443,7 +443,7 @@ class SessionState {
 			// Registered last, as it always was: the database numbers its kinds in order.
 			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos.stageFacts,
 				stageMemos.table);
-			sessionScope = new SessionScope(stageMemos, hlFunctions, objectPublication, ownerSpecializations,
+			sessionScope = new SessionScope(queries, stageMemos, hlFunctions, objectPublication, ownerSpecializations,
 				storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits, storedWasmManifest,
 				storedPurity,
 				unitIrFacts);
@@ -452,7 +452,7 @@ class SessionState {
 			declarationFacts = sharing.declarationFacts;
 			storedModules = sharing.storedModules;
 			buildResults = sharing.buildResults;
-			sessionScope = sharing.sessionScope.forCandidate();
+			sessionScope = sharing.sessionScope;
 			purity = sharing.purity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;
@@ -486,8 +486,7 @@ class SessionState {
 	 * the build takes as its own (`BackendSession.forCandidate`).
 	 */
 	public function copyForCandidate(?startingBackend:BackendSession):SessionState {
-		// A build starts from the records this state was taken with: what a build that was not taken wrote is undone.
-		queries.rollBack(committed);
+		undoUntaken();
 		var result = new SessionState(types.copy(), genericSpecializations.copy(),
 			(startingBackend == null ? backend : startingBackend).forCandidate(), this);
 		for (name => state in modules)
@@ -523,6 +522,14 @@ class SessionState {
 		result.declarationOwners = declarationOwners.copy();
 		return result;
 	}
+
+	/**
+	 * Returns the session's database to the records this state was taken with (`committed`): what a build started from it wrote and
+	 * no commit took is undone, the session scope's written values with the rest (`SessionScope`). A build starts with it, and a
+	 * build that fails or is dropped ends with it, so the state reads as it was taken.
+	 */
+	public function undoUntaken():Void
+		queries.rollBack(committed);
 
 	/** Whether two lists hold the same typed fields, in order: a typed field is never changed once made. */
 	static function sameFields(left:Array<TypedField>, right:Array<TypedField>):Bool {

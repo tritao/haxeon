@@ -448,7 +448,8 @@ class FrontendTypingPhase {
 					session.registrationSummary = null;
 					session.programTypeUses = typeUses;
 				} else if (!Maps.isEmpty(typeUses)) {
-					var merged = session.programTypeUses.copy();
+					var last = session.programTypeUses,
+						merged:Map<String, compiler.types.typing.ProgramTypeUses> = last == null ? [] : last.copy();
 					for (k => v in typeUses)
 						merged.set(k, v);
 					session.programTypeUses = merged;

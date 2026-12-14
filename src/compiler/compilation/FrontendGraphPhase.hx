@@ -69,7 +69,8 @@ class FrontendGraphPhase {
 			reachabilityKey = entryModule + "\n" + graphRoots.join("\n"),
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
-			cachedReachability = scope == null ? null : scope.reachability.get(reachabilityKey),
+			reachabilities = scope == null ? null : scope.reachability,
+			cachedReachability = reachabilities == null ? null : reachabilities.get(reachabilityKey),
 			reuseGraph = cachedReachability != null,
 			// A module analyzed again since the graph was cached has dependencies of its own (`cacheReachability`), and may
 			// declare other classes.

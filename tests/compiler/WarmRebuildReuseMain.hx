@@ -213,6 +213,7 @@ class WarmRebuildReuseMain {
 		liveFieldInitializer(failures);
 		temporariesAfterEditAbove(failures);
 		afterValidation(failures);
+		discardedBuildsLeaveSessionValues(failures);
 		linesInsertedAbove(failures);
 		specializationOfAnEditedStructure(failures);
 		helpersOfAnEditedDeclaration(failures);
@@ -381,8 +382,8 @@ class WarmRebuildReuseMain {
 
 	/**
 	 * A validation types an unsaved edit on a copy of the state and drops it (`Compiler.validate`): what its units read is written
-	 * to the session's database but never committed, so the next build starts from the records the last taken build left, and
-	 * equals a fresh one.
+	 * to the session's database and undone when the validation ends, so the state reads as the last taken build left it, and the
+	 * next build equals a fresh one.
 	 */
 	static function afterValidation(failures:Array<String>):Void {
 		try {
@@ -390,7 +391,8 @@ class WarmRebuildReuseMain {
 			compiler.compile("Main");
 			var facts = compiler.state.declarationFacts,
 				unit = facts.existing(FactAspect.Unit, "Lib.add"),
-				kept = facts.unitRecord(unit);
+				kept = facts.unitRecord(unit),
+				rollbacks = compiler.state.queries.rollbacks;
 			if (kept == null)
 				throw "Lib.add has no record";
 			var validation = compiler.validate("Lib.hx",
@@ -398,13 +400,13 @@ class WarmRebuildReuseMain {
 				"Main");
 			if (!validation.valid)
 				throw "the validated edit does not type";
-			var validated = facts.unitRecord(unit);
-			if (validated == kept)
+			// Undoing a record a memo read is a rollback (`QueryDatabase.rollBack`): none means the validation recorded nothing.
+			if (compiler.state.queries.rollbacks == rollbacks)
 				throw "the validation did not record what the edited Lib.add read";
+			if (facts.unitRecord(unit) != kept)
+				throw "the state kept what a validation that was not taken recorded";
 			var warm = rebuild(compiler, files, files -> files.set("Area.hx", areaSource + "\n")),
 				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-			if (facts.unitRecord(unit) == validated)
-				throw "a build kept what a validation that was not taken recorded";
 			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 				freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
 			if (warmBytes.compare(freshBytes) != 0)
@@ -412,6 +414,83 @@ class WarmRebuildReuseMain {
 		} catch (error:Dynamic) {
 			failures.push('after a validation of an unsaved edit: ${Std.string(error)}');
 		}
+	}
+
+	/**
+	 * What the session scope keeps for the next build (`SessionScope`) is written in the transaction of the build that makes it, so a
+	 * build that is not taken leaves the last taken build's, the same objects: an expression compiled on a copy of the state
+	 * (`Compiler.compileExpressionInt`, a whole build with another entry), a build that fails to type, and a validation. The next
+	 * build then equals a fresh one, and, checked, a fresh lowering.
+	 */
+	static function discardedBuildsLeaveSessionValues(failures:Array<String>):Void {
+		for (checked in [false, true])
+			try {
+				discardedBuilds(checked);
+			} catch (error:Dynamic) {
+				failures.push('after builds that were not taken${checked ? ", checked" : ""}: ${Std.string(error)}');
+			}
+	}
+
+	static function discardedBuilds(checked:Bool):Void {
+		var files = initialSources(), compiler = newCompiler(files);
+		compiler.options = new CompileOptions({checkReuse: checked});
+		compiler.compile("Main");
+		// A warm build, so that the values only a build after the first makes are there too.
+		rebuild(compiler, files, files -> files.set("Area.hx", areaSource + "\n"));
+		var taken = sessionValues(compiler), missing = [for (name => value in taken) if (value == null) name];
+		missing.sort(Reflect.compare);
+		// A checked build keeps no registration summary, as it registers every declaration again.
+		if (missing.join(",") != (checked ? "registrationSummary" : ""))
+			throw 'the taken build left no ${missing.join(", ")}';
+		function check(after:String):Void {
+			var now = sessionValues(compiler);
+			for (name => value in taken)
+				if (now.get(name) != value)
+					throw '$after, the session\'s $name is not the last taken build\'s';
+		}
+		// Not checked: the expression's build moves the program purity every state shares to its own program, which a checked
+		// build then finds differs from its typed declarations' enum constructors.
+		if (!checked) {
+			if (compiler.compileExpressionInt("Lib.add(1, 2)").artifact.hashLink().hashLinkBytes().flatten().length
+				== 0)
+				throw "the expression compiled to nothing";
+			check("after an expression compiled on a copy of the state");
+		}
+		var broken = StringTools.replace(libSource, "return a + b;", "return a + \"b\";");
+		compiler.update("Lib.hx", broken);
+		var failed = try {
+			compiler.compile("Main");
+			false;
+		} catch (error:Dynamic) true;
+		if (!failed)
+			throw "the edit that does not type built";
+		check("after a build that failed");
+		compiler.validate("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;"), "Main");
+		check("after a validation");
+		var warm = rebuild(compiler, files, files -> files.set("Lib.hx",
+			StringTools.replace(libSource, "return a + b;", "return b + a;"))),
+			fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
+		var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+			freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+		if (warmBytes.compare(freshBytes) != 0)
+			throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+	}
+
+	/** The values the session scope keeps for the next build, by name. */
+	static function sessionValues(compiler:Compiler):Map<String, Dynamic> {
+		var scope = compiler.sessionScope;
+		return [
+			"pipelineSnapshot" => scope.pipelineSnapshot,
+			"pipelineInputsCache" => scope.pipelineInputsCache,
+			"programTypeUses" => scope.programTypeUses,
+			"registrationSummary" => scope.registrationSummary,
+			"parallelSafetyCache" => scope.parallelSafetyCache,
+			"retentionCache" => scope.retentionCache,
+			"reachability" => scope.reachability,
+			"hlLinkedIndices" => scope.hlLinkedIndices,
+			"assemblySnapshot" => scope.assemblySnapshot,
+			"programUnits" => scope.programUnits
+		];
 	}
 
 	/**

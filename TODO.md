@@ -111,20 +111,25 @@ Design debt and levers left once the peak work lands:
   the switch; what it published is a written value of the session's database
   (`IrInlineQueries.runs`), undone with a build that is not taken.
 - **The rest of the side caches as written values (ADR 0003 decisions 11 and
-  14).** The inliner's published run moved onto the query database as a
-  `WrittenQueryKind`, written in the build's transaction, so a build not taken
-  leaves the last one's without a copy per state. Left with the same shape:
-  `SessionScope`'s plain values that `forCandidate` copies (pipeline snapshot,
-  pipeline inputs, type uses, registration, retention, reachability, the
-  HashLink function indices, the assembly snapshot, program units), and the
-  warm paths that keep a last input and guard it with
-  `QueryDatabase.rollbacks` (`IrFunctionStages` run state, `IrEntryPrune`,
+  14).** The inliner's published run and `SessionScope`'s plain values
+  (pipeline snapshot, pipeline inputs, type uses, registration, parallel
+  safety, retention, reachability, the HashLink function indices, the
+  assembly snapshot, program units) are values of `WrittenQueryKind`s on the
+  session's database, written in the build's transaction, so a build not taken
+  leaves the last one's without a copy per state: every copy of a state shares
+  the one `SessionScope`, and a build that fails or is dropped (a validation,
+  a REPL expression) undoes its writes as it ends (`SessionState.undoUntaken`).
+  Left with the old shape: the warm paths that keep a last input and guard it
+  with `QueryDatabase.rollbacks` (`IrFunctionStages` run state, `IrEntryPrune`,
   `IrLiveness`, `IrValueConstructorJoins`, `IrStaticNullChecks`,
   `IrEnumDynamicDispatch`, `IrValueDynamicDispatch`, `IrClosedEnumTagAbi`,
   `IrNullableScalarFlow`), which a build not taken leaves behind. The
   inliner's layout keeps its rollback guard too: a rollback that drops memos
   frees the slots it names (`IrInlineLayout.rollbacks`); a drop count per
-  computed kind would say so exactly.
+  computed kind would say so exactly. The program purity every state shares
+  (`SessionState.purity`) is moved by a dropped build to its program: a
+  `--check-reuse` build after a REPL expression finds its enum constructors
+  differ from the typed declarations'.
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**
   `IrGenerator` is target-free (`IrTargetLowering` + `IrVerifier.verifyTargetFree`),
   all representation passes are query-engine summaries + local rewrites, Wasm

@@ -46,6 +46,10 @@ class CompilationTransaction {
 				compiler.publication.candidate(result.revision, abi, snapshot);
 			return result;
 		} catch (error:haxe.Exception) {
+			// What the build wrote to the session's database and no commit took is undone at once, so the compiler's state reads as
+			// it was taken. A compile that keeps no session built in place, and has no state to return to.
+			if (!inPlace)
+				compiler.state.undoUntaken();
 			if (error is compiler.core.CancellationError)
 				throw error;
 			var failedDiagnostics:Map<String, Array<Diagnostic>> = [];

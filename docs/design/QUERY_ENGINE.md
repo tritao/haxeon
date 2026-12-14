@@ -998,7 +998,8 @@ engine code about 250 (`IrInlineQueries`, `IrInlineCallee`, the verification ord
 
 What a build's inliner published was the last of the inliner's state outside the database: `IrInlineCache` (by name the published
 form, by name the instrumented form with the cleaned form and scope it was made from), which every candidate state copied
-(`SessionScope.forCandidate`) so that a build not taken left the last one's, and the state of the warm path that inlines only what
+(`SessionScope.forCandidate`, since gone: below, "The session scope's values as written values") so that a build not taken left
+the last one's, and the state of the warm path that inlines only what
 changed (the last run's input and output functions, its slots, components, call edges, objects, enums and settings), which no
 rollback reached: a counter of rollbacks guarded it, and a build not taken left its inputs and outputs behind.
 
@@ -1018,6 +1019,28 @@ rollback reached: a counter of rollbacks guarded it, and a build not taken left 
   who read what, which follows the memos' reads and is kept for the layout it was made for (`IrInlineQueries.indexed`, none while a
   run changes it).
 - **Who read what stays an index**, not a value of the database: it is made from the memos' reads, which a rollback keeps.
+
+### The session scope's values as written values
+
+The values `SessionScope` kept for the next build as a whole were plain fields that every candidate state copied
+(`SessionScope.forCandidate`), so that a build not taken left the last one's: the pipeline snapshot, the pipeline inputs' cached
+segments, the type uses, the registration summary, the parallel-safety cache, the retention cache, the reachability walks, the
+HashLink function indices, the assembly snapshot and the program units. Each is now the value at key 0 of a `WrittenQueryKind` the
+scope registers on the session's database (`session-pipeline-snapshot`, ..., `session-program-units`, after every other kind, so
+the numbering of the others is unchanged), read and written through a property of the same name as before.
+
+- **One scope per session.** As everything the scope holds is in the database, every copy of a state shares the one scope, and
+  `forCandidate` is gone. A build's write goes in its transaction; the database keeps it when the build is taken and undoes it
+  when the session returns to a state before it, as for the inliner's run.
+- **Replaced whole.** A value is never changed in place once written, so the undo restores the object the last taken build left:
+  the reachability walks, a map by entry and roots, is copied when a walk changes it (`SessionScope.cacheReachability`), where the
+  old copy was made for every candidate. The retention and parallel-safety caches are refreshed in place, as before; what they
+  hold is checked against the module states and typed functions it was made from.
+- **Undone as a build ends.** A build that fails, an analysis that fails, a validation and a REPL expression undo what they wrote
+  when they end (`SessionState.undoUntaken`, the rollback a build starts with), so the compiler's state reads as it was taken
+  between builds too, not only once the next build starts.
+- **Not persisted.** The kinds are in memory only; the store format does not change. What a restarted session takes from a store
+  (`StoredPipelineSnapshot`) is recorded from the written snapshot when a build is taken, as before.
 
 ### The value array rewrite as built
 

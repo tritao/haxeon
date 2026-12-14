@@ -50,7 +50,7 @@ class CompilerMemoryCensus {
 			},
 				{
 					name: "pipeline snapshot (final IR, module)",
-					release: () -> compiler.sessionScope.pipelineSnapshot = null
+					release: () -> compiler.sessionScope.pipelineSnapshots.clear()
 				},
 				{name: "lowered function cache",
 				release: () -> {
@@ -134,7 +134,7 @@ class CompilerMemoryCensus {
 			},
 				{name: "reachability and declaration owners",
 				release: () -> {
-					compiler.sessionScope.reachability = [];
+					compiler.sessionScope.reachabilities.clear();
 					compiler.state.declarationOwners = new compiler.semantic.DeclarationOwners();
 				}
 			},

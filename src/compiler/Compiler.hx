@@ -825,9 +825,14 @@ class Compiler {
 		try {
 			FrontendCompilation.run(new CompilationContext(this, candidate), entryModule, token, state.modules,
 				Sys.time() * 1000.0, false);
-			return {valid: true, diagnostic: null};
-		} catch (error:CompileError)
-			return {valid: false, diagnostic: error.diagnostic};
+		} catch (error:haxe.Exception) {
+			state.undoUntaken();
+			if (error is CompileError)
+				return {valid: false, diagnostic: (cast error: CompileError).diagnostic};
+			throw error;
+		}
+		state.undoUntaken();
+		return {valid: true, diagnostic: null};
 	}
 
 	/** Compile a temporary Int-returning expression without changing this compiler. */
@@ -839,8 +844,13 @@ class Compiler {
 			'function __repl_value():Int { return $expression; } function main():Int { return __repl_value(); }',
 			"__repl__"),
 			startedAt = Sys.time() * 1000.0;
-		return CompilationPipeline.compile(new CompilationContext(this, candidate), "__repl__", null, state.modules,
-			startedAt, startedAt, startedAt);
+		var result = try CompilationPipeline.compile(new CompilationContext(this, candidate), "__repl__", null,
+			state.modules, startedAt, startedAt, startedAt) catch (error:haxe.Exception) {
+				state.undoUntaken();
+				throw error;
+			}
+		state.undoUntaken();
+		return result;
 	}
 
 	/** Looks up the loaded module for `path`, by compiler module path first and canonical source/physical path otherwise. */
@@ -1153,7 +1163,7 @@ class Compiler {
 	/** Returns to a state the compiler held before, with the query database's results as that state was taken with. */
 	function restore(snapshot:SessionState):Void {
 		state = snapshot;
-		state.queries.rollBack(state.committed);
+		state.undoUntaken();
 	}
 
 	/**
