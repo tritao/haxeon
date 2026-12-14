@@ -547,7 +547,6 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			result.enums = cache.enumsOut;
 			result.staticFields = cache.staticsOut;
 			result.keepFacts(program);
-			compiler.ir.IrProgramIndex.of(result).adopt(cache.outputIndex);
 			projected = result;
 			return functions;
 		}
@@ -654,9 +653,6 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			&& staticsInCopy != null && nativesInCopy != null && cNativesInCopy != null) {
 			var closedList = [for (name in closed.keys()) name];
 			closedList.sort(Reflect.compare);
-			var outIndex = compiler.ir.IrProgramIndex.of(result);
-			outIndex.objectsByName();
-			outIndex.interfacesByName();
 			memos.closedEnumTagTableCache = {
 				rollbacks: memos.database.rollbacks,
 				closed: closedList,
@@ -671,8 +667,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				enumsOut: result.enums,
 				staticsOut: result.staticFields,
 				nativesOut: result.natives.copy(),
-				cNativesOut: result.cNatives.copy(),
-				outputIndex: outIndex
+				cNativesOut: result.cNatives.copy()
 			};
 		}
 		projected = result;

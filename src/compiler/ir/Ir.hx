@@ -404,7 +404,8 @@ class IrProgram {
 
 	/**
 	 * Lookups the passes share over this program (`IrProgramIndex.of`, and `IrMethodResolution.of` on it), each made again when the
-	 * declaration arrays it was made from change. They are the program's own, so they go with it, and a copy starts without them.
+	 * declaration arrays it was made from change. They are the program's own, so they go with it; a program made from another's
+	 * facts (`keepFacts`, `copy`) starts with an index of its own that takes what holds of the other's (`IrProgramIndex.adopt`).
 	 */
 	public var index:Null<compiler.ir.IrProgramIndex> = null;
 
@@ -443,8 +444,8 @@ class IrProgram {
 		return null;
 
 	/**
-	 * Takes `from`'s whole-program facts, everything but its tables: a pass that rebuilds a program from another's tables calls this,
-	 * so a fact added here reaches every later stage and backend.
+	 * Takes `from`'s whole-program facts, everything but its tables, and what of its index holds for this program's tables: a pass
+	 * that rebuilds a program from another's tables calls this, so a fact added here reaches every later stage and backend.
 	 */
 	public function keepFacts(from:IrProgram):IrProgram {
 		positionalFingerprints = from.positionalFingerprints;
@@ -457,6 +458,9 @@ class IrProgram {
 		reachedNatives = from.reachedNatives;
 		createdClasses = from.createdClasses;
 		classIds = from.classIds;
+		var known = from.index;
+		if (known != null)
+			IrProgramIndex.of(this).adopt(known);
 		return this;
 	}
 

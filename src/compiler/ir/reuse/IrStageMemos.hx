@@ -113,6 +113,9 @@ class IrStageMemos {
 	/** The lowered declaration tables of the last build (`IrDeclarationTablesKept`). */
 	public final declarationTables = new compiler.ir.pipeline.IrProgramDeclarations.IrDeclarationTablesKept();
 
+	/** The program indexes' tables of the last build, for this build's indexes over the same declarations (`IrIndexTablesKept`). */
+	public final indexTables = new compiler.ir.IrProgramIndex.IrIndexTablesKept();
+
 	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
 	public final table:compiler.ir.codec.IrFunctionTable;
 
@@ -179,6 +182,7 @@ class IrStageMemos {
 		columnsTaken = false;
 		releaseRunBuffers();
 		this.checks = checks;
+		indexTables.startBuild(checks);
 		var prev = prevStartFunctions, count = functions.length;
 		if (!checks && prev != null && prev.length == count) {
 			var dirty:Null<Array<Int>> = null;
@@ -417,9 +421,6 @@ class IrStageMemos {
 	/** Cached output of `IrObjectReflection.generate`. */
 	public var objectReflectionCache:Null<IrObjectReflectionCache> = null;
 
-	/** Cached `IrObjectTable` for `IrPipeline.scalarReplacementObjects`. */
-	public var scalarObjectsCache:Null<IrScalarObjectsCache> = null;
-
 	/** Cached `IrClassIdState` for `IrPipeline.classIds`. */
 	public var classIdsCache:Null<IrClassIdsCache> = null;
 
@@ -462,6 +463,7 @@ class IrStageMemos {
 		typeDescriptors.clear();
 		staticInitialization.clear();
 		declarationTables.clear();
+		indexTables.clear();
 		prevStartFunctions = null;
 		inlineEnumSetup = null;
 		enumRuntimeSpecCaches.clear();
@@ -485,7 +487,6 @@ class IrStageMemos {
 		enumDynamicDispatchCache = null;
 		reflectableCache = null;
 		objectReflectionCache = null;
-		scalarObjectsCache = null;
 		classIdsCache = null;
 		fieldHelpersCache = null;
 		valueDeclarationsCache = null;
@@ -1563,7 +1564,6 @@ typedef IrEntryPruneCache = {
 	final keptOutIndex:Array<Int>;
 	final functionsOut:Array<IrFunction>;
 	final objectsOut:Array<compiler.ir.Ir.IrObject>;
-	var objectsOutIndex:Null<compiler.ir.IrProgramIndex>;
 	final stubSlots:Array<Int>;
 	final initDerivedSlots:Array<Int>;
 	final result:compiler.ir.analysis.IrEntryPrune.IrPruneResult;
@@ -1679,11 +1679,6 @@ typedef IrObjectReflectionCache = {
 	final derivedSlots:Array<Int>;
 }
 
-typedef IrScalarObjectsCache = {
-	final objects:Array<compiler.ir.Ir.IrObject>;
-	final table:compiler.ir.IrObjectTable;
-}
-
 typedef IrClassIdsCache = {
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final retainsObjects:Bool;
@@ -1719,7 +1714,6 @@ typedef IrClosedEnumTagTableCache = {
 	final staticsOut:Array<compiler.ir.Ir.IrStaticField>;
 	final nativesOut:Array<compiler.ir.Ir.IrNative>;
 	final cNativesOut:Array<compiler.ir.Ir.IrCNative>;
-	final outputIndex:compiler.ir.IrProgramIndex;
 }
 
 typedef IrValueDynamicDispatchCache = {

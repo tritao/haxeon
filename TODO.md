@@ -383,23 +383,30 @@ typer's drain order) and 5 (live pruning).
   which says why this stays). Per function, load/store forwarding's field
   dataflow is the inliner's largest part.
 - **What a body edit still does over the whole program.** perf-guard's
-  generated body edit costs about 205K instructions per unit
+  generated body edit costs about 167K instructions per unit
   (`generated_body_edit_per_unit_instructions`). The module validator
   hashed every source snapshot each build: its marks were an identity table
   over `Bytes`, which never found a key (see "Identity tables over `Bytes`"
   below). The snapshots also walked every debug location of every function.
   Fixing both took the slope from 298K to 205K a unit. A profile of the
   edit at 1,200 against 300 units (perf record on the compile thread,
-  median builds) puts the rest, about 181M instructions, here:
-  - **Program index tables, about 18%** (`IrProgramIndex`: objects by name
-    and by id, implementors, `adopt`'s checks). They are built again four or
-    five times a build: a stage that hands on a new objects array gets a
-    fresh index. About 34 stdlib objects (iterators, `Input`/`Output`,
-    `TypeDescriptor`, `RuntimeError`, ...) are made again between two
-    stages of one build and on every build, so no index can be kept by its
-    elements. The fix has two parts. A stage that makes an object equal to
-    last build's should hand on last build's. Then an index can be kept
-    while its arrays hold the same elements.
+  median builds) put the rest, about 181M instructions, here:
+  - **Program index tables, about 18%: done.** A body edit made the
+    object tables five times (by name; by id, subclasses and implementors
+    besides) and the enum table once, each a fresh index over a new array.
+    The objects were not made again: every stage is handed last build's
+    object for every declaration nothing changed. The 34 stdlib objects
+    (iterators, `Input`/`Output`, `TypeDescriptor`, `RuntimeError`, ...)
+    that differ between two stages of one build are changed on purpose,
+    most by the entry prune, which drops their unreached methods. The
+    index's class and enum tables are now made
+    from a copy of their elements and the session keeps those its last
+    build used (`IrIndexTablesKept`), so an index over the same elements
+    takes them; `keepFacts` hands them on to a stage's new program. The
+    slope went from 205K to 167K a unit (the 1,200-unit body edit 296M to
+    250M, the 300-unit one 111M to 100M). The heap census puts the kept
+    tables at about 2 MB on the 1,200-unit program; the session's live
+    data after the edits moved within its run-to-run noise.
   - **Placing the build's anchors afresh, about 5%** (`SourceAnchors.find`,
     from `attachSourceSnapshots`). Each build has a new `SourceAnchors`, so
     each anchor a function names is placed again under a lock. A

@@ -3,7 +3,6 @@ package compiler.ir;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrInterface;
@@ -11,6 +10,7 @@ import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrStaticField;
+import compiler.ir.analysis.IrEntryPrune;
 
 /**
  * Name lookups over one IR program, which the passes and the backends share instead of each making maps of its tables: the objects
@@ -20,6 +20,11 @@ import compiler.ir.Ir.IrStaticField;
  * Each table is indexed when first asked about, and again when the program holds another array for it or the array grew: a pass
  * that adds declarations or gives the program new tables needs no index of its own, and none can read a table the program no longer
  * holds. A pass that edits an entry of a table in place gives the program the edited table instead.
+ *
+ * The lookups over the objects and interfaces (`IrClassTables`) and over the enums (`IrEnumTables`) depend on nothing but their
+ * elements, so an index takes them from another index over the same elements (`adopt`) and, in a session, from the tables its last
+ * build made (`IrIndexTablesKept`): a warm build hands on last build's declaration for everything nothing changed, and its stages
+ * find their tables made.
  */
 @:nullSafety(Strict)
 class IrProgramIndex {
@@ -31,49 +36,32 @@ class IrProgramIndex {
 	/** What an assembly without a table reads as it, the same array each time. */
 	final none = new IrNoTables();
 
-	final objectTable = new IrNameTable<IrObject>(object -> object.name);
-	final interfaceTable = new IrNameTable<IrInterface>(entry -> entry.name);
+	/** The session's kept tables, which this index looks in before it makes its own; null outside a session. */
+	var kept:Null<IrIndexTablesKept> = null;
 
-	/** The table snapshots the derived lookups below were made from. */
+	/** The class tables over the objects and interfaces as `syncClasses` last read them, and the arrays and lengths it read. */
+	var classes:Null<IrClassTables> = null;
+
 	var objectsSource:Null<Array<IrObject>> = null;
 	var objectsCount = -1;
 	var interfacesSource:Null<Array<IrInterface>> = null;
 	var interfacesCount = -1;
 
-	/** The tables' maps the derived lookups below were made from. */
-	var objectMap:Map<String, IrObject> = [];
-	var objectMapReady = false;
-
-	var interfaceMap:Map<String, IrInterface> = [];
-	var interfaceMapReady = false;
-
-	var objectIdMap:Null<SymbolMap<IrObject>> = null;
-	var interfaceIdMap:Null<SymbolMap<IrInterface>> = null;
-	var baseIds:Null<SymbolMap<SymbolId>> = null;
-
+	/** `subtypesOf`'s answers over the objects as this index holds them. */
 	var subtypes:Map<String, Array<IrObject>> = [];
 
-	/**
-	 * For each class name, the names whose class extends it directly, and where each name's classes are in `program.objects`;
-	 * made on the first `subtypesOf`. A name's base is its first class's, as `isObjectSubtype` follows it.
-	 */
-	var subclassNames:Null<Map<String, Array<String>>> = null;
+	/** The enum tables over the enums as `syncEnums` last read them, and the array and length it read. */
+	var enumTables:Null<IrEnumTables> = null;
 
-	var positionsByName:Null<Map<String, Array<Int>>> = null;
+	var enumsSource:Null<Array<IrEnum>> = null;
+	var enumsCount = -1;
 
-	/**
-	 * For each interface, the classes implementing it, in declaration order; filled for every interface in one pass on the
-	 * first `implementorsOf`. A class is listed under what its name's first class implements, as `implementsInterface` has it.
-	 */
-	var implementors:Null<Map<String, Array<IrObject>>> = null;
-
-	final enums = new IrNameTable<IrEnum>(entry -> entry.name);
 	final staticFields = new IrNameTable<IrStaticField>(field -> field.name);
 	final natives = new IrNameTable<IrNative>(entry -> entry.name);
 	final cNatives = new IrNameTable<IrCNative>(entry -> entry.name);
 
-	/** Which function a method call reaches, over these objects (`IrMethodResolution.of`). */
-	public var methodResolution:Null<compiler.ir.analysis.IrMethodResolution> = null;
+	/** Which function a method call reaches, over these objects (`IrMethodResolution.of`): their class tables'. */
+	public var methodResolution(get, set):Null<compiler.ir.analysis.IrMethodResolution>;
 
 	var functionIndex:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
 	var functionsOf:Null<Array<IrFunction>> = null;
@@ -176,75 +164,96 @@ class IrProgramIndex {
 	}
 
 	/**
-	 * Shares the already-built object/interface maps and derived tables of `from` when this index's tables are the same arrays of
-	 * the same length, avoiding repeated full-table rebuilds across pipeline handoffs (`IrAssembly` <-> `IrProgram`).
+	 * Takes `from`'s session tables (`keptIn`) and, when this index's objects and interfaces, or enums, have the elements of
+	 * `from`'s, its tables over them: a stage that hands on the program's tables in another program or assembly finds what was made
+	 * over them.
 	 */
 	public function adopt(from:Null<IrProgramIndex>):IrProgramIndex {
 		if (from == null || from == this)
 			return this;
-		var objs = objects(), ifaces = interfaces();
-		if (from.objectTable.matches(objs)
-			&& (from.interfaceTable.matches(ifaces) || from.interfaceTable.sameElements(ifaces))) {
-			objectTable.copyFrom(from.objectTable);
-			interfaceTable.copyRebound(from.interfaceTable, ifaces);
-			objectsSource = objs;
-			objectsCount = objs.length;
-			interfacesSource = ifaces;
-			interfacesCount = ifaces.length;
-			objectMap = from.objectMap;
-			objectMapReady = from.objectMapReady;
-			interfaceMap = from.interfaceMap;
-			interfaceMapReady = from.interfaceMapReady;
-			objectIdMap = from.objectIdMap;
-			interfaceIdMap = from.interfaceIdMap;
-			baseIds = from.baseIds;
-			subtypes = [];
-			subclassNames = from.subclassNames;
-			positionsByName = from.positionsByName;
-			implementors = from.implementors;
-			methodResolution = from.methodResolution;
+		if (kept == null)
+			kept = from.kept;
+		var tables = from.classes;
+		if (tables != null && classes != tables) {
+			var objs = objects(), ifaces = interfaces();
+			if (tables.holds(objs, ifaces))
+				bindClasses(tables, objs, ifaces);
+		}
+		var enumsOf = from.enumTables;
+		if (enumsOf != null && enumTables != enumsOf) {
+			var list = enumList();
+			if (enumsOf.holds(list))
+				bindEnums(enumsOf, list);
 		}
 		return this;
 	}
 
-	/** Invalidates derived class/interface lookups when either declaration list changed. */
-	function syncClasses():Void {
-		var objs = objects(), ifaces = interfaces();
-		if (objs == objectsSource && objs.length == objectsCount && ifaces == interfacesSource
+	/** Looks in `tables`, the session's kept tables, before making tables of its own; null keeps none. */
+	public function keptIn(tables:Null<IrIndexTablesKept>):IrProgramIndex {
+		kept = tables;
+		return this;
+	}
+
+	/** The class tables over the objects and interfaces as the program or assembly holds them now. */
+	function syncClasses():IrClassTables {
+		var objs = objects(), ifaces = interfaces(), current = classes;
+		if (current != null && objs == objectsSource && objs.length == objectsCount && ifaces == interfacesSource
 			&& ifaces.length == interfacesCount)
-			return;
+			return current;
+		var found = current != null && current.holds(objs, ifaces) ? current : null;
+		if (found == null) {
+			var session = kept;
+			found = session == null ? null : session.findClasses(objs, ifaces);
+			if (found == null) {
+				found = new IrClassTables(objs, ifaces);
+				if (session != null)
+					session.addClasses(found);
+			}
+		}
+		bindClasses(found, objs, ifaces);
+		return found;
+	}
+
+	/** The enum tables over the enums as the program or assembly holds them now. */
+	function syncEnums():IrEnumTables {
+		var list = enumList(), current = enumTables;
+		if (current != null && list == enumsSource && list.length == enumsCount)
+			return current;
+		var found = current != null && current.holds(list) ? current : null;
+		if (found == null) {
+			var session = kept;
+			found = session == null ? null : session.findEnums(list);
+			if (found == null) {
+				found = new IrEnumTables(list);
+				if (session != null)
+					session.addEnums(found);
+			}
+		}
+		bindEnums(found, list);
+		return found;
+	}
+
+	function bindEnums(tables:IrEnumTables, list:Array<IrEnum>):Void {
+		enumTables = tables;
+		enumsSource = list;
+		enumsCount = list.length;
+	}
+
+	function bindClasses(tables:IrClassTables, objs:Array<IrObject>, ifaces:Array<IrInterface>):Void {
+		if (tables != classes)
+			subtypes = [];
+		classes = tables;
 		objectsSource = objs;
 		objectsCount = objs.length;
 		interfacesSource = ifaces;
 		interfacesCount = ifaces.length;
-		objectMapReady = false;
-		interfaceMapReady = false;
-		objectIdMap = null;
-		interfaceIdMap = null;
-		baseIds = null;
-		subtypes = [];
-		subclassNames = null;
-		positionsByName = null;
-		implementors = null;
 	}
 
-	/** The objects indexed by name as the program holds them now; interfaces are built only if asked for. */
-	inline function syncObjects():Void {
-		syncClasses();
-		if (!objectMapReady) {
-			objectMap = objectTable.over(objects());
-			objectMapReady = true;
-		}
-	}
+	function get_methodResolution():Null<compiler.ir.analysis.IrMethodResolution>
+		return syncClasses().methodResolution;
 
-	/** The interfaces indexed by name as the program holds them now; objects are built only if asked for. */
-	inline function syncInterfaces():Void {
-		syncClasses();
-		if (!interfaceMapReady) {
-			interfaceMap = interfaceTable.over(interfaces());
-			interfaceMapReady = true;
-		}
-	}
+	function set_methodResolution(table:Null<compiler.ir.analysis.IrMethodResolution>):Null<compiler.ir.analysis.IrMethodResolution>
+		return syncClasses().methodResolution = table;
 
 	/** The function `name`, the program's last of that name. */
 	public function func(name:String):Null<IrFunction> {
@@ -263,52 +272,30 @@ class IrProgramIndex {
 	 * The objects by name, the first of each name, for what reads them as a map (`IrObjectTable`); nothing may write it. A table the
 	 * program is given later gets a map of its own, so this one stays the objects as they were when asked for.
 	 */
-	public function objectsByName():Map<String, IrObject> {
-		syncObjects();
-		return objectMap;
-	}
+	public function objectsByName():Map<String, IrObject>
+		return syncClasses().objectsByName();
 
-	public function object(name:String):Null<IrObject> {
-		syncObjects();
-		return objectMap.get(name);
-	}
+	public function object(name:String):Null<IrObject>
+		return syncClasses().objectsByName().get(name);
 
 	/** The objects by interned `SymbolId`, the first of each name; nothing may write it. */
-	public function objectsById():SymbolMap<IrObject> {
-		syncClasses();
-		var map = objectIdMap;
-		if (map == null) {
-			map = objectTable.overById(objects());
-			objectIdMap = map;
-		}
-		return map;
-	}
+	public function objectsById():SymbolMap<IrObject>
+		return syncClasses().objectsById();
 
 	/** Fast `SymbolId` lookup of an object declaration (zero string hashing, zero lock). */
 	public inline function objectById(id:SymbolId):Null<IrObject>
 		return objectsById().get(id);
 
-	public function interfaceOf(name:String):Null<IrInterface> {
-		syncInterfaces();
-		return interfaceMap.get(name);
-	}
+	public function interfaceOf(name:String):Null<IrInterface>
+		return syncClasses().interfacesByName().get(name);
 
 	/** The interfaces by name, as `objectsByName`. */
-	public function interfacesByName():Map<String, IrInterface> {
-		syncInterfaces();
-		return interfaceMap;
-	}
+	public function interfacesByName():Map<String, IrInterface>
+		return syncClasses().interfacesByName();
 
 	/** The interfaces by interned `SymbolId`, the first of each name; nothing may write it. */
-	public function interfacesById():SymbolMap<IrInterface> {
-		syncClasses();
-		var map = interfaceIdMap;
-		if (map == null) {
-			map = interfaceTable.overById(interfaces());
-			interfaceIdMap = map;
-		}
-		return map;
-	}
+	public function interfacesById():SymbolMap<IrInterface>
+		return syncClasses().interfacesById();
 
 	/** Fast `SymbolId` lookup of an interface declaration (zero string hashing, zero lock). */
 	public inline function interfaceById(id:SymbolId):Null<IrInterface>
@@ -316,11 +303,11 @@ class IrProgramIndex {
 
 	/** The enums by name, the first of each name, as `objectsByName`. */
 	public function enumsByName():Map<String, IrEnum>
-		return enums.over(enumList());
+		return syncEnums().byName();
 
 	/** The enums by interned `SymbolId`, the first of each name; nothing may write it. */
 	public function enumsById():SymbolMap<IrEnum>
-		return enums.overById(enumList());
+		return syncEnums().byId();
 
 	/** Fast `SymbolId` lookup of an enum declaration (zero string hashing, zero lock). */
 	public inline function enumById(id:SymbolId):Null<IrEnum>
@@ -375,25 +362,8 @@ class IrProgramIndex {
 	 * Direct base class `SymbolId` for each subclass `SymbolId` (classes without a base are absent).
 	 * Built lazily on first `SymbolId` hierarchy query; nothing may write it.
 	 */
-	public function objectBaseIds():SymbolMap<SymbolId> {
-		syncClasses();
-		var map = baseIds;
-		if (map == null) {
-			map = new SymbolMap<SymbolId>();
-			var seen = new SymbolMap<Bool>();
-			for (object in objects()) {
-				var nameId = SymbolTable.intern(object.name);
-				if (seen.exists(nameId))
-					continue;
-				seen.set(nameId, true);
-				var base = object.base;
-				if (base != null)
-					map.set(nameId, SymbolTable.intern(base));
-			}
-			baseIds = map;
-		}
-		return map;
-	}
+	public function objectBaseIds():SymbolMap<SymbolId>
+		return syncClasses().baseIds();
 
 	/** Eagerly materializes all `SymbolId` lookup maps so concurrent parallel workers can read without lazy writes. */
 	public function materializeById():Void {
@@ -475,7 +445,7 @@ class IrProgramIndex {
 	}
 
 	public function isObjectSubtype(actual:String, expected:String):Bool {
-		syncObjects();
+		var objectMap = objectsByName();
 		var current:Null<String> = actual;
 		while (current != null) {
 			if (current == expected)
@@ -487,8 +457,7 @@ class IrProgramIndex {
 	}
 
 	public function implementsInterface(objectName:String, interfaceName:String):Bool {
-		syncObjects();
-		syncInterfaces();
+		var objectMap = objectsByName();
 		var current:Null<String> = objectName;
 		while (current != null) {
 			var object = objectMap.get(current);
@@ -505,8 +474,7 @@ class IrProgramIndex {
 	public function interfaceExtends(actual:String, expected:String):Bool {
 		if (actual == expected)
 			return true;
-		syncInterfaces();
-		var interfaceDecl = interfaceMap.get(actual);
+		var interfaceDecl = interfacesByName().get(actual);
 		if (interfaceDecl != null)
 			for (base in interfaceDecl.bases)
 				if (interfaceExtends(base, expected))
@@ -515,7 +483,7 @@ class IrProgramIndex {
 	}
 
 	public function inheritanceDepth(typeName:String):Int {
-		syncObjects();
+		var objectMap = objectsByName();
 		var depth = 0, object = objectMap.get(typeName);
 		while (object != null && object.base != null) {
 			depth++;
@@ -531,7 +499,7 @@ class IrProgramIndex {
 
 	/** `findMethod` giving the function's symbol, for a caller that keys functions by `IrSymbol.id`. */
 	public function findMethodSymbol(objectName:String, methodName:String):Null<IrSymbol> {
-		syncObjects();
+		var objectMap = objectsByName();
 		var current:Null<String> = objectName;
 		while (current != null) {
 			var object = objectMap.get(current);
@@ -547,71 +515,14 @@ class IrProgramIndex {
 	}
 
 	/** For each class name, the names whose class extends it directly, in declaration order; nothing may write it. */
-	public function subclasses():Map<String, Array<String>> {
-		syncObjects();
-		var children = subclassNames;
-		if (children == null) {
-			children = [];
-			var list = objects();
-			if (objectTable.unique) {
-				for (object in list) {
-					var base = object.base;
-					if (base != null) {
-						var names = children.get(base);
-						if (names == null) {
-							names = [];
-							children.set(base, names);
-						}
-						names.push(object.name);
-					}
-				}
-			} else {
-				var seen:Map<String, Bool> = [];
-				for (object in list) {
-					var name = object.name;
-					if (seen.exists(name))
-						continue;
-					seen.set(name, true);
-					var base = object.base;
-					if (base != null) {
-						var names = children.get(base);
-						if (names == null) {
-							names = [];
-							children.set(base, names);
-						}
-						names.push(name);
-					}
-				}
-			}
-			subclassNames = children;
-		}
-		return children;
-	}
-
-	function positions():Map<String, Array<Int>> {
-		var map = positionsByName;
-		if (map == null) {
-			map = [];
-			var list = objects();
-			for (position in 0...list.length) {
-				var name = list[position].name, entries = map.get(name);
-				if (entries == null) {
-					entries = [];
-					map.set(name, entries);
-				}
-				entries.push(position);
-			}
-			positionsByName = map;
-		}
-		return map;
-	}
+	public function subclasses():Map<String, Array<String>>
+		return syncClasses().subclasses();
 
 	/** Classes that are `typeName` or extend it, in declaration order. */
 	public function subtypesOf(typeName:String):Array<IrObject> {
-		syncObjects();
-		var result = subtypes.get(typeName);
+		var tables = syncClasses(), result = subtypes.get(typeName);
 		if (result == null) {
-			var children = subclasses(), posMap = positions();
+			var children = tables.subclasses(), posMap = tables.positions();
 			// The names below `typeName` in the class tree, then their classes in declaration order.
 			var found:Array<Int> = [], seen:Map<String, Bool> = [typeName => true], pending = [typeName];
 			while (pending.length > 0) {
@@ -638,17 +549,163 @@ class IrProgramIndex {
 	}
 
 	/** Classes implementing `interfaceName` directly or through a base, in declaration order. */
+	public function implementorsOf(interfaceName:String):Array<IrObject>
+		return syncClasses().implementorsOf(interfaceName);
+}
+
+/**
+ * The lookups over one list of objects and one of interfaces, each made when first asked, from a copy of the lists, so they answer
+ * for those elements whatever later happens to the arrays: every index whose tables hold the same elements shares them (`holds`).
+ * Nothing may write what they give.
+ */
+@:nullSafety(Strict)
+class IrClassTables {
+	final objects:Array<IrObject>;
+	final interfaces:Array<IrInterface>;
+	final objectTable = new IrNameTable<IrObject>(object -> object.name);
+	final interfaceTable = new IrNameTable<IrInterface>(entry -> entry.name);
+
+	var bases:Null<SymbolMap<SymbolId>> = null;
+
+	/** For each class name, the names whose class extends it directly. A name's base is its first class's, as `isObjectSubtype` follows it. */
+	var subclassNames:Null<Map<String, Array<String>>> = null;
+
+	/** Where each name's classes are in the objects. */
+	var positionsByName:Null<Map<String, Array<Int>>> = null;
+
+	/**
+	 * For each interface, the classes implementing it, in declaration order; filled for every interface in one pass on the
+	 * first `implementorsOf`. A class is listed under what its name's first class implements, as `implementsInterface` has it.
+	 */
+	var implementors:Null<Map<String, Array<IrObject>>> = null;
+
+	/** Which function a method call reaches over these objects (`IrMethodResolution.of`). */
+	public var methodResolution:Null<compiler.ir.analysis.IrMethodResolution> = null;
+
+	/** The session build that last used these tables (`IrIndexTablesKept`). */
+	public var lastBuild = 0;
+
+	public function new(objects:Array<IrObject>, interfaces:Array<IrInterface>) {
+		this.objects = objects.copy();
+		this.interfaces = interfaces.copy();
+	}
+
+	/** Whether these tables are over the elements of `objects` and `interfaces`, in order. */
+	public function holds(objects:Array<IrObject>, interfaces:Array<IrInterface>):Bool
+		return sameElements(this.objects, objects) && sameElements(this.interfaces, interfaces);
+
+	public static function sameElements<T>(known:Array<T>, list:Array<T>):Bool {
+		if (known.length != list.length)
+			return false;
+		for (index in 0...known.length)
+			if (known[index] != list[index])
+				return false;
+		return true;
+	}
+
+	public function objectsByName():Map<String, IrObject>
+		return objectTable.over(objects);
+
+	public function objectsById():SymbolMap<IrObject>
+		return objectTable.overById(objects);
+
+	public function interfacesByName():Map<String, IrInterface>
+		return interfaceTable.over(interfaces);
+
+	public function interfacesById():SymbolMap<IrInterface>
+		return interfaceTable.overById(interfaces);
+
+	/** Whether no two objects have the same name. */
+	function uniqueObjects():Bool {
+		objectsByName();
+		return objectTable.unique;
+	}
+
+	public function baseIds():SymbolMap<SymbolId> {
+		var map = bases;
+		if (map == null) {
+			map = new SymbolMap<SymbolId>();
+			var seen = new SymbolMap<Bool>();
+			for (object in objects) {
+				var nameId = SymbolTable.intern(object.name);
+				if (seen.exists(nameId))
+					continue;
+				seen.set(nameId, true);
+				var base = object.base;
+				if (base != null)
+					map.set(nameId, SymbolTable.intern(base));
+			}
+			bases = map;
+		}
+		return map;
+	}
+
+	public function subclasses():Map<String, Array<String>> {
+		var children = subclassNames;
+		if (children == null) {
+			children = [];
+			if (uniqueObjects()) {
+				for (object in objects) {
+					var base = object.base;
+					if (base != null) {
+						var names = children.get(base);
+						if (names == null) {
+							names = [];
+							children.set(base, names);
+						}
+						names.push(object.name);
+					}
+				}
+			} else {
+				var seen:Map<String, Bool> = [];
+				for (object in objects) {
+					var name = object.name;
+					if (seen.exists(name))
+						continue;
+					seen.set(name, true);
+					var base = object.base;
+					if (base != null) {
+						var names = children.get(base);
+						if (names == null) {
+							names = [];
+							children.set(base, names);
+						}
+						names.push(name);
+					}
+				}
+			}
+			subclassNames = children;
+		}
+		return children;
+	}
+
+	public function positions():Map<String, Array<Int>> {
+		var map = positionsByName;
+		if (map == null) {
+			map = [];
+			for (position in 0...objects.length) {
+				var name = objects[position].name, entries = map.get(name);
+				if (entries == null) {
+					entries = [];
+					map.set(name, entries);
+				}
+				entries.push(position);
+			}
+			positionsByName = map;
+		}
+		return map;
+	}
+
 	public function implementorsOf(interfaceName:String):Array<IrObject> {
-		syncObjects();
-		syncInterfaces();
 		var byInterface = implementors;
 		if (byInterface == null) {
 			byInterface = [];
 			// Each class is added under every interface its name implements: through its bases, and the interfaces those extend.
-			var closures:Map<String, Array<String>> = [],
-				unique = objectTable.unique,
-				implementedByName:Null<Map<String, haxe.ds.ReadOnlyArray<String>>> = unique ? null : [];
-			for (object in objects()) {
+			var objectMap = objectsByName(),
+				interfaceMap = interfacesByName(),
+				closures:Map<String, Array<String>> = [],
+				implementedByName:Null<Map<String, haxe.ds.ReadOnlyArray<String>>> = objectTable.unique ? null : [];
+			for (object in objects) {
 				var implemented:Null<haxe.ds.ReadOnlyArray<String>> = implementedByName == null
 					? null : implementedByName.get(object.name);
 				if (implemented == null) {
@@ -667,7 +724,7 @@ class IrProgramIndex {
 							var seenMap = seen;
 							if (seenMap != null)
 								for (direct in declared.interfaces)
-									for (name in interfaceClosure(direct, closures))
+									for (name in interfaceClosure(direct, closures, interfaceMap))
 										if (!seenMap.exists(name)) {
 											seenMap.set(name, true);
 											found.push(name);
@@ -699,8 +756,9 @@ class IrProgramIndex {
 		return result;
 	}
 
-	/** `name` and every interface it extends, directly or not, as `interfaceExtends` follows them. */
-	function interfaceClosure(name:String, closures:Map<String, Array<String>>):Array<String> {
+	/** `name` and every interface it extends, directly or not, as `IrProgramIndex.interfaceExtends` follows them. */
+	static function interfaceClosure(name:String, closures:Map<String, Array<String>>,
+			interfaceMap:Map<String, IrInterface>):Array<String> {
 		var result = closures.get(name);
 		if (result == null) {
 			result = [];
@@ -722,7 +780,109 @@ class IrProgramIndex {
 		}
 		return result;
 	}
+
 	static final EMPTY_NAMES:haxe.ds.ReadOnlyArray<String> = [];
+}
+
+/** The enums by name and by `SymbolId` over a copy of one list of them, shared as `IrClassTables` are. */
+@:nullSafety(Strict)
+class IrEnumTables {
+	final enums:Array<IrEnum>;
+	final table = new IrNameTable<IrEnum>(entry -> entry.name);
+
+	/** The session build that last used these tables (`IrIndexTablesKept`). */
+	public var lastBuild = 0;
+
+	public function new(enums:Array<IrEnum>)
+		this.enums = enums.copy();
+
+	/** Whether these tables are over the elements of `enums`, in order. */
+	public function holds(enums:Array<IrEnum>):Bool
+		return IrClassTables.sameElements(this.enums, enums);
+
+	public function byName():Map<String, IrEnum>
+		return table.over(enums);
+
+	public function byId():SymbolMap<IrEnum>
+		return table.overById(enums);
+}
+
+/**
+ * The class and enum tables a session's builds made (`IrStageMemos.indexTables`), for the indexes of the next build: a warm build
+ * gives its stages last build's declaration for everything nothing changed, so an index over the same elements finds its tables
+ * made (`IrProgramIndex.keptIn`). Tables no index of the last build used are let go when a build starts. A build that checks its
+ * reuse makes its own.
+ */
+@:nullSafety(Strict)
+class IrIndexTablesKept {
+	final lock = new sys.thread.Mutex();
+	var classes:Array<IrClassTables> = [];
+	var enums:Array<IrEnumTables> = [];
+	var build = 0;
+	var checks = false;
+
+	public function new() {}
+
+	/** Starts a build of the session: what neither the last build nor this one uses is let go. */
+	public function startBuild(checks:Bool):Void {
+		lock.acquire();
+		build++;
+		this.checks = checks;
+		classes = [for (kept in classes) if (kept.lastBuild >= build - 1) kept];
+		enums = [for (kept in enums) if (kept.lastBuild >= build - 1) kept];
+		lock.release();
+	}
+
+	/** The kept class tables over the elements of `objects` and `interfaces`, or null. */
+	public function findClasses(objects:Array<IrObject>, interfaces:Array<IrInterface>):Null<IrClassTables> {
+		lock.acquire();
+		var found:Null<IrClassTables> = null;
+		if (!checks)
+			for (kept in classes)
+				if (kept.holds(objects, interfaces)) {
+					kept.lastBuild = build;
+					found = kept;
+					break;
+				}
+		lock.release();
+		return found;
+	}
+
+	public function addClasses(made:IrClassTables):Void {
+		lock.acquire();
+		made.lastBuild = build;
+		classes.push(made);
+		lock.release();
+	}
+
+	/** The kept enum tables over the elements of `list`, or null. */
+	public function findEnums(list:Array<IrEnum>):Null<IrEnumTables> {
+		lock.acquire();
+		var found:Null<IrEnumTables> = null;
+		if (!checks)
+			for (kept in enums)
+				if (kept.holds(list)) {
+					kept.lastBuild = build;
+					found = kept;
+					break;
+				}
+		lock.release();
+		return found;
+	}
+
+	public function addEnums(made:IrEnumTables):Void {
+		lock.acquire();
+		made.lastBuild = build;
+		enums.push(made);
+		lock.release();
+	}
+
+	public function clear():Void {
+		lock.acquire();
+		classes = [];
+		enums = [];
+		lock.release();
+	}
 }
 
 /** One table of a program by name and/or interned `SymbolId`, the first entry of each name, made again when the program holds another array or it grew. */
@@ -736,37 +896,6 @@ private class IrNameTable<T> {
 
 	public function new(@:escaping nameOf:T->String)
 		this.nameOf = nameOf;
-
-	public inline function matches(list:Array<T>):Bool
-		return source != null && list == source && list.length == count;
-
-	public function sameElements(list:Array<T>):Bool {
-		var known = source;
-		if (known == null || known.length != count || list.length != count)
-			return false;
-		if (known == list)
-			return true;
-		for (i in 0...count)
-			if (known[i] != list[i])
-				return false;
-		return true;
-	}
-
-	public function copyFrom(other:IrNameTable<T>):Void {
-		source = other.source;
-		count = other.count;
-		byName = other.byName;
-		byId = other.byId;
-		unique = other.unique;
-	}
-
-	public function copyRebound(other:IrNameTable<T>, list:Array<T>):Void {
-		source = list;
-		count = other.count;
-		byName = other.byName;
-		byId = other.byId;
-		unique = other.unique;
-	}
 
 	inline function sync(list:Array<T>):Void {
 		if (list != source || list.length != count) {

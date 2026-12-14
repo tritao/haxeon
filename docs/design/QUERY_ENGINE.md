@@ -1238,6 +1238,11 @@ layout, an object map of every lowered function's validation mark, and a map of 
   itself on declarations that are no program's indexes them alone (`ofTables`). `IrMethodResolution.of` is kept on the index while its
   objects map is the same object and reads its objects and subclasses, where it copied the objects and compared them one by one on
   every call. A table given later gets a map of its own, so a pass that took a map keeps reading the table it was made from.
+  The object, interface and enum tables are kept across builds by their elements: a table at a point of the pipeline is a new
+  array every build, but its entries are last build's objects wherever nothing changed (the frontend's tables, the prune's and the
+  stages' memos hand them on), so these tables are made from a copy of their elements and the session keeps those its last build
+  used (`IrIndexTablesKept`). An index over arrays with the same elements takes them and one whose elements changed makes its own,
+  so nothing is brought up to date in place (WARM_REBUILD_REUSE.md, "The program index's tables").
 - **HashLink.** The typed interface tables find the adapters through the session's column; lowering takes the slot layout the
   assembler made for it instead of copying it; a lowered function carries its own validation mark (`HlFunction.validated`: a function
   never changes), so the section cache keeps only the snapshots' marks and no build makes a map of every function to retain marks;
@@ -1245,10 +1250,7 @@ layout, an object map of every lowered function's validation mark, and a map of 
 
 Not done, with the reasons:
 
-- **The name maps are not kept across builds.** A table at a point of the pipeline is a new array every build, and after the stages
-  that rewrite declarations (enum tags, inline enums, closed enum tags, scalar closures) its entries are new objects too. A kept map
-  could only be brought up to date in place, under the passes that hold it, or kept per table, about 1 MB of live data for a few hundred
-  kB of allocation a build. One map per table per build, shared by the passes that read it, takes most of the cost away and keeps nothing.
+- **The static field, native and C native name maps are not kept across builds.** A body edit does not ask for them.
 - **The HashLink slot layout.** A plain build lays out a fresh module each build by design (`HashLinkBackendSession`: the result
   depends only on the source), so its function cache, slot layout and the names of the program's functions are made per build. A plain
   build's slot is the function's position after the natives, which the column could give, but the layout is a map lowering extends and

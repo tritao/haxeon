@@ -1152,16 +1152,7 @@ class IrPipeline {
 		return new IrScalarClosures(program, context.passScratch, context.stageMemos);
 
 	static function scalarReplacementObjects(program:IrProgram, context:IrPipelineContext):IrProgram {
-		var memos = context.stageMemos,
-			cache = memos != null && !memos.checks ? memos.scalarObjectsCache : null;
-		if (cache != null && IrDeclarationEquality.sameObjects(cache.objects, program.objects)) {
-			context.scalarObjects = cache.table;
-			return program;
-		}
-		var table = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		if (memos != null && !memos.checks)
-			memos.scalarObjectsCache = {objects: program.objects.copy(), table: table};
-		context.scalarObjects = table;
+		context.scalarObjects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		return program;
 	}
 

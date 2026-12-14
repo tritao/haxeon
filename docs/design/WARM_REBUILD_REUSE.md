@@ -36,6 +36,14 @@ makes from the same sources, and its work is proportional to the edit.
   the natives its rows call, its field stores, its form with shared runtime calls, the enums it may box) is a kind of the
   database kept while the function is the same object (`HlFunctionQueries`).
 - **Inlining:** `IrInlineCache` keeps each inlined function with everything its result depended on.
+- **The program index's tables:** the lookups over the objects and interfaces (by name and `SymbolId`, bases, subclasses,
+  implementors, method resolution: `IrClassTables`) and over the enums (`IrEnumTables`) depend on nothing but the elements
+  of their arrays. Each is made from a copy of them, and the session keeps those the last build used (`IrIndexTablesKept`,
+  in `IrStageMemos`), so an index over arrays with the same elements, in order, takes the kept tables instead of making its
+  own. Every stage of a warm build is given last build's declaration object for everything nothing changed (the frontend's
+  tables, the prune's and the stages' memos), so a body edit of the compile-speed benchmark's program makes none. An index
+  hands the kept tables on to another program's index through `adopt`, which `IrProgram.keepFacts` and `copy` call, and the
+  assembly's index gets them from the assembler. A build that checks its reuse makes its own.
 - **Lowering (HashLink):** a function is lowered with its requests to the symbol tables recorded (`HlLoweredFunction`).
   What lowering made of each function is a kind of the session's database (`HlFunctionQueries.lowered`), whose reads are the
   facts lowering read. A function whose IR is the same and whose facts hold is kept as the build that lowered it made it (`HlLink.relocate`, `HlCode.relocations`), and a build whose metadata
@@ -199,8 +207,9 @@ removed from it and one renamed are changes to the program, taken as an edit is.
 - **The inliner does not memoize functions in call cycles** whose inlining depends on the walk order; they are inlined
   again on every build.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
-- **Whole-program work a body edit still repeats:** the program index's tables, placing every anchor, and the stage
-  driver's per-stage scans. TODO.md ("What a body edit still does over the whole program") has the measured breakdown.
+- **Whole-program work a body edit still repeats:** placing every anchor, and the stage driver's per-stage scans. The
+  program index's static field, native and C native tables are not kept: a body edit does not ask for them. TODO.md
+  ("What a body edit still does over the whole program") has the measured breakdown.
 
 ## Decided against
 

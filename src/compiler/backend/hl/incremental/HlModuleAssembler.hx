@@ -7,6 +7,7 @@ import compiler.backend.hl.incremental.HlRelocations.HlLoweredTables;
 import compiler.ir.IrBuilder;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.ir.IrFunction;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.Ir.IrDefault;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -509,14 +510,14 @@ class HlModuleAssembler {
 			return {moved: moved, adapted: adapted, guards: guards};
 		cache.rename(renames);
 		renameLowered(renames);
-		recordRenames([
-			for (name in moved) {
-				var target = renames.get(name);
-				if (target == null)
-					throw new InternalError('Missing rename target for $name');
-				{from: name, to: target};
-			}
-		]);
+		recordRenames([for (name in moved) {
+			var target = renames.get(name);
+			if (target == null)
+				throw new InternalError('Missing rename target for $name');
+			{
+				from:name, to:target
+			};
+		}]);
 		// The old slot, and the slots earlier moves left, keep closures the running program made. Each takes an adapter that
 		// calls the function's new code with the old arguments (`signatureAdapter`), so they all reach the latest code in one
 		// step. A slot no adapter can bridge keeps its old code, and the patch applies only when no stored closure is left to
@@ -1094,6 +1095,7 @@ class HlModuleAssembler {
 		ordered.staticFields = program.staticFields;
 		ordered.classIds = program.classIds;
 		ordered.functions = plain ? program.functions : cache.ordered();
+		IrProgramIndex.of(ordered).adopt(IrProgramIndex.of(program));
 		// A fresh module needs no retired function (see `moveChangedSignatures` and `renameLambdas`), and no function this
 		// program dropped (`dropGuards`): only closures of the running module call them. Lowering their stale code again could
 		// fail, as it names functions whose signatures changed and objects this program no longer has (a dropped lambda's

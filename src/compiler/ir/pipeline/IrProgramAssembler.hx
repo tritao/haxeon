@@ -1,7 +1,6 @@
 package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrInterface;
@@ -12,8 +11,10 @@ import compiler.ir.Ir.IrStaticField;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.IrInliner.IrInlineCache;
+import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds;
 import compiler.types.Type.CompilerType;
@@ -198,6 +199,8 @@ class IrProgramAssembler {
 		// The passes and their order are `IrPipeline.assembly`; its `runtime-surface` stage is `finish`.
 		var input = new IrAssembly(generator, allFunctions, natives, objects, interfaces, enums, staticFields, cNatives,
 			reflectableObjects);
+		var memos = context.stageMemos;
+		IrProgramIndex.ofAssembly(input).keptIn(memos == null ? null : memos.indexTables);
 		// Clear local references so this frame does not pin the pre-assembly function list across all assembly stages.
 		allFunctions = [];
 		functions = [];

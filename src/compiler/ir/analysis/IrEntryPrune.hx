@@ -193,8 +193,6 @@ class IrEntryPrune {
 						out[cache.keptOutIndex[i]] = fns[i];
 				program.functions = out;
 				program.objects = cache.objectsOut;
-				if (cache.objectsOutIndex != null)
-					compiler.ir.IrProgramIndex.of(program).adopt(cache.objectsOutIndex);
 				return cache.result;
 			}
 		}
@@ -330,9 +328,6 @@ class IrEntryPrune {
 						initDerivedSlots.push(slot);
 				}
 			}
-			var objectsOutIndex = compiler.ir.IrProgramIndex.of(program);
-			objectsOutIndex.objectsByName();
-			objectsOutIndex.interfacesByName();
 			stageMemos.entryPruneCache = {
 				rollbacks: stageMemos.database.rollbacks,
 				declaredMethods: declaredMethods,
@@ -346,7 +341,6 @@ class IrEntryPrune {
 				keptOutIndex: keptOutIndex,
 				functionsOut: outFns.copy(),
 				objectsOut: program.objects,
-				objectsOutIndex: objectsOutIndex,
 				stubSlots: stubSlots,
 				initDerivedSlots: initDerivedSlots,
 				result: result
