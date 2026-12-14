@@ -527,9 +527,19 @@ typer's drain order) and 5 (live pruning).
       `IrOptionalScalarFlow.prepare`, `IrTagEscapesPass`,
       `IrPreInlineFinalize`, and `IrDevirtualization` (lazy `implementorsOf`)
       now use `prepareRun`/`finishRun` changed positions on warm edits.
-      Remaining: `IrScalarArguments.finish` (its clones, published each
-      build), `IrNullableScalarFlow.finish` (a copy of the list), and the
-      walk tables' `holds`.
+      `IrScalarArguments` and `IrNullableScalarFlow` now say what their
+      `finish` appends (`IrFunctionPass.finishAppends`/`finishAppended`)
+      and the driver appends it to the output the run wrote (its
+      `copyFrom` buffer), or to a `copyFrom` of its input when it wrote
+      none, so neither copies the list any more. On a warm build with the
+      same choice, objects, candidate versions and requests, the scalar
+      ABI's clones are last build's list (`scalarArgumentsFinishCache`,
+      like `nullableScalarFlowFinishCache`) with their derived memos held,
+      not published one by one. The walk tables' `holds` was left as it
+      is: it is O(1) when the stages share the snapshot (`IrWalkTables.of`)
+      and otherwise compares by identity entry by entry. An O(1) path
+      across snapshots would share one that `holds` finds equal but
+      `digest` can still tell apart.
   - **Typing and semantic assembly**, about 19M and 15M of the difference.
   - The first edit after a cold build also rebuilds `DeclarationFacts`'s
     read filters once. That build is not in the median.

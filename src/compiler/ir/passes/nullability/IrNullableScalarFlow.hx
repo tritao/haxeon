@@ -480,67 +480,33 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			default: PREFIX + IrTypeIdentity.text(type);
 		};
 
-	override public function keepsPlaces():Bool
+	override public function finishAppends():Bool
 		return true;
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+	/**
+	 * The candidates' specializations, then the helpers the specializations and rewrites asked for that the program has not got: in a
+	 * session last build's list itself while the choice, the objects, each candidate's version and shape and the helpers asked for are
+	 * the same (`IrStageMemos.nullableScalarFlowFinishCache`), its derived memos held.
+	 */
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var memos = stageMemos,
 			cache = choiceKept && memos != null && !checks ? memos.nullableScalarFlowFinishCache.value(0) : null,
 			input = this.names;
-		if (cache != null && memos != null
-			&& cache.results == results
-			&& cache.candidateNames.length == orderedCandidates.length
-			&& IrWalkTables.sameObjectList(cache.objectsIn, program.objects)) {
-			var ok = true;
-			for (i in 0...orderedCandidates.length) {
-				var fn = orderedCandidates[i],
-					name = cache.candidateNames[i];
-				if (fn.name != name
-					|| (inputs.get(fn.name) ?? 0) != cache.candidateVersions[i]
-					|| (shapes.get(fn.name) ?? 0) != cache.candidateShapes[i]) {
-					ok = false;
-					break;
-				}
+		if (cache != null && memos != null && cachedFinishHolds(cache, input)) {
+			if (cache.derivedSlots.length > 0) {
+				var derivedKind = memos.sharedStage("ir-derived", true).functions, db = memos.database;
+				for (slot in cache.derivedSlots)
+					derivedKind.hold(db, slot);
 			}
-			var emittedNames:Array<String> = [];
-			if (ok) {
-				for (name in helpers.keys())
-					if (input == null || !input.exists(name))
-						emittedNames.push(name);
-				if (emittedNames.length != cache.helperNames.length)
-					ok = false;
-				else {
-					for (i in 0...cache.helperNames.length) {
-						var helperName = cache.helperNames[i], helper = helpers.get(helperName);
-						if (helper == null || (input != null && input.exists(helperName))
-							|| !IrTypeIdentity.same(helper.scalar, cache.helperTypes[i])) {
-							ok = false;
-							break;
-						}
-					}
-				}
-			}
-			if (ok) {
-				if (cache.derivedSlots.length > 0) {
-					var derivedKind = memos.sharedStage("ir-derived", true).functions, db = memos.database;
-					for (slot in cache.derivedSlots)
-						derivedKind.hold(db, slot);
-				}
-				if (cache.appended.length == 0)
-					return functions;
-				var result = functions.copy();
-				for (fn in cache.appended)
-					result.push(fn);
-				return result;
-			}
+			return cache.appended;
 		}
-		var result = functions, builder = scratch.bodyBuilder, start = functions.length;
+		var appended:Array<IrFunction> = [], builder = scratch.bodyBuilder;
 		if (orderedCandidates.length > 0) {
 			var flow = analysis();
-			result = functions.copy();
 			for (fn in orderedCandidates) {
 				var inputVersion = inputs.get(fn.name) ?? 0;
-				result.push(IrFunctionStages.derived(STAGE,
+				appended.push(IrFunctionStages.derived(STAGE,
 					specializationOf(fn.name), this, inputVersion, memos,
 					builder, reader -> {
 						flow.reader = reader;
@@ -553,20 +519,15 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		// Listed only now: a specialization above requests the require and equality helpers its body calls. A split field's
 		// make and payload helpers are assembled with the program (`fieldHelpers`) when a field needs them.
 		var names = [for (name in helpers.keys()) if (input == null || !input.exists(name)) name];
-		if (names.length > 0) {
-			if (result == functions)
-				result = functions.copy();
-			names.sort(Reflect.compare);
-			for (name in names) {
-				var request = helpers.get(name);
-				if (request != null)
-					result.push(IrFunctionStages.derived(STAGE, name, this, IrFunctionStages.FROM_NAME, memos, builder,
-						_ -> helper(name, request)));
-			}
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var request = helpers.get(name);
+			if (request != null)
+				appended.push(IrFunctionStages.derived(STAGE, name, this, IrFunctionStages.FROM_NAME, memos, builder,
+					_ -> helper(name, request)));
 		}
 		if (choiceKept && memos != null && !checks) {
-			var appended = result.slice(start),
-				derivedQueries = memos.sharedStage("ir-derived", true),
+			var derivedQueries = memos.sharedStage("ir-derived", true),
 				derivedKind = derivedQueries.functions,
 				derivedSlots:Array<Int> = [];
 			for (fn in appended) {
@@ -586,7 +547,35 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				derivedSlots: derivedSlots
 			});
 		}
-		return result;
+		return appended;
+	}
+
+	/** Whether `cache`, last build's `finishAppended`, is what it appends now, the program's functions indexed by `input`. */
+	function cachedFinishHolds(cache:compiler.ir.reuse.IrStageMemos.IrNullableScalarFlowFinishCache,
+			input:Null<compiler.ir.pipeline.IrFunctionIndex>):Bool {
+		if (cache.results != results || cache.candidateNames.length != orderedCandidates.length
+			|| !IrWalkTables.sameObjectList(cache.objectsIn, program.objects))
+			return false;
+		for (i in 0...orderedCandidates.length) {
+			var fn = orderedCandidates[i];
+			if (fn.name != cache.candidateNames[i]
+				|| (inputs.get(fn.name) ?? 0) != cache.candidateVersions[i]
+				|| (shapes.get(fn.name) ?? 0) != cache.candidateShapes[i])
+				return false;
+		}
+		var emitted = 0;
+		for (name in helpers.keys())
+			if (input == null || !input.exists(name))
+				emitted++;
+		if (emitted != cache.helperNames.length)
+			return false;
+		for (i in 0...cache.helperNames.length) {
+			var helperName = cache.helperNames[i], helper = helpers.get(helperName);
+			if (helper == null || (input != null && input.exists(helperName))
+				|| !IrTypeIdentity.same(helper.scalar, cache.helperTypes[i]))
+				return false;
+		}
+		return true;
 	}
 
 	/** The helper `name` that `request` asks for. */

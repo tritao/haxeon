@@ -89,7 +89,23 @@ class IrFunctionPass extends IrFactSource {
 	 * (`IrStageChanges`), and `--check-reuse` checks the places after each `finish`.
 	 */
 	public function keepsPlaces():Bool
-		return appendsOnly();
+		return appendsOnly() || finishAppends();
+
+	/**
+	 * Whether `finish` hands on every function it is given and only appends, saying what by `finishAppended` (so it keeps the
+	 * places, `keepsPlaces`): a session's run then appends those itself, to the output it wrote for the run when it wrote one, where
+	 * a `finish` of its own would copy the program's functions to add them.
+	 */
+	public function finishAppends():Bool
+		return false;
+
+	/**
+	 * The functions `finish(functions)` appends, in order, given the session's run (`IrStageRun`) or null outside one: called once
+	 * per run in place of `finish` when `finishAppends`. The caller neither keeps nor changes the array, so a pass may return one
+	 * it keeps.
+	 */
+	public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>, run:Null<IrStageRun>):Array<IrFunction>
+		throw unimplemented();
 
 	/**
 	 * Whether every fact this pass computes is guaranteed unchanged from the previous run when `functions` has the same
@@ -132,8 +148,12 @@ class IrFunctionPass extends IrFactSource {
 		throw unimplemented();
 
 	/** The program's functions from the rewritten ones, in program order: the helpers the stage made added. */
-	public function finish(functions:Array<IrFunction>):Array<IrFunction>
-		throw unimplemented();
+	public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+		if (!finishAppends())
+			throw unimplemented();
+		var added = finishAppended(functions, null);
+		return added.length == 0 ? functions : functions.concat(added);
+	}
 
 	/**
 	 * Like `finish(functions)`, given the session's run (`IrStageRun`) so a pass with a warm finish cache can inspect only

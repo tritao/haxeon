@@ -158,7 +158,7 @@ class IrFunctionStages {
 							pass.request(request.kind, request.type, request.name);
 				}
 			}
-			return pass.finish(changed ? outputs : functions);
+			return changed ? finished(pass, outputs, true) : finished(pass, functions, false);
 		}
 		var facts = new IrStageFacts();
 		facts.run(null, partName(name, part), pass);
@@ -177,7 +177,19 @@ class IrFunctionStages {
 				output[index] = next;
 			}
 		}
-		return pass.finish(output == null ? functions : output);
+		return output == null ? finished(pass, functions, false) : finished(pass, output, true);
+	}
+
+	/**
+	 * `pass`'s `finish` of `functions` outside a session: what a pass that only appends (`IrFunctionPass.finishAppends`) adds goes onto
+	 * `functions` itself when the run `owns` them, as the copy it wrote of its input.
+	 */
+	static function finished(pass:IrFunctionPass, functions:Array<IrFunction>, owns:Bool):Array<IrFunction> {
+		if (!owns || !pass.finishAppends())
+			return pass.finish(functions);
+		for (fn in pass.finishAppended(functions, null))
+			functions.push(fn);
+		return functions;
 	}
 
 	/**
@@ -253,7 +265,7 @@ class IrFunctionStages {
 								leader.request(request.kind, request.type, request.name);
 					}
 				}
-				result = leader.finish(changed ? outputs : functions);
+				result = changed ? finished(leader, outputs, true) : finished(leader, functions, false);
 			} else {
 				var facts = new IrStageFacts();
 				facts.run(null, leaderName, leader);
@@ -270,7 +282,7 @@ class IrFunctionStages {
 						output[index] = next;
 					}
 				}
-				result = leader.finish(output == null ? functions : output);
+				result = output == null ? finished(leader, functions, false) : finished(leader, output, true);
 			}
 			if (onLeaderDone != null)
 				onLeaderDone(result);
@@ -359,7 +371,7 @@ class IrFunctionStages {
 						leader.request(request.kind, request.type, request.name);
 			}
 		}
-		var current = leader.finish(changed ? outputs : functions);
+		var current = changed ? finished(leader, outputs, true) : finished(leader, functions, false);
 		if (onLeaderDone != null)
 			onLeaderDone(current);
 
@@ -465,10 +477,21 @@ class IrFunctionStages {
 			}
 			return buffer;
 		}
-		inline function finishMemoized(baseline:Array<IrFunction>, finishRun:IrStageRun):Array<IrFunction> {
+		// `owned`: `baseline` is the output this run wrote (`copyFrom`), which no one else holds, so what `finish` appends goes onto it.
+		inline function finishMemoized(baseline:Array<IrFunction>, owned:Bool, finishRun:IrStageRun):Array<IrFunction> {
 			if (shared)
 				memos.columnsTaken = false;
-			var result = pass.finishRun(baseline, finishRun),
+			var result = if (pass.finishAppends()) {
+				var added = pass.finishAppended(baseline, finishRun);
+				if (added.length == 0)
+					baseline;
+				else {
+					var into = owned ? baseline : copyFrom(baseline);
+					for (fn in added)
+						into.push(fn);
+					into;
+				}
+			} else pass.finishRun(baseline, finishRun),
 				keeps = pass.keepsPlaces(),
 				first = result == baseline || keeps ? count : 0;
 			// What `finish` added (the helpers the rewrites asked for) is last build's when made the same. What the rewrites made is told
@@ -673,7 +696,8 @@ class IrFunctionStages {
 					var prevRun = runState.lastRun;
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
-					var result = finishMemoized(output ?? functions, new IrStageRun(runNumber, prevRun, dirty));
+					var result = finishMemoized(output ?? functions, output != null,
+						new IrStageRun(runNumber, prevRun, dirty));
 					runState.received = received;
 					if (changes != null) {
 						if (pass.keepsPlaces() && result.length >= count) {
@@ -681,7 +705,8 @@ class IrFunctionStages {
 							runState.sent = runNumber;
 						} else if (pass.finishTracksOutput()) {
 							var outChanged = pass.finishChanged();
-							changes.produced(runNumber, outChanged != null ? previousOutput : 0, outChanged, result.length);
+							changes.produced(runNumber, outChanged != null ? previousOutput : 0, outChanged,
+								result.length);
 							runState.sent = runNumber;
 						}
 					}
@@ -1016,7 +1041,7 @@ class IrFunctionStages {
 				runState.lastRun = runNumber;
 			}
 		}
-		var result = finishMemoized(output ?? functions, new IrStageRun(runNumber, 0, null));
+		var result = finishMemoized(output ?? functions, output != null, new IrStageRun(runNumber, 0, null));
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
 		runState.received = received;
 		if (changes != null && part == null) {

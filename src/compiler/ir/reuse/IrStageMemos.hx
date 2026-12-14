@@ -438,7 +438,11 @@ class IrStageMemos {
 	public final optionalScalarFlowCache =
 		new WrittenQueryKind<IrOptionalScalarFlowCache>("ir-warm optional-scalar-flow", true);
 
-	/** Cached specializations and helpers of `IrNullableScalarFlow.finish`. */
+	/** Cached clones of `IrScalarArguments.finishAppended`. */
+	public final scalarArgumentsFinishCache =
+		new WrittenQueryKind<IrScalarArgumentsFinishCache>("ir-warm scalar-arguments-finish", true);
+
+	/** Cached specializations and helpers of `IrNullableScalarFlow.finishAppended`. */
 	public final nullableScalarFlowFinishCache =
 		new WrittenQueryKind<IrNullableScalarFlowFinishCache>("ir-warm nullable-scalar-flow-finish", true);
 
@@ -552,7 +556,7 @@ class IrStageMemos {
 			nullableScalarFlowFinishCache, enumTagEscapesCaches, enumTagLoweringCache, interfaceDispatchCache,
 			genericOwnerErasureCache, entryPruneCache, typedDispatchCaches, enumDynamicDispatchInputCache,
 			enumDynamicDispatchCache, reflectableCache, objectReflectionCache, fieldHelpersCache,
-			closedEnumTagTableCache
+			closedEnumTagTableCache, scalarArgumentsFinishCache
 		];
 		for (kind in kinds)
 			database.register(kind);
@@ -588,6 +592,7 @@ class IrStageMemos {
 		valueArrayRewriteCache.clear();
 		valueConstructorJoinsCache.clear();
 		optionalScalarFlowCache.clear();
+		scalarArgumentsFinishCache.clear();
 		nullableScalarFlowFinishCache.clear();
 		enumTagEscapesCaches.clear();
 		enumTagLoweringCache.clear();
@@ -1961,6 +1966,20 @@ typedef IrOptionalScalarFlowCache = {
 	final declarationsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final candidates:Map<String, Bool>;
+}
+
+typedef IrScalarArgumentsFinishCache = {
+	/** The choice's candidates and receiver-preserving ones, in publication order. */
+	final candidates:Array<String>;
+	final pinned:Array<String>;
+	final objectsIn:Array<compiler.ir.Ir.IrObject>;
+	/** The receiver-preserving clones the rewrites asked for, in the order asked. */
+	final asked:Array<String>;
+	/** The candidate of each clone published, and its version (`IrFunction.version`). */
+	final sources:Array<String>;
+	final versions:Array<Int>;
+	final appended:Array<IrFunction>;
+	final derivedSlots:Array<Int>;
 }
 
 typedef IrNullableScalarFlowFinishCache = {

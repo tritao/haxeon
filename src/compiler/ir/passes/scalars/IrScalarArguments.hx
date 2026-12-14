@@ -155,6 +155,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	static inline final PINNED_PREFIX = PREFIX + "$receiver:";
 
+	/** The stage's name, which keys the clones it derives (`IrFunctionStages.derived`). */
+	public static inline final STAGE = "scalar-arguments";
+
 	/** Raw result slots and traced leaf carriers may cross only the verified private callable ABI. */
 	public static function isPrivateClosureType(type:IrType):Bool
 		return switch type {
@@ -211,7 +214,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			scratch = new IrPassScratch();
 		// Call rewriting judges value arguments by their uses, which a value join hides.
 		IrValuePhiScalarization.rewriteBodies(program, scratch);
-		program.functions = compiler.ir.pipeline.IrFunctionStages.apply("scalar-arguments",
+		program.functions = compiler.ir.pipeline.IrFunctionStages.apply(STAGE,
 			new IrScalarArguments(program, argumentsOnly, scratch), program.functions);
 	}
 
@@ -514,7 +517,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				allCandidates.set(pinned.name, pinned.encodedBody());
 			for (fn in functions) {
 				var fnId = fn.symbol.symbolId(),
-					candidate = candidates.get(fnId), body = candidate == null ? null : candidate.encodedBody();
+					candidate = candidates.get(fnId),
+					body = candidate == null ? null : candidate.encodedBody();
 				if (body != null) {
 					var retainedValue = false;
 					for (index in 0...body.argumentCount()) {
@@ -802,30 +806,93 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 	}
 
-	/** The rewritten functions, then the candidates' clones and the receiver-preserving ones a call selects. */
-	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppends():Bool
+		return true;
+
+	/**
+	 * The candidates' clones and the receiver-preserving ones a call selects, which follow the rewritten functions: in a session last
+	 * build's list itself while the choice, the objects, the receiver-preserving clones the rewrites asked for and each published
+	 * clone's candidate version are the same (`IrStageMemos.scalarArgumentsFinishCache`), its derived memos held.
+	 */
+	override public function finishAppended(rewritten:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		if (candidateOrder.length == 0 && calledPinned.length == 0)
-			return rewritten;
-		rewritten = rewritten.copy();
+			return [];
+		var known = stageMemos,
+			caches = choiceKept && known != null && !known.checks,
+			cache = caches && known != null ? known.scalarArgumentsFinishCache.value(0) : null;
+		if (cache != null && known != null && cachedFinishHolds(cache)) {
+			var derivedKind = known.sharedStage("ir-derived", true).functions, database = known.database;
+			for (slot in cache.derivedSlots)
+				derivedKind.hold(database, slot);
+			return cache.appended;
+		}
+		var asked = caches ? calledPinned.copy() : null;
+		var appended:Array<IrFunction> = [];
 		// Every candidate left has its clone.
 		for (name in candidateOrder)
-			rewritten.push(publish(name, false));
-		if (calledPinned.length == 0)
-			return rewritten;
-		// Receiver-preserving variants are only useful when a rewritten call selects one: those the rewrites asked for, and those
-		// the clones published here ask for in turn (`PINNED_CALL`). An unused variant still consumes module and JIT metadata.
-		var published = new SymbolMap<IrFunction>(), next = 0;
-		while (next < calledPinned.length) {
-			var source = calledPinned[next++];
-			published.set(SymbolTable.intern(source), publish(source, true));
+			appended.push(publish(name, false));
+		if (calledPinned.length > 0) {
+			// Receiver-preserving variants are only useful when a rewritten call selects one: those the rewrites asked for, and those
+			// the clones published here ask for in turn (`PINNED_CALL`). An unused variant still consumes module and JIT metadata.
+			var published = new SymbolMap<IrFunction>(), next = 0;
+			while (next < calledPinned.length) {
+				var source = calledPinned[next++];
+				published.set(SymbolTable.intern(source), publish(source, true));
+			}
+			for (name in pinnedOrder) {
+				var id = SymbolTable.known(name);
+				var clone = id.isNone() ? null : published.get(id);
+				if (clone != null)
+					appended.push(clone);
+			}
 		}
-		for (name in pinnedOrder) {
-			var id = SymbolTable.known(name);
-			var clone = id.isNone() ? null : published.get(id);
-			if (clone != null)
-				rewritten.push(clone);
+		if (asked != null && known != null) {
+			var derivedQueries = known.sharedStage("ir-derived", true),
+				derivedKind = derivedQueries.functions,
+				derivedSlots:Array<Int> = [];
+			for (fn in appended) {
+				var slot = derivedKind.slotOf(derivedQueries.sharedKey(STAGE, fn.symbol.functionKey()));
+				if (slot >= 0)
+					derivedSlots.push(slot);
+			}
+			known.scalarArgumentsFinishCache.write(0, {
+				candidates: candidateOrder,
+				pinned: pinnedOrder,
+				objectsIn: program.objects.copy(),
+				asked: asked,
+				sources: candidateOrder.concat(calledPinned),
+				versions: [for (name in candidateOrder.concat(calledPinned)) inputs.get(name) ?? 0],
+				appended: appended,
+				derivedSlots: derivedSlots
+			});
 		}
-		return rewritten;
+		return appended;
+	}
+
+	/** Whether `cache`, last build's `finishAppended`, is what it appends now. */
+	function cachedFinishHolds(cache:compiler.ir.reuse.IrStageMemos.IrScalarArgumentsFinishCache):Bool {
+		if (!sameOrder(cache.candidates, candidateOrder) || !sameOrder(cache.pinned, pinnedOrder)
+			|| !sameOrder(cache.asked, calledPinned)
+			|| !compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects))
+			return false;
+		// The clones read the choice, the objects and their candidates' bodies, and those of the candidates they call, each a
+		// published clone's candidate: the same versions make the same clones, asking for the same receiver-preserving ones.
+		for (index in 0...cache.sources.length)
+			if ((inputs.get(cache.sources[index]) ?? 0) != cache.versions[index])
+				return false;
+		return true;
+	}
+
+	static function sameOrder(left:Array<String>, right:Array<String>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
 	}
 
 	/** The functions `fn` takes as closures. */
@@ -966,7 +1033,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		if (candidate == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
 		final resolvedCandidate = candidate;
-		return compiler.ir.pipeline.IrFunctionStages.derived("scalar-arguments", cloneName(name, pinned), this,
+		return compiler.ir.pipeline.IrFunctionStages.derived(STAGE, cloneName(name, pinned), this,
 			inputs.get(name) ?? 0, known, scratch.bodyBuilder, reader -> {
 				reader.read(ANY, "");
 				reader.read(CANDIDATE, name);
