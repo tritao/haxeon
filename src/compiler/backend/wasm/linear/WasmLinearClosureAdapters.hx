@@ -1,9 +1,4 @@
 package compiler.backend.wasm.linear;
-import compiler.ir.IrInstructions;
-import compiler.ir.IrSymbol;
-import compiler.ir.IrTypeTools;
-import compiler.ir.passes.enums.IrEnumTagStorage;
-import compiler.ir.passes.enums.IrInlineEnumEscapes;
 
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
@@ -11,7 +6,6 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -20,8 +14,14 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
+import compiler.ir.analysis.IrReachability;
+import compiler.ir.passes.enums.IrEnumTagStorage;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.scalars.IrScalarArguments;
 
 /**
@@ -43,11 +43,30 @@ class WasmLinearClosureAdapters {
 	var signatureCount = 0;
 	final inlineEnums:Map<String, String> = [];
 
+	/**
+	 * The objects that hold an inline enum's packet: its storage, and each value object with a field that holds one. Only the
+	 * storage itself has a Dynamic form, through its enum's escape providers (`toDynamic`, `fromDynamic`).
+	 */
+	final packetHolders:Map<String, Bool> = [];
+
 	function new(program:IrProgram) {
 		this.program = program;
 		for (declaration in program.enums)
 			if (declaration.inlineStorage != null)
 				inlineEnums.set(declaration.inlineStorage, declaration.name);
+		for (object in program.objects)
+			if (object.inlineEnum != null)
+				packetHolders.set(object.name, true);
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (object in program.objects)
+				if (object.isValue && !packetHolders.exists(object.name)
+					&& Lambda.exists(object.fields, field -> holdsPacket(IrTypeTools.valueType(field.type)))) {
+					packetHolders.set(object.name, true);
+					changed = true;
+				}
+		}
 	}
 
 	public function signatureId(type:IrType):Int {
@@ -72,14 +91,25 @@ class WasmLinearClosureAdapters {
 
 	/**
 	 * Whether a closure of `type` can be boxed, and so reach a dispatcher: not a scalar closure, nor one that takes or gives
-	 * one, which the verifier keeps from crossing a Dynamic or cast boundary. Such a signature has no invoker or adapter.
+	 * one, nor one with a part that has no Dynamic form (a struct holding an inline enum's packet), which the verifier keeps
+	 * from crossing a Dynamic or cast boundary. Such a signature has no invoker or adapter.
 	 */
-	static function crossesDynamic(type:IrType):Bool
+	function crossesDynamic(type:IrType):Bool
 		return switch type {
 			case Function(arguments, result):
 				!IrScalarArguments.isPrivateClosureType(type) && crossesDynamic(result)
 					&& !Lambda.exists(arguments, argument -> !crossesDynamic(argument));
-			case _: true;
+			case Obj(name) if (inlineEnums.exists(name)): true;
+			case _: !holdsPacket(type);
+		};
+
+	/** Whether a value of `type` holds an inline enum's packet, which only a value of the storage itself converts. */
+	function holdsPacket(type:IrType):Bool
+		return switch type {
+			case Obj(name): packetHolders.exists(name);
+			case Nullable(inner), Array(inner), Iterator(inner): holdsPacket(inner);
+			case Function(arguments, result): holdsPacket(result) || Lambda.exists(arguments, holdsPacket);
+			default: false;
 		};
 
 	static function closureKey(type:IrType):String
@@ -150,13 +180,13 @@ class WasmLinearClosureAdapters {
 						var type = body.valueType(body.output(row));
 						noteType(type);
 						if (reachable.exists(fn.symbol.symbolId()) && !scalarClosures.exists(IrTypeIdentity.text(type))
-							&& crossesDynamic(type))
+							&& adapters.crossesDynamic(type))
 							planned.set(closureKey(type), type);
 					case IrOpcode.SafeCast:
 						var type = body.valueType(body.output(row));
 						if (type.match(Function(_, _))) {
 							noteType(type);
-							if (reachable.exists(fn.symbol.symbolId()) && crossesDynamic(type))
+							if (reachable.exists(fn.symbol.symbolId()) && adapters.crossesDynamic(type))
 								planned.set(closureKey(type), type);
 						}
 					case IrOpcode.TypeValue:
@@ -181,7 +211,7 @@ class WasmLinearClosureAdapters {
 					var type = body.valueType(body.output(row));
 					if (type.match(Function(_, _))) {
 						var key = closureKey(type);
-						if (!planned.exists(key) && crossesDynamic(type)) {
+						if (!planned.exists(key) && adapters.crossesDynamic(type)) {
 							planned.set(key, type);
 							added = true;
 						}
