@@ -71,7 +71,11 @@ class IrInlineEnumLowering {
 	public static function run(program:IrProgram, target:IrValueLaneTarget, canonicalObjects:Array<IrObject>,
 			?reflectableObjects:Array<String>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos,
 			?scratch:compiler.ir.IrPassScratch, ?createdClasses:Map<String, Bool>,
-			?interfaceBoxes:Map<String, Bool>):IrProgram {
+			?interfaceBoxes:Map<String, Bool>,
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):IrProgram {
+		// Without a session no run tells what it changed.
+		if (stageMemos == null && changes != null)
+			changes.clear();
 		var kept = stageMemos == null ? null : stageMemos.inlineEnumSetup.value(0);
 		if (kept != null && !kept.reads(program, target, canonicalObjects))
 			kept = null;
@@ -117,8 +121,10 @@ class IrInlineEnumLowering {
 			lowering.structures = new compiler.ir.passes.objects.IrStructureDemotion(scratch);
 		var lowered = new IrInlineEnumLoweringPass(lowering, builder, stageMemos, setup.helper);
 		pass = lowered;
+		// The run keeps the places of the functions (`IrInlineEnumLoweringPass.appendsOnly`): it tells what it changed, and what is
+		// appended and set below is told after it.
 		result.functions = IrFunctionStages.run(IrInlineEnumLoweringPass.STAGE, lowered, program.functions, stageMemos,
-			builder);
+			builder, null, changes);
 		var made = lowered.helpers();
 		// The functions lowered here call their typed dispatchers already (`lower`); the others did before.
 		var dispatched = result.functions.length;
@@ -129,7 +135,7 @@ class IrInlineEnumLowering {
 				result.functions.push(fn);
 		}
 		IrTypedDispatch.generate(result.functions, IrProgramIndex.of(result), IrTypedDispatch.AT_LOWERING,
-			stageMemos, null, createdClasses, interfaceBoxes);
+			stageMemos, null, createdClasses, interfaceBoxes, changes);
 		var extraStart = dispatched + made.length;
 		if (result.functions.length > extraStart)
 			made = made.concat(result.functions.slice(extraStart));

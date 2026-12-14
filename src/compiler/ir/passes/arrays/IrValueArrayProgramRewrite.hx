@@ -435,7 +435,15 @@ class IrValueArrayProgramRewrite {
 	}
 
 	public static function rewriteAll(program:IrProgram, pointerBits:Int, target:IrValueLaneTarget,
-			?scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
+			?scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos,
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
+		// What the changes say of the functions given; the functions this leaves are told below.
+		var received = changes == null ? 0 : changes.producer,
+			told = changes != null && changes.previous != 0 ? changes.current : null,
+			toldPrevious = changes == null ? 0 : changes.previous,
+			toldPrefix = changes == null ? 0 : changes.prefix;
+		if (changes != null)
+			changes.clear();
 		if (scratch == null)
 			scratch = new IrPassScratch();
 		var builder = scratch.bodyBuilder;
@@ -451,56 +459,75 @@ class IrValueArrayProgramRewrite {
 			&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)) {
 			var ok = true,
-				dirty:Null<Array<{idx:Int, fnIn:IrFunction, fnOut:IrFunction}>> = null,
-				factoryId = IrSymbol.of(IrArrayFactory.NAME).id;
-			for (i in 0...program.functions.length) {
-				var fn = program.functions[i], prev = cache.functionsIn[i];
-				if (fn != prev) {
-					if (dirty != null && dirty.length >= 64) {
-						ok = false;
-						break;
-					}
-					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| cache.sensitiveNames.exists(fn.name)
-						|| !IrWalkTables.sameDeclaration(fn, prev)
-						|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, cache.trackedValues, cache.trackedInlineEnums,
-						false)
-						|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, cache.trackedValues, cache.trackedInlineEnums,
-						false)) {
-						ok = false;
-						break;
-					}
-					var lowered = fn, body = fn.encodedBody();
-					if (IrArrayFactory.requests(body, factoryId)) {
-						var edited = body.forEditing(builder);
-						if (IrArrayFactory.emit(edited, factoryId) && !cache.hasTypedRuntime) {
-							ok = false;
-							break;
-						}
-						lowered = IrFunction.ofOwnedBody(edited);
-					}
-					try {
-						cache.lanes.check(lowered);
-					} catch (_:InternalError) {
-						ok = false;
-						break;
-					}
-					if (lowered != fn)
-						lowered.freeze(builder);
-					if (dirty == null)
-						dirty = [];
-					dirty.push({idx: i, fnIn: fn, fnOut: lowered});
+				dirty:Array<Int> = [],
+				lowered:Array<IrFunction> = [],
+				factoryId = IrSymbol.of(IrArrayFactory.NAME).id,
+				functions = program.functions,
+				prevIn = cache.functionsIn,
+				kept:compiler.ir.reuse.IrStageMemos.IrValueArrayRewriteCache = cache;
+			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
+			var candidates = told != null && toldPrevious == cache.received ? told : null,
+				scanFrom = candidates != null ? toldPrefix : 0;
+			function holds(i:Int):Bool {
+				var fn = functions[i], prev = prevIn[i];
+				if (fn == prev)
+					return true;
+				if (dirty.length >= 64)
+					return false;
+				if (fn.symbol.functionKey() != prev.symbol.functionKey()
+					|| kept.sensitiveNames.exists(fn.name)
+					|| !IrWalkTables.sameDeclaration(fn, prev)
+					|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, kept.trackedValues, kept.trackedInlineEnums, false)
+					|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, kept.trackedValues, kept.trackedInlineEnums, false))
+					return false;
+				var out = fn, body = fn.encodedBody();
+				if (IrArrayFactory.requests(body, factoryId)) {
+					var edited = body.forEditing(builder);
+					if (IrArrayFactory.emit(edited, factoryId) && !kept.hasTypedRuntime)
+						return false;
+					out = IrFunction.ofOwnedBody(edited);
 				}
+				try {
+					kept.lanes.check(out);
+				} catch (_:InternalError) {
+					return false;
+				}
+				if (out != fn)
+					out.freeze(builder);
+				dirty.push(i);
+				lowered.push(out);
+				return true;
 			}
+			if (candidates != null)
+				for (i in candidates) {
+					if (i >= scanFrom)
+						break;
+					if (!holds(i)) {
+						ok = false;
+						break;
+					}
+				}
+			if (ok)
+				for (i in scanFrom...functions.length)
+					if (!holds(i)) {
+						ok = false;
+						break;
+					}
 			if (ok) {
 				stageMemos.valueArrayRewriteCache.changeInPlace(0);
 				var out = cache.functionsOut.copy();
-				if (dirty != null)
-					for (entry in dirty) {
-						cache.functionsIn[entry.idx] = entry.fnIn;
-						out[entry.idx] = entry.fnOut;
-						cache.functionsOut[entry.idx] = entry.fnOut;
-					}
+				for (k in 0...dirty.length) {
+					var idx = dirty[k];
+					prevIn[idx] = functions[idx];
+					out[idx] = lowered[k];
+					cache.functionsOut[idx] = lowered[k];
+				}
+				// The output is last build's but at the functions that changed, which keep their places (`sent`).
+				var runNumber = stageMemos.nextRun();
+				if (changes != null)
+					changes.produced(runNumber, cache.sent, cache.sent != 0 ? dirty : null, out.length);
+				cache.received = received;
+				cache.sent = runNumber;
 				var db = stageMemos.database;
 				if (cache.derivedSlots.length > 0) {
 					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
@@ -690,7 +717,13 @@ class IrValueArrayProgramRewrite {
 				if (aSlot >= 0)
 					addedSlots.push(aSlot);
 			}
+			// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
+			var runNumber = stageMemos.nextRun();
+			if (changes != null)
+				changes.produced(runNumber, 0, null, program.functions.length);
 			stageMemos.valueArrayRewriteCache.write(0, {
+				received: received,
+				sent: runNumber,
 				pointerBits: pointerBits,
 				target: target,
 				objectsIn: cacheObjects,

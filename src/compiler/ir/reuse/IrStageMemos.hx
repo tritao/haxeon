@@ -482,6 +482,22 @@ class IrStageMemos {
 	/** Cached per-site typed dispatchers (`IrTypedDispatch.generate`). */
 	public final typedDispatchCaches = new WrittenQueryKind<IrTypedDispatchCache>("ir-warm typed-dispatch", true);
 
+	/** By site (`warmSite`), what a stage that sets functions in place set last build (`IrStageChanges.overlaid`). */
+	public final stageOverlays =
+		new WrittenQueryKind<compiler.ir.pipeline.IrFunctionStages.IrStageOverlay>("ir-warm stage-overlays", true);
+
+	/**
+	 * `changes` after the stage at site `name` set `places` of the functions it was given to `made` and appended the rest from
+	 * `start` on (`IrStageChanges.overlaid`); `places` is null when the stage made those functions this build.
+	 */
+	public function overlaid(name:String, changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges,
+			places:Null<Array<Int>>, made:Null<Array<IrFunction>>, start:Int):Void {
+		var site = warmSite(name);
+		changes.overlaid(stageOverlays.value(site), places, made, start);
+		stageOverlays.write(site, new compiler.ir.pipeline.IrFunctionStages.IrStageOverlay(changes.producer,
+			checks ? null : places, checks ? null : made));
+	}
+
 	/** Cached filtered program view of `IrPipeline.enumDynamicDispatchInput`. */
 	public final enumDynamicDispatchInputCache =
 		new WrittenQueryKind<IrEnumDynamicDispatchInputCache>("ir-warm enum-dynamic-dispatch-input", true);
@@ -556,7 +572,7 @@ class IrStageMemos {
 			nullableScalarFlowFinishCache, enumTagEscapesCaches, enumTagLoweringCache, interfaceDispatchCache,
 			genericOwnerErasureCache, entryPruneCache, typedDispatchCaches, enumDynamicDispatchInputCache,
 			enumDynamicDispatchCache, reflectableCache, objectReflectionCache, fieldHelpersCache,
-			closedEnumTagTableCache, scalarArgumentsFinishCache
+			closedEnumTagTableCache, scalarArgumentsFinishCache, stageOverlays
 		];
 		for (kind in kinds)
 			database.register(kind);
@@ -602,6 +618,7 @@ class IrStageMemos {
 		livenessByWalk.clear();
 		dispatchWalkCache = null;
 		typedDispatchCaches.clear();
+		stageOverlays.clear();
 		enumDynamicDispatchInputCache.clear();
 		enumDynamicDispatchCache.clear();
 		reflectableCache.clear();
@@ -1670,6 +1687,9 @@ typedef IrEnumTagLoweringCache = {
 	var finishEqualityNames:Null<Map<String, Bool>>;
 	var finishRequiredNames:Null<Array<String>>;
 	var finishBaselineIn:Null<Array<IrFunction>>;
+
+	/** The stage run whose `finish` last updated `finishBaselineIn` (`IrStageRun.number`); 0 when none. */
+	var finishedRun:Int;
 	var finishResultOut:Null<Array<IrFunction>>;
 	var finishOutIndexOfIn:Null<Array<Int>>;
 	var finishAdapterSlots:Null<Array<Int>>;
@@ -1678,6 +1698,8 @@ typedef IrEnumTagLoweringCache = {
 }
 
 typedef IrInterfaceDispatchCache = {
+	/** The producer (`IrStageChanges.producer`) of the functions `functionsIn` holds, kept up to date by each reuse; 0 when none. */
+	var received:Int;
 	final asked:Array<String>;
 	final objects:Array<compiler.ir.Ir.IrObject>;
 	final interfaces:Array<compiler.ir.Ir.IrInterface>;
@@ -1737,6 +1759,8 @@ typedef IrTypedDispatchPlacement = {
 }
 
 typedef IrTypedDispatchCache = {
+	/** The producer (`IrStageChanges.producer`) of the functions `functionsIn` holds, kept up to date by each reuse; 0 when none. */
+	var received:Int;
 	final requests:Array<compiler.ir.passes.objects.IrTypedDispatch.IrTypedDispatchRequest>;
 	final objects:Array<compiler.ir.Ir.IrObject>;
 	final interfaces:Array<compiler.ir.Ir.IrInterface>;
@@ -1902,6 +1926,11 @@ typedef IrStaticNullChecksCache = {
 }
 
 typedef IrRuntimeSurfaceCache = {
+	/** The producer (`IrStageChanges.producer`) of the functions `functionsIn` holds; 0 when none. */
+	var received:Int;
+
+	/** The run that named the last output (`IrStageChanges.producer`); 0 when the stage list may have settled it after. */
+	var sent:Int;
 	final entryPoint:Null<String>;
 	final hasInit:Bool;
 	final unreachedBodiesEmpty:Bool;
@@ -1922,6 +1951,11 @@ typedef IrRuntimeSurfaceCache = {
 }
 
 typedef IrValueArrayRewriteCache = {
+	/** The producer (`IrStageChanges.producer`) of the functions `functionsIn` holds; 0 when none. */
+	var received:Int;
+
+	/** The run that named the last output (`IrStageChanges.producer`); 0 when none. */
+	var sent:Int;
 	final pointerBits:Int;
 	final target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;

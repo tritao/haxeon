@@ -489,7 +489,8 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 				&& cache.functionsIn.length == functions.length
 				&& sameStringArray(cache.eligibleNames, eligibleNames)) {
 				var ok = true;
-				var fastChanged = cache.preparedRun != 0 && cache.preparedRun == escapesRunSince ? escapesRunChanged : null;
+				var fastChanged = cache.preparedRun != 0
+					&& cache.preparedRun == escapesRunSince ? escapesRunChanged : null;
 				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
 				for (pos in 0...scanCount) {
 					var i = fastChanged != null ? fastChanged[pos] : pos;
@@ -1079,6 +1080,33 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		prepare(functions, summaries, index);
 		currentRunChanged = null;
 	}
+
+	var finishRunNumber = 0;
+	var finishRunSince = 0;
+	var finishRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	/** The output places `finish` changed since its last output, when it reused that output's layout (`finishChanged`). */
+	var lastFinishChanged:Null<Array<Int>> = null;
+
+	/** Whether `finish` keeps its output in the cache, so the next build's can tell what changed in it (`finishTracksOutput`). */
+	var trackedOutput = false;
+
+	override public function finishTracksOutput():Bool
+		return trackedOutput;
+
+	override public function finishChanged():Null<Array<Int>>
+		return lastFinishChanged;
+
+	override public function finishRun(functions:Array<IrFunction>,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<IrFunction> {
+		finishRunNumber = run.number;
+		finishRunSince = run.since;
+		finishRunChanged = run.changed;
+		var result = finish(functions);
+		finishRunChanged = null;
+		return result;
+	}
+
 	var prepareSummaries:Array<Int> = [];
 	var prepareFunctions:Array<IrFunction> = [];
 	var prepareObjectsIn:Array<IrObject> = [];
@@ -1590,6 +1618,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+		lastFinishChanged = null;
+		trackedOutput = false;
 		if (Maps.isEmpty(names))
 			return functions;
 		var rewrittenWrappers = cachedRewrittenGenerated;
@@ -1621,7 +1651,12 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				&& prevIn.length == functions.length
 				&& IrDeclarationEquality.sameStringArrays(reqNames, cache.finishRequiredNames)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
-				for (i in 0...functions.length) {
+				// Told what changed since the run that left `prevIn`, only those places differ.
+				var fastChanged = cache.finishedRun != 0
+					&& cache.finishedRun == finishRunSince ? finishRunChanged : null;
+				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+				for (pos in 0...scanCount) {
+					var i = fastChanged != null ? fastChanged[pos] : pos;
 					var fn = functions[i], prev = prevIn[i];
 					if (fn != prev) {
 						if (fn.symbol.functionKey() != prev.symbol.functionKey()
@@ -1648,16 +1683,22 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 						memos.stageFacts.markStageLive(db, STAGE + ":helpers");
 						IrEnumTagLowering.ensureExactTypeNative(program);
 					}
-					var out = prevOut.copy();
+					// The cache keeps its own output: the stages after this one may edit the array they are given in place.
+					var outDirty:Array<Int> = [];
 					if (dirty != null)
 						for (idx in dirty) {
 							var fn = functions[idx];
 							prevIn[idx] = fn;
 							var outPos = outIndexOfIn[idx];
-							if (outPos >= 0)
-								out[outPos] = fn;
+							if (outPos >= 0) {
+								prevOut[outPos] = fn;
+								outDirty.push(outPos);
+							}
 						}
-					cache.finishResultOut = out;
+					cache.finishedRun = finishRunNumber;
+					lastFinishChanged = outDirty;
+					trackedOutput = true;
+					var out = prevOut.copy();
 					program.functions = out;
 					return out;
 				}
@@ -1788,22 +1829,26 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					finishEqualityNames: equalityNames,
 					finishRequiredNames: reqNames,
 					finishBaselineIn: baselineIn,
-					finishResultOut: program.functions,
+					finishedRun: finishRunNumber,
+					finishResultOut: program.functions.copy(),
 					finishOutIndexOfIn: outIndexOfIn,
 					finishAdapterSlots: adapterSlots,
 					finishHasNative: tags && reqNames.length > 0,
 					finishNativesOut: null
 				};
 				memos.enumTagLoweringCache.write(0, entry);
+				trackedOutput = true;
 			} else if (entry != null) {
 				entry.finishKeptEqualities = kept;
 				entry.finishEqualityNames = equalityNames;
 				entry.finishRequiredNames = reqNames;
 				entry.finishBaselineIn = baselineIn;
-				entry.finishResultOut = program.functions;
+				entry.finishedRun = finishRunNumber;
+				entry.finishResultOut = program.functions.copy();
 				entry.finishOutIndexOfIn = outIndexOfIn;
 				entry.finishAdapterSlots = adapterSlots;
 				entry.finishHasNative = tags && reqNames.length > 0;
+				trackedOutput = true;
 			}
 		}
 		return program.functions;

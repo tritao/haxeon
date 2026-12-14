@@ -511,14 +511,22 @@ typer's drain order) and 5 (live pruning).
     300-unit one from 96.7M to 94.7M and the frozen self-compile's from
     299.0M to 291M-294M. Left, about 3% of the 1,200-unit edit (perf on
     the compile thread):
-    - the scans after the stages that give no change list:
+    - the scans after the stages that give no change list (done):
       `IrEnumDynamicDispatch.finish`, `IrTagEscapesPass`, `IrEntryPrune`,
-      and `IrInliner` now consume and emit `IrStageChanges` on warm runs
-      (via `IrFunctionPass.finishRun`/`finishChanged` and
-      `IrStage.withChanges`/`IrAssemblyStage.withChanges`). Remaining:
-      the typed and interface dispatch entries (placed among the
-      functions), `IrEnumTagLoweringPass`'s adapters, the inline enum
-      lowering, the runtime surface, and the value array rewrite;
+      `IrInliner`, `IrEnumTagLoweringPass.finish` (adapters, dropped tag
+      equalities), the typed and interface dispatch entries, the inline enum
+      lowering, the runtime surface and the value array rewrite now consume
+      and emit `IrStageChanges` on warm runs (via
+      `IrFunctionPass.finishRun`/`finishChanged` and
+      `IrStage.withChanges`/`IrAssemblyStage.withChanges`). The dispatch
+      entries are set among the functions: their stages pass the changes
+      through and add each place either build set differently
+      (`IrStageChanges.overlaid`, last build's places in
+      `IrStageMemos.stageOverlays`). A stage that made its entries or its
+      output this build does not vouch for them (the stage list may settle
+      them after it), so the first warm build after a cold one still
+      compares those functions in full. Not measured yet on the 1,200-unit
+      edit;
     - the output copy (`copyFrom`, one pass over the list, 0.7%) of each
       stage that rewrote the changed function;
     - per-pass whole-program steps, 0.1 to 0.5% each:

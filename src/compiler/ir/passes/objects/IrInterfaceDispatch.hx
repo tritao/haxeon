@@ -288,9 +288,21 @@ class IrInterfaceDispatch {
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex,
 			classIdState:IrClassIdState,
 			foreignObjects:Bool, spliced:Bool, ?stageMemos:compiler.ir.reuse.IrStageMemos,
-			?builder:IrBodyBuilder):Void {
+			?builder:IrBodyBuilder, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
 		var classIds = classIdState.ids, idsProveClasses = classIdState.ofProgram;
-		var memos = stageMemos;
+		var memos = stageMemos, start = functions.length;
+		// What the changes say of the functions given, read before the overlay below updates them for the functions this leaves.
+		var received = changes == null ? 0 : changes.producer,
+			told = changes != null && changes.previous != 0 ? changes.current : null,
+			toldPrevious = changes == null ? 0 : changes.previous,
+			toldPrefix = changes == null ? 0 : changes.prefix;
+		inline function overlaid(places:Null<Array<Int>>, made:Null<Array<IrFunction>>):Void
+			if (changes != null) {
+				if (memos == null)
+					changes.clear();
+				else
+					memos.overlaid("interface-dispatch", changes, places, made, start);
+			}
 		var cache = memos != null && !memos.checks ? memos.interfaceDispatchCache.value(0) : null;
 		if (cache != null && memos != null
 			&& cache.ofProgram == idsProveClasses
@@ -300,23 +312,48 @@ class IrInterfaceDispatch {
 			&& cache.functionsIn.length == functions.length
 			&& sameInterfaceListExact(cache.interfaces, declarations.interfaces())
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objects, declarations.objects())) {
-			var ok = true;
-			for (i in 0...functions.length) {
-				var fn = functions[i], prev = cache.functionsIn[i];
-				if (fn != prev) {
-					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| isEntry(fn.name)
-						|| isEntry(prev.name)
-						|| !compiler.ir.reuse.IrWalkTables.sameSignature(fn, prev)
-						|| !sameStringList(readRequests(fn), readRequests(prev))) {
+			var ok = true, dirty:Array<Int> = [], prevIn = cache.functionsIn;
+			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
+			var candidates = told != null && toldPrevious == cache.received ? told : null,
+				scanFrom = candidates != null ? toldPrefix : 0;
+			inline function holds(i:Int):Bool {
+				var fn = functions[i], prev = prevIn[i];
+				if (fn == prev)
+					return true;
+				if (fn.symbol.functionKey() != prev.symbol.functionKey()
+					|| isEntry(fn.name)
+					|| isEntry(prev.name)
+					|| !compiler.ir.reuse.IrWalkTables.sameSignature(fn, prev)
+					|| !sameStringList(readRequests(fn), readRequests(prev)))
+					return false;
+				dirty.push(i);
+				return true;
+			}
+			if (candidates != null)
+				for (i in candidates) {
+					if (i >= scanFrom)
+						break;
+					if (!holds(i)) {
 						ok = false;
 						break;
 					}
 				}
-			}
+			if (ok)
+				for (i in scanFrom...functions.length)
+					if (!holds(i)) {
+						ok = false;
+						break;
+					}
 			if (ok) {
-				if (cache.asked.length == 0)
+				// `functionsIn` follows the functions given, so the next build's changes are told against them.
+				memos.interfaceDispatchCache.changeInPlace(0);
+				for (i in dirty)
+					prevIn[i] = functions[i];
+				cache.received = received;
+				if (cache.asked.length == 0) {
+					overlaid(NO_PLACES, NO_FUNCTIONS);
 					return;
+				}
 				var plansKind = PLANS.of(memos);
 				var derivedKind = memos.sharedStage("ir-derived", true).functions;
 				var db = memos.database;
@@ -333,6 +370,7 @@ class IrInterfaceDispatch {
 					else
 						functions[pos] = madeEntries[i];
 				}
+				overlaid(entryPositions, madeEntries);
 				return;
 			}
 		}
@@ -340,6 +378,7 @@ class IrInterfaceDispatch {
 		if (asked.length == 0) {
 			if (memos != null && !memos.checks)
 				memos.interfaceDispatchCache.write(0, {
+					received: received,
 					asked: asked,
 					objects: declarations.objects().copy(),
 					interfaces: declarations.interfaces().copy(),
@@ -353,6 +392,7 @@ class IrInterfaceDispatch {
 					planSlots: [],
 					derivedSlots: []
 				});
+			overlaid(NO_PLACES, NO_FUNCTIONS);
 			return;
 		}
 		var cacheInput = memos != null && !memos.checks ? functions.copy() : null;
@@ -425,6 +465,7 @@ class IrInterfaceDispatch {
 		if (memos != null && cacheInput != null && cacheEntries != null && cachePositions != null
 			&& cachePlanSlots != null && cacheDerivedSlots != null)
 			memos.interfaceDispatchCache.write(0, {
+				received: received,
 				asked: asked,
 				objects: declarations.objects().copy(),
 				interfaces: declarations.interfaces().copy(),
@@ -438,7 +479,15 @@ class IrInterfaceDispatch {
 				planSlots: cachePlanSlots,
 				derivedSlots: cacheDerivedSlots
 			});
+		// The entries made here are new, and the stage list may settle them after: the next build cannot compare with them.
+		overlaid(null, null);
 	}
+
+	@:processWide("an empty array, only ever read")
+	static final NO_PLACES:Array<Int> = [];
+
+	@:processWide("an empty array, only ever read")
+	static final NO_FUNCTIONS:Array<IrFunction> = [];
 
 	/** Whether `object` is undeclared (0), a value (1) or a reference (2) in `byName`: what a plan reads of each object it names. */
 	static function kindOf(byName:IrObjectTable, object:String):Int {

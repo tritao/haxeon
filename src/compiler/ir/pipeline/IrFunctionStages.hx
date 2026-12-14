@@ -53,6 +53,82 @@ class IrStageChanges {
 	public function keepBefore(place:Int):Void
 		if (place < prefix)
 			prefix = place;
+
+	/**
+	 * The functions are still the producer's, but what changed in them since its `previous` run is not known: a consumer compares
+	 * them all and still records the producer, so the next build can tell its changes again.
+	 */
+	public function forget():Void {
+		previous = 0;
+		current = null;
+	}
+
+	/**
+	 * After a stage that set `places` of the functions it was given to `made` and appended the rest from `start` on, when `last` is
+	 * what it set the build before (`IrStageOverlay`): a place either build set differently changed too. `places` is null when the
+	 * stage cannot vouch for what it set (it made those functions this build, and the stage list may settle them after it).
+	 */
+	public function overlaid(last:Null<IrStageOverlay>, places:Null<Array<Int>>, made:Null<Array<IrFunction>>,
+			start:Int):Void {
+		keepBefore(start);
+		var given = current;
+		if (given == null || previous == 0)
+			return;
+		var lastPlaces = last == null ? null : last.places, lastMade = last == null ? null : last.made;
+		if (last == null || last.received != previous || places == null || made == null || lastPlaces == null
+			|| lastMade == null) {
+			forget();
+			return;
+		}
+		if (lastPlaces == places && lastMade == made)
+			return;
+		var before = new haxe.ds.IntMap<IrFunction>(), now = new haxe.ds.IntMap<IrFunction>(), extra:Array<Int> = [];
+		for (i in 0...lastPlaces.length)
+			if (lastPlaces[i] >= 0 && lastPlaces[i] < prefix)
+				before.set(lastPlaces[i], lastMade[i]);
+		for (i in 0...places.length) {
+			var place = places[i];
+			if (place < 0 || place >= prefix)
+				continue;
+			now.set(place, made[i]);
+			if (before.get(place) != made[i])
+				extra.push(place);
+		}
+		for (place in before.keys())
+			if (!now.exists(place))
+				extra.push(place);
+		if (extra.length == 0)
+			return;
+		var merged = given.concat(extra);
+		merged.sort((a, b) -> a - b);
+		var unique:Array<Int> = [];
+		for (place in merged)
+			if (unique.length == 0 || unique[unique.length - 1] != place)
+				unique.push(place);
+		current = unique;
+	}
+}
+
+/**
+ * What a stage that sets some of the functions it is given in place set last build (`IrStageChanges.overlaid`), kept by the stage
+ * memos (`IrStageMemos.stageOverlays`).
+ */
+@:nullSafety(Strict)
+class IrStageOverlay {
+	/** The producer (`IrStageChanges.producer`) of the functions the stage was given. */
+	public final received:Int;
+
+	/** The places the stage set, before the functions it appended; null when it does not vouch for what it set. */
+	public final places:Null<Array<Int>>;
+
+	/** What it set at each of `places`. */
+	public final made:Null<Array<IrFunction>>;
+
+	public function new(received:Int, places:Null<Array<Int>>, made:Null<Array<IrFunction>>) {
+		this.received = received;
+		this.places = places;
+		this.made = made;
+	}
 }
 
 /**

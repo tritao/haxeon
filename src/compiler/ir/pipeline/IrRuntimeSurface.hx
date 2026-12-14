@@ -53,7 +53,15 @@ class IrRuntimeSurface {
 	 * entry function that runs the static initializers and main, and the program itself (the `runtime-surface` stage of
 	 * `IrPipeline.assembly`).
 	 */
-	public static function finish(assembly:IrAssembly, context:IrPipelineContext):IrProgram {
+	public static function finish(assembly:IrAssembly, context:IrPipelineContext,
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):IrProgram {
+		// What the changes say of the functions given; the program's functions are told only when the cache is reused below.
+		var received = changes == null ? 0 : changes.producer,
+			told = changes != null && changes.previous != 0 ? changes.current : null,
+			toldPrevious = changes == null ? 0 : changes.previous,
+			toldPrefix = changes == null ? 0 : changes.prefix;
+		if (changes != null)
+			changes.clear();
 		var allFunctions = assembly.functions,
 			natives = assembly.natives,
 			objects = assembly.objects,
@@ -80,23 +88,38 @@ class IrRuntimeSurface {
 			&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, staticFields)
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameCNatives(cache.cNativesIn, cNatives)) {
-			var ok = true, dirty:Null<Array<Int>> = null;
-			for (i in 0...allFunctions.length) {
-				var fn = allFunctions[i], prev = cache.functionsIn[i];
-				if (fn != prev) {
-					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| (cache.sensitiveEntryNames.exists(fn.name) && !IrWalkTables.sameSignature(fn, prev))
-						|| cache.cNativeCallerNames.exists(fn.name)
-						|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, null), IrRuntimeNeeds.of(prev, null))
-						|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev)) {
+			var ok = true, dirty:Array<Int> = [], prevIn = cache.functionsIn;
+			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
+			var candidates = told != null && toldPrevious == cache.received ? told : null,
+				scanFrom = candidates != null ? toldPrefix : 0;
+			inline function holds(i:Int):Bool {
+				var fn = allFunctions[i], prev = prevIn[i];
+				if (fn == prev)
+					return true;
+				if (fn.symbol.functionKey() != prev.symbol.functionKey()
+					|| (cache.sensitiveEntryNames.exists(fn.name) && !IrWalkTables.sameSignature(fn, prev))
+					|| cache.cNativeCallerNames.exists(fn.name)
+					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, null), IrRuntimeNeeds.of(prev, null))
+					|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev))
+					return false;
+				dirty.push(i);
+				return true;
+			}
+			if (candidates != null)
+				for (i in candidates) {
+					if (i >= scanFrom)
+						break;
+					if (!holds(i)) {
 						ok = false;
 						break;
 					}
-					if (dirty == null)
-						dirty = [];
-					dirty.push(i);
 				}
-			}
+			if (ok)
+				for (i in scanFrom...allFunctions.length)
+					if (!holds(i)) {
+						ok = false;
+						break;
+					}
 			if (ok) {
 				var outProgram = new IrProgram("__entry");
 				outProgram.prunedFunctions = removedByPrune;
@@ -115,15 +138,20 @@ class IrRuntimeSurface {
 				outProgram.natives = cache.nativesOut.copy();
 				// A function that changed passes through as it is. Its cached input and output change together: a later build that
 				// finds the new input unchanged takes its output from the cache.
-				if (dirty != null) {
-					stageMemos.runtimeSurfaceCache.changeInPlace(0);
-					for (idx in dirty) {
-						cache.functionsIn[idx] = allFunctions[idx];
-						cache.functionsOut[idx] = allFunctions[idx];
-					}
+				stageMemos.runtimeSurfaceCache.changeInPlace(0);
+				for (idx in dirty) {
+					prevIn[idx] = allFunctions[idx];
+					cache.functionsOut[idx] = allFunctions[idx];
 				}
-
+				cache.received = received;
 				outProgram.functions = cache.functionsOut.copy();
+				// The output is last build's but at the functions that changed, which keep their places, when last build's was the
+				// cache's too (`sent`).
+				var runNumber = stageMemos.nextRun();
+				if (changes != null)
+					changes.produced(runNumber, cache.sent, cache.sent != 0 ? dirty : null,
+						outProgram.functions.length);
+				cache.sent = runNumber;
 				var derivedKind = stageMemos.sharedStage("ir-derived", true).functions,
 					db = stageMemos.database;
 				if (cache.entryDerivedSlot >= 0)
@@ -325,7 +353,11 @@ class IrRuntimeSurface {
 			}
 			var entryDerivedSlot = derivedKind.slotOf(derivedQueries.sharedKey("runtime-surface",
 				entryFn.symbol.functionKey()));
+			// The stage list may settle what this build made after it (`IrAssemblyStage.runSettled`): the cache's output is not
+			// named, so the next build tells no changes against it.
 			stageMemos.runtimeSurfaceCache.write(0, {
+				received: received,
+				sent: 0,
 				entryPoint: entryPoint,
 				hasInit: hasInit,
 				unreachedBodiesEmpty: true,

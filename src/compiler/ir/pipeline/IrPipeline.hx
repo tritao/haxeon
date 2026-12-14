@@ -93,17 +93,21 @@ class IrPipeline {
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
 			addBoxObjects).fusesAcrossDone().checksPrune(),
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls),
-		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch),
+		new IrAssemblyStage("typed-interface-dispatch",
+			typedInterfaceDispatch).withChanges(typedInterfaceDispatchWithChanges),
 		new IrAssemblyStage("class-ids", classIds).keepsPlaces(),
 		IrFunctionStages.stage("interface-calls", interfaceCalls),
-		new IrAssemblyStage("interface-dispatch", interfaceDispatch),
+		new IrAssemblyStage("interface-dispatch", interfaceDispatch).withChanges(interfaceDispatchWithChanges),
 		IrFunctionStages.stage(IrStructureAccess.STAGE, structureAccess),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).checksPrune(),
 		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums).keepsPlaces(),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
-		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).memoized().checksPrune(),
+		new IrAssemblyStage("inline-enum-lowering", inlineEnums).withChanges(inlineEnumsWithChanges)
+			.when(lowersEnums)
+			.memoized()
+			.checksPrune(),
 		IrFunctionStages.stage("optional-scalar-flow", optionalScalarFlow,
 			optionalScalarObjects).checksPrune(),
 		IrFunctionStages.stage(IrStaticNullChecks.STAGE, staticNullChecks).checksPrune(),
@@ -114,7 +118,7 @@ class IrPipeline {
 		IrFunctionStages.stage(IrOptionalFieldStorage.STAGE, optionalFieldStorage,
 			physicalFields).when(hasOptionalFields),
 		IrFunctionStages.stage("nullable-scalar-fields", nullFields).checksPrune(REFLECTION),
-		new IrAssemblyStage("runtime-surface", runtimeSurface),
+		new IrAssemblyStage("runtime-surface", runtimeSurface).withChanges(runtimeSurfaceWithChanges),
 		IrFunctionStages.stage("enum-tag-escapes", assemblyEnumTagEscapes, escapedProgram)
 	]);
 
@@ -126,7 +130,7 @@ class IrPipeline {
 	public static final target:IrStageList = new IrStageList("target", [
 		IrFunctionStages.programStage("closed-enum-tag-abi", closedEnumTagAbi,
 			closedEnumTagProgram).when(closesEnumTags),
-		new IrStage("value-array-rewrite", valueArrayRewrite),
+		new IrStage("value-array-rewrite", valueArrayRewrite).withChanges(valueArrayRewriteWithChanges),
 		IrFunctionStages.programStage("inline-enum-payloads", inlineEnumPayloads,
 			inlineEnumPayloadsProgram).when(inlinesEnumPayloads),
 		IrFunctionStages.programStage(IrValueConstructorJoins.STAGE, valueConstructorJoins),
@@ -664,7 +668,12 @@ class IrPipeline {
 	 * The typed dispatchers the calls ask for, each with an entry per implementing object, generated with their value
 	 * conversions boxed (`IrValueInterfaceBoxes`), as the program's own functions were before them.
 	 */
-	static function typedInterfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	static function typedInterfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return typedInterfaceDispatchWithChanges(assembly, context, null);
+
+	/** The dispatchers it sets among the functions are told as changes (`IrStageChanges.overlaid`), the boxes after them compared. */
+	static function typedInterfaceDispatchWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
 		var functions = assembly.functions,
 			start = functions.length,
 			declarations = IrProgramIndex.ofAssembly(assembly),
@@ -673,7 +682,7 @@ class IrPipeline {
 				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
 			created = walk == null || retainsObjects ? null : walk.createdClasses;
 		IrTypedDispatch.generate(functions, declarations, IrTypedDispatch.AT_DISPATCH, context.stageMemos,
-			context.passScratch.bodyBuilder, created, created == null ? null : assembly.interfaceBoxes);
+			context.passScratch.bodyBuilder, created, created == null ? null : assembly.interfaceBoxes, changes);
 		if (functions.length > start) {
 			var existing = functions.slice(0, start);
 			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewriteDerived("typed-interface-boxes",
@@ -742,7 +751,12 @@ class IrPipeline {
 		return context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
 
 	/** The dispatch entries the interface calls name, from the classes and the ids the `class-ids` stage gave them. */
-	static function interfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	static function interfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return interfaceDispatchWithChanges(assembly, context, null);
+
+	/** The entries it sets among the functions are told as changes (`IrStageChanges.overlaid`). */
+	static function interfaceDispatchWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
 		var classIds = context.classIds;
 		if (classIds == null)
 			throw new InternalError("Interface dispatch needs the class ids");
@@ -750,7 +764,7 @@ class IrPipeline {
 			foreign = foreignObjects(context);
 		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds, foreign,
 			!context.livePatching,
-			context.stageMemos, context.passScratch.bodyBuilder);
+			context.stageMemos, context.passScratch.bodyBuilder, changes);
 		var natives = assembly.natives;
 		if (foreign
 			&& !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
@@ -845,7 +859,12 @@ class IrPipeline {
 			enumInput.functions = assembly.functions;
 	}
 
-	static function inlineEnums(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	static function inlineEnums(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return inlineEnumsWithChanges(assembly, context, null);
+
+	/** Its per-function run takes and tells the changes; what it sets and appends after that run is told too. */
+	static function inlineEnumsWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
 		var enumInput = assembly.enumInput, canonicalObjects = context.canonicalObjects;
 		if (enumInput == null || canonicalObjects == null)
 			throw new InternalError("Inline enum lowering needs the enum specializations' input");
@@ -855,7 +874,7 @@ class IrPipeline {
 			created = walk == null || retainsObjects ? null : walk.createdClasses;
 		var enumOutput = IrInlineEnumLowering.run(enumInput, context.lanes(), canonicalObjects,
 			assembly.reflectableObjects, context.passScratch.bodyBuilder, context.stageMemos, context.passScratch,
-			created, created == null ? null : assembly.interfaceBoxes);
+			created, created == null ? null : assembly.interfaceBoxes, changes);
 		assembly.functions = enumOutput.functions;
 		assembly.objects = enumOutput.objects;
 		assembly.interfaces = enumOutput.interfaces;
@@ -1091,8 +1110,12 @@ class IrPipeline {
 		return new IrNullableScalarFieldsPass(new IrNullableScalarFields(IrProgramIndex.ofAssembly(assembly)),
 			context.passScratch.bodyBuilder);
 
-	static function runtimeSurface(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		var program = IrProgramAssembler.finish(assembly, context);
+	static function runtimeSurface(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return runtimeSurfaceWithChanges(assembly, context, null);
+
+	static function runtimeSurfaceWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
+		var program = compiler.ir.pipeline.IrRuntimeSurface.finish(assembly, context, changes);
 		assembly.program = program;
 		// From here the stages work on the finished program's functions.
 		assembly.functions = program.functions;
@@ -1124,10 +1147,14 @@ class IrPipeline {
 	static function closedEnumTagProgram(program:IrProgram, pass:IrFunctionPass):IrProgram
 		return cast(pass, IrClosedEnumTagAbi).result();
 
-	static function valueArrayRewrite(program:IrProgram, context:IrPipelineContext):IrProgram {
+	static function valueArrayRewrite(program:IrProgram, context:IrPipelineContext):IrProgram
+		return valueArrayRewriteWithChanges(program, context, null);
+
+	static function valueArrayRewriteWithChanges(program:IrProgram, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
 		var laneTarget = context.lanes();
 		IrValueArrayProgramRewrite.rewriteAll(program, laneTarget == IrValueLaneTarget.HashLink ? 64 : 32, laneTarget,
-			context.passScratch, context.stageMemos);
+			context.passScratch, context.stageMemos, changes);
 		return program;
 	}
 

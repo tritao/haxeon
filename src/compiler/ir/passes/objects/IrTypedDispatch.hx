@@ -242,10 +242,26 @@ class IrTypedDispatch {
 	/** The dispatchers `functions` ask for, and their entries; `site` names the place in the pipeline it runs at (`requests`). */
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, site:IrTypedDispatchSite,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder,
-			?createdClasses:Map<String, Bool>, ?interfaceBoxes:Map<String, Bool>):Void {
+			?createdClasses:Map<String, Bool>, ?interfaceBoxes:Map<String, Bool>,
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
+		var start = functions.length;
+		// What the changes say of the functions given, read before the overlay below updates them for the functions this leaves.
+		var received = changes == null ? 0 : changes.producer,
+			told = changes != null && changes.previous != 0 ? changes.current : null,
+			toldPrevious = changes == null ? 0 : changes.previous,
+			toldPrefix = changes == null ? 0 : changes.prefix;
+		inline function overlaid(places:Null<Array<Int>>, made:Null<Array<IrFunction>>):Void
+			if (changes != null) {
+				if (stageMemos == null)
+					changes.clear();
+				else
+					stageMemos.overlaid(site.name, changes, places, made, start);
+			}
 		var collected = IrTypedDispatch.requests(functions, stageMemos, site);
-		if (collected.length == 0)
+		if (collected.length == 0) {
+			overlaid(NO_PLACES, NO_FUNCTIONS);
 			return;
+		}
 		var requests:Map<String, {arguments:Array<IrType>, result:IrType}> = [];
 		function request(name:String, signature:{arguments:Array<IrType>, result:IrType}):Void {
 			var previous = requests.get(name);
@@ -275,17 +291,42 @@ class IrTypedDispatch {
 			&& compiler.ir.IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, interfaceBoxes)
 			&& compiler.ir.IrDeclarationEquality.sameObjects(cache.objects, objects)
 			&& compiler.ir.IrDeclarationEquality.sameInterfaces(cache.interfaces, interfaces)) {
-			var ok = true;
-			for (i in 0...functions.length) {
-				var fn = functions[i], prev = cache.functionsIn[i];
-				if (fn != prev && (fn.symbol.functionKey() != prev.symbol.functionKey()
+			var ok = true, dirty:Array<Int> = [], prevIn = cache.functionsIn;
+			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
+			var candidates = told != null && toldPrevious == cache.received ? told : null,
+				scanFrom = candidates != null ? toldPrefix : 0;
+			inline function holds(i:Int):Bool {
+				var fn = functions[i], prev = prevIn[i];
+				if (fn == prev)
+					return true;
+				if (fn.symbol.functionKey() != prev.symbol.functionKey()
 					|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
-					|| cache.sensitiveNames.exists(fn.name))) {
-					ok = false;
-					break;
-				}
+					|| cache.sensitiveNames.exists(fn.name))
+					return false;
+				dirty.push(i);
+				return true;
 			}
+			if (candidates != null)
+				for (i in candidates) {
+					if (i >= scanFrom)
+						break;
+					if (!holds(i)) {
+						ok = false;
+						break;
+					}
+				}
+			if (ok)
+				for (i in scanFrom...functions.length)
+					if (!holds(i)) {
+						ok = false;
+						break;
+					}
 			if (ok) {
+				// `functionsIn` follows the functions given, so the next build's changes are told against them.
+				stageMemos.typedDispatchCaches.changeInPlace(cacheSite);
+				for (i in dirty)
+					prevIn[i] = functions[i];
+				cache.received = received;
 				var db = stageMemos.database;
 				if (cache.derivedSlots.length > 0) {
 					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
@@ -293,12 +334,16 @@ class IrTypedDispatch {
 						derivedKind.hold(db, slot);
 				}
 				stageMemos.stageFacts.markStageLive(db, site.name + ":helpers");
+				var places:Array<Int> = [], made:Array<IrFunction> = [];
 				for (placement in cache.placements) {
 					if (placement.index < functions.length)
 						functions[placement.index] = placement.fn;
 					else
 						functions.push(placement.fn);
+					places.push(placement.index);
+					made.push(placement.fn);
 				}
+				overlaid(places, made);
 				return;
 			}
 		}
@@ -543,6 +588,7 @@ class IrTypedDispatch {
 				savedSensitiveNames:Map<String, Bool> = sensitiveNames,
 				savedPlacements:Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement> = placements;
 			stageMemos.typedDispatchCaches.write(cacheSite, {
+				received: received,
 				requests: [for (item in sorted) {
 					name: item.name,
 					arguments: item.signature.arguments,
@@ -558,7 +604,15 @@ class IrTypedDispatch {
 				derivedSlots: derivedSlots
 			});
 		}
+		// The functions made here are new, and the stage list may settle them after: the next build cannot compare with them.
+		overlaid(null, null);
 	}
+
+	@:processWide("an empty array, only ever read")
+	static final NO_PLACES:Array<Int> = [];
+
+	@:processWide("an empty array, only ever read")
+	static final NO_FUNCTIONS:Array<IrFunction> = [];
 
 	static function sameRequestEntries(cached:Array<IrTypedDispatchRequest>,
 			current:Array<{name:String, signature:{arguments:Array<IrType>, result:IrType}}>):Bool {
