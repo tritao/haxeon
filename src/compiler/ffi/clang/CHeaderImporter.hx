@@ -88,7 +88,7 @@ class CHeaderImporter {
 		for (declaration in declarations) {
 			if (field(declaration, "kind") != "EnumDecl")
 				continue;
-			var enumName:String = field(declaration, "_hxiEnumName"),
+			var enumName:Null<String> = field(declaration, "_hxiEnumName"),
 				isFlags:Bool = field(declaration, "_hxiFlags") == true;
 			if (enumName == null)
 				continue;
@@ -113,9 +113,9 @@ class CHeaderImporter {
 			handleRecords:Map<String, Dynamic> = [],
 			handleDestroySymbols:Map<String, String> = [];
 		for (declaration in declarations) {
-			var kind:String = field(declaration, "kind"),
-				name:String = field(declaration, "name");
-			if ((kind == "TypedefDecl" || kind == "RecordDecl") && hasAnnotation(declaration, "hxi:handle")) {
+			var kind:Null<String> = field(declaration, "kind"),
+				name:Null<String> = field(declaration, "name");
+			if ((kind == "TypedefDecl" || kind == "RecordDecl") && name != null && hasAnnotation(declaration, "hxi:handle")) {
 				handleNames.set(name, true);
 				if (hasAnnotation(declaration, "hxi:handle_destroy")) {
 					var destroySymbol = annotationMacroArgument(declaration, "hxi:handle_destroy");
@@ -124,7 +124,7 @@ class CHeaderImporter {
 					handleDestroySymbols.set(name, destroySymbol);
 				}
 			}
-			if (kind == "RecordDecl")
+			if (kind == "RecordDecl" && name != null)
 				handleRecords.set(name, declaration);
 		}
 		var hxiDeclarations:Array<HxiDeclaration> = [],
@@ -223,8 +223,8 @@ class CHeaderImporter {
 		if (locationFile != null)
 			currentFile = FileSystem.fullPath(locationFile);
 		Reflect.setField(node, "_hxiFile", currentFile);
-		var kind:String = field(node, "kind"),
-			name:String = field(node, "name"),
+		var kind:Null<String> = field(node, "kind"),
+			name:Null<String> = field(node, "name"),
 			annotatedEnumName:Null<String> = kind == "EnumDecl" ? enumAnnotation(node) : null,
 			annotatedFlagsName:Null<String> = kind == "EnumDecl" ? flagsAnnotation(node) : null;
 		if (annotatedEnumName != null)
@@ -242,7 +242,7 @@ class CHeaderImporter {
 		if (userDeclaration && isUserDeclaration(node, roots, currentFile)
 			&& excluded.indexOf(pathKey(currentFile)) < 0)
 			output.push(node);
-		var inner:Array<Dynamic> = field(node, "inner");
+		var inner:Null<Array<Dynamic>> = field(node, "inner");
 		if (inner != null
 			&& !(kind == "EnumDecl" && (name != null || annotatedEnumName != null || annotatedFlagsName != null)))
 			for (child in inner)
@@ -254,13 +254,13 @@ class CHeaderImporter {
 			handleRecords:Map<String, Dynamic>,
 			handleDestroySymbols:Map<String, String>,
 			documentation:Map<String, HxiDocumentation>):Null<HxiDeclaration> {
-		var kind:String = field(node, "kind"),
-			name:String = field(node, "name"),
+		var kind:Null<String> = field(node, "kind"),
+			name:Null<String> = field(node, "name"),
 			type:Dynamic = field(node, "type");
 		switch kind {
 			case "EnumDecl":
-				var enumName:String = field(node, "_hxiEnumName"),
-					annotatedRepresentation:String = field(node, "_hxiEnumRepresentation"),
+				var enumName:Null<String> = field(node, "_hxiEnumName"),
+					annotatedRepresentation:Null<String> = field(node, "_hxiEnumRepresentation"),
 					fixed:Dynamic = field(node, "fixedUnderlyingType"),
 					representation = annotatedRepresentation == null
 						? (fixed == null ? "c_int" : mapType(field(fixed, "qualType"))) : annotatedRepresentation,
@@ -270,14 +270,18 @@ class CHeaderImporter {
 					];
 				if (enumName == null)
 					enumName = name;
+				if (enumName == null)
+					return null;
 				var documentationNode:Dynamic = field(node, "_hxiDocumentationNode");
 				addDocumentation(documentation, enumName, documentationNode == null ? node : documentationNode);
 				var entries:Array<compiler.ffi.hxi.HxiModel.HxiEnumValue> = [],
 					nextValue = Int64.parseString("0"),
 					previousEnd:Null<Int> = null;
 				for (entry in values) {
-					var entryName:String = field(entry, "name"),
+					var entryName:Null<String> = field(entry, "name"),
 						rawValue = constantValue(entry);
+					if (entryName == null)
+						continue;
 					if (rawValue == null)
 						rawValue = Int64.toStr(nextValue);
 					var projectedValue = projectedIntegerValue(entry, rawValue, field(node, "_hxiFlags") == true);
@@ -292,14 +296,18 @@ class CHeaderImporter {
 				return Enumeration(enumName, typeFromProjection(representation), field(node, "_hxiFlags") == true,
 					entries, sourceSpan(node));
 			case "EnumConstantDecl":
+				if (name == null)
+					return null;
 				var value = projectedConstantValue(node);
 				if (value == null)
 					return null;
 				addDocumentation(documentation, name, node);
 				return Constant(name, value, sourceSpan(node));
 			case "TypedefDecl":
-				var qualified:String = field(type, "qualType"),
-					callback = functionPointer(qualified);
+				var qualified:Null<String> = field(type, "qualType");
+				if (name == null || qualified == null)
+					return null;
+				var callback = functionPointer(qualified);
 				if (hasAnnotation(node, "hxi:opaque")) {
 					if (!StringTools.startsWith(qualified, "struct ") || layouts.exists(qualified.substring(7)))
 						throw new InternalError('${declarationLocation(node)}: hxi:opaque requires an incomplete struct typedef');
@@ -343,7 +351,7 @@ class CHeaderImporter {
 				}
 				return null;
 			case "RecordDecl":
-				if (handleNames.exists(name))
+				if (name == null || handleNames.exists(name))
 					return null;
 				var fields:Array<Dynamic> =
 					[for (child in children(node)) if (field(child, "kind") == "FieldDecl") child];
@@ -354,9 +362,11 @@ class CHeaderImporter {
 				addDocumentation(documentation, name, node);
 				var previousFieldEnd:Null<Int> = null;
 				for (entry in fields) {
-					var fieldName:String = field(entry, "name"),
+					var fieldName:Null<String> = field(entry, "name"),
 						fieldType:Dynamic = field(entry, "type"),
-						qualifiedType:String = field(fieldType, "qualType");
+						qualifiedType:Null<String> = field(fieldType, "qualType");
+					if (fieldName == null || qualifiedType == null)
+						continue;
 					requireNaturalLayout(entry, 'field "$name.$fieldName"');
 					if (StringTools.endsWith(qualifiedType, "[]"))
 						throw new InternalError('${declarationLocation(entry)}: unsupported flexible array field "$fieldName"');
@@ -386,6 +396,8 @@ class CHeaderImporter {
 				}
 				return Structure(name, modelFields, sourceSpan(node));
 			case "FunctionDecl":
+				if (name == null)
+					return null;
 				if (field(node, "variadic") == true)
 					throw new InternalError('${declarationLocation(node)}: unsupported variadic function "$name"');
 				var parameters = [for (child in children(node)) if (field(child, "kind") == "ParmVarDecl") child],
@@ -465,7 +477,8 @@ class CHeaderImporter {
 	static function parameterModel(parameter:Dynamic):HxiParameter {
 		var direction = parameterDirection(parameter),
 			type:Dynamic = field(parameter, "type"),
-			qualified:String = field(type, "qualType"),
+			rawQualified:Null<String> = field(type, "qualType"),
+			qualified:String = rawQualified == null ? "" : rawQualified,
 			retained = hasAnnotation(parameter, "hxi:retained"),
 			owned = hasAnnotation(parameter, "hxi:owned"),
 			borrowed = hasAnnotation(parameter, "hxi:borrowed"),
@@ -491,7 +504,7 @@ class CHeaderImporter {
 				case OutBuffer(_): true;
 				case _: false;
 			}) {
-				var desugared:String = field(type, "desugaredQualType");
+				var desugared:Null<String> = field(type, "desugaredQualType");
 				if (desugared != null)
 					qualified = desugared;
 			}
@@ -500,7 +513,7 @@ class CHeaderImporter {
 			var attributedArray = false;
 			switch direction.direction {
 				case OutArray(_):
-					var desugared:String = field(type, "desugaredQualType");
+					var desugared:Null<String> = field(type, "desugaredQualType");
 					if (desugared != null && desugared != qualified) {
 						qualified = desugared;
 						attributedArray = true;
@@ -530,7 +543,7 @@ class CHeaderImporter {
 		direction:HxiParameterDirection,
 		metadata:Map<String, Array<String>>
 	} {
-		var file:String = field(parameter, "_hxiFile"),
+		var file:Null<String> = field(parameter, "_hxiFile"),
 			metadata:Map<String, Array<String>> = [];
 		if (file == null || !FileSystem.exists(file))
 			return {direction: In, metadata: metadata};
@@ -572,7 +585,7 @@ class CHeaderImporter {
 				else {
 					var expansion:Dynamic = field(begin, "expansionLoc"),
 						offset:Dynamic = field(expansion, "offset"),
-						expansionFile:String = field(expansion, "file");
+						expansionFile:Null<String> = field(expansion, "file");
 					if (offset != null) {
 						var invocation = byteSlice(File.getBytes(expansionFile == null ? file : expansionFile), offset,
 							offset + 256),
@@ -699,7 +712,7 @@ class CHeaderImporter {
 	}
 
 	static function sourceSpan(node:Dynamic):SourceSpan {
-		var path:String = field(node, "_hxiFile");
+		var path:Null<String> = field(node, "_hxiFile");
 		if (path == null)
 			path = "<header>";
 		var source = sourceFile(path),
@@ -769,7 +782,7 @@ class CHeaderImporter {
 			}
 		if (comment == null)
 			return null;
-		var file:String = field(node, "_hxiFile"),
+		var file:Null<String> = field(node, "_hxiFile"),
 			range:Dynamic = field(comment, "range"),
 			begin:Dynamic = field(range, "begin"),
 			offset:Dynamic = field(begin, "offset");
@@ -855,7 +868,7 @@ class CHeaderImporter {
 	}
 
 	static function hasAnnotation(node:Dynamic, expected:String):Bool {
-		var file:String = field(node, "_hxiFile");
+		var file:Null<String> = field(node, "_hxiFile");
 		if (file == null || !FileSystem.exists(file))
 			return false;
 		for (child in children(node)) {
@@ -891,7 +904,9 @@ class CHeaderImporter {
 			end:Dynamic = field(range, "end"),
 			spellingBegin:Dynamic = field(begin, "spellingLoc"),
 			spellingEnd:Dynamic = field(end, "spellingLoc"),
-			file:String = field(node, "_hxiFile");
+			file:Null<String> = field(node, "_hxiFile");
+		if (file == null)
+			return "";
 		return sourceRange(file, spellingBegin == null ? begin : spellingBegin,
 			spellingEnd == null ? end : spellingEnd);
 	}
@@ -901,11 +916,13 @@ class CHeaderImporter {
 			begin:Dynamic = field(range, "begin"),
 			expansion:Dynamic = field(begin, "expansionLoc"),
 			offset:Dynamic = field(expansion, "offset"),
-			file:String = field(expansion, "file");
+			file:Null<String> = field(expansion, "file");
 		if (offset == null)
 			return null;
 		if (file == null)
 			file = field(node, "_hxiFile");
+		if (file == null)
+			return null;
 		// Clang reports byte offsets; slice the raw bytes so non-ASCII text earlier in the header cannot shift them.
 		var invocation = byteSlice(File.getBytes(file), offset, offset + 256),
 			argument = new EReg("^[A-Za-z_][A-Za-z0-9_]*\\s*\\(\\s*("
@@ -920,7 +937,7 @@ class CHeaderImporter {
 			tokenLength:Dynamic = field(end, "tokLen");
 		if (start == null || finish == null)
 			return "";
-		var sourceFile:String = field(begin, "file"),
+		var sourceFile:Null<String> = field(begin, "file"),
 			source = File.getBytes(sourceFile == null ? defaultFile : sourceFile);
 		return byteSlice(source, start, finish + (tokenLength == null ? 1 : tokenLength));
 	}
@@ -930,7 +947,7 @@ class CHeaderImporter {
 			range:Dynamic = field(node, "range"),
 			begin:Dynamic = field(range, "begin"),
 			expansion:Dynamic = field(begin, "expansionLoc"),
-			path:String = field(expansion, "file");
+			path:Null<String> = field(expansion, "file");
 		if (path != null)
 			return path;
 		path = field(location, "file");
@@ -1046,7 +1063,7 @@ class CHeaderImporter {
 	}
 
 	static function children(node:Dynamic):Array<Dynamic> {
-		var value:Array<Dynamic> = field(node, "inner");
+		var value:Null<Array<Dynamic>> = field(node, "inner");
 		return value == null ? [] : value;
 	}
 
@@ -1182,7 +1199,7 @@ class CHeaderImporter {
 
 	static function declarationLocation(node:Dynamic):String {
 		var location:Dynamic = field(node, "loc"),
-			file:String = field(node, "_hxiFile"),
+			file:Null<String> = field(node, "_hxiFile"),
 			line:Dynamic = field(location, "line"),
 			column:Dynamic = field(location, "col");
 		if (file == null)

@@ -84,13 +84,13 @@ class ClangInvocation {
 			parsed = Json.parse(File.getContent(path));
 		} catch (error:Dynamic)
 			throw new InternalError('Could not parse compilation database "$path": $error');
-		var entries:Array<Dynamic> = parsed;
+		var entries:Null<Array<Dynamic>> = parsed;
 		if (entries == null)
 			throw new InternalError('Compilation database "$path" must contain an array');
 		var headerPath = FileSystem.fullPath(header), selected:Dynamic = null;
 		for (entry in entries) {
-			var file:String = Reflect.field(entry, "file"),
-				directory:String = Reflect.field(entry, "directory");
+			var file:Null<String> = Reflect.field(entry, "file"),
+				directory:Null<String> = Reflect.field(entry, "directory");
 			if (file == null)
 				continue;
 			var candidate = isAbsolute(file) || directory == null ? file : Path.join([directory, file]),
@@ -104,10 +104,10 @@ class ClangInvocation {
 		}
 		if (selected == null)
 			throw new InternalError('Compilation database "$path" contains no commands');
-		var directory:String = Reflect.field(selected, "directory"),
-			arguments:Array<String> = Reflect.field(selected, "arguments");
+		var directory:Null<String> = Reflect.field(selected, "directory"),
+			arguments:Null<Array<String>> = Reflect.field(selected, "arguments");
 		if (arguments == null) {
-			var command:String = Reflect.field(selected, "command");
+			var command:Null<String> = Reflect.field(selected, "command");
 			if (command == null)
 				throw new InternalError('Compilation database entry in "$path" has neither arguments nor command');
 			arguments = splitCommand(command);

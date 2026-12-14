@@ -118,8 +118,8 @@ private class CxxAstBuilder {
 		if (node == null)
 			return;
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:String = ClangAstTools.field(node, "kind"),
-			name:String = ClangAstTools.field(node, "name"),
+		var kind:Null<String> = ClangAstTools.field(node, "kind"),
+			name:Null<String> = ClangAstTools.field(node, "name"),
 			user = ClangAstTools.isUserDeclaration(node, roots, currentFile)
 				&& excluded.indexOf(ClangAstTools.pathKey(currentFile)) < 0;
 		switch kind {
@@ -359,8 +359,9 @@ private class CxxAstBuilder {
 	}
 
 	function makeRecord(node:Dynamic, qualified:String, namespaces:Array<String>):CxxRecord {
-		var name:String = ClangAstTools.field(node, "name"),
-			tagUsed:String = ClangAstTools.field(node, "tagUsed"),
+		var rawName:Null<String> = ClangAstTools.field(node, "name"),
+			name:String = rawName == null ? "" : rawName,
+			tagUsed:Null<String> = ClangAstTools.field(node, "tagUsed"),
 			definitionData:Dynamic = ClangAstTools.field(node, "definitionData"),
 			layout = layouts.get(qualified);
 		if (layout == null)
@@ -370,7 +371,7 @@ private class CxxAstBuilder {
 			bases:Array<CxxBase> = [],
 			access = tagUsed == "struct" ? "public" : "private",
 			hasVirtual = ClangAstTools.field(definitionData, "isPolymorphic") == true;
-		var rawBases:Array<Dynamic> = ClangAstTools.field(node, "bases");
+		var rawBases:Null<Array<Dynamic>> = ClangAstTools.field(node, "bases");
 		if (rawBases != null)
 			for (base in rawBases)
 				bases.push({
@@ -381,13 +382,13 @@ private class CxxAstBuilder {
 					span: ClangAstTools.sourceSpan(node, sourcePath)
 				});
 		for (child in ClangAstTools.children(node)) {
-			var childKind:String = ClangAstTools.field(child, "kind");
+			var childKind:Null<String> = ClangAstTools.field(child, "kind");
 			if (childKind == "AccessSpecDecl") {
 				access = stringOr(ClangAstTools.field(child, "access"), access);
 				continue;
 			}
 			if (childKind == "FieldDecl") {
-				var fieldName:String = ClangAstTools.field(child, "name");
+				var fieldName:Null<String> = ClangAstTools.field(child, "name");
 				if (fieldName != null)
 					fields.push({
 						name: fieldName,
@@ -425,8 +426,8 @@ private class CxxAstBuilder {
 	}
 
 	function makeMethod(node:Dynamic, owner:String, access:String, namespaces:Array<String>):CxxMethod {
-		var kind:String = ClangAstTools.field(node, "kind"),
-			name:String = ClangAstTools.field(node, "name"),
+		var kind:Null<String> = ClangAstTools.field(node, "kind"),
+			name:Null<String> = ClangAstTools.field(node, "name"),
 			type:Dynamic = ClangAstTools.field(node, "type"),
 			qualifiedType:String = stringOr(ClangAstTools.field(type, "qualType"), "void ()"),
 			symbol:String = stringOr(ClangAstTools.field(node, "mangledName"), ""),
@@ -479,7 +480,7 @@ private class CxxAstBuilder {
 		var result:Array<CxxParameter> = [], index = 0;
 		for (child in ClangAstTools.children(node))
 			if (ClangAstTools.field(child, "kind") == "ParmVarDecl") {
-				var name:String = ClangAstTools.field(child, "name");
+				var name:Null<String> = ClangAstTools.field(child, "name");
 				result.push({
 					name: name == null ? 'arg$index' : name,
 					type: parseType(typeName(child), namespaces, owner),
@@ -612,8 +613,8 @@ private class CxxAstBuilder {
 
 	static function typeName(node:Dynamic):String {
 		var type:Dynamic = ClangAstTools.field(node, "type"),
-			qualified:String = ClangAstTools.field(type, "qualType"),
-			desugared:String = ClangAstTools.field(type, "desugaredQualType");
+			qualified:Null<String> = ClangAstTools.field(type, "qualType"),
+			desugared:Null<String> = ClangAstTools.field(type, "desugaredQualType");
 		// Preserve a named function-pointer alias such as `Callback` while still
 		// using Clang's desugared spelling for ordinary aliases and platform types.
 		if (qualified != null && (parseFunctionPointer(qualified) != null || desugared != null

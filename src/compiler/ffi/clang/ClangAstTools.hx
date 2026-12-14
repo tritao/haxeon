@@ -20,7 +20,7 @@ class ClangAstTools {
 		return value == null ? null : Reflect.field(value, name);
 
 	public static function children(node:Dynamic):Array<Dynamic> {
-		var value:Array<Dynamic> = field(node, "inner");
+		var value:Null<Array<Dynamic>> = field(node, "inner");
 		return value == null ? [] : value;
 	}
 
@@ -37,7 +37,7 @@ class ClangAstTools {
 			range:Dynamic = field(node, "range"),
 			begin:Dynamic = field(range, "begin"),
 			expansion:Dynamic = field(begin, "expansionLoc"),
-			path:String = field(expansion, "file");
+			path:Null<String> = field(expansion, "file");
 		if (path != null)
 			return path;
 		path = field(location, "file");
@@ -49,7 +49,7 @@ class ClangAstTools {
 	}
 
 	public static function sourceSpan(node:Dynamic, fallback:String):SourceSpan {
-		var file:String = field(node, "_hxiFile");
+		var file:Null<String> = field(node, "_hxiFile");
 		if (file == null)
 			file = fallback;
 		var source = sourceFile(file),
@@ -83,7 +83,7 @@ class ClangAstTools {
 		if (field(node, "isBitfield") == true)
 			return "a bit-field";
 		for (child in children(node)) {
-			var kind:String = field(child, "kind");
+			var kind:Null<String> = field(child, "kind");
 			switch kind {
 				case "PackedAttr": return "packed";
 				case "AlignedAttr": return "an explicit alignment";
@@ -174,7 +174,7 @@ class ClangAstTools {
 			range:Dynamic = field(node, "range"),
 			begin:Dynamic = field(range, "begin"),
 			spelling:Dynamic = field(begin, "spellingLoc"),
-			path:String = field(spelling, "file");
+			path:Null<String> = field(spelling, "file");
 		if (path != null)
 			return path;
 		spelling = field(location, "spellingLoc");
@@ -184,7 +184,7 @@ class ClangAstTools {
 
 	public static function declarationLocation(node:Dynamic):String {
 		var location:Dynamic = field(node, "loc"),
-			file:String = field(node, "_hxiFile"),
+			file:Null<String> = field(node, "_hxiFile"),
 			line:Dynamic = field(location, "line"),
 			column:Dynamic = field(location, "col");
 		// Clang's line and column are JSON numbers: convert explicitly, since a conditional typed by
@@ -210,7 +210,7 @@ class ClangAstTools {
 			tokenLength:Dynamic = field(end, "tokLen");
 		if (start == null || finish == null)
 			return "";
-		var sourcePath:String = field(begin, "file"),
+		var sourcePath:Null<String> = field(begin, "file"),
 			source = File.getContent(sourcePath == null ? defaultFile : sourcePath);
 		return source.substring(start, finish + (tokenLength == null ? 1 : tokenLength));
 	}

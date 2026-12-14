@@ -168,8 +168,8 @@ class ClangFrontend {
 		if (node == null)
 			return;
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:String = ClangAstTools.field(node, "kind"),
-			name:String = ClangAstTools.field(node, "name"),
+		var kind:Null<String> = ClangAstTools.field(node, "kind"),
+			name:Null<String> = ClangAstTools.field(node, "name"),
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
@@ -197,14 +197,14 @@ class ClangFrontend {
 					var probeMethods:Array<VtableProbeMethod> = [],
 						access = "private";
 					for (child in ClangAstTools.children(node)) {
-						var childKind:String = ClangAstTools.field(child, "kind");
+						var childKind:Null<String> = ClangAstTools.field(child, "kind");
 						if (childKind == "AccessSpecDecl") {
 							access = ClangAstTools.field(child, "access");
 							continue;
 						}
 						if (access == "public" && childKind == "CXXMethodDecl"
 							&& ClangAstTools.field(child, "virtual") == true) {
-							var methodName:String = ClangAstTools.field(child, "name"),
+							var methodName:Null<String> = ClangAstTools.field(child, "name"),
 								argumentCount = 0;
 							for (parameter in ClangAstTools.children(child))
 								if (ClangAstTools.field(parameter, "kind") == "ParmVarDecl")
@@ -233,8 +233,8 @@ class ClangFrontend {
 		if (node == null)
 			return;
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:String = ClangAstTools.field(node, "kind"),
-			name:String = ClangAstTools.field(node, "name"),
+		var kind:Null<String> = ClangAstTools.field(node, "kind"),
+			name:Null<String> = ClangAstTools.field(node, "name"),
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
