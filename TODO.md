@@ -544,9 +544,20 @@ typer's drain order) and 5 (live pruning).
   (`PurityWarmEditMain` counts it). Its store now takes only the modules
   whose nodes changed, not every module's nodes rebuilt and sorted each build
   (body edit -3.5% of its instructions, generated body edit per unit -6%).
-- **The small project's VM build and check allocate about 4% more** than
-  their baseline (`vm_build_allocated_bytes`, `vm_check_allocated_bytes`);
-  their instructions are at it. Not yet investigated.
+- **The small project's VM build allocates about 5% more** than its baseline
+  (`vm_build_allocated_bytes` 75.6 MB; the check is within its tolerance).
+  Investigated: the null-safety checker's share is fixed (it re-derived each
+  type's module path and split every rule's path for every body it typed,
+  1.5 MB of the build and 1.3 MB of the check; now once per type). What is
+  left is structural: `Map` lowers to `std.collections.HashMap` since the
+  native map ABI was retired (992f7ba1d, 58cbc9d5a), and the small project's
+  four map instantiations compile all 25 methods each (about 100 functions;
+  typed functions 376 -> 490), as builtin methods are typed by name, not on
+  demand. That is +2.5 MB in `typer-generated`, +3.1 MB in `ir-assembly`,
+  +1.5 MB in `typing-publication`, +0.9 MB in sections; the UTF-8 strings
+  (f87a69905, -5.1 MB) hid most of it until the baseline was refreshed. Cut
+  it with method-level reachability for generic specializations, then raise
+  or refresh the baseline.
 
 Historical reference — the 2026-11-18 single-thread self-compile profile
 (29 s; now ~9.0 s on multi-core after parallel typing/IR/HL lowering and

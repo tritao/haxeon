@@ -43,10 +43,14 @@ class NullSafetyRule {
 	public final mode:NullSafetyMode;
 	public final recursive:Bool;
 
+	/** `path`'s segments, which `matches` compares for every type. */
+	final pattern:Array<String>;
+
 	public function new(path:String, mode:NullSafetyMode, recursive:Bool = true) {
 		this.path = path;
 		this.mode = mode;
 		this.recursive = recursive;
+		pattern = path == "" ? [] : path.split(".");
 	}
 
 	/** The `--null-safety=` value: `MODE`, `MODE:PATH`, then `:shallow` for a rule that is not recursive. */
@@ -59,23 +63,48 @@ class NullSafetyRule {
 		if (mode == null || parts.length > 3 || (parts.length == 3 && parts[2] != "shallow"))
 			return null;
 		var path = parts.length > 1 ? parts[1] : "";
-		if (path != "" && !~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(path))
+		if (path != "" && !isDotPath(path))
 			return null;
 		return new NullSafetyRule(path, mode, parts.length < 3);
 	}
 
-	/**
-	 * Whether the rule reaches the type `typeName` of module `modulePath` (dot paths), as Haxe matches a global metadata path: by the
-	 * type's dot path, which is the module's when the type is named like its module (`full_dot_path2`). A lowercase last segment of
-	 * the rule names a package, whose modules it reaches directly; deeper only when recursive.
-	 */
-	public function matches(modulePath:String, typeName:String):Bool {
-		var moduleParts = modulePath.split("."),
-			moduleName = moduleParts[moduleParts.length - 1],
-			typePath = moduleName == typeName ? moduleParts : moduleParts.concat([typeName]),
-			pattern = path == "" ? [] : path.split(".");
-		return matchPath(typePath, pattern, recursive);
+	/** Whether `path` is identifiers joined by dots. */
+	static function isDotPath(path:String):Bool {
+		var start = true;
+		for (index in 0...path.length) {
+			var code = StringTools.fastCodeAt(path, index);
+			if (code == ".".code) {
+				if (start)
+					return false;
+				start = true;
+			} else if (code == "_".code || (code >= "A".code && code <= "Z".code)
+				|| (code >= "a".code && code <= "z".code)
+				|| (!start && code >= "0".code && code <= "9".code)) {
+				start = false;
+			} else {
+				return false;
+			}
+		}
+		return !start;
 	}
+
+	/**
+	 * The dot path of the type `typeName` of module `modulePath`, as segments, as Haxe matches a global metadata path against it: the
+	 * module's when the type is named like its module (`full_dot_path2`).
+	 */
+	public static function typePath(modulePath:String, typeName:String):Array<String> {
+		var moduleParts = modulePath.split(".");
+		if (moduleParts[moduleParts.length - 1] != typeName)
+			moduleParts.push(typeName);
+		return moduleParts;
+	}
+
+	/**
+	 * Whether the rule reaches the type at `typePath` (`NullSafetyRule.typePath`). A lowercase last segment of the rule names a
+	 * package, whose modules it reaches directly; deeper only when recursive.
+	 */
+	public function matches(typePath:Array<String>):Bool
+		return matchPath(typePath, pattern, recursive);
 
 	/** Haxe's `match_path`: `path` (a type's segments) against `pattern` (a rule's). */
 	static function matchPath(path:Array<String>, pattern:Array<String>, recursive:Bool):Bool {

@@ -76,13 +76,21 @@ class NullSafety {
 	final fold = new ModeFold();
 
 	/** The compile's rules (`CompileOptions.nullSafety`). */
-	public var rules:Array<NullSafetyRule> = [];
+	public var rules(default, set):Array<NullSafetyRule> = [];
+
+	/** What `rules` state for each type, by its path: the same for every body of the type, which each ask (`rulesFold`). */
+	final ruleFolds:Map<String, RuleFold> = [];
 
 	/** The errors found so far; a checkpoint keeps their count, and what typing then abandons drops its own. */
 	public final findings:Array<Diagnostic> = [];
 
 	public function new(session:TypingSession)
 		this.session = session;
+
+	function set_rules(value:Array<NullSafetyRule>):Array<NullSafetyRule> {
+		ruleFolds.clear();
+		return rules = value;
+	}
 
 	// --- Modes
 
@@ -205,15 +213,9 @@ class NullSafety {
 		// StrictThreaded override, and Loose applies only when nothing came before. Folded as met, as every body asks. The
 		// standard library is checked only where its own metadata or a rule naming a path asks, as stock Haxe's: a rule on every
 		// module (the empty path) leaves it out.
-		var standardLibrary = declaration.span.file.isStandardLibrarySource;
 		fold.reset();
-		if (rules.length > 0) {
-			var typeName = owner.substr(owner.lastIndexOf(".") + 1),
-				modulePath = modulePathOf(owner, declaration.span);
-			for (rule in rules)
-				if (!(standardLibrary && rule.path == "") && rule.matches(modulePath, typeName))
-					fold.add(rule.mode);
-		}
+		if (rules.length > 0)
+			fold.resume(rulesFold(owner, declaration.span));
 		for (entry in declaration.metadata)
 			if (entry.name == "nullSafety")
 				fold.add(metadataMode(entry));
@@ -222,6 +224,22 @@ class NullSafety {
 				fold.add(metadataMode(entry));
 		var found = fold.result();
 		return found == null ? OFF : found;
+	}
+
+	/** The fold of the rules that reach the type `owner`, declared at `span`: made once per type and file. */
+	function rulesFold(owner:String, span:SourceSpan):RuleFold {
+		var file = span.file, known = ruleFolds.get(owner);
+		if (known != null && known.path == file.path)
+			return known;
+		var standardLibrary = file.isStandardLibrarySource,
+			typePath = NullSafetyRule.typePath(modulePathOf(owner, span), owner.substr(owner.lastIndexOf(".") + 1));
+		fold.reset();
+		for (rule in rules)
+			if (!(standardLibrary && rule.path == "") && rule.matches(typePath))
+				fold.add(rule.mode);
+		var made = fold.save(file.path);
+		ruleFolds.set(owner, made);
+		return made;
 	}
 
 	/** A module's dot path from the type's package and its file's name, which holds wherever the file was loaded from. */
@@ -818,9 +836,32 @@ private typedef CheckedDeclaration = {
 	final member:String->Null<Array<AstMetadata>>;
 }
 
+/** A `ModeFold`'s state after the rules that reach one type, declared in the file at `path` (`NullSafety.rulesFold`). */
+@:nullSafety(Strict)
+private class RuleFold {
+	public final path:String;
+	public final off:Bool;
+	public final mode:Null<NullSafetyMode>;
+	public final warnsOnly:Bool;
+
+	public function new(path:String, off:Bool, mode:Null<NullSafetyMode>, warnsOnly:Bool) {
+		this.path = path;
+		this.off = off;
+		this.mode = mode;
+		this.warnsOnly = warnsOnly;
+	}
+}
+
 /** Haxe's `safety_mode` over the modes a body's rules and metadata state, in order (`NullSafety.resolve`). */
 @:nullSafety(Strict)
 private class ModeFold {
+	/** The results `result` gives, shared: every body asks for one. */
+	static final STRICT:{mode:NullSafetyMode, warns:Bool} = {mode: Strict, warns: false};
+
+	static final STRICT_WARNS:{mode:NullSafetyMode, warns:Bool} = {mode: Strict, warns: true};
+	static final STRICT_THREADED:{mode:NullSafetyMode, warns:Bool} = {mode: StrictThreaded, warns: false};
+	static final STRICT_THREADED_WARNS:{mode:NullSafetyMode, warns:Bool} = {mode: StrictThreaded, warns: true};
+
 	var off = false;
 	var mode:Null<NullSafetyMode> = null;
 	var warnsOnly = true;
@@ -832,6 +873,17 @@ private class ModeFold {
 		mode = null;
 		warnsOnly = true;
 	}
+
+	/** Continues from `saved`, as if the modes folded into it were added again. */
+	public function resume(saved:RuleFold):Void {
+		off = saved.off;
+		mode = saved.mode;
+		warnsOnly = saved.warnsOnly;
+	}
+
+	/** The state so far, for the file at `path`. */
+	public function save(path:String):RuleFold
+		return new RuleFold(path, off, mode, warnsOnly);
 
 	/** Off anywhere wins; Strict and StrictThreaded override Warn. */
 	public function add(entry:NullSafetyMode):Void
@@ -848,6 +900,12 @@ private class ModeFold {
 	/** The mode found, or null when it is Off. */
 	public function result():Null<{mode:NullSafetyMode, warns:Bool}> {
 		var found = mode;
-		return off || found == null ? null : {mode: found, warns: warnsOnly};
+		if (off || found == null)
+			return null;
+		return switch found {
+			case StrictThreaded: warnsOnly ? STRICT_THREADED_WARNS : STRICT_THREADED;
+			case Strict: warnsOnly ? STRICT_WARNS : STRICT;
+			case _: {mode: found, warns: warnsOnly};
+		}
 	}
 }
