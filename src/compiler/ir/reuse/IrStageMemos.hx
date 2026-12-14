@@ -2,6 +2,7 @@ package compiler.ir.reuse;
 
 import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
+import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
 
 /**
  * The reuse state of the IR stages in a session (docs/design/QUERY_ENGINE.md, the stage driver): what each per-function stage
@@ -1369,16 +1370,18 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 
 	/** The summaries that give the step nothing (`IrWalkMemo.inertWhen`), or null. */
 	final inert:Null<S->Bool>;
+	final providers:IrProviderDependency;
 
 	public function new(kindName:String, @:escaping same:(S, S) -> Bool, ?codec:IrStepCodec<S, R>,
 			?lookupFactory:Map<String, compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>,
-			?resultCodec:IrResultCodec<R>, ?inert:S->Bool) {
+			?resultCodec:IrResultCodec<R>, ?inert:S->Bool, providers:IrProviderDependency = ReadsProviders) {
 		this.kindName = kindName;
 		this.same = same;
 		this.codec = codec;
 		this.lookupFactory = lookupFactory;
 		this.resultCodec = resultCodec;
 		this.inert = inert;
+		this.providers = providers;
 	}
 
 	/**
@@ -1401,7 +1404,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 			res = resultCodec,
 			quiet = inert;
 		if (quiet != null)
-			made.inertWhen(quiet);
+			made.inertWhen(quiet, providers);
 		if (stored != null)
 			made.persistAs(table, stored.writeSummary, stored.readSummary, stored.writeResult, stored.readResult);
 		else if (res != null) {

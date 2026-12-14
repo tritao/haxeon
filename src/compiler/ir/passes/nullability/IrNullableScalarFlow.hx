@@ -92,15 +92,15 @@ class IrNullableScalarFlow extends IrFunctionPass {
 
 	/**
 	 * The candidates the stage chose, by name, and the helpers their analysis called for: a session's step that reads all of each
-	 * function that may be a candidate (its summary of a function is the function).
+	 * function that may be a candidate (its summary of a function is the function). Calls resolve by name and method tables,
+	 * independently of provider rows.
 	 */
-	/** The choice of the candidates, a step kept with the store (`prepare`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE = new IrStepKey<IrNullableCandidateRead, NullableScalarChoice>("nullable-scalar-choice",
 		IrNullableCandidateRead.same,
 		new IrStepCodec<IrNullableCandidateRead, NullableScalarChoice>(IrNullableCandidateRead.write,
 		IrNullableCandidateRead.read,
-		writeChoice, readChoice), null, null, read -> read.candidate == null);
+		writeChoice, readChoice), null, null, read -> read.candidate == null, IgnoresProviders);
 
 	/** The summary of a function with a nullable scalar argument and another result, which may be a candidate. */
 	static inline final MAY_BE_CANDIDATE = 1;

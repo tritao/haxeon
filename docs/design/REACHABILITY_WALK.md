@@ -296,15 +296,20 @@ With `--check-reuse` every walk publishes again, a held walk whose liveness chan
 The steps after the prune that read every function (`IrWalkMemo` kinds) had the set and order of their functions in key 0, so a
 function made live or dead, which joins or leaves their input, made each of them decide again. A step now declares which of its
 summaries of a function are **inert** (`IrStepKey`'s `inert`, `IrWalkMemo.inertWhen`): a function with such a summary gives the
-step nothing, so it finds the same with the function as without it. A function that joins or leaves with an inert summary changes
-only its own keys, not key 0, when it is also:
+step nothing, so it finds the same with the function as without it. An inert function can join or leave without changing key 0 when all of the following hold.
 
-- reached only (neither `@:keep` nor exposed), and serves no provider row: steps look those up by role, not by summary;
-- named by no class's method: steps reach methods by name through the class table;
-- a function whose signature the step did not read, when it leaves;
+- Only reachability keeps the function alive. It has neither `@:keep` nor an export.
+- No class method names it, and the step did not query its presence by name.
+- If the function leaves, the step did not read its signature.
+- The functions present in both lists keep their relative order.
+- The function serves no provider row, or the step explicitly declares `IgnoresProviders`.
 
-and the functions both lists hold are in the same order. Its summary read is dropped from the memo with it. Otherwise key 0
-changes, as before. Inert summaries, each a step's own (the class doc of the step says what it reads of a function):
+Steps observe provider rows by default. The nullable scalar and scalar argument choices resolve calls through names and
+method tables. They can ignore provider registration because their summaries already cover candidate eligibility and
+any closure targets the choice uses. A provider with a non-inert summary still forces a new choice.
+
+When a function leaves, the memo drops its summary read. When one joins, the memo checks its previous reads first,
+then records the new summary as a dependency so a later edit can invalidate the result.
 
 | Step | Inert summary |
 |------|---------------|

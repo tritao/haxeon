@@ -64,14 +64,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/**
 	 * The choice of candidates, a step kept with the store whose summary of a function is what the choice reads of it
-	 * (`IrScalarChoiceRead`).
+	 * (`IrScalarChoiceRead`). Provider registration alone affects neither candidate eligibility nor closure targets.
 	 */
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		new IrStepKey<IrScalarChoiceRead, ScalarArgumentChoice>("scalar-argument-choice",
 		IrScalarChoiceRead.same,
 		new IrStepCodec<IrScalarChoiceRead, ScalarArgumentChoice>(IrScalarChoiceRead.write,
-		IrScalarChoiceRead.read, writeChoice, readChoice), null, null, IrScalarChoiceRead.inert);
+		IrScalarChoiceRead.read, writeChoice, readChoice), null, null, IrScalarChoiceRead.inert, IgnoresProviders);
 
 	static function writeChoice(choice:ScalarArgumentChoice, _:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
