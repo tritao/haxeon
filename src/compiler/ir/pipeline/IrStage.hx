@@ -205,7 +205,8 @@ class IrAssemblyStage extends IrStageHooks {
 		return this;
 	}
 
-	public function withChanges(@:escaping run:(IrAssembly, IrPipelineContext, IrStageChanges) -> IrAssembly):IrAssemblyStage {
+	public function withChanges(@:escaping run:(IrAssembly, IrPipelineContext,
+		IrStageChanges) -> IrAssembly):IrAssemblyStage {
 		runWithChanges = run;
 		return this;
 	}
@@ -321,7 +322,7 @@ class IrStageList {
 					meter.stop(stage.name, before);
 					IrStageHooks.census(stage.name, input, program.functions, meter);
 				} else {
-					var make = stage.makePass;
+					var make = stage.makePass, runner = stage.runWithChanges;
 					if (make != null) {
 						var pass = make(program, context),
 							functions = IrFunctionStages.run(stage.name, pass, program.functions, context.stageMemos,
@@ -334,8 +335,8 @@ class IrStageList {
 							if (program.functions != functions)
 								changes.clear();
 						}
-					} else if (stage.runWithChanges != null) {
-						program = stage.runWithChanges(program, context, changes);
+					} else if (runner != null) {
+						program = runner(program, context, changes);
 					} else if (stage.placesKept) {
 						var given = context.options.checkReuse ? program.functions.copy() : null;
 						program = stage.run(program, context);
