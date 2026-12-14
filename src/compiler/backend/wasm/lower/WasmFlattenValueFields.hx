@@ -10,6 +10,8 @@ import compiler.ir.IrValueId;
 
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.PhiEdges;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
@@ -35,26 +37,35 @@ private typedef PlaceMethod = {
 @:nullSafety(Strict)
 class WasmFlattenValueFields {
 	final program:IrProgram;
-	final declarations:Map<String, IrObject>;
+	final declarations:SymbolMap<IrObject>;
 	final values:WasmValueLayout;
 	final objects:IrObjectTable;
-	final originals:Map<String, IrFunction>;
+	final originals:SymbolMap<IrFunction>;
 	final methods:Array<PlaceMethod> = [];
 	final requested:Map<String, Bool> = [];
 	final throwsReceiver:String->Bool;
 
 	public function new(program:IrProgram, ?throwsReceiver:String->Bool) {
 		this.program = program;
-		declarations = [for (object in program.objects) object.name => object];
-		objects = IrObjectTable.of(declarations);
+		declarations = new SymbolMap<IrObject>();
+		for (object in program.objects)
+			declarations.set(SymbolTable.intern(object.name), object);
+		objects = IrObjectTable.ofSymbolMap(declarations);
 		values = new WasmValueLayout(program);
-		originals = [for (fn in program.functions) fn.name => fn];
+		originals = new SymbolMap<IrFunction>();
+		for (fn in program.functions)
+			originals.set(fn.symbol.symbolId(), fn);
 		this.throwsReceiver = throwsReceiver == null ? _ -> false : throwsReceiver;
+	}
+
+	inline function declarationOf(name:String):Null<IrObject> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : declarations.get(id);
 	}
 
 	public function rewrite():IrProgram {
 		var functions:Array<IrFunction> = [],
-			replaced:Map<String, IrFunction> = [],
+			replaced = new SymbolMap<IrFunction>(),
 			scratch = new compiler.ir.IrPassScratch(),
 			builder = new IrBodyBuilder(),
 			edges = new PhiEdges();
@@ -62,14 +73,15 @@ class WasmFlattenValueFields {
 			var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewriteBody(original, objects,
 				scratch,
 				true);
-			replaced.set(original.name, fn);
+			replaced.set(original.symbol.symbolId(), fn);
 			functions.push(rewriteFunction(fn, fn.encodedBody(), null, edges, builder));
 		}
 		// A place method is the method as scalar replacement left it, its receiver an owner and a path in the owner.
 		var methodIndex = 0;
 		while (methodIndex < methods.length) {
 			var method = methods[methodIndex++],
-				original = replaced.get(method.original);
+				origId = SymbolTable.known(method.original),
+				original = origId.isNone() ? null : replaced.get(origId);
 			if (original == null || original.arguments.length == 0)
 				throw new InternalError('Missing Wasm GC place method "${method.original}"');
 			var source = original.encodedBody(),
@@ -336,7 +348,7 @@ class WasmFlattenValueFields {
 	function methodName(owner:String, name:String):Null<String> {
 		var current:Null<String> = owner;
 		while (current != null) {
-			var object = declarations.get(current);
+			var object = declarationOf(current);
 			if (object == null)
 				return null;
 			for (method in object.methods)
@@ -349,12 +361,13 @@ class WasmFlattenValueFields {
 
 	function isPlaceMethod(owner:String, name:String):Bool {
 		if (compiler.semantic.GeneratedNames.isSpecialization(name)) {
-			var fn = originals.get(name);
+			var id = SymbolTable.known(name);
+			var fn = id.isNone() ? null : originals.get(id);
 			return fn != null && fn.arguments.length > 0 && fn.arguments[0].name == "this";
 		}
 		var current:Null<String> = owner;
 		while (current != null) {
-			var object = declarations.get(current);
+			var object = declarationOf(current);
 			if (object == null)
 				return false;
 			for (method in object.methods)
@@ -400,7 +413,7 @@ class WasmFlattenValueFields {
 			default: return null;
 		};
 		while (name != null) {
-			var object = declarations.get(name);
+			var object = declarationOf(name);
 			if (object == null)
 				return null;
 			for (candidate in object.fields)

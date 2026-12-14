@@ -2,6 +2,8 @@ package compiler.backend.wasm.runtime;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
@@ -55,7 +57,7 @@ class EnumStringDescriptors {
 		if (Maps.isEmpty(selected))
 			return;
 		var logical:Map<String, Int> = [],
-			enums:Null<Map<String, IrEnum>> = null;
+			enums:Null<SymbolMap<IrEnum>> = null;
 		for (entry in program.enums)
 			if (selected.exists(entry.name)) {
 				var cases:Array<EnumStringCaseDescriptor> = [];
@@ -73,11 +75,12 @@ class EnumStringDescriptors {
 							case F32 | F64: EnumFloat;
 							case EnumTag(name):
 								if (enums == null) {
-									enums = [];
+									enums = new SymbolMap<IrEnum>();
 									for (declaration in declarations)
-										enums.set(declaration.name, declaration);
+										enums.set(SymbolTable.intern(declaration.name), declaration);
 								}
-								var declaration = enums.get(name);
+								var nameId = SymbolTable.known(name);
+								var declaration = nameId.isNone() ? null : enums.get(nameId);
 								if (declaration == null)
 									throw new InternalError('Missing enum declaration "$name"');
 								for (item in declaration.cases)

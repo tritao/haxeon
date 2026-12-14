@@ -6,6 +6,9 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
+import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -203,7 +206,7 @@ class WasmLinearClosureAdapters {
 		adapters.signatureCount = orderedSignatures.length;
 		// Generated bodies cast nested function arguments and results, and an invoker casts its receiver: those
 		// targets need their own cast, adapter and invoker. Each round builds only the signatures added since the last.
-		var invokers:Map<String, IrFunction> = [], targetAdapters:Map<String, IrFunction> = [];
+		var invokers = new SymbolMap<IrFunction>(), targetAdapters = new SymbolMap<IrFunction>();
 		function noteCasts(fn:IrFunction):Bool {
 			var added = false, body = fn.encodedBody();
 			for (row in body.rows())
@@ -228,15 +231,16 @@ class WasmLinearClosureAdapters {
 				var type = planned.get(key);
 				if (type == null)
 					continue;
-				if (!invokers.exists(key)) {
+				var keyId = SymbolTable.intern(key);
+				if (!invokers.exists(keyId)) {
 					var fn = adapters.invoker(type);
-					invokers.set(key, fn);
+					invokers.set(keyId, fn);
 					if (noteCasts(fn))
 						changed = true;
 				}
-				if (!targetAdapters.exists(key)) {
+				if (!targetAdapters.exists(keyId)) {
 					var fn = adapters.adapter(type);
-					targetAdapters.set(key, fn);
+					targetAdapters.set(keyId, fn);
 					if (noteCasts(fn))
 						changed = true;
 				}
@@ -271,8 +275,9 @@ class WasmLinearClosureAdapters {
 				program.functions.push(adapters.dispatcher(arity, sources));
 		}
 		for (key in keys) {
-			var invoker = invokers.get(key),
-				targetAdapter = targetAdapters.get(key),
+			var keyId = SymbolTable.intern(key),
+				invoker = invokers.get(keyId),
+				targetAdapter = targetAdapters.get(keyId),
 				type = planned.get(key);
 			if (invoker == null || targetAdapter == null || type == null)
 				continue;

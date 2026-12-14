@@ -110,7 +110,7 @@ class LiveClosureGuardMain {
 		var cache = backend.assembler.cache, dropped = 0;
 		for (name in cache.slots)
 			if (compiler.abi.RetiredName.is(name)) {
-				var retired = cache.functions.get(name);
+				var retired = cache.functionOf(name);
 				if (retired == null)
 					throw 'the compiler has no IR for the dropped function $name';
 				var body = retired.body,

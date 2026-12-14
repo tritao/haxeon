@@ -2541,11 +2541,16 @@ class IrVerifier {
 			&& (StringTools.endsWith(name, "_ref") || StringTools.endsWith(name, "_any"))
 			&& abiCompatible(actual, expected);
 
-	public static function compatibleType(actual:IrType, expected:IrType, objects:Map<String, IrObject>,
-			interfaces:Map<String, IrInterface>):Bool
+	public static function compatibleType(actual:IrType, expected:IrType,
+			objects:compiler.core.Symbol.SymbolMap<IrObject>, interfaces:Map<String, IrInterface>):Bool
 		return compatible(actual, expected,
-			new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> objects.get(key),
-			(key:String) -> objects.exists(key)),
+			new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> {
+				var id = compiler.core.Symbol.SymbolTable.known(key);
+				id.isNone() ? null : objects.get(id);
+			}, (key:String) -> {
+				var id = compiler.core.Symbol.SymbolTable.known(key);
+				!id.isNone() && objects.exists(id);
+			}),
 			new IrVerifyTable<IrInterface>(IrVerifyProgram.INTERFACES, (key:String) -> interfaces.get(key),
 			(key:String) -> interfaces.exists(key)));
 

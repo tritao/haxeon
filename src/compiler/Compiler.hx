@@ -507,8 +507,8 @@ class Compiler {
 	function beginRehydration(restored:HlModuleAssembler):Void {
 		var baseline:Map<String, Bytes> = [];
 		state.rehydrationBaseline = baseline;
-		for (name => fn in restored.cache.functions)
-			baseline.set(name, compiler.ir.codec.IrBodyCodec.encode(fn));
+		for (sym => fn in restored.cache.functions)
+			baseline.set(sym.name(), compiler.ir.codec.IrBodyCodec.encode(fn));
 	}
 
 	public function acknowledgePublication(revision:Int):Void

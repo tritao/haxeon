@@ -1,6 +1,8 @@
 package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
@@ -34,7 +36,7 @@ typedef HlFunctionCacheState = {
 class HlFunctionCache {
 	public var userSlots(default, null):Map<String, Int> = [];
 	public var slots(default, null):Array<String> = [];
-	public var functions(default, null):Map<String, IrFunction> = [];
+	public var functions(default, null):SymbolMap<IrFunction> = new SymbolMap();
 
 	/** Whether the slots, and the functions, may be shared with a copy: a change copies them first (`ownSlots`, `ownFunctions`). */
 	var slotsShared = false;
@@ -66,13 +68,18 @@ class HlFunctionCache {
 			functionsShared = false;
 		}
 
+	public inline function functionOf(name:String):Null<IrFunction> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : functions.get(id);
+	}
+
 	public function exportState():HlFunctionCacheState {
-		var signatureState:Array<HlFunctionSignatureState> = [for (name => fn in functions) {
-			name: name, signature: signature(fn)
+		var signatureState:Array<HlFunctionSignatureState> = [for (sym => fn in functions) {
+			name: sym.name(), signature: signature(fn)
 		}];
-		var functionState:Array<HlCachedFunctionState> = [for (name => fn in functions)
+		var functionState:Array<HlCachedFunctionState> = [for (sym => fn in functions)
 			{
-				name: name, bytes: IrBodyCodec.encode(fn)
+				name: sym.name(), bytes: IrBodyCodec.encode(fn)
 			}];
 		signatureState.sort((a, b) -> Reflect.compare(a.name, b.name));
 		functionState.sort((a, b) -> Reflect.compare(a.name, b.name));
@@ -93,16 +100,17 @@ class HlFunctionCache {
 			result.userSlots.set(name, slot);
 		}
 		for (entry in state.functions) {
-			if (!result.userSlots.exists(entry.name) || result.functions.exists(entry.name))
+			var nameId = SymbolTable.intern(entry.name);
+			if (!result.userSlots.exists(entry.name) || result.functions.exists(nameId))
 				throw new InternalError("Invalid cached function state");
 			var fn = IrBodyCodec.decode(entry.bytes);
 			if (fn.name != entry.name)
 				throw new InternalError("Cached function name mismatch");
-			result.functions.set(entry.name, fn);
+			result.functions.set(nameId, fn);
 		}
 		var signed:Map<String, Bool> = [];
 		for (entry in state.signatures) {
-			var fn = result.functions.get(entry.name);
+			var fn = result.functionOf(entry.name);
 			if (fn == null || signed.exists(entry.name))
 				throw new InternalError("Invalid function signature state");
 			if (entry.signature != signature(fn))
@@ -110,7 +118,7 @@ class HlFunctionCache {
 			signed.set(entry.name, true);
 		}
 		for (name in result.slots)
-			if (!result.functions.exists(name) || !signed.exists(name))
+			if (result.functionOf(name) == null || !signed.exists(name))
 				throw new InternalError("Incomplete function cache state");
 		return result;
 	}
@@ -122,16 +130,17 @@ class HlFunctionCache {
 				userSlots.set(fn.name, slots.length);
 				slots.push(fn.name);
 			}
-			if (functions.get(fn.name) != fn) {
+			var id = fn.symbol.symbolId();
+			if (functions.get(id) != fn) {
 				ownFunctions();
-				functions.set(fn.name, fn);
+				functions.set(id, fn);
 			}
 		}
 	}
 
 	/** The signature of the code the cache has for `name` (`signature`), or null when it has none. */
 	public function signatureOf(name:String):Null<String> {
-		var fn = functions.get(name);
+		var fn = functionOf(name);
 		return fn == null ? null : signature(fn);
 	}
 
@@ -153,16 +162,18 @@ class HlFunctionCache {
 			if (!sources.exists(entry.to) && userSlots.exists(entry.to))
 				throw new InternalError('Cannot rename function ${entry.from} to ${entry.to}, which exists');
 		var slotsOf:Map<String, Int> = [],
-			bodies:Map<String, IrFunction> = [];
+			bodies = new SymbolMap<IrFunction>();
 		for (entry in moved) {
 			var slot = userSlots.get(entry.from);
 			if (slot != null)
 				slotsOf.set(entry.from, slot);
-			var body = functions.get(entry.from);
+			var fromId = SymbolTable.known(entry.from);
+			var body = fromId.isNone() ? null : functions.get(fromId);
 			if (body != null)
-				bodies.set(entry.from, body);
+				bodies.set(fromId, body);
 			userSlots.remove(entry.from);
-			functions.remove(entry.from);
+			if (!fromId.isNone())
+				functions.remove(fromId);
 		}
 		for (entry in moved) {
 			var slot = slotsOf.get(entry.from);
@@ -170,20 +181,22 @@ class HlFunctionCache {
 				userSlots.set(entry.to, slot);
 				slots[slot] = entry.to;
 			}
-			var body = bodies.get(entry.from);
+			var fromId = SymbolTable.known(entry.from);
+			var body = fromId.isNone() ? null : bodies.get(fromId);
 			if (body != null)
-				functions.set(entry.to, body.copyAs(entry.to));
+				functions.set(SymbolTable.intern(entry.to), body.copyAs(entry.to));
 		}
 	}
 
 	/** Gives function `name`, which the cache has, the code `fn`, with the same signature (an adapter, say). */
 	public function replaceBody(name:String, fn:IrFunction):Void {
-		if (!functions.exists(name))
+		var id = SymbolTable.known(name);
+		if (id.isNone() || !functions.exists(id))
 			throw new InternalError('Cannot replace the code of unknown function $name');
 		if (signature(fn) != signatureOf(name))
 			throw new InternalError('The new code of $name has another signature');
 		ownFunctions();
-		functions.set(name, fn);
+		functions.set(id, fn);
 	}
 
 	/**
@@ -193,7 +206,8 @@ class HlFunctionCache {
 	 * lack. Returns that stand-in, or null when the cache has no code for `name`.
 	 */
 	public function vacate(name:String):Null<IrFunction> {
-		var fn = functions.get(name);
+		var id = SymbolTable.known(name);
+		var fn = id.isNone() ? null : functions.get(id);
 		if (fn == null)
 			return null;
 		var builder = new IrBuilder();
@@ -202,7 +216,7 @@ class HlFunctionCache {
 		builder.throwValue(builder.constNull(IrType.Dyn));
 		var vacant = builder.finish(name, fn.result, fn.kind, null, false, fn.retention);
 		ownFunctions();
-		functions.set(name, vacant);
+		functions.set(id, vacant);
 		return vacant;
 	}
 
@@ -219,7 +233,9 @@ class HlFunctionCache {
 		for (name in slots)
 			if (isRetired(name)) {
 				userSlots.remove(name);
-				functions.remove(name);
+				var id = SymbolTable.known(name);
+				if (!id.isNone())
+					functions.remove(id);
 			}
 		slots.truncate(0);
 		for (name in kept) {
@@ -232,7 +248,7 @@ class HlFunctionCache {
 	public function ordered():Array<IrFunction>
 		return [
 			for (name in slots) {
-				var fn = functions.get(name);
+				var fn = functionOf(name);
 				if (fn == null)
 					throw new InternalError('Missing cached function $name');
 				fn;

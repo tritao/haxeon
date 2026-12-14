@@ -1,6 +1,8 @@
 package compiler.backend.wasm.runtime;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
@@ -38,7 +40,8 @@ class WasmDynamicCalls {
 		result.staticFields = program.staticFields;
 		result.natives = program.natives.copy();
 		result.cNatives = program.cNatives;
-		var helpers:Map<String, IrFunction> = [],
+		var helpers = new SymbolMap<IrFunction>(),
+			helperCount = 0,
 			targets:Map<String, IrType> = [],
 			varargs = false;
 		var makers = [
@@ -52,15 +55,16 @@ class WasmDynamicCalls {
 		var needsFunctionTest = false, builder = new IrBodyBuilder();
 		/** The helper a closure call of `signature` (Dynamic when `dynamicCall`) goes through, made on first use. */
 		function helper(signature:IrType, dynamicCall:Bool):String {
-			var key = (dynamicCall ? "dynamic:" : "typed:") + IrTypeIdentity.text(signature), found = helpers.get(key);
+			var keyId = SymbolTable.intern((dynamicCall ? "dynamic:" : "typed:") + IrTypeIdentity.text(signature)),
+				found = helpers.get(keyId);
 			if (found != null)
 				return found.name;
 			var privateAbi = !dynamicCall
 				&& compiler.ir.passes.scalars.IrScalarArguments.isPrivateClosureType(signature),
-				count = [for (_ in helpers.keys()) 1].length,
+				count = helperCount++,
 				made = callHelper(privateAbi ? "$wasm:closure-check:" + count : "__haxeon_invoke_" + count, signature,
 					dynamicCall, isFunction, privateAbi);
-			helpers.set(key, made);
+			helpers.set(keyId, made);
 			return made.name;
 		}
 		for (fn in program.functions) {
@@ -171,10 +175,10 @@ class WasmDynamicCalls {
 				result: Dyn
 			});
 		}
-		var keys = [for (key in helpers.keys()) key];
+		var keys = [for (key in helpers.keys()) key.name()];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
-			var helper = helpers.get(key);
+			var helper = helpers.get(SymbolTable.intern(key));
 			if (helper != null)
 				result.functions.push(helper);
 		}

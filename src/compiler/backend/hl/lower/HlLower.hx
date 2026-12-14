@@ -5137,11 +5137,11 @@ class HlLower {
 	 */
 	public static function nativeVisibleObjects(objects:Array<IrObject>,
 			natives:Array<Array<IrNative>>):Map<String, Bool> {
-		var byName:Map<String, IrObject> = [],
+		var byId = new SymbolMap<IrObject>(),
 			visible:Map<String, Bool> = [],
 			pending:Array<IrType> = [];
 		for (object in objects)
-			byName.set(object.name, object);
+			byId.set(SymbolTable.intern(object.name), object);
 		for (group in natives)
 			for (native in group) {
 				for (argument in native.arguments)
@@ -5152,12 +5152,19 @@ class HlLower {
 			var type = pending.pop();
 			switch type {
 				case Obj(name):
-					var object = byName.get(name);
+					var id = SymbolTable.known(name);
+					var object = id.isNone() ? null : byId.get(id);
 					while (object != null && !visible.exists(object.name)) {
 						visible.set(object.name, true);
 						for (field in object.fields)
 							pending.push(field.type);
-						object = object.base == null ? null : byName.get(Std.string(object.base));
+						var base = object.base;
+						if (base == null)
+							object = null;
+						else {
+							var baseId = SymbolTable.known(base);
+							object = baseId.isNone() ? null : byId.get(baseId);
+						}
 					}
 				case Nullable(element):
 					pending.push(element);

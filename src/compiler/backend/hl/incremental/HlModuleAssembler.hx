@@ -2,6 +2,8 @@ package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.backend.hl.incremental.HlRelocations.HlLoweredTables;
 import compiler.ir.IrBuilder;
@@ -171,7 +173,7 @@ class HlModuleAssembler {
 	 * type and every method in the prototype. An object that reads the same (`IrDeclarationEquality`) is planned alike while nothing
 	 * is renamed, so it is not planned again.
 	 */
-	var plannedObjects:Map<String, IrObject> = [];
+	var plannedObjects:SymbolMap<IrObject> = new SymbolMap();
 
 	/** The renames since the last assembly (`HlAssemblyResult.renames`). */
 	var pendingRenames:Array<{from:String, to:String}> = [];
@@ -417,7 +419,7 @@ class HlModuleAssembler {
 			cache.rename(names);
 			renameLowered(names);
 			recordRenames(renames.concat(symbols.renameTypes(step)));
-			plannedObjects = [];
+			plannedObjects = new SymbolMap();
 			liveChain++;
 			if (programNames != null)
 				programNames = step.keys(programNames);
@@ -489,7 +491,7 @@ class HlModuleAssembler {
 		var renames:Map<String, String> = [], moved:Array<String> = [], prototypes:Null<Map<String, Bool>> = null;
 		for (fn in program.functions) {
 			// The function the cache holds has its own signature.
-			var held = cache.functions.get(fn.name);
+			var held = cache.functions.get(fn.symbol.symbolId());
 			if (held == null || held == fn || !cache.userSlots.exists(fn.name))
 				continue;
 			// A lambda renamed for this build (`renameLambdas`) still has the signature it was cached with, which names its
@@ -522,12 +524,16 @@ class HlModuleAssembler {
 		// calls the function's new code with the old arguments (`signatureAdapter`), so they all reach the latest code in one
 		// step. A slot no adapter can bridge keeps its old code, and the patch applies only when no stored closure is left to
 		// call it.
-		var byName:Map<String, IrFunction> = [for (fn in program.functions) fn.name => fn];
+		var byId = new SymbolMap<IrFunction>();
+		for (fn in program.functions)
+			byId.set(fn.symbol.symbolId(), fn);
 		for (name in cache.slots) {
 			var from = RetiredName.movedFrom(name);
 			if (from == null || !renames.exists(from))
 				continue;
-			var old = cache.functions.get(name), target = byName.get(from);
+			var old = cache.functionOf(name),
+				fromId = SymbolTable.known(from),
+				target = fromId.isNone() ? null : byId.get(fromId);
 			var adapter = old == null
 				|| target == null ? null : signatureAdapter(name, old, target, program.parameterDefaults(from));
 			if (adapter != null) {
@@ -630,7 +636,7 @@ class HlModuleAssembler {
 			// After a restore nothing says what the last program had, so every function no build has counts as dropped.
 			if (programNames != null && !programNames.exists(name))
 				continue;
-			guards.push({name: name, description: describeDropped(name, cache.functions.get(name), sources)});
+			guards.push({name: name, description: describeDropped(name, cache.functionOf(name), sources)});
 		}
 		return guards;
 	}
@@ -704,7 +710,7 @@ class HlModuleAssembler {
 	function discardPublishedSymbols():Void {
 		symbols = new HlSymbolTable();
 		published = new HlPublishedFunctions();
-		plannedObjects = [];
+		plannedObjects = new SymbolMap();
 		liveChain++;
 		publishedInts = 0;
 		publishedFloats = 0;
@@ -768,9 +774,9 @@ class HlModuleAssembler {
 	function planObjects(program:IrProgram, functions:Map<String, Bool>, slots:Map<String, Int>):ObjectPlan {
 		var reasons:Array<AbiChange> = [],
 			layout:HlObjectLayout = {fields: [], migrations: []},
-			planned:Map<String, IrObject> = [],
+			planned = new SymbolMap<IrObject>(),
 			prepared = false,
-			byName:Map<String, IrObject> = [],
+			byId = new SymbolMap<IrObject>(),
 			valueObjects:Map<String, Bool> = [],
 			nativeVisible:Map<String, Bool> = [];
 		for (object in program.objects) {
@@ -779,14 +785,17 @@ class HlModuleAssembler {
 				|| object.isValue
 				|| StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX))
 				continue;
-			var last = plannedObjects.get(object.name);
+			var objectId = SymbolTable.intern(object.name);
+			var last = plannedObjects.get(objectId);
 			if (last != null && compiler.ir.IrDeclarationEquality.sameObject(last, object))
-				planned.set(object.name, object);
+				planned.set(objectId, object);
 			else
 				switch published.definition {
 					case Object(_, _, _, _, methods, _, _, _):
 						if (!prepared) {
-							byName = [for (object in program.objects) object.name => object];
+							byId = new SymbolMap<IrObject>();
+							for (entry in program.objects)
+								byId.set(SymbolTable.intern(entry.name), entry);
 							valueObjects = [for (object in program.objects) if (object.isValue) object.name => true];
 							// Runtime natives only reach standard library objects, so the program's own natives name the user's.
 							nativeVisible = HlLower.nativeVisibleObjects(program.objects, [program.natives]);
@@ -797,10 +806,10 @@ class HlModuleAssembler {
 							added = layout.fields.length,
 							prototype = [for (method in methods) symbols.string(method.name)];
 						planObjectFields(object, published.index, valueObjects, nativeVisible, layout, reasons);
-						planObjectMethods(object, prototype, program.objects, byName, reasons);
+						planObjectMethods(object, prototype, program.objects, byId, reasons);
 						if (reasons.length == found && layout.fields.length == added
 							&& Lambda.foreach(object.methods, method -> prototype.indexOf(method.name) >= 0))
-							planned.set(object.name, object);
+							planned.set(objectId, object);
 					default:
 						continue;
 				}
@@ -892,7 +901,7 @@ class HlModuleAssembler {
 
 	/** Checks the methods `object` adds or removes against the ones its published type has (`published`). */
 	function planObjectMethods(object:IrObject, published:Array<String>, objects:Array<IrObject>,
-			byName:Map<String, IrObject>, reasons:Array<AbiChange>):Void {
+			byId:SymbolMap<IrObject>, reasons:Array<AbiChange>):Void {
 		var inherited = object.base == null ? null : symbols.objectMethodSlots(Std.string(object.base));
 		for (method in object.methods) {
 			if (published.indexOf(method.name) >= 0)
@@ -901,7 +910,7 @@ class HlModuleAssembler {
 				&& inherited.exists(method.name);
 			if (!dispatched)
 				for (other in objects)
-					if (other != object && extendsObject(byName, other, object.name))
+					if (other != object && extendsObject(byId, other, object.name))
 						for (overriding in other.methods)
 							if (overriding.name == method.name)
 								dispatched = true;
@@ -918,14 +927,15 @@ class HlModuleAssembler {
 		}
 	}
 
-	/** Whether `object` extends the object named `base`, directly or through other bases of `byName`. */
-	static function extendsObject(byName:Map<String, IrObject>, object:IrObject, base:String):Bool {
+	/** Whether `object` extends the object named `base`, directly or through other bases of `byId`. */
+	static function extendsObject(byId:SymbolMap<IrObject>, object:IrObject, base:String):Bool {
 		var current:Null<IrObject> = object;
 		while (current != null && current.base != null) {
 			var parent = Std.string(current.base);
 			if (parent == base)
 				return true;
-			current = byName.get(parent);
+			var parentId = SymbolTable.known(parent);
+			current = parentId.isNone() ? null : byId.get(parentId);
 		}
 		return false;
 	}
@@ -974,7 +984,7 @@ class HlModuleAssembler {
 			if (stubs.exists(fn.name))
 				result.push(fn.name);
 			else if (programNames == null || !programNames.exists(fn.name)) {
-				var held = cache.functions.get(fn.name);
+				var held = cache.functions.get(fn.symbol.symbolId());
 				if (held == null || held != fn && !compiler.ir.codec.IrFunctionStateEquality.same(held, fn))
 					result.push(fn.name);
 			}
@@ -993,10 +1003,13 @@ class HlModuleAssembler {
 	/** Of the regenerated functions, those that differ from their form in the resumed module, or that it does not have. */
 	static function changedSinceResumed(regenerated:Array<String>, program:IrProgram,
 			resumed:Map<String, haxe.io.Bytes>):Array<String> {
-		var current:Map<String, IrFunction> = [for (fn in program.functions) fn.name => fn];
+		var current = new SymbolMap<IrFunction>();
+		for (fn in program.functions)
+			current.set(fn.symbol.symbolId(), fn);
 		var changed:Array<String> = [];
 		for (name in regenerated) {
-			var old = resumed.get(name), next = current.get(name);
+			var nameId = SymbolTable.known(name);
+			var old = resumed.get(name), next = nameId.isNone() ? null : current.get(nameId);
 			if (old == null || next == null)
 				changed.push(name);
 			else if (old.compare(compiler.ir.codec.IrBodyCodec.encode(next)) != 0)

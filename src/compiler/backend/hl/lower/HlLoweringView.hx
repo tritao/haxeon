@@ -7,7 +7,7 @@ import compiler.ir.Ir.IrObject;
 
 /** The tables and settings that determine all HashLink lowering facts for a run. */
 typedef HlLoweringInputs = {
-	final objects:Map<String, IrObject>;
+	final objects:SymbolMap<IrObject>;
 	final typedKeys:Map<String, String>;
 	final settings:String;
 	final fields:compiler.ir.analysis.IrNonNullFields;
@@ -72,8 +72,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	public static inline final SPACE = "hl-lowering";
 
-	var objects:Map<String, IrObject>;
-	var objectsById:Null<SymbolMap<IrObject>>;
+	var objects:SymbolMap<IrObject>;
 	final typedKeys:Map<String, String>;
 
 	/** The session's kinds, or null for a lowering that records nothing. */
@@ -101,12 +100,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	 * A view over `objects` as they are filled in (lowering) or as they stand (a pass asking what lowering would see); with
 	 * `queries`, a run of lowering's facts in the session's database, which the functions lowered from here on read.
 	 */
-	public function new(typedKeys:Map<String, String>, ?objects:Map<String, IrObject>,
-			?queries:compiler.backend.hl.incremental.HlFunctionQueries, settings = "", checkObjects = false,
-			?objectsById:SymbolMap<IrObject>) {
+	public function new(typedKeys:Map<String, String>, ?objects:SymbolMap<IrObject>,
+			?queries:compiler.backend.hl.incremental.HlFunctionQueries, settings = "", checkObjects = false) {
 		this.typedKeys = typedKeys;
-		this.objects = objects == null ? [] : objects;
-		this.objectsById = objectsById;
+		this.objects = objects == null ? new SymbolMap() : objects;
 		this.queries = queries;
 		this.settings = settings;
 		this.checkObjects = checkObjects;
@@ -125,7 +122,9 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		var fields = nonNullFields;
 		if (fields == null)
 			return false;
-		if (settings != previous.settings || objects != previous.objects || !fields.sharesSolution(previous.fields))
+		if (settings != previous.settings
+			|| (cast objects : Map<Int, IrObject>) != (cast previous.objects : Map<Int, IrObject>)
+			|| !fields.sharesSolution(previous.fields))
 			return false;
 		if (compiler.core.Maps.size(typedKeys) != compiler.core.Maps.size(previous.typedKeys))
 			return false;
@@ -141,23 +140,16 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	/** Same as `define`, taking a pre-interned `SymbolId` to avoid a second `SymbolTable.intern` call. */
 	public function defineWithId(object:IrObject, id:SymbolId):Void {
-		objects.set(object.name, object);
-		var byId = objectsById;
-		if (byId == null) {
-			byId = new SymbolMap<IrObject>();
-			objectsById = byId;
-		}
-		byId.set(id, object);
+		objects.set(id, object);
 	}
 
-	/** The objects made known so far (`define`), by name. */
-	public function defined():Map<String, IrObject>
+	/** The objects made known so far (`define`), by `SymbolId`. */
+	public function defined():SymbolMap<IrObject>
 		return objects;
 
 	/** Makes known the objects `defined` gave in an earlier lowering of the same declarations, which neither changes. */
-	public function share(objects:Map<String, IrObject>, ?byId:SymbolMap<IrObject>):Void {
+	public function share(objects:SymbolMap<IrObject>):Void {
 		this.objects = objects;
-		this.objectsById = byId;
 	}
 
 	/** Starts recording what the function being lowered reads, in the database's frame of its memo. */
@@ -171,7 +163,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	/** Creates an isolated worker view sharing read-only tables and recording fact reads into `log`. */
 	public function createWorkerView(log:HlLowerOverlay.HlWorkerFactLog):HlLoweringView {
-		var worker = new HlLoweringView(typedKeys, objects, null, "", false, objectsById);
+		var worker = new HlLoweringView(typedKeys, objects, null, "", false);
 		worker.nonNullFields = nonNullFields;
 		worker.workerFactLog = log;
 		worker.recording = true;
@@ -205,14 +197,14 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	public function object(name:String):Null<IrObject> {
 		read(OBJECT, name);
-		return objects.get(name);
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : objects.get(id);
 	}
 
-	/** Fast `SymbolId` object lookup (zero string hashing when `objectsById` is populated). */
+	/** Fast `SymbolId` object lookup (zero string hashing). */
 	public inline function objectById(id:SymbolId, name:String):Null<IrObject> {
 		read(OBJECT, name);
-		var byId = objectsById;
-		return byId != null && !id.isNone() ? byId.get(id) : objects.get(name);
+		return id.isNone() ? null : objects.get(id);
 	}
 
 	public function hasObject(name:String):Bool
@@ -301,7 +293,8 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		var loaded = known && !held[id];
 		held[id] = true;
 		if (kind == OBJECT) {
-			var before = objectAnswers[id], after = objects.get(key);
+			var keyId = SymbolTable.known(key);
+			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
 			objectAnswers[id] = after;
 			if (loaded)
 				return kept.facts.internedAs(objectPrint(after)) == last ? last : last + 1;

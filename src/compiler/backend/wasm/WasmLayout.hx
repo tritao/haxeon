@@ -1,6 +1,8 @@
 package compiler.backend.wasm;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrObjectFieldNativeLayout;
@@ -128,14 +130,16 @@ class WasmLayout {
 
 	public final objects:Map<String, WasmObjectLayout> = [];
 	public final enums:Map<String, WasmEnumLayout> = [];
-	final logicalObjects:Map<String, IrObject>;
+	final logicalObjects:SymbolMap<IrObject>;
 	final valueLayout:WasmValueLayout;
 
 	public function new(program:IrProgram, ?logicalProgram:IrProgram, ?runtimeTypeIds:WasmTypeIdPlan) {
 		this.program = program;
 		this.runtimeTypeIds = runtimeTypeIds == null ? WasmTypeIdPlan.forProgram(program) : runtimeTypeIds;
 		var logical = logicalProgram == null ? program : logicalProgram;
-		logicalObjects = [for (object in logical.objects) object.name => object];
+		logicalObjects = new SymbolMap<IrObject>();
+		for (object in logical.objects)
+			logicalObjects.set(SymbolTable.intern(object.name), object);
 		valueLayout = new WasmValueLayout(logical);
 		for (object in program.objects)
 			buildObjectLayout(object, []);
@@ -223,10 +227,10 @@ class WasmLayout {
 			fields = base.fields.copy();
 			offset = base.size;
 		}
-		var logical = logicalObjects.get(object.name), declared = logical == null ? object.fields : logical.fields;
+		var logical = logicalObject(object.name), declared = logical == null ? object.fields : logical.fields;
 		for (field in declared) {
 			var valueObject = switch IrTypeTools.valueType(field.type) {
-				case Obj(name): logicalObjects.get(name);
+				case Obj(name): logicalObject(name);
 				default: null;
 			},
 				isInline = valueObject != null && valueObject.isValue,
@@ -276,10 +280,15 @@ class WasmLayout {
 		return result;
 	}
 
+	inline function logicalObject(name:String):Null<IrObject> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : logicalObjects.get(id);
+	}
+
 	/** Scalar fields use their declared width; nested Flat records retain all C offsets and padding. */
 	function inlineLayout(name:String, visiting:Array<String>):WasmInlineLayout {
 		if (visiting.indexOf(name) >= 0) throw new InternalError('Cyclic inline Wasm value "$name"');
-		var object = logicalObjects.get(name);
+		var object = logicalObject(name);
 		if (object == null || !object.isValue) throw new InternalError('Missing inline Wasm value "$name"');
 		var nativeLayout = object.nativeLayout;
 		if (nativeLayout != null) {
@@ -301,7 +310,7 @@ class WasmLayout {
 		for (field in object.fields) {
 			var childName:Null<String> = switch IrTypeTools.valueType(field.type) {
 				case Obj(child), Nullable(Obj(child)):
-					var declaration = logicalObjects.get(child);
+					var declaration = logicalObject(child);
 					declaration != null && declaration.isValue ? child : null;
 				default: null;
 			};

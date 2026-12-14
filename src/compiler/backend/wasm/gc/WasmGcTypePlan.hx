@@ -2,6 +2,8 @@ package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIdentity;
@@ -136,10 +138,10 @@ class WasmGcTypePlan {
 	/** Closure field holding its source-language signature ID (WasmGcClosureAdapters). */
 	public static inline final CLOSURE_SIGNATURE_FIELD = 2;
 
-	final objectDeclarations:Map<String, IrObject> = [];
+	final objectDeclarations:SymbolMap<IrObject> = new SymbolMap();
 	/** Records still used as views into a containing byte payload. */
 	final bytePayloadObjects:Map<String, Bool> = [];
-	final enumDeclarations:Map<String, IrEnum> = [];
+	final enumDeclarations:SymbolMap<IrEnum> = new SymbolMap();
 	final orderedObjects:Array<IrObject> = [];
 	final flattenedObjectFields:Map<String, Array<IrObjectField>> = [];
 	final physicalObjectFields:Map<String, Array<IrObjectField>> = [];
@@ -216,7 +218,8 @@ class WasmGcTypePlan {
 			var name = pending.pop();
 			if (name == null || bytePayloadObjects.exists(name)) continue;
 			bytePayloadObjects.set(name, true);
-			var object = objectDeclarations.get(name);
+			var nameId = SymbolTable.known(name);
+			var object = nameId.isNone() ? null : objectDeclarations.get(nameId);
 			if (object == null) throw new InternalError('Missing Wasm GC record "$name"');
 			for (field in object.fields) if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
 				switch IrTypeTools.valueType(field.type) {
@@ -280,7 +283,8 @@ class WasmGcTypePlan {
 
 	/** Enum constructors inherit the shared tag at field zero; payload fields start at one. */
 	public function enumFieldIndex(name:String, constructor:Int, field:Int):Int {
-		var declaration = enumDeclarations.get(name);
+		var nameId = SymbolTable.known(name);
+		var declaration = nameId.isNone() ? null : enumDeclarations.get(nameId);
 		if (declaration == null || constructor < 0 || constructor >= declaration.cases.length)
 			throw new InternalError('Unknown constructor $constructor in Wasm GC enum "$name"');
 		if (field < 0 || field >= declaration.cases[constructor].params.length)
@@ -480,12 +484,14 @@ class WasmGcTypePlan {
 
 	function indexDeclarations():Void {
 		for (object in program.objects) {
-			if (objectDeclarations.exists(object.name))
+			var id = SymbolTable.intern(object.name);
+			if (objectDeclarations.exists(id))
 				throw new InternalError('Duplicate Wasm GC object declaration "${object.name}"');
-			objectDeclarations.set(object.name, object);
+			objectDeclarations.set(id, object);
 		}
 		for (enumDecl in program.enums) {
-			if (enumDeclarations.exists(enumDecl.name))
+			var id = SymbolTable.intern(enumDecl.name);
+			if (enumDeclarations.exists(id))
 				throw new InternalError('Duplicate Wasm GC enum declaration "${enumDecl.name}"');
 			var caseNames:Map<String, Bool> = [];
 			for (constructor in enumDecl.cases) {
@@ -493,7 +499,7 @@ class WasmGcTypePlan {
 					throw new InternalError('Duplicate constructor "${constructor.name}" in Wasm GC enum "${enumDecl.name}"');
 				caseNames.set(constructor.name, true);
 			}
-			enumDeclarations.set(enumDecl.name, enumDecl);
+			enumDeclarations.set(id, enumDecl);
 		}
 		var states:Map<String, Int> = [];
 		for (object in program.objects)
@@ -501,7 +507,8 @@ class WasmGcTypePlan {
 	}
 
 	function objectImplementsInterface(objectName:String, interfaceName:String):Bool {
-		var object = objectDeclarations.get(objectName);
+		var id = SymbolTable.known(objectName);
+		var object = id.isNone() ? null : objectDeclarations.get(id);
 		if (object == null)
 			return false;
 		for (implemented in object.interfaces)
@@ -521,7 +528,8 @@ class WasmGcTypePlan {
 			throw new InternalError('Cyclic Wasm GC object inheritance at "${object.name}"');
 		states.set(object.name, 1);
 		if (object.base != null) {
-			var base = objectDeclarations.get(object.base);
+			var baseId = SymbolTable.known(object.base);
+			var base = baseId.isNone() ? null : objectDeclarations.get(baseId);
 			if (base == null)
 				throw new InternalError('Unknown Wasm GC base object "${object.base}" for "${object.name}"');
 			visitObject(base, states);

@@ -2,6 +2,8 @@ package compiler.backend.wasm;
 
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrObjectField;
 import compiler.ir.Ir.IrProgram;
@@ -13,19 +15,26 @@ import compiler.ir.IrObjectTable;
 /** The scalar storage shape shared by Wasm GC fields and value calling conventions. */
 @:nullSafety(Strict)
 class WasmValueLayout {
-	final objects:Map<String, IrObject>;
+	final objects:SymbolMap<IrObject>;
 	final layout:IrInlineValueLayout;
 
 	public function new(program:IrProgram) {
-		objects = [for (object in program.objects) object.name => object];
-		layout = new IrInlineValueLayout(IrObjectTable.of(objects));
+		objects = new SymbolMap<IrObject>();
+		for (object in program.objects)
+			objects.set(SymbolTable.intern(object.name), object);
+		layout = new IrInlineValueLayout(IrObjectTable.ofSymbolMap(objects));
+	}
+
+	inline function objectOf(name:String):Null<IrObject> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : objects.get(id);
 	}
 
 	/** Optional values retain their existing reference representation at value boundaries. */
 	public function isValue(type:IrType):Bool
 		return switch type {
 			case Obj(name):
-				var object = objects.get(name);
+				var object = objectOf(name);
 				object != null && object.isValue;
 			default: false;
 		};
@@ -54,7 +63,7 @@ class WasmValueLayout {
 	function composedNativeLayout(field:IrObjectField,
 			slot:IrInlineValueSlot):Null<compiler.ir.Ir.IrObjectFieldNativeLayout> {
 		var root = switch IrTypeTools.valueType(field.type) {
-			case Obj(name): objects.get(name);
+			case Obj(name): objectOf(name);
 			default: null;
 		};
 		if (field.nativeLayout == null && (root == null || root.nativeLayout == null)) return slot.nativeLayout;
@@ -66,7 +75,7 @@ class WasmValueLayout {
 				case Obj(value): value;
 				default: throw new InternalError('Invalid native value path ${slot.path.join(".")}');
 			},
-				object = objects.get(name), found:Null<IrObjectField> = null;
+				object = objectOf(name), found:Null<IrObjectField> = null;
 			if (object != null) for (candidate in object.fields) if (candidate.name == part) found = candidate;
 			if (found == null
 				|| found.nativeLayout == null) throw new InternalError('Missing native layout for "$name.$part"');

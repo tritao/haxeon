@@ -4,6 +4,8 @@ import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -53,12 +55,12 @@ class WasmScalarAbi {
 
 	final program:IrProgram;
 	final values:WasmValueLayout;
-	final objects:Map<String, IrObject>;
+	final objects:SymbolMap<IrObject>;
 	final methodClones:Map<String, String> = [];
 	final receiverSafe:Map<String, Bool> = [];
 	final valueMethods:Map<String, Bool> = [];
 	final directClones:Map<String, String> = [];
-	final originals:Map<String, IrFunction>;
+	final originals:SymbolMap<IrFunction>;
 	final roots:Array<String>;
 	final planningBoundaries:Bool;
 	final boundariesAdapted:Bool;
@@ -69,8 +71,12 @@ class WasmScalarAbi {
 		this.planningBoundaries = planningBoundaries;
 		this.boundariesAdapted = boundariesAdapted;
 		values = new WasmValueLayout(program);
-		objects = [for (object in program.objects) object.name => object];
-		originals = [for (fn in program.functions) fn.name => fn];
+		objects = new SymbolMap<IrObject>();
+		for (object in program.objects)
+			objects.set(SymbolTable.intern(object.name), object);
+		originals = new SymbolMap<IrFunction>();
+		for (fn in program.functions)
+			originals.set(fn.symbol.symbolId(), fn);
 		roots = exports == null ? [] : exports.copy();
 		var instanceMethods:Map<String, Bool> = [];
 		for (object in program.objects)
@@ -146,7 +152,7 @@ class WasmScalarAbi {
 			valueMethods.set(name, true);
 		var candidates:Map<String, Bool> = [];
 		for (name in methodNames) {
-			var fn = originals.get(name);
+			var fn = originalOf(name);
 			if (fn == null || fn.arguments.length == 0 || !values.isValue(fn.arguments[0].type)
 				|| !scalarizable(fn.result))
 				continue;
@@ -163,7 +169,7 @@ class WasmScalarAbi {
 			changed = false;
 			for (name in methodNames)
 				if (candidates.exists(name)) {
-					var fn = originals.get(name);
+					var fn = originalOf(name);
 					if (fn == null || !receiverDoesNotEscape(fn.encodedBody(), candidates)) {
 						candidates.remove(name);
 						changed = true;
@@ -176,7 +182,7 @@ class WasmScalarAbi {
 			changed = false;
 			for (name in methodNames)
 				if (safeCandidates.exists(name)) {
-					var fn = originals.get(name);
+					var fn = originalOf(name);
 					if (fn == null || !safeReceiver(fn.encodedBody(), safeCandidates)) {
 						safeCandidates.remove(name);
 						changed = true;
@@ -189,7 +195,7 @@ class WasmScalarAbi {
 		var throwing:Map<String, Bool> = [];
 		for (name in methodNames)
 			if (candidates.exists(name)) {
-				var fn = originals.get(name);
+				var fn = originalOf(name);
 				if (!safeCandidates.exists(name) || (fn != null && directlyThrows(fn.encodedBody())))
 					throwing.set(name, true);
 			}
@@ -198,7 +204,7 @@ class WasmScalarAbi {
 			changed = false;
 			for (name in methodNames)
 				if (candidates.exists(name) && !throwing.exists(name)) {
-					var fn = originals.get(name);
+					var fn = originalOf(name);
 					if (fn != null && callsThrowingMethod(fn.encodedBody(), throwing)) {
 						throwing.set(name, true);
 						changed = true;
@@ -207,7 +213,7 @@ class WasmScalarAbi {
 		}
 		for (name in methodNames)
 			if (candidates.exists(name) && !methodClones.exists(name)) {
-				var fn = originals.get(name);
+				var fn = originalOf(name);
 				if (fn == null)
 					throw new InternalError('Missing scalar method "$name"');
 				var args = [for (argument in fn.arguments) argument.type],
@@ -269,7 +275,7 @@ class WasmScalarAbi {
 					}
 					var original = index.findMethod(object.name, method),
 						clone = original == null ? null : directClones.get(original),
-						target = original == null ? null : originals.get(original);
+						target = original == null ? null : originalOf(original);
 					if (clone == null || target == null) {
 						valid = false;
 						break;
@@ -312,10 +318,20 @@ class WasmScalarAbi {
 		}
 	}
 
+	inline function objectOf(name:String):Null<IrObject> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : objects.get(id);
+	}
+
+	inline function originalOf(name:String):Null<IrFunction> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : originals.get(id);
+	}
+
 	function depth(name:String):Int {
 		var result = 0, current:Null<String> = name;
 		while (current != null) {
-			var object = objects.get(current);
+			var object = objectOf(current);
 			if (object == null)
 				break;
 			result++;
@@ -465,8 +481,9 @@ class WasmScalarAbi {
 		return switch body.opcode(row) {
 			case IrOpcode.ToDyn if (planningBoundaries && (body.operand(row, 0):Int) == id): true;
 			case IrOpcode.Call:
-				var name = body.symbol(row).name,
-					target = originals.get(name),
+				var sym = body.symbol(row),
+					name = sym.name,
+					target = originals.get(sym.symbolId()),
 					expected:Null<Array<IrType>> = target == null ? null : [for (arg in target.arguments) arg.type];
 				if (expected == null)
 					for (native in program.natives)
@@ -495,7 +512,7 @@ class WasmScalarAbi {
 						safe = targets.length > 0;
 				for (object in targets) {
 					var name = index.findMethod(object.name, method),
-						target = name == null ? null : originals.get(name);
+						target = name == null ? null : originalOf(name);
 					if (target == null || target.arguments.length != count + 1) {
 						safe = false;
 						break;
@@ -543,7 +560,7 @@ class WasmScalarAbi {
 			default: null;
 		};
 		while (owner != null) {
-			var object = objects.get(owner);
+			var object = objectOf(owner);
 			if (object == null)
 				return null;
 			for (field in object.fields)
@@ -1316,7 +1333,7 @@ class WasmScalarAbi {
 	}
 
 	function resolveMethod(type:IrType, name:String):Null<String> {
-		var object = objects.get(objectName(type));
+		var object = objectOf(objectName(type));
 		if (object == null)
 			return null;
 		for (method in object.methods)
@@ -1352,7 +1369,7 @@ class WasmScalarAbi {
 	}
 
 	function findField(type:IrType, name:String):IrObjectField {
-		var owner = objectName(type), object = objects.get(owner);
+		var owner = objectName(type), object = objectOf(owner);
 		if (object == null)
 			throw new InternalError('Missing Wasm GC value "$owner"');
 		for (field in object.fields)

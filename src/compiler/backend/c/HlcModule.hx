@@ -2,6 +2,8 @@ package compiler.backend.c;
 
 import compiler.backend.c.HlcTypes.HlcUsage;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.incremental.HlSymbolTable;
@@ -55,7 +57,7 @@ class HlcModule {
 
 	/** The C symbol of each native the program calls directly (by slot), null for those called through the slot table. */
 	final nativeSymbols:Array<Null<String>> = [];
-	final objects:Map<String, IrObject> = [];
+	final objects:SymbolMap<IrObject> = new SymbolMap();
 
 	/** The program's objects and typed interface entries as `HlLower`'s analyses read them. */
 	public final view:compiler.backend.hl.lower.HlLoweringView;
@@ -166,7 +168,7 @@ class HlcModule {
 		this.slots = slots;
 		types = new HlcTypes(code);
 		for (object in program.objects)
-			objects.set(object.name, object);
+			objects.set(SymbolTable.intern(object.name), object);
 		nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
 		for (object in program.objects)
 			nonNullFieldsByClass.set(object.name, nonNullFields.fieldsOf(object.name));
@@ -479,13 +481,15 @@ class HlcModule {
 	}
 
 	/** The object named `name`, or null. */
-	public inline function object(name:String):Null<IrObject>
-		return objects.get(name);
+	public inline function object(name:String):Null<IrObject> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : objects.get(id);
+	}
 
 	/** The function a value class's method `name` is, called directly as `HlLower` calls it; null for other receivers. */
 	public function valueMethod(type:IrType, name:String):Null<String> {
 		var object = switch type {
-			case Obj(objectName): objects.get(objectName);
+			case Obj(objectName): this.object(objectName);
 			default: null;
 		};
 		if (object == null || !object.isValue)
@@ -499,14 +503,14 @@ class HlcModule {
 	/** The native storage of field `name` of object type `type` or a base (`IrFieldStorage.scalar`), or null. */
 	public function fieldStorage(type:IrType, name:String):Null<compiler.ir.Ir.IrScalarStorage> {
 		var owner = switch type {
-			case Obj(objectName): objects.get(objectName);
+			case Obj(objectName): object(objectName);
 			default: null;
 		};
 		while (owner != null) {
 			for (field in owner.fields)
 				if (field.name == name)
 					return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
-			owner = owner.base == null ? null : objects.get(Std.string(owner.base));
+			owner = owner.base == null ? null : object(Std.string(owner.base));
 		}
 		return null;
 	}
