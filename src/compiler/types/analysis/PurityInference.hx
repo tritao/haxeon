@@ -1020,8 +1020,9 @@ private class PurityWalker {
 			case ForIn(key, item, iterable, body, _, _, _): isPureIterable(iterable) && expression(iterable)
 				&& scoped(() -> {
 						declare(key, true);
-						if (item != null)
-							declare(item);
+						var valueName = item;
+						if (valueName != null)
+							declare(valueName);
 						return statements(body);
 					});
 			case Switch(subject, cases, fallback, _, _):
@@ -1157,9 +1158,10 @@ private class PurityWalker {
 			case ArrayComprehension(key, item, iterable, filter, result, _, _, _, _): isPureIterable(iterable)
 				&& expression(iterable) && scoped(() -> {
 						declare(key);
-						if (item != null)
-							declare(item);
-						return (filter == null || expression(filter)) && expression(result);
+						var valueName = item, guard = filter;
+						if (valueName != null)
+							declare(valueName);
+						return (guard == null || expression(guard)) && expression(result);
 					});
 			case Call(name, arguments, _) if (isMapReadCall(name) || isStringCall(name) || isStringArrayJoinCall(name)):
 				all(arguments);
@@ -1375,7 +1377,8 @@ private class PurityWalker {
 	/** These built-in array operations change storage without invoking user callbacks. */
 	static function isArrayStorageOperation(name:String):Bool
 		return switch name {
-			case "push" | "pop" | "shift" | "unshift" | "resize" | "truncate" | "reserve" | "insert" | "splice" | "reverse": true;
+			case "push" | "pop" | "shift" | "unshift" | "resize" | "truncate" | "reserve" | "insert" | "splice"
+				| "reverse": true;
 			default: false;
 		};
 

@@ -21,9 +21,11 @@ class WasmCryptoRuntime {
 			return;
 		var runtimeBytes = WasmRuntimeLinker.shipped(standardLibrary,
 			fuelChargeFunction == null ? "crypto-runtime.wasm" : "crypto-runtime-neutral.wasm");
-		var exports = WasmRuntimeLinker.link(module, runtimeBytes, name -> switch name {
-			case "fuel_charge" if (fuelChargeFunction != null): fuelChargeFunction;
-			default: throw new InternalError('Unexpected crypto guest import "$name"');
+		var exports = WasmRuntimeLinker.link(module, runtimeBytes, name -> {
+			var fuelCharge = fuelChargeFunction;
+			if (name == "fuel_charge" && fuelCharge != null)
+				return fuelCharge;
+			throw new InternalError('Unexpected crypto guest import "$name"');
 		}, fuelChargeFunction);
 		for (native in needed) {
 			var index = exports.get(native.symbol);

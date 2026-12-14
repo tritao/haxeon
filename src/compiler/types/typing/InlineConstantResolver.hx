@@ -59,15 +59,19 @@ class InlineConstantResolver {
 		var dependencies:Map<String, Bool> = [];
 		dependencyCollectors.push(dependencies);
 		// An unannotated constant's type is its value's: the field's type asks for it here (`DeclarationTypeTable`).
+		final resolvedField = field;
 		var typed:Array<ResolvedInlineConstant> = [],
-			_ = field.initializer,
-			fieldSpan = field.span,
+			_ = resolvedField.initializer,
+			fieldSpan = resolvedField.span,
 			constantOwner = owner,
-			constantType = field.type == null ? null : session.declarations.types.fieldType(owner, field),
+			constantType = resolvedField.type == null ? null : session.declarations.types.fieldType(owner,
+				resolvedField),
 			typeParameters = classDecl.typeParameters;
 		try {
 			session.typeSharedUnit(unit, () -> {
-				var initializer = bodyTyper.typeInlineInitializer(field, constantOwner, constantType, typeParameters),
+				var expectedType = constantType,
+					initializer = bodyTyper.typeInlineInitializer(resolvedField, constantOwner, expectedType,
+						typeParameters),
 					literal = InlineConstantEvaluator.evaluate(initializer);
 				if (literal == null)
 					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
@@ -79,7 +83,7 @@ class InlineConstantResolver {
 					typed.push({
 						dependencies: targets,
 						initializer: initializer,
-						value: bodyTyper.coerce(literal, constantType == null ? initializer.type : constantType,
+						value: bodyTyper.coerce(literal, expectedType == null ? initializer.type : expectedType,
 							'inline field "$constantOwner.$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING)
 					});
 				}

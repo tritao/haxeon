@@ -206,15 +206,20 @@ class IrOpportunityCensus {
 				weighted[category] += weight;
 			};
 			forEachInstruction(body, block, row -> {
-				var opcode = body.opcode(row), output = body.output(row);
-				if (lifetimes != null && (opcode == IrOpcode.Call || opcode == IrOpcode.Phi)) {
-					var kind = lifetimes.siteKind(fn, row);
+				var opcode = body.opcode(row), output = body.output(row), graphLifetimes = lifetimes;
+				if (graphLifetimes != null && (opcode == IrOpcode.Call || opcode == IrOpcode.Phi)) {
+					var kind = graphLifetimes.siteKind(fn, row);
 					if (kind != null) {
 						var siteKind:String = kind;
-						var builder = opcode == IrOpcode.Call && lifetimes.isBuilder(body.symbol(row).name)
+						var builder = opcode == IrOpcode.Call && graphLifetimes.isBuilder(body.symbol(row).name)
 							? body.symbol(row).name : fn.name;
-						graphs.push({kind: siteKind, builder: builder, value: output, depth: depth,
-							scope: lifetimes.classify(fn, block, output)});
+						graphs.push({
+							kind: siteKind,
+							builder: builder,
+							value: output,
+							depth: depth,
+							scope: graphLifetimes.classify(fn, block, output)
+						});
 					}
 				}
 				inline function operand(index:Int):IrValueId

@@ -187,10 +187,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var state = current.get(name);
 			if (state == null)
 				continue;
+			final moduleState = state;
 			output.text(name);
 			output.flag(true);
-			var digest = writeRecord(output, () -> writeModule(output, held, state, facts, declarations));
-			written.set(name, new WrittenRecord(state, digest));
+			var digest = writeRecord(output, () -> writeModule(output, held, moduleState, facts, declarations));
+			written.set(name, new WrittenRecord(moduleState, digest));
 		}
 		for (name in removed) {
 			output.text(name);
@@ -386,26 +387,26 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				try {
 					stored = readModule(input, fileOf, staticExtensionKey);
 				} catch (_:StaleRecord) {}
-			else {
-				// Helpers without a declaration live in the entry module, but do not depend on its text.
-				// Restore only their units. The edited module still needs parsing and typing.
-				var helpers:Array<RestoredUnit> = [];
-				try {
-					ModuleOutline.read(input);
-					input.text(); // canonical scope
-					readUnits(input, new ModuleRecordReader(input, fileOf), helpers, true);
-				} catch (_:StaleRecord) {
-					// The first source-bound header may be stale. Earlier complete units are still usable.
+					else {
+					// Helpers without a declaration live in the entry module, but do not depend on its text.
+					// Restore only their units. The edited module still needs parsing and typing.
+					var helpers:Array<RestoredUnit> = [];
+					try {
+						ModuleOutline.read(input);
+						input.text(); // canonical scope
+						readUnits(input, new ModuleRecordReader(input, fileOf), helpers, true);
+					} catch (_:StaleRecord) {
+						// The first source-bound header may be stale. Earlier complete units are still usable.
+					}
+					for (unit in helpers) {
+						var record = facts.unitRecord(facts.existing(FactAspect.Unit, unit.name));
+						if (!unit.recorded || record == null || record.module != name || !record.standalone
+							|| state.irGeneration.kept(IrSymbol.of(unit.name).id) == null)
+							continue;
+						applyUnit(unit, state.writableState(name, rollback), state);
+						restoredHelpers.set(unit.name, true);
+					}
 				}
-				for (unit in helpers) {
-					var record = facts.unitRecord(facts.existing(FactAspect.Unit, unit.name));
-					if (!unit.recorded || record == null || record.module != name || !record.standalone
-						|| state.irGeneration.kept(IrSymbol.of(unit.name).id) == null)
-						continue;
-					applyUnit(unit, state.writableState(name, rollback), state);
-					restoredHelpers.set(unit.name, true);
-				}
-			}
 			if (stored == null || !complete(stored, state, facts)) {
 				skipped.set(name, true);
 				continue;

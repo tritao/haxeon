@@ -2368,9 +2368,12 @@ class ExpressionTyper {
 			var entries = keyValueComprehension(keyName, keySpan, valueName,
 				BindingWalker.valuePosition(valueSpan, span), iterable,
 				typedIterable, span, scope, expectedType,
-				(entries, entry, bindings) -> ArrayComprehension(entry, null, entries,
-				predicate == null ? null : bindAround(bindings, predicate, span), bindAround(bindings, value, span),
-				flattened, span, span, null));
+				(entries, entry, bindings) -> {
+					var filter = predicate;
+					return ArrayComprehension(entry, null, entries,
+						filter == null ? null : bindAround(bindings, filter, span),
+						bindAround(bindings, value, span), flattened, span, span, null);
+				});
 			if (entries != null)
 				return entries;
 		}
@@ -2542,9 +2545,12 @@ class ExpressionTyper {
 			var entries = keyValueComprehension(keyName, keySpan, valueName,
 				BindingWalker.valuePosition(valueSpan, span), iterable,
 				typedIterable, span, scope, expectedType,
-				(entries, entry, bindings) -> MapComprehension(entry, null, entries,
-				predicate == null ? null : bindAround(bindings, predicate, span), bindAround(bindings, key, span),
-				bindAround(bindings, value, span), span, span, null));
+				(entries, entry, bindings) -> {
+					var filter = predicate;
+					return MapComprehension(entry, null, entries,
+						filter == null ? null : bindAround(bindings, filter, span),
+						bindAround(bindings, key, span), bindAround(bindings, value, span), span, span, null);
+				});
 			if (entries != null)
 				return entries;
 		}

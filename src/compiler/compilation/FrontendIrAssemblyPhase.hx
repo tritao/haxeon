@@ -772,12 +772,13 @@ class FrontendIrAssemblyPhase {
 		// A live HashLink build initializes the fields it adds to running objects (see `IrProgramAssembler.liveInitializersFrom`).
 		var hashLink = context.state.backend.hashLink(),
 			published = hashLink == null ? null : hashLink.assembler,
-			liveInitializers = context.livePatching
-				&& !context.isWasmTarget()
-				&& published != null
-				&& published.isPublished() ? IrProgramAssembler.liveInitializersFrom(generator, typedNew,
-				name -> published.publishedObject(name),
-				(name, field) -> published.publishedField(name, field)) : [];
+			liveInitializers = if (context.livePatching && !context.isWasmTarget() && published != null
+				&& published.isPublished()) {
+					final assembler = published;
+					IrProgramAssembler.liveInitializersFrom(generator, typedNew,
+						name -> assembler.publishedObject(name),
+						(name, field) -> assembler.publishedField(name, field));
+				} else [];
 		build.objects = programObjects(build);
 		build.interfaces = keptTables != null ? keptTables.interfacesOf(generator, typedNew,
 			checkReuse) : IrProgramAssembler.interfacesFrom(generator, typedNew);

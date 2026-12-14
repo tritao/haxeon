@@ -136,17 +136,19 @@ class WasmLinearGc {
 		})))
 			emitRuntimeRootFrameRestore(body, frame, context);
 		if (exceptionTag != null) {
+			final tag:Int = exceptionTag;
 			var wrapper = new WasmFunctionBuilder(fn.name, fn.type);
 			for (index in 0...locals.length)
 				wrapper.local('local_$index', locals[index].type);
 			wrapper.try_(builder -> {
 				builder.emitAll(body);
-				builder.emit(Catch(exceptionTag));
+				builder.emit(Catch(tag));
 				builder.localSet(new WasmLocalRef(exceptionLocal));
-				if (frame != null)
-					emitRuntimeRootFrameRestore(builder.body, frame, context);
+				var activeFrame = frame;
+				if (activeFrame != null)
+					emitRuntimeRootFrameRestore(builder.body, activeFrame, context);
 				builder.localGet(new WasmLocalRef(exceptionLocal));
-				builder.emit(Throw(exceptionTag));
+				builder.emit(Throw(tag));
 			});
 			// Result-bearing runtime helpers terminate with explicit Return
 			// instructions. Keep the unreachable marker for validation of those

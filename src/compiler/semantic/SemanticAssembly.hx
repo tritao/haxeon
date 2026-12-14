@@ -395,14 +395,13 @@ class SemanticAssembly {
 			if (unparsed.length > 0) {
 				ensureParsed(unparsed);
 				if (context.options.checkReuse) {
-					var freshNames = new ProgramNames(programNames.moduleOrder, [
-						for (name in programNames.moduleOrder) {
+					var freshNames = new ProgramNames(programNames.moduleOrder,
+						[for (name in programNames.moduleOrder) {
 							var modState = modules.get(name);
 							if (modState == null)
 								throw new InternalError('Missing module "$name" while checking outline ProgramNames');
 							new ModuleNames(name, modState.parsedAst(), entryModule);
-						}
-					], modules);
+						}], modules);
 					var difference = programNames.difference(freshNames);
 					if (difference != null)
 						throw new InternalError('--check-reuse: outline ProgramNames differs from fresh parse in $difference');
@@ -1050,8 +1049,16 @@ class SemanticAssembly {
 					var before:Null<Map<String, Array<AstTypeAlias>>> = null;
 					var after:Null<Map<String, Array<AstTypeAlias>>> = null;
 					facts.forEach(FactAspect.WireAliases, (id, key) -> {
-						var beforeMap = before != null ? before : (before = compiler.types.DeclarationIndex.indexWireAliases(previousAliases));
-						var afterMap = after != null ? after : (after = compiler.types.DeclarationIndex.indexWireAliases(typeAliases));
+						var beforeMap = before;
+						if (beforeMap == null) {
+							beforeMap = compiler.types.DeclarationIndex.indexWireAliases(previousAliases);
+							before = beforeMap;
+						}
+						var afterMap = after;
+						if (afterMap == null) {
+							afterMap = compiler.types.DeclarationIndex.indexWireAliases(typeAliases);
+							after = afterMap;
+						}
 						var left = beforeMap.get(key) ?? [], right = afterMap.get(key) ?? [];
 						if (left.length != right.length) {
 							facts.changed(id);

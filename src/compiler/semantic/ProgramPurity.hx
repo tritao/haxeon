@@ -881,13 +881,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var currentInference = requireInference();
 		var fn = signatures.get(key);
 		if (fn == null) {
-			setNode(key, 0, [FactAspect.Signature, key, FactAspect.Body, key], () -> null, owners.get(key), nodesChanged,
+			setNode(key, 0, [FactAspect.Signature, key, FactAspect.Body, key], () -> null, owners.get(key),
+				nodesChanged,
 				force);
 			return;
 		}
-		var role = currentInference.roleOf(key, fn, abstracts);
+		final signature = fn;
+		var role = currentInference.roleOf(key, signature, abstracts);
 		setNode(key, role, [FactAspect.Signature, key, FactAspect.Body, key],
-			() -> currentInference.dependenciesOf(fn, key), owners.get(key), nodesChanged, force);
+			() -> currentInference.dependenciesOf(signature, key), owners.get(key), nodesChanged, force);
 	}
 
 	/** Walks the construction of class `name` again where it changed, or always (`force`). */
@@ -910,10 +912,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				force);
 			return;
 		}
+		final classDecl = declaration;
 		var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
 			? 0 : FRESH;
 		setNode(PurityInference.constructorFact(name), role, own,
-			() -> currentInference.constructionDependencies(name, declaration, fn), owners.get(name + ".new"),
+			() -> currentInference.constructionDependencies(name, classDecl, fn), owners.get(name + ".new"),
 			nodesChanged, force);
 	}
 

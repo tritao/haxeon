@@ -240,16 +240,16 @@ class WasmLinearRuntime {
 					]);
 				if (plan != null)
 					for (pair in plan.remapped())
-					body = body.concat([
-						LocalGet(0),
-						I32Load(0),
-						I32Const(pair.id),
-						I32Eq,
-						If(null),
-						I32Const(pair.hash),
-						Return,
-						End
-					]);
+						body = body.concat([
+							LocalGet(0),
+							I32Load(0),
+							I32Const(pair.id),
+							I32Eq,
+							If(null),
+							I32Const(pair.hash),
+							Return,
+							End
+						]);
 				body = body.concat([LocalGet(0), I32Load(0), Return]);
 				module.addFunction(WasmFunctionBuilder.fromRaw(name, {
 					parameters: [I32],
@@ -3077,11 +3077,12 @@ class WasmLinearRuntime {
 			builder.i32Const(WasmNumberBoxes.FLOAT);
 			builder.emit(I32Eq);
 			builder.if_(builder -> {
-				if (floatString == null)
+				var floatFormatter = floatString;
+				if (floatFormatter == null)
 					builder.emit(Unreachable);
 				else {
 					builder.localGet(number);
-					builder.call(builder.functionRef(floatString));
+					builder.call(builder.functionRef(floatFormatter));
 					builder.return_();
 				}
 			});
@@ -3109,13 +3110,14 @@ class WasmLinearRuntime {
 		// Enum payload recursion must retain Std.string's array behavior too.
 		var arrayString = functions.get(StdlibNames.VALUE_TEXT_OF_ARRAY);
 		if (arrayString != null) {
+			final arrayFormatter:Int = arrayString;
 			builder.localGet(value);
 			builder.emit(I32Load(0));
 			builder.i32Const(module.runtimeTypeId(Array(Dyn)));
 			builder.emit(I32Eq);
 			builder.if_(builder -> {
 				builder.localGet(value);
-				builder.call(builder.functionRef(arrayString));
+				builder.call(builder.functionRef(arrayFormatter));
 				builder.return_();
 			});
 		}
@@ -3128,9 +3130,10 @@ class WasmLinearRuntime {
 			builder.i32Const(module.runtimeTypeId(Obj(object.name)));
 			builder.emit(I32Eq);
 			builder.if_(builder -> {
-				if (methodIndex != null) {
+				var toString = methodIndex;
+				if (toString != null) {
 					builder.localGet(value);
-					builder.call(builder.functionRef(methodIndex));
+					builder.call(builder.functionRef(toString));
 				} else
 					builder.i32Const(requiredStringOffset(strings, object.name));
 				builder.return_();
@@ -3170,8 +3173,6 @@ class WasmLinearRuntime {
 	static function emitEnumString(builder:WasmFunctionBuilder, value:WasmLocalRef, table:Int, rows:Int,
 			strings:Map<String, Int>, integerString:Int, int64String:Int, unsigned64String:Int, floatString:Null<Int>,
 			functions:Map<String, Int>, hasPayloads:Bool):Void {
-		var concat = functions.get("__string_concat"),
-			recursive = functions.get("__std_string");
 		var row = builder.local("enumRow", I32),
 			cursor = builder.local("enumCursor", I32),
 			field = builder.local("enumField", I32),
@@ -3227,10 +3228,13 @@ class WasmLinearRuntime {
 					b.localGet(result);
 					b.return_();
 				});
+				var concat = functions.get("__string_concat"),
+					recursive = functions.get("__std_string");
 				if (!hasPayloads || concat == null || recursive == null) {
 					b.emit(Unreachable);
 					return;
 				}
+				final concatIndex:Int = concat, recursiveIndex:Int = recursive;
 				b.localGet(cursor);
 				b.emit(I32Load(0));
 				b.localSet(count);
@@ -3250,7 +3254,7 @@ class WasmLinearRuntime {
 					b.if_(b -> {
 						b.localGet(result);
 						b.i32Const(requiredStringOffset(strings, ","));
-						b.call(b.functionRef(concat));
+						b.call(b.functionRef(concatIndex));
 						b.localSet(result);
 					});
 					b.localGet(cursor);
@@ -3267,7 +3271,7 @@ class WasmLinearRuntime {
 					b.if_(b -> {
 						b.localGet(address);
 						b.emit(I32Load(0));
-						b.call(b.functionRef(recursive));
+						b.call(b.functionRef(recursiveIndex));
 						b.localSet(part);
 					});
 					b.localGet(kind);
@@ -3321,12 +3325,13 @@ class WasmLinearRuntime {
 					b.i32Const(EnumStringDescriptors.FLOAT);
 					b.emit(I32Eq);
 					b.if_(b -> {
-						if (floatString == null)
+						var floatFormatter = floatString;
+						if (floatFormatter == null)
 							b.emit(Unreachable);
 						else {
 							b.localGet(address);
 							b.emit(F64Load(0));
-							b.call(b.functionRef(floatString));
+							b.call(b.functionRef(floatFormatter));
 							b.localSet(part);
 						}
 					});
@@ -3362,7 +3367,7 @@ class WasmLinearRuntime {
 					});
 					b.localGet(result);
 					b.localGet(part);
-					b.call(b.functionRef(concat));
+					b.call(b.functionRef(concatIndex));
 					b.localSet(result);
 					b.localGet(cursor);
 					b.i32Const(12);
@@ -3376,7 +3381,7 @@ class WasmLinearRuntime {
 				}));
 				b.localGet(result);
 				b.i32Const(requiredStringOffset(strings, ")"));
-				b.call(b.functionRef(concat));
+				b.call(b.functionRef(concatIndex));
 				b.return_();
 			});
 			b.localGet(row);

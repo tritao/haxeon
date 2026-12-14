@@ -83,9 +83,11 @@ class PatchPlanner {
 		compare(previous.functions, next.functions, (name, oldValue, newValue) -> {
 			if (oldValue == null)
 				return FunctionAdded(name);
-			if (newValue == null)
-				return unreached != null && unreached.exists(compiler.core.Symbol.SymbolTable.intern(name)) ? null
+			if (newValue == null) {
+				var pruned = unreached;
+				return pruned != null && pruned.exists(compiler.core.Symbol.SymbolTable.intern(name)) ? null
 					: FunctionRemoved(name);
+			}
 			return FunctionSignatureChanged(name);
 		}, reasons);
 		var objectReasons:Array<AbiChange> = [];
