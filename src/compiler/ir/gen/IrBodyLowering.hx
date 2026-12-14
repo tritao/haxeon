@@ -413,7 +413,7 @@ class IrBodyLowering {
 			},
 				rootLocal = new TypedLocal('$' + 'array-place-binding:${gen.scratch.arrayValuePlaceSerial++}');
 		var previous = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
-		var root = gen.elementGet(builder, arrVal, idxVal, rootType);
+		var root = gen.elementGet(builder, arrVal, idxVal, rootType, place.elementType);
 		builder.restoreSource(previous);
 		if (!gen.sameIrType(rootType, gen.lowerType(valueType))) {
 			var missing = builder.createBlock(),
@@ -1088,7 +1088,7 @@ class IrBodyLowering {
 				builder.store(indexLocal, idxVal);
 				var placeOrigin = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
 				var rawRoot = gen.elementGet(builder, builder.load(arrayLocal, arrVal.type),
-					builder.load(indexLocal, idxVal.type), rootType);
+					builder.load(indexLocal, idxVal.type), rootType, arrayPlace.elementType);
 				builder.restoreSource(placeOrigin);
 				builder.store(rootLocal, rawRoot);
 				switch rootType {
@@ -1572,6 +1572,11 @@ class IrBodyLowering {
 				default: false;
 			};
 		var arrayType:IrType = gen.lowerType(iterType);
+		var elementCompilerType:Null<CompilerType> = switch iterType {
+			case TArray(element): element;
+			case TIterator(element): element;
+			default: null;
+		};
 		var elementType = switch iterType {
 			case TArray(element): gen.lowerType(element);
 			case TIterator(element): gen.lowerType(element);
@@ -1626,7 +1631,8 @@ class IrBodyLowering {
 		} else {
 			var bodyArray = builder.load(arrayLocal, arrayType),
 				bodyIndex = builder.load(indexLocal, I32);
-			gen.initializeLocal(item, gen.elementGet(builder, bodyArray, bodyIndex, elementType), builder, localTypes);
+			gen.initializeLocal(item,
+				gen.elementGet(builder, bodyArray, bodyIndex, elementType, elementCompilerType), builder, localTypes);
 		}
 		var loops = gen.loopContexts;
 		var loop:IrLoopContext = {
@@ -3024,7 +3030,7 @@ class IrBodyLowering {
 								? builder.iteratorHasNext(value) : builder.iteratorNext(value, nextType);
 						else
 							handledCall = nextType == null ? builder.less(builder.constInt(0), builder.arraySize(value))
-								: gen.elementGet(builder, value, builder.constInt(0), nextType);
+								: gen.elementGet(builder, value, builder.constInt(0), nextType, exprType);
 					} else if (name == "__std_string" && argsCount == 1) {
 						// A target with natives that print an Int or a Float without boxing it calls them (`IrTargetLowering`).
 						handledCall = builder.call(name,
@@ -3384,7 +3390,7 @@ class IrBodyLowering {
 						receiverLocal = new TypedLocal('$'
 							+ 'array-method-place-receiver:${gen.scratch.arrayValuePlaceSerial - 1}');
 					var previous = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
-					var root = gen.elementGet(builder, arrVal, idxVal, rootType);
+					var root = gen.elementGet(builder, arrVal, idxVal, rootType, rootCompilerType);
 					builder.restoreSource(previous);
 					localTypes.set(rootLocal, rootType);
 					builder.store(rootLocal, root);
@@ -3447,7 +3453,7 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, a1, builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.elementGet(builder, v0, v1, gen.lowerType(exprType));
+				gen.elementGet(builder, v0, v1, gen.lowerType(exprType), exprType);
 			case KPostfixLocal:
 				var local = body.locals[body.exprArg0At(id)], delta = body.exprArg1At(id);
 				if (!gen.scratch.cells.exists(local)) {
@@ -3486,7 +3492,7 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				var oldValue = gen.elementGet(builder, v0, v1, gen.lowerType(exprType)),
+				var oldValue = gen.elementGet(builder, v0, v1, gen.lowerType(exprType), exprType),
 					one = gen.incrementOne(exprType, builder);
 				gen.elementSet(builder, v0, v1, gen.stepped(exprType, oldValue, one, body.exprAuxAt(id), builder));
 				oldValue;
@@ -3934,7 +3940,7 @@ class IrBodyLowering {
 			builder.arraySize(builder.load(sourceLocal, sourceType))), bodyBlock, afterBlock);
 		builder.select(bodyBlock);
 		var element = gen.elementGet(builder, builder.load(sourceLocal, sourceType), builder.load(indexLocal, I32),
-			gen.lowerType(resultElement));
+			gen.lowerType(resultElement), resultElement);
 		gen.lowerArrayNativeCall(builder, resultElement, "push", [builder.load(resultLocal, resultType), element], I32);
 		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
@@ -4055,7 +4061,7 @@ class IrBodyLowering {
 			builder.store(itemLocal, builder.iteratorNext(builder.load(inputLocal, inputType), gen.lowerType(keyType)));
 		else
 			builder.store(itemLocal, gen.elementGet(builder, builder.load(inputLocal, inputType),
-				builder.load(indexLocal, I32), gen.lowerType(keyType)));
+				builder.load(indexLocal, I32), gen.lowerType(keyType), keyType));
 		if (loop != null)
 			gen.loopContexts.push(loop);
 		if (condId == TypedExprId.NONE) {
@@ -4205,7 +4211,7 @@ class IrBodyLowering {
 				builder.iteratorNext(builder.load(inputLocal, inputType), gen.lowerType(itemType)));
 		else
 			builder.store(itemLocal, gen.elementGet(builder, builder.load(inputLocal, inputType),
-				builder.load(indexLocal, I32), gen.lowerType(itemType)));
+				builder.load(indexLocal, I32), gen.lowerType(itemType), itemType));
 		if (loop != null)
 			gen.loopContexts.push(loop);
 		if (condId == TypedExprId.NONE) {

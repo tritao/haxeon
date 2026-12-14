@@ -234,8 +234,10 @@ class WireCodecGenerator {
 				var type = decodeNeeded.get(key);
 				if (type == null)
 					continue;
-				addIfAbsent(valueDecodeName(type),
-					() -> valueDecoder(session, type, classesByName, enumsByName, codecRequest(type)), result);
+				final resolvedType:CompilerType = type;
+				addIfAbsent(valueDecodeName(resolvedType),
+					() -> valueDecoder(session, resolvedType, classesByName, enumsByName, codecRequest(resolvedType)),
+					result);
 			}
 		}
 		// The comparators are shared by every codec, so nothing in which codecs a run happened to request may reach them.
@@ -250,13 +252,17 @@ class WireCodecGenerator {
 		var enumComparatorKeys = [for (key in enumComparatorTypes.keys()) key];
 		enumComparatorKeys.sort(Reflect.compare);
 		for (key in enumComparatorKeys) {
-			var enumType = enumComparatorTypes.get(key),
-				enumName = switch enumType {
+			var enumType = enumComparatorTypes.get(key);
+			if (enumType == null)
+				throw new InternalError("Enum comparator requires an enum map key");
+			final resolvedEnumType:CompilerType = enumType;
+			var enumName = switch resolvedEnumType {
 					case TInstance(NominalKind.Enum, name, _): name;
 					default: throw new InternalError("Enum comparator requires an enum map key");
 				};
-			addIfAbsent(enumComparatorName(enumType),
-				() -> enumComparator(session, enumType, requiredEnum(enumsByName, enumName.name, shared.span), shared),
+			addIfAbsent(enumComparatorName(resolvedEnumType),
+				() -> enumComparator(session, resolvedEnumType, requiredEnum(enumsByName, enumName.name, shared.span),
+					shared),
 				result);
 		}
 		return result;

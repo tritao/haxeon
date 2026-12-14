@@ -326,6 +326,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						&& globals(body.symbol(row).name)):
 						fromFields[out] = true;
 						fresh.push(out);
+					case IrOpcode.ArrayGet if (IrBody.nonNullElement(body.aux(row))):
+						fresh.push(out);
 					case IrOpcode.BeginTry:
 						if (catchBlocks == null)
 							catchBlocks = [for (_ in 0...blockCount) false];
@@ -587,6 +589,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			case IrOpcode.Call if (body.output(row).exists() && fromFields[body.output(row)]):
 				set(facts, body.output(row), true);
 			case IrOpcode.FieldGet, IrOpcode.GlobalGet if (fromFields[body.output(row)]):
+				set(facts, body.output(row), true);
+			case IrOpcode.ArrayGet if (IrBody.nonNullElement(body.aux(row))):
 				set(facts, body.output(row), true);
 			// A cast of a non-null value is non-null: it returns the value or throws.
 			case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:

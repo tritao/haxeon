@@ -62,6 +62,7 @@ private class FunctionScratch {
 
 	public var observableAccessSerial = 0;
 	public var observableConstructorInitialization:Bool;
+	public var strictNullSafety:Bool = false;
 	public var valueConstructor:Null<String>;
 
 	/** The function's locals kept in a cell, and its captures that are cells, with the cell's class (`TypedFunction`). */
@@ -88,6 +89,7 @@ private class FunctionScratch {
 		arrayValuePlaceSerial = 0;
 		observableAccessSerial = 0;
 		observableConstructorInitialization = isConstructor;
+		strictNullSafety = false;
 		valueConstructor = null;
 		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
@@ -390,6 +392,7 @@ class IrGenerator {
 			scratch.valueConstructor = owner;
 		scratch.cells = fn.cells;
 		scratch.cellCaptures = fn.cellCaptures;
+		scratch.strictNullSafety = fn.isNullSafe == true;
 		try {
 			var body = generateFunctionBody(fn, kind, retention);
 			scratch = outer;
@@ -1168,8 +1171,9 @@ class IrGenerator {
 	inline function arrayElementType(array:IrValue)
 		return IrValueAndArrayLowering.arrayElementType(this, array);
 
-	inline function elementGet(builder:IrBuilder, array:IrValue, index:IrValue, type:IrType):IrValue
-		return IrValueAndArrayLowering.elementGet(this, builder, array, index, type);
+	inline function elementGet(builder:IrBuilder, array:IrValue, index:IrValue, type:IrType,
+			?elementType:CompilerType):IrValue
+		return IrValueAndArrayLowering.elementGet(this, builder, array, index, type, elementType);
 
 	inline function elementSet(builder:IrBuilder, array:IrValue, index:IrValue, value:IrValue):Void
 		IrValueAndArrayLowering.elementSet(this, builder, array, index, value);

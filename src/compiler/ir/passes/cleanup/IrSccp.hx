@@ -353,8 +353,27 @@ class IrSccp {
 		}
 
 		var beforeBlocks = body.blockCount();
-		if (foldedBranches > 0 || anyUnreachable)
+		if (foldedBranches > 0 || anyUnreachable) {
 			IrUnreachableBlocks.removeBody(body, scratch);
+			var aliased = false;
+			for (b in 0...body.blockCount()) {
+				var row = body.firstRow(b);
+				while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+					var next = body.nextRow(row);
+					if (body.operandCount(row) == 1) {
+						var out = body.output(row), input = body.resolve(body.operand(row, 0));
+						if (out.exists() && input != out) {
+							body.alias(out, input);
+							body.removeRow(b, row);
+							aliased = true;
+						}
+					}
+					row = next;
+				}
+			}
+			if (aliased)
+				body.sweepAliases();
+		}
 		var removedBlocks = beforeBlocks - body.blockCount();
 
 		lastFoldedValues = foldedValues;

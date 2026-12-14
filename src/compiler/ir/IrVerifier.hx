@@ -2028,8 +2028,10 @@ class IrVerifier {
 					throw new InternalError('Unknown or mismatched structure field "$shape.$fieldName": accessed as $accessed, declared ${field == null ? "missing" : Std.string(field.type)}');
 			case IrOpcode.ArrayGet:
 				var aux = body.aux(row);
-				if (aux & ~IrBoundsCheckElimination.UNCHECKED_AUX != 0)
+				if (aux & ~(IrBoundsCheckElimination.UNCHECKED_AUX | IrBody.NON_NULL_ELEMENT) != 0)
 					throw new InternalError('IR array read has invalid aux flags $aux');
+				if (IrBody.nonNullElement(aux) && !validDeclaredNonNullType(outType))
+					throw new InternalError('IR array read marks non-reference element $outType nonNull');
 				expect(body, body.operand(row, 1), I32);
 				switch body.valueType(body.operand(row, 0)) {
 					case Array(element):

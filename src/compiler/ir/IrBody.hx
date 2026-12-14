@@ -39,7 +39,7 @@ typedef IrBodyBlock = haxe.io.Bytes;
  * it changes a copy (`thaw`). One no cache holds is owned by the stage that has it, which edits it in place (`forEditing`).
  *
  * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
- * `SpanGet` size << 1 | signed, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArraySet` flags: `OWN_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`, which `ArrayGet` has too); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`);
+ * `SpanGet` size << 1 | signed, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArraySet` flags: `OWN_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`, `ArrayGet` flags: `IrBoundsCheckElimination.UNCHECKED_AUX`, `NON_NULL_ELEMENT`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
  * `FieldSet`, `StructureGet`, `StructureSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the
  * int pool: `Phi` one predecessor block per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
@@ -57,6 +57,16 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 * lowering clears it, as a later stage's nonzero auxiliary field marks a proven in-bounds store.
 	 */
 	public static inline final OWN_STORAGE = 1;
+
+	/**
+	 * Bit 1 of `aux` on `ArrayGet`: the array's element type is a declared non-nullable reference type in a
+	 * `@:nullSafety(Strict)` function (ADR 0041), so the read is guaranteed to produce a non-null value.
+	 */
+	public static inline final NON_NULL_ELEMENT = 2;
+
+	/** Whether the auxiliary field `aux` of an `ArrayGet` marks its element proven non-null (ADR 0041). */
+	public static inline function nonNullElement(aux:Int):Bool
+		return (aux & NON_NULL_ELEMENT) != 0;
 
 	/** The `nextRow` of a row no block holds any more. */
 	static inline final UNLINKED = -2;

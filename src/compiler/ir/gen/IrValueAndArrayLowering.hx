@@ -390,7 +390,7 @@ class IrValueAndArrayLowering {
 			return builder.less(builder.constInt(0), order);
 		}
 		function at(array:IrValue, index:IrValue):IrValue
-			return elementGet(gen, builder, array, index, elementType);
+			return elementGet(gen, builder, array, index, elementType, element);
 		builder.store(arrayLocal, arrayValue);
 		builder.store(comparatorLocal, comparatorValue);
 		builder.store(lengthLocal, builder.arraySize(sorted()));
@@ -754,8 +754,12 @@ class IrValueAndArrayLowering {
 	 * element type, dispatches on its storage where the target's arrays record their element type (`IrTargetLowering`).
 	 */
 	static inline function elementGet(gen:IrGenerator, builder:IrBuilder, array:IrValue, index:IrValue,
-			type:IrType):IrValue
-		return builder.arrayGet(array, index, type);
+			type:IrType, ?elementType:CompilerType):IrValue {
+		var nonNull = gen.scratch.strictNullSafety && elementType != null
+			&& !compiler.types.typing.NullSafety.acceptsNull(elementType)
+			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(type);
+		return builder.arrayGet(array, index, type, nonNull);
+	}
 
 	/** Writes one element; a target converts a write through an Array<Dynamic> view to its storage's element type (`IrTargetLowering`). */
 	static inline function elementSet(gen:IrGenerator, builder:IrBuilder, array:IrValue, index:IrValue,
@@ -926,7 +930,7 @@ class IrValueAndArrayLowering {
 		var source = builder.load(arrayLocal, array.type),
 			index = builder.load(indexLocal, I32),
 			value = valueType.match(Dyn) ? builder.call("__array_get_any", [source, index],
-				Dyn) : elementGet(gen, builder, source, index, valueType),
+				Dyn) : elementGet(gen, builder, source, index, valueType, element),
 			needleValue = builder.load(needleLocal, needle.type),
 			previous = builder.beginGenerated("value-array-index-equality"),
 			equal = switch valueType {

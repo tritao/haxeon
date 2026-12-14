@@ -924,9 +924,9 @@ class IrBuilder {
 		return plain(IrOpcode.TypeDescriptor, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR),
 			rows.symbolId(declaration));
 
-	public function arrayGet(array:IrValue, index:IrValue, type:IrType):IrValue {
+	public function arrayGet(array:IrValue, index:IrValue, type:IrType, nonNull = false):IrValue {
 		var out = temporary(type);
-		writable().binary(IrOpcode.ArrayGet, out, array, index, here(), 0);
+		writable().binary(IrOpcode.ArrayGet, out, array, index, here(), nonNull ? IrBody.NON_NULL_ELEMENT : 0);
 		return out;
 	}
 

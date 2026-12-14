@@ -120,10 +120,10 @@ class IrSwitchLowering {
 	/** Element `index` of an array pattern's subject: read from the array, or from its local for a tuple. */
 	static function switchElement(gen:IrGenerator, builder:IrBuilder, subjectLocal:TypedLocal, subjectType:IrType,
 			tuple:Bool, index:Int,
-			type:IrType):IrValue
+			type:IrType, ?elementType:CompilerType):IrValue
 		return tuple ? builder.load(tupleElementLocal(gen, subjectLocal, index),
 			type) : IrValueAndArrayLowering.elementGet(gen, builder,
-			builder.load(subjectLocal, subjectType), builder.constInt(index), type);
+			builder.load(subjectLocal, subjectType), builder.constInt(index), type, elementType);
 
 	static function lowerSwitchArrayPatternBindings(gen:IrGenerator, body:TypedBody,
 			elements:Array<TypedBodySwitchArrayElement>, subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool,
@@ -131,8 +131,9 @@ class IrSwitchLowering {
 			localTypes:IrLocalTypes):Void {
 		for (index in 0...elements.length) {
 			var elementPattern = elements[index],
+				patternType = body.types[elementPattern.type],
 				elementValue = switchElement(gen, builder, subjectLocal, subjectType, tuple, index,
-					gen.lowerType(body.types[elementPattern.type]));
+					gen.lowerType(patternType), patternType);
 			if (elementPattern.subjectBinding >= 0) {
 				var elementSubject = body.locals[elementPattern.subjectBinding];
 				localTypes.set(elementSubject, elementValue.type);
@@ -224,7 +225,7 @@ class IrSwitchLowering {
 				case ArrayElement(arrayType, index, storageType):
 					IrValueAndArrayLowering.elementGet(gen, builder,
 						gen.abiBoundaryCast(builder, value, gen.lowerType(arrayType)), builder.constInt(index),
-						gen.lowerType(storageType));
+						gen.lowerType(storageType), storageType);
 			};
 		return value;
 	}

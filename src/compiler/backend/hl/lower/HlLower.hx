@@ -2619,6 +2619,7 @@ class HlLower {
 		instructions.reset();
 		debugLocations.truncate(0);
 		// A jump to the block written next is left out: control falls through to it.
+		fusedDynGetCasts.truncate(0);
 		var emitted = layOut(), layoutPositions = scratch.layoutPositions;
 		for (layoutIndex in 0...emitted.length) {
 			var block = emitted[layoutIndex],
@@ -2889,6 +2890,9 @@ class HlLower {
 	var fusedPendingB = 0;
 	var fusedPendingFloat = false;
 
+	/** `SafeCast` rows already fused into a preceding constant-name `__reflect_field` (`ODynGet`). */
+	final fusedDynGetCasts:Array<Int> = [];
+
 	/**
 	 * Records, at `position`, an assignment of every binding from `binding` on (through `nextBinding`) that has none there yet.
 	 * Assignments are recorded in position order, so those at `position` are the last ones.
@@ -3033,6 +3037,8 @@ class HlLower {
 				instructions.emit(HlOp.ToInt, defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.SafeCast:
+				if (fusedDynGetCasts.length > 0 && fusedDynGetCasts.indexOf(row) >= 0)
+					return;
 				var value = body.operand(row, 0), array = arrayRecasts[output];
 				if (array >= 0 && firstBinding[value] < 0)
 					instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
@@ -3620,12 +3626,26 @@ class HlLower {
 						if (nameDef >= 0 && body.opcode(nameDef) == IrOpcode.ConstString) {
 							var fieldName = body.string(nameDef),
 								object = requireRegister(body.operand(row, 0), registers),
-								result = defineRegister(output, registers, registerTypes),
+								fusedCastRow = findFusedDynGetCast(body, block, row, output, uses, firstBinding),
+								fusedScalar:Null<IrType> = fusedCastRow >= 0
+									? body.valueType(body.output(fusedCastRow)) : null,
+								result = fusedCastRow >= 0
+									? defineRegister(body.output(fusedCastRow), registers, registerTypes)
+									: defineRegister(output, registers, registerTypes),
 								type = temporaryRegister(IrType.TypeRef, registerTypes),
 								kind = temporaryRegister(IrType.I32, registerTypes),
 								fast = freshLabel(),
 								done = freshLabel();
-							instructions.emit(HlOp.LoadNull, result);
+							if (fusedCastRow >= 0) {
+								fusedDynGetCasts.push(fusedCastRow);
+								switch fusedScalar {
+									case I32: instructions.emit(HlOp.LoadInt, result, internInt(0));
+									case F64: instructions.emit(HlOp.LoadFloat, result, internFloat(0.0));
+									case Bool: instructions.emit(HlOp.LoadBool, result, 0);
+									default:
+								}
+							} else
+								instructions.emit(HlOp.LoadNull, result);
 							if (!nonNull.has(row))
 								instructions.emit(HlOp.JumpNull, object, done);
 							instructions.emit(HlOp.GetType, type, object);
@@ -3648,6 +3668,57 @@ class HlLower {
 						lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 				}
 		}
+	}
+
+	/** Whether `type` is a scalar whose `SafeCast` from `Dyn` matches typed `ODynGet` (`hl_dyn_geti`/`hl_dyn_getd`). */
+	static function isFusedDynGetScalar(type:IrType):Bool
+		return switch type {
+			case I32, F64, Bool: true;
+			default: false;
+		};
+
+	/** Whether `opcode` is pure and non-throwing, so a following scalar `SafeCast` may fuse across it into `ODynGet`. */
+	static function isPureForDynGetFusion(opcode:IrOpcode):Bool
+		return switch opcode {
+			case IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstBool, IrOpcode.ConstString, IrOpcode.ConstNull,
+				IrOpcode.ConstVoid, IrOpcode.TypeValue, IrOpcode.TypeDescriptor, IrOpcode.Add, IrOpcode.Sub,
+				IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft,
+				IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal,
+				IrOpcode.IntToFloat, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat, IrOpcode.IntToInt64,
+				IrOpcode.Int64ToInt, IrOpcode.FloatToInt, IrOpcode.Upcast: true;
+			default: false;
+		};
+
+	/**
+	 * When `output` of a constant-name `__reflect_field` row has a single use (`uses[output] == 1`) and no debug binding,
+	 * finds its consuming scalar `SafeCast` (`I32`/`F64`/`Bool`) either later in the same block (across pure rows) or as
+	 * the first row of a uniquely-entered `Jump` target block, so `ODynGet` writes directly into the typed register.
+	 */
+	function findFusedDynGetCast(body:IrBody, blockId:Int, row:Int, output:IrValueId, uses:Array<Int>,
+			firstBinding:Array<Int>):Int {
+		if (!output.exists() || uses[output] != 1 || firstBinding[output] >= 0)
+			return -1;
+		var scan = body.nextRow(row);
+		while (scan >= 0) {
+			var op = body.opcode(scan);
+			if (op == IrOpcode.SafeCast && body.operand(scan, 0) == output)
+				return isFusedDynGetScalar(body.valueType(body.output(scan))) ? scan : -1;
+			if (op == IrOpcode.Jump) {
+				var targetId = body.aux(scan), graph = scratch.graph;
+				if (targetId != blockId && targetId != body.blockId(0) && graph.contains(targetId)
+					&& graph.predecessorCount(targetId) == 1) {
+					var first = body.firstRow(graph.indexOf(targetId));
+					if (first >= 0 && body.opcode(first) == IrOpcode.SafeCast && body.operand(first, 0) == output
+						&& isFusedDynGetScalar(body.valueType(body.output(first))))
+						return first;
+				}
+				return -1;
+			}
+			if (!isPureForDynGetFusion(op))
+				return -1;
+			scan = body.nextRow(scan);
+		}
+		return -1;
 	}
 
 	/** Whether a call of kind `kind` compares two pointers, so that ending its block it can become the branch itself. */
