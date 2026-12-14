@@ -870,20 +870,9 @@ class HlLower {
 		}
 		var activePlan = manifestPlan;
 		if (activePlan != null && activePlan.dirtyCount == 0) {
-			for (native in runtimeNatives)
-				code.natives.push({
-					library: symbols.internString(native.library),
-					name: symbols.internString(native.name),
-					type: 0,
-					functionIndex: requireFunction(native.name)
-				});
-			for (native in cCallNatives)
-				code.natives.push({
-					library: symbols.internString(native.library),
-					name: symbols.internString(native.name),
-					type: 0,
-					functionIndex: requireFunction(native.name)
-				});
+			// Stored sections already hold the signatures. Linking still needs each library and
+			// exported symbol, including aliases whose IR name differs from the native symbol.
+			lowerNatives(runtimeNatives, false);
 			var metadataDoneAt = Sys.time() * 1000.0;
 			var allocationAfterMetadata = AllocationMeter.sample();
 			var fnCount = program.functions.length;
@@ -2007,10 +1996,7 @@ class HlLower {
 		objectTypeIndicesById = objectById;
 		for (field in program.staticFields)
 			symbols.internGlobal(field.name, field.type);
-		for (native in runtimeNatives)
-			lowerNative(native);
-		for (native in cCallNatives)
-			lowerNative(native);
+		lowerNatives(runtimeNatives, true);
 	}
 
 	/** The function layout as the name in each slot. */
@@ -2453,11 +2439,19 @@ class HlLower {
 		if (!sameNative(native, arguments, result, library, symbol))
 			throw new InternalError('Conflicting HashLink runtime native signature for "${native.name}": ${native.arguments} -> ${native.result}, expected $arguments -> $result');
 
-	function lowerNative(native:IrNative):Void {
+	function lowerNatives(runtimeNatives:Array<IrNative>, includeTypes:Bool):Void {
+		for (native in runtimeNatives)
+			lowerNative(native, includeTypes);
+		for (native in cCallNatives)
+			lowerNative(native, includeTypes);
+	}
+
+	function lowerNative(native:IrNative, includeTypes:Bool):Void {
 		code.natives.push({
 			library: internString(native.library),
 			name: internString(native.symbol),
-			type: internFunctionType(isReceiverQuery(native) ? [Dyn, Dyn] : native.arguments, native.result),
+			type: includeTypes ? internFunctionType(isReceiverQuery(native) ? [Dyn, Dyn] : native.arguments,
+				native.result) : 0,
 			functionIndex: requireFunction(native.name)
 		});
 	}
@@ -3655,7 +3649,8 @@ class HlLower {
 							instructions.emit(HlOp.JumpEqual, kind,
 								constantRegister(compiler.backend.hl.HlType.DynObj, instructions, registerTypes), fast);
 							instructions.emit(HlOp.JumpEqual, kind,
-								constantRegister(compiler.backend.hl.HlType.Virtual, instructions, registerTypes), fast);
+								constantRegister(compiler.backend.hl.HlType.Virtual, instructions, registerTypes),
+								fast);
 							instructions.emit(HlOp.JumpNotEqual, kind,
 								constantRegister(compiler.backend.hl.HlType.Struct, instructions, registerTypes), done);
 							instructions.emit(HlOp.Label, fast);

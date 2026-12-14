@@ -33,6 +33,17 @@ build() {
 	fi
 }
 
+# The module can match even when a restart loses native aliases from the linked function map.
+compare_outputs() {
+	local suffix
+	for suffix in .hl .hl.functions; do
+		if ! cmp "$work/$1$suffix" "$work/$2$suffix"; then
+			echo "FAIL: $2 did not reproduce $1$suffix" >&2
+			exit 1
+		fi
+	done
+}
+
 started=$SECONDS
 # Both with the reuse checks: they are part of the configuration a store is written for. The restart numbers every identity table
 # otherwise than the cold build did (--shift-store-ids), so an id one process gave that the store holds names another entry.
@@ -57,10 +68,7 @@ if [[ $retyped != 0 || ${restored:-0} == 0 ]]; then
 	echo "FAIL: the restarted build typed ${retyped:-an unknown number of} functions again and restored ${restored:-no} modules, where it types none" >&2
 	exit 1
 fi
-if ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
-	echo "FAIL: the restarted build wrote other bytes than the cold build" >&2
-	exit 1
-fi
+compare_outputs cold restart
 # What the restart still does again, reported until the slices that store it make each 0 (ADR 0025, F3-F6): the modules it
 # parses, and the stored bodies it decodes.
 parsed=$(grep -o 'modules parsed: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
@@ -71,10 +79,11 @@ if [[ -z $parsed || -z $decoded ]]; then
 fi
 # The store keeps the last build's result (`BuildResults`): the same build again is answered by it and writes nothing.
 build restart --check-reuse
-if ! grep -q 'reused: stored result' "$work/restart.log" || ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
-	echo "FAIL: the same build after the restart was not answered by the stored result, or changed the output" >&2
+if ! grep -q 'reused: stored result' "$work/restart.log"; then
+	echo "FAIL: the same build after the restart was not answered by the stored result" >&2
 	exit 1
 fi
+compare_outputs cold restart
 # Without the reuse checks a settled restart parses 0 modules and decodes 0 stored bodies (ADR 0025 decision 9, C1/F5.2),
 # and a restarted 1-file body edit lazily parses only the edited module and its direct callees (ADR 0025, F5.3c).
 still_decoding=()
@@ -100,10 +109,7 @@ build_plain() {
 store=$work/plain-store
 build_plain plain-cold "--query-store=$store"
 build_plain plain-restart "--query-store=$store"
-if ! cmp -s "$work/plain-cold.hl" "$work/plain-restart.hl"; then
-	echo "FAIL: the restarted build without the reuse checks wrote other bytes than its cold build" >&2
-	exit 1
-fi
+compare_outputs plain-cold plain-restart
 plain=$(grep -o 'stored bodies decoded: [0-9]* of [0-9]*' "$work/plain-restart.log" | sed 's/stored bodies decoded: //' || true)
 plain_parsed=$(grep -o 'modules parsed: [0-9]*' "$work/plain-restart.log" | grep -o '[0-9]*$' || true)
 plain_sections=$(grep -o 'sections encoded: [0-9]* of [0-9]*' "$work/plain-restart.log" | sed 's/sections encoded: //' || true)
@@ -148,8 +154,5 @@ if (( edit_parsed > edit_parse_ceiling )); then
 	echo "FAIL: the restarted 1-file body edit parsed $edit_parsed modules (ceiling $edit_parse_ceiling; ADR 0025, F5.3c)" >&2
 	exit 1
 fi
-if ! cmp -s "$work/plain-edit-cold.hl" "$work/plain-edit-restart.hl"; then
-	echo "FAIL: the restarted 1-file body edit wrote other bytes than a cold build of the edited file" >&2
-	exit 1
-fi
+compare_outputs plain-edit-cold plain-edit-restart
 echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; without the reuse checks it parsed $plain_parsed modules, encoded $plain_sections sections, and decoded $plain stored bodies${readers:+ ($readers)}; a restarted 1-file body edit retyped $edit_retyped function, parsed $edit_parsed modules, and matched cold output ($((SECONDS - started)) s)"
