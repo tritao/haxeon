@@ -6,10 +6,10 @@ import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.QualifiedName;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
+import compiler.ir.gen.IrGenerator;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 import compiler.semantic.SemanticSignature;
@@ -251,7 +251,8 @@ class FrontendLoweringPhase {
 			var current = modules.get(module),
 				unit = current == null ? null : current.units.get(fn.name),
 				semanticOrigin = fn.origin;
-			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr && !unit.irPending
+			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr
+				&& !unit.irPending
 				&& unit.ir != null && !loweringFactsChanged && !typedUnits.exists(fn.name)
 				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
@@ -414,9 +415,10 @@ class FrontendLoweringPhase {
 			if (state == null || !state.units.anyLintFacts() || state.ast == null
 				&& state.lastGoodRevision == state.revision)
 				continue;
+			final moduleState = state;
 			var gone:Array<String> = [];
-			state.units.forEachLintFacts((unit, held) -> if (held.typed == null && !defaultUnits.exists(unit)
-				&& !ModuleStructures.declared(state, unit, owners)) gone.push(unit));
+			moduleState.units.forEachLintFacts((unit, held) -> if (held.typed == null && !defaultUnits.exists(unit)
+				&& !ModuleStructures.declared(moduleState, unit, owners)) gone.push(unit));
 			if (gone.length > 0) {
 				var writable = context.state.writableState(name, build.rollbackModules);
 				for (unit in gone)
@@ -936,7 +938,9 @@ class FrontendLoweringPhase {
 		compiler.types.typing.enums.EnumConformanceMethods.PREFIX,
 		compiler.types.typing.generators.FlagsGenerator.PREFIX,
 		compiler.types.typing.enums.RawEnumGenerator.PREFIX,
-		compiler.types.typing.keypaths.KeyPathTyping.HELPER_PREFIX
+		compiler.types.typing.keypaths.KeyPathTyping.HELPER_PREFIX,
+		compiler.types.typing.generators.WireCodecGenerator.WIRE_PREFIX,
+		compiler.types.typing.generators.WireCodecGenerator.JSON_PREFIX
 	];
 
 	/**
@@ -967,7 +971,8 @@ class FrontendLoweringPhase {
 					continue;
 				var rows = body.encodedBody();
 				for (row in rows.rows()) {
-					if (rows.opcode(row) != compiler.ir.IrOpcode.Call)
+					var op = rows.opcode(row);
+					if (op != compiler.ir.IrOpcode.Call && op != compiler.ir.IrOpcode.StaticClosure)
 						continue;
 					var callee = rows.symbol(row).name;
 					if (held.exists(callee))

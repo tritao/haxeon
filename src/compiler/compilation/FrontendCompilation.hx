@@ -989,13 +989,14 @@ class FrontendCompilation {
 		return names;
 	}
 
-	/** The functions `fn` calls, each once, in the order it first calls them. */
+	/** The functions `fn` calls or takes a static closure of, each once, in the order its body mentions them. */
 	public static function callsIn(fn:IrFunction):Array<String> {
 		var found:Array<String> = [], body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == compiler.ir.IrOpcode.Call) {
+				var op = body.opcode(row);
+				if (op == compiler.ir.IrOpcode.Call || op == compiler.ir.IrOpcode.StaticClosure) {
 					var callee = body.symbol(row).name;
 					if (found.indexOf(callee) < 0)
 						found.push(callee);

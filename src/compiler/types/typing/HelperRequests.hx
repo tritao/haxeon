@@ -78,8 +78,7 @@ class HelperRequests {
 
 	/**
 	 * The unit whose reads are what helper `request` read (`TypingSession.requestHelper`): the helper function, or an interface
-	 * adapter's constructor, the adapter being a class. A codec has none: one codec serves every root that reaches its type, so
-	 * the code asking for a codec reads the wire shapes the codecs are made from itself (`WireCodecGenerator.readWireShape`).
+	 * adapter's constructor, the adapter being a class. A wire or JSON codec request has two root units (`askUnits`).
 	 */
 	public static function unitOf(request:HelperRequest):Null<String>
 		return switch request {
@@ -90,6 +89,21 @@ class HelperRequests {
 			case EnumInterfaceAdapterHelper(name, _): name + ".new";
 			case WireCodecHelper(_, _), JsonCodecHelper(_, _): null;
 		};
+
+	/** Calls `ask` with every root helper unit `request` requires (both encode and decode for wire/JSON codecs). */
+	public static function askUnits(request:HelperRequest, ask:String->Void):Void
+		switch request {
+			case WireCodecHelper(key, _):
+				ask(compiler.types.typing.generators.WireCodecGenerator.ENCODE_PREFIX + key);
+				ask(compiler.types.typing.generators.WireCodecGenerator.DECODE_PREFIX + key);
+			case JsonCodecHelper(key, _):
+				ask(compiler.types.typing.generators.WireCodecGenerator.JSON_ENCODE_PREFIX + key);
+				ask(compiler.types.typing.generators.WireCodecGenerator.JSON_DECODE_PREFIX + key);
+			default:
+				var unit = unitOf(request);
+				if (unit != null)
+					ask(unit);
+		}
 
 	/** The requests of each kind by helper name, which the generators read. */
 	public function byKind():HelperRequestTables {

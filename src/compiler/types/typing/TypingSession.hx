@@ -1207,7 +1207,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		this.output = programOutput;
 		var env = workerSource != null ? workerSource.env : new ProgramTypeEnv(externals, nativeAbiTarget);
 		this.env = env;
-		this.genericSpecializations = workerSource != null ? workerSource.genericSpecializations.copy() : (specializations == null ? new GenericSpecializationRegistry() : specializations);
+		this.genericSpecializations = workerSource != null ? workerSource.genericSpecializations.copy()
+			: (specializations == null ? new GenericSpecializationRegistry() : specializations);
 		this.keyPaths = workerSource != null ? workerSource.keyPaths.workerCopy() : new KeyPathState();
 		var workerReads = if (workerSource != null) {
 			var parentReads = env.declarations.reads;
@@ -1852,9 +1853,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * unit: when what the helper read changes, the code is typed again and asks for it again, as a fresh build does.
 	 */
 	public function requestHelper(request:HelperRequests.HelperRequest):Bool {
-		var unit = HelperRequests.unitOf(request), recorder = reads();
-		if (unit != null && recorder != null)
-			recorder.askHelper(unit);
+		var recorder = reads();
+		if (recorder != null)
+			HelperRequests.askUnits(request, recorder.askHelper);
 		return output.requests.add(request);
 	}
 

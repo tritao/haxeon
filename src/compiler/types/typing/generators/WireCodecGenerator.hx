@@ -8,7 +8,6 @@ import compiler.semantic.DeclarationReads;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
-import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -66,18 +65,24 @@ class WireCodecGenerator {
 
 	public static inline final JSON_PREFIX:String = "$json:";
 
-	static inline final ENCODE_PREFIX:String = "$wire:encode:";
-	static inline final DECODE_PREFIX:String = "$wire:decode:";
+	public static inline final ENCODE_PREFIX:String = "$wire:encode:";
+	public static inline final DECODE_PREFIX:String = "$wire:decode:";
+	public static inline final JSON_ENCODE_PREFIX:String = "$json:encode:";
+	public static inline final JSON_DECODE_PREFIX:String = "$json:decode:";
 	static inline final VALUE_ENCODE_PREFIX:String = "$wire:value-encode:";
 	static inline final VALUE_DECODE_PREFIX:String = "$wire:value-decode:";
 	static inline final INT_COMPARE_NAME:String = "$wire:map-int-compare";
 	static inline final STRING_COMPARE_NAME:String = "$wire:map-string-compare";
 	static inline final ENUM_COMPARE_PREFIX:String = "$wire:map-enum-compare:";
+
 	/** Whether this generation makes the JSON codecs (`generateJson`) rather than the binary ones (`generate`). */
 	final jsonMode:Bool;
 
 	/** The locals of the function being made, by text (`localNamed`). */
 	var locals:Map<String, TypedLocal> = [];
+
+	/** Value-decoder types actually called by a root decoder or another reachable value decoder. */
+	final decodeNeeded:Map<String, CompilerType> = [];
 
 	function new(jsonMode:Bool)
 		this.jsonMode = jsonMode;
@@ -141,12 +146,18 @@ class WireCodecGenerator {
 	function generateRequested(session:TypingSession, classes:Array<TypedClass>, enums:Array<TypedEnum>,
 			requested:Map<String, WireCodecRequest>,
 			?generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		inline function addIfAbsent(name:String, make:() -> TypedFunction, result:Array<TypedFunction>):Void {
-			if (generated != null && generated.exists(name))
+		function addIfAbsent(name:String, make:() -> TypedFunction, result:Array<TypedFunction>):Void {
+			var cache = generated;
+			if (cache != null && cache.exists(name))
 				return;
-			var fn = make();
-			if (generated != null)
-				generated.set(name, fn);
+			var fn = session.typeHelper(name, () -> {
+				var built = make(), reads = session.declarations.reads;
+				if (reads != null && built.span.generatedReason == null)
+					reads.read(Snapshot, built.span.file.path);
+				return built;
+			}, true);
+			if (cache != null)
+				cache.set(name, fn);
 			result.push(fn);
 		}
 		var classesByName:Map<String, TypedClass> = [];
@@ -155,6 +166,11 @@ class WireCodecGenerator {
 		var enumsByName:Map<String, TypedEnum> = [];
 		for (enumDecl in enums)
 			enumsByName.set(enumDecl.name, enumDecl);
+		function codecRequest(type:CompilerType):WireCodecRequest
+			return {
+				type: type,
+				span: canonicalSpan(session, type, classesByName, enumsByName)
+			};
 		var roots:Array<WireCodecRequest> = [
 			for (key in requested.keys())
 				cast requested.get(key)
@@ -179,11 +195,6 @@ class WireCodecGenerator {
 			if (reached == null)
 				throw new InternalError('Missing reachable wire codec "$key"');
 			var type = reached.type;
-			// A codec is its type's: its span and its origin (`generatedFunction`) are the type's, whichever caller was typed first.
-			var request:WireCodecRequest = {
-				type: type,
-				span: canonicalSpan(session, type, classesByName, enumsByName)
-			};
 			if (switch type {
 				case TMap(TInt, _): true;
 				default: false;
@@ -203,19 +214,34 @@ class WireCodecGenerator {
 					enumComparatorTypes.set(typeKey(mapKey), mapKey);
 				default:
 			}
-			addIfAbsent(valueEncodeName(type), () -> valueEncoder(session, type, classesByName, enumsByName, request),
-				result);
-			addIfAbsent(valueDecodeName(type), () -> valueDecoder(session, type, classesByName, enumsByName, request),
-				result);
+			// A codec is its type's: its span and its origin (`generatedFunction`) are the type's, whichever caller was typed first.
+			addIfAbsent(valueEncodeName(type),
+				() -> valueEncoder(session, type, classesByName, enumsByName, codecRequest(type)), result);
 			if (root != null) {
-				addIfAbsent(rootEncodeName(type), () -> encoder(type, request), result);
-				addIfAbsent(rootDecodeName(type), () -> decoder(type, request), result);
+				decodeNeeded.set(key, type);
+				addIfAbsent(rootEncodeName(type), () -> encoder(session, type, codecRequest(type)), result);
+				addIfAbsent(rootDecodeName(type), () -> decoder(session, type, codecRequest(type)), result);
+			}
+		}
+		var processedDecode:Map<String, Bool> = [];
+		while (true) {
+			var pending = [for (key in decodeNeeded.keys()) if (!processedDecode.exists(key)) key];
+			if (pending.length == 0)
+				break;
+			pending.sort(Reflect.compare);
+			for (key in pending) {
+				processedDecode.set(key, true);
+				var type = decodeNeeded.get(key);
+				if (type == null)
+					continue;
+				addIfAbsent(valueDecodeName(type),
+					() -> valueDecoder(session, type, classesByName, enumsByName, codecRequest(type)), result);
 			}
 		}
 		// The comparators are shared by every codec, so nothing in which codecs a run happened to request may reach them.
 		var shared:WireCodecRequest = {
 			type: TInt,
-			span: canonicalSpan(session, TInt, classesByName, enumsByName)
+			span: syntheticSpan
 		};
 		if (needsIntComparator)
 			addIfAbsent(intCompareName(), () -> intComparator(shared), result);
@@ -230,14 +256,45 @@ class WireCodecGenerator {
 					default: throw new InternalError("Enum comparator requires an enum map key");
 				};
 			addIfAbsent(enumComparatorName(enumType),
-				() -> enumComparator(enumType, requiredEnum(enumsByName, enumName.name, shared.span), shared),
+				() -> enumComparator(session, enumType, requiredEnum(enumsByName, enumName.name, shared.span), shared),
 				result);
 		}
 		return result;
 	}
 
+	static function askCodec(session:TypingSession, callee:String):String {
+		var reads = session.declarations.reads;
+		if (reads != null)
+			reads.askHelper(callee);
+		return callee;
+	}
+
+	static function recordDirectWireReads(session:TypingSession, type:CompilerType, includeInitializers:Bool):Void {
+		var reads = session.declarations.reads;
+		if (reads == null || !reads.recording)
+			return;
+		switch type {
+			case TAbstract(name, _, _):
+				reads.read(WireShape, name.name);
+			case TInstance(NominalKind.Class, name, _):
+				reads.read(WireShape, name.name);
+				if (includeInitializers) {
+					var declaration = session.classDecls.headerById(name.symbol);
+					if (declaration != null)
+						for (field in declaration.fields)
+							if (!field.isStatic && field.initializer != null)
+								session.readUnit(compiler.semantic.InitializerUnit.of(name.name, field.name));
+				}
+			case TInstance(NominalKind.Enum, name, _):
+				reads.read(WireShape, name.name);
+			case TMap(TInstance(NominalKind.Enum, name, _), _):
+				reads.read(WireShape, name.name);
+			default:
+		}
+	}
+
 	/** The span of a codec for a type with no declaration of its own. */
-	static final syntheticSpan = new SourceSpan(new SourceFile("<generated>", ""), 0, 0);
+	static final syntheticSpan = SourceSpan.generated("wire-codec");
 
 	/** The span of what the codec is for: a wire typedef, class or enum declaration, or a fixed one for types without. */
 	function canonicalSpan(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
@@ -251,22 +308,17 @@ class WireCodecGenerator {
 	function declarationSpan(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>):Null<SourceSpan>
 		return switch type {
-			case TAnonymous(_, _):
-				var alias = wireAlias(session, type);
-				alias == null ? null : alias.span;
 			case TInstance(NominalKind.Class, name, _):
 				var entry = classes.get(name.name);
 				entry == null ? null : entry.span;
 			case TInstance(NominalKind.Enum, name, _):
 				var entry = enums.get(name.name);
 				entry == null ? null : entry.span;
-			case TNullable(element), TArray(element):
+			case TAbstract(name, _, _):
+				var entry = session.declarations.abstracts.entryById(name.symbol);
+				entry == null ? null : entry.span;
+			case TNullable(element):
 				declarationSpan(session, element, classes, enums);
-			case TMap(key, value):
-				var inValue = declarationSpan(session, value, classes, enums);
-				inValue != null ? inValue : declarationSpan(session, key, classes, enums);
-			case TAbstract(_, _, representation):
-				declarationSpan(session, representation, classes, enums);
 			default: null;
 		};
 
@@ -277,10 +329,10 @@ class WireCodecGenerator {
 		return DECODE_PREFIX + typeKey(type);
 
 	public static function jsonEncodeName(type:CompilerType):String
-		return "$json:encode:" + typeKey(type);
+		return JSON_ENCODE_PREFIX + typeKey(type);
 
 	public static function jsonDecodeName(type:CompilerType):String
-		return "$json:decode:" + typeKey(type);
+		return JSON_DECODE_PREFIX + typeKey(type);
 
 	function rootEncodeName(type:CompilerType):String
 		return jsonMode ? jsonEncodeName(type) : encodeName(type);
@@ -525,7 +577,8 @@ class WireCodecGenerator {
 							declaration.span);
 					validateWireMarker(session.classDecls.getById(name.symbol).metadata);
 					if (declaration.isNativeValue)
-						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Wire record "$name" requires managed storage',
+						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'Wire record "$name" requires managed storage',
 							span);
 					var fields = serializableFields(session, declaration);
 					if (fields.length == 0)
@@ -547,6 +600,19 @@ class WireCodecGenerator {
 					for (field in wirePayload(session, type, name.name, wireCase.index))
 						if (field.type != null)
 							visit(field.type, wireCase.caseDecl.span);
+			case TMap(keyType, valueType):
+				switch keyType {
+					case TInstance(NominalKind.Enum, name, _):
+						validateWireMarker(session.enumDecls.getById(name.symbol).metadata);
+						var declaration = requiredEnum(enums, name.name, span),
+							cases = wireEnumCases(declaration, span);
+						if (cases.length == 0)
+							BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+								'MessagePack enum "$name" must declare at least one constructor',
+								declaration.span);
+					default:
+				}
+				visit(valueType, span);
 			default:
 				walkStructuralChildren(type, span, visit);
 		}
@@ -709,7 +775,9 @@ class WireCodecGenerator {
 		return result;
 	}
 
-	function enumComparator(type:CompilerType, declaration:TypedEnum, request:WireCodecRequest):TypedFunction {
+	function enumComparator(session:TypingSession, type:CompilerType, declaration:TypedEnum,
+			request:WireCodecRequest):TypedFunction {
+		recordDirectWireReads(session, type, false);
 		var cases = wireEnumCases(declaration, request.span),
 			left = local(localNamed("left"), type, request.span),
 			right = local(localNamed("right"), type, request.span),
@@ -730,13 +798,15 @@ class WireCodecGenerator {
 			request, "map-enum-compare", type);
 	}
 
-	function mapKeyComparator(type:CompilerType, span:SourceSpan):TypedExpression
+	function mapKeyComparator(session:TypingSession, type:CompilerType, span:SourceSpan):TypedExpression
 		return switch type {
-			case TString: new TypedExpression(TFunctionRef(stringCompareName()),
+			case TString: new TypedExpression(TFunctionRef(askCodec(session, stringCompareName())),
 				TFunction([TString, TString], TInt, []),
 				span);
-			case TInt: new TypedExpression(TFunctionRef(intCompareName()), TFunction([TInt, TInt], TInt, []), span);
-			case TInstance(NominalKind.Enum, _, _): new TypedExpression(TFunctionRef(enumComparatorName(type)),
+			case TInt: new TypedExpression(TFunctionRef(askCodec(session, intCompareName())),
+				TFunction([TInt, TInt], TInt, []), span);
+			case TInstance(NominalKind.Enum, _, _): new TypedExpression(TFunctionRef(askCodec(session,
+				enumComparatorName(type))),
 				TFunction([
 					type,
 					type
@@ -747,6 +817,7 @@ class WireCodecGenerator {
 	function valueEncoder(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>,
 			request:WireCodecRequest):TypedFunction {
+		recordDirectWireReads(session, type, false);
 		var writerType = classType(writerClassName()),
 			valueType = type,
 			writer = local(localNamed("writer"), writerType, request.span),
@@ -763,7 +834,7 @@ class WireCodecGenerator {
 			value:TypedExpression, type:CompilerType, span:SourceSpan):Array<TypedStatement> {
 		return switch type {
 			case TAbstract(_, _, representation):
-				var encoded = encodeNestedValueStatements(writer,
+				var encoded = encodeNestedValueStatements(session, writer,
 					session.representation.boundaryCast(value, representation), representation, span);
 				switch representation {
 					case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _):
@@ -778,7 +849,7 @@ class WireCodecGenerator {
 				[
 					TIf(isNullValue(value, type, span),
 						[expressionStatement(method(writer, "writeNil", [], TVoid, span), span)],
-						encodeNestedValueStatements(writer, nonNullValue, element, span), span)
+						encodeNestedValueStatements(session, writer, nonNullValue, element, span), span)
 				];
 			case TArray(element):
 				var indexName = localNamed("__wire_array_index"),
@@ -789,7 +860,7 @@ class WireCodecGenerator {
 						TVar(indexName, intLiteral(0, span), span)
 					];
 				result.push(TWhile(new TypedExpression(TLess(index, arrayLength), TBool, span), [
-					expressionStatement(new TypedExpression(TCall(valueEncodeName(element),
+					expressionStatement(new TypedExpression(TCall(askCodec(session, valueEncodeName(element)),
 						[
 							writer,
 							new TypedExpression(TIndex(value, index), element, span)
@@ -807,7 +878,7 @@ class WireCodecGenerator {
 					key = local(keyName, keyType, span),
 					index = local(indexName, TInt, span),
 					keysExpression = new TypedExpression(TCollectionCall(value, "keys", []), keysType, span),
-					comparator = mapKeyComparator(keyType, span),
+					comparator = mapKeyComparator(session, keyType, span),
 					result:Array<TypedStatement> = [
 						TVar(keysName, new TypedExpression(TNewArray(keyType, intLiteral(0, span)), keysType, span),
 							span),
@@ -822,7 +893,8 @@ class WireCodecGenerator {
 					];
 				var mapKey = new TypedExpression(TIndex(keys, index), keyType, span),
 					mapBody = mapKeyEncodeStatements(writer, mapKey, keyType, enums, span);
-				mapBody.push(expressionStatement(new TypedExpression(TCall(valueEncodeName(valueType),
+				mapBody.push(expressionStatement(new TypedExpression(TCall(askCodec(session,
+					valueEncodeName(valueType)),
 					[
 						writer,
 						new TypedExpression(TMapGet(value, mapKey), valueType, span)
@@ -858,7 +930,8 @@ class WireCodecGenerator {
 					var storedValue = new TypedExpression(TField(value, field.name), storageType, field.span),
 						fieldValue = new TypedExpression(TCast(storedValue), field.type, field.span);
 					result.push(writeMemberKey(writer, wireField.id, field.name, span));
-					result = result.concat(encodeNestedValueStatements(writer, fieldValue, field.type, field.span));
+					result = result.concat(encodeNestedValueStatements(session, writer, fieldValue, field.type,
+						field.span));
 				}
 				result;
 			case TInstance(NominalKind.Enum, name, _):
@@ -885,7 +958,8 @@ class WireCodecGenerator {
 						var parameterType:CompilerType = cast field.type,
 							fieldValue = session.representation.boundaryCast(new TypedExpression(TEnumField(value,
 								wireCase.index, field.index), field.storage, span), parameterType);
-						branch = branch.concat(encodeNestedValueStatements(writer, fieldValue, parameterType, span));
+						branch = branch.concat(encodeNestedValueStatements(session, writer, fieldValue, parameterType,
+							span));
 					}
 					var condition = new TypedExpression(TEqual(new TypedExpression(TEnumIndex(value), TInt, span),
 						intLiteral(wireCase.index, span)), TBool,
@@ -901,15 +975,17 @@ class WireCodecGenerator {
 		};
 	}
 
-	function encodeNestedValueStatements(writer:TypedExpression, value:TypedExpression, type:CompilerType,
-			span:SourceSpan):Array<TypedStatement>
+	function encodeNestedValueStatements(session:TypingSession, writer:TypedExpression, value:TypedExpression,
+			type:CompilerType, span:SourceSpan):Array<TypedStatement>
 		return [
-			expressionStatement(new TypedExpression(TCall(valueEncodeName(type), [writer, value]), TVoid, span), span)
+			expressionStatement(new TypedExpression(TCall(askCodec(session, valueEncodeName(type)), [writer, value]),
+				TVoid, span), span)
 		];
 
 	function valueDecoder(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>,
 			request:WireCodecRequest):TypedFunction {
+		recordDirectWireReads(session, type, true);
 		var readerType = classType(readerClassName()),
 			reader = local(localNamed("reader"), readerType, request.span),
 			statements:Array<TypedStatement> = [];
@@ -1089,7 +1165,7 @@ class WireCodecGenerator {
 		return result.concat(fallback);
 	}
 
-	function encoder(type:CompilerType, request:WireCodecRequest):TypedFunction {
+	function encoder(session:TypingSession, type:CompilerType, request:WireCodecRequest):TypedFunction {
 		var writerType = classType(writerClassName()),
 			writerName = localNamed("__wire_writer"),
 			value = local(localNamed("value"), type, request.span),
@@ -1098,7 +1174,8 @@ class WireCodecGenerator {
 				TVar(writerName, new TypedExpression(TNew(writerClassName(),
 					[limit(DEFAULT_MAX_BYTES, request.span)], true), writerType, request.span),
 					request.span),
-				TExpression(new TypedExpression(TCall(valueEncodeName(type), [writer, value]), TVoid, request.span),
+				TExpression(new TypedExpression(TCall(askCodec(session, valueEncodeName(type)), [writer, value]), TVoid,
+					request.span),
 					request.span),
 				TReturn(method(writer, jsonMode ? "getString" : "getBytes", [], jsonMode ? TString : TBytes,
 					request.span), request.span)
@@ -1112,7 +1189,7 @@ class WireCodecGenerator {
 	function limit(value:Int, span:SourceSpan):TypedExpression
 		return new TypedExpression(TNullableWrap(intLiteral(value, span)), TNullable(TInt), span);
 
-	function decoder(type:CompilerType, request:WireCodecRequest):TypedFunction {
+	function decoder(session:TypingSession, type:CompilerType, request:WireCodecRequest):TypedFunction {
 		var readerType = classType(readerClassName()),
 			readerName = localNamed("__wire_reader"),
 			resultName = localNamed("__wire_result"),
@@ -1126,7 +1203,8 @@ class WireCodecGenerator {
 					true),
 					readerType, request.span),
 					request.span),
-				TVar(resultName, new TypedExpression(TCall(valueDecodeName(type), [reader]), type, request.span),
+				TVar(resultName,
+					new TypedExpression(TCall(askCodec(session, valueDecodeName(type)), [reader]), type, request.span),
 					request.span),
 				// A trailing value fails the decode (`WireFailure`).
 				TExpression(method(reader, "requireEnd", [], TVoid, request.span), request.span),
@@ -1230,7 +1308,8 @@ class WireCodecGenerator {
 		return switch type {
 			case TNullable(_), TArray(_), TMap(_, _), TAnonymous(_, _), TAbstract(_, _, _),
 				TInstance(NominalKind.Class, _, _), TInstance(NominalKind.Enum, _, _):
-				new TypedExpression(TCall(valueDecodeName(type), [reader]), type, span);
+				decodeNeeded.set(typeKey(type), type);
+				new TypedExpression(TCall(askCodec(session, valueDecodeName(type)), [reader]), type, span);
 			default:
 				var methodName = primitiveReadMethod(type);
 				if (methodName == null)
