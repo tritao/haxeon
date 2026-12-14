@@ -3,6 +3,7 @@ package compiler.ffi.cxx;
 import compiler.ffi.cxx.CxxModel.CxxType;
 
 /** Queries for C++ source types which need a generated adapter at the ABI boundary. */
+@:nullSafety(Strict)
 class CxxTypeTools {
 	public static function isStringView(type:CxxType):Bool
 		return switch type {

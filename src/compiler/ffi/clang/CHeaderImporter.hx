@@ -24,6 +24,7 @@ import compiler.ffi.hxi.HxiAbi.HxiTypeLayout;
 typedef CLayout = ClangRecordLayouts.RecordLayout;
 
 /** Imports the ABI-visible subset of a C header into a raw typed HXI model. */
+@:nullSafety(Strict)
 class CHeaderImporter {
 	/** The headers of the import in progress, by path, as bytes (for doc comments) and as source files (for spans). */
 	@:processWide("the headers of one import, cleared when the next begins, so an edited header is read again; a concurrent import only re-reads")
@@ -218,14 +219,14 @@ class CHeaderImporter {
 			excluded:Array<String>):String {
 		if (node == null)
 			return currentFile;
-		var locationFile:String = locationPath(node);
+		var locationFile:Null<String> = locationPath(node);
 		if (locationFile != null)
 			currentFile = FileSystem.fullPath(locationFile);
 		Reflect.setField(node, "_hxiFile", currentFile);
 		var kind:String = field(node, "kind"),
 			name:String = field(node, "name"),
-			annotatedEnumName:String = kind == "EnumDecl" ? enumAnnotation(node) : null,
-			annotatedFlagsName:String = kind == "EnumDecl" ? flagsAnnotation(node) : null;
+			annotatedEnumName:Null<String> = kind == "EnumDecl" ? enumAnnotation(node) : null,
+			annotatedFlagsName:Null<String> = kind == "EnumDecl" ? flagsAnnotation(node) : null;
 		if (annotatedEnumName != null)
 			Reflect.setField(node, "_hxiEnumName", annotatedEnumName);
 		if (annotatedFlagsName != null) {
@@ -1050,7 +1051,7 @@ class CHeaderImporter {
 	}
 
 	static function constantValue(node:Dynamic):Null<String> {
-		var value:String = field(node, "value");
+		var value:Null<String> = field(node, "value");
 		if (value != null)
 			return value;
 		for (child in children(node)) {
@@ -1105,8 +1106,8 @@ class CHeaderImporter {
 	static function subtractDecimal(left:String, right:String):String {
 		var result = new StringBuf(), borrow = 0, rightIndex = right.length - 1;
 		for (index in 0...left.length) {
-			var leftDigit = left.charCodeAt(left.length - index - 1) - "0".code,
-				rightDigit = rightIndex >= 0 ? right.charCodeAt(rightIndex--) - "0".code : 0,
+			var leftDigit = (left.charCodeAt(left.length - index - 1) ?? 0) - "0".code,
+				rightDigit = rightIndex >= 0 ? (right.charCodeAt(rightIndex--) ?? 0) - "0".code : 0,
 				digit = leftDigit - rightDigit - borrow;
 			borrow = digit < 0 ? 1 : 0;
 			if (digit < 0)
@@ -1115,7 +1116,7 @@ class CHeaderImporter {
 		}
 		var digits = result.toString(), reversed = new StringBuf();
 		for (index in 0...digits.length)
-			reversed.addChar(digits.charCodeAt(digits.length - index - 1));
+			reversed.addChar(digits.charCodeAt(digits.length - index - 1) ?? 0);
 		return stripDecimalZeros(reversed.toString());
 	}
 

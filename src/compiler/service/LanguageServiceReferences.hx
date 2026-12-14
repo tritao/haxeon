@@ -28,6 +28,7 @@ import compiler.types.DeclarationIndex.DeclarationKind;
  * backed by `LanguageService`.
  */
 @:allow(compiler.service)
+@:nullSafety(Strict)
 class LanguageServiceReferences {
 	static inline final MAX_REFERENCE_RESULTS = 10000;
 
@@ -146,10 +147,10 @@ class LanguageServiceReferences {
 	}
 
 	static function isIdentifier(value:String):Bool {
-		if (value.length == 0 || !LanguageService.isIdentifierStart(value.charCodeAt(0)))
+		if (value.length == 0 || !LanguageService.isIdentifierStart(value.charCodeAt(0) ?? -1))
 			return false;
 		for (i in 1...value.length)
-			if (!LanguageService.isIdentifierPart(value.charCodeAt(i)))
+			if (!LanguageService.isIdentifierPart(value.charCodeAt(i) ?? -1))
 				return false;
 		return true;
 	}
@@ -159,18 +160,20 @@ class LanguageServiceReferences {
 		if (token != null)
 			token.check();
 		var context = service.semanticQuery(path, position),
-			result:Array<DocumentHighlight> = [];
-		if (context == null || context.symbol == null)
+			result:Array<DocumentHighlight> = [],
+			symbolId = context == null ? null : context.symbol;
+		if (context == null || symbolId == null)
 			return result;
-		var declaration = context.model.index.symbol(context.symbol),
+		var declaration = context.model.index.symbol(symbolId),
+			declarationSpan = declaration == null ? null : declaration.declaration,
 			source = context.state.source;
-		for (span in context.model.index.locations(context.symbol)) {
+		for (span in context.model.index.locations(symbolId)) {
 			if (token != null)
 				token.check();
+			var isDecl = declarationSpan != null ? sameSpan(span, declarationSpan) : false;
 			result.push({
 				span: span,
-				write: declaration != null && sameSpan(span, declaration.declaration)
-					|| assignmentFollows(source, span.end)
+				write: isDecl || assignmentFollows(source, span.end)
 			});
 		}
 		result.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
@@ -212,7 +215,7 @@ class LanguageServiceReferences {
 			};
 			if (type != null) {
 				var indexed = model == null ? null : model.index.symbolAt(tokens.start(lexical)), modifiers = [];
-				if (indexed != null && semanticDeclaration(model, indexed.id, tokens.span(lexical))) {
+				if (model != null && indexed != null && semanticDeclaration(model, indexed.id, tokens.span(lexical))) {
 					modifiers.push("declaration");
 					if (service.documentationFor(state, indexed.declaration).deprecated)
 						modifiers.push("deprecated");

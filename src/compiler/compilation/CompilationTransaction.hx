@@ -6,6 +6,7 @@ import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 
 /** Owns snapshot, rollback, and publication boundaries for one compilation. */
+@:nullSafety(Strict)
 class CompilationTransaction {
 	final compiler:Compiler;
 	final entryModule:String;
@@ -20,7 +21,7 @@ class CompilationTransaction {
 		this.entryModule = entryModule;
 		this.token = token;
 		this.startingBackend = startingBackend;
-		this.indexSemantics = indexSemantics;
+		this.indexSemantics = indexSemantics ?? true;
 	}
 
 	public function run():CompileResult {

@@ -27,6 +27,7 @@ import compiler.types.TypedAst.TypedProgram;
  * The objects `publishObjects` gives the typed program, and what besides queries they were made of, which a later build compares:
  * its classes, by identity, its structures and the objects its typing made for closures.
  */
+@:nullSafety(Strict)
 class PublishedObjects {
 	public final classes:Array<compiler.types.TypedAst.TypedClass>;
 	public final anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>;
@@ -55,6 +56,7 @@ class PublishedObjects {
  * which a later build compares: the program's modules, each module's structures and canonical classes, and the typed program's
  * structures.
  */
+@:nullSafety(Strict)
 class KeptStructureObjects {
 	public final names:Array<String>;
 	public final structures:Array<Null<ModuleStructures>>;
@@ -79,6 +81,7 @@ class KeptStructureObjects {
  * The program's objects in name order (`programObjects`), and what the assembly derives from them, each made once while the memo
  * holds: their canonical layouts (`runIrPipeline`) and the structures' printers (`assembleTables`).
  */
+@:nullSafety(Strict)
 class ProgramObjects {
 	public final sorted:Array<IrObject>;
 	public var canonicalList:Null<Array<IrObject>> = null;
@@ -97,6 +100,7 @@ class ProgramObjects {
  * read changed: an object or a printer made again different, which a lowering fact that changed makes (`LoweringFacts`),
  * or one a rollback dropped. What it was made of besides queries, the typed program, it compares itself.
  */
+@:nullSafety(Strict)
 class ObjectPublication {
 	public final inputs:ComputedQueryKind<ObjectInputs>;
 	public final published:ComputedQueryKind<PublishedObjects>;
@@ -133,6 +137,7 @@ class ObjectPublication {
  * assembling declaration tables and boot initializers, running the target IR pipeline, and
  * verifying pipeline reuse.
  */
+@:nullSafety(Strict)
 class FrontendIrAssemblyPhase {
 	public static function skipObjects(build:FrontendBuild):Void {
 		var typedNew = build.typed();
@@ -323,8 +328,9 @@ class FrontendIrAssemblyPhase {
 					classDecl.name => true
 			];
 			var hasDifferingCanonical = false;
-			for (object in declaredObjects)
-				if (object.isValue && object.nativeLayout != null)
+			for (object in declaredObjects) {
+				var layout = object.nativeLayout;
+				if (object.isValue && layout != null)
 					if (sameLayout.exists(object.name))
 						canonicalObjects.set(object.name, {
 							name: object.name,
@@ -335,12 +341,13 @@ class FrontendIrAssemblyPhase {
 							methods: object.methods,
 							nativeLayout: {
 								target: canonicalAbi,
-								size: object.nativeLayout.size,
-								alignment: object.nativeLayout.alignment
+								size: layout.size,
+								alignment: layout.alignment
 							}
 						});
 					else
 						hasDifferingCanonical = true;
+			}
 			if (hasDifferingCanonical)
 				for (object in IrProgramAssembler.objectsFrom(generator, typedNew, canonicalAbi, true))
 					canonicalObjects.set(object.name, object);
@@ -794,12 +801,13 @@ class FrontendIrAssemblyPhase {
 		var oneShotStaticRefs:Null<Map<Int, compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences>> =
 			session == null ? [] : null;
 		function refsOf(fn:IrFunction):compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences {
-			if (oneShotStaticRefs == null)
+			var map = oneShotStaticRefs;
+			if (map == null)
 				return staticReferencesOf(state, fn);
-			var key = fn.symbol.id, cached = oneShotStaticRefs.get(key);
+			var key = fn.symbol.id, cached = map.get(key);
 			if (cached == null) {
 				cached = compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences.of(fn);
-				oneShotStaticRefs.set(key, cached);
+				map.set(key, cached);
 			}
 			return cached;
 		}
@@ -850,21 +858,22 @@ class FrontendIrAssemblyPhase {
 		// `Type.resolveClass`'s and `Type.resolveEnum`'s natives, when the program calls them: made from its declarations before
 		// the descriptors are known, so the ones they give are the program's.
 		// Reading every declaration would force a lazy restart to parse every restored module.
+		var resolvedSemantic:compiler.semantic.SemanticProgram = semantic;
 		function resolverNames(enums:Bool):Array<String> {
-			if (!semantic.isLazy && !checkReuse)
-				return IrTypeDescriptors.resolvable(semantic.declarations, enums);
+			if (!resolvedSemantic.isLazy && !checkReuse)
+				return IrTypeDescriptors.resolvable(resolvedSemantic.declarations, enums);
 			var names:Array<String> = [];
 			for (moduleName in build.names) {
 				var module = state.modules.get(moduleName);
 				var outline = module == null ? null : module.outline;
 				if (outline == null)
-					return IrTypeDescriptors.resolvable(semantic.declarations, enums);
+					return IrTypeDescriptors.resolvable(resolvedSemantic.declarations, enums);
 				var exposed:Array<String> = enums ? outline.resolvableEnums : outline.resolvableClasses;
 				for (name in exposed)
 					names.push(name);
 			}
 			names.sort(Reflect.compare);
-			if (checkReuse && !SessionState.sameDependencies(names, IrTypeDescriptors.resolvable(semantic.declarations, enums)))
+			if (checkReuse && !SessionState.sameDependencies(names, IrTypeDescriptors.resolvable(resolvedSemantic.declarations, enums)))
 				throw new InternalError("--check-reuse: type resolver names differ from the module outlines");
 			return names;
 		}
@@ -896,7 +905,8 @@ class FrontendIrAssemblyPhase {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
 				!lazySemantic
 				? name -> compiler.types.TypeDescriptorContents.of(declarations, name) : name -> {
-					var stored = storedDescriptors == null ? null : storedDescriptors.get(name);
+					var map = storedDescriptors;
+					var stored = map == null ? null : map.get(name);
 					stored != null ? compiler.types.TypeDescriptorContents.ofStored(stored)
 						: compiler.types.TypeDescriptorContents.of(declarations, name);
 				},
@@ -910,7 +920,7 @@ class FrontendIrAssemblyPhase {
 		} else {
 			var builtStored = [for (desc in descriptors) {
 				var stored = lazySemantic && storedDescriptors != null ? storedDescriptors.get(desc.name) : null;
-				stored != null ? stored : compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
+				stored ?? compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
 					desc);
 			}];
 			state.lastBuildTypeDescriptors = builtStored;
@@ -919,8 +929,9 @@ class FrontendIrAssemblyPhase {
 		}
 		// The type a descriptor names, read from the stored descriptors a lazy build kept where it has them.
 		function runtimeTypeOf(name:String):Null<compiler.types.Type.CompilerType> {
-			if (lazySemantic && storedDescriptors != null && storedDescriptors.exists(name))
-				return compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors, name);
+			var map = storedDescriptors;
+			if (lazySemantic && map != null && map.exists(name))
+				return compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(map, name);
 			return compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name);
 		}
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
@@ -1140,17 +1151,22 @@ class FrontendIrAssemblyPhase {
 					if (PositionalName.is(fn.name)) {
 						var place = PositionalName.placeOf(fn, sources, abi == null ? null : abi.places, found),
 							parsed = PositionalName.parsePlace(place);
-						if (place == null || parsed == null || !texts.exists(parsed.path))
+						if (place == null || parsed == null)
+							continue;
+						var text = texts.get(parsed.path);
+						if (text == null)
 							continue;
 						ir.positionalPlaces.set(fn.name, place);
-						ir.positionalSources.set(parsed.path, texts.get(parsed.path));
+						ir.positionalSources.set(parsed.path, text);
 					}
 				if (abi != null)
 					abi.places = found;
 			}
 			var semantic = context.state.semanticProgram;
-			if (context.livePatching && !context.isWasmTarget() && semantic != null)
-				ir.parameterDefaults = name -> parameterDefaults(semantic.signatures.get(name));
+			if (context.livePatching && !context.isWasmTarget() && semantic != null) {
+				var signatures = semantic.signatures;
+				ir.parameterDefaults = name -> parameterDefaults(signatures.get(name));
+			}
 			// The passes and their order are `IrPipeline.target`, from the closed enum tag ABI to the frontend verifier.
 			var passes = new compiler.ir.pipeline.IrPipelineContext(context.targetProfile(),
 				context.valueArrayTarget());
@@ -1483,7 +1499,7 @@ class FrontendIrAssemblyPhase {
 			session = build.context.session,
 			publication = session == null ? null : session.objectPublication,
 			order = publication != null ? state.programObjectOrder : null;
-		build.declaredObjects = null;
+		build.declaredObjects = [];
 		build.closureObjects = null;
 		var held:Null<ProgramObjects> = null;
 		if (publication != null) {
@@ -1516,7 +1532,12 @@ class FrontendIrAssemblyPhase {
 			}
 			var names = [for (name in byName.keys()) name];
 			names.sort(Reflect.compare);
-			var sorted = [for (name in names) byName.get(name)];
+			var sorted:Array<IrObject> = [];
+			for (name in names) {
+				var obj = byName.get(name);
+				if (obj != null)
+					sorted.push(obj);
+			}
 			if (result != null)
 				checkSameOrder("the kept program objects order", result, sorted);
 			else if (order != null && !checkReuse)

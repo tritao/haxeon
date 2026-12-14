@@ -19,6 +19,7 @@ typedef DocumentationComment = {
 }
 
 /** Extracts and associates Haxe `/** ... *\/` comments without affecting semantic artifacts. */
+@:nullSafety(Strict)
 class DocumentationTools {
 	public static function scan(file:SourceFile):Array<DocumentationComment> {
 		var result:Array<DocumentationComment> = [], bytes = file.bytes, position = 0;

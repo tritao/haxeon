@@ -12,14 +12,19 @@ import compiler.types.Type.NominalKind;
  * tables whose text keys would be spelled again on every lookup. Open addressing over parallel arrays, linear probing, never
  * more than half full.
  */
+@:nullSafety(Strict)
 class SemanticTypeMap<V> {
 	var keys:Array<Null<CompilerType>>;
 	var values:Array<Null<V>>;
 	var hashes:Array<Int>;
 	var count = 0;
 
-	public function new()
+	public function new() {
+		keys = [];
+		values = [];
+		hashes = [];
 		allocate(16);
+	}
 
 	public function get(type:CompilerType):Null<V> {
 		var slot = find(type, hash(type));
@@ -100,14 +105,16 @@ class SemanticTypeMap<V> {
 		if (tag(left) != tag(right))
 			return false;
 		return switch left {
-			case TNativeAbstract(a): a == (switch right {
-					case TNativeAbstract(b): b;
-					default: null;
-				});
-			case TNativeScalar(a): a == (switch right {
-					case TNativeScalar(b): b;
-					default: null;
-				});
+			case TNativeAbstract(a):
+				switch right {
+					case TNativeAbstract(b): a == b;
+					default: false;
+				}
+			case TNativeScalar(a):
+				switch right {
+					case TNativeScalar(b): a == b;
+					default: false;
+				}
 			case TTypeParameter(ownerA, a):
 				switch right {
 					case TTypeParameter(ownerB, b): ownerA == ownerB && a == b;

@@ -42,6 +42,7 @@ private typedef ModuleField = {
  * module-level members, its inferred declarations and its `using`s. Made from the
  * parse whenever needed (`ModuleNames.parts`); only a digest of it is kept.
  */
+@:nullSafety(Strict)
 class ModuleNameParts {
 	public final aliases:Array<SourceAlias> = [];
 	public final otherNames:Array<OtherName> = [];
@@ -65,10 +66,9 @@ class ModuleNameParts {
 	final usings:String;
 
 	public function new(moduleName:String, ast:Null<AstProgram>, entryModule:String, ?precomputedUsings:String) {
-		if (ast == null) {
-			usings = precomputedUsings == null ? "" : precomputedUsings;
+		usings = ast == null ? (precomputedUsings == null ? "" : precomputedUsings) : StaticExtensionTable.usingsKey(ast);
+		if (ast == null)
 			return;
-		}
 		var packageName = ast.packageName;
 		for (declaration in ast.aliases) {
 			var first = aliases.length;
@@ -92,11 +92,12 @@ class ModuleNameParts {
 		}
 		for (declaration in ast.abstracts) {
 			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
-			if (declaration.values != null)
+			var values = declaration.values;
+			if (values != null)
 				enumCases.push({
 					type: ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
 						declaration.visibility),
-					cases: [for (value in declaration.values) value.name]
+					cases: [for (value in values) value.name]
 				});
 		}
 		for (declaration in ast.interfaces)
@@ -127,12 +128,13 @@ class ModuleNameParts {
 		}
 		for (fn in ast.functions)
 			members.push(moduleName + "." + fn.name);
-		if (ast.fields != null) {
+		var astFields = ast.fields;
+		if (astFields != null) {
 			var ownClass = null;
 			for (decl in ast.classes)
 				if (ModuleCanonicalizer.typePath(moduleName, packageName, decl.name, decl.visibility) == moduleName)
 					ownClass = decl;
-			for (field in ast.fields) {
+			for (field in astFields) {
 				var path = moduleName + "." + field.name;
 				members.push(path);
 				fields.push({
@@ -143,7 +145,6 @@ class ModuleNameParts {
 				});
 			}
 		}
-		usings = StaticExtensionTable.usingsKey(ast);
 	}
 
 	/** Writes these parts to a query store (`ModuleOutline.write`). */
@@ -375,6 +376,7 @@ class ModuleNameParts {
  * (`SessionState.moduleNames`); a parse of the same declarations gives the same digest (`same`). What a `using` of the module reads
  * of it is digested apart, the first time it is compared (`sameOffered`).
  */
+@:nullSafety(Strict)
 class ModuleNames {
 	final moduleName:String;
 	final ast:Null<AstProgram>;
@@ -395,7 +397,9 @@ class ModuleNames {
 		this.outline = outline;
 		this.entryModule = entryModule;
 		var digest = new compiler.query.Digest();
-		parts().feed(digest);
+		var builtParts = outline != null ? outline.namePartsForEntry(moduleName, entryModule) : new ModuleNameParts(moduleName,
+			ast, entryModule);
+		builtParts.feed(digest);
 		first = digest.first;
 		second = digest.second;
 	}
@@ -453,6 +457,7 @@ class ModuleNames {
  * The alias universe is every name a canonicalization can resolve differently; a module canonicalized against another one is
  * canonicalized again (`SessionState.aliasUniverseRevision`, `ModuleState.canonicalAliasRevision`).
  */
+@:nullSafety(Strict)
 class ProgramNames {
 	public final sourceTypeAliases:Map<String, String>;
 	public final aliasesByModule:Map<String, Array<SourceAlias>>;
@@ -475,7 +480,7 @@ class ProgramNames {
 	public final staticExtensions:StaticExtensionTable;
 
 	/** The alias universe: every name a canonicalization can resolve differently, sorted and joined. */
-	public final universe:String;
+	public var universe(default, null):String;
 
 	/**
 	 * The typedef each other name (`OtherName`) declares, by its source spelling: where it is visible from without an import, and
@@ -533,37 +538,38 @@ class ProgramNames {
 			staticExtensions = same.staticExtensions;
 			// The index reads only these tables, so it holds for them as made for `same`.
 			nameIndex = same.nameIndex;
-			return;
+		} else {
+			sourceTypeAliases = [];
+			aliasesByModule = [];
+			enumCasesByType = [];
+			inferredDeclarations = [];
+			patternConstants = [];
+			moduleFieldStorage = [];
+			moduleTypeStatics = [];
+			moduleMembers = [];
+			privateTypeModules = [];
+			otherNameDeclarations = [];
+			otherNameTargets = [];
+			staticExtensions = StaticExtensionTable.build(states, moduleOrder);
+			universe = "";
+			var parts = [for (contribution in contributions) contribution.parts()];
+			for (index in 0...moduleOrder.length)
+				parts[index].addTo(this, moduleOrder[index]);
+			nameOtherNames(parts);
+			var names = [
+				for (sourceName => declarationName in sourceTypeAliases)
+					sourceName + "=" + declarationName
+			];
+			for (typeName => caseNames in enumCasesByType)
+				for (caseName in caseNames) {
+					names.push(typeName + "#" + caseName);
+					patternConstants.set(typeName + "." + caseName, true);
+				}
+			for (part in parts)
+				part.addUniverse(names);
+			names.sort(Reflect.compare);
+			universe = names.join(";");
 		}
-		sourceTypeAliases = [];
-		aliasesByModule = [];
-		enumCasesByType = [];
-		inferredDeclarations = [];
-		patternConstants = [];
-		moduleFieldStorage = [];
-		moduleTypeStatics = [];
-		moduleMembers = [];
-		privateTypeModules = [];
-		otherNameDeclarations = [];
-		otherNameTargets = [];
-		var parts = [for (contribution in contributions) contribution.parts()];
-		for (index in 0...moduleOrder.length)
-			parts[index].addTo(this, moduleOrder[index]);
-		nameOtherNames(parts);
-		var names = [
-			for (sourceName => declarationName in sourceTypeAliases)
-				sourceName + "=" + declarationName
-		];
-		for (typeName => caseNames in enumCasesByType)
-			for (caseName in caseNames) {
-				names.push(typeName + "#" + caseName);
-				patternConstants.set(typeName + "." + caseName, true);
-			}
-		for (part in parts)
-			part.addUniverse(names);
-		names.sort(Reflect.compare);
-		universe = names.join(";");
-		staticExtensions = StaticExtensionTable.build(states, moduleOrder);
 	}
 
 	/** The module that declares the type `name` (a canonical name), or null when none does. */
@@ -600,27 +606,34 @@ class ProgramNames {
 				}
 				if (target == null)
 					continue;
-				for (name in entry.sourceNames)
-					if (sourceTypeAliases.get(name) != target && entry.sourceNames.indexOf(target) < 0) {
-						if (!otherNameDeclarations.exists(name))
-							otherNameDeclarations.set(name, sourceTypeAliases.get(name));
+				for (name in entry.sourceNames) {
+					var existing = sourceTypeAliases.get(name);
+					if (existing != target && entry.sourceNames.indexOf(target) < 0) {
+						if (!otherNameDeclarations.exists(name) && existing != null)
+							otherNameDeclarations.set(name, existing);
 						sourceTypeAliases.set(name, target);
 						named.set(name, target);
 						moved = true;
 					}
+				}
 			}
 			if (!moved)
 				break;
 		}
-		for (source => declaration in otherNameDeclarations)
-			otherNameTargets.set(declaration, sourceTypeAliases.get(source));
+		for (source => declaration in otherNameDeclarations) {
+			var resolved = sourceTypeAliases.get(source);
+			if (resolved != null)
+				otherNameTargets.set(declaration, resolved);
+		}
 		if (Maps.isEmpty(named))
 			return;
 		for (list in aliasesByModule)
 			for (index in 0...list.length) {
 				var target = named.get(list[index].sourceName);
-				if (target != null)
-					list[index] = {sourceName: list[index].sourceName, declarationName: target};
+				if (target != null) {
+					var resolvedTarget:String = target;
+					list[index] = {sourceName: list[index].sourceName, declarationName: resolvedTarget};
+				}
 			}
 	}
 
@@ -699,7 +712,8 @@ class ProgramNames {
 		var count = 0;
 		for (key => value in left) {
 			count++;
-			if (!right.exists(key) || !same(value, right.get(key)))
+			var other = right.get(key);
+			if (other == null || !same(value, other))
 				return false;
 		}
 		for (_ in right.keys())
@@ -715,6 +729,7 @@ class ProgramNames {
  * What canonicalizing a module reads of `ProgramNames` besides its maps, indexed once for those names (`ProgramNames.index`):
  * made the first time a module is canonicalized against them, which a no-op build does not do.
  */
+@:nullSafety(Strict)
 class ProgramNameIndex {
 	/** Type names that every module sees: dotted ones ("pkg.Type") and plain ones ("Type"), attached to each module's table. */
 	public final dottedSourceAliases:Map<String, String> = [];

@@ -34,6 +34,7 @@ enum abstract DeclaredLambda(String) to String {
 	var Rpc = "rpc";
 }
 
+@:nullSafety(Strict)
 class LambdaName {
 	public static inline final PREFIX:String = "$lambda:";
 
@@ -60,7 +61,7 @@ class LambdaName {
 			return identity;
 		var hash:Int = cast 0x811C9DC5, key = captures.join(",");
 		for (index in 0...key.length)
-			hash = (hash ^ key.charCodeAt(index)) * 16777619;
+			hash = (hash ^ StringTools.fastCodeAt(key, index)) * 16777619;
 		var ordinal = identity.lastIndexOf("#"), tag = "@" + StringTools.hex(hash & 0x7FFFFFFF, 8);
 		return ordinal < 0 ? identity + tag : identity.substring(0, ordinal) + tag + identity.substring(ordinal);
 	}

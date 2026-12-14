@@ -20,6 +20,7 @@ typedef TokenStructure = {
  * Every role reads the file, never a line: a walk back stops where the code it asks about ends (an unmatched bracket, a `;`, a `,`), not
  * where a logical line happens to begin.
  */
+@:nullSafety(Strict)
 class TokenRoles {
 	/** Bracket offset -> the offset of the bracket that matches it: `(`, `[`, `{` and type argument `<` / `>`. */
 	public final partner = new Map<Int, Int>();
@@ -132,7 +133,9 @@ class TokenRoles {
 	/** The code position of the bracket matching the one at `step`, or -1. */
 	function matchOf(step:Int):Int {
 		var other = syntax.matching.get(code[step]);
-		return other == null || !position.exists(other) ? -1 : position.get(other);
+		if (other == null)
+			return -1;
+		return position.get(other) ?? -1;
 	}
 
 	/** Whether the bracket at `step` closes a group whose opener follows one of `keywords`. */
@@ -186,13 +189,15 @@ class TokenRoles {
 			return false;
 		var kind = FormatTokenTools.syntaxKind(before);
 		// After the `)` of a control header (`for (...) -1` in a comprehension) an expression begins.
-		if (kind == TokenKind.RightParen)
-			return position.exists(previous) && keywordBefore(position.get(previous), [
+		if (kind == TokenKind.RightParen) {
+			var previousStep = position.get(previous);
+			return previousStep != null && keywordBefore(previousStep, [
 				TokenKind.If,
 				TokenKind.For,
 				TokenKind.While,
 				TokenKind.Catch
 			]);
+		}
 		return switch kind {
 			case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace, TokenKind.RightBrace,
 				TokenKind.Semicolon, TokenKind.Comma,
@@ -396,7 +401,7 @@ class TokenRoles {
 							depth--;
 						else {
 							var start = tokens[code[step]].start;
-							if (!(syntax.blockOpens.exists(start) && !syntax.blockOpens.get(start)))
+							if (syntax.blockOpens.get(start) != false)
 								// A block: the code inside it does not see the braces around it.
 								break;
 							if (objectBrace < 0)

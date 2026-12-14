@@ -15,6 +15,7 @@ typedef GenericSpecialization = {
 	final isNew:Bool;
 }
 
+@:nullSafety(Strict)
 class GenericSpecializationRegistry {
 	var names:Map<String, String> = [];
 
@@ -44,8 +45,11 @@ class GenericSpecializationRegistry {
 		output.writeByte(1);
 		output.writeInt32(keys.length);
 		for (key in keys) {
+			var name = names.get(key);
+			if (name == null)
+				throw new InternalError("Missing generic specialization");
 			writeString(output, key);
-			writeString(output, names.get(key));
+			writeString(output, name);
 		}
 		return output.getBytes();
 	}
@@ -94,13 +98,16 @@ class GenericSpecializationRegistry {
 		var signature = [for (type in representations) SemanticSignature.type(type)].join(","),
 			policy = policies == null ? "legacy" : policies.join(","),
 			key = GeneratedNames.specializationKey(origin, policy, signature);
-		if (names.exists(key))
+		var existing = names.get(key);
+		if (existing != null) {
+			var resolvedName:String = existing;
 			return {
 				origin: origin,
 				representations: representations.copy(),
-				name: names.get(key),
+				name: resolvedName,
 				isNew: false
 			};
+		}
 		var name = GeneratedNames.specialization(key);
 		names.set(key, name);
 		return {

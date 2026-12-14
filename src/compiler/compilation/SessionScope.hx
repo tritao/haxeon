@@ -67,6 +67,7 @@ typedef HlLinkedIndices = {
  * A state's copy (`SessionState.copyForCandidate`) shares the query kinds, whose records the database rolls back with the
  * state, and takes the plain values as they are; a build that is not taken leaves the state's own as they were.
  */
+@:nullSafety(Strict)
 class SessionScope {
 	/** What the IR stages made of each function (`IrStageMemos`), mostly in the session's database. */
 	public final stageMemos:compiler.ir.reuse.IrStageMemos;

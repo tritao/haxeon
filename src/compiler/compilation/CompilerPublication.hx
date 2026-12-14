@@ -57,6 +57,7 @@ enum ReconnectReason {
 }
 
 /** Owns valid compiler-to-runtime publication transitions and revision checks. */
+@:nullSafety(Strict)
 class CompilerPublication {
 	/** How many acknowledged publications can be taken back (`retract`); each holds a snapshot and an assembler. */
 	public static inline final RETRACTABLE:Int = 3;
@@ -70,7 +71,7 @@ class CompilerPublication {
 
 	public function enable(?revision:Int = 0, ?abi:RuntimeAbiDescriptor, ?backendAvailable:Bool = false):Void
 		state = switch state {
-			case Untracked: Ready({revision: revision, abi: abi, backendAvailable: backendAvailable});
+			case Untracked: Ready({revision: revision ?? 0, abi: abi, backendAvailable: backendAvailable ?? false});
 			case Ready(_): state;
 			case Pending(_): throw new InternalError("Cannot change publication tracking with a pending build");
 		};

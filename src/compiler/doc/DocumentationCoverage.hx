@@ -11,6 +11,7 @@ import compiler.doc.ApiModel.ApiSource;
  * of its members, and each module's own functions and variables. A member documents itself, or inherits the comment of the
  * member it overrides or implements (`ApiMember.inherited`).
  */
+@:nullSafety(Strict)
 class DocumentationCoverage {
 	/** An error for each declaration of `model`'s API that has no doc comment, in the model's order. */
 	public static function missing(model:ApiModel):Array<Diagnostic> {

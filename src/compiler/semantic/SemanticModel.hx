@@ -7,6 +7,7 @@ import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex;
 
 /** Immutable, revision-bound semantic facts derived from one parsed module. */
+@:nullSafety(Strict)
 class SemanticModel {
 	public final revision:Int;
 	public final program:AstProgram;

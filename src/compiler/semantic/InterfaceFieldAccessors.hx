@@ -28,6 +28,7 @@ import compiler.syntax.Ast.AstType;
  * where the program is assembled (`add`), as `ImplicitConstructors` adds constructors, since they depend on the interfaces of
  * other modules. A class records a layout dependency on each interface it implements, so a change to one retypes them.
  */
+@:nullSafety(Strict)
 class InterfaceFieldAccessors {
 	/** The metadata that marks an accessor an interface implies, not declared in source. */
 	public static inline final GENERATED = "compilerGenerated";
@@ -90,14 +91,15 @@ class InterfaceFieldAccessors {
 						result.push(accessor(name, dynamicType(method), read, true, method.span));
 				}
 		for (field in declaration.fields) {
-			if (field.isStatic || field.type == null)
+			var fieldType = field.type;
+			if (field.isStatic || fieldType == null)
 				continue;
 			for (read in [true, false]) {
 				var name = accessorName(field, read);
 				if (name == null || declared.exists(name))
 					continue;
 				declared.set(name, true);
-				result.push(accessor(name, field.type, read, true, field.span));
+				result.push(accessor(name, fieldType, read, true, field.span));
 			}
 		}
 		return result;
@@ -191,9 +193,11 @@ class InterfaceFieldAccessors {
 			return false;
 		}
 		function extendsObservable(name:Null<String>, visited:Array<String>):Bool {
+			if (name == null)
+				return false;
 			if (name == StdlibNames.OBSERVABLE)
 				return true;
-			var declaration = name == null ? null : interfaceByName.get(name);
+			var declaration = interfaceByName.get(name);
 			if (declaration == null || visited.indexOf(name) >= 0)
 				return false;
 			visited.push(name);
@@ -285,14 +289,16 @@ class InterfaceFieldAccessors {
 						own.set(declaration.typeParameters[index], arguments[index]);
 			default:
 		}
-		for (field in declaration.fields)
-			if (!field.isStatic && field.type != null)
+		for (field in declaration.fields) {
+			var fieldType = field.type;
+			if (!field.isStatic && fieldType != null)
 				for (read in [true, false]) {
 					var name = accessorName(field, read);
 					if (name != null && isHiddenAccessor(name))
 						found({name: field.name, accessor: name, dynamicMethod: false},
-							ImplicitConstructors.substitute(field.type, own), read);
+							ImplicitConstructors.substitute(fieldType, own), read);
 				}
+		}
 		for (method in declaration.methods)
 			if (method.isDynamic == true)
 				for (read in [true, false])
@@ -309,10 +315,15 @@ class InterfaceFieldAccessors {
 	static function accessor(name:String, type:AstType, read:Bool, isContract:Bool, span:SourceSpan,
 			?variable:String):AstFunction {
 		var receiver = Variable("this", span),
-			statements = isContract ? [] : read ? [Return(Member(receiver, variable, span), span)] : [
-				FieldAssignment(receiver, variable, Variable("value", span), span),
-				Return(Variable("value", span), span)
-			];
+			statements = if (isContract) [];
+			else {
+				if (variable == null)
+					throw new compiler.core.InternalError('Missing variable for interface accessor "$name"');
+				read ? [Return(Member(receiver, variable, span), span)] : [
+					FieldAssignment(receiver, variable, Variable("value", span), span),
+					Return(Variable("value", span), span)
+				];
+			};
 		return {
 			name: name,
 			nameSpan: null,

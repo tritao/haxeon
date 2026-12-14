@@ -25,6 +25,7 @@ private enum CacheSetting {
  * Reads are strictly lock-free and read-only (`QueryStoreFiles.readOnly`), so warm-booting never blocks or contends with
  * concurrent `haxeon build` writes and never modifies or discards files on disk.
  */
+@:nullSafety(Strict)
 class BuildCacheLoader {
 	static inline final PROJECT_SEPARATOR = "\n--project--\n";
 

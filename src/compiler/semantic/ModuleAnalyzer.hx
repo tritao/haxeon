@@ -20,6 +20,7 @@ import compiler.syntax.TokenTable;
 import compiler.types.TypeRegistry;
 
 /** Parses modules and derives their normalized source, type, and semantic dependencies. */
+@:nullSafety(Strict)
 class ModuleAnalyzer {
 	final modules:Map<String, ModuleState>;
 	final types:TypeRegistry;
@@ -73,8 +74,9 @@ class ModuleAnalyzer {
 		this.modules = modules;
 		this.types = types;
 		this.natives = natives;
-		this.buildSemanticModels = buildSemanticModels;
-		this.keepsTokens = keepsTokens || buildSemanticModels;
+		var buildModels = buildSemanticModels ?? true;
+		this.buildSemanticModels = buildModels;
+		this.keepsTokens = (keepsTokens ?? true) || buildModels;
 		this.defines = defines;
 		this.target = target;
 		this.sourceLoader = sourceLoader;
@@ -191,7 +193,7 @@ class ModuleAnalyzer {
 		var preDeclared:Null<Array<PrecomputedClassDecl>> = null;
 		try {
 			var repairs:Array<compiler.core.Diagnostic> = [];
-			var parsed = try sourceParse(state) catch (error:CompileError) {
+			var parsed:LookupParse = try sourceParse(state) catch (error:CompileError) {
 				var repaired = repairsSyntax ? repairedParse(state, error, repairs) : null;
 				if (repaired == null)
 					throw error;
@@ -559,7 +561,7 @@ class ModuleAnalyzer {
 			ranks.set(name, rank);
 		} else if (rank == current) {
 			var existing = aliases.get(name);
-			if (existing != target && !compiler.core.NameMarker.isMarker(existing))
+			if (existing != null && existing != target && !compiler.core.NameMarker.isMarker(existing))
 				aliases.set(name, compiler.core.NameMarker.ambiguousImports(name, existing, target));
 		}
 	}
@@ -644,9 +646,11 @@ class ModuleAnalyzer {
 	 */
 	public function prefetchParses(states:Array<ModuleState>, threads:Int):Void {
 		var pending = [
-			for (state in states)
-				if (state.ast == null
-				&& !(lookupParses.exists(state.name) && lookupParses.get(state.name).source == state.source)) state
+			for (state in states) {
+				var cached = lookupParses.get(state.name);
+				if (state.ast == null && (cached == null || cached.source != state.source))
+					state;
+			}
 		];
 		if (pending.length == 0)
 			return;
@@ -679,7 +683,7 @@ class ModuleAnalyzer {
 			repairs:Array<compiler.core.Diagnostic>):Null<LookupParse> {
 		if (state.name == scriptModule)
 			return null;
-		var parsed = try parseText(state, false, repairs) catch (_:CompileError) null;
+		var parsed:Null<LookupParse> = try parseText(state, false, repairs) catch (_:CompileError) null;
 		// The analysis fails with them, whatever the parser reported repairing.
 		if (parsed != null && repairs.length == 0)
 			for (diagnostic in error.diagnostics)
@@ -1164,6 +1168,7 @@ private typedef PrecomputedClassDecl = {
 }
 
 /** A module's source parsed ahead of its own parse, for an import lookup. */
+@:nullSafety(Strict)
 private class LookupParse {
 	public final source:compiler.core.Source.SourceFile;
 	public final defines:Array<String>;

@@ -37,13 +37,17 @@ typedef ProvidedConstructor = {
  * builds and which declares no methods; and a native-layout one (a native scalar field, `@:repr("C")`, or such a struct as
  * a field), since native-layout values cannot be passed as parameters yet.
  */
+@:nullSafety(Strict)
 class ImplicitConstructors {
 	/** The metadata a struct's memberwise constructor carries, by which a call of `with` on the struct knows it. */
 	public static final MEMBERWISE = ":memberwise";
 
 	/** Whether `constructor` is a struct's memberwise constructor. */
 	public static function isMemberwise(constructor:AstFunction):Bool {
-		for (metadata in constructor.metadata)
+		var entries = constructor.metadata;
+		if (entries == null)
+			return false;
+		for (metadata in entries)
 			if (metadata.name == MEMBERWISE)
 				return true;
 		return false;
@@ -78,8 +82,9 @@ class ImplicitConstructors {
 			provided:Map<String, ProvidedConstructor> = [],
 			nativeLayout:Map<String, Bool> = [];
 		function isNativeLayout(className:String):Bool {
-			if (nativeLayout.exists(className))
-				return nativeLayout.get(className);
+			var cached = nativeLayout.get(className);
+			if (cached != null)
+				return cached;
 			var index = indexOf.get(className);
 			// A cycle adds nothing: a struct cannot hold itself by value.
 			nativeLayout.set(className, false);

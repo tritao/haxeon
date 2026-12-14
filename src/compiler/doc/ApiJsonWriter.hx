@@ -16,6 +16,7 @@ import haxe.Json;
  * a member's or a type's fields only as its kind has them. Written field by field, so the output is the schema whatever the
  * records hold, and the same model always gives the same bytes.
  */
+@:nullSafety(Strict)
 class ApiJsonWriter {
 	public static function emit(model:ApiModel):String {
 		var output = new JsonOutput();
@@ -222,6 +223,7 @@ class ApiJsonWriter {
 private typedef AnonymousField = {name:String, type:ApiType, optional:Bool, isFinal:Bool};
 
 /** Builds JSON text from objects opened and closed in order, with the separators between their fields and items. */
+@:nullSafety(Strict)
 private class JsonOutput {
 	final buffer = new StringBuf();
 

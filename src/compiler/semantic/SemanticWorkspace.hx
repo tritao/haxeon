@@ -32,6 +32,7 @@ enum WorkspaceResolution {
 }
 
 /** Shared cross-module name and member resolution over current or last-good models. */
+@:nullSafety(Strict)
 class SemanticWorkspace {
 	final modules:Map<String, ModuleState>;
 	final symbolResolutionIndex:Map<String, Null<SemanticSymbolId>> = [];
@@ -58,8 +59,8 @@ class SemanticWorkspace {
 			return Ambiguous(local);
 		var matches:Array<WorkspaceDeclaration> = [];
 		for (dependency in from.dependencies) {
-			if (modules.exists(dependency)) {
-				var state = modules.get(dependency);
+			var state = modules.get(dependency);
+			if (state != null) {
 				for (declaration in declarationsIn(state, name))
 					if (!contains(matches, declaration))
 						matches.push(declaration);
@@ -450,9 +451,9 @@ class SemanticWorkspace {
 		for (name in names) {
 			if (token != null)
 				token.check();
-			if (!modules.exists(name))
-				continue;
 			var state = modules.get(name);
+			if (state == null)
+				continue;
 			var model = effectiveModel(state);
 			if (model != null)
 				for (symbol in model.index.symbols)
@@ -591,7 +592,13 @@ class SemanticWorkspace {
 	function orderedStates():Array<ModuleState> {
 		var names = [for (name in modules.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) modules.get(name)];
+		var result:Array<ModuleState> = [];
+		for (name in names) {
+			var state = modules.get(name);
+			if (state != null)
+				result.push(state);
+		}
+		return result;
 	}
 
 	function declarationsIn(state:ModuleState, name:String):Array<WorkspaceDeclaration> {

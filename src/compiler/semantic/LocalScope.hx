@@ -5,6 +5,7 @@ package compiler.semantic;
  * shadows it). A nested scope is a node over its parent, so binding the names of a block or a parameter list costs only those names;
  * it used to copy the whole enclosing scope (the module's every name) for each one.
  */
+@:nullSafety(Strict)
 private class LocalScopeNode {
 	public final parent:Null<LocalScopeNode>;
 	public final own:Map<String, Bool>;
@@ -15,6 +16,7 @@ private class LocalScopeNode {
 	}
 }
 
+@:nullSafety(Strict)
 abstract LocalScope(LocalScopeNode) {
 	inline function new(node:LocalScopeNode)
 		this = node;
@@ -55,15 +57,15 @@ abstract LocalScope(LocalScopeNode) {
 		if (!needFirst && !needSecond)
 			return abstract;
 		var own:Map<String, Bool> = [];
-		if (needFirst)
+		if (needFirst && first != null)
 			own.set(first, false);
-		if (needSecond)
+		if (needSecond && second != null)
 			own.set(second, false);
 		return new LocalScope(new LocalScopeNode(own, this));
 	}
 
 	public function exists(name:String):Bool {
-		var node = this;
+		var node:Null<LocalScopeNode> = this;
 		while (node != null) {
 			if (node.own.exists(name))
 				return true;
@@ -74,7 +76,7 @@ abstract LocalScope(LocalScopeNode) {
 
 	/** The innermost entry for `name`: false for a local, true for a qualifying module name, null when absent. */
 	public function get(name:String):Null<Bool> {
-		var node = this;
+		var node:Null<LocalScopeNode> = this;
 		while (node != null) {
 			var value = node.own.get(name);
 			if (value != null)

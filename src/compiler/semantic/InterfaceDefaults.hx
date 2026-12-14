@@ -26,6 +26,7 @@ import compiler.syntax.Ast.AstType;
  * interfaces of other modules. A copy reads its default's body (`FactAspect.Body` of `Interface.method`), so editing the default
  * types every copy again.
  */
+@:nullSafety(Strict)
 class InterfaceDefaults {
 	/** Adds the copies to the classes and returns them, each with the class that now declares it. */
 	public static function add(classes:Array<AstClass>, interfaces:Array<AstInterface>):Array<{
@@ -87,7 +88,12 @@ class InterfaceDefaults {
 				});
 			if (order.length == 0)
 				return;
-			var copies = [for (name in order) copyOf(found.get(name))];
+			var copies = [];
+			for (name in order) {
+				var entry = found.get(name);
+				if (entry != null)
+					copies.push(copyOf(entry));
+			}
 			classes[index] = InterfaceFieldAccessors.withMethods(declaration, copies);
 			for (copy in copies)
 				added.push({owner: className, method: copy, declaration: classes[index]});
@@ -186,7 +192,7 @@ class InterfaceDefaults {
 				typeParameters: owner.typeParameters,
 				typeArguments: [
 					for (parameter in owner.typeParameters)
-						bound.exists(parameter) ? bound.get(parameter) : NamedType("Dynamic")
+						bound.get(parameter) ?? NamedType("Dynamic")
 				]
 			},
 			isExtern: false,

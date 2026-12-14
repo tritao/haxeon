@@ -11,6 +11,7 @@ import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 
 /** Collects qualified source dependencies referenced by syntax trees. */
+@:nullSafety(Strict)
 class DependencyScanner {
 	/** Scans all statements of `body`, walking columnar `AstBody` directly without decoding when columnar. */
 	public static function scanBody(body:AstBody, dependencies:ScannedDependencies,
@@ -726,7 +727,7 @@ class DependencyScanner {
 
 	static inline function isTypeName(name:String):Bool {
 		var first = name.charCodeAt(0);
-		return first >= 65 && first <= 90;
+		return first != null && first >= 65 && first <= 90;
 	}
 
 	/**
@@ -831,7 +832,7 @@ class DependencyScanner {
 			if (cursor == length || name.charCodeAt(cursor) == 46) {
 				if (cursor > segmentStart) {
 					var first = name.charCodeAt(segmentStart);
-					if (first >= 65 && first <= 90) {
+					if (first != null && first >= 65 && first <= 90) {
 						dependencies.required.set(cursor == length ? name : name.substring(0, cursor), true);
 						return;
 					}

@@ -8,6 +8,7 @@ import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ffi.hxi.HxiProjectionProfile.HxiResultErrorProjection;
 
 /** Validates the Haxe presentation profile independently from native ABI semantics. */
+@:nullSafety(Strict)
 class HxiProjectionProfileValidator {
 	/** Validate Haxe naming rules against the declarations the profile can project. */
 	public static function validate(path:String, model:HxiInterface, ?omitted:Map<String, Bool>,
@@ -20,15 +21,17 @@ class HxiProjectionProfileValidator {
 			if (!Lambda.has(model.dependencies, dependency))
 				HxiHaxeEmitter.profileError(path,
 					'dependencyModules.$dependency does not name an HXI dependency of "${model.name}"');
-			HxiHaxeEmitter.validateTypePath(path, 'dependencyModules.$dependency',
-				profile.dependencyModules.get(dependency), false);
+			var projected = profile.dependencyModules.get(dependency);
+			if (projected != null)
+				HxiHaxeEmitter.validateTypePath(path, 'dependencyModules.$dependency', projected, false);
 		}
 		for (dependency in HxiHaxeEmitter.sortedKeys(profile.dependencyTypeModules)) {
 			if (!Lambda.has(model.dependencies, dependency))
 				HxiHaxeEmitter.profileError(path,
 					'dependencyTypeModules.$dependency does not name an HXI dependency of "${model.name}"');
-			HxiHaxeEmitter.validateTypePath(path, 'dependencyTypeModules.$dependency',
-				profile.dependencyTypeModules.get(dependency), false);
+			var projected = profile.dependencyTypeModules.get(dependency);
+			if (projected != null)
+				HxiHaxeEmitter.validateTypePath(path, 'dependencyTypeModules.$dependency', projected, false);
 		}
 
 		var declarations:Map<String, HxiDeclaration> = [],
@@ -47,23 +50,31 @@ class HxiProjectionProfileValidator {
 				entry = 'typeNames.$name';
 			if (declaration == null)
 				HxiHaxeEmitter.profileError(path, '$entry references unknown HXI type "$name"');
-			if (!HxiHaxeEmitter.isProjectedType(declaration))
-				HxiHaxeEmitter.profileError(path, '$entry refers to "$name", which has no generated Haxe type');
-			HxiHaxeEmitter.validateTypePath(path, entry, profile.typeNames.get(name), local.exists(name)
-				&& !HxiHaxeEmitter.isOmitted(omitted, name));
+			else {
+				if (!HxiHaxeEmitter.isProjectedType(declaration))
+					HxiHaxeEmitter.profileError(path, '$entry refers to "$name", which has no generated Haxe type');
+				var projected = profile.typeNames.get(name);
+				if (projected != null)
+					HxiHaxeEmitter.validateTypePath(path, entry, projected, local.exists(name)
+						&& !HxiHaxeEmitter.isOmitted(omitted, name));
+			}
 		}
 		for (name in HxiHaxeEmitter.sortedKeys(profile.enumNames)) {
 			var declaration = declarations.get(name),
 				entry = 'enumNames.$name';
 			if (declaration == null)
 				HxiHaxeEmitter.profileError(path, '$entry references unknown HXI enum "$name"');
-			if (!HxiHaxeEmitter.isEnumeration(declaration))
-				HxiHaxeEmitter.profileError(path, '$entry refers to "$name", which is not an enum');
-			HxiHaxeEmitter.validateTypePath(path, entry, profile.enumNames.get(name), local.exists(name)
-				&& !HxiHaxeEmitter.isOmitted(omitted, name));
-			var typeName = profile.typeNames.get(name);
-			if (typeName != null && typeName != profile.enumNames.get(name))
-				HxiHaxeEmitter.profileError(path, '$entry conflicts with typeNames.$name');
+			else {
+				if (!HxiHaxeEmitter.isEnumeration(declaration))
+					HxiHaxeEmitter.profileError(path, '$entry refers to "$name", which is not an enum');
+				var projected = profile.enumNames.get(name);
+				if (projected != null)
+					HxiHaxeEmitter.validateTypePath(path, entry, projected, local.exists(name)
+						&& !HxiHaxeEmitter.isOmitted(omitted, name));
+				var typeName = profile.typeNames.get(name);
+				if (typeName != null && typeName != projected)
+					HxiHaxeEmitter.profileError(path, '$entry conflicts with typeNames.$name');
+			}
 		}
 		for (enumName in HxiHaxeEmitter.sortedKeys(profile.enumValueNames)) {
 			var declaration = declarations.get(enumName),
@@ -90,7 +101,8 @@ class HxiProjectionProfileValidator {
 					var projectedValue = configuredValues.get(valueName);
 					if (projectedValue == null)
 						HxiHaxeEmitter.profileError(path, '$entry.$valueName must provide a projected identifier');
-					HxiHaxeEmitter.validateEnumValueIdentifier(path, '$entry.$valueName', projectedValue);
+					else
+						HxiHaxeEmitter.validateEnumValueIdentifier(path, '$entry.$valueName', projectedValue);
 				}
 			}
 		}
@@ -98,9 +110,13 @@ class HxiProjectionProfileValidator {
 			var declaration = local.get(name), entry = 'functionNames.$name';
 			if (declaration == null)
 				HxiHaxeEmitter.profileError(path, '$entry references an unknown function in this interface');
-			if (!HxiHaxeEmitter.isFunction(declaration) || HxiHaxeEmitter.isOmitted(omitted, name))
-				HxiHaxeEmitter.profileError(path, '$entry does not refer to a function projected by this interface');
-			HxiHaxeEmitter.validateIdentifier(path, entry, profile.functionNames.get(name));
+			else {
+				if (!HxiHaxeEmitter.isFunction(declaration) || HxiHaxeEmitter.isOmitted(omitted, name))
+					HxiHaxeEmitter.profileError(path, '$entry does not refer to a function projected by this interface');
+				var projected = profile.functionNames.get(name);
+				if (projected != null)
+					HxiHaxeEmitter.validateIdentifier(path, entry, projected);
+			}
 		}
 		for (key in HxiHaxeEmitter.sortedKeys(profile.fieldNames)) {
 			var separator = key.indexOf("."),
@@ -122,15 +138,21 @@ class HxiProjectionProfileValidator {
 			};
 			if (!Lambda.exists(fields, field -> field.name == fieldName))
 				HxiHaxeEmitter.profileError(path, '$entry references an unknown structure field');
-			HxiHaxeEmitter.validateIdentifier(path, entry, profile.fieldNames.get(key));
+			var projectedField = profile.fieldNames.get(key);
+			if (projectedField != null)
+				HxiHaxeEmitter.validateIdentifier(path, entry, projectedField);
 		}
 		for (name in HxiHaxeEmitter.sortedKeys(profile.constantNames)) {
 			var declaration = local.get(name), entry = 'constantNames.$name';
 			if (declaration == null)
 				HxiHaxeEmitter.profileError(path, '$entry references an unknown constant in this interface');
-			if (!HxiHaxeEmitter.isConstant(declaration) || HxiHaxeEmitter.isOmitted(omitted, name))
-				HxiHaxeEmitter.profileError(path, '$entry does not refer to a constant projected by this interface');
-			HxiHaxeEmitter.validateIdentifier(path, entry, profile.constantNames.get(name));
+			else {
+				if (!HxiHaxeEmitter.isConstant(declaration) || HxiHaxeEmitter.isOmitted(omitted, name))
+					HxiHaxeEmitter.profileError(path, '$entry does not refer to a constant projected by this interface');
+				var projectedConstant = profile.constantNames.get(name);
+				if (projectedConstant != null)
+					HxiHaxeEmitter.validateIdentifier(path, entry, projectedConstant);
+			}
 		}
 		for (name in HxiHaxeEmitter.sortedKeys(profile.resultPolicies)) {
 			var entry = 'resultPolicies.$name',
@@ -156,11 +178,12 @@ class HxiProjectionProfileValidator {
 			if (policy.checkedSuffix.length == 0)
 				HxiHaxeEmitter.profileError(path, '$entry.checkedSuffix must not be empty');
 			HxiHaxeEmitter.validateFunctionPath(path, '$entry.failure', policy.failure);
-			if (policy.diagnosticFunction != null) {
-				if (HxiHaxeEmitter.isOmitted(omitted, policy.diagnosticFunction))
+			var diagnosticFunction = policy.diagnosticFunction;
+			if (diagnosticFunction != null) {
+				if (HxiHaxeEmitter.isOmitted(omitted, diagnosticFunction))
 					HxiHaxeEmitter.profileError(path,
-						'$entry cannot use omitted diagnostic function "${policy.diagnosticFunction}"');
-				var diagnostic = local.get(policy.diagnosticFunction);
+						'$entry cannot use omitted diagnostic function "$diagnosticFunction"');
+				var diagnostic = local.get(diagnosticFunction);
 				switch diagnostic {
 					case Function(_, parameters, Primitive("utf8"), _, _, _, _, _) if (parameters.length == 0):
 					case null:
@@ -181,18 +204,20 @@ class HxiProjectionProfileValidator {
 			hasOpaqueTypes = false,
 			hasOwnedPointerOutputs = false,
 			hasConstants = false;
-		var splitTypes = profile.typeModule != null && profile.functionModule != null
-			&& profile.typeModule != profile.functionModule,
+		var functionModule = profile.functionModule,
+			typeModule = profile.typeModule;
+		var splitTypes = typeModule != null && functionModule != null
+			&& typeModule != functionModule,
 			splitConstants = profile.constantModule != null
-				&& profile.functionModule != null
-				&& profile.constantModule != profile.functionModule,
+				&& functionModule != null
+				&& profile.constantModule != functionModule,
 			typeNames = splitTypes ? typeModuleNames : functionModuleNames,
 			constantNames = splitConstants ? constantModuleNames : functionModuleNames;
-		if (profile.packageName != null && !splitTypes)
-			HxiHaxeEmitter.addProjectedName(path, "module", profile.functionModule, "generated module namespace type",
+		if (profile.packageName != null && !splitTypes && functionModule != null)
+			HxiHaxeEmitter.addProjectedName(path, "module", functionModule, "generated module namespace type",
 				functionModuleNames);
-		if (splitTypes)
-			HxiHaxeEmitter.addProjectedName(path, "module", profile.typeModule, "generated module namespace type",
+		if (splitTypes && typeModule != null)
+			HxiHaxeEmitter.addProjectedName(path, "module", typeModule, "generated module namespace type",
 				typeModuleNames);
 		for (declaration in model.declarations)
 			if (!HxiHaxeEmitter.isOmitted(omitted, HxiHaxeEmitter.declarationName(declaration)))

@@ -39,6 +39,7 @@ private typedef CxxSelectionClosure = {
 }
 
 /** Imports the supported C++ source semantics and immediately lowers them to HXI. */
+@:nullSafety(Strict)
 class CxxHeaderImporter {
 	public static function importHeader(header:String, target:String, includes:Array<String>, clang:String = "clang++",
 			?library:String,
@@ -82,6 +83,7 @@ class CxxHeaderImporter {
 	}
 }
 
+@:nullSafety(Strict)
 private class CxxAstBuilder {
 	final sourcePath:String;
 	final roots:Array<String>;
@@ -243,11 +245,12 @@ private class CxxAstBuilder {
 	function explicitlySelected(name:String):Bool {
 		if (selectedDeclarations != null && selectedDeclarations.indexOf(name) >= 0)
 			return true;
-		if (cxxOwnership != null) {
-			if (cxxOwnership.exists(name))
+		var ownership = cxxOwnership;
+		if (ownership != null) {
+			if (ownership.exists(name))
 				return true;
-			for (ownerName in cxxOwnership.keys())
-				if (cxxOwnership.get(ownerName) == name)
+			for (ownerName in ownership.keys())
+				if (ownership.get(ownerName) == name)
 					return true;
 		}
 		return false;
@@ -272,12 +275,14 @@ private class CxxAstBuilder {
 		var declarations:Map<String, Bool> = [],
 			types:Map<String, Bool> = [],
 			byValue:Map<String, Bool> = [];
-		for (selection in selectedDeclarations) {
-			declarations.set(selection, true);
-			for (record in records)
-				if (selection == record.qualifiedName || StringTools.startsWith(selection, record.qualifiedName + "::"))
-					declarations.set(record.qualifiedName, true);
-		}
+		var selected = selectedDeclarations;
+		if (selected != null)
+			for (selection in selected) {
+				declarations.set(selection, true);
+				for (record in records)
+					if (selection == record.qualifiedName || StringTools.startsWith(selection, record.qualifiedName + "::"))
+						declarations.set(record.qualifiedName, true);
+			}
 		if (cxxOwnership != null)
 			for (ownerName => releaseName in cxxOwnership) {
 				declarations.set(ownerName, true);
@@ -688,7 +693,7 @@ private class CxxAstBuilder {
 	}
 
 	static function constantValue(node:Dynamic):Null<String> {
-		var value:String = ClangAstTools.field(node, "value");
+		var value:Null<String> = ClangAstTools.field(node, "value");
 		if (value != null)
 			return value;
 		for (child in ClangAstTools.children(node)) {

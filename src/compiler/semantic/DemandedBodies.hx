@@ -33,6 +33,7 @@ import compiler.syntax.Ast.AstType;
  * found them (`ModuleSessionRecord.bodyReferences`) and scanning one that has none. Every scan's references are given back
  * (`DemandedWalk.scanned`) for the modules to keep.
  */
+@:nullSafety(Strict)
 class DemandedBodies {
 	final program:AstProgram;
 	final functionList:Array<AstFunction>;
@@ -244,7 +245,8 @@ class DemandedBodies {
 				var name = fn.name, module = owners.get(name), state = module == null ? null : modules.get(module);
 				if (!whole && settled(name))
 					continue;
-				if (state == null || !state.packageCode || rootModules.exists(module) || kept(fn.metadata))
+				if (state == null || !state.packageCode || (module != null && rootModules.exists(module))
+					|| kept(fn.metadata))
 					reach(name);
 			}
 		}
@@ -287,7 +289,10 @@ class DemandedBodies {
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		while (pending.length > 0 || replays.length > 0) {
 			if (replays.length > 0) {
-				var name = replays.pop(), references = storedReferences(name);
+				var name = replays.pop();
+				if (name == null)
+					continue;
+				var references = storedReferences(name);
 				if (references != null)
 					follow(references, owners.get(name), ownerOf(name));
 				continue;
@@ -295,7 +300,10 @@ class DemandedBodies {
 			if (threads > 1 && pending.length >= 64) {
 				var batchFns:Array<AstFunction> = [];
 				while (pending.length > 0) {
-					var fn = functionNamed(pending.pop());
+					var pendingName = pending.pop();
+					if (pendingName == null)
+						continue;
+					var fn = functionNamed(pendingName);
 					if (fn != null)
 						batchFns.push(fn);
 				}
@@ -315,7 +323,10 @@ class DemandedBodies {
 				}
 				continue;
 			}
-			var fn = functionNamed(pending.pop());
+			var pendingName = pending.pop();
+			if (pendingName == null)
+				continue;
+			var fn = functionNamed(pendingName);
 			if (fn != null)
 				scanFunction(fn);
 		}
@@ -624,6 +635,7 @@ class DemandedBodies {
 }
 
 /** What `DemandedBodies` looks up in one module: its functions by name, its types' members, its declarations. */
+@:nullSafety(Strict)
 private class ModuleLookup {
 	public final functions:Map<String, AstFunction> = [];
 

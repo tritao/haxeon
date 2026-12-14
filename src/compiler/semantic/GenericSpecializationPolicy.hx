@@ -16,6 +16,7 @@ typedef SpecializationDecision = {
 }
 
 /** Chooses stable concrete or shape-shared representations for generic bodies. */
+@:nullSafety(Strict)
 class GenericSpecializationPolicy {
 	/**
 	 * The policy of a parameter with a constraint: specialized exactly, since its members are reached through the bound in

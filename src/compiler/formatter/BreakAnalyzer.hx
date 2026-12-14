@@ -18,6 +18,7 @@ private typedef DelimiterGroup = {
 }
 
 /** Classifies token boundaries and turns overlong delimited groups into constraints. */
+@:nullSafety(Strict)
 class BreakAnalyzer {
 	public static function analyze(line:UnwrappedLine, syntax:SyntaxInfo, config:FormatConfig):Array<Boundary> {
 		var tokens = line.tokens,
@@ -246,7 +247,7 @@ class BreakAnalyzer {
 		var tokens = line.tokens, open = tokens[group.open];
 		switch FormatTokenTools.syntaxKind(open) {
 			case TokenKind.LeftBracket:
-			case TokenKind.LeftBrace if (syntax.blockOpens.exists(open.start) && !syntax.blockOpens.get(open.start)):
+			case TokenKind.LeftBrace if (syntax.blockOpens.get(open.start) == false):
 			default:
 				return false;
 		}

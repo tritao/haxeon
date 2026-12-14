@@ -21,6 +21,7 @@ typedef ProcessCaptureResult = {
 }
 
 /** Captures both subprocess streams, optionally capping retained diagnostic text. */
+@:nullSafety(Strict)
 class ProcessOutputCapture {
 	public static inline final defaultDiagnosticLimit = 64 * 1024;
 
@@ -95,11 +96,12 @@ class ProcessOutputCapture {
 		if (stdoutBytes == null || stderrResult == null || exitCode == null)
 			throw new InternalError('Process "$command" completed without returning all captured output');
 
+		var resolvedExitCode:Int = exitCode;
 		return {
 			stdout: stdoutBytes.toString(),
 			stderr: stderrResult.bytes.toString(),
 			stderrTruncated: stderrResult.truncated,
-			exitCode: exitCode
+			exitCode: resolvedExitCode
 		};
 		#end
 	}
@@ -123,11 +125,12 @@ class ProcessOutputCapture {
 		process.close();
 		if (stdoutBytes == null || stderrResult == null || exitCode == null)
 			throw new InternalError('Process "$command" completed without returning all captured output');
+		var resolvedExitCode:Int = exitCode;
 		return {
 			stdout: stdoutBytes.toString(),
 			stderr: stderrResult.bytes.toString(),
 			stderrTruncated: stderrResult.truncated,
-			exitCode: exitCode
+			exitCode: resolvedExitCode
 		};
 	}
 	#end

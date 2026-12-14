@@ -20,6 +20,7 @@ import sys.io.File;
  * manifest out: a store outlives a file added or removed, but a result answers only a build of the same files. A later process answers a build of the same entry and output
  * with it before it loads the store, writing and typing nothing, while every one of those still holds (`answer`).
  */
+@:nullSafety(Strict)
 class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	public static inline final KIND = "build-result";
 
@@ -79,7 +80,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		try {
 			for (path in segments) {
 				// Read without the store's lock: another process's compaction may have removed it since it was listed.
-				var bytes = try compiler.driver.QueryStoreFiles.segment(path) catch (_:haxe.Exception) null;
+				var bytes:Null<haxe.io.Bytes> = try compiler.driver.QueryStoreFiles.segment(path) catch (_:haxe.Exception) null;
 				if (bytes == null)
 					return null;
 				var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);
@@ -104,7 +105,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 				hash = input.scalar(),
 				second = input.scalar(),
 				length = input.count();
-			var text = try File.getContent(physicalPath) catch (_:haxe.Exception) null;
+			var text:Null<String> = try File.getContent(physicalPath) catch (_:haxe.Exception) null;
 			if (text == null)
 				return null;
 			var file = new SourceFile(path, text, standardLibrary, physicalPath);

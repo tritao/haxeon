@@ -37,6 +37,7 @@ typedef FreshPrune = {
  * Function pruning phase of the frontend: sweeping unreached library bodies, pruning cached
  * module functions, incremental prune reuse, and `--check-reuse` prune verification.
  */
+@:nullSafety(Strict)
 class FrontendPrunePhase {
 	/**
 	 * After an edit that can have stopped the program reaching a library body (`SemanticAssemblyResult.wholeReach`), drops each
@@ -213,9 +214,12 @@ class FrontendPrunePhase {
 		// module's.
 		var declared:Null<Map<String, Bool>> = null;
 		function declares(name:String):Bool {
-			if (declared == null)
-				declared = [for (decl in build.semanticAssembly.functions) decl.name => true];
-			return declared.exists(name);
+			var map = declared;
+			if (map == null) {
+				map = [for (decl in build.semanticAssembly.functions) decl.name => true];
+				declared = map;
+			}
+			return map.exists(name);
 		}
 		function dropped(name:String):Bool {
 			if (marked.exists(name))
@@ -271,9 +275,11 @@ class FrontendPrunePhase {
 			names = build.names,
 			owners = build.semanticAssembly.owners;
 		sweepUnreachedBodies(build);
-		for (module in build.touchedModules.keys())
-			if (modules.exists(module))
-				modules.get(module).typeVersion++;
+		for (module in build.touchedModules.keys()) {
+			var state = modules.get(module);
+			if (state != null)
+				state.typeVersion++;
+		}
 		build.allocationBeforeModulePrune = AllocationMeter.sample();
 		// Which shared helpers and specializations stay: those of the program's units.
 		var reached = programUnits(build);
@@ -598,8 +604,8 @@ class FrontendPrunePhase {
 					kept.push(cached);
 				}
 			}
-		if (generatedByModule.exists(name)) {
-			var lambdaNames = generatedByModule.get(name);
+		var lambdaNames = generatedByModule.get(name);
+		if (lambdaNames != null) {
 			for (lambdaName in lambdaNames.keys())
 				// Syntax names do not include capture hashes. If the owner was retyped, only the closures actually
 				// produced by that typing can survive; a formerly capture-free closure may now have another name.
@@ -673,7 +679,7 @@ class FrontendPrunePhase {
 			}
 			while (pending.length > 0) {
 				var parent = pending.pop();
-				if (typedByName.exists(parent))
+				if (parent == null || typedByName.exists(parent))
 					continue;
 				var owned = ownedBy.get(parent);
 				if (owned != null)

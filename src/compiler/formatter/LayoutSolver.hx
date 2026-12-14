@@ -23,6 +23,7 @@ private typedef LayoutPath = {
 }
 
 /** Dynamic-programming line breaker over the annotated break opportunities. */
+@:nullSafety(Strict)
 class LayoutSolver {
 	public static function solve(line:UnwrappedLine, boundaries:Array<Boundary>, config:FormatConfig):LineLayout {
 		if (line.tokens.length == 0)
@@ -57,8 +58,9 @@ class LayoutSolver {
 		// `bases` holds the base at each open bracket still open, which its close restores.
 		function solveFrom(start:Int, indent:Int, base:Int, bases:Array<Int>):LayoutPath {
 			var key = start + ":" + indent + ":" + base + ":" + bases.join(",");
-			if (memo.exists(key))
-				return memo.get(key);
+			var cached = memo.get(key);
+			if (cached != null)
+				return cached;
 			var best:Null<LayoutPath> = null;
 			for (end in start...line.tokens.length) {
 				var width = renderWidth(start, end),

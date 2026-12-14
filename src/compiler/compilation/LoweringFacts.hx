@@ -23,6 +23,7 @@ import compiler.query.QueryKind.QueryRead;
  * it asked for (`IrGenerator.takeReads`): a unit's IR, a structure's printer, a boot function, an object. A fact that changes
  * changes alone, so only what read it is made again.
  */
+@:nullSafety(Strict)
 class LoweringFacts {
 	// A fact's value: an object, as a computed kind's values are, where a Bool's null would read as false.
 	static inline final OPEN = "open";

@@ -13,6 +13,7 @@ enum abstract DeclarationStage(Int) from Int to Int {
 }
 
 /** Candidate-local declaration state machine. */
+@:nullSafety(Strict)
 class DeclarationLifecycle {
 	/** The identities and their stages side by side, so advancing all of them walks arrays rather than a map's iterator. */
 	final ids:Array<String>;
@@ -23,25 +24,26 @@ class DeclarationLifecycle {
 	/** The declarations of `declarations`, each at `initial`; or, with `restarting`, that lifecycle's, sharing its identities. */
 	public function new(declarations:Null<DeclarationIndex>, ?initial:DeclarationStage = Declared,
 			?restarting:DeclarationLifecycle) {
+		var startStage:DeclarationStage = initial ?? Declared;
 		if (restarting != null) {
 			ids = restarting.ids;
 			positions = restarting.positions;
-			current = [for (_ in ids) initial];
-			return;
+			current = [for (_ in restarting.ids) startStage];
+		} else {
+			ids = [];
+			current = [];
+			positions = [];
+			if (declarations != null)
+				for (symbol in declarations.symbols) {
+					var position = positions.get(symbol.id);
+					if (position == null) {
+						positions.set(symbol.id, ids.length);
+						ids.push(symbol.id);
+						current.push(startStage);
+					} else
+						current[position] = startStage;
+				}
 		}
-		ids = [];
-		current = [];
-		positions = [];
-		if (declarations != null)
-			for (symbol in declarations.symbols) {
-				var position = positions.get(symbol.id);
-				if (position == null) {
-					positions.set(symbol.id, ids.length);
-					ids.push(symbol.id);
-					current.push(initial);
-				} else
-					current[position] = initial;
-			}
 	}
 
 	/** The same declarations, each at `initial`: a lifecycle of its own that shares this one's identities. */

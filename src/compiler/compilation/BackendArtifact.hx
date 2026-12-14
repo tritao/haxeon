@@ -43,6 +43,7 @@ enum BackendArtifact {
 }
 
 /** Reads one backend's artifact where a caller knows which backend built it (`using compiler.compilation.BackendArtifact`). */
+@:nullSafety(Strict)
 class BackendArtifacts {
 	/** The HashLink artifact; a build by another backend is an error. */
 	public static function hashLink(artifact:BackendArtifact):HlArtifact

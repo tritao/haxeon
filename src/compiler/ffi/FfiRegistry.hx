@@ -24,6 +24,7 @@ typedef FfiProjectionSource = {
 }
 
 /** Immutable source snapshot used when rebuilding a compiler candidate. */
+@:nullSafety(Strict)
 class FfiConfiguration {
 	final interfaces:Array<FfiInterfaceSource>;
 	final projections:Array<FfiProjectionSource>;
@@ -69,6 +70,7 @@ typedef FfiComposition = {
  * the projected Haxe modules and where their declarations come from. Each projected module is handed to `projected`, which the
  * compiler turns into a source update; a projection with no source is handed over with empty text.
  */
+@:nullSafety(Strict)
 class FfiRegistry {
 	final interfaceSources:Array<FfiInterfaceSource> = [];
 	final interfaceModels:Map<String, HxiInterface> = [];
@@ -123,9 +125,12 @@ class FfiRegistry {
 		HxiValidator.validateComposition(model, dependencies);
 		var composition = buildComposition(model),
 			profile = projectionProfiles.get(model.name);
-		if (profile != null)
-			HxiProjection.validateProfile(projectionPaths.get(model.name), model, composition.omitted,
-				composition.declarations, profile);
+		if (profile != null) {
+			var profilePath = projectionPaths.get(model.name);
+			if (profilePath == null)
+				throw new InternalError('FFI projection path missing for interface "${model.name}"');
+			HxiProjection.validateProfile(profilePath, model, composition.omitted, composition.declarations, profile);
+		}
 		interfaceModels.set(model.name, model);
 		interfaceSources.push({path: path, text: source});
 		compositionCache.set(model.name, composition);
@@ -161,7 +166,13 @@ class FfiRegistry {
 	public function interfaces():Array<HxiInterface> {
 		var names = [for (name in interfaceModels.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) interfaceModels.get(name)];
+		var result:Array<HxiInterface> = [];
+		for (name in names) {
+			var model = interfaceModels.get(name);
+			if (model != null)
+				result.push(model);
+		}
+		return result;
 	}
 
 	/** The C natives of every interface, in interface-name order. */

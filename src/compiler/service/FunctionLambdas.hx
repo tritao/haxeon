@@ -34,6 +34,7 @@ typedef FunctionLambda = {
  * the only one that can say either. A named local function is a declaration, not a lambda, and is left alone, as is the
  * parameter list of an `@:overload`.
  */
+@:nullSafety(Strict)
 class FunctionLambdas {
 	/** The lambdas of `source`, read through its conditional directives (offsets preserved), so a file with `#if` is read too. */
 	public static function find(path:String, source:String):Array<FunctionLambda> {

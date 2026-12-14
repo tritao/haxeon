@@ -20,6 +20,7 @@ typedef ResizeToEmptyCall = {
  *
  * A call inside `#if haxeon ... #else ... #end`, inline or not, is found: the tokens lex every branch.
  */
+@:nullSafety(Strict)
 class ResizeToEmpty {
 	/** `code` is a file's code tokens, every branch of its conditionals included (`FormatTokenTools.code`). */
 	public static function find(code:Array<FormatToken>):Array<ResizeToEmptyCall> {

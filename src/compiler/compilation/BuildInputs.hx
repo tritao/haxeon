@@ -12,6 +12,7 @@ import compiler.query.QueryStore.QueryKeyIdentity;
  * configuration a build reads (defines, source roots, exported functions, FFI interfaces). An input set to an equal value starts
  * no revision, so the database's input revision is what a result reused whole is current with (`Compiler.compile`).
  */
+@:nullSafety(Strict)
 class BuildInputs {
 	public final database:QueryDatabase;
 
@@ -49,11 +50,14 @@ class BuildInputs {
 		this.database = database;
 		// A store keeps each input's digest (ADR 0025 decision 4, a fingerprint): a restarted session that sets an input to what the
 		// store's session had starts no revision, so what read it holds.
-		var byModule = QueryKeyIdentity.byName(moduleName, moduleId), single = QueryKeyIdentity.byName(_ -> "", _ -> 0);
+		var moduleIds = this.moduleIds, moduleNames = this.moduleNames;
+		var nameOf = (id:Int) -> moduleNames[id];
+		var idOf = (name:String) -> internModuleId(moduleIds, moduleNames, name);
+		var byModule = QueryKeyIdentity.byName(nameOf, idOf), single = QueryKeyIdentity.byName(_ -> "", _ -> 0);
 		sources = database.register(QueryKind.input("source", digestSource, sameSource,
-			moduleName).persistAs(byModule));
+			nameOf).persistAs(byModule));
 		embedded = database.register(QueryKind.input("embedded", digestString, sameString,
-			moduleName).persistAs(byModule));
+			nameOf).persistAs(byModule));
 		options = database.register(QueryKind.input("options", digestString, sameString).persistAs(single));
 		target = database.register(QueryKind.input("target", digestProfile, sameProfile).persistAs(single));
 		configuration = database.register(QueryKind.input("configuration", digestString, sameString).persistAs(single));
@@ -63,7 +67,10 @@ class BuildInputs {
 	}
 
 	/** The id of module `name`, interned the first time it is named. */
-	public function moduleId(name:String):Int {
+	public function moduleId(name:String):Int
+		return internModuleId(moduleIds, moduleNames, name);
+
+	static function internModuleId(moduleIds:Map<String, Int>, moduleNames:Array<String>, name:String):Int {
 		var known = moduleIds.get(name);
 		if (known != null)
 			return known;

@@ -9,6 +9,7 @@ import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ir.Ir.IrCNative;
 
 /** Public entry points for HXI projection planning and emission. */
+@:nullSafety(Strict)
 class HxiProjection {
 	public static function validateProfile(path:String, model:HxiInterface, ?omitted:Map<String, Bool>,
 			?visibleDeclarations:Map<String, HxiDeclaration>,

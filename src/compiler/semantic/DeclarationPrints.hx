@@ -30,6 +30,7 @@ typedef PrintsUpdate = {
  * by its fact's id and a slot: the fact itself, two prints that only move kinds (`DeclarationFacts.KIND_*`), and the text of a
  * body or an initializer, which lets an unchanged one keep its print without a walk. Keys are sorted.
  */
+@:nullSafety(Strict)
 class ModulePrints {
 	public static final EMPTY = new ModulePrints([], [], []);
 
@@ -87,6 +88,7 @@ class ModulePrints {
  * declaration names. A fact a declaration added or removed changes too, and so does the fact of every declaration of its kind
  * (`FactAspect.Kind`). Only a class has members apart from its shape: for every other kind, the two facts change together.
  */
+@:nullSafety(Strict)
 class DeclarationPrints {
 	/** What a signature leaves out: its body, and its default values, which are digested with their positions. */
 	static final SIGNATURE_PARTS = ["statements", "defaultValue"];
@@ -618,6 +620,7 @@ class DeclarationPrints {
 }
 
 /** Digests added lane by lane, so that the order they come in is no part of the sum: members found by name. */
+@:nullSafety(Strict)
 private class MemberSums {
 	public var count(default, null) = 0;
 

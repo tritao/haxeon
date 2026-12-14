@@ -15,6 +15,7 @@ import compiler.ffi.hxi.HxiModel.HxiOwnership;
 import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 
 /** Serializes typed HXI models in a stable declaration and annotation order. */
+@:nullSafety(Strict)
 class HxiWriter {
 	final config:FormatConfig;
 	final output = new StringBuf();
@@ -285,6 +286,7 @@ private enum HxiLinePart {
 	List(open:String, items:Array<HxiLine>, close:String, width:Int);
 }
 
+@:nullSafety(Strict)
 private class HxiLine {
 	final parts:Array<HxiLinePart> = [];
 	public var width(default, null) = 0;

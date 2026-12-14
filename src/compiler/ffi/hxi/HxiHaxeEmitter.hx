@@ -49,6 +49,7 @@ typedef QueriedOutput = {
 }
 
 /** Projects bridgeable HXI functions into a synthetic, source-visible module. */
+@:nullSafety(Strict)
 class HxiHaxeEmitter {
 	public static function declarationName(declaration:HxiDeclaration):String
 		return switch declaration {
@@ -144,7 +145,7 @@ class HxiHaxeEmitter {
 		if (value == null || value.length == 0)
 			return false;
 		for (index in 0...value.length) {
-			var code = value.charCodeAt(index),
+			var code = value.charCodeAt(index) ?? 0,
 				letter = code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code;
 			if (index == 0) {
 				if (!letter && code != "_".code)
@@ -197,6 +198,7 @@ class HxiHaxeEmitter {
 		var library = model.library;
 		if (library == null)
 			return [];
+		var nativeLibrary:String = library;
 		if (profile == null)
 			profile = HxiProjectionProfile.empty();
 		var functionModule = profile.functionModule == null ? model.name : profile.functionModule,
@@ -251,19 +253,19 @@ class HxiHaxeEmitter {
 				argumentModes:Array<IrCNativeArgumentMode> = [],
 				codes:Array<String> = [],
 				parameters = functionParameters.get(fn.name),
-				abiArguments = fn.arguments,
-				supported = parameters != null && parameters.length == fn.arguments.length;
+				abiArguments = fn.arguments;
+			if (parameters == null)
+				continue;
+			var supported = parameters.length == fn.arguments.length;
 			var outputBufferSizes:Map<String, Bool> = [];
-			if (parameters != null)
-				for (parameter in parameters)
-					switch parameter.direction {
-						case OutBuffer(sizeName):
-							outputBufferSizes.set(sizeName, true);
-						case _:
-					}
+			for (parameter in parameters)
+				switch parameter.direction {
+					case OutBuffer(sizeName):
+						outputBufferSizes.set(sizeName, true);
+					case _:
+				}
 			// A callback called through its entry function and its `user_data` cross as the entry's pointer and the id.
-			var entryPair = parameters == null ? null : entryCallbackPair(parameters, abiArguments, abi, declarations,
-				profile);
+			var entryPair = entryCallbackPair(parameters, abiArguments, abi, declarations, profile);
 			for (index in 0...fn.arguments.length) {
 				var argument = fn.arguments[index];
 				if (entryPair != null && (index == entryPair.callback || index == entryPair.userData)) {
@@ -322,11 +324,15 @@ class HxiHaxeEmitter {
 			var abiResult = fn.result,
 				returnValue = project(abiResult, true),
 				fixedResult:Null<compiler.ir.Ir.IrCNativeFixedLayout> = switch abiResult {
-					case AggregateValue(_, size, alignment): {
-						size: size,
-						alignment: alignment,
-						pointerFree: pointerFreeValue(functionResultTypes.get(fn.name), declarations, [])
-					};
+					case AggregateValue(_, size, alignment):
+						var resultType = functionResultTypes.get(fn.name);
+						if (resultType == null)
+							throw new InternalError('Missing result type for "${fn.name}"');
+						{
+							size: size,
+							alignment: alignment,
+							pointerFree: pointerFreeValue(resultType, declarations, [])
+						};
 					case _: null;
 				};
 			var resultContract:{
@@ -371,7 +377,7 @@ class HxiHaxeEmitter {
 					name: nativeModule + "."
 						+ (entryPair != null ? "__hxi_native_" + fn.name : directed.get(fn.name) == true
 						? "__hxi_raw_" + fn.name : projectedFunctionName(fn.name, profile)),
-					library: library,
+					library: nativeLibrary,
 					symbol: fn.symbol,
 					signature: callSignature(codes.join(",") + ">" + abiDescriptor(fn.result, declarations, abi,
 						aggregateDescriptors), fn.callConvention),
@@ -388,7 +394,7 @@ class HxiHaxeEmitter {
 					fixedResult: fixedResult,
 					blocking: fn.blocking
 				});
-			var frame = supported && returnValue != null && entryPair == null && parameters != null
+			var frame = supported && returnValue != null && entryPair == null
 				? frameOutputs(parameters, abi, profile) : [];
 			if (frame.length > 0 && returnValue != null) {
 				// The HashLink variant: the frame outputs cross as pointers into the caller's frame (decision 9).
@@ -399,7 +405,7 @@ class HxiHaxeEmitter {
 				}
 				result.push({
 					name: nativeModule + ".__hxi_frame_" + fn.name,
-					library: library,
+					library: nativeLibrary,
 					symbol: fn.symbol,
 					signature: callSignature(codes.join(",") + ">" + abiDescriptor(fn.result, declarations, abi,
 						aggregateDescriptors), fn.callConvention),
@@ -421,7 +427,7 @@ class HxiHaxeEmitter {
 			if (spanInputs != null && returnValue != null)
 				result.push({
 					name: nativeModule + ".__hxi_span_" + fn.name,
-					library: library,
+					library: nativeLibrary,
 					symbol: fn.symbol,
 					signature: callSignature(codes.join(",") + ">" + abiDescriptor(fn.result, declarations, abi,
 						aggregateDescriptors), fn.callConvention),
@@ -464,13 +470,13 @@ class HxiHaxeEmitter {
 			source: sourceRaw(plan, splitTypes ? "functions" : "all"),
 			origins: HxiSourceOrigins.forModule(plan, splitTypes ? "functions" : "all")
 		});
-		if (splitTypes)
+		if (splitTypes && typeModule != null)
 			result.push({
 				path: packagePrefix + typeModule,
 				source: sourceRaw(plan, "types"),
 				origins: HxiSourceOrigins.forModule(plan, "types")
 			});
-		if (splitConstants)
+		if (splitConstants && constantModule != null)
 			result.push({
 				path: packagePrefix + constantModule,
 				source: sourceRaw(plan, "constants"),
@@ -687,11 +693,10 @@ class HxiHaxeEmitter {
 							codes.push(abiDescriptor(classified, declarations, abi, aggregateDescriptors));
 							switch classified {
 								case PointerValue(_, nullable, _, structure):
-									var structureDeclaration = structure == null ? null : declarations.get(structure),
-										size = switch structureDeclaration {
-											case Structure(_, _, _): abi.structLayout(structure).size;
-											case _: 0;
-										};
+									var size = if (structure == null) 0 else switch declarations.get(structure) {
+										case Structure(_, _, _): abi.structLayout(structure).size;
+										case _: 0;
+									};
 									pointerSizes.push(Std.string(size));
 									pointerNullable.push(nullable ? "1" : "0");
 								case Utf8Value(nullable):
@@ -1211,10 +1216,11 @@ class HxiHaxeEmitter {
 										usesOwnedPointerSlots = true;
 								} else if (!value.structure) {
 									var access = structAccess(value.code);
-									structAccesses.set(access, {
-										type: structAccessHaxeType(access),
-										setterType: structAccessHaxeType(access)
-									});
+									if (access != null)
+										structAccesses.set(access, {
+											type: structAccessHaxeType(access),
+											setterType: structAccessHaxeType(access)
+										});
 								}
 							case InArray(_) if (utf8ArrayPointer(parameter.type)):
 								usesNestedStructures = true;
@@ -1227,10 +1233,11 @@ class HxiHaxeEmitter {
 								var element = arrayElementInfo(parameter.type, abi, profile);
 								if (!element.structure) {
 									var access = structAccess(element.code);
-									structAccesses.set(access, {
-										type: structAccessHaxeType(access),
-										setterType: structAccessHaxeType(access)
-									});
+									if (access != null)
+										structAccesses.set(access, {
+											type: structAccessHaxeType(access),
+											setterType: structAccessHaxeType(access)
+										});
 								}
 							case InArray(_):
 								usesNestedStructures = true;
@@ -1242,10 +1249,11 @@ class HxiHaxeEmitter {
 								var element = arrayElementInfo(parameter.type, abi, profile);
 								if (!element.structure) {
 									var access = structAccess(element.code);
-									structAccesses.set(access, {
-										type: structAccessHaxeType(access),
-										setterType: structAccessHaxeType(access)
-									});
+									if (access != null)
+										structAccesses.set(access, {
+											type: structAccessHaxeType(access),
+											setterType: structAccessHaxeType(access)
+										});
 								}
 							case In:
 						}
@@ -1444,7 +1452,10 @@ class HxiHaxeEmitter {
 						case Function(value, _, _, _, _, _, _, _): projectedFunctionName(value, profile);
 						case _: throw new InternalError('Native symbol "${spanResult.count}" is not an HXI function');
 					};
-					emitSpanResultWrapper(output, publicName, rawName, argumentTypes, spanResult.element, countName,
+					var spanElement = spanResult.element;
+					if (spanElement == null)
+						throw new InternalError('Missing span element for "${fn.name}"');
+					emitSpanResultWrapper(output, publicName, rawName, argumentTypes, spanElement, countName,
 						Std.int(abi.pointerBits),
 						model.documentation.get(fn.name));
 				} else if (ownedHandleResult != null) {
@@ -2094,8 +2105,10 @@ class HxiHaxeEmitter {
 					var previous = arrayCounts.get(count);
 					if (previous != null)
 						setup.push('if ($previous.length != ${parameter.name}.length) throw "HXI arrays sharing a count must have equal lengths";');
-					var countParameter:HxiParameter = Lambda.find(parameters, value -> value.name == count),
-						countLimit = unsignedCountLimit(countParameter.type, abi);
+					var countParameter = Lambda.find(parameters, value -> value.name == count);
+					if (countParameter == null)
+						throw new InternalError('Missing input array count parameter "$count"');
+					var countLimit = unsignedCountLimit(countParameter.type, abi);
 					if (countLimit != null)
 						setup.push('if (${parameter.name}.length > $countLimit) throw "HXI input array count does not fit its native integer type";');
 					arrayCounts.set(count, parameter.name);
@@ -2227,8 +2240,10 @@ class HxiHaxeEmitter {
 					});
 				case OutArray(count):
 					// Fixed capacity: the count is passed by value, or derived from an input array sharing it.
-					var countParameter:HxiParameter = Lambda.find(parameters, value -> value.name == count),
-						element = arrayElementInfo(parameter.type, abi, profile),
+					var countParameter = Lambda.find(parameters, value -> value.name == count);
+					if (countParameter == null)
+						throw new InternalError('Missing output array count parameter "$count"');
+					var element = arrayElementInfo(parameter.type, abi, profile),
 						countArray = arrayCounts.get(count),
 						memoryCountLimit = maxArrayCount(element.size),
 						nativeCountLimit = unsignedCountLimit(countParameter.type, abi),
@@ -2330,9 +2345,10 @@ class HxiHaxeEmitter {
 					output.add('\tif ($length != $storage.length) $storage = __hxi_struct_slice($storage, 0, $length);\n');
 				else {
 					var items = '__items_${query.name}',
-						read = query.strings ? '__hxi_struct_get_utf8($storage, __index * ${query.stride}, true)'
-							: arrayValueRead(query.element, storage,
-							'__index', moduleName);
+						queryElement = query.element,
+						read = query.strings || queryElement == null
+							? '__hxi_struct_get_utf8($storage, __index * ${query.stride}, true)'
+							: arrayValueRead(queryElement, storage, '__index', moduleName);
 					output.add('\tvar $items:${query.element == null ? outputArrayType() : 'Array<${query.element.haxeType}>'} = [];\n');
 					output.add('\tfor (__index in 0...$length) $items.push($read);\n');
 				}
@@ -2823,7 +2839,8 @@ class HxiHaxeEmitter {
 			projected = pascalCase(parts.slice(start));
 		if (projected.length == 0)
 			projected = pascalCase(parts);
-		if (projected.length != 0 && projected.charCodeAt(0) >= "0".code && projected.charCodeAt(0) <= "9".code)
+		var firstCode = projected.charCodeAt(0);
+		if (firstCode != null && firstCode >= "0".code && firstCode <= "9".code)
 			projected = "Value" + projected;
 		return projected;
 	}
@@ -2834,7 +2851,7 @@ class HxiHaxeEmitter {
 			if (part.length != 0) {
 				var hasLowerCase = false;
 				for (index in 0...part.length) {
-					var code = part.charCodeAt(index);
+					var code = part.charCodeAt(index) ?? 0;
 					if (code >= "a".code && code <= "z".code) {
 						hasLowerCase = true;
 						break;
@@ -2848,9 +2865,9 @@ class HxiHaxeEmitter {
 
 	static function camelCase(value:String):String {
 		var parts = value.split("_");
-		if (parts.length == 0)
-			return value;
 		var first = parts.shift();
+		if (first == null)
+			return value;
 		return first.toLowerCase() + pascalCase(parts);
 	}
 
@@ -3522,7 +3539,7 @@ class HxiHaxeEmitter {
 		return ranges.length == 0 ? "false" : ranges.join(" || ");
 	}
 
-	static function nativeEnumDecoder(value:HxiAbiValue, abi:HxiAbi, profile:HxiProjectionProfile):Null<String>
+	static function nativeEnumDecoder(value:HxiAbiValue, abi:HxiAbi, profile:Null<HxiProjectionProfile>):Null<String>
 		return switch value {
 			case EnumerationValue(_, _, _) if (!abi.isFlagsValue(value)):
 				var projected = project(value, false, profile);
@@ -3530,7 +3547,8 @@ class HxiHaxeEmitter {
 				var separator = projected.haxeType.lastIndexOf("."),
 					owner = separator < 0 ? "" : projected.haxeType.substr(0, separator),
 					name = projected.haxeType.substr(separator + 1),
-					module = separator < 0 ? (profile.typeModule != null ? profile.typeModule : profile.functionModule)
+					module = separator < 0
+						? (profile == null ? null : profile.typeModule != null ? profile.typeModule : profile.functionModule)
 						: compiler.core.QualifiedName.last(owner);
 				if (module == null) module = abi.interfaceName;
 				if (module == null) throw new InternalError("Missing native enum owning module");
@@ -3542,7 +3560,7 @@ class HxiHaxeEmitter {
 		The native integer `raw` as the type `value` projects to: flags masked to their declared bits, a closed enum checked by
 		its decoder, a plain integer itself.
 	**/
-	static function nativeIntegerRead(value:HxiAbiValue, raw:String, abi:HxiAbi, profile:HxiProjectionProfile):String {
+	static function nativeIntegerRead(value:HxiAbiValue, raw:String, abi:HxiAbi, profile:Null<HxiProjectionProfile>):String {
 		var mask = nativeFlagsMask(value, abi);
 		if (mask != null) {
 			var projected = project(value, false, profile);

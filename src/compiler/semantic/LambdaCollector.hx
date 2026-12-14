@@ -7,6 +7,7 @@ import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstStmtId;
 
 /** Discovers compiler-generated lambda functions in canonical syntax trees. */
+@:nullSafety(Strict)
 class LambdaCollector {
 	/** Discovers lambdas in `body`, skipping in O(1) when columnar storage has no lambdas and avoiding decode. */
 	public static function collectBody(body:AstBody, functionName:String, module:String,
@@ -130,10 +131,8 @@ class LambdaCollector {
 						collectColumnarBlock(body, bodyStart, bodyCount, functionName, module, generatedByModule);
 				}
 				var lambdaName = LambdaName.of(functionName, body.strings[lam.identity]);
-				var names:Map<String, Bool>;
-				if (generatedByModule.exists(module))
-					names = generatedByModule.get(module);
-				else {
+				var names = generatedByModule.get(module);
+				if (names == null) {
 					names = [];
 					generatedByModule.set(module, names);
 				}
@@ -308,10 +307,8 @@ class LambdaCollector {
 				if (isInline == true && compiler.types.analysis.LocalInlineFunctions.expands(expression))
 					collect(body, functionName, module, generatedByModule);
 				var lambdaName = LambdaName.of(functionName, identity);
-				var names:Map<String, Bool>;
-				if (generatedByModule.exists(module))
-					names = generatedByModule.get(module);
-				else {
+				var names = generatedByModule.get(module);
+				if (names == null) {
 					names = [];
 					generatedByModule.set(module, names);
 				}

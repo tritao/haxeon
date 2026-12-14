@@ -21,6 +21,7 @@ import compiler.types.Type.CompilerType;
  * and document links) backed by `LanguageService`.
  */
 @:allow(compiler.service)
+@:nullSafety(Strict)
 class LanguageServiceDocumentFeatures {
 	public static function codeActions(service:LanguageService, path:String, start:Int, end:Int):Array<CodeAction> {
 		var state = service.stateFor(path), result:Array<CodeAction> = [];

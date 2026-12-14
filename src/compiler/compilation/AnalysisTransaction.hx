@@ -41,6 +41,7 @@ private typedef FastBodyTarget = {
 }
 
 /** Runs compiler analysis transactionally without assembling or publishing a runtime artifact. */
+@:nullSafety(Strict)
 class AnalysisTransaction {
 	static inline final MAX_FAST_SHIFTED_FUNCTIONS = 64;
 	static final CLASS_HEADER_SKIP = ["methods"];
@@ -98,10 +99,12 @@ class AnalysisTransaction {
 			diagnosticCursor = 0;
 		while (diagnosticCursor < diagnosticWork.length) {
 			var name = diagnosticWork[diagnosticCursor++];
-			if (diagnosticSeen.exists(name) || !candidate.modules.exists(name))
+			if (diagnosticSeen.exists(name))
+				continue;
+			var state = candidate.modules.get(name);
+			if (state == null)
 				continue;
 			diagnosticSeen.set(name, true);
-			var state:ModuleState = candidate.modules.get(name);
 			if (state.diagnostics.length > 0)
 				candidate.writableState(name, snapshot.modules).diagnostics = [];
 			for (dependency in state.dependencies)
@@ -127,7 +130,9 @@ class AnalysisTransaction {
 			candidate.lastProgramFacts = frontend.programFacts;
 			candidate.typedDeclarations = TypedDeclarations.of(typed);
 			for (name in frontend.moduleNames) {
-				var state:ModuleState = candidate.modules.get(name);
+				var state = candidate.modules.get(name);
+				if (state == null)
+					throw new InternalError('missing module "$name"');
 				if (state.lastGoodRevision != state.revision) {
 					state = candidate.writableState(name, snapshot.modules);
 					state.commitLastGood();
@@ -147,7 +152,9 @@ class AnalysisTransaction {
 			diagnosticModules.sort(Reflect.compare);
 			var namespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse> = [];
 			for (name in frontend.moduleNames) {
-				var state:ModuleState = candidate.modules.get(name);
+				var state = candidate.modules.get(name);
+				if (state == null)
+					throw new InternalError('missing module "$name"');
 				for (use in state.canonicalNamespaceUses)
 					namespaceUses.push(use);
 			}
@@ -177,11 +184,11 @@ class AnalysisTransaction {
 			var failedDiagnostics:Map<String, Array<Diagnostic>> = [];
 			for (name => state in candidate.modules)
 				failedDiagnostics.set(name, state.diagnostics.copy());
-			for (name => diagnostics in failedDiagnostics)
-				if (compiler.modules.exists(name)) {
-					var state:ModuleState = compiler.modules.get(name);
+			for (name => diagnostics in failedDiagnostics) {
+				var state = compiler.modules.get(name);
+				if (state != null)
 					state.diagnostics = diagnostics;
-				}
+			}
 			// A typing that recovered from failed bodies indexed the ones that typed (`FrontendCompilation.indexRecoveredTyping`):
 			// a module the failed candidate parsed keeps that index as its recovered state, which the editor reads until the
 			// next analysis, so it need not guess from syntax.
@@ -425,14 +432,15 @@ class AnalysisTransaction {
 					for (key => sig in record.inferredSignatures)
 						inferredByKey.set(key, sig);
 			}
-			if (!Maps.isEmpty(inferredByKey))
-				typingSession.types.seedFunctions(key -> inferredByKey.get(key), [], false);
-			if (!Maps.isEmpty(programNames.inferredDeclarations))
+			var declTypes = typingSession.types;
+			if (declTypes != null && !Maps.isEmpty(inferredByKey))
+				declTypes.seedFunctions(key -> inferredByKey.get(key), [], false);
+			if (declTypes != null && !Maps.isEmpty(programNames.inferredDeclarations))
 				for (cls in typedDeclarations.classes)
 					for (field in cls.fields) {
 						var key = cls.name + "." + field.name;
 						if (programNames.inferredDeclarations.exists(key))
-							typingSession.types.seedField(key, field.type);
+							declTypes.seedField(key, field.type);
 					}
 			if (PeakProbe.on())
 				PeakProbe.mark("fast-bind-done", "keys=" + moduleKeys.length);
@@ -625,17 +633,25 @@ class AnalysisTransaction {
 			if (module == null || !module.units.anyLintFacts())
 				continue;
 			var held:Map<String, Array<compiler.types.TypedAst.LintFact>> = [];
-			module.units.forEachLintFacts((unit, record) -> held.set(unit, record.lintFacts));
+			module.units.forEachLintFacts((unit, record) -> {
+				var facts = record.lintFacts;
+				if (facts != null)
+					held.set(unit, facts);
+			});
 			var units = [for (unit in held.keys()) unit];
 			units.sort(Reflect.compare);
-			for (unit in units)
-				for (fact in held.get(unit))
+			for (unit in units) {
+				var facts = held.get(unit);
+				if (facts == null)
+					continue;
+				for (fact in facts)
 					switch fact {
 						case Unbound(local): unboundLocals.push(local);
 						case NonExceptionThrown(thrown): nonExceptionThrows.push(thrown);
 						case TrailingValue(lambda): lambdaTrailingValues.push(lambda);
 						case IntegerText(use): integerTextUses.push(use);
 					}
+			}
 		}
 		return {
 			unboundLocals: unboundLocals,
@@ -878,12 +894,14 @@ class AnalysisTransaction {
 			enumCasesByType = programNames.enumCasesByType;
 		var importedTypes = context.moduleAnalyzer.importAliases(ast.imports);
 		if (!Maps.isEmpty(programNames.otherNameTargets)) {
-			var moved = [
-				for (aliasKey => decl in importedTypes)
-					if (programNames.otherNameTargets.exists(decl)) aliasKey
-			];
-			for (aliasKey in moved)
-				importedTypes.set(aliasKey, programNames.otherNameTargets.get(importedTypes.get(aliasKey)));
+			var moved:Array<{key:String, target:String}> = [];
+			for (aliasKey => decl in importedTypes) {
+				var target = programNames.otherNameTargets.get(decl);
+				if (target != null)
+					moved.push({key: aliasKey, target: target});
+			}
+			for (entry in moved)
+				importedTypes.set(entry.key, entry.target);
 		}
 		var aliases = AliasTable.of(importedTypes);
 		aliases.useModuleFieldStorage(programNames.moduleFieldStorage, programNames.moduleTypeStatics,
@@ -906,19 +924,22 @@ class AnalysisTransaction {
 				var importedType = sourceTypeAliases.get(importPath);
 				if (importedType != null)
 					importedList.push(importedType);
-				if (aliasesByModule.exists(importPath)
+				var entries = aliasesByModule.get(importPath);
+				if (entries != null
 					&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-					for (entry in aliasesByModule.get(importPath))
+					for (entry in entries)
 						if (importedList.indexOf(entry.declarationName) < 0)
 							importedList.push(entry.declarationName);
 			}
-			for (type in importedList)
-				if (enumCasesByType.exists(type))
-					for (caseName in enumCasesByType.get(type))
+			for (type in importedList) {
+				var cases = enumCasesByType.get(type);
+				if (cases != null)
+					for (caseName in cases)
 						if (!importConstructors.exists(caseName))
 							importConstructors.set(caseName, type + "." + caseName);
 						else if (importConstructors.get(caseName) != type + "." + caseName)
 							ambiguousImportConstructors.set(caseName, true);
+			}
 			for (caseName => target in importConstructors) {
 				constructorTargets.set(caseName, target);
 				if (ambiguousImportConstructors.exists(caseName))
@@ -930,9 +951,10 @@ class AnalysisTransaction {
 		for (imported in ast.imports) {
 			var importPath = imported.path,
 				importedModule = ModuleAnalyzer.importModulePath(importPath);
-			if (aliasesByModule.exists(importedModule)
+			var entries = aliasesByModule.get(importedModule);
+			if (entries != null
 				&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-				for (entry in aliasesByModule.get(importedModule)) {
+				for (entry in entries) {
 					var qualifiedSourceName = entry.sourceName;
 					if (StringTools.startsWith(qualifiedSourceName, importedModule + ".")) {
 						var nestedName = qualifiedSourceName.substring(importedModule.length + 1);

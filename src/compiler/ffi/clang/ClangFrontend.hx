@@ -23,6 +23,7 @@ private typedef VtableProbeMethod = {
 }
 
 /** Runs Clang once for AST semantics and once for target record layouts. */
+@:nullSafety(Strict)
 class ClangFrontend {
 	public static function run(options:ClangInvocationOptions):ClangFrontendResult {
 		var invocation = new ClangInvocation(options),

@@ -32,6 +32,7 @@ typedef HxiTypeLayout = {size:Int, align:Int}
 typedef HxiRecordLayout = {size:Int, align:Int, offsets:Array<Int>}
 
 /** Resolves target-dependent C types without conflating them with fixed-width types. */
+@:nullSafety(Strict)
 class HxiAbi {
 	public final target:String;
 	public final interfaceName:Null<String>;
@@ -264,8 +265,9 @@ class HxiAbi {
 
 	/** The schema is immutable; compute each native flags mask once per ABI. */
 	public function flagsMask(name:String):haxe.Int64 {
-		if (flagMasks.exists(name))
-			return flagMasks.get(name);
+		var cached = flagMasks.get(name);
+		if (cached != null)
+			return cached;
 		var mask = haxe.Int64.ofInt(0);
 		switch declarations.get(name) {
 			case Enumeration(_, _, true, values, _):

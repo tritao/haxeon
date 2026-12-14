@@ -10,6 +10,7 @@ import compiler.ffi.NativeCallPlan;
 typedef HxiFunctionAbi = NativeCallPlan;
 
 /** Lowers a normalized HXI function into its complete target-specific native signature. */
+@:nullSafety(Strict)
 class HxiNativeSignature {
 	public static function lower(model:HxiInterface, abi:HxiAbi, ?visibleDeclarations:Map<String, HxiDeclaration>,
 			?dispatches:Map<String, NativeDispatch>):Array<HxiFunctionAbi> {

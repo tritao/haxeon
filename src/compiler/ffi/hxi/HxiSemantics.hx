@@ -51,6 +51,7 @@ typedef HxiSemanticFunction = {
 }
 
 /** Validated, normalized meanings of the raw annotations and directions in one HXI interface. */
+@:nullSafety(Strict)
 class HxiSemanticInterface {
 	public final source:HxiInterface;
 	public final functions:Array<HxiSemanticFunction>;
@@ -66,6 +67,7 @@ class HxiSemanticInterface {
 }
 
 /** Resolves raw HXI parameter and result annotations once after validation. */
+@:nullSafety(Strict)
 class HxiSemantics {
 	public static function normalize(model:HxiInterface, abi:HxiAbi,
 			?visibleDeclarations:Map<String, HxiDeclaration>):HxiSemanticInterface {

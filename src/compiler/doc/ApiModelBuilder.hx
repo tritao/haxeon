@@ -39,6 +39,7 @@ private typedef ApiOwner = {
 }
 
 /** Projects the semantic program and its source-bearing declarations into the public API. */
+@:nullSafety(Strict)
 class ApiModelBuilder {
 	final semantic:SemanticProgram;
 	final modules:Map<String, String> = [];
@@ -216,7 +217,8 @@ class ApiModelBuilder {
 			decl.visibility.isInternal()),
 			scope = parametersIn(decl.name, decl.typeParameters),
 			result = ApiTypeEncoder.encode(TInstance(compiler.types.Type.NominalKind.Enum, DeclarationId.of(decl.name),
-				[for (parameter in decl.typeParameters) scope.get(parameter)])),
+				[for (parameter in decl.typeParameters) scope.get(parameter) ?? TTypeParameter(DeclarationId.of(decl.name),
+					parameter)])),
 			members:Array<ApiMember> = [for (entry in decl.cases) {source: source(entry.span, entry.metadata),
 				kind: "enumConstructor",
 				name: entry.name,
@@ -238,10 +240,11 @@ class ApiModelBuilder {
 					for (value in entry.constants ?? [])
 						if (value.name == constant.name)
 							given = value.value;
+					var valueExpr = given ?? constant.defaultValue;
 					{
-						name:constant.name,
-							value:expressionText(given ?? constant.defaultValue),
-							isDefault:given == null
+						name: constant.name,
+						value: valueExpr != null ? expressionText(valueExpr) : "",
+						isDefault: given == null
 					};
 				}]}];
 		// Its static variables are kept in a storage class (`TypeStatics`); its members are private unless written public.
@@ -286,7 +289,7 @@ class ApiModelBuilder {
 		if (decl.isRawEnum == true) {
 			var result:ApiType = {kind: "named", path: decl.name, arguments: []},
 				raw = resolve(decl.underlying, decl.span, parametersIn(decl.name, []));
-			var cases:Array<ApiMember> = [for (value in decl.values) {source: source(value.span, value.metadata),
+			var cases:Array<ApiMember> = [for (value in decl.values ?? []) {source: source(value.span, value.metadata),
 				kind: "enumConstructor",
 				name: value.name,
 				isStatic: true,
@@ -323,14 +326,15 @@ class ApiModelBuilder {
 			return declaration(owner, "enum", decl.metadata, isExtern, cases.concat(synthesized).concat(members), null,
 				decl.conformances, decl.underlying, [], []);
 		}
-		if (decl.values != null) {
+		var values = decl.values;
+		if (values != null) {
 			var result:ApiType = {
 				kind: "named",
 				path: decl.name,
 				arguments: [for (name in decl.typeParameters)
 					ApiTypeEncoder.encode(TTypeParameter(DeclarationId.of(decl.name), name))]
 			};
-			for (value in decl.values)
+			for (value in values)
 				if (value.visibility != AstVisibility.Private)
 					members.push({
 						source: source(value.span, value.metadata),
@@ -424,7 +428,7 @@ class ApiModelBuilder {
 			var isPublic = method.visibility == AstVisibility.Unwritten ? (method.isOverride == true
 				? inheritedVisibility(owner.name, method.name) : publicByDefault) : method.visibility.reachable(false);
 			var operatorText = isAbstract && method.isStatic ? annotationArguments(method.metadata, "op") : [],
-				conversion = isAbstract && method.isStatic && has(method.metadata, "from") ? "from"
+				conversion:Null<String> = isAbstract && method.isStatic && has(method.metadata, "from") ? "from"
 					: isAbstract && has(method.metadata, "to") ? "to" : null;
 			if (!isPublic && operatorText.length == 0 && conversion == null)
 				continue;
@@ -440,12 +444,14 @@ class ApiModelBuilder {
 					isStatic: method.isStatic,
 					arguments: member.arguments, result: member.result, typeParameters: member.typeParameters
 				});
-			if (conversion != null)
+			if (conversion != null) {
+				var conversionName:String = conversion;
 				members.push({
-					source: member.source, kind: "conversion", name: conversion, conversion: conversion,
+					source: member.source, kind: "conversion", name: conversionName, conversion: conversionName,
 					isStatic: method.isStatic,
 					arguments: member.arguments, result: member.result, typeParameters: member.typeParameters
 				});
+			}
 		}
 	}
 

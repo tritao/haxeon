@@ -17,6 +17,7 @@ typedef HxiResultErrorProjection = {
  * This deliberately contains presentation names only. Native symbols,
  * layouts, and pointer contracts remain owned by HXI.
  */
+@:nullSafety(Strict)
 class HxiProjectionProfile {
 	public final interfaceName:Null<String>;
 	public final packageName:Null<String>;

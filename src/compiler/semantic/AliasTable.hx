@@ -29,6 +29,7 @@ typedef ModuleNamespaceUse = {
  * table. That is the order the maps were filled in before: a layer was added only for names nothing earlier had, so
  * `attach` must be called at the point where the names would have been copied in.
  */
+@:nullSafety(Strict)
 class AliasTable {
 	static inline final SMALL_LOCAL_LIMIT = 8;
 	static inline final LAYER_ANY = 0;
@@ -91,12 +92,13 @@ class AliasTable {
 
 	function attachWithKind(layer:Map<String, String>, kind:Int):Void {
 		var list = layers;
-		if (list == null) {
+		var kinds = layerKinds;
+		if (list == null || kinds == null) {
 			layers = [layer];
 			layerKinds = [kind];
 		} else {
 			list.push(layer);
-			layerKinds.push(kind);
+			kinds.push(kind);
 		}
 	}
 
@@ -116,8 +118,8 @@ class AliasTable {
 						return value;
 				} else {
 					var keys = table.localKeys;
-					if (keys != null) {
-						var values = table.localValues;
+					var values = table.localValues;
+					if (keys != null && values != null) {
 						for (i in 0...keys.length)
 							if (keys[i] == name)
 								return values[i];
@@ -128,8 +130,8 @@ class AliasTable {
 			if (hidden != null && hidden.exists(name))
 				return null;
 			var tableLayers = table.layers;
-			if (tableLayers != null) {
-				var kinds = table.layerKinds;
+			var kinds = table.layerKinds;
+			if (tableLayers != null && kinds != null) {
 				for (i in 0...tableLayers.length) {
 					var kind = kinds[i];
 					if (kind != LAYER_ANY) {
@@ -159,17 +161,20 @@ class AliasTable {
 			var keys = localKeys;
 			if (keys == null) {
 				var k0 = localKey0;
-				if (k0 == null || k0 == name) {
+				var v0 = localVal0;
+				if (k0 == null || k0 == name || v0 == null) {
 					localKey0 = name;
 					localVal0 = target;
 				} else {
 					localKeys = [k0, name];
-					localValues = [localVal0, target];
+					localValues = [v0, target];
 					localKey0 = null;
 					localVal0 = null;
 				}
 			} else {
 				var values = localValues;
+				if (values == null)
+					throw new compiler.core.InternalError("AliasTable localValues missing");
 				var found = false;
 				for (i in 0...keys.length)
 					if (keys[i] == name) {
@@ -227,8 +232,8 @@ class AliasTable {
 				map.remove(name);
 			} else {
 				var keys = localKeys;
-				if (keys != null) {
-					var values = localValues;
+				var values = localValues;
+				if (keys != null && values != null) {
 					for (i in 0...keys.length)
 						if (keys[i] == name) {
 							var last = keys.length - 1;

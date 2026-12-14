@@ -12,6 +12,7 @@ import compiler.semantic.DeclarationFacts.FactAspect;
  * reads every declaration of the kind (aspect `Kind`); `readAll` walks them with their names. `entry` and `has` read nothing, for the code that records a narrower
  * read itself (name resolution reads a shape) or that runs outside every unit.
  */
+@:nullSafety(Strict)
 class DeclarationTable<T> {
 	final entries:Map<String, T>;
 	final entriesById:Null<SymbolMap<T>>;

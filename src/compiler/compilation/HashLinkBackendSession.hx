@@ -31,6 +31,7 @@ import compiler.backend.hl.persistence.HlRuntimeIdentity;
  * database (`HlFunctionQueries.lowered`). A build assembles on the candidate's copy (`forCandidate`), so a failed build leaves
  * them as they were.
  */
+@:nullSafety(Strict)
 class HashLinkBackendSession implements BackendSession {
 	/** The assembler of the last successful build. */
 	public var assembler:HlModuleAssembler;
@@ -267,7 +268,11 @@ class HashLinkBackendSession implements BackendSession {
 		var assemblerCopiedAt = Sys.time() * 1000.0;
 		var allocationAfterCopy = AllocationMeter.sample();
 		// Only a live build keeps slots for the functions prototypes dispatch to; a plain one lays out a fresh module.
-		var dispatched = nextAbi == null ? null : () -> PatchPlanner.dispatchedFunctions(previousAbi, nextAbi);
+		var dispatched:Null<() -> Map<String, Bool>> = null;
+		if (nextAbi != null) {
+			var abi:compiler.abi.RuntimeAbi.RuntimeAbiDescriptor = nextAbi;
+			dispatched = () -> PatchPlanner.dispatchedFunctions(previousAbi, abi);
+		}
 		var assembly = candidateAssembler.assemble(assemblyIr, regenerated, decision,
 			context.livePatching ? dispatched : null, context.state.rehydrationBaseline);
 		if (plainBuild && !context.options.checkReuse) {
@@ -402,8 +407,9 @@ class HashLinkBackendSession implements BackendSession {
 			relinked = last == null || written.relinked || previousSections == null
 				|| last.sections != previousSections,
 			sectionsEncoded = written.encoded + " of " + written.sections + " (" + written.changed + " changed)",
-			sections = written.bytes,
-			functionIndices = relinked ? linkedIndices(assembly.functionIndices, written.linkedIndices, kept) : kept;
+			sections = written.bytes;
+		var functionIndices:Map<String, Int> = relinked || kept == null ? linkedIndices(assembly.functionIndices,
+			written.linkedIndices, kept) : kept;
 		if (session != null)
 			session.hlLinkedIndices = {indices: functionIndices, sections: written.cache};
 		var allocationBeforePatch = AllocationMeter.sample();
@@ -644,10 +650,12 @@ class HashLinkBackendSession implements BackendSession {
 			plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan, modules:Map<String, Int>,
 			declarations:compiler.semantic.DeclarationOwners):Bool {
 		var byHash:Map<Int, String> = [];
-		for (module => hash in modules)
-			if (!byHash.exists(hash)
-				|| compiler.ir.pipeline.StaticInitializationOrder.compareModules(module, byHash.get(hash)) < 0)
+		for (module => hash in modules) {
+			var existing = byHash.get(hash);
+			if (existing == null
+				|| compiler.ir.pipeline.StaticInitializationOrder.compareModules(module, existing) < 0)
 				byHash.set(hash, module);
+		}
 		var manifest = plan.manifest;
 		var sectionIds:Map<String, Int> = [for (id in 0...manifest.sections.length) manifest.sections[id].path => id];
 		var actual:Array<Array<Int>> = [for (_ in 0...manifest.sections.length)[]];

@@ -30,6 +30,7 @@ private typedef BodyLevel = {
 	final opensIf:Bool;
 }
 
+@:nullSafety(Strict)
 class UnwrappedLineTools {
 	/**
 	 * Whether `token` is a comment trailing code on its source line. Layout keeps it there whatever any rule wants (BreakAnalyzer)
@@ -45,6 +46,7 @@ class UnwrappedLineTools {
 }
 
 /** Builds logical lines from statement/block boundaries before line layout. */
+@:nullSafety(Strict)
 class UnwrappedLineBuilder {
 	public static function build(tokens:Array<FormatToken>, syntax:SyntaxInfo,
 			?comments:CommentAttachments):Array<UnwrappedLine> {
@@ -106,8 +108,9 @@ class UnwrappedLineBuilder {
 			blankBefore = 0;
 			depth -= pendingDedent;
 			pendingDedent = 0;
-			if (pendingDepth != null) {
-				depth = pendingDepth;
+			var nextDepth = pendingDepth;
+			if (nextDepth != null) {
+				depth = nextDepth;
 				pendingDepth = null;
 			}
 		}
@@ -289,7 +292,7 @@ class UnwrappedLineBuilder {
 						if (isSwitchBlock)
 							{
 							switchBases.push(depth);
-							switchCloses.push(syntax.matching.exists(index) ? syntax.matching.get(index) : -1);
+							switchCloses.push(syntax.matching.get(index) ?? -1);
 						}
 						depth++;
 					} else if (kind == TokenKind.Semicolon) {
@@ -577,7 +580,7 @@ class UnwrappedLineBuilder {
 	static function braceDelta(text:String):Int {
 		var delta = 0, quote = 0, escaped = false, lineComment = false, blockComment = false, index = 0;
 		while (index < text.length) {
-			var code = text.charCodeAt(index),
+			var code = text.charCodeAt(index) ?? -1,
 				next = index + 1 < text.length ? text.charCodeAt(index + 1) : -1;
 			if (lineComment) {
 				if (code == 10 || code == 13)

@@ -16,6 +16,7 @@ import compiler.types.TypedAst.TypedAnonymous;
  * changes, for the declarations it was made under: a build that changes nothing of the module lists it without reading the units. A module has a few units with a record, so they are two arrays rather than a map.
  */
 @:allow(compiler.modules.StoredModules)
+@:nullSafety(Strict)
 class ModuleStructures {
 	final units:Array<String>;
 	final types:Array<Array<TypedAnonymous>>;
@@ -137,10 +138,13 @@ class ModuleStructures {
 	/** Check mode: the structures kept for `state` are those of the units the program still has. */
 	public static function check(state:ModuleState, owners:Map<String, String>):Void {
 		var structures = state.structures();
-		if (structures == null || structures.all == null || !madeUnder(structures, state))
+		if (structures == null || !madeUnder(structures, state))
+			return;
+		var all = structures.all;
+		if (all == null)
 			return;
 		var expected = [for (type in union(structures, state, owners)) type.name => true],
-			listed = [for (type in structures.all) type.name => true];
+			listed = [for (type in all) type.name => true];
 		for (name in expected.keys())
 			if (!listed.exists(name))
 				throw new compiler.core

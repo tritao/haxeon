@@ -5,6 +5,7 @@ import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 
 /** Declaration provenance travels with each generated module, independent of naming policy. */
+@:nullSafety(Strict)
 class HxiSourceOrigins {
 	public static function forModule(plan:HaxeProjectionModel, kind:String):Map<String, SourceSpan> {
 		var result:Map<String, SourceSpan> = [],
@@ -93,10 +94,13 @@ class HxiSourceOrigins {
 		return result;
 	}
 
-	static function span(declaration:HxiDeclaration):SourceSpan
+	static function span(declaration:Null<HxiDeclaration>):SourceSpan {
+		if (declaration == null)
+			throw new compiler.core.InternalError("Missing HXI declaration for source origin");
 		return switch declaration {
 			case Opaque(_, span) | Alias(_, _, span) | Handle(_, _, _, span) | Constant(_, _, span) | Structure(_,
 				_, span) | Enumeration(_, _, _, _, span) | Callback(_, _, _, _, span) | Function(_, _, _, _, _, _, _,
 				span): span;
 		};
+	}
 }

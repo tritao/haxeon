@@ -9,6 +9,7 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
  * registered, but a package lists its interface files in path order, and a
  * dependent's path can sort first (`policy/...` before `runtime/...`).
  */
+@:nullSafety(Strict)
 class HxiInterfaceOrder {
 	/**
 	 * A stable depth-first ordering: files keep their relative order except that
@@ -28,9 +29,11 @@ class HxiInterfaceOrder {
 			if (state[index] != 0)
 				return;
 			state[index] = 1;
-			for (dependency in models[index].dependencies)
-				if (indexByName.exists(dependency))
-					visit(indexByName.get(dependency));
+			for (dependency in models[index].dependencies) {
+				var dependencyIndex = indexByName.get(dependency);
+				if (dependencyIndex != null)
+					visit(dependencyIndex);
+			}
 			state[index] = 2;
 			ordered.push(sources[index]);
 		}

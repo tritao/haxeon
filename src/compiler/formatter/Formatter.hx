@@ -33,6 +33,7 @@ private typedef Replacement = {
  * drops: the comma that ends the fields of an object literal or initializer (`dropTrailingCommas`). Unbalanced brackets, as in
  * code being typed, are refused, since their layout would only confuse.
  */
+@:nullSafety(Strict)
 final class Formatter {
 	public static function format(source:String, config:FormatConfig, ?rangeStart:Int, ?rangeEnd:Int,
 			?path:String):Null<String> {
@@ -47,10 +48,10 @@ final class Formatter {
 				units = UnwrappedLineBuilder.build(tokens, syntax, comments),
 				rendered = renderUnits(units, tokens, syntax, config),
 				newline = source.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
-			if (rangeStart == null || rangeEnd == null || rangeStart <= 0 && rangeEnd >= source.length)
-				result = joinRendered(rendered, newline, StringTools.endsWith(source, "\n"));
-			else
+			if (rangeStart != null && rangeEnd != null && (rangeStart > 0 || rangeEnd < source.length))
 				result = formatRange(file, tokens, syntax, units, rendered, newline, rangeStart, rangeEnd);
+			else
+				result = joinRendered(rendered, newline, StringTools.endsWith(source, "\n"));
 		} catch (_:CompileError) {
 			return null;
 		} catch (_:Dynamic) {

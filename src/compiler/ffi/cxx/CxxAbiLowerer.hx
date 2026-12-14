@@ -28,6 +28,7 @@ private typedef CxxCallbackType = {
 }
 
 /** Lowers supported C++ declarations into ordinary HXI ABI declarations. */
+@:nullSafety(Strict)
 class CxxAbiLowerer {
 	public static function lower(model:CxxModel, target:String, ?library:String, ?interfaceName:String,
 			?dependencies:Array<String>,
@@ -102,10 +103,14 @@ class CxxAbiLowerer {
 				if (release != null)
 					releaseSymbols.set(ownerName, release.thunkSymbol == null ? release.symbol : release.thunkSymbol);
 			}
-		for (functionModel in model.functions)
-			declarations.push(lowerFunction(functionModel, functionModel.loweredName, records, enums, aliases,
+		for (functionModel in model.functions) {
+			var loweredName = functionModel.loweredName;
+			if (loweredName == null)
+				throw new InternalError('Missing lowered name for "${functionModel.qualifiedName}"');
+			declarations.push(lowerFunction(functionModel, loweredName, records, enums, aliases,
 				callbackNames,
 				releaseSymbols.get(functionModel.qualifiedName)));
+		}
 		for (record in model.records)
 			for (method in record.methods) {
 				var name = uniqueName("__cxx_" + sanitize(method.qualifiedName), method.symbol, used);
@@ -400,9 +405,11 @@ class CxxAbiLowerer {
 				valueRecords.set(name, true);
 			case CxxNamed(name) if (byValue && aliases.exists(name) && visiting.indexOf(name) < 0):
 				var alias = aliases.get(name);
-				visiting.push(name);
-				markValueType(alias.target, true, records, aliases, valueRecords, visiting);
-				visiting.pop();
+				if (alias != null) {
+					visiting.push(name);
+					markValueType(alias.target, true, records, aliases, valueRecords, visiting);
+					visiting.pop();
+				}
 			case _:
 		}
 	}
@@ -420,7 +427,7 @@ class CxxAbiLowerer {
 	static function hash(value:String):Int {
 		var result:Int = cast 0x811C9DC5;
 		for (index in 0...value.length)
-			result = (result ^ value.charCodeAt(index)) * 16777619;
+			result = (result ^ (value.charCodeAt(index) ?? 0)) * 16777619;
 		return result;
 	}
 
@@ -433,7 +440,7 @@ class CxxAbiLowerer {
 	static function sanitize(name:String):String {
 		var result = new StringBuf();
 		for (index in 0...name.length) {
-			var code = name.charCodeAt(index);
+			var code = name.charCodeAt(index) ?? 0;
 			if ((code >= "a".code && code <= "z".code)
 				|| (code >= "A".code && code <= "Z".code)
 				|| (code >= "0".code && code <= "9".code)

@@ -39,6 +39,7 @@ typedef SemanticMethodInfo = {
 }
 
 /** Validated global semantic facts for one canonical, assembled program. */
+@:nullSafety(Strict)
 class SemanticProgram {
 	public final program:AstProgram;
 
@@ -237,9 +238,12 @@ class SemanticProgram {
 			var candidate = index < current.classes.length ? current.classes[index] : null;
 			if (candidate != null && candidate.name == name)
 				return candidate;
-			if (currentClasses == null)
-				currentClasses = [for (decl in current.classes) decl.name => decl];
-			return currentClasses.get(name);
+			var map = currentClasses;
+			if (map == null) {
+				map = [for (decl in current.classes) decl.name => decl];
+				currentClasses = map;
+			}
+			return map.get(name);
 		}
 		for (index in 0...program.classes.length) {
 			var decl = program.classes[index],

@@ -22,6 +22,7 @@ import compiler.doc.Documentation.DocumentationComment;
 import compiler.doc.Documentation.DocumentationTools;
 
 /** Builds a raw typed HXI model and reports syntax errors. */
+@:nullSafety(Strict)
 class HxiParser {
 	static final primitives = [
 		"void",
@@ -95,9 +96,11 @@ class HxiParser {
 			fail('Unexpected token "${current().text}"', current().span);
 		var target = metadataValue(metadata, "target", true),
 			library = metadataValue(metadata, "library", false),
-			dependencies = metadataStrings(metadata, "depends"),
-			result = new HxiInterface(name, target, library, dependencies, declarations, start.merge(end),
-				documentation);
+			dependencies = metadataStrings(metadata, "depends");
+		if (target == null)
+			return fail('Interface "$name" requires @target', start);
+		var result = new HxiInterface(name, target, library, dependencies, declarations, start.merge(end),
+			documentation);
 		return result;
 	}
 
@@ -284,7 +287,7 @@ class HxiParser {
 		for (index in 2...text.length) {
 			if (Int64.compare(Int64.ushr(value, 60), Int64.ofInt(0)) != 0)
 				fail('Flag integer literal "$text" exceeds 64 bits', span);
-			var code = text.charCodeAt(index),
+			var code = text.charCodeAt(index) ?? 0,
 				digit = code >= "0".code
 					&& code <= "9".code ? code - "0".code : code >= "A".code
 					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
@@ -325,7 +328,7 @@ class HxiParser {
 		else if (isIntegerLiteral(token.text))
 			value = Std.parseInt(token.text);
 		if (value == null)
-			fail('Expected enum integer expression, got "${token.text}"', token.span);
+			return fail('Expected enum integer expression, got "${token.text}"', token.span);
 		advance();
 		return value;
 	}
@@ -333,7 +336,7 @@ class HxiParser {
 	static function parseHex(text:String):Int {
 		var value = 0;
 		for (index in 2...text.length) {
-			var code = text.charCodeAt(index),
+			var code = text.charCodeAt(index) ?? 0,
 				digit = code >= "0".code
 					&& code <= "9".code ? code - "0".code : code >= "A".code
 					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
@@ -540,10 +543,10 @@ class HxiParser {
 	}
 
 	static function isIdentifier(value:String):Bool {
-		if (value.length == 0 || !isIdentifierStart(value.charCodeAt(0)))
+		if (value.length == 0 || !isIdentifierStart(value.charCodeAt(0) ?? 0))
 			return false;
 		for (index in 1...value.length) {
-			var code = value.charCodeAt(index);
+			var code = value.charCodeAt(index) ?? 0;
 			if (!isIdentifierStart(code) && !(code >= "0".code && code <= "9".code))
 				return false;
 		}
@@ -568,7 +571,7 @@ class HxiParser {
 		if (index == value.length)
 			return false;
 		while (index < value.length) {
-			var code = value.charCodeAt(index);
+			var code = value.charCodeAt(index) ?? 0;
 			if (code < "0".code || code > "9".code)
 				return false;
 			index++;
@@ -581,7 +584,7 @@ class HxiParser {
 			|| (value.charCodeAt(1) != "x".code && value.charCodeAt(1) != "X".code))
 			return false;
 		for (index in 2...value.length) {
-			var code = value.charCodeAt(index);
+			var code = value.charCodeAt(index) ?? 0;
 			if (!((code >= "0".code && code <= "9".code)
 				|| (code >= "A".code && code <= "F".code)
 				|| (code >= "a".code && code <= "f".code)))

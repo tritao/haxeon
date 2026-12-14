@@ -52,6 +52,7 @@ enum abstract FactAspect(Int) to Int {
  * What one typed unit read, and the revision it was typed at: a `Unit` fact's result in the session's database
  * (`DeclarationFacts.recordUnit`).
  */
+@:nullSafety(Strict)
 class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	/** The module whose state holds what the unit was typed to (its typed body, for a function). */
 	public final module:String;
@@ -120,6 +121,7 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
  * Prints only move forward: a build that fails after moving one leaves it moved, so the units typed before are typed again.
  * The copies of the session state share the table, as they share the IR facts.
  */
+@:nullSafety(Strict)
 class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public static inline final KIND_CLASSES = "classes";
 	public static inline final KIND_ENUMS = "enums";
@@ -731,7 +733,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				if (hit)
 					for (unit in unitReaders.membersOf(group)) {
 						var record = unitRecord(unit);
-						if (found.exists(unit) || record == null || !readsAny(record.reads, changed))
+						if (found.exists(unit) || record == null)
+							continue;
+						if (!readsAny(record.reads, changed))
 							continue;
 						found.set(unit, true);
 						if (!changed.exists(unit)) {
@@ -749,7 +753,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				continue;
 			for (unit in list) {
 				var record = unitRecord(unit);
-				if (found.exists(unit) || record == null || !readsAny(record.reads, changed))
+				if (found.exists(unit) || record == null)
+					continue;
+				if (!readsAny(record.reads, changed))
 					continue;
 				found.set(unit, true);
 				if (!changed.exists(unit)) {

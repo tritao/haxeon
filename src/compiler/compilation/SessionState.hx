@@ -2,6 +2,7 @@ package compiler.compilation;
 
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.compilation.FrontendCompilation.KeptObject;
+import compiler.core.InternalError;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.codec.IrFunctionStateEquality;
@@ -29,6 +30,7 @@ import haxe.io.Bytes;
  * the backend. A build works on a copy (`copyForCandidate`), which the compiler takes on success; the state it was copied from is
  * left as it was, so it is the snapshot a rejected publication returns to.
  */
+@:nullSafety(Strict)
 class SessionState {
 	public final modules:Map<String, ModuleState> = [];
 
@@ -381,7 +383,8 @@ class SessionState {
 				name -> IrSymbol.of(name).id);
 			// The IR of a typed function is what a store keeps first (ADR 0025, the step 3 plan): after a restart, typing makes each
 			// function's IR again, and the stored function comes back where it is the same, so what was made from it holds.
-			var functions = storedFunctions = queries.registerTable(new compiler.ir.codec.IrFunctionTable());
+			var functions = queries.registerTable(new compiler.ir.codec.IrFunctionTable());
+			storedFunctions = functions;
 			var generation = queries.register(new ComputedQueryKind<IrFunction>("ir-generation",
 				IrFunctionStateEquality.same, null,
 				symbolName)
@@ -536,7 +539,9 @@ class SessionState {
 
 	/** The module `name`, copied first when it is still the one `rollback` holds, so a build never writes a module it shares. */
 	public function writableState(name:String, rollback:Map<String, ModuleState>):ModuleState {
-		var state:ModuleState = modules.get(name);
+		var state = modules.get(name);
+		if (state == null)
+			throw new InternalError('missing module "$name"');
 		if (rollback.get(name) == state) {
 			state = state.copy();
 			modules.set(name, state);
@@ -548,7 +553,9 @@ class SessionState {
 	public function executableEntryPoint(entryModule:String):String {
 		if (entryModule == compiler.modules.ModuleReachability.NO_ENTRY)
 			return "main";
-		var state:ModuleState = modules.get(entryModule);
+		var state = modules.get(entryModule);
+		if (state == null)
+			throw new InternalError('missing entry module "$entryModule"');
 		if (state.ast == null && state.outline != null)
 			return state.outline.entryPoint;
 		var ast = state.parsedAst();
@@ -571,7 +578,9 @@ class SessionState {
 		// An analysis without an entry requires none, so has no missing entry point to report.
 		if (entryModule == compiler.modules.ModuleReachability.NO_ENTRY)
 			return null;
-		var state:ModuleState = modules.get(entryModule);
+		var state = modules.get(entryModule);
+		if (state == null)
+			throw new InternalError('missing entry module "$entryModule"');
 		if (state.ast == null && state.outline != null)
 			return new SourceSpan(state.source, 0, 0);
 		var ast = state.parsedAst(),

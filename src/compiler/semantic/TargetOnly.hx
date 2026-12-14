@@ -33,6 +33,7 @@ typedef LeftOutDeclaration = {
  * `@:only(TARGET, ...)` (ADR 0021): a declaration that exists on the targets it names. On any other target it is taken out of
  * the module as `#if` would take it out, before anything reads it, and remembered (`LeftOutDeclaration`) for errors.
  */
+@:nullSafety(Strict)
 class TargetOnly {
 	static inline final METADATA = "only";
 
@@ -87,13 +88,16 @@ class TargetOnly {
 		function keep(metadata:Null<Array<AstMetadata>>, type:String, member:Null<String>, span:SourceSpan,
 				moduleLevel:Bool):Bool {
 			var targets = targetsOf(metadata);
-			if (targets == null || includes(targets, target))
+			if (targets == null)
+				return true;
+			var resolvedTargets:Array<String> = targets;
+			if (includes(resolvedTargets, target))
 				return true;
 			leftOut.push({
 				type: type,
 				member: member,
 				moduleLevel: moduleLevel,
-				targets: targets,
+				targets: resolvedTargets,
 				span: span
 			});
 			return false;

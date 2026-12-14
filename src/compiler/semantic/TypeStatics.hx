@@ -15,6 +15,7 @@ import compiler.syntax.Ast.AstVisibility;
  * Source names them through the type (`Counter.count`, `count` in its methods): `MemberAccess.classField` finds them in the
  * storage class, and the storage class's initializers are typed as the type's code (`lexicalOwner`).
  */
+@:nullSafety(Strict)
 class TypeStatics {
 	static inline final SUFFIX = "$statics";
 

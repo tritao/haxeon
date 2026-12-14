@@ -55,6 +55,7 @@ private typedef OpenNode = {
 }
 
 /** Adds just enough CST-like structure for formatting decisions. */
+@:nullSafety(Strict)
 class SyntaxAnnotator {
 	public static function annotate(tokens:Array<FormatToken>):SyntaxInfo {
 		var nodes:Array<FormatNode> = [],
@@ -111,12 +112,13 @@ class SyntaxAnnotator {
 						declarations: false
 					});
 				case TokenKind.Less:
-					if (typeArguments.opens.exists(index)) {
-						var close = typeArguments.opens.get(index);
+					var close = typeArguments.opens.get(index);
+					if (close != null) {
+						var closeIndex:Int = close;
 						nodes.push({
 							kind: FormatNodeKind.TypeArgumentList,
 							start: index,
-							end: close,
+							end: closeIndex,
 							parent: null
 						});
 						matching.set(index, close);

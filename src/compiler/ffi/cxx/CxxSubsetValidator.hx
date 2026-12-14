@@ -17,6 +17,7 @@ typedef CxxDiagnostic = {
 }
 
 /** Enforces the intentionally small, direct-call CXX_ABI_V1 profile. */
+@:nullSafety(Strict)
 class CxxSubsetValidator {
 	public static inline final PROFILE = "CXX_ABI_V1";
 

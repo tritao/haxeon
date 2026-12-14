@@ -8,6 +8,7 @@ typedef RecordLayout = {
 }
 
 /** Parser for Clang's human-readable record-layout dump. */
+@:nullSafety(Strict)
 class ClangRecordLayouts {
 	public static function parse(text:String):Map<String, RecordLayout> {
 		var result:Map<String, RecordLayout> = [],
@@ -57,7 +58,8 @@ class ClangRecordLayouts {
 			if (plainAlignLabel.match(line))
 				align = Std.parseInt(plainAlignLabel.matched(1));
 			if (size != null && align != null) {
-				result.set(current, {size: size, align: align, offsets: offsets});
+				var recordSize:Int = size, recordAlign:Int = align;
+				result.set(current, {size: recordSize, align: recordAlign, offsets: offsets});
 				current = null;
 			}
 		}

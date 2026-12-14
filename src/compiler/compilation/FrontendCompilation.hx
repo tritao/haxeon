@@ -96,7 +96,30 @@ typedef FrontendResult = {
  * One frontend build: its inputs, what its phases hand to each other, and the time and allocation readings taken at the phase
  * boundaries. `FrontendCompilation.run` makes one per compile.
  */
+@:nullSafety(Strict)
 class FrontendBuild {
+	static final EMPTY_ALLOCATION:AllocationSnapshot = {
+		bytes: 0.0,
+		count: 0.0,
+		collections: 0.0,
+		markMicros: 0.0
+	};
+	static final EMPTY_TYPER_METRICS:TyperPhaseMetrics = {
+		allocationPhases: [],
+		declarationMs: 0.0,
+		shapeConnectionMs: 0.0,
+		signatureTypingMs: 0.0,
+		setupMs: 0.0,
+		noReturnMs: 0.0,
+		metadataMs: 0.0,
+		classBodiesMs: 0.0,
+		functionBodiesMs: 0.0,
+		generatedMs: 0.0,
+		bodyTransitionMs: 0.0,
+		assemblyMs: 0.0,
+		finalizationMs: 0.0
+	};
+
 	public final context:CompilationContext;
 	public final entryModule:String;
 	public final token:Null<CancellationToken>;
@@ -105,31 +128,32 @@ class FrontendBuild {
 	public final indexSemantics:Bool;
 
 	// The start of the pass.
-	public var allocationAtStart:AllocationSnapshot;
-	public var passStartedAt:Float;
-	public var parseMsAtStart:Float;
-	public var parseBytesAtStart:Float;
-	public var parseCountAtStart:Float;
+	public var allocationAtStart:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var passStartedAt:Float = 0.0;
+	public var parseMsAtStart:Float = 0.0;
+	public var parseBytesAtStart:Float = 0.0;
+	public var parseCountAtStart:Float = 0.0;
 
 	// The module graph.
-	public var names:Array<String>;
-	public var initializationClasses:Array<String>;
+	public var names:Array<String> = [];
+	public var initializationClasses:Array<String> = [];
 	public var graphParseMs = 0.0;
 	public var graphDependencyMs = 0.0;
 	public var graphInitializationMs = 0.0;
-	public var frontendGraphDoneAt:Float;
-	public var allocationAfterGraph:AllocationSnapshot;
+	public var frontendGraphDoneAt:Float = 0.0;
+	public var allocationAfterGraph:AllocationSnapshot = EMPTY_ALLOCATION;
 
 	// Semantic assembly.
-	public var semanticAssembly:SemanticAssemblyResult;
-	public var frontendDoneAt:Float;
-	public var allocationAfterSemantic:AllocationSnapshot;
+	public var semanticAssembly(get, set):SemanticAssemblyResult;
+	var _semanticAssembly:Null<SemanticAssemblyResult> = null;
+	public var frontendDoneAt:Float = 0.0;
+	public var allocationAfterSemantic:AllocationSnapshot = EMPTY_ALLOCATION;
 
 	// Signature inference and typing.
-	public var allocationAfterAnalysis:AllocationSnapshot;
-	public var analysisDoneAt:Float;
-	public var typingDoneAt:Float;
-	public var allocationAfterProgramTyping:AllocationSnapshot;
+	public var allocationAfterAnalysis:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var analysisDoneAt:Float = 0.0;
+	public var typingDoneAt:Float = 0.0;
+	public var allocationAfterProgramTyping:AllocationSnapshot = EMPTY_ALLOCATION;
 	/** Null once released (`FrontendCompilation.throughTables`); its native type descriptors are kept below. */
 	public var typedNew:Null<TypedProgram>;
 
@@ -142,14 +166,15 @@ class FrontendBuild {
 	}
 
 	public var nativeTypeDescriptors:Array<compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData> = [];
-	public var typerMetrics:TyperPhaseMetrics;
-	public var generator:IrGenerator;
+	public var typerMetrics:TyperPhaseMetrics = EMPTY_TYPER_METRICS;
+	public var generator(get, set):IrGenerator;
+	var _generator:Null<IrGenerator> = null;
 	public var runtimeDependencies:Array<{
 		var functionName:String;
 		var target:String;
-	}>;
-	public var keyPathUses:Map<String, Map<String, Bool>>;
-	public var openedStructures:Map<String, Map<String, Bool>>;
+	}> = [];
+	public var keyPathUses:Map<String, Map<String, Bool>> = [];
+	public var openedStructures:Map<String, Map<String, Bool>> = [];
 
 	/**
 	 * Whether a fact lowering reads changed since this state's last build (`LoweringFacts`): the typing and lowering phases then
@@ -157,7 +182,7 @@ class FrontendBuild {
 	 * facts (objects, printers, boot functions) reads them in the session's database.
 	 */
 	public var loweringFactsChanged = false;
-	public var typedUnits:Map<String, Bool>;
+	public var typedUnits:Map<String, Bool> = [];
 
 	/** The structures each unit met in this build's typing, which its module keeps (`publishStructures`). */
 	public var anonymousUnits:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> = [];
@@ -184,21 +209,21 @@ class FrontendBuild {
 	public var checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody> = [];
 
 	// Publication of the typed program, pruning and IR generation.
-	public var reindexedModules:Map<String, Bool>;
-	public var allocationAfterIndexRebuild:AllocationSnapshot;
-	public var retyped:Array<String>;
-	public var regenerated:Array<String>;
+	public var reindexedModules:Map<String, Bool> = [];
+	public var allocationAfterIndexRebuild:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var retyped:Array<String> = [];
+	public var regenerated:Array<String> = [];
 
 	/** The functions this build lowered to IR, whose typed bodies it lets go once its IR is assembled (`releaseTypedBodies`). */
 	public final releasedBodies:Array<compiler.types.TypedAst.TypedFunction> = [];
 
-	public var currentSpecializedOwners:Map<String, Bool>;
+	public var currentSpecializedOwners:Map<String, Bool> = [];
 
 	/**
 	 * The objects of the classes and structures of the typed program (`publishObjects`), and of the structures only kept units met
 	 * (`publishKeptStructures`).
 	 */
-	public var declaredObjects:Array<IrObject>;
+	public var declaredObjects:Array<IrObject> = [];
 
 	/** What this build's objects are made under (`publishObjects`), or null in a build that makes none. */
 	public var objectInputs:Null<ObjectInputs> = null;
@@ -210,43 +235,44 @@ class FrontendBuild {
 	public var programObjects:Null<FrontendIrAssemblyPhase.ProgramObjects> = null;
 
 	/** The objects this build's typing made for closures, by name, which `publishFunctions` keeps with the functions that made them. */
-	public var closureObjects:Map<String, IrObject>;
+	public var closureObjects:Null<Map<String, IrObject>> = null;
 
 	/** The value objects' layouts on the canonical ABI, by name, which the inline enum lowering reads (`publishObjects`). */
-	public var canonicalObjects:Map<String, IrObject>;
-	public var allocationAfterObjects:AllocationSnapshot;
-	public var typedByName:Map<String, compiler.types.TypedAst.TypedFunction>;
-	public var touchedModules:Map<String, Bool>;
-	public var allocationAfterFunctions:AllocationSnapshot;
-	public var allocationAfterIndexPublication:AllocationSnapshot;
-	public var allocationBeforeModulePrune:AllocationSnapshot;
-	public var allocationAfterModulePrune:AllocationSnapshot;
-	public var allocationAfterPrune:AllocationSnapshot;
-	public var irGenerationDoneAt:Float;
-	public var typingLoweringDoneAt:Float;
-	public var allocationAfterTyping:AllocationSnapshot;
-	public var allocationPhases:Array<PhaseAllocation>;
+	public var canonicalObjects:Map<String, IrObject> = [];
+	public var allocationAfterObjects:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [];
+	public var touchedModules:Map<String, Bool> = [];
+	public var allocationAfterFunctions:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var allocationAfterIndexPublication:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var allocationBeforeModulePrune:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var allocationAfterModulePrune:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var allocationAfterPrune:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var irGenerationDoneAt:Float = 0.0;
+	public var typingLoweringDoneAt:Float = 0.0;
+	public var allocationAfterTyping:AllocationSnapshot = EMPTY_ALLOCATION;
+	public var allocationPhases:Array<PhaseAllocation> = [];
 
 	// The input of the IR pipeline.
-	public var cachedNames:Array<String>;
-	public var cached:Array<IrFunction>;
-	public var irNatives:Array<IrNative>;
-	public var irCNatives:Array<IrCNative>;
+	public var cachedNames:Array<String> = [];
+	public var cached:Array<IrFunction> = [];
+	public var irNatives:Array<IrNative> = [];
+	public var irCNatives:Array<IrCNative> = [];
 	public var instrumentScope:Null<IrInstrumentationScope>;
-	public var objects:Array<IrObject>;
-	public var interfaces:Array<IrInterface>;
-	public var enums:Array<IrEnum>;
-	public var staticFields:Array<IrStaticField>;
-	public var initializers:Array<IrFunction>;
-	public var reflectable:Array<String>;
+	public var objects:Array<IrObject> = [];
+	public var interfaces:Array<IrInterface> = [];
+	public var enums:Array<IrEnum> = [];
+	public var staticFields:Array<IrStaticField> = [];
+	public var initializers:Array<IrFunction> = [];
+	public var reflectable:Array<String> = [];
 
 	// The IR pipeline and what it changed.
-	public var ir:IrProgram;
-	public var inlinerChanged:Array<String>;
+	public var ir(get, set):IrProgram;
+	var _ir:Null<IrProgram> = null;
+	public var inlinerChanged:Array<String> = [];
 	public var reusedPipeline:Null<PipelineSnapshot>;
 	public var reuseMiss:Null<String>;
-	public var matchesPrevious:Bool;
-	public var checkingReuse:Bool;
+	public var matchesPrevious:Bool = false;
+	public var checkingReuse:Bool = false;
 
 	public function new(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>, lowerToIr:Bool, indexSemantics:Bool) {
@@ -257,6 +283,36 @@ class FrontendBuild {
 		this.lowerToIr = lowerToIr;
 		this.indexSemantics = indexSemantics;
 	}
+
+	function get_semanticAssembly():SemanticAssemblyResult {
+		var value = _semanticAssembly;
+		if (value == null)
+			throw new InternalError("semanticAssembly was read before semantic assembly");
+		return value;
+	}
+
+	function set_semanticAssembly(value:SemanticAssemblyResult):SemanticAssemblyResult
+		return _semanticAssembly = value;
+
+	function get_generator():IrGenerator {
+		var value = _generator;
+		if (value == null)
+			throw new InternalError("generator was read before typing");
+		return value;
+	}
+
+	function set_generator(value:IrGenerator):IrGenerator
+		return _generator = value;
+
+	function get_ir():IrProgram {
+		var value = _ir;
+		if (value == null)
+			throw new InternalError("ir was read before IR assembly");
+		return value;
+	}
+
+	function set_ir(value:IrProgram):IrProgram
+		return _ir = value;
 
 	/**
 	 * The module a shared helper whose origin is `origin` is emitted into: the module declaring its subject
@@ -295,6 +351,7 @@ typedef TypeMentions = {
  * functions have the same names takes the order instead of sorting them, which was most of what collecting them cost. It is a
  * function of the names alone, so every copy of the session state shares it (`SessionState.assemblyOrder`).
  */
+@:nullSafety(Strict)
 class AssemblyOrder {
 	/** The names in order, and their symbols' ids. */
 	public var names(default, null):Array<String> = [];
@@ -364,6 +421,7 @@ class AssemblyOrder {
  * The sorted order of object names from the last `FrontendIrAssemblyPhase.programObjects` run: when a warm build has the
  * same object name set (which all body edits do), objects are placed directly by slot in O(N) without rebuilding maps or sorting.
  */
+@:nullSafety(Strict)
 class ProgramObjectOrder {
 	public var count(default, null) = 0;
 
@@ -444,6 +502,7 @@ class ProgramObjectOrder {
  * object is made again when the class's record (`declaration`) is another, or the inputs it was lowered under (`inputs`) are
  * others; a structure's (no declaration) when its fields' order or the inputs are others.
  */
+@:nullSafety(Strict)
 class KeptObject {
 	public final object:IrObject;
 	public var declaration:Null<compiler.types.TypedAst.TypedClass>;
@@ -467,6 +526,7 @@ class KeptObject {
  * the session's database (`ObjectPublication.inputs`), which keeps last build's instance while it is the `same`: what was made
  * under these inputs holds while its inputs are this very object.
  */
+@:nullSafety(Strict)
 class ObjectInputs {
 	final declarations:Null<compiler.types.DeclarationIndex>;
 	final genericOwnerAliases:Map<String, String>;
@@ -498,6 +558,7 @@ class ObjectInputs {
 }
 
 /** Coordinates the reachable source graph through complete IR assembly across the frontend phases. */
+@:nullSafety(Strict)
 class FrontendCompilation {
 	/**
 	 * The frontend, as a sequence of phases over one `FrontendBuild`. The graph has every module typing can call before anything is
@@ -506,7 +567,8 @@ class FrontendCompilation {
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
 			snapshotDoneAt:Float, ?lowerToIr = true, ?indexSemantics = true):FrontendResult {
-		var tables = throughTables(context, entryModule, token, rollbackModules, lowerToIr, indexSemantics);
+		var tables = throughTables(context, entryModule, token, rollbackModules, lowerToIr ?? true,
+			indexSemantics ?? true);
 		if (tables.result != null)
 			return tables.result;
 		// The tables phase ends once its frame is gone: a dead slot there may still name the typed program it let go.

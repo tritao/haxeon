@@ -22,6 +22,7 @@ import compiler.types.TypedAst.TypedProgram;
  * function-to-IR lowering, pending IR generation, per-unit reads/structures/digests/signatures
  * publication, closure object ownership, helper call checks, and typed-body release.
  */
+@:nullSafety(Strict)
 class FrontendLoweringPhase {
 	/**
 	 * The IR of `fn`, whose body a build let go (`releaseTypedBodies`): the IR the database holds under its name, which that build
@@ -170,7 +171,7 @@ class FrontendLoweringPhase {
 			queries = context.state.queries,
 			lowering = context.state.loweringFacts,
 			loweringFactsChanged = build.loweringFactsChanged,
-			closureObjects = build.closureObjects,
+			closureObjects = build.closureObjects ?? [],
 			modules = context.state.modules,
 			typedUnits = build.typedUnits,
 			hasInvalidated = !Maps.isEmpty(invalidated);
@@ -200,7 +201,7 @@ class FrontendLoweringPhase {
 				if (fn.releasedReaches != null)
 					continue;
 				var module = resolveFunctionModule(build, fn, owners, typedByName, null, typedNew.classes),
-					current:ModuleState = modules.get(module),
+					current = modules.get(module),
 					unit = current == null ? null : current.units.get(fn.name);
 				if (unit != null && unit.typed == fn && !unit.irPending && unit.ir != null)
 					continue;
@@ -240,19 +241,17 @@ class FrontendLoweringPhase {
 				module = owner != null ? owner : resolveFunctionModule(build, fn, owners, typedByName, null,
 					typedNew.classes);
 			if (generated) {
-				var generatedNames:Map<String, Bool>;
-				if (generatedByModule.exists(module))
-					generatedNames = generatedByModule.get(module);
-				else {
+				var generatedNames = generatedByModule.get(module);
+				if (generatedNames == null) {
 					generatedNames = [];
 					generatedByModule.set(module, generatedNames);
 				}
 				generatedNames.set(fn.name, true);
 			}
-			var current:ModuleState = modules.get(module),
+			var current = modules.get(module),
 				unit = current == null ? null : current.units.get(fn.name),
 				semanticOrigin = fn.origin;
-			if (unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr && !unit.irPending
+			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr && !unit.irPending
 				&& unit.ir != null && !loweringFactsChanged && !typedUnits.exists(fn.name)
 				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
@@ -278,7 +277,7 @@ class FrontendLoweringPhase {
 				retyped.push(fn.name);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
-			if (unit != null && unit.typed == fn && unit.typedAt == current.revision
+			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision
 				&& unit.keyPathUses == keyPathRecord && unit.openedStructures == openedRecord && !factsChanged
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& lowerToIr && !unit.irPending && unit.ir != null)
@@ -313,7 +312,7 @@ class FrontendLoweringPhase {
 				var pre = preGenerated == null ? null : preGenerated[pos],
 					reads:Null<Array<Int>> = null,
 					ir:IrFunction;
-				if (pre != null) {
+				if (pre != null && preReads != null) {
 					ir = pre;
 					reads = lowering.readsOf(queries, preReads[pos], generator.facts);
 				} else if (fn.releasedReaches == null) {
@@ -430,7 +429,9 @@ class FrontendLoweringPhase {
 			right:Null<Array<LintFact>>):Bool {
 		if (left == right)
 			return true;
-		if (left == null || right == null || left.length != right.length)
+		if (left == null || right == null)
+			return false;
+		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)
 			if (!sameLintFact(left[index], right[index]))
@@ -544,8 +545,11 @@ class FrontendLoweringPhase {
 			for (index in 0...pendingEntries.length) {
 				checkCancelled(build.token);
 				var entry = pendingEntries[index];
-				var state = currentState;
-				if (entry.module != currentModule || state == null) {
+				var existing = currentState;
+				var state:ModuleState;
+				if (entry.module == currentModule && existing != null) {
+					state = existing;
+				} else {
 					currentModule = entry.module;
 					state = context.state.writableState(currentModule, build.rollbackModules);
 					currentState = state;
@@ -553,7 +557,7 @@ class FrontendLoweringPhase {
 				var pre = preGenerated == null ? null : preGenerated[index],
 					loweringReads:Null<compiler.ir.gen.IrGenerator.LoweringReads>,
 					ir:IrFunction;
-				if (pre != null) {
+				if (pre != null && preReads != null) {
 					ir = pre;
 					loweringReads = preReads[index];
 				} else {
@@ -693,8 +697,10 @@ class FrontendLoweringPhase {
 		if (context.session == null)
 			return;
 		var owners = build.semanticAssembly.owners, typed = build.typedUnits, reads = build.reads;
-		function retypedSpecialization(unit:String):Bool
-			return compiler.semantic.GeneratedNames.isSpecialization(unit) && reads != null && reads.units.exists(unit);
+		function retypedSpecialization(unit:String):Bool {
+			var r = reads;
+			return compiler.semantic.GeneratedNames.isSpecialization(unit) && r != null && r.units.exists(unit);
+		}
 		function publish(unit:String, types:Null<Array<compiler.types.TypedAst.TypedAnonymous>>):Void {
 			// A generic owner's specialization keeps the structures of its members, and of what was made for them (their lambdas,
 			// their helpers), itself (`SessionState.ownerSpecializations`), and goes with them when no code asks for it any more.
@@ -753,7 +759,9 @@ class FrontendLoweringPhase {
 			right:Null<Array<compiler.types.TypedAst.TypedAnonymous>>):Bool {
 		if (left == right)
 			return true;
-		if (left == null || right == null || left.length != right.length)
+		if (left == null || right == null)
+			return false;
+		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)
 			if (left[index].name != right[index].name)
@@ -904,7 +912,9 @@ class FrontendLoweringPhase {
 		var context = build.context, owners = build.semanticAssembly.owners, selected = build.semanticAssembly.selected;
 		function record(name:String, typed:Bool):Void {
 			var module = owners.get(name), state = module == null ? null : context.state.modules.get(module);
-			if (state == null || state.units.typedBody(name) == typed)
+			if (module == null || state == null)
+				return;
+			if (state.units.typedBody(name) == typed)
 				return;
 			var writable = context.state.writableState(module, build.rollbackModules);
 			writable.units.setTypedBody(name, typed);
@@ -1036,7 +1046,9 @@ class FrontendLoweringPhase {
 	static inline function now():Float
 		return Sys.time() * 1000.0;
 
-	static inline function checkCancelled(token:Null<CancellationToken>):Void
-		if (token != null)
-			token.check();
+	static inline function checkCancelled(token:Null<CancellationToken>):Void {
+		var current = token;
+		if (current != null)
+			current.check();
+	}
 }

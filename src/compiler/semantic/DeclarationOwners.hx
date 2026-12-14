@@ -6,6 +6,7 @@ import compiler.core.Maps;
 	Which source module declares each type name. The first module to declare a name owns it. A reverse index lists the
 	names each module owns, so releasing one module costs its own declarations and not every declaration in the program.
 **/
+@:nullSafety(Strict)
 class DeclarationOwners {
 	var owners:Map<String, String> = [];
 	final namesByModule:Map<String, Array<String>> = [];
@@ -87,6 +88,7 @@ class DeclarationOwners {
 }
 
 /** The numbers a table of declarations and its copies give their changes (`DeclarationOwners.revision`). */
+@:nullSafety(Strict)
 class DeclarationLineage {
 	var last = 0;
 

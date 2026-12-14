@@ -9,6 +9,7 @@ package compiler.semantic;
  * This is the one place that knows the format: build names with `of` and take them apart with `ownerClass` and `field`. A class
  * name can contain dots; a field name cannot, so the last `.__init.` separates them.
  */
+@:nullSafety(Strict)
 class InitializerUnit {
 	static inline final SEPARATOR = ".__init.";
 

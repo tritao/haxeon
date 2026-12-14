@@ -19,6 +19,7 @@ import compiler.ir.Ir.IrProgram;
  * assembly lowered to C against the same symbol table. Nothing is kept between builds yet: each build is revision 1 of a fresh
  * program, and a C build is made incremental by the files it leaves unchanged, not by reuse in the session.
  */
+@:nullSafety(Strict)
 class HlcBackendSession implements BackendSession {
 	public function new() {}
 

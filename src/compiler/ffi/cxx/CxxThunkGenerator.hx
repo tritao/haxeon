@@ -10,6 +10,7 @@ import compiler.ffi.cxx.CxxModel.CxxSpanElement;
 import compiler.ffi.cxx.CxxModel.CxxType;
 
 /** Emits C-ABI entry points which adapt supported C++ calls before they reach Haxeon. */
+@:nullSafety(Strict)
 class CxxThunkGenerator {
 	/**
 		Prepare a complete C ABI boundary when thunk mode is enabled. Keeping every

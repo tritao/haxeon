@@ -14,6 +14,7 @@ import haxe.ds.ReadOnlyArray;
 	reused keeps it, and what was deleted drops it. Every module's diagnostics then hold its errors and all its warnings, the
 	parser's (`ModuleState.parseWarnings`) first.
 **/
+@:nullSafety(Strict)
 class TypingWarnings {
 	/**
 	 * `defaultCopies` and `defaultUnits` are the program's interface default copies and defaults (`SemanticAssemblyResult`): a copy
@@ -180,8 +181,8 @@ class TypingWarnings {
 			var state = context.state.modules.get(name);
 			if (state == null)
 				continue;
-			var next = byPath.get(state.source.path);
-			next = next == null ? [] : unique(["" => next]);
+			var found = byPath.get(state.source.path);
+			var next:Array<Diagnostic> = found == null ? [] : unique(["" => found]);
 			if (equalWarnings(state.generationWarnings, next))
 				continue;
 			var previous = state.generationWarnings;
@@ -197,9 +198,11 @@ class TypingWarnings {
 	 * shared helper is its own (its origin is its subject, `HelperRequests.subjectOrigin`): an enum's custom method typed from source
 	 * warns as itself, whichever code asked for it.
 	 */
-	static function ownerKey(fn:TypedFunction):String
-		return fn.origin == null
-			|| compiler.types.typing.HelperRequests.originSubject(fn.origin) != null ? fn.name : fn.origin;
+	static function ownerKey(fn:TypedFunction):String {
+		var origin = fn.origin;
+		return origin == null
+			|| compiler.types.typing.HelperRequests.originSubject(origin) != null ? fn.name : origin;
+	}
 
 	/** Whether `key` names a shared helper `state` still holds, whose warnings stand while it is kept (`ownerKey`). */
 	static function heldHelper(state:ModuleState, key:String):Bool {

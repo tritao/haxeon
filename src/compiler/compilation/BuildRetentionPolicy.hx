@@ -11,6 +11,7 @@ package compiler.compilation;
  * it are over when nothing will build on it again, so the peak stays low. The memos only a next build reads are in the session
  * scope (`SessionScope`), which a build without a session never writes, so none of them has a release here.
  */
+@:nullSafety(Strict)
 final class BuildRetentionPolicy {
 	/**
 	 * Release raw tokens, ASTs, semantic models and lookup parses right after semantic assembly canonicalizes

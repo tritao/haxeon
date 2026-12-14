@@ -52,6 +52,7 @@ typedef ModuleHelperCalls = {
  * read no stored IR body.
  */
 @:allow(compiler.compilation.UnitIrFacts)
+@:nullSafety(Strict)
 class ModuleFunctionEdges {
 	/**
 	 * The names shared helpers are made under, one per generator. A call is recorded by its callee's name, as the callee may be in
@@ -113,8 +114,12 @@ class ModuleFunctionEdges {
 				continue;
 			// A function written in a method belongs to it: one in a generated class's method names that class as the method does.
 			var fn = unit.typed, root = fn;
-			while (root != null && root.physicalOwner == null && writtenInOrigin(root))
-				root = state.units.typed(root.origin);
+			while (root != null && root.physicalOwner == null && writtenInOrigin(root)) {
+				var origin = root.origin;
+				if (origin == null)
+					break;
+				root = state.units.typed(origin);
+			}
 			// A generic enum's creator is named after the specialization with `Dynamic` arguments it makes
 			// (`EnumEqualityGenerator.creatorType`), but code holding any specialization of the enum asks for it
 			// (`requestCreator`), not that specialization: it counts as the other helpers do, and retains the specialization,
@@ -429,7 +434,10 @@ class ModuleFunctionEdges {
 					if (unit.typed != null && shared(unit.typed))
 						holders.set(helper, state);
 		while (used.length > 0) {
-			var helper = used.pop(), holder = holders.get(helper);
+			var helper = used.pop();
+			if (helper == null)
+				continue;
+			var holder = holders.get(helper);
 			if (holder == null || result.exists(helper))
 				continue;
 			result.set(helper, holder.name);
@@ -464,7 +472,7 @@ class ModuleFunctionEdges {
 					if (fn.origin != subject)
 						throw new InternalError('shared helper "$fnName" is made for "${fn.origin}", not its subject "$subject"');
 				}
-				var ir = unit.ir, stored = ir == null ? null : irFacts.of(ir);
+				var ir = unit.ir, stored = ir == null || irFacts == null ? null : irFacts.of(ir);
 				if (ir != null && stored != null && !UnitIrFacts.same(stored, UnitIrFacts.of(ir)))
 					throw new InternalError('--check-reuse: the IR facts kept for "$fnName" differ from its IR');
 			}
@@ -482,6 +490,7 @@ class ModuleFunctionEdges {
  * kept in the session's database by the function (`IrFunctionValues`, ADR 0025 decision 9), so a restarted build takes it from the
  * store rather than decoding the body.
  */
+@:nullSafety(Strict)
 class UnitIrFacts {
 	public static inline final KIND = "unit-ir-facts";
 

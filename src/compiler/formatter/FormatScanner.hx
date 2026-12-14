@@ -18,6 +18,7 @@ private typedef CommentMarkers = {
 	the original bytes once and emits every source slice, leaving compiler
 	lexing unchanged on the validation and compilation hot paths.
  */
+@:nullSafety(Strict)
 class FormatScanner {
 	final file:SourceFile;
 	var source:haxe.io.Bytes;
@@ -25,8 +26,10 @@ class FormatScanner {
 	var protectedRanges:Array<{start:Int, end:Int}> = [];
 	var protectedIndex:Int = 0;
 
-	public function new(file:SourceFile)
+	public function new(file:SourceFile) {
 		this.file = file;
+		this.source = file.bytes;
+	}
 
 	/** Returns a token stream whose text concatenates byte-for-byte to the input. */
 	public function scan():Array<FormatToken> {
@@ -358,7 +361,7 @@ class FormatScanner {
 	static function commentMarkers(text:String, initialBlockComment:Bool):CommentMarkers {
 		var quote = 0, escaped = false, blockComment = initialBlockComment, off = -1, on = -1, index = 0;
 		while (index < text.length) {
-			var code = text.charCodeAt(index),
+			var code = text.charCodeAt(index) ?? -1,
 				next = index + 1 < text.length ? text.charCodeAt(index + 1) : -1;
 			if (blockComment) {
 				if (off < 0)

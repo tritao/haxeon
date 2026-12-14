@@ -29,6 +29,7 @@ typedef ImportTarget = {
  * result never asks for the removal of an import that is still needed: wildcards, modules that did not resolve, and abstracts
  * that declare implicit conversions.
  */
+@:nullSafety(Strict)
 class UnusedImports {
 	public static function find(tokens:TokenTable,
 			resolve:String->Null<ImportTarget>):Array<UnusedImport> {

@@ -101,6 +101,7 @@ typedef ProjectedFunction = {
 }
 
 /** Resolved Haxe declarations and wrappers that the emitter will print. */
+@:nullSafety(Strict)
 class HaxeProjectionModel {
 	public final source:HxiInterface;
 	public final omitted:Null<Map<String, Bool>>;

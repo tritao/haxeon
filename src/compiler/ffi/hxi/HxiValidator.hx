@@ -23,6 +23,7 @@ typedef HxiDirectCallBreach = {
 }
 
 /** Performs semantic checks over raw HXI models and their visible dependency declarations. */
+@:nullSafety(Strict)
 class HxiValidator {
 	static function pointerLike(type:HxiType):Bool
 		return switch type {
@@ -45,8 +46,9 @@ class HxiValidator {
 			var dependency = byName.get(name);
 			if (dependency == null)
 				fail('FFI interface "${value.name}" depends on unknown interface "$name"', value.span);
-			for (declaration in dependency.declarations)
-				visible.push(declaration);
+			else
+				for (declaration in dependency.declarations)
+					visible.push(declaration);
 		}
 		validate(value, visible);
 	}
@@ -195,12 +197,13 @@ class HxiValidator {
 							if (length == null)
 								fail('@length_field on "${field.name}" references missing field "${field.lengthField}"',
 									field.span);
-							switch abi.classify(length.type) {
-								case IntegerValue(32 | 64, Unsigned):
-								case _:
-									fail('@length_field on "${field.name}" requires an unsigned 32- or 64-bit length field',
-										length.span);
-							}
+							else
+								switch abi.classify(length.type) {
+									case IntegerValue(32 | 64, Unsigned):
+									case _:
+										fail('@length_field on "${field.name}" requires an unsigned 32- or 64-bit length field',
+											length.span);
+								}
 						}
 						switch field.ownership {
 							case Owned(_): fail('Owned pointer field "${field.name}" is not supported; keep ownership in a separate handle',
@@ -332,27 +335,30 @@ class HxiValidator {
 									parameter.handleDisposition, abi, declarationsByName,
 									parameter.span);
 							case InArray(countParameter):
+								var elementPointee = arrayPointee(parameter.type);
 								if (structurePointerType(parameter.type, declarationsByName) == null
 									&& !utf8ArrayPointer(parameter.type)
 									&& !bytePointerLike(parameter.type, declarationsByName)
-									&& (arrayPointee(parameter.type) == null
-									|| !typedArrayElement(arrayPointee(parameter.type), abi)))
+									&& (elementPointee == null
+									|| !typedArrayElement(elementPointee, abi)))
 									fail('Input array "${parameter.name}" requires a byte, scalar, structure, or UTF-8 pointer array',
 										parameter.span);
 								var count = Lambda.find(parameters, candidate -> candidate.name == countParameter);
 								if (count == null)
 									fail('Input array "${parameter.name}" references missing count parameter "$countParameter"',
 										parameter.span);
-								if ((switch (count.direction) {
-									case In: false;
-									default: true;
-								}))
-									fail('Input array count parameter "${count.name}" must be passed by value',
-									count.span);
-								switch abi.classify(count.type) {
-									case IntegerValue(8 | 16 | 32 | 64, Unsigned):
-									case _: fail('Input array "${parameter.name}" requires an unsigned integer count parameter',
+								else {
+									if ((switch (count.direction) {
+										case In: false;
+										default: true;
+									}))
+										fail('Input array count parameter "${count.name}" must be passed by value',
 										count.span);
+									switch abi.classify(count.type) {
+										case IntegerValue(8 | 16 | 32 | 64, Unsigned):
+										case _: fail('Input array "${parameter.name}" requires an unsigned integer count parameter',
+											count.span);
+									}
 								}
 							case In:
 						}
@@ -446,8 +452,9 @@ class HxiValidator {
 								if (outputValue == null)
 									fail('Owned output parameter "${parameter.name}" must point to a typed opaque pointer',
 										parameter.span);
-								validateReleaseFunction(value, '$name.${parameter.name}', outputValue, releaseSymbol,
-									declarations, parameter.span);
+								else
+									validateReleaseFunction(value, '$name.${parameter.name}', outputValue, releaseSymbol,
+										declarations, parameter.span);
 							case Borrowed | Unspecified:
 						}
 					for (parameter in parameters)
@@ -456,8 +463,9 @@ class HxiValidator {
 							if (outputValue == null)
 								fail('Owned output parameter "${parameter.name}" must point to a typed value handle',
 									parameter.span);
-							validateOwnedValueHandle('$name.${parameter.name}', outputValue, declarations, abi,
-								parameter.span);
+							else
+								validateOwnedValueHandle('$name.${parameter.name}', outputValue, declarations, abi,
+									parameter.span);
 						}
 					if (resultPolicy.length != null)
 						validateLengthFunction(value, name, parameters, callConvention, resultPolicy.length,
@@ -540,7 +548,7 @@ class HxiValidator {
 				case _:
 			}
 		if (found == null)
-			fail('Native $role symbol "$symbol" referenced by "$owner" must name a function declared in interface "${value.name}"',
+			return fail('Native $role symbol "$symbol" referenced by "$owner" must name a function declared in interface "${value.name}"',
 				span);
 		return found;
 	}
@@ -662,13 +670,15 @@ class HxiValidator {
 
 	static function validateOutputBuffer(buffer:{name:String, sizeParameter:String, span:SourceSpan},
 			parameters:Array<HxiParameter>, abi:HxiAbi):Void {
-		var size:HxiParameter = null;
+		var size:Null<HxiParameter> = null;
 		for (parameter in parameters)
 			if (parameter.name == buffer.sizeParameter)
 				size = parameter;
-		if (size == null)
+		if (size == null) {
 			fail('Output buffer "${buffer.name}" references missing size parameter "${buffer.sizeParameter}"',
 				buffer.span);
+			return;
+		}
 		if ((switch (size.direction) {
 			case InOut: false;
 			default: true;
@@ -719,7 +729,7 @@ class HxiValidator {
 			parameters:Array<HxiParameter>, abi:HxiAbi):Bool {
 		var count = Lambda.find(parameters, parameter -> parameter.name == array.countParameter);
 		if (count == null)
-			fail('Output array "${array.name}" references missing count parameter "${array.countParameter}"',
+			return fail('Output array "${array.name}" references missing count parameter "${array.countParameter}"',
 				array.span);
 		var outputType = arrayType(array.name, parameters),
 			isUtf8Array = utf8ArrayPointer(outputType),
@@ -760,7 +770,7 @@ class HxiValidator {
 				fail('Typed output array "${array.name}" requires a writable element pointer', array.span);
 			var element = arrayPointee(outputType);
 			if (element == null || !typedArrayElement(element, abi) || (queried && isByteElement(element)))
-				fail('Typed output array "${array.name}" requires a pointer to a fixed-layout scalar or structure element'
+				return fail('Typed output array "${array.name}" requires a pointer to a fixed-layout scalar or structure element'
 					+ (queried ? " (or a UTF-8 pointer array; bytes use @out_buffer)" : ""),
 					array.span);
 			switch abi.classify(element) {
@@ -780,7 +790,9 @@ class HxiValidator {
 		};
 
 	static function arrayType(name:String, parameters:Array<HxiParameter>):HxiType {
-		var parameter:HxiParameter = Lambda.find(parameters, parameter -> parameter.name == name);
+		var parameter = Lambda.find(parameters, parameter -> parameter.name == name);
+		if (parameter == null)
+			throw new compiler.core.InternalError('Missing output array parameter "$name"');
 		return parameter.type;
 	}
 

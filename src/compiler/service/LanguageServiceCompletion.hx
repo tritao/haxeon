@@ -24,6 +24,7 @@ import compiler.types.TypeRelations;
  * Code completion and completion-item resolution backed by `LanguageService`'s compiler snapshot.
  */
 @:allow(compiler.service)
+@:nullSafety(Strict)
 class LanguageServiceCompletion {
 	static inline final MAX_COMPLETION_ITEMS = 200;
 
@@ -73,31 +74,33 @@ class LanguageServiceCompletion {
 				}
 			if (semanticContext == null || semanticContext.receiver == null) {
 				var owner = LanguageService.memberQualifier(state.source, position, true);
-				for (entry in ast.imports)
-					if ((entry.alias ?? LanguageService.sourceName(entry.path)) == owner) {
-						owner = entry.path;
-						break;
-					}
-				var directModule = service.compiler.modules.get(owner);
-				if (directModule != null) {
-					var declarations = LanguageService.effectiveAst(directModule);
-					if (declarations != null)
-						for (classDecl in declarations.classes)
-							if ((directModule == state && classDecl.name == owner)
-								|| ModuleCanonicalizer.typePath(directModule.name, declarations.packageName,
-								classDecl.name, classDecl.visibility) == owner)
-								addClassMembers(directModule, declarations, classDecl, true, prefix, result, seen);
-				}
-				if (result.length == 0)
-					for (candidate in service.compiler.modules) {
-						var declarations = LanguageService.effectiveAst(candidate);
+				if (owner != null) {
+					for (entry in ast.imports)
+						if ((entry.alias ?? LanguageService.sourceName(entry.path)) == owner) {
+							owner = entry.path;
+							break;
+						}
+					var directModule = service.compiler.modules.get(owner);
+					if (directModule != null) {
+						var declarations = LanguageService.effectiveAst(directModule);
 						if (declarations != null)
 							for (classDecl in declarations.classes)
-								if ((candidate == state && classDecl.name == owner)
-									|| ModuleCanonicalizer.typePath(candidate.name, declarations.packageName,
+								if ((directModule == state && classDecl.name == owner)
+									|| ModuleCanonicalizer.typePath(directModule.name, declarations.packageName,
 									classDecl.name, classDecl.visibility) == owner)
-									addClassMembers(candidate, declarations, classDecl, true, prefix, result, seen);
+									addClassMembers(directModule, declarations, classDecl, true, prefix, result, seen);
 					}
+					if (result.length == 0)
+						for (candidate in service.compiler.modules) {
+							var declarations = LanguageService.effectiveAst(candidate);
+							if (declarations != null)
+								for (classDecl in declarations.classes)
+									if ((candidate == state && classDecl.name == owner)
+										|| ModuleCanonicalizer.typePath(candidate.name, declarations.packageName,
+										classDecl.name, classDecl.visibility) == owner)
+										addClassMembers(candidate, declarations, classDecl, true, prefix, result, seen);
+						}
+				}
 			}
 			if (result.length > 0) {
 				sortCompletion(result);
@@ -111,8 +114,9 @@ class LanguageServiceCompletion {
 					addMember(local.name, "variable", local.name + ":" + LanguageService.compilerTypeName(local.type),
 						prefix, result, seen, semanticContext.expected != null
 						&& completionTypeCompatible(local.type, semanticContext.expected) ? 0 : 2);
-		if (semanticContext != null && semanticContext.expected != null)
-			for (symbol in service.compiler.semanticWorkspace.enumCases(semanticContext.expected, token)) {
+		var expected = semanticContext != null ? semanticContext.expected : null;
+		if (expected != null)
+			for (symbol in service.compiler.semanticWorkspace.enumCases(expected, token)) {
 				var label = LanguageService.sourceName(symbol.name);
 				if (prefix.length > 0 && !StringTools.startsWith(label, prefix))
 					continue;
@@ -128,7 +132,8 @@ class LanguageServiceCompletion {
 					addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, seen, 3,
 						signature == null ? null : symbol.name + "(", Std.string(symbol.id));
 				}
-		if (qualifier == null && !allowPartialWorkspaceIndex)
+		var partialWorkspaceIndex = allowPartialWorkspaceIndex == true;
+		if (qualifier == null && !partialWorkspaceIndex)
 			for (candidate in service.compiler.semanticWorkspace.importableSymbols(state, token)) {
 				var symbol = candidate.symbol;
 				if (prefix.length > 0 && !StringTools.startsWith(symbol.name, prefix))
@@ -140,7 +145,7 @@ class LanguageServiceCompletion {
 			}
 		if (qualifier == null) {
 			var workspace:WorkspaceCompletionIndex;
-			if (allowPartialWorkspaceIndex)
+			if (partialWorkspaceIndex)
 				workspace = service.cachedWorkspaceSymbols(prefix, token);
 			else
 				workspace = {symbols: service.workspaceSymbols(prefix, token), isIncomplete: false};
@@ -148,7 +153,7 @@ class LanguageServiceCompletion {
 			workspaceIndexIncomplete = workspace.isIncomplete;
 			for (candidate in candidates)
 				if (candidate.container == null && isImportableCompletionKind(candidate.kind))
-					counts.set(candidate.name, (counts.exists(candidate.name) ? counts.get(candidate.name) : 0) + 1);
+					counts.set(candidate.name, (counts.get(candidate.name) ?? 0) + 1);
 			for (candidate in candidates) {
 				var module = ModulePath.fromFile(candidate.path);
 				if (candidate.container == null

@@ -5,6 +5,7 @@ import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrType;
 
 /** Emits the C-facing contract for one typed HashLink native library. */
+@:nullSafety(Strict)
 class CHeaderEmitter {
 	public static function emit(natives:Array<IrNative>, library:String):String {
 		if (library.length == 0)
@@ -127,7 +128,7 @@ class CHeaderEmitter {
 	static function sanitize(value:String, uppercase:Bool = false):String {
 		var output = new StringBuf();
 		for (index in 0...value.length) {
-			var code = value.charCodeAt(index),
+			var code = value.charCodeAt(index) ?? 0,
 				valid = code >= "0".code && code <= "9".code || code >= "A".code && code <= "Z".code || code >= "a".code
 					&& code <= "z".code;
 			if (uppercase && code >= "a".code && code <= "z".code)
@@ -140,7 +141,7 @@ class CHeaderEmitter {
 	static function fingerprint(value:String):Int {
 		var hash = 0x811C9DC5;
 		for (index in 0...value.length) {
-			hash = hash ^ value.charCodeAt(index);
+			hash = hash ^ (value.charCodeAt(index) ?? 0);
 			hash = hash * 0x01000193;
 		}
 		return hash;

@@ -15,6 +15,7 @@ import compiler.syntax.AstBody;
  * written in source, so the constant reads as a field and nothing calls it as a method. The declaration keeps its constants for
  * the checks (`ProgramTyper`) and the API model.
  */
+@:nullSafety(Strict)
 class EnumConstants {
 	static inline final SUFFIX = "$constant";
 
@@ -62,10 +63,11 @@ class EnumConstants {
 	}
 
 	static function withGetters(declaration:AstEnum):AstEnum {
-		if (declaration.constants == null || declaration.constants.length == 0)
+		var constants = declaration.constants;
+		if (constants == null || constants.length == 0)
 			return declaration;
 		var methods = (declaration.methods ?? []).copy();
-		for (constant in declaration.constants)
+		for (constant in constants)
 			methods.push(getter(declaration, constant));
 		return {
 			name: declaration.name,

@@ -11,6 +11,7 @@ import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
 
 /** Executes the mutable frontend, IR, ABI-planning, and backend candidate phases. */
+@:nullSafety(Strict)
 class CompilationPipeline {
 	/**
 	 * Writes why an incremental compile redid its work to the compiler's standard error (the worker's log): how many artifacts
@@ -25,7 +26,7 @@ class CompilationPipeline {
 		for (artifact in invalidations) {
 			var reason = artifact.reasons[0],
 				key = Std.string(reason.kind) + (reason.via == null ? "" : " via " + reason.via);
-			counts.set(key, (counts.exists(key) ? counts.get(key) : 0) + 1);
+			counts.set(key, (counts.get(key) ?? 0) + 1);
 		}
 		Sys.stderr().writeString("invalidation: " + invalidations.length + " artifacts, retyped " + retyped.length
 			+ "\n");
@@ -50,6 +51,7 @@ class CompilationPipeline {
 			rollbackModules:Map<String, ModuleState>,
 			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, ?indexSemantics = true,
 			?publicationBaseline:compiler.compilation.CompilerPublication.PublishedBaseline):CompileResult {
+		var indexSemantics = indexSemantics ?? true;
 		var parsedBefore = context.modulesParsed, functions = context.state.storedFunctions;
 		// Each stored body decoded is counted by what read it first (`IrFunctionTable.readBy`): the IR stages name themselves.
 		functions.readBy("frontend");
@@ -57,11 +59,12 @@ class CompilationPipeline {
 			indexSemantics);
 		var modules = context.state.modules;
 		functions.readBy("backend");
-		var ir = frontend.ir,
+		var frontendIr = frontend.ir,
 			names = frontend.moduleNames,
 			typedNew = frontend.typedProgram;
-		if (ir == null)
+		if (frontendIr == null)
 			throw new InternalError("Build frontend did not produce IR");
+		var ir:compiler.ir.Ir.IrProgram = frontendIr;
 		// The state is the candidate's, kept only if the build is.
 		context.state.classIds = ir.classIds;
 		var retyped = frontend.retyped,
@@ -92,7 +95,7 @@ class CompilationPipeline {
 			typedNew = null;
 			context.state.releaseRetained();
 		}
-		var backend = backendReused ? session.reuse(previousBackend,
+		var backend = previousBackend != null && !checkingReuse ? session.reuse(previousBackend,
 			irAssemblyDoneAt) : session.assemble(context, ir, regenerated, token);
 		if (previousBackend != null && checkingReuse) {
 			var difference = session.difference(previousBackend, backend);
@@ -129,7 +132,9 @@ class CompilationPipeline {
 		context.state.publishedAbi = nextAbi;
 		context.state.rehydrationBaseline = null;
 		for (name in names) {
-			var state:compiler.modules.ModuleState = modules.get(name);
+			var state = modules.get(name);
+			if (state == null)
+				throw new InternalError('missing module "$name"');
 			if (state.lastGoodRevision != state.revision) {
 				state = context.state.writableState(name, rollbackModules);
 				state.commitLastGood();

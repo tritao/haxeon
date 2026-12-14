@@ -71,6 +71,7 @@ typedef OfferedDeclarationOutline = {
  * Everything `StaticExtensionTable.build`, `resolve` and `offeredKey` read of one module, persisted in `ModuleOutline` so
  * `ProgramNames` and `StaticExtensionTable` build without parsing unchanged restored modules.
  */
+@:nullSafety(Strict)
 class StaticExtensionOutline {
 	public final packageName:Null<String>;
 	public final usings:Array<UsingReference>;
@@ -227,6 +228,7 @@ class StaticExtensionOutline {
  * Modules are keyed by their source file's path, which is what a call's span names: the typer finds the list of the module whose
  * code it types from the call itself, also inside a generic function's specialization, whose code is its declaring module's.
  */
+@:nullSafety(Strict)
 class StaticExtensionTable {
 	/** Each module's extensions, by the path of its source file. */
 	final modules:Map<String, Array<StaticExtensionOwner>>;
@@ -389,21 +391,26 @@ class StaticExtensionTable {
 					declaredSubType = true;
 				if (subType == null ? !declaration.isPrivate : declaration.name == subType) {
 					var kind = declaration.kind;
-					if (kind != null)
+					if (kind != null) {
+						var resolvedKind:StaticExtensionOwnerKind = kind;
 						owners.unshift({
-							owner: {name: declaration.canonicalName, kind: kind},
+							owner: {name: declaration.canonicalName, kind: resolvedKind},
 							key: declaration.canonicalName + declaration.staticsBody
 						});
+					}
 				}
 			}
 			if (subType != null && owners.length == 0 && !declaredSubType)
 				throw new CompileError(new Diagnostic(DiagnosticCode.MISSING_MODULE,
 					'Module $modulePath does not define type $subType', span));
-			if (subType == null && ext.moduleFunctionsKey != null)
+			var moduleFunctionsKey = ext.moduleFunctionsKey;
+			if (subType == null && moduleFunctionsKey != null) {
+				var key:String = moduleFunctionsKey;
 				owners.push({
 					owner: {name: module.name, kind: ModuleFunctions},
-					key: ext.moduleFunctionsKey
+					key: key
 				});
+			}
 			return owners;
 		}
 		var ast = module.parsedAst();
@@ -411,9 +418,10 @@ class StaticExtensionTable {
 			if (subType == null ? !declaration.isPrivate : declaration.name == subType) {
 				var kind = declaration.kind;
 				if (kind != null) {
+					var resolvedKind:StaticExtensionOwnerKind = kind;
 					var name = ModuleCanonicalizer.typePath(module.name, ast.packageName, declaration.name,
 						declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
-					owners.unshift({owner: {name: name, kind: kind}, key: ownerKey(name, declaration.statics, ast)});
+					owners.unshift({owner: {name: name, kind: resolvedKind}, key: ownerKey(name, declaration.statics, ast)});
 				}
 			}
 		if (subType != null && owners.length == 0 && !declares(ast, subType))
@@ -501,8 +509,10 @@ class StaticExtensionTable {
 				if (entry.name == "using")
 					for (argument in entry.arguments) {
 						var path = expressionPath(argument);
-						if (path != null)
-							refs.push({path: path, start: entry.span.start, end: entry.span.end});
+						if (path != null) {
+							var resolvedPath:String = path;
+							refs.push({path: resolvedPath, start: entry.span.start, end: entry.span.end});
+						}
 					}
 			if (refs.length > 0)
 				typeUsings.push({typeName: canonicalName, isAlias: declaration.isAlias, references: refs});

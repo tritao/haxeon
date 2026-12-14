@@ -100,10 +100,11 @@ enum HxiDeclaration {
 		span:SourceSpan);
 }
 
+@:nullSafety(Strict)
 class HxiInterface {
 	/** The name an interface imported from `header` gets when its manifest names none: the header's file name. */
 	public static function defaultName(header:String):String
-		return StringTools.replace(StringTools.replace(header, "\\", "/").split("/").pop(), ".", "_");
+		return StringTools.replace(StringTools.replace(header, "\\", "/").split("/").pop() ?? header, ".", "_");
 
 	/** The target an interface declares when it is valid on both portable profiles, laid out for the one a build uses. */
 	public static inline final PORTABLE = "portable";

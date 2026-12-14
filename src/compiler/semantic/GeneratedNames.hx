@@ -5,6 +5,7 @@ package compiler.semantic;
  * and recognize them through here (docs/design/GENERIC_TYPING_ONCE.md, stage 2, the naming contract with the IR lane). Today the
  * names are text; ADR 0003 M3 replaces the text with a structured identity behind these functions.
  */
+@:nullSafety(Strict)
 class GeneratedNames {
 	static inline final SPECIALIZATION_PREFIX = "$generic:";
 	static inline final OWNER_ORIGIN_PREFIX = "$owner:";

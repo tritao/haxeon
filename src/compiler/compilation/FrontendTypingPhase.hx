@@ -57,6 +57,7 @@ private typedef ModuleRetentionSummary = {
  * Incremental cache for `FrontendTypingPhase.retainedFromPrevious`: holds per-module helper/retention summaries and
  * reference-counted root retained generated types across warm builds, refreshing only modules whose `ModuleState` changed.
  */
+@:nullSafety(Strict)
 class RetentionCache {
 	public var declarations:compiler.types.TypedDeclarations;
 	public final declarationsChangedAt:Int;
@@ -103,6 +104,7 @@ class RetentionCache {
  * program typing, retained generated types from previous builds, tolerated diagnostics relocation,
  * and semantic index rebuilding / recovery indexing.
  */
+@:nullSafety(Strict)
 class FrontendTypingPhase {
 	/**
 	 * Semantic analysis (or the previous build's, with the new bodies, when no declaration changed) and typing of the selected
@@ -130,7 +132,7 @@ class FrontendTypingPhase {
 				&& (previousSemantic.tolerated != null) == context.tolerateUnresolved
 				&& context.state.declarationFacts.declarationsChangedAt <= context.state.semanticProgramAt
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
-			var semantic:SemanticProgram = null, leftOut = leftOutDeclarations(context, names);
+			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
 			var lazyRestart = semanticAssembly.lazyRestart == true && !canReuseSemantic && !context.tolerateUnresolved;
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
@@ -148,10 +150,29 @@ class FrontendTypingPhase {
 							break;
 						}
 					}
-				semantic = SemanticProgram.forLazy(canonicalProgram,
-					onMiss == null ? null : name -> onMiss(semantic, name),
-					onAll == null ? null : () -> onAll(semantic),
+				var lazySemantic:Null<SemanticProgram> = null;
+				var missCallback:Null<String -> Void> = null;
+				if (onMiss != null) {
+					var miss:(SemanticProgram, String) -> Void = onMiss;
+					missCallback = name -> {
+						var s = lazySemantic;
+						if (s != null)
+							miss(s, name);
+					};
+				}
+				var allCallback:Null<() -> Void> = null;
+				if (onAll != null) {
+					var all:SemanticProgram -> Void = onAll;
+					allCallback = () -> {
+						var s = lazySemantic;
+						if (s != null)
+							all(s);
+					};
+				}
+				var madeLazy = SemanticProgram.forLazy(canonicalProgram, missCallback, allCallback,
 					leftOut, context.tolerateUnresolved, fallbackSpan);
+				lazySemantic = madeLazy;
+				semantic = madeLazy;
 				for (name => group in context.state.lifetimeGroups)
 					if (!semantic.lifetimeGroups.exists(name))
 						semantic.lifetimeGroups.set(name, group);
@@ -195,7 +216,7 @@ class FrontendTypingPhase {
 			}
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
-			var typedResult:compiler.types.Typer.MeasuredTypedProgram = settledLazy ? {
+			var typedResult:compiler.types.Typer.MeasuredTypedProgram = settledLazy && keptTyped != null ? {
 				program: settledTypedProgram(build, keptTyped),
 				metrics: {
 					allocationPhases: [],
@@ -451,9 +472,9 @@ class FrontendTypingPhase {
 			// the module of its file.
 			for (diagnostic in error.diagnostics)
 				for (name in names) {
-					var state:compiler.modules.ModuleState = context.state.modules.get(name);
+					var state = context.state.modules.get(name);
 					// A repaired module's syntax errors are its own already (`ModuleState.syntaxRepairs`).
-					if (state.source.path == diagnostic.span.file.path && state.diagnostics.indexOf(diagnostic) < 0)
+					if (state != null && state.source.path == diagnostic.span.file.path && state.diagnostics.indexOf(diagnostic) < 0)
 						context.state.writableState(name, build.rollbackModules).diagnostics.push(diagnostic);
 				}
 			if (build.indexSemantics && (error is TypingFailure)) {
@@ -739,6 +760,12 @@ class FrontendTypingPhase {
 		}
 		var anonymousNames = [for (key in anonymousByName.keys()) key];
 		anonymousNames.sort(Reflect.compare);
+		var anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous> = [];
+		for (key in anonymousNames) {
+			var entry = anonymousByName.get(key);
+			if (entry != null)
+				anonymousTypes.push(entry);
+		}
 		return {
 			nativeAbiTarget: context.nativeLayoutTarget(),
 			genericOwnerAliases: stored.genericOwnerAliases,
@@ -748,7 +775,7 @@ class FrontendTypingPhase {
 			classes: classes,
 			functions: [],
 			closurePlan: {storage: [], environments: []},
-			anonymousTypes: [for (key in anonymousNames) anonymousByName.get(key)],
+			anonymousTypes: anonymousTypes,
 			natives: kept.natives,
 			unboundLocals: [],
 			nonExceptionThrows: [],
@@ -833,9 +860,12 @@ class FrontendTypingPhase {
 		function sourceUnit(fn:TypedFunction):String
 			return fn.origin == null ? fn.name : LambdaName.outermost(fn.origin);
 		function inProgram(holder:ModuleState, unitName:String, fn:TypedFunction):Bool {
-			if (reached == null)
-				reached = [for (current in program.functions) current.name => true];
-			if (reached.exists(unitName))
+			var map = reached;
+			if (map == null) {
+				map = [for (current in program.functions) current.name => true];
+				reached = map;
+			}
+			if (map.exists(unitName))
 				return true;
 			// Incremental typing omits unchanged declarations. Their cached bodies still participate
 			// unless the declaration went away or the demand walk dropped a package body.
@@ -845,9 +875,12 @@ class FrontendTypingPhase {
 			// A closure is regenerated with its outermost declaration. If that declaration
 			// was just typed, an absent closure was removed by the edit.
 			var source = sourceUnit(fn);
-			if (reached.exists(source) || assembly.owners.get(source) != holder.name)
+			if (map.exists(source) || assembly.owners.get(source) != holder.name)
 				return false;
-			return !holder.packageCode || assembly.wholeReach == null || assembly.wholeReach.exists(source);
+			var wholeReach = assembly.wholeReach;
+			if (!holder.packageCode || wholeReach == null)
+				return true;
+			return wholeReach.exists(source);
 		}
 		function select(unitName:String, fn:TypedFunction):Void {
 			if (ModuleFunctionEdges.shared(fn)) {
@@ -866,8 +899,9 @@ class FrontendTypingPhase {
 				continue;
 			for (unitName => unit in modState.units.all) {
 				var fn = unit.typed, ir = unit.ir;
-				if (fn == null || ir == null || unit.irPending || selected.exists(unitName)
-					|| !lowering.staleIr(queries, generation, ir.symbol.id, ir))
+				if (fn == null || ir == null || unit.irPending || selected.exists(unitName))
+					continue;
+				if (!lowering.staleIr(queries, generation, ir.symbol.id, ir))
 					continue;
 				if (inProgram(modState, unitName, fn))
 					select(unitName, fn);
@@ -913,7 +947,7 @@ class FrontendTypingPhase {
 		var context = build.context;
 		var reported:Array<compiler.core.Diagnostic> = [];
 		for (name in names) {
-			var state:compiler.modules.ModuleState = context.state.modules.get(name);
+			var state = context.state.modules.get(name);
 			if (state == null)
 				continue;
 			for (diagnostic in tolerated)
@@ -1437,10 +1471,15 @@ class FrontendTypingPhase {
 			session.parallelSafetyCache = new compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache();
 		var parallelCache = session == null ? null : session.parallelSafetyCache,
 			keptSummary = session == null || context.options.checkReuse ? null : session.registrationSummary;
+		var typeUsesLookup:Null<String -> Null<compiler.types.typing.ProgramTypeUses>> = null;
+		if (previous != null) {
+			var prev:Map<String, compiler.types.typing.ProgramTypeUses> = previous;
+			typeUsesLookup = name -> prev.get(name);
+		}
 		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,
-			typeUses: keepsSession ? name -> previous.get(name) : null,
+			typeUses: typeUsesLookup,
 			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,
 			keptFunction: name -> {
 				var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
@@ -1856,10 +1895,11 @@ class FrontendTypingPhase {
 			for (name in ModuleFunctionEdges.madeHelpers(state).keys()) {
 				var fn = state.units.typed(name);
 				if (fn != null) {
+					var typedFn:TypedFunction = fn;
 					var record = facts.unitRecord(facts.existing(unitAspect, name));
 					if (record != null && record.standalone) {
-						modHelpers.push({name: name, fn: fn});
-						target.allHelpers.set(name, fn);
+						modHelpers.push({name: name, fn: typedFn});
+						target.allHelpers.set(name, typedFn);
 					}
 				}
 			}
@@ -1913,7 +1953,8 @@ class FrontendTypingPhase {
 							continue;
 						seenId.set(id, true);
 						var record = facts.unitRecord(id);
-						if (record == null || record.specializations == null || record.module != module)
+						var specs = record == null ? null : record.specializations;
+						if (record == null || specs == null || record.module != module)
 							continue;
 						var unit = facts.name(id), fn = state.units.typed(unit);
 						if (compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)
@@ -1921,7 +1962,7 @@ class FrontendTypingPhase {
 							|| fn.originKind == null && !owners.exists(unit)))
 							continue;
 						specUnitIds.push(id);
-						for (factId in record.specializations)
+						for (factId in specs)
 							if (!seenRootSpec.exists(factId)) {
 								seenRootSpec.set(factId, true);
 								rootSpecs.push(factId);
@@ -2074,33 +2115,34 @@ class FrontendTypingPhase {
 				var oldSummary = activeCache.summaries.get(module);
 				var candidateIds:Null<Array<Int>> = null;
 				if (hasKnown) {
-					candidateIds = oldSummary == null ? [] : oldSummary.specUnitIds.copy();
+					var ids:Array<Int> = oldSummary == null ? [] : oldSummary.specUnitIds.copy();
 					var extra = newSpecIdsByMod == null ? null : newSpecIdsByMod.get(module);
 					if (extra != null)
 						for (id in extra)
-							candidateIds.push(id);
+							ids.push(id);
 					var state = session.modules.get(module);
 					if (state != null) {
 						for (unitName in state.units.all.keys()) {
 							var id = facts.existing(unitAspect, unitName);
 							if (id >= 0)
-								candidateIds.push(id);
+								ids.push(id);
 						}
 						for (cls in state.canonicalClasses)
 							for (field in cls.fields)
 								if (field.isStatic && field.initializer != null) {
 									var id = facts.existing(unitAspect, cls.name + "." + field.name);
 									if (id >= 0)
-										candidateIds.push(id);
+										ids.push(id);
 								}
 						for (iface in state.canonicalInterfaces)
 							for (method in iface.methods)
 								if (method.isDefault == true) {
 									var id = facts.existing(unitAspect, iface.name + "." + method.name);
 									if (id >= 0)
-										candidateIds.push(id);
+										ids.push(id);
 								}
 					}
+					candidateIds = ids;
 				}
 				removeModSummary(activeCache, module);
 				activeCache.helperCallsByModule.remove(module);
@@ -2166,6 +2208,7 @@ class FrontendTypingPhase {
 			pending:Array<RetentionEntry> = [],
 			reachedUnits:Map<String, Bool> = [];
 
+		var excluded:Map<String, Bool> = excludedModules;
 		function reachFact(fact:Int):Void {
 			var unit = facts.name(fact);
 			if (reachedUnits.exists(unit))
@@ -2174,10 +2217,12 @@ class FrontendTypingPhase {
 			var byMod = activeCache.membersBySpecialization.get(unit);
 			if (byMod != null)
 				for (mod => entries in byMod) {
-					var skipMod = anySelected && excludedModules.exists(mod),
+					var skipMod = anySelected && excluded.exists(mod),
 						holder = skipMod ? session.modules.get(mod) : null;
 					for (member in entries)
-						if (!skipMod || holder == null || !typedAgainIn(holder, selected, member.name))
+						if (!skipMod || holder == null)
+							pending.push(member);
+						else if (!typedAgainIn(holder, selected, member.name))
 							pending.push(member);
 				}
 			var nextRec = facts.unitRecord(fact), asked = nextRec == null ? null : nextRec.specializations;
@@ -2200,10 +2245,12 @@ class FrontendTypingPhase {
 			var byMod = activeCache.membersByOwner.get(className);
 			if (byMod != null)
 				for (mod => entries in byMod) {
-					var skipMod = anySelected && excludedModules.exists(mod),
+					var skipMod = anySelected && excluded.exists(mod),
 						holder = skipMod ? session.modules.get(mod) : null;
 					for (member in entries)
-						if (!skipMod || holder == null || !typedAgainIn(holder, selected, member.name))
+						if (!skipMod || holder == null)
+							pending.push(member);
+						else if (!typedAgainIn(holder, selected, member.name))
 							pending.push(member);
 				}
 			reachFrom(className);
@@ -2215,10 +2262,12 @@ class FrontendTypingPhase {
 			var byMod = activeCache.membersByEnum.get(enumName);
 			if (byMod != null)
 				for (mod => entries in byMod) {
-					var skipMod = anySelected && excludedModules.exists(mod),
+					var skipMod = anySelected && excluded.exists(mod),
 						holder = skipMod ? session.modules.get(mod) : null;
 					for (member in entries)
-						if (!skipMod || holder == null || !typedAgainIn(holder, selected, member.name))
+						if (!skipMod || holder == null)
+							pending.push(member);
+						else if (!typedAgainIn(holder, selected, member.name))
 							pending.push(member);
 				}
 		}
@@ -2261,7 +2310,7 @@ class FrontendTypingPhase {
 			for (entry in summary.rootEntries) {
 				if (anySelected && typedAgainIn(state, selected, entry.name))
 					continue;
-				if (calledAgain.exists(entry.name) && !calledAgain.get(entry.name))
+				if (calledAgain.get(entry.name) == false)
 					continue;
 				pending.push(entry);
 			}
@@ -2320,13 +2369,14 @@ class FrontendTypingPhase {
 			var state = session.modules.get(module);
 			if (state == null)
 				continue;
+			var modState:ModuleState = state;
 			function madeAgain(fn:compiler.types.TypedAst.TypedFunction):Bool {
 				var origin = fn.origin;
 				if (fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Helper || origin == null)
 					return false;
-				if (typedAgainIn(state, selected, origin))
+				if (typedAgainIn(modState, selected, origin))
 					return true;
-				var parent = state.units.typed(origin);
+				var parent = modState.units.typed(origin);
 				return parent != null && madeAgain(parent);
 			}
 			for (name => unit in state.units.all) {

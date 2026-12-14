@@ -26,6 +26,7 @@ import haxe.io.Bytes;
  * A Wasm module is not patched into a running host, so a build has no revision history: each build is revision 1 of a fresh
  * module, as a plain HashLink build is. Unifying Wasm patch identities with HashLink's stable function ids is a later step.
  */
+@:nullSafety(Strict)
 class WasmBackendSession implements BackendSession {
 	final target:BackendTarget;
 

@@ -30,6 +30,7 @@ typedef ImportBlock = {
  * visible: the alias, or the type an import names, or for a whole module every name it declares (resolved like `UnusedImports`).
  * A run with a package wildcard (`pack.*`) is never sorted, since what it brings is not known here.
  */
+@:nullSafety(Strict)
 class ImportOrder {
 	/**
 	 * Tokens of `source` with its conditional directives blanked out (offsets preserved), so a file with `#if` can be read. The

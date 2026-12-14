@@ -222,6 +222,7 @@ enum AnalysisOutcome {
 
 /** Read-only editor queries backed by the persistent compiler state. */
 @:allow(compiler.service)
+@:nullSafety(Strict)
 class LanguageService {
 	public var compiler(default, null):Compiler;
 
@@ -1121,9 +1122,11 @@ class LanguageService {
 			packageName = separator < 0 ? null : module.substr(0, separator),
 			moduleAst = effectiveAst(resolved.state),
 			symbol = resolved.symbol;
-		function typePath(local:String):String
-			return moduleAst == null ? ModuleCanonicalizer.qualifiedTypeName(packageName, local)
-				: ModuleCanonicalizer.declaredTypePath(module, moduleAst, local);
+		function typePath(local:String):String {
+			var ast = moduleAst;
+			return ast == null ? ModuleCanonicalizer.qualifiedTypeName(packageName, local)
+				: ModuleCanonicalizer.declaredTypePath(module, ast, local);
+		}
 		return switch symbol.kind {
 			case DeclarationKind.Class | DeclarationKind.Interface | DeclarationKind.Enum | DeclarationKind.Abstract
 				| DeclarationKind.Alias:
@@ -1240,7 +1243,9 @@ class LanguageService {
 	**/
 	function indexModuleBodiesAt(state:ModuleState, position:Int, ?token:CancellationToken):Bool {
 		var model = state.semanticModel, unindexed = state.unindexedBodies();
-		if (model == null || unindexed == null || Maps.isEmpty(unindexed))
+		if (model == null || unindexed == null)
+			return false;
+		if (Maps.isEmpty(unindexed))
 			return false;
 		var matched:Array<String> = [],
 			matchedOrigins:Map<String, Bool> = [];
@@ -1332,7 +1337,9 @@ class LanguageService {
 	**/
 	function indexModuleBodies(state:ModuleState, ?token:CancellationToken):Bool {
 		var model = state.semanticModel, unindexed = state.unindexedBodies();
-		if (model == null || unindexed == null || Maps.isEmpty(unindexed))
+		if (model == null || unindexed == null)
+			return false;
+		if (Maps.isEmpty(unindexed))
 			return false;
 		var indexed = false;
 		for (name in [for (name in unindexed.keys()) name]) {

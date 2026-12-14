@@ -186,6 +186,7 @@ typedef SemanticAssemblyResult = {
 }
 
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
+@:nullSafety(Strict)
 class SemanticAssembly {
 	/** Whether this build is a lazy restart with no changed or selected units (the 0-file degenerate case of `lazyRestart`). */
 	public static inline function isSettledLazy(result:SemanticAssemblyResult):Bool
@@ -395,8 +396,12 @@ class SemanticAssembly {
 				ensureParsed(unparsed);
 				if (context.options.checkReuse) {
 					var freshNames = new ProgramNames(programNames.moduleOrder, [
-						for (name in programNames.moduleOrder)
-							new ModuleNames(name, modules.get(name).parsedAst(), entryModule)
+						for (name in programNames.moduleOrder) {
+							var modState = modules.get(name);
+							if (modState == null)
+								throw new InternalError('Missing module "$name" while checking outline ProgramNames');
+							new ModuleNames(name, modState.parsedAst(), entryModule);
+						}
 					], modules);
 					var difference = programNames.difference(freshNames);
 					if (difference != null)
@@ -405,15 +410,22 @@ class SemanticAssembly {
 			}
 		}
 		var nameIndex:Null<ProgramNameIndex> = null;
+		function requireNameIndex():ProgramNameIndex {
+			var idx = nameIndex;
+			if (idx == null) {
+				idx = programNames.index();
+				nameIndex = idx;
+			}
+			return idx;
+		}
 		function makeCanonicalJob(name:String, state:ModuleState):CanonicalModuleJob {
-			if (nameIndex == null)
-				nameIndex = programNames.index();
+			var idx = requireNameIndex();
 			var ast = state.parsedAst();
 			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
 				programNames.otherNameTargets);
 			var visiblePackage = ast.packageName,
 				packageTypes:Null<Array<Map<String, String>>> = visiblePackage != null
-					? nameIndex.visibleTypes(visiblePackage) : null;
+					? idx.visibleTypes(visiblePackage) : null;
 			return {
 				name: name,
 				ast: ast,
@@ -428,7 +440,7 @@ class SemanticAssembly {
 			if (batch.length == 0)
 				return batchResults;
 			batchResults.resize(batch.length);
-			var resolvedIndex:ProgramNameIndex = nameIndex;
+			var resolvedIndex:ProgramNameIndex = requireNameIndex();
 			var threads = batch.length >= 4 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 			if (threads > 1) {
 				// Schedule largest modules first (LPT) with chunk=1 so big files start early and never form straggler tails.
@@ -460,7 +472,8 @@ class SemanticAssembly {
 		}
 		var missingBeforePrints = false;
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult):Void {
-			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
+			var arrivingMap = arriving;
+			var before = arrivingMap == null || !arrivingMap.exists(name) ? facts.printsOf(name) : null,
 				previousScope = state.canonicalScope(),
 				sameScope = previousScope == built.scope
 					&& (state.canonicalAliasRevision == aliasRevision
@@ -483,7 +496,8 @@ class SemanticAssembly {
 			state.canonicalProgramFunctions = built.programFunctions;
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			if (context.session != null) {
+			var currentSession = context.session;
+			if (currentSession != null) {
 				if (context.options.checkReuse || !sameRestoredUniverse || before == null
 					|| state.lastGoodRevision != state.revision) {
 					var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
@@ -492,7 +506,7 @@ class SemanticAssembly {
 					if (update.changed && before != null)
 						reachMayDrop = true;
 				}
-				context.session.moduleRecord(state).canonicalScope = built.scope;
+				currentSession.moduleRecord(state).canonicalScope = built.scope;
 			}
 		}
 		var jobs:Array<CanonicalModuleJob> = [],
@@ -504,11 +518,15 @@ class SemanticAssembly {
 			var name = names[i];
 			if (token != null)
 				token.check();
-			if (lazySet.exists(name) || !modules.exists(name)) {
+			if (lazySet.exists(name)) {
 				jobIndexForName[i] = -1;
 				continue;
 			}
 			var state = modules.get(name);
+			if (state == null) {
+				jobIndexForName[i] = -1;
+				continue;
+			}
 			if (state.canonicalRevision == state.revision
 				&& state.canonicalEntry == entryModule
 				&& state.canonicalAliasRevision == aliasRevision) {
@@ -527,11 +545,17 @@ class SemanticAssembly {
 			var name = names[i];
 			if (token != null)
 				token.check();
-			if (lazySet.exists(name) || !modules.exists(name))
+			if (lazySet.exists(name))
+				continue;
+			var state = modules.get(name);
+			if (state == null)
 				continue;
 			var jobIndex = jobIndexForName[i];
-			if (jobIndex >= 0)
-				commitCanonicalModule(name, modules.get(name), results[jobIndex]);
+			if (jobIndex >= 0) {
+				var built = results[jobIndex];
+				if (built != null)
+					commitCanonicalModule(name, state, built);
+			}
 		}
 		// Decide whether we can stay lazy: no declaration fact changed, no reach drop, and all eager modules have
 		// restored prints and unchanged static extensions.
@@ -637,12 +661,15 @@ class SemanticAssembly {
 				var depState = modules.get(depMod);
 				if (depState == null)
 					continue;
-				if (depState.ast == null && ensureParsed != null) {
-					ensureParsed([depState]);
+				var parseFn = ensureParsed;
+				if (depState.ast == null && parseFn != null) {
+					parseFn([depState]);
 					depState = modules.get(depMod);
+					if (depState == null)
+						continue;
 				}
 				var depBuilt = canonicalizeModule(makeCanonicalJob(depMod, depState), entryModule, programNames,
-					nameIndex);
+					requireNameIndex());
 				commitCanonicalModule(depMod, depState, depBuilt);
 				for (cls in depBuilt.classes) {
 					enqueueType(cls.base);
@@ -662,7 +689,8 @@ class SemanticAssembly {
 				return;
 			var remainingNames = [for (name in names) if (lazySet.exists(name)) name];
 			lazySet.clear();
-			if (ensureParsed != null) {
+			var parseFn = ensureParsed;
+			if (parseFn != null) {
 				var unparsedRemaining:Array<ModuleState> = [];
 				for (name in remainingNames) {
 					var state = modules.get(name);
@@ -670,7 +698,7 @@ class SemanticAssembly {
 						unparsedRemaining.push(state);
 				}
 				if (unparsedRemaining.length > 0)
-					ensureParsed(unparsedRemaining);
+					parseFn(unparsedRemaining);
 			}
 			var fallbackStartedAt = Sys.time() * 1000.0;
 			var extraJobs:Array<CanonicalModuleJob> = [];
@@ -682,7 +710,10 @@ class SemanticAssembly {
 			var extraResults = runCanonicalJobs(extraJobs);
 			for (idx in 0...extraJobs.length) {
 				var name = extraJobs[idx].name;
-				commitCanonicalModule(name, modules.get(name), extraResults[idx]);
+				var state = modules.get(name);
+				var built = extraResults[idx];
+				if (state != null && built != null)
+					commitCanonicalModule(name, state, built);
 			}
 			contributionRebuildMs += Sys.time() * 1000.0 - fallbackStartedAt;
 		}
@@ -706,11 +737,12 @@ class SemanticAssembly {
 			for (i in 0...names.length) {
 				var name = names[i];
 				var contributionStartedAt = Sys.time() * 1000.0;
-				if (token != null)
-					token.check();
-				if (!modules.exists(name))
-					continue;
+				var cancelToken = token;
+				if (cancelToken != null)
+					cancelToken.check();
 				var state = modules.get(name);
+				if (state == null)
+					continue;
 				if (stayLazy && lazySet.exists(name)) {
 					claimStoredModule(name, state);
 					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
@@ -770,7 +802,8 @@ class SemanticAssembly {
 					programFnCount: state.canonicalProgramFunctions.length
 				});
 				if (jobIndexForName[i] < 0) {
-					if (arriving != null && arriving.exists(name))
+					var arrivingMap = arriving;
+					if (arrivingMap != null && arrivingMap.exists(name))
 						facts.setPrints(name,
 							DeclarationPrints.update(facts, null, canonicalContribution(state), false,
 							state.source).prints);
@@ -904,8 +937,10 @@ class SemanticAssembly {
 					&& ImplicitConstructors.hasInstanceInitializers(classDecl)) {
 					var constructorName = classDecl.name + ".new";
 					var owner = owners.get(constructorName);
-					if (owner != null)
-						implicitInitConstructors.push({name: constructorName, owner: owner});
+					if (owner != null) {
+						var resolvedOwner:String = owner;
+						implicitInitConstructors.push({name: constructorName, owner: resolvedOwner});
+					}
 				}
 			}
 		}
@@ -1015,9 +1050,9 @@ class SemanticAssembly {
 					var before:Null<Map<String, Array<AstTypeAlias>>> = null;
 					var after:Null<Map<String, Array<AstTypeAlias>>> = null;
 					facts.forEach(FactAspect.WireAliases, (id, key) -> {
-						before = before ?? compiler.types.DeclarationIndex.indexWireAliases(previousAliases);
-						after = after ?? compiler.types.DeclarationIndex.indexWireAliases(typeAliases);
-						var left = before.get(key) ?? [], right = after.get(key) ?? [];
+						var beforeMap = before != null ? before : (before = compiler.types.DeclarationIndex.indexWireAliases(previousAliases));
+						var afterMap = after != null ? after : (after = compiler.types.DeclarationIndex.indexWireAliases(typeAliases));
+						var left = beforeMap.get(key) ?? [], right = afterMap.get(key) ?? [];
 						if (left.length != right.length) {
 							facts.changed(id);
 							return;
@@ -1065,7 +1100,8 @@ class SemanticAssembly {
 				var ownerMod = owners.get(accessor.owner + ".new");
 				derivedClasses.set(accessor.owner, accessor.declaration);
 				functions.push(AstFunctions.withName(accessor.method, qualified));
-				owners.set(qualified, ownerMod);
+				if (ownerMod != null)
+					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(accessor.owner, accessor.method, qualified, ownerMod);
 				var dependencies = [facts.id(FactAspect.Members, accessor.owner)];
@@ -1087,7 +1123,8 @@ class SemanticAssembly {
 				var ownerMod = owners.get(copy.owner + ".new");
 				derivedClasses.set(copy.owner, copy.declaration);
 				functions.push(AstFunctions.withName(copy.method, qualified));
-				owners.set(qualified, ownerMod);
+				if (ownerMod != null)
+					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(copy.owner, copy.method, qualified, ownerMod);
 				var dependencies = [facts.id(FactAspect.Members, copy.owner)];
@@ -1097,8 +1134,11 @@ class SemanticAssembly {
 			}
 			for (declaration in interfaces)
 				for (method in declaration.methods)
-					if (method.isDefault == true)
-						defaultUnits.set(declaration.name + "." + method.name, interfaceModules.get(declaration.name));
+					if (method.isDefault == true) {
+						var ifaceMod = interfaceModules.get(declaration.name);
+						if (ifaceMod != null)
+							defaultUnits.set(declaration.name + "." + method.name, ifaceMod);
+					}
 			indexClassMetadata();
 		}
 
@@ -1118,15 +1158,15 @@ class SemanticAssembly {
 			invalidationReasons:Null<Map<String, Array<InvalidationReason>>> = recordInvalidations ? [] : null,
 			initialBuild = true;
 		for (moduleName in names) {
-			if (!modules.exists(moduleName))
-				continue;
 			var state = modules.get(moduleName);
+			if (state == null)
+				continue;
 			if (state.lastGoodRevision != 0)
 				initialBuild = false;
 		}
 		if (initialBuild) {
 			for (fn in functions)
-				invalidate(invalid, invalidationReasons, fn.name, SourceRevision, owners.get(fn.name));
+				invalidate(invalid, invalidationReasons, fn.name, SourceRevision, owners.get(fn.name) ?? "");
 			context.state.unitsCheckedAt = facts.changeCount;
 			context.state.unitsCheckedIn = [for (moduleName in names) moduleName => true];
 			context.state.unitsPending = [];
@@ -1190,7 +1230,7 @@ class SemanticAssembly {
 			// its functions never typed is one nothing reached yet, not a new one.
 			for (name in derived) {
 				var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-				if (state != null && !state.packageCode && !hasUnitRecord(facts, name, owner)
+				if (owner != null && state != null && !state.packageCode && !hasUnitRecord(facts, name, owner)
 					&& !state.units.hasTyped(name) && !invalid.exists(name))
 					invalidate(invalid, invalidationReasons, name, SourceRevision, owner, null, "new");
 			}
@@ -1263,10 +1303,11 @@ class SemanticAssembly {
 			if (owner != null)
 				invalidModules.set(owner, true);
 		}
-		for (moduleName in names)
-			if (modules.exists(moduleName)
-				&& modules.get(moduleName).lastGoodRevision != modules.get(moduleName).revision)
+		for (moduleName in names) {
+			var state = modules.get(moduleName);
+			if (state != null && state.lastGoodRevision != state.revision)
 				invalidModules.set(moduleName, true);
+		}
 		if (!initialBuild) {
 			invalidated = [];
 			for (name in invalid.keys())
@@ -1317,7 +1358,10 @@ class SemanticAssembly {
 		// One the program keeps is typed again when it changes, as every body was before; one a build typed and the prune
 		// dropped is typed again when typed code reaches it (`ProgramTyper.typeReachedBodies`).
 		function kept(name:String):Bool {
-			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
+			var owner = owners.get(name);
+			if (owner == null)
+				return false;
+			var state = modules.get(owner);
 			if (state == null)
 				return false;
 			if (state.units.hasTyped(name))
@@ -1416,7 +1460,8 @@ class SemanticAssembly {
 				var ownerMod = owners.get(accessor.owner + ".new");
 				derivedClasses.set(accessor.owner, accessor.declaration);
 				functions.push(AstFunctions.withName(accessor.method, qualified));
-				owners.set(qualified, ownerMod);
+				if (ownerMod != null)
+					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(accessor.owner, accessor.method, qualified, ownerMod);
 			}
@@ -1428,16 +1473,19 @@ class SemanticAssembly {
 				var ownerMod = owners.get(copy.owner + ".new");
 				derivedClasses.set(copy.owner, copy.declaration);
 				functions.push(AstFunctions.withName(copy.method, qualified));
-				owners.set(qualified, ownerMod);
+				if (ownerMod != null)
+					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(copy.owner, copy.method, qualified, ownerMod);
 			}
 			defaultUnits = [];
 			for (declaration in interfaces)
 				for (method in declaration.methods)
-					if (method.isDefault == true)
-						defaultUnits.set(declaration.name + "." + method.name,
-							interfaceModules.get(declaration.name));
+					if (method.isDefault == true) {
+						var ifaceMod = interfaceModules.get(declaration.name);
+						if (ifaceMod != null)
+							defaultUnits.set(declaration.name + "." + method.name, ifaceMod);
+					}
 			indexClassMetadata();
 			purity.update(modules, names, derivedClasses, derived, owners, storedPurity);
 			canonicalProgram = {
@@ -1549,14 +1597,15 @@ class SemanticAssembly {
 				var state = modules.get(moduleName);
 				if (state == null)
 					return;
-				if (state.ast == null && ensureParsed != null) {
-					ensureParsed([state]);
+				var parseFn = ensureParsed;
+				if (state.ast == null && parseFn != null) {
+					parseFn([state]);
 					state = modules.get(moduleName);
 				}
 				if (state == null)
 					return;
 				var built = canonicalizeModule(makeCanonicalJob(moduleName, state), entryModule, programNames,
-					nameIndex);
+					requireNameIndex());
 				commitCanonicalModule(moduleName, state, built);
 				for (iface in built.interfaces)
 					interfaceModules.set(iface.name, moduleName);
@@ -1564,9 +1613,10 @@ class SemanticAssembly {
 					owners.set(fn.name, moduleName);
 				for (cls in built.classes)
 					owners.set(cls.name + ".new", moduleName);
-				if (built.generated != null) {
-					generatedByModule.set(moduleName, built.generated);
-					for (lambdaName in built.generated.keys())
+				var builtGenerated = built.generated;
+				if (builtGenerated != null) {
+					generatedByModule.set(moduleName, builtGenerated);
+					for (lambdaName in builtGenerated.keys())
 						owners.set(lambdaName, moduleName);
 				}
 				// Materialize bases/interfaces of any class in this module that needs derived methods.
@@ -1673,7 +1723,8 @@ class SemanticAssembly {
 				var remaining = [for (mod in lazySet.keys()) mod];
 				if (remaining.length == 0)
 					return;
-				if (ensureParsed != null) {
+				var parseFn = ensureParsed;
+				if (parseFn != null) {
 					var batch:Array<ModuleState> = [];
 					for (mod in remaining) {
 						var s = modules.get(mod);
@@ -1681,7 +1732,7 @@ class SemanticAssembly {
 							batch.push(s);
 					}
 					if (batch.length > 0)
-						ensureParsed(batch);
+						parseFn(batch);
 				}
 				for (mod in remaining)
 					materializeLazyModule(semantic, mod);
@@ -1724,28 +1775,29 @@ class SemanticAssembly {
 		var result:Null<SemanticAssemblyResult> = null;
 		var materializeProgramFn:Null<() -> AstProgram> = !stayLazy ? null : () -> {
 			var fullProgram = rebuildEagerProgram();
-			if (result != null) {
-				result.canonicalProgram = fullProgram;
-				result.functions = functions;
-				while (result.derived.length > 0)
-					result.derived.pop();
+			var assembled = result;
+			if (assembled != null) {
+				assembled.canonicalProgram = fullProgram;
+				assembled.functions = functions;
+				while (assembled.derived.length > 0)
+					assembled.derived.pop();
 				for (d in derived)
-					result.derived.push(d);
-				result.owners.clear();
+					assembled.derived.push(d);
+				assembled.owners.clear();
 				for (k => v in owners)
-					result.owners.set(k, v);
-				result.generatedByModule.clear();
+					assembled.owners.set(k, v);
+				assembled.generatedByModule.clear();
 				for (k => v in generatedByModule)
-					result.generatedByModule.set(k, v);
-				result.defaultCopies.clear();
+					assembled.generatedByModule.set(k, v);
+				assembled.defaultCopies.clear();
 				for (k => v in defaultCopies)
-					result.defaultCopies.set(k, v);
-				result.defaultUnits.clear();
+					assembled.defaultCopies.set(k, v);
+				assembled.defaultUnits.clear();
 				for (k => v in defaultUnits)
-					result.defaultUnits.set(k, v);
-				result.interfaceModules.clear();
+					assembled.defaultUnits.set(k, v);
+				assembled.interfaceModules.clear();
 				for (k => v in interfaceModules)
-					result.interfaceModules.set(k, v);
+					assembled.interfaceModules.set(k, v);
 			}
 			return fullProgram;
 		};
@@ -1838,21 +1890,24 @@ class SemanticAssembly {
 					importedList.push(importedType);
 				// Importing a module imports every type declared in it, and with
 				// each enum its constructors, as in Haxe.
-				if (aliasesByModule.exists(importPath)
+				var moduleAliases = aliasesByModule.get(importPath);
+				if (moduleAliases != null
 					&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-					for (entry in aliasesByModule.get(importPath))
+					for (entry in moduleAliases)
 						if (importedList.indexOf(entry.declarationName) < 0)
 							importedList.push(entry.declarationName);
 			}
-			for (type in importedList)
-				if (enumCasesByType.exists(type))
-					for (caseName in enumCasesByType.get(type))
+			for (type in importedList) {
+				var cases = enumCasesByType.get(type);
+				if (cases != null)
+					for (caseName in cases)
 						if (!importConstructors.exists(caseName))
 							importConstructors.set(caseName, type + "." + caseName);
 						// The same enum reached through its module and through
 						// its own import is not a clash.
 						else if (importConstructors.get(caseName) != type + "." + caseName)
 							ambiguousImportConstructors.set(caseName, true);
+			}
 			// A later explicit import supplies the default constructor, as in Haxe.
 			// Collisions within a single module import remain ambiguous.
 			for (caseName => target in importConstructors) {
@@ -1866,9 +1921,10 @@ class SemanticAssembly {
 		for (imported in ast.imports) {
 			var importPath = imported.path;
 			var importedModule = ModuleAnalyzer.importModulePath(importPath);
-			if (aliasesByModule.exists(importedModule)
+			var moduleAliases = aliasesByModule.get(importedModule);
+			if (moduleAliases != null
 				&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-				for (entry in aliasesByModule.get(importedModule)) {
+				for (entry in moduleAliases) {
 					var qualifiedSourceName = entry.sourceName;
 					if (StringTools.startsWith(qualifiedSourceName, importedModule + ".")) {
 						var nestedStart = importedModule.length + 1,
@@ -1921,12 +1977,14 @@ class SemanticAssembly {
 			for (field in ast.fields)
 				locals.set(field.name, true);
 		var ownedBuilder = sharedBuilder == null;
-		var bodyBuilder = ownedBuilder ? new compiler.syntax.AstBody.AstBodyBuilder() : sharedBuilder;
+		var bodyBuilder = sharedBuilder != null ? sharedBuilder : new compiler.syntax.AstBody.AstBodyBuilder();
 		// A module-level one `@:only` left out of this target is still the module's name, so a use reaches the error naming
 		// its targets.
-		for (declaration in job.leftOut)
-			if (declaration.moduleLevel)
-				locals.set(declaration.member, true);
+		for (declaration in job.leftOut) {
+			var member = declaration.member;
+			if (declaration.moduleLevel && member != null)
+				locals.set(member, true);
+		}
 		for (interfaceDecl in ast.interfaces)
 			localInterfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
 				entryModule, locals, bodyBuilder));
@@ -2128,8 +2186,12 @@ class SemanticAssembly {
 			for (index in 0...pendingIndices.length)
 				resolved[pendingIndices[index]] = built[index];
 		}
-		for (slot in 0...order.length)
-			contributions.push(perModule.put(database, ids[slot], resolved[slot]));
+		for (slot in 0...order.length) {
+			var entry = resolved[slot];
+			if (entry == null)
+				throw new InternalError('Missing resolved ModuleNames for "${order[slot]}"');
+			contributions.push(perModule.put(database, ids[slot], entry));
+		}
 		var whole = state.programNames, kept = whole.kept(0);
 		if (kept == null || !kept.madeFrom(order, contributions))
 			return whole.put(database, 0, new ProgramNames(order, contributions, state.modules));
@@ -2313,8 +2375,14 @@ class SemanticAssembly {
 		if (Maps.isEmpty(targets))
 			return imported;
 		var moved = [for (name => declaration in imported) if (targets.exists(declaration)) name];
-		for (name in moved)
-			imported.set(name, targets.get(imported.get(name)));
+		for (name in moved) {
+			var declaration = imported.get(name);
+			if (declaration != null) {
+				var target = targets.get(declaration);
+				if (target != null)
+					imported.set(name, target);
+			}
+		}
 		return imported;
 	}
 
@@ -2349,9 +2417,15 @@ class SemanticAssembly {
 	static function orderedInvalidations(reasons:Map<String, Array<InvalidationReason>>):Array<InvalidatedArtifact> {
 		var names = [for (name in reasons.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) {
-			artifact: name, reasons: reasons.get(name)
-		}];
+		var result:Array<InvalidatedArtifact> = [];
+		for (name in names) {
+			var list = reasons.get(name);
+			if (list != null) {
+				var resolvedReasons:Array<InvalidationReason> = list;
+				result.push({artifact: name, reasons: resolvedReasons});
+			}
+		}
+		return result;
 	}
 
 }

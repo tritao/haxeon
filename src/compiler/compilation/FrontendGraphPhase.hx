@@ -15,6 +15,7 @@ import compiler.semantic.ModuleCanonicalizer;
  * Module graph resolution phase of the frontend: reachability caching, module-set invalidation,
  * outline restoration, lazy parsing, and static initialization ordering.
  */
+@:nullSafety(Strict)
 class FrontendGraphPhase {
 	/** The reachable modules and the classes in initialization order: the cached reachability when nothing it read changed. */
 	static function sortedModuleNames(modules:Map<String, ModuleState>):Array<String> {
@@ -235,7 +236,9 @@ class FrontendGraphPhase {
 	/** The classes module `name` declares, by path, in order. */
 	static function classesOf(modules:Map<String, ModuleState>, name:String):Array<String> {
 		var state = modules.get(name);
-		if (state != null && state.ast == null && state.outline != null)
+		if (state == null)
+			throw new InternalError('missing module "$name"');
+		if (state.ast == null && state.outline != null)
 			return state.outline.classes;
 		var ast = state.parsedAst();
 		return [

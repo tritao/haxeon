@@ -77,7 +77,9 @@ private final class ColumnarPatcher {
 		#if haxeon
 		slab.offset(id).store(cast kind);
 		#else
-		bytes[id] = kind;
+		var buf = bytes;
+		if (buf != null)
+			buf[id] = kind;
 		#end
 	}
 
@@ -86,7 +88,9 @@ private final class ColumnarPatcher {
 		var p:RawPtr<Int> = slab.castTo();
 		p.offset(body.intsBase + offset).store(value);
 		#else
-		ints[offset] = value;
+		var buf = ints;
+		if (buf != null)
+			buf[offset] = value;
 		#end
 	}
 
@@ -95,7 +99,9 @@ private final class ColumnarPatcher {
 		var p:RawPtr<Int> = slab.castTo();
 		p.offset(offset).store(value);
 		#else
-		ints[offset] = value;
+		var buf = ints;
+		if (buf != null)
+			buf[offset] = value;
 		#end
 	}
 
@@ -308,6 +314,7 @@ private final class ColumnarPatcher {
 }
 
 /** Canonicalizes module-relative syntax into compiler-wide declaration names. */
+@:nullSafety(Strict)
 class ModuleCanonicalizer {
 	public static function canonicalFunction(fn:AstFunction, module:String, entry:String, moduleLocals:LocalScope,
 			?explicitName:String, ?moduleAliases:AliasTable, ?bodyBuilder:AstBodyBuilder):AstFunction {
@@ -315,8 +322,8 @@ class ModuleCanonicalizer {
 		var name = explicitName != null ? explicitName : module == entry
 			&& fn.name == "main" ? "main" : module + "." + fn.name,
 			typeParameters = fn.typeParameters,
-			functionAliases = aliases == null || typeParameters == null
-				|| typeParameters.length == 0 ? aliases : copyAliases(aliases);
+			hasTypeParameters = typeParameters != null && typeParameters.length > 0,
+			functionAliases = aliases == null || !hasTypeParameters ? aliases : copyAliases(aliases);
 		if (functionAliases != null && typeParameters != null)
 			for (parameter in typeParameters)
 				functionAliases.set(parameter, parameter);
@@ -402,7 +409,7 @@ class ModuleCanonicalizer {
 
 	/** A block expression and its value expression, which sees the block's locals. */
 	static function rewriteBlockExpression(original:AstExpression, statements:Array<AstStatement>,
-			value:Null<AstExpression>, span:SourceSpan, module:String, entry:String, locals:LocalScope,
+			value:AstExpression, span:SourceSpan, module:String, entry:String, locals:LocalScope,
 			aliases:Null<AliasTable>, changes:CanonicalChanges):AstExpression {
 		var scope = locals,
 			owned = false,
@@ -445,7 +452,7 @@ class ModuleCanonicalizer {
 			}
 		}
 		var nextStatements = result == null ? statements : result,
-			nextValue = value == null ? null : rewriteExpression(value, module, entry, scope, aliases, changes);
+			nextValue = rewriteExpression(value, module, entry, scope, aliases, changes);
 		return changes.count == blockMark ? original : BlockExpression(nextStatements, nextValue, span);
 	}
 
@@ -593,8 +600,8 @@ class ModuleCanonicalizer {
 		return path;
 	}
 
-	static inline function isUpperCase(code:Int):Bool
-		return code >= "A".code && code <= "Z".code;
+	static inline function isUpperCase(code:Null<Int>):Bool
+		return code != null && code >= "A".code && code <= "Z".code;
 
 	/** `typePath` of the type named `name` that `program`, the module `moduleName`, declares; its package path if none. */
 	public static function declaredTypePath(moduleName:String, program:compiler.syntax.Ast.AstProgram,
@@ -1200,15 +1207,22 @@ class ModuleCanonicalizer {
 			switch value {
 				case Variable(name, _, reference):
 					var capture = AstPredicates.patternCaptureName(name, reference);
-					if (capture != null && (aliases == null || !aliases.isPatternConstant(name))) {
-						if (names == null)
-							names = [];
-						names.push(capture);
+					var aliasTable = aliases;
+					if (capture != null && (aliasTable == null || !aliasTable.isPatternConstant(name))) {
+						var list = names;
+						if (list == null) {
+							list = [];
+							names = list;
+						}
+						list.push(capture);
 					}
 				case Capture(name, inner, _):
-					if (names == null)
-						names = [];
-					names.push(name);
+					var list = names;
+					if (list == null) {
+						list = [];
+						names = list;
+					}
+					list.push(name);
 					collect(inner);
 				case Extractor(_, inner, _):
 					collect(inner);
@@ -1263,7 +1277,7 @@ class ModuleCanonicalizer {
 				var builtin = qualifiedName == null
 					|| imported != null ? null : builtinStatic(compiler.runtime.BuiltinMethods
 					.staticOfPath(qualifiedName), qualifiedName, locals, aliases);
-				if (imported != null) {
+				if (imported != null && qualifiedName != null) {
 					changes.count++;
 					Variable(storedImport(qualifiedName, imported, aliases, s), s);
 				} else if (builtin != null) {
@@ -1678,7 +1692,7 @@ class ModuleCanonicalizer {
 					if (changes.count != genMark)
 						nextGeneric = {
 							parameters: generic.parameters,
-							constraints: nextConstraints
+							constraints: nextConstraints ?? []
 						};
 				}
 				changes.count == mark ? e : Lambda(nextArgs, nextBody, identity, s, isInline, isNamed, nextGeneric);
@@ -1741,11 +1755,12 @@ class ModuleCanonicalizer {
 		if (aliases == null)
 			return name;
 		var availableAliases:AliasTable = aliases;
-		if (!availableAliases.exists(name))
+		var resolved = availableAliases.get(name);
+		if (resolved == null)
 			return name;
 		if (availableAliases.exists(EXPRESSION_ONLY_PREFIX + name))
 			return availableAliases.get(SHADOWED_TYPE_PREFIX + name) ?? name;
-		return availableAliases.get(name);
+		return resolved;
 	}
 
 	public static function resolveOptionalTypeName(name:Null<String>, aliases:Null<AliasTable>):Null<String> {
@@ -1757,9 +1772,9 @@ class ModuleCanonicalizer {
 	public static function resolveExpressionAlias(name:String, aliases:AliasTable):Null<String> {
 		var candidate = name;
 		while (true) {
-			if (aliases.exists(candidate)) {
-				var resolved = aliases.get(candidate),
-					suffix = name.substring(candidate.length, name.length);
+			var resolved = aliases.get(candidate);
+			if (resolved != null) {
+				var suffix = name.substring(candidate.length, name.length);
 				return resolved + suffix;
 			}
 			var parent = compiler.core.QualifiedName.parentOrEmpty(candidate);
@@ -1904,15 +1919,22 @@ class ModuleCanonicalizer {
 				case KVariable:
 					var name = p.stringAt(p.exprArg0At(id));
 					var capture = AstPredicates.patternCaptureName(name, p.decodeReference(p.exprArg1At(id)));
-					if (capture != null && (aliases == null || !aliases.isPatternConstant(name))) {
-						if (names == null)
-							names = [];
-						names.push(capture);
+					var aliasTable = aliases;
+					if (capture != null && (aliasTable == null || !aliasTable.isPatternConstant(name))) {
+						var list = names;
+						if (list == null) {
+							list = [];
+							names = list;
+						}
+						list.push(capture);
 					}
 				case KCapture:
-					if (names == null)
-						names = [];
-					names.push(p.stringAt(p.exprArg0At(id)));
+					var list = names;
+					if (list == null) {
+						list = [];
+						names = list;
+					}
+					list.push(p.stringAt(p.exprArg0At(id)));
 					collect(p.exprArg1At(id));
 				case KExtractor:
 					collect(p.exprArg1At(id));
@@ -2429,9 +2451,10 @@ class ModuleCanonicalizer {
 				var lamIdx = body.exprArg0At(id);
 				var lam = lamTable[lamIdx];
 				var lamAliases = aliases;
-				if (lam.generic != null && lamAliases != null) {
+				var lamGeneric = lam.generic;
+				if (lamGeneric != null && lamAliases != null) {
 					lamAliases = copyAliases(lamAliases);
-					for (parameter in lam.generic.parameters)
+					for (parameter in lamGeneric.parameters)
 						lamAliases.set(parameter, parameter);
 				}
 				for (arg in lam.arguments) {
@@ -2442,13 +2465,13 @@ class ModuleCanonicalizer {
 				var bodyScope = bindColumnarArguments(locals, body, lam.arguments);
 				patchColumnarBlockWithScope(p, body.exprArg1At(id), body.exprAuxAt(id), module, entry, bodyScope,
 					bodyScope != locals, lamAliases, changes);
-				if (lam.generic != null) {
+				if (lamGeneric != null) {
 					var markC = changes.count;
-					var nextConstraints = rewriteConstraints(lam.generic.constraints, lamAliases,
-						lam.generic.parameters, changes);
+					var nextConstraints = rewriteConstraints(lamGeneric.constraints, lamAliases,
+						lamGeneric.parameters, changes);
 					if (changes.count > markC)
 						p.patchLambda(lamIdx, new AstBodyLambda(lam.arguments, lam.identity, lam.isInline, lam.isNamed,
-							{parameters: lam.generic.parameters, constraints: nextConstraints}));
+							{parameters: lamGeneric.parameters, constraints: nextConstraints ?? []}));
 				}
 			default:
 				p.needsRebuild = true;

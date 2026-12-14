@@ -11,6 +11,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
 /** Deterministic spelling for resolved semantic types and callable signatures. */
+@:nullSafety(Strict)
 class SemanticSignature {
 	/**
 	 * A structure's name: a digest of its fields' spelling, so that a name stays the same length however deep the structure
@@ -249,9 +250,9 @@ class SemanticSignature {
 			case InferredType: "_";
 			case NativeAbstractType(declaration, tag): '$declaration<"$tag">';
 			case NamedType(name):
-				if (!aliases.exists(name) || resolving.exists(name)) name;
+				var alias = aliases.get(name);
+				if (alias == null || resolving.exists(name)) name;
 				else {
-					var alias = aliases.get(name);
 					resolving.set(name, true);
 					var result = parsedType(alias, aliases, resolving);
 					resolving.remove(name);

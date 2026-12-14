@@ -17,6 +17,7 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstFunction;
 import compiler.core.CancellationToken;
 
+@:nullSafety(Strict)
 abstract SemanticSymbolId(String) from String to String {
 	public inline function new(module:String, declaration:String)
 		this = module + ":" + declaration;
@@ -68,6 +69,7 @@ private typedef CaptureSource = {
 }
 
 /** Revision-local declaration and resolved-local facts emitted by the compiler. */
+@:nullSafety(Strict)
 class SemanticIndex {
 	public final revision:Int;
 	public final symbols:Map<String, IndexedSemanticSymbol> = [];
@@ -125,10 +127,10 @@ class SemanticIndex {
 		var keys = [for (key in declarations.symbols.keys()) key];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
-			if (!declarations.symbols.exists(key))
+			var declaration = declarations.symbols.get(key);
+			if (declaration == null)
 				throw new InternalError('Missing semantic declaration "$key"');
-			var declaration = declarations.symbols.get(key),
-				id = new SemanticSymbolId(module, declaration.id);
+			var id = new SemanticSymbolId(module, declaration.id);
 			symbols.set(id, {
 				id: id,
 				name: declaration.name,
@@ -171,16 +173,18 @@ class SemanticIndex {
 	function indexDeclarationTypes(owner:String, fields:Array<compiler.syntax.Ast.AstField>,
 			methods:Array<compiler.syntax.Ast.AstFunction>,
 			declarations:DeclarationIndex):Void {
-		for (field in fields)
-			if (field.type == null)
+		for (field in fields) {
+			var fieldType = field.type;
+			if (fieldType == null)
 				for (id in declarationIds(owner + "." + field.name, field.span))
 					inferredFields.set(id, true);
 			else
 				try
 					setDeclarationType(owner + "." + field.name, field.span,
-						declarations.resolve(field.type, field.span))
+						declarations.resolve(fieldType, field.span))
 				catch (_:Dynamic)
-					setDeclarationType(owner + "." + field.name, field.span, writtenType(field.type));
+					setDeclarationType(owner + "." + field.name, field.span, writtenType(fieldType));
+		}
 		for (method in methods) {
 			declaredFunctions.set(owner + "." + method.name, method);
 			// An unannotated result is the body's: typing gives it (`indexTypedFunction`, `recordInferredSignature`).
@@ -411,14 +415,15 @@ class SemanticIndex {
 				var callee = symbolIdAt(tokens.start(token));
 				if (callee == null)
 					continue;
+				var resolvedCallee:SemanticSymbolId = callee;
 				var duplicate = false;
 				for (edge in result)
-					if (edge.caller == caller.id && edge.callee == callee && edge.span.start == tokens.start(token)) {
+					if (edge.caller == caller.id && edge.callee == resolvedCallee && edge.span.start == tokens.start(token)) {
 						duplicate = true;
 						break;
 					}
 				if (!duplicate)
-					result.push({caller: caller.id, callee: callee, span: tokens.span(token)});
+					result.push({caller: caller.id, callee: resolvedCallee, span: tokens.span(token)});
 			}
 		}
 		return result;
@@ -699,8 +704,9 @@ class SemanticIndex {
 
 	function indexExpression(fn:TypedFunction, expression:TypedExpression, resolve:String->Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
-		if (expression.semanticReference != null)
-			bindNamed(resolve, expression.semanticReference, expression.span);
+		var semanticReference = expression.semanticReference;
+		if (semanticReference != null)
+			bindNamed(resolve, semanticReference, expression.span);
 		completionTypes.push({span: expression.span, type: expression.type});
 		switch expression.expression {
 			case TLocal(local):
@@ -822,24 +828,31 @@ class SemanticIndex {
 	}
 
 	function addCall(callee:Null<SemanticSymbolId>, expression:SourceSpan, name:String):Void {
-		if (currentCaller == null || callee == null)
+		var caller = currentCaller;
+		if (caller == null || callee == null)
 			return;
+		var resolvedCaller:SemanticSymbolId = caller;
+		var resolvedCallee:SemanticSymbolId = callee;
 		var token = referenceToken(tokens, expression, sourceName(name));
 		var span = token == null ? expression : token.span;
 		for (edge in callEdges)
-			if (edge.caller == currentCaller && edge.callee == callee && edge.span.start == span.start
+			if (edge.caller == resolvedCaller && edge.callee == resolvedCallee && edge.span.start == span.start
 				&& edge.span.end == span.end)
 				return;
-		callEdges.push({caller: currentCaller, callee: callee, span: span});
+		callEdges.push({caller: resolvedCaller, callee: resolvedCallee, span: span});
 	}
 
 	function bind(id:SemanticSymbolId, span:SourceSpan):Void {
 		checkpoint();
 		var locations = references.get(id);
-		var byStart = referenceStarts.get(id);
 		if (locations == null) {
-			references.set(id, locations = []);
-			referenceStarts.set(id, byStart = []);
+			locations = [];
+			references.set(id, locations);
+		}
+		var byStart = referenceStarts.get(id);
+		if (byStart == null) {
+			byStart = [];
+			referenceStarts.set(id, byStart);
 		}
 		var known = byStart.get(span.start);
 		if (known == null)
@@ -1033,14 +1046,25 @@ class SemanticIndex {
 	 */
 	function bindCaptured(lambda:String, name:String, span:SourceSpan):Bool {
 		var source = captureSources.get(captureKey(lambda, name));
-		if (source == null || source.local != null) {
-			var id = source == null ? localIdIn(lambda, name) : localIdIn(source.from, source.local);
+		if (source == null) {
+			var id = localIdIn(lambda, name);
 			if (!symbols.exists(id))
 				return false;
 			bind(id, span);
 			return true;
 		}
-		return bindCaptured(source.from, source.capture, span);
+		var sourceLocal = source.local;
+		if (sourceLocal != null) {
+			var id = localIdIn(source.from, sourceLocal);
+			if (!symbols.exists(id))
+				return false;
+			bind(id, span);
+			return true;
+		}
+		var sourceCapture = source.capture;
+		if (sourceCapture == null)
+			return false;
+		return bindCaptured(source.from, sourceCapture, span);
 	}
 
 	static inline function sourceLocalName(identity:String):String

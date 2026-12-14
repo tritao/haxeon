@@ -11,6 +11,7 @@ import compiler.syntax.Ast.AstVisibility;
  * (ModuleCanonicalizer, through AliasTable.moduleFieldPath) names them where they are stored, so typing, `final` rules,
  * globals and initialization order see ordinary static fields.
  */
+@:nullSafety(Strict)
 class ModuleFields {
 	static inline final SUFFIX = "$fields";
 
@@ -23,7 +24,8 @@ class ModuleFields {
 		return moduleName + SUFFIX;
 
 	public static function fold(program:AstProgram, moduleName:String):AstProgram {
-		if (program.fields == null || program.fields.length == 0)
+		var moduleFields = program.fields;
+		if (moduleFields == null || moduleFields.length == 0)
 			return program;
 		return {
 			packageName: program.packageName,
@@ -42,14 +44,14 @@ class ModuleFields {
 					metadata: [],
 					base: null,
 					interfaces: [],
-					fields: program.fields.copy(),
+					fields: moduleFields.copy(),
 					methods: [],
-					span: program.fields[0].span
+					span: moduleFields[0].span
 				}
 			]),
 			functions: program.functions,
 			// Kept for their names: the module's code refers to them unqualified, as to its functions (SemanticAssembly).
-			fields: program.fields
+			fields: moduleFields
 		};
 	}
 }

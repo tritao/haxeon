@@ -13,6 +13,7 @@ typedef VtableLayout = {
 }
 
 /** Parses Clang's Itanium/MSVC-independent vtable-index dump. */
+@:nullSafety(Strict)
 class ClangVtableLayouts {
 	public static function parse(text:String):Map<String, VtableLayout> {
 		var result:Map<String, VtableLayout> = [],
@@ -23,8 +24,10 @@ class ClangVtableLayouts {
 			var line = StringTools.endsWith(rawLine, "\r") ? rawLine.substring(0, rawLine.length - 1) : rawLine,
 				vtable = ~/^VTable indices for '([^']+)' \([0-9]+ entries\)\./;
 			if (vtable.match(line)) {
-				if (current != null)
-					result.set(current, {owner: current, entries: entries});
+				if (current != null) {
+					var ownerName:String = current;
+					result.set(ownerName, {owner: ownerName, entries: entries});
+				}
 				current = vtable.matched(1);
 				entries = [];
 				pendingAdjustment = 0;
@@ -32,6 +35,7 @@ class ClangVtableLayouts {
 			}
 			if (current == null)
 				continue;
+			var currentOwner:String = current;
 			var adjustment = ~/this adjustment:\s*(-?[0-9]+)/;
 			if (adjustment.match(line)) {
 				pendingAdjustment = Std.parseInt(adjustment.matched(1)) ?? 0;
@@ -41,7 +45,7 @@ class ClangVtableLayouts {
 			if (entry.match(line)) {
 				var method = entry.matched(2),
 					separator = method.lastIndexOf("::"),
-					owner = separator < 0 ? current : method.substring(0, separator),
+					owner = separator < 0 ? currentOwner : method.substring(0, separator),
 					name = separator < 0 ? method : method.substring(separator + 2);
 				entries.push({
 					owner: owner,
@@ -52,8 +56,10 @@ class ClangVtableLayouts {
 				pendingAdjustment = 0;
 			}
 		}
-		if (current != null)
-			result.set(current, {owner: current, entries: entries});
+		if (current != null) {
+			var ownerName:String = current;
+			result.set(ownerName, {owner: ownerName, entries: entries});
+		}
 		return result;
 	}
 }

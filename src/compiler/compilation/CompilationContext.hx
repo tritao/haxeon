@@ -15,6 +15,7 @@ import haxe.io.Bytes;
  * compiler's configuration as the build sees it, and the services the build derives from both (module graph, module analysis,
  * parse metering, target queries).
  */
+@:nullSafety(Strict)
 class CompilationContext {
 	/** What the build owns and changes; the compiler's own state stays as it was until it adopts this one. */
 	public final state:SessionState;
@@ -119,6 +120,11 @@ class CompilationContext {
 	public function new(compiler:Compiler, state:SessionState, ?buildSemanticModels = true, ?requireEntry = false,
 			?lowers = true, ?tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
 			?repairsSyntax = false) {
+		var buildSemanticModels = buildSemanticModels ?? true;
+		var requireEntry = requireEntry ?? false;
+		var lowers = lowers ?? true;
+		var tolerateUnresolved = tolerateUnresolved ?? false;
+		var repairsSyntax = repairsSyntax ?? false;
 		this.owner = compiler;
 		this.requireEntry = requireEntry;
 		this.lowers = lowers;
@@ -142,7 +148,7 @@ class CompilationContext {
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;
 		retention = BuildRetentionPolicy.compute(session != null, releaseSyntaxAfterTyping, livePatching,
-			options.checkReuse, buildSemanticModels, lowers, describesRuntimeAbi());
+			options.checkReuse, buildSemanticModels, lowers, livePatching || owner.isWasmTarget());
 		// A copy: the loader remembers the names no root holds, and each build probes again for those.
 		// Only builds that construct semantic models (IDE/language service) read retained token tables after parsing.
 		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, defines,

@@ -10,6 +10,7 @@ import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.ReceiverMutationInference;
 
 /** What one module contributed to the program purity is inferred over: its canonical declarations, as its state holds them. */
+@:nullSafety(Strict)
 private class Contribution {
 	public final aliases:Array<AstTypeAlias>;
 	public final enums:Array<AstEnum>;
@@ -47,6 +48,7 @@ private class Contribution {
  * where they reach a change through impure nodes, and every node that is found impure makes its pure dependents checked again,
  * which gives the greatest fixpoint again, cycles included. `--check-reuse` compares the answers with `PurityInference.infer`'s.
  */
+@:nullSafety(Strict)
 class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
 	final facts:DeclarationFacts;
 
@@ -256,7 +258,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		// A name declared twice is held as the signature table holds it only when every update starts over.
 		var arrivingKeys:Map<String, Bool> = [], arrivingTypes:Map<String, Bool> = [], clash = false;
 		for (module in arriving) {
-			var contribution = new Contribution(modules.get(module));
+			var state = modules.get(module);
+			if (state == null)
+				continue;
+			var contribution = new Contribution(state);
 			eachKey(contribution, false, key -> {
 				if (arrivingKeys.exists(key) || signatures.exists(key) && !leavingKeys.exists(key))
 					clash = true;
@@ -342,8 +347,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			var made = derived.get(name);
 			hold(name, made ?? contributedClass(name, owners), made != null);
 		}
-		for (module in arriving)
-			add(module, modules.get(module), derived);
+		for (module in arriving) {
+			var state = modules.get(module);
+			if (state != null)
+				add(module, state, derived);
+		}
 		for (name in shapes.keys())
 			if (aliases.exists(name) || abstracts.exists(name))
 				scalars = true;
@@ -426,7 +434,12 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		reset();
 		unique = true;
 		// In the signature table's order (`SemanticProgram.fillSignatures`), so that a name declared twice is held as it holds it.
-		var states = [for (name in names) if (modules.exists(name)) modules.get(name)];
+		var states:Array<ModuleState> = [];
+		for (name in names) {
+			var state = modules.get(name);
+			if (state != null)
+				states.push(state);
+		}
 		var types:Map<String, Bool> = [];
 		for (state in states) {
 			var contribution = new Contribution(state);
@@ -466,10 +479,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (state in states)
 			for (fn in state.canonicalProgramFunctions)
 				claim(fn.name, fn);
-		inference = newInference();
+		var currentInference = newInference();
+		inference = currentInference;
 		if (stored == null) {
-			var currentInference = inference,
-				sigKeys:Array<String> = [],
+			var sigKeys:Array<String> = [],
 				sigFns:Array<AstFunction> = [];
 			for (key => fn in signatures) {
 				sigKeys.push(key);
@@ -534,8 +547,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			for (key => fn in signatures) {
 				if (NoReturnDeclarations.has(fn))
 					noReturn.set(key, true);
-				if (hasRestored && (derivedSet == null || !derivedSet.exists(key))) {
-					var role = inference.roleOf(key, fn, abstracts);
+				if (restored != null && hasRestored && (derivedSet == null || !derivedSet.exists(key))) {
+					var role = currentInference.roleOf(key, fn, abstracts);
 					if (role == 0)
 						continue;
 					var kept = restored.get(key);
@@ -549,9 +562,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				walkFunction(key, owners, null, false);
 			}
 			for (name in classes.keys()) {
-				if (hasRestored && !derived.exists(name)) {
+				if (restored != null && hasRestored && !derived.exists(name)) {
 					var fn = signatures.get(name + ".new");
-					var role = inference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
+					var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
 						? 0 : FRESH;
 					if (role == 0)
 						continue;
@@ -855,23 +868,34 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		nodeGroups[id] = group;
 	}
 
+	function requireInference():PurityInference {
+		var current = inference;
+		if (current == null)
+			throw new compiler.core.InternalError("ProgramPurity inference not initialized");
+		return current;
+	}
+
 	/** Walks function `key` again where what it is taken for or what its walk read changed, or always (`force`). */
 	function walkFunction(key:String, owners:Map<String, String>, nodesChanged:Null<Map<String, Bool>>,
 			force:Bool):Void {
+		var currentInference = requireInference();
 		var fn = signatures.get(key);
-		var role = fn == null ? 0 : inference.roleOf(key, fn, abstracts);
-		setNode(key, role, [FactAspect.Signature, key, FactAspect.Body, key], () -> inference.dependenciesOf(fn, key),
-			owners.get(key), nodesChanged, force);
+		if (fn == null) {
+			setNode(key, 0, [FactAspect.Signature, key, FactAspect.Body, key], () -> null, owners.get(key), nodesChanged,
+				force);
+			return;
+		}
+		var role = currentInference.roleOf(key, fn, abstracts);
+		setNode(key, role, [FactAspect.Signature, key, FactAspect.Body, key],
+			() -> currentInference.dependenciesOf(fn, key), owners.get(key), nodesChanged, force);
 	}
 
 	/** Walks the construction of class `name` again where it changed, or always (`force`). */
 	function walkConstruction(name:String, owners:Map<String, String>, nodesChanged:Null<Map<String, Bool>>,
 			force:Bool):Void {
+		var currentInference = requireInference();
 		var declaration = classes.get(name), fn = signatures.get(name + ".new");
-		var role = declaration == null || inference.freshConstructorKey(name) == null || fn != null
-			&& fn.isExtern == true
-			? 0 : FRESH;
-		setNode(PurityInference.constructorFact(name), role, [
+		var own:Array<Dynamic> = [
 			FactAspect.Shape,
 			name,
 			FactAspect.Members,
@@ -880,7 +904,16 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			name + ".new",
 			FactAspect.Body,
 			name + ".new"
-		], () -> inference.constructionDependencies(name, declaration, fn), owners.get(name + ".new"),
+		];
+		if (declaration == null) {
+			setNode(PurityInference.constructorFact(name), 0, own, () -> null, owners.get(name + ".new"), nodesChanged,
+				force);
+			return;
+		}
+		var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
+			? 0 : FRESH;
+		setNode(PurityInference.constructorFact(name), role, own,
+			() -> currentInference.constructionDependencies(name, declaration, fn), owners.get(name + ".new"),
 			nodesChanged, force);
 	}
 
@@ -909,7 +942,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		if (!force && roles[id] == role && entry != null && facts.currentSince(entry.reads, entry.revision))
 			return;
 		walkedNodes++;
-		var found = inference.record(facts, own, compute), group = groupOf(module);
+		var found = requireInference().record(facts, own, compute), group = groupOf(module);
 		readers.add(group, id, found.reads, nodeGroups[id] == group);
 		moveNode(id, group);
 		var same = roles[id] == role && entry != null && sameDependencies(entry.dependencies, found.dependencies);
@@ -1198,6 +1231,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 }
 
 /** `PurityInference.PurityNames` of a set of declarations, as `ProgramPurity`'s are of those it keeps. */
+@:nullSafety(Strict)
 private class DeclaredPurityNames implements compiler.types.analysis.PurityInference.PurityNames {
 	final signatures:Map<String, AstFunction>;
 	final classes:Map<String, AstClass>;

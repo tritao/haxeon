@@ -23,6 +23,7 @@ typedef TypeArgumentPairs = {
 	an operator or a `;`,
 	means a comparison. The outermost list must also be followed by a token that can follow a type.
 **/
+@:nullSafety(Strict)
 class TypeArguments {
 	public static function find(tokens:Array<FormatToken>):TypeArgumentPairs {
 		var opens:Map<Int, Int> = [],

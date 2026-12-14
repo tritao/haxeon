@@ -23,6 +23,7 @@ typedef CxxProjectionSource = {
 }
 
 /** Emits small Haxe object wrappers over the raw C++ HXI projection. */
+@:nullSafety(Strict)
 class CxxProjection {
 	public static function sources(model:CxxModel, hxi:HxiInterface, ?profile:HxiProjectionProfile,
 			?nativePlans:Array<HxiFunctionAbi>):Array<CxxProjectionSource> {
@@ -40,21 +41,26 @@ class CxxProjection {
 			var plan = functionModel.loweredName == null ? null : plans.get(functionModel.loweredName);
 			if (plan != null)
 				switch plan.resultPolicy.ownership {
-					case HxiOwnership.Owned(_) if (pointerRecord(functionModel.result) != null):
-						var recordName = pointerRecord(functionModel.result),
-							typeName = classNames.get(recordName);
-						if (typeName == null)
-							throw new InternalError('CXX205 owned C++ result ${functionModel.qualifiedName} refers to an unprojected record $recordName');
-						ownedRecords.set(functionModel.qualifiedName, typeName);
+					case HxiOwnership.Owned(_):
+						var recordName = pointerRecord(functionModel.result);
+						if (recordName != null) {
+							var typeName = classNames.get(recordName);
+							if (typeName == null)
+								throw new InternalError('CXX205 owned C++ result ${functionModel.qualifiedName} refers to an unprojected record $recordName');
+							ownedRecords.set(functionModel.qualifiedName, typeName);
+						}
 					case _:
 				}
 		}
 		for (record in model.records) {
 			var typeName = classNames.get(record.qualifiedName);
+			if (typeName == null)
+				throw new InternalError('CXX202 missing projected class name for ${record.qualifiedName}');
+			var projectedName:String = typeName;
 			result.push({
-				file: typeName + ".hx",
-				typeName: typeName,
-				source: emit(model, hxi, record, typeName, profile, nativePlans)
+				file: projectedName + ".hx",
+				typeName: projectedName,
+				source: emit(model, hxi, record, projectedName, profile, nativePlans)
 			});
 			var owned = false;
 			for (ownedType in ownedRecords)
@@ -164,13 +170,14 @@ class CxxProjection {
 		});
 		var counts:Map<String, Int> = [];
 		for (method in methods)
-			counts.set(method.name, (counts.get(method.name) == null ? 0 : counts.get(method.name)) + 1);
+			counts.set(method.name, (counts.get(method.name) ?? 0) + 1);
 		var indices:Map<String, Int> = [];
 		for (method in methods) {
 			if (method.isConstructor || method.isDestructor)
 				continue;
-			var plan = method.loweredName == null ? null : plans.get(method.loweredName);
-			if (plan == null)
+			var loweredName = method.loweredName,
+				plan = loweredName == null ? null : plans.get(loweredName);
+			if (loweredName == null || plan == null)
 				throw new InternalError('CXX201 missing lowered call plan for ${method.qualifiedName}');
 			var index = indices.get(method.name);
 			if (index == null)
@@ -193,7 +200,7 @@ class CxxProjection {
 			var result = HxiHaxeEmitter.project(plan.result, true, profile);
 			if (result == null)
 				throw new InternalError('CXX201 unsupported Haxe projection for ${method.qualifiedName} result');
-			var publicFunction = HxiHaxeEmitter.projectedFunctionName(method.loweredName, profile),
+			var publicFunction = HxiHaxeEmitter.projectedFunctionName(loweredName, profile),
 				callArguments = (method.isStatic ? [] : ["nativeHandle()"]).concat(calls),
 				staticModifier = method.isStatic ? " static" : "";
 			if (Lambda.exists(method.parameters, parameter -> parameter.retained))
@@ -235,15 +242,16 @@ class CxxProjection {
 			throw new InternalError('CXX203 lifetime projection for ${record.qualifiedName} requires an explicit destructor');
 		if (destructors.length != 0) {
 			var destructor = destructors[0],
-				destructorPlan = destructor.loweredName == null ? null : plans.get(destructor.loweredName);
-			if (destructorPlan == null)
+				destructorLowered = destructor.loweredName,
+				destructorPlan = destructorLowered == null ? null : plans.get(destructorLowered);
+			if (destructorLowered == null || destructorPlan == null)
 				throw new InternalError('CXX201 missing lowered destructor call plan for ${destructor.qualifiedName}');
 			switch destructorPlan.dispatch {
 				case CxxDestructor:
 				case _:
 					throw new InternalError('CXX204 destructor ${destructor.qualifiedName} has an invalid native dispatch plan');
 			}
-			var destructorFunction = HxiHaxeEmitter.projectedFunctionName(destructor.loweredName, profile);
+			var destructorFunction = HxiHaxeEmitter.projectedFunctionName(destructorLowered, profile);
 			output.add('\tpublic function close():Void {\n');
 			output.add('\t\tif (!__owned) throw "Cannot close a borrowed C++ object";\n');
 			output.add('\t\tif (!__closed) {\n');
@@ -255,8 +263,9 @@ class CxxProjection {
 		}
 		for (index in 0...constructors.length) {
 			var constructor = constructors[index],
-				constructorPlan = constructor.loweredName == null ? null : plans.get(constructor.loweredName);
-			if (constructorPlan == null)
+				constructorLowered = constructor.loweredName,
+				constructorPlan = constructorLowered == null ? null : plans.get(constructorLowered);
+			if (constructorLowered == null || constructorPlan == null)
 				throw new InternalError('CXX201 missing lowered constructor call plan for ${constructor.qualifiedName}');
 			switch constructorPlan.dispatch {
 				case CxxConstructor:
@@ -276,7 +285,7 @@ class CxxProjection {
 				constructorCalls.push(argumentName);
 			}
 			var constructorName = constructors.length == 1 ? "create" : "create_" + index,
-				constructorFunction = HxiHaxeEmitter.projectedFunctionName(constructor.loweredName, profile);
+				constructorFunction = HxiHaxeEmitter.projectedFunctionName(constructorLowered, profile);
 			output.add('\tpublic static function $constructorName(${constructorArguments.join(", ")}):$typeName {\n');
 			output.add('\t\tvar native:$nativeType = cast $memoryHelper.native_pointer_alloc(${record.size});\n');
 			output.add('\t\tvar result = new $typeName(native, true);\n');
@@ -312,13 +321,13 @@ class CxxProjection {
 		var counts:Map<String, Int> = [], indices:Map<String, Int> = [];
 		for (functionModel in functions)
 			if (functionModel.thunkSymbol != null || ownedRecords.exists(functionModel.qualifiedName))
-				counts.set(functionModel.name,
-					(counts.get(functionModel.name) == null ? 0 : counts.get(functionModel.name)) + 1);
+				counts.set(functionModel.name, (counts.get(functionModel.name) ?? 0) + 1);
 		for (functionModel in functions) {
 			if (functionModel.thunkSymbol == null && !ownedRecords.exists(functionModel.qualifiedName))
 				continue;
-			var plan = functionModel.loweredName == null ? null : plans.get(functionModel.loweredName);
-			if (plan == null)
+			var loweredName = functionModel.loweredName,
+				plan = loweredName == null ? null : plans.get(loweredName);
+			if (loweredName == null || plan == null)
 				throw new InternalError('CXX201 missing lowered call plan for ${functionModel.qualifiedName}');
 			var index = indices.get(functionModel.name);
 			if (index == null)
@@ -344,7 +353,7 @@ class CxxProjection {
 					? null : result.haxeType : "Owned" + ownedRecordType;
 			if (resultType == null)
 				throw new InternalError('CXX201 unsupported Haxe projection for ${functionModel.qualifiedName} result');
-			var nativeName = HxiHaxeEmitter.projectedFunctionName(functionModel.loweredName, profile);
+			var nativeName = HxiHaxeEmitter.projectedFunctionName(loweredName, profile);
 			output.add('\tpublic static function $functionName(${arguments.join(", ")}):$resultType {\n');
 			for (line in setup)
 				output.add('\t\t$line\n');
@@ -391,9 +400,10 @@ class CxxProjection {
 		if (CxxTypeTools.isStringView(parameter.type)) {
 			var stringValue = HxiHaxeEmitter.project(nativeArguments[cursor], false, profile),
 				lengthValue = HxiHaxeEmitter.project(nativeArguments[cursor + 1], false, profile);
-			if (stringValue == null || stringValue.haxeType != "String" || lengthValue == null
-				|| lengthValue.haxeType != "Int"
-				&& lengthValue.haxeType != "Int64")
+			if (stringValue == null || lengthValue == null)
+				throw new InternalError('CXX201 unsupported Haxe std::string_view projection for $owner parameter ${index + 1}');
+			if (stringValue.haxeType != "String"
+				|| (lengthValue.haxeType != "Int" && lengthValue.haxeType != "Int64"))
 				throw new InternalError('CXX201 unsupported Haxe std::string_view projection for $owner parameter ${index + 1}');
 			arguments.push('$argumentName:String');
 			var bytesName = '__cxx_${argumentName}_bytes_$index';
@@ -405,11 +415,10 @@ class CxxProjection {
 		if (CxxTypeTools.isByteSpan(parameter.type)) {
 			var spanValue = HxiHaxeEmitter.project(nativeArguments[cursor], false, profile),
 				lengthValue = HxiHaxeEmitter.project(nativeArguments[cursor + 1], false, profile);
-			if (spanValue == null
-				|| spanValue.haxeType != "std.bytes.Bytes"
-				|| lengthValue == null
-				|| lengthValue.haxeType != "Int"
-				&& lengthValue.haxeType != "Int64")
+			if (spanValue == null || lengthValue == null)
+				throw new InternalError('CXX201 unsupported Haxe std::span projection for $owner parameter ${index + 1}');
+			if (spanValue.haxeType != "std.bytes.Bytes"
+				|| (lengthValue.haxeType != "Int" && lengthValue.haxeType != "Int64"))
 				throw new InternalError('CXX201 unsupported Haxe std::span projection for $owner parameter ${index + 1}');
 			arguments.push('$argumentName:std.bytes.Bytes');
 			calls.push(argumentName);
@@ -440,7 +449,7 @@ class CxxProjection {
 	static function projectedClassNames(model:CxxModel):Map<String, String> {
 		var counts:Map<String, Int> = [];
 		for (record in model.records)
-			counts.set(record.name, (counts.get(record.name) == null ? 0 : counts.get(record.name)) + 1);
+			counts.set(record.name, (counts.get(record.name) ?? 0) + 1);
 		var result:Map<String, String> = [];
 		for (record in model.records) {
 			var typeName = counts.get(record.name) == 1 ? record.name : pascalQualifiedName(record.qualifiedName);
@@ -479,7 +488,7 @@ class CxxProjection {
 		if (value == null || value.length == 0)
 			return false;
 		for (index in 0...value.length) {
-			var code = value.charCodeAt(index),
+			var code = value.charCodeAt(index) ?? 0,
 				letter = code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code;
 			if (index == 0) {
 				if (!letter && code != "_".code)

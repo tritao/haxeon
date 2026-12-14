@@ -27,6 +27,7 @@ import compiler.types.Type.CompilerType;
  * Navigation, hover, signature help, and call/type hierarchy queries backed by `LanguageService`.
  */
 @:allow(compiler.service)
+@:nullSafety(Strict)
 class LanguageServiceNavigation {
 	public static function hover(service:LanguageService, path:String, position:Int):Null<String> {
 		var state = service.stateFor(path),
@@ -88,17 +89,18 @@ class LanguageServiceNavigation {
 
 	public static function hoverDocumentation(service:LanguageService, path:String,
 			position:Int):Null<SymbolDocumentation> {
-		var context = service.semanticQuery(path, position);
-		if (context == null || context.symbol == null)
+		var context = service.semanticQuery(path, position),
+			symbolId = context == null ? null : context.symbol;
+		if (symbolId == null)
 			return null;
-		var resolved = service.compiler.semanticWorkspace.indexedSymbol(context.symbol);
+		var resolved = service.compiler.semanticWorkspace.indexedSymbol(symbolId);
 		if (resolved == null)
 			return null;
 		var documentation = service.documentationFor(resolved.state, resolved.symbol.declaration);
 		if (documentation.lines.length > 0)
 			return documentation;
 		// A member without a comment of its own is documented by the one it overrides or implements, as the reference shows.
-		return switch service.apiEntry(context.symbol) {
+		return switch service.apiEntry(symbolId) {
 			case MemberEntry(member,
 				owner) if (member.overrides != null && owner != null && service.apiBuilder != null):
 				service.apiBuilder.inheritedDocumentation(owner, member.name) ?? documentation;
@@ -155,7 +157,7 @@ class LanguageServiceNavigation {
 			parameters: signature.parameters,
 			activeParameter: active
 		};
-		var resolved = service.compiler.semanticWorkspace.indexedSymbol(id),
+		var resolved = id == null ? null : service.compiler.semanticWorkspace.indexedSymbol(id),
 			documentation = resolved == null ? null : service.documentationFor(resolved.state,
 				resolved.symbol.declaration);
 		if (documentation != null) {
@@ -283,7 +285,7 @@ class LanguageServiceNavigation {
 		}
 		if (segments == null || hit < 0)
 			return null;
-		var parts = segments;
+		var parts:Array<String> = segments;
 		function moduleFor(count:Int):Null<ModuleState> {
 			if (count <= 0)
 				return null;
@@ -494,8 +496,9 @@ class LanguageServiceNavigation {
 		var context = service.semanticQuery(path, position);
 		if (context == null)
 			return null;
-		var target:Null<SemanticSymbolId> = null,
-			symbol = context.symbol == null ? null : service.compiler.semanticWorkspace.indexedSymbol(context.symbol);
+		var contextSymbol = context.symbol,
+			target:Null<SemanticSymbolId> = null,
+			symbol = contextSymbol == null ? null : service.compiler.semanticWorkspace.indexedSymbol(contextSymbol);
 		if (symbol != null && isTypeDeclaration(symbol.symbol.kind))
 			target = symbol.symbol.id;
 		else {
@@ -512,10 +515,11 @@ class LanguageServiceNavigation {
 	public static function implementations(service:LanguageService, path:String, position:Int,
 			?token:CancellationToken):Array<SymbolLocation> {
 		service.indexLeftOutBodies(token);
-		var context = service.semanticQuery(path, position);
-		if (context == null || context.symbol == null)
+		var context = service.semanticQuery(path, position),
+			symbolId = context == null ? null : context.symbol;
+		if (symbolId == null)
 			return [];
-		return [for (implementation in service.compiler.semanticWorkspace.implementations(context.symbol, token))
+		return [for (implementation in service.compiler.semanticWorkspace.implementations(symbolId, token))
 			{
 				path: implementation.span.file.path,
 				span: implementation.span,
@@ -540,7 +544,8 @@ class LanguageServiceNavigation {
 		var context = service.semanticQuery(path, position);
 		if (context == null)
 			return null;
-		var resolved = context.symbol == null ? null : service.compiler.semanticWorkspace.indexedSymbol(context.symbol);
+		var contextSymbol = context.symbol,
+			resolved = contextSymbol == null ? null : service.compiler.semanticWorkspace.indexedSymbol(contextSymbol);
 		return resolved == null ? null : definitionLocation(service, resolved.state, resolved.symbol);
 	}
 
