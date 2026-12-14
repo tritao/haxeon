@@ -27,7 +27,8 @@ class IrSccp {
 	static inline final CONST_NULL = 3;
 	static inline final CONST_FLOAT = 4;
 	static inline final NON_NULL = 5;
-	static inline final BOTTOM = 6;
+	static inline final CONST_STRING = 6;
+	static inline final BOTTOM = 7;
 
 	static inline final INT32_MIN = -2147483648;
 
@@ -57,7 +58,8 @@ class IrSccp {
 			|| fn.mayContain(IrOpcode.UnsignedShiftRight) || fn.mayContain(IrOpcode.Equal)
 			|| fn.mayContain(IrOpcode.Less) || fn.mayContain(IrOpcode.LessEqual)
 			|| fn.mayContain(IrOpcode.UnsignedLess) || fn.mayContain(IrOpcode.UnsignedLessEqual)
-			|| fn.mayContain(IrOpcode.IntToFloat) || fn.mayContain(IrOpcode.FloatToInt));
+			|| fn.mayContain(IrOpcode.IntToFloat) || fn.mayContain(IrOpcode.FloatToInt)
+			|| fn.mayContain(IrOpcode.Call));
 
 	public static inline function mayHaveBodyCandidates(body:IrBody):Bool
 		return (body.mayContain(IrOpcode.ConstInt) || body.mayContain(IrOpcode.ConstBool)
@@ -72,7 +74,8 @@ class IrSccp {
 			|| body.mayContain(IrOpcode.UnsignedShiftRight) || body.mayContain(IrOpcode.Equal)
 			|| body.mayContain(IrOpcode.Less) || body.mayContain(IrOpcode.LessEqual)
 			|| body.mayContain(IrOpcode.UnsignedLess) || body.mayContain(IrOpcode.UnsignedLessEqual)
-			|| body.mayContain(IrOpcode.IntToFloat) || body.mayContain(IrOpcode.FloatToInt));
+			|| body.mayContain(IrOpcode.IntToFloat) || body.mayContain(IrOpcode.FloatToInt)
+			|| body.mayContain(IrOpcode.Call));
 
 	// Per-value lattice state (indexed by value id).
 	final state:Array<Int> = [];
@@ -256,7 +259,7 @@ class IrSccp {
 					if (out.exists()) {
 						var outId:Int = out;
 						var s = state[outId];
-						if (isMaterializableConst(s) && isPureFoldable(op))
+						if (isMaterializableConst(s) && isPureFoldableRow(body, row, op))
 							foldableValues++;
 					}
 				}
@@ -331,7 +334,7 @@ class IrSccp {
 						body.removeRow(b, row);
 						foldedBranches++;
 					}
-				} else if (!isAlreadyConstant(op) && isPureFoldable(op)) {
+				} else if (!isAlreadyConstant(op) && isPureFoldableRow(body, row, op)) {
 					var out = body.output(row);
 					if (out.exists()) {
 						var outId:Int = out;
@@ -558,13 +561,20 @@ class IrSccp {
 				accInt = valInt[opId];
 				accFloat = valFloat[opId];
 			} else if (accState != s) {
-				setLattice(outId, BOTTOM, 0, 0.0);
-				return;
+				if (isNonNullState(accState) && isNonNullState(s)) {
+					accState = NON_NULL;
+				} else {
+					setLattice(outId, BOTTOM, 0, 0.0);
+					return;
+				}
 			} else if (s == CONST_I32 || s == CONST_BOOL) {
 				if (accInt != valInt[opId]) {
 					setLattice(outId, BOTTOM, 0, 0.0);
 					return;
 				}
+			} else if (s == CONST_STRING) {
+				if (accInt != valInt[opId])
+					accState = NON_NULL;
 			} else if (s == CONST_FLOAT) {
 				var fb = valFloat[opId];
 				if (accFloat != fb || (accFloat == 0.0 && (1.0 / accFloat) != (1.0 / fb))) {
@@ -610,14 +620,16 @@ class IrSccp {
 				} else {
 					setLattice(outId, BOTTOM, 0, 0.0);
 				}
-			case IrOpcode.NewObject, IrOpcode.MakeEnum, IrOpcode.ConstString, IrOpcode.StaticClosure,
+			case IrOpcode.ConstString:
+				setLattice(outId, CONST_STRING, compiler.ir.IrSymbol.of(body.string(row)).id, 0.0);
+			case IrOpcode.NewObject, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
 				IrOpcode.InstanceClosure, IrOpcode.TypeValue, IrOpcode.TypeDescriptor:
 				setLattice(outId, NON_NULL, 0, 0.0);
 			case IrOpcode.Upcast, IrOpcode.ToVirtual, IrOpcode.ExactCast:
 				var a:Int = body.operand(row, 0);
 				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
-				if (sa == CONST_NULL || sa == NON_NULL)
-					setLattice(outId, sa, 0, 0.0);
+				if (sa == CONST_NULL || sa == NON_NULL || sa == CONST_STRING)
+					setLattice(outId, sa == CONST_STRING ? NON_NULL : sa, 0, 0.0);
 				else if (sa != TOP)
 					setLattice(outId, BOTTOM, 0, 0.0);
 			case IrOpcode.ToDyn:
@@ -625,7 +637,8 @@ class IrSccp {
 				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
 				if (sa == CONST_NULL)
 					setLattice(outId, CONST_NULL, 0, 0.0);
-				else if (sa == NON_NULL || sa == CONST_I32 || sa == CONST_BOOL || sa == CONST_FLOAT)
+				else if (sa == NON_NULL || sa == CONST_STRING || sa == CONST_I32 || sa == CONST_BOOL
+					|| sa == CONST_FLOAT)
 					setLattice(outId, NON_NULL, 0, 0.0);
 				else if (sa != TOP)
 					setLattice(outId, BOTTOM, 0, 0.0);
@@ -655,6 +668,11 @@ class IrSccp {
 				} else if (sa != TOP) {
 					setLattice(outId, BOTTOM, 0, 0.0);
 				}
+			case IrOpcode.Call:
+				if (body.symbol(row).name == "__string_equal" && body.operandCount(row) == 2)
+					evalStringEqual(body, row, outId);
+				else
+					setLattice(outId, BOTTOM, 0, 0.0);
 			default:
 				setLattice(outId, BOTTOM, 0, 0.0);
 		}
@@ -749,7 +767,29 @@ class IrSccp {
 			setLattice(outId, CONST_BOOL, valFloat[a] == valFloat[b] ? 1 : 0, 0.0);
 		} else if (sa == CONST_NULL && sb == CONST_NULL) {
 			setLattice(outId, CONST_BOOL, 1, 0.0);
-		} else if ((sa == CONST_NULL && sb == NON_NULL) || (sa == NON_NULL && sb == CONST_NULL)) {
+		} else if ((sa == CONST_NULL && isNonNullState(sb)) || (isNonNullState(sa) && sb == CONST_NULL)) {
+			setLattice(outId, CONST_BOOL, 0, 0.0);
+		} else {
+			setLattice(outId, BOTTOM, 0, 0.0);
+		}
+	}
+
+	function evalStringEqual(body:IrBody, row:Int, outId:Int):Void {
+		var a:Int = body.operand(row, 0);
+		var b:Int = body.operand(row, 1);
+		var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
+		var sb = b >= 0 && b < valueLimit ? state[b] : BOTTOM;
+		if (sa == BOTTOM || sb == BOTTOM) {
+			setLattice(outId, BOTTOM, 0, 0.0);
+			return;
+		}
+		if (sa == TOP || sb == TOP)
+			return;
+		if (sa == CONST_STRING && sb == CONST_STRING) {
+			setLattice(outId, CONST_BOOL, valInt[a] == valInt[b] ? 1 : 0, 0.0);
+		} else if (sa == CONST_NULL && sb == CONST_NULL) {
+			setLattice(outId, CONST_BOOL, 1, 0.0);
+		} else if ((sa == CONST_NULL && isNonNullState(sb)) || (isNonNullState(sa) && sb == CONST_NULL)) {
 			setLattice(outId, CONST_BOOL, 0, 0.0);
 		} else {
 			setLattice(outId, BOTTOM, 0, 0.0);
@@ -806,6 +846,11 @@ class IrSccp {
 					return;
 				state[id] = BOTTOM;
 				ssaWork.push(id);
+			} else if (newState == CONST_STRING) {
+				if (valInt[id] == iVal)
+					return;
+				state[id] = NON_NULL;
+				ssaWork.push(id);
 			} else if (newState == CONST_FLOAT) {
 				var pf = valFloat[id];
 				if (pf == fVal && (pf != 0.0 || (1.0 / pf) == (1.0 / fVal)))
@@ -832,6 +877,12 @@ class IrSccp {
 	static inline function isAlreadyConstant(op:IrOpcode):Bool
 		return op == IrOpcode.ConstInt || op == IrOpcode.ConstBool || op == IrOpcode.ConstNull
 			|| op == IrOpcode.ConstFloat;
+
+	static inline function isNonNullState(s:Int):Bool
+		return s == NON_NULL || s == CONST_STRING;
+
+	static inline function isPureFoldableRow(body:IrBody, row:Int, op:IrOpcode):Bool
+		return op == IrOpcode.Call ? body.symbol(row).name == "__string_equal" : isPureFoldable(op);
 
 	static inline function isPureFoldable(op:IrOpcode):Bool
 		return switch op {

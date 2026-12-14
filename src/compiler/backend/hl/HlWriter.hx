@@ -181,6 +181,9 @@ class HlWriter {
 				if (body.opcode(i) == HlOp.LoadString) {
 					var index = body.argB(i);
 					uses.set(index, (uses.get(index) ?? 0) + 1);
+				} else if (body.opcode(i) == HlOp.DynGet) {
+					var index = body.argC(i);
+					uses.set(index, (uses.get(index) ?? 0) + 1);
 				}
 		}
 		var stringUses = [for (index => count in uses) {
@@ -1160,6 +1163,9 @@ class HlWriter {
 					put3(f0, f1, f2);
 					HlOpcode.Field;
 				}
+			case HlOp.DynGet:
+				put3(f0, f1, local == null ? f2 : local.strings[f2]);
+				HlOpcode.DynGet;
 			case HlOp.FieldSet:
 				if (f0 == 0) {
 					put2(f1, f2);

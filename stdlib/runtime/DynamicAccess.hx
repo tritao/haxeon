@@ -110,7 +110,7 @@ internal extern function nativeIsFunction(value:Dynamic):Bool;
 inline function field(object:Dynamic, name:String):Dynamic {
 	if (name == Hidden.OBSERVABLE_STATE)
 		return null;
-	if (object is String) {
+	if (StringMethods.hasField(name) && object is String) {
 		var text:String = object;
 		return StringMethods.field(text, name);
 	}

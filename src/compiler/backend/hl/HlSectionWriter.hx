@@ -3349,6 +3349,9 @@ private class HlSectionReads {
 				case HlOp.Call1 | HlOp.InstanceClosure | HlOp.New:
 					d.int(a);
 					d.int(c);
+				case HlOp.DynGet:
+					d.int(a);
+					d.int(b);
 				case HlOp.Call2:
 					d.int(a);
 					d.int(c);

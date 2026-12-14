@@ -6,6 +6,12 @@ extern function makeStringMethod(callback:Array<Dynamic>->Dynamic):Dynamic;
 
 /** Bound method values for the compiler-owned String representation. */
 class StringMethods {
+	/** Whether `name` is a field or method on `String` (`length` or one of its bound methods). */
+	public static inline function hasField(name:String):Bool
+		return name == "length" || name == "charAt" || name == "charCodeAt" || name == "indexOf"
+			|| name == "lastIndexOf" || name == "split" || name == "substr" || name == "substring"
+			|| name == "toLowerCase" || name == "toUpperCase" || name == "toString";
+
 	/**
 	 * The field `name` of the string `value`, read dynamically: its length, or one of its methods bound to it; null for
 	 * another name.

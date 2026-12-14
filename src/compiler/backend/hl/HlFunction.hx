@@ -267,6 +267,7 @@ enum HlInstruction {
 	CallMethod(destination:Int, method:Int, arguments:Array<Int>);
 	New(destination:Int, type:Int, extra:Int);
 	FieldGet(destination:Int, object:Int, field:Int);
+	DynGet(destination:Int, object:Int, field:Int);
 	FieldSet(object:Int, field:Int, source:Int);
 	ArrayGet(destination:Int, array:Int, index:Int);
 	ArraySet(array:Int, index:Int, source:Int);

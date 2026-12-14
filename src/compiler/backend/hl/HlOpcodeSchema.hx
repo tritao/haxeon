@@ -36,7 +36,7 @@ class HlOpcodeSchema {
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.UDiv, HlOpcode.UMod,
 				HlOpcode.Shl, HlOpcode.SShr, HlOpcode.UShr, HlOpcode.And,
 				HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1, HlOpcode.InstanceClosure, HlOpcode.Field, HlOpcode.SetField,
-				HlOpcode.GetArray, HlOpcode.SetArray,
+				HlOpcode.DynGet, HlOpcode.GetArray, HlOpcode.SetArray,
 				HlOpcode.GetI8, HlOpcode.GetI16, HlOpcode.GetMem, HlOpcode.SetI8, HlOpcode.SetI16, HlOpcode.SetMem,
 				HlOpcode.JSLt, HlOpcode.JSLte,
 				HlOpcode.JULt, HlOpcode.JEq, HlOpcode.JNotEq, HlOpcode.JNotLt, HlOpcode.JNotGte, HlOpcode.JSGte,

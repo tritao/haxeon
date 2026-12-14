@@ -144,6 +144,8 @@ class HlBody {
 					visit(REF_FLOAT, body.argB(i));
 				case HlOp.LoadString:
 					visit(REF_STRING, body.argB(i));
+				case HlOp.DynGet:
+					visit(REF_STRING, body.argC(i));
 				case HlOp.LoadType | HlOp.New:
 					visit(REF_TYPE, body.argB(i));
 				case HlOp.GlobalGet:
@@ -172,6 +174,7 @@ class HlBody {
 			return copy ? EMPTY : body;
 		var a = copy ? body.a.copy() : body.a,
 			b = copy ? body.b.copy() : body.b,
+			c = body.c,
 			pool = body.pool;
 		for (i in 0...count)
 			switch body.opcode(i) {
@@ -181,6 +184,10 @@ class HlBody {
 					b[i] = map(REF_FLOAT, b[i]);
 				case HlOp.LoadString:
 					b[i] = map(REF_STRING, b[i]);
+				case HlOp.DynGet:
+					if (copy && c == body.c)
+						c = body.c.copy();
+					c[i] = map(REF_STRING, c[i]);
 				case HlOp.LoadType | HlOp.New:
 					b[i] = map(REF_TYPE, b[i]);
 				case HlOp.GlobalGet:
@@ -198,7 +205,7 @@ class HlBody {
 					pool[start + 3] = map(REF_GLOBAL, pool[start + 3]);
 				default:
 			}
-		return copy ? new HlBody(body.opcodes, a, b, body.c, body.d, pool) : body;
+		return copy ? new HlBody(body.opcodes, a, b, c, body.d, pool) : body;
 	}
 
 	/** Decodes the flat columns back into `Array<HlInstruction>` (for tests and diagnostics). */
@@ -260,6 +267,7 @@ class HlBody {
 			case HlOp.CallMethod: CallMethod(f0, f1, slicePool(f2, f3));
 			case HlOp.New: New(f0, f1, f2);
 			case HlOp.FieldGet: FieldGet(f0, f1, f2);
+			case HlOp.DynGet: DynGet(f0, f1, f2);
 			case HlOp.FieldSet: FieldSet(f0, f1, f2);
 			case HlOp.ArrayGet: ArrayGet(f0, f1, f2);
 			case HlOp.ArraySet: ArraySet(f0, f1, f2);
@@ -507,6 +515,8 @@ class HlBodyBuilder {
 				emit(HlOp.New, dst, type, extra);
 			case FieldGet(dst, obj, field):
 				emit(HlOp.FieldGet, dst, obj, field);
+			case DynGet(dst, obj, field):
+				emit(HlOp.DynGet, dst, obj, field);
 			case FieldSet(obj, field, src):
 				emit(HlOp.FieldSet, obj, field, src);
 			case ArrayGet(dst, arr, index):

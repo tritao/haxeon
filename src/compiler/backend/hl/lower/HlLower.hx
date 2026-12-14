@@ -710,7 +710,9 @@ class HlLower {
 				receiverQueries.set(IrSymbol.of(native.name).id, true);
 			if (native.library == "haxeon_runtime"
 				&& ((native.symbol == "__string_utf8_length" && native.arguments.length == 1)
-				|| (native.symbol == "__string_byte_at" && native.arguments.length == 2)))
+				|| (native.symbol == "__string_byte_at" && native.arguments.length == 2)
+				|| (native.symbol == "__array_get_any" && native.arguments.length == 2)
+				|| (!trustCache && native.symbol == "__reflect_field" && native.arguments.length == 2)))
 				inlineRuntimeNatives.set(IrSymbol.of(native.name).id, native.symbol);
 		}
 		var startedAt = Sys.time() * 1000.0;
@@ -3588,6 +3590,60 @@ class HlLower {
 							compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
 						instructions.emit(HlOp.GetI8, result, bytes, index);
 						instructions.emit(HlOp.Label, done);
+					case "__array_get_any":
+						// Fast path: when `array->at == &hlt_dyn` (a native `Array<Dynamic>`), read directly via OGetArray.
+						var array = requireRegister(body.operand(row, 0), registers),
+							index = requireRegister(body.operand(row, 1), registers),
+							result = defineRegister(output, registers, registerTypes),
+							header = temporaryRegisterType(internRuntimeHeader(ArrayHeader), registerTypes),
+							rawAt = temporaryRegister(IrType.RawPtr, registerTypes),
+							actualType = temporaryRegister(IrType.TypeRef, registerTypes),
+							dynType = temporaryRegister(IrType.TypeRef, registerTypes),
+							slow = freshLabel(),
+							done = freshLabel();
+						if (!nonNull.has(row))
+							instructions.emit(HlOp.JumpNull, array, slow);
+						instructions.emit(HlOp.UnsafeCast, header, array);
+						instructions.emit(HlOp.FieldGet, rawAt, header, 0);
+						instructions.emit(HlOp.UnsafeCast, actualType, rawAt);
+						typeValue(dynType, IrType.Dyn, instructions, registerTypes);
+						instructions.emit(HlOp.JumpNotEqual, actualType, dynType, slow);
+						instructions.emit(HlOp.ArrayGet, result, array, index);
+						instructions.emit(HlOp.Jump, done);
+						instructions.emit(HlOp.Label, slow);
+						instructions.emit(HlOp.Call2, result, requireFunction(functionName), array, index);
+						instructions.emit(HlOp.Label, done);
+					case "__reflect_field":
+						// Constant-name field read through HashLink's pre-hashed `ODynGet` when the runtime native is
+						// called directly (no split nullable-scalar / value-box layouts remain to check).
+						var nameDef = body.definingRow(body.operand(row, 1));
+						if (nameDef >= 0 && body.opcode(nameDef) == IrOpcode.ConstString) {
+							var fieldName = body.string(nameDef),
+								object = requireRegister(body.operand(row, 0), registers),
+								result = defineRegister(output, registers, registerTypes),
+								type = temporaryRegister(IrType.TypeRef, registerTypes),
+								kind = temporaryRegister(IrType.I32, registerTypes),
+								fast = freshLabel(),
+								done = freshLabel();
+							instructions.emit(HlOp.LoadNull, result);
+							if (!nonNull.has(row))
+								instructions.emit(HlOp.JumpNull, object, done);
+							instructions.emit(HlOp.GetType, type, object);
+							instructions.emit(HlOp.GetTID, kind, type);
+							instructions.emit(HlOp.JumpEqual, kind,
+								constantRegister(compiler.backend.hl.HlType.Obj, instructions, registerTypes), fast);
+							instructions.emit(HlOp.JumpEqual, kind,
+								constantRegister(compiler.backend.hl.HlType.DynObj, instructions, registerTypes), fast);
+							instructions.emit(HlOp.JumpEqual, kind,
+								constantRegister(compiler.backend.hl.HlType.Virtual, instructions, registerTypes), fast);
+							instructions.emit(HlOp.JumpNotEqual, kind,
+								constantRegister(compiler.backend.hl.HlType.Struct, instructions, registerTypes), done);
+							instructions.emit(HlOp.Label, fast);
+							instructions.emit(HlOp.DynGet, result, object, internString(fieldName));
+							instructions.emit(HlOp.Label, done);
+						} else {
+							lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
+						}
 					default:
 						lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 				}

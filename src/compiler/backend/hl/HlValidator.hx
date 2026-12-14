@@ -359,6 +359,10 @@ class HlValidator {
 					requireRegister(fn, f1);
 					if (f2 < 0)
 						throw new InternalError('Invalid object field $f2 in function ${fn.functionIndex}');
+				case HlOp.DynGet:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					requireString(code, f2, 'function', fn.functionIndex);
 				case HlOp.FieldSet:
 					requireRegister(fn, f0);
 					requireRegister(fn, f2);
