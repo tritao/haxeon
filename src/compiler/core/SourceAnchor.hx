@@ -75,6 +75,14 @@ class SourceAnchor {
 		return anchor;
 	}
 
+	/** The ids of the anchors of the file at `path` that `of` has given, in no order. */
+	public static function idsIn(path:String):Array<Int> {
+		lock.acquire();
+		var inFile = byPath.get(path), ids = inFile == null ? [] : [for (anchor in inFile) anchor.id];
+		lock.release();
+		return ids;
+	}
+
 	/** The anchor with id `id`, which must be one `of` has given. */
 	public static function at(id:Int):SourceAnchor {
 		var chunk = id < 0 ? null : chunks[id >> CHUNK_BITS];
@@ -95,6 +103,10 @@ class SourceAnchor {
  * itself (a test of a compiler's output, the stateless backend) passes the compiler's (`Compiler.sourceAnchors`). An anchor no
  * text places any more is where the session last placed it (`SourceAnchorHistory`): a live module keeps the code of functions an
  * edit removed. An anchor of the whole file of anything else (generated code) starts at offset 0 on line 1 and has no snapshot.
+ *
+ * A session's build starts from the last build's placements (`new` with `previous`): an anchor is placed alike while its file is
+ * the same text, so only the anchors of the files that changed, and those the history placed, are placed again. The two share
+ * their tables' chunks until either writes one, which it copies first: a failed build leaves the last one's as they were.
  */
 @:threadSafe
 @:nullSafety(Strict)
@@ -118,13 +130,130 @@ class SourceAnchors {
 	var lineChunks:Null<Array<Null<Array<Int>>>> = null;
 	var hashChunks:Null<Array<Null<Array<Int>>>> = null;
 
+	/**
+	 * By chunk, whether this made it and may write it: a chunk another build's placements share (`new` with `previous`) is copied
+	 * before a write.
+	 */
+	var ownedChunks:Array<Bool> = [];
+
+	/** The anchors the history placed, which depend on more than their file's text: a next build places them again. */
+	var fromHistory:Array<Int> = [];
+
 	/** Whether this holds no sources at all, as for a program made without a build's: every anchor is at its file's start. */
 	final sourceless:Bool;
 
-	public function new(files:Map<String, SourceFile>, ?history:SourceAnchorHistory) {
+	/** The placements taken from the last build's that `--check-reuse` compared with the ones made now (`new` with `check`). */
+	public var checkedTaken(default, null) = 0;
+
+	/**
+	 * The placements of `files`, with what `history` remembers; with `previous`, the last build's with the same history, those of
+	 * the anchors whose file is the same text taken from it. With `check` (`--check-reuse`), every placement taken is compared
+	 * with the one made now.
+	 */
+	public function new(files:Map<String, SourceFile>, ?history:SourceAnchorHistory, ?previous:SourceAnchors,
+			check = false) {
 		this.files = files;
 		this.history = history;
 		sourceless = history == null && Maps.isEmpty(files);
+		if (previous != null && history != null && previous.history == history) {
+			follow(previous);
+			if (check)
+				checkTaken();
+		}
+	}
+
+	/** Takes `previous`'s placements but those of the anchors whose file changed or that the history placed. */
+	function follow(previous:SourceAnchors):Void {
+		previous.lock.acquire();
+		var offsets = previous.offsetChunks,
+			lines = previous.lineChunks,
+			hashes = previous.hashChunks,
+			again = previous.fromHistory;
+		if (offsets != null && lines != null && hashes != null) {
+			offsetChunks = offsets.copy();
+			lineChunks = lines.copy();
+			hashChunks = hashes.copy();
+			// Shared from now on: neither writes a chunk without copying it.
+			for (index in 0...previous.ownedChunks.length)
+				previous.ownedChunks[index] = false;
+		}
+		previous.lock.release();
+		if (offsetChunks == null)
+			return;
+		for (anchor in again)
+			forget(anchor);
+		for (path => file in files) {
+			var before = previous.files.get(path);
+			if (before != file)
+				forgetFile(path, before);
+		}
+		for (path => before in previous.files)
+			if (!files.exists(path))
+				forgetFile(path, before);
+	}
+
+	/**
+	 * Forgets the placements of the anchors of the file at `path`, whose text `before` was: the history keeps the place `before`
+	 * gave each, so an anchor the new text lacks is where the last build put it, not where a failed build since put it.
+	 */
+	function forgetFile(path:String, before:Null<SourceFile>):Void {
+		var known = history;
+		for (anchor in SourceAnchor.idsIn(path)) {
+			if (before != null && known != null && placed(anchor)) {
+				var index = before.anchorIndex(anchor);
+				if (index != SourceFile.NO_ANCHOR)
+					known.record(anchor, before.anchorOffset(index), before.anchorLine(index), before.contentHash());
+			}
+			forget(anchor);
+		}
+	}
+
+	/** Whether this holds a placement of `anchor`. */
+	inline function placed(anchor:Int):Bool {
+		var chunks = offsetChunks, ci = anchor >> CHUNK_BITS;
+		var chunk = chunks != null && ci < chunks.length ? chunks[ci] : null;
+		return chunk != null && chunk[anchor & CHUNK_MASK] >= 0;
+	}
+
+	/** Drops the placement of `anchor`, so `find` places it again; before this is read by any other thread. */
+	function forget(anchor:Int):Void {
+		if (!placed(anchor))
+			return;
+		var ci = anchor >> CHUNK_BITS;
+		own(ci);
+		var chunks = offsetChunks, chunk = chunks == null ? null : chunks[ci];
+		if (chunk != null)
+			chunk[anchor & CHUNK_MASK] = -1;
+	}
+
+	/** `--check-reuse`: every placement taken from the last build's is the one the build's sources give now. */
+	function checkTaken():Void {
+		var offsets = offsetChunks, lines = lineChunks, hashes = hashChunks;
+		if (offsets == null || lines == null || hashes == null)
+			return;
+		for (ci in 0...offsets.length) {
+			var o = offsets[ci], l = lines[ci], h = hashes[ci];
+			if (o == null || l == null || h == null)
+				continue;
+			for (slot in 0...CHUNK_SIZE)
+				if (o[slot] >= 0) {
+					var anchor = (ci << CHUNK_BITS) | slot,
+						entry = SourceAnchor.at(anchor),
+						file = files.get(entry.path);
+					var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor);
+					var fresh = file != null
+						&& index != SourceFile.NO_ANCHOR ? [
+							file.anchorOffset(index),
+							file.anchorLine(index),
+							file.contentHash()
+						] : file
+						== null && entry.key == "" ? [0, 1, 0] : null;
+					checkedTaken++;
+					if (fresh == null || fresh[0] != o[slot] || fresh[1] != l[slot] || fresh[2] != h[slot])
+						throw new InternalError('Source anchor "${entry.key}" of ${entry.path} was taken from the last build at '
+							+ '${o[slot]} line ${l[slot]}, but the build\'s sources place it at ${fresh == null ? "nothing" : fresh.join(" line ")}');
+				}
+		}
 	}
 
 	/** Whether `anchor` has a place: in the build's sources, or where the session last placed it. */
@@ -187,6 +316,41 @@ class SourceAnchors {
 		return grown;
 	}
 
+	/**
+	 * Makes chunk `ci` of the three tables this one's to write: made when missing, copied when shared with another build's
+	 * placements (`ownedChunks`). A copy is published offsets last, so a reader that finds an offset in it finds the rest.
+	 */
+	function own(ci:Int):Void {
+		var oChunks = offsetChunks, lChunks = lineChunks, hChunks = hashChunks;
+		var oTable:Array<Null<Array<Int>>>, lTable:Array<Null<Array<Int>>>, hTable:Array<Null<Array<Int>>>;
+		if (oChunks == null || lChunks == null || hChunks == null || ci >= oChunks.length) {
+			lTable = growChunks(lChunks, ci);
+			hTable = growChunks(hChunks, ci);
+			oTable = growChunks(oChunks, ci);
+			lineChunks = lTable;
+			hashChunks = hTable;
+			offsetChunks = oTable;
+		} else {
+			oTable = oChunks;
+			lTable = lChunks;
+			hTable = hChunks;
+		}
+		var oChunk = oTable[ci], lChunk = lTable[ci], hChunk = hTable[ci];
+		if (oChunk == null || lChunk == null || hChunk == null) {
+			lTable[ci] = [for (_ in 0...CHUNK_SIZE) 0];
+			hTable[ci] = [for (_ in 0...CHUNK_SIZE) 0];
+			oTable[ci] = [for (_ in 0...CHUNK_SIZE) -1];
+		} else if (ci >= ownedChunks.length || !ownedChunks[ci]) {
+			lTable[ci] = lChunk.copy();
+			hTable[ci] = hChunk.copy();
+			oTable[ci] = oChunk.copy();
+		} else
+			return;
+		while (ownedChunks.length <= ci)
+			ownedChunks.push(false);
+		ownedChunks[ci] = true;
+	}
+
 	function find(anchor:Int):Int {
 		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK;
 		lock.acquire();
@@ -208,37 +372,19 @@ class SourceAnchors {
 			offset = known.offset(anchor);
 			line = known.line(anchor);
 			hash = known.hash(anchor);
+			fromHistory.push(anchor);
 		} else if (!sourceless && (file != null || entry.key != "")) {
 			lock.release();
 			throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
 		}
-		var lChunks = lineChunks, hChunks = hashChunks;
-		var oTable:Array<Null<Array<Int>>>, lTable:Array<Null<Array<Int>>>, hTable:Array<Null<Array<Int>>>;
-		if (oChunks == null || lChunks == null || hChunks == null || ci >= oChunks.length) {
-			lTable = growChunks(lChunks, ci);
-			hTable = growChunks(hChunks, ci);
-			oTable = growChunks(oChunks, ci);
-			lineChunks = lTable;
-			hashChunks = hTable;
-			offsetChunks = oTable;
-		} else {
-			oTable = oChunks;
-			lTable = lChunks;
-			hTable = hChunks;
-		}
-		var lChunk = lTable[ci], hChunk = hTable[ci];
-		var o:Array<Int>, l:Array<Int>, h:Array<Int>;
-		if (oChunk == null || lChunk == null || hChunk == null) {
-			o = [for (_ in 0...CHUNK_SIZE) -1];
-			l = [for (_ in 0...CHUNK_SIZE) 0];
-			h = [for (_ in 0...CHUNK_SIZE) 0];
-			lTable[ci] = l;
-			hTable[ci] = h;
-			oTable[ci] = o;
-		} else {
-			o = oChunk;
-			l = lChunk;
-			h = hChunk;
+		own(ci);
+		var lTable = lineChunks, hTable = hashChunks, oTable = offsetChunks;
+		var l = lTable == null ? null : lTable[ci],
+			h = hTable == null ? null : hTable[ci],
+			o = oTable == null ? null : oTable[ci];
+		if (l == null || h == null || o == null) {
+			lock.release();
+			throw new InternalError('No table chunk for source anchor $anchor');
 		}
 		l[slot] = line;
 		h[slot] = hash;

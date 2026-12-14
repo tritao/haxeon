@@ -408,7 +408,7 @@ typer's drain order) and 5 (live pruning).
   which says why this stays). Per function, load/store forwarding's field
   dataflow is the inliner's largest part.
 - **What a body edit still does over the whole program.** perf-guard's
-  generated body edit costs about 167K instructions per unit
+  generated body edit costs about 154K instructions per unit
   (`generated_body_edit_per_unit_instructions`). The module validator
   hashed every source snapshot each build: its marks were an identity table
   over `Bytes`, which never found a key (see "Identity tables over `Bytes`"
@@ -432,15 +432,34 @@ typer's drain order) and 5 (live pruning).
     250M, the 300-unit one 111M to 100M). The heap census puts the kept
     tables at about 2 MB on the 1,200-unit program; the session's live
     data after the edits moved within its run-to-run noise.
-  - **Placing the build's anchors afresh, about 5%** (`SourceAnchors.find`,
-    from `attachSourceSnapshots`). Each build has a new `SourceAnchors`, so
-    each anchor a function names is placed again under a lock. A
-    `SourceAnchors` that starts from the last build's, with the anchors of
-    the changed files reset, would place only those.
-  - **The stage driver and the stages' `prepare`/`finish`.**
-    `IrFunctionStages.runMemoized`'s scans and output copies run once per
-    stage. Devirtualization builds its implementors (counted in the index
-    above); there are also `IrScalarArguments` and `IrVerifyStage.prepare`.
+  - **Placing the build's anchors afresh, about 5%: done.** A build's
+    `SourceAnchors` now starts from the last successful build's
+    (`HashLinkBackendSession.placedSources`). It shares the tables'
+    chunks copy-on-write and places again only the anchors of changed
+    files and those the history placed. With the verifier below, the
+    slope went from 168,834 to 154,229 instructions a unit, the 1,200-unit
+    body edit from 253.0M to 235.8M and the 300-unit one from 101.1M to
+    97.0M. The frozen self-compile's body edit (release mode, no source
+    snapshots) moved within noise (299.4M, 300.8M). What is left of
+    `attachSourceSnapshots` is a walk of every function's snapshot anchors.
+  - **The stage driver and the stages' `prepare`/`finish`.** Measured on
+    the 1,200-unit body edit (instrumented driver): every per-function
+    stage takes the fast path with one changed function, and each run
+    still costs 0.1 to 3 ms. The verifier was the largest. It now gets
+    the changed positions (`IrStageRun`) and updates its kept program from
+    those alone (`IrVerifyFunctions.planChanged`). Left:
+    - the driver compares every input position with the last run's when
+      the stage before gave no change list. `IrStageChanges` is cleared
+      by every stage that is not a per-function run (most of the assembly
+      list's), and those may rewrite the list in place, so carrying it
+      across them needs each such stage to report what it changed;
+    - the output copy (`copyFrom`, one pass over the list) of each stage
+      that rewrote the changed function;
+    - per-pass whole-program steps: `IrScalarArguments.prepare`/`finish`,
+      `IrOptionalScalarFlow`, `IrNullableScalarFlow`,
+      `IrEnumDynamicDispatch.prepare`, `IrPostInlineCleanup`, and the
+      implementors devirtualization builds. Each can take
+      `prepareRun`'s changed positions as the verifier does.
   - **Typing and semantic assembly**, about 19M and 15M of the difference.
   - The first edit after a cold build also rebuilds `DeclarationFacts`'s
     read filters once. That build is not in the median.

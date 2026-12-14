@@ -198,12 +198,16 @@ class CompilationContext {
 	public function isWasmTarget():Bool
 		return owner.isWasmTarget();
 
-	/** The build's sources, which place the anchors IR locations count from (`SourceAnchors`), with what `history` remembers. */
-	public function sourceAnchors(?history:compiler.core.SourceAnchor.SourceAnchorHistory):compiler.core.SourceAnchor
-		.SourceAnchors
+	/**
+	 * The build's sources, which place the anchors IR locations count from (`SourceAnchors`), with what `history` remembers; with
+	 * `previous`, the last build's placements over the same history, taken for the anchors of the files whose text is the same
+	 * (checked under `--check-reuse`).
+	 */
+	public function sourceAnchors(?history:compiler.core.SourceAnchor.SourceAnchorHistory,
+			?previous:compiler.core.SourceAnchor.SourceAnchors):compiler.core.SourceAnchor.SourceAnchors
 		return new compiler.core.SourceAnchor
 			.SourceAnchors([for (module in state.modules) module.source.path => module.source],
-			history);
+			history, previous, options.checkReuse);
 
 	/**
 	 * What `sourceAnchors` places anchors from, as a short text: the same for the same texts at the same paths, of every module or of

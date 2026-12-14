@@ -5,6 +5,7 @@ import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
+import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
@@ -460,6 +461,7 @@ class IrFunctionStages {
 		// O(changed) fast path for warm runs (both unparted and per-part) when only a small fraction of functions changed at
 		// existing indices and no stage fact moved.
 		var runState = stage.runState(part),
+			runNumber = memos.nextRun(),
 			prevInput = runState.lastInput,
 			prevSlots = runState.lastSlots,
 			prevSummaries = runState.lastSummaries,
@@ -533,7 +535,8 @@ class IrFunctionStages {
 						runState.positions = [];
 					preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null,
 						runState.positions);
-					pass.prepare(functions, prevSummaries ?? [], preparedNames);
+					pass.prepareRun(functions, prevSummaries ?? [], preparedNames,
+						new IrStageRun(runNumber, runState.lastRun, dirty));
 				}
 				preparedFast = true;
 				anyMarkedFast = pass.factsUnchanged(stage, summariesChanged, signaturesChanged)
@@ -624,6 +627,7 @@ class IrFunctionStages {
 						runState.lastRequestIndices = nextReq;
 					if (prevBaseline == null && output != null)
 						runState.lastBaseline = output.copy();
+					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
 					runState.lastRollbacks = database.rollbacks;
 					var result = finishMemoized(output ?? functions);
@@ -703,7 +707,12 @@ class IrFunctionStages {
 			runState.positions = null;
 			if (hasPrepare) {
 				preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
-				pass.prepare(functions, summaries, preparedNames);
+				// Checking reuse, which takes no fast path, the pass is still told what changed, so it checks what it keeps by it.
+				pass.prepareRun(functions, summaries, preparedNames,
+					checks
+					&& prevInput != null
+					&& runState.lastRollbacks == database.rollbacks ? changedSince(runNumber, runState.lastRun,
+					prevInput, functions) : new IrStageRun(runNumber, 0, null));
 			}
 		}
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
@@ -952,11 +961,39 @@ class IrFunctionStages {
 			runState.lastSlots = cachedSlots;
 			runState.lastSummaries = hasSummary ? summaries.slice(0, count) : null;
 			runState.lastRequestIndices = reqIndices;
+			runState.lastRun = runNumber;
 			runState.lastRunRevision = stageRev;
 			runState.lastRollbacks = database.rollbacks;
-		} else
+		} else {
 			runState.reset();
+			// Checking reuse, the input is kept for `changedSince` alone: a check never takes the fast path.
+			if (part == null) {
+				runState.lastInput = functions.copy();
+				runState.lastRun = runNumber;
+				runState.lastRollbacks = database.rollbacks;
+			}
+		}
 		return finishMemoized(output ?? functions);
+	}
+
+	/**
+	 * Run `number`, whose input `functions` is compared with run `since`'s, `before`: the positions that differ, when the two have
+	 * the same length and each differs by a function of the same name number; else a run with no known predecessor.
+	 */
+	static function changedSince(number:Int, since:Int, before:Array<IrFunction>,
+			functions:Array<IrFunction>):IrStageRun {
+		if (since == 0 || before.length != functions.length)
+			return new IrStageRun(number, 0, null);
+		var changed:Array<Int> = [];
+		for (index in 0...functions.length) {
+			var fn = functions[index], last = before[index];
+			if (fn != last) {
+				if (fn.symbol.functionKey() != last.symbol.functionKey())
+					return new IrStageRun(number, 0, null);
+				changed.push(index);
+			}
+		}
+		return new IrStageRun(number, since, changed);
 	}
 
 	/** Whether a pass that rewrites `opcodes` (`IrFunctionPass.rewrites`; null: any) may rewrite `fn`. */

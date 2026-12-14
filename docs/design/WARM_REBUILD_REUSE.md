@@ -63,7 +63,12 @@ makes from the same sources, and its work is proportional to the edit.
   reads about other entities goes through `HlLoweringView`, which reads each as a fact of the database, and a changed answer
   lowers the function again. A live build keeps its append-only tables and trusts every lowered function it is not told to regenerate.
 - **Verification:** a function stays verified while it and what the verifier read about the rest of the program
-  (`IrVerifyStage`, facts of the session's database) are unchanged.
+  (`IrVerifyStage`, facts of the session's database) are unchanged. The program-level checks are kept across edits that
+  leave the declarations the same (`IrVerifyAnswers.reusedPrepare`). The stage driver tells a pass's whole-program step
+  which positions changed since the stage's last run (`IrFunctionPass.prepareRun`, `IrStageRun`), so when the kept program
+  holds that run's functions, the verifier compares only the functions that changed (`IrVerifyFunctions.planChanged`), not
+  every function. `--check-reuse` takes no fast path, but the driver still computes the changed positions, and the
+  verifier compares the program it updated from them with one prepared afresh.
 - **Module validation (HashLink):** the validator checks a lowered function once (`HlFunction.validated`). It checks a
   source snapshot once while its hash holds the same content object (`HlValidationMarks`, by hash: HashLink bytes are no
   object, so an identity table over them never finds a key). `--check-reuse` hashes every snapshot again. A function keeps
@@ -84,6 +89,12 @@ makes from the same sources, and its work is proportional to the edit.
   (`TemporaryNumbers.name`). A live module keeps the code of functions an edit removed; their anchors are placed where the
   session last placed them (`SourceAnchorHistory`). A live build that renames lambdas to follow an edit (`LambdaAlignment`)
   lowers the renamed functions and the code reaching their slots again, without patching them (`HlModuleAssembler.renamed`).
+  A build's `SourceAnchors` starts from the last successful build's placements (`HashLinkBackendSession.placedSources`):
+  only the anchors of files whose `SourceFile` changed, and those the history placed, are placed again. The two builds share
+  the tables' chunks copy-on-write, so a failed build leaves the last one's placements as they were. Forgetting a changed
+  file's anchors records the last build's places in the history, so an anchor the new text lacks is where the last
+  successful build put it. `--check-reuse` compares every taken placement with the sources' and places the fresh assembly's
+  anchors afresh.
 
 A failed or rejected build leaves every cache as the last successful build left it: a build works on a copy of the
 `SessionState` it started from, and what its units read and what its inliner published are written in a transaction of the
@@ -259,8 +270,10 @@ found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`).
   rename read every module's indexed bodies, which the session's models would make for the whole program. ADR 0003 decision 9
   has the go/no-go measurement.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
-- **Whole-program work a body edit still repeats:** placing every anchor, and the stage driver's per-stage scans. The
-  program index's static field, native and C native tables are not kept: a body edit does not ask for them. TODO.md
+- **Whole-program work a body edit still repeats:** walking every function's snapshot anchors (`attachSourceSnapshots`,
+  lock-free reads now), the stage driver's comparison of each input with the last run's when the stage before gave no
+  change list (`IrStageChanges` does not cross a stage that is not a per-function run), and most passes' `prepare`/`finish`.
+  The program index's static field, native and C native tables are not kept: a body edit does not ask for them. TODO.md
   ("What a body edit still does over the whole program") has the measured breakdown.
 
 ## Decided against

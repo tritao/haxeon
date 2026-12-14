@@ -593,19 +593,19 @@ class IrVerifier {
 			}, (key:String) -> globals.exists(key)),
 				new IrVerifyTable<Bool>(IrVerifyProgram.SCALAR_FUNCTIONS,
 				(key:String) -> {
-					var target = held.index.find(key);
-					target != null && IrFunction.isScalarAbiKind(target.kind) ? true : null;
-				},
-				(key:String) -> false),
-				new IrVerifyTable<Bool>(IrVerifyProgram.CARRIER_SLOTS, (key:String) -> carrierSlots.get(key),
-				(key:String) -> carrierSlots.exists(key)),
-				new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES, (key:String) -> physicalValues.get(key),
-				(key:String) -> physicalValues.exists(key)),
-				new IrVerifyTable<String>(IrVerifyProgram.CLOSURE_CASTS, (key:String) -> closureCasts.get(key),
-				(key:String) -> closureCasts.exists(key)),
-				new IrVerifyTable<Int>(IrVerifyProgram.CLASS_IDS,
-				(key:String) -> classIds == null ? null : classIds.get(key),
-				(key:String) -> false));
+			var target = held.index.find(key);
+			target != null && IrFunction.isScalarAbiKind(target.kind) ? true : null;
+		},
+			(key:String) -> false),
+			new IrVerifyTable<Bool>(IrVerifyProgram.CARRIER_SLOTS, (key:String) -> carrierSlots.get(key),
+			(key:String) -> carrierSlots.exists(key)),
+			new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES, (key:String) -> physicalValues.get(key),
+			(key:String) -> physicalValues.exists(key)),
+			new IrVerifyTable<String>(IrVerifyProgram.CLOSURE_CASTS, (key:String) -> closureCasts.get(key),
+			(key:String) -> closureCasts.exists(key)),
+			new IrVerifyTable<Int>(IrVerifyProgram.CLASS_IDS,
+			(key:String) -> classIds == null ? null : classIds.get(key),
+			(key:String) -> false));
 	}
 
 	/**
@@ -2783,6 +2783,9 @@ typedef IrVerifyEdit = {
 	final joined:Array<IrFunction>;
 	final left:Array<IrFunction>;
 	final flags:Int;
+
+	/** Whether no two of the functions after the edit share a name number (`IrVerifyFunctions.distinct`). */
+	final distinct:Bool;
 }
 
 /**
@@ -2832,11 +2835,18 @@ class IrVerifyFunctions {
 
 	var plans = 0;
 
+	/**
+	 * Whether no two of `functions` share a name number: each is then the one the program's index holds of its name, so an edit
+	 * that leaves every other in its place is planned from the functions it changed alone (`planChanged`).
+	 */
+	var distinct:Bool;
+
 	public function new(program:IrProgram, functions:Array<IrFunction>, index:compiler.ir.pipeline.IrFunctionIndex,
 			natives:Map<String, IrSignature>, objects:Map<String, IrObject>, enums:Map<String, IrEnum>,
 			objectTable:IrObjectTable, eagerSignatures:Bool) {
 		this.functions = functions.copy();
 		this.index = index;
+		distinct = distinctKeys(functions);
 		this.natives = natives;
 		this.objects = objects;
 		this.enums = enums;
@@ -2934,6 +2944,7 @@ class IrVerifyFunctions {
 		for (fn in now)
 			if (!names.holds(fn))
 				return null;
+		var distinctNow = distinctKeys(now);
 		var stamp = ++plans, joined:Array<IrFunction> = [], left:Array<IrFunction> = [];
 		for (fn in functions) {
 			var key = fn.symbol.functionKey();
@@ -2955,6 +2966,52 @@ class IrVerifyFunctions {
 			if (key >= marks.length || marks[key] != stamp)
 				joined.push(fn);
 		}
+		return settle(joined, left, distinctNow, names);
+	}
+
+	/**
+	 * `plan` for `now`, which `follows`: what this holds but at the positions `changed`, where a function of the same name number
+	 * took another's place (`IrStageRun`). Only those are compared; every other is the one this holds, and the one `names` holds of
+	 * its name, since no two share one.
+	 */
+	public function planChanged(now:Array<IrFunction>, names:compiler.ir.pipeline.IrFunctionIndex,
+			changed:haxe.ds.ReadOnlyArray<Int>):Null<IrVerifyEdit> {
+		var joined:Array<IrFunction> = [], left:Array<IrFunction> = [];
+		for (index in changed) {
+			var fn = now[index], before = functions[index];
+			if (!names.holds(fn) || fn.symbol.functionKey() != before.symbol.functionKey())
+				return null;
+			if (fn == before
+				|| compiler.ir.reuse.IrWalkTables.sameSignature(before, fn)
+				&& compiler.ir.codec.IrFunctionStateEquality.sameKind(before.kind, fn.kind))
+				continue;
+			left.push(before);
+			joined.push(fn);
+		}
+		return settle(joined, left, true, names);
+	}
+
+	/** Whether `planChanged` may plan `now`: this holds as many functions, no two sharing a name number. */
+	public inline function follows(now:Array<IrFunction>):Bool
+		return distinct && now.length == functions.length;
+
+	/** Whether no two of `list` share a name number. */
+	function distinctKeys(list:Array<IrFunction>):Bool {
+		var stamp = ++plans;
+		for (fn in list) {
+			var key = fn.symbol.functionKey();
+			if (key >= marks.length)
+				marks.resize(compiler.ir.IrSymbol.functionKeysGiven());
+			if (marks[key] == stamp)
+				return false;
+			marks[key] = stamp;
+		}
+		return true;
+	}
+
+	/** The edit of `plan` and `planChanged` once its functions are known: null when the program must be prepared again. */
+	function settle(joined:Array<IrFunction>, left:Array<IrFunction>, distinctNow:Bool,
+			names:compiler.ir.pipeline.IrFunctionIndex):Null<IrVerifyEdit> {
 		var flags = 0, declaredNames = declaredNames(), casts:Null<Map<String, Bool>> = null;
 		for (fn in left) {
 			if (declaredNames.exists(fn.name))
@@ -2982,7 +3039,12 @@ class IrVerifyFunctions {
 			}
 		} catch (_:InternalError)
 			return null;
-		return {joined: joined, left: left, flags: flags};
+		return {
+			joined: joined,
+			left: left,
+			flags: flags,
+			distinct: distinctNow
+		};
 	}
 
 	static function leaves(left:Array<IrFunction>, name:String):Bool {
@@ -2992,8 +3054,12 @@ class IrVerifyFunctions {
 		return false;
 	}
 
-	/** Holds `now`, indexed by `names`, after `edit`, its plan (`plan`): forgets each function that left, then adds each that joined. */
-	public function apply(edit:IrVerifyEdit, now:Array<IrFunction>, names:compiler.ir.pipeline.IrFunctionIndex):Void {
+	/**
+	 * Holds `now`, indexed by `names`, after `edit`, its plan (`plan`, or `planChanged` for the positions `changed`): forgets each
+	 * function that left, then adds each that joined.
+	 */
+	public function apply(edit:IrVerifyEdit, now:Array<IrFunction>, names:compiler.ir.pipeline.IrFunctionIndex,
+			?changed:haxe.ds.ReadOnlyArray<Int>):Void {
 		var byKey = madeByKey;
 		for (fn in edit.left) {
 			made.remove(fn.name);
@@ -3005,7 +3071,12 @@ class IrVerifyFunctions {
 				closureCasts.remove(castTo);
 			carrierSlots.remove(fn.name);
 		}
-		functions = now.copy();
+		if (changed != null)
+			for (position in changed)
+				functions[position] = now[position];
+		else
+			functions = now.copy();
+		distinct = edit.distinct;
 		index = names;
 		for (fn in edit.joined) {
 			if (byKey != null) {
@@ -3145,15 +3216,21 @@ class IrVerifyProgram {
 		classIds.useTlsReader = true;
 	}
 
+	/** Whether the last `update` compared the functions that changed alone (`IrVerifyFunctions.planChanged`). */
+	public var updatedByChanges(default, null) = false;
+
 	/**
 	 * Holds `functions`, the program's after an edit that left its declarations the same part by part (`IrVerifyAnswers`): `held`
-	 * forgets the functions that left and adds those that joined (`IrVerifyFunctions.plan`), and the inline enum checks are made
-	 * again when a provider joined or left. Gives the functions that joined and left, or null when it cannot, holding what it held:
-	 * the program is prepared again then, which gives the same error a fresh one would.
+	 * forgets the functions that left and adds those that joined (`IrVerifyFunctions.plan`; given the positions `changed` since the
+	 * functions it holds, `planChanged`, which compares those alone), and the inline enum checks are made again when a provider
+	 * joined or left. Gives the functions that joined and left, or null when it cannot, holding what it held: the program is
+	 * prepared again then, which gives the same error a fresh one would.
 	 */
-	public function update(program:IrProgram, functions:Array<IrFunction>,
-			names:compiler.ir.pipeline.IrFunctionIndex):Null<IrVerifyEdit> {
-		var edit = held.plan(functions, names);
+	public function update(program:IrProgram, functions:Array<IrFunction>, names:compiler.ir.pipeline.IrFunctionIndex,
+			?changed:haxe.ds.ReadOnlyArray<Int>):Null<IrVerifyEdit> {
+		// Told what changed since the functions it holds (`IrStageRun`), it compares those alone.
+		var byChanges = changed != null && held.follows(functions) ? changed : null;
+		var edit = byChanges != null ? held.planChanged(functions, names, byChanges) : held.plan(functions, names);
 		if (edit == null)
 			return null;
 		var enumChecks = inlineEnums;
@@ -3162,7 +3239,8 @@ class IrVerifyProgram {
 				enumChecks = IrVerifier.inlineEnumChecks(program);
 			} catch (_:InternalError)
 				return null;
-		held.apply(edit, functions, names);
+		held.apply(edit, functions, names, byChanges);
+		updatedByChanges = byChanges != null;
 		inlineEnums = enumChecks;
 		readThrough(null);
 		signatures.useTlsReader = false;

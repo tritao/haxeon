@@ -2,8 +2,8 @@ package compiler.ir.pipeline;
 
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrFunction;
-import compiler.ir.reuse.IrFactReader;
 import compiler.ir.IrVerifier;
+import compiler.ir.reuse.IrFactReader;
 
 /**
  * A stage before the encode point written per function, so a session reuses what it made of each function whose input and facts
@@ -103,6 +103,15 @@ class IrFunctionPass extends IrFactSource {
 	public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void
 		throw unimplemented();
 
+	/**
+	 * `prepare` in a session's run (`IrFunctionStages.run`), which `run` numbers and, when the stage's last run is known, tells how
+	 * `functions` differ from that run's: a pass whose whole-program step keeps what it made of the last run's functions updates it
+	 * from the functions that changed alone.
+	 */
+	public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:IrStageRun):Void
+		prepare(functions, summaries, names);
+
 	/** `fn` rewritten: `fn` itself when the stage leaves it alone. */
 	public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction
 		throw unimplemented();
@@ -185,5 +194,28 @@ class IrStageRequest {
 					|| !IrVerifier.sameType(left[index].type, right[index].type))
 					return false;
 		return true;
+	}
+}
+
+/**
+ * A stage's run in a session (`IrFunctionPass.prepareRun`): its number, and the run of the stage whose input this one's equals but
+ * at the positions `changed`, where a function with the same name number (`IrSymbol.functionKey`) took another's place: the two
+ * inputs have the same length.
+ */
+@:nullSafety(Strict)
+class IrStageRun {
+	/** This run's number, which no other run of the session has. */
+	public final number:Int;
+
+	/** The number of the run whose input this one's equals but at `changed`, or 0 when none is known. */
+	public final since:Int;
+
+	/** The positions whose function differs from that run's input, in order; null when `since` is 0. */
+	public final changed:Null<haxe.ds.ReadOnlyArray<Int>>;
+
+	public function new(number:Int, since:Int, changed:Null<haxe.ds.ReadOnlyArray<Int>>) {
+		this.number = number;
+		this.since = changed == null ? 0 : since;
+		this.changed = this.since == 0 ? null : changed;
 	}
 }

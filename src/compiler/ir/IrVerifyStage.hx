@@ -32,6 +32,9 @@ class IrVerifyStage extends IrFunctionPass {
 	var checked:Null<IrVerifyProgram> = null;
 	var reading = false;
 
+	/** In a session's run, the positions that changed since the run the kept program holds the functions of (`prepareRun`). */
+	var changedSince:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
 	public function new(program:IrProgram, answers:Null<IrVerifyAnswers>, checkBodies:Bool, checkReuse:Bool = false) {
 		this.program = program;
 		this.answers = answers;
@@ -64,6 +67,21 @@ class IrVerifyStage extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int
 		return IrVerifier.functionFlags(fn);
 
+	/**
+	 * `prepare`, told what changed since the stage's last run: the kept program holds that run's functions when it was prepared
+	 * for it, so it takes the functions that changed alone (`IrVerifyFunctions.planChanged`).
+	 */
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		var keptAnswers = answers;
+		changedSince = keptAnswers != null && run.since != 0
+			&& keptAnswers.preparedRun == run.since ? run.changed : null;
+		prepare(functions, summaries, names);
+		changedSince = null;
+		if (keptAnswers != null)
+			keptAnswers.preparedRun = run.number;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
 		var keptAnswers = answers;
@@ -71,7 +89,7 @@ class IrVerifyStage extends IrFunctionPass {
 			checked = IrVerifier.prepare(program, checkBodies, summaries, names, true);
 			return;
 		}
-		var kept = keptAnswers.reusedPrepare(program, functions, names, checkBodies);
+		var kept = keptAnswers.reusedPrepare(program, functions, names, checkBodies, changedSince);
 		if (kept != null && !checkReuse) {
 			checked = kept;
 			reading = false;
@@ -220,8 +238,17 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		final verified:IrVerifyProgram;
 	}> = null;
 
+	/**
+	 * The run (`IrStageRun.number`) the kept program was last prepared or updated for, whose functions it holds: a run told what
+	 * changed since that one updates it from those alone.
+	 */
+	public var preparedRun = 0;
+
 	/** The builds that prepared the program in full while keeping answers (`keepPrepare`). */
 	public var fullPrepares(default, null) = 0;
+
+	/** Of `keptPrepares`, the builds that updated it from the functions that changed alone (`IrStageRun.changed`). */
+	public var changedPrepares(default, null) = 0;
 
 	/** The builds that took the prepared program kept from the build before. */
 	public var keptPrepares(default, null) = 0;
@@ -245,7 +272,8 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	 * is none or it cannot be updated, when it is let go: a program prepared in full is kept in its place (`keepPrepare`).
 	 */
 	public function reusedPrepare(program:IrProgram, functions:Array<IrFunction>,
-			names:compiler.ir.pipeline.IrFunctionIndex, checkBodies:Bool):Null<IrVerifyProgram> {
+			names:compiler.ir.pipeline.IrFunctionIndex, checkBodies:Bool,
+			?changed:haxe.ds.ReadOnlyArray<Int>):Null<IrVerifyProgram> {
 		var cache = prepareCache;
 		prepareCache = null;
 		if (cache == null
@@ -259,11 +287,13 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			|| !IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)
 			|| !IrDeclarationEquality.sameCNatives(cache.cNativesIn, program.cNatives))
 			return null;
-		var edit = cache.verified.update(program, functions, names);
+		var edit = cache.verified.update(program, functions, names, changed);
 		if (edit == null)
 			return null;
 		prepareCache = cache;
 		keptPrepares++;
+		if (cache.verified.updatedByChanges)
+			changedPrepares++;
 		joinedLast = edit.joined.length;
 		leftLast = edit.left.length;
 		return cache.verified;

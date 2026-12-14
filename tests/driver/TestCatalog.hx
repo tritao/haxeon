@@ -77,6 +77,7 @@ class TestCatalog {
 		"ReachabilityWarmEditMain",
 		"TypedMetadataMergeMain",
 		"WarmRebuildReuseMain",
+		"SourceAnchorReuseMain",
 		"WarmEditCatalogueMain",
 		"TyperStateMain",
 		"WarmStageFactsMain",

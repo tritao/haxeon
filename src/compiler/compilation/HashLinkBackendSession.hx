@@ -48,6 +48,9 @@ class HashLinkBackendSession implements BackendSession {
 	/** Where this session's builds last placed each anchor, for the code a live module keeps of what an edit removed. */
 	var placedAnchors = new compiler.core.SourceAnchor.SourceAnchorHistory();
 
+	/** The last build's sources (`HlCode.sources`), whose placements the next build takes for the files whose text is the same. */
+	var placedSources:Null<compiler.core.SourceAnchor.SourceAnchors> = null;
+
 	/** Under `--check-reuse`, the build id of each module this session wrote, by its bytes' SHA-256, and the reverse. */
 	var buildIdsByContent:Map<String, String> = [];
 
@@ -76,6 +79,7 @@ class HashLinkBackendSession implements BackendSession {
 		result.sections = sections;
 		result.placedFiles = placedFiles;
 		result.placedAnchors = placedAnchors;
+		result.placedSources = placedSources;
 		result.buildIdsByContent = buildIdsByContent;
 		result.contentsByBuildId = contentsByBuildId;
 		return result;
@@ -245,7 +249,9 @@ class HashLinkBackendSession implements BackendSession {
 			? null : (sections != null ? sections : queries.storedSections.cache());
 		candidateAssembler.fieldReserve = context.livePatching ? context.liveFieldReserve : 0;
 		candidateAssembler.developmentMetadata = context.developmentMetadata || context.livePatching;
-		candidateAssembler.sources = context.sourceAnchors(placedAnchors);
+		var sources = context.sourceAnchors(placedAnchors, placedSources);
+		candidateAssembler.sources = sources;
+		placedSources = sources;
 		candidateAssembler.checkReuse = context.options.checkReuse;
 		candidateAssembler.irVerified = true;
 		candidateAssembler.consumesProgram = plainBuild && !context.options.keepIr;
@@ -334,7 +340,8 @@ class HashLinkBackendSession implements BackendSession {
 			var fresh = new HlModuleAssembler();
 			fresh.fieldReserve = candidateAssembler.fieldReserve;
 			fresh.developmentMetadata = candidateAssembler.developmentMetadata;
-			fresh.sources = candidateAssembler.sources;
+			// Placed afresh, so the comparison covers the placements the candidate took from the last build too.
+			fresh.sources = context.sourceAnchors(placedAnchors);
 			fresh.irVerified = candidateAssembler.irVerified;
 			var freshAssembly = fresh.assemble(assemblyIr, regenerated, decision, dispatched,
 				context.state.rehydrationBaseline);

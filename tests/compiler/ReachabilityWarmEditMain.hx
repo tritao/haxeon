@@ -28,7 +28,8 @@ class ReachabilityWarmEditMain {
 	static final spareSource = "class Spare { public static function run():Int return helper() + 1; "
 		+ "static function helper():Int return 4; }";
 	/** Gives each step after the prune that reads every function something to read: enums, a boxed struct-payload enum, a closure, a nullable scalar. */
-	static final shapesSource = "struct Dim { public var w:Int; public var label:String; public function new(w:Int, label:String) { this.w = w; this.label = label; } }\n"
+	static final shapesSource =
+		"struct Dim { public var w:Int; public var label:String; public function new(w:Int, label:String) { this.w = w; this.label = label; } }\n"
 		+ "enum Flag { Off; On; }\nenum Shape { Dot; Box(size:Int); }\nenum Holder { Empty; Hold(d:Dim, next:Holder); }\n"
 		+ "class Shapes { var x:Null<Int>; public function new() x = 1; "
 		+ "public static function area(v:Int):Int { var f = v > 1 ? On : Off; var s = v > 3 ? Box(v) : Dot; "
@@ -103,6 +104,7 @@ class ReachabilityWarmEditMain {
 					verifier = memos.verifyAnswers,
 					fullPrepares = verifier.fullPrepares,
 					keptPrepares = verifier.keptPrepares,
+					changedPrepares = verifier.changedPrepares,
 					comparedPrepares = verifier.comparedPrepares;
 				for (name => count in walks)
 					if (count == 0)
@@ -138,6 +140,7 @@ class ReachabilityWarmEditMain {
 				}
 				var full = verifier.fullPrepares - fullPrepares,
 					kept = verifier.keptPrepares - keptPrepares,
+					changedOnly = verifier.changedPrepares - changedPrepares,
 					compared = verifier.comparedPrepares - comparedPrepares;
 				switch prepare {
 					case Kept(joined, left):
@@ -147,6 +150,10 @@ class ReachabilityWarmEditMain {
 						if (verifier.joinedLast != joined || verifier.leftLast != left)
 							throw 'the verifier prepared ${verifier.joinedLast} functions that joined and ${verifier.leftLast} '
 								+ 'that left, not $joined and $left';
+						// An edit that leaves every function in its place is planned from the ones it changed alone, which
+						// checking reuse compares with the program prepared afresh.
+						if (joined == 0 && left == 0 && changedOnly != 1)
+							throw 'the verifier compared every function to update its prepared program, not the changed ones';
 					case Prepared:
 						if (kept != 0 || full != 1)
 							throw 'the verifier kept its prepared program $kept times and prepared it $full times';

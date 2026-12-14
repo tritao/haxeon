@@ -86,6 +86,13 @@ class IrStageMemos {
 
 	public var columnsTaken = false;
 
+	/** The number of the last stage run in this session (`IrFunctionPass.prepareRun`), each run's unique. */
+	var runsGiven = 0;
+
+	/** A number for a stage run, never given before in this session. */
+	public inline function nextRun():Int
+		return ++runsGiven;
+
 	/**
 	 * Called by a stage list before each stage with its program's functions, the one holder of a run's output in the list: what a run
 	 * on them gives the next stage may be a buffer. Any other array a stage passes to a run is not the chain's.
@@ -965,6 +972,10 @@ class IrStageRunState {
 	public var lastRequestIndices:Null<Array<Int>> = null;
 	public var lastRunRevision:Int = 0;
 	public var lastRollbacks:Int = 0;
+
+	/** The number of the run whose input `lastInput` holds (`IrStageRun`), or 0. */
+	public var lastRun:Int = 0;
+
 	public var hasPartFact:Bool = false;
 	public var lastPartFact:Int = 0;
 	public var lastPartFunctions:Null<Array<IrFunction>> = null;
@@ -982,6 +993,7 @@ class IrStageRunState {
 		lastRequestIndices = null;
 		lastRunRevision = 0;
 		lastRollbacks = 0;
+		lastRun = 0;
 		hasPartFact = false;
 		lastPartFact = 0;
 		lastPartFunctions = null;
