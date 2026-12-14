@@ -1,32 +1,23 @@
-// Canonical NativeKit UI primitive shaders: solid-paint fills and strokes, rectangular borders, box shadows
-// and text glyphs, drawn as instances of one unit quad (ADR 0010, section 6). Each instance is a primitive
-// whose color, shadow and clip values it carries once, and glyphs sample the one bound atlas page, so
-// primitives of any color, shadow, glyph mode or clip share one pipeline and a batch of them is one draw.
-// The only uniform is the placement every kept mesh has: value.xy is the target's size and value.zw moves
-// the geometry.
+// Canonical NativeKit UI instanced quad shaders: solid-paint fills/analytical rounded rects (ui_fill),
+// text glyphs (ui_glyph), and Gaussian box shadows (ui_shadow), drawn as instances of one unit quad
+// (ADR 0010, section 6). Each instance carries its own color, parameters and clip, so neighbouring
+// primitives of the same pipeline batch into a single draw.
 //
-// An instance is two triangles, (c0, c1, c2) and (c0, c2, c3), of its four corners as given: a glyph, a
-// shadow or a border's side is one quad, and a path's triangles go two to an instance where one continues
-// the other (a fan's or a strip's neighbours) and alone otherwise, its last corner repeating its third.
-// Corners are selected, never computed, so each vertex the GPU sees is the one the CPU made.
+// An instance is two triangles, (c0, c1, c2) and (c0, c2, c3), of its four corners as given.
 //   corners  c0.xy, c1.xy | c2.xy, c3.xy, before placement
-//   uv       fill and glyph: each corner's uv, as the corners; shadow: its uv rectangle (left, top, right,
-//            bottom; c0 is left top, c2 right bottom) then its casting box (x, y, width, height)
-//   color    fill: premultiplied paint color; shadow: straight color, its alpha with the opacity applied;
-//            glyph: the glyph's straight color (a color glyph's, premultiplied)
-//   params   fill: (fringe stroke multiplier, 0, -1, 0); shadow: (offset x, offset y, sigma, spread);
-//            glyph: (0, 0, -2 alpha mask | -3 distance field | -4 color, 0)
-//   radii    shadow: casting box corner radii
-//   clip     the target pixels it may paint (left, top, right, bottom; right and bottom exclusive), as a
-//            scissor lets them through: whole pixels as signed normalized 16-bit values (pixels / 32767),
-//            one no clip cuts carrying one beyond any target
-// uv is a fill's antialiasing fringe coordinate, a shadow's position before placement, or a glyph's atlas
-// coordinate, so moving a mesh never changes what it paints. The clip is in the target's pixels, compared
-// with the placed position, so moving a mesh by its shift leaves its clip where it was. Per-primitive
-// values reach the fragment stage flat, as written.
+//   uv       fill/glyph: each corner's uv; shadow: its uv rectangle (left, top, right, bottom)
+//            then its casting box (x, y, width, height)
+//   color    fill: premultiplied paint color; shadow: straight color with opacity in alpha;
+//            glyph: straight color (premultiplied for color glyphs)
+//   params   fill: path fringe (multiplier, 0, 0, 0) or analytical rect (1/fringe, radius > 0, half_w, half_h);
+//            glyph: (0, 0, -2 alpha mask | -3 distance field | -4 color, 0);
+//            shadow: (offset x, offset y, sigma, spread)
+//   clip     target pixels the primitive may paint (left, top, right, bottom; right/bottom exclusive),
+//            stored as signed normalized 16-bit values (pixels / 32767)
+//   radii    shadow only (location 7): casting box corner radii
 
-@vs ui_quad_vs
-layout(binding=0) uniform ui_quad_vs_params {
+@vs ui_paint_vs
+layout(binding=0) uniform ui_paint_vs_params {
     vec4 value;
 };
 layout(location=0) in vec4 corners01;
@@ -35,31 +26,20 @@ layout(location=2) in vec4 uv01;
 layout(location=3) in vec4 uv23;
 layout(location=4) in vec4 color0;
 layout(location=5) in vec4 params0;
-layout(location=6) in vec4 radii0;
-layout(location=7) in vec4 clip0;
+layout(location=6) in vec4 clip0;
 layout(location=0) out vec2 uv;
 layout(location=1) flat out vec4 color;
-layout(location=2) flat out vec4 params;
-layout(location=3) flat out vec4 shape;
-layout(location=4) flat out vec4 radii;
-layout(location=5) flat out vec4 clip;
-layout(location=6) out vec2 placed;
+layout(location=2) flat out vec4 paint_params;
+layout(location=3) flat out vec4 clip;
+layout(location=4) out vec2 placed;
 void main() {
     // Six vertices an instance: corners 0, 1, 2, then 0, 2, 3.
     int corner = gl_VertexIndex < 3 ? gl_VertexIndex : (gl_VertexIndex == 3 ? 0 : gl_VertexIndex - 2);
     vec2 position = corner == 0 ? corners01.xy
                   : (corner == 1 ? corners01.zw : (corner == 2 ? corners23.xy : corners23.zw));
-    bool shadow = params0.z >= 0.0;
-    if (shadow) {
-        uv = vec2(corner == 0 || corner == 3 ? uv01.x : uv01.z, corner < 2 ? uv01.y : uv01.w);
-        shape = uv23;
-    } else {
-        uv = corner == 0 ? uv01.xy : (corner == 1 ? uv01.zw : (corner == 2 ? uv23.xy : uv23.zw));
-        shape = vec4(0.0);
-    }
+    uv = corner == 0 ? uv01.xy : (corner == 1 ? uv01.zw : (corner == 2 ? uv23.xy : uv23.zw));
     color = color0;
-    params = params0;
-    radii = radii0;
+    paint_params = params0;
     // Whole pixels as signed normalized 16-bit values: rounded back, exactly.
     clip = floor(clip0 * 32767.0 + 0.5);
     placed = position + value.zw;
@@ -68,9 +48,101 @@ void main() {
 }
 @end
 
-@fs ui_quad_fs
+@fs ui_fill_fs
+layout(location=0) in vec2 uv;
+layout(location=1) flat in vec4 color;
+layout(location=2) flat in vec4 paint_params;
+layout(location=3) flat in vec4 clip;
+layout(location=4) in vec2 placed;
+layout(location=0) out vec4 frag_color;
+
+float rounded_rect_distance(vec2 local, vec2 half_extent, float radius) {
+    vec2 q = abs(local) - (half_extent - vec2(radius));
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+void main() {
+    float coverage;
+    if (paint_params.y > 0.0) {
+        // Analytical axis-aligned rounded rectangle: uv is the local offset from box center,
+        // paint_params = (1 / fringe, radius, half_width, half_height).
+        float d = rounded_rect_distance(uv, paint_params.zw, paint_params.y);
+        coverage = clamp(0.5 - d * paint_params.x, 0.0, 1.0);
+    } else {
+        // A premultiplied solid paint under the fringe coverage of its path, as path.glsl computes it.
+        coverage = min(1.0, (1.0 - abs((uv.x * 2.0) - 1.0)) * paint_params.x) * min(1.0, uv.y);
+    }
+    vec4 paint = color * coverage;
+    vec2 inside = step(clip.xy, placed) * (vec2(1.0) - step(clip.zw, placed));
+    frag_color = paint * (inside.x * inside.y);
+}
+@end
+
+@fs ui_glyph_fs
 layout(binding=0) uniform texture2D tex;
 layout(binding=0) uniform sampler smp;
+layout(location=0) in vec2 uv;
+layout(location=1) flat in vec4 color;
+layout(location=2) flat in vec4 paint_params;
+layout(location=3) flat in vec4 clip;
+layout(location=4) in vec2 placed;
+layout(location=0) out vec4 frag_color;
+
+void main() {
+    vec4 texel = texture(sampler2D(tex, smp), uv);
+    float distance_width = max(fwidth(texel.x), 0.001);
+    vec4 paint;
+    if (paint_params.z > -3.5) {
+        // An alpha-mask or distance-field glyph: its straight color under the atlas coverage, premultiplied.
+        float coverage = paint_params.z > -2.5 ? texel.x
+                                               : smoothstep(0.5 - distance_width, 0.5 + distance_width, texel.x);
+        float alpha = color.a * coverage;
+        paint = vec4(color.rgb * alpha, alpha);
+    } else {
+        // A color glyph: premultiplied texels tinted by its premultiplied color.
+        paint = texel * color;
+    }
+    vec2 inside = step(clip.xy, placed) * (vec2(1.0) - step(clip.zw, placed));
+    frag_color = paint * (inside.x * inside.y);
+}
+@end
+
+@vs ui_shadow_vs
+layout(binding=0) uniform ui_shadow_vs_params {
+    vec4 value;
+};
+layout(location=0) in vec4 corners01;
+layout(location=1) in vec4 corners23;
+layout(location=2) in vec4 uv01;
+layout(location=3) in vec4 uv23;
+layout(location=4) in vec4 color0;
+layout(location=5) in vec4 params0;
+layout(location=6) in vec4 clip0;
+layout(location=7) in vec4 radii0;
+layout(location=0) out vec2 uv;
+layout(location=1) flat out vec4 color;
+layout(location=2) flat out vec4 params;
+layout(location=3) flat out vec4 shape;
+layout(location=4) flat out vec4 radii;
+layout(location=5) flat out vec4 clip;
+layout(location=6) out vec2 placed;
+void main() {
+    int corner = gl_VertexIndex < 3 ? gl_VertexIndex : (gl_VertexIndex == 3 ? 0 : gl_VertexIndex - 2);
+    vec2 position = corner == 0 ? corners01.xy
+                  : (corner == 1 ? corners01.zw : (corner == 2 ? corners23.xy : corners23.zw));
+    uv = vec2(corner == 0 || corner == 3 ? uv01.x : uv01.z, corner < 2 ? uv01.y : uv01.w);
+    shape = uv23;
+    color = color0;
+    params = params0;
+    radii = radii0;
+    clip = floor(clip0 * 32767.0 + 0.5);
+    placed = position + value.zw;
+    gl_Position = vec4(((placed.x / value.x) * 2.0) - 1.0,
+                       1.0 - ((placed.y / value.y) * 2.0), 0.0, 1.0);
+}
+@end
+
+@fs ui_shadow_fs
 layout(location=0) in vec2 uv;
 layout(location=1) flat in vec4 color;
 layout(location=2) flat in vec4 params;
@@ -157,32 +229,12 @@ vec4 box_shadow() {
 }
 
 void main() {
-    // Sampled and differentiated whatever the primitive: derivatives are defined only in uniform control flow,
-    // and a 2x2 block of fragments can span primitives of different kinds.
-    vec4 texel = texture(sampler2D(tex, smp), uv);
-    float distance_width = max(fwidth(texel.x), 0.001);
-    vec4 paint;
-    if (params.z >= 0.0) {
-        paint = box_shadow();
-    } else if (params.z > -1.5) {
-        // A premultiplied solid paint under the fringe coverage of its path, as path.glsl computes it.
-        float fringe_coverage = min(1.0, (1.0 - abs((uv.x * 2.0) - 1.0)) * params.x) *
-                                min(1.0, uv.y);
-        paint = color * fringe_coverage;
-    } else if (params.z > -3.5) {
-        // An alpha-mask or distance-field glyph: its straight color under the atlas coverage, premultiplied.
-        float coverage = params.z > -2.5 ? texel.x
-                                         : smoothstep(0.5 - distance_width, 0.5 + distance_width, texel.x);
-        float alpha = color.a * coverage;
-        paint = vec4(color.rgb * alpha, alpha);
-    } else {
-        // A color glyph: premultiplied texels tinted by its premultiplied color.
-        paint = texel * color;
-    }
-    // The clip a scissor would make: a pixel is painted when its center is inside, right and bottom exclusive.
+    vec4 paint = box_shadow();
     vec2 inside = step(clip.xy, placed) * (vec2(1.0) - step(clip.zw, placed));
     frag_color = paint * (inside.x * inside.y);
 }
 @end
 
-@program ui_quad ui_quad_vs ui_quad_fs
+@program ui_fill ui_paint_vs ui_fill_fs
+@program ui_glyph ui_paint_vs ui_glyph_fs
+@program ui_shadow ui_shadow_vs ui_shadow_fs

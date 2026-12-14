@@ -19,6 +19,8 @@ inline bool render_cost_enabled() {
     return enabled;
 }
 
+inline constexpr bool render_verification_available = true;
+
 inline bool render_verification_enabled() {
     static const bool enabled = [] {
         const auto enabled = [](const char *name) {

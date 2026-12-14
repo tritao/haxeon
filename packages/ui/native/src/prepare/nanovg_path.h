@@ -60,6 +60,9 @@ struct PreparedGeometry {
 class PreparedPath {
   public:
     bool set(PreparedPathKind kind, const PreparedGeometry &geometry, const PreparedPaint &paint);
+    /** Attach an axis-aligned rounded rectangle rendered analytically without path tessellation. */
+    void set_rounded_rect(const std::array<float, 4> &bounds, float radius, float fringe,
+                          const PreparedPaint &paint);
     /** Attach shared read-only geometry without copying its path or vertex arrays. */
     bool set_view(PreparedPathKind kind, std::shared_ptr<const PreparedGeometry> geometry,
                   const PreparedPaint &paint);
@@ -92,6 +95,8 @@ class NanoVGPath {
     void bezier_to(float c1x, float c1y, float c2x, float c2y, float x, float y);
     void quad_to(float cx, float cy, float x, float y);
     void arc_to(float x1, float y1, float x2, float y2, float radius);
+    void rounded_rect(float left, float top, float right, float bottom, float top_left,
+                      float top_right, float bottom_right, float bottom_left);
     void close();
     void set_winding(int direction);
     bool append(const NanoVGPath &other);

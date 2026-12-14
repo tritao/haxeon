@@ -28,7 +28,9 @@
     {
       "file": "ui_quad.glsl",
       "programs": [
-        "ui_quad"
+        "ui_fill",
+        "ui_glyph",
+        "ui_shadow"
       ]
     },
     {
