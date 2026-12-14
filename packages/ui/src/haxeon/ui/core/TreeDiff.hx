@@ -497,8 +497,19 @@ internal class RenderTreeTopology {
 		}
 		var parent = node.parent;
 		entry.parent = parent == null ? 0 : parent.id.value;
-		entry.children.truncate(0);
-		for (child in node.children) entry.children.push(child.id.value);
+		var nodeChildren = node.children;
+		if (nodeChildren.length == 0) {
+			if (entry.children.length > 0) entry.children.truncate(0);
+		} else {
+			var children = entry.children;
+			if (children == TopologyEntry.NoChildren) {
+				children = [];
+				entry.children = children;
+			} else {
+				children.truncate(0);
+			}
+			for (child in nodeChildren) children.push(child.id.value);
+		}
 		return isNew;
 	}
 
@@ -507,7 +518,7 @@ internal class RenderTreeTopology {
 		if (entry == null) return;
 		entries.remove(id);
 		if (spareEntries.length >= 256 || entry.children.length > 64) return;
-		entry.children.truncate(0);
+		if (entry.children.length > 0) entry.children.truncate(0);
 		entry.parent = 0;
 		spareEntries.push(entry);
 	}
@@ -556,8 +567,9 @@ internal class RenderTreeTopology {
 }
 
 private class TopologyEntry {
+	public static final NoChildren:Array<Int> = [];
 	public var parent:Int = 0;
-	public final children:Array<Int> = [];
+	public var children:Array<Int> = NoChildren;
 
 	public function new() {}
 }

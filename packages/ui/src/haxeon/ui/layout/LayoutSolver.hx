@@ -1155,39 +1155,48 @@ internal class LayoutSolver {
 		}
 		var anchor = node.anchor;
 		if (anchor != null && (anchor.matchAnchor || anchor.limitToRoom)) dirty = true;
-		// Only a nonempty previous list needs a second buffer to identify children that left.
 		var previous = box.children, spare = box.spareChildren;
-		var children = previous.length == 0 ? previous : spare != null ? spare : [];
-		children.truncate(0);
 		var signature = node.children.length, below = false, size = 1;
 		// The kept children in its stacking context keep their keys, which must still follow the child order (kept
 		// siblings swapped have their keys out of order); the others are stacked after the solve, where the list puts them.
 		var keptKey = box.paintKey, floats = 0, lastFlow = 0;
-		for (child in node.children) {
-			if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
-			signature = signature * 31 + child.id;
-			var childBox = visit(child, box);
-			childBox.attachStamp = solveStamp;
-			if (childBox.absolute) floats = (floats * 31 + child.id) * 31 + lastFlow;
-			else lastFlow = child.id;
-			if (!stackingChanged) {
-				if (!childBox.stacked) {
-					addedBoxes.push(childBox);
-					addedIndices.push(children.length);
-				} else if (!childBox.absolute) {
-					if (childBox.paintKey <= keptKey) stackingChanged = true;
-					keptKey = childBox.paintKey;
-				}
+		if (signature == 0) {
+			if (previous.length > 0) {
+				for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
+				previous.truncate(0);
 			}
-			children.push(childBox);
-			size += childBox.size;
-			if (isDirty(childBox)) below = true;
-		}
-		box.children = children;
-		box.spareChildren = children == previous ? spare : previous;
-		if (children != previous) {
-			for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
-			previous.truncate(0);
+		} else {
+			// Only a nonempty previous list needs a second buffer to identify children that left.
+			var children = previous.length == 0 && previous != LayoutBox.NoChildren ? previous : spare != null ? spare : [];
+			children.truncate(0);
+			for (child in node.children) {
+				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
+				signature = signature * 31 + child.id;
+				var childBox = visit(child, box);
+				childBox.attachStamp = solveStamp;
+				if (childBox.absolute) floats = (floats * 31 + child.id) * 31 + lastFlow;
+				else lastFlow = child.id;
+				if (!stackingChanged) {
+					if (!childBox.stacked) {
+						addedBoxes.push(childBox);
+						addedIndices.push(children.length);
+					} else if (!childBox.absolute) {
+						if (childBox.paintKey <= keptKey) stackingChanged = true;
+						keptKey = childBox.paintKey;
+					}
+				}
+				children.push(childBox);
+				size += childBox.size;
+				if (isDirty(childBox)) below = true;
+			}
+			box.children = children;
+			if (previous == LayoutBox.NoChildren) {
+				box.spareChildren = null;
+			} else if (children != previous) {
+				box.spareChildren = previous;
+				for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
+				previous.truncate(0);
+			}
 		}
 		if (signature != box.childSignature) {
 			box.childSignature = signature;
@@ -1261,7 +1270,7 @@ internal class LayoutSolver {
 		if (!ownsNodes) return;
 		// Even a parent kept by its detached node must forget children whose boxes can be rebound.
 		var count = box.children.length;
-		box.children.truncate(0);
+		if (count > 0) box.children.truncate(0);
 		box.laidOut = false;
 		// A replacement can already own this box. Special and rechecked boxes are still
 		// referenced by the solve's work lists, and stacking contexts own their members.
@@ -2311,6 +2320,7 @@ internal class StackingContext {
 
 /** A node's layout state: what the solver computed for it, and what it keeps of earlier solves. */
 internal class LayoutBox {
+	public static final NoChildren:Array<LayoutBox> = [];
 	// Only a detached box on its solver's free list has no node.
 	var boundNode:Null<LayoutNode>;
 	public var node(get, set):LayoutNode;
@@ -2328,7 +2338,7 @@ internal class LayoutBox {
 	 * list the next visit builds into, once it has had children); and the boxes in its subtree, itself included.
 	 */
 	public var parentBox:Null<LayoutBox> = null;
-	public var children:Array<LayoutBox> = [];
+	public var children:Array<LayoutBox> = NoChildren;
 	public var spareChildren:Null<Array<LayoutBox>> = null;
 	public var size:Int = 1;
 	/**

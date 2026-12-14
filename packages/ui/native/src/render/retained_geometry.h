@@ -131,6 +131,7 @@ class RetainedGeometry {
 #else
         DirtyRanges<page_bytes> changes;
 #endif
+        bool dirty = false;
     };
     explicit RetainedGeometry(uint64_t budget) : budget_(budget) {}
 
@@ -234,37 +235,50 @@ class RetainedGeometry {
         lru_.push_back(kept);
         return kept;
     }
+    /** Creates and uploads a single page if it has not been created yet or has pending edits. */
+    bool upload_page(nkgpu_renderer renderer, std::size_t page_index) {
+        owner_ = renderer;
+        last_result = NKGPU_OK;
+        if (page_index >= pages_.size()) return true;
+        auto &page = pages_[page_index];
+        if (!page.buffer.id) {
+            nkgpu_buffer_desc desc{};
+            desc.struct_size = sizeof(desc); desc.size = page.bytes.size();
+            desc.usage = page.usage; desc.dynamic_update = 1;
+#ifndef __EMSCRIPTEN__
+            desc.data = page.bytes.data(); desc.data_size = page.bytes.size();
+#endif
+            if ((last_result = nkgpu_buffer_create_desc(renderer, &desc, &page.buffer)) != NKGPU_OK) return false;
+            if (desc.data_size) {
+                page.changes = {};
+                page.dirty = false;
+                return true;
+            }
+        }
+        if (!page.dirty) return true;
+        // WebGL can populate just the written ranges, even on a newly reserved page.
+        if (!page.changes.flush([&](uint32_t offset, uint32_t size) {
+            last_result = nkgpu_buffer_update(renderer, page.buffer, offset, page.bytes.data() + offset, size);
+            return last_result == NKGPU_OK;
+        })) return false;
+        page.changes = {};
+        page.dirty = false;
+        return true;
+    }
     bool upload(nkgpu_renderer renderer) {
         owner_ = renderer;
         last_result = NKGPU_OK;
-        for (auto &page : pages_) {
-            if (!page.buffer.id) {
-                nkgpu_buffer_desc desc{};
-                desc.struct_size = sizeof(desc); desc.size = page.bytes.size();
-                desc.usage = page.usage; desc.dynamic_update = 1;
-#ifndef __EMSCRIPTEN__
-                desc.data = page.bytes.data(); desc.data_size = page.bytes.size();
-#endif
-                if ((last_result = nkgpu_buffer_create_desc(renderer, &desc, &page.buffer)) != NKGPU_OK) return false;
-                if (desc.data_size) {
-                    page.changes = {};
-                    continue;
-                }
-            }
-            // WebGL can populate just the written ranges, even on a newly reserved page.
-            if (!page.changes.flush([&](uint32_t offset, uint32_t size) {
-                last_result = nkgpu_buffer_update(renderer, page.buffer, offset, page.bytes.data() + offset, size);
-                return last_result == NKGPU_OK;
-            })) return false;
-            page.changes = {};
-        }
+        for (std::size_t index = 0; index < pages_.size(); ++index)
+            if (!upload_page(renderer, index)) return false;
         return true;
     }
     /** Rewrites `size` bytes `offset` into a kept range; uploaded with its page. */
     void write(const Range &range, uint32_t offset, const uint8_t *data, uint32_t size) {
+        if (!size) return;
         auto &page = pages_[range.page];
         std::memcpy(page.bytes.data() + range.offset + offset, data, size);
         page.changes.mark(range.offset + offset, size);
+        page.dirty = true;
     }
     nkgpu_buffer buffer(const Range &range) const { return pages_[range.page].buffer; }
     nkgpu_buffer page_buffer(std::size_t page) const { return pages_[page].buffer; }
@@ -405,6 +419,7 @@ class RetainedGeometry {
                     if (data) {
                         std::memcpy(page.bytes.data() + free->offset, data, size);
                         page.changes.mark(free->offset, static_cast<uint32_t>(size));
+                        page.dirty = true;
                     }
                     free->offset += aligned; free->size -= aligned;
                     if (!free->size) page.free.erase(free);

@@ -158,10 +158,12 @@ bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Prepa
     if (!emit_scissor(state, static_cast<uint32_t>(head.scissor[0]), head.scissor[1], head.scissor[2], head.scissor[3],
                       head.scissor[4]))
         return false;
-    nkgpu_buffer vertex_buffer = geometry.page_buffer(head.vertex_page);
+    nkgpu_buffer vertex_buffer =
+        (!batch.streamed || !batch.streamed_vertex_bytes) ? geometry.page_buffer(head.vertex_page) : nkgpu_buffer{};
     uint32_t vertex_offset = head.vertex_offset;
     // Instances are drawn without indices.
-    nkgpu_buffer index_buffer = head.instanced ? nkgpu_buffer{} : geometry.page_buffer(head.index_page);
+    nkgpu_buffer index_buffer =
+        (!head.instanced && (!batch.streamed || !batch.count)) ? geometry.page_buffer(head.index_page) : nkgpu_buffer{};
     uint32_t index_offset = head.index_offset;
     if (batch.streamed) {
         // Both reserved before either is written, as a streamed mesh is.
@@ -1167,7 +1169,26 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         geometry.release(copy.second.vertices);
         return true;
     });
-    if (!geometry.upload(state_->renderer)) {
+    // Upload only pages actually bound by prepared draws this frame. Entry pages only copied
+    // into a batch window keep their dirty ranges intact until a future frame binds them.
+    bool uploaded = true;
+    for (const auto &pass : state_->prepared_passes) {
+        if (!pass.prepared) continue;
+        for (const auto &step : pass.steps) {
+            if (step.batch == UINT32_MAX) continue;
+            const auto &batch = pass.batches[step.batch];
+            const auto &head = batch.head;
+            const bool uses_vertex_page = !batch.streamed || !batch.streamed_vertex_bytes;
+            const bool uses_index_page = !head.instanced && (!batch.streamed || !batch.count);
+            if ((uses_vertex_page && !geometry.upload_page(state_->renderer, head.vertex_page)) ||
+                (uses_index_page && !geometry.upload_page(state_->renderer, head.index_page))) {
+                uploaded = false;
+                break;
+            }
+        }
+        if (!uploaded) break;
+    }
+    if (!uploaded) {
         state_->resource_limited = geometry.last_result == NKGPU_ERROR_OUT_OF_MEMORY;
         for (auto &pass : state_->prepared_passes) {
             pass.prepared = false;
