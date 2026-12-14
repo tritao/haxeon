@@ -35,6 +35,7 @@ import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
  * object, which a build makes whenever it changes the module (`SessionState.writableState`), whose record differs from the one the
  * store holds (each record is stored with its digest).
  */
+@:nullSafety(Strict)
 class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	/** The state to write at the next save (`capture`). */
 	var modules:Null<Map<String, ModuleState>> = null;
@@ -260,8 +261,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			nativeAbiTarget:String, universeDigest:String):Bool {
 		if (!sameRestoredUniverse(state, entryModule, universeDigest) || state.typedDeclarations == null)
 			return false;
-		if (state.semanticProgram != null && !state.semanticProgram.isLazy
-			|| state.lastBuildNativeAbiTarget != nativeAbiTarget)
+		var semanticProgram = state.semanticProgram;
+		if (semanticProgram != null) {
+			if (!semanticProgram.isLazy)
+				return false;
+		}
+		if (state.lastBuildNativeAbiTarget != nativeAbiTarget)
 			return false;
 		if (!SessionState.sameDependencies(state.lastBuildModuleOrder, names))
 			return false;
@@ -311,18 +316,20 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var found = byPath.get(path);
 			if (found != null)
 				return found;
-			if (byAbsolutePath == null) {
-				byAbsolutePath = [];
+			var absolute = byAbsolutePath;
+			if (absolute == null) {
+				absolute = [];
 				for (module in state.modules) {
 					var sourcePath = module.source.path;
 					if (sourcePath != "")
 						try {
-							byAbsolutePath.set(compiler.core.Paths.key(sys.FileSystem.absolutePath(sourcePath)),
+							absolute.set(compiler.core.Paths.key(sys.FileSystem.absolutePath(sourcePath)),
 								module.source);
 						} catch (_:Dynamic) {}
 				}
+				byAbsolutePath = absolute;
 			}
-			return try byAbsolutePath.get(compiler.core.Paths.key(sys.FileSystem.absolutePath(path)))
+			return try absolute.get(compiler.core.Paths.key(sys.FileSystem.absolutePath(path)))
 				catch (_:Dynamic) null;
 		}
 		if (declared != null) {
@@ -604,8 +611,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				}
 			}
 		}
-		var moduleDeclarations = ModuleTypedDeclarations.forModule(state.name, state.outline, declarations)
-			?? state.typedDeclarations;
+		var moduleDeclarations:Null<ModuleTypedDeclarations> = ModuleTypedDeclarations.forModule(state.name,
+			state.outline, declarations);
+		if (moduleDeclarations == null)
+			moduleDeclarations = state.typedDeclarations;
 		// Separate writer so anonymous-type back-references do not depend on whether `units` were restored or freshly typed.
 		StoredModuleCodec.writeModuleDeclarations(new ModuleRecordWriter(output, held), moduleDeclarations);
 		var anchors = state.source.anchorDeclarations();
@@ -769,6 +778,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 }
 
 /** Where a stored record starts in the segment a load found it in. */
+@:nullSafety(Strict)
 private class StoredRecord {
 	final input:QueryStoreReader;
 	final at:Int;
@@ -792,6 +802,7 @@ private class StoredRecord {
  * What a store holds of a module or the declarations: their record's digest, and what it was written from, or what a build made that
  * writes the same record; null for a record restored, which the build may still change.
  */
+@:nullSafety(Strict)
 private class WrittenRecord<T> {
 	public var state:Null<T>;
 	public final digest:RecordDigest;
@@ -803,6 +814,7 @@ private class WrittenRecord<T> {
 }
 
 /** The four lanes of a record's digest (`QueryStoreWriter.takeDigest`). */
+@:nullSafety(Strict)
 private class RecordDigest {
 	public final first:Int;
 	public final second:Int;
@@ -823,6 +835,7 @@ private class RecordDigest {
 		return first == other.first && second == other.second && third == other.third && fourth == other.fourth;
 }
 
+@:nullSafety(Strict)
 private class RestoredUnit {
 	public final name:String;
 	public final typedBody:Bool;
@@ -851,6 +864,7 @@ private class RestoredUnit {
 	}
 }
 
+@:nullSafety(Strict)
 private class RestoredModule {
 	public final outline:Null<ModuleOutline>;
 	public final declarations:Null<ModuleTypedDeclarations>;

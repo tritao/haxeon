@@ -29,6 +29,7 @@ typedef ComputedValueReader<V> = (compiler.query.QueryStore.QueryStoreReader, In
  * them at the caller, calls `same` through an adapter that casts both arguments, and compares two values dynamically.
  */
 @:generic
+@:nullSafety(Strict)
 class ComputedQueryKind<V> extends QueryKindBase {
 	final same:(V, V) -> Bool;
 	final compute:Null<(QueryDatabase, Int) -> V>;
@@ -255,7 +256,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 					var value = values[slot];
 					if (value == null && lazy && lazyReaders[slot] != null)
 						value = decodeSlot(slot);
-					batchValues.push(value);
+					batchValues.push(cast value);
 				}
 				batchPrepare(batchValues);
 				try {
@@ -288,14 +289,24 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				var value = values[slot];
 				if (value == null && lazy && lazyReaders[slot] != null)
 					value = decodeSlot(slot);
+				var resolved:V = cast value;
 				if (lazy) {
 					var section = output.beginSection();
-					codec.write(value, slot, output);
+					codec.write(resolved, slot, output);
 					output.endSection(section);
 				} else
-					codec.write(value, slot, output);
-			} else if (fingerprint != null)
-				output.bytes(loadedFingerprints.get(slot) ?? fingerprint(values[slot]));
+					codec.write(resolved, slot, output);
+			} else if (fingerprint != null) {
+				var loaded = loadedFingerprints.get(slot);
+				if (loaded != null)
+					output.bytes(loaded);
+				else {
+					var value = values[slot];
+					if (value == null)
+						throw new InternalError('computed query kind "$kindName" is missing a value to fingerprint');
+					output.bytes(fingerprint(value));
+				}
+			}
 		}
 	}
 

@@ -4,12 +4,14 @@ package compiler.query;
  * Builds a query value's digest: two independent 32-bit hashes of the parts fed in, in order. Values whose digests are
  * equal are taken to be equal; check mode compares whole values. Feeding allocates nothing.
  */
+@:nullSafety(Strict)
 class Digest {
 	public var first(default, null):Int;
 	public var second(default, null):Int;
 
 	public function new() {
-		reset();
+		first = cast 0x811C9DC5;
+		second = cast 0x2545F491;
 	}
 
 	public function reset():Void {

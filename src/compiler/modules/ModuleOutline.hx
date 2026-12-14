@@ -16,6 +16,7 @@ import compiler.types.TypeDescriptorContents;
  * parts, names available for runtime type resolution, and what a `using` reads of it (`StaticExtensionTable.offeredKey`). Persisted alongside the module's record in
  * `StoredModules` so a restarted session resolves the module graph without parsing unchanged files.
  */
+@:nullSafety(Strict)
 class ModuleOutline {
 	public final dependencies:Array<String>;
 	public final resolutionReads:Array<Int>;

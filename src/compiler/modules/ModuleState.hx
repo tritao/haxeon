@@ -14,6 +14,7 @@ import compiler.types.DeclarationTypes.InferredSignature;
  * Incremental artifacts and last-known-good state owned by one source module.
  * Failed edits may update diagnostics but must not replace the last good tree.
  */
+@:nullSafety(Strict)
 class ModuleState {
 	public final name:String;
 	public var source:SourceFile;

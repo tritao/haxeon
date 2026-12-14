@@ -24,6 +24,7 @@ typedef SegmentFrame = {
  * 2. Body: sequential 32-bit aligned sections, verified lazily per `BLOCK_SIZE` (256 KiB) block on first read.
  * 3. Trailer: header Ints, section lengths, per-block body checksums, UTF-8 name table, and `trailerAt` as the final four bytes.
  */
+@:nullSafety(Strict)
 class QueryStoreFormat {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
 	public static inline final VERSION = 57;
@@ -180,12 +181,18 @@ class QueryStoreFormat {
 			throw new StoreUnreadable("a query store segment block does not match its checksum");
 	}
 
+	#if hl
+	static final nativeChecksumFile:(String, Bytes) -> Bool = portable.StoreNatives.checksumFile;
+	static final nativeChecksumRounds:(Bytes, Bytes, Int, Int) -> Void = portable.StoreNatives.checksumRounds;
+	static final nativeChecksumEnd:(Bytes, Bytes, Int, Int, Bytes) -> Void = portable.StoreNatives.checksumEnd;
+	#end
+
 	/** The checksum of the file at `path` as `SegmentChecksum.of` gives it of the file's bytes; null when it cannot be read. */
 	@:allow(compiler.query)
 	static function checksumFile(path:String):Null<{first:Int, second:Int}> {
 		#if hl
 		var output = Bytes.alloc(8);
-		if (!portable.StoreNatives.checksumFile(path, output))
+		if (!nativeChecksumFile(path, output))
 			return null;
 		return {first: output.getInt32(0), second: output.getInt32(4)};
 		#else
@@ -198,7 +205,7 @@ class QueryStoreFormat {
 	@:allow(compiler.query)
 	static function checksumRounds(lanes:Bytes, bytes:Bytes, from:Int, length:Int):Void {
 		#if hl
-		portable.StoreNatives.checksumRounds(lanes, bytes, from, length);
+		nativeChecksumRounds(lanes, bytes, from, length);
 		#else
 		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0;
 		while (index < length) {
@@ -219,7 +226,7 @@ class QueryStoreFormat {
 	} {
 		#if hl
 		var output = Bytes.alloc(8);
-		portable.StoreNatives.checksumEnd(lanes, tail, held, total, output);
+		nativeChecksumEnd(lanes, tail, held, total, output);
 		return {first: output.getInt32(0), second: output.getInt32(4)};
 		#else
 		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0, lane = 0;
@@ -269,6 +276,7 @@ class QueryStoreFormat {
 }
 
 /** Computes per-block `SegmentChecksum` pairs over a stream of body bytes without seeking or buffering the body. */
+@:nullSafety(Strict)
 class BlockChecksum {
 	final sum = new SegmentChecksum();
 	final checksums:Array<Int> = [];

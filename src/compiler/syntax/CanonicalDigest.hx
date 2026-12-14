@@ -29,6 +29,7 @@ enum abstract PositionsCount(Int) {
  * `defaultValue`, `cases`), which are facts of their own. Every kind of node is matched by name, so a kind added to `Ast` does
  * not compile here until it is digested.
  */
+@:nullSafety(Strict)
 class CanonicalDigest {
 	final digest:WideDigest;
 	var positions = PositionsCount.Ignored;

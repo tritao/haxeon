@@ -23,6 +23,7 @@ import compiler.types.TypedAst.TypedReaches;
  * carried since that text, `ProgramTyper.takeFromPrevious`) is written in the file's current text (`current`), its range cut to
  * it: no output reads where such a class was first made, which a fresh build places elsewhere.
  */
+@:nullSafety(Strict)
 class ModuleRecordWriter {
 	public final output:QueryStoreWriter;
 	public final types:CompilerTypeWriter;
@@ -283,9 +284,11 @@ class ModuleRecordWriter {
 }
 
 /** Thrown while reading a record that names a file this process does not hold as the record saw it: the record is not taken. */
+@:nullSafety(Strict)
 class StaleRecord extends haxe.Exception {}
 
 /** Reads what `ModuleRecordWriter` wrote, placing spans in the files `files` gives by path. */
+@:nullSafety(Strict)
 class ModuleRecordReader {
 	public final input:QueryStoreReader;
 	public final types:CompilerTypeReader;
@@ -453,7 +456,7 @@ class ModuleRecordReader {
 			name: name,
 			role: role,
 			origin: origin,
-			originKind: originKind,
+			originKind: cast originKind,
 			typeArguments: typeArguments,
 			owner: owner,
 			physicalOwner: physicalOwner,
@@ -562,6 +565,7 @@ class ModuleRecordReader {
 	}
 }
 
+@:nullSafety(Strict)
 private class SpanTag {
 	public static inline final PLAIN = 0;
 	public static inline final GENERATED = 1;

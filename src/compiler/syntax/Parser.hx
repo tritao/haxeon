@@ -51,6 +51,7 @@ private typedef FieldProperty = {
 }
 
 /** Unqualified script variables can become fields or locals once the entry point is known. */
+@:nullSafety(Strict)
 private class ScriptVariables {
 	public final fieldIndexes:Map<Int, Bool> = [];
 	public final names:Map<String, Int> = [];
@@ -72,6 +73,7 @@ private typedef LambdaNumbering = {
  * Where the cursor is in the body it is in (`Parser.openLambda`): its steps, outermost first. A call argument's step is kept
  * as its callee and position and spelled, `name(index)`, only when a lambda is named at it, which few arguments are.
  */
+@:nullSafety(Strict)
 private class LambdaPath {
 	final steps:Array<String>;
 
@@ -148,6 +150,7 @@ private typedef LambdaMark = {
 }
 
 /** Every lambda count `openLambda` changed, with the value it had (-1: none), so a rewind can undo back to a mark. */
+@:nullSafety(Strict)
 private class LambdaUndo {
 	final maps:Array<Map<String, Int>> = [];
 	final anchors:Array<String> = [];
@@ -183,6 +186,7 @@ private class LambdaUndo {
 }
 
 /** What a parser reads: a token table, or the tokens a caller already has. */
+@:nullSafety(Strict)
 abstract ParserTokens(TokenTable) to TokenTable {
 	inline function new(table:TokenTable)
 		this = table;
@@ -195,6 +199,7 @@ abstract ParserTokens(TokenTable) to TokenTable {
 }
 
 /** Recursive-descent parser for the supported Haxe-compatible source subset. */
+@:nullSafety(Strict)
 class Parser {
 	static inline final MAX_RECOVERY_DIAGNOSTICS = 20;
 
@@ -653,7 +658,7 @@ class Parser {
 					isPublic = kindOf(advance()) == TokenKind.Public;
 			}
 			var memberVisibility = writtenVisibility(isInternalMember, isPublic, memberStart);
-			if (rawEnum && isRawEnumCase(memberStart, isStatic || isInline || isFinal || isPublic != null
+			if (values != null && rawEnum && isRawEnumCase(memberStart, isStatic || isInline || isFinal || isPublic != null
 				|| isInternalMember || isExternMember || isDynamic)) {
 				var value = parseRawEnumCase(underlying, nextImplicitInt, methodMetadata);
 				nextImplicitInt = switch value.value {
@@ -1059,7 +1064,7 @@ class Parser {
 			return anchor;
 		var hash:Int = cast 0x811C9DC5;
 		for (index in 0...anchor.length)
-			hash = (hash ^ anchor.charCodeAt(index)) * 16777619;
+			hash = (hash ^ StringTools.fastCodeAt(anchor, index)) * 16777619;
 		return lambdaPath.step(lambdaPath.length - 1) + "~" + StringTools.hex(hash & 0x7FFFFFFF, 8);
 	}
 
@@ -1803,18 +1808,17 @@ class Parser {
 
 	function parseFieldAccess():AstFieldAccess {
 		var token = advance();
-		var access:Null<AstFieldAccess> = switch textOf(token) {
+		return switch textOf(token) {
 			case "null": NullAccess;
 			case "default": DefaultAccess;
 			case "never": NeverAccess;
 			case "get": GetAccess;
 			case "set": SetAccess;
 			case "dynamic": DynamicAccess;
-			default: null;
+			default:
+				throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
+					'Unknown property access mode "${textOf(token)}"', spanOf(token)));
 		};
-		if (access == null)
-			fail(token, 'Unknown property access mode "${textOf(token)}"');
-		return access;
 	}
 
 	/**
@@ -4234,6 +4238,9 @@ class Parser {
 		if (!match(TokenKind.RightParen))
 			throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, start));
 		var span = start.merge(spanOf(previous()));
+		var embedded = this.embedded;
+		if (embedded == null)
+			throw new compiler.core.InternalError("Embed.text requires an EmbeddedText reader");
 		if (b.exprKindAt(argument) == KStringLiteral)
 			return b.emitStringLiteral(embedded.read(b.stringAt(b.exprArg0At(argument)), span), span);
 		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));
@@ -4402,7 +4409,8 @@ class Parser {
 						advance();
 						advance();
 					}
-					if ((metadata != null && metadata.length > 0) || rest || optional || named)
+					var hasMetadata = metadata != null && metadata.length > 0;
+					if (hasMetadata || rest || optional || named)
 						hasDecorators = true;
 					var argument = restType(rest, parseType());
 					arguments.push(optional ? NullableType(argument) : argument);
@@ -4617,10 +4625,8 @@ class Parser {
 			default: null;
 		};
 
-	function failType(message:String):AstType {
-		fail(current(), message);
-		return null;
-	}
+	function failType(message:String):AstType
+		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, spanOf(current())));
 
 	function parseStatementOrBlock():Int {
 		var b = activeBuilder;
@@ -4922,7 +4928,7 @@ class Parser {
 	function parseIntegerMagnitude(token:TokenId):Int64 {
 		var hexadecimal = isHexIntegerToken(token), normalized = normalizeNumericLiteral(textOf(token)), value = ZERO;
 		for (index in (hexadecimal ? 2 : 0)...normalized.length) {
-			var code = normalized.charCodeAt(index),
+			var code = StringTools.fastCodeAt(normalized, index),
 				digit = code >= "0".code
 					&& code <= "9".code ? code - "0".code : code >= "A".code
 					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
@@ -5055,7 +5061,7 @@ class Parser {
 			case "0", "1", "2", "3":
 				var octal = 0, digits = 0;
 				while (digits < 3 && index + digits < end) {
-					var digit = text.charCodeAt(index + digits) - "0".code;
+					var digit = StringTools.fastCodeAt(text, index + digits) - "0".code;
 					if (digit < 0 || digit > 7)
 						break;
 					octal = octal * 8 + digit;
@@ -5075,7 +5081,7 @@ class Parser {
 			return -1;
 		var value = 0;
 		for (offset in 0...count) {
-			var code = text.charCodeAt(start + offset), digit = -1;
+			var code = StringTools.fastCodeAt(text, start + offset), digit = -1;
 			if (code >= "0".code && code <= "9".code)
 				digit = code - "0".code;
 			else if (code >= "a".code && code <= "f".code)
@@ -5147,7 +5153,7 @@ class Parser {
 				continue;
 			}
 			if (index + 1 >= end || text.charAt(index + 1) != "{"
-				&& !isInterpolationIdentifierStart(text.charCodeAt(index + 1))) {
+				&& !isInterpolationIdentifierStart(StringTools.fastCodeAt(text, index + 1))) {
 				literal.add("$");
 				index++;
 				continue;
@@ -5160,7 +5166,8 @@ class Parser {
 				expressionEnd = interpolationEnd(text, expressionStart, end, spanOf(token));
 				index = expressionEnd + 1;
 			} else {
-				while (expressionEnd < end && isInterpolationIdentifierPart(text.charCodeAt(expressionEnd)))
+				while (expressionEnd < end
+					&& isInterpolationIdentifierPart(StringTools.fastCodeAt(text, expressionEnd)))
 					expressionEnd++;
 				index = expressionEnd;
 			}

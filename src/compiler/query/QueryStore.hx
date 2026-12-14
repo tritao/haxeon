@@ -14,6 +14,7 @@ import haxe.io.Bytes;
  * writes what a key denotes, never its id, and `read` gives the key it denotes in this process (giving it an id when it has none),
  * or -1 when it denotes nothing any more, whose memos are then dropped.
  */
+@:nullSafety(Strict)
 class QueryKeyIdentity {
 	public final write:(Int, QueryStoreWriter) -> Void;
 	public final read:QueryStoreReader->Int;
@@ -51,6 +52,7 @@ class QueryKeyIdentity {
  * What names denote in this process (`QueryStoreReader.named`): a store's reader asks once per name, however many keys of however
  * many kinds name it. `idOf` gives the same id for the same name while a store loads.
  */
+@:nullSafety(Strict)
 class QueryNames {
 	final idOf:String->Int;
 
@@ -72,6 +74,7 @@ class QueryNames {
  * in this process, so the kind's owner writes and reads what it keeps by slot beside the value; a memo read for a key this process
  * no longer has gets -1.
  */
+@:nullSafety(Strict)
 class QueryValueCodec<V> {
 	public final write:(V, Int, QueryStoreWriter) -> Void;
 	public final read:(QueryStoreReader, Int) -> V;
@@ -107,6 +110,7 @@ interface QueryStoreOutput {
  * the other (`QueryStoreSegment`), or each written to the output as it fills (`streaming`): a store written whole is the size of
  * the database, and is neither grown by copies nor copied again into one buffer, and a streamed one is not held at all.
  */
+@:nullSafety(Strict)
 class QueryStoreWriter {
 	public static inline final MAGIC = QueryStoreFormat.MAGIC;
 	public static inline final VERSION = QueryStoreFormat.VERSION;
@@ -248,23 +252,25 @@ class QueryStoreWriter {
 		var held = body;
 		if (held == null || count <= 0)
 			return;
-		var index = from, end = from + count, at = length, cap = held.length;
+		var chunk = held;
+		var index = from, end = from + count, at = length, cap = chunk.length;
 		while (index < end) {
 			if (at == cap) {
 				length = at;
-				held = startChunk(0);
+				chunk = startChunk(0);
 				at = length;
-				cap = held.length;
+				cap = chunk.length;
 			}
 			var room = (cap - at) >> 2, take = end - index;
 			if (take > room)
 				take = room;
 			for (i in 0...take) {
-				held.setInt32(at, values[index + i]);
+				chunk.setInt32(at, values[index + i]);
 				at += 4;
 			}
 			index += take;
 		}
+		held = chunk;
 		length = at;
 	}
 
@@ -452,6 +458,7 @@ class QueryStoreWriter {
  * A segment as `QueryStoreWriter` made it, kept in memory: its prologue, the body's chunks and its trailer (the header and the name
  * table). It is written to a file piece by piece (`writeTo`), or laid out in one buffer (`bytes`) for a store kept in memory.
  */
+@:nullSafety(Strict)
 class QueryStoreSegment {
 	final prologue:Bytes;
 	final pieces:Array<Bytes>;
@@ -504,6 +511,7 @@ class QueryStoreSegment {
 }
 
 /** Reads what `QueryStoreWriter` wrote; positions are in the body. */
+@:nullSafety(Strict)
 class QueryStoreReader {
 	final source:Bytes;
 	final nameTable:NameTableReader;
@@ -586,7 +594,7 @@ class QueryStoreReader {
 		if (pending != null) {
 			#if hl
 			if (pending.length >= 4) {
-				var blocks = pending,
+				var blocks:Array<Int> = pending,
 					source = this.source,
 					checksums = this.blockChecksums,
 					start = this.start,
@@ -756,6 +764,7 @@ class QueryStoreReader {
  * The kinds of a store being loaded, by the index each had when it was written, so that a read written as (index, key) finds its
  * kind and key in this process (`read`). A kind the process did not register as persisted is null: what read it is dropped.
  */
+@:nullSafety(Strict)
 class QueryStoreLoad {
 	final bySaved:Array<Null<QueryKindBase>>;
 	final database:Null<QueryDatabase>;
@@ -788,6 +797,7 @@ class QueryStoreLoad {
 }
 
 /** A store as a process finds it: what it is a store of and its segments, oldest first, for a new database to load. */
+@:nullSafety(Strict)
 class StoredQueries {
 	/** What the store is a store of: the compiler build and the configuration (`QueryDatabase.save`). */
 	public final identity:String;
@@ -815,6 +825,7 @@ class StoredQueries {
  * (`QueryDatabase.save`), and a load reads the section before the segment's memos, so their codecs find the objects by number. An
  * object keeps its number for the store's later segments: a memo written later refers to an object an earlier segment holds.
  */
+@:nullSafety(Strict)
 abstract class QueryObjectTable {
 	public final name:String;
 
@@ -856,6 +867,7 @@ interface QueryTableState {
  * A store on disk that cannot be read: a segment damaged or cut short (its checksum says so), or one whose files went away under
  * the reader. A build then discards the store and builds without it (`compiler.driver.CompilerSession`).
  */
+@:nullSafety(Strict)
 class StoreUnreadable extends haxe.Exception {}
 
 /**
@@ -864,6 +876,7 @@ class StoreUnreadable extends haxe.Exception {}
  * over pieces (`add`), as over their bytes laid end to end, so a segment written in chunks is checked without joining them. Under
  * HashLink the runtime does the rounds (`native/runtime/store.c`, which this mirrors).
  */
+@:nullSafety(Strict)
 class SegmentChecksum {
 	/** Where the checksummed bytes start: after the magic, the version and the checksum. */
 	public static inline final START = QueryStoreFormat.PROLOGUE;

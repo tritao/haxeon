@@ -1,6 +1,7 @@
 package compiler.modules;
 
 /** Canonicalizes source file paths into dot-separated module identities. */
+@:nullSafety(Strict)
 class ModulePath {
 	/** Package portion of a source module's canonical name. */
 	public static function packageName(path:String):Null<String> {
@@ -70,6 +71,6 @@ class ModulePath {
 		return folders.slice(0, folders.length - parts.length).join("/");
 	}
 
-	static function isSeparator(code:Int):Bool
+	static function isSeparator(code:Null<Int>):Bool
 		return code == 47 || code == 92;
 }

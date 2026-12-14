@@ -4,6 +4,7 @@ import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
 
 /** A result a stage computed outside the database (`RecordedQueryKind`): the revision it was computed at and what it read. */
+@:nullSafety(Strict)
 class RecordedResult {
 	/** It is current while nothing it read changed after this revision. */
 	public final revision:Int;
@@ -33,6 +34,7 @@ class RecordedResult {
  * A subclass gives each key's own change, its reads (by default its result's) and, for a read that goes through only a part of
  * what it reads (a declaration naming a type reads only the type's kind), that part's change.
  */
+@:nullSafety(Strict)
 class RecordedQueryKind extends QueryKindBase {
 	/** The database the kind is registered in, whose revision its walks are memoized for. */
 	public final database:QueryDatabase;

@@ -25,6 +25,7 @@ typedef SourcePlace = {
  * Where a session's loads placed the manifest's files (`SourcePlace`), by the path the request names each file by, and back from
  * the path its module sees: the next load of the same roots places only the files new to it.
  */
+@:nullSafety(Strict)
 class SourcePlaces {
 	final byFile:Map<String, SourcePlace> = [];
 	final files:Map<String, String> = [];
@@ -45,6 +46,7 @@ class SourcePlaces {
 }
 
 /** Loads a deterministic explicit source manifest into a compiler instance. */
+@:nullSafety(Strict)
 class SourceManifestLoader {
 	/**
 	 * `dependencyRoots`: the roots whose files are a dependency's, package code (`ModuleState.packageCode`). `places`, a session's,
@@ -133,9 +135,13 @@ class SourceManifestLoader {
 	static function locate(path:String, canonicalFile:String, roots:Array<ResolvedRoot>,
 			packageRoots:Array<ResolvedRoot>):String {
 		for (root in packageRoots)
-			if (StringTools.startsWith(canonicalFile, root.prefix))
+			if (StringTools.startsWith(canonicalFile, root.prefix)) {
+				var packagePrefix = root.packagePrefix;
+				if (packagePrefix == null)
+					throw new InternalError('Package source root "${root.prefix}" is missing a package prefix');
 				return packagedPath(canonicalFile.substring(root.prefix.length, canonicalFile.length),
-					root.packagePrefix);
+					packagePrefix);
+			}
 		var owner:Null<ResolvedRoot> = null;
 		for (root in roots)
 			if (StringTools.startsWith(canonicalFile, root.prefix)

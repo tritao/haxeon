@@ -11,6 +11,7 @@ typedef AbiChangeRecord = {
 }
 
 /** Stable wire representation for ABI compatibility reasons. */
+@:nullSafety(Strict)
 class AbiChangeSchema {
 	public static inline final VERSION = 1;
 

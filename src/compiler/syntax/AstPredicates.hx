@@ -5,6 +5,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 
 /** Small shared predicates over source expressions. */
+@:nullSafety(Strict)
 class AstPredicates {
 	/** Inspect a statement's structure without discarding its typing-time metadata. */
 	public static function unannotatedStatement(value:AstStatement):AstStatement
@@ -81,7 +82,7 @@ class AstPredicates {
 		if (written == "_" || written.indexOf(".") >= 0)
 			return null;
 		var first = written.charCodeAt(0);
-		return first >= "A".code && first <= "Z".code ? null : written;
+		return first != null && first >= "A".code && first <= "Z".code ? null : written;
 	}
 
 	/** Whether a call may omit `argument`: it is written `?x` or has a default value, as Haxe's optional flag. */

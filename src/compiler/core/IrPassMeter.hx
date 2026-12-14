@@ -29,6 +29,7 @@ typedef IrPassStart = {
  * `stop`, called by the stages `compiler.ir.pipeline.IrPipeline` meters. A compile that prints the pass reports has one for its pipeline
 (`IrPipelineContext.meter`, `Compiler.meterPasses`); any other meters nothing.
  */
+@:nullSafety(Strict)
 class IrPassMeter {
 	final order:Array<String> = [];
 	final milliseconds:Map<String, Float> = [];
@@ -52,17 +53,23 @@ class IrPassMeter {
 	function record(name:String, before:IrPassStart, after:AllocationMeter.AllocationSnapshot, time:Float):Void {
 		if (!bytes.exists(name))
 			order.push(name);
+		var prevMilliseconds = milliseconds.get(name);
+		var prevBytes = bytes.get(name);
+		var prevCounts = counts.get(name);
 		milliseconds.set(name,
-			(milliseconds.exists(name) ? milliseconds.get(name) : 0.0) + (time - before.time) * 1000);
-		bytes.set(name, (bytes.exists(name) ? bytes.get(name) : 0.0) + after.bytes - before.allocation.bytes);
-		counts.set(name, (counts.exists(name) ? counts.get(name) : 0.0) + after.count - before.allocation.count);
+			(prevMilliseconds == null ? 0.0 : prevMilliseconds) + (time - before.time) * 1000);
+		bytes.set(name, (prevBytes == null ? 0.0 : prevBytes) + after.bytes - before.allocation.bytes);
+		counts.set(name, (prevCounts == null ? 0.0 : prevCounts) + after.count - before.allocation.count);
 	}
 
 	/** Records, under `name`, how many functions a pass read, made and dropped (`compiler.ir.pipeline.IrStage.IrStageHooks.census`). */
 	public function functions(name:String, read:Int, madeCount:Int, droppedCount:Int):Void {
-		reads.set(name, (reads.exists(name) ? reads.get(name) : 0) + read);
-		made.set(name, (made.exists(name) ? made.get(name) : 0) + madeCount);
-		dropped.set(name, (dropped.exists(name) ? dropped.get(name) : 0) + droppedCount);
+		var prevReads = reads.get(name);
+		var prevMade = made.get(name);
+		var prevDropped = dropped.get(name);
+		reads.set(name, (prevReads == null ? 0 : prevReads) + read);
+		made.set(name, (prevMade == null ? 0 : prevMade) + madeCount);
+		dropped.set(name, (prevDropped == null ? 0 : prevDropped) + droppedCount);
 	}
 
 	/** One entry per pass: name, milliseconds, bytes, objects. */

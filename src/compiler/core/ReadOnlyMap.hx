@@ -7,4 +7,5 @@ package compiler.core;
  */
 @:forward(get, exists, keys, iterator, keyValueIterator, copy, size)
 @:arrayAccess
+@:nullSafety(Strict)
 abstract ReadOnlyMap<K, V>(Map<K, V>) from Map<K, V> {}

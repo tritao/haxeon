@@ -28,6 +28,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Executes one compiler request and writes its deterministic artifacts. */
+@:nullSafety(Strict)
 class CompilerDriver {
 	/**
 	 * Compiles `request` and writes its artifacts. `published` runs once a live publication (patch, description, stamp) is
@@ -88,13 +89,13 @@ class CompilerDriver {
 
 	static function prepare(request:CompilerRequest, @:escaping progress:Null<String->Void>,
 			session:Null<CompilerSession>):DriverRun {
-		var report = progress == null ? (message:String) -> {} : progress;
+		var report:String->Void = progress == null ? (message:String) -> {} : progress;
 		// Progress at `normal`; the phase and allocation reports, which tools parse, at `detailed`; the pass reports at `diagnostic`.
-		var progressReport = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
+		var progressReport:String->Void = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
 		var requestStartedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		progressReport("loading " + Std.string(request.paths.length) + " sources");
-		var compilerSession = session == null ? new CompilerSession() : session;
+		var compilerSession:CompilerSession = session == null ? new CompilerSession() : session;
 		return {
 			request: request,
 			report: report,
@@ -177,7 +178,7 @@ class CompilerDriver {
 			// the host applies the patch from its own memory, and a reload waits for the `.live.full` marker that vouches for them.
 			var patchBytes = isWasm ? null : BackendArtifacts.hashLink(result.artifact).patchBytes;
 			var deferFullModule = !isWasm && request.live && patchBytes != null && !result.requiresReload;
-			var publishedPath = request.publishedOutput == null ? request.output : request.publishedOutput;
+			var publishedPath:String = request.publishedOutput == null ? request.output : request.publishedOutput;
 			// An unchanged build leaves a publication the host may not have polled yet exactly as it is.
 			var publishes = !isWasm && (!result.unchanged || !hasPublication(publishedPath, result));
 			var intactOutput = !isWasm
@@ -245,8 +246,9 @@ class CompilerDriver {
 					Base64.encode(build.runtimeIdentity.sub(4, 16)) + ":" + result.revision);
 				replaceFile(stamp + ".tmp", stamp);
 				stampedAt = Sys.time() * 1000.0;
-				if (published != null)
-					published();
+				var onPublished = published;
+				if (onPublished != null)
+					onPublished();
 				// An unchanged build kept its revision and left nothing pending.
 				var status = compiler.publicationStatus();
 				if (!result.unchanged && status.hasPendingRevision && status.pendingRevision == result.revision)
@@ -255,6 +257,8 @@ class CompilerDriver {
 			if (publishes && deferFullModule)
 				publishPatch();
 			if (isWasm) {
+				if (outputBytes == null)
+					throw new InternalError("Missing Wasm output bytes");
 				File.saveBytes(request.output, outputBytes);
 				File.saveContent(request.output + ".functions", wasmFunctionMap(result.ir));
 				// A Wasm module has no live host to acknowledge it: writing it publishes it.
@@ -262,9 +266,12 @@ class CompilerDriver {
 				if (status.hasPendingRevision && status.pendingRevision == result.revision)
 					compiler.acknowledgePublication(result.revision);
 			}
-			if (!isWasm && !intactOutput && !deferFullModule)
+			if (!isWasm && !intactOutput && !deferFullModule) {
+				if (outputIndices == null)
+					throw new InternalError("Missing HashLink function indices");
 				File.saveBytes(request.output + ".functions", Bytes.ofString(session == null
 					? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap)));
+			}
 			if (publishes) {
 				File.saveBytes(request.output + ".hli", BackendArtifacts.hashLink(result.artifact).runtimeIdentity);
 				if (!deferFullModule)
@@ -285,18 +292,26 @@ class CompilerDriver {
 			// The module and what vouches for it. After a patch the host already runs, nothing waits on them but a reload, which
 			// waits for the marker, and the next request, which the server serves after these writes.
 			function writeFullModule():Void {
+				var activeSession = session;
 				if (deferFullModule) {
 					var build = BackendArtifacts.hashLink(result.artifact);
-					writeModule(result, request.output, session);
-					if (session != null)
-						session.recordWrittenOutput(publishedPath, request.output, build.buildId);
-					File.saveBytes(request.output + ".functions", Bytes.ofString(session == null
-						? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap)));
+					writeModule(result, request.output, activeSession);
+					if (activeSession != null)
+						activeSession.recordWrittenOutput(publishedPath, request.output, build.buildId);
+					var indices = outputIndices;
+					if (indices == null)
+						throw new InternalError("Missing HashLink function indices");
+					File.saveBytes(request.output + ".functions", Bytes.ofString(activeSession == null
+						? functionMap(indices) : activeSession.functionMap.of(indices, functionMap)));
 				}
 				if (!intactOutput) {
-					File.saveContent(request.output + ".build-id", isWasm
-						? portable.ContentDigest.makeHex(outputBytes)
-						: BackendArtifacts.hashLink(result.artifact).buildId);
+					var buildId = if (isWasm) {
+						var bytes = outputBytes;
+						if (bytes == null)
+							throw new InternalError("Missing Wasm output bytes");
+						portable.ContentDigest.makeHex(bytes);
+					} else BackendArtifacts.hashLink(result.artifact).buildId;
+					File.saveContent(request.output + ".build-id", buildId);
 					compilerSession.descriptors.write(request.output, publishedPath, result.nativeTypeDescriptors);
 				}
 				// Every file a reload reads now belongs to the published revision; the marker is the host's licence to load them.
@@ -307,8 +322,8 @@ class CompilerDriver {
 				// The history this revision was assembled from is recorded beside it once the session is idle, so a session that
 				// starts after this one patches the module it published. An edit against a baseline is resumed from that
 				// baseline.
-				if (!isWasm && request.live && request.baseline == null && session != null)
-					session.recordLivePublication(publishedPath, File.getContent(request.output + ".live.full"));
+				if (!isWasm && request.live && request.baseline == null && activeSession != null)
+					activeSession.recordLivePublication(publishedPath, File.getContent(request.output + ".live.full"));
 			}
 			if (deferFullModule && finishLater != null)
 				finishLater.write = writeFullModule;
@@ -669,6 +684,7 @@ private typedef DriverRun = {
 }
 
 /** The full module's writes a live patch leaves to its caller (`CompilerDriver.compile`'s `finishLater`). */
+@:nullSafety(Strict)
 class FullModuleWrite {
 	/** The writes the compile left; null until it leaves them, and when it wrote everything itself. */
 	public var write:Null<() -> Void> = null;

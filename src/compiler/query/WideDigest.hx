@@ -5,16 +5,17 @@ package compiler.query;
  * values with equal digests are taken to be equal without keeping either value, as a stored print is compared with a new
  * one (`DeclarationPrints`). Feeding allocates nothing; `finish` gives the four lanes.
  */
+@:nullSafety(Strict)
 class WideDigest {
 	static inline final C1 = 0x239B961B;
 	static final C2:Int = cast 0xAB0E9789;
 	static inline final C3 = 0x38B34AE5;
 	static final C4:Int = cast 0xA1E38B93;
 
-	public var first(default, null):Int;
-	public var second(default, null):Int;
-	public var third(default, null):Int;
-	public var fourth(default, null):Int;
+	public var first(default, null):Int = 0;
+	public var second(default, null):Int = 0;
+	public var third(default, null):Int = 0;
+	public var fourth(default, null):Int = 0;
 
 	var k1 = 0;
 	var k2 = 0;

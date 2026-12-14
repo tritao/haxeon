@@ -4,6 +4,7 @@ package compiler.core;
  * Arrays allocated at their final size. A comprehension like `[for (_ in blocks) false]` pushes its elements one by one and so
  * copies the array each time it grows; these allocate once.
  */
+@:nullSafety(Strict)
 class Arrays {
 	public static function ints(count:Int, value:Int):Array<Int> {
 		var result:Array<Int> = [];

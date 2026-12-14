@@ -6,6 +6,7 @@ import haxe.io.Path;
  * Canonical path normalization shared by the compiler, language service, and LSP layer so
  * Windows separator and drive-letter/case differences never cause map-key or lookup mismatches.
  */
+@:nullSafety(Strict)
 class Paths {
 	static final windows:Bool = Sys.systemName() == "Windows";
 
@@ -104,7 +105,7 @@ class Paths {
 	static function toLowerIfNeeded(text:String):String {
 		for (index in 0...text.length) {
 			var code = text.charCodeAt(index);
-			if (code >= 128 || (code >= "A".code && code <= "Z".code))
+			if (code != null && (code >= 128 || (code >= "A".code && code <= "Z".code)))
 				return text.toLowerCase();
 		}
 		return text;

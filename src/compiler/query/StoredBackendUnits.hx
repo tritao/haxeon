@@ -30,6 +30,7 @@ typedef StoredBackendUnit = {
  * content digest, and opaque payload bytes. Incremental store segments write only entries added or changed since the previous
  * save; lazy instances defer deserialization until the owning backend actually runs.
  */
+@:nullSafety(Strict)
 class StoredBackendUnits extends QueryKindBase {
 	final lazy:Bool;
 

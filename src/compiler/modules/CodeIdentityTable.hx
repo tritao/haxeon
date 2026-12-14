@@ -19,6 +19,7 @@ import sys.io.File;
  * The table is one generated literal in one module, rewritten on every compile whose identities changed. That module is
  * the only thing the incremental compiler sees change; nothing that merely reads an identity needs retyping.
  */
+@:nullSafety(Strict)
 class CodeIdentityTable {
 	static inline final BEGIN = "/*IDENTITY-BEGIN*/";
 	static inline final END = "/*IDENTITY-END*/";
@@ -143,6 +144,8 @@ class CodeIdentityTable {
 						var component:Array<String> = [];
 						while (true) {
 							var member = stack.pop();
+							if (member == null)
+								throw new InternalError('Identity graph SCC stack underflow for "$current"');
 							onStack.remove(member);
 							component.push(member);
 							if (member == current)
@@ -189,27 +192,31 @@ class CodeIdentityTable {
 	}
 
 	static function requiredState(source:Map<String, ModuleState>, name:String):ModuleState {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Identity graph is missing module "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	static function requiredEdges(source:Map<String, Array<String>>, name:String):Array<String> {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Identity graph is missing edges for "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	static function requiredIdentity(source:Map<String, String>, name:String):String {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Identity graph is missing completed dependency "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	static function requiredIndex(source:Map<String, Int>, name:String):Int {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Identity graph is missing an index for "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	@:processWide("the compiler's own version, which does not change while the process runs")

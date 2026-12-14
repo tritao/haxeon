@@ -14,6 +14,7 @@ typedef EmbeddedInput = {
 }
 
 /** Reads and records the external text inputs of one module parse. */
+@:nullSafety(Strict)
 class EmbeddedText {
 	var values:Null<Map<String, {input:EmbeddedInput, text:String}>>;
 
@@ -30,9 +31,12 @@ class EmbeddedText {
 			relative
 		])))
 			catch (_:Dynamic) throw error('Could not resolve embedded text "$relative"', span);
-		if (values == null)
-			values = new Map();
-		var cached = values.get(path);
+		var map = values;
+		if (map == null) {
+			map = new Map();
+			values = map;
+		}
+		var cached = map.get(path);
 		if (cached != null)
 			return cached.text;
 
@@ -42,7 +46,7 @@ class EmbeddedText {
 		if (!validUtf8(bytes))
 			throw error('Embedded text "$relative" is not valid UTF-8', span);
 		var text = bytes.toString();
-		values.set(path, {input: {path: path, digest: Sha256.make(bytes).toHex()}, text: text});
+		map.set(path, {input: {path: path, digest: Sha256.make(bytes).toHex()}, text: text});
 		return text;
 	}
 

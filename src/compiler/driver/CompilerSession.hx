@@ -36,6 +36,7 @@ private typedef SourceRead = {
 }
 
 /** One reusable semantic compiler, reset whenever its source/FFI configuration changes. */
+@:nullSafety(Strict)
 class CompilerSession {
 	var compiler:Null<Compiler>;
 	var configuration:Null<String>;
@@ -282,6 +283,7 @@ class CompilerSession {
 		// The session's identity leaves out what changes no output, such as the warning rules: each request brings its own.
 		if (existing != null)
 			existing.options = request.options;
+		var active:Compiler;
 		if (existing == null) {
 			var resumed = baseline != null ? resumeBaseline(baseline, request.stdlib, interfaces, projections,
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;
@@ -289,13 +291,15 @@ class CompilerSession {
 			var created = resumed != null ? resumed : store != null ? storedCompiler(request, store, identity,
 				report) : new Compiler(request.stdlib);
 			var loadedFromStore = resumed == null && store != null && created.storeLoaded;
-			if (resumed == null && !loadedFromStore && request.queryStoreBase != null) {
+			var queryStoreBase = request.queryStoreBase;
+			if (resumed == null && !loadedFromStore && queryStoreBase != null) {
 				var basePrefix = baseStorePrefix(request, interfaces, projections);
-				var seeded = seedFromBaseStore(request, request.queryStoreBase, basePrefix, report);
+				var seeded = seedFromBaseStore(request, queryStoreBase, basePrefix, report);
 				if (seeded != null)
 					created = seeded;
 			}
 			compiler = created;
+			active = created;
 			queryStore = loadedFromStore ? store : null;
 			if (resumed == null && (request.live || request.baselineOutput != null)) {
 				created.enablePublicationTracking();
@@ -323,6 +327,7 @@ class CompilerSession {
 			configuration = identity;
 			checksReuse = request.options.checkReuse;
 		} else {
+			active = existing;
 			if (request.verbosity.atLeast(Verbosity.Normal))
 				report("reusing compiler session");
 			for (name => state in existing.modules) {
@@ -334,18 +339,18 @@ class CompilerSession {
 				}
 			}
 		}
-		SourceManifestLoader.load(compiler, request.roots, request.paths, request.packageRoots, readSource,
+		SourceManifestLoader.load(active, request.roots, request.paths, request.packageRoots, readSource,
 			request.dependencyRoots, sourcePlaces);
 		// Wasm guests always carry the stdlib modules their host calls into.
 		for (name in hostModules(request))
-			compiler.addHostModule(name);
-		compiler.setExportedFunctions(request.exports);
+			active.addHostModule(name);
+		active.setExportedFunctions(request.exports);
 		// `requestSources` only deduplicates reads inside `prepare`; drop it immediately, and on a one-shot build
 		// drop `sourceReads` too so UTF-16 source text is not pinned on the driver's stack through compilation.
 		requestSources = [];
 		if (!request.options.keepSession)
 			sourceReads = [];
-		return compiler;
+		return active;
 	}
 
 	/**
@@ -362,13 +367,13 @@ class CompilerSession {
 			path = LiveRefusal.path(published);
 		if (!FileSystem.exists(path))
 			return null;
-		var text = try File.getContent(path) catch (_:Dynamic) null;
+		var text:Null<String> = try File.getContent(path) catch (_:Dynamic) null;
 		try
 			FileSystem.deleteFile(path)
 		catch (_:Dynamic) {}
 		if (text == null)
 			return null;
-		var marker = try File.getContent(published + ".live.full") catch (_:Dynamic) null,
+		var marker:Null<String> = try File.getContent(published + ".live.full") catch (_:Dynamic) null,
 			expectedIdentity = marker != null ? marker.substring(0, marker.lastIndexOf(":")) : active.moduleIdentity(),
 			record = LiveRefusal.parse(text);
 		if (record == null || record.identity != expectedIdentity)
@@ -531,24 +536,26 @@ class CompilerSession {
 		var store = storeDirectory(request.queryStore, identity);
 		if (store == null)
 			return true;
-		var state = current.state, queries = state.queries;
-		state.storedModules.capture(state);
-		if (store == queryStore && !queries.changedSinceSave()) {
-			clearSessionState();
-			return true;
+		var queries = current.state.queries;
+		{
+			var state = current.state;
+			state.storedModules.capture(state);
+			if (store == queryStore && !queries.changedSinceSave()) {
+				clearSessionState();
+				return true;
+			}
+			// None of these kinds persist (SessionState); clearing them drops typed fields, canonical keys, parses and owner
+			// specializations before the database streams.
+			state.initializerInputs.clear();
+			state.declarationKeys.clear();
+			state.moduleNames.clear();
+			state.programNames.clear();
 		}
-		// None of these kinds persist (SessionState); clearing them drops typed fields, canonical keys, parses and owner
-		// specializations before the database streams.
-		state.initializerInputs.clear();
-		state.declarationKeys.clear();
-		state.moduleNames.clear();
-		state.programNames.clear();
 		current.sessionScope.ownerSpecializations.clear();
 		var named = storeIdentity(identity);
 		var tip = store == queryStore ? queryStoreTip : 0;
 		// Drop every reference to the compiler, its SessionState and the session's caches before streaming, leaving only
 		// `queries` (and what `StoredModules.capture` kept of `modules`, `typedDeclarations` and `declarationFacts`) live.
-		state = null;
 		current = null;
 		clearSessionState();
 		queryStore = null;
@@ -844,10 +851,11 @@ class CompilerSession {
 		if (text == null) {
 			var read = FileVersion.readVersionedSource(resolved);
 			// The same text keeps the String the modules hold, which they then find unchanged without reading it.
-			text = known != null && known.text == read.text ? known.text : read.text;
+			var readText:String = known != null && known.text == read.text ? known.text : read.text;
+			text = readText;
 			sourceReads.set(key, {
 				version: read.version,
-				text: text,
+				text: readText,
 				settled: known != null && known.version.compare(read.version) == 0
 			});
 		}

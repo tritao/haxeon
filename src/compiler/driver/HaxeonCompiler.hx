@@ -6,6 +6,7 @@ import compiler.driver.DiagnosticFormat;
 import sys.io.File;
 
 /** Normal command-line entry point for Haxeon compilation. */
+@:nullSafety(Strict)
 class HaxeonCompiler {
 	public static function main():Void
 		Sys.exit(run(Sys.args()));

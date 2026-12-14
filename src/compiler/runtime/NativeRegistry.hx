@@ -17,6 +17,7 @@ typedef NativeDefinition = {
 }
 
 /** Owns immutable compiler native definitions and their derived views. */
+@:nullSafety(Strict)
 class NativeRegistry {
 	final definitions:Map<String, NativeDefinition> = [];
 
@@ -93,9 +94,10 @@ class NativeRegistry {
 	}
 
 	function requireDefinition(name:String):NativeDefinition {
-		if (!definitions.exists(name))
+		var definition = definitions.get(name);
+		if (definition == null)
 			throw new InternalError('Missing native definition "$name"');
-		return definitions.get(name);
+		return definition;
 	}
 
 	static function copy(native:NativeDefinition):NativeDefinition

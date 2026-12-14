@@ -1,6 +1,7 @@
 package compiler.core;
 
 /** Operations on canonical dot-separated compiler names. */
+@:nullSafety(Strict)
 class QualifiedName {
 	public static function parent(path:String):Null<String> {
 		var separator = path.lastIndexOf(".");

@@ -81,6 +81,7 @@ enum abstract ProviderOperation(String) to String {
 }
 
 /** Operations on the names of provider operations (kept out of the enum abstract: the compiler's own front end reads these sources). */
+@:nullSafety(Strict)
 class ProviderOperations {
 	/**
 	 * Whether the helpers of this operation are generated on demand from a request in one module and called from others, so a module

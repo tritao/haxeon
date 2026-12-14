@@ -51,6 +51,7 @@ enum PatchDecision {
 }
 
 /** Compares the exact ABI descriptors consumed by HL lowering. */
+@:nullSafety(Strict)
 class PatchPlanner {
 	/**
 	 * `addsFunctions`: the running module can take functions and types a patch adds (HashLink live patching), so a new function
@@ -117,9 +118,12 @@ class PatchPlanner {
 			// Only a changed signature asks which functions prototypes dispatch to.
 			var dispatched:Null<Map<String, Bool>> = null;
 			function prototypes():Map<String, Bool> {
-				if (dispatched == null)
-					dispatched = dispatchedFunctions(previous, next);
-				return dispatched;
+				var current = dispatched;
+				if (current == null) {
+					current = dispatchedFunctions(previous, next);
+					dispatched = current;
+				}
+				return current;
 			}
 			reasons = [for (reason in reasons) if (!keepsLayout(reason, prototypes)) reason];
 		}

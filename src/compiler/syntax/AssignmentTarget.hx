@@ -15,6 +15,7 @@ typedef StabilizedAssignmentTarget = {
 }
 
 /** Normalizes writable expressions while preserving source evaluation order. */
+@:nullSafety(Strict)
 class AssignmentTarget {
 	public static function stabilize(target:AstExpression, span:compiler.core.Source.SourceSpan,
 			spanOf:AstExpression->compiler.core.Source.SourceSpan,

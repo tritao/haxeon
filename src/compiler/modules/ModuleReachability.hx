@@ -12,6 +12,7 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable.TokenId;
 
 /** Incrementally discovers and validates the source-module closure rooted at an entry module. */
+@:nullSafety(Strict)
 class ModuleReachability {
 	/** The entry of an analysis that has none: a description of sources (`--api-json`) reaches what its roots do. */
 	public static inline final NO_ENTRY = "";
@@ -23,7 +24,7 @@ class ModuleReachability {
 	var cursor = 0;
 	var placeholderCursor = 0;
 	var placeholdersSorted = false;
-	var current:ModuleState;
+	var current:Null<ModuleState> = null;
 
 	/**
 		Whether a module that names a module there is not only gets a diagnostic (`finish`), and the analysis goes on without it:
@@ -103,8 +104,12 @@ class ModuleReachability {
 		return false;
 	}
 
-	public function next():ModuleState
-		return current;
+	public function next():ModuleState {
+		var value = current;
+		if (value == null)
+			throw new InternalError("ModuleReachability.next() called without a current module");
+		return value;
+	}
 
 	public function includeDependencies(state:ModuleState):Void {
 		if (isPlaceholder(state))
@@ -130,16 +135,16 @@ class ModuleReachability {
 		for (name in names) {
 			if (token != null)
 				token.check();
-			if (!modules.exists(name))
-				throw new InternalError('Reachable module "$name" disappeared during validation');
 			var state = modules.get(name);
+			if (state == null)
+				throw new InternalError('Reachable module "$name" disappeared during validation');
 			if (tolerateMissing)
 				continue;
 			for (dependency in state.dependencies)
 				if (!modules.exists(dependency)) {
 					var diagnostic = Diagnostic.unresolved(DiagnosticCode.MISSING_MODULE,
 						UnresolvedNameKind.WantedModule, dependency, spanNaming(state, dependency));
-					var target = writable == null ? state : writable(name);
+					var target:ModuleState = writable == null ? state : writable(name);
 					target.diagnostics.push(diagnostic);
 					throw new CompileError(diagnostic);
 				}

@@ -11,6 +11,7 @@ import haxe.io.Path;
 import sys.FileSystem;
 
 /** A module's rows of the report, in UTF-8, and what they were made from. */
+@:nullSafety(Strict)
 private class ModuleRows {
 	public final path:String;
 	public final digest:String;
@@ -30,6 +31,7 @@ private class ModuleRows {
  * module's text]` (for the generated identity table, of its file), each followed by a row per text its parse embedded. A session
  * writes it after every build and an edit seldom changes it, so each module's rows are kept with what they were made from.
  */
+@:nullSafety(Strict)
 class InputsReport {
 	final modules:Map<String, ModuleRows> = [];
 

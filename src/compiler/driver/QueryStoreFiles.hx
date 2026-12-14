@@ -13,6 +13,7 @@ import sys.io.File;
  * store take its lock to read or write it, and a segment of what changed goes only after the segment it was made from: when
  * another process wrote since, the store is written whole (`save`).
  */
+@:nullSafety(Strict)
 class QueryStoreFiles {
 	static inline final SUFFIX = ".segment";
 
@@ -350,6 +351,7 @@ typedef StoreSegments = {
  * A segment streamed to a file (`QueryStoreFiles.save`): appended as it is written, with its trailer checksum written to the
  * prologue at `finish` when provided by `QueryStoreWriter.finishStream`.
  */
+@:nullSafety(Strict)
 private class StreamedSegment implements compiler.query.QueryStore.QueryStoreOutput {
 	final output:sys.io.FileOutput;
 	var checksumFirst = 0;

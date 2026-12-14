@@ -5,6 +5,7 @@ import compiler.core.StdlibNames;
 import compiler.types.Type.CompilerType;
 
 /** Native operations emitted directly by primitive and language lowering. */
+@:nullSafety(Strict)
 class CompilerIntrinsics {
 	public static inline var VERSION:Int = 1;
 

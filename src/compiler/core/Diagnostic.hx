@@ -26,6 +26,7 @@ typedef UnresolvedName = {
 }
 
 /** Structured compiler feedback tied to an exact source span. */
+@:nullSafety(Strict)
 class Diagnostic {
 	public final code:DiagnosticCode;
 	public final message:String;
@@ -58,7 +59,7 @@ class Diagnostic {
 		this.message = marked.message;
 		this.span = span;
 		this.unresolvedName = marked.unresolved;
-		this.severity = severity;
+		this.severity = severity == null ? Error : severity;
 		this.fixes = fixes == null ? [] : fixes;
 	}
 
@@ -83,6 +84,7 @@ class Diagnostic {
  * Exception wrapper used to propagate structured diagnostics internally: one, or, when typing recovered from errors in several
  * independent bodies, all of them (`diagnostics`), the first of which is `diagnostic`.
  */
+@:nullSafety(Strict)
 class CompileError extends haxe.Exception {
 	public final diagnostic:Diagnostic;
 

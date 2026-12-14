@@ -7,6 +7,7 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Strict deterministic persistence for the compiler's published runtime ABI. */
+@:nullSafety(Strict)
 class RuntimeAbiCodec {
 	static inline final MAGIC = "ABI";
 	static inline final VERSION = 3;
@@ -68,8 +69,11 @@ class RuntimeAbiCodec {
 		names.sort(Reflect.compare);
 		output.writeInt32(names.length);
 		for (name in names) {
+			var value = values.get(name);
+			if (value == null)
+				throw new InternalError('Missing runtime ABI value "$name"');
 			writeString(output, name);
-			writeString(output, values.get(name));
+			writeString(output, value);
 		}
 	}
 

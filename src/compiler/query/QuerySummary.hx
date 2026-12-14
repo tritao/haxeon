@@ -24,6 +24,7 @@ import haxe.ds.ReadOnlyArray;
  * of a loaded memo find theirs, and the contributions given or retracted since the last segment, each with what it was made from:
  * a restarted build holds a contribution while its function is the one the store holds, without reading the function again.
  */
+@:nullSafety(Strict)
 class QuerySummary extends QueryKindBase {
 	/** Shared immutable empty contribution for contributors with 0 keys loaded from a store. */
 	static final EMPTY_CONTRIBUTION:ReadOnlyArray<Int> = [];

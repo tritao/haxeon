@@ -11,6 +11,7 @@ import compiler.syntax.Ast.AstArgument;
  * to another argument that does not escape either. `SCOPED` marks a span argument the function only borrows for the call
  * (`@:scoped`, ADR 0029 decision 8): a caller may pass a span whose memory lives only as long as the call.
  */
+@:nullSafety(Strict)
 class ArgumentFlags {
 	public static inline final NONE = 0;
 	public static inline final OPTIONAL = 1;

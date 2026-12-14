@@ -14,6 +14,7 @@ import compiler.query.QueryKind.QueryRead;
  * written in a transaction: a build that is taken commits them (`commit`), and a state the session returns to rolls back what
  * was written after it (`rollBack`).
  */
+@:nullSafety(Strict)
 class QueryDatabase {
 	/** Starts at 1 and advances when an input changes and when a build begins (`newRevision`). */
 	public var revision(default, null) = 1;
@@ -267,7 +268,7 @@ class QueryDatabase {
 	public function load(identity:String, segments:Array<haxe.io.Bytes>, prefixMatch:Bool = false):Bool {
 		if (revision != 1 || computations != 0 || lastCommit != 0)
 			throw new compiler.core.InternalError("a query store is loaded into a new database");
-		var readers = [], last = 0;
+		var readers:Array<compiler.query.QueryStore.QueryStoreReader> = [], last = 0;
 		for (bytes in segments) {
 			var input = compiler.query.QueryStore.QueryStoreReader.open(bytes);
 			if (input == null)
@@ -434,9 +435,12 @@ class QueryDatabase {
 		if (kind.activeKeySegment == segIdx)
 			return;
 		var saved = kind.savedSegmentKeys;
-		if (saved != null && segIdx < saved.length && saved[segIdx] != null) {
-			kind.restoreKeyState(saved[segIdx]);
-			kind.activeKeySegment = segIdx;
+		if (saved != null && segIdx < saved.length) {
+			var state = saved[segIdx];
+			if (state != null) {
+				kind.restoreKeyState(state);
+				kind.activeKeySegment = segIdx;
+			}
 		}
 	}
 
@@ -566,7 +570,10 @@ class QueryDatabase {
 		var top = frames.length - FRAME;
 		if (top < 0 || frames[top] != -1 || frames[top + 2] < 0)
 			throw new compiler.core.InternalError("no stage frame is recording");
-		return leaveWithReads();
+		var recorded = leaveWithReads();
+		if (recorded == null)
+			throw new compiler.core.InternalError("no stage frame is recording");
+		return recorded;
 	}
 
 	/** Whether a frame records reads: a read now is recorded. */
@@ -708,6 +715,7 @@ class QueryDatabase {
 }
 
 /** Per-segment metadata kept by `QueryDatabase` while any persisted kind's load is deferred. */
+@:nullSafety(Strict)
 private class LoadedSegment {
 	public final index:Int;
 	public final input:compiler.query.QueryStore.QueryStoreReader;

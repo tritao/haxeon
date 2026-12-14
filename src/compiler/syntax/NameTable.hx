@@ -7,6 +7,7 @@ import haxe.io.Bytes;
  * Names outlive the syntax they are read from (they become the names of fields, functions and types), so sharing them
  * keeps one copy alive instead of one per occurrence. Identifiers are ASCII, so a name's bytes are its characters.
  */
+@:nullSafety(Strict)
 class NameTable {
 	var names:Array<Null<String>>;
 	var hashes:Array<Int>;
@@ -14,7 +15,10 @@ class NameTable {
 	var count = 0;
 
 	public function new() {
-		allocate(4096);
+		var size = 4096;
+		names = [for (_ in 0...size) null];
+		hashes = [for (_ in 0...size) 0];
+		mask = size - 1;
 	}
 
 	/** The name spelled by `source`'s bytes from `start` to `end`, made the first time it is read. */

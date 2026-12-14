@@ -27,6 +27,7 @@ import portable.CollectorMode;
  * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
  * `HAXEON_GC_EVAC_SPARSITY` and `HAXEON_GC_CONCURRENT_MARK` override the default policy at startup.
  */
+@:nullSafety(Strict)
 class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
 	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 384.0 * MEGABYTE;

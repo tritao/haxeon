@@ -9,6 +9,7 @@ import compiler.core.Source.SourceSpan;
  * so an error printed with `Std.string`, or one nobody catches, reads as the message alone. `span` is the source it concerns, when
  * the thrower knows it.
  */
+@:nullSafety(Strict)
 class InternalError extends haxe.Exception {
 	public final span:Null<SourceSpan>;
 

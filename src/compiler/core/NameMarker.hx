@@ -8,6 +8,7 @@ import compiler.core.Diagnostic.UnresolvedName;
  * types by strings, so the marker is a name that matches no declaration: whichever check first rejects it reports it at the
  * use's own span, and `Diagnostic` turns that diagnostic into the one the marker stands for (`diagnosticFor`).
  */
+@:nullSafety(Strict)
 class NameMarker {
 	static inline final AMBIGUOUS = "Ambiguous$";
 	static inline final AMBIGUOUS_IMPORTS = "AmbiguousImports$";

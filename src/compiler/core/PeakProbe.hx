@@ -9,6 +9,7 @@ import portable.Collector;
  * With `HAXEON_PEAK_CENSUS` naming marks (comma-separated, or `all`), each also runs the runtime's heap census (`hl_gc_census`, which
  * collects first unless `HL_GC_CENSUS_NOGC` is set): live bytes by type, owner and root path, and pages by size class.
  */
+@:nullSafety(Strict)
 class PeakProbe {
 	@:processWide("a diagnostic switch read once from the environment")
 	static var state = -1;

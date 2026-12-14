@@ -63,6 +63,7 @@ typedef GroupAlignment = {
  * The result renames the running module's names to the new build's. Function adapters (`$function-adapter:`) are not
  * renamed; their groups patch only while every name keeps its function (`keepsNames`).
  */
+@:nullSafety(Strict)
 class LambdaAlignment {
 	/**
 	 * The tag `PatchPlanner` aligns with. The planner reads only which groups are renamed or refused; the names it would retire
@@ -91,16 +92,20 @@ class LambdaAlignment {
 			lineMaps:Map<String, Map<Int, Int>> = [];
 		for (group in names) {
 			var old = before.get(group), now = after.get(group);
-			if (old == null)
+			if (old == null || now == null)
 				continue;
 			if (!LambdaName.is(group)) {
 				if (!keepsNames(old, now))
 					refused.push(group);
 				continue;
 			}
-			var known = beforePlaces, given = places;
-			var aligned = alignGroup(old, now, known == null
-				|| given == null ? null : (ordinal:Int) -> followEdit(group, known, given, lineMaps, ordinal));
+			var follow:Null<Int->Null<Int>> = null;
+			if (beforePlaces != null && places != null) {
+				final known:Map<String, String> = beforePlaces;
+				final given:LambdaPlaces = places;
+				follow = (ordinal:Int) -> followEdit(group, known, given, lineMaps, ordinal);
+			}
+			var aligned = alignGroup(old, now, follow);
 			if (aligned == null) {
 				refused.push(group);
 				continue;
@@ -132,12 +137,15 @@ class LambdaAlignment {
 		if (from == null)
 			return null;
 		var lines = lineMaps.get(from.path);
+		var resolvedLines:Map<Int, Int>;
 		if (lines == null) {
 			var oldText = places.beforeSources.get(from.path), newText = places.afterSources.get(from.path);
-			lines = oldText == null || newText == null ? [] : SourceLineMap.map(oldText, newText);
-			lineMaps.set(from.path, lines);
+			resolvedLines = oldText == null || newText == null ? [] : SourceLineMap.map(oldText, newText);
+			lineMaps.set(from.path, resolvedLines);
+		} else {
+			resolvedLines = lines;
 		}
-		var line = lines.get(from.line);
+		var line = resolvedLines.get(from.line);
 		if (line == null)
 			return null;
 		// Its rank among the group's lambdas starting on its old line picks it out among those on the new line.

@@ -13,6 +13,7 @@ import compiler.types.typing.HelperRequests;
  * (`ModuleUnits`) in place of one map per product, so that what a unit is can be kept, copied and stored as one record.
  */
 @:allow(compiler.modules.ModuleUnits)
+@:nullSafety(Strict)
 class ModuleUnit {
 	/** The typed function, while the module holds it. */
 	public var typed(default, null):Null<TypedFunction> = null;
@@ -98,6 +99,7 @@ class ModuleUnit {
  * its parts is set, and every change goes through here, so that a copy of a module's state (`ModuleState.copy`) is a copy of
  * its units.
  */
+@:nullSafety(Strict)
 class ModuleUnits {
 	final units:Map<String, ModuleUnit>;
 

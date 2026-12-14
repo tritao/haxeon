@@ -7,6 +7,7 @@ import portable.FileStamp;
  * Reads of a file that one state of it answers: the file's stamp (`portable.FileStamp`), equal before and after a read, means
  * nothing wrote it meanwhile, so the read need not be repeated to compare.
  */
+@:nullSafety(Strict)
 class FileVersion {
 	/** Reads of a file a write may overlap before a reader gives up on it. */
 	static inline final READ_ATTEMPTS = 4;

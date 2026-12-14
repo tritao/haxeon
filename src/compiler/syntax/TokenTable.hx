@@ -5,6 +5,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.syntax.Token.TokenKind;
 
 /** A token of a `TokenTable`: its row, counted from the file's first token. */
+@:nullSafety(Strict)
 abstract TokenId(Int) {
 	inline function new(row:Int)
 		this = row;
@@ -26,6 +27,7 @@ abstract TokenId(Int) {
  * `>=` is two rows, `>` then `=` with no space between: a type may end right before an initializer (`Array<T>=[]`), so the
  * grammar reads them apart and expressions join them back, as they do `>>`. As tokens (`toTokens`), they are one again.
  */
+@:nullSafety(Strict)
 class TokenTable {
 	@:processWide("a table with no tokens, never changed: what a module holds once its tokens are released")
 	public static final empty = new TokenTable(null, [], [], [], []);
@@ -147,6 +149,7 @@ class TokenTable {
 }
 
 /** Iterates a table's ids in source order. */
+@:nullSafety(Strict)
 class TokenIds {
 	var row = 0;
 	final length:Int;

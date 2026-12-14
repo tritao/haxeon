@@ -9,6 +9,7 @@ import compiler.semantic.LambdaName;
  * (`$lambda-env:<lambda>:...`), the cells of the variables it captures (`$cell:<lambda>:...`), its own environment
  * (`$lambda-env:<enclosing>:<identity>`), and these names wherever they appear in type keys or ABI descriptions.
  */
+@:nullSafety(Strict)
 class NameRewrite {
 	/** The renames the rewrite was made from, by full lambda name. */
 	public final lambdas:Map<String, String>;

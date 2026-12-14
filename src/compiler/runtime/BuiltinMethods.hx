@@ -9,6 +9,7 @@ import compiler.core.StdlibNames;
 	named on the type (`Int.MAX`): the scanner loads the module, and the canonical program names the module's member
 	(`staticOf`). A compiler test checks each list against its module.
 **/
+@:nullSafety(Strict)
 class BuiltinMethods {
 	/**
 		Each module, with the type it is for, the methods it gives the type, and the statics it gives it (`@:onType`). A type's
@@ -156,7 +157,13 @@ class BuiltinMethods {
 		return paths;
 	}
 
-	static function entryOf(type:String) {
+	static function entryOf(type:String):Null<{
+		module:String,
+		type:String,
+		?compat:String,
+		methods:Array<String>,
+		statics:Array<String>
+	}> {
 		for (entry in MODULES)
 			if (entry.type == type)
 				return entry;

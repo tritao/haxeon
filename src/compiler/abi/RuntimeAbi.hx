@@ -37,6 +37,7 @@ typedef RuntimeAbiDescriptor = {
 }
 
 /** Canonical description of the runtime-visible ABI emitted to HashLink. */
+@:nullSafety(Strict)
 class RuntimeAbi {
 	/**
 	 * `kept` keeps the text of each function, object, interface and enum while it is the same object. `previous`, the description
@@ -234,6 +235,7 @@ class RuntimeAbi {
  * of its name while it reads the same as the one the text was made of: one kind of the database for the three, each text tagged
  * with what it describes, as one name can describe an interface in one build and a class in the next.
  */
+@:nullSafety(Strict)
 class RuntimeAbiTexts {
 	public final functions:compiler.ir.reuse.IrFunctionValues<String>;
 
@@ -263,6 +265,7 @@ class RuntimeAbiTexts {
 
 /** The texts of one kind of declaration, kept by name with the declaration each was made of (`RuntimeAbiTexts`). */
 @:generic
+@:nullSafety(Strict)
 class RuntimeAbiTextKind<T> {
 	final database:compiler.query.QueryDatabase;
 	final texts:compiler.query.ComputedQueryKind<RuntimeAbiText<T>>;
@@ -292,6 +295,7 @@ class RuntimeAbiTextKind<T> {
 }
 
 /** A declaration's text in the runtime ABI, with the declaration it was made of. */
+@:nullSafety(Strict)
 class RuntimeAbiText<T> {
 	public final declaration:T;
 	public final text:String;

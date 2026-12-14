@@ -8,6 +8,7 @@ import compiler.core.Source.SourceFile;
 import compiler.syntax.Token.TokenKind;
 
 /** Converts one source file into a positioned token stream or a lexical diagnostic. */
+@:nullSafety(Strict)
 class Lexer {
 	final file:SourceFile;
 	final source:haxe.io.Bytes;
@@ -509,6 +510,7 @@ class Lexer {
 }
 
 /** The columns a file's tokens are lexed into, reused by the files lexed on one thread (`Lexer.tokenizeTable`). */
+@:nullSafety(Strict)
 private class LexerColumns {
 	public var borrowed = false;
 	final kinds:Array<TokenKind> = [];

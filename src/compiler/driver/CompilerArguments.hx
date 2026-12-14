@@ -10,6 +10,7 @@ import compiler.driver.DiagnosticFormat;
 import sys.io.File;
 
 /** Parses and validates the stable command-line build interface. */
+@:nullSafety(Strict)
 class CompilerArguments {
 	/** The options that take a value, as `--name=value` or `--name value`. */
 	static final VALUED = [
@@ -343,10 +344,10 @@ class CompilerArguments {
 	static function parseIndex(value:String):Int {
 		var result = 0;
 		for (index in 0...value.length) {
-			var digit = value.charCodeAt(index) - 48;
-			if (digit < 0 || digit > 9)
+			var code = value.charCodeAt(index);
+			if (code == null || code < 48 || code > 57)
 				throw new UsageError('Invalid function index "$value"');
-			result = result * 10 + digit;
+			result = result * 10 + (code - 48);
 		}
 		return result;
 	}

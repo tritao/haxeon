@@ -7,6 +7,7 @@ import haxe.io.Path;
 import sys.FileSystem;
 
 /** Renders a compile's diagnostics in the format its request asks for. */
+@:nullSafety(Strict)
 class DiagnosticPrinter {
 	static inline final RESET = "\x1b[0m";
 	static inline final BOLD = "\x1b[1m";
@@ -122,11 +123,11 @@ class DiagnosticPrinter {
 	 * file the request compiled, and gives it relative to `--diagnostic-directory` when it lies below that.
 	 */
 	function displayPath(projectPath:String):String {
-		var physical = places.file(projectPath);
-		if (physical == null) {
+		var found = places.file(projectPath);
+		var physical:String = if (found != null) found else {
 			var standard = Path.join([request.stdlib, projectPath]);
-			physical = !Path.isAbsolute(projectPath) && FileSystem.exists(standard) ? standard : projectPath;
-		}
+			!Path.isAbsolute(projectPath) && FileSystem.exists(standard) ? standard : projectPath;
+		};
 		var directory = request.diagnosticDirectory;
 		if (directory == null || !FileSystem.exists(physical))
 			return physical;

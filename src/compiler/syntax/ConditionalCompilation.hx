@@ -24,9 +24,11 @@ private typedef ConditionalFrame = {
 }
 
 /** An active `#error`: the source says it cannot be compiled with these defines. */
+@:nullSafety(Strict)
 class ErrorDirective extends CompileError {}
 
 /** Source-offset-preserving evaluation of Haxe conditional directives. */
+@:nullSafety(Strict)
 class ConditionalCompilation {
 	/** The defines `values` names (`NAME` or `NAME=VALUE`), by name; a define without a value is `"1"`. */
 	public static function defineMap(values:Array<String>):Map<String, String> {
@@ -274,6 +276,7 @@ class ConditionalCompilation {
 		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, file.span(offset, offset)));
 }
 
+@:nullSafety(Strict)
 private class DefineExpression {
 	final expression:String;
 	final defines:Map<String, String>;
@@ -411,7 +414,7 @@ private class DefineExpression {
 			if (part.length == 0)
 				return null;
 			for (index in 0...part.length) {
-				var code = part.charCodeAt(index);
+				var code = StringTools.fastCodeAt(part, index);
 				if (code < "0".code || code > "9".code)
 					return null;
 			}
@@ -427,7 +430,7 @@ private class DefineExpression {
 		skipWhitespace();
 		var start = position;
 		while (position < expression.length) {
-			var code = expression.charCodeAt(position);
+			var code = StringTools.fastCodeAt(expression, position);
 			if (!(code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code || code >= "0".code
 				&& code <= "9".code || code == "_".code
 				|| code == ".".code))

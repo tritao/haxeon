@@ -8,6 +8,7 @@ import compiler.core.UsageError;
 import sys.FileSystem;
 
 /** Lazily materializes source modules from configured filesystem roots. */
+@:nullSafety(Strict)
 class ModuleSourceLoader {
 	/**
 	 * Each root, and whether its modules are package code (`ModuleState.packageCode`): the standard library's or a dependency's.

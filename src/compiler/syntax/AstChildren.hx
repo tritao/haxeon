@@ -8,6 +8,7 @@ interface AstChildVisitor {
 }
 
 /** Immediate expression operands; lexical statement bodies are visited by their owner. */
+@:nullSafety(Strict)
 class AstChildren {
 	/** Hands each of `expressions(expression)` to `visitor`, in the same order, without building the array. */
 	public static function visit(expression:AstExpression, visitor:AstChildVisitor):Void

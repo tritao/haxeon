@@ -16,6 +16,7 @@ enum abstract RuntimeShape(String) to String {
 	var Dynamic = "dyn";
 }
 
+@:nullSafety(Strict)
 class RuntimeShapes {
 	public static function of(type:CompilerType):RuntimeShape
 		return switch type {

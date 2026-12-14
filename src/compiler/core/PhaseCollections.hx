@@ -8,6 +8,7 @@ import portable.Collector;
  * collects: a threshold on the bytes allocated since the last collection would make the peak depend on where the counter
  * stands, so that allocating less could skip a collection and raise it.
  */
+@:nullSafety(Strict)
 class PhaseCollections {
 	/** Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`). */
 	public static function end(name:String, enabled:Bool):Void {

@@ -5,6 +5,7 @@ import compiler.runtime.ValueLaneNativeSource;
 import sys.io.File;
 
 /** Keep native lane policy a checked product of the portable SSA definition. */
+@:nullSafety(Strict)
 class GenerateValueLaneRuntime {
 	static function main():Void {
 		var args = Sys.args(), check = args.length == 2 && args[0] == "--check";

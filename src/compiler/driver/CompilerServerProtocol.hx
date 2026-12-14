@@ -93,6 +93,7 @@ enum CompilerServerResponse {
  * workers) so a change to it is checked on both sides. A request is a 32-bit length and that many bytes of JSON carrying the
  * token; each response is a line of JSON.
  */
+@:nullSafety(Strict)
 class CompilerServerProtocol {
 	/** The largest request a server reads. */
 	public static inline final MAX_REQUEST_BYTES = 8 * 1024 * 1024;
