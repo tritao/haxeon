@@ -1236,7 +1236,7 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                         const float limit = 0.5f * std::min(box.width, box.height);
                         const float radius = std::min(primitive.radius_top_left, limit);
                         const auto paint = solid_paint(primitive.color);
-                        if (radius > 0 && device[1] == 0 && device[2] == 0 && device[0] == device[3] &&
+                        if (radius >= 0.0f && device[1] == 0 && device[2] == 0 && device[0] == device[3] &&
                             device[0] > 0 && primitive.radius_top_left == primitive.radius_top_right &&
                             primitive.radius_top_left == primitive.radius_bottom_left &&
                             primitive.radius_top_left == primitive.radius_bottom_right) {

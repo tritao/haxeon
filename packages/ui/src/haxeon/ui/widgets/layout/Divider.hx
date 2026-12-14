@@ -4,6 +4,7 @@ import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.NodeStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.View;
@@ -24,12 +25,13 @@ class Divider implements View {
 		this.color = color;
 	}
 
-	public function body(context:BuildContext):ViewRoot return context.withScope(key, () -> {
+	public function body(context:BuildContext):ViewRoot {
+		var id = context.keyedRootId(key, "divider");
 		var style = new LayoutStyle {
 			width = vertical ? LayoutAxis.fixed(thickness) : LayoutAxis.grow(),
 			height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(thickness),
 			background = color ?? context.theme.tokens.border
 		};
-		return context.createNode(context.rootId("divider"), LayoutVisualKind.Box, style);
-	});
+		return context.createResolvedNode(id, LayoutVisualKind.Box, NodeStyle.of(style));
+	}
 }

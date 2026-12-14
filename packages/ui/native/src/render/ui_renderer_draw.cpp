@@ -238,7 +238,7 @@ void append_fill_quads(std::vector<QuadInstance> &out, std::span<const PathVerte
             quad.uv[corner * 2] = vertex.u; quad.uv[corner * 2 + 1] = vertex.v;
         }
         quad.color = color;
-        quad.params = {multiplier, 0.0f, kQuadFill, 0.0f};
+        quad.params[0] = multiplier;
         quad.clip = kNoClip;
         out.push_back(quad);
     }
@@ -447,6 +447,47 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
                              texture_type, texture_flags))
         return false;
     PathUniforms paint = path_uniforms(operation, transform, opacity, texture_type, texture_flags);
+    // The layout compiler has already applied the linear transform. Keep the distance
+    // coordinates local so the retained batch can translate the quad without repainting it.
+    if (operation.analytical_rect && operation.kind == PreparedPathKind::Fill &&
+        operation.fringe > 0 && quad_paint(operation) &&
+        transform[0] == 1 && transform[1] == 0 && transform[2] == 0 && transform[3] == 1) {
+        const auto &b = operation.bounds;
+        const float half_width = (b[2] - b[0]) * 0.5f, half_height = (b[3] - b[1]) * 0.5f;
+        const float pad = operation.fringe * 0.5f;
+        const float x = half_width + pad, y = half_height + pad;
+        const float left = b[0] + transform[4] - pad, right = b[2] + transform[4] + pad;
+        const float top = b[1] + transform[5] - pad, bottom = b[3] + transform[5] + pad;
+        QuadInstance quad{};
+        quad.corners = {left, top, right, top, right, bottom, left, bottom};
+        quad.uv = {-x, -y, x, -y, x, y, -x, y};
+        quad.color = paint.inner_color;
+        // ui_fill_fs selects the distance-field branch on paint_params.y > 0. For an unrounded
+        // rectangle (radius == 0), FLT_MIN enters that branch without affecting half_extent - radius
+        // or the signed distance in float32, preserving exact subpixel AA on fractional edges.
+        const float shader_radius = operation.rounded_rect_radius > 0.0f
+                                        ? operation.rounded_rect_radius
+                                        : std::numeric_limits<float>::min();
+        quad.params = {1.0f / operation.fringe, shader_radius, half_width, half_height};
+        quad.clip = kNoClip;
+        return draw_quads(*state_, state_->ui_fill_pipeline, std::span<const QuadInstance>(&quad, 1));
+    }
+    if (operation.analytical_rect) {
+        // A later scale, skew or rotation needs a mesh in the original device space.
+        const auto &b = operation.bounds;
+        const float r = operation.rounded_rect_radius;
+        NanoVGPath outline;
+        outline.rounded_rect(b[0], b[1], b[2], b[3], r, r, r, r);
+        PathPreparationParams params;
+        params.device_pixel_ratio = 1.0f / operation.fringe;
+        params.fringe_width = operation.fringe;
+        PreparedGeometry geometry;
+        PreparedPath mesh;
+        if (!outline.valid() || !prepare_fill(outline, params, geometry) ||
+            !mesh.set(PreparedPathKind::Fill, geometry, operation.paint))
+            return fail(*state_, "rounded rectangle preparation failed");
+        return drawPath(mesh.data(), 0, transform, opacity);
+    }
     if (operation.kind == PreparedPathKind::Fill &&
         (operation.path_count != 1 || !path.paths()[operation.path_offset].convex)) {
         const std::array<float, 4> stencil_color{};
@@ -497,7 +538,7 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
         std::vector<QuadInstance> quads;
         quads.reserve(mesh.indices.size() / 6 + 1);
         append_fill_quads(quads, mesh.vertices, mesh.indices, paint.inner_color, paint.coverage[1]);
-        return draw_quads(*state_, quads);
+        return draw_quads(*state_, state_->ui_fill_pipeline, quads);
     }
     return draw_mesh(*state_, state_->path_pipeline, mesh.vertices, mesh.indices, &paint,
                      sizeof(paint), paint_image, paint_sampler, state_->solid_vertices);
@@ -585,7 +626,7 @@ bool UiRendererImpl::drawRectBorder(float x, float y, float width, float height,
     std::vector<QuadInstance> quads;
     quads.reserve(4);
     append_fill_quads(quads, vertices, ring, color, 1.0f);
-    if (!draw_quads(*state_, quads)) return false;
+    if (!draw_quads(*state_, state_->ui_fill_pipeline, quads)) return false;
     // Kept, the ring's inside is a hole: what it leaves as it is, which batching may draw across.
     if (state_->preparing && !state_->preparing->empty() && inner_right > inner_left && inner_bottom > inner_top)
         state_->preparing->back().hole = {inner_left, inner_top, inner_right, inner_bottom};
@@ -666,7 +707,7 @@ bool UiRendererImpl::drawBoxShadow(float x, float y, float width, float height,
     quad.params = {shadow.offset_x, shadow.offset_y, shadow.blur_sigma, shadow.spread};
     quad.radii = shadow.radii;
     quad.clip = kNoClip;
-    return draw_quads(*state_, std::span<const QuadInstance>(&quad, 1));
+    return draw_quads(*state_, state_->ui_shadow_pipeline, std::span<const QuadInstance>(&quad, 1));
 }
 
 } // namespace nkui

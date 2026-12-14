@@ -88,6 +88,37 @@ bool prepare(NVGpathBuilder *builder, const PathPreparationParams &params, bool 
 
 } // namespace
 
+void NanoVGPath::rounded_rect(float left, float top, float right, float bottom, float top_left,
+                              float top_right, float bottom_right, float bottom_left) {
+    move_to(left + top_left, top);
+    line_to(right - top_right, top);
+    if (top_right > 0.0f)
+        arc_to(right, top, right, top + top_right, top_right);
+    line_to(right, bottom - bottom_right);
+    if (bottom_right > 0.0f)
+        arc_to(right, bottom, right - bottom_right, bottom, bottom_right);
+    line_to(left + bottom_left, bottom);
+    if (bottom_left > 0.0f)
+        arc_to(left, bottom, left, bottom - bottom_left, bottom_left);
+    line_to(left, top + top_left);
+    if (top_left > 0.0f)
+        arc_to(left, top, left + top_left, top, top_left);
+    close();
+}
+
+void PreparedPath::set_rounded_rect(const std::array<float, 4> &bounds, float radius, float fringe,
+                                    const PreparedPaint &paint) {
+    geometry_view_.reset();
+    data_ = {};
+    auto &operation = data_.operation_data.emplace_back();
+    operation.kind = PreparedPathKind::Fill;
+    operation.paint = paint;
+    operation.fringe = fringe;
+    operation.rounded_rect_radius = std::max(0.0f, radius);
+    operation.analytical_rect = true;
+    std::copy(bounds.begin(), bounds.end(), operation.bounds);
+}
+
 bool PreparedPath::set(PreparedPathKind kind, const PreparedGeometry &geometry,
                        const PreparedPaint &paint) {
     geometry_view_.reset();

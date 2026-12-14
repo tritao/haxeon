@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.style.StyleIdentity;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -36,19 +35,10 @@ class Align implements View {
 		this.style.childDistribution = LayoutDistribution.Center;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
-			var id = context.rootId("align");
-			var node = context.styled(id, LayoutVisualKind.Box,
-				new StyleIdentity("align", key.rawValue, key.rawValue, null, ["align"]), style);
-			var computed = node.computedStyle;
-			var content = context.withStyleParent(computed, () -> {
-				return context.withScope(new Key("content"), () -> child.build(context));
-			});
-			node.add(content);
-			return node;
-		});
-	}
+	static final Tags = ["align"];
+
+	public function body(context:BuildContext):ViewRoot
+		return LinearLayout.buildSingleChild(context, key, Tags, style, child);
 
 	static function defaultStyle():LayoutStyle {
 		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};

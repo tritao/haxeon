@@ -244,6 +244,64 @@ internal class StyleResolver {
 		return resolveMiss(target, cacheFingerprint, parent, theme, application, local, environment, localTextColor);
 	}
 
+	internal function resolveIdentityLocal(identity:StyleIdentity, states:StyleState, parent:Null<ComputedStyle>,
+			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:LayoutStyle,
+			environment:Null<StyleEnvironment>, ?localTextColor:Color):ComputedStyle {
+		resolutionCount++;
+
+		keepCacheFor(theme, application, environment);
+		var selectorHash = needsIdentity
+			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes, identity.tags)
+			: StyleTarget.computeUnkeyedHash(identity.type, identity.classes, identity.tags);
+		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
+			parent == null ? 0 : parent.inheritedHash()), localFingerprint(local));
+		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
+
+		var found:Null<StyleResolverCacheEntry> = null;
+		var foundBucket:Null<Array<StyleResolverCacheEntry>> = null;
+		var foundIndex = -1, foundOld = false;
+		for (generation in 0...2) {
+			var bucket = generation == 0 ? youngCache.get(cacheFingerprint) : oldCache.get(cacheFingerprint);
+			if (bucket == null) continue;
+			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
+			for (index in 0...bucket.length) {
+				var entry = bucket[index];
+				if ((needsIdentity
+					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+					identity.tags)
+					: entry.target.matchesUnkeyedIdentity(identity.type, identity.classes, identity.tags))
+					&& entry.states == states
+					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+					&& entry.hasLocal && sameLayoutStyle(local, entry.local)) {
+					found = entry;
+					foundBucket = bucket;
+					foundIndex = index;
+					foundOld = generation == 1;
+					break;
+				}
+			}
+			if (found != null) break;
+		}
+		if (found != null) {
+			var settled = transitionsSettled(found.transitions);
+			if (foundOld) {
+				removeEntry(oldCache, cacheFingerprint, foundBucket, foundIndex);
+				oldCacheCount--;
+				if (settled) storeEntry(cacheFingerprint, found);
+			} else if (!settled) {
+				// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
+				removeEntry(youngCache, cacheFingerprint, foundBucket, foundIndex);
+				youngCacheCount--;
+			}
+			if (settled) {
+				cacheHitCount++;
+				return found.style;
+			}
+		}
+		var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes, identity.tags, states);
+		return resolveMiss(target, cacheFingerprint, parent, theme, application, local, environment, localTextColor);
+	}
+
 	function resolveMiss(target:StyleTarget, cacheFingerprint:Int, parent:Null<ComputedStyle>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:Null<LayoutStyle>,
 			environment:Null<StyleEnvironment>, localTextColor:Null<Color>):ComputedStyle {

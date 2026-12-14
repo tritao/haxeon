@@ -179,23 +179,47 @@ bool UiRendererImpl::uploadAtlases(TextEngine &engine, bool include_clean) {
                 static_cast<uint64_t>(upload.texture_width) * upload.texture_height *
                 upload.bytes_per_pixel;
         // Dynamic image creation uploads its initial pixels through the GPU
-        // contract. Later updates refresh the full CPU mirror before upload so
-        // rotating backend storage cannot lose clean glyphs.
+        // contract. Later dirty updates upload only the dirty subrect so GL/WebGL
+        // can update the texture in place via glTexSubImage2D without recreating it.
+        bool partial_upload = false;
         if (!new_generation) {
-            if (upload.dirty)
-                ++state_->stats.atlas_full_upload_fallbacks;
-            copy_atlas_pixels(found->second, upload, true);
             const uint32_t row_pitch =
                 static_cast<uint32_t>(found->second.width) * found->second.bytes_per_pixel;
-            if (!gpu_result(*state_, nkgpu_image_update(state_->renderer, found->second.image, 0, 0,
-                                                        static_cast<uint32_t>(found->second.width),
-                                                        static_cast<uint32_t>(found->second.height),
-                                                        found->second.pixels.data(), row_pitch)))
-                return false;
+            if (upload.dirty) {
+                copy_atlas_pixels(found->second, upload, false);
+                const uint8_t *dirty_pixels =
+                    found->second.pixels.data() +
+                    (static_cast<size_t>(upload.y) * found->second.width + upload.x) *
+                        found->second.bytes_per_pixel;
+                if (!gpu_result(*state_,
+                                nkgpu_image_update(state_->renderer, found->second.image,
+                                                   static_cast<uint32_t>(upload.x),
+                                                   static_cast<uint32_t>(upload.y),
+                                                   static_cast<uint32_t>(upload.width),
+                                                   static_cast<uint32_t>(upload.height),
+                                                   dirty_pixels, row_pitch)))
+                    return false;
+                partial_upload = true;
+            } else {
+                copy_atlas_pixels(found->second, upload, true);
+                if (!gpu_result(*state_, nkgpu_image_update(state_->renderer, found->second.image,
+                                                            0, 0,
+                                                            static_cast<uint32_t>(found->second.width),
+                                                            static_cast<uint32_t>(found->second.height),
+                                                            found->second.pixels.data(), row_pitch)))
+                    return false;
+            }
         }
-        ++state_->stats.atlas_full_uploads;
+        const uint64_t uploaded_bytes =
+            partial_upload ? dirty_bytes : found->second.pixels.size();
+        if (partial_upload) {
+            ++state_->stats.atlas_subregion_uploads;
+            ++state_->stats.atlas_partial_updates;
+            state_->stats.atlas_subregion_bytes += dirty_bytes;
+        } else {
+            ++state_->stats.atlas_full_uploads;
+        }
         ++state_->stats.glyph_uploads;
-        const uint64_t uploaded_bytes = found->second.pixels.size();
         found->second.generation = upload.generation;
         ++state_->stats.image_uploads;
         state_->stats.uploaded_bytes += uploaded_bytes;
@@ -249,8 +273,7 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         if ((batch.mode == GlyphMode::Color) != color_format ||
             (batch.mode == GlyphMode::Sdf) != (atlas->second.format == AtlasTextureFormat::R8Sdf))
             return fail(*state_, "glyph mode does not match atlas format");
-        // Glyphs draw through ui_quad, so text and the boxes around it share a pipeline: its color as straight
-        // floats (a color glyph's premultiplied), its mode in `params.z`.
+        // Glyph color is straight (premultiplied for color glyphs), with atlas mode in params.z.
         const float mode = batch.mode == GlyphMode::Color ? kQuadColorGlyph
                            : batch.mode == GlyphMode::Sdf ? kQuadSdfGlyph
                                                           : kQuadAlphaGlyph;
@@ -312,7 +335,7 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         // Linear sampling is exact at aligned texel centers and also handles
         // transformed glyphs correctly; integer zoom alone cannot choose it.
         if (state_->preparing) state_->prepare_atlas = {batch.atlas, batch.atlas_generation};
-        if (!draw_quads(*state_, quads, atlas->second.image, state_->glyph_sampler))
+        if (!draw_quads(*state_, state_->ui_glyph_pipeline, quads, atlas->second.image, state_->glyph_sampler))
             return false;
     }
     return true;

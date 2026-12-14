@@ -1,6 +1,5 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.style.StyleIdentity;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutNode;
@@ -29,17 +28,8 @@ class Padding implements View {
 		this.style.padding = this.insets;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
-			var id = context.rootId("padding");
-			var node = context.styled(id, LayoutVisualKind.Box,
-				new StyleIdentity("padding", key.rawValue, key.rawValue, null, ["padding"]), style);
-			var computed = node.computedStyle;
-			var content = context.withStyleParent(computed, () -> {
-				return context.withScope(new Key("content"), () -> child.build(context));
-			});
-			node.add(content);
-			return node;
-		});
-	}
+	static final Tags = ["padding"];
+
+	public function body(context:BuildContext):ViewRoot
+		return LinearLayout.buildSingleChild(context, key, Tags, style, child);
 }

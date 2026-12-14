@@ -13,6 +13,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
 
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
@@ -48,9 +49,9 @@ class Text implements View {
 	/** The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text does. */
 	public function makeNode(context:BuildContext):RenderNode {
 		var id = context.rootId("text");
-		var computed = context.resolveStyled(id, identity, style, null, color);
+		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), color);
 		var node = createNode(context, id, computed.toNodeStyle());
-		context.applyStyled(node, identity, computed);
+		context.applyStyledFlags(node, identity, computed);
 		node.layout.text = value;
 		var baseText:TextStyle;
 		var baseParagraph:ParagraphStyle;

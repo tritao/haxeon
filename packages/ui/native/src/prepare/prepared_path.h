@@ -109,6 +109,9 @@ struct PreparedPathOperation {
     float stroke_width = 0.0f;
     PathFillRule fill_rule = PathFillRule::NonZero;
     float bounds[4]{};
+    // Device-space radius for a known axis-aligned layout box when analytical_rect is true.
+    float rounded_rect_radius = 0.0f;
+    bool analytical_rect = false;
     uint32_t path_offset = 0;
     uint32_t path_count = 0;
     uint32_t vertex_offset = 0;

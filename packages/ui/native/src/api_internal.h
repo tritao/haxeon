@@ -193,6 +193,12 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
         uint64_t visit = 0;
         uint64_t removed = 0;
         uint64_t updated = 0;
+        uint64_t added_epoch = 0;
+        uint64_t children_epoch = 0;
+        uint64_t placed_epoch = 0;
+        uint64_t verified_epoch = 0;
+        uint32_t placed_parent = 0;
+        RetainedNode *placed_parent_node = nullptr;
         std::vector<RetainedNode *> children;
     };
     struct NodeChunk {
@@ -211,11 +217,26 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
             node_chunks.push_back(std::move(chunk));
         }
         auto *node = free_nodes.back(); free_nodes.pop_back();
-        *node->value = std::move(value); node->parent = nullptr; node->visit = 0; node->removed = 0; node->updated = 0; node->children.clear();
+        *node->value = std::move(value);
+        node->parent = nullptr;
+        node->visit = 0;
+        node->removed = 0;
+        node->updated = 0;
+        node->added_epoch = 0;
+        node->children_epoch = 0;
+        node->placed_epoch = 0;
+        node->verified_epoch = 0;
+        node->placed_parent = 0;
+        node->placed_parent_node = nullptr;
+        node->children.clear();
         return node;
     }
     void release_node(RetainedNode *node) {
-        *node->value = {}; node->children.clear();
+        if (node->value->text.capacity() > 256)
+            std::string{}.swap(node->value->text);
+        else
+            node->value->text.clear();
+        node->children.clear();
         free_nodes.push_back(node);
     }
     std::unordered_map<uint32_t, RetainedNode *> node_storage;
@@ -249,9 +270,17 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     std::vector<const nkui::LayoutNode *> pending_nodes;
     std::vector<RetainedNode *> pending_slots;
     std::vector<int32_t> pending_parents;
-    /* A patch's listed children and the parents it places them under (0 for the root), kept for its capacity. */
-    std::unordered_map<uint32_t, uint32_t> placed_parents;
-    std::unordered_set<uint32_t> scratch_added;
+    /* Patch validation/publish scratch buffers kept across commits to avoid per-frame hash-node allocations. */
+    struct ParentRange {
+        RetainedNode *owner = nullptr;
+        std::size_t offset = 0;
+        std::size_t count = 0;
+    };
+    std::vector<RetainedNode *> scratch_update_slots;
+    std::vector<RetainedNode *> scratch_added_nodes;
+    std::vector<RetainedNode *> scratch_placed;
+    std::vector<RetainedNode *> scratch_child_slots;
+    std::vector<ParentRange> scratch_parent_ranges;
     std::vector<RetainedNode *> scratch_removed;
     std::vector<const nkui::LayoutNode *> scratch_set;
     uint64_t visit_epoch = 0;

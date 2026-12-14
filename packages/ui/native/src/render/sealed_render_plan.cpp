@@ -50,9 +50,24 @@ SealedRenderPlan::seal(const RenderPlan &plan, OwnedFrameResources resources,
     // writes. The plan was made non-const by `seal`, so it can be written once no one else sees it.
     std::atomic_thread_fence(std::memory_order_acquire);
     auto &reused = const_cast<SealedRenderPlan &>(*spent);
+    reused.borrowed_plan_ = nullptr;
     reused.plan_ = plan;
     reused.resources_ = std::move(resources);
     return spent;
+}
+
+std::shared_ptr<const SealedRenderPlan>
+SealedRenderPlan::borrow(const RenderPlan &plan, OwnedFrameResources resources, RenderPlanSealError *error) {
+    if (!sealable(plan, resources, error)) return nullptr;
+    return std::shared_ptr<const SealedRenderPlan>(
+        new SealedRenderPlan(&plan, std::move(resources)));
+}
+
+void SealedRenderPlan::materialize(const SealedRenderPlan &sealed) {
+    if (!sealed.borrowed_plan_) return;
+    auto &mut = const_cast<SealedRenderPlan &>(sealed);
+    mut.plan_ = *mut.borrowed_plan_;
+    mut.borrowed_plan_ = nullptr;
 }
 
 } // namespace nkui

@@ -93,8 +93,8 @@ class RenderPlanBytes {
                v.image_token, v.kind, v.gradient_start, v.gradient_end, v.gradient_stop_count, v.gradient_stops);
     }
     void write(const PreparedPathOperation &v) {
-        fields(v.kind, v.paint, v.fringe, v.stroke_width, v.fill_rule, v.bounds, v.path_offset,
-               v.path_count, v.vertex_offset, v.vertex_count);
+        fields(v.kind, v.paint, v.fringe, v.stroke_width, v.fill_rule, v.bounds, v.rounded_rect_radius,
+               v.analytical_rect, v.path_offset, v.path_count, v.vertex_offset, v.vertex_count);
     }
     void write(const PreparedPathRange &v) {
         fields(v.fill_offset, v.fill_count, v.stroke_offset, v.stroke_count, v.closed, v.convex, v.winding);

@@ -117,7 +117,7 @@ class BuildContext implements Disposable {
 
 	var rootScope:KeyScope;
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
-		.collections.VirtualList) var scope:KeyScope;
+		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) var scope:KeyScope;
 	var textStyleStack:Array<ResolvedTextStyle>;
 
 	/**
@@ -276,6 +276,16 @@ class BuildContext implements Disposable {
 		return node;
 	}
 
+	/** Non-boxing internal equivalent of `styled` when the widget already holds a `LayoutStyle` by value. */
+	internal function styledLocal(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind, identity:StyleIdentity,
+			local:LayoutStyle, authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
+			inherit:Bool = true):RenderNode {
+		var computed = resolveStyledLocal(id, identity, local, authored, localTextColor, inherit);
+		var node = createResolvedNode(id, kind, computed.toNodeStyle());
+		applyStyledFlags(node, identity, computed, authored);
+		return node;
+	}
+
 	/**
 	 * The style of the widget `id` as `identity`, with `local` over the rules. A local background takes precedence
 	 * over background-only state rules, so changes to those states alone need no rebuild. `inherit` false resolves
@@ -284,6 +294,14 @@ class BuildContext implements Disposable {
 	public function resolveStyled(id:WidgetId, identity:StyleIdentity, ?local:LayoutStyle, ?authored:StyleState,
 			?localTextColor:haxeon.ui.Color, inherit:Bool = true):ComputedStyle {
 		return styleResolver.resolveIdentity(identity, styleStates(id, identity, authored, local),
+			inherit ? styleParent : null, theme.styles, styleSheet, local, environment, localTextColor);
+	}
+
+	/** Non-boxing internal equivalent of `resolveStyled` when `local` and `authored` are known non-null. */
+	internal function resolveStyledLocal(id:WidgetId, identity:StyleIdentity, local:LayoutStyle,
+			authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
+			inherit:Bool = true):ComputedStyle {
+		return styleResolver.resolveIdentityLocal(identity, styleStatesLocal(id, identity, authored, local),
 			inherit ? styleParent : null, theme.styles, styleSheet, local, environment, localTextColor);
 	}
 
@@ -301,6 +319,17 @@ class BuildContext implements Disposable {
 		return authored == null ? states : states | authored;
 	}
 
+	/** Non-boxing internal equivalent of `styleStates` when `local` and `authored` are known non-null. */
+	internal function styleStatesLocal(id:WidgetId, identity:StyleIdentity, authored:StyleState,
+			local:LayoutStyle):StyleState {
+		var ownsBackground = (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
+		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
+			identity.key, identity.id, identity.classes, identity.tags, ownsBackground);
+		var selected = stateRules.selected;
+		var states = interactionStates.read(id, dependencies) & selected;
+		return states | authored;
+	}
+
 	/**
 	 * Records `identity`, `computed` and its states on `node`, a node the widget made itself: routing keeps the routed
 	 * states (hovered, pressed, focused) current on it afterwards, and the `authored` ones are the widget's. The states are
@@ -312,6 +341,15 @@ class BuildContext implements Disposable {
 		// A part of a control (a check box's indicator) takes the states of the control it belongs to.
 		var states = interactionStates.peek(statesOf == null ? node.id : statesOf);
 		node.states = authored == null ? states : states | authored;
+		node.computedStyle = computed;
+	}
+
+	/** Non-boxing internal equivalent of `applyStyled` when `authored` is passed as a non-null `StyleState`. */
+	internal function applyStyledFlags(node:RenderNode, identity:StyleIdentity, computed:ComputedStyle,
+			authored:StyleState = StyleState.empty(), ?statesOf:WidgetId):Void {
+		node.setStyleIdentity(identity);
+		var states = interactionStates.peek(statesOf == null ? node.id : statesOf);
+		node.states = states | authored;
 		node.computedStyle = computed;
 	}
 
@@ -496,8 +534,9 @@ class BuildContext implements Disposable {
 	public function createResolvedNode(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind,
 			style:NodeStyle):RenderNode {
 		var owner = rootOwner(id);
-		var node = owner != null ? new ScopeRootNode(id, kind, null, owner, style)
-			: new RenderNode(id, kind, null, style);
+		var node = owner != null ? new ScopeRootNode(id, kind, null, owner)
+			: new RenderNode(id, kind);
+		node.layout.setInitialStyle(style);
 		created(node, owner);
 		return node;
 	}

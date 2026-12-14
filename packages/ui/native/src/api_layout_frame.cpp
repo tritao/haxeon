@@ -335,7 +335,8 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         const auto &previous = session_state->reusable_plan;
         /* The first reason a frame cannot reuse the last plan, counted so a capture shows why it was compiled. */
         uint64_t nkui_renderer_stats::*miss = nullptr;
-        if (!previous.valid || (!previous.plan && (threaded || !previous.borrowed)))
+        if (!previous.valid || (!previous.plan && (threaded || !previous.borrowed)) ||
+            (previous.plan && previous.plan->is_borrowed() && nk::core::render_executor_physical()))
             miss = &nkui_renderer_stats::render_plan_miss_unsettled;
         else if (previous.epoch != session_state->render_epoch)
             miss = &nkui_renderer_stats::render_plan_miss_epoch;
@@ -377,11 +378,21 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
             renderer_slot->stats.custom_paint_bytes += previous.custom_paint_bytes;
             if (threaded) return submit_sealed(previous.plan, previous.text_engines, previous.text_engine_owners);
             render_cost.mark(4);
-            return execute_inline(session_state->frame.plan(), session_state->frame.resources(), previous.text_engines);
+            return execute_inline(previous.plan ? previous.plan->plan() : session_state->frame.plan(),
+                                  previous.plan ? previous.plan->resources() : session_state->frame.resources(),
+                                  previous.text_engines);
         }
         if (miss) ++(renderer_slot->stats.*miss);
     }
     render_cost.mark(2);
+    const bool had_previous_plan =
+        session_state->reusable_plan.plan != nullptr || session_state->reusable_plan.borrowed;
+    if (session_state->reusable_plan.plan && session_state->reusable_plan.plan->is_borrowed()) {
+        if (session_state->reusable_plan.plan.use_count() > 1)
+            nkui::SealedRenderPlan::materialize(*session_state->reusable_plan.plan);
+        session_state->reusable_plan.plan.reset();
+        session_state->reusable_plan.valid = false;
+    }
     ++renderer_slot->stats.render_plan_compiles;
     const uint64_t commands_before = renderer_slot->stats.render_plan_commands;
     const uint64_t custom_bytes_before = renderer_slot->stats.custom_paint_bytes;
@@ -719,7 +730,6 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                         row_command.height = bounds.height;
                         row_command.content_generation =
                             (static_cast<uint64_t>(source_resource) << 32) ^ row->publication_key;
-                        if (!row_command.content_generation) row_command.content_generation = 1;
                         row_command.custom_payload = false;
                         valid = frame_resources.bind_text(row_command.resource, *row,
                                                           row_command.content_generation, {source_resource});
@@ -782,19 +792,6 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                                 }
                             }
                         }
-                        // Fold row origin into placement translation so whole-pixel relocation
-                        // (e.g. scrolling terminal rows or gutter labels) hits RetainedGeometry
-                        // instead of hashing command.x/command.y into GeometryKey.
-                        if (row_command.kind == nkui::RenderCommandKind::GlyphBatch) {
-                            if (row_command.x != 0.0f || row_command.y != 0.0f) {
-                                row_command.transform[4] += row_command.x * row_command.transform[0] +
-                                                            row_command.y * row_command.transform[2];
-                                row_command.transform[5] += row_command.x * row_command.transform[1] +
-                                                            row_command.y * row_command.transform[3];
-                            }
-                            row_command.x = 0.0f;
-                            row_command.y = 0.0f;
-                        }
                         session_row_binds.push_back({glyph_id, layout, std::move(row),
                                                      row_index, raster_scale,
                                                      row_command.content_generation, window});
@@ -824,37 +821,25 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                 const auto prepared_id = nkui::make_resource_id(
                     nkui::ResourceKind::TextLayout, 0x0FFD, static_cast<uint16_t>(prepared_slot++));
                 frame_stage = "custom glyph batch: bind glyphs";
-                auto snapshot = layout->text->published_glyphs_for_lines(
-                    layout->text->active_layout_id(), glyphs->first_line, glyphs->end_line,
-                    0.0f, 0.0f, raster_scale,
-                    nkui::GlyphMode::Alpha, glyph_tint_from_color(layout->text_color), layout->text_color_ranges);
-                uint64_t fallback_generation =
-                    snapshot ? ((static_cast<uint64_t>(source_resource) << 32) ^ snapshot->publication_key)
-                             : ((static_cast<uint64_t>(source_resource) << 32) ^
-                                layout->text->layout_generation() ^
-                                (layout->text->font_collection_generation() +
-                                 layout->text_content_revision * UINT64_C(0x9e3779b97f4a7c15)) ^
-                                (static_cast<uint64_t>(glyphs->first_line) << 16) ^
-                                static_cast<uint64_t>(glyphs->end_line));
-                if (!fallback_generation) fallback_generation = 1;
-                valid = frame_resources.bind_text(prepared_id, *glyphs, fallback_generation, {source_resource});
+                valid = frame_resources.bind_text(prepared_id, *glyphs,
+                                                  (static_cast<uint64_t>(source_resource) << 32) ^
+                                                      layout->text->layout_generation() ^
+                                                      (layout->text->font_collection_generation() +
+                                                       layout->text_content_revision * UINT64_C(0x9e3779b97f4a7c15)));
                 if (valid) {
+                    auto snapshot = layout->text->published_glyphs_for_lines(
+                        layout->text->active_layout_id(), glyphs->first_line, glyphs->end_line,
+                        0.0f, 0.0f, raster_scale,
+                        nkui::GlyphMode::Alpha, glyph_tint_from_color(layout->text_color), layout->text_color_ranges);
                     if (!snapshot ||
-                        !owned_resources.bind_text(prepared_id, std::move(snapshot), fallback_generation,
-                                                   {source_resource}))
+                        !owned_resources.bind_text(prepared_id, std::move(snapshot),
+                                                   (static_cast<uint64_t>(source_resource) << 32) ^
+                                                       layout->text->layout_generation() ^
+                                                       (layout->text->font_collection_generation() +
+                                                       layout->text_content_revision * UINT64_C(0x9e3779b97f4a7c15))))
                         sealable = false;
                 }
                 command.resource = prepared_id;
-                command.content_generation = fallback_generation;
-                command.custom_payload = false;
-                if (command.x != 0.0f || command.y != 0.0f) {
-                    command.transform[4] += command.x * command.transform[0] +
-                                            command.y * command.transform[2];
-                    command.transform[5] += command.x * command.transform[1] +
-                                            command.y * command.transform[3];
-                }
-                command.x = 0.0f;
-                command.y = 0.0f;
                 retain_text_engine(layout->text, text_engines, text_engine_owners);
             } else if (command.kind == nkui::RenderCommandKind::CompositeTarget) {
                 frame_stage = "composite target: check resource id";
@@ -981,7 +966,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                        }) &&
             reusable.session_atlas_key ==
                 (session_text_engine ? session_text_engine->atlas_generation_key() : 0);
-        reusable.settled = (reusable.plan != nullptr || reusable.borrowed) && same_inputs;
+        reusable.settled = had_previous_plan && same_inputs;
         reusable.valid = sealable;
         reusable.borrowed = !threaded && sealable;
         reusable.epoch = session_state->render_epoch;
@@ -1001,10 +986,15 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     if (threaded) {
         render_cost.mark(5);
         nkui::RenderPlanSealError seal_error;
-        // A copy is sealed: the frame keeps its plan, whose main pass the next compile edits rather than makes again.
-        // The last plan sealed is replaced below, so its storage takes the copy once the renderer is done with it.
-        auto sealed = nkui::SealedRenderPlan::seal(session_state->frame.plan(), std::move(owned_resources),
-                                                  session_state->reusable_plan.plan, &seal_error);
+        // On a physical render thread, a copy is sealed so the next compile can edit the frame's plan concurrently.
+        // Without a physical render thread (single-threaded Web), the step executes synchronously on this thread, so
+        // we borrow the frame's plan directly and materialize only if a new compile starts while a step is still pending.
+        auto sealed = !nk::core::render_executor_physical()
+                          ? nkui::SealedRenderPlan::borrow(session_state->frame.plan(),
+                                                           std::move(owned_resources), &seal_error)
+                          : nkui::SealedRenderPlan::seal(session_state->frame.plan(),
+                                                         std::move(owned_resources),
+                                                         session_state->reusable_plan.plan, &seal_error);
         if (!sealed) return NKUI_ERROR_OUT_OF_MEMORY;
         render_cost.mark(6);
         if (session_text_engine) text_engines.push_back(session_text_engine);

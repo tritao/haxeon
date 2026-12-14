@@ -528,6 +528,42 @@ int main() {
     if (path_commands < 2 || text_commands != expected_text_commands)
         return 11;
 
+    // Only an axis-aligned box with circular, equal corners (including radius 0) can use one
+    // distance-field quad. Clamp the radius to half the short edge before converting to device pixels.
+    {
+        const auto check_radius = [&](LayoutNode node, float expected, bool expect_analytical) {
+            Tree tree(shared_fonts, {node});
+            LayoutRenderFrame result;
+            if (!tree.submit() || !compiler.compile(tree.scene, main_target, 1.5f, result, &compile_error, false))
+                return false;
+            const auto command = find_command(result.plan(), RenderCommandKind::Path);
+            if (!command) return false;
+            const auto *path = path_of(result, *command);
+            if (!path || path->operations().size() != 1) return false;
+            const auto &op = path->operations().front();
+            if (op.rounded_rect_radius != expected || op.analytical_rect != expect_analytical) return false;
+            if (!expect_analytical) return !path->paths().empty() && !path->vertices().empty();
+            return path->paths().empty() && path->vertices().empty() &&
+                   op.path_count == 0 && op.vertex_count == 0 && op.fringe == 1.0f / 1.5f &&
+                   op.bounds[0] == 0 && op.bounds[1] == 0 && op.bounds[2] == 480 && op.bounds[3] == 300;
+        };
+        auto rounded = root;
+        if (!check_radius(rounded, 18.0f, true)) return 320;
+        rounded.style.radius_top_left = 4;
+        if (!check_radius(rounded, 0.0f, false)) return 321;
+        rounded = root;
+        rounded.style.transform.a = 2;
+        if (!check_radius(rounded, 0.0f, false)) return 322;
+        rounded = root;
+        rounded.style.radius_top_left = rounded.style.radius_top_right = 200;
+        rounded.style.radius_bottom_left = rounded.style.radius_bottom_right = 200;
+        if (!check_radius(rounded, 150.0f, true)) return 323;
+        rounded = root;
+        rounded.style.radius_top_left = rounded.style.radius_top_right = 0;
+        rounded.style.radius_bottom_left = rounded.style.radius_bottom_right = 0;
+        if (!check_radius(rounded, 0.0f, true)) return 324;
+    }
+
     // Ordinary labels use the full device transform for atlas preparation,
     // including rotation and nonuniform scaling. Publication must use the
     // very same scale so it cannot move atlas UVs after the preparation phase.
@@ -981,6 +1017,34 @@ int main() {
                           return pass.kind == RenderPassKind::Raster;
                       }) != 1)
         return 126;
+
+    // A full scene larger than the small-edit threshold arrives in tree order. Then
+    // reverse two cached siblings in paint order without changing their submission order.
+    {
+        Tree siblings(shared_fonts, {root});
+        for (uint32_t id = 2; id <= 40; ++id) {
+            auto child = box(id, 0);
+            child.placement.bounds = {0.0f, 0.0f, static_cast<float>(id), 12.0f};
+            child.style.background = button.style.background;
+            siblings.nodes.push_back(child);
+        }
+        LayoutRenderCompiler::RasterPaintNodes caches{3, 37};
+        LayoutRenderFrame cached;
+        const auto widths = [&] {
+            std::vector<float> result;
+            for (const auto &pass : cached.plan().passes)
+                if (pass.kind == RenderPassKind::Raster) result.push_back(pass.target_descriptor.logical_width);
+            return result;
+        };
+        if (!siblings.submit() ||
+            !compiler.compile(siblings.scene, main_target, 1.0f, cached, &compile_error, false, nullptr, &caches) ||
+            widths() != std::vector<float>{3.0f, 37.0f}) return 401;
+        siblings.node(37).style.positioning = LayoutPositioning::Absolute;
+        siblings.node(37).style.z_index = -1;
+        if (!siblings.submit() ||
+            !compiler.compile(siblings.scene, main_target, 1.0f, cached, &compile_error, false, nullptr, &caches) ||
+            widths() != std::vector<float>{37.0f, 3.0f}) return 402;
+    }
 
     std::vector<LayoutNode> moved_nodes = nodes;
     moved_nodes[0].style.transform.tx = 48.0f;

@@ -5,6 +5,7 @@ import haxeon.ui.LayoutNode;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.NodeStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -52,6 +53,7 @@ class VirtualList implements View {
 	final keyForIndex:Null<Int->String>;
 	final fallbackViewportHeight:Float;
 	final suppliedController:Bool;
+	final rowNodeStyle:NodeStyle;
 	static final GrowAxis:LayoutAxis = LayoutAxis.grow();
 	static final VirtualContentKey:Key = new Key("virtual-content");
 
@@ -64,8 +66,9 @@ class VirtualList implements View {
 	var windowStyleRevision:Int = -1;
 	var windowBeforeHeight:Float = -1.0;
 	var windowAfterHeight:Float = -1.0;
+	var consecutiveLargeJumps:Int = 0;
 	var windowRowKeys:Array<String> = [];
-	final nextRowKeys:Array<String> = [];
+	var nextRowKeys:Array<String> = [];
 
 	/**
 	 * A list of `itemCount` items of `itemHeight`, `itemBuilder` building each visible one; for items of varying
@@ -98,6 +101,7 @@ class VirtualList implements View {
 			this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);
 		this.fallbackViewportHeight = viewportHeight;
 		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
+		this.rowNodeStyle = NodeStyle.of(new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemHeight)});
 		materializedFirst = 0;
 		materializedLast = 0;
 	}
@@ -138,21 +142,35 @@ class VirtualList implements View {
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		var clampedOffset = controller.offsetY.min((itemCount * itemHeight - viewportHeight).max(0.0));
-		var first = itemCount == 0 ? 0 : ((clampedOffset / itemHeight).toInt() - virtualization.leadingOverscan).max(0);
+		var hasPreviousWindow = windowNode != null && materializedLast > materializedFirst;
 		// Use the trailing overscan as the bottom edge advances within a row. Even with
 		// zero overscan, keep enough rows for the last fractional offset before the next row.
-		var top = (clampedOffset / itemHeight).toInt();
+		var top = itemCount == 0 ? 0 : (clampedOffset / itemHeight).toInt();
 		var span = viewportHeight / itemHeight;
-		var covered = span.ceil().toInt().max(span.toInt() + virtualization.trailingOverscan);
-		var last = itemCount.min(top + covered + 1);
+		var fullFirst = itemCount == 0 ? 0 : (top - virtualization.leadingOverscan).max(0);
+		var fullCovered = span.ceil().toInt().max(span.toInt() + virtualization.trailingOverscan);
+		var fullLast = itemCount == 0 ? 0 : itemCount.min(top + fullCovered + 1);
+		if (hasPreviousWindow && fullFirst.max(materializedFirst) >= fullLast.min(materializedLast)) {
+			consecutiveLargeJumps++;
+		} else {
+			consecutiveLargeJumps = 0;
+		}
+		var first = fullFirst;
+		var last = fullLast;
+		if (consecutiveLargeJumps >= 2 && itemCount > 0) {
+			// Active scrubbing (consecutive zero-overlap jumps): clamp overscan to 0 so
+			// off-screen rows aren't built and immediately discarded on the next jump.
+			// Keep the +1 row for fractional sub-row offsets so scrolling within a row never exposes a gap.
+			first = top;
+			last = itemCount.min(top + span.ceil().toInt() + 1);
+		}
 		var beforeHeight = first * itemHeight;
 		var afterHeight = (itemCount - last) * itemHeight;
 
 		var owner = context.activeScopeFor(windowView);
 		var retained = windowNode;
-		if (retained != null && windowContext == context && owner != null && owner.root == retained
-			&& windowStyleRevision == context.styleRevision
-			&& first.max(materializedFirst) < last.min(materializedLast)
+		if (retained != null && !context.bypassRetention && windowContext == context && owner != null
+			&& owner.root == retained && windowStyleRevision == context.styleRevision
 			&& retained.children.length == (materializedLast - materializedFirst) + 2) {
 			return patchWindowInPlace(context, retained, first, last, beforeHeight, afterHeight);
 		}
@@ -161,25 +179,29 @@ class VirtualList implements View {
 		var rowViews:Array<KeyedView> = [];
 		rowViews.push(new KeyedView("before",
 			new Spacer("before-spacer", GrowAxis, LayoutAxis.fixed(beforeHeight))));
-		windowRowKeys.truncate(0);
+		var keyResolver = keyForIndex;
+		if (keyResolver != null) windowRowKeys.truncate(0);
 		for (index in first...last) {
 			var slot = index - previousFirst + 1;
 			var previous = slot > 0 && slot < previousWindow.length - 1 ? previousWindow[slot] : null;
-			if (previous != null && keyForIndex == null) {
-				rowViews.push(previous);
-				windowRowKeys.push((cast previous.view:VirtualCollectionRow).itemKey);
+			if (keyResolver == null) {
+				if (previous != null) {
+					rowViews.push(previous);
+					continue;
+				}
+				var scopedKey = 'item:$index';
+				rowViews.push(new KeyedView(scopedKey, new VirtualCollectionRow(this, scopedKey, index)));
 				continue;
 			}
-			var rowKey = keyForIndex == null ? '$index' : keyForIndex(index);
-			if (rowKey == null || rowKey.isEmpty()) throw 'VirtualList item $index has an empty key';
+			var rowKey = resolveCustomRowKey(keyResolver, index);
 			windowRowKeys.push(rowKey);
+			var scopedKey = 'item:$rowKey';
 			// A custom key can change even when the index stays in the window.
-			if (previous != null && (cast previous.view:VirtualCollectionRow).itemKey == rowKey) {
+			if (previous != null && (cast previous.view:VirtualCollectionRow).scopedKey == scopedKey) {
 				rowViews.push(previous);
 				continue;
 			}
-			var row = new VirtualCollectionRow(this, rowKey, index);
-			rowViews.push(new KeyedView('item:$rowKey', row));
+			rowViews.push(new KeyedView(scopedKey, new VirtualCollectionRow(this, scopedKey, index)));
 		}
 		rowViews.push(new KeyedView("after",
 			new Spacer("after-spacer", GrowAxis, LayoutAxis.fixed(afterHeight))));
@@ -236,16 +258,21 @@ class VirtualList implements View {
 		var previousLast = materializedLast;
 		var overlapFirst = first.max(previousFirst);
 		var overlapLast = last.min(previousLast);
-		nextRowKeys.truncate(0);
+		var keyResolver = keyForIndex;
+		if (keyResolver != null) nextRowKeys.truncate(0);
 
+		if (previousWindow.length > 0) previousWindow.truncate(0);
 		if (overlapFirst >= overlapLast) {
-			while (column.children.length > 2) column.children[1].detach();
+			while (column.children.length > 2) column.children[column.children.length - 2].detach();
 			var slot = 1;
 			for (index in first...last) {
-				var rowKey = resolveRowKey(index);
-				nextRowKeys.push(rowKey);
-				var rowRoot = context.buildKeyed(new Key('item:$rowKey'),
-					new VirtualCollectionRow(this, rowKey, index));
+				var scopedKey = if (keyResolver != null) {
+					var rowKey = resolveCustomRowKey(keyResolver, index);
+					nextRowKeys.push(rowKey);
+					'item:$rowKey';
+				} else 'item:$index';
+				var rowRoot = context.buildKeyed(new Key(scopedKey),
+					new VirtualCollectionRow(this, scopedKey, index));
 				column.insertChild(slot++, @:privateAccess rowRoot.node());
 			}
 		} else {
@@ -256,49 +283,57 @@ class VirtualList implements View {
 
 			var leadSlot = 1;
 			for (index in first...overlapFirst) {
-				var rowKey = resolveRowKey(index);
-				nextRowKeys.push(rowKey);
-				var rowRoot = context.buildKeyed(new Key('item:$rowKey'),
-					new VirtualCollectionRow(this, rowKey, index));
+				var scopedKey = if (keyResolver != null) {
+					var rowKey = resolveCustomRowKey(keyResolver, index);
+					nextRowKeys.push(rowKey);
+					'item:$rowKey';
+				} else 'item:$index';
+				var rowRoot = context.buildKeyed(new Key(scopedKey),
+					new VirtualCollectionRow(this, scopedKey, index));
 				column.insertChild(leadSlot++, @:privateAccess rowRoot.node());
 			}
-			var keptStartSlot = leadSlot;
-			var keptOffsetInPrevious = overlapFirst - previousFirst;
-			for (offset in 0...(overlapLast - overlapFirst)) {
-				var index = overlapFirst + offset;
-				var previousKey = windowRowKeys[keptOffsetInPrevious + offset];
-				if (keyForIndex == null) {
-					nextRowKeys.push(previousKey);
-					continue;
-				}
-				var rowKey = resolveRowKey(index);
-				nextRowKeys.push(rowKey);
-				if (rowKey != previousKey) {
-					var slot = keptStartSlot + offset;
-					column.children[slot].detach();
-					var rowRoot = context.buildKeyed(new Key('item:$rowKey'),
-						new VirtualCollectionRow(this, rowKey, index));
-					column.insertChild(slot, @:privateAccess rowRoot.node());
+			if (keyResolver != null) {
+				var keptStartSlot = leadSlot;
+				var keptOffsetInPrevious = overlapFirst - previousFirst;
+				for (offset in 0...(overlapLast - overlapFirst)) {
+					var index = overlapFirst + offset;
+					var previousKey = windowRowKeys[keptOffsetInPrevious + offset];
+					var rowKey = resolveCustomRowKey(keyResolver, index);
+					nextRowKeys.push(rowKey);
+					if (rowKey != previousKey) {
+						var slot = keptStartSlot + offset;
+						column.children[slot].detach();
+						var scopedKey = 'item:$rowKey';
+						var rowRoot = context.buildKeyed(new Key(scopedKey),
+							new VirtualCollectionRow(this, scopedKey, index));
+						column.insertChild(slot, @:privateAccess rowRoot.node());
+					}
 				}
 			}
 			for (index in overlapLast...last) {
-				var rowKey = resolveRowKey(index);
-				nextRowKeys.push(rowKey);
-				var rowRoot = context.buildKeyed(new Key('item:$rowKey'),
-					new VirtualCollectionRow(this, rowKey, index));
+				var scopedKey = if (keyResolver != null) {
+					var rowKey = resolveCustomRowKey(keyResolver, index);
+					nextRowKeys.push(rowKey);
+					'item:$rowKey';
+				} else 'item:$index';
+				var rowRoot = context.buildKeyed(new Key(scopedKey),
+					new VirtualCollectionRow(this, scopedKey, index));
 				column.insertChild(column.children.length - 1, @:privateAccess rowRoot.node());
 			}
 		}
 
 		materializedFirst = first;
 		materializedLast = last;
-		windowRowKeys.truncate(0);
-		for (k in nextRowKeys) windowRowKeys.push(k);
+		if (keyResolver != null) {
+			var previousKeys = windowRowKeys;
+			windowRowKeys = nextRowKeys;
+			nextRowKeys = previousKeys;
+		}
 		return column;
 	}
 
-	inline function resolveRowKey(index:Int):String {
-		var rowKey = keyForIndex == null ? '$index' : keyForIndex(index);
+	static inline function resolveCustomRowKey(resolver:Int->String, index:Int):String {
+		var rowKey = resolver(index);
 		if (rowKey == null || rowKey.isEmpty()) throw 'VirtualList item $index has an empty key';
 		return rowKey;
 	}
@@ -330,12 +365,12 @@ private class VirtualListWindow implements View {
 /** A row keeps its own reactive reads and follows its stable item key across window updates. */
 private class VirtualCollectionRow implements View {
 	final list:VirtualList;
-	public final itemKey:String;
+	public final scopedKey:String;
 	final index:Int;
 
-	public function new(list:VirtualList, itemKey:String, index:Int) {
+	public function new(list:VirtualList, scopedKey:String, index:Int) {
 		this.list = list;
-		this.itemKey = itemKey;
+		this.scopedKey = scopedKey;
 		this.index = index;
 	}
 
@@ -344,14 +379,14 @@ private class VirtualCollectionRow implements View {
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is VirtualCollectionRow)) return false;
 		var other:VirtualCollectionRow = cast previous;
-		return other.list == list && other.index == index && other.itemKey == itemKey;
+		return other.list == list && other.index == index && other.scopedKey == scopedKey;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
 		var child = @:privateAccess list.itemBuilder(index);
 		if (child == null) throw 'VirtualList item builder returned null for index $index';
-		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(list.itemHeight)};
-		var node = context.createNode(context.rootId("collection-item"), LayoutVisualKind.Box, style);
+		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
+			@:privateAccess list.rowNodeStyle);
 		var semantics = new Semantics(AccessibilityRole.CollectionItem) {
 			setSize = list.itemCount,
 			positionInSet = index + 1
@@ -363,7 +398,7 @@ private class VirtualCollectionRow implements View {
 			if (!node.enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
 		}
 		node.semantics = semantics;
-		node.add(context.buildKeyed(new Key('item:$itemKey'), child));
+		node.add(context.buildKeyed(new Key(scopedKey), child));
 		return node;
 	}
 }

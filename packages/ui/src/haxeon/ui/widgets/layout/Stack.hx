@@ -19,18 +19,21 @@ class Stack implements View {
 	/** The stack's box, which its layers are positioned in. */
 	public final style:LayoutStyle;
 
+	static final EmptyLayers:Array<StackChild> = [];
+	static final Tags = ["stack"];
+
 	/** Layers placed at their own positions within one box, later and higher `zIndex` layers on top. */
 	public function new(key:String, layers:Array<StackChild>, ?style:LayoutStyle) {
 		this.key = new Key(key);
-		this.layers = layers == null ? [] : layers.copy();
+		this.layers = layers == null ? EmptyLayers : layers.copy();
 		this.style = defaultStyle().overriddenBy(style);
 	}
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var id = context.rootId("stack");
-			var root = context.styled(id, LayoutVisualKind.Box,
-				new StyleIdentity("stack", key.rawValue, key.rawValue, null, ["stack"]), style);
+			var root = context.styledLocal(id, LayoutVisualKind.Box,
+				new StyleIdentity("stack", key.rawValue, key.rawValue, null, Tags), style);
 			var computed = root.computedStyle;
 			for (layer in layers) {
 				var child = context.withStyleParent(computed,

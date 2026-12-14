@@ -287,6 +287,11 @@ class LayoutNode {
 		this.visualKind = visualKind;
 	}
 
+	/** Assigns the initial resolved style on a newly constructed node without boxing `NodeStyle` through a nullable parameter. */
+	@:allow(haxeon.ui.core.BuildContext)
+	inline function setInitialStyle(value:NodeStyle):Void
+		storedStyle = value;
+
 	function get_textStyle():TextStyle return peekTextStyle();
 
 	function set_textStyle(value:TextStyle):TextStyle {

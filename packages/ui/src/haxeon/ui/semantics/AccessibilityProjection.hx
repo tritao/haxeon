@@ -481,6 +481,23 @@ internal class AccessibilityProjection {
 		var id = node.id.value;
 		var ownerId = records.exists(id) ? id : ownerOf(node);
 		if (ownerId == Outside || derivedAt.get(ownerId) == stamp) return;
+		// When none of `node`'s current children are kept under `ownerId` (e.g. a full child
+		// replacement or zero-overlap virtual scroll jump), rederive `node` as one slice instead of
+		// per-child: visiting a leading unprojected child (like a spacer) alone would see no kept
+		// neighbours, empty `childrenOf[ownerId]`, and prematurely drop a synthesized `ownerId`
+		// before its new siblings are projected.
+		var hasKept = false;
+		for (child in node.children) {
+			if (edgeOf(child, ownerId, 1) != Outside) {
+				hasKept = true;
+				break;
+			}
+		}
+		if (!hasKept) {
+			if (ownerId == id) rederive(ownerId);
+			else rederiveWithin(node, false);
+			return;
+		}
 		var last = UnorderedKey;
 		for (child in node.children) {
 			var first = edgeOf(child, ownerId, 1);

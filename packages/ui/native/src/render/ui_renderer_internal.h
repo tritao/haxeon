@@ -269,38 +269,6 @@ struct UiRendererImpl::State {
         std::array<float, 2> offset{};
         uint32_t command_index = 0;
     };
-    struct PreparedPass {
-        bool prepared = false;
-        std::vector<Step> steps;
-        std::vector<Batch> batches;
-        /* The joined indices and copied vertices of its batches streamed this frame, end to end. */
-        std::vector<uint32_t> streamed_indices;
-        std::vector<uint8_t> streamed_vertices;
-        /* The kept batch each of its batches drew from, by place, as last prepared (0 for none). */
-        std::vector<uint64_t> kept_keys;
-        /* Its items as last prepared: the revision the plan gave them, with what they were made for. */
-        uint64_t revision = 0;
-        int width = 0, height = 0;
-        uint64_t atlas_epoch = 0;
-        std::vector<ItemRecord> records;
-    };
-    std::vector<PreparedPass> prepared_passes;
-    /*
-     * The batches of more than one mesh drawn in recent frames, by a hash of the meshes they join: one drawn again
-     * within a few frames is given its indices (and a copy, its vertices) kept in pages, so drawing it uploads nothing.
-     */
-    struct KeptBatch {
-        /* Its members' identities, and for a copy each member's own whole pixels, as bits. */
-        std::vector<uint64_t> meshes;
-        RetainedGeometry::Range range{}, vertices{};
-        bool stored = false, copied = false;
-        uint64_t used = 0;
-        /* A copy of instances: each member's count, so a member replaced by one of as many is rewritten in place. */
-        std::vector<uint32_t> counts;
-        // Byte offset of the live instances inside a reserved range for a translated batch.
-        uint32_t start = 0, stride = 0;
-    };
-    std::unordered_map<uint64_t, KeptBatch> kept_batches;
     /*
      * Kept ui_quad meshes a scissor cuts, copied with that scissor's pixels in each instance's clip, by the mesh's
      * identity and those pixels: a scroll moves the mesh, not its scissor, so the copy stays what it was. Given back
@@ -324,9 +292,6 @@ struct UiRendererImpl::State {
         uint64_t identity = 0;
         uint64_t used = 0;
     };
-    std::unordered_map<ClipKey, ClippedMesh, ClipKeyHash> clipped_meshes;
-    uint64_t clipped_serial = 0;
-    std::vector<uint8_t> clip_scratch;
     /*
      * Where a draw can paint, in whole pixels (left, top, right, bottom, right and bottom exclusive), less a hole it
      * leaves as it is.
@@ -359,6 +324,71 @@ struct UiRendererImpl::State {
         std::array<int32_t, 4> bounds{};
         std::vector<Area> areas;
     };
+    /*
+     * Cached prefix of a continuing pass (`items[0 .. item_count - 1]`): steps before the lookback window are
+     * finalized into `steps`/`batches`/`kept_keys`, while the last `<= lookback` steps stay in `tail_gathered` so
+     * items from `item_count` onward see the exact same lookback window and merge/overlap identically.
+     */
+    struct PreparedPrefix {
+        std::size_t item_count = 0;
+        uint32_t command_index = 0;
+        uint32_t order = 0;
+        uint64_t kept_meshes = 0;
+        std::vector<Step> steps;
+        std::vector<Batch> batches;
+        std::vector<uint64_t> kept_keys;
+        std::vector<Gathered> tail_gathered;
+        std::vector<std::pair<ClipKey, uint64_t>> clipped_keys;
+        void clear() {
+            item_count = 0;
+            command_index = 0;
+            order = 0;
+            kept_meshes = 0;
+            steps.clear();
+            batches.clear();
+            kept_keys.clear();
+            tail_gathered.clear();
+            clipped_keys.clear();
+        }
+    };
+    struct PreparedPass {
+        bool prepared = false;
+        std::vector<Step> steps;
+        std::vector<Batch> batches;
+        /* The joined indices and copied vertices of its batches streamed this frame, end to end. */
+        std::vector<uint32_t> streamed_indices;
+        std::vector<uint8_t> streamed_vertices;
+        /* The kept batch each of its batches drew from, by place, as last prepared (0 for none). */
+        std::vector<uint64_t> kept_keys;
+        /* Its items as last prepared: the revision the plan gave them, with what they were made for. */
+        uint64_t revision = 0;
+        int width = 0, height = 0;
+        uint64_t atlas_epoch = 0;
+        bool batching = false;
+        std::vector<RenderAnchor> anchors;
+        std::vector<ItemRecord> records;
+        PreparedPrefix prefix;
+    };
+    std::vector<PreparedPass> prepared_passes;
+    /*
+     * The batches of more than one mesh drawn in recent frames, by a hash of the meshes they join: one drawn again
+     * within a few frames is given its indices (and a copy, its vertices) kept in pages, so drawing it uploads nothing.
+     */
+    struct KeptBatch {
+        /* Its members' identities, and for a copy each member's own whole pixels, as bits. */
+        std::vector<uint64_t> meshes;
+        RetainedGeometry::Range range{}, vertices{};
+        bool stored = false, copied = false;
+        uint64_t used = 0;
+        /* A copy of instances: each member's count, so a member replaced by one of as many is rewritten in place. */
+        std::vector<uint32_t> counts;
+        // Byte offset of the live instances inside a reserved range for a translated batch.
+        uint32_t start = 0, stride = 0;
+    };
+    std::unordered_map<uint64_t, KeptBatch> kept_batches;
+    std::unordered_map<ClipKey, ClippedMesh, ClipKeyHash> clipped_meshes;
+    uint64_t clipped_serial = 0;
+    std::vector<uint8_t> clip_scratch;
     std::vector<Gathered> gathered;
     std::vector<uint64_t> batch_identities, next_kept_keys;
     std::vector<uint32_t> batch_counts;

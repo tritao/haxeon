@@ -5,8 +5,6 @@
 
 #include "image_decode.h"
 
-#include <SheenBidi/SBCodepoint.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -539,7 +537,7 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
             current->prefix_bottoms.push_back(index == 0 ? bottom
                 : std::max(bottom, current->prefix_bottoms.back()));
             current->suffix_tops.push_back(top);
-            // The guarded native path accepts only one-byte lowercase ASCII.
+            // The guarded native path accepts only one-byte printable ASCII.
             layout_result.lines.push_back({static_cast<std::size_t>(line.text_range.start),
                 static_cast<std::size_t>(line.text_range.end - line.text_range.start),
                 {line.bounds.x, line.bounds.y, line.bounds.width, line.bounds.height}});

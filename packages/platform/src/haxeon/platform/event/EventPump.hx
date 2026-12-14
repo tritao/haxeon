@@ -23,14 +23,22 @@ class EventPump {
 	final posted:Array<Void->Void> = [];
 	final postedGuard = new std.thread.Mutex();
 
-	/**
-	 * The buffer each poll fills, and the event it holds. A poll releases it, which clears it, before its event is
-	 * dispatched, so a listener that polls again finds it empty.
-	 */
-	final event = new Event();
+	static inline var pointerMovePayloadBytes = 16;
+	static inline var maxCoalescedPointerMoves = 256;
 
-	/** The polled event the buffer holds, read through one object for every poll. */
-	final current:NativeEvent;
+	/**
+	 * The buffers each poll fills, and the events they hold. Two buffers allow consecutive `PointerMove` events to be
+	 * coalesced without decoding discarded moves; both are released before any event is dispatched, so a listener that
+	 * polls again finds them empty.
+	 */
+	var activeBuffer = new Event();
+	var activeEvent:NativeEvent;
+	var lookaheadBuffer = new Event();
+	var lookaheadEvent:NativeEvent;
+
+	/** A non-matching lookahead event decoded and released while coalescing a preceding `PointerMove`. */
+	var deferred:Delivery = Nothing;
+	var deferredFlags:Int = 0;
 
 	/** The HTTP requests in flight, by request id. */
 	final exchanges:Map<String, HttpExchange> = [];
@@ -44,7 +52,8 @@ class EventPump {
 	private function new(externalOwned:Bool = false) {
 		this.externalOwned = externalOwned;
 		requests = new Requests();
-		current = new NativeEvent(event);
+		activeEvent = new NativeEvent(activeBuffer);
+		lookaheadEvent = new NativeEvent(lookaheadBuffer);
 	}
 
 	/**
@@ -56,18 +65,100 @@ class EventPump {
 
 	/**
 	 * Polls and releases one native event, then routes its managed snapshot: a request's answer settles its future
-	 * (`requests`), anything else reaches the listeners. Returns false when the queue was empty.
+	 * (`requests`), anything else reaches the listeners. Consecutive `PointerMove` events for the same source and flags
+	 * are coalesced so only the latest position is dispatched. Returns false when the queue was empty.
 	 */
 	public function poll():Bool {
 		ensureLive();
 		if (runPosted())
 			return true;
-		var polled = NativeKit.nk_poll_event_checked(event);
+		switch deferred {
+			case Nothing:
+			case Happened(PointerMove(source, _, _)):
+				var pending = deferred;
+				var pendingFlags = deferredFlags;
+				deferred = Nothing;
+				deferredFlags = 0;
+				return deliver(coalesceDeferredPointerMove(pending, source, pendingFlags));
+			case _:
+				var pending = deferred;
+				deferred = Nothing;
+				deferredFlags = 0;
+				return deliver(pending);
+		}
+		var polled = NativeKit.nk_poll_event_checked(activeBuffer);
 		// An empty queue leaves the event without a kind or a payload: nothing to decode or release.
 		if (polled.get_kind() == EventKind.None)
 			return false;
-		current.hold();
-		return switch current.take() {
+		activeEvent.hold();
+		if (isCoalescablePointerMove(activeEvent))
+			return deliver(coalesceActivePointerMove());
+		return deliver(activeEvent.take());
+	}
+
+	static function isCoalescablePointerMove(native:NativeEvent):Bool
+		return native.kind == EventKind.PointerMove && native.dataSize == pointerMovePayloadBytes;
+
+	static function isMatchingPointerMove(native:NativeEvent, source:Handle, flags:Int):Bool
+		return isCoalescablePointerMove(native) && native.source.rawValue == source.rawValue
+			&& native.flags == flags;
+
+	function coalesceDeferredPointerMove(pending:Delivery, source:Handle, flags:Int):Delivery {
+		var polled = NativeKit.nk_poll_event_checked(activeBuffer);
+		if (polled.get_kind() == EventKind.None)
+			return pending;
+		activeEvent.hold();
+		if (isMatchingPointerMove(activeEvent, source, flags))
+			return coalesceActivePointerMove();
+		deferredFlags = activeEvent.flags;
+		deferred = activeEvent.take();
+		return pending;
+	}
+
+	function coalesceActivePointerMove():Delivery {
+		var source = activeEvent.source;
+		var flags = activeEvent.flags;
+		for (_ in 0...maxCoalescedPointerMoves) {
+			var polled:Event;
+			try {
+				polled = NativeKit.nk_poll_event_checked(lookaheadBuffer);
+			} catch (error:Dynamic) {
+				activeEvent.release();
+				throw error;
+			}
+			if (polled.get_kind() == EventKind.None)
+				break;
+			lookaheadEvent.hold();
+			if (isMatchingPointerMove(lookaheadEvent, source, flags)) {
+				activeEvent.release();
+				swapBuffers();
+				continue;
+			}
+			var latest:Delivery;
+			try {
+				latest = activeEvent.take();
+			} catch (error:Dynamic) {
+				lookaheadEvent.release();
+				throw error;
+			}
+			deferredFlags = lookaheadEvent.flags;
+			deferred = lookaheadEvent.take();
+			return latest;
+		}
+		return activeEvent.take();
+	}
+
+	function swapBuffers():Void {
+		var buffer = activeBuffer;
+		activeBuffer = lookaheadBuffer;
+		lookaheadBuffer = buffer;
+		var native = activeEvent;
+		activeEvent = lookaheadEvent;
+		lookaheadEvent = native;
+	}
+
+	function deliver(delivery:Delivery):Bool {
+		return switch delivery {
 			case Nothing: false;
 			case Happened(value):
 				dispatch(value);
@@ -138,6 +229,10 @@ class EventPump {
 	/** Pumps native events and waits until input or the timeout expires; `Math.POSITIVE_INFINITY` waits without a timeout. */
 	public function wait(timeoutSeconds:Float):Void {
 		ensureLive();
+		switch deferred {
+			case Nothing:
+			case _: return;
+		}
 		if (timeoutSeconds == Math.POSITIVE_INFINITY)
 			NativeKit.nk_wait_events_checked();
 		else
@@ -199,6 +294,8 @@ class EventPump {
 	@:allow(haxeon.platform.Runtime)
 	private function runtimeShutdown():Void {
 		disposed = true;
+		deferred = Nothing;
+		deferredFlags = 0;
 		listeners = [];
 		sourceListeners.clear();
 		for (exchange in [for (exchange in exchanges) exchange])

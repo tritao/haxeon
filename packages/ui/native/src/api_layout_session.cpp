@@ -115,9 +115,7 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
     const bool floating = (record.flags & NKUI_LAYOUT_NODE_FLOATING) != 0;
     const bool clip_to_parent = (record.flags & NKUI_LAYOUT_NODE_CLIP_TO_PARENT) != 0;
     const bool overlay = (record.flags & NKUI_LAYOUT_NODE_OVERLAY) != 0;
-    const auto finite = [](std::initializer_list<float> values) {
-        return std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); });
-    };
+    const auto all_finite = [](auto... values) { return (... && std::isfinite(values)); };
     const auto valid_color = [](const nkui_color &color) {
         const auto valid = [](float value) { return std::isfinite(value) && value >= 0.0f && value <= 1.0f; };
         return valid(color.red) && valid(color.green) && valid(color.blue) && valid(color.alpha);
@@ -132,20 +130,20 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
            NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE)) != 0 ||
         (overlay && !floating) || (clip_to_parent && !floating) ||
         record.z_index < std::numeric_limits<int16_t>::min() || record.z_index > std::numeric_limits<int16_t>::max() ||
-        !finite({record.x, record.y, record.width, record.height, record.text_x, record.text_y, record.text_width,
-                 record.scroll_x, record.scroll_y}) ||
+        !all_finite(record.x, record.y, record.width, record.height, record.text_x, record.text_y, record.text_width,
+                    record.scroll_x, record.scroll_y) ||
         record.width < 0.0f || record.height < 0.0f || record.text_width < 0.0f || std::isinf(record.baseline))
         return false;
     if (!std::isfinite(record.transform_origin_x) || record.transform_origin_x < 0.0f ||
         record.transform_origin_x > 1.0f || !std::isfinite(record.transform_origin_y) ||
         record.transform_origin_y < 0.0f || record.transform_origin_y > 1.0f)
         return false;
-    if (!finite({transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty}) ||
+    if (!all_finite(transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty) ||
         !std::isfinite(determinant) || std::abs(determinant) < 0.000001f)
         return false;
     if (!valid_color(record.background) || !valid_color(record.text_color) ||
-        !finite({record.radius_top_left, record.radius_top_right, record.radius_bottom_left,
-                 record.radius_bottom_right}) ||
+        !all_finite(record.radius_top_left, record.radius_top_right, record.radius_bottom_left,
+                    record.radius_bottom_right) ||
         record.radius_top_left < 0.0f || record.radius_top_right < 0.0f || record.radius_bottom_left < 0.0f ||
         record.radius_bottom_right < 0.0f)
         return false;
@@ -159,7 +157,6 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
         return false;
     if (record.text_offset > view.header.text_bytes || record.text_length > view.header.text_bytes - record.text_offset)
         return false;
-    node = {};
     node.id = record.id;
     node.parent = record.parent;
     node.visual_kind = static_cast<nkui::LayoutVisualKind>(record.visual_kind);
@@ -213,7 +210,10 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
     paint.clip_source = record.clip_source;
     paint.drawn = (record.flags & NKUI_LAYOUT_NODE_DRAWN) != 0;
     paint.clipped_to_source = (record.flags & NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE) != 0;
-    node.text.assign(reinterpret_cast<const char *>(view.text + record.text_offset), record.text_length);
+    if (record.text_length)
+        node.text.assign(reinterpret_cast<const char *>(view.text + record.text_offset), record.text_length);
+    else
+        node.text.clear();
     return true;
 }
 
@@ -519,7 +519,8 @@ struct LayoutMutation {
     bool active = false;
     bool committed = false;
     decltype(LayoutSessionState::node_storage) old_storage;
-    std::unordered_set<uint32_t> &added;
+    std::vector<LayoutSessionState::RetainedNode *> &update_slots;
+    std::vector<LayoutSessionState::RetainedNode *> &added_nodes;
     std::vector<LayoutSessionState::RetainedNode *> &removed;
     uint64_t epoch = 0;
     nkui::LayoutInputChanges &changes;
@@ -527,9 +528,11 @@ struct LayoutMutation {
     bool unchanged = false;
 
     LayoutMutation(LayoutSessionState &state, bool full)
-        : state(state), full(full), added(state.scratch_added), removed(state.scratch_removed),
+        : state(state), full(full), update_slots(state.scratch_update_slots),
+          added_nodes(state.scratch_added_nodes), removed(state.scratch_removed),
           changes(state.input_changes) {
-        added.clear();
+        update_slots.clear();
+        added_nodes.clear();
         removed.clear();
         changes.topology = true; changes.ids.clear(); changes.removed.clear(); changes.children.clear();
     }
@@ -542,10 +545,17 @@ struct LayoutMutation {
         if (full) {
             for (const auto &[_, node] : state.node_storage) state.release_node(node);
             state.node_storage.swap(old_storage);
-        } else for (auto &node : state.parsed_updates) {
-            if (added.contains(node.id)) {
-                state.release_node(state.node_storage.at(node.id)); state.node_storage.erase(node.id);
-            } else std::swap(*state.node_storage.at(node.id)->value, node);
+        } else {
+            for (std::size_t index = update_slots.size(); index > 0; --index) {
+                auto *slot = update_slots[index - 1];
+                if (slot->added_epoch == epoch) {
+                    const uint32_t id = slot->value->id;
+                    state.release_node(slot);
+                    state.node_storage.erase(id);
+                } else {
+                    std::swap(*slot->value, state.parsed_updates[index - 1]);
+                }
+            }
         }
     }
 
@@ -560,13 +570,19 @@ struct LayoutMutation {
             old_storage.swap(storage);
             order.clear(); parents.clear(); state.pending_slots.clear();
             unchanged = state.submitted && state.ordered_nodes.size() == updates.size();
+            storage.reserve(updates.size());
+            order.reserve(updates.size());
+            state.pending_slots.reserve(updates.size());
+            parents.reserve(updates.size());
             for (auto &node : updates) {
                 const auto parent = node.parent;
                 if (unchanged)
                     unchanged = *state.ordered_nodes[order.size()] == node;
-                if (storage.contains(node.id)) return false;
+                const uint32_t id = node.id;
+                auto [it, inserted] = storage.try_emplace(id, nullptr);
+                if (!inserted) return false;
                 auto *slot = state.acquire_node(std::move(node));
-                storage.emplace(slot->value->id, slot);
+                it->second = slot;
                 order.push_back(slot->value); state.pending_slots.push_back(slot);
                 parents.push_back(parent);
             }
@@ -579,19 +595,34 @@ struct LayoutMutation {
         epoch = ++state.visit_epoch;
         removed.reserve(removed_count);
         changes.topology = removed_count || child_words;
-        for (const auto &node : updates) {
+        update_slots.reserve(updates.size());
+        changes.ids.reserve(updates.size());
+        active = true;
+        for (auto &node : updates) {
             if (!node.id) return false;
-            changes.ids.push_back(node.id);
-            const auto found = storage.find(node.id);
+            const uint32_t id = node.id;
+            changes.ids.push_back(id);
+            const auto found = storage.find(id);
             if (found == storage.end()) {
                 if (!changes.topology) return false;
-                if (!added.insert(node.id).second) return false;
+                node.parent = -1;
+                auto *slot = state.acquire_node(std::move(node));
+                slot->updated = epoch;
+                slot->added_epoch = epoch;
+                storage.emplace(id, slot);
+                update_slots.push_back(slot);
+                added_nodes.push_back(slot);
             } else {
-                if (found->second->updated == epoch) return false;
-                found->second->updated = epoch;
+                auto *slot = found->second;
+                if (slot->updated == epoch) return false;
+                slot->updated = epoch;
+                node.parent = slot->value->parent;
+                std::swap(*slot->value, node);
+                update_slots.push_back(slot);
             }
         }
         std::size_t cursor = 0;
+        changes.removed.reserve(removed_count);
         for (uint32_t index = 0; index < removed_count; ++index, ++cursor) {
             const uint32_t id = words[cursor];
             const auto found = storage.find(id);
@@ -600,85 +631,96 @@ struct LayoutMutation {
             removed.push_back(found->second);
             changes.removed.push_back(id);
         }
+        auto &placed = state.scratch_placed;
+        auto &child_slots = state.scratch_child_slots;
+        auto &parent_ranges = state.scratch_parent_ranges;
+        placed.clear();
+        child_slots.clear();
+        parent_ranges.clear();
+        bool root_children_changed = false;
         const auto child_end = cursor + std::size_t{child_words};
         while (cursor < child_end) {
             if (child_end - cursor < 2) return false;
             const uint32_t parent = words[cursor], count = words[cursor + 1];
-            if (changes.children.contains(parent) || (parent && ((!storage.contains(parent) && !added.contains(parent)) || (storage.contains(parent) && storage.at(parent)->removed == epoch))))
-                return false;
+            LayoutSessionState::RetainedNode *owner = nullptr;
+            if (!parent) {
+                if (root_children_changed || count != 1) return false;
+                root_children_changed = true;
+            } else {
+                const auto found = storage.find(parent);
+                if (found == storage.end() || found->second->removed == epoch || found->second->children_epoch == epoch)
+                    return false;
+                owner = found->second;
+                owner->children_epoch = epoch;
+            }
             cursor += 2;
             if (count > child_end - cursor) return false;
             auto &list = changes.children[parent];
             list.assign(words + cursor, words + cursor + count);
+            const std::size_t child_offset = child_slots.size();
+            for (uint32_t index = 0; index < count; ++index) {
+                const uint32_t id = words[cursor + index];
+                const auto found = storage.find(id);
+                if (found == storage.end() || found->second->removed == epoch || found->second->placed_epoch == epoch)
+                    return false;
+                auto *child = found->second;
+                child->placed_epoch = epoch;
+                child->placed_parent = parent;
+                child->placed_parent_node = owner;
+                placed.push_back(child);
+                child_slots.push_back(child);
+            }
+            parent_ranges.push_back({owner, child_offset, count});
             cursor += count;
         }
-        if (final_count != storage.size() + added.size() - removed.size()) return false;
-        active = true;
-        for (auto &node : updates) {
-            const auto existing = storage.find(node.id);
-            if (existing == storage.end()) {
-                node.parent = -1;
-                storage.emplace(node.id, state.acquire_node(std::move(node)));
-            } else {
-                node.parent = existing->second->value->parent;
-                std::swap(*existing->second->value, node);
-            }
-        }
+        if (final_count != storage.size() - removed.size()) return false;
         if (!changes.topology) return true;
         // The tree the patch leaves, checked from what it lists: each listed child placed once, every new node placed,
         // what leaves a list removed or placed elsewhere, a moved node's old list sent too, and no node placed below
         // itself. The rest of the tree is as it was, and was whole.
-        auto &placed = state.placed_parents;
-        placed.clear();
-        const auto live = [&](uint32_t id) {
-            const auto found = storage.find(id);
-            return found != storage.end() && found->second->removed != epoch;
+        for (const auto *slot : added_nodes)
+            if (slot->placed_epoch != epoch) return false;
+        const auto accounted = [epoch = this->epoch](const LayoutSessionState::RetainedNode *node) {
+            return node->removed == epoch || node->placed_epoch == epoch;
         };
-        for (const auto &[parent, list] : changes.children)
-            for (const uint32_t id : list) {
-                if (!placed.emplace(id, parent).second || (!live(id) && !added.contains(id))) return false;
-            }
-        for (const uint32_t id : added)
-            if (!placed.contains(id)) return false;
-        const auto accounted = [&](const LayoutSessionState::RetainedNode *node) {
-            return node->removed == epoch || placed.contains(node->value->id);
-        };
-        for (const auto &[parent, list] : changes.children) {
-            (void)list;
-            if (!parent) {
-                if (list.size() != 1) return false;
+        for (const auto &range : parent_ranges) {
+            if (!range.owner) {
                 if (state.root && !accounted(state.root)) return false;
                 continue;
             }
-            const auto found = storage.find(parent);
-            if (found != storage.end())
-                for (const auto *child : found->second->children)
-                    if (!accounted(child)) return false;
+            for (const auto *child : range.owner->children)
+                if (!accounted(child)) return false;
         }
         for (const auto *node : removed) {
-            if (placed.contains(node->value->id)) return false;
+            if (node->placed_epoch == epoch) return false;
             for (const auto *child : node->children)
                 if (!accounted(child)) return false;
         }
-        if (state.root && state.root->removed == epoch && !changes.children.contains(0)) return false;
-        const auto parent_of = [&](uint32_t id) -> uint32_t {
-            const auto found = placed.find(id);
-            if (found != placed.end()) return found->second;
-            const auto *node = storage.at(id);
-            return node->parent ? node->parent->value->id : 0;
-        };
-        for (const auto &[id, parent] : placed) {
-            const auto existing = storage.find(id);
-            const bool fresh = added.contains(id);
-            const uint32_t before = fresh ? 0 : existing->second->parent ? existing->second->parent->value->id : 0;
-            if (!fresh && before == parent && (parent || existing->second == state.root)) continue;
+        if (state.root && state.root->removed == epoch && !root_children_changed) return false;
+        for (auto *slot : placed) {
+            const bool fresh = slot->added_epoch == epoch;
+            const uint32_t parent = slot->placed_parent;
+            const uint32_t before = fresh ? 0 : (slot->parent ? slot->parent->value->id : 0);
+            if (!fresh && before == parent && (parent || slot == state.root)) continue;
             // It moved, or is new: its old list must be in the patch, and it must not end up below itself.
-            if (!fresh && !changes.children.contains(before) && !(existing->second->parent &&
-                existing->second->parent->removed == epoch))
-                return false;
-            std::size_t steps = 0;
-            for (uint32_t at = parent; at; at = parent_of(at)) {
-                if (at == id || !(live(at) || added.contains(at)) || ++steps > final_count) return false;
+            if (!fresh) {
+                const bool old_list_sent = slot->parent ? (slot->parent->children_epoch == epoch) : root_children_changed;
+                if (!old_list_sent && !(slot->parent && slot->parent->removed == epoch))
+                    return false;
+            }
+            if (slot->verified_epoch == epoch) continue;
+            const uint64_t walk_stamp = ++state.visit_epoch;
+            slot->visit = walk_stamp;
+            for (auto *at = slot->placed_parent_node; at;) {
+                if (at->verified_epoch == epoch) break;
+                if (at->visit == walk_stamp || at->removed == epoch) return false;
+                at->visit = walk_stamp;
+                at = at->placed_epoch == epoch ? at->placed_parent_node : at->parent;
+            }
+            slot->verified_epoch = epoch;
+            for (auto *at = slot->placed_parent_node; at && at->verified_epoch != epoch;) {
+                at->verified_epoch = epoch;
+                at = at->placed_epoch == epoch ? at->placed_parent_node : at->parent;
             }
         }
         return true;
@@ -698,16 +740,17 @@ struct LayoutMutation {
                 else state.pending_slots[parent]->children.push_back(slot);
             }
         } else if (changes.topology) {
-            for (const auto &[parent, list] : changes.children) {
-                if (!parent) {
-                    state.root = state.node_storage.at(list[0]);
+            for (const auto &range : state.scratch_parent_ranges) {
+                if (!range.owner) {
+                    state.root = state.scratch_child_slots[range.offset];
                     state.root->parent = nullptr;
                     continue;
                 }
-                auto *owner = state.node_storage.at(parent);
+                auto *owner = range.owner;
                 owner->children.clear();
-                for (const auto id : list) {
-                    auto *child = state.node_storage.at(id);
+                owner->children.reserve(range.count);
+                for (std::size_t index = 0; index < range.count; ++index) {
+                    auto *child = state.scratch_child_slots[range.offset + index];
                     child->parent = owner;
                     owner->children.push_back(child);
                 }
@@ -788,8 +831,8 @@ extern "C" nkui_result nkui_layout_session_commit(nkui_layout_session session, c
     auto &set = state->scratch_set;
     set.clear();
     if (patch) {
-        set.reserve(changed.ids.size());
-        for (const auto id : changed.ids) set.push_back(state->node_storage.at(id)->value);
+        set.reserve(state->scratch_update_slots.size());
+        for (const auto *slot : state->scratch_update_slots) set.push_back(slot->value);
     } else {
         set.reserve(nodes.size());
         for (const auto &node : nodes) set.push_back(&node);

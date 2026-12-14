@@ -49,15 +49,36 @@ class SealedRenderPlan {
     seal(const RenderPlan &plan, OwnedFrameResources resources, const std::shared_ptr<const SealedRenderPlan> &spent,
          RenderPlanSealError *error = nullptr);
 
-    const RenderPlan &plan() const { return plan_; }
+    /**
+     * Borrows `plan` without copying it, alongside owned resources.
+     *
+     * Only for single-threaded execution (`!render_executor_physical()`), where
+     * the caller guarantees `plan` outlives all reads and calls `materialize()`
+     * before mutating `plan` while any other holder shares the returned object.
+     */
+    static std::shared_ptr<const SealedRenderPlan>
+    borrow(const RenderPlan &plan, OwnedFrameResources resources, RenderPlanSealError *error = nullptr);
+
+    /**
+     * Converts a borrowed plan into an owned copy in place so the borrowed
+     * `RenderPlan` can be mutated without aliasing existing holders. Must only
+     * be called on the single thread that created the borrowed plan.
+     */
+    static void materialize(const SealedRenderPlan &sealed);
+
+    bool is_borrowed() const { return borrowed_plan_ != nullptr; }
+    const RenderPlan &plan() const { return borrowed_plan_ ? *borrowed_plan_ : plan_; }
     /** Execution view of the owned resources. */
     const FrameResources &resources() const { return resources_; }
-    uint32_t pass_count() const { return static_cast<uint32_t>(plan_.passes.size()); }
+    uint32_t pass_count() const { return static_cast<uint32_t>(plan().passes.size()); }
 
   private:
     SealedRenderPlan(RenderPlan plan, OwnedFrameResources resources)
         : plan_(std::move(plan)), resources_(std::move(resources)) {}
+    SealedRenderPlan(const RenderPlan *borrowed_plan, OwnedFrameResources resources)
+        : borrowed_plan_(borrowed_plan), resources_(std::move(resources)) {}
 
+    const RenderPlan *borrowed_plan_ = nullptr;
     RenderPlan plan_;
     OwnedFrameResources resources_;
 };
