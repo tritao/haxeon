@@ -79,7 +79,7 @@ function floatFold():Float {
 	return c == 4.0 ? c * 3.0 : -1.0;
 }
 
-function main() {
+function main():Int {
 	if (choose(true, 4) != 42)
 		throw "choose(true) failed";
 	if (switchMode(1, 21) != 42)
@@ -96,4 +96,5 @@ function main() {
 		throw "nullCheckFold(false) failed";
 	if (floatFold() != 12.0)
 		throw "floatFold failed";
+	return 42;
 }

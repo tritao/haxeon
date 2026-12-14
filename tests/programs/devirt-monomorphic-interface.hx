@@ -91,7 +91,7 @@ function callPoly(p:IPoly, x:Int):Int
 function callNullableSolo(s:ISolo):Int
 	return s.add(1);
 
-function main() {
+function main():Int {
 	var impl = new SoloImpl(5);
 	var holder = new Holder(impl);
 	if (holder.bump(3) != 8)
@@ -121,4 +121,5 @@ function main() {
 	}
 	if (!threw)
 		throw "null monomorphic interface call did not throw";
+	return 42;
 }

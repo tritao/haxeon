@@ -32,11 +32,12 @@ function takeOther(b:Box<OtherOp>):String {
 	};
 }
 
-function main() {
+function main():Int {
 	if (take(new Box(Set(42))) != 42)
 		throw "expected Ins.Set(42)";
 	if (take(new Box(Clear)) != 0)
 		throw "expected Ins.Clear";
 	if (takeOther(new Box(Set("ok"))) != "ok")
 		throw "expected OtherOp.Set";
+	return 42;
 }

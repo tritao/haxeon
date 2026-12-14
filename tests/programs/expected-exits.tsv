@@ -898,3 +898,11 @@ recursive-fresh-arguments	42
 partial-escape	42
 map-shared-boxed-values	42
 inline-constant-folding	42
+devirt-monomorphic-interface	42
+dynamic-array-structure-cast	42
+dynamic-non-null-cast	0
+enum-expected-generic	42
+legacy-to-strict-boundary	0
+readonly-empty-value-and-enum-arrays	42
+reflect-non-null-field	0
+sccp-constant-propagation	42
