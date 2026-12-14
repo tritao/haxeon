@@ -112,7 +112,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** `@:pure`-annotated functions from the restored build, for `moves` comparison when `solveAnew` runs after a restart. */
 	var restoredAnnotatedPure:Map<String, Bool> = [];
 
-	/** The facts' changes the last update was brought up to date with (`DeclarationFacts.changeCount`); -1 for none. */
+	/** The point in the facts' changes the last update was brought up to date with (`DeclarationFacts.changePoint`); -1 for none. */
 	var solvedAt = -1;
 
 	/** Whether the declarations are held by name without two of the same name; otherwise each update starts over. */
@@ -218,7 +218,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		walkedNodes = 0;
 		reusedNodes = 0;
 		var changes = solvedAt < 0 || !unique ? null : facts.changesSince(solvedAt);
-		solvedAt = facts.changeCount;
+		solvedAt = facts.changePoint();
 		if (changes == null) {
 			solveAnew(modules, names, derived, derivedMethods, owners, stored);
 			return;

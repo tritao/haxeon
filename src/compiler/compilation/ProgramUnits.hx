@@ -572,7 +572,7 @@ class ProgramUnits {
 		var id = facts.existing(FactAspect.Unit, name);
 		var record = id >= 0 ? facts.unitRecord(id) : null;
 		if (build.invalidated.exists(name) && !build.typedByName.exists(name)) {
-			if (record == null || record.revision != facts.revision)
+			if (record == null || record.revision < facts.buildRevision)
 				return;
 		}
 		if (!again && id >= 0 && last != null && last.hasId(id))

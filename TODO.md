@@ -142,14 +142,16 @@ Design debt and levers left once the peak work lands:
   keeps its results' store bookkeeping (`RecordedQueryKind.writtenAt`,
   `storedSince`), marked on write and on undo, so a segment written after a
   rollback holds the records the state returned to; a rollback that undoes a
-  result starts its revision before undoing. Store format unchanged. Left, in
-  order:
-  - who read what (the per-module `ReadFilter` and the exact unit-to-unit edges
-    of `DeclarationFacts.unitsReading`) as an index the recorded kind keeps
-    with its results, maintained by `write`, load and undo; with a second user,
-    `ProgramPurity`'s filter (the purity is `SessionScope.purities`);
-  - the facts' change log on revisions instead of its own counter
-    (`changeCount`, `changesSince`), which `ProgramPurity` reads too;
+  result starts its revision before undoing. Who read what (the per-module
+  `ReadFilter` and the exact unit-to-unit edges) is an index the recorded kind
+  keeps with its results (`RecordedQueryKind.readersOf`), added to by `write`
+  and a load and never forgotten, so an undo leaves it right. The facts' change
+  log is on revisions (`DeclarationFacts.changePoint`, `changesSince`): a point
+  is the revision under way, and a change logged after it in that revision
+  starts a revision first, so "changed in this build" compares with
+  `buildRevision`; the unit check and `ProgramPurity` take their points so. `ProgramPurity` keeps
+  its own `ReadFilter`: its nodes are not results of a database kind. Store
+  format unchanged. Left:
   - prints as queries over the sources (QUERY_ENGINE.md step 3d), which
     replaces the partial-read rule and the prints' own store bookkeeping.
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**

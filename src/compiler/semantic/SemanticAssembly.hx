@@ -561,7 +561,7 @@ class SemanticAssembly {
 		}
 		// Decide whether we can stay lazy: no declaration fact changed, no reach drop, and all eager modules have
 		// restored prints and unchanged static extensions.
-		var stayLazy = lazyActive && !missingBeforePrints && facts.declarationsChangedAt < facts.revision
+		var stayLazy = lazyActive && !missingBeforePrints && facts.declarationsChangedAt < facts.buildRevision
 			&& !reachMayDrop;
 		if (stayLazy && lowers) {
 			var anyEagerStaticInit = false,
@@ -1179,7 +1179,8 @@ class SemanticAssembly {
 			for (fn in functions)
 				invalidate(invalid, invalidationReasons, fn.name, SourceRevision, owners.get(fn.name) ?? "");
 			if (scope != null)
-				scope.unitCheck = new UnitCheck(facts.changeCount, [for (moduleName in names) moduleName => true], []);
+				scope.unitCheck = new UnitCheck(facts.changePoint(), [for (moduleName in names) moduleName => true],
+					[]);
 		} else if (facts.changedInBuild()) {
 			// A unit is typed again when a fact it read, or one that fact goes through, changed after it was typed. When no fact
 			// changed in this build, every unit is current. Only the build's modules' units are checked: another module's bodies are
@@ -1235,7 +1236,7 @@ class SemanticAssembly {
 					check(id);
 			}
 			if (scope != null)
-				scope.unitCheck = new UnitCheck(facts.changeCount, inBuild, changedUnits);
+				scope.unitCheck = new UnitCheck(facts.changePoint(), inBuild, changedUnits);
 			// A function a change to another declaration made (an implicit constructor, an interface variable's accessor) and
 			// never typed has nothing to be current with. Any other function is new only in a module that changed, which is typed
 			// again as a whole (below). Package code's bodies are typed when the program reaches them (`DemandedBodies`), so one of
@@ -1825,7 +1826,7 @@ class SemanticAssembly {
 			interfaceModules: interfaceModules,
 			staleModules: invalidModules,
 			invalidated: invalidated,
-			restoredDeclarationsValid: canReuseRestoredDeclarations && facts.declarationsChangedAt < facts.revision
+			restoredDeclarationsValid: canReuseRestoredDeclarations && facts.declarationsChangedAt < facts.buildRevision
 				&& !reachMayDrop,
 			lazyRestart: stayLazy,
 			materializeName: materializeNameFn,

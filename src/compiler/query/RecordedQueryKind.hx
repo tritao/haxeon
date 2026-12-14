@@ -16,6 +16,31 @@ class RecordedResult {
 		this.revision = revision;
 		this.reads = reads;
 	}
+
+	/** Whether `other` read the same, as sets: a process that numbers the keys otherwise lists them in another order. */
+	public inline function sameReadsAs(other:RecordedResult):Bool
+		return sameSet(reads, other.reads);
+
+	/** Whether two lists hold the same numbers, each list's in any order. */
+	public static function sameSet(left:Array<Int>, right:Array<Int>):Bool {
+		if (left.length != right.length)
+			return false;
+		var index = 0;
+		while (index < left.length && left[index] == right[index])
+			index++;
+		if (index == left.length)
+			return true;
+		var sortedLeft = left.slice(index), sortedRight = right.slice(index);
+		sortedLeft.sort(compareInts);
+		sortedRight.sort(compareInts);
+		for (at in 0...sortedLeft.length)
+			if (sortedLeft[at] != sortedRight[at])
+				return false;
+		return true;
+	}
+
+	static function compareInts(left:Int, right:Int):Int
+		return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /**
@@ -33,6 +58,13 @@ class RecordedResult {
  *
  * A subclass gives each key's own change, its reads (by default its result's) and, for a read that goes through only a part of
  * what it reads (a declaration naming a type reads only the type's kind), that part's change.
+ *
+ * Who read what is an index the kind keeps with its results, for a subclass that groups them (`readerGroup`): finding the few
+ * results that read a change by their reads would visit every result. By group, a filter of the reads its members recorded
+ * (`ReadFilter`), and, for a read of a key of this kind that has a result of its own (`readsResult`), the exact keys whose results
+ * read it. `write` and a load (`restoreResult`) add a result's reads, and neither forgets any: undoing a write restores a result
+ * whose reads were added when it was written, so the index answers for every result held, one a rollback restores among them
+ * (`readersOf`).
  */
 @:nullSafety(Strict)
 class RecordedQueryKind extends QueryKindBase {
@@ -98,6 +130,7 @@ class RecordedQueryKind extends QueryKindBase {
 	function restoreResult(key:Int, result:Null<RecordedResult>):Void {
 		while (results.length <= key)
 			results.push(null);
+		indexReads(key, results[key], result);
 		results[key] = result;
 	}
 
@@ -111,6 +144,7 @@ class RecordedQueryKind extends QueryKindBase {
 		undoKeys.push(key);
 		undoResults.push(before);
 		results[key] = result;
+		indexReads(key, before, result);
 		// A result written again to what a store holds of it leaves the store's as it is.
 		if (before == null || result == null ? before != result : !sameStored(before, result))
 			written(key);
@@ -198,6 +232,116 @@ class RecordedQueryKind extends QueryKindBase {
 		undoCommits.splice(0, count);
 		undoKeys.splice(0, count);
 		undoResults.splice(0, count);
+	}
+
+	/** Which results may have read a key, by group (`readerGroup`). */
+	final readers = new ReadFilter();
+
+	/** By a key with a result of its own (`readsResult`), the keys whose results read it, each once. */
+	final resultReaders:Map<Int, Array<Int>> = [];
+
+	/** The group of the readers' index `result` is in, a number from 0 up; -1 for a kind that keeps no index. */
+	function readerGroup(result:RecordedResult):Int
+		return -1;
+
+	/** Whether `key` has a result of its own, whose readers the index keeps exactly (`resultReaders`) rather than in a filter. */
+	function readsResult(key:Int):Bool
+		return false;
+
+	/** Every key and every read of this kind is below this, for sizing the filters (`ReadFilter.rebuild`). */
+	function keyLimit():Int
+		return results.length;
+
+	/** Adds what `key`'s result `after` read to the index, where its result `before` did not. */
+	function indexReads(key:Int, before:Null<RecordedResult>, after:Null<RecordedResult>):Void {
+		if (after == null)
+			return;
+		var group = readerGroup(after);
+		if (group < 0)
+			return;
+		var sameGroup = before != null && readerGroup(before) == group,
+			sameReads = before != null && before.sameReadsAs(after);
+		// A result written again to the same reads adds nothing the index does not hold.
+		if (!sameGroup || !sameReads)
+			readers.add(group, key, after.reads, sameGroup);
+		if (sameReads)
+			return;
+		for (read in after.reads)
+			if (QueryRead.kind(read) == index && readsResult(QueryRead.key(read))) {
+				var target = QueryRead.key(read), list = resultReaders.get(target);
+				if (list == null)
+					resultReaders.set(target, [key]);
+				else if (list.indexOf(key) < 0)
+					list.push(key);
+			}
+	}
+
+	/**
+	 * The keys with results that may have read one of `changes`, keys of this kind, themselves or through what they read (a result
+	 * reading another's key), in key order: among them is every result a change made stale. A key with a result that read a change
+	 * changed itself, for the results that read it, which the exact edges give (`resultReaders`); the filters give the readers of
+	 * every other key, each checked against its result's reads.
+	 */
+	public function readersOf(changes:Array<Int>):Array<Int> {
+		ensureLoaded();
+		var changed:Map<Int, Bool> = [],
+			found:Map<Int, Bool> = [],
+			filtered:Array<Int> = [],
+			queue:Array<Int> = [];
+		for (key in changes) {
+			changed.set(QueryRead.of(index, key), true);
+			if (readsResult(key))
+				queue.push(key);
+			else
+				filtered.push(QueryRead.of(index, key));
+		}
+		function reached(key:Int):Void {
+			var held = result(key);
+			if (found.exists(key) || held == null || !readsAny(held.reads, changed))
+				return;
+			found.set(key, true);
+			var read = QueryRead.of(index, key);
+			if (!changed.exists(read)) {
+				changed.set(read, true);
+				queue.push(key);
+			}
+		}
+		if (filtered.length > 0) {
+			if (readers.full)
+				readers.rebuild(keyLimit(), visit -> forEachResult((key, held) -> {
+					var group = readerGroup(held);
+					if (group >= 0)
+						visit(group, key, held.reads);
+				}));
+			for (group in 0...readers.groups) {
+				var hit = false;
+				for (read in filtered)
+					if (readers.mayRead(group, read)) {
+						hit = true;
+						break;
+					}
+				if (hit)
+					for (key in readers.membersOf(group))
+						reached(key);
+			}
+		}
+		var next = 0;
+		while (next < queue.length) {
+			var list = resultReaders.get(queue[next++]);
+			if (list != null)
+				for (key in list)
+					reached(key);
+		}
+		var keys = [for (key in found.keys()) key];
+		keys.sort((left, right) -> left - right);
+		return keys;
+	}
+
+	static function readsAny(reads:Array<Int>, keys:Map<Int, Bool>):Bool {
+		for (read in reads)
+			if (keys.exists(read))
+				return true;
+		return false;
 	}
 
 	/** The revision at which `key` last changed itself. */
@@ -334,6 +478,8 @@ class RecordedQueryKind extends QueryKindBase {
 	/** Forgets every key's result and walk state, for a subclass that forgets its keys. */
 	function clearKeys():Void {
 		clearRecorded();
+		readers.clear();
+		resultReaders.clear();
 		results = [];
 		writtenAt = [];
 		undoCommits = [];

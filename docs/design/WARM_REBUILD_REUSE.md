@@ -139,11 +139,12 @@ and no edge between declarations is kept by hand.
   revision it was typed at and the facts it read. A unit is current while no fact it read, or that one of those goes
   through, changed after it was typed, with the latest change of each fact found once per build (facts that go through each
   other are one component). Invalidation checks only the units that may have read a fact changed since the last check
-  (`DeclarationFacts.unitsReading`): the facts log their changes, and each module has a Bloom filter of what its units read
+  (`DeclarationFacts.unitsReading`): the facts log their changes by the revision each was made at, and the facts' kind keeps
+  who read what with the units' records (`RecordedQueryKind.readersOf`): each module has a Bloom filter of what its units read
   (`ReadFilter`), so the units of the modules whose filter may hold a change are checked, and a unit that read one leads to
-  the units reading it; so are the units the last check found changed, of which one no build types again (an initializer
+  the units reading it, by exact edges; so are the units the last check found changed, of which one no build types again (an initializer
   whose field is gone) stays changed. A filter only grows, so it holds every record a rollback can restore; the filters are built again once
-  they took twice the reads they were built with. Where the last check stood (its point in the log, its modules and the units it
+  they took twice the reads they were built with. Where the last check stood (its point in the log, a revision, its modules and the units it
   found changed, `DeclarationFacts.UnitCheck`) is a written value of the session's database (`SessionScope.unitCheck`), undone
   with the records it vouches for when a build is not taken. A build whose modules were not all in the last check, or whose
   changes the log no longer reaches, or that keeps no session, checks every unit. A build in which no fact changed checks nothing.

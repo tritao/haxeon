@@ -82,32 +82,9 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	 * specializations are sets: a process that numbers the facts otherwise lists them in another order.
 	 */
 	public function sameReads(other:UnitReads):Bool
-		return module == other.module && standalone == other.standalone && sameFacts(other)
-			&& sameSet(specializations ?? [], other.specializations ?? []);
-
-	/** Whether `other` read the same facts, whatever module holds it. */
-	public function sameFacts(other:UnitReads):Bool
-		return sameSet(reads, other.reads);
-
-	static function sameSet(left:Array<Int>, right:Array<Int>):Bool {
-		if (left.length != right.length)
-			return false;
-		var index = 0;
-		while (index < left.length && left[index] == right[index])
-			index++;
-		if (index == left.length)
-			return true;
-		var sortedLeft = left.slice(index), sortedRight = right.slice(index);
-		sortedLeft.sort(compareInts);
-		sortedRight.sort(compareInts);
-		for (at in 0...sortedLeft.length)
-			if (sortedLeft[at] != sortedRight[at])
-				return false;
-		return true;
-	}
-
-	static function compareInts(left:Int, right:Int):Int
-		return left < right ? -1 : left > right ? 1 : 0;
+		return module == other.module && standalone == other.standalone && sameReadsAs(other)
+			&& compiler.query.RecordedQueryKind.RecordedResult.sameSet(specializations ?? [],
+			other.specializations ?? []);
 }
 
 /**
@@ -118,8 +95,8 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 @:nullSafety(Strict)
 final class UnitCheck {
 	/**
-	 * The facts' changes the check was brought up to date with (`DeclarationFacts.changeCount`): each unit of `modules` was current
-	 * then or typed after, so only a fact changed since can have changed one (`DeclarationFacts.unitsReading`).
+	 * The point in the facts' changes the check was brought up to date with (`DeclarationFacts.changePoint`): each unit of
+	 * `modules` was current then or typed after, so only a fact changed since can have changed one (`DeclarationFacts.unitsReading`).
 	 */
 	public final at:Int;
 
@@ -172,6 +149,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	inline function get_revision():Int
 		return database.revision;
+
+	/**
+	 * The revision the build in progress started at (`beginBuild`): what changed at it or later changed in this build, as a build
+	 * moves the revision on as it goes (`changePoint`).
+	 */
+	public var buildRevision(get, never):Int;
+
+	inline function get_buildRevision():Int
+		return database.buildRevision;
 
 	static inline final ASPECT_COUNT = (FactAspect.WireAliases:Int) + 1;
 
@@ -283,10 +269,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		printsChangedAt.clear();
 		printsRemoved.clear();
 		clearKeys();
-		logStart += changeLog.length + 1;
+		// A point taken before is older than every change from here on, none of which is logged against it.
+		logFloor = revision;
 		changeLog = [];
-		unitReaders.clear();
-		unitDepReaders.clear();
+		changeRevisions = [];
 		unitGroups = [];
 		unitGroupCount = 0;
 		ownerDecisionsVersion++;
@@ -523,41 +509,60 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		lastChange = revision;
 	}
 
-	// Each change of a fact's print or kind, in order: what changed after a point (`changeCount`), found without walking every
-	// fact. The oldest are dropped; `logStart` counts the changes before the first one kept.
+	// Each change of a fact's print or kind, in order, with the revision it was made at: what changed after a point
+	// (`changePoint`), found without walking every fact. The oldest are dropped; a point before `logFloor` may have lost some.
 	var changeLog:Array<Int> = [];
-	var logStart = 0;
+	var changeRevisions:Array<Int> = [];
+	var logFloor = 0;
+
+	/** The revision of the last point taken (`changePoint`): a change logged in it starts a revision first. */
+	var pointAt = 0;
 
 	static inline final LOG_LIMIT = 4096;
 
 	function logChange(id:Int):Void {
 		movedInBuild++;
+		// After the point, as the readers of the log take it (`changePoint`): a build that changes nothing after one moves no revision.
+		if (revision == pointAt)
+			database.advance();
 		if (changeLog.length >= LOG_LIMIT) {
 			var dropped = LOG_LIMIT >> 1;
-			for (index in dropped...changeLog.length)
+			if (changeRevisions[dropped - 1] > logFloor)
+				logFloor = changeRevisions[dropped - 1];
+			for (index in dropped...changeLog.length) {
 				changeLog[index - dropped] = changeLog[index];
+				changeRevisions[index - dropped] = changeRevisions[index];
+			}
 			changeLog.resize(changeLog.length - dropped);
-			logStart += dropped;
+			changeRevisions.resize(changeLog.length);
 		}
 		changeLog.push(id);
+		changeRevisions.push(revision);
 	}
 
-	/** How many changes there were: the point `changesSince` takes, from which later changes are found. */
-	public var changeCount(get, never):Int;
-
-	inline function get_changeCount():Int
-		return logStart + changeLog.length;
+	/**
+	 * A point in the facts' changes, which `changesSince` takes: the revision under way, at or before which every change logged so
+	 * far was made. A change logged after it in the same revision starts a revision of the database's first
+	 * (`QueryDatabase.advance`, `logChange`), so the changes the same build makes after the point are after it.
+	 */
+	public function changePoint():Int {
+		pointAt = revision;
+		return pointAt;
+	}
 
 	/**
-	 * The facts that changed after point `since` (`changeCount`), each once, with every fact that goes through one of them
+	 * The facts that changed after point `since` (`changePoint`), each once, with every fact that goes through one of them
 	 * (`setDependencies`); null when the changes that far back are no longer known.
 	 */
 	public function changesSince(since:Int):Null<Array<Int>> {
 		ensureLoaded();
-		if (since < logStart)
+		if (since < logFloor)
 			return null;
+		var first = changeLog.length;
+		while (first > 0 && changeRevisions[first - 1] > since)
+			first--;
 		var seen:Map<Int, Bool> = [], found:Array<Int> = [], through = false;
-		for (index in since - logStart...changeLog.length) {
+		for (index in first...changeLog.length) {
 			var id = changeLog[index];
 			if (seen.exists(id))
 				continue;
@@ -596,7 +601,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Whether any fact changed in this build. */
 	public inline function changedInBuild():Bool
-		return lastChange == revision;
+		return lastChange >= buildRevision;
 
 	/**
 	 * The facts that fact `id`'s meaning goes through (the shapes of the types a signature names); null for none. Of those, only
@@ -648,22 +653,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Records what unit fact `id` read when this build typed it, in the build's transaction. */
 	public function recordUnit(id:Int, reads:UnitReads):Void {
-		var before = unitRecord(id),
-			sameGroup = before != null && before.module == reads.module,
-			sameFacts = before != null && before.sameFacts(reads);
-		// A retype with the same dependencies contributes no new reads to the module's filter.
-		if (!sameGroup || !sameFacts)
-			unitReaders.add(unitGroup(reads.module), id, reads.reads, sameGroup);
+		var before = unitRecord(id);
 		write(id, reads);
 		// A unit typed again can now read a fact that changed before this build's unit check (for instance a new enum in the same
 		// module scanned during unqualified lookup), raising `latestChange(id)` without moving `printChangedAt[id]`. Logging `id`
 		// lets the next `unitsReading` visit units that read `id`. A unit with no prior record (`before == null`) cannot have been
 		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`).
-		if (!sameFacts) {
-			indexUnitReads(id, reads.reads);
-			if (before != null)
-				logChange(id);
-		}
+		if (before != null && !before.sameReadsAs(reads))
+			logChange(id);
 	}
 
 	/**
@@ -676,34 +673,18 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return was.sameReads(now);
 	}
 
-	/** Which units may have read a fact, by the module whose state holds them (`unitGroups`). */
-	final unitReaders = new compiler.query.ReadFilter();
-
-	/** Reverse edges for `FactAspect.Unit` reads (target unit -> reader units), so unit-to-unit propagation avoids bloom scans. */
-	final unitDepReaders:Map<Int, Array<Int>> = [];
-
 	/**
 	 * Skipping a stored module can drop a generated body without changing a declaration.
 	 * Mark the missing units so their recorded readers request them again.
 	 */
 	public function invalidateMissingUnits(skipped:Map<String, Bool>, generated:String->Bool):Void {
 		ensureLoaded();
-		for (id in unitDepReaders.keys()) {
+		for (id in resultReaders.keys()) {
 			var record = unitRecord(id);
 			if (record != null && skipped.exists(record.module) && generated(names[id]))
 				changed(id);
 		}
 	}
-
-	function indexUnitReads(reader:Int, reads:Array<Int>):Void
-		for (read in reads)
-			if (aspects[read] == (FactAspect.Unit:Int)) {
-				var list = unitDepReaders.get(read);
-				if (list == null)
-					unitDepReaders.set(read, [reader]);
-				else if (list.indexOf(reader) < 0)
-					list.push(reader);
-			}
 
 	var unitGroups:Map<String, Int> = [];
 	var unitGroupCount = 0;
@@ -717,86 +698,27 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return known;
 	}
 
-	/** Builds the filters of what units read again once they took many more reads than they were built for (`ReadFilter.full`). */
-	function refreshReaders():Void
-		if (unitReaders.full)
-			unitReaders.rebuild(names.length, visit -> forEachResult((key, result) -> {
-				var reads:UnitReads = cast result;
-				visit(unitGroup(reads.module), key, reads.reads);
-			}));
+	/** Units are indexed by the module whose state holds them (`unitGroups`). */
+	override function readerGroup(result:compiler.query.RecordedQueryKind.RecordedResult):Int {
+		var unit:UnitReads = cast result;
+		return unitGroup(unit.module);
+	}
+
+	/** A unit's readers are kept exactly: a unit that read a change changed itself, for the units that read it. */
+	override function readsResult(key:Int):Bool
+		return aspects[key] == (FactAspect.Unit:Int);
+
+	override function keyLimit():Int
+		return names.length;
 
 	/**
-	 * The units that may have read a fact that changed after point `since` (`changeCount`), themselves or through what they read (a
+	 * The units that may have read a fact that changed after point `since` (`changePoint`), themselves or through what they read (a
 	 * unit reading another), in fact order: among them is every unit `firstChanged` finds changed, if each was current at `since`
 	 * or typed after. Null when the changes that far back are no longer known.
 	 */
 	public function unitsReading(since:Int):Null<Array<Int>> {
 		var changes = changesSince(since);
-		if (changes == null)
-			return null;
-		var changed:Map<Int, Bool> = [for (id in changes) id => true],
-			found:Map<Int, Bool> = [],
-			nonUnitChanges:Array<Int> = [],
-			unitQueue:Array<Int> = [];
-		for (id in changes)
-			if (aspects[id] == (FactAspect.Unit:Int))
-				unitQueue.push(id);
-			else
-				nonUnitChanges.push(id);
-		// Unit-only changes use the exact reverse edges below and never consult the filters.
-		if (nonUnitChanges.length > 0) {
-			refreshReaders();
-			for (group in 0...unitReaders.groups) {
-				var hit = false;
-				for (id in nonUnitChanges)
-					if (unitReaders.mayRead(group, id)) {
-						hit = true;
-						break;
-					}
-				if (hit)
-					for (unit in unitReaders.membersOf(group)) {
-						var record = unitRecord(unit);
-						if (found.exists(unit) || record == null)
-							continue;
-						if (!readsAny(record.reads, changed))
-							continue;
-						found.set(unit, true);
-						if (!changed.exists(unit)) {
-							changed.set(unit, true);
-							unitQueue.push(unit);
-						}
-					}
-			}
-		}
-		// A unit that read a change changed itself, for the units that read it: walk exact unit-to-unit edges.
-		var unitIndex = 0;
-		while (unitIndex < unitQueue.length) {
-			var list = unitDepReaders.get(unitQueue[unitIndex++]);
-			if (list == null)
-				continue;
-			for (unit in list) {
-				var record = unitRecord(unit);
-				if (found.exists(unit) || record == null)
-					continue;
-				if (!readsAny(record.reads, changed))
-					continue;
-				found.set(unit, true);
-				if (!changed.exists(unit)) {
-					changed.set(unit, true);
-					unitQueue.push(unit);
-				}
-			}
-		}
-		var units = [for (unit in found.keys()) unit];
-		units.sort((left, right) -> left - right);
-		return units;
-	}
-
-	static function readsAny(reads:Array<Int>, keys:Map<Int, Bool>):Bool {
-		for (read in reads)
-			if (keys.exists(read))
-				return true;
-		return false;
+		return changes == null ? null : readersOf(changes);
 	}
 
 	/**
@@ -1055,10 +977,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				dropLoadedRecord(id);
 				continue;
 			}
-			var record = new UnitReads(revision, reads, module, specializations, standalone);
-			unitReaders.add(unitGroup(module), id, reads, false);
-			indexUnitReads(id, reads);
-			restoreResult(id, record);
+			restoreResult(id, new UnitReads(revision, reads, module, specializations, standalone));
 		}
 	}
 

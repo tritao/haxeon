@@ -124,14 +124,26 @@ driven by the engine (step 3, later slices), its units are results of a **record
   specializations and kind), so a body edit writes only the records that moved. An undone result is marked at the revision the
   rollback started, so a segment written after a build that was not taken, or after a retracted publication, holds the result
   the state returned to, not the one undone. A load restores what the store holds and marks nothing.
+- **Who read what.** A recorded kind keeps an index of its results' reads, for a kind that groups them
+  (`RecordedQueryKind.readerGroup`; the facts group units by the module whose state holds them): by group, a Bloom filter of
+  what its members read (`ReadFilter`), and for a read of a key that has a result of its own (a unit reading another unit,
+  `readsResult`), the exact keys whose results read it. `write` and a load (`restoreResult`) add a result's reads; nothing
+  forgets any, so the index answers for every result held, one a rollback restores among them, and an undo has nothing to do.
+  `readersOf` gives the results that may have read some of a set of changed keys, transitively through results that read
+  results; a group's filter is built again once it took twice the reads it was built with.
 - **What the unit check last saw.** The check of the units against what they read starts from where the last one stood: a
-  point in the facts' change log, the modules it covered and the units it found changed (`DeclarationFacts.UnitCheck`). It is
+  point in the facts' changes, the modules it covered and the units it found changed (`DeclarationFacts.UnitCheck`). It is
   the value of a written kind (`session-unit-check`, `SessionScope.unitCheck`), written in the transaction of the build that
   checked, so it is undone with the records it vouches for, by the same rollback. It was three fields every candidate state
   copied (`unitsCheckedAt`, `unitsCheckedIn`, `unitsPending`), rolled back by which copy the compiler kept rather than by the
   database. A compile without a session keeps none, and its check takes every unit, as before any check.
 - **Revisions.** A build starts a revision of its own (`QueryDatabase.newRevision`), since prints move while it runs and a
-  unit is current when nothing it read changed after the revision it was typed at. Input changes advance the **input
+  unit is current when nothing it read changed after the revision it was typed at. The facts log each change with the revision
+  it was made at, and a point in that log is the revision under way (`DeclarationFacts.changePoint`, `changesSince`): what
+  changed after it. A change logged after a point in the point's revision starts a revision first (`QueryDatabase.advance`), so
+  the changes the same build makes after the point are after it, and a build that changes nothing after its points moves no
+  revision; what asks whether something changed in this build compares with the revision the build started at
+  (`buildRevision`), not the latest. Input changes advance the **input
   revision** besides; a result reused whole (`Compiler.compile`'s no-op result) is current while the input revision is.
 
 **Cycles.** The engine keeps the stack of active queries. A query that reads one already on the stack is a cycle: the engine
@@ -175,8 +187,10 @@ The frontend's purity fixpoint is kept outside the engine, with reverse edges of
 verifies a memo by walking its reads, so finding the few results that read a change still visits every result; a greatest
 fixpoint over cycles is not a memo's value either, since the engine takes results that read each other as one component
 that changed together. So the session keeps what each walked function depends on with the reverse of those edges, the facts
-log their changes (`DeclarationFacts.changesSince`), and a Bloom filter per module (`ReadFilter`) finds the functions that
-read a change. The unit invalidation finds the units to check the same way (`DeclarationFacts.unitsReading`).
+log their changes by revision (`DeclarationFacts.changesSince`), and a Bloom filter per module (`ReadFilter`) finds the
+functions that read a change. Its nodes are not results of a kind of the database, so the purity keeps its filter itself. The
+unit invalidation asks the facts' own index of who read what (`RecordedQueryKind.readersOf`, through
+`DeclarationFacts.unitsReading`).
 
 ## Lifetime and memory
 

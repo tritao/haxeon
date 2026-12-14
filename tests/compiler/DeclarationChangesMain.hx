@@ -52,7 +52,8 @@ class DeclarationChangesMain {
 		}
 		build("Int", 1);
 		var shapes = facts.id(Kind, DeclarationFacts.KIND_ENUM_SHAPES),
-			enums = facts.id(Kind, DeclarationFacts.KIND_ENUMS), before = facts.revision;
+			enums = facts.id(Kind, DeclarationFacts.KIND_ENUMS),
+			before = facts.revision;
 		build("Int", 2);
 		if (facts.changedRevision(shapes) > before || facts.changedRevision(enums) <= before)
 			throw new InternalError("an enum method edit must change the members but preserve the payloads");
@@ -76,7 +77,7 @@ class DeclarationChangesMain {
 		revision = facts.beginBuild(false);
 		facts.recordUnit(a, new UnitReads(revision, shared.concat([next]), "B"));
 		function readers(key:Int, expected:Array<Int>):Void {
-			var since = facts.changeCount;
+			var since = facts.changePoint();
 			facts.changed(key);
 			var found = facts.unitsReading(since);
 			if (found == null || found.join(",") != expected.join(","))
