@@ -411,6 +411,7 @@ class TestCatalog {
 		"LintIntegerTextMain",
 		"LintMissingImportMain",
 		"LintCompilerServerMain",
+		"LspCheckSessionMain",
 		"LanguageServiceMain",
 		"LanguageServiceBuildCacheMain",
 		"ImplicitConstructorServiceMain",

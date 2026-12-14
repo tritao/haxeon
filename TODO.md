@@ -68,7 +68,17 @@ Open items from the architecture plan's typer and service steps
 
 - **Follow-ups from completed 2026-12-13 milestones:**
   - *Generic code typed once (plan step 2.7, done):* measure typing allocation on the UI showcase.
-  - *Share compile-server session with LSP:* `haxeon lint` now shares the warm `haxeon check` session; extending that sharing to the LSP remains open.
+  - *Share compile-server session with LSP (diagnostics done 2026-12-14):* the
+    language server's background diagnostics run in the warm session `haxeon check`
+    keeps (`CompilerServerProtocol.Analyze`, `editor.lsp.CheckSessions`), found
+    through `<build>/.haxeon/check-session.json` (never started by the editor), with
+    unsaved buffers as overlays the session drops after each analysis
+    (`CompilerSession.withOverlays`). Left (ADR 0003 decision 9): hover, completion,
+    navigation, symbols, semantic tokens, code actions and pull diagnostics still
+    analyse in the editor's own compilers, since a check's modules keep no tokens or
+    semantic models; documented packages too (E1032 reads a semantic program). Then
+    measure memory and latency with an editor and a check open on `app` before
+    moving those.
 
 ### Structure after the memory work
 

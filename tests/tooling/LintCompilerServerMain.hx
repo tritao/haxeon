@@ -1,3 +1,4 @@
+import cli.TypedLint;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
 import haxe.io.Path;
@@ -6,7 +7,6 @@ import sys.io.File;
 import sys.net.Host;
 import sys.net.Socket;
 import sys.thread.Thread;
-import cli.TypedLint;
 
 /**
  * A compile server lints a project's files with a read-only typed rule (`CompilerServerProtocol.Lint`) in the session its check of
@@ -244,6 +244,7 @@ class LintCompilerServerMain {
 					messages.push(text);
 				case Diagnostics(text):
 					diagnostics.push(text);
+				case FileDiagnostics(_, _):
 				case Status(code):
 					socket.close();
 					return {messages: messages, diagnostics: diagnostics, status: code};

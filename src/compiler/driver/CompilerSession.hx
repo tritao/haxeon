@@ -21,6 +21,7 @@ import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.driver.CompilerRequest.CompileSessionMode;
 import compiler.driver.CompilerRequest.QueryStoreMode;
+import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
@@ -590,6 +591,55 @@ class CompilerSession {
 
 	public function hasDeferredQueryStore():Bool
 		return unsavedStore != null;
+
+	/**
+	 * Runs `analysis` on the compiler `prepare` left, with each overlay's text in place of its file's (`Analyze`), and then puts
+	 * back the text `prepare` read from disk, whether the analysis succeeded or threw: the session keeps what is on disk, so a
+	 * check or build after it reads the files and types again what the overlays changed. An overlay of a file the session has not
+	 * loaded is left out, as is one whose text is the file's. Before the first overlay goes in, the query store a build left
+	 * unwritten is written, and no store is owed after: a store captures the modules as they are when it is written
+	 * (`StoredModules.capture`), and those the overlays typed hold none of what is on disk. Returns how many overlays went in.
+	 */
+	public function withOverlays(overlays:Array<SourceOverlay>, analysis:Compiler->Void):Int {
+		final current = compiler;
+		if (current == null)
+			throw new InternalError("No compiler to analyse with overlays");
+		final active:Compiler = current;
+		var byPath:Map<String, String> = [];
+		for (name => state in active.modules)
+			if (Path.isAbsolute(state.source.physicalPath))
+				byPath.set(Paths.key(state.source.physicalPath), name);
+		var replaced:Array<{name:String, text:String}> = [];
+		function restore():Void
+			for (entry in replaced)
+				active.refreshLoadedSource(entry.name, entry.text);
+		try {
+			for (overlay in overlays) {
+				var name = byPath.get(Paths.key(overlay.path));
+				if (name == null)
+					continue;
+				var state = active.modules.get(name);
+				if (state == null || state.loadedText == overlay.text)
+					continue;
+				if (replaced.length == 0) {
+					var unwritten = saveDeferredQueryStore();
+					// What it could not write now it never writes: the next build owes the store again.
+					unsavedStore = null;
+					if (unwritten != null)
+						Sys.stderr().writeString("query store not written before an editor's analysis: " + unwritten
+							+ "\n");
+				}
+				replaced.push({name: name, text: state.loadedText});
+				active.refreshLoadedSource(name, overlay.text);
+			}
+			analysis(active);
+		} catch (error:Dynamic) {
+			restore();
+			throw error;
+		}
+		restore();
+		return replaced.length;
+	}
 
 	/** Keep the original throw site and chained causes in diagnostic worker logs. */
 	public static function traceFailures(request:CompilerRequest):Bool

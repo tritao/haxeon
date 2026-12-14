@@ -232,6 +232,12 @@ the editor would warm the build, and memory would hold one copy.
 
 Go/no-go after decision 1 lands: measure memory and latency with an editor and a watch build open on `app`.
 
+First step (2026-12-14): the language server's background diagnostics run in the session `haxeon check` keeps, when its compile
+server runs (`CompilerServerProtocol.Analyze`, `editor.lsp.CheckSessions`). The editor's unsaved text goes with each request and
+is the session's only while that analysis runs (`CompilerSession.withOverlays`), so builds keep reading the disk. What reads
+semantic models (hover, completion, navigation, symbols, semantic tokens, code actions) still runs in the editor's own compilers,
+as a check's modules keep no tokens; moving it is what the go/no-go above decides.
+
 ### 10. Incremental equals fresh, enforced
 
 The invariant stays absolute: an incremental result equals a fresh compile, byte for byte for module output.

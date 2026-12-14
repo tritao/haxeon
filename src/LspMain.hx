@@ -14,10 +14,11 @@ class LspMain {
 	 * Serves one client on standard input and output until it exits. `--stdlib=PATH` names the standard library, as `haxeon lsp`
 	 * does with its SDK's; without it, `stdlib` in the working directory. `--build-cache=PATH|off|on` (or `HAXEON_BUILD_CACHE`)
 	 * and `--base-cache=PATH|off` (or `HAXEON_BASE_CACHE`) configure read-only warm-boot loading from disk build caches.
+	 * `--no-server` keeps every analysis in this process, off the sessions `haxeon check` keeps (`editor.lsp.CheckSessions`).
 	 */
 	public static function run(arguments:Array<String>):Int {
 		ProcessMemory.languageServer();
-		var stdlib = "stdlib", buildCache:Null<String> = null, baseCache:Null<String> = null;
+		var stdlib = "stdlib", buildCache:Null<String> = null, baseCache:Null<String> = null, checkSessions = true;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--stdlib=") && argument.length > "--stdlib=".length)
 				stdlib = argument.substr("--stdlib=".length);
@@ -30,10 +31,13 @@ class LspMain {
 			else if (StringTools.startsWith(argument, "--query-store-base=")
 				&& argument.length > "--query-store-base=".length)
 				baseCache = argument.substr("--query-store-base=".length);
+			else if (argument == "--no-server")
+				checkSessions = false;
 			else
 				throw new InternalError('Unexpected lsp argument "$argument"');
 		std.io.Stdio.setBinary();
-		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib, null, true, buildCache, baseCache)),
+		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib, null, true, buildCache, baseCache),
+			checkSessions),
 			input = Sys.stdin(),
 			output = Sys.stdout(),
 			outputMutex = new sys.thread.Mutex(),

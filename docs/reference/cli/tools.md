@@ -5,6 +5,12 @@
 `haxeon lsp` is the Language Server Protocol server, over standard input and output; the VS Code extension starts it
 (`haxeon.server.path` and `haxeon.server.args`).
 
+Its diagnostics of a project's files come from the compile server of the project's last `haxeon check` while that server runs:
+the warm session the check keeps types them, with the editor's unsaved text sent along for that analysis only, so a check or
+build afterwards still reads the files on disk. The language server never starts a compile server; without one, for a project
+whose manifest changed since the check, and for a package that requires its documentation, it analyses in its own process.
+Hover, completion, navigation and the other editor features always do. `--no-server` keeps every analysis in its process.
+
 ## ffi
 
 ### import

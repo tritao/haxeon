@@ -46,6 +46,33 @@ typedef LintRequest = {
 	final files:Array<LintedFile>;
 }
 
+/** An editor's unsaved text of a file (`path`, absolute), which an analysis reads in place of the file's. */
+typedef SourceOverlay = {
+	final path:String;
+	final text:String;
+}
+
+/**
+ * What an editor asks of the session a project's check keeps (`Analyze`): the diagnostics of `files` (absolute paths), typed with
+ * `overlays` in place of their files' text for that analysis only.
+ */
+typedef EditorAnalysis = {
+	final files:Array<String>;
+	final overlays:Array<SourceOverlay>;
+}
+
+/**
+ * A diagnostic of an analysed file, as an editor shows it: its span as offsets into the text the analysis read (the overlay's,
+ * else the file's), its severity (`Error` or `Warning`), its code and its message.
+ */
+typedef ServedDiagnostic = {
+	final start:Int;
+	final end:Int;
+	final severity:String;
+	final code:String;
+	final message:String;
+}
+
 /** One request to a compile server. Each is sent on a connection of its own. */
 enum CompilerServerRequest {
 	/** Compiles with the compiler's own arguments (`CompilerArguments`); the answer is messages, then a status. */
@@ -63,6 +90,14 @@ enum CompilerServerRequest {
 	 * that are not findings as diagnostics, then the status `haxeon lint` exits with.
 	 */
 	Lint(arguments:Array<String>, lint:LintRequest);
+
+	/**
+	 * Analyses, as an editor asks, in the session a check with the compiler's own arguments (`--no-output`) prepares, which is the
+	 * check's when they are a check's: the language server shares the warm session of `haxeon check` (`editor.lsp.CheckSessions`).
+	 * The overlays are the session's text only while the analysis runs; the session keeps what is on disk. The answer is one
+	 * `FileDiagnostics` for each file of the program, none for a file the program has not loaded, then status 0.
+	 */
+	Analyze(arguments:Array<String>, analysis:EditorAnalysis);
 
 	/** Counts as activity, so the server does not idle out. It is not answered. */
 	Ping;
@@ -83,6 +118,9 @@ enum CompilerServerResponse {
 
 	/** Diagnostics, as the request asked them printed: a client shows them on standard error. */
 	Diagnostics(text:String);
+
+	/** The diagnostics of one file an editor's analysis asked for (`Analyze`), every one it has, so none means it has none. */
+	FileDiagnostics(file:String, diagnostics:Array<ServedDiagnostic>);
 
 	/** The status a one-shot compile would have exited with. */
 	Status(code:Int);
@@ -144,6 +182,7 @@ class CompilerServerProtocol {
 			case Compile(arguments): {token: token, arguments: arguments};
 			case Background(arguments): {token: token, arguments: arguments, background: true};
 			case Lint(arguments, lint): {token: token, arguments: arguments, lint: lint};
+			case Analyze(arguments, analysis): {token: token, arguments: arguments, analyze: analysis};
 			case Ping: {token: token, ping: true};
 			case Retire: {token: token, retire: true};
 			case Shutdown: {token: token, shutdown: true};
@@ -178,6 +217,8 @@ class CompilerServerProtocol {
 		}
 		if (value.lint != null)
 			return Lint(arguments, readLint(value.lint));
+		if (value.analyze != null)
+			return Analyze(arguments, readAnalysis(value.analyze));
 		return value.background == true ? Background(arguments) : Compile(arguments);
 	}
 
@@ -198,10 +239,54 @@ class CompilerServerProtocol {
 		return {rule: rule, files: files};
 	}
 
+	static function readAnalysis(value:Dynamic):EditorAnalysis {
+		var items:Dynamic = value.files, entries:Dynamic = value.overlays;
+		if (!(items is Array) || !(entries is Array))
+			throw new InternalError("Invalid analysis request: no files or overlays");
+		var paths:Array<Dynamic> = items, files:Array<String> = [];
+		for (path in paths) {
+			if (!(path is String))
+				throw new InternalError("Invalid analysis request: a file is not a path");
+			files.push(path);
+		}
+		var given:Array<Dynamic> = entries, overlays:Array<SourceOverlay> = [];
+		for (entry in given) {
+			var path:Dynamic = entry == null ? null : entry.path, text:Dynamic = entry == null ? null : entry.text;
+			if (!(path is String) || !(text is String))
+				throw new InternalError("Invalid analysis request: an overlay is not a path and a text");
+			overlays.push({path: path, text: text});
+		}
+		return {files: files, overlays: overlays};
+	}
+
+	static function readDiagnostics(value:Dynamic):Array<ServedDiagnostic> {
+		if (!(value is Array))
+			throw new InternalError("Invalid compiler response: file diagnostics are not a list");
+		var items:Array<Dynamic> = value, diagnostics:Array<ServedDiagnostic> = [];
+		for (item in items) {
+			var start:Dynamic = item.start,
+				end:Dynamic = item.end,
+				severity:Dynamic = item.severity,
+				code:Dynamic = item.code,
+				message:Dynamic = item.message;
+			if (!(start is Int) || !(end is Int) || !(severity is String) || !(code is String) || !(message is String))
+				throw new InternalError("Invalid compiler response: a diagnostic is malformed");
+			diagnostics.push({
+				start: start,
+				end: end,
+				severity: severity,
+				code: code,
+				message: message
+			});
+		}
+		return diagnostics;
+	}
+
 	public static function writeResponse(output:Output, response:CompilerServerResponse):Void {
 		output.writeString(Json.stringify(switch response {
 			case Message(text): {message: text};
 			case Diagnostics(text): {diagnostics: text};
+			case FileDiagnostics(file, diagnostics): {file: file, fileDiagnostics: diagnostics};
 			case Status(code): {status: code};
 		}) + "\n");
 		output.flush();
@@ -216,6 +301,8 @@ class CompilerServerProtocol {
 			return Message(Std.string(value.message));
 		if (value.diagnostics != null)
 			return Diagnostics(Std.string(value.diagnostics));
+		if (value.file is String)
+			return FileDiagnostics(value.file, readDiagnostics(value.fileDiagnostics));
 		throw new InternalError("Invalid compiler response");
 	}
 }

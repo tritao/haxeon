@@ -85,6 +85,16 @@ class LspProtocol {
 	];
 
 	final service:LanguageService;
+
+	/** The check sessions the background diagnostics are analysed in when one serves a configuration (`CheckSessions`). */
+	final checkSessions:CheckSessions;
+
+	/**
+	 * The diagnostics a check session last served, by `servedKey` of configuration and module: a later pass that does not target
+	 * the module shows these, not what the editor's compiler holds from an analysis of its own, so they do not alternate.
+	 */
+	final servedDiagnostics:Map<String, Array<Diagnostic>> = [];
+
 	var configurationSource:Null<String>;
 
 	/** The id of the project configuration last given to the service: a file it shares with others stays with it. */
@@ -138,8 +148,10 @@ class LspProtocol {
 	var shutdownRequested = false;
 	var exitRequested = false;
 
-	public function new(service:LanguageService) {
+	/** `checkSessions` off leaves every analysis in the editor's own compilers (`haxeon lsp --no-server`). */
+	public function new(service:LanguageService, checkSessions = true) {
 		this.service = service;
+		this.checkSessions = new CheckSessions(checkSessions);
 		project.bundledPackages = bundledPackages(service.stdlib);
 	}
 
@@ -724,9 +736,11 @@ class LspProtocol {
 				if (!states.exists(name) || groupTargets.exists(name)) {
 					states.set(name, state);
 					var diskPath = project.diskPath(state.source.path),
-						open = documents.forPath(diskPath);
+						open = documents.forPath(diskPath),
+						served = servedDiagnostics.get(servedKey(activeConfigurationId, name));
 					diagnosticsByModule.set(name,
-						open == null ? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
+						served != null ? served : open == null
+						? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
 						: service.moduleDiagnostics(state));
 				}
 			}
@@ -768,6 +782,13 @@ class LspProtocol {
 					activeConfigurationId = null;
 					service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
 				}
+				if (configuration != null) {
+					var served = analyzeInCheckSession(configuration, group, states, diagnosticsByModule, token);
+					if (token != null)
+						token.check();
+					group = [for (target in group) if (!served.exists(target)) target];
+					groups.set(key, group);
+				}
 				var groupTargets:Map<String, Bool> = [], yielded = false;
 				targetIndex = 0;
 				while (targetIndex < group.length) {
@@ -775,6 +796,7 @@ class LspProtocol {
 						token.check();
 					var target = group[targetIndex];
 					groupTargets.set(target, true);
+					servedDiagnostics.remove(servedKey(activeConfigurationId, target));
 					if (!skipCached || service.cachedAnalysisOutcome(target) == null) {
 						if (trackBackground) {
 							var state = service.compiler.modules.get(target),
@@ -839,6 +861,53 @@ class LspProtocol {
 			cancelled: cancelled
 		};
 	}
+
+	/**
+	 * Analyses the modules of `targets` in the session `configuration`'s check keeps (`CheckSessions`), with the open documents of
+	 * the configuration as overlays, and records each module it serves in `states` and `diagnostics`, as an analysis here would.
+	 * Returns the modules served; the rest are analysed here. A cancelled `token` gives up waiting for the session, and the caller
+	 * drops the pass.
+	 */
+	function analyzeInCheckSession(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration,
+			targets:Array<String>,
+			states:Map<String, compiler.modules.ModuleState>,
+			diagnostics:Map<String, Array<Diagnostic>>, ?token:CancellationToken):Map<String, Bool> {
+		var served:Map<String, Bool> = [], files:Array<String> = [], targetByFile:Map<String, String> = [];
+		for (target in targets) {
+			var state = service.compiler.modules.get(target);
+			if (state == null || compiler.modules.ModuleReachability.isPlaceholder(state))
+				continue;
+			var file = project.diskPath(state.source.path);
+			if (!haxe.io.Path.isAbsolute(file) || targetByFile.exists(file))
+				continue;
+			files.push(file);
+			targetByFile.set(file, target);
+		}
+		var overlays:Array<compiler.driver.CompilerServerProtocol.SourceOverlay> = [];
+		for (path in openDocumentPaths.keys()) {
+			var document = documents.forPath(path);
+			if (document != null && configuration.owns(document.path))
+				overlays.push({path: document.path, text: document.source});
+		}
+		var answer = checkSessions.analyze(configuration, files, overlays, token);
+		if (answer == null)
+			return served;
+		for (file => found in answer) {
+			var target = targetByFile.get(file),
+				state = target == null ? null : service.compiler.modules.get(target);
+			if (target == null || state == null)
+				continue;
+			var shown = CheckSessions.diagnostics(state.source, found);
+			states.set(target, state);
+			diagnostics.set(target, shown);
+			servedDiagnostics.set(servedKey(configuration.id, target), shown);
+			served.set(target, true);
+		}
+		return served;
+	}
+
+	static inline function servedKey(configuration:Null<String>, module:String):String
+		return (configuration ?? "") + "\n" + module;
 
 	/** Each module's state from `analysed`, and the active compiler's for the modules analysis added (the standard library's). */
 	function analysedStates(?analysed:Map<String, compiler.modules.ModuleState>):Array<compiler.modules.ModuleState> {

@@ -10,9 +10,9 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
+import compiler.driver.SourceManifestLoader;
 import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
-import compiler.driver.SourceManifestLoader;
 import haxe.Json;
 import haxe.ds.ReadOnlyArray;
 import haxe.io.Path;
@@ -55,12 +55,19 @@ class HaxeProjectConfiguration {
 	/** Candidate project build cache directories (`<buildDir>/.haxeon/queries`, `<projectRoot>/.haxeon/queries`) for warm-booting LSP. */
 	public final buildCacheDirectories:ReadOnlyArray<String>;
 
+	/**
+	 * Where the project's check records the session it keeps (`build.execution.CompilerClient.checkSessionPath`), which the
+	 * language server analyses in (`CheckSessions`); null for a configuration no `haxeon check` builds.
+	 */
+	public final checkSession:Null<String>;
+
 	public function new(file:String, classPaths:Array<String>, entries:Array<String>, defines:Array<String>,
 			libraries:Array<String>,
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration, ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
-			?buildCacheDirectories:Array<String>) {
+			?buildCacheDirectories:Array<String>, ?checkSession:String) {
+		this.checkSession = checkSession;
 		this.documentedPackage = documentedPackage;
 		this.escapingClosures = escapingClosures == null ? [] : escapingClosures.copy();
 		this.buildCacheDirectories = buildCacheDirectories == null ? [] : buildCacheDirectories.copy();
@@ -787,7 +794,10 @@ class ProjectWorkspace {
 		return new HaxeProjectConfiguration(file, roots,
 			recordGlobalState && inputs.entry != null ? [inputs.entry] : [],
 			defines, [], ffi, inputs.nullSafety, sourcePackages, documentedPackage, inputs.warnings([]),
-			inputs.escapingClosures, buildCacheDirectories);
+			inputs.escapingClosures, buildCacheDirectories,
+			recordGlobalState && inputs.entry != null
+			? build.execution.CompilerClient.checkSessionPath(HaxeonProjectBuild.outputDirectory(resolved,
+			false)) : null);
 	}
 
 	/** A class path that is its configuration's own directory is a project directory, where build and out are presumed outputs. */

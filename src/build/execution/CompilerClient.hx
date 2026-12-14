@@ -4,7 +4,9 @@ import build.execution.ExecutionAction.ActionFlags;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.EditorAnalysis;
 import compiler.driver.CompilerServerProtocol.LintRequest;
+import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
@@ -18,6 +20,12 @@ import sys.net.Socket;
 private typedef Connection = {
 	final socket:Socket;
 	final token:String;
+}
+
+/** Where a project's check session is (`CompilerClient.checkSessionLink`): its server's rendezvous, and the check's arguments. */
+typedef CheckSessionLink = {
+	final state:String;
+	final arguments:Array<String>;
 }
 
 /**
@@ -217,11 +225,11 @@ class CompilerClient {
 				releaseStart = null;
 				if (session != null && !session.workerPings.exists(statePath))
 					session.workerPings.set(statePath, Sys.time());
-				var socket = connection.socket;
+				var socket = connection.socket,
+					sent = background ? arguments : withQueryStore(arguments, buildRoot, home);
 				socket.setTimeout(600);
 				CompilerServerProtocol.writeRequest(socket.output, connection.token,
-					background ? Background(arguments) : lint != null ? Lint(withQueryStore(arguments, buildRoot, home),
-					lint.request) : Compile(withQueryStore(arguments, buildRoot, home)));
+					background ? Background(sent) : lint != null ? Lint(sent, lint.request) : Compile(sent));
 				if (release != null)
 					release();
 				release = null;
@@ -233,12 +241,16 @@ class CompilerClient {
 							build.BuildOutput.line(text);
 						case Diagnostics(text):
 							build.BuildOutput.error(text);
+						case FileDiagnostics(_, _):
+							throw new InternalError("A compile server answered a build with an editor's diagnostics");
 						case Status(code):
 							socket.close();
 							connection = null;
 							if (release != null)
 								release();
 							release = null;
+							if (!background && statePath != null && sent.indexOf("--no-output") >= 0)
+								linkCheckSession(buildRoot, statePath, sent);
 							// Retiring other workers takes the machine-wide session lock and up to a second per busy worker: with a
 							// dozen resident it held a live edit's rebuild 20-26 s after its patch was applied, and the watch took
 							// no other save meanwhile. A watch's build returns at once and leaves it for when the watch is idle
@@ -333,6 +345,8 @@ class CompilerClient {
 						build.BuildOutput.line(text);
 					case Diagnostics(text):
 						build.BuildOutput.error(text);
+					case FileDiagnostics(_, _):
+						throw new InternalError("A compile server answered a build with an editor's diagnostics");
 					case Status(code):
 						socket.close();
 						connection = null;
@@ -682,6 +696,89 @@ class CompilerClient {
 			buildRoot:String, projectRoot:String, output:String, target:String, lint:ServedLint):Int
 		return run(command, sources, arguments, buildRoot, projectRoot, output, target, () -> 0, null, false, null,
 			lint);
+
+	/**
+	 * The file through which the session a project's check keeps is found (`checkSessionLink`): under the build root, beside the
+	 * project's query store.
+	 */
+	public static function checkSessionPath(buildRoot:String):String
+		return Path.join([buildRoot, ".haxeon", "check-session.json"]);
+
+	/**
+	 * Records that the compile server publishing its state at `statePath` keeps the session of the check `arguments` describe,
+	 * so a language server can analyse in it (`analyzeInCheckSession`). Written after each request a check or lint sends, so it is
+	 * never older than the manifest of the check it describes (`editor.lsp.CheckSessions`); a failed write leaves the editor
+	 * analysing on its own.
+	 */
+	static function linkCheckSession(buildRoot:String, statePath:String, arguments:Array<String>):Void {
+		var path = checkSessionPath(buildRoot),
+			text = Json.stringify({state: statePath, arguments: arguments});
+		try {
+			Directories.ensure(Path.directory(path));
+			var temporary = path + ".tmp." + Std.string(Std.random(0x3fffffff));
+			File.saveContent(temporary, text);
+			publishFile(temporary, path);
+		} catch (_:Dynamic) {}
+	}
+
+	/**
+	 * The session a project's last check kept, as `linkCheckSession` recorded it at `path`: the rendezvous of its compile server
+	 * and the check's arguments. Null when there is none or the file does not describe one.
+	 */
+	public static function checkSessionLink(path:String):Null<CheckSessionLink> {
+		var value:Dynamic = try Json.parse(File.getContent(path)) catch (_:Dynamic) null;
+		if (value == null || !(value.state is String) || !(value.arguments is Array))
+			return null;
+		var items:Array<Dynamic> = value.arguments, arguments:Array<String> = [];
+		for (item in items) {
+			if (!(item is String))
+				return null;
+			arguments.push(item);
+		}
+		return {state: value.state, arguments: arguments};
+	}
+
+	/**
+	 * Analyses as an editor asks in the session `link` names (`CompilerServerProtocol.Analyze`): the diagnostics of each file of
+	 * the program, by the path the analysis named it with. Only a server that already runs is reached: an editor never starts one.
+	 * Null when none answers, which leaves the editor analysing on its own, or once `token` is cancelled while the server has not
+	 * answered yet (it may be busy with a build): the connection is closed, and the server drops the answer.
+	 */
+	public static function analyzeInCheckSession(link:CheckSessionLink, analysis:EditorAnalysis,
+			?token:compiler.core.CancellationToken):Null<Map<String, Array<ServedDiagnostic>>> {
+		var connection = connect(link.state);
+		if (connection == null)
+			return null;
+		var socket = connection.socket;
+		try {
+			socket.setTimeout(600);
+			CompilerServerProtocol.writeRequest(socket.output, connection.token, Analyze(link.arguments, analysis));
+			// The whole answer is written at once when the analysis ends: until then the request can be given up.
+			while (true) {
+				if (token != null && token.cancelled) {
+					socket.close();
+					return null;
+				}
+				if (Socket.select([socket], [], [], 0.05).read.length > 0)
+					break;
+			}
+			var served:Map<String, Array<ServedDiagnostic>> = [];
+			while (true)
+				switch CompilerServerProtocol.readResponse(socket.input) {
+					case FileDiagnostics(file, diagnostics):
+						served.set(file, diagnostics);
+					case Message(_) | Diagnostics(_):
+					case Status(code):
+						socket.close();
+						return code == 0 ? served : null;
+				}
+		} catch (_:Dynamic) {
+			try
+				socket.close()
+			catch (_:Dynamic) {}
+			return null;
+		}
+	}
 
 	/**
 	 * `arguments`, a build the worker serves, with the build cache (query store) it keeps under the build root (ADR 0025, D1),

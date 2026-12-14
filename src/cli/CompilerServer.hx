@@ -1,9 +1,12 @@
 package cli;
 
+import compiler.Compiler;
 import compiler.core.CancellationToken;
+import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
+import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
@@ -12,13 +15,17 @@ import compiler.driver.CompilerDriver.FullModuleWrite;
 import compiler.driver.CompilerRequest;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.EditorAnalysis;
 import compiler.driver.CompilerServerProtocol.LintRequest;
+import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerSession;
 import compiler.driver.DiagnosticPrinter;
 import compiler.driver.ProcessMemory;
 import compiler.driver.QueryStoreFiles;
 import compiler.driver.Verbosity;
 import compiler.driver.WholeNumber;
+import compiler.modules.ModuleState;
+import haxe.io.Path;
 import portable.Collector;
 import std.process.Environment;
 import std.random.SecureRandom;
@@ -220,6 +227,15 @@ class CompilerServer {
 								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
 							status = lintConnected(client, parsed, lint, session);
+						case Analyze(arguments, analysis):
+							hadClient = true;
+							compiled = true;
+							if (once)
+								running = false;
+							var parsed = CompilerArguments.parse(once
+								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
+							request = parsed;
+							analyzeConnected(client, parsed, analysis, session);
 					}
 					if (activity && running)
 						try
@@ -497,6 +513,83 @@ class CompilerServer {
 		for (line in report.lines)
 			send(client, Message(line));
 		return report.lines.length > 0 || report.failed ? 1 : 0;
+	}
+
+	/**
+	 * Analyses as an editor asks (`Analyze`) in the session a check with `request` prepares, the check's own when `request` is what
+	 * the project's check sends (the language server reads it from `build.execution.CompilerClient.checkSessionLink`). The
+	 * program is typed as the check types it, with the files' modules as roots and each module that does not parse typed as the
+	 * parser repairs it, and with the overlays in place of their files' text only while it runs (`CompilerSession.withOverlays`).
+	 * Each file of the program gets its diagnostics, which a failed typing leaves on its modules too; a file the session has not
+	 * loaded gets none, and the editor analyses it itself. Nothing is built or published, and no query store is owed for it.
+	 */
+	static function analyzeConnected(client:Socket, request:CompilerRequest, analysis:EditorAnalysis,
+			session:CompilerSession):Void {
+		if (!request.noOutput)
+			throw new UsageError("An editor's analysis prepares its session as a check does: its arguments take --no-output");
+		session.prepare(request, _ -> {});
+		var answers:Array<{file:String, diagnostics:Array<ServedDiagnostic>}> = [];
+		session.withOverlays(analysis.overlays, active -> {
+			var byPath:Map<String, ModuleState> = [];
+			for (state in active.modules)
+				if (Path.isAbsolute(state.source.physicalPath))
+					byPath.set(Paths.key(state.source.physicalPath), state);
+			var roots:Array<String> = [];
+			for (file in analysis.files) {
+				var state = byPath.get(Paths.key(file));
+				if (state != null && roots.indexOf(state.name) < 0)
+					roots.push(state.name);
+			}
+			var failure:Null<CompileError> = null;
+			try
+				active.analyze(request.entry, null, {
+					requireEntry: true,
+					roots: roots,
+					repairsSyntax: true,
+					indexSemantics: false
+				})
+			catch (error:CompileError)
+				failure = error;
+			for (file in analysis.files) {
+				var state = byPath.get(Paths.key(file));
+				if (state != null)
+					answers.push({file: file, diagnostics: servedDiagnostics(active, state, failure)});
+			}
+		});
+		for (answer in answers)
+			send(client, FileDiagnostics(answer.file, answer.diagnostics));
+	}
+
+	/**
+	 * The diagnostics an editor shows for `state` after an analysis: its own, each warning at the level the request's rules give it
+	 * (`Compiler.leveledWarning`), and those of `failure` in its file that it does not hold, once each.
+	 */
+	static function servedDiagnostics(active:Compiler, state:ModuleState,
+			failure:Null<CompileError>):Array<ServedDiagnostic> {
+		var served:Array<ServedDiagnostic> = [], seen:Map<String, Bool> = [];
+		function add(diagnostic:Diagnostic):Void {
+			var shown = diagnostic.severity.match(Warning) ? active.leveledWarning(state, diagnostic) : diagnostic;
+			if (shown == null)
+				return;
+			var key = shown.code + ":" + shown.span.start + ":" + shown.span.end + ":" + shown.message;
+			if (seen.exists(key))
+				return;
+			seen.set(key, true);
+			served.push({
+				start: shown.span.start,
+				end: shown.span.end,
+				severity: shown.severity.match(Warning) ? "Warning" : "Error",
+				code: shown.code,
+				message: shown.message
+			});
+		}
+		for (diagnostic in state.diagnostics)
+			add(diagnostic);
+		if (failure != null)
+			for (diagnostic in failure.diagnostics)
+				if (Paths.equals(diagnostic.span.file.physicalPath, state.source.physicalPath))
+					add(diagnostic);
+		return served;
 	}
 
 	/**

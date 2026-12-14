@@ -343,7 +343,12 @@ class CliHelp {
 				{
 					name: "lsp",
 					summary: "The language server, over standard input and output",
-					details: ["Usage: haxeon lsp"]
+					details: [
+						"Usage: haxeon lsp [--no-server]",
+						"",
+						"  --no-server                  Analyse every file in the language server, not in the session the project's",
+						"                               last haxeon check keeps"
+					]
 				},
 				{
 					name: "ffi",

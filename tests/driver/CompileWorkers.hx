@@ -84,6 +84,7 @@ class CompileWorker {
 				switch CompilerServerProtocol.readResponse(socket.input) {
 					case Message(text) | Diagnostics(text):
 						output.add(text + "\n");
+					case FileDiagnostics(_, _):
 					case Status(code):
 						socket.close();
 						return {status: code, output: output.toString()};
