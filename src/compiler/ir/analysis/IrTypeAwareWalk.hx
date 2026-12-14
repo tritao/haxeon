@@ -14,6 +14,7 @@ import compiler.ir.TypeKey;
 import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import haxe.ds.ReadOnlyArray;
 
 /** What a walk starts from: function names that are reached whatever calls them, and types that exist from the start. */
 typedef IrWalkRoots = {
@@ -810,28 +811,69 @@ private class IrTypeAwareWalkState {
  */
 @:nullSafety(Strict)
 class IrWalkSummary {
-	/** The classes an instruction's output has (made created when they need no construction). */
-	public final outputObjects:Array<String> = [];
+	// A summary owns only its nonempty columns. Empty columns are immutable across all walks.
+	@:processWide("shared empty read-only column")
+	static final noNames:ReadOnlyArray<String> = [];
+	@:processWide("shared empty read-only column")
+	static final noSymbols:ReadOnlyArray<IrSymbol> = [];
+	@:processWide("shared empty read-only column")
+	static final noTypes:ReadOnlyArray<Int> = [];
+	@:processWide("shared empty read-only column")
+	static final noFlags:ReadOnlyArray<Bool> = [];
 
-	public final newObjects:Array<String> = [];
+
+	/** The classes an instruction's output has (made created when they need no construction). */
+	public var outputObjects(get, never):ReadOnlyArray<String>;
+	var outputObjectsData:Null<Array<String>>;
+	inline function get_outputObjects():ReadOnlyArray<String>
+		return outputObjectsData == null ? noNames : outputObjectsData;
+
+	public var newObjects(get, never):ReadOnlyArray<String>;
+	var newObjectsData:Null<Array<String>>;
+	inline function get_newObjects():ReadOnlyArray<String>
+		return newObjectsData == null ? noNames : newObjectsData;
 
 	/** The targets of `Call`s. */
-	public final calls:Array<IrSymbol> = [];
+	public var calls(get, never):ReadOnlyArray<IrSymbol>;
+	var callsData:Null<Array<IrSymbol>>;
+	inline function get_calls():ReadOnlyArray<IrSymbol>
+		return callsData == null ? noSymbols : callsData;
 
-	public final staticClosures:Array<IrSymbol> = [];
-	public final instanceClosures:Array<IrSymbol> = [];
+	public var staticClosures(get, never):ReadOnlyArray<IrSymbol>;
+	var staticClosuresData:Null<Array<IrSymbol>>;
+	inline function get_staticClosures():ReadOnlyArray<IrSymbol>
+		return staticClosuresData == null ? noSymbols : staticClosuresData;
+	public var instanceClosures(get, never):ReadOnlyArray<IrSymbol>;
+	var instanceClosuresData:Null<Array<IrSymbol>>;
+	inline function get_instanceClosures():ReadOnlyArray<IrSymbol>
+		return instanceClosuresData == null ? noSymbols : instanceClosuresData;
 
 	/** The ids of the types made, converted to or from `Dyn`: `MakeEnum`, `ToDyn`, `SafeCast`. */
-	public final types:Array<Int> = [];
+	public var types(get, never):ReadOnlyArray<Int>;
+	var typesData:Null<Array<Int>>;
+	inline function get_types():ReadOnlyArray<Int>
+		return typesData == null ? noTypes : typesData;
 
 	/** The static fields read. */
-	public final readGlobals:Array<IrSymbol> = [];
+	public var readGlobals(get, never):ReadOnlyArray<IrSymbol>;
+	var readGlobalsData:Null<Array<IrSymbol>>;
+	inline function get_readGlobals():ReadOnlyArray<IrSymbol>
+		return readGlobalsData == null ? noSymbols : readGlobalsData;
 
 	/** The method calls: receiver class or interface, method, whether the receiver is an interface. */
-	public final siteTypes:Array<String> = [];
+	public var siteTypes(get, never):ReadOnlyArray<String>;
+	var siteTypesData:Null<Array<String>>;
+	inline function get_siteTypes():ReadOnlyArray<String>
+		return siteTypesData == null ? noNames : siteTypesData;
 
-	public final siteMethods:Array<String> = [];
-	public final siteInterfaces:Array<Bool> = [];
+	public var siteMethods(get, never):ReadOnlyArray<String>;
+	var siteMethodsData:Null<Array<String>>;
+	inline function get_siteMethods():ReadOnlyArray<String>
+		return siteMethodsData == null ? noNames : siteMethodsData;
+	public var siteInterfaces(get, never):ReadOnlyArray<Bool>;
+	var siteInterfacesData:Null<Array<Bool>>;
+	inline function get_siteInterfaces():ReadOnlyArray<Bool>
+		return siteInterfacesData == null ? noFlags : siteInterfacesData;
 
 	function new() {}
 
@@ -853,17 +895,22 @@ class IrWalkSummary {
 		return summary;
 	}
 
+	static inline function reset<T>(column:Null<Array<T>>):Void {
+		if (column != null)
+			column.truncate(0);
+	}
+
 	function clear():Void {
-		outputObjects.truncate(0);
-		newObjects.truncate(0);
-		calls.truncate(0);
-		staticClosures.truncate(0);
-		instanceClosures.truncate(0);
-		types.truncate(0);
-		readGlobals.truncate(0);
-		siteTypes.truncate(0);
-		siteMethods.truncate(0);
-		siteInterfaces.truncate(0);
+		reset(outputObjectsData);
+		reset(newObjectsData);
+		reset(callsData);
+		reset(staticClosuresData);
+		reset(instanceClosuresData);
+		reset(typesData);
+		reset(readGlobalsData);
+		reset(siteTypesData);
+		reset(siteMethodsData);
+		reset(siteInterfacesData);
 	}
 
 	/** Adds what `fn`'s rows give the walk. */
@@ -883,7 +930,7 @@ class IrWalkSummary {
 						lastOutputTypeId = outTypeId;
 						switch IrTypeIds.type(outTypeId) {
 							case Obj(name):
-								once(outputObjects, name);
+								outputObjectsData = once(outputObjectsData, name);
 							default:
 						}
 					}
@@ -891,45 +938,47 @@ class IrWalkSummary {
 				var op = body.opcode(row);
 				switch op {
 					case IrOpcode.NewObject:
-						once(newObjects, body.symbol(row).name);
+						newObjectsData = once(newObjectsData, body.symbol(row).name);
 					case IrOpcode.Call:
-						once(calls, body.symbol(row));
+						callsData = once(callsData, body.symbol(row));
 					case IrOpcode.StaticClosure:
-						once(staticClosures, body.symbol(row));
+						staticClosuresData = once(staticClosuresData, body.symbol(row));
 					case IrOpcode.InstanceClosure:
-						once(instanceClosures, body.symbol(row));
+						instanceClosuresData = once(instanceClosuresData, body.symbol(row));
 					case IrOpcode.MakeEnum:
 						var enumName = body.symbol(row).name;
 						if (output.exists())
 							switch body.valueType(output) {
 								case Enum(name) if (name == enumName):
-									types.push(body.valueTypeId(output));
+									addType(body.valueTypeId(output));
 								default:
-									types.push(IrTypeIds.id(Enum(enumName)));
+									addType(IrTypeIds.id(Enum(enumName)));
 							}
 								else
-								types.push(IrTypeIds.id(Enum(enumName)));
+								addType(IrTypeIds.id(Enum(enumName)));
 					case IrOpcode.ToDyn:
-						types.push(body.valueTypeId(body.operand(row, 0)));
+						addType(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:
-						types.push(body.valueTypeId(output));
+						addType(body.valueTypeId(output));
 					// What `IrStructureAccess` expands it to after the walk: the object to `Dynamic` and the by-name reader or writer for
 					// any other object, which casts the field's value from `Dynamic` or boxes it, and a split field's helper.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						compiler.ir.passes.objects.IrStructureAccess.eachRequiredHelper(body, row,
-							name -> once(calls, IrSymbol.of(name)));
-						types.push(body.valueTypeId(body.operand(row, 0)));
-						types.push(op == IrOpcode.StructureGet
+							name -> {
+								callsData = once(callsData, IrSymbol.of(name));
+							});
+						addType(body.valueTypeId(body.operand(row, 0)));
+						addType(op == IrOpcode.StructureGet
 							? body.valueTypeId(output) : body.valueTypeId(body.operand(row,
 							1)));
 					case IrOpcode.FieldGet:
 						if (body.valueType(body.operand(row, 0)).match(Dyn))
-							once(calls, IrSymbol.of("__reflect_field"));
+							callsData = once(callsData, IrSymbol.of("__reflect_field"));
 					case IrOpcode.FieldSet:
 						if (body.valueType(body.operand(row, 0)).match(Dyn))
-							once(calls, IrSymbol.of("__reflect_set_field"));
+							callsData = once(callsData, IrSymbol.of("__reflect_set_field"));
 					case IrOpcode.GlobalGet:
-						once(readGlobals, body.symbol(row));
+						readGlobalsData = once(readGlobalsData, body.symbol(row));
 					case IrOpcode.MethodCall:
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(name):
@@ -946,20 +995,36 @@ class IrWalkSummary {
 	}
 
 	/** `name` added to `list` unless a short list has it already: a repeat costs the walk nothing but a no-op. */
-	static inline function once<T>(list:Array<T>, name:T):Void
+	static inline function once<T>(list:Null<Array<T>>, name:T):Array<T> {
+		if (list == null)
+			return [name];
 		if (list.length >= 32 || list.indexOf(name) < 0)
 			list.push(name);
+		return list;
+	}
+
+	function addType(id:Int):Void {
+		if (typesData == null)
+			typesData = [id];
+		else
+			typesData.push(id);
+	}
 
 	function site(typeName:String, method:String, isInterface:Bool):Void {
-		var count = siteTypes.length;
-		if (count < 32)
-			for (index in 0...count)
-				if (siteTypes[index] == typeName && siteMethods[index] == method
-					&& siteInterfaces[index] == isInterface)
+		var receivers = siteTypesData, methods = siteMethodsData, interfaces = siteInterfacesData;
+		if (receivers == null || methods == null || interfaces == null) {
+			siteTypesData = [typeName];
+			siteMethodsData = [method];
+			siteInterfacesData = [isInterface];
+			return;
+		}
+		if (receivers.length < 32)
+			for (index in 0...receivers.length)
+				if (receivers[index] == typeName && methods[index] == method && interfaces[index] == isInterface)
 					return;
-		siteTypes.push(typeName);
-		siteMethods.push(method);
-		siteInterfaces.push(isInterface);
+		receivers.push(typeName);
+		methods.push(method);
+		interfaces.push(isInterface);
 	}
 
 	/**
@@ -968,12 +1033,12 @@ class IrWalkSummary {
 	 */
 	public static function write(summary:IrWalkSummary, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		inline function names(list:Array<String>):Void {
+		inline function names(list:ReadOnlyArray<String>):Void {
 			output.int(list.length);
 			for (name in list)
 				output.text(name);
 		}
-		inline function symbols(list:Array<IrSymbol>):Void {
+		inline function symbols(list:ReadOnlyArray<IrSymbol>):Void {
 			output.int(list.length);
 			for (symbol in list)
 				output.text(symbol.name);
@@ -995,32 +1060,36 @@ class IrWalkSummary {
 
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
 			input:compiler.query.QueryStore.QueryStoreReader):IrWalkSummary {
+		inline function names():Null<Array<String>> {
+			var count = input.count();
+			return count == 0 ? null : [for (_ in 0...count) input.text()];
+		}
+		inline function symbols():Null<Array<IrSymbol>> {
+			var count = input.count();
+			return count == 0 ? null : [for (_ in 0...count) IrSymbol.of(input.text())];
+		}
 		var summary = new IrWalkSummary();
-		inline function names(list:Array<String>):Void
-			for (_ in 0...input.count())
-				list.push(input.text());
-		inline function symbols(list:Array<IrSymbol>):Void
-			for (_ in 0...input.count())
-				list.push(IrSymbol.of(input.text()));
-		names(summary.outputObjects);
-		names(summary.newObjects);
-		symbols(summary.calls);
-		symbols(summary.staticClosures);
-		symbols(summary.instanceClosures);
-		symbols(summary.readGlobals);
-		names(summary.siteTypes);
-		names(summary.siteMethods);
-		for (_ in 0...input.count())
-			summary.types.push(IrTypeIds.id(table.typeAt(input.int())));
-		for (_ in 0...summary.siteTypes.length)
-			summary.siteInterfaces.push(input.int() != 0);
+		summary.outputObjectsData = names();
+		summary.newObjectsData = names();
+		summary.callsData = symbols();
+		summary.staticClosuresData = symbols();
+		summary.instanceClosuresData = symbols();
+		summary.readGlobalsData = symbols();
+		var receivers = names();
+		summary.siteTypesData = receivers;
+		summary.siteMethodsData = names();
+		var count = input.count();
+		if (count > 0)
+			summary.typesData = [for (_ in 0...count) IrTypeIds.id(table.typeAt(input.int()))];
+		if (receivers != null)
+			summary.siteInterfacesData = [for (_ in 0...receivers.length) input.int() != 0];
 		return summary;
 	}
 
 	/** Whether two summaries name the same edges, for `--check-reuse`. */
 	public static function same(left:IrWalkSummary, right:IrWalkSummary):Bool {
 		// Name by name: a session compares the summary of every function an edit made again.
-		inline function names(a:Array<String>, b:Array<String>):Bool
+		inline function names(a:ReadOnlyArray<String>, b:ReadOnlyArray<String>):Bool
 			return IrObjectTools.sameNames(a, b);
 		if (!names(left.outputObjects, right.outputObjects) || !names(left.newObjects, right.newObjects)
 			|| !sameSymbols(left.calls, right.calls) || !sameSymbols(left.staticClosures, right.staticClosures)
@@ -1037,7 +1106,7 @@ class IrWalkSummary {
 	}
 
 	/** Whether two lists name the same symbols in the same order: an interned name is one symbol, so identity is equality. */
-	static function sameSymbols(left:Array<IrSymbol>, right:Array<IrSymbol>):Bool {
+	static function sameSymbols(left:ReadOnlyArray<IrSymbol>, right:ReadOnlyArray<IrSymbol>):Bool {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)
