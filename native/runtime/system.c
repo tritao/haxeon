@@ -14,6 +14,24 @@ extern bool hl_sys_put_env( vbyte *name, vbyte *value );
 extern int hl_sys_command( vbyte *command );
 extern void hl_sys_print( vbyte *value );
 
+#if defined(_WIN32)
+/* Enables UTF-8 output and ANSI virtual terminal processing on Windows consoles once per process so both haxeon and hl print
+ * clean UTF-8 symbols and ANSI colors even when launched outside haxeon_main.c (e.g., hl.exe haxeon-cli.hl). */
+static void ensure_windows_console( void ) {
+	static volatile LONG initialized = 0;
+	if( InterlockedCompareExchange(&initialized, 1, 0) != 0 )
+		return;
+	SetConsoleOutputCP(CP_UTF8);
+	DWORD handles[2] = { STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
+	for( int i = 0; i < 2; i++ ) {
+		HANDLE handle = GetStdHandle(handles[i]);
+		DWORD mode = 0;
+		if( handle != NULL && handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) )
+			SetConsoleMode(handle, mode | 0x0004 /* ENABLE_VIRTUAL_TERMINAL_PROCESSING */);
+	}
+}
+#endif
+
 HL_PRIM double HL_NAME(__sys_monotonic_time)( void ) {
 #if defined(_WIN32)
 	LARGE_INTEGER counter, frequency;
@@ -173,6 +191,9 @@ HL_PRIM int HL_NAME(__sys_operating_system)( void ) {
 DEFINE_PRIM(_I32,__sys_operating_system,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_get_env)( vstring *name ) {
+#if defined(_WIN32)
+	ensure_windows_console();
+#endif
 	char *owned;
 	vbyte *argument = realtime_platform_argument(name,&owned);
 	vbyte *result = hl_sys_get_env(argument);
@@ -230,6 +251,7 @@ DEFINE_PRIM(_I32,__sys_command,_STRING);
 
 HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 #if defined(_WIN32)
+	ensure_windows_console();
 	if( value == NULL ) {
 		hl_sys_print(NULL);
 		return;

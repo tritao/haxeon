@@ -105,7 +105,9 @@ class CompilerClient {
 		return session.workerVersion(memoKey, () -> {
 			var version = ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), dependencies,
 				session.digests);
-			Sys.println('haxeon: compiler worker version $version (kept for this watch session)');
+			var detail = 'compiler worker version $version (kept for this watch session)';
+			Sys.println(build.BuildOutput.color ? '\x1b[2;36mhaxeon:\x1b[0m \x1b[2m$detail\x1b[0m'
+				: 'haxeon: $detail');
 			return version;
 		});
 	}

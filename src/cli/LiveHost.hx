@@ -1,5 +1,6 @@
 package cli;
 
+import cli.LivePublication.LiveDescription;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxeon.ProfileSpan;
@@ -8,7 +9,6 @@ import std.code.LoadedModule;
 import std.code.Patch;
 import sys.FileSystem;
 import sys.io.File;
-import cli.LivePublication.LiveDescription;
 
 private typedef FullModule = {
 	final module:haxe.io.Bytes;
@@ -25,6 +25,25 @@ class LiveHost {
 	 * from scratch): none of them can patch, so each is refused, and starting the app afresh loads the latest.
 	 */
 	static final strict:Bool = Sys.getEnv("HAXEON_LIVE_STRICT") == "1";
+
+	static final color:Bool = detectColor();
+
+	static inline final RESET = "\x1b[0m";
+	static inline final DIM = "\x1b[2m";
+	static inline final DIM_CYAN = "\x1b[2;36m";
+	static inline final GREEN = "\x1b[32m";
+	static inline final YELLOW = "\x1b[33m";
+	static inline final BOLD_YELLOW = "\x1b[1;33m";
+
+	static function detectColor():Bool {
+		var noColor = Sys.getEnv("NO_COLOR");
+		if (noColor != null && noColor != "")
+			return false;
+		var liveColor = Sys.getEnv("HAXEON_LIVE_COLOR");
+		if (liveColor != null && liveColor != "")
+			return liveColor == "1";
+		return Sys.getEnv("TERM") != "dumb" && Sys.getEnv("HAXEON_STDERR_TERMINAL") == "1";
+	}
 
 	static function main():Void {
 		var args = Sys.args();
@@ -112,7 +131,7 @@ class LiveHost {
 						}
 						ProfileSpan.end("live.patch");
 						for (error in hookErrors)
-							report('haxeon: warning: $error');
+							reportStyled(YELLOW, 'warning: $error');
 						if (applied) {
 							// The summary stands in for the 1 MB full description.
 							description = candidate;
@@ -120,8 +139,9 @@ class LiveHost {
 							rejectedPublication = "";
 						}
 						if (failure == null) {
-							report('haxeon: patch timing ms: description=${Math.round((describedAt - seenAt) * 1000)} read=${Math.round((readAt - describedAt) * 1000)} apply=${Math.round((Sys.time() - readAt) * 1000)}');
-							report('haxeon: patched live module to revision $revision');
+							reportStyled(DIM,
+								'patch timing ms: description=${Math.round((describedAt - seenAt) * 1000)} read=${Math.round((readAt - describedAt) * 1000)} apply=${Math.round((Sys.time() - readAt) * 1000)}');
+							reportStyled(GREEN, 'patched live module to revision $revision');
 							event("patch-applied", revision, 'patched the running app to revision $revision');
 						} else if (applied && strict) {
 							// The revision runs and cannot be taken back; the objects that missed their initializers stay as they are.
@@ -135,8 +155,8 @@ class LiveHost {
 							rejectedPublication = refuse(path, description, revision, candidate,
 								held ? failure : 'the runtime rejected its patch: $failure', true);
 						else {
-							report(applied ? 'haxeon: patch incomplete; reloading module: $failure'
-								: 'haxeon: patch rejected; reloading module: $failure');
+							reportStyled(YELLOW, applied ? 'patch incomplete; reloading module: $failure'
+								: 'patch rejected; reloading module: $failure');
 							event("reload", candidate.revision,
 								(applied ? 'patch incomplete; reloading the module: '
 								: 'patch rejected; reloading the module: ') + failure);
@@ -152,7 +172,8 @@ class LiveHost {
 						rejectedPublication = refuse(path, description, revision, candidate,
 							reloadCause(description, candidate), true);
 					else {
-						report('haxeon: revision ${candidate.revision} cannot patch revision $revision (${reloadCause(description, candidate)}); reloading module');
+						reportStyled(YELLOW,
+							'revision ${candidate.revision} cannot patch revision $revision (${reloadCause(description, candidate)}); reloading module');
 						event("reload", candidate.revision,
 							'revision ${candidate.revision} cannot patch revision $revision (${reloadCause(description, candidate)}); reloading the module');
 						var full = completeDescription(path, candidate);
@@ -217,11 +238,12 @@ class LiveHost {
 			arguments:String):Null<LoadedModule> {
 		var state = try current.callString(entryPoint(current, entry + "." + LiveEntryPoints.SAVE_STATE))
 			catch (error:Dynamic) {
-				report('haxeon: could not save live state; keeping revision ${previous.revision}: ${Std.string(error)}');
+				reportStyled(YELLOW,
+					'could not save live state; keeping revision ${previous.revision}: ${Std.string(error)}');
 				return null;
 			}
 		if (state == null) {
-			report('haxeon: could not save live state; keeping revision ${previous.revision}: '
+			reportStyled(YELLOW, 'could not save live state; keeping revision ${previous.revision}: '
 				+ '$entry.${LiveEntryPoints.SAVE_STATE} returned null');
 			return null;
 		}
@@ -229,7 +251,8 @@ class LiveHost {
 		try {
 			replacement = LoadedModule.load(bytes.module, bytes.identity).unwrap();
 		} catch (error:Dynamic) {
-			report('haxeon: could not load replacement; keeping revision ${previous.revision}: ${Std.string(error)}');
+			reportStyled(YELLOW,
+				'could not load replacement; keeping revision ${previous.revision}: ${Std.string(error)}');
 			return null;
 		}
 		var oldClosed = false;
@@ -242,8 +265,8 @@ class LiveHost {
 			try
 				current.dispose()
 			catch (error:Dynamic)
-				report('haxeon: previous module retirement is pending: ${Std.string(error)}');
-			report('haxeon: reloaded live module to revision ${next.revision}');
+				reportStyled(YELLOW, 'previous module retirement is pending: ${Std.string(error)}');
+			reportStyled(YELLOW, 'reloaded live module to revision ${next.revision}');
 			return replacement;
 		} catch (error:Dynamic) {
 			try
@@ -257,7 +280,7 @@ class LiveHost {
 				current.callStringArg(entryPoint(current, entry + "." + LiveEntryPoints.RESTORE_STATE),
 					state);
 			}
-			report('haxeon: reload failed; restored revision ${previous.revision}: ${Std.string(error)}');
+			reportStyled(YELLOW, 'reload failed; restored revision ${previous.revision}: ${Std.string(error)}');
 			return null;
 		}
 	}
@@ -288,7 +311,7 @@ class LiveHost {
 				candidate.revision).encode())) {
 				case Ok(_):
 				case Err(error):
-					report('haxeon: could not tell the compiler about the refusal: ${error.describe()}');
+					reportStyled(YELLOW, 'could not tell the compiler about the refusal: ${error.describe()}');
 			}
 		banner('LIVE PATCH REFUSED (--strict-live): revision ${candidate.revision} was not applied; still running revision $revision',
 			recordForCompiler ? [
@@ -302,11 +325,11 @@ class LiveHost {
 
 	/** The strict-mode banner: a headline and the lines that explain it, framed so a log reader cannot miss them. */
 	static function banner(headline:String, lines:Array<String>):Void {
-		report('haxeon: ================================================================');
-		report('haxeon: $headline');
+		reportStyled(BOLD_YELLOW, '================================================================');
+		reportStyled(BOLD_YELLOW, headline);
 		for (line in lines)
-			report('haxeon: $line');
-		report('haxeon: ================================================================');
+			reportStyled(YELLOW, line);
+		reportStyled(BOLD_YELLOW, '================================================================');
 	}
 
 	/** The watch's events file (`WatchEvents`), when a watcher started this host. */
@@ -317,8 +340,8 @@ class LiveHost {
 		WatchEvents.emit(events, kind, null, revision, null, null, null, message);
 
 	/** Flushes each message because the watcher redirects this process's output to a log file. */
-	static function report(message:String):Void {
-		Sys.println(message);
+	static function reportStyled(style:String, message:String):Void {
+		Sys.println(color ? DIM_CYAN + "haxeon:" + RESET + " " + style + message + RESET : "haxeon: " + message);
 		Sys.stdout().flush();
 	}
 

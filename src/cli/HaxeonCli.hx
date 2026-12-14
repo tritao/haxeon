@@ -22,14 +22,17 @@ import build.native.ConsoleProgram;
 import build.native.HostCommand;
 import build.native.NativeCMakeProvider;
 import build.native.ToolchainCheck;
+import cli.HaxeArguments.HaxeCompilation;
+import cli.WatchRun.WatchChange;
+import cli.WatchRun.WatchProfiling;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
-import compiler.formatter.Formatter;
-import compiler.formatter.ProjectFormat;
 import compiler.driver.DiagnosticFormat;
 import compiler.driver.ReportStyle;
 import compiler.driver.Verbosity;
+import compiler.formatter.Formatter;
+import compiler.formatter.ProjectFormat;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
@@ -49,9 +52,6 @@ import project.ResolvedProject;
 import project.SourceCache;
 import sys.FileSystem;
 import sys.io.File;
-import cli.HaxeArguments.HaxeCompilation;
-import cli.WatchRun.WatchChange;
-import cli.WatchRun.WatchProfiling;
 
 private typedef BuildOptions = {
 	/** `--project`: a manifest, or a directory holding one (`.`, this directory's, by default). */
@@ -923,15 +923,29 @@ class HaxeonCli {
 				Sys.stderr().writeString(line + "\n");
 	}
 
+	static inline final ANSI_RESET = "\x1b[0m";
+	static inline final ANSI_DIM = "\x1b[2m";
+	static inline final ANSI_DIM_CYAN = "\x1b[2;36m";
+	static inline final ANSI_CYAN = "\x1b[36m";
+	static inline final ANSI_BOLD_CYAN = "\x1b[1;36m";
+	static inline final ANSI_RED = "\x1b[31m";
+	static inline final ANSI_BOLD_GREEN = "\x1b[1;32m";
+	static inline final ANSI_BOLD_RED = "\x1b[1;31m";
+
+	static function paint(enabled:Bool, style:String, text:String):String
+		return enabled ? style + text + ANSI_RESET : text;
+
 	/**
 	 * The line a `minimal` build starts with, `Building NAME (TARGET, MODE)…` (`Checking NAME (TARGET)…` for a check); none for a
 	 * plan or a `--quiet` build. Returns when the build started.
 	 */
 	static function announceBuild(options:BuildOptions, project:ResolvedProject, target:String, mode:String,
 			check = false):Float {
-		if (!options.plan && !options.quiet && options.verbosity.atLeast(Verbosity.Minimal))
-			BuildOutput.line(check ? 'Checking ${project.rootPackage.name} ($target)\u2026'
-				: 'Building ${project.rootPackage.name} ($target, $mode)\u2026');
+		if (!options.plan && !options.quiet && options.verbosity.atLeast(Verbosity.Minimal)) {
+			var color = options.style.color;
+			BuildOutput.line(paint(color, ANSI_CYAN, check ? "Checking" : "Building") + " " + project.rootPackage.name
+				+ " " + paint(color, ANSI_DIM, check ? '($target)\u2026' : '($target, $mode)\u2026'));
+		}
 		return Sys.time();
 	}
 
@@ -943,14 +957,16 @@ class HaxeonCli {
 			?done:String):Void {
 		if (options.plan || options.quiet || !options.verbosity.atLeast(Verbosity.Minimal))
 			return;
-		var tenths = Math.round((Sys.time() - started) * 10),
-			seconds = ' (${Std.int(tenths / 10)}.${tenths % 10} s)';
+		var color = options.style.color,
+			tenths = Math.round((Sys.time() - started) * 10),
+			seconds = paint(color, ANSI_DIM, ' (${Std.int(tenths / 10)}.${tenths % 10} s)');
 		if (status != 0)
-			BuildOutput.error('\u2718 ${done == null ? "Build" : "Check"} failed$seconds');
+			BuildOutput.error(paint(color, ANSI_BOLD_RED, "\u2718") + " "
+				+ paint(color, ANSI_RED, '${done == null ? "Build" : "Check"} failed') + seconds);
 		else if (done != null)
-			BuildOutput.line('\u2714 $done$seconds');
+			BuildOutput.line(paint(color, ANSI_BOLD_GREEN, "\u2714") + ' $done$seconds');
 		else if (output != null)
-			BuildOutput.line('\u2714 ${displayPath(output)}$seconds');
+			BuildOutput.line(paint(color, ANSI_BOLD_GREEN, "\u2714") + ' ${displayPath(output)}$seconds');
 	}
 
 	/** `path` as the user would type it: relative to the directory the command was run from when it lies below it. */
@@ -985,6 +1001,7 @@ class HaxeonCli {
 	 * resolved in its cache directory and whose module is copied to its `publishTo` once built.
 	 */
 	static function buildWith(options:BuildOptions, command:BuildCommand, ?program:ProgramProject):Int {
+		BuildOutput.color = options.style.color;
 		var launch = command == Run || command == Test,
 			projectConfigPath = program != null ? program.manifestPath() : projectManifest(options.projectPath);
 		if (command == Test && program == null)
@@ -1236,9 +1253,10 @@ class HaxeonCli {
 			var runPath = environmentCopy("PATH");
 			if (options.watch) {
 				var liveHost:Null<String> = null;
-				// The live host inherits it and refuses unpatchable edits instead of reloading.
+				// The live host inherits these so it matches the CLI's strict-live and colour choices.
 				if (options.strictLive)
 					Sys.putEnv("HAXEON_LIVE_STRICT", "1");
+				Sys.putEnv("HAXEON_LIVE_COLOR", options.style.color ? "1" : "0");
 				if (live) {
 					// Under the build PATH, like the rebuilds below, so the host build reaches the same compiler worker.
 					if (buildPath != null && runPath != null) {
@@ -1316,7 +1334,8 @@ class HaxeonCli {
 							OutputCapture.record("haxeon: " + Std.string(error) + "\n");
 							return null;
 						}
-					}, options.verbosity, session, runner != null, instrument, options.gcConcurrentMark);
+					}, options.verbosity, session, runner != null, instrument, options.gcConcurrentMark,
+						options.style.color);
 			}
 			if (options.profile) {
 				var entry = project.manifest.entry;
@@ -1331,7 +1350,8 @@ class HaxeonCli {
 					entry, options.profileSources, options.gcConcurrentMark);
 			}
 			if (!options.quiet && options.verbosity.atLeast(Verbosity.Normal))
-				Sys.println('Launching ${runner != null ? runner : output}');
+				Sys.println(paint(options.style.color, ANSI_BOLD_CYAN, "Launching")
+					+ ' ${runner != null ? runner : output}');
 			// A script runs where it was invoked; a project in its root.
 			var status = ProcessRunner.run(hashlink, arguments, cwd, environment);
 			return command == Test ? testStatus(options, status) : status;
@@ -1468,10 +1488,14 @@ class HaxeonCli {
 		if (missing.length == 0 && options.buildModeExplicit && options.buildMode != "development")
 			throw new UsageError('$entry can be patched live, which needs the development build mode; pass "--restart" to rebuild '
 				+ 'and relaunch a release build on each edit');
-		if (!options.quiet && options.verbosity.atLeast(Verbosity.Minimal))
-			Sys.println(missing.length == 0
-				? 'haxeon: edits patch the running app ($entry has the live entry points; --restart relaunches it instead)'
-				: 'haxeon: edits relaunch the app ($entry does not declare ${missing.join(", ")} for live patching)');
+		if (!options.quiet && options.verbosity.atLeast(Verbosity.Minimal)) {
+			var detail = missing.length == 0
+				? 'edits patch the running app ($entry has the live entry points; --restart relaunches it instead)'
+				: 'edits relaunch the app ($entry does not declare ${missing.join(", ")} for live patching)';
+			Sys.println(options.style.color ? paint(true, ANSI_DIM_CYAN, "haxeon:") + " " + paint(true, ANSI_DIM,
+				detail)
+				: 'haxeon: $detail');
+		}
 		return missing.length == 0;
 	}
 
@@ -1625,10 +1649,12 @@ class HaxeonCli {
 
 	static function testStatus(options:BuildOptions, status:Int):Int {
 		if (!options.quiet && options.verbosity.atLeast(Verbosity.Minimal)) {
+			var color = options.style.color;
 			if (status == 0)
-				BuildOutput.line("✔ Tests passed");
+				BuildOutput.line(paint(color, ANSI_BOLD_GREEN, "\u2714") + " Tests passed");
 			else
-				BuildOutput.error('✘ Tests failed (exit status $status)');
+				BuildOutput.error(paint(color, ANSI_BOLD_RED, "\u2718") + " "
+					+ paint(color, ANSI_RED, 'Tests failed (exit status $status)'));
 		}
 		return status == 0 ? 0 : 1;
 	}

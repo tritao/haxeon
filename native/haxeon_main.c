@@ -94,9 +94,18 @@ static int run_ahead_of_time( const wchar_t *directory ) {
 	return (int)status;
 }
 
+static int enable_windows_vt( DWORD which, FILE *stream ) {
+	HANDLE handle = GetStdHandle(which);
+	DWORD mode = 0;
+	if( handle == NULL || handle == INVALID_HANDLE_VALUE ) return 0;
+	if( !_isatty(_fileno(stream)) || !GetConsoleMode(handle,&mode) ) return 0;
+	return SetConsoleMode(handle,mode | 0x0004 /* ENABLE_VIRTUAL_TERMINAL_PROCESSING */) != 0;
+}
+
 int wmain( int argc, wchar_t *argv[] ) {
 	wchar_t *bin = NULL, *sdk = sdk_root(&bin), *cli;
 	wchar_t **arguments = (wchar_t**)malloc(sizeof(wchar_t*) * (size_t)(argc + 2));
+	SetConsoleOutputCP(CP_UTF8);
 	if( sdk == NULL ) {
 		fwprintf(stderr,L"This haxeon is not in a Haxeon SDK: no " L"" SDK_MANIFEST L" beside its directory\n");
 		return 1;
@@ -105,12 +114,11 @@ int wmain( int argc, wchar_t *argv[] ) {
 	cli = join(bin,L"" CLI_BYTECODE);
 	if( cli == NULL || arguments == NULL ) return 1;
 	{
-		/* The CLI colours diagnostics only for a terminal, which the VM cannot ask about; a console also needs ANSI turned on. */
-		HANDLE error = GetStdHandle(STD_ERROR_HANDLE);
-		DWORD mode = 0;
-		int terminal = _isatty(_fileno(stderr)) && GetConsoleMode(error,&mode)
-			&& SetConsoleMode(error,mode | 0x0004 /* ENABLE_VIRTUAL_TERMINAL_PROCESSING */);
-		_putenv_s("HAXEON_STDERR_TERMINAL",terminal ? "1" : "0");
+		/* The CLI colours output only for a terminal, which the VM cannot ask about; a console also needs ANSI turned on. */
+		int stdout_terminal = enable_windows_vt(STD_OUTPUT_HANDLE,stdout);
+		int stderr_terminal = enable_windows_vt(STD_ERROR_HANDLE,stderr);
+		_putenv_s("HAXEON_STDOUT_TERMINAL",stdout_terminal ? "1" : "0");
+		_putenv_s("HAXEON_STDERR_TERMINAL",stderr_terminal ? "1" : "0");
 	}
 	{
 		int status = run_ahead_of_time(bin);
@@ -198,7 +206,8 @@ int main( int argc, char *argv[] ) {
 	setenv("HAXEON_SDK",sdk,1);
 	cli = join(bin,CLI_BYTECODE);
 	if( cli == NULL || arguments == NULL ) return 1;
-	/* The CLI colours diagnostics only for a terminal, which the VM cannot ask about. */
+	/* The CLI colours output only for a terminal, which the VM cannot ask about. */
+	setenv("HAXEON_STDOUT_TERMINAL",isatty(STDOUT_FILENO) ? "1" : "0",1);
 	setenv("HAXEON_STDERR_TERMINAL",isatty(STDERR_FILENO) ? "1" : "0",1);
 	run_ahead_of_time(bin,argc,argv);
 	if( access(cli,R_OK) != 0 ) {

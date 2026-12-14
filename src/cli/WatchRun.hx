@@ -37,11 +37,21 @@ typedef WatchChange = {
 /** Host edit loop for a resolved Haxeon project. A failed build keeps the live process. */
 @:nullSafety(Strict)
 class WatchRun {
+	static inline final RESET = "\x1b[0m";
+	static inline final DIM = "\x1b[2m";
+	static inline final DIM_CYAN = "\x1b[2;36m";
+	static inline final CYAN = "\x1b[36m";
+	static inline final YELLOW = "\x1b[33m";
+	static inline final GREEN = "\x1b[32m";
+
+	static function formatLine(color:Bool, style:String, message:String):String
+		return color ? DIM_CYAN + "haxeon:" + RESET + " " + style + message + RESET : "haxeon: " + message;
+
 	public static function run(initial:ResolvedProject, runtime:String, output:String, arguments:Array<String>,
 			liveHost:Null<String>, entry:String,
 			profiling:Null<WatchProfiling>, rebuild:WatchChange->Null<ResolvedProject>, verbosity:Verbosity,
 			?session:build.BuildSession, runner:Bool = false, instrument:Bool = false,
-			gcConcurrentMark:Bool = false):Int {
+			gcConcurrentMark:Bool = false, color:Bool = false):Int {
 		var backend = Watcher.backend();
 		if (backend == null)
 			throw new InternalError("haxeon run --watch currently requires Linux, macOS or Windows");
@@ -56,14 +66,14 @@ class WatchRun {
 			logPath = output + ".watch.log",
 			profile = startProfile(profiling),
 			process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner,
-				gcConcurrentMark),
+				gcConcurrentMark, color),
 			logOffset = 0,
 			result = 0;
 		var watched = watchedDirectories(project, baseline), watcher = openWatcher(watched, project);
 		if (verbosity.atLeast(Verbosity.Detailed))
-			Sys.println(watcher == null
-				? 'haxeon: polling every $POLL_SECONDS s'
-				: 'haxeon: watching ${watched.length} directories ($backend)');
+			Sys.println(formatLine(color, DIM, watcher == null
+				? 'polling every $POLL_SECONDS s'
+				: 'watching ${watched.length} directories ($backend)'));
 		try {
 			while (true) {
 				// A notification wakes the loop at once; the timeout is the poll that backs it up, covering anything not watched.
@@ -86,7 +96,9 @@ class WatchRun {
 				var recorderStatus = profile == null ? null : profile.recorderFailure();
 				if (profile != null && recorderStatus != null) {
 					Sys.stderr()
-						.writeString('haxeon: the profiler stopped while the app was running (status $recorderStatus); stopping the app. See ${profile.recorderLog()}\n');
+						.writeString(formatLine(color, YELLOW,
+						'the profiler stopped while the app was running (status $recorderStatus); stopping the app. See ${profile.recorderLog()}')
+						+ "\n");
 					kill(process);
 					process.exitCode();
 					result = 1;
@@ -137,7 +149,8 @@ class WatchRun {
 					WatchEvents.mark('detect coalesce=${Math.round((coalescedAt - notifiedAt) * 1000)} scan=${Math.round((scannedAt - coalescedAt) * 1000)} settle=${Math.round((Sys.time() - scannedAt) * 1000)}');
 				var change = classify(previous, baseline),
 					compilerOnly = change.compilerOnly;
-				Sys.println("haxeon: source changed; rebuilding" + (compilerOnly ? " Haxe code" : " project"));
+				Sys.println(formatLine(color, CYAN,
+					"source changed; rebuilding" + (compilerOnly ? " Haxe code" : " project")));
 				// `baseline` stays the snapshot this build started from: a save that lands while it runs differs from it, so the
 				// next pass builds again. Snapshotting after the build would take such a save as built.
 				var build = ++rebuilds;
@@ -159,7 +172,8 @@ class WatchRun {
 				if (timings)
 					WatchEvents.mark("lines-closed");
 				if (updated == null) {
-					Sys.stderr().writeString("haxeon: build failed; keeping the current app open\n");
+					Sys.stderr().writeString(formatLine(color, YELLOW,
+						"build failed; keeping the current app open") + "\n");
 					WatchEvents.emit(events, "build-failed", build);
 					continue;
 				}
@@ -186,18 +200,18 @@ class WatchRun {
 				kill(process);
 				process.exitCode();
 				process.close();
-				finishProfile(profile);
+				finishProfile(profile, color);
 				profile = startProfile(profiling);
 				WatchEvents.emit(events, "reload", build, null, null, null, null, "restarting the app");
 				process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner,
-					gcConcurrentMark);
+					gcConcurrentMark, color);
 				logOffset = 0;
 			}
 		} catch (error:haxe.Exception) {
 			if (watcher != null)
 				watcher.close();
 			stop(process);
-			finishProfile(profile);
+			finishProfile(profile, color);
 			printLog(logPath, logOffset);
 			throw error;
 		}
@@ -206,7 +220,7 @@ class WatchRun {
 		if (session != null)
 			session.runIdleWork();
 		process.close();
-		finishProfile(profile);
+		finishProfile(profile, color);
 		printLog(logPath, logOffset);
 		return result;
 	}
@@ -317,12 +331,12 @@ class WatchRun {
 			profiling.sources);
 
 	/** Called once the launch has exited: the recorder then finalizes its capture. */
-	static function finishProfile(profile:Null<ProfileCapture>):Void {
+	static function finishProfile(profile:Null<ProfileCapture>, color:Bool):Void {
 		if (profile == null)
 			return;
 		var trace = profile.finishRecorder();
 		if (trace != null)
-			Sys.println('haxeon: profile written to $trace (open it at https://ui.perfetto.dev)');
+			Sys.println(formatLine(color, GREEN, 'profile written to $trace (open it at https://ui.perfetto.dev)'));
 	}
 
 	static function stop(process:Process):Void {
@@ -365,7 +379,7 @@ class WatchRun {
 
 	static function launch(runtime:String, output:String, arguments:Array<String>, cwd:String, logPath:String,
 			liveHost:Null<String>, entry:String,
-			profile:Null<ProfileCapture>, runner:Bool, gcConcurrentMark:Bool):Process {
+			profile:Null<ProfileCapture>, runner:Bool, gcConcurrentMark:Bool, color:Bool):Process {
 		var runtimeOptions = profile == null ? [] : profile.runtimeArguments();
 		if (gcConcurrentMark && !runner)
 			runtimeOptions = runtimeOptions.concat(["--gc-concurrent-mark"]);
@@ -401,7 +415,8 @@ class WatchRun {
 			// The app waits on its diagnostics port until the recorder attaches.
 			if (profile != null)
 				profile.startRecorder();
-			Sys.println('haxeon: running $output' + (profile == null ? "" : ' (profiling to ${profile.capture})'));
+			Sys.println(formatLine(color, CYAN,
+				'running $output' + (profile == null ? "" : ' (profiling to ${profile.capture})')));
 			// Tools that read the watch's output from a file wait for this line, and an app that prints nothing would leave
 			// it in the buffer.
 			Sys.stdout().flush();

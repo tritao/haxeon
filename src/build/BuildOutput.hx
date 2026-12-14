@@ -8,18 +8,23 @@ package build;
  */
 @:nullSafety(Strict)
 class BuildOutput {
+	static final ANSI = ~/\x1b\[[0-9;]*m/g;
 	static var captured:Null<Array<String>> = null;
 	#if (target.threaded && !eval)
 	/** Actions run on several threads, and each one's output arrives as it finishes. */
 	static final keeping = new sys.thread.Mutex();
 	#end
 
+	/** Whether CLI status lines use ANSI colour sequences (set from the command's `--color` and terminal detection). */
+	public static var color = false;
+
 	public static function line(text:String):Void {
 		if (captured != null)
 			keep(text);
 		else
 			Sys.println(text);
-		build.execution.OutputCapture.record(text + "\n");
+		// Listeners (a watch's events file) get the text without the terminal's colours.
+		build.execution.OutputCapture.record(ANSI.replace(text, "") + "\n");
 	}
 
 	/** Whether lines are kept rather than printed: an external process's output then comes here too. */
@@ -36,7 +41,7 @@ class BuildOutput {
 			Sys.stderr().writeString(text + "\n");
 		}
 		// Listeners (a watch's events file) get the text without the terminal's colours.
-		build.execution.OutputCapture.record(~/\x1b\[[0-9;]*m/g.replace(text, "") + "\n");
+		build.execution.OutputCapture.record(ANSI.replace(text, "") + "\n");
 	}
 
 	static function keep(text:String):Void {
