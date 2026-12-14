@@ -975,24 +975,19 @@ final class TypedBody {
 	 * with zero tree materialization.
 	 */
 	public function walk(onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void, walkLambdaCaptures:Bool = true):Void {
-		walkStmts(rootStart, rootCount, onStmt, onExpr, walkLambdaCaptures);
-	}
-
-	function walkStmts(start:Int, count:Int, onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void,
-			walkLambdaCaptures:Bool):Void {
-		for (i in 0...count) {
+		// The child callbacks are bound once per walk, so visiting a node allocates nothing.
+		var walkExpr:TypedExprId->Void = null;
+		var walkStmts:Int->Int->Void = null;
+		walkExpr = id -> {
+			onExpr(id);
+			forEachExprChild(id, walkExpr, walkStmts, walkLambdaCaptures);
+		};
+		walkStmts = (start, count) -> for (i in 0...count) {
 			var id:TypedStmtId = poolAt(start + i);
 			onStmt(id);
-			forEachStmtChild(id, e -> walkExpr(e, onStmt, onExpr, walkLambdaCaptures),
-				(s, c) -> walkStmts(s, c, onStmt, onExpr, walkLambdaCaptures));
-		}
-	}
-
-	function walkExpr(id:TypedExprId, onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void,
-			walkLambdaCaptures:Bool):Void {
-		onExpr(id);
-		forEachExprChild(id, e -> walkExpr(e, onStmt, onExpr, walkLambdaCaptures),
-			(s, c) -> walkStmts(s, c, onStmt, onExpr, walkLambdaCaptures), walkLambdaCaptures);
+			forEachStmtChild(id, walkExpr, walkStmts);
+		};
+		walkStmts(rootStart, rootCount);
 	}
 
 	/** Losslessly reconstructs the full `Array<TypedStatement>` tree from this columnar body. */
