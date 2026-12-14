@@ -731,12 +731,25 @@ class TextEditorLayout implements Disposable {
 					|| (endsWithCr && sentinel.start == localLength && sentinel.end == localLength));
 				trailingRowIndex = attachToPrevious ? rows.length - 2 : rows.length - 1;
 			}
-			for (rowIndex in 0...rows.length) {
+			var searchEnd = trailingRowIndex >= 0 ? trailingRowIndex + 1 : rows.length;
+			var rowLow = 0;
+			var rowHigh = searchEnd;
+			while (rowLow < rowHigh) {
+				var rowMid = (rowLow + rowHigh) >> 1;
+				var midEnd = rowMid == trailingRowIndex ? localLimit : rows[rowMid].end;
+				if (midEnd <= localFirst)
+					rowLow = rowMid + 1;
+				else
+					rowHigh = rowMid;
+			}
+			for (rowIndex in rowLow...searchEnd) {
 				var row = rows[rowIndex];
+				if (row.start >= localLast || record.y + row.top >= maxY)
+					break;
 				var rowEnd = rowIndex == trailingRowIndex ? localLimit : row.end;
 				var a = localFirst > row.start ? localFirst : row.start;
 				var b = localLast < rowEnd ? localLast : rowEnd;
-				if (b <= a || record.y + row.bottom <= minY || record.y + row.top >= maxY)
+				if (b <= a || record.y + row.bottom <= minY)
 					continue;
 				var startCaret = record.layout.caretAt(a >= localLength && endsWithCr
 					? record.layout.previousGrapheme(localLength) : a, 0);
@@ -823,50 +836,76 @@ class TextEditorLayout implements Disposable {
 		}
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
-			if (record.y >= maxY)
+			if (record.y >= maxY || record.start >= end)
 				break;
-			if (record.y + record.height <= minY || record.end <= start || record.start >= end)
+			if (record.y + record.height <= minY || record.end <= start)
 				continue;
 			var localStart = start.max(record.start) - record.start;
 			var localEnd = end.min(record.end) - record.start;
-			for (rect in record.layout.lineRects(localStart, localEnd,
-				minY - record.y, maxY - record.y))
+			var records = record.layout.lineRectBuffer(localStart, localEnd,
+				minY - record.y, maxY - record.y);
+			var lineCount = (records.length / TextLayout.lineRectRecordBytes).toInt();
+			for (lineIndex in 0...lineCount) {
+				var rect = TextLayout.lineRectAt(records, lineIndex * TextLayout.lineRectRecordBytes);
 				result.push(new Rect(0.0, record.y + rect.y, width, rect.height));
+			}
 		}
 		return result;
 	}
 
 	function applyForegroundRanges(record:TextEditorParagraphRecord):Void {
-		var ranges:Array<TextColorRange> = [];
-		if (colorRangeProvider != null) {
-			var supplied = colorRangeProvider(record.start, record.end);
-			if (supplied == null)
-				throw "Text foreground provider returned null";
-			var previousEnd = 0;
-			for (range in supplied) {
-				if (range == null || range.start < previousEnd)
-					throw "Text foreground ranges must be sorted and disjoint";
-				previousEnd = range.end;
-				var start = range.start.max(record.start);
-				var end = range.end.min(record.end);
-				if (start < end)
-					ranges.push(new TextColorRange(start - record.start, end - record.start, range.color));
-			}
-		}
+		var provider = colorRangeProvider;
 		var previous = record.renderRanges;
-		var changed = previous == null || previous.length != ranges.length;
-		if (!changed && previous != null)
-			for (index in 0...ranges.length) {
-				var before = previous[index];
-				var after = ranges[index];
-				if (before.start != after.start || before.end != after.end
-					|| !haxeon.Equality.equals(before.color, after.color))
-					changed = true;
+		if (provider == null) {
+			if (previous != null && previous.length > 0) {
+				record.layout.setColorRanges([]);
+				record.renderRanges = null;
 			}
-		if (changed) {
-			record.layout.setColorRanges(ranges);
-			record.renderRanges = ranges;
+			return;
 		}
+		var supplied = provider(record.start, record.end);
+		if (supplied == null)
+			throw "Text foreground provider returned null";
+		var recordStart = record.start;
+		var recordEnd = record.end;
+		var previousEnd = 0;
+		var changed = previous == null;
+		var matched = 0;
+		for (range in supplied) {
+			if (range == null || range.start < previousEnd)
+				throw "Text foreground ranges must be sorted and disjoint";
+			previousEnd = range.end;
+			var start = range.start.max(recordStart);
+			var end = range.end.min(recordEnd);
+			if (start < end) {
+				if (!changed && previous != null) {
+					if (matched >= previous.length) {
+						changed = true;
+					} else {
+						var before = previous[matched];
+						if (before.start != start - recordStart || before.end != end - recordStart
+							|| !haxeon.Equality.equals(before.color, range.color))
+							changed = true;
+					}
+				}
+				matched++;
+			}
+		}
+		if (!changed && previous != null && matched == previous.length)
+			return;
+		var ranges:Array<TextColorRange> = [];
+		for (range in supplied) {
+			var start = range.start.max(recordStart);
+			var end = range.end.min(recordEnd);
+			if (start < end) {
+				if (recordStart == 0 && start == range.start && end == range.end)
+					ranges.push(range);
+				else
+					ranges.push(new TextColorRange(start - recordStart, end - recordStart, range.color));
+			}
+		}
+		record.layout.setColorRanges(ranges);
+		record.renderRanges = ranges;
 	}
 
 	/** The text position at the point (`x`, `y`), in the layout's coordinates. */
