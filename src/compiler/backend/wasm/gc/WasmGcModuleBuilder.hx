@@ -320,15 +320,17 @@ class WasmGcModuleBuilder {
 					var beforeFuncs = module.functions.length,
 						beforeTypes = module.types.length,
 						beforeGlobals = module.globals.length,
-						beforeData = module.data.length;
+						beforeData = module.data.length,
+						beforeStrings = gcContext.stringLiteralTouches;
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, null,
 						-1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
-					unitCache.noteLowered(body, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals,
-						beforeData);
+					if (gcContext.stringLiteralTouches == beforeStrings)
+						unitCache.noteLowered(body, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals,
+							beforeData);
 				} else {
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
@@ -361,6 +363,9 @@ class WasmGcModuleBuilder {
 		var startInit:Null<Array<WasmInstruction>> = staticDataInit;
 		if (reflectionTable != null)
 			startInit = (startInit == null ? [] : startInit).concat(reflectionTable.init);
+		var stringPoolInit = gcContext.finalizeStringPool();
+		if (stringPoolInit != null)
+			startInit = (startInit == null ? [] : startInit).concat(stringPoolInit);
 		module.start = startInit == null ? init : addGcStartFunction(module, startInit, init);
 		module.exports.push({name: "main", functionIndex: entry});
 		for (exported in exportedFunctions) {

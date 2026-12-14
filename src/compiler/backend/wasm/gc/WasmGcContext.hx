@@ -1,5 +1,7 @@
 package compiler.backend.wasm.gc;
 
+import compiler.backend.wasm.WasmModule.WasmFunction;
+import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -38,6 +40,11 @@ class WasmGcContext {
 
 	final stringSegments:Map<String, Int> = [];
 	final stringGlobals:Map<String, Int> = [];
+	final stringPoolIds:Map<String, Int> = [];
+	final stringPoolEntries:Array<{bytes:haxe.io.Bytes, offset:Int, length:Int, utf16Length:Int}> = [];
+	var stringPoolBytesLength:Int = 0;
+	var stringPoolFn:Int = -1;
+	public var stringLiteralTouches(default, null):Int = 0;
 	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
 	var enumTagAdapters:Null<Map<String, {box:Null<String>, unbox:Null<String>}>>;
@@ -92,29 +99,149 @@ class WasmGcContext {
 		return segment;
 	}
 
-	/** Literals are immutable, so every evaluation can share one rooted value per module. */
 	/**
-	 * The string literal `value` into local `destination` (of the bytes type): each literal is allocated once, lazily, so
-	 * repeated evaluations reuse its rooted value.
+	 * The string literal `value` into local `destination` (of the bytes type): each literal is allocated once, lazily,
+	 * through a shared module string-pool helper so repeated call sites emit only a constant index and call.
 	 */
 	public function stringLiteral(value:String, destination:Int):Array<WasmInstruction> {
-		var length = haxe.io.Bytes.ofString(value).length,
-			global = stringGlobal(value);
+		stringLiteralTouches++;
+		var id = stringPoolIds.get(value);
+		if (id == null) {
+			var utf8 = haxe.io.Bytes.ofString(value);
+			id = stringPoolEntries.length;
+			stringPoolIds.set(value, id);
+			stringPoolEntries.push({
+				bytes: utf8,
+				offset: stringPoolBytesLength,
+				length: utf8.length,
+				utf16Length: value.length
+			});
+			stringPoolBytesLength += utf8.length;
+		}
+		if (stringPoolFn < 0)
+			stringPoolFn = module.addFunction(new WasmFunction("__haxeon_string_literal",
+				plan.wasmFunctionType([I32], Bytes)));
 		return [
-			GlobalGet(global),
-			LocalTee(destination),
+			I32Const(id),
+			Call(stringPoolFn),
+			LocalSet(destination)
+		];
+	}
+
+	/**
+	 * Packs all collected string literals into one passive UTF-8 segment and one metadata table, populates the shared
+	 * `__haxeon_string_literal` helper, and returns the start instructions that initialize its globals (or null if unused).
+	 */
+	public function finalizeStringPool():Null<Array<WasmInstruction>> {
+		if (stringPoolFn < 0 || stringPoolEntries.length == 0)
+			return null;
+		var count = stringPoolEntries.length;
+		var bytesBlob = haxe.io.Bytes.alloc(stringPoolBytesLength);
+		var metaBlob = haxe.io.Bytes.alloc(count * 12);
+		for (index in 0...count) {
+			var entry = stringPoolEntries[index];
+			if (entry.length > 0)
+				bytesBlob.blit(entry.offset, entry.bytes, 0, entry.length);
+			var base = index * 12;
+			metaBlob.setInt32(base, entry.offset);
+			metaBlob.setInt32(base + 4, entry.length);
+			metaBlob.setInt32(base + 8, entry.utf16Length);
+		}
+		var bytesSegment = module.data.length;
+		module.data.push({
+			offset: 0,
+			bytes: bytesBlob,
+			passive: true,
+			censusCategory: "strings"
+		});
+		var metaSegment = module.data.length;
+		module.data.push({
+			offset: 0,
+			bytes: metaBlob,
+			passive: true,
+			censusCategory: "strings"
+		});
+		var metaType = plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
+			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})});
+		var cacheType = module.addType({
+			finalType: true,
+			supertypes: [],
+			composite: Array({type: Value(Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})), mutable: true})
+		});
+		var metaGlobal = module.globals.length;
+		module.globals.push({
+			type: Ref({nullable: true, heap: Type(metaType)}),
+			mutable: true,
+			init: [RefNull(Type(metaType))]
+		});
+		var cacheGlobal = module.globals.length;
+		module.globals.push({
+			type: Ref({nullable: true, heap: Type(cacheType)}),
+			mutable: true,
+			init: [RefNull(Type(cacheType))]
+		});
+		// Locals: 0=id, 1=result, 2=base, 3=offset, 4=length, 5=meta, 6=cache
+		var locals:Array<WasmLocal> = [
+			{type: Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})},
+			{type: I32},
+			{type: I32},
+			{type: I32},
+			{type: Ref({nullable: true, heap: Type(metaType)})},
+			{type: Ref({nullable: true, heap: Type(cacheType)})}
+		];
+		var body:Array<WasmInstruction> = [
+			GlobalGet(cacheGlobal),
+			LocalTee(6),
+			LocalGet(0),
+			ArrayGet(cacheType),
+			LocalTee(1),
 			RefIsNull,
 			If(null),
+			GlobalGet(metaGlobal),
+			LocalSet(5),
+			LocalGet(0),
+			I32Const(3),
+			I32Mul,
+			LocalSet(2),
+			LocalGet(5),
+			LocalGet(2),
+			ArrayGet(metaType),
+			LocalSet(3),
+			LocalGet(5),
+			LocalGet(2),
+			I32Const(1),
+			I32Add,
+			ArrayGet(metaType),
+			LocalSet(4),
+			LocalGet(6),
+			LocalGet(0),
+			LocalGet(3),
+			LocalGet(4),
+			ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
 			I32Const(0),
-			I32Const(length),
-			ArrayNewData(plan.byteArrayTypeIndex, stringSegment(value)),
-			I32Const(0),
-			I32Const(length),
-			I32Const(value.length),
+			LocalGet(4),
+			LocalGet(5),
+			LocalGet(2),
+			I32Const(2),
+			I32Add,
+			ArrayGet(metaType),
 			StructNew(plan.bytesTypeIndex),
-			LocalTee(destination),
-			GlobalSet(global),
-			End
+			LocalTee(1),
+			ArraySet(cacheType),
+			End,
+			LocalGet(1),
+			Return
+		];
+		module.setFunction(stringPoolFn,
+			new WasmFunction("__haxeon_string_literal", plan.wasmFunctionType([I32], Bytes), locals, body));
+		return [
+			I32Const(0),
+			I32Const(count * 3),
+			ArrayNewData(metaType, metaSegment),
+			GlobalSet(metaGlobal),
+			I32Const(count),
+			ArrayNewDefault(cacheType),
+			GlobalSet(cacheGlobal)
 		];
 	}
 
