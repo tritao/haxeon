@@ -1155,9 +1155,6 @@ class ConversionResolver {
 		return new TypedExpression(TCast(value), target, span);
 	}
 
-	/** How deep the conversions being built nest, which names each one's local apart from the ones around it. */
-	var enumConversionDepth = 0;
-
 	/**
 	 * `value`, one instantiation of a generic enum, as another of the same enum, or null when the two are not that.
 	 * Two instantiations' specializations store their payloads as different types (`Result<Dynamic, E>` where erased
@@ -1185,36 +1182,29 @@ class ConversionResolver {
 				'Converting the recursive generic enum "$name" between instantiations is not supported yet ('
 				+ SemanticSignature.display(sourceType) + ' to ' + SemanticSignature.display(targetType) + ')', span));
 		var representation = session.representation,
-			localName = new TypedLocal('$' + 'enum-conversion:${span.start}:$enumConversionDepth'),
+			localName = new TypedLocal(session.temporaryName('$' + 'enum-conversion:')),
 			local = new TypedExpression(TLocal(localName), sourceType, span);
-		enumConversionDepth++;
 		var rebuilt:Null<TypedExpression> = null;
-		try {
-			for (offset in 0...declaration.cases.length) {
-				var caseIndex = declaration.cases.length - 1 - offset,
-					parameters = declaration.cases[caseIndex].params;
-				var arguments = [for (fieldIndex in 0...parameters.length) {
-					var parameter = parameters[fieldIndex],
-						read = representation.boundaryCast(new TypedExpression(TEnumField(local, caseIndex, fieldIndex),
-							representation.enumStorageType(declaration.typeParameters, parameter, sourceType), span),
-							representation.enumParameterType(declaration.typeParameters, parameter, sourceType)),
-						converted = adaptFunctionValue(read,
-							representation.enumParameterType(declaration.typeParameters, parameter, targetType), span);
-					representation.boundaryCast(converted,
-						representation.enumStorageType(declaration.typeParameters, parameter, targetType));
-				}];
-				var constructed = new TypedExpression(TEnumConstruct(name, caseIndex, arguments), targetType, span);
-				rebuilt = rebuilt == null ? constructed
-					: new TypedExpression(TConditional(new TypedExpression(TEqual(new TypedExpression(TEnumIndex(local),
-					TInt, span), new TypedExpression(TIntLiteral(caseIndex), TInt, span)), TBool, span), constructed,
-					rebuilt),
-					targetType, span);
-			}
-		} catch (error:Dynamic) {
-			enumConversionDepth--;
-			throw error;
+		for (offset in 0...declaration.cases.length) {
+			var caseIndex = declaration.cases.length - 1 - offset,
+				parameters = declaration.cases[caseIndex].params;
+			var arguments = [for (fieldIndex in 0...parameters.length) {
+				var parameter = parameters[fieldIndex],
+					read = representation.boundaryCast(new TypedExpression(TEnumField(local, caseIndex, fieldIndex),
+						representation.enumStorageType(declaration.typeParameters, parameter, sourceType), span),
+						representation.enumParameterType(declaration.typeParameters, parameter, sourceType)),
+					converted = adaptFunctionValue(read,
+						representation.enumParameterType(declaration.typeParameters, parameter, targetType), span);
+				representation.boundaryCast(converted,
+					representation.enumStorageType(declaration.typeParameters, parameter, targetType));
+			}];
+			var constructed = new TypedExpression(TEnumConstruct(name, caseIndex, arguments), targetType, span);
+			rebuilt = rebuilt == null ? constructed
+				: new TypedExpression(TConditional(new TypedExpression(TEqual(new TypedExpression(TEnumIndex(local),
+				TInt, span), new TypedExpression(TIntLiteral(caseIndex), TInt, span)), TBool, span), constructed,
+				rebuilt),
+				targetType, span);
 		}
-		enumConversionDepth--;
 		if (rebuilt == null)
 			return null;
 		return new TypedExpression(TBlockExpression([TVar(localName, value, span)], rebuilt), targetType, span);

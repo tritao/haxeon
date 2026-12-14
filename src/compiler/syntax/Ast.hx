@@ -37,15 +37,29 @@ class TemporaryNumbers {
 
 	var next:Int;
 
-	public function new(first:Int)
+	/** The ordinal the next `name` gives. */
+	var names:Int;
+
+	public function new(first:Int, names = 0) {
 		next = first;
+		this.names = names;
+	}
 
 	public function make(name:String):TemporaryLocal
 		return new TemporaryLocal(name, next--);
 
+	/**
+	 * `prefix` and the next ordinal of the names made here. The typer's numbers are a function's, so its temporaries are
+	 * numbered within the function, as the generator's locals are (`IrBuilder.internalLocal`), not by source offset: text
+	 * moving above the function leaves their names, and so its IR, as they were. The parser names its own by body
+	 * (`Parser.temporaryName`).
+	 */
+	public function name(prefix:String):String
+		return prefix + names++;
+
 	/** Numbers that go on from where these stand, apart from them. */
 	public function copy():TemporaryNumbers
-		return new TemporaryNumbers(next);
+		return new TemporaryNumbers(next, names);
 }
 
 /**

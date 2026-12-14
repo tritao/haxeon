@@ -1897,6 +1897,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function temporary(name:String):compiler.syntax.Ast.TemporaryLocal
 		return currentContext.temporaries.make(name);
 
+	/** A temporary named `prefix` and its ordinal in the function being typed (`TemporaryNumbers.name`). */
+	public function numberedTemporary(prefix:String):compiler.syntax.Ast.TemporaryLocal
+		return temporary(temporaryName(prefix));
+
+	/** `prefix` and the next ordinal in the function being typed, for a local made without a declaration (`TemporaryNumbers.name`). */
+	public function temporaryName(prefix:String):String
+		return currentContext.temporaries.name(prefix);
+
 	function enter(name:String, typeSubstitutions:Null<Map<String, CompilerType>>, ownerOverride:Null<String>,
 			sourceFunctionName:Null<String>, unit:Bool):TypingContext {
 		var isLambda = LambdaName.is(name),

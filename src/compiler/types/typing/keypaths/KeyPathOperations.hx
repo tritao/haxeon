@@ -157,7 +157,7 @@ class KeyPathOperations {
 	public static function hold(session:TypingSession, value:TypedExpression, purpose:String, span:SourceSpan,
 			statements:Array<TypedStatement>):TypedExpression {
 		var name =
-			new TypedLocal("$keypath:" + purpose + ":" + span.start + ":" + session.currentContext.keyPathTemporary++);
+			new TypedLocal(session.temporaryName("$keypath:" + purpose + ":"));
 		statements.push(TVar(name, value, span));
 		return new TypedExpression(TLocal(name), value.type, span);
 	}

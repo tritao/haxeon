@@ -85,7 +85,7 @@ class StringConversion {
 			local:TypedExpression,
 			temporary:TemporaryLocal
 		} {
-			var temporary = session.temporary(name + span.start),
+			var temporary = session.numberedTemporary(name),
 				binding = inner.define(temporary.name, held.type, span, true, null, false, null, temporary);
 			bodyTyper.bindCell(binding, held.type);
 			return {

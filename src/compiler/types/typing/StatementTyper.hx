@@ -1503,7 +1503,7 @@ class StatementTyper {
 		if (valueName != null)
 			switch typedIterable.type {
 				case TArray(_):
-					var array = session.temporary("__haxeon_array" + span.start),
+					var array = session.numberedTemporary("__haxeon_array"),
 						loopBody:Array<AstStatement> = [
 							VarDeclaration(valueName, null, Index(TemporaryVariable(array, span),
 								DeclaredVariable(name, keySpan.start, span), span), span,
@@ -1582,7 +1582,7 @@ class StatementTyper {
 		context.loopDepth--;
 		var valueLocal:Null<TypedLocal> = valueBinding == null ? null : valueBinding.local;
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
-			var held = new TypedLocal("$for-iterator:" + span.start);
+			var held = new TypedLocal(session.temporaryName("$for-iterator:"));
 			var receiver = new TypedExpression(TLocal(held), typedIterable.type, span);
 			var hasNext = IterationProtocol.call(session, receiver, "hasNext");
 			var next = IterationProtocol.call(session, receiver, "next");
@@ -1612,8 +1612,8 @@ class StatementTyper {
 	function typeKeyValueForIn(name:String, keySpan:SourceSpan, valueName:String, valueSpan:SourceSpan,
 			iterable:AstExpression, typedIterable:TypedExpression,
 			body:Array<AstStatement>, span:SourceSpan, scope:Scope, result:Null<CompilerType>):TypedStmtId {
-		var iterator = session.temporary("__haxeon_key_value_iterator" + span.start),
-			entry = session.temporary("__haxeon_key_value_entry" + span.start),
+		var iterator = session.numberedTemporary("__haxeon_key_value_iterator"),
+			entry = session.numberedTemporary("__haxeon_key_value_entry"),
 			step:Array<AstStatement> = [
 				TemporaryDeclaration(entry, null, MethodCall(TemporaryVariable(iterator, span), "next", [], span),
 					span),

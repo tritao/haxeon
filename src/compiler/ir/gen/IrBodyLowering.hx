@@ -3959,8 +3959,7 @@ class IrBodyLowering {
 		}
 		var isWalk = walkKey != null;
 		var walkNames = gen.mapWalkNames(builder),
-			spanStart = body.exprSpanStartAt(id),
-			itemLocal = keyLocal ?? new TypedLocal('$' + 'comprehension-item:$spanStart');
+			itemLocal = keyLocal ?? builder.internalLocal('comprehension-item');
 		var inputLocal = builder.internalLocal('comprehension-input'),
 			resultLocal = builder.internalLocal('comprehension-result'),
 			indexLocal = builder.internalLocal('comprehension-index'),
@@ -4032,7 +4031,7 @@ class IrBodyLowering {
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		var loop = jumps ? comprehensionLoop(new TypedLocal('$' + 'comprehension-break:$spanStart'), afterBlock,
+		var loop = jumps ? comprehensionLoop(builder.internalLocal('comprehension-break'), afterBlock,
 			builder, localTypes) : null;
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);
@@ -4133,8 +4132,7 @@ class IrBodyLowering {
 		}
 		var isWalk = walkKey != null;
 		var walkNames = gen.mapWalkNames(builder),
-			spanStart = body.exprSpanStartAt(id),
-			itemLocal = keyLocal ?? new TypedLocal('$' + 'map-comprehension-item:$spanStart');
+			itemLocal = keyLocal ?? builder.internalLocal('map-comprehension-item');
 		var inputLocal = builder.internalLocal('map-comprehension-input'),
 			resultLocal = builder.internalLocal('map-comprehension-result'),
 			indexLocal = builder.internalLocal('map-comprehension-index'),
@@ -4178,7 +4176,7 @@ class IrBodyLowering {
 			if (walkKey != null && walkVal != null)
 				IrMapLowering.reserve(gen, builder, map, resultKey, resultVal,
 					gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
-						[builder.load(walkNames.map, mapIrType)], I32));
+					[builder.load(walkNames.map, mapIrType)], I32));
 			else if (body.exprKindAt(iterableId) == KRange)
 				IrMapLowering.reserve(gen, builder, map, resultKey, resultVal,
 					builder.arraySize(builder.load(inputLocal, inputType)));
@@ -4187,7 +4185,7 @@ class IrBodyLowering {
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		var loop = jumps ? comprehensionLoop(new TypedLocal('$' + 'map-comprehension-break:$spanStart'), afterBlock, builder,
+		var loop = jumps ? comprehensionLoop(builder.internalLocal('map-comprehension-break'), afterBlock, builder,
 			localTypes) : null;
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);

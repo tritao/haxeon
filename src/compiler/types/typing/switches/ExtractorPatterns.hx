@@ -275,7 +275,7 @@ class ExtractorPatterns {
 		}
 		var hole = requiredHole(values[first]), key = holeKey(values[first], hole);
 		// The part is the compiler's own binding, not a name the pattern writes (`.match` patterns may hold extractors).
-		var part = TemporaryVariable(temporaries.make("__haxeon_part" + hole.span.start),
+		var part = TemporaryVariable(temporaries.make(temporaries.name("__haxeon_part")),
 			SourceSpan.generated("extractor part")),
 			end = first + 1,
 			inner = [hole.parts];
@@ -318,12 +318,12 @@ class ExtractorPatterns {
 		declarations:Array<AstStatement>,
 		value:AstExpression
 	} {
-		var elements = TupleSwitch.subjectElements(subject);
+		var elements = TupleSwitch.subjectElements(subject), name = temporaries.name("__haxeon_extracted");
 		if (elements != null) {
 			var declarations:Array<AstStatement> = [],
 				values:Array<AstExpression> = [];
 			for (index in 0...elements.length) {
-				var element = holdOne(elements[index], span, "__haxeon_extracted" + span.start + "_" + index,
+				var element = holdOne(elements[index], span, name + "_" + index,
 					temporaries);
 				if (element.declaration != null)
 					declarations.push(element.declaration);
@@ -331,7 +331,7 @@ class ExtractorPatterns {
 			}
 			return {declarations: declarations, value: ArrayLiteral(values, patternSpan(subject))};
 		}
-		var held = holdOne(subject, span, "__haxeon_extracted" + span.start, temporaries);
+		var held = holdOne(subject, span, name, temporaries);
 		return {declarations: held.declaration == null ? [] : [held.declaration], value: held.value};
 	}
 

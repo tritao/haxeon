@@ -100,10 +100,10 @@ class EnumCreation {
 				for (index in 0...cases.length)
 					if (cases[index].params.length == 0) Variable(constructor(enumName, cases, index), span)
 			], span));
-		var index = temporary(session, "index", span), statements:Array<AstStatement> = [];
+		var index = temporary(session, "index"), statements:Array<AstStatement> = [];
 		// `Type.createEnum` looks the name up first, then creates as `createEnumIndex` does.
 		if (kind == StdlibNames.TYPE_CREATE_ENUM) {
-			var constructorName = temporary(session, "name", span),
+			var constructorName = temporary(session, "name"),
 				unknown = 'Unknown enum constructor ${display(enumName)}.',
 				found = ThrowExpression(Add(StringLiteral(unknown, span), TemporaryVariable(constructorName, span),
 					span), span);
@@ -118,7 +118,7 @@ class EnumCreation {
 			statements.push(TemporaryDeclaration(index, IntType, arguments[1], span));
 			statements.push(checkIndex(enumName, cases.length, index, span));
 		}
-		var parameters = temporary(session, "parameters", span);
+		var parameters = temporary(session, "parameters");
 		if (arguments.length == 3)
 			statements.push(TemporaryDeclaration(parameters, NullableType(ArrayType(NamedType("Dynamic"))),
 				arguments[2], span));
@@ -204,8 +204,8 @@ class EnumCreation {
 	static function display(enumName:String):String
 		return compiler.semantic.SemanticSignature.display(TInstance(NominalKind.Enum, DeclarationId.of(enumName), []));
 
-	static function temporary(session:TypingSession, purpose:String, span:SourceSpan):TemporaryLocal
-		return session.temporary(TEMPORARY_PREFIX + '$purpose:${span.start}:${session.currentContext.diffTemporary++}');
+	static function temporary(session:TypingSession, purpose:String):TemporaryLocal
+		return session.numberedTemporary(TEMPORARY_PREFIX + '$purpose:');
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

@@ -56,8 +56,8 @@ class DiffIntrinsics {
 				expectArguments(name, arguments, 1, span);
 				var type = typeOf(arguments[0]),
 					declaration = classOf(session, type, name, span),
-					value = hold(session, "fingerprint-value", span),
-					hash = hold(session, "fingerprint-hash", span),
+					value = hold(session, "fingerprint-value"),
+					hash = hold(session, "fingerprint-hash"),
 					statements:Array<AstStatement> = [
 						TemporaryDeclaration(value, null, arguments[0], span),
 						TemporaryDeclaration(hash, IntType, IntegerLiteral(17, span), span)
@@ -118,8 +118,8 @@ class DiffIntrinsics {
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						'$name does not support generic class "${compiler.semantic.SemanticSignature.display(type)}"',
 						span);
-				var source = hold(session, "copy-source", span),
-					result = hold(session, "copy-result", span),
+				var source = hold(session, "copy-source"),
+					result = hold(session, "copy-result"),
 					statements:Array<AstStatement> = [
 						TemporaryDeclaration(source, null, arguments[0], span),
 						TemporaryDeclaration(result, null, synthesized(New(declaration.name, [], span), span), span)
@@ -138,9 +138,9 @@ class DiffIntrinsics {
 				expectArguments(name, arguments, 2, span);
 				sameValueType(name, arguments, 2, typeOf, span);
 				var declaration = classOf(session, typeOf(arguments[0]), name, span),
-					left = hold(session, "left", span),
-					right = hold(session, "right", span),
-					mask = hold(session, "mask", span),
+					left = hold(session, "left"),
+					right = hold(session, "right"),
+					mask = hold(session, "mask"),
 					fields = maskedFields(session, declaration, name, span),
 					statements:Array<AstStatement> = [
 						TemporaryDeclaration(left, null, arguments[0], span),
@@ -157,10 +157,10 @@ class DiffIntrinsics {
 				expectArguments(name, arguments, 3, span);
 				sameValueType(name, arguments, 3, typeOf, span);
 				var declaration = classOf(session, typeOf(arguments[0]), name, span),
-					target = hold(session, "target", span),
-					before = hold(session, "before", span),
-					after = hold(session, "after", span),
-					mask = hold(session, "mask", span),
+					target = hold(session, "target"),
+					before = hold(session, "before"),
+					after = hold(session, "after"),
+					mask = hold(session, "mask"),
 					fields = maskedFields(session, declaration, name, span),
 					statements:Array<AstStatement> = [
 						TemporaryDeclaration(target, null, Call("$value.place", [arguments[0]], span), span),
@@ -186,9 +186,9 @@ class DiffIntrinsics {
 				expectArguments(name, arguments, 3, span);
 				sameValueType(name, arguments, 2, typeOf, span);
 				var declaration = classOf(session, typeOf(arguments[0]), name, span),
-					target = hold(session, "target", span),
-					source = hold(session, "source", span),
-					mask = hold(session, "mask", span),
+					target = hold(session, "target"),
+					source = hold(session, "source"),
+					mask = hold(session, "mask"),
 					fields = maskedFields(session, declaration, name, span),
 					statements:Array<AstStatement> = [
 						TemporaryDeclaration(target, null, Call("$value.place", [arguments[0]], span), span),
@@ -373,9 +373,9 @@ class DiffIntrinsics {
 			Member(TemporaryVariable(right, span), field, span), span),
 			span);
 
-	/** A temporary, named by its place and its ordinal in the function being typed, so the same source gives the same name in any session. */
-	static function hold(session:TypingSession, purpose:String, span:SourceSpan):TemporaryLocal
-		return session.temporary('$' + 'diff:$purpose:${span.start}:${session.currentContext.diffTemporary++}');
+	/** A temporary, named by its ordinal in the function being typed, so the same source gives the same name in any session. */
+	static function hold(session:TypingSession, purpose:String):TemporaryLocal
+		return session.numberedTemporary('$' + 'diff:$purpose:');
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

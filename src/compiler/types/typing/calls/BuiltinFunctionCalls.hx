@@ -210,7 +210,7 @@ class BuiltinFunctionCalls {
 		// The generated decoder throws a `WireFailure`, which `WireFailure.settle` returns as the `Err`.
 		var inner = new Scope(scope), statements:Array<TypedStatement> = [];
 		function hold(name:String, value:TypedExpression):AstExpression {
-			var temporary = session.temporary(name + span.start),
+			var temporary = session.numberedTemporary(name),
 				binding = inner.define(temporary.name, value.type, span, true, null, false, null, temporary);
 			bodyTyper.bindCell(binding, value.type);
 			statements.push(TVar(binding.local, value, span));
@@ -265,7 +265,7 @@ class BuiltinFunctionCalls {
 						TFunction([keyed], TBytes, []), span));
 					// The generated decoder throws a `WireFailure`; the method's decoder returns it as the `Err`.
 					var decoder =
-						session.temporary("__haxeon_rpc_decoder" + constructorArguments.length + "_" + span.start),
+						session.numberedTemporary("__haxeon_rpc_decoder" + constructorArguments.length + "_"),
 						value = new TypedExpression(TFunctionRef(codecName(keyed, span, false, false)),
 							TFunction([TBytes], keyed, []), span),
 						binding = inner.define(decoder.name, value.type, span, true, null, false, null, decoder);
@@ -602,7 +602,7 @@ class BuiltinFunctionCalls {
 		if (name != StdlibNames.STD_DOWNCAST)
 			return test(value, name == StdlibNames.STD_IS_EXACT_TYPE);
 		// `value` is evaluated once: test the held copy, then cast it or yield null.
-		var held = new TypedLocal('$' + 'downcast:${span.start}'),
+		var held = new TypedLocal(session.temporaryName('$' + 'downcast:')),
 			heldValue = new TypedExpression(TLocal(held), TDynamic, span),
 			result = CompilerTypes.nullable(castType);
 		return new TypedExpression(TBlockExpression([TVar(held, value, span)],

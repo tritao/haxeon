@@ -71,7 +71,7 @@ class EnumCalls {
 	 */
 	public function typeEnumMatch(object:AstExpression, pattern:AstExpression, span:SourceSpan,
 			scope:Scope):TypedExpression {
-		var matched = session.temporary("__haxeon_match" + span.start),
+		var matched = session.numberedTemporary("__haxeon_match"),
 			patterns = session.currentContext.ensurePostfixMatchPatterns();
 		var cases:Array<AstSwitchExpressionCase> = [
 			{

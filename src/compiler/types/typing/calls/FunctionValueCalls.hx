@@ -125,7 +125,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			result = parameters.length == 0 ? bodyTyper.functionResultType(fn,
 				fn.span) : session.declarations.types.resultType(fn,
 				substitutions),
-			held = session.temporary("__haxeon_bound" + span.start),
+			held = session.numberedTemporary("__haxeon_bound"),
 			inner = new Scope(scope),
 			arguments:Array<AstArgument> = [],
 			passed:Array<AstExpression> = [TemporaryVariable(held, span)];

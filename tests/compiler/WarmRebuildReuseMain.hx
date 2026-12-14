@@ -211,7 +211,7 @@ class WarmRebuildReuseMain {
 			false,
 			files -> files.set("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;")));
 		liveFieldInitializer(failures);
-		tryAfterEditAbove(failures);
+		temporariesAfterEditAbove(failures);
 		afterValidation(failures);
 		linesInsertedAbove(failures);
 		specializationOfAnEditedStructure(failures);
@@ -316,35 +316,56 @@ class WarmRebuildReuseMain {
 	}
 
 	/**
-	 * A try expression's local is named within the function it is written in, so an edit above that function in the same file
-	 * leaves the function's IR, and its lambda's, as they were: neither is generated again, a live build does not patch them, and
-	 * a plain build equals a fresh one.
+	 * The temporaries the parser and the typer make (a try expression's value, a `??` or `?.` operand, a compound assignment's
+	 * receiver and index, `Std.downcast`'s held value, a nullable enum's constructor test, a comprehension's item) are named
+	 * within the function they are written in, so an edit above those functions in the same file leaves their IR, and their
+	 * lambdas', as they were: none is generated again, a live build does not patch them, and a plain build, checked against
+	 * fresh lowering, equals a fresh one.
 	 */
-	static function tryAfterEditAbove(failures:Array<String>):Void {
+	static function temporariesAfterEditAbove(failures:Array<String>):Void {
 		var guardSource = "class Guard {\n\tpublic static function above(n:Int):Int return n + 1;\n"
 			+ "\tpublic static function parse(text:String):Int { var length = try text.length catch (error:Dynamic) -1; "
-			+ "var nested = () -> try length * 2 catch (error:Dynamic) 0; return length + nested(); }\n}";
-		var edited = StringTools.replace(guardSource, "return n + 1;", "return n + 1 + n * 0;");
+			+ "var nested = () -> try length * 2 catch (error:Dynamic) 0; return length + nested(); }\n"
+			+ "\tpublic static function coalesce(values:Array<Null<Int>>, box:Null<Box>):Int { var first = values[0] ?? 0; "
+			+ "var size = box?.size ?? -1; var later = () -> values[1] ?? first; return first + size + later(); }\n"
+			+ "\tpublic static function compound(values:Array<Int>, box:Box):Int { values[values.length - 1] += 2; "
+			+ "box.size *= 3; values[0]++; return values[0] + box.size; }\n"
+			+ "\tpublic static function downcast(value:Dynamic):Int { var box = Std.downcast(value, Box); "
+			+ "return box == null ? 0 : box.size; }\n"
+			+ "\tpublic static function test(n:Int):Bool return pick(n) == Empty;\n"
+			+ "\tstatic function pick(n:Int):Null<Shape> return n > 1 ? null : n > 0 ? Empty : Round(n);\n"
+			+ "\tpublic static function comprehension(values:Array<Int>):Int { var sum = 0; "
+			+ "for (v in [for (v in values) if (v > 0) v * 2]) sum += v; return sum; }\n}\n"
+			+ "class Box {\n\tpublic var size:Int;\n\tpublic function new(size:Int) this.size = size;\n}\n"
+			+ "enum Shape {\n\tRound(radius:Int);\n\tEmpty;\n}";
+		var functions = ["parse", "coalesce", "compound", "downcast", "test", "comprehension"],
+			edited = StringTools.replace(guardSource, "return n + 1;", "return n + 1 + n * 0;");
 		for (live in [false, true])
 			try {
 				var files = [
 					"Guard.hx" => guardSource,
-					"Main.hx"
-						=> "class Main { static function main():Int return Guard.above(1) + Guard.parse(\"abc\"); }"
+					"Main.hx" => "import Guard; class Main { static function main():Int { var box = new Box(2); "
+						+ "return Guard.above(1) + Guard.parse(\"abc\") + Guard.coalesce([null, 1], box) "
+						+ "+ Guard.compound([1, 2], box) + Guard.downcast(box) + (Guard.test(0) ? 1 : 0) "
+						+ "+ Guard.comprehension([1, -2, 3]); } }"
 				];
 				var compiler = newCompiler(files);
 				compiler.livePatching = live;
+				if (!live)
+					compiler.options = new CompileOptions({checkReuse: true});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> files.set("Guard.hx", edited));
 				if (warm.regenerated.indexOf("Guard.above") < 0)
 					throw 'the edited function was not generated again: ${warm.regenerated}';
 				for (name in warm.regenerated)
-					if (StringTools.contains(name, "Guard.parse"))
-						throw 'an edit above the try expressions generated $name again: ${warm.regenerated}';
+					for (kept in functions)
+						if (StringTools.contains(name, "Guard." + kept))
+							throw 'an edit above the temporaries generated $name again: ${warm.regenerated}';
 				if (live) {
 					for (name in warm.changedFunctions)
-						if (StringTools.contains(name, "Guard.parse"))
-							throw 'the patch carries $name';
+						for (kept in functions)
+							if (StringTools.contains(name, "Guard." + kept))
+								throw 'the patch carries $name';
 				} else {
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 						freshBytes =
@@ -354,7 +375,7 @@ class WarmRebuildReuseMain {
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				}
 			} catch (error:Dynamic) {
-				failures.push('an edit above a function with try expressions${live ? ", live" : ""}: ${Std.string(error)}');
+				failures.push('an edit above functions with temporaries${live ? ", live" : ""}: ${Std.string(error)}');
 			}
 	}
 

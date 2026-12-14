@@ -77,7 +77,7 @@ class ConstructionCalls {
 				{name: argument.name, type: argument.type, span: argument.span, optional: true}
 		];
 		var bound = NamedArguments.bind(fields, arguments, 0, typeName + ".with"),
-			held = session.temporary("__haxeon_with" + span.start),
+			held = session.numberedTemporary("__haxeon_with"),
 			inner = new Scope(scope);
 		var heldBinding = inner.define(held.name, receiver.type, span, true, null, false, null, held);
 		var passed:Array<AstExpression> = [

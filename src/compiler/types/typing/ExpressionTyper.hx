@@ -1136,7 +1136,7 @@ class ExpressionTyper {
 				default:
 			}
 		var constructed = bodyTyper.typeExpression(target, scope, targetExpected);
-		var held = session.temporary("__haxeon_init" + span.start);
+		var held = session.numberedTemporary("__haxeon_init");
 		var blockScope = new Scope(scope);
 		var binding = blockScope.define(held.name, constructed.type, span, true, null, false, null, held);
 		var b = bodyTyper.activeBuilder;
@@ -2297,8 +2297,8 @@ class ExpressionTyper {
 			return null;
 		// The entry is the comprehension's own loop variable, which syntax names, so it is declared at the comprehension's
 		// start, where no source name is written, and read there (`DeclaredVariable`).
-		var held = session.temporary("__haxeon_key_value_iterator" + span.start),
-			entry = "__haxeon_key_value_entry" + span.start,
+		var held = session.numberedTemporary("__haxeon_key_value_iterator"),
+			entry = session.temporaryName("__haxeon_key_value_entry"),
 			bindings:Array<AstStatement> = [
 				VarDeclaration(keyName, null, Member(DeclaredVariable(entry, span.start, span), "key", span), span,
 					keySpan),
@@ -2379,7 +2379,7 @@ class ExpressionTyper {
 			case TArray(element):
 				if (valueName != null) {
 					// `[for (index => element in array) ...]` loops over the indices and binds each element.
-					var held = session.temporary("__haxeon_array" + span.start);
+					var held = session.numberedTemporary("__haxeon_array");
 					return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
 						ArrayComprehension(keyName, null, indexRange(held, span),
 						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
@@ -2475,12 +2475,12 @@ class ExpressionTyper {
 				DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
 			var resultType = CompilerTypes.array(elementType),
-				resultName = new TypedLocal("$comprehension-result:" + span.start);
+				resultName = new TypedLocal(session.temporaryName("$comprehension-result:"));
 			var result = new TypedExpression(TLocal(resultName), resultType, span);
 			var append:TypedStatement = TExpression(new TypedExpression(TCollectionCall(result, "push", [typedValue]),
 				TInt, span), span);
 			if (flattenedElement != null) {
-				var inner = new TypedLocal("$comprehension-item:" + span.start);
+				var inner = new TypedLocal(session.temporaryName("$comprehension-item:"));
 				append = TForIn(inner, null, typedValue, [
 					TExpression(new TypedExpression(TCollectionCall(result, "push",
 						[new TypedExpression(TLocal(inner), elementType, span)]), TInt, span), span)
@@ -2552,7 +2552,7 @@ class ExpressionTyper {
 		} else switch typedIterable.type {
 			case TArray(element):
 				if (valueName != null) {
-					var held = session.temporary("__haxeon_array" + span.start);
+					var held = session.numberedTemporary("__haxeon_array");
 					return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
 						MapComprehension(keyName, null, indexRange(held, span),
 						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
@@ -2616,7 +2616,7 @@ class ExpressionTyper {
 		DeclaredConformance.requireMapRuntime(session, resultKey, resultValue, span);
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
 			var resultType = CompilerTypes.map(resultKey, resultValue),
-				resultName = new TypedLocal("$comprehension-result:" + span.start);
+				resultName = new TypedLocal(session.temporaryName("$comprehension-result:"));
 			var result = new TypedExpression(TLocal(resultName), resultType, span);
 			return structuralComprehension(typedIterable, keyBinding.local, typedCondition,
 				TMapAssign(result, typedKey, typedValue, span),
@@ -2633,7 +2633,7 @@ class ExpressionTyper {
 	function structuralComprehension(iterable:TypedExpression, item:TypedLocal, condition:Null<TypedExpression>,
 			append:TypedStatement, resultName:TypedLocal,
 			initial:TypedExpression, result:TypedExpression, span:SourceSpan):TypedExpression {
-		var held = new TypedLocal("$comprehension-iterator:" + span.start);
+		var held = new TypedLocal(session.temporaryName("$comprehension-iterator:"));
 		var receiver = new TypedExpression(TLocal(held), iterable.type, span);
 		var body = [
 			TVar(item, IterationProtocol.call(session, receiver, "next"), span),
@@ -3095,7 +3095,7 @@ class ExpressionTyper {
 		if (declaration == null)
 			fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot resolve enum "${StdlibNames.displayName(StdlibNames.RESULT)}"',
 				span);
-		var temporary = session.temporary("__haxeon_try" + span.start),
+		var temporary = session.numberedTemporary("__haxeon_try"),
 			binding = new Scope(scope).define(temporary.name, heldType, span, true, null, false, null,
 				temporary);
 		bodyTyper.bindCell(binding, heldType);
@@ -3344,7 +3344,7 @@ class ExpressionTyper {
 		var bindings:Array<AstStatement> = [];
 		// An element's array and index are evaluated once, as for `values[i] += 1`.
 		if (stabilize || target.match(Index(_, _, _))) {
-			var stable = AssignmentTarget.stabilize(target, span, _ -> span, session.currentContext.temporaries);
+			var stable = AssignmentTarget.stabilize(target, _ -> span, session.currentContext.temporaries);
 			target = stable.target;
 			bindings = stable.bindings;
 		}
@@ -3899,7 +3899,7 @@ class ExpressionTyper {
 		};
 		var statements:Array<TypedStatement> = [], held = value;
 		if (!value.expression.match(TLocal(_))) {
-			var name = new TypedLocal('$$constructor-test:${span.start}:${span.end}');
+			var name = new TypedLocal(session.temporaryName('$' + 'constructor-test:'));
 			statements.push(TVar(name, value, span));
 			held = new TypedExpression(TLocal(name), value.type, span);
 		}

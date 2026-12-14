@@ -1039,21 +1039,21 @@ class Parser {
 		lambdaPath = outer == null ? new LambdaPath() : outer;
 	}
 
-	/** A body's count of try expressions, kept among its lambda anchors: `try` is a keyword, so it is no anchor. */
-	static inline final TRY_COUNT:String = "try";
-
 	/**
-	 * The local a try expression's value is kept in, numbered in source order within the body it is written in, as lambdas are
-	 * (`openLambda`): an edit elsewhere in the file leaves the name, and so the function's IR, as it was. The depth of the lambdas
-	 * around the body keeps a lambda's names apart from those of the body it is written in.
+	 * A temporary of kind `kind` the parser makes (a try expression's value, a `??` or `?.` operand, a compound assignment's
+	 * target), numbered in source order within the body it is written in, as lambdas are (`openLambda`): an edit elsewhere in
+	 * the file leaves the name, and so the function's IR, as it was. The depth of the lambdas around the body keeps a lambda's
+	 * names apart from those of the body it is written in. Counted among the body's lambda anchors under `$kind`, which no
+	 * anchor is.
 	 */
-	function tryResultName():String {
+	function temporaryName(kind:String):String {
 		var counts = lambdaCounts[lambdaCounts.length - 1],
-			known = counts.get(TRY_COUNT),
+			key = '$' + kind,
+			known = counts.get(key),
 			ordinal = known == null ? 0 : known;
-		lambdaUndo.record(counts, TRY_COUNT, known == null ? -1 : ordinal);
-		counts.set(TRY_COUNT, ordinal + 1);
-		return '$' + 'try:' + (lambdaCounts.length - 1) + ':' + ordinal;
+		lambdaUndo.record(counts, key, known == null ? -1 : ordinal);
+		counts.set(key, ordinal + 1);
+		return key + ':' + (lambdaCounts.length - 1) + ':' + ordinal;
 	}
 
 	static inline final LAMBDA_ANCHOR_LIMIT:Int = 48;
@@ -2252,7 +2252,7 @@ class Parser {
 				var bindings:Null<Array<AstStmtId>> = null;
 				if (assignmentKind != 0) {
 					bindings = [];
-					target = AssignmentTarget.stabilizeColumnar(b, target, span, temporaries, bindings);
+					target = stableTarget(target, bindings);
 				}
 				var operationSpan = b.exprSpanAt(target).merge(b.exprSpanAt(value)),
 					assigned:AstExprId = switch assignmentKind {
@@ -2709,7 +2709,7 @@ class Parser {
 			var value = parseExpr(),
 				span = b.exprSpanAt(expression).merge(b.exprSpanAt(value)),
 				bindings:Array<AstStmtId> = [],
-				target = AssignmentTarget.stabilizeColumnar(b, expression, span, temporaries, bindings);
+				target = stableTarget(expression, bindings);
 			var assigned = switch assignment {
 				case PlusAssign: b.emitBinary(KAdd, target, value, span);
 				case MinusAssign: b.emitBinary(KSub, target, value, span);
@@ -2743,6 +2743,13 @@ class Parser {
 		};
 	}
 
+	/** `target` of a compound assignment or increment, its receiver and index bound first (`AssignmentTarget`). */
+	function stableTarget(target:AstExprId, bindings:Array<AstStmtId>):AstExprId {
+		var b = activeBuilder;
+		return AssignmentTarget.binds(b, target) ? AssignmentTarget.stabilizeColumnar(b, target, temporaries,
+			temporaryName("compound"), bindings) : target;
+	}
+
 	/** `store` as a value, after the bindings that make its target stable (`AssignmentTarget`). */
 	static function assignmentValueCol(b:AstBodyBuilder, bindings:Array<AstStmtId>, store:AstStmtId,
 			span:SourceSpan):AstExprId {
@@ -2769,7 +2776,7 @@ class Parser {
 			var fallback = parseNullCoalesce(),
 				exprSpan = b.exprSpanAt(expression),
 				span = exprSpan.merge(b.exprSpanAt(fallback)),
-				localName = '$' + 'null-coalesce:${span.start}',
+				localName = temporaryName("null-coalesce"),
 				local = b.emitVariable(localName, exprSpan),
 				decl = b.emitVarDeclaration(localName, null, expression, exprSpan, exprSpan),
 				stmtStart = b.pushPool1(decl),
@@ -3116,7 +3123,7 @@ class Parser {
 				target = parsePrimary(),
 				span = start.merge(b.exprSpanAt(target)),
 				bindings:Array<AstStmtId> = [];
-			target = AssignmentTarget.stabilizeColumnar(b, target, span, temporaries, bindings);
+			target = stableTarget(target, bindings);
 			return assignmentValueCol(b, bindings,
 				storeTo(target, b.emitBinary(KAdd, target, b.emitIntLiteral(delta, start), span), span,
 				"Prefix increment target must be a variable, field, or array element", true),
@@ -4006,7 +4013,7 @@ class Parser {
 	 */
 	function parseTryExpression(start:SourceSpan):AstExprId {
 		var b = activeBuilder;
-		var result = tryResultName(),
+		var result = temporaryName("try"),
 			value = parseExpressionBranch(),
 			catches:Array<AstBodyCatch> = [],
 			end = b.exprSpanAt(value);
@@ -4317,7 +4324,7 @@ class Parser {
 					nameToken = consumeName(),
 					name = textOf(nameToken),
 					exprSpan = b.exprSpanAt(expression),
-					localName = '$' + 'safe-nav:${opSpan.start}',
+					localName = temporaryName("safe-nav"),
 					local = b.emitVariable(localName, opSpan),
 					decl = b.emitVarDeclaration(localName, null, expression, exprSpan, opSpan),
 					stmtStart = b.pushPool1(decl);

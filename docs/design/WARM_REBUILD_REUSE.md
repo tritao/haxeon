@@ -49,10 +49,13 @@ makes from the same sources, and its work is proportional to the edit.
   parse of each file, `SourceFile.declareAnchors`): the line tables, the opcode spans and the snapshots they name. A section
   is kept while what it reads, its functions' anchors among them, reads the same (`HlSectionCache`), and a build reuses the last module only while its sources are the same (`CompilationContext.sourcesKey`). A function whose code
   holds a line as a value, the `SourceLocation` a call passes, does change. Names the generator gives its own locals are
-  numbered within the function (`IrBuilder.internalLocal`), not taken from offsets. A live module keeps the code of
-  functions an edit removed; their anchors are placed where the session last placed them (`SourceAnchorHistory`). A live
-  build that renames lambdas to follow an edit (`LambdaAlignment`) lowers the renamed functions and the code reaching their
-  slots again, without patching them (`HlModuleAssembler.renamed`).
+  numbered within the function (`IrBuilder.internalLocal`), not taken from offsets, and so are the temporaries the parser
+  and the typer make, which reach the IR as the names of phis: the parser numbers its own (a try expression's value, a `??`
+  or `?.` operand, a compound assignment's receiver and index) in source order within the body they are written in, apart
+  for each depth of lambdas (`Parser.temporaryName`), and the typer numbers its own within the function, lambdas included
+  (`TemporaryNumbers.name`). A live module keeps the code of functions an edit removed; their anchors are placed where the
+  session last placed them (`SourceAnchorHistory`). A live build that renames lambdas to follow an edit (`LambdaAlignment`)
+  lowers the renamed functions and the code reaching their slots again, without patching them (`HlModuleAssembler.renamed`).
 
 A failed or rejected build leaves every cache as the last successful build left it: a build works on a copy of the
 `SessionState` it started from, and what its units read is written in a transaction of the session's query database that only
@@ -183,10 +186,6 @@ removed from it and one renamed are changes to the program, taken as an edit is.
   the running module keeps the line table it loaded: a stack trace through it names the line the function had then, until
   the module reloads (the module written out is right). The patch would need a section that replaces the line table and opcode
   spans of a kept function, and the HashLink fork's loader (`hlpatch.c`) to swap `hl_function.debug` and its spans in place.
-- **Names the typer and parser give temporaries carry offsets** (`$compound:`, `$null-coalesce:`, `$downcast:`, `$diff:`,
-  `$constructor-test:`). They reach the IR only as the name of a phi, where a temporary is assigned on more than one path; such a
-  function still changes when text above it moves. Numbering them within the function, as the generator's locals are
-  (`IrBuilder.internalLocal`), would remove that; it touches the parser and five typer sites.
 - **The inliner does not memoize functions in call cycles** whose inlining depends on the walk order; they are inlined
   again on every build.
 - **A value-array shape's pass visits every function** to learn it is not selected, about 95 bytes per function per shape
