@@ -284,6 +284,8 @@ class ExpressionTyper {
 					StringConversion.convertId(session, vId, bodyTyper, scope);
 			case KObjectLiteral:
 				typeColumnarObjectLiteralId(body, id, scope, expectedType);
+			case KObjectInitializer:
+				typeColumnarObjectInitializerId(body, id, scope, expectedType);
 			case KLambda:
 				b.encodeExpr(typedValue(closureTyper.typeLambda(body.decodeLambdaArguments(id), body,
 					body.exprArg1At(id), body.exprAuxAt(id), body.strings[body.lambdaAt(id).identity], span, scope,
@@ -726,9 +728,8 @@ class ExpressionTyper {
 			if (fast != TypedExprId.NONE)
 				return fast;
 		}
-		return bodyTyper.activeBuilder
-			.encodeExpr(callResolver.functionValues.typeClosureCall(body.decodeExpression(calleeExprId),
-			new AstExprList(body, argStartSrc, argCount), span, scope, null, true, expectedType));
+		return callResolver.functionValues.typeClosureCallId(body, calleeExprId,
+			new AstExprList(body, argStartSrc, argCount), span, scope, null, true, expectedType);
 	}
 
 	function tryFastClosureCallId(calleeId:TypedExprId, body:AstBody, argStartSrc:Int, argCount:Int, span:SourceSpan,
@@ -768,21 +769,11 @@ class ExpressionTyper {
 		var targetId:AstExprId = body.exprArg0At(id);
 		var delta = body.exprArg1At(id);
 		var span = body.exprSpanAt(id);
-		var binding:Null<LocalBinding> = switch body.exprKindAt(targetId) {
-			case KVariable:
-				var name = body.strings[body.exprArg0At(targetId)];
-				bodyTyper.referenceBinding(name, body.exprSpanAt(targetId), name, scope);
-			case KDeclaredVariable:
-				scope.bindingOf(body.exprArg1At(targetId));
-			case KTemporaryVariable:
-				scope.bindingOfTemporary(body.decodeTemporaryAt(body.exprArg0At(targetId)));
-			default: null;
-		};
+		var binding = localAtColumnar(body, targetId, scope);
 		var fast = finishPostfixLocalId(binding, delta, span, scope);
 		if (fast != TypedExprId.NONE)
 			return fast;
-		return bodyTyper.activeBuilder.encodeExpr(postfixIncrement(body.decodeExpression(targetId), delta, span,
-			scope));
+		return postfixIncrementId(body, targetId, delta, span, scope);
 	}
 
 	function finishPostfixLocalId(binding:Null<LocalBinding>, delta:Int, span:SourceSpan, scope:Scope):TypedExprId {
@@ -1093,8 +1084,6 @@ class ExpressionTyper {
 				constructed;
 			case GenericCall(written, typeArguments, span):
 				callResolver.callArguments.typeGenericCall(written, typeArguments, span, scope, expectedType);
-			case ObjectInitializer(target, fields, span):
-				typeObjectInitializer(target, fields, span, scope, expectedType);
 			case other:
 				throw new InternalError("Expression typing has no rule for this form",
 					compiler.syntax.Parser.expressionSpan(other));
@@ -1104,45 +1093,59 @@ class ExpressionTyper {
 		return bodyTyper.activeBuilder.encodeExpr(typedValue(result));
 	}
 
-	function typeObjectInitializer(target:AstExpression, fields:Array<AstObjectField>, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
+	function typeColumnarObjectInitializerId(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var targetId:AstExprId = body.exprArg0At(id);
+		var fieldsStart = body.exprArg1At(id);
+		var fieldsCount = body.exprAuxAt(id);
+		var span = body.exprSpanAt(id);
 		var seen:Map<String, Bool> = [];
-		for (field in fields) {
-			if (seen.exists(field.name))
+		for (i in 0...fieldsCount) {
+			var base = fieldsStart + i * 3;
+			var name = body.strings[body.poolAt(base)];
+			var fieldSpan = body.extraSpanAt(body.poolAt(base + 2));
+			if (seen.exists(name))
 				fail(DiagnosticCode.DUPLICATE_PARAMETER_OR_FIELD,
-					'Duplicate field "${field.name}" in object initializer', field.span);
-			seen.set(field.name, true);
+					'Duplicate field "$name" in object initializer', fieldSpan);
+			seen.set(name, true);
 		}
-		if (fields.length == 0)
-			return bodyTyper.typeExpression(target, scope, expectedType);
+		if (fieldsCount == 0)
+			return typeColumnarExpressionId(body, targetId, scope, expectedType);
 		// Forward expectedType when constructing the same generic class (`var b:Box<String> = new Box { ... }`),
 		// never when expectedType is a base class or interface (where `held` must keep the concrete subclass type).
 		var targetExpected:Null<CompilerType> = null;
-		if (expectedType != null)
-			switch [target, expectedType] {
-				case [New(typeName, _, _), TInstance(NominalKind.Class, expectedName, typeArgs)]
-					if (typeArgs.length > 0 && typeName == expectedName.name):
+		if (expectedType != null && body.exprKindAt(targetId) == KNew)
+			switch expectedType {
+				case TInstance(NominalKind.Class, expectedName, typeArgs)
+					if (typeArgs.length > 0 && body.strings[body.exprArg0At(targetId)] == expectedName.name):
 					targetExpected = expectedType;
 				default:
 			}
-		var constructed = bodyTyper.typeExpression(target, scope, targetExpected);
+		var b = bodyTyper.activeBuilder;
+		var constructedId = typeColumnarExpressionId(body, targetId, scope, targetExpected);
+		var constructedType = b.exprTypeAt(constructedId);
 		var held = session.numberedTemporary("__haxeon_init");
 		var blockScope = new Scope(scope);
-		var binding = blockScope.define(held.name, constructed.type, span, true, null, false, null, held);
-		var b = bodyTyper.activeBuilder;
+		var binding = blockScope.define(held.name, constructedType, span, true, null, false, null, held);
 		var mark = b.markStmts();
-		b.pushStmt(b.emitVar(binding.local, constructed, span));
+		b.pushStmt(b.emitVarId(binding.local, constructedId, span));
 		var tempRef = AstExpression.TemporaryVariable(held, span);
 		var assignStmts:Array<AstStatement> = [
-			for (field in fields)
-				AstStatement.FieldAssignment(tempRef, field.name, field.value, field.span)
+			for (i in 0...fieldsCount) {
+				var base = fieldsStart + i * 3;
+				AstStatement.FieldAssignment(tempRef, body.strings[body.poolAt(base)],
+					body.decodeExpression(body.poolAt(base + 1)), body.extraSpanAt(body.poolAt(base + 2)));
+			}
 		];
 		bodyTyper.typeBuiltStatements(assignStmts, blockScope, session.currentContext.expectedReturnType);
 		var count = b.stmtStack.length - mark;
 		var start = b.commitStmts(mark);
-		var resultId = b.emitLocal(binding.local, constructed.type, span);
+		var finalType = session.monomorphs.active() && compiler.types.Monomorphs.contains(constructedType)
+			? compiler.types.Monomorphs.resolve(constructedType) : constructedType;
+		session.enumRepresentations.discover(finalType);
+		var resultId = b.emitLocal(binding.local, finalType, span);
 		scope.join([blockScope]);
-		return b.decodeExpr(b.emitBlockExpr(start, count, resultId, constructed.type, span));
+		return b.emitBlockExpr(start, count, resultId, finalType, span);
 	}
 
 	/** `result`, an expression's typed value, as its use reads it. */
@@ -3200,27 +3203,49 @@ class ExpressionTyper {
 		};
 	}
 
-	public function postfixIncrement(target:AstExpression, delta:Int, span:SourceSpan, scope:Scope):TypedExpression {
+	function localAtColumnar(body:AstBody, id:AstExprId, scope:Scope):Null<LocalBinding>
+		return switch body.exprKindAt(id) {
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				bodyTyper.referenceBinding(name, body.exprSpanAt(id), name, scope);
+			case KDeclaredVariable:
+				scope.bindingOf(body.exprArg1At(id));
+			case KTemporaryVariable:
+				scope.bindingOfTemporary(body.decodeTemporaryAt(body.exprArg0At(id)));
+			default: null;
+		};
+
+	function postfixIncrementId(body:AstBody, targetId:AstExprId, delta:Int, span:SourceSpan,
+			scope:Scope):TypedExprId {
 		// A static property is read and written through its accessors.
-		if (isStaticProperty(target, scope))
-			return rewrittenPostfixIncrement(target, delta, span, scope);
-		var typedTarget = bodyTyper.typeExpression(target, scope);
-		if (sameType(typedTarget.type, TDynamic) || isNullableNumber(storedType(target, typedTarget, scope)))
-			return rewrittenPostfixIncrement(target, delta, span, scope);
-		if (!sameType(typedTarget.type, TInt) && !sameType(typedTarget.type, TFloat)
-			&& !typedTarget.type.match(TNativeScalar("f32"))
-			&& !isSizedInteger(typedTarget.type))
+		if (isStaticPropertyId(body, targetId, scope))
+			return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope);
+		var b = bodyTyper.activeBuilder;
+		var typedTargetId = typeColumnarExpressionId(body, targetId, scope);
+		var targetType = b.exprTypeAt(typedTargetId);
+		if (sameType(targetType, TDynamic) || isNullableNumber(storedTypeId(body, targetId, typedTargetId, scope)))
+			return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope);
+		if (!sameType(targetType, TInt) && !sameType(targetType, TFloat)
+			&& !targetType.match(TNativeScalar("f32"))
+			&& !isSizedInteger(targetType))
 			fail(DiagnosticCode.INCREMENT_TARGET, "Postfix increment requires a numeric target", span);
-		var operation:TypedExpressionKind = switch typedTarget.expression {
-			case TLocal(name): TPostfixLocal(name, delta);
-			case TCaptured(name) if (isCellCapture(scope, name)): TPostfixCaptured(name, delta);
-			case TStaticField(owner, name):
+		var resultId:TypedExprId = switch b.exprKindAt(typedTargetId) {
+			case KLocal:
+				b.emitPostfixLocalId(b.localAt(b.exprArg0At(typedTargetId)), delta, targetType, span);
+			case KCaptured if (isCellCapture(scope, b.stringAt(b.exprArg0At(typedTargetId)))):
+				b.emitPostfixCapturedId(b.stringAt(b.exprArg0At(typedTargetId)), delta, targetType, span);
+			case KStaticField:
+				var owner = b.stringAt(b.exprArg0At(typedTargetId));
+				var name = b.stringAt(b.exprArg1At(typedTargetId));
 				PropertyWriteRules.rejectStaticMutation(session, owner, name, span);
 				FinalFieldRules.rejectStaticMutation(session, owner, name, span);
-				TPostfixStaticField(owner, name, delta);
-			case TField(object, name):
-				PropertyWriteRules.rejectInstanceMutation(session, object.type, name, span);
-				switch object.type {
+				b.emitPostfixStaticFieldId(owner, name, delta, targetType, span);
+			case KField:
+				var objectId:TypedExprId = b.exprArg0At(typedTargetId);
+				var objectType = b.exprTypeAt(objectId);
+				var name = b.stringAt(b.exprArg1At(typedTargetId));
+				PropertyWriteRules.rejectInstanceMutation(session, objectType, name, span);
+				switch objectType {
 					case TAnonymous(_, fields):
 						for (field in fields)
 							if (field.name == name && field.isFinal)
@@ -3228,61 +3253,70 @@ class ExpressionTyper {
 									'Final anonymous field "$name" cannot be assigned', span);
 					default:
 				}
-				FinalFieldRules.rejectInstanceMutation(session, object, name, span);
-				ValuePlaceRules.requireWritable(session, object, span);
+				FinalFieldRules.rejectInstanceMutationId(session, b, objectId, name, span);
+				ValuePlaceRules.requireWritableId(session, b, objectId, span);
 				scope.invalidateField(name);
-				TPostfixField(object, name, delta);
-			case TIndex(array, index): TPostfixIndex(array, index, delta);
+				b.emitPostfixFieldId(objectId, name, delta, targetType, span);
+			case KIndex:
+				b.emitPostfixIndexId(b.exprArg0At(typedTargetId), b.exprArg1At(typedTargetId), delta, targetType,
+					span);
 			default:
 				// An element an abstract reads and stores through `@:arrayAccess` methods.
-				if (target.match(Index(_, _, _)))
-					return rewrittenPostfixIncrement(target, delta, span, scope);
+				if (body.exprKindAt(targetId) == KIndex)
+					return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope);
 				// A property of an abstract or a class is read and written through its accessors.
-				var property = switch target {
-					case Member(object, field, _): {object: object, field: field};
-					case Variable(name,
-						variableSpan) if (name.indexOf(".") < 0 && bodyTyper.localAt(target, scope) == null
-						&& scope.receiverType() != null):
-						{object: Variable("this", variableSpan), field: name};
-					case Variable(name, variableSpan) if (name.lastIndexOf(".") > 0):
+				var property:Null<{object:AstExpression, field:String}> = switch body.exprKindAt(targetId) {
+					case KMember:
 						{
-							object: Variable(name.substring(0, name.lastIndexOf(".")), variableSpan),
-							field: name.substring(name.lastIndexOf(".") + 1)
+							object: body.decodeExpression(body.exprArg0At(targetId)),
+							field: body.strings[body.exprArg1At(targetId)]
 						};
+					case KVariable:
+						var name = body.strings[body.exprArg0At(targetId)];
+						var variableSpan = body.exprSpanAt(targetId);
+						if (name.indexOf(".") < 0 && localAtColumnar(body, targetId, scope) == null
+							&& scope.receiverType() != null)
+							{object: Variable("this", variableSpan), field: name};
+						else if (name.lastIndexOf(".") > 0)
+							{
+								object: Variable(name.substring(0, name.lastIndexOf(".")), variableSpan),
+								field: name.substring(name.lastIndexOf(".") + 1)
+							};
+						else
+							null;
 					default: null;
 				};
 				if (property != null && isAccessorProperty(property.object, property.field, scope))
-					return rewrittenPostfixIncrement(Member(property.object, property.field, span), delta, span, scope,
-						true);
+					return rewrittenPostfixIncrementId(Member(property.object, property.field, span), delta, span,
+						scope, true);
 				fail(DiagnosticCode.INCREMENT_TARGET, "Postfix increment target is not assignable", span);
-				TPostfixLocal(new TypedLocal(""), delta);
+				TypedExprId.NONE;
 		};
-		switch target {
-			case Variable(_, _):
-				var local = bodyTyper.localAt(target, scope);
-				if (local != null)
-					scope.invalidateExpressionsForBinding(local);
-			default:
+		if (body.exprKindAt(targetId) == KVariable) {
+			var local = localAtColumnar(body, targetId, scope);
+			if (local != null)
+				scope.invalidateExpressionsForBinding(local);
 		}
-		return new TypedExpression(operation, typedTarget.type, span);
+		return resultId;
 	}
 
 	/**
 	 * The type a place stores, not what flow narrowing has proved of its current value: after `count++` a `Null<Int>` local
 	 * reads as an Int, but it still holds a `Null<Int>`.
 	 */
-	function storedType(target:AstExpression, typedTarget:TypedExpression, scope:Scope):CompilerType {
-		switch target {
-			case Variable(_, _):
-				var local = bodyTyper.localAt(target, scope);
-				if (local != null)
-					return scope.declaredTypeOf(local);
-			default:
+	function storedTypeId(body:AstBody, targetId:AstExprId, typedTargetId:TypedExprId, scope:Scope):CompilerType {
+		if (body.exprKindAt(targetId) == KVariable) {
+			var local = localAtColumnar(body, targetId, scope);
+			if (local != null)
+				return scope.declaredTypeOf(local);
 		}
-		return switch typedTarget.expression {
-			case TField(object, name): session.representation.resolveField(object.type, name,
-				typedTarget.span).semantic;
-			default: typedTarget.type;
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprKindAt(typedTargetId) {
+			case KField:
+				var objectId:TypedExprId = b.exprArg0At(typedTargetId);
+				var name = b.stringAt(b.exprArg1At(typedTargetId));
+				session.representation.resolveField(b.exprTypeAt(objectId), name, b.exprSpanAt(typedTargetId)).semantic;
+			default: b.exprTypeAt(typedTargetId);
 		};
 	}
 
@@ -3293,21 +3327,28 @@ class ExpressionTyper {
 			default: false;
 		};
 
-	/** Whether `target` names a static property with an accessor (`ClassProperties`): `count`, `Counter.count`. */
-	function isStaticProperty(target:AstExpression, scope:Scope):Bool {
-		var place:Null<{owner:Null<String>, field:String}> = switch target {
-			case Variable(name, _) if (name.indexOf(".") < 0):
-				bodyTyper.localAt(target, scope) != null ? null : {
-					owner: session.currentContext.lexicalOwner,
-					field: name
-				};
-			case Variable(name, variableSpan):
-				var dot = name.lastIndexOf(".");
+	/** Whether `targetId` names a static property with an accessor (`ClassProperties`): `count`, `Counter.count`. */
+	function isStaticPropertyId(body:AstBody, targetId:AstExprId, scope:Scope):Bool {
+		var place:Null<{owner:Null<String>, field:String}> = switch body.exprKindAt(targetId) {
+			case KVariable:
+				var name = body.strings[body.exprArg0At(targetId)];
+				if (name.indexOf(".") < 0)
+					localAtColumnar(body, targetId, scope) != null ? null : {
+						owner: session.currentContext.lexicalOwner,
+						field: name
+					};
+				else {
+					var dot = name.lastIndexOf(".");
+					{
+						owner: classReference(Variable(name.substring(0, dot), body.exprSpanAt(targetId)), scope),
+						field: name.substring(dot + 1)
+					};
+				}
+			case KMember if (body.exprKindAt(body.exprArg0At(targetId)) == KVariable):
 				{
-					owner:classReference(Variable(name.substring(0, dot), variableSpan), scope),
-						field:name.substring(dot + 1)
+					owner: classReference(body.decodeExpression(body.exprArg0At(targetId)), scope),
+					field: body.strings[body.exprArg1At(targetId)]
 				};
-			case Member(object = Variable(_, _), field, _): {owner: classReference(object, scope), field: field};
 			default: null;
 		};
 		if (place == null || place.owner == null)
@@ -3354,8 +3395,8 @@ class ExpressionTyper {
 	 * one, `{ var old = target; target = old + 1; old }`, with the operators of the target's type (a nullable reads as its
 	 * number there). With `stabilize`, a field's receiver is evaluated once, as an assignment's is.
 	 */
-	function rewrittenPostfixIncrement(target:AstExpression, delta:Int, span:SourceSpan, scope:Scope,
-			stabilize:Bool = false):TypedExpression {
+	function rewrittenPostfixIncrementId(target:AstExpression, delta:Int, span:SourceSpan, scope:Scope,
+			stabilize:Bool = false):TypedExprId {
 		var bindings:Array<AstStatement> = [];
 		// An element's array and index are evaluated once, as for `values[i] += 1`.
 		if (stabilize || target.match(Index(_, _, _))) {
@@ -3376,7 +3417,7 @@ class ExpressionTyper {
 					Assignment("", updated, span);
 			};
 		var statements = bindings.concat([TemporaryDeclaration(old, null, target, span), store]);
-		return bodyTyper.typeExpression(BlockExpression(statements, TemporaryVariable(old, span), span), scope);
+		return bodyTyper.typeExpressionId(BlockExpression(statements, TemporaryVariable(old, span), span), scope);
 	}
 
 	public function commonConditionalType(left:CompilerType, right:CompilerType):Null<CompilerType> {
@@ -3450,41 +3491,6 @@ class ExpressionTyper {
 		return null;
 	}
 
-	public function typeLiteral(expression:AstExpression, expectedType:Null<CompilerType>):TypedExpression {
-		// A literal where a Null<T> is expected is a T: a sized T or an Int64 gives it its type.
-		expectedType = unwrapLiteralExpected(expectedType);
-		return switch expression {
-			case IntegerLiteral(value, span) if (expectedType != null && expectedType.match(TNativeScalar("f32"))):
-				new TypedExpression(TFloatLiteral(value), expectedType, span);
-			case IntegerLiteral(value, span):
-				var type:CompilerType = switch expectedType {
-					case TInt64: TInt64;
-					case TNativeScalar(name) if (name != "f32"): TNativeScalar(name);
-					case _: TInt;
-				};
-				requireFits(value, type, span);
-				new TypedExpression(TIntLiteral(value), type, span);
-			case HexBitsLiteral(bits, span):
-				var wide = expectedType == null ? null : takesHexValue(compiler.types.Monomorphs.follow(expectedType));
-				wide != null ? unsignedHexLiteral(bits, wide, span) : typeLiteral(IntegerLiteral(bits, span),
-					expectedType);
-			case Int64Literal(value, span): typeInt64Literal(value, expectedType, span);
-			case FloatLiteral(value, span):
-				var type = if (expectedType == null) TFloat else switch expectedType {
-					case TNativeScalar("f32"): expectedType;
-					case _: TFloat;
-				};
-				new TypedExpression(TFloatLiteral(value), type, span);
-			case StringLiteral(value, span): new TypedExpression(TStringLiteral(value), TString, span);
-			case BoolLiteral(value, span): new TypedExpression(TBoolLiteral(value), TBool, span);
-			case NullLiteral(span): new TypedExpression(TNullLiteral, TNull, span);
-			case Unreachable(span): new TypedExpression(TUnreachable, TNever, span);
-			case EmptyExpression(span): new TypedExpression(TVoidLiteral, TVoid, span);
-			case ErrorExpression(span): new TypedExpression(TNullLiteral, TDynamic, span);
-			default: throw new InternalError("ExpressionTyper.typeLiteral requires a literal expression");
-		};
-	}
-
 	/**
 	 * `type` when a `HexBitsLiteral` there is the value its digits write, 2^31 to 2^32 - 1 (ADR 0024): an Int64, UInt32 or
 	 * UInt64. Null where it stays the Int its bits are, as Haxe reads it.
@@ -3509,13 +3515,6 @@ class ExpressionTyper {
 		var left = bodyTyper.typeExpression(a, scope);
 		var expected = againstLeft ? left.type : b.match(HexBitsLiteral(_, _)) ? takesHexValue(left.type) : null;
 		return {left: left, right: bodyTyper.typeExpression(b, scope, expected)};
-	}
-
-	/** The hexadecimal Int literal `value`, negative, as the unsigned value of its 32 bits, of `type` (Int64, UInt32 or UInt64). */
-	function unsignedHexLiteral(value:Int, type:CompilerType, span:SourceSpan):TypedExpression {
-		if (sameType(type, TNativeScalar("u32")))
-			return new TypedExpression(TIntLiteral(value), type, span);
-		return typeInt64Literal(haxe.Int64.make(0, value), type, span);
 	}
 
 	function unsignedHexLiteralId(value:Int, type:CompilerType, span:SourceSpan):TypedExprId {
@@ -4221,34 +4220,6 @@ class ExpressionTyper {
 	static function int64ToFloat(value:haxe.Int64):Float {
 		var low = value.low;
 		return value.high * 4294967296.0 + (low < 0 ? low + 4294967296.0 : low);
-	}
-
-	/**
-	 * A literal beyond the 32-bit range (ADR 0019): a `Float` where one is expected, an error where an `Int` or a narrower
-	 * integer is, and an `Int64` otherwise.
-	 */
-	function typeInt64Literal(value:haxe.Int64, expectedType:Null<CompilerType>, span:SourceSpan):TypedExpression {
-		if (expectedType != null) {
-			var expected = compiler.types.Monomorphs.follow(expectedType);
-			switch expected {
-				case TFloat:
-					return new TypedExpression(TFloatLiteral(int64ToFloat(value)), TFloat, span);
-				case TNativeScalar("f32"):
-					return new TypedExpression(TFloatLiteral(int64ToFloat(value)), expected, span);
-				// A UInt32 above Int's range is its 32 bits; a UInt64 takes any 64 bits, as a hexadecimal literal writes them.
-				case TNativeScalar("u32") if (value.high == 0):
-					return new TypedExpression(TIntLiteral(value.low), expected, span);
-				case TNativeScalar("u64"):
-					var bits = new TypedExpression(TInt64Literal(value.high, value.low), TInt64, span);
-					return new TypedExpression(TCast(bits), expected, span);
-				case TInt | TNativeScalar(_):
-					throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-						'Integer literal ${haxe.Int64.toStr(value)} is outside the 32-bit range of Int: it is an Int64',
-						span));
-				case _:
-			}
-		}
-		return new TypedExpression(TInt64Literal(value.high, value.low), TInt64, span);
 	}
 
 	/**

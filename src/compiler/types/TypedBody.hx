@@ -2777,6 +2777,10 @@ final class TypedBodyBuilder {
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KCall, type, span, internString(name), argsStart, argsCount);
 
+	public inline function emitCNativeCallIds(name:String, argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KCNativeCall, type, span, internString(name), argsStart, argsCount);
+
 	public function emitMethodCallIds(objId:TypedExprId, name:String, argsStart:Int, argsCount:Int, type:CompilerType,
 			span:SourceSpan):TypedExprId {
 		var meta = argsCount == 0 ? -1 : pushPool2(argsStart, argsCount);
@@ -2827,6 +2831,22 @@ final class TypedBodyBuilder {
 	public inline function emitPostfixLocalId(local:TypedLocal, delta:Int, type:CompilerType,
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KPostfixLocal, type, span, internLocal(local), delta, 0);
+
+	public inline function emitPostfixCapturedId(name:String, delta:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KPostfixCaptured, type, span, internString(name), delta, 0);
+
+	public inline function emitPostfixStaticFieldId(owner:String, name:String, delta:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KPostfixStaticField, type, span, internString(owner), internString(name), delta);
+
+	public inline function emitPostfixFieldId(objectId:TypedExprId, name:String, delta:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KPostfixField, type, span, objectId, internString(name), delta);
+
+	public inline function emitPostfixIndexId(arrayId:TypedExprId, indexId:TypedExprId, delta:Int,
+			type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KPostfixIndex, type, span, arrayId, indexId, delta);
 
 	public function emitObjectLiteralIds(name:String, fieldNames:Array<String>, fieldValsStart:Int,
 			isDynamic:Bool, type:CompilerType, span:SourceSpan):TypedExprId {

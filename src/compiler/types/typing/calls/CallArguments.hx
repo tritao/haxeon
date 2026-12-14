@@ -17,6 +17,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
 import compiler.types.typing.BodyTyping;
@@ -143,6 +144,19 @@ class CallArguments {
 		];
 	}
 
+	/** Columnar version of `typeCallArguments`. */
+	public function typeCallArgumentsId(arguments:AstExprList, expected:Array<CompilerType>, scope:Scope,
+			name:String, span:SourceSpan):Array<TypedExprId> {
+		if (arguments.length != expected.length)
+			fail(DiagnosticCode.CALL_FORM, '"$name" expects ${expected.length} arguments, got ${arguments.length}',
+				span);
+		return [
+			for (i in 0...arguments.length)
+				bodyTyper.coerceArgumentId(bodyTyper.typeArgumentId(arguments, i, scope, expected[i]), expected[i],
+				name, i + 1)
+		];
+	}
+
 	public function typeExpressionValue(expression:AstExpression, scope:Scope,
 			?expectedType:CompilerType):TypedExpression {
 		session.immediateLambda = switch expression {
@@ -160,6 +174,13 @@ class CallArguments {
 			inferDynamicLambdaResult:Bool = false, escaping:Bool = false):TypedExpression {
 		session.immediateLambda = !escaping && arguments.kind(index) == KLambda ? arguments.span(index) : null;
 		return bodyTyper.typeArgument(arguments, index, scope, expectedType, inferDynamicLambdaResult);
+	}
+
+	/** Columnar version of `typeCallArgument`. */
+	public function typeCallArgumentId(arguments:AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false, escaping:Bool = false):TypedExprId {
+		session.immediateLambda = !escaping && arguments.kind(index) == KLambda ? arguments.span(index) : null;
+		return bodyTyper.typeArgumentId(arguments, index, scope, expectedType, inferDynamicLambdaResult);
 	}
 
 	/**
@@ -229,6 +250,72 @@ class CallArguments {
 			return bodyTyper.coerce(new TypedExpression(TNullLiteral, TNull, span), expected,
 				'default argument ${i + 1} to "$name"');
 		return bodyTyper.coerce(bodyTyper.typeDefaultExpression(parameter, expected, name), expected,
+			'default argument ${i + 1} to "$name"');
+	}
+
+	/** Columnar version of `typeDeclaredCallArguments`. */
+	public function typeDeclaredCallArgumentsId(arguments:AstExprList, callee:AstFunction,
+			scope:Scope, name:String, span:SourceSpan,
+			?substitutions:Map<String, CompilerType>, virtualCall:Bool = false,
+			leadingId:TypedExprId = TypedExprId.NONE):Array<TypedExprId> {
+		var offset = leadingId == TypedExprId.NONE ? 0 : 1;
+		arguments = NamedArguments.bind(callee.arguments, arguments, offset, name);
+		arguments = RestArguments.pack(callee.arguments, arguments, offset, span);
+		var parameters = callee.arguments,
+			declared = bodyTyper.argumentTypesOf(callee, substitutions),
+			required = parameters.length;
+		arguments = VoidArguments.fillWritten(arguments, offset == 0 ? declared : declared.slice(offset),
+			EmptyExpression(span));
+		while (required > offset && AstPredicates.isOptionalArgument(parameters[required - 1]))
+			required--;
+		if (arguments.length + offset < required || arguments.length + offset > parameters.length) {
+			var expected = required == parameters.length
+				? '${required - offset}' : '${required - offset} to ${parameters.length - offset}';
+			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects $expected arguments, got ${arguments.length}',
+				span);
+		}
+		var typed:Array<TypedExprId> = [],
+			types = virtualCall ? [
+				for (index in 0...parameters.length)
+					DefaultArguments.dispatchType(parameters[index], declared[index], session.relations)
+			] : declared;
+		if (leadingId != TypedExprId.NONE)
+			typed.push(bodyTyper.coerceArgumentId(leadingId, types[0], name, 1));
+		for (i in 0...arguments.length) {
+			if (NamedArguments.isDefault(arguments, i)) {
+				typed.push(typeOmittedCallArgumentId(parameters, declared, types, scope, name, span, virtualCall,
+					i + offset));
+				continue;
+			}
+			var supplied = types[i + offset],
+				escaping = compiler.syntax.AstPredicates.isEscapingArgument(parameters[i + offset]),
+				valueId = typeCallArgumentId(arguments, i, scope, supplied, false, escaping);
+			typed.push(bodyTyper.coerceArgumentId(valueId, supplied, name, i + 1 + offset));
+		}
+		for (i in arguments.length + offset...parameters.length)
+			typed.push(typeOmittedCallArgumentId(parameters, declared, types, scope, name, span, virtualCall, i));
+		for (i in 0...typed.length)
+			typed[i] = bodyTyper.coerceArgumentId(typed[i], types[i], name, i + 1);
+		bodyTyper.recordBorrowedArgumentsId(typed, types, ArgumentFlags.ofArguments(parameters));
+		return typed;
+	}
+
+	/** Columnar version of `typeOmittedCallArgument`. */
+	function typeOmittedCallArgumentId(parameters:Array<AstArgument>, declared:Array<CompilerType>,
+			types:Array<CompilerType>, scope:Scope, name:String, span:SourceSpan, virtualCall:Bool,
+			i:Int):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			parameter = parameters[i],
+			expected = types[i],
+			defaultValue = parameter.defaultValue;
+		if (isSourceLocationParameter(parameter))
+			return bodyTyper.coerceId(bodyTyper.typeExpressionId(bodyTyper.posInfosExpression(span), scope, expected),
+				expected, 'position argument ${i + 1} to "$name"');
+		if (defaultValue == null || virtualCall && (DefaultArguments.filledByCallee(parameter, expected,
+			session.relations) || DefaultArguments.valueDefault(parameter, declared[i], session.relations)))
+			return bodyTyper.coerceId(b.emitNullLiteral(TNull, span), expected,
+				'default argument ${i + 1} to "$name"');
+		return bodyTyper.coerceId(bodyTyper.typeDefaultExpressionId(parameter, expected, name), expected,
 			'default argument ${i + 1} to "$name"');
 	}
 

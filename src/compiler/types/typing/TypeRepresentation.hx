@@ -389,6 +389,25 @@ class TypeRepresentation {
 		return boundaryCastId(b, argumentId, targets[0], receiver);
 	}
 
+	/** Columnar adaptation of method arguments when `!dependsOnRepresentation(receiver)`. */
+	public function adaptMethodArgumentsId(b:TypedBodyBuilder, receiver:CompilerType, owner:String,
+			method:AstFunction, argumentIds:Array<TypedExprId>, dispatch:Bool = false):Array<TypedExprId> {
+		if (argumentIds.length == 0)
+			return argumentIds;
+		if (isOwnNonGeneric(receiver, owner)) {
+			var physical = session.declarations.types.argumentTypes(method,
+				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
+			return [for (index in 0...argumentIds.length) {
+				var target = dispatch
+					&& DefaultArguments.valueDefault(method.arguments[index], physical[index], session.relations)
+					? CompilerTypes.nullable(physical[index]) : physical[index];
+				boundaryCastId(b, argumentIds[index], target, receiver);
+			}];
+		}
+		var targets = methodArgumentTargets(receiver, owner, method, dispatch);
+		return [for (index in 0...argumentIds.length) boundaryCastId(b, argumentIds[index], targets[index], receiver)];
+	}
+
 	/** The types the body of `method` of `owner` takes its arguments as on `receiver`, or its dispatch entry with `dispatch`. */
 	function methodArgumentTargets(receiver:CompilerType, owner:String, method:AstFunction,
 			dispatch:Bool):Array<CompilerType> {
@@ -422,6 +441,15 @@ class TypeRepresentation {
 		if (method != null)
 			return adaptMethodArguments(receiver, owner, method, arguments);
 		return isGenericNominal(receiver) ? [for (argument in arguments) boundaryCast(argument, TDynamic)] : arguments;
+	}
+
+	/** Columnar adaptation of constructor arguments when `!dependsOnRepresentation(receiver)`. */
+	public function adaptConstructorArgumentsId(b:TypedBodyBuilder, receiver:CompilerType, owner:String,
+			method:Null<AstFunction>, argumentIds:Array<TypedExprId>):Array<TypedExprId> {
+		genericOwner(receiver);
+		if (method != null)
+			return adaptMethodArgumentsId(b, receiver, owner, method, argumentIds);
+		return isGenericNominal(receiver) ? [for (id in argumentIds) boundaryCastId(b, id, TDynamic)] : argumentIds;
 	}
 
 	/** Build substitutions for a declaration when an omitted argument is erased. */

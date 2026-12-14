@@ -3585,18 +3585,24 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/** Columnar version of `typedMemberWithFlow`; returns `TypedExprId.NONE` when a rare tree-only path is needed. */
-	function typedMemberWithFlowId(objId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId {
+	public function typedMemberWithFlowId(objId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = activeBuilder;
 		objId = memberReceiverId(objId, name, span, scope);
 		var objType = b.exprTypeAt(objId);
 		var isOwnStatic = b.exprKindAt(objId) == KClassRef
 			&& MemberAccess.classField(session, b.stringAt(b.exprArg0At(objId)), name, true) != null;
-		if (!isOwnStatic && AbstractProperties.find(session, objType, name) != null)
-			return TypedExprId.NONE;
-		if (name == "rawValue")
-			return TypedExprId.NONE;
+		var property = isOwnStatic ? null : AbstractProperties.find(session, objType, name);
+		if (property != null)
+			return callResolver.abstracts.typeAbstractAccessorCallId(objId,
+				AbstractProperties.accessor(session, property, true, span), [], span, scope);
+		if (name == "rawValue") {
+			var rawId = callResolver.abstracts.synthesizedRawValueId(objId, span);
+			if (rawId != TypedExprId.NONE)
+				return rawId;
+		}
 		if (enumConstantOwner(objType, name) != null)
-			return TypedExprId.NONE;
+			return callResolver.typeMethodCallId(objId, EnumConstants.getterName(name),
+				compiler.syntax.AstExprList.empty(), span, scope, null);
 		var memberId = typedMemberId(objId, name, span);
 		if (memberId == TypedExprId.NONE)
 			return TypedExprId.NONE;
@@ -4309,6 +4315,22 @@ class BodyTyper implements BodyTyping {
 		return unwrapNullable(declared);
 	}
 
+	/** Columnar version of `methodReceiver`. */
+	public function methodReceiverId(declaredId:TypedExprId):TypedExprId {
+		var b = activeBuilder,
+			declaredType = b.exprTypeAt(declaredId);
+		switch declaredType {
+			case TNullable(element = TAbstract(_, _, _)) if (boxedWhenNullable(element)):
+				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+					'${SemanticSignature.display(declaredType)} may be null: check it before calling a method on it',
+					b.exprSpanAt(declaredId));
+			case TNullable(element) if (boxedWhenNullable(element)):
+				return coerceId(declaredId, element, "method receiver");
+			default:
+		}
+		return unwrapNullableId(b, declaredId);
+	}
+
 	static function boxedWhenNullable(type:CompilerType):Bool
 		return switch type {
 			case TInt | TInt64 | TBool | TFloat | TNativeScalar(_): true;
@@ -4467,15 +4489,37 @@ class BodyTyper implements BodyTyping {
 		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 			return fast;
 		var arguments = new compiler.syntax.AstExprList(body, argStartSrc, argCount);
-		var declared = b.decodeExpr(objId), receiver = methodReceiver(declared);
-		if (callResolver.enums.isEnumMatch(receiver, name, arguments))
+		var receiverId = methodReceiverId(objId);
+		if (name == "match" && arguments.length == 1
+			&& b.exprTypeAt(receiverId).match(TInstance(NominalKind.Enum, _, _)))
 			return b.encodeExpr(callResolver.enums.typeEnumMatch(body.decodeExpression(objExprId), arguments.syntax(0),
 				span, scope));
-		var call = callResolver.typeMethodCall(receiver, name, arguments, span, scope, expectedType, true, true,
-			declared == receiver ? null : declared);
-		if (!expressionTyper.isPureCallExpression(call))
+		var callId = callResolver.typeMethodCallId(receiverId, name, arguments, span, scope, expectedType, true, true,
+			objId == receiverId ? TypedExprId.NONE : objId);
+		if (!isPureCallId(b, callId))
 			scope.invalidateAllExpressions();
-		return b.encodeExpr(call);
+		return callId;
+	}
+
+	function isPureCallId(b:TypedBodyBuilder, id:TypedExprId):Bool {
+		while (true) {
+			switch b.exprKindAt(id) {
+				case KCall | KCNativeCall:
+					return session.isPureCall(b.stringAt(b.exprArg0At(id)));
+				case KMethodCall:
+					return session.isPureCall(b.stringAt(b.exprArg1At(id)));
+				case KCast | KAbiCast | KParameterConversion | KNoReturn:
+					id = b.exprArg0At(id);
+				case KParameterOperation:
+					var op = b.exprParamOpAt(id);
+					if (op != null && op.match(Represented(_)) && b.exprAuxAt(id) == 1)
+						id = b.poolAt(b.exprArg1At(id));
+					else
+						return false;
+				default:
+					return false;
+			}
+		}
 	}
 
 	function tryFastMethodCallOnId(objId:compiler.types.TypedBody.TypedExprId, name:String, body:AstBody,
@@ -4943,14 +4987,14 @@ class BodyTyper implements BodyTyping {
 		if (bytesLayout != null)
 			return b.encodeExpr(bytesLayout);
 		if (name == "super")
-			return b.encodeExpr(callResolver.typeSuperCall(arguments, span, scope));
+			return callResolver.typeSuperCallId(arguments, span, scope);
 		var runtimeDataCall = callResolver.builtinFunctions.typeRuntimeDataCall(name, arguments, span, scope);
 		if (runtimeDataCall != null)
 			return b.encodeExpr(runtimeDataCall);
 		var builtinCall = callResolver.builtinFunctions.typeBuiltinCall(name, arguments, span, scope, expectedType);
 		if (builtinCall != null)
 			return b.encodeExpr(builtinCall);
-		return b.encodeExpr(callResolver.typeNamedCall(name, arguments, span, reference, scope, expectedType));
+		return callResolver.typeNamedCallId(name, arguments, span, reference, scope, expectedType);
 	}
 
 	static function hasRestParam(fn:AstFunction):Bool {
@@ -5021,6 +5065,37 @@ class BodyTyper implements BodyTyping {
 			leaveBody(body);
 			defaultArgumentCaller = previousCaller;
 			return typed;
+		} catch (error:haxe.Exception) {
+			leaveBody(body);
+			defaultArgumentCaller = previousCaller;
+			throw error;
+		}
+	}
+
+	/** Columnar version of `typeDefaultExpression`. */
+	public function typeDefaultExpressionId(argument:AstArgument, expected:CompilerType,
+			declarationName:String):TypedExprId {
+		var expression = argument.defaultValue;
+		if (expression == null)
+			throw new InternalError('Argument "${argument.name}" of "$declarationName" has no default value');
+		var previousCaller = defaultArgumentCaller;
+		if (defaultArgumentCaller == null)
+			defaultArgumentCaller = context.name;
+		var body = enterBody(TypingSession.defaultArgumentBody(requiredString(defaultArgumentCaller), declarationName),
+			null, parentPath(declarationName));
+		body.resolution = session.syntaxResolutions.ofDefault(argument);
+		try {
+			var typedId = typeExpressionId(expression, new Scope(), expected);
+			var recorder = session.declarations.reads;
+			if (recorder != null) {
+				recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Signature, declarationName);
+				var span = activeBuilder.exprSpanAt(typedId);
+				if (span.generatedReason == null)
+					recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Snapshot, span.file.path);
+			}
+			leaveBody(body);
+			defaultArgumentCaller = previousCaller;
+			return typedId;
 		} catch (error:haxe.Exception) {
 			leaveBody(body);
 			defaultArgumentCaller = previousCaller;
@@ -5156,6 +5231,47 @@ class BodyTyper implements BodyTyping {
 	public function recordBorrowedArgument(argument:TypedExpression, type:CompilerType, flag:Int):Void {
 		if (session.inBody() && (ClosureEscapes.isBorrowedParameter(type, flag) || (flag & ArgumentFlags.SCOPED) != 0))
 			session.currentContext.borrowedArguments().set(ClosureEscapes.core(argument), true);
+	}
+
+	/** Columnar version of `recordBorrowedArguments`. */
+	public function recordBorrowedArgumentsId(argumentIds:Array<TypedExprId>, types:Array<CompilerType>,
+			flags:Array<Int>):Void {
+		for (index in 0...argumentIds.length)
+			if (index < types.length)
+				recordBorrowedArgumentId(argumentIds[index], types[index], ArgumentFlags.flag(flags, index));
+	}
+
+	/** Columnar version of `recordBorrowedArgument`. */
+	public function recordBorrowedArgumentId(argumentId:TypedExprId, type:CompilerType, flag:Int):Void {
+		if (session.inBody() && (ClosureEscapes.isBorrowedParameter(type, flag) || (flag & ArgumentFlags.SCOPED) != 0))
+			activeBuilder.markBorrowedExpr(borrowedCoreId(activeBuilder, argumentId));
+	}
+
+	static function borrowedCoreId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId {
+		while (true) {
+			switch b.exprKindAt(id) {
+				case KCast | KAbiCast | KNullableWrap | KParameterConversion:
+					id = b.exprArg0At(id);
+				case KParameterOperation:
+					var op = b.exprParamOpAt(id);
+					if (op != null && op.match(Represented(_)) && b.exprAuxAt(id) == 1)
+						id = b.poolAt(b.exprArg1At(id));
+					else
+						return id;
+				case KBlockExpression:
+					if (b.exprArg1At(id) != 1)
+						return id;
+					var stmtId = b.poolAt(b.exprArg0At(id));
+					var resId:TypedExprId = b.exprAuxAt(id);
+					if (b.stmtKindAt(stmtId) == SVar && b.exprKindAt(resId) == KLocal
+						&& b.localAt(b.exprArg0At(resId)).text == b.localAt(b.stmtArg0At(stmtId)).text)
+						id = b.stmtArg1At(stmtId);
+					else
+						return id;
+				default:
+					return id;
+			}
+		}
 	}
 
 	/** Whether `type` is a span (`RawMemoryCalls.isSpan`), for the `ScopedSpans` analysis. */
@@ -5457,6 +5573,25 @@ class BodyTyper implements BodyTyping {
 		return null;
 	}
 
+	/** Columnar version of `resolveReceiver`; returns `TypedExprId.NONE` when `name` names no receiver. */
+	public function resolveReceiverId(name:String, span:SourceSpan, reference:Null<AstReference>,
+			scope:Scope):TypedExprId {
+		var b = activeBuilder;
+		var thisType = scope.receiverType();
+		if (referenceBinding(name, span, name, scope) != null
+			|| thisType != null && findFieldType(thisType, name) != null)
+			return typeVariableExpressionId(name, span, reference, scope, null);
+		var owner = context.lexicalOwner,
+			staticField:Null<{owner:String, type:CompilerType}> = null;
+		if (owner != null)
+			staticField = findStaticFieldNullable(owner, name);
+		if (staticField != null)
+			return typeVariableExpressionId(name, span, reference, scope, null);
+		if (session.hasClass(name))
+			return b.emitClassRef(name, CompilerTypes.classValue(DeclarationId.of(name)), span);
+		return TypedExprId.NONE;
+	}
+
 	public function findFieldType(type:CompilerType, name:String):Null<CompilerType>
 		return switch type {
 			case TAnonymous(_, fields):
@@ -5550,9 +5685,8 @@ class BodyTyper implements BodyTyping {
 				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
 		if (assigned != null)
 			valId = assigned.bindId(b, valId, b.exprTypeAt(valId));
-		var call = callResolver.abstracts.typeAbstractAccessorCall(b.decodeExpr(objectId), setter,
-			[b.decodeExpr(valId)], span, scope);
-		return b.encodeExpr(assigned == null ? call : assigned.setter(call));
+		var callId = callResolver.abstracts.typeAbstractAccessorCallId(objectId, setter, [valId], span, scope);
+		return assigned == null ? callId : assigned.setterId(b, callId);
 	}
 
 	public function typeAssignmentValue(body:AstBody, id:AstStmtId, span:SourceSpan, scope:Scope):TypedExpression
@@ -5569,6 +5703,18 @@ class BodyTyper implements BodyTyping {
 		return switch thisType {
 			case TAbstract(_, _, _): session.representation.boundaryCast(receiver, thisType);
 			default: receiver;
+		};
+	}
+
+	/** Columnar version of `implicitReceiver`. */
+	public function implicitReceiverId(span:SourceSpan, scope:Scope):TypedExprId {
+		var receiverId = typeVariableExpressionId("this", span, null, scope, null),
+			thisType = scope.receiverType();
+		if (thisType == null)
+			return receiverId;
+		return switch thisType {
+			case TAbstract(_, _, _): session.representation.boundaryCastId(activeBuilder, receiverId, thisType);
+			default: receiverId;
 		};
 	}
 
@@ -5853,12 +5999,12 @@ class BodyTyper implements BodyTyping {
 				span);
 		if (method == null)
 			return TypedExprId.NONE;
-		var call = callResolver.abstracts.typeAbstractMethodCall(b.decodeExpr(receiverId), method,
+		var callId = callResolver.abstracts.typeAbstractMethodCallId(receiverId, method,
 			compiler.syntax.AstExprList.ofSyntax(stored == null ? [index.syntax()] : [index.syntax(), stored.syntax()]),
 			span, scope);
-		if (call == null)
+		if (callId == TypedExprId.NONE)
 			throw new InternalError('@:arrayAccess method $method was not resolved');
-		return b.encodeExpr(call);
+		return callId;
 	}
 
 	public function arrayElementType(type:CompilerType, span:SourceSpan):CompilerType

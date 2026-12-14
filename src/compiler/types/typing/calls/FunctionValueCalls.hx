@@ -1,6 +1,9 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstExprList;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.semantic.LambdaName;
 import compiler.core.DiagnosticCode;
@@ -250,6 +253,129 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		if (invalidateAllExpressions)
 			scope.invalidateAllExpressions();
 		return new TypedExpression(TClosureCall(typedCallee, typedArguments), functionType.result, span);
+	}
+
+	public function typeClosureCallId(body:AstBody, calleeId:AstExprId, arguments:AstExprList, span:SourceSpan,
+			scope:Scope, callableName:Null<String> = null, invalidateAllExpressions:Bool = true,
+			?expectedType:CompilerType):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var calleeKind = body.exprKindAt(calleeId);
+		// A `try` expression is an immediately called lambda; where its value is discarded, its branches may differ in type.
+		var discarded = (switch (expectedType) {
+			case TVoid: true;
+			default: false;
+		}) && arguments.length == 0 && calleeKind == KLambda && body.lambdaAt(calleeId).arguments.length == 0;
+		var typedCalleeId = bodyTyper.typeColumnarExpressionId(body, calleeId, scope,
+			discarded ? CompilerTypes.VOID_VOID_FUNCTION : null);
+		// Where null safety checks, calling a nullable function value is its finding, as in Haxe; elsewhere it is no function.
+		if (session.nullSafety.active() && b.exprTypeAt(typedCalleeId).match(TNullable(TFunction(_, _, _)))) {
+			session.nullSafety.checkCalleeId(b, typedCalleeId);
+			typedCalleeId = BodyTyper.unwrapNullableId(b, typedCalleeId);
+		} else
+			session.nullSafety.checkCalleeId(b, typedCalleeId);
+		var calleeType = b.exprTypeAt(typedCalleeId);
+		var functionType = switch calleeType {
+			case TFunction(parameters, result, flags): {arguments: parameters, result: result, flags: flags};
+			default: null;
+		};
+		if (calleeType.match(TDynamic)) {
+			var rawIds:Array<TypedExprId> = [
+				for (index in 0...arguments.length)
+					bodyTyper.typeArgumentId(arguments, index, scope, TDynamic)
+			];
+			var mark = b.markExprs();
+			for (rawId in rawIds)
+				b.pushExpr(bodyTyper.coerceId(rawId, TDynamic, "argument to dynamic function"));
+			var argsStart = b.commitExprs(mark);
+			session.invalidateUnknownCall(scope);
+			return b.emitClosureCallIds(typedCalleeId, argsStart, rawIds.length, TDynamic, span);
+		}
+		if (functionType == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER, callableName == null
+				? "Cannot call non-function expression" : 'Cannot call non-function "$callableName"', span));
+		var calleeLocal = callableName == null ? null : localAtColumnar(body, calleeId, scope),
+			calleeFunction = calleeLocal == null ? null : calleeLocal.localFunction;
+		var packed = functionValueArgumentsIds(arguments, functionType.arguments, functionType.flags,
+			calleeFunction == null ? null : calleeFunction.arguments, scope, span,
+			callableName == null ? "Function expression" : 'Function value "$callableName"',
+			callableName == null ? "function expression" : callableName);
+		invalidateClosureWritesColumnar(body, calleeId, callableName, scope);
+		if (invalidateAllExpressions)
+			scope.invalidateAllExpressions();
+		return b.emitClosureCallIds(typedCalleeId, packed.start, packed.count, functionType.result, span);
+	}
+
+	function functionValueArgumentsIds(arguments:AstExprList, parameters:Array<CompilerType>, flags:Array<Int>,
+			localParameters:Null<Array<AstArgument>>, scope:Scope, span:SourceSpan, callee:String,
+			coercionName:String):{start:Int, count:Int} {
+		var b = bodyTyper.activeBuilder;
+		var restIndex = parameters.length - 1;
+		arguments = restIndex >= 0
+			&& RestArguments.isRestValue(parameters[restIndex]) ? RestArguments.packAt(restIndex, arguments,
+			span) : RestArguments.packAt(-1, arguments, span);
+		if (localParameters != null && localParameters.length != parameters.length)
+			localParameters = null;
+		var required = ArgumentFlags.requiredCount(flags, parameters.length);
+		if (localParameters != null)
+			while (required > 0 && AstPredicates.isOptionalArgument(localParameters[required - 1]))
+				required--;
+		if (arguments.length < required || arguments.length > parameters.length)
+			fail(DiagnosticCode.CALL_FORM, '$callee expects ${parameters.length} arguments, got ${arguments.length}',
+				span);
+		var rawIds:Array<TypedExprId> = [
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgumentId(arguments, index, scope, parameters[index])
+		];
+		for (index in arguments.length...parameters.length) {
+			var parameter = localParameters == null ? null : localParameters[index];
+			rawIds.push(parameter != null
+				&& DefaultArguments.valueDefault(parameter, parameters[index], session.relations)
+				? bodyTyper.typeDefaultExpressionId(parameter, parameters[index], coercionName)
+				: b.emitNullLiteral(TNull, span));
+		}
+		var mark = b.markExprs();
+		for (index in 0...rawIds.length) {
+			var coercedId = bodyTyper.coerceArgumentId(rawIds[index], parameters[index], coercionName, index + 1);
+			bodyTyper.recordBorrowedArgumentId(coercedId, parameters[index], ArgumentFlags.flag(flags, index));
+			b.pushExpr(coercedId);
+		}
+		return {start: b.commitExprs(mark), count: rawIds.length};
+	}
+
+	function localAtColumnar(body:AstBody, id:AstExprId,
+			scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>
+		return switch body.exprKindAt(id) {
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				bodyTyper.referenceBinding(name, body.exprSpanAt(id), name, scope);
+			case KTemporaryVariable:
+				scope.bindingOfTemporary(body.decodeTemporaryAt(body.exprArg0At(id)));
+			case KDeclaredVariable:
+				scope.bindingOf(body.exprArg1At(id));
+			default: null;
+		};
+
+	function invalidateClosureWritesColumnar(body:AstBody, calleeId:AstExprId, callableName:Null<String>,
+			scope:Scope):Void {
+		if (callableName == null && body.exprKindAt(calleeId) == KVariable)
+			callableName = body.strings[body.exprArg0At(calleeId)];
+		var effects = calledClosureEffectsColumnar(body, calleeId, callableName, scope);
+		for (captured in session.closureWritableBindings(scope))
+			if (effects == null || effects.unknown || effects.writes.exists(captured.source))
+				scope.invalidateBinding(captured);
+	}
+
+	function calledClosureEffectsColumnar(body:AstBody, calleeId:AstExprId, callableName:Null<String>,
+			scope:Scope):Null<ClosureEffects> {
+		if (body.exprKindAt(calleeId) == KLambda)
+			return ClosureEffects.of(body.decodeLambdaArguments(calleeId),
+				body.decodeBlock(body.exprArg1At(calleeId), body.exprAuxAt(calleeId)), scope, this);
+		var calleeLocal = callableName == null ? null : localAtColumnar(body, calleeId, scope),
+			known = calleeLocal == null ? null : calleeLocal.localFunction;
+		if (known == null)
+			return null;
+		return ClosureEffects.of(known.arguments, known.body, known.declaredIn == null ? scope : known.declaredIn,
+			this, [known]);
 	}
 
 	public function instantiateLocalValue(local:LocalGenericFunction, value:TypedExpression,

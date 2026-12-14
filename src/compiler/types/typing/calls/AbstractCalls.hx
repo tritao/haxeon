@@ -294,6 +294,39 @@ class AbstractCalls {
 		return null;
 	}
 
+	/** Columnar version of `synthesizedRawValue`; returns `TypedExprId.NONE` when `receiverId` has none. */
+	public function synthesizedRawValueId(receiverId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			recvType = b.exprTypeAt(receiverId);
+		if (recvType.match(TTypeParameter(_, _))) {
+			var raw = synthesizedRawValue(b.decodeExpr(receiverId), span);
+			return raw == null ? TypedExprId.NONE : b.encodeExpr(raw);
+		}
+		var owner = switch recvType {
+			case TAbstract(name, _, _): name;
+			default: return TypedExprId.NONE;
+		};
+		var declaration = session.enumAbstractDecls.getById(owner.symbol);
+		if (declaration == null)
+			return TypedExprId.NONE;
+		if (RawEnumGenerator.conforms(session, declaration)) {
+			var mark = b.markExprs();
+			b.pushExpr(receiverId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitCallIds(RawEnumGenerator.request(session, owner.name, "rawValue", span), argsStart, 1,
+				bodyTyper.lowerType(declaration.underlying, declaration.span), span);
+		}
+		if (FlagsGenerator.conforms(session, declaration) && !declaresMethod(declaration, "rawValue", false)) {
+			var info = FlagsGenerator.signature(owner.name, "rawValue", FlagsGenerator.storage(bodyTyper, declaration));
+			var mark = b.markExprs();
+			b.pushExpr(receiverId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitCallIds(FlagsGenerator.request(session, owner.name, "rawValue", span), argsStart, 1,
+				info.result, span);
+		}
+		return TypedExprId.NONE;
+	}
+
 	public function typeAbstractMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
@@ -365,6 +398,81 @@ class AbstractCalls {
 			false, prepared.substitutions, receiver);
 	}
 
+	/** Columnar version of `typeAbstractMethodCall`; returns `TypedExprId.NONE` when `receiverId` is not an abstract. */
+	public function typeAbstractMethodCallId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (b.exprKindAt(receiverId) == KClassRef)
+			return TypedExprId.NONE;
+		var abstractId:DeclarationId, typeArguments:Array<CompilerType>;
+		switch b.exprTypeAt(receiverId) {
+			case TAbstract(id, args, _):
+				abstractId = id;
+				typeArguments = args;
+			default:
+				return TypedExprId.NONE;
+		}
+		var abstractName = abstractId.name;
+		var rawDeclaration = session.enumAbstractDecls.getById(abstractId.symbol);
+		if (name == "rawValue" && rawDeclaration != null && !declaresMethod(rawDeclaration, name, false)
+			&& (RawEnumGenerator.conforms(session, rawDeclaration) || FlagsGenerator.conforms(session, rawDeclaration)))
+			fail(DiagnosticCode.CALL_FORM, 'rawValue is a property: read it as `value.rawValue`', span);
+		if (rawDeclaration != null && !declaresMethod(rawDeclaration, name, false)) {
+			if (FlagsGenerator.conforms(session, rawDeclaration) && FlagsGenerator.isMember(name, false)) {
+				var info = FlagsGenerator.signature(abstractName, name, FlagsGenerator.storage(bodyTyper, rawDeclaration)),
+					typed = calls.callArguments.typeCallArgumentsId(arguments, info.arguments.slice(1), scope, name,
+						span);
+				var mark = b.markExprs();
+				b.pushExpr(receiverId);
+				for (argId in typed)
+					b.pushExpr(argId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitCallIds(FlagsGenerator.request(session, abstractName, name, span), argsStart,
+					1 + typed.length, info.result, span);
+			}
+			if (name == "toString" && RawEnumGenerator.conforms(session, rawDeclaration)) {
+				if (arguments.length != 0)
+					fail(DiagnosticCode.CALL_FORM, '$name expects no arguments', span);
+				var mark = b.markExprs();
+				b.pushExpr(receiverId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitCallIds(RawEnumGenerator.request(session, abstractName, name, span), argsStart, 1,
+					TString, span);
+			}
+		}
+		var declaration = session.declarations.abstractDeclarationById(abstractId.symbol);
+		if (declaration == null)
+			throw new InternalError('Missing abstract declaration "$abstractName"');
+		var method:Null<AstFunction> = null;
+		for (candidate in declaration.methods)
+			if (candidate.name == name && !candidate.isStatic && candidate.name != "new")
+				method = candidate;
+		if (method == null)
+			throw calls.missingOnId(receiverId, name, span);
+		var methodKey = abstractName + "." + name,
+			signature = session.signatures.required(methodKey),
+			substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
+				typeArguments);
+		MemberAccess.methodDeclared(session, abstractName, name, signature, span);
+		if (declaration.isExtern == true || method.isExtern == true) {
+			var typed = calls.callArguments.typeDeclaredCallArgumentsId(arguments, signature, scope, methodKey, span,
+				substitutions);
+			var castRecvId = session.representation.boundaryCastId(b, receiverId,
+				session.representation.semanticType(declaration.underlying, declaration.span, substitutions));
+			var mark = b.markExprs();
+			b.pushExpr(castRecvId);
+			for (argId in typed)
+				b.pushExpr(argId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitCallIds(methodKey, argsStart, 1 + typed.length,
+				session.declarations.types.resultType(signature, substitutions), span);
+		}
+		var prepared = calls.callArguments.typeGenericCallArguments(signature, arguments, scope, span, null,
+			substitutions);
+		return b.encodeExpr(genericInstantiation.specialize(methodKey, signature, prepared.arguments, span, scope,
+			abstractName, false, prepared.substitutions, b.decodeExpr(receiverId)));
+	}
+
 	/**
 	 * A call of the accessor `accessor` (`get_x`, `set_x`) of an abstract's property on `receiver`, a value of the abstract, with
 	 * `arguments` typed already. The property's visibility was checked (`AbstractProperties.accessor`), not the accessor's. A
@@ -396,6 +504,42 @@ class AbstractCalls {
 			].concat(arguments)), session.declarations.types.resultType(signature, substitutions), span);
 		return genericInstantiation.specialize(methodKey, signature, arguments, span, scope, abstractName, false,
 			substitutions, receiver);
+	}
+
+	/** Columnar version of `typeAbstractAccessorCall`. */
+	public function typeAbstractAccessorCallId(receiverId:TypedExprId, accessor:String,
+			argumentIds:Array<TypedExprId>, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var abstractId:DeclarationId, typeArguments:Array<CompilerType>;
+		switch b.exprTypeAt(receiverId) {
+			case TAbstract(id, args, _):
+				abstractId = id;
+				typeArguments = args;
+			default:
+				throw new InternalError('Accessor "$accessor" is called on a value of no abstract');
+		}
+		var abstractName = abstractId.name;
+		var declaration = session.declarations.abstractDeclarationById(abstractId.symbol);
+		if (declaration == null)
+			throw new InternalError('Missing abstract declaration "$abstractName"');
+		var methodKey = abstractName + "." + accessor,
+			signature = session.signatures.required(methodKey),
+			substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
+				typeArguments);
+		if (declaration.isExtern == true || signature.isExtern == true) {
+			var castRecvId = session.representation.boundaryCastId(b, receiverId,
+				session.representation.semanticType(declaration.underlying, declaration.span, substitutions));
+			var mark = b.markExprs();
+			b.pushExpr(castRecvId);
+			for (argId in argumentIds)
+				b.pushExpr(argId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitCallIds(methodKey, argsStart, 1 + argumentIds.length,
+				session.declarations.types.resultType(signature, substitutions), span);
+		}
+		var decodedArgs = [for (argId in argumentIds) b.decodeExpr(argId)];
+		return b.encodeExpr(genericInstantiation.specialize(methodKey, signature, decodedArgs, span, scope,
+			abstractName, false, substitutions, b.decodeExpr(receiverId)));
 	}
 
 	@:noReturn

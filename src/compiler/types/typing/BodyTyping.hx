@@ -61,6 +61,7 @@ interface BodyTyping {
 			position:Int, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId;
 	/** `declared`, the receiver of a method call, as the value the method is called on (`BodyTyper.methodReceiver`). */
 	function methodReceiver(declared:TypedExpression):TypedExpression;
+	function methodReceiverId(declaredId:compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId;
 
 	function coerce(value:TypedExpression, expected:CompilerType, context:String, ?code:DiagnosticCode,
 			?use:NullSafetyUse):TypedExpression;
@@ -80,10 +81,14 @@ interface BodyTyping {
 
 	/** Records one argument against its corresponding parameter. */
 	function recordBorrowedArgument(argument:TypedExpression, type:CompilerType, flag:Int):Void;
+	function recordBorrowedArgumentId(argumentId:compiler.types.TypedBody.TypedExprId, type:CompilerType,
+			flag:Int):Void;
 
 	/** Records the arguments a call passes to parameters that do not keep them (`TypingContext.borrowedArguments`). */
 	function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
 			flags:Array<Int>):Void;
+	function recordBorrowedArgumentsId(argumentIds:Array<compiler.types.TypedBody.TypedExprId>,
+			types:Array<CompilerType>, flags:Array<Int>):Void;
 
 	function typeBuiltStatements(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void;
 	function typeBuiltStatement(statement:AstStatement, scope:Scope,
@@ -152,6 +157,8 @@ interface BodyTyping {
 			span:compiler.core.Source.SourceSpan, @:escaping represent:CompilerType->CompilerType):TypedExpression;
 	function typeDefaultExpression(argument:AstArgument, expected:CompilerType,
 			declarationName:String):TypedExpression;
+	function typeDefaultExpressionId(argument:AstArgument, expected:CompilerType,
+			declarationName:String):compiler.types.TypedBody.TypedExprId;
 	function posInfosExpression(span:SourceSpan):AstExpression;
 	function typeInlineInitializer(field:compiler.syntax.Ast.AstField, owner:String, expected:Null<CompilerType>,
 			typeParameters:Array<String>):TypedExpression;
@@ -161,8 +168,12 @@ interface BodyTyping {
 	function fieldType(type:CompilerType, name:String, span:SourceSpan):CompilerType;
 	function typedMember(typedObject:TypedExpression, name:String, span:SourceSpan):TypedExpression;
 	function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
+	function typedMemberWithFlowId(objId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function resolveReceiver(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
 			scope:Scope):Null<TypedExpression>;
+	function resolveReceiverId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function lexicalMethod(name:String):Null<SemanticMethodInfo>;
 	function findStaticFieldNullable(className:String, name:String):Null<{owner:String, type:CompilerType}>;
 	function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType};
@@ -183,6 +194,7 @@ interface BodyTyping {
 	function typeAssignmentValue(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstStmtId, span:SourceSpan,
 			scope:Scope):TypedExpression;
 	function implicitReceiver(span:SourceSpan, scope:Scope):TypedExpression;
+	function implicitReceiverId(span:SourceSpan, scope:Scope):compiler.types.TypedBody.TypedExprId;
 
 	// Captured locals.
 	function bindCell(binding:compiler.types.analysis.Scope.LocalBinding, type:CompilerType):Void;

@@ -23,6 +23,8 @@ import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.CompilerTypes;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
 import compiler.types.typing.StringConversion;
@@ -153,6 +155,284 @@ class CallResolver {
 				throw missing;
 			throw missingMember(declaredReceiver.type, name, span);
 		}
+	}
+
+	/** Columnar version of `typeMethodCall`. */
+	public function typeMethodCallId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>, platformFirst:Bool = true,
+			contextualGenericArguments:Bool = true,
+			declaredReceiverId:TypedExprId = TypedExprId.NONE):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		try {
+			var callId = typeMemberCallId(receiverId, name, arguments, span, scope, expectedType, platformFirst,
+				contextualGenericArguments);
+			var declaredId = declaredReceiverId == TypedExprId.NONE ? receiverId : declaredReceiverId;
+			if (session.nullSafety.active())
+				session.nullSafety.checkReceiverId(b, declaredId, name,
+					NullSafety.memberSpan(b.exprSpanAt(declaredId), name, span));
+			return callId;
+		} catch (missing:MissingMember) {
+			if (missing.span != span)
+				throw missing;
+			if (b.exprKindAt(receiverId) == KClassRef) {
+				var owner = b.stringAt(b.exprArg0At(receiverId));
+				var extension = typeNameExtensionCall(owner, name, arguments, span, scope, expectedType);
+				if (extension == null)
+					throw missing;
+				return b.encodeExpr(extension);
+			}
+			if (name == "with") {
+				var copied = constructions.typeStructWith(b.decodeExpr(receiverId), arguments, span, scope);
+				if (copied != null)
+					return b.encodeExpr(copied);
+			}
+			var extId = typeStaticExtensionCallId(declaredReceiverId == TypedExprId.NONE ? receiverId : declaredReceiverId,
+				receiverId, name, arguments, span, scope, expectedType);
+			if (extId != TypedExprId.NONE)
+				return extId;
+			if (declaredReceiverId == TypedExprId.NONE)
+				throw missing;
+			throw missingMember(b.exprTypeAt(declaredReceiverId), name, span);
+		}
+	}
+
+	/** Columnar version of `typeStaticExtensionCall`; returns `TypedExprId.NONE` when none applies. */
+	function typeStaticExtensionCallId(declaredId:TypedExprId, receiverId:TypedExprId, name:String,
+			arguments:AstExprList, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var extension = staticExtensions.find(b.exprTypeAt(declaredId), name, span);
+		if (extension == null && declaredId != receiverId)
+			extension = staticExtensions.find(b.exprTypeAt(receiverId), name, span);
+		if (extension == null)
+			return TypedExprId.NONE;
+		var fn = extension.fn, key = extension.key;
+		if (extension.owner.kind != ModuleFunctions)
+			MemberAccess.method(session, extension.owner.name, name, span);
+		if (arguments.length + 1 > fn.arguments.length
+			&& !RestArguments.isRest(fn.arguments[fn.arguments.length - 1].type))
+			fail(DiagnosticCode.CALL_FORM,
+				'Function "$key" expects ${fn.arguments.length - 1} arguments, got ${arguments.length}',
+				span);
+		var parameters = BodyTyper.functionTypeParameters(fn);
+		if (parameters.length > 0) {
+			var decodedDeclared = b.decodeExpr(declaredId),
+				decodedReceiver = declaredId == receiverId ? decodedDeclared : b.decodeExpr(receiverId);
+			var res = typeStaticExtensionCall(decodedDeclared, decodedReceiver, name, arguments, span, scope,
+				expectedType);
+			return res == null ? TypedExprId.NONE : b.encodeExpr(res);
+		}
+		var firstId = receiverForId(declaredId, receiverId, bodyTyper.argumentTypesOf(fn, [])[0]),
+			typed = callArguments.typeDeclaredCallArgumentsId(arguments, fn, scope, key, span, null, false, firstId);
+		var mark = b.markExprs();
+		for (argId in typed)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark);
+		var resultType = bodyTyper.functionResultType(fn, fn.span);
+		var callId = session.isCNativeFunction(key)
+			? b.emitCNativeCallIds(key, argsStart, typed.length, resultType, span)
+			: b.emitCallIds(key, argsStart, typed.length, resultType, span);
+		return applyCallEffectId(callId, key, scope);
+	}
+
+	function receiverForId(declaredId:TypedExprId, receiverId:TypedExprId,
+			first:Null<CompilerType>):TypedExprId {
+		if (declaredId == receiverId)
+			return receiverId;
+		if (first == null)
+			return declaredId;
+		return switch first {
+			case TNullable(_), TDynamic, TNull: declaredId;
+			default: receiverId;
+		};
+	}
+
+	function typePlatformMethodCallId(receiverId:TypedExprId,
+			method:{arguments:Array<CompilerType>, result:CompilerType, nativeName:String},
+			arguments:AstExprList, span:SourceSpan, scope:Scope, name:String):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (PlatformAbi.signalsOutsideBounds(method.nativeName))
+			return b.encodeExpr(typePlatformMethodCall(b.decodeExpr(receiverId), method, arguments, span, scope, name));
+		var module = PlatformAbi.sourceModule(method.nativeName);
+		if (module != null)
+			session.runtimeDependencyTracker.record(session.currentContext.name, module);
+		var declared = module == null ? null : session.signatureOf(method.nativeName);
+		var argIds = declared == null
+			? [receiverId].concat(callArguments.typeCallArgumentsId(arguments, method.arguments, scope, name, span))
+			: callArguments.typeDeclaredCallArgumentsId(arguments, declared, scope, method.nativeName, span, null,
+				false, receiverId);
+		var mark = b.markExprs();
+		for (argId in argIds)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark);
+		return b.emitCallIds(method.nativeName, argsStart, argIds.length, method.result, span);
+	}
+
+	function typeMemberCallId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>, platformFirst:Bool,
+			contextualGenericArguments:Bool):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			recvType = b.exprTypeAt(receiverId),
+			isClassRef = b.exprKindAt(receiverId) == KClassRef;
+		if (recvType.match(TTypeParameter(_, _)))
+			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
+				platformFirst, contextualGenericArguments));
+		if (isClassRef) {
+			if (DynamicMethods.declaration(session,
+				compiler.semantic.TypeStatics.displayOwner(b.stringAt(b.exprArg0At(receiverId))), name, true) != null)
+				return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope,
+					expectedType, platformFirst, contextualGenericArguments));
+		} else {
+			switch recvType {
+				case TInstance(NominalKind.Class, owner, _), TInstance(NominalKind.Interface, owner, _):
+					if (DynamicMethods.declarationById(session, owner, name, false) != null)
+						return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope,
+							expectedType, platformFirst, contextualGenericArguments));
+				default:
+			}
+		}
+		if (recvType.match(TKeyPath(_, _, _)) || RawMemoryCalls.isRawPointerType(recvType))
+			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
+				platformFirst, contextualGenericArguments));
+		if ((isClassRef && b.stringAt(b.exprArg0At(receiverId)) == StdlibNames.BYTES
+			&& (name == "sizeOf" || name == "alignOf"))
+			|| ((name == "getStruct" || name == "setStruct") && compiler.types.Monomorphs.follow(recvType).match(TBytes)))
+			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
+				platformFirst, contextualGenericArguments));
+		var platformMethod = PlatformAbi.method(recvType, name);
+		if (platformFirst && platformMethod != null)
+			return typePlatformMethodCallId(receiverId, platformMethod, arguments, span, scope, name);
+		if (recvType.match(TString) || isMap(recvType) || isArray(recvType) || isIterator(recvType))
+			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
+				platformFirst, contextualGenericArguments));
+		if (!platformFirst && platformMethod != null)
+			return typePlatformMethodCallId(receiverId, platformMethod, arguments, span, scope, name);
+		if (AbstractForwarding.arrayStorage(session, recvType, name) != null
+			|| AbstractForwarding.mapStorage(session, recvType, name) != null)
+			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
+				platformFirst, contextualGenericArguments));
+		if (!isClassRef && recvType.match(TAbstract(_, _, _))) {
+			var abstractCallId = abstracts.typeAbstractMethodCallId(receiverId, name, arguments, span, scope);
+			if (abstractCallId != TypedExprId.NONE)
+				return abstractCallId;
+		}
+		if (bodyTyper.findFieldType(recvType, name) != null) {
+			var fieldCall = functionValues.typeFunctionFieldCall(b.decodeExpr(receiverId), name, arguments, span, scope);
+			if (fieldCall != null)
+				return b.encodeExpr(fieldCall);
+		}
+		switch compiler.types.Monomorphs.follow(recvType) {
+			case TInt | TFloat | TInt64:
+				return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope,
+					expectedType, platformFirst, contextualGenericArguments));
+			default:
+		}
+		if (hasIteratorMethods(recvType, name))
+			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
+				platformFirst, contextualGenericArguments));
+		return resolveInstanceMethodId(receiverId, name, arguments, span, scope, expectedType,
+			contextualGenericArguments);
+	}
+
+	function resolveInstanceMethodId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>,
+			contextualGenericArguments:Bool = true):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			recvType = b.exprTypeAt(receiverId);
+		if (TypeRelations.equals(recvType, TDynamic) || EnumConformanceMethods.method(session, recvType, name) != null)
+			return b.encodeExpr(resolveInstanceMethod(b.decodeExpr(receiverId), name, arguments, span, scope,
+				expectedType, contextualGenericArguments));
+		var className:Null<String>, ownerId:Null<DeclarationId> = null, classReference = false;
+		if (b.exprKindAt(receiverId) == KClassRef) {
+			className = b.stringAt(b.exprArg0At(receiverId));
+			classReference = true;
+		} else {
+			switch recvType {
+				case TInstance(Class, value, _), TInstance(Interface, value, _):
+					ownerId = value;
+					className = value.name;
+				default:
+					className = null;
+			}
+		}
+		if (className == null)
+			throw missingOnId(receiverId, name, span);
+		var methodInfo = classReference
+			? (ownerId != null ? MemberAccess.ownMethodInfoById(session, ownerId,
+			name) : MemberAccess.ownMethodInfo(session, className, name))
+			: (ownerId != null ? MemberAccess.methodInfoById(session, ownerId, name) : findMethod(className, name));
+		if (classReference && methodInfo != null && methodInfo.isStatic) {
+			var methodKey = methodInfo.qualifiedName,
+				method = methodInfo.signature;
+			MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
+			var generated = builtinFunctions.typeWireCall(methodKey, method, arguments, span, scope, expectedType);
+			if (generated != null)
+				return b.encodeExpr(generated);
+			if (BodyTyper.functionTypeParameters(method).length > 0)
+				return b.encodeExpr(resolveInstanceMethod(b.decodeExpr(receiverId), name, arguments, span, scope,
+					expectedType, contextualGenericArguments));
+			var typed = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span);
+			var mark = b.markExprs();
+			for (argId in typed)
+				b.pushExpr(argId);
+			var argsStart = b.commitExprs(mark);
+			var callId = b.emitCallIds(methodKey, argsStart, typed.length,
+				bodyTyper.functionResultType(method, method.span), span);
+			return applyCallEffectId(callId, methodKey, scope);
+		}
+		if (classReference && (methodInfo == null || !methodInfo.isStatic)) {
+			var field = bodyTyper.findStaticFieldNullable(className, name);
+			if (field != null) {
+				var qualified = field.owner + "." + name;
+				return b.encodeExpr(functionValues.typeClosureCall(Variable(qualified, span), arguments, span, scope,
+					qualified));
+			}
+		}
+		if (methodInfo == null || methodInfo.isStatic)
+			throw classReference ? missingStatic(className, name, span) : missingMember(recvType, name, span);
+		var methodKey = methodInfo.qualifiedName,
+			method = methodInfo.signature;
+		MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
+		var methodOwnerType = ownerId != null && ownerId.symbol == methodInfo.ownerSymbol
+			? recvType : projectNominal(recvType, methodInfo.owner),
+			substitutions = session.representation.nominalSubstitutions(methodOwnerType);
+		if (IntrinsicMembers.isMember(methodKey, method))
+			return b.encodeExpr(typeIntrinsicMember(methodKey, b.decodeExpr(receiverId), arguments, span, scope));
+		if (session.relations.isValueClass(recvType) && !session.isPureCall(methodKey)
+			&& !session.isReadOnlyReceiver(methodKey))
+			ValuePlaceRules.requireWritableId(session, b, receiverId, span);
+		if (BodyTyper.functionTypeParameters(method).length > 0)
+			return b.encodeExpr(resolveInstanceMethod(b.decodeExpr(receiverId), name, arguments, span, scope,
+				expectedType, contextualGenericArguments));
+		var semanticArgIds = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span,
+			substitutions, method.isExtern != true),
+			castCallId = methodCallId(receiverId, methodOwnerType, methodInfo.owner, methodKey, method,
+			semanticArgIds, method.isExtern != true, span);
+		if (scope != null)
+			session.invalidateCallEffects(methodKey, scope);
+		return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(castCallId, b.exprSpanAt(castCallId)) : castCallId;
+	}
+
+	function methodCallId(receiverId:TypedExprId, ownerType:CompilerType, owner:String, methodKey:String,
+			method:AstFunction, semanticArgumentIds:Array<TypedExprId>, dispatch:Bool,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			representation = session.representation;
+		if (representation.dependsOnRepresentation(ownerType)) {
+			var decodedArgs = [for (argId in semanticArgumentIds) b.decodeExpr(argId)];
+			return b.encodeExpr(methodCall(b.decodeExpr(receiverId), ownerType, owner, methodKey, method, decodedArgs,
+				dispatch, span));
+		}
+		var physicalArgIds = representation.adaptMethodArgumentsId(b, ownerType, owner, method, semanticArgumentIds,
+			dispatch),
+			methodResult = representation.resolveMethodResult(ownerType, owner, method);
+		var mark = b.markExprs();
+		for (argId in physicalArgIds)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark);
+		var callId = b.emitMethodCallIds(receiverId, methodKey, argsStart, physicalArgIds.length, methodResult.physical,
+			span);
+		return representation.memberResultBoundaryId(b, callId, methodResult, ownerType, owner, method);
 	}
 
 	/**
@@ -1246,6 +1526,445 @@ class CallResolver {
 		if (scope != null)
 			session.invalidateCallEffects(name, scope);
 		return session.isNoReturnCall(name) ? new TypedExpression(TNoReturn(call), TNever, call.span) : call;
+	}
+
+	function applyCallEffectId(callId:TypedExprId, name:String, ?scope:Scope):TypedExprId {
+		if (scope != null)
+			session.invalidateCallEffects(name, scope);
+		var b = bodyTyper.activeBuilder;
+		return session.isNoReturnCall(name) ? b.emitNoReturnId(callId, b.exprSpanAt(callId)) : callId;
+	}
+
+	/** Columnar version of `missingOn`. */
+	public function missingOnId(receiverId:TypedExprId, name:String, span:SourceSpan):MissingMember {
+		var b = bodyTyper.activeBuilder;
+		return b.exprKindAt(receiverId) == KClassRef
+			? missingStatic(b.stringAt(b.exprArg0At(receiverId)), name, span)
+			: missingMember(b.exprTypeAt(receiverId), name, span);
+	}
+
+	function typeThisId(span:SourceSpan, scope:Scope):TypedExprId {
+		session.immediateLambda = null;
+		return bodyTyper.typeVariableExpressionId("this", span, null, scope, null);
+	}
+
+	function namedCallId(name:String, typed:Array<TypedExprId>, result:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var mark = b.markExprs();
+		for (argId in typed)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark);
+		var callId = session.isCNativeFunction(name)
+			? b.emitCNativeCallIds(name, argsStart, typed.length, result, span)
+			: b.emitCallIds(name, argsStart, typed.length, result, span);
+		return session.isNoReturnCall(name) ? b.emitNoReturnId(callId, span) : callId;
+	}
+
+	/** Columnar version of `resolveFunctionCall`. */
+	public function resolveFunctionCallId(name:String, arguments:AstExprList, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		name = session.staticReference(name);
+		var calledMethod = session.methodInfoOf(name);
+		if (calledMethod != null)
+			MemberAccess.method(session, calledMethod.owner, name.substr(name.lastIndexOf(".") + 1), span);
+		var signature = session.signatureOf(name),
+			hasSignature = signature != null;
+		if (calledMethod == null && signature != null) {
+			if (signature.visibility.isInternal())
+				compiler.types.InternalAccess.require(session.declarations.sourcePackages, name, signature.span, span);
+		}
+		if (signature != null && (signature.isDynamic == true || BodyTyper.functionTypeParameters(signature).length > 0))
+			return b.encodeExpr(resolveFunctionCall(name, arguments, span, reference, scope, expectedType));
+		var expectedArguments:Array<CompilerType>, result:CompilerType;
+		if (signature != null) {
+			expectedArguments = bodyTyper.argumentTypesOf(signature);
+			result = bodyTyper.functionResultType(signature, signature.span);
+		} else if (session.externals.exists(name)) {
+			var external = CallArguments.requiredMapValue(session.externals, name);
+			expectedArguments = external.arguments;
+			result = external.result;
+		} else {
+			var dot = name.lastIndexOf(".");
+			var leftOut = dot > 0 ? session.declarations.leftOutDeclaration(name.substr(0, dot),
+				name.substr(dot + 1)) : null;
+			if (leftOut != null)
+				fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
+			if (dot > 0 && isStaticOwner(name.substr(0, dot))) {
+				var extension = typeNameExtensionCall(name.substr(0, dot), name.substr(dot + 1), arguments, span, scope,
+					expectedType);
+				if (extension != null)
+					return b.encodeExpr(extension);
+				throw missingStatic(name.substr(0, dot), name.substr(dot + 1), span);
+			}
+			if (dot > 0 && compiler.runtime.BuiltinMethods.isType(name.substr(0, dot)))
+				throw missingBuiltinStatic(name.substr(0, dot), name.substr(dot + 1), span);
+			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				UnresolvedNameKind.WantedFunction, name, span));
+		}
+		var traced = name == "trace" && !hasSignature;
+		var printed = (name == "print" || name == "println") && !hasSignature;
+		if (traced || printed)
+			return b.encodeExpr(resolveFunctionCall(name, arguments, span, reference, scope, expectedType));
+		if (!hasSignature && arguments.length != expectedArguments.length)
+			fail(DiagnosticCode.CALL_FORM,
+				'Function "$name" expects ${expectedArguments.length} arguments, got ${arguments.length}',
+				span);
+		var typed = signature != null
+			? callArguments.typeDeclaredCallArgumentsId(arguments, signature, scope, name, span)
+			: callArguments.typeCallArgumentsId(arguments, expectedArguments, scope, name, span);
+		session.invalidateCallEffects(name, scope);
+		return namedCallId(name, typed, result, span);
+	}
+
+	/** Columnar version of `resolveImplicitMethodCall`; returns `TypedExprId.NONE` when not an implicit method call. */
+	public function resolveImplicitMethodCallId(name:String, arguments:AstExprList, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var owner = session.currentContext.lexicalOwner;
+		if (name.indexOf(".") >= 0 || owner == null)
+			return TypedExprId.NONE;
+		var b = bodyTyper.activeBuilder;
+		var abstractDeclaration = session.declarations.abstracts.get(owner),
+			receiverType = scope.receiverType();
+		if (abstractDeclaration != null && receiverType != null)
+			for (candidate in abstractDeclaration.methods)
+				if (candidate.name == name && !candidate.isStatic && candidate.name != "new")
+					return abstracts.typeAbstractMethodCallId(session.representation
+						.boundaryCastId(b, typeThisId(span, scope), receiverType), name, arguments, span, scope);
+		var enumMethod = enums.declaredEnumMethod(owner, name);
+		if (enumMethod != null && enumMethod.isStatic)
+			return b.encodeExpr(enums.typeEnumStaticCall(owner, enumMethod, arguments, span, scope, expectedType));
+		if (enumMethod != null && scope.receiverType() != null)
+			return typeMethodCallId(typeThisId(span, scope), name, arguments, span, scope, expectedType);
+		var methodInfo = scope.receiverType() == null
+			? MemberAccess.ownMethodInfo(session, owner, name)
+			: findMethod(owner, name);
+		if (methodInfo == null)
+			return TypedExprId.NONE;
+		var methodKey = methodInfo.qualifiedName,
+			method = methodInfo.signature;
+		MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
+		if (IntrinsicMembers.isMember(methodKey, method))
+			return b.encodeExpr(typeIntrinsicMember(methodKey, bodyTyper.implicitReceiver(span, scope), arguments,
+				span, scope));
+		if (DynamicMethods.isDynamic(session, method, methodInfo.owner)) {
+			if (methodInfo.isStatic)
+				return b.encodeExpr(resolveFunctionCall(methodKey, arguments, span, reference, scope, expectedType));
+			return typeMethodCallId(bodyTyper.implicitReceiverId(span, scope), name, arguments, span, scope,
+				expectedType);
+		}
+		if (BodyTyper.functionTypeParameters(method).length > 0) {
+			var res = resolveImplicitMethodCall(name, arguments, span, reference, scope, expectedType);
+			return res == null ? TypedExprId.NONE : b.encodeExpr(res);
+		}
+		if (methodInfo.isStatic) {
+			var typed = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span);
+			var mark = b.markExprs();
+			for (argId in typed)
+				b.pushExpr(argId);
+			var argsStart = b.commitExprs(mark);
+			var callId = b.emitCallIds(methodKey, argsStart, typed.length,
+				bodyTyper.functionResultType(method, method.span), span);
+			return applyCallEffectId(callId, methodKey, scope);
+		}
+		if (scope.receiverType() == null)
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Instance method "$methodKey" requires an object', span);
+		var receiverId = typeThisId(span, scope),
+			methodOwnerType = projectNominal(b.exprTypeAt(receiverId), methodInfo.owner),
+			substitutions = session.representation.nominalSubstitutions(methodOwnerType),
+			semanticArgIds = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span,
+				substitutions, method.isExtern != true);
+		return applyCallEffectId(methodCallId(receiverId, methodOwnerType, methodInfo.owner, methodKey, method,
+			semanticArgIds, method.isExtern != true, span), methodKey, scope);
+	}
+
+	/** Columnar version of `typeSuperCall`. */
+	public function typeSuperCallId(arguments:AstExprList, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var owner = session.currentContext.lexicalOwner,
+			baseType:Null<AstType> = null;
+		if (owner != null && session.hasClass(owner))
+			baseType = session.classDecls.required(owner).base;
+		if (baseType == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				"super() requires a base-class constructor", span));
+		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
+		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgumentId(arguments, index, scope, TDynamic);
+			return b.emitNullLiteral(TVoid, span);
+		}
+		if (session.representation.dependsOnRepresentation(baseInstance))
+			return b.encodeExpr(typeSuperCall(arguments, span, scope));
+		var resolvedBase = switch baseInstance {
+			case TInstance(_, name, _): name;
+			default: DeclarationId.of("");
+		},
+			substitutions = session.representation.nominalSubstitutions(baseInstance),
+			constructorName = resolvedBase.name + ".new",
+			method = session.signatureOf(constructorName),
+			hasConstructor = method != null,
+			expected = hasConstructor ? null : PlatformAbi.constructorArguments(resolvedBase.name),
+			resolvedExpected:Array<CompilerType> = [];
+		if (expected != null)
+			resolvedExpected = expected;
+		if (!hasConstructor && arguments.length != resolvedExpected.length)
+			fail(DiagnosticCode.CALL_FORM,
+				'Constructor "$resolvedBase" expects ${resolvedExpected.length} arguments, got ${arguments.length}',
+				span);
+		if (method != null)
+			MemberAccess.methodDeclared(session, resolvedBase.name, "new", method, span);
+		var semanticArgIds = method != null
+			? callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, constructorName, span, substitutions)
+			: callArguments.typeCallArgumentsId(arguments, resolvedExpected, scope, constructorName, span),
+			physicalArgIds = session.representation.adaptConstructorArgumentsId(b, baseInstance, resolvedBase.name,
+				method, semanticArgIds);
+		var mark = b.markExprs();
+		for (argId in physicalArgIds)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark);
+		return b.emitSuperCallIds(resolvedBase.name, argsStart, physicalArgIds.length, span);
+	}
+
+	/** Columnar version of `typeSuperMethodCall`. */
+	function typeSuperMethodCallId(name:String, arguments:AstExprList, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var owner = session.currentContext.lexicalOwner,
+			baseType:Null<AstType> = null;
+		if (owner != null && session.hasClass(owner))
+			baseType = session.classDecls.required(owner).base;
+		if (baseType == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'super.$name() requires a base class', span));
+		if (scope.receiverType() == null)
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires an instance method', span);
+		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
+		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgumentId(arguments, index, scope, TDynamic);
+			return b.emitNullLiteral(TDynamic, span);
+		}
+		var baseName = switch baseInstance {
+			case TInstance(_, value, _): value.name;
+			default: null;
+		};
+		var methodInfo = baseName == null ? null : findMethod(baseName, name);
+		if (methodInfo == null && hasToleratedSupertypeAncestor(baseInstance)) {
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgumentId(arguments, index, scope, TDynamic);
+			return b.emitNullLiteral(TDynamic, span);
+		}
+		if (methodInfo == null || methodInfo.isStatic)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Base class has no instance method "$name"', span));
+		var methodKey = methodInfo.qualifiedName,
+			method = methodInfo.signature;
+		if (IntrinsicMembers.isMember(methodKey, method))
+			return b.encodeExpr(typeIntrinsicMember(methodKey, bodyTyper.implicitReceiver(span, scope), arguments,
+				span, scope));
+		if (method.isExtern == true)
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing body for base method "$methodKey"', span);
+		if (method.isAbstract == true)
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call super.$name: "$methodKey" is abstract', span);
+		MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
+		if (DynamicMethods.isDynamic(session, method, methodInfo.owner))
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call super.$name since it\'s a dynamic method', span);
+		if (BodyTyper.functionTypeParameters(method).length > 0)
+			fail(DiagnosticCode.RUNTIME_SUPPORT, 'super.$name() cannot call a generic method yet', span);
+		var receiverId = typeThisId(span, scope),
+			representation = session.representation,
+			methodOwnerType = projectNominal(b.exprTypeAt(receiverId), methodInfo.owner);
+		if (representation.dependsOnRepresentation(methodOwnerType))
+			return b.encodeExpr(typeSuperMethodCall(name, arguments, span, scope));
+		var substitutions = representation.nominalSubstitutions(methodOwnerType),
+			semanticArgIds = callArguments.typeDeclaredCallArgumentsId(arguments, method, scope, methodKey, span,
+				substitutions),
+			methodOwner = methodInfo.owner,
+			physicalOwner = representation.representedOwner(methodOwnerType),
+			physicalArgIds = representation.adaptMethodArgumentsId(b, methodOwnerType, methodOwner, method,
+				semanticArgIds),
+			methodResult = representation.resolveMethodResult(methodOwnerType, methodOwner, method);
+		var mark = b.markExprs();
+		b.pushExpr(receiverId);
+		for (argId in physicalArgIds)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark);
+		var callId = b.emitCallIds(physicalOwner == null ? methodKey : physicalOwner.name + "." + name, argsStart,
+			1 + physicalArgIds.length, methodResult.physical, span);
+		callId = representation.memberResultBoundaryId(b, callId, methodResult, methodOwnerType, methodOwner, method);
+		return applyCallEffectId(callId, methodKey, scope);
+	}
+
+	/** Columnar version of `typeNamedCall`. */
+	public function typeNamedCallId(name:String, arguments:AstExprList, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lastDot = name.lastIndexOf("."),
+			qualifier = lastDot < 0 ? "" : name.substring(0, lastDot),
+			member = lastDot < 0 ? name : name.substring(lastDot + 1),
+			qualifierAbstract = lastDot > 0 ? session.enumAbstractName(qualifier) : null;
+		if (qualifierAbstract != null) {
+			var declaration = session.enumAbstractDecls.get(qualifierAbstract);
+			if (declaration != null && !AbstractCalls.declaresMethod(declaration, member, true)
+				&& FlagsGenerator.conforms(session, declaration) && FlagsGenerator.isMember(member, true)) {
+				var info = FlagsGenerator.signature(qualifierAbstract, member,
+					FlagsGenerator.storage(bodyTyper, declaration)),
+					typed = callArguments.typeCallArgumentsId(arguments, info.arguments, scope, name, span);
+				var mark = b.markExprs();
+				for (argId in typed)
+					b.pushExpr(argId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitCallIds(FlagsGenerator.request(session, qualifierAbstract, member, span), argsStart,
+					typed.length, info.result, span);
+			}
+		}
+		if (qualifierAbstract != null && member == "fromRaw") {
+			var declaration = session.enumAbstractDecls.get(qualifierAbstract);
+			if (declaration != null && !AbstractCalls.declaresMethod(declaration, "fromRaw", true)
+				&& RawEnumGenerator.conforms(session, declaration)) {
+				if (arguments.length != 1)
+					fail(DiagnosticCode.CALL_FORM, "fromRaw expects one argument", span);
+				var raw = bodyTyper.lowerType(declaration.underlying, declaration.span),
+					argId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, raw), raw,
+						"fromRaw argument");
+				var mark = b.markExprs();
+				b.pushExpr(argId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitCallIds(RawEnumGenerator.request(session, qualifierAbstract, "fromRaw", span), argsStart,
+					1, TNullable(TAbstract(DeclarationId.of(qualifierAbstract), [], raw)), span);
+			}
+		}
+		if (StringTools.startsWith(name, "super.") && name.indexOf(".", 6) < 0)
+			return typeSuperMethodCallId(name.substring(6), arguments, span, scope);
+		var sourceName = AstReference.bareName(reference);
+		if (sourceName != null && sourceName.indexOf(".") < 0 && sourceName != name) {
+			var fieldCall = functionValues.typeImplicitFunctionFieldCall(sourceName, arguments, span, reference,
+				scope);
+			if (fieldCall != null)
+				return b.encodeExpr(fieldCall);
+			var methodCallId = resolveImplicitMethodCallId(sourceName, arguments, span, reference, scope, expectedType);
+			if (methodCallId != TypedExprId.NONE)
+				return methodCallId;
+		}
+		var calleeLocal = bodyTyper.localAt(Variable(name, span, reference), scope);
+		if (calleeLocal != null)
+			return b.encodeExpr(typeNamedCall(name, arguments, span, reference, scope, expectedType));
+		if (name.indexOf(".") < 0) {
+			var fieldCall = functionValues.typeImplicitFunctionFieldCall(name, arguments, span, reference, scope);
+			if (fieldCall != null)
+				return b.encodeExpr(fieldCall);
+			var methodCallId = resolveImplicitMethodCallId(name, arguments, span, reference, scope, expectedType);
+			if (methodCallId != TypedExprId.NONE)
+				return methodCallId;
+		}
+		var receiverId:TypedExprId = TypedExprId.NONE,
+			methodName:Null<String> = null;
+		if (lastDot >= 0) {
+			methodName = member;
+			if (!session.hasSignature(name)) {
+				var source = reference == null || reference.written == null ? name : reference.written,
+					firstDot = source.indexOf("."),
+					path = name,
+					firstMember = 1;
+				var initialReceiverName = firstDot < 0 ? source : source == name
+					&& firstDot == lastDot ? qualifier : source.substring(0, firstDot);
+				receiverId = bodyTyper.resolveReceiverId(initialReceiverName, span, reference, scope);
+				if (receiverId != TypedExprId.NONE && b.exprKindAt(receiverId) == KClassRef)
+					receiverId = TypedExprId.NONE;
+				if (receiverId != TypedExprId.NONE)
+					path = source;
+				var prefixLength = dots(name), cut = lastDot;
+				while (receiverId == TypedExprId.NONE && prefixLength >= 1) {
+					var prefix = cut == lastDot ? qualifier : name.substring(0, cut);
+					if (session.declarations.isPlaceholderAlias(prefix)) {
+						receiverId = b.emitNullLiteral(TDynamic, BodyTyper.referencePrefixSpan(prefix, span));
+						firstMember = prefixLength;
+					} else {
+						var referenced = typeReference(prefix);
+						if (referenced != null) {
+							receiverId = b.emitClassRef(referenced,
+								CompilerTypes.classValue(DeclarationId.of(referenced)), span);
+							firstMember = prefixLength;
+						}
+					}
+					prefixLength--;
+					cut = name.lastIndexOf(".", cut - 1);
+				}
+				if (receiverId != TypedExprId.NONE && firstMember < dots(path)) {
+					var currentId = receiverId;
+					var parts = splitPath(path);
+					for (index in firstMember...parts.length - 1) {
+						var memberSpan = BodyTyper.referencePrefixSpan(parts.slice(0, index + 1).join("."), span);
+						var nextId = bodyTyper.typedMemberWithFlowId(currentId, parts[index], memberSpan, scope);
+						currentId = nextId != TypedExprId.NONE ? nextId : b.encodeExpr(bodyTyper.typedMemberWithFlow(
+							b.decodeExpr(currentId), parts[index], memberSpan, scope));
+					}
+					receiverId = currentId;
+				}
+			}
+		}
+		var declaredReceiverId = receiverId;
+		if (receiverId != TypedExprId.NONE)
+			receiverId = bodyTyper.methodReceiverId(receiverId);
+		var expectedEnumName = EnumCalls.enumName(expectedType);
+		var enumCase = expectedEnumName != null && reference != null
+			&& reference.isBare ? enums.enumCaseInfoOf(expectedEnumName, member) : null;
+		if (enumCase == null) {
+			enumCase = lastDot < 0 ? null : enums.enumCaseInfoOf(qualifier, member);
+			if (enumCase == null && expectedEnumName != null && name.indexOf(".") < 0)
+				enumCase = enums.enumCaseInfoOf(expectedEnumName, name);
+			if (enumCase == null && name.indexOf(".") < 0)
+				enumCase = enums.uniqueEnumCaseInfo(name, arguments.length, span);
+		}
+		if (enumCase != null)
+			return b.encodeExpr(enums.typeEnumConstructor(name, arguments, expectedType, enumCase, span, scope));
+		if (receiverId != TypedExprId.NONE && methodName != null) {
+			var resolvedMethodName:String = methodName;
+			if (resolvedMethodName == "match" && arguments.length == 1
+				&& b.exprTypeAt(receiverId).match(TInstance(NominalKind.Enum, _, _)))
+				return b.encodeExpr(enums.typeEnumMatch(Variable(qualifier, span, reference), arguments.syntax(0),
+					span, scope));
+			return typeMethodCallId(receiverId, resolvedMethodName, arguments, span, scope, expectedType, false, false,
+				declaredReceiverId == receiverId ? TypedExprId.NONE : declaredReceiverId);
+		}
+		if (methodName != null && !session.hasSignature(name)) {
+			var resolvedMethodName:String = methodName;
+			var prefix = qualifier,
+				constructor = enums.enumCaseInfo(prefix);
+			if (constructor == null && prefix.indexOf(".") < 0)
+				constructor = enums.uniqueEnumCaseInfo(prefix, 0, span);
+			if (constructor != null && constructor.params.length == 0) {
+				var value = enums.typeEnumConstructor(prefix, AstExprList.empty(), null, constructor, span, scope);
+				if (enums.isEnumMatch(value, resolvedMethodName, arguments))
+					return b.encodeExpr(enums.typeEnumMatch(Variable(prefix, span, reference), arguments.syntax(0),
+						span, scope));
+				return typeMethodCallId(b.encodeExpr(value), resolvedMethodName, arguments, span, scope, expectedType,
+					false, false);
+			}
+			var abstractValue = bodyTyper.enumAbstractValueReference(prefix,
+				BodyTyper.referencePrefixSpan(prefix, span));
+			if (abstractValue != null)
+				return typeMethodCallId(b.encodeExpr(abstractValue), resolvedMethodName, arguments, span, scope,
+					expectedType, false, false);
+		}
+		if (lastDot > 0) {
+			var enumOwner = enums.enumTypeNamed(qualifier);
+			if (enumOwner != null) {
+				var enumMethod = enums.declaredEnumMethod(enumOwner, member);
+				if (enumMethod != null && enumMethod.isStatic)
+					return b.encodeExpr(enums.typeEnumStaticCall(enumOwner, enumMethod, arguments, span, scope,
+						expectedType));
+			}
+		}
+		var method = session.signatureOf(name);
+		if (method != null && method.isStatic) {
+			var generated = builtinFunctions.typeWireCall(name, method, arguments, span, scope, expectedType);
+			if (generated != null)
+				return b.encodeExpr(generated);
+		}
+		return resolveFunctionCallId(name, arguments, span, reference, scope, expectedType);
 	}
 
 	public function projectNominal(type:CompilerType, target:String):CompilerType {
