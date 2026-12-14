@@ -5,9 +5,9 @@ import compiler.compilation.FrontendCompilation.KeptObject;
 import compiler.core.InternalError;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceSpan;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
 import compiler.modules.ModuleState;
 import compiler.query.ComputedQueryKind;
@@ -36,6 +36,12 @@ class SessionState {
 
 	/** Cross-module resolution over `modules`. */
 	public final semanticWorkspace:SemanticWorkspace;
+
+	/**
+	 * The semantic models an editor's queries make in a session whose builds make none (`compiler.semantic.EditorModels`), off
+	 * until one queries it; every copy shares them, as they are checked against the syntax and input revision they were made from.
+	 */
+	public final editorModels:compiler.semantic.EditorModels;
 
 	public var types(default, null):TypeRegistry;
 	public var genericSpecializations(default, null):GenericSpecializationRegistry;
@@ -371,7 +377,6 @@ class SessionState {
 	/** A state of its own, or, given `sharing`, one sharing its query database, as a copy of it does. */
 	public function new(types:TypeRegistry, genericSpecializations:GenericSpecializationRegistry,
 			backend:BackendSession, ?sharing:SessionState) {
-		semanticWorkspace = new SemanticWorkspace(modules);
 		if (sharing == null) {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
@@ -467,7 +472,13 @@ class SessionState {
 		this.types = types;
 		this.genericSpecializations = genericSpecializations;
 		this.backend = backend;
+		editorModels = sharing == null ? new compiler.semantic.EditorModels(queries) : sharing.editorModels;
+		semanticWorkspace = new SemanticWorkspace(modules, editorModels, typedProgram);
 	}
+
+	/** The program the last build typed, as the editor's models read it (`SemanticWorkspace.typedProgram`). */
+	function typedProgram():Null<TypedProgram>
+		return lastTypedProgram;
 
 	/**
 	 * The state a build works on: everything a build changes is copied (a module is copied when it is first written,

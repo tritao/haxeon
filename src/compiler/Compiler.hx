@@ -253,7 +253,7 @@ typedef AnalysisRequest = {
 
 	/**
 	 * The modules whose typed bodies this analysis indexes into their semantic models (`SemanticIndex.indexTypedFunction`), or
-	 * null for every module it types. Null by default.
+	 * whose bodies its caller reads (`readsBodies`), or null for every module it types. Null by default.
 	 */
 	final ?indexedBodyModules:Map<String, Bool>;
 
@@ -262,6 +262,14 @@ typedef AnalysisRequest = {
 	 * typing finds there; the analysis still fails, with the module's syntax errors. False by default.
 	 */
 	final ?repairsSyntax:Bool;
+
+	/**
+	 * The caller reads the typed bodies of `indexedBodyModules` itself, without semantic models (`compiler.semantic.EditorModels`),
+	 * as an analysis that indexes semantics reads them: those a query store restored without bodies are typed again, and when
+	 * typing fails it keeps what it typed of the bodies that failed (`TypingFailure.partial`) and the bodies it checked alone.
+	 * False by default.
+	 */
+	final ?readsBodies:Bool;
 }
 
 /**
@@ -580,6 +588,17 @@ class Compiler {
 	public function addRootModule(name:String):Void
 		if (rootModules.indexOf(name) < 0)
 			rootModules.push(name);
+
+	/**
+	 * Makes the semantic models an editor reads on demand from now on (`compiler.semantic.EditorModels`), for a session whose
+	 * analyses make none (`AnalysisRequest.indexSemantics` off), lexed under this compiler's defines.
+	 */
+	public function enableEditorModels():Void
+		state.editorModels.enable(defines);
+
+	/** Each define this compiler's code is read under, with its value, as conditional compilation reads them. */
+	public function defineValues():Map<String, String>
+		return defines.copy();
 
 	/**
 	 * The module `name` for a tool to read its declarations: the build's, or else read through a private loader, so the

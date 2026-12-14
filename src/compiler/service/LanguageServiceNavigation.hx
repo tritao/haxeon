@@ -35,7 +35,7 @@ class LanguageServiceNavigation {
 		if (state == null || ast == null)
 			return null;
 		state = service.ensureBodiesIndexed(state, null, position);
-		var model = LanguageService.effectiveSemanticModel(state),
+		var model = service.modelOf(state),
 			indexedId = model == null ? null : model.index.symbolIdAt(position),
 			described = indexedId == null ? null : service.apiEntry(indexedId);
 		// A declaration is shown as the API reference shows it; a local, or an edit not yet analyzed, as the index has it.
@@ -71,7 +71,7 @@ class LanguageServiceNavigation {
 					for (field in classDecl.fields)
 						if (field.name == name && field.isStatic)
 							return '${field.name}:${LanguageService.fieldTypeText(state, ast, classDecl.name, field)}';
-			var model = LanguageService.effectiveSemanticModel(state),
+			var model = service.modelOf(state),
 				context = model == null ? null : model.index.completionContext(position, qualifier),
 				members:Array<CompletionItem> = [];
 			if (context != null && context.receiver != null) {
@@ -114,8 +114,8 @@ class LanguageServiceNavigation {
 		if (state == null)
 			return null;
 		state = service.ensureBodiesIndexed(state, null, position);
-		var tokens = LanguageService.effectiveTokens(state),
-			model = LanguageService.effectiveSemanticModel(state);
+		var tokens = service.tokensOf(state),
+			model = service.modelOf(state);
 		if (tokens == null || model == null)
 			return null;
 		var open = callOpenToken(tokens, position);

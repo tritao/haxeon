@@ -1,5 +1,7 @@
 import build.execution.CompilerClient;
 import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.EditorAnswer;
+import compiler.driver.CompilerServerProtocol.EditorQueryKind;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.service.LanguageService;
@@ -14,14 +16,17 @@ import sys.net.Socket;
 import sys.thread.Thread;
 
 /**
- * The language server analyses in the warm session `haxeon check` keeps (`CompilerServerProtocol.Analyze`,
- * `editor.lsp.CheckSessions`), and an editor's unsaved text never reaches that session's view of the disk: each analysis takes the
- * overlays it is sent, reports what they type to, and leaves the session reading the files, so a check after it reports what is on
- * disk, a restarted session reads a query store holding none of the overlays, and the language server finds the session only
- * through a link no older than the project's manifest, falling back to its own compiler when none serves.
+ * The language server analyses and answers hover, completion, definitions and document symbols in the warm session `haxeon check`
+ * keeps (`CompilerServerProtocol.Analyze` and `Query`, `editor.lsp.CheckSessions`), and an editor's unsaved text never reaches that
+ * session's view of the disk: each request takes the overlays it is sent, answers what they type to, and leaves the session reading
+ * the files, so a check or query after it reads what is on disk, a restarted session reads a query store holding none of the
+ * overlays, and the language server finds the session only through a link no older than the project's manifest, falling back to its
+ * own compiler when none serves. The semantic models a query reads are made in the session for the modules it reads, never in a
+ * check, and never on the session's modules (`compiler.semantic.EditorModels`).
  */
 private typedef Answer = {
 	final files:Map<String, Array<ServedDiagnostic>>;
+	final query:Null<EditorAnswer>;
 	final messages:Array<String>;
 	final status:Int;
 }
@@ -44,6 +49,32 @@ class LspCheckSessionMain {
 		''
 	];
 	static final UNPARSED_MAIN = ['package app;', '', 'function main() {', '	trace(Util.size(', ''];
+
+	/** `Util` with a function only an unsaved buffer declares. */
+	static final TWICE_UTIL = [
+		'package app;',
+		'',
+		'function size(text:String):Int',
+		'	return text.length;',
+		'',
+		'/** Twice the size. */',
+		'function twice(text:String):Int',
+		'	return size(text) * 2;',
+		''
+	];
+
+	/** `Main` calling `Util.twice`, and reading a local of its own. */
+	static final TWICE_MAIN = [
+		'package app;',
+		'',
+		'import app.Util;',
+		'',
+		'function main() {',
+		'	var doubled:Int = Util.twice("abc");',
+		'	trace(doubled + Util.size("x"));',
+		'}',
+		''
+	];
 
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lsp-check-session-" + Std.random(0x7fffffff)]),
@@ -70,6 +101,8 @@ class LspCheckSessionMain {
 		expectClean("a session no check prepared", analyze(statePath, check, files, []), files);
 		expectStatus("the check", request(statePath, Compile(check)), 0);
 		expectClean("the session the check prepared", analyze(statePath, check, files, []), files);
+		serverQueries(statePath, check, mainFile, util, outsideOf(base));
+		editorModelsInSession(check, mainFile);
 
 		// An analysis given up before the server answers (the editor cancelled its pass) leaves the session as it was.
 		var cancelled = new compiler.core.CancellationToken();
@@ -112,8 +145,7 @@ class LspCheckSessionMain {
 		expectStatus("a check after the fix is saved", request(statePath, Compile(check)), 0);
 
 		// A file the program has not loaded gets no answer: the editor analyses it itself. Its overlay is left out.
-		var outside = Path.join([base, "Outside.hx"]);
-		write(base, "Outside.hx", ['function outside():Int', '	return "text";', '']);
+		var outside = outsideOf(base);
 		var refused = analyze(statePath, check, files.concat([outside]), [overlay(outside, ['class Outside {}'])]);
 		expect(!refused.files.exists(outside), 'a file outside the program is not answered, got ${describe(refused)}');
 		expectClean("the program beside a file outside it", refused, files);
@@ -133,11 +165,141 @@ class LspCheckSessionMain {
 		var restartedPath = Path.join([base, "restarted.json"]);
 		start(restartedPath);
 		expectClean("a session restored from the query store", analyze(restartedPath, stored, files, []), files);
+		expectSavedQueries("a session restored from the query store", restartedPath, stored, mainFile, util);
 		expectStatus("a check of the restored session", request(restartedPath, Compile(stored)), 0);
 
 		languageServer(app, restartedPath, stored, mainFile, manifest);
 		Sys.println("PASS: the language server analyses in the check's warm session, and its unsaved buffers never reach it");
 	}
+
+	/** A file beside the project, which its program does not load. */
+	static function outsideOf(base:String):String {
+		var outside = Path.join([base, "Outside.hx"]);
+		if (!FileSystem.exists(outside))
+			write(base, "Outside.hx", ['function outside():Int', '	return "text";', '']);
+		return outside;
+	}
+
+	/**
+	 * Hover, completion, definition and document symbols answered in the check's session: of the files on disk, of unsaved buffers
+	 * that change a signature, declare a function and read a local only they have, and never of a file outside the program; a check
+	 * and a query after each buffer read the disk.
+	 */
+	static function serverQueries(statePath:String, check:Array<String>, mainFile:String, util:String,
+			outside:String):Void {
+		expectSavedQueries("the session the check prepared", statePath, check, mainFile, util);
+
+		// Buffers that change a signature and its use: the hover reads them, and only for that query.
+		var stringMain = MAIN.copy();
+		stringMain[5] = '	var count:String = Util.size("abc");';
+		var changed = query(statePath, check, Hover, mainFile, offsetAfter(stringMain, "Util.si"),
+			[overlay(util, STRING_UTIL), overlay(mainFile, stringMain)]);
+		expectText("the hover of a call to a function a buffer changed", changed.hover, ":String");
+		expectStatus("a check after a query with a changed signature", request(statePath, Compile(check)), 0);
+		expectText("the hover after that check", query(statePath, check, Hover, mainFile, offsetAfter(MAIN, "Util.si"),
+			[]).hover, ":Int");
+
+		// A function only the buffers declare, and a local only a buffer has.
+		var buffers = [overlay(util, TWICE_UTIL), overlay(mainFile, TWICE_MAIN)],
+			defined = query(statePath, check, Definition, mainFile, offsetAfter(TWICE_MAIN, "Util.tw"),
+				buffers).definition;
+		expect(defined != null && defined.path == util && defined.startLine >= lineOf(TWICE_UTIL, "/** Twice")
+			&& defined.startLine <= lineOf(TWICE_UTIL, "function twice"),
+			'the definition of a function a buffer declares is in that buffer, got ${Json.stringify(defined)}');
+		var documented = query(statePath, check, Hover, mainFile, offsetAfter(TWICE_MAIN, "Util.tw"), buffers);
+		expectText("the hover of a function a buffer declares", documented.hover, "twice");
+		expectText("the documentation of a function a buffer declares", documented.documentation, "Twice the size.");
+		expectText("the hover of a local a buffer declares", query(statePath, check, Hover, mainFile,
+			offsetAfter(TWICE_MAIN, "trace(doub"), buffers).hover, "doubled");
+		var completed = query(statePath, check, Completion, mainFile, offsetAfter(TWICE_MAIN, "Util.si"), buffers);
+		expect(completed.items != null && [for (item in completed.items) item.label].indexOf("size") >= 0,
+			'the completion of a module\'s members lists them, got ${Json.stringify(completed.items)}');
+		var symbols = query(statePath, check, DocumentSymbols, util, 0, buffers).symbols;
+		expect(symbols != null && [for (symbol in symbols) symbol.name].indexOf("twice") >= 0,
+			'the symbols of a buffer are its own, got ${Json.stringify(symbols)}');
+		// Without the buffer of `Util` its file is read: it declares no `twice`.
+		expect(query(statePath, check, Definition, mainFile, offsetAfter(TWICE_MAIN, "Util.tw"),
+			[overlay(mainFile, TWICE_MAIN)]).definition == null,
+			"a function only a buffer declared is gone with the buffer");
+		var diskSymbols = query(statePath, check, DocumentSymbols, util, 0, []).symbols;
+		expect(diskSymbols != null && [for (symbol in diskSymbols) symbol.name].indexOf("twice") < 0,
+			'the symbols of the file on disk are its own, got ${Json.stringify(diskSymbols)}');
+		expectStatus("a check after the buffers", request(statePath, Compile(check)), 0);
+		expectClean("the session after the buffers", analyze(statePath, check, [mainFile, util], []), [mainFile, util]);
+
+		// A file the program has not loaded is the editor's to answer.
+		expect(!query(statePath, check, Hover, outside, 0, []).loaded, "a file outside the program is not answered");
+	}
+
+	/** Hover, definition, completion and document symbols of the files on disk. */
+	static function expectSavedQueries(label:String, statePath:String, check:Array<String>, mainFile:String,
+			util:String):Void {
+		var at = offsetAfter(MAIN, "Util.si");
+		expectText('$label: the hover of a call', query(statePath, check, Hover, mainFile, at, []).hover, "size");
+		expectText('$label: the hover of a call', query(statePath, check, Hover, mainFile, at, []).hover, ":Int");
+		var defined = query(statePath, check, Definition, mainFile, at, []).definition;
+		expect(defined != null && defined.path == util && defined.startLine == lineOf(UTIL, "function size"),
+			'$label: the definition of a call is its function, got ${Json.stringify(defined)}');
+		var completed = query(statePath, check, Completion, mainFile, at, []).items;
+		expect(completed != null && [for (item in completed) item.label].indexOf("size") >= 0,
+			'$label: the completion of a module\'s members lists them, got ${Json.stringify(completed)}');
+		var symbols = query(statePath, check, DocumentSymbols, util, 0, []).symbols;
+		expect(symbols != null && [for (symbol in symbols) symbol.name].indexOf("size") >= 0,
+			'$label: the symbols of a file are its declarations, got ${Json.stringify(symbols)}');
+	}
+
+	/**
+	 * In the session itself: a check makes no editor models, a query makes a full model of its own module alone, and no module of
+	 * the session holds a semantic model or tokens after it, so the check after it runs as it would have.
+	 */
+	static function editorModelsInSession(check:Array<String>, mainFile:String):Void {
+		var request = compiler.driver.CompilerArguments.parse(check), session = new compiler.driver.CompilerSession();
+		compiler.driver.CompilerDriver.check(request, null, session);
+		var queries = new compiler.service.EditorQueries(), hover:Null<String> = null;
+		session.prepare(request, _ -> {});
+		session.withOverlays([], active -> {
+			expect(!active.state.editorModels.enabled, "a check makes no editor models");
+			hover = queries.answer(active, request.stdlib, {
+				kind: Hover,
+				file: mainFile,
+				position: offsetAfter(MAIN, "Util.si"),
+				overlays: []
+			}).hover;
+			var counts = active.state.editorModels.counts();
+			expect(counts.full == 1, 'a query makes the full model of its own module alone, got ${counts.full}');
+			for (state in active.modules)
+				expect(state.semanticModel == null && state.tokens.length == 0,
+					'a query leaves the session\'s modules without models or tokens, ${state.name} has some');
+		});
+		expectText("the hover in the session", hover, ":Int");
+		compiler.driver.CompilerDriver.check(request, null, session);
+	}
+
+	static function query(statePath:String, check:Array<String>, kind:EditorQueryKind, file:String, position:Int,
+			overlays:Array<SourceOverlay>):EditorAnswer {
+		var answer = request(statePath, Query(check, {
+			kind: kind,
+			file: file,
+			position: position,
+			overlays: overlays
+		}));
+		var given = answer.query;
+		if (answer.status != 0 || given == null)
+			throw 'a query answered status ${answer.status}: ${answer.messages.join("\n")}';
+		return given;
+	}
+
+	/** The offset just after the first `word` in `lines`. */
+	static function offsetAfter(lines:Array<String>, word:String):Int {
+		var at = lines.join("\n").indexOf(word);
+		if (at < 0)
+			throw 'no "$word" in the text';
+		return at + word.length;
+	}
+
+	static function expectText(label:String, text:Null<String>, part:String):Void
+		if (text == null || text.indexOf(part) < 0)
+			throw '$label: expected "$part", got ${Json.stringify(text)}';
 
 	/**
 	 * The language server finds the session through the link the check leaves, sends its open buffers as overlays, and publishes
@@ -157,12 +319,17 @@ class LspCheckSessionMain {
 		open(protocol, uri, MAIN.join("\n"));
 		protocol.analyzePendingDiagnostics();
 		expect(served(protocol), "the open document is analysed in the check's session");
+		var util = Path.join([Path.directory(mainFile), "Util.hx"]);
+		expectEditorFeatures("the language server", protocol, uri, MAIN, util, true);
 
+		// The buffer moves the call a line down, and its error is on a line of its own, so the call types.
 		var unsaved = MAIN.copy();
-		unsaved[5] = '	var count:String = Util.size("abc");';
+		unsaved.insert(5, '	trace("edited");');
+		unsaved.insert(7, '	var label:String = count;');
 		var published = change(protocol, uri, 2, unsaved.join("\n"));
 		expect(served(protocol), "the edited document is analysed in the check's session");
 		expectPublishedError("the served analysis", published, uri, unsaved, "String");
+		expectEditorFeatures("the language server with an unsaved buffer", protocol, uri, unsaved, util, true);
 		expectStatus("a check while the editor holds an unsaved error", request(statePath, Compile(check)), 0);
 
 		// With `--no-server` the same edit is reported by the editor's own compiler.
@@ -172,26 +339,71 @@ class LspCheckSessionMain {
 		expectPublishedError("the editor's own analysis", change(local, uri, 2, unsaved.join("\n")), uri, unsaved,
 			"String");
 		expect(!served(local), "--no-server analyses in the editor's own compiler");
+		expectEditorFeatures("--no-server", local, uri, unsaved, util, false);
 
 		// A manifest edited after the check: the link describes another configuration until a check writes it again.
 		Sys.sleep(1.1);
 		write(app, "haxeon.json", [manifest]);
 		// Each edit moves the error, so the pass publishes it again.
-		unsaved[5] = '	var count:String = Util.size("abcd");';
+		unsaved[7] = '	var caption:String = count;';
 		expectPublishedError("a stale link", change(protocol, uri, 3, unsaved.join("\n")), uri, unsaved, "String");
 		expect(!served(protocol), "a link older than the manifest is not used");
+		// The editor's own compiler analysed nothing of this document before the buffer with the error, and from that alone it
+		// completes no module's members.
+		expectEditorFeatures("a stale link", protocol, uri, unsaved, util, false, false);
 		CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
-		unsaved[5] = '	var count:String = Util.size("abcde");';
+		unsaved[7] = '	var tag:String = count;';
 		expectPublishedError("a link written again", change(protocol, uri, 4, unsaved.join("\n")), uri, unsaved,
 			"String");
 		expect(served(protocol), "a link written again after the manifest is used");
 
 		// A server that is gone leaves the editor analysing on its own.
 		expectStatus("shutdown of the linked server", request(statePath, Shutdown), 0);
-		unsaved[5] = '	var count:String = Util.size("ab");';
+		unsaved[7] = '	var signature:String = count;';
 		expectPublishedError("a link whose server is gone", change(protocol, uri, 5, unsaved.join("\n")), uri, unsaved,
 			"String");
 		expect(!served(protocol), "a link whose server is gone is not used");
+		expectEditorFeatures("a link whose server is gone", protocol, uri, unsaved, util, false, false);
+	}
+
+	/**
+	 * Hover, definition, completion and document symbols of the open document `uri`, whose text is `lines`: answered by the check's
+	 * session when `served`, else by the editor's own compiler, the same either way; the completion lists the called module's
+	 * members unless not `completesMembers`.
+	 */
+	static function expectEditorFeatures(label:String, protocol:LspProtocol, uri:String, lines:Array<String>,
+			util:String, served:Bool, completesMembers = true):Void {
+		var line = lineOf(lines, "Util.size"), character = lines[line].indexOf("Util.si") + "Util.si".length;
+		function ask(method:String, id:Int):Dynamic {
+			var answers = protocol.handle(Json.stringify({
+				jsonrpc: "2.0",
+				id: id,
+				method: method,
+				params: {textDocument: {uri: uri}, position: {line: line, character: character}}
+			}));
+			expect(answers.length == 1, '$label: $method answered ${answers.length} messages');
+			var answer:Dynamic = Json.parse(answers[0]);
+			expect(answer.error == null, '$label: $method failed: ${Json.stringify(answer.error)}');
+			expect(protocol.lastQueryServed == served,
+				'$label: $method was ${served ? "not " : ""}answered by the check\'s session');
+			return answer.result;
+		}
+		var hover:Dynamic = ask("textDocument/hover", 101);
+		expect(hover != null && Std.string(hover.contents.value).indexOf("size") >= 0,
+			'$label: the hover names the function, got ${Json.stringify(hover)}');
+		var definition:Dynamic = ask("textDocument/definition", 102);
+		expect(definition != null && definition.uri == FileUri.fromPath(util)
+			&& definition.range.start.line == lineOf(UTIL, "function size"),
+			'$label: the definition is the function in its file, got ${Json.stringify(definition)}');
+		var completion:Dynamic = ask("textDocument/completion", 103), items:Array<Dynamic> = completion.items;
+		expect(!completesMembers || [for (item in items) item.label].indexOf("size") >= 0,
+			'$label: the completion lists the module\'s function, got ${Json.stringify(completion)}');
+		// The editor's own compiler answers document symbols from an analysis that succeeds, and these buffers have an error.
+		if (served) {
+			var symbols:Array<Dynamic> = ask("textDocument/documentSymbol", 104);
+			expect([for (symbol in symbols) symbol.name].indexOf("main") >= 0,
+				'$label: the document symbols list the document\'s function, got ${Json.stringify(symbols)}');
+		}
 	}
 
 	static function openProject(app:String, checkSessions:Bool):LspProtocol {
@@ -328,16 +540,25 @@ class LspCheckSessionMain {
 		socket.connect(new Host("127.0.0.1"), state.port);
 		socket.setTimeout(600);
 		CompilerServerProtocol.writeRequest(socket.output, state.token, request);
-		var files:Map<String, Array<ServedDiagnostic>> = [], messages:Array<String> = [];
+		var files:Map<String, Array<ServedDiagnostic>> = [],
+			messages:Array<String> = [],
+			query:Null<EditorAnswer> = null;
 		while (true)
 			switch CompilerServerProtocol.readResponse(socket.input) {
 				case Message(text) | Diagnostics(text):
 					messages.push(text);
 				case FileDiagnostics(file, diagnostics):
 					files.set(file, diagnostics);
+				case QueryAnswer(answer):
+					query = answer;
 				case Status(code):
 					socket.close();
-					return {files: files, messages: messages, status: code};
+					return {
+						files: files,
+						query: query,
+						messages: messages,
+						status: code
+					};
 			}
 	}
 

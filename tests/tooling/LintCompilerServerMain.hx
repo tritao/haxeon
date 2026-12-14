@@ -244,7 +244,7 @@ class LintCompilerServerMain {
 					messages.push(text);
 				case Diagnostics(text):
 					diagnostics.push(text);
-				case FileDiagnostics(_, _):
+				case FileDiagnostics(_, _) | QueryAnswer(_):
 				case Status(code):
 					socket.close();
 					return {messages: messages, diagnostics: diagnostics, status: code};

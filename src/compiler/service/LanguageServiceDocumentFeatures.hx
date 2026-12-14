@@ -82,8 +82,8 @@ class LanguageServiceDocumentFeatures {
 		if (state == null)
 			return result;
 		state = service.ensureBodiesIndexed(state, token);
-		var model = LanguageService.effectiveSemanticModel(state),
-			tokens = LanguageService.effectiveTokens(state);
+		var model = service.modelOf(state),
+			tokens = service.tokensOf(state);
 		if (model == null || tokens == null)
 			return result;
 		for (index in 0...tokens.length) {

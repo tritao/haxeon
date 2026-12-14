@@ -9,8 +9,8 @@ import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.core.StdlibNames;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.IrSymbol;
+import compiler.ir.gen.IrGenerator;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleCanonicalizer;
@@ -116,7 +116,7 @@ class FrontendTypingPhase {
 			semanticAssembly = build.semanticAssembly,
 			canonicalProgram = semanticAssembly.canonicalProgram,
 			selected = semanticAssembly.selected;
-		if (build.indexSemantics)
+		if (build.indexSemantics || context.readsBodies)
 			selectReleasedIndexedBodies(build, selected);
 		build.allocationAfterAnalysis = build.allocationAfterSemantic;
 		build.analysisDoneAt = build.frontendDoneAt;
@@ -151,7 +151,7 @@ class FrontendTypingPhase {
 						}
 					}
 				var lazySemantic:Null<SemanticProgram> = null;
-				var missCallback:Null<String -> Void> = null;
+				var missCallback:Null<String->Void> = null;
 				if (onMiss != null) {
 					var miss:(SemanticProgram, String) -> Void = onMiss;
 					missCallback = name -> {
@@ -162,7 +162,7 @@ class FrontendTypingPhase {
 				}
 				var allCallback:Null<() -> Void> = null;
 				if (onAll != null) {
-					var all:SemanticProgram -> Void = onAll;
+					var all:SemanticProgram->Void = onAll;
 					allCallback = () -> {
 						var s = lazySemantic;
 						if (s != null)
@@ -264,7 +264,7 @@ class FrontendTypingPhase {
 				lambdaTrailingValues: context.options.lambdaTrailingValues,
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
-				keepCheckedBodies: build.indexSemantics,
+				keepCheckedBodies: build.indexSemantics || context.readsBodies,
 				unitLintFacts: context.session != null,
 				repairedSyntax: repairedSyntax(build),
 				previousSpecialization: previousSpecialization(context.session),
@@ -405,7 +405,7 @@ class FrontendTypingPhase {
 					nullSafety: context.options.nullSafety,
 					lambdaTrailingValues: context.options.lambdaTrailingValues,
 					defaults: selectedDefaults(build),
-					keepCheckedBodies: build.indexSemantics,
+					keepCheckedBodies: build.indexSemantics || context.readsBodies,
 					unitLintFacts: context.session != null,
 					repairedSyntax: repairedSyntax(build)
 				}) catch (error:Dynamic) {
@@ -474,7 +474,8 @@ class FrontendTypingPhase {
 				for (name in names) {
 					var state = context.state.modules.get(name);
 					// A repaired module's syntax errors are its own already (`ModuleState.syntaxRepairs`).
-					if (state != null && state.source.path == diagnostic.span.file.path && state.diagnostics.indexOf(diagnostic) < 0)
+					if (state != null && state.source.path == diagnostic.span.file.path
+						&& state.diagnostics.indexOf(diagnostic) < 0)
 						context.state.writableState(name, build.rollbackModules).diagnostics.push(diagnostic);
 				}
 			if (build.indexSemantics && (error is TypingFailure)) {
@@ -850,8 +851,12 @@ class FrontendTypingPhase {
 	 * whether any unit was selected.
 	 */
 	static function selectReleasedStaleUnits(build:FrontendBuild, program:TypedProgram):Bool {
-		var context = build.context, names = build.names, assembly = build.semanticAssembly,
-			selected = assembly.selected, invalidated = assembly.invalidated, added = false,
+		var context = build.context,
+			names = build.names,
+			assembly = build.semanticAssembly,
+			selected = assembly.selected,
+			invalidated = assembly.invalidated,
+			added = false,
 			queries = context.state.queries,
 			generation = context.state.irGeneration,
 			lowering = context.state.loweringFacts,
@@ -1377,10 +1382,12 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * When an indexing analysis (such as `LanguageService`) warm-boots from a disk build cache, restored units carry released
+	 * When an indexing analysis (such as `LanguageService`), or one whose caller reads the bodies itself
+	 * (`AnalysisRequest.readsBodies`), warm-boots from a disk build cache, restored units carry released
 	 * headers (`TypedFunction.releasedReaches != null`) without body expressions. Select those units for modules whose bodies
 	 * must be indexed now so their locals and expressions are typed and indexed, while leaving untouched dependency and stdlib
-	 * modules restored without re-typing.
+	 * modules restored without re-typing. A caller that reads the bodies itself also gets those the module holds no typed function
+	 * of: the store kept them, or no build reached them.
 	 */
 	static function selectReleasedIndexedBodies(build:FrontendBuild, selected:Map<String, Bool>):Void {
 		var context = build.context,
@@ -1395,11 +1402,13 @@ class FrontendTypingPhase {
 					continue;
 			} else if (state.source.isStandardLibrarySource || state.packageCode)
 				continue;
-			for (unitName => unit in state.units.all)
-				if (unit.typed != null && unit.typed.releasedReaches != null
+			for (unitName => unit in state.units.all) {
+				var typed = unit.typed;
+				if ((typed != null ? typed.releasedReaches != null : context.readsBodies)
 					&& owners.exists(unitName)
 					&& !selected.exists(unitName))
 					selected.set(unitName, true);
+			}
 		}
 	}
 
@@ -1471,7 +1480,7 @@ class FrontendTypingPhase {
 			session.parallelSafetyCache = new compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache();
 		var parallelCache = session == null ? null : session.parallelSafetyCache,
 			keptSummary = session == null || context.options.checkReuse ? null : session.registrationSummary;
-		var typeUsesLookup:Null<String -> Null<compiler.types.typing.ProgramTypeUses>> = null;
+		var typeUsesLookup:Null<String->Null<compiler.types.typing.ProgramTypeUses>> = null;
 		if (previous != null) {
 			var prev:Map<String, compiler.types.typing.ProgramTypeUses> = previous;
 			typeUsesLookup = name -> prev.get(name);

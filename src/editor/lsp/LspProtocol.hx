@@ -8,6 +8,10 @@ import compiler.core.Source.SourceFile;
 import compiler.modules.ModulePath;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
+import compiler.driver.CompilerServerProtocol.EditorAnswer;
+import compiler.driver.CompilerServerProtocol.EditorQueryKind;
+import compiler.driver.CompilerServerProtocol.ServedRange;
+import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.service.LanguageService;
 import editor.ProfilerService;
 import editor.lsp.DocumentStore;
@@ -97,6 +101,9 @@ class LspProtocol {
 	 */
 	final servedDiagnostics:Map<String, Array<Diagnostic>> = [];
 
+	/** Whether a check session answered the last hover, completion, definition or document symbols (`servedQuery`). */
+	var lastQueryServed = false;
+
 	var configurationSource:Null<String>;
 
 	/** The id of the project configuration last given to the service: a file it shares with others stays with it. */
@@ -150,7 +157,7 @@ class LspProtocol {
 	var shutdownRequested = false;
 	var exitRequested = false;
 
-	/** `checkSessions` off leaves every analysis in the editor's own compilers (`haxeon lsp --no-server`). */
+	/** `checkSessions` off leaves every analysis and query in the editor's own compilers (`haxeon lsp --no-server`). */
 	public function new(service:LanguageService, checkSessions = true) {
 		this.service = service;
 		this.checkSessions = new CheckSessions(checkSessions);
@@ -886,13 +893,7 @@ class LspProtocol {
 			files.push(file);
 			targetByFile.set(file, target);
 		}
-		var overlays:Array<compiler.driver.CompilerServerProtocol.SourceOverlay> = [];
-		for (path in openDocumentPaths.keys()) {
-			var document = documents.forPath(path);
-			if (document != null && configuration.owns(document.path))
-				overlays.push({path: document.path, text: document.source});
-		}
-		var answer = checkSessions.analyze(configuration, files, overlays, token);
+		var answer = checkSessions.analyze(configuration, files, openOverlays(configuration), token);
 		if (answer == null)
 			return served;
 		for (file => found in answer) {
@@ -908,6 +909,51 @@ class LspProtocol {
 		}
 		return served;
 	}
+
+	/** The open documents `configuration` owns, as the overlays a check session reads in place of their files. */
+	function openOverlays(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Array<SourceOverlay> {
+		var overlays:Array<SourceOverlay> = [];
+		for (path in openDocumentPaths.keys()) {
+			var document = documents.forPath(path);
+			if (document != null && configuration.owns(document.path))
+				overlays.push({path: document.path, text: document.source});
+		}
+		return overlays;
+	}
+
+	/**
+	 * `kind` at `offset` of `document`, answered in the session of its configuration's check (`CheckSessions.query`) with the
+	 * configuration's open documents as overlays: null when none answers it, and the caller answers it here. A served query leaves
+	 * the editor's own compilers as they were: its configuration is not activated (`activateConfiguration`), nothing is analysed.
+	 */
+	function servedQuery(document:LspDocument, kind:EditorQueryKind, offset:Int,
+			token:CancellationToken):Null<EditorAnswer> {
+		lastQueryServed = false;
+		var configuration = project.configurationFor(document.path, activeConfigurationId);
+		if (configuration == null)
+			return null;
+		var answer = checkSessions.query(configuration, {
+			kind: kind,
+			file: document.path,
+			position: offset,
+			overlays: openOverlays(configuration)
+		}, token);
+		token.check();
+		if (answer == null || !answer.loaded)
+			return null;
+		lastQueryServed = true;
+		return answer;
+	}
+
+	/** A location an answer of a check session names, as the editor's location. */
+	function servedLocationJson(range:ServedRange):Dynamic
+		return {uri: documents.uri(range.path), range: servedRangeJson(range)};
+
+	static function servedRangeJson(range:ServedRange):Dynamic
+		return {
+			start: {line: range.startLine, character: range.startCharacter},
+			end: {line: range.endLine, character: range.endCharacter}
+		};
 
 	static inline function servedKey(configuration:Null<String>, module:String):String
 		return (configuration ?? "") + "\n" + module;
@@ -1075,7 +1121,17 @@ class LspProtocol {
 	}
 
 	function documentSymbols(request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = document(request);
+		var document = document(request),
+			served = servedQuery(document, DocumentSymbols, 0, token);
+		if (served != null)
+			return [for (symbol in served.symbols ?? [])
+				{
+					name: symbol.name,
+					kind: symbolKind(symbol.kind),
+					detail: symbol.detail,
+					range: servedRangeJson(symbol.range),
+					selectionRange: servedRangeJson(symbol.range)
+				}];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		return [for (symbol in service.documentSymbols(compilerPath(document)))
@@ -1120,26 +1176,31 @@ class LspProtocol {
 	}
 
 	function completion(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
-		ensureAnalyzed(document, token);
-		var offset = positionOffset(document, position(request)),
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
 			start = identifierStart(document.source, offset),
-			completion = service.completeResult(compilerPath(document), offset, token, deferDiagnostics);
+			served = servedQuery(document, Completion, offset, token);
+		// A served item comes with the import it adds, so it is not resolved again: its revision is the session's.
+		if (served != null)
+			return {isIncomplete: served.incomplete,
+				items: [for (item in served.items ?? []) {
+					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
+						item.sortText,
+						item.insertText);
+					if (item.edits.length > 0)
+						Reflect.setField(result, "additionalTextEdits", [for (edit in item.edits)
+							{
+								range: servedRangeJson(edit.range), newText: edit.text
+							}]);
+					result;
+				}]};
+		ensureAnalyzed(document, token);
+		var completion = service.completeResult(compilerPath(document), offset, token, deferDiagnostics);
 		return {isIncomplete: completion.isIncomplete,
 			items: [for (item in completion.items) {
-				var insertion = item.insertText == null ? item.label : item.insertText,
-					snippet = completionSnippets && StringTools.endsWith(insertion, "("),
-					result:Dynamic = {
-						label: item.label,
-						kind: completionKind(item.kind),
-						detail: item.detail,
-						sortText: item.sortText,
-						insertTextFormat: snippet ? 2 : 1,
-						textEdit: {
-							range: document.range(start, offset),
-							newText: snippet ? insertion + "${1})" : insertion
-						}
-					};
+				var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
+					item.sortText,
+					item.insertText);
 				if (item.identity != null) Reflect.setField(result, "data", {
 					uri: document.uri,
 					identity: item.identity,
@@ -1148,6 +1209,24 @@ class LspProtocol {
 				});
 				result;
 			}]};
+	}
+
+	/** A completion item that replaces the identifier from `start` to `offset` of `document`. */
+	function completionItemJson(document:LspDocument, start:Int, offset:Int, label:String, kind:String, detail:String,
+			sortText:Null<String>, insertText:Null<String>):Dynamic {
+		var insertion = insertText == null ? label : insertText,
+			snippet = completionSnippets && StringTools.endsWith(insertion, "(");
+		return {
+			label: label,
+			kind: completionKind(kind),
+			detail: detail,
+			sortText: sortText,
+			insertTextFormat: snippet ? 2 : 1,
+			textEdit: {
+				range: document.range(start, offset),
+				newText: snippet ? insertion + "${1})" : insertion
+			}
+		};
 	}
 
 	function resolveCompletion(request:Dynamic, token:CancellationToken):Dynamic {
@@ -1462,21 +1541,27 @@ class LspProtocol {
 	}
 
 	function hover(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, Hover, offset, token);
+		if (served != null)
+			return hoverJson(served.hover, served.documentation);
 		ensureAnalyzed(document, token);
 		var path = compilerPath(document),
-			offset = positionOffset(document, position(request)),
 			value = service.hover(path, offset),
 			documentation = service.hoverDocumentation(path, offset);
 		if (value == null)
 			value = service.importHover(path, offset);
-		return value == null ? null : documentation == null
-			|| documentation.markdown.length == 0 ? {
-				contents: {kind: "plaintext", value: value}
-			} : {
-				contents: {kind: "markdown", value: "```haxe\n" + value + "\n```\n\n" + documentation.markdown}
-			};
+		return hoverJson(value, documentation == null ? null : documentation.markdown);
 	}
+
+	/** A hover of `value` (code) and its `documentation` (Markdown, empty or null for none); null without a value. */
+	static function hoverJson(value:Null<String>, documentation:Null<String>):Dynamic
+		return value == null ? null : documentation == null || documentation.length == 0 ? {
+			contents: {kind: "plaintext", value: value}
+		} : {
+			contents: {kind: "markdown", value: "```haxe\n" + value + "\n```\n\n" + documentation}
+		};
 
 	function signatureHelp(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request);
@@ -1507,8 +1592,13 @@ class LspProtocol {
 	function definition(request:Dynamic, token:CancellationToken):Dynamic {
 		lastForegroundAnalysisMs = 0;
 		var document = document(request),
-			path = compilerPath(document),
-			offset = positionOffset(document, position(request));
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, Definition, offset, token);
+		if (served != null) {
+			var range = served.definition;
+			return range == null ? null : servedLocationJson(range);
+		}
+		var path = compilerPath(document);
 		if (!service.isCurrent(path)) {
 			var fastImport = service.importDefinition(path, offset);
 			if (fastImport != null && fastImport.stale != true && !placeholderPath(fastImport.path))
@@ -1859,7 +1949,7 @@ class LspProtocol {
 
 	static function identifierStart(source:String, position:Int):Int {
 		while (position > 0) {
-			var code = source.charCodeAt(position - 1);
+			var code = StringTools.fastCodeAt(source, position - 1);
 			if (!(code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 95))
 				break;
 			position--;

@@ -45,7 +45,7 @@ class LanguageServiceCompletion {
 		state = service.ensureBodiesIndexed(state, token, position);
 		var prefix = LanguageService.identifierPrefix(state.source, position);
 		var qualifier = LanguageService.memberQualifier(state.source, position),
-			model = LanguageService.effectiveSemanticModel(state),
+			model = service.modelOf(state),
 			semanticContext = model == null ? null : model.index.completionContext(position, qualifier);
 		var workspaceIndexIncomplete = false;
 		if (qualifier != null) {
@@ -183,7 +183,7 @@ class LanguageServiceCompletion {
 			if (candidate == null)
 				return null;
 			var edits:Array<TextEdit> = [],
-				edit = importPath == null ? null : importEdit(state, importPath);
+				edit = importPath == null ? null : importEdit(service, state, importPath);
 			if (edit != null)
 				edits.push(edit);
 			return {
@@ -199,7 +199,7 @@ class LanguageServiceCompletion {
 		var signature = service.compiler.semanticWorkspace.indexedSignature(cast identity),
 			edits:Array<TextEdit> = [];
 		if (importPath != null) {
-			var edit = importEdit(state, importPath);
+			var edit = importEdit(service, state, importPath);
 			if (edit != null)
 				edits.push(edit);
 		}
@@ -451,8 +451,8 @@ class LanguageServiceCompletion {
 		}
 	}
 
-	static function importEdit(state:ModuleState, importPath:String):Null<TextEdit> {
-		var ast = LanguageService.effectiveAst(state), tokens = LanguageService.effectiveTokens(state);
+	static function importEdit(service:LanguageService, state:ModuleState, importPath:String):Null<TextEdit> {
+		var ast = LanguageService.effectiveAst(state), tokens = service.tokensOf(state);
 		if (ast == null || tokens == null || [for (entry in ast.imports) entry.path].indexOf(importPath) >= 0)
 			return null;
 		var separator = importPath.lastIndexOf("."),

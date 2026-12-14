@@ -72,6 +72,9 @@ class AnalysisTransaction {
 	/** Type a module that does not parse as the parser repairs it (`AnalysisRequest.repairsSyntax`). */
 	final repairsSyntax:Bool;
 
+	/** The caller reads the typed bodies itself (`AnalysisRequest.readsBodies`). */
+	final readsBodies:Bool;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
 			request:Compiler.AnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
@@ -81,6 +84,7 @@ class AnalysisTransaction {
 		this.tolerateUnresolved = request.tolerateUnresolved ?? false;
 		this.indexedBodyModules = request.indexedBodyModules;
 		this.repairsSyntax = request.repairsSyntax ?? false;
+		this.readsBodies = request.readsBodies ?? false;
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -112,7 +116,7 @@ class AnalysisTransaction {
 		}
 		try {
 			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
-				tolerateUnresolved, indexedBodyModules, repairsSyntax);
+				tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies);
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);

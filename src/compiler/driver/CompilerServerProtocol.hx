@@ -73,6 +73,98 @@ typedef ServedDiagnostic = {
 	final message:String;
 }
 
+/** What an editor asks at a position of a file (`Query`). */
+enum abstract EditorQueryKind(String) to String {
+	/** The declaration or type at the position, and its documentation. */
+	var Hover = "hover";
+
+	/** What may be written at the position. */
+	var Completion = "completion";
+
+	/** Where what the position names is declared. */
+	var Definition = "definition";
+
+	/** The file's declarations; the position is not read. */
+	var DocumentSymbols = "documentSymbols";
+}
+
+/**
+ * What an editor asks of the session a project's check keeps (`Query`): `kind` at `position`, an offset into the text the query
+ * reads of `file` (absolute): its overlay's, else the file's. `overlays` are the editor's unsaved buffers, as for `Analyze`.
+ */
+typedef EditorQuery = {
+	final kind:EditorQueryKind;
+	final file:String;
+	final position:Int;
+	final overlays:Array<SourceOverlay>;
+}
+
+/**
+ * A range of a file in an answer to an editor (`EditorAnswer`): offsets into the text the query read (the overlay's, else the
+ * file's), and the same as editor positions (a line, and UTF-16 units into it), so an editor that holds no copy of the file can
+ * show it.
+ */
+typedef ServedRange = {
+	final path:String;
+	final start:Int;
+	final end:Int;
+	final startLine:Int;
+	final startCharacter:Int;
+	final endLine:Int;
+	final endCharacter:Int;
+}
+
+/** A text edit of an answer: `range` replaced by `text`. */
+typedef ServedEdit = {
+	final range:ServedRange;
+	final text:String;
+}
+
+/**
+ * A completion candidate (`compiler.service.LanguageService.CompletionItem`), with the edits it makes beside its own text: the
+ * import an item from another module adds, which an editor applies without resolving the item again.
+ */
+typedef ServedCompletionItem = {
+	final label:String;
+	final kind:String;
+	final detail:String;
+	final sortText:Null<String>;
+	final insertText:Null<String>;
+	final edits:Array<ServedEdit>;
+}
+
+/** A declaration of a file (`compiler.service.LanguageService.DocumentSymbol`). */
+typedef ServedSymbol = {
+	final name:String;
+	final kind:String;
+	final detail:String;
+	final range:ServedRange;
+}
+
+/**
+ * What the session answers an editor's `Query`. `loaded` is false when its program has not loaded the file, and the editor answers
+ * the query itself; otherwise the field of the query's kind holds the answer, null or empty for none.
+ */
+typedef EditorAnswer = {
+	final loaded:Bool;
+
+	/** `Hover`: what the position names, as code, and its documentation as Markdown (empty for none). */
+	final hover:Null<String>;
+
+	final documentation:Null<String>;
+
+	/** `Definition`: where the position's name is declared. */
+	final definition:Null<ServedRange>;
+
+	/** `Completion`: the candidates, and whether the list is incomplete (more typing asks again). */
+	final items:Null<Array<ServedCompletionItem>>;
+
+	final incomplete:Bool;
+
+	/** `DocumentSymbols`: the file's declarations. */
+	final symbols:Null<Array<ServedSymbol>>;
+}
+
 /** One request to a compile server. Each is sent on a connection of its own. */
 enum CompilerServerRequest {
 	/** Compiles with the compiler's own arguments (`CompilerArguments`); the answer is messages, then a status. */
@@ -99,6 +191,14 @@ enum CompilerServerRequest {
 	 */
 	Analyze(arguments:Array<String>, analysis:EditorAnalysis);
 
+	/**
+	 * Answers an editor's query (hover, completion, definition, document symbols) in the session a check with the compiler's own
+	 * arguments (`--no-output`) prepares, as `Analyze` analyses in it: the query's file is typed with the overlays in place of their
+	 * files' text, and the semantic models the query reads are made on demand (`compiler.semantic.EditorModels`). The answer is one
+	 * `QueryAnswer`, then status 0.
+	 */
+	Query(arguments:Array<String>, query:EditorQuery);
+
 	/** Counts as activity, so the server does not idle out. It is not answered. */
 	Ping;
 
@@ -121,6 +221,9 @@ enum CompilerServerResponse {
 
 	/** The diagnostics of one file an editor's analysis asked for (`Analyze`), every one it has, so none means it has none. */
 	FileDiagnostics(file:String, diagnostics:Array<ServedDiagnostic>);
+
+	/** The answer to an editor's query (`Query`). */
+	QueryAnswer(answer:EditorAnswer);
 
 	/** The status a one-shot compile would have exited with. */
 	Status(code:Int);
@@ -183,6 +286,7 @@ class CompilerServerProtocol {
 			case Background(arguments): {token: token, arguments: arguments, background: true};
 			case Lint(arguments, lint): {token: token, arguments: arguments, lint: lint};
 			case Analyze(arguments, analysis): {token: token, arguments: arguments, analyze: analysis};
+			case Query(arguments, query): {token: token, arguments: arguments, query: query};
 			case Ping: {token: token, ping: true};
 			case Retire: {token: token, retire: true};
 			case Shutdown: {token: token, shutdown: true};
@@ -219,6 +323,8 @@ class CompilerServerProtocol {
 			return Lint(arguments, readLint(value.lint));
 		if (value.analyze != null)
 			return Analyze(arguments, readAnalysis(value.analyze));
+		if (value.query != null)
+			return Query(arguments, readQuery(value.query));
 		return value.background == true ? Background(arguments) : Compile(arguments);
 	}
 
@@ -240,23 +346,111 @@ class CompilerServerProtocol {
 	}
 
 	static function readAnalysis(value:Dynamic):EditorAnalysis {
-		var items:Dynamic = value.files, entries:Dynamic = value.overlays;
-		if (!(items is Array) || !(entries is Array))
-			throw new InternalError("Invalid analysis request: no files or overlays");
+		var items:Dynamic = value.files;
+		if (!(items is Array))
+			throw new InternalError("Invalid analysis request: no files");
 		var paths:Array<Dynamic> = items, files:Array<String> = [];
 		for (path in paths) {
 			if (!(path is String))
 				throw new InternalError("Invalid analysis request: a file is not a path");
 			files.push(path);
 		}
-		var given:Array<Dynamic> = entries, overlays:Array<SourceOverlay> = [];
+		return {files: files, overlays: readOverlays(value.overlays)};
+	}
+
+	static function readOverlays(value:Dynamic):Array<SourceOverlay> {
+		if (!(value is Array))
+			throw new InternalError("Invalid editor request: no overlays");
+		var given:Array<Dynamic> = value, overlays:Array<SourceOverlay> = [];
 		for (entry in given) {
 			var path:Dynamic = entry == null ? null : entry.path, text:Dynamic = entry == null ? null : entry.text;
 			if (!(path is String) || !(text is String))
-				throw new InternalError("Invalid analysis request: an overlay is not a path and a text");
+				throw new InternalError("Invalid editor request: an overlay is not a path and a text");
 			overlays.push({path: path, text: text});
 		}
-		return {files: files, overlays: overlays};
+		return overlays;
+	}
+
+	static function readQuery(value:Dynamic):EditorQuery {
+		var given:Dynamic = value.kind, file:Dynamic = value.file, position:Dynamic = value.position;
+		if (!(given is String) || !(file is String) || !(position is Int))
+			throw new InternalError("Invalid query request: no kind, file or position");
+		var kind:String = given;
+		return {kind: switch kind {
+			case "hover": Hover;
+			case "completion": Completion;
+			case "definition": Definition;
+			case "documentSymbols": DocumentSymbols;
+			case _: throw new InternalError("Invalid query request: unknown kind " + kind);
+		},
+			file: file,
+			position: position,
+			overlays: readOverlays(value.overlays)};
+	}
+
+	static function readAnswer(value:Dynamic):EditorAnswer {
+		if (value == null || !(value.loaded is Bool))
+			throw new InternalError("Invalid compiler response: an answer is malformed");
+		var definition:Dynamic = value.definition, items:Dynamic = value.items, symbols:Dynamic = value.symbols;
+		return {
+			loaded: value.loaded,
+			hover: optionalString(value.hover),
+			documentation: optionalString(value.documentation),
+			definition: definition == null ? null : readRange(definition),
+			items: items == null ? null : [for (item in readList(items)) readCompletionItem(item)],
+			incomplete: value.incomplete == true,
+			symbols: symbols == null ? null : [for (symbol in readList(symbols)) {
+				name: requiredString(symbol.name),
+				kind: requiredString(symbol.kind),
+				detail: requiredString(symbol.detail),
+				range: readRange(symbol.range)
+			}]
+		};
+	}
+
+	static function readCompletionItem(value:Dynamic):ServedCompletionItem
+		return {
+			label: requiredString(value.label),
+			kind: requiredString(value.kind),
+			detail: requiredString(value.detail),
+			sortText: optionalString(value.sortText),
+			insertText: optionalString(value.insertText),
+			edits: [for (edit in readList(value.edits)) {range: readRange(edit.range), text: requiredString(edit.text)}]
+		};
+
+	static function readRange(value:Dynamic):ServedRange {
+		if (value == null)
+			throw new InternalError("Invalid compiler response: a range is missing");
+		return {
+			path: requiredString(value.path),
+			start: requiredInt(value.start),
+			end: requiredInt(value.end),
+			startLine: requiredInt(value.startLine),
+			startCharacter: requiredInt(value.startCharacter),
+			endLine: requiredInt(value.endLine),
+			endCharacter: requiredInt(value.endCharacter)
+		};
+	}
+
+	static function readList(value:Dynamic):Array<Dynamic> {
+		if (!(value is Array))
+			throw new InternalError("Invalid compiler response: a list is malformed");
+		return value;
+	}
+
+	static function requiredString(value:Dynamic):String {
+		if (!(value is String))
+			throw new InternalError("Invalid compiler response: a text is missing");
+		return value;
+	}
+
+	static function optionalString(value:Dynamic):Null<String>
+		return value is String ? value : null;
+
+	static function requiredInt(value:Dynamic):Int {
+		if (!(value is Int))
+			throw new InternalError("Invalid compiler response: a number is missing");
+		return value;
 	}
 
 	static function readDiagnostics(value:Dynamic):Array<ServedDiagnostic> {
@@ -287,6 +481,7 @@ class CompilerServerProtocol {
 			case Message(text): {message: text};
 			case Diagnostics(text): {diagnostics: text};
 			case FileDiagnostics(file, diagnostics): {file: file, fileDiagnostics: diagnostics};
+			case QueryAnswer(answer): {answer: answer};
 			case Status(code): {status: code};
 		}) + "\n");
 		output.flush();
@@ -303,6 +498,8 @@ class CompilerServerProtocol {
 			return Diagnostics(Std.string(value.diagnostics));
 		if (value.file is String)
 			return FileDiagnostics(value.file, readDiagnostics(value.fileDiagnostics));
+		if (value.answer != null)
+			return QueryAnswer(readAnswer(value.answer));
 		throw new InternalError("Invalid compiler response");
 	}
 }

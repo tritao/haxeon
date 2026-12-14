@@ -172,6 +172,37 @@ removed from it and one renamed are changes to the program, taken as an edit is.
   the modules whose files are unchanged and types the rest. Its stored result (`BuildResults`) records the files the build
   named and answers only a build of the same files.
 
+## The editor in a check's session
+
+The language server answers from the session `haxeon check` keeps while its compile server runs (ADR 0003 decision 9): its
+background diagnostics (`CompilerServerProtocol.Analyze`) and hover, completion, definitions and document symbols (`Query`),
+found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`). The editor's own compiler stays cold for them.
+
+- **Overlays:** unsaved buffers are the session's text only while the request runs (`CompilerSession.withOverlays`): the text
+  read from disk is put back whether it succeeded or threw, a query store a build left owed is written before the first overlay
+  goes in, and none is owed after. A check, build or query after it reads the files, and types again what the overlays changed,
+  as it would an edit.
+- **Semantic models on demand:** a check makes no semantic models and keeps no tokens. A query reads models made in the session
+  for what it reads (`compiler.semantic.EditorModels`, which `SessionState` holds and its copies share): a model of each
+  module's declarations, without tokens, for the workspace's name resolution and scans; a module's typed signatures once one of
+  them is asked for; and, for the module the query is in, a full model lexed again, with its type references bound, whose typed
+  bodies are indexed one at a time as queries reach them. The models are the cache's, never the modules'
+  (`ModuleState.semanticModel` stays null), so a check's fast paths and its query store are what they are without an editor, and
+  none is made before an editor queries the session (`Compiler.enableEditorModels`). A model is kept while its module's syntax
+  tree is the one it was made from; what it says of types, while the session's input revision is the one it was indexed at.
+- **The current text only:** a model indexes the functions typed at its module's current revision. The query's analysis
+  types the queried module's bodies the session holds none of (a query store kept them, or no build reached them), and a
+  failed typing leaves the units as they were, typed from other text, so it keeps what it typed of the failed bodies too
+  (`AnalysisRequest.readsBodies`, `TypingFailure.typed` and `partial`); the models index those in their place
+  (`EditorModels.recover`).
+- **A busy server:** an editor's request waits behind a build. An editor that gives up (its request cancelled) closes the
+  connection, and the server drops the request unserved (`CompilerServer.requesterGone`). A query is not a compile: no
+  collection follows it.
+- **Fallback:** `haxeon lsp --no-server`, no linked server, a link older than the project's manifest, a server that is gone,
+  and a file the session's program has not loaded are answered by the editor's own compilers, as are the features the session
+  does not serve: signature help, highlights, references, rename, semantic tokens, code actions, inlay hints and pull
+  diagnostics.
+
 ## Rules
 
 - A shared generated artifact's attributes are a function of its subject, never of the code that asked for it.
@@ -184,6 +215,11 @@ removed from it and one renamed are changes to the program, taken as an edit is.
 - `--check-reuse` computes every reused result again and compares, naming what differs.
 - `tests/compiler/WarmRebuildReuseMain.hx`: a warm build after each kind of edit equals a fresh build, and a build with no
   edit reuses everything.
+- `tests/tooling/LspCheckSessionMain.hx`: the editor's analyses and queries in a check's session, with saved files and with
+  unsaved buffers that change a signature, declare a function or a local, or do not parse; a check and a query after each read
+  the disk, a query makes a full model of its own module alone and leaves the session's modules without models or tokens, a
+  session restored from the query store answers, and the language server falls back to its own compiler with `--no-server`,
+  a stale link or a server that is gone.
 - `tests/tooling/SourceManifestChangeMain.hx`: a session stays warm when a file is added, removed, renamed, moved between
   roots or deleted under a root, and after a build such a change fails, and each build equals a new session's under
   `--check-reuse`; a query store outlives a change to the files and answers only the same files from its stored result.
@@ -218,6 +254,10 @@ removed from it and one renamed are changes to the program, taken as an edit is.
   spans of a kept function, and the HashLink fork's loader (`hlpatch.c`) to swap `hl_function.debug` and its spans in place.
 - **The inliner does not memoize functions in call cycles** whose inlining depends on the walk order; they are inlined
   again on every build.
+- **The editor features a check's session does not serve yet** (signature help, highlights, references, rename, semantic
+  tokens, code actions, inlay hints, pull diagnostics) still type the project in the editor's own compilers. References and
+  rename read every module's indexed bodies, which the session's models would make for the whole program. ADR 0003 decision 9
+  has the go/no-go measurement.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
 - **Whole-program work a body edit still repeats:** placing every anchor, and the stage driver's per-stage scans. The
   program index's static field, native and C native tables are not kept: a body edit does not ask for them. TODO.md

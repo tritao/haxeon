@@ -113,7 +113,9 @@ class SemanticIndex {
 	/** The module's methods and constructors by key, for the signature of one whose types typing gave (`recordInferredSignature`). */
 	final declaredFunctions:Map<String, AstFunction> = [];
 	final declarationSymbolsBySpan:Map<String, SemanticSymbolId> = [];
-	final tokens:TokenTable;
+
+	/** The module's tokens, which bind its uses; empty in a model of its declarations alone (`EditorModels.declared`). */
+	public final tokens:TokenTable;
 	/** The module's name, which a program has once: the prefix of the ids of its symbols. */
 	final module:String;
 	var cancellation:Null<CancellationToken>;
@@ -418,7 +420,8 @@ class SemanticIndex {
 				var resolvedCallee:SemanticSymbolId = callee;
 				var duplicate = false;
 				for (edge in result)
-					if (edge.caller == caller.id && edge.callee == resolvedCallee && edge.span.start == tokens.start(token)) {
+					if (edge.caller == caller.id && edge.callee == resolvedCallee
+						&& edge.span.start == tokens.start(token)) {
 						duplicate = true;
 						break;
 					}

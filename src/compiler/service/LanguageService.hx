@@ -432,17 +432,42 @@ class LanguageService {
 
 	var hydratingReleasedBodies = false;
 
+	/**
+	 * Whether the service reads the compiler of a build session (`overSession`), as the compile server answers an editor's
+	 * queries in the session `haxeon check` keeps (ADR 0003 decision 9): the session's analyses make no semantic models, so the ones a
+	 * query reads are made on demand (`compiler.semantic.EditorModels`), and the service never analyses or edits that compiler.
+	 */
+	public final readsSession:Bool;
+
 	public function new(stdlib:String, ?identityState:haxe.io.Bytes, analysisOnly = false, ?buildCache:String,
-			?baseCache:String) {
+			?baseCache:String, ?session:Compiler) {
 		this.stdlib = stdlib;
 		this.analysisOnly = analysisOnly;
 		this.buildCache = buildCache;
 		this.baseCache = baseCache;
-		compiler = identityState == null
+		readsSession = session != null;
+		compiler = session != null ? session : identityState == null
 			? createCompiler(null, null, BackendTargets.defines("hl"), null)
 			: new Compiler(stdlib, identityState);
-		compiler.analysisOnly = analysisOnly;
+		if (session != null) {
+			editorDefines = session.defineValues();
+			session.enableEditorModels();
+		} else
+			compiler.analysisOnly = analysisOnly;
 	}
+
+	/**
+	 * A service that reads `session`, the compiler of a build session, as it is (`readsSession`): its queries describe what the
+	 * session's last analysis typed, with semantic models made on demand from then on (`Compiler.enableEditorModels`).
+	 */
+	public static function overSession(session:Compiler, stdlib:String):LanguageService
+		return new LanguageService(stdlib, null, false, null, null, session);
+
+	/** A session's compiler is read as it is (`readsSession`): its owner analyses and edits it, never this service. */
+	inline function requireOwnCompiler():Void
+		if (readsSession)
+			throw new compiler.core
+				.InternalError("A language service over a build session does not change its compiler");
 
 	function createCompiler(identityState:Null<haxe.io.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
 			defines:Array<String>, projectCacheDirectories:Null<Array<String>>):Compiler {
@@ -465,6 +490,7 @@ class LanguageService {
 	 * belongs to (`SourcePackages`): where its `internal` declarations may be used, and whether it requires documentation.
 	 */
 	public function update(path:String, source:String, ?physicalPath:String):ModuleState {
+		requireOwnCompiler();
 		var moduleName = ModulePath.fromFile(path),
 			nextKey = comparablePhysicalPath(physicalPath ?? path);
 		#if (target.threaded && !eval)
@@ -503,6 +529,7 @@ class LanguageService {
 	}
 
 	public function remove(path:String):Bool {
+		requireOwnCompiler();
 		var name = ModulePath.fromFile(path);
 		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
@@ -545,6 +572,7 @@ class LanguageService {
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
 			?sourceScope:Array<String>, ?buildCacheDirectories:Array<String>):Void {
+		requireOwnCompiler();
 		var key = scopeIdentity + "\n" + ffiIdentity,
 			nextNullSafety = nullSafety == null ? [] : nullSafety,
 			nextSourcePackages = sourcePackages == null ? [] : sourcePackages,
@@ -757,6 +785,7 @@ class LanguageService {
 
 	public function analyze(entryModule:String, ?token:CancellationToken,
 			?roots:Array<String>):compiler.Compiler.AnalysisResult {
+		requireOwnCompiler();
 		lastAnalysisBodyOnly = false;
 		var previousSemantic = compiler.state.semanticProgram;
 		try {
@@ -1065,7 +1094,7 @@ class LanguageService {
 	/** Current syntax facts remain safe for navigation when dependency typing fails. */
 	public function hasCurrentSyntax(path:String):Bool {
 		var state = stateFor(path),
-			model = state == null ? null : effectiveSemanticModel(state);
+			model = state == null ? null : modelOf(state);
 		return state != null && model != null && model.revision == state.revision;
 	}
 
@@ -1208,6 +1237,13 @@ class LanguageService {
 
 	/** Indexes any typed bodies left out of `state` during analysis, once, before a single-document query reads its index. */
 	function ensureBodiesIndexed(state:ModuleState, ?token:CancellationToken, ?position:Int):ModuleState {
+		if (readsSession) {
+			// The session's own analysis typed what the query reads (`CompilerSession.editorQuery`): its model is made here.
+			compiler.semanticWorkspace.queriedModel(state, token);
+			if (position != null ? indexModuleBodiesAt(state, position, token) : indexModuleBodies(state, token))
+				compiler.semanticWorkspace.invalidateResolutionCache();
+			return state;
+		}
 		if (!hydratingReleasedBodies && hasReleasedUnits(state)) {
 			hydratingReleasedBodies = true;
 			try {
@@ -1242,7 +1278,7 @@ class LanguageService {
 		Avoids indexing 150+ untouched methods in a large file on a single-cursor hover/completion/definition.
 	**/
 	function indexModuleBodiesAt(state:ModuleState, position:Int, ?token:CancellationToken):Bool {
-		var model = state.semanticModel, unindexed = state.unindexedBodies();
+		var model = bodyModel(state), unindexed = unindexedBodies(state);
 		if (model == null || unindexed == null)
 			return false;
 		if (Maps.isEmpty(unindexed))
@@ -1250,7 +1286,7 @@ class LanguageService {
 		var matched:Array<String> = [],
 			matchedOrigins:Map<String, Bool> = [];
 		for (name in unindexed.keys()) {
-			var fn = state.units.typed(name);
+			var fn = typedBody(state, name);
 			if (fn != null && position >= fn.span.start && position <= fn.span.end) {
 				matched.push(name);
 				matchedOrigins.set(fn.name, true);
@@ -1262,7 +1298,7 @@ class LanguageService {
 			return false;
 		// Also include any lambdas belonging to the matched enclosing function(s).
 		for (name in unindexed.keys()) {
-			var fn = state.units.typed(name);
+			var fn = typedBody(state, name);
 			if (fn != null && fn.origin != null && matchedOrigins.exists(fn.origin) && matched.indexOf(name) < 0)
 				matched.push(name);
 		}
@@ -1270,7 +1306,7 @@ class LanguageService {
 		for (name in matched) {
 			if (token != null)
 				token.check();
-			var fn = state.units.typed(name);
+			var fn = typedBody(state, name);
 			unindexed.remove(name);
 			if (fn != null) {
 				indexed = true;
@@ -1336,7 +1372,7 @@ class LanguageService {
 		half-indexed, and returns whether any body was indexed.
 	**/
 	function indexModuleBodies(state:ModuleState, ?token:CancellationToken):Bool {
-		var model = state.semanticModel, unindexed = state.unindexedBodies();
+		var model = bodyModel(state), unindexed = unindexedBodies(state);
 		if (model == null || unindexed == null)
 			return false;
 		if (Maps.isEmpty(unindexed))
@@ -1345,7 +1381,7 @@ class LanguageService {
 		for (name in [for (name in unindexed.keys()) name]) {
 			if (token != null)
 				token.check();
-			var fn = state.units.typed(name);
+			var fn = typedBody(state, name);
 			unindexed.remove(name);
 			if (fn != null) {
 				indexed = true;
@@ -1356,12 +1392,46 @@ class LanguageService {
 		return indexed;
 	}
 
+	/** The model whose bodies `state`'s analyses left out are indexed into: the module's, or the one made on demand for it. */
+	function bodyModel(state:ModuleState):Null<compiler.semantic.SemanticModel>
+		return readsSession
+			&& state.semanticModel == null ? compiler.semanticWorkspace.queriedModel(state) : state.semanticModel;
+
+	/** The typed function `name` of `state` that `bodyModel` indexes: the module's, or the one its model made on demand reads. */
+	function typedBody(state:ModuleState, name:String):Null<compiler.types.TypedAst.TypedFunction>
+		return readsSession
+			&& state.semanticModel == null ? compiler.semanticWorkspace.editorBody(state, name) : state.units
+			.typed(name);
+
+	/** The bodies `bodyModel` has not indexed yet (`ModuleState.unindexedBodies`, `EditorModels.unindexedBodies`). */
+	function unindexedBodies(state:ModuleState):Null<Map<String, Bool>>
+		return readsSession && state.semanticModel == null
+			? compiler.semanticWorkspace.unindexedEditorBodies(state) : state.unindexedBodies();
+
+	/** `state`'s tokens: its own (`effectiveTokens`), or, in a session's (`readsSession`), those of the model made for a query. */
+	function tokensOf(state:ModuleState):TokenTable {
+		var own = effectiveTokens(state);
+		if (own.length > 0 || !readsSession || effectiveSemanticModel(state) != null)
+			return own;
+		var model = compiler.semanticWorkspace.queriedModel(state);
+		return model == null ? own : model.index.tokens;
+	}
+
+	/**
+	 * `state`'s semantic model for a query in it: its own (current, recovered or last good), or, in a session's
+	 * (`readsSession`), the one made on demand with its tokens (`SemanticWorkspace.queriedModel`).
+	 */
+	function modelOf(state:ModuleState):Null<compiler.semantic.SemanticModel> {
+		var own = effectiveSemanticModel(state);
+		return own != null || !readsSession ? own : compiler.semanticWorkspace.queriedModel(state);
+	}
+
 	function semanticQuery(path:String, position:Int, ?qualifier:String):Null<SemanticQueryContext> {
 		var state = stateFor(path);
 		if (state == null)
 			return null;
 		state = ensureBodiesIndexed(state, null, position);
-		var model = effectiveSemanticModel(state);
+		var model = modelOf(state);
 		return model == null ? null : {
 			state: state,
 			model: model,
@@ -1496,14 +1566,19 @@ class LanguageService {
 			fn:compiler.syntax.Ast.AstFunction):Null<compiler.types.DeclarationTypes.InferredSignature> {
 		if (!compiler.syntax.AstFunctions.leavesSignatureToInference(fn))
 			return null;
+		// A module of a build session has no model of its own: its session record keeps what its typing inferred.
 		var model = effectiveSemanticModel(state);
-		if (model == null)
-			return null;
-		var signatures = model.index.inferredSignatures;
 		if (owner != null)
-			return signatures.get(ModuleCanonicalizer.declaredTypePath(state.name, ast, owner) + "." + fn.name);
-		var qualified = signatures.get(state.name + "." + fn.name);
-		return qualified != null ? qualified : signatures.get(fn.name);
+			return inferredFor(state, model,
+				ModuleCanonicalizer.declaredTypePath(state.name, ast, owner) + "." + fn.name);
+		var qualified = inferredFor(state, model, state.name + "." + fn.name);
+		return qualified != null ? qualified : inferredFor(state, model, fn.name);
+	}
+
+	/** The signature typing inferred for `key`: as `model` holds it, else as `state`'s session record does. */
+	static function inferredFor(state:ModuleState, model:Null<compiler.semantic.SemanticModel>,
+			key:String):Null<compiler.types.DeclarationTypes.InferredSignature> {
+		return model != null ? model.index.inferredSignatures.get(key) : state.inferredSignature(key);
 	}
 
 	/** `fn`'s result type as text: its annotation, or the one typing gave it. */

@@ -93,8 +93,8 @@ class LanguageServiceReferences {
 		for (state in service.compiler.modules) {
 			if (!affectedPaths.exists(state.source.path))
 				continue;
-			var tokens = LanguageService.effectiveTokens(state),
-				model = LanguageService.effectiveSemanticModel(state);
+			var tokens = service.tokensOf(state),
+				model = service.modelOf(state);
 			if (tokens != null && model != null)
 				for (token in tokens)
 					if (tokens.kind(token) == Identifier && tokens.text(token) == replacement) {
@@ -187,8 +187,8 @@ class LanguageServiceReferences {
 		if (state == null)
 			return result;
 		state = service.ensureBodiesIndexed(state, token);
-		var tokens = LanguageService.effectiveTokens(state),
-			model = LanguageService.effectiveSemanticModel(state);
+		var tokens = service.tokensOf(state),
+			model = service.modelOf(state);
 		var semanticTypes:Map<String, String> = [];
 		if (tokens == null)
 			return result;

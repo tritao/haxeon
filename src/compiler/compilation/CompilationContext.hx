@@ -58,6 +58,12 @@ class CompilationContext {
 	/** `AnalysisRequest.repairsSyntax`: type a module that does not parse as the parser repairs it. */
 	public final repairsSyntax:Bool;
 
+	/**
+	 * `AnalysisRequest.readsBodies`: the bodies of `indexedBodyModules` a store released are typed again, and a failed typing keeps
+	 * what it typed of the failed bodies, without semantic models.
+	 */
+	public final readsBodies:Bool;
+
 	/** `AnalysisRequest.indexedBodyModules`: modules whose typed bodies are indexed, or null for all. */
 	public final indexedBodyModules:Null<Map<String, Bool>>;
 
@@ -119,7 +125,8 @@ class CompilationContext {
 
 	public function new(compiler:Compiler, state:SessionState, ?buildSemanticModels = true, ?requireEntry = false,
 			?lowers = true, ?tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
-			?repairsSyntax = false) {
+			?repairsSyntax = false, ?readsBodies = false) {
+		this.readsBodies = readsBodies ?? false;
 		var buildSemanticModels = buildSemanticModels ?? true;
 		var requireEntry = requireEntry ?? false;
 		var lowers = lowers ?? true;
@@ -170,7 +177,7 @@ class CompilationContext {
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext
 		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, lowers, tolerateUnresolved,
-			indexedBodyModules, repairsSyntax);
+			indexedBodyModules, repairsSyntax, readsBodies);
 
 	public function parse(module:ModuleState):Void {
 		var startedAt = Sys.time() * 1000.0, before = AllocationMeter.sample();

@@ -1,26 +1,32 @@
 package editor.lsp;
 
 import build.execution.CompilerClient;
+import build.execution.CompilerClient.CheckSessionLink;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceFile;
 import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.EditorAnswer;
+import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
 import sys.FileSystem;
 
 /**
- * The warm sessions `haxeon check` keeps, in which the language server analyses for diagnostics (ADR 0003, decision 9): the
- * project's compile server types the program as the check does, from what the check and the edits before left typed, and the
- * editor's unsaved text goes with each request as overlays the session drops when the analysis ends
- * (`CompilerSession.withOverlays`), so a check or build after it reads the files on disk. Only a server that runs is reached,
- * through the link its last check left (`CompilerClient.checkSessionLink`): the language server never starts one.
+ * The warm sessions `haxeon check` keeps, in which the language server analyses for diagnostics and answers hover, completion,
+ * definitions and document symbols (ADR 0003, decision 9): the project's compile server types the program as the check does, from
+ * what the check and the edits before left typed, and the editor's unsaved text goes with each request as overlays the session
+ * drops when the request ends (`CompilerSession.withOverlays`), so a check or build after it reads the files on disk. A query's
+ * semantic models are made in the session for the modules it reads (`compiler.semantic.EditorModels`): a check makes none. Only a
+ * server that runs is reached, through the link its last check left (`CompilerClient.checkSessionLink`): the language server never
+ * starts one.
  *
- * The editor's own compiler still answers what reads semantic models (hover, completion, navigation, symbols, semantic tokens,
- * code actions, pull diagnostics): the modules a check parses keep no tokens to build them from. A configuration whose package
- * requires its documentation is analysed in the editor too, as the missing-documentation diagnostics read a semantic program.
+ * The editor's own compiler still answers the rest (signature help, highlights, references, rename, semantic tokens, code actions,
+ * inlay hints, pull diagnostics), what a session does not serve (a file outside its program, a cancelled or refused request), and
+ * everything under `haxeon lsp --no-server`. A configuration whose package requires its documentation has its diagnostics
+ * analysed in the editor, as the missing-documentation diagnostics read a semantic program.
  */
 @:nullSafety(Strict)
 class CheckSessions {
@@ -33,14 +39,40 @@ class CheckSessions {
 	/**
 	 * The diagnostics of `files` (absolute paths) from the session of `configuration`'s check, with `overlays` as the files' text
 	 * for this analysis, by file; a file the session's program has not loaded is missing, and the editor analyses it itself. Null
-	 * when no session serves the configuration: none is linked, the link is older than the project's manifest (it describes a
-	 * check of an earlier configuration), the server is gone, the request is too large to send, or `token` was cancelled while the
-	 * server had not answered.
+	 * when no session serves the configuration (`link`), when its package requires its documentation (the missing-documentation
+	 * diagnostics read a semantic program, which the editor makes), or when `token` was cancelled while the server had not
+	 * answered.
 	 */
 	public function analyze(configuration:HaxeProjectConfiguration, files:Array<String>, overlays:Array<SourceOverlay>,
 			?token:CancellationToken):Null<Map<String, Array<ServedDiagnostic>>> {
+		if (configuration.documentedPackage != null || files.length == 0)
+			return null;
+		var link = link(configuration, overlays);
+		return link == null ? null : CompilerClient.analyzeInCheckSession(link, {files: files, overlays: overlays},
+			token);
+	}
+
+	/**
+	 * The session's answer to `query` (hover, completion, definition, document symbols) of a file of `configuration`
+	 * (`CompilerServerProtocol.Query`): what its check typed, with the query's overlays as the files' text for that query, and the
+	 * semantic models it reads made in the session (`compiler.semantic.EditorModels`). Null when no session serves the
+	 * configuration (`link`) or `token` was cancelled first; an answer whose `loaded` is false says the session's program has not
+	 * loaded the file. Either way the editor answers the query itself.
+	 */
+	public function query(configuration:HaxeProjectConfiguration, query:EditorQuery,
+			?token:CancellationToken):Null<EditorAnswer> {
+		var link = link(configuration, query.overlays);
+		return link == null ? null : CompilerClient.queryInCheckSession(link, query, token);
+	}
+
+	/**
+	 * The session of `configuration`'s check, or null when none serves it: sessions are off, none is linked, the link is older
+	 * than the project's manifest (it describes a check of an earlier configuration), or `overlays` are too large to send. The
+	 * server the link names may still be gone, which the request finds.
+	 */
+	function link(configuration:HaxeProjectConfiguration, overlays:Array<SourceOverlay>):Null<CheckSessionLink> {
 		var linkPath = configuration.checkSession;
-		if (!enabled || linkPath == null || configuration.documentedPackage != null || files.length == 0)
+		if (!enabled || linkPath == null)
 			return null;
 		var size = 0;
 		for (overlay in overlays)
@@ -54,9 +86,7 @@ class CheckSessions {
 		} catch (_:Dynamic) {
 			return null;
 		}
-		var link = CompilerClient.checkSessionLink(linkPath);
-		return link == null ? null : CompilerClient.analyzeInCheckSession(link, {files: files, overlays: overlays},
-			token);
+		return CompilerClient.checkSessionLink(linkPath);
 	}
 
 	/**

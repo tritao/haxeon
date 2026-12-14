@@ -348,7 +348,7 @@ class CliHelp {
 					details: [
 						"Usage: haxeon lsp [--no-server]",
 						"",
-						"  --no-server                  Analyse every file in the language server, not in the session the project's",
+						"  --no-server                  Answer every request in the language server, not in the session the project's",
 						"                               last haxeon check keeps"
 					]
 				},

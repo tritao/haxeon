@@ -31,18 +31,56 @@ enum WorkspaceResolution {
 	Missing;
 }
 
-/** Shared cross-module name and member resolution over current or last-good models. */
+/**
+ * Shared cross-module name and member resolution over current or last-good models. In a session whose builds make no models, those
+ * an editor's query reads are made on demand (`EditorModels`): what it scans of every module, of its declarations only.
+ */
 @:nullSafety(Strict)
 class SemanticWorkspace {
 	final modules:Map<String, ModuleState>;
+
+	/** The models made on demand for modules that have none of their own, or null where every module has one (the editor's). */
+	final editorModels:Null<EditorModels>;
+
+	/** The program the session last typed, whose fields' initializers an editor model indexes (`EditorModels.typed`). */
+	final lastTypedProgram:() -> Null<compiler.types.TypedAst.TypedProgram>;
 	final symbolResolutionIndex:Map<String, Null<SemanticSymbolId>> = [];
 	final typeResolutionIndex:Map<String, Null<SemanticSymbolId>> = [];
 	/** By enum name, as written or qualified by its package, the symbols of each case by index: one when the case resolves. */
 	final enumCaseResolutionIndex:Map<String, Array<Array<SemanticSymbolId>>> = [];
 	var resolutionIndexesValid = false;
 
-	public function new(modules:Map<String, ModuleState>)
+	public function new(modules:Map<String, ModuleState>, ?editorModels:EditorModels,
+			?lastTypedProgram:() -> Null<compiler.types.TypedAst.TypedProgram>) {
 		this.modules = modules;
+		this.editorModels = editorModels;
+		this.lastTypedProgram = lastTypedProgram ?? () -> null;
+	}
+
+	/** The program the session last typed (`SessionState.lastTypedProgram`), or null. */
+	public function typedProgram():Null<compiler.types.TypedAst.TypedProgram>
+		return lastTypedProgram();
+
+	/**
+	 * `state`'s model with its tokens, for a query in the module: its own, or one made on demand (`EditorModels.full`); null
+	 * when it has none and models are not made on demand.
+	 */
+	public function queriedModel(state:ModuleState, ?token:CancellationToken):Null<SemanticModel> {
+		var own = ownModel(state), editor = editorModels;
+		return own != null || editor == null ? own : editor.full(state, this, token);
+	}
+
+	/** The typed function `name` the model made on demand for `state` reads (`EditorModels.body`), or null. */
+	public function editorBody(state:ModuleState, name:String):Null<compiler.types.TypedAst.TypedFunction> {
+		var editor = editorModels;
+		return editor == null ? null : editor.body(state, name);
+	}
+
+	/** The typed bodies `state`'s model made on demand has not indexed yet (`EditorModels.unindexedBodies`), or null. */
+	public function unindexedEditorBodies(state:ModuleState):Null<Map<String, Bool>> {
+		var editor = editorModels;
+		return editor == null || ownModel(state) != null ? null : editor.unindexedBodies(state);
+	}
 
 	public function global(from:ModuleState, name:String):Null<WorkspaceDeclaration> {
 		return switch globalResolution(from, name) {
@@ -170,6 +208,12 @@ class SemanticWorkspace {
 	}
 
 	public function indexedSymbol(id:SemanticSymbolId):Null<{state:ModuleState, symbol:IndexedSemanticSymbol}> {
+		// A symbol's id starts with its module's name (`SemanticSymbolId`): that module is read first, so a query reads one model.
+		var owner = ownerOf(id),
+			model = owner == null ? null : effectiveModel(owner),
+			symbol = model == null ? null : model.index.symbol(id);
+		if (owner != null && symbol != null)
+			return {state: owner, symbol: symbol};
 		for (state in orderedStates()) {
 			var model = effectiveModel(state),
 				symbol = model == null ? null : model.index.symbol(id);
@@ -180,6 +224,15 @@ class SemanticWorkspace {
 	}
 
 	public function indexedSignature(id:SemanticSymbolId):Null<SemanticSignatureInfo> {
+		// Its module's model holds what typing gave it: in a model made on demand, indexed when first asked (`EditorModels.typed`).
+		var owner = ownerOf(id), editor = editorModels;
+		if (owner != null) {
+			var own = ownModel(owner),
+				model = own != null || editor == null ? own : editor.typed(owner, this),
+				signature = model == null ? null : model.index.signature(id);
+			if (signature != null)
+				return signature;
+		}
 		for (state in orderedStates()) {
 			var model = effectiveModel(state),
 				signature = model == null ? null : model.index.signature(id);
@@ -637,7 +690,20 @@ class SemanticWorkspace {
 		return packageName != null && requestedName == packageName + "." + declaredName;
 	}
 
-	static function effectiveModel(state:ModuleState):Null<compiler.semantic.SemanticModel>
+	/** The module of the symbol `id`, by the module name its id starts with, or null. */
+	function ownerOf(id:SemanticSymbolId):Null<ModuleState> {
+		var text:String = id, separator = text.indexOf(":");
+		return separator <= 0 ? null : modules.get(text.substring(0, separator));
+	}
+
+	/** `state`'s model: its own, or, made on demand, one of its declarations (`EditorModels.declared`). */
+	function effectiveModel(state:ModuleState):Null<compiler.semantic.SemanticModel> {
+		var own = ownModel(state), editor = editorModels;
+		return own != null || editor == null ? own : editor.declared(state);
+	}
+
+	/** The model `state` holds itself: its current one, else the one of its recovered syntax, else its last good one. */
+	static function ownModel(state:ModuleState):Null<compiler.semantic.SemanticModel>
 		return state.ast != null ? state.semanticModel : state.recoveredSemanticModel != null
 			? state.recoveredSemanticModel : state.lastGoodSemanticModel;
 }

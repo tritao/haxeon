@@ -234,9 +234,18 @@ Go/no-go after decision 1 lands: measure memory and latency with an editor and a
 
 First step (2026-12-14): the language server's background diagnostics run in the session `haxeon check` keeps, when its compile
 server runs (`CompilerServerProtocol.Analyze`, `editor.lsp.CheckSessions`). The editor's unsaved text goes with each request and
-is the session's only while that analysis runs (`CompilerSession.withOverlays`), so builds keep reading the disk. What reads
-semantic models (hover, completion, navigation, symbols, semantic tokens, code actions) still runs in the editor's own compilers,
-as a check's modules keep no tokens; moving it is what the go/no-go above decides.
+is the session's only while that analysis runs (`CompilerSession.withOverlays`), so builds keep reading the disk.
+
+Second step (2026-12-14): hover, completion, definitions and document symbols are answered in that session too
+(`CompilerServerProtocol.Query`, `compiler.service.EditorQueries`), by the language service reading the session's compiler as it
+is (`LanguageService.overSession`). A check's modules keep no tokens or semantic models, and a check makes none: a query's models
+are made on demand for the modules it reads (`compiler.semantic.EditorModels`), never on the modules themselves, so builds and
+the query store are unchanged and a session no editor queries pays nothing. The query's analysis types the bodies of the queried
+module the session holds none of, and keeps what it typed of the bodies a failed typing failed (`AnalysisRequest.readsBodies`),
+as the modules stay typed from the text before. The editor's own compilers answer `--no-server`, a project without a running
+session, files outside the session's program, and the features not moved yet: signature help, highlights, references, rename,
+semantic tokens, code actions, inlay hints and pull diagnostics.
+References and rename read the indexed bodies of every module; moving them, and the go/no-go above, are what is left.
 
 ### 10. Incremental equals fresh, enforced
 

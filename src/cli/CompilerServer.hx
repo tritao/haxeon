@@ -16,6 +16,7 @@ import compiler.driver.CompilerRequest;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.EditorAnalysis;
+import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.LintRequest;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerSession;
@@ -107,7 +108,10 @@ class CompilerServer {
 		else
 			ProcessMemory.compileServer();
 		var token = SecureRandom.bytes(32).toHex();
-		var listener = new Socket(), session = new CompilerSession();
+		var listener = new Socket(),
+			session = new CompilerSession(),
+			// What an editor's queries read of the session (`Query`), kept from one query to the next.
+			editorQueries = new compiler.service.EditorQueries();
 		listener.bind(new Host("127.0.0.1"), 0);
 		listener.listen(32);
 		var idleSeconds = idleTimeout();
@@ -230,13 +234,37 @@ class CompilerServer {
 							status = lintConnected(client, parsed, lint, session);
 						case Analyze(arguments, analysis):
 							hadClient = true;
-							compiled = true;
 							if (once)
 								running = false;
 							var parsed = CompilerArguments.parse(once
 								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
-							analyzeConnected(client, parsed, analysis, session);
+							// An editor that gave up waiting (its pass was cancelled while a build ran) is not analysed for.
+							if (requesterGone(client)) {
+								answered = true;
+								client.close();
+							} else {
+								compiled = true;
+								analyzeConnected(client, parsed, analysis, session);
+							}
+						case Query(arguments, query):
+							hadClient = true;
+							if (once)
+								running = false;
+							var parsed = CompilerArguments.parse(once
+								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
+							request = parsed;
+							// A query is not a compile: no collection after it, so the next keystroke's query is not held behind one.
+							if (requesterGone(client)) {
+								answered = true;
+								client.close();
+							} else {
+								queryConnected(client, parsed, query, session, editorQueries);
+								send(client, Status(0));
+								answered = true;
+								client.close();
+								editorQueries.indexWorkspace();
+							}
 					}
 					if (activity && running)
 						try
@@ -561,6 +589,57 @@ class CompilerServer {
 		for (answer in answers)
 			send(client, FileDiagnostics(answer.file, answer.diagnostics));
 	}
+
+	/**
+	 * Answers an editor's query (`Query`) in the session a check with `request` prepares, as `analyzeConnected` analyses in it: the
+	 * program is typed as the check types it, with the query's module as a root (each module that does not parse typed as the parser
+	 * repairs it) and the overlays in place only while it runs (`CompilerSession.withOverlays`), and the answer reads what that
+	 * typing left (`compiler.service.EditorQueries`), with the semantic models it needs made on demand
+	 * (`compiler.semantic.EditorModels`): the session's own analyses make none. A failed typing still answers, from what it typed.
+	 * A file the session has not loaded is answered `loaded: false`, and the editor answers it itself.
+	 */
+	static function queryConnected(client:Socket, request:CompilerRequest, query:EditorQuery, session:CompilerSession,
+			editorQueries:compiler.service.EditorQueries):Void {
+		if (!request.noOutput)
+			throw new UsageError("An editor's query prepares its session as a check does: its arguments take --no-output");
+		session.prepare(request, _ -> {});
+		var answer:Null<compiler.driver.CompilerServerProtocol.EditorAnswer> = null;
+		session.withOverlays(query.overlays, active -> {
+			var state:Null<ModuleState> = null, key = Paths.key(query.file);
+			for (candidate in active.modules)
+				if (Path.isAbsolute(candidate.source.physicalPath) && Paths.key(candidate.source.physicalPath) == key)
+					state = candidate;
+			// A failed typing leaves the modules as they were, typed from other text: the answer reads what it typed instead.
+			var recovered:Array<compiler.types.TypedAst.TypedFunction> = [];
+			if (state != null)
+				try
+					active.analyze(request.entry, null, {
+						requireEntry: true,
+						roots: [state.name],
+						repairsSyntax: true,
+						indexSemantics: false,
+						indexedBodyModules: [state.name => true],
+						readsBodies: true
+					})
+				catch (failure:compiler.types.typing.TypingFailure)
+					recovered = failure.typed.concat(failure.partial)
+				catch (_:CompileError) {}
+			active.state.editorModels.recover(recovered);
+			answer = editorQueries.answer(active, request.stdlib, query);
+		});
+		var given = answer;
+		if (given == null)
+			throw new InternalError("An editor's query was not answered");
+		send(client, QueryAnswer(given));
+	}
+
+	/**
+	 * Whether the client of a request has closed its connection before the request is served: it gave up waiting (an editor whose
+	 * request was cancelled while a build held the server). A client sends nothing after its request, so a readable connection is
+	 * one at its end.
+	 */
+	static function requesterGone(client:Socket):Bool
+		return try Socket.select([client], [], [], 0).read.length > 0 catch (_:Dynamic) true;
 
 	/**
 	 * The diagnostics an editor shows for `state` after an analysis: its own, each warning at the level the request's rules give it
