@@ -1074,6 +1074,16 @@ class IrContributionSummary<T> {
 		return [for (key in summary.keys(database)) items[key]];
 	}
 
+	/** The keys of the items `fn` named when last collected (`collect`), in the order it named them; read each with `item`. */
+	public function namedBy(fn:IrFunction):haxe.ds.ReadOnlyArray<Int> {
+		var named = keys.contribution(fn.symbol.functionKey());
+		return named == null ? none : named;
+	}
+
+	/** The item `key` stands for (`namedBy`). */
+	public inline function item(key:Int):T
+		return items[key];
+
 	function keysOf(named:haxe.ds.ReadOnlyArray<T>, text:T->String):Array<Int>
 		return named.length == 0 ? none : [for (item in named) {
 			var identity = text(item), known = ids.get(identity);

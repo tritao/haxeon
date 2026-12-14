@@ -17,7 +17,12 @@ makes from the same sources, and its work is proportional to the edit.
   build's, the build keeps the last final IR and the last module bytes, and only writes them (`reused: ir+module`).
 - **IR stages on bodies:** each per-function stage keeps what it made of each function in the session's query database, with
   the facts it read (`IrStageQueries`, `IrStageFacts`), and reuses it while the function and the facts are unchanged. The session caching model is in
-  [IR_CORE_COLUMNS.md](IR_CORE_COLUMNS.md#session-caching-model).
+  [IR_CORE_COLUMNS.md](IR_CORE_COLUMNS.md#session-caching-model). A stage that runs once per value-array element shape (the
+  element's rewrite and its scalar lowering, `IrValueArrayProgramRewrite`) runs on the functions that shape may select alone:
+  the functions are placed by the element shapes their types name, from the array types the session's summary keeps of each
+  (`ARRAY_TYPES`) or else their own summaries, a function a shape's rewrite changed or added is placed again, and a function
+  with dynamic views left goes to the next shape's rewrite (`ValueArrayFunctionIndex.select`). So a function naming no value
+  array has no memo per shape, and a shape costs nothing per unrelated function (`ValueArrayLoweringSelectionMain`).
 - **Whole-program walks:** every kept walk is a kind of the session's database (`IrWalkMemo`), whose memo of its result
   reads keys of the kind: the program's tables, what its caller gave it (roots, settings, root types) and the role of each
   function as one key, and per function its signature and its summary. A build reuses the result while none of the keys the
@@ -188,9 +193,6 @@ removed from it and one renamed are changes to the program, taken as an edit is.
   spans of a kept function, and the HashLink fork's loader (`hlpatch.c`) to swap `hl_function.debug` and its spans in place.
 - **The inliner does not memoize functions in call cycles** whose inlining depends on the walk order; they are inlined
   again on every build.
-- **A value-array shape's pass visits every function** to learn it is not selected, about 95 bytes per function per shape
-  (`ValueArrayLoweringSelectionMain` bounds it at 128). Indexing functions by the element shapes they mention would let a
-  shape's pass walk only those.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
 
 ## Decided against

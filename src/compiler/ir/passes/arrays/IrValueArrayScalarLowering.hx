@@ -54,13 +54,14 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/**
-	 * Expands the calls of `element`'s boundary helpers (`IrValueArrayElements.isBoundary`) in `program`'s functions, the helpers
-	 * being among `generated`, the functions the element's rewrite made: all of them with `expandAll`, else only the optional
-	 * components' and the iterator's next. In a session with `stageMemos`, reuses what it made of each function whose version and
-	 * helpers are unchanged. A function that changes becomes its edited body, edited in place when the stage owns it, else on a copy.
+	 * Expands the calls of `element`'s boundary helpers (`IrValueArrayElements.isBoundary`) in `functions`, the helpers being among
+	 * `generated`, the functions the element's rewrite made: all of them with `expandAll`, else only the optional components' and
+	 * the iterator's next. Gives `functions` in the same places, the ones it changed replaced. In a session with `stageMemos`,
+	 * reuses what it made of each function whose version and helpers are unchanged. A function that changes becomes its edited
+	 * body, edited in place when the stage owns it, else on a copy.
 	 */
-	public static function rewrite(program:IrProgram, generated:Array<IrFunction>, element:IrType, expandAll:Bool,
-			scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
+	public static function rewrite(functions:Array<IrFunction>, generated:Array<IrFunction>, element:IrType,
+			expandAll:Bool, scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Array<IrFunction> {
 		var builder = scratch.bodyBuilder;
 		// The helpers as they are before any expansion: a helper's own body may be expanded below, in place unless it is frozen. A
 		// body a store holds and nothing read yet is frozen once read.
@@ -75,11 +76,11 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 					copies.set(fn.name, IrBodyBuilder.copy(fn.encodedBody(), builder));
 			}
 		if (Maps.isEmpty(helpers))
-			return;
+			return functions;
 		var part = compiler.ir.IrTypeIdentity.text(element);
-		program.functions = compiler.ir.pipeline.IrFunctionStages.run(STAGE,
-			new IrValueArrayScalarLowering(part, helpers, helperFunctions, copies, scratch, stageMemos),
-			program.functions, stageMemos, builder, part);
+		return compiler.ir.pipeline.IrFunctionStages.run(STAGE,
+			new IrValueArrayScalarLowering(part, helpers, helperFunctions, copies, scratch, stageMemos), functions,
+			stageMemos, builder, part);
 	}
 
 	/** Whether `fn` is a boundary helper of `element` this lowering expands. */
