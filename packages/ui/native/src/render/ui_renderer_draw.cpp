@@ -439,14 +439,6 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
 
 
     const auto &operation = path.operations()[operation_index];
-    nkgpu_image paint_image{};
-    nkgpu_sampler paint_sampler{};
-    PreparedTextureType texture_type = PreparedTextureType::Rgba;
-    PreparedImageFlags texture_flags = PreparedImageFlags::None;
-    if (!resolve_paint_image(*state_, path, operation.paint.image_token, paint_image, paint_sampler,
-                             texture_type, texture_flags))
-        return false;
-    PathUniforms paint = path_uniforms(operation, transform, opacity, texture_type, texture_flags);
     // The layout compiler has already applied the linear transform. Keep the distance
     // coordinates local so the retained batch can translate the quad without repainting it.
     if (operation.analytical_rect && operation.kind == PreparedPathKind::Fill &&
@@ -458,10 +450,13 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
         const float x = half_width + pad, y = half_height + pad;
         const float left = b[0] + transform[4] - pad, right = b[2] + transform[4] + pad;
         const float top = b[1] + transform[5] - pad, bottom = b[3] + transform[5] + pad;
+        const float inner_alpha = operation.paint.inner_color.a * opacity;
         QuadInstance quad{};
         quad.corners = {left, top, right, top, right, bottom, left, bottom};
         quad.uv = {-x, -y, x, -y, x, y, -x, y};
-        quad.color = paint.inner_color;
+        quad.color = {operation.paint.inner_color.r * inner_alpha,
+                      operation.paint.inner_color.g * inner_alpha,
+                      operation.paint.inner_color.b * inner_alpha, inner_alpha};
         // ui_fill_fs selects the distance-field branch on paint_params.y > 0. For an unrounded
         // rectangle (radius == 0), FLT_MIN enters that branch without affecting half_extent - radius
         // or the signed distance in float32, preserving exact subpixel AA on fractional edges.
@@ -472,6 +467,14 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
         quad.clip = kNoClip;
         return draw_quads(*state_, state_->ui_fill_pipeline, std::span<const QuadInstance>(&quad, 1));
     }
+    nkgpu_image paint_image{};
+    nkgpu_sampler paint_sampler{};
+    PreparedTextureType texture_type = PreparedTextureType::Rgba;
+    PreparedImageFlags texture_flags = PreparedImageFlags::None;
+    if (!resolve_paint_image(*state_, path, operation.paint.image_token, paint_image, paint_sampler,
+                             texture_type, texture_flags))
+        return false;
+    PathUniforms paint = path_uniforms(operation, transform, opacity, texture_type, texture_flags);
     if (operation.analytical_rect) {
         // A later scale, skew or rotation needs a mesh in the original device space.
         const auto &b = operation.bounds;

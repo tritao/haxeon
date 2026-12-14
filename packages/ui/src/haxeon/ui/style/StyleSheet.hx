@@ -29,6 +29,10 @@ class StyleSheet {
 	var indexRevision:Int = -1;
 	final rulesByType:Map<String, Array<StyleRule>> = new Map();
 	final wildcardRules:Array<StyleRule> = [];
+	final referencedKeys:Map<String, Bool> = new Map();
+	final referencedIds:Map<String, Bool> = new Map();
+	var hasKeyRules:Bool = false;
+	var hasIdRules:Bool = false;
 
 	/** An empty sheet named `name`. */
 	public function new(?name:String) {
@@ -92,8 +96,13 @@ class StyleSheet {
 		indexRevision = revision;
 		rulesByType.clear();
 		wildcardRules.truncate(0);
+		referencedKeys.clear();
+		referencedIds.clear();
+		hasKeyRules = false;
+		hasIdRules = false;
 		for (rule in rules) {
-			var type = rule.selector.widgetType;
+			var selector = rule.selector;
+			var type = selector.widgetType;
 			if (type == null) {
 				wildcardRules.push(rule);
 			} else {
@@ -104,7 +113,35 @@ class StyleSheet {
 				}
 				bucket.push(rule);
 			}
+			var key = selector.keyValue;
+			if (key != null) {
+				referencedKeys.set(key, true);
+				hasKeyRules = true;
+			}
+			var id = selector.idValue;
+			if (id != null) {
+				referencedIds.set(id, true);
+				hasIdRules = true;
+			}
 		}
+	}
+
+	/** Whether any rule in this sheet selects by key or ID. */
+	internal function hasIdentityRules():Bool {
+		ensureRuleIndex();
+		return hasKeyRules || hasIdRules;
+	}
+
+	/** Whether any rule in this sheet selects on `key`. */
+	internal function referencesKey(key:String):Bool {
+		ensureRuleIndex();
+		return hasKeyRules && referencedKeys.exists(key);
+	}
+
+	/** Whether any rule in this sheet selects on `id`. */
+	internal function referencesId(id:String):Bool {
+		ensureRuleIndex();
+		return hasIdRules && referencedIds.exists(id);
 	}
 
 	/** Rules in this sheet targeting `widgetType`, in original sheet order, or null if none. */
@@ -162,17 +199,21 @@ class StyleRule {
 			&& (condition == null || (environment != null && condition.matches(environment)));
 
 	var source:Null<StyleSource> = null;
+	var coveredSource:Null<StyleSource> = null;
 
 	/**
 	 * Where the values it sets come from when its sheet is applied as `layer`: one object every style it sets shares, made
 	 * when the rule first applies, as the resolver's caches also take the rule to be fixed by then.
 	 */
-	internal function sourceIn(layer:String):StyleSource {
-		var known = source;
+	internal function sourceIn(layer:String, covered:Bool):StyleSource {
+		var known = covered ? coveredSource : source;
 		if (known != null && known.layer == layer)
 			return known;
 		var made = new StyleSource(stylesheet, selector.describe(), order, layer);
-		source = made;
+		if (covered) {
+			made.requiredStates = selector.stateMask;
+			coveredSource = made;
+		} else source = made;
 		return made;
 	}
 }
@@ -309,8 +350,8 @@ internal class StateRuleIndex {
 	/** The style revision the types were collected at. */
 	var revision:Int = -1;
 
-	/** Per widget type, the states its rules select on. */
-	final types:Map<String, Int> = new Map();
+	/** Per widget type, the states its rules select on and whether all of them are pure type+state rules. */
+	final types:Map<String, StateTypeEntry> = new Map();
 
 	/** The states rules that name no type select on. */
 	var anyType:Int = 0;
@@ -331,9 +372,16 @@ internal class StateRuleIndex {
 			collect(theme);
 			collect(application);
 		}
+		var entry = types.get(type);
+		if (entry == null && anyType == 0) {
+			selected = StyleState.empty();
+			return StyleState.empty();
+		}
+		if (entry != null && !entry.complex && anyType == 0) {
+			selected = StyleState.fromRaw(entry.allMask);
+			return StyleState.fromRaw(ownsBackground ? entry.nonBgMask : entry.allMask);
+		}
 		selected = StyleState.empty();
-		var named = types.get(type);
-		if (((named == null ? 0 : named) | anyType) == 0) return StyleState.empty();
 		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, tags, ownsBackground)
 			| sheetStates(application, type, key, id, classes, tags, ownsBackground));
 	}
@@ -342,11 +390,20 @@ internal class StateRuleIndex {
 		for (rule in sheet.rules) {
 			var mask = rule.selector.stateMask.rawValue;
 			if (mask == 0) continue;
-			var type = rule.selector.widgetType;
+			var selector = rule.selector;
+			var type = selector.widgetType;
 			if (type == null) anyType |= mask;
 			else {
-				var known = types.get(type);
-				types.set(type, (known == null ? 0 : known) | mask);
+				var entry = types.get(type);
+				if (entry == null) {
+					entry = new StateTypeEntry();
+					types.set(type, entry);
+				}
+				entry.allMask |= mask;
+				if (!rule.backgroundOnly()) entry.nonBgMask |= mask;
+				if (selector.keyValue != null || selector.idValue != null
+					|| selector.classNames.length != 0 || selector.tagNames.length != 0)
+					entry.complex = true;
 			}
 		}
 	}
@@ -376,4 +433,12 @@ internal class StateRuleIndex {
 		}
 		return result;
 	}
+}
+
+private class StateTypeEntry {
+	public var allMask:Int = 0;
+	public var nonBgMask:Int = 0;
+	public var complex:Bool = false;
+
+	public function new() {}
 }

@@ -28,19 +28,22 @@ class ComputedStyle {
 	@:allow(haxeon.ui.style.StyleDiff)
 	var values:StyleValues;
 	final codes:Bytes;
+	// Includes covered state rules so inspection can filter them using the current routed states.
 	internal final matchingRules:Array<StyleSource>;
+	internal final ruleStates:StyleState;
 	/* The hash of what children inherit from this style, made the first time a child resolves under it; 0 until then. */
-	var inheritedHashValue:Int = 0;
+	internal var inheritedHashValue:Int = 0;
 
 	/** A style with no property set: every property at its default. */
 	public static function empty():ComputedStyle
 		return new ComputedStyle(new StyleValues(), emptyCodes(), []);
 
 	@:allow(haxeon.ui.style.StyleBuilder)
-	function new(values:StyleValues, codes:Bytes, matchingRules:Array<StyleSource>) {
+	function new(values:StyleValues, codes:Bytes, matchingRules:Array<StyleSource>, ruleStates:StyleState = StyleState.empty()) {
 		this.values = values;
 		this.codes = codes;
 		this.matchingRules = matchingRules;
+		this.ruleStates = ruleStates;
 	}
 
 	/** Codes with every property unset. */
@@ -117,7 +120,17 @@ class ComputedStyle {
 	public function getMaskReadOnly():Null<Mask> return values.mask;
 
 	/** The rules that matched, in the order they applied. */
-	public function matchingStyleRules():Array<StyleSource> return matchingRules.copy();
+	public function matchingStyleRules():Array<StyleSource> {
+		var matches:Array<StyleSource> = [];
+		for (source in matchingRules) if (ruleStates.contains(source.requiredStates)) matches.push(source);
+		return matches;
+	}
+
+	// Routing can change the matching rules without changing a value. Never mutate the shared cache entry.
+	internal function forInspection(states:StyleState):ComputedStyle {
+		if (states == ruleStates) return this;
+		return new ComputedStyle(values, codes, matchingRules, states);
+	}
 
 	/** Every set value with its source, for inspection. */
 	public function entries():Array<StyleInspectionEntry> {
@@ -162,12 +175,26 @@ class ComputedStyle {
 	/** The resolved layout and paint subset, as a node holds it. */
 	public inline function toNodeStyle():NodeStyle return values.node;
 
+	static var cachedInheritedProperties:Null<Array<StylePropertyBase>> = null;
+
+	/** The style properties that inherit from parent to child. */
+	internal static function inheritedProperties():Array<StylePropertyBase> {
+		var result = cachedInheritedProperties;
+		if (result != null) return result;
+		result = [];
+		for (property in StyleProperty.all())
+			if (property.inherited) result.push(property);
+		cachedInheritedProperties = result;
+		return result;
+	}
+
 	/** A hash of the inherited properties' values and sources: equal for styles whose children inherit alike. */
-	internal function inheritedHash():Int {
-		if (inheritedHashValue != 0) return inheritedHashValue;
+	internal inline function inheritedHash():Int
+		return inheritedHashValue != 0 ? inheritedHashValue : computeInheritedHash();
+
+	internal function computeInheritedHash():Int {
 		var result = 17;
-		for (property in StyleProperty.all()) {
-			if (!property.inherited) continue;
+		for (property in inheritedProperties()) {
 			result = Hashing.mix(result, codeAt(codes, property));
 			result = Hashing.mix(result, switch property.kind {
 				case NumberValue: Hashing.hash(values.number(cast property));
@@ -520,6 +547,8 @@ enum abstract StyleImpact(Int) implements Flags {
 
 /** Optional provenance attached to one computed property. */
 class StyleSource {
+	// Only a covered background depends on the state at inspection time. Other sources matched at resolution.
+	internal var requiredStates:StyleState = StyleState.empty();
 	/** The name of the sheet the value came from. */
 	public final stylesheet:String;
 	/** The rule's selector, as text. */
@@ -601,10 +630,10 @@ class StyleInspectionEntry {
 				var axis:Null<LayoutAxis> = cast value;
 				axis == null ? "null" : axis.sizing + "(" + axis.value + ")";
 			case "effects" | "backdropEffects":
-				var effects:Null<EffectChain> = cast value;
+				var effects:EffectChain = cast value;
 				effects == null ? "null" : effects.toString();
 			case "mask":
-				var mask:Null<Mask> = cast value;
+				var mask:Mask = cast value;
 				mask == null ? "null" : mask.toString();
 			default:
 				'$value';

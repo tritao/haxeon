@@ -279,7 +279,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         // A scrolling run often enters the viewport a few commands at a time. Prepare
         // its meshes immediately so direct draws do not split the surrounding batches.
         if (!entry && offset[1] == 0.0f && !geometry.admit(key)) return nullptr;
-        std::vector<GeometryMesh> meshes;
+        auto &meshes = state_->scratch_meshes;
+        meshes.clear();
         state_->preparing = &meshes; state_->prepare_width = pass_width; state_->prepare_height = pass_height;
         state_->prepare_atlas = {};
         const bool made =

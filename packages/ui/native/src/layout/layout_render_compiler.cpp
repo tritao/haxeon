@@ -180,6 +180,32 @@ uint64_t primitive_content_generation(const Primitive &primitive,
     return hash ? hash : 1;
 }
 
+/*
+ * Fast content generation for published text lines whose publication_key already encodes
+ * line text/style/font/tint/window/raster_scale within the TextEngine.
+ */
+uint64_t published_text_content_generation(uint32_t node_id, const LayoutRect &bounds,
+                                           const LayoutTransform &transform, float pixel_scale,
+                                           TextLayoutId layout_id, uint32_t line_index,
+                                           uint64_t publication_key) {
+    uint64_t hash = kContentHashOffset;
+    hash_u32(hash, static_cast<uint32_t>(PrimitiveKind::Text));
+    hash_u32(hash, node_id);
+    hash_float(hash, pixel_scale);
+    hash_float(hash, bounds.x);
+    hash_float(hash, bounds.y);
+    hash_float(hash, bounds.width);
+    hash_float(hash, bounds.height);
+    hash_float(hash, transform.a);
+    hash_float(hash, transform.b);
+    hash_float(hash, transform.c);
+    hash_float(hash, transform.d);
+    hash_u64(hash, layout_id);
+    hash_u32(hash, line_index);
+    hash_u64(hash, publication_key);
+    return hash ? hash : 1;
+}
+
 std::array<float, 6> device_transform(const LayoutTransform &transform, float pixel_scale) {
     return {transform.a * pixel_scale, transform.b * pixel_scale,  transform.c * pixel_scale,
             transform.d * pixel_scale, transform.tx * pixel_scale, transform.ty * pixel_scale};
@@ -720,11 +746,15 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     // What was kept for nodes that left goes with them; a slot a new node took is compiled for it anyway.
     for (const uint32_t slot : released)
         if (slot < out.runs_.size()) {
+            auto &run = out.runs_[slot];
             if (keep) {
-                unlist_custom(out.runs_[slot]);
-                unlist(out.runs_[slot]);
+                unlist_custom(run);
+                unlist(run);
             }
-            out.runs_[slot] = {};
+            auto parts = std::move(run.parts);
+            parts.clear();
+            run = {};
+            run.parts = std::move(parts);
         }
     if (!keep) start_full();
 
@@ -1291,15 +1321,14 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                     const LayoutTextLine &shaped = layout.lines[line];
                     if (!shaped.text_length)
                         continue;
-                    Primitive primitive = node_primitive(PrimitiveKind::Text, record, draw);
-                    primitive.bounds = line_bounds(record, shaped);
-                    if (!finite_rect(primitive.bounds))
+                    const LayoutRect bounds = line_bounds(record, shaped);
+                    if (!finite_rect(bounds))
                         return fail(error, record.id, "layout primitive is invalid");
                     // Only the part of a very long line inside the clip is published.
                     GlyphWindow window;
                     if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f) {
-                        const float left = (clip->x - draw.tx) / draw.a - primitive.bounds.x;
-                        const float right = (clip->x + clip->width - draw.tx) / draw.a - primitive.bounds.x;
+                        const float left = (clip->x - draw.tx) / draw.a - bounds.x;
+                        const float right = (clip->x + clip->width - draw.tx) / draw.a - bounds.x;
                         window = {std::min(left, right), std::max(left, right)};
                     }
                     auto &part = part_for(kTextPart, line);
@@ -1322,13 +1351,20 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                         return fail(error, record.id, "layout glyph preparation failed");
                     uint64_t generation = reusable ? part.command.content_generation : 0;
                     if (!reusable || verify) {
-                        primitive.color = record.text_color;
-                        primitive.text.assign(record.text, shaped.text_offset, shaped.text_length);
-                        primitive.text_style = record.text_style;
-                        primitive.paragraph_style = record.paragraph_style;
-                        primitive.text_layout_id = layout.id;
-                        primitive.text_line_index = line;
-                        generation = primitive_content_generation(primitive, text, glyphs->publication_key, pixel_scale);
+                        if (glyphs->publication_key) {
+                            generation = published_text_content_generation(
+                                record.id, bounds, draw, pixel_scale, layout.id, line, glyphs->publication_key);
+                        } else {
+                            Primitive primitive = node_primitive(PrimitiveKind::Text, record, draw);
+                            primitive.bounds = bounds;
+                            primitive.color = record.text_color;
+                            primitive.text.assign(record.text, shaped.text_offset, shaped.text_length);
+                            primitive.text_style = record.text_style;
+                            primitive.paragraph_style = record.paragraph_style;
+                            primitive.text_layout_id = layout.id;
+                            primitive.text_line_index = line;
+                            generation = primitive_content_generation(primitive, text, glyphs->publication_key, pixel_scale);
+                        }
                         if (reusable && generation != part.command.content_generation)
                             return fail(error, record.id, "an unchanged node's text content changed");
                     }
@@ -1337,8 +1373,8 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                         command = part.command;
                         ++out.reused_segments_;
                     } else {
-                        command = {RenderCommandKind::GlyphBatch, {}, primitive.bounds.x, primitive.bounds.y,
-                                   primitive.bounds.width, primitive.bounds.height};
+                        command = {RenderCommandKind::GlyphBatch, {}, bounds.x, bounds.y,
+                                   bounds.width, bounds.height};
                         command.content_generation = generation;
                         if (retained)
                             command.retained_node_id = record.id;

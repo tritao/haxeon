@@ -103,6 +103,26 @@ class UiRendererImpl final : public UiRenderer {
     State *state_ = nullptr;
 };
 
+namespace ui_renderer_detail {
+
+/*
+ * ui_quad.glsl's instance: one primitive, the two triangles (c0, c1, c2) and (c0, c2, c3) of its corners, with its
+ * color, shadow parameters and clip carried once instead of with each vertex (ADR 0010, section 6). A shadow's `uv`
+ * is its uv rectangle (left, top, right, bottom) and then its casting box. `clip` is whole pixels as signed
+ * normalized 16-bit values, which the vertex stage rounds back exactly.
+ */
+struct QuadInstance {
+    std::array<float, 8> corners;
+    std::array<float, 8> uv;
+    std::array<float, 4> color;
+    std::array<float, 4> params;
+    std::array<float, 4> radii;
+    std::array<int16_t, 4> clip;
+};
+static_assert(sizeof(QuadInstance) == 120 && offsetof(QuadInstance, corners) == 0);
+
+} // namespace ui_renderer_detail
+
 struct UiRendererImpl::State {
     struct AtlasImage {
         nkgpu_image image{};
@@ -395,6 +415,8 @@ struct UiRendererImpl::State {
     std::vector<DrawMesh> draw_scratch;
     std::vector<ItemRecord> next_records;
     std::vector<uint8_t> placed_uniforms;
+    std::vector<GeometryMesh> scratch_meshes;
+    std::vector<ui_renderer_detail::QuadInstance> scratch_glyph_quads;
     std::vector<GeometryMesh> *preparing = nullptr;
     int prepare_width = 0, prepare_height = 0;
     AtlasTextureKey prepare_atlas{};
@@ -524,22 +546,6 @@ struct PathVertex {
 
 /* Glyph atlas modes in a ui_quad instance's `params.z` (see ui_quad.glsl). */
 inline constexpr float kQuadAlphaGlyph = -2.0f, kQuadSdfGlyph = -3.0f, kQuadColorGlyph = -4.0f;
-
-/*
- * ui_quad.glsl's instance: one primitive, the two triangles (c0, c1, c2) and (c0, c2, c3) of its corners, with its
- * color, shadow parameters and clip carried once instead of with each vertex (ADR 0010, section 6). A shadow's `uv`
- * is its uv rectangle (left, top, right, bottom) and then its casting box. `clip` is whole pixels as signed
- * normalized 16-bit values, which the vertex stage rounds back exactly.
- */
-struct QuadInstance {
-    std::array<float, 8> corners;
-    std::array<float, 8> uv;
-    std::array<float, 4> color;
-    std::array<float, 4> params;
-    std::array<float, 4> radii;
-    std::array<int16_t, 4> clip;
-};
-static_assert(sizeof(QuadInstance) == 120 && offsetof(QuadInstance, corners) == 0);
 
 /*
  * A clip no target reaches: what a mesh carries when nothing but a scissor, if any, clips it. Targets are narrower

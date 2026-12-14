@@ -4,8 +4,10 @@ import haxeon.Hashing;
 import std.reactive.Signal;
 
 import haxeon.ui.Color;
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Transform2D;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
@@ -61,7 +63,40 @@ internal class StyleResolver {
 	var cachedApplicationRevision = -2;
 	var cachedEnvironmentIdentity = -2;
 	var cachedEnvironmentRevision = -2;
-	var needsIdentity = true;
+	var hasTransitions = false;
+	var hasIdentityRules = false;
+
+	static final LocalGroup1:Int = haxeon.Diff.bit(\LayoutStyle.width)
+		| haxeon.Diff.bit(\LayoutStyle.height)
+		| haxeon.Diff.bit(\LayoutStyle.direction)
+		| haxeon.Diff.bit(\LayoutStyle.childAlignX)
+		| haxeon.Diff.bit(\LayoutStyle.childAlignY)
+		| haxeon.Diff.bit(\LayoutStyle.childDistribution)
+		| haxeon.Diff.bit(\LayoutStyle.padding)
+		| haxeon.Diff.bit(\LayoutStyle.childGap)
+		| haxeon.Diff.bit(\LayoutStyle.background);
+	static final LocalGroup2:Int = haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)
+		| haxeon.Diff.bit(\LayoutStyle.radiusTopRight)
+		| haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)
+		| haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)
+		| haxeon.Diff.bit(\LayoutStyle.clipHorizontal)
+		| haxeon.Diff.bit(\LayoutStyle.clipVertical)
+		| haxeon.Diff.bit(\LayoutStyle.visible)
+		| haxeon.Diff.bit(\LayoutStyle.clipToParent)
+		| haxeon.Diff.bit(\LayoutStyle.overlay);
+	static final LocalGroup3:Int = haxeon.Diff.bit(\LayoutStyle.aspectRatio)
+		| haxeon.Diff.bit(\LayoutStyle.positioning)
+		| haxeon.Diff.bit(\LayoutStyle.wrapMode)
+		| haxeon.Diff.bit(\LayoutStyle.rowGap)
+		| haxeon.Diff.bit(\LayoutStyle.columnGap)
+		| haxeon.Diff.bit(\LayoutStyle.alignSelf)
+		| haxeon.Diff.bit(\LayoutStyle.positionX)
+		| haxeon.Diff.bit(\LayoutStyle.positionY)
+		| haxeon.Diff.bit(\LayoutStyle.zIndex);
+	static final LocalGroup4:Int = haxeon.Diff.bit(\LayoutStyle.transform)
+		| haxeon.Diff.bit(\LayoutStyle.transformOriginX)
+		| haxeon.Diff.bit(\LayoutStyle.transformOriginY);
+	static final LocalAllGroups:Int = LocalGroup1 | LocalGroup2 | LocalGroup3 | LocalGroup4;
 
 	/** Number of cacheable resolutions served from the computed-style cache. */
 	public var cacheHits(get, never):Int;
@@ -137,50 +172,66 @@ internal class StyleResolver {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var selectorHash = needsIdentity ? target.selectorHash : target.unkeyedHash;
+		var useIdentity = identityMatters(target.key, target.id, theme, application);
+		var selectorHash = useIdentity ? target.selectorHash : target.unkeyedHash;
+		var localHash = local == null || local.assigned == 0 ? 0 : localFingerprint(local);
 		var cacheFingerprint = mix(mix(mix(selectorHash, target.states.rawValue),
-			parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
+			parent == null ? 0 : parent.inheritedHash()), localHash);
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
 
-		var found:Null<StyleResolverCacheEntry> = null;
-		var foundBucket:Null<Array<StyleResolverCacheEntry>> = null;
-		var foundIndex = -1, foundOld = false;
-		for (generation in 0...2) {
-			var bucket = generation == 0 ? youngCache.get(cacheFingerprint) : oldCache.get(cacheFingerprint);
-			if (bucket == null) continue;
+		var youngBucket = youngCache.get(cacheFingerprint);
+		if (youngBucket != null) {
 			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
-			for (index in 0...bucket.length) {
-				var entry = bucket[index];
-				if ((needsIdentity ? entry.target.sameSelector(target) : entry.target.sameUnkeyedSelector(target))
+			for (index in 0...youngBucket.length) {
+				var entry = youngBucket[index];
+				if (entry.identityKeyed == useIdentity
+					&& (useIdentity ? entry.target.sameSelector(target)
+						: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
 					&& entry.states == target.states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
-					&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
-					found = entry;
-					foundBucket = bucket;
-					foundIndex = index;
-					foundOld = generation == 1;
-					break;
+					&& (local == null || local.assigned == 0 ? !entry.hasLocal
+						: entry.hasLocal && local.assigned == entry.local.assigned
+							&& sameLayoutStyle(local, entry.local))) {
+					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
+						cacheHitCount++;
+						return entry.style;
+					}
+					// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
+					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
+					youngCacheCount--;
+					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
+						environment, localTextColor);
 				}
 			}
-			if (found != null) break;
 		}
-		if (found != null) {
-			var settled = transitionsSettled(found.transitions);
-			if (foundOld) {
-				removeEntry(oldCache, cacheFingerprint, foundBucket, foundIndex);
-				oldCacheCount--;
-				if (settled) storeEntry(cacheFingerprint, found);
-			} else if (!settled) {
-				// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
-				removeEntry(youngCache, cacheFingerprint, foundBucket, foundIndex);
-				youngCacheCount--;
-			}
-			if (settled) {
-				cacheHitCount++;
-				return found.style;
+		if (oldCacheCount > 0) {
+			var oldBucket = oldCache.get(cacheFingerprint);
+			if (oldBucket != null) {
+				for (index in 0...oldBucket.length) {
+					var entry = oldBucket[index];
+					if (entry.identityKeyed == useIdentity
+						&& (useIdentity ? entry.target.sameSelector(target)
+							: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
+						&& entry.states == target.states
+						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+						&& (local == null || local.assigned == 0 ? !entry.hasLocal
+							: entry.hasLocal && local.assigned == entry.local.assigned
+								&& sameLayoutStyle(local, entry.local))) {
+						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
+						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
+						oldCacheCount--;
+						if (settled) {
+							storeEntry(cacheFingerprint, entry);
+							cacheHitCount++;
+							return entry.style;
+						}
+						break;
+					}
+				}
 			}
 		}
-		return resolveMiss(target, cacheFingerprint, parent, theme, application, local, environment, localTextColor);
+		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
+			localTextColor);
 	}
 
 	/**
@@ -192,117 +243,160 @@ internal class StyleResolver {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var selectorHash = needsIdentity
+		var useIdentity = identityMatters(identity.key, identity.id, theme, application);
+		var selectorHash = useIdentity
 			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes, identity.tags)
-			: StyleTarget.computeUnkeyedHash(identity.type, identity.classes, identity.tags);
+			: unkeyedHash(identity.type, identity.classes, identity.tags);
+		var localHash = local == null || local.assigned == 0 ? 0 : localFingerprint(local);
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
-			parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
+			parent == null ? 0 : parent.inheritedHash()), localHash);
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
 
-		var found:Null<StyleResolverCacheEntry> = null;
-		var foundBucket:Null<Array<StyleResolverCacheEntry>> = null;
-		var foundIndex = -1, foundOld = false;
-		for (generation in 0...2) {
-			var bucket = generation == 0 ? youngCache.get(cacheFingerprint) : oldCache.get(cacheFingerprint);
-			if (bucket == null) continue;
+		var youngBucket = youngCache.get(cacheFingerprint);
+		if (youngBucket != null) {
 			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
-			for (index in 0...bucket.length) {
-				var entry = bucket[index];
-				if ((needsIdentity
-					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-					identity.tags)
-					: entry.target.matchesUnkeyedIdentity(identity.type, identity.classes, identity.tags))
+			for (index in 0...youngBucket.length) {
+				var entry = youngBucket[index];
+				if (entry.identityKeyed == useIdentity
+					&& (useIdentity
+						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+							identity.tags)
+						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
-					&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
-					found = entry;
-					foundBucket = bucket;
-					foundIndex = index;
-					foundOld = generation == 1;
-					break;
+					&& (local == null || local.assigned == 0 ? !entry.hasLocal
+						: entry.hasLocal && local.assigned == entry.local.assigned
+							&& sameLayoutStyle(local, entry.local))) {
+					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
+						cacheHitCount++;
+						return entry.style;
+					}
+					// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
+					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
+					youngCacheCount--;
+					var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes,
+						identity.tags, states);
+					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
+						environment, localTextColor);
 				}
 			}
-			if (found != null) break;
 		}
-		if (found != null) {
-			var settled = transitionsSettled(found.transitions);
-			if (foundOld) {
-				removeEntry(oldCache, cacheFingerprint, foundBucket, foundIndex);
-				oldCacheCount--;
-				if (settled) storeEntry(cacheFingerprint, found);
-			} else if (!settled) {
-				// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
-				removeEntry(youngCache, cacheFingerprint, foundBucket, foundIndex);
-				youngCacheCount--;
-			}
-			if (settled) {
-				cacheHitCount++;
-				return found.style;
+		if (oldCacheCount > 0) {
+			var oldBucket = oldCache.get(cacheFingerprint);
+			if (oldBucket != null) {
+				for (index in 0...oldBucket.length) {
+					var entry = oldBucket[index];
+					if (entry.identityKeyed == useIdentity
+						&& (useIdentity
+							? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+								identity.tags)
+							: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+						&& entry.states == states
+						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+						&& (local == null || local.assigned == 0 ? !entry.hasLocal
+							: entry.hasLocal && local.assigned == entry.local.assigned
+								&& sameLayoutStyle(local, entry.local))) {
+						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
+						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
+						oldCacheCount--;
+						if (settled) {
+							storeEntry(cacheFingerprint, entry);
+							cacheHitCount++;
+							return entry.style;
+						}
+						break;
+					}
+				}
 			}
 		}
 		var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes, identity.tags, states);
-		return resolveMiss(target, cacheFingerprint, parent, theme, application, local, environment, localTextColor);
+		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
+			localTextColor);
 	}
 
+	/**
+	 * Resolves `identity` in `states` with a non-null `local` style passed by value, avoiding heap-boxing
+	 * `LayoutStyle` on cache hits.
+	 */
 	internal function resolveIdentityLocal(identity:StyleIdentity, states:StyleState, parent:Null<ComputedStyle>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:LayoutStyle,
 			environment:Null<StyleEnvironment>, ?localTextColor:Color):ComputedStyle {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var selectorHash = needsIdentity
+		var useIdentity = identityMatters(identity.key, identity.id, theme, application);
+		var selectorHash = useIdentity
 			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes, identity.tags)
-			: StyleTarget.computeUnkeyedHash(identity.type, identity.classes, identity.tags);
+			: unkeyedHash(identity.type, identity.classes, identity.tags);
+		var hasLocal = local.assigned != 0;
+		var localHash = hasLocal ? localFingerprint(local) : 0;
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
-			parent == null ? 0 : parent.inheritedHash()), localFingerprint(local));
+			parent == null ? 0 : parent.inheritedHash()), localHash);
 		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
 
-		var found:Null<StyleResolverCacheEntry> = null;
-		var foundBucket:Null<Array<StyleResolverCacheEntry>> = null;
-		var foundIndex = -1, foundOld = false;
-		for (generation in 0...2) {
-			var bucket = generation == 0 ? youngCache.get(cacheFingerprint) : oldCache.get(cacheFingerprint);
-			if (bucket == null) continue;
+		var youngBucket = youngCache.get(cacheFingerprint);
+		if (youngBucket != null) {
 			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
-			for (index in 0...bucket.length) {
-				var entry = bucket[index];
-				if ((needsIdentity
-					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-					identity.tags)
-					: entry.target.matchesUnkeyedIdentity(identity.type, identity.classes, identity.tags))
+			for (index in 0...youngBucket.length) {
+				var entry = youngBucket[index];
+				if (entry.identityKeyed == useIdentity
+					&& (useIdentity
+						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+							identity.tags)
+						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
-					&& entry.hasLocal && sameLayoutStyle(local, entry.local)) {
-					found = entry;
-					foundBucket = bucket;
-					foundIndex = index;
-					foundOld = generation == 1;
-					break;
+					&& (!hasLocal ? !entry.hasLocal
+						: entry.hasLocal && local.assigned == entry.local.assigned
+							&& sameLayoutStyle(local, entry.local))) {
+					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
+						cacheHitCount++;
+						return entry.style;
+					}
+					// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
+					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
+					youngCacheCount--;
+					var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes,
+						identity.tags, states);
+					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
+						environment, localTextColor);
 				}
 			}
-			if (found != null) break;
 		}
-		if (found != null) {
-			var settled = transitionsSettled(found.transitions);
-			if (foundOld) {
-				removeEntry(oldCache, cacheFingerprint, foundBucket, foundIndex);
-				oldCacheCount--;
-				if (settled) storeEntry(cacheFingerprint, found);
-			} else if (!settled) {
-				// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
-				removeEntry(youngCache, cacheFingerprint, foundBucket, foundIndex);
-				youngCacheCount--;
-			}
-			if (settled) {
-				cacheHitCount++;
-				return found.style;
+		if (oldCacheCount > 0) {
+			var oldBucket = oldCache.get(cacheFingerprint);
+			if (oldBucket != null) {
+				for (index in 0...oldBucket.length) {
+					var entry = oldBucket[index];
+					if (entry.identityKeyed == useIdentity
+						&& (useIdentity
+							? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+								identity.tags)
+							: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+						&& entry.states == states
+						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+						&& (!hasLocal ? !entry.hasLocal
+							: entry.hasLocal && local.assigned == entry.local.assigned
+								&& sameLayoutStyle(local, entry.local))) {
+						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
+						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
+						oldCacheCount--;
+						if (settled) {
+							storeEntry(cacheFingerprint, entry);
+							cacheHitCount++;
+							return entry.style;
+						}
+						break;
+					}
+				}
 			}
 		}
 		var target = new StyleTarget(identity.type, identity.key, identity.id, identity.classes, identity.tags, states);
-		return resolveMiss(target, cacheFingerprint, parent, theme, application, local, environment, localTextColor);
+		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
+			localTextColor);
 	}
 
-	function resolveMiss(target:StyleTarget, cacheFingerprint:Int, parent:Null<ComputedStyle>,
+	function resolveMiss(target:StyleTarget, cacheFingerprint:Int, identityKeyed:Bool, parent:Null<ComputedStyle>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:Null<LayoutStyle>,
 			environment:Null<StyleEnvironment>, localTextColor:Null<Color>):ComputedStyle {
 		cacheMissCount++;
@@ -310,22 +404,24 @@ internal class StyleResolver {
 		var result = defaultStyle.edit();
 
 		if (parent != null)
-			for (property in StyleProperty.all())
-				if (property.inherited && parent.has(property))
+			for (property in ComputedStyle.inheritedProperties())
+				if (parent.has(property))
 					result.inherit(parent, property);
 
 		applySheet(result, target, theme, false, "theme", environment);
 		applySheet(result, target, application, false, "application", environment);
-		applySheet(result, target, theme, true, "theme-state", environment);
-		applySheet(result, target, application, true, "application-state", environment);
+		var ownsBackground = StyleRule.assignsBackground(local);
+		applySheet(result, target, theme, true, "theme-state", environment, ownsBackground);
+		applySheet(result, target, application, true, "application-state", environment, ownsBackground);
 		applyLocal(result, local);
 		var transitions = applyTransitions(result, target, theme, application);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
 		var style = result.build();
 		// A style caught mid-animation depends on scheduler time and is not kept.
 		if (transitions == null || transitions.settled) {
-			var entry = new StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions);
-			if (local != null) entry.keepLocal(local);
+			var entry = new StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions,
+				identityKeyed);
+			if (local != null && local.assigned != 0) entry.keepLocal(local);
 			storeEntry(cacheFingerprint, entry);
 		}
 		return style;
@@ -379,16 +475,35 @@ internal class StyleResolver {
 		return true;
 	}
 
-	static function usesIdentity(sheet:Null<StyleSheet>):Bool {
-		if (sheet == null) return false;
-		if (sheet.transitions.length != 0) return true;
-		for (rule in sheet.rules)
-			if (rule.selector.keyValue != null || rule.selector.idValue != null) return true;
+	/** Whether `key` or `id` can affect resolution under the current sheets and transitions. */
+	inline function identityMatters(key:Null<String>, id:Null<String>,
+			theme:Null<StyleSheet>, application:Null<StyleSheet>):Bool {
+		if (hasTransitions) return true;
+		if (!hasIdentityRules) return false;
+		if (key != null && ((theme != null && theme.referencesKey(key))
+			|| (application != null && application.referencesKey(key)))) return true;
+		if (id != null && ((theme != null && theme.referencesId(id))
+			|| (application != null && application.referencesId(id)))) return true;
 		return false;
 	}
 
+	static inline function unkeyedHash(widgetType:String, classes:Array<String>, tags:Array<String>):Int {
+		if (classes.length == 0 && tags.length == 0) {
+			var hash = Hashing.mix(-2128831035, Hashing.hash(widgetType));
+			hash = (hash * 31 + 3) * 16777619;
+			return (hash * 31 + 4) * 16777619;
+		}
+		return StyleTarget.computeUnkeyedHash(widgetType, classes, tags);
+	}
+
+	static inline function matchesUnkeyed(target:StyleTarget, type:String, classes:Array<String>,
+			tags:Array<String>):Bool
+		return target.widgetType == type
+			&& ((target.classes == classes && target.tags == tags)
+				|| target.matchesUnkeyedIdentity(type, classes, tags));
+
 	/** Starts the cache over when the sheets differ from those its styles were resolved against. */
-	function keepCacheFor(theme:Null<StyleSheet>, application:Null<StyleSheet>,
+	inline function keepCacheFor(theme:Null<StyleSheet>, application:Null<StyleSheet>,
 			environment:Null<StyleEnvironment>):Void {
 		var themeIdentity = theme == null ? -1 : theme.identity;
 		var themeRevision = theme == null ? -1 : theme.revision;
@@ -396,12 +511,23 @@ internal class StyleResolver {
 		var applicationRevision = application == null ? -1 : application.revision;
 		var environmentIdentity = environment == null ? -1 : environment.identity;
 		var environmentRevision = environment == null ? -1 : environment.revision;
-		if (themeIdentity == cachedThemeIdentity && themeRevision == cachedThemeRevision
-			&& applicationIdentity == cachedApplicationIdentity && applicationRevision == cachedApplicationRevision
-			&& environmentIdentity == cachedEnvironmentIdentity && environmentRevision == cachedEnvironmentRevision)
-			return;
+		if (themeIdentity != cachedThemeIdentity || themeRevision != cachedThemeRevision
+			|| applicationIdentity != cachedApplicationIdentity || applicationRevision != cachedApplicationRevision
+			|| environmentIdentity != cachedEnvironmentIdentity || environmentRevision != cachedEnvironmentRevision) {
+			resetCacheFor(theme, application, themeIdentity, themeRevision,
+				applicationIdentity, applicationRevision, environmentIdentity, environmentRevision);
+		}
+	}
+
+	function resetCacheFor(theme:Null<StyleSheet>, application:Null<StyleSheet>,
+			themeIdentity:Int, themeRevision:Int, applicationIdentity:Int, applicationRevision:Int,
+			environmentIdentity:Int, environmentRevision:Int):Void {
 		clearCache();
-		needsIdentity = usesIdentity(theme) || usesIdentity(application);
+		hasTransitions = scheduler != null
+			&& ((theme != null && theme.transitions.length != 0)
+				|| (application != null && application.transitions.length != 0));
+		hasIdentityRules = (theme != null && theme.hasIdentityRules())
+			|| (application != null && application.hasIdentityRules());
 		cachedThemeIdentity = themeIdentity;
 		cachedThemeRevision = themeRevision;
 		cachedApplicationIdentity = applicationIdentity;
@@ -410,47 +536,120 @@ internal class StyleResolver {
 		cachedEnvironmentRevision = environmentRevision;
 	}
 
+	/** Hashes only the assigned fields of `local`, avoiding full-struct hashing on sparse local styles. */
+	static function localFingerprint(local:LayoutStyle):Int {
+		var fields = local.assigned;
+		if (fields == 0) return 0;
+		if ((fields & ~LocalAllGroups) != 0) return haxeon.Diff.fingerprint(local);
+		var hash = mix(17, fields);
+		if ((fields & LocalGroup1) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0) hash = mix(hash, Hashing.hash(local.width));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0) hash = mix(hash, Hashing.hash(local.height));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.direction)) != 0) hash = mix(hash, Hashing.hash(local.direction));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0) hash = mix(hash, Hashing.hash(local.childAlignX));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0) hash = mix(hash, Hashing.hash(local.childAlignY));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0) hash = mix(hash, Hashing.hash(local.childDistribution));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0) hash = mix(hash, Hashing.hash(local.padding));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0) hash = mix(hash, Hashing.hash(local.childGap));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0) hash = mix(hash, Hashing.hash(local.background));
+		}
+		if ((fields & LocalGroup2) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) hash = mix(hash, Hashing.hash(local.radiusTopLeft));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0) hash = mix(hash, Hashing.hash(local.radiusTopRight));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0) hash = mix(hash, Hashing.hash(local.radiusBottomLeft));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0) hash = mix(hash, Hashing.hash(local.radiusBottomRight));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) hash = mix(hash, local.clipHorizontal ? 1 : 0);
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0) hash = mix(hash, local.clipVertical ? 1 : 0);
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.visible)) != 0) hash = mix(hash, local.visible ? 1 : 0);
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0) hash = mix(hash, local.clipToParent ? 1 : 0);
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0) hash = mix(hash, local.overlay ? 1 : 0);
+		}
+		if ((fields & LocalGroup3) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0) hash = mix(hash, Hashing.hash(local.aspectRatio));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0) hash = mix(hash, Hashing.hash(local.positioning));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0) hash = mix(hash, Hashing.hash(local.wrapMode));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0) hash = mix(hash, Hashing.hash(local.rowGap));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash, Hashing.hash(local.columnGap));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0) hash = mix(hash, Hashing.hash(local.alignSelf));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0) hash = mix(hash, Hashing.hash(local.positionX));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0) hash = mix(hash, Hashing.hash(local.positionY));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0) hash = mix(hash, local.zIndex);
+		}
+		if ((fields & LocalGroup4) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) hash = mix(hash, Hashing.hash(local.transform));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0) hash = mix(hash, Hashing.hash(local.transformOriginX));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0) hash = mix(hash, Hashing.hash(local.transformOriginY));
+		}
+		return hash;
+	}
 
-
-
-
-	/** Uses the compiler-generated fieldwise snapshot fingerprint. */
-	static inline function localFingerprint(local:LayoutStyle):Int
-		return haxeon.Diff.fingerprint(local);
-
-	static function colorFingerprint(seed:Int, value:Null<Color>):Int
+	static inline function colorFingerprint(seed:Int, value:Null<Color>):Int
 		return mix(seed, value == null ? 0 : Hashing.hash(value));
 
 	static inline function mix(seed:Int, value:Int):Int
 		return seed * 31 + value;
 
-	static inline function sameZero(left:Float, right:Float):Bool
-		return left != 0.0 || 1.0 / left == 1.0 / right;
+	static inline function sameExactly(left:Float, right:Float):Bool
+		return left == right ? (left != 0.0 || 1.0 / left == 1.0 / right) : (left != left && right != right);
 
-	static inline function sameColorZeros(a:Color, b:Color):Bool
-		return sameZero(a.red, b.red) && sameZero(a.green, b.green)
-			&& sameZero(a.blue, b.blue) && sameZero(a.alpha, b.alpha);
+	static inline function sameColor(a:Color, b:Color):Bool
+		return sameExactly(a.red, b.red) && sameExactly(a.green, b.green)
+			&& sameExactly(a.blue, b.blue) && sameExactly(a.alpha, b.alpha);
 
-	static inline function sameAxisZeros(a:LayoutAxis, b:LayoutAxis):Bool
-		return sameZero(a.value, b.value) && sameZero(a.min, b.min)
-			&& sameZero(a.max, b.max) && sameZero(a.growWeight, b.growWeight);
+	static inline function sameAxis(a:LayoutAxis, b:LayoutAxis):Bool
+		return a.sizing == b.sizing && sameExactly(a.value, b.value) && sameExactly(a.min, b.min)
+			&& sameExactly(a.max, b.max) && sameExactly(a.growWeight, b.growWeight);
+
+	static inline function sameInsets(a:Insets, b:Insets):Bool
+		return sameExactly(a.left, b.left) && sameExactly(a.top, b.top)
+			&& sameExactly(a.right, b.right) && sameExactly(a.bottom, b.bottom);
+
+	static inline function sameTransform(a:Transform2D, b:Transform2D):Bool
+		return sameExactly(a.a, b.a) && sameExactly(a.b, b.b) && sameExactly(a.c, b.c)
+			&& sameExactly(a.d, b.d) && sameExactly(a.tx, b.tx) && sameExactly(a.ty, b.ty);
 
 	static function sameLayoutStyle(a:LayoutStyle, b:LayoutStyle):Bool {
-		if (haxeon.Diff.mask(a, b) != 0) return false;
 		var fields = a.assigned;
-		if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0 && !sameAxisZeros(a.width, b.width)) return false;
-		if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0 && !sameAxisZeros(a.height, b.height)) return false;
-		if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0 && !sameColorZeros(a.background, b.background))
-			return false;
-		if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0) {
-			var p = a.padding, q = b.padding;
-			if (!sameZero(p.left, q.left) || !sameZero(p.top, q.top)
-				|| !sameZero(p.right, q.right) || !sameZero(p.bottom, q.bottom)) return false;
+		if (fields != b.assigned) return false;
+		if (fields == 0) return true;
+		if ((fields & ~LocalAllGroups) != 0) return haxeon.Diff.mask(a, b) == 0;
+		if ((fields & LocalGroup1) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0 && !sameAxis(a.width, b.width)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0 && !sameAxis(a.height, b.height)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.direction)) != 0 && a.direction != b.direction) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0 && a.childAlignX != b.childAlignX) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0 && a.childAlignY != b.childAlignY) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0 && a.childDistribution != b.childDistribution) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0 && !sameInsets(a.padding, b.padding)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0 && !sameExactly(a.childGap, b.childGap)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0 && !sameColor(a.background, b.background)) return false;
 		}
-		if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) {
-			var m = a.transform, n = b.transform;
-			if (!sameZero(m.a, n.a) || !sameZero(m.b, n.b) || !sameZero(m.c, n.c)
-				|| !sameZero(m.d, n.d) || !sameZero(m.tx, n.tx) || !sameZero(m.ty, n.ty)) return false;
+		if ((fields & LocalGroup2) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0 && !sameExactly(a.radiusTopLeft, b.radiusTopLeft)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0 && !sameExactly(a.radiusTopRight, b.radiusTopRight)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0 && !sameExactly(a.radiusBottomLeft, b.radiusBottomLeft)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0 && !sameExactly(a.radiusBottomRight, b.radiusBottomRight)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0 && a.clipHorizontal != b.clipHorizontal) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0 && a.clipVertical != b.clipVertical) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.visible)) != 0 && a.visible != b.visible) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0 && a.clipToParent != b.clipToParent) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0 && a.overlay != b.overlay) return false;
+		}
+		if ((fields & LocalGroup3) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0 && !sameExactly(a.aspectRatio, b.aspectRatio)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0 && a.positioning != b.positioning) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0 && a.wrapMode != b.wrapMode) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0 && !sameExactly(a.rowGap, b.rowGap)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0 && !sameExactly(a.columnGap, b.columnGap)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0 && a.alignSelf != b.alignSelf) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0 && !sameExactly(a.positionX, b.positionX)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0 && !sameExactly(a.positionY, b.positionY)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0 && a.zIndex != b.zIndex) return false;
+		}
+		if ((fields & LocalGroup4) != 0) {
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0 && !sameTransform(a.transform, b.transform)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0 && !sameExactly(a.transformOriginX, b.transformOriginX)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0 && !sameExactly(a.transformOriginY, b.transformOriginY)) return false;
 		}
 		return true;
 	}
@@ -459,8 +658,8 @@ internal class StyleResolver {
 	static function sameInherited(left:Null<ComputedStyle>, right:Null<ComputedStyle>):Bool {
 		if (left == right) return true;
 		if (left == null || right == null || left.inheritedHash() != right.inheritedHash()) return false;
-		for (property in StyleProperty.all())
-			if (property.inherited && !left.inheritsAlike(right, property)) return false;
+		for (property in ComputedStyle.inheritedProperties())
+			if (!left.inheritsAlike(right, property)) return false;
 		return true;
 	}
 
@@ -542,8 +741,10 @@ internal class StyleResolver {
 	}
 
 	static function applyRule(result:StyleBuilder, rule:StyleRule, layer:String, ownsBackground:Bool):Void {
-		var source = rule.sourceIn(layer);
+		var covered = ownsBackground && rule.backgroundOnly();
+		var source = rule.sourceIn(layer, covered);
 		result.recordMatch(source);
+		if (covered) return;
 		for (declaration in rule.declarations)
 			declaration.applyTo(result, source);
 	}
@@ -781,18 +982,21 @@ internal class StyleResolverCacheEntry {
 	public final localTextColor:Null<Color>;
 	/** The transition state `style` holds for, or null when no transition applies. */
 	public final transitions:Null<StyleResolverTransitions>;
+	/** Whether this entry was cached with key/ID sensitivity. */
+	public final identityKeyed:Bool;
 	public var hasLocal(default, null):Bool = false;
 	/** The local style when resolved, a copy the caller's later changes leave alone; meaningful when `hasLocal`. */
 	public var local(default, null):LayoutStyle = new LayoutStyle();
 
 	public function new(target:StyleTarget, states:StyleState, parent:Null<ComputedStyle>, style:ComputedStyle,
-			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>) {
+			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>, identityKeyed:Bool = false) {
 		this.target = target;
 		this.states = states;
 		this.parent = parent;
 		this.style = style;
 		this.localTextColor = localTextColor;
 		this.transitions = transitions;
+		this.identityKeyed = identityKeyed;
 	}
 
 	public function keepLocal(local:LayoutStyle):Void {

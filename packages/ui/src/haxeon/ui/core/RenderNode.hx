@@ -316,7 +316,7 @@ class RenderNode {
 	public function detach():RenderNode {
 		if (parent == null) return this;
 		var previous = parent;
-		previous.children.remove(this);
+		if (previous.children != NoChildren) previous.children.remove(this);
 		previous.layout.remove(layout);
 		parent = null;
 		previous.childrenChanged();
@@ -410,12 +410,16 @@ class RenderNode {
 		prior.layout.placer = layout.placer;
 		layout.copyTextStylesTo(prior.layout);
 		prior.parent = parent;
-		if (prior.children == NoChildren) prior.children = [];
-		var kept = prior.children;
-		kept.truncate(children.length);
-		for (index in 0...children.length)
-			if (index < kept.length) kept[index] = children[index];
-		else kept.push(children[index]);
+		if (children.length == 0) {
+			if (prior.children != NoChildren) prior.children.truncate(0);
+		} else {
+			if (prior.children == NoChildren) prior.children = [];
+			var kept = prior.children;
+			kept.truncate(children.length);
+			for (index in 0...children.length)
+				if (index < kept.length) kept[index] = children[index];
+			else kept.push(children[index]);
+		}
 		prior.contentRevision = contentRevision;
 		prior.paintRevision = paintRevision;
 		prior.geometryRevision = geometryRevision;

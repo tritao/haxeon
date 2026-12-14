@@ -297,8 +297,10 @@ class LayoutNode {
 	function set_textStyle(value:TextStyle):TextStyle {
 		var own = ownTextStyles;
 		if (own == null) {
-			own = new LayoutTextStyles(DefaultTextStyle, DefaultParagraphStyle);
-			ownTextStyles = own;
+			if (value == DefaultTextStyle) return value;
+			ownTextStyles = new LayoutTextStyles(value, DefaultParagraphStyle);
+			markInputs();
+			return value;
 		}
 		if (own.text != value) {
 			own.text = value;
@@ -312,8 +314,10 @@ class LayoutNode {
 	function set_paragraphStyle(value:ParagraphStyle):ParagraphStyle {
 		var own = ownTextStyles;
 		if (own == null) {
-			own = new LayoutTextStyles(DefaultTextStyle, DefaultParagraphStyle);
-			ownTextStyles = own;
+			if (value == DefaultParagraphStyle) return value;
+			ownTextStyles = new LayoutTextStyles(DefaultTextStyle, value);
+			markInputs();
+			return value;
 		}
 		if (own.paragraph != value) {
 			own.paragraph = value;
@@ -387,7 +391,7 @@ class LayoutNode {
 
 	/** Removes `child`. Returns whether it was a child. */
 	public function remove(child:LayoutNode):Bool {
-		if (child == null || !children.remove(child)) return false;
+		if (child == null || children == NoChildren || !children.remove(child)) return false;
 		detached(child);
 		markChildren();
 		return true;

@@ -296,7 +296,8 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         // A prepared mesh is not culled: it is kept in its own space and
         // placed by each draw's translation, which can bring any of it into
         // view; the compiler windows a line to its clip instead.
-        std::vector<QuadInstance> quads;
+        auto &quads = state_->scratch_glyph_quads;
+        quads.clear();
         quads.reserve(batch.vertex_count / 4);
         for (uint32_t quad = 0; quad + 3 < batch.vertex_count; quad += 4) {
             std::array<GlyphVertex, 4> corners;
