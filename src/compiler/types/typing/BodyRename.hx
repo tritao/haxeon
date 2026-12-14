@@ -9,6 +9,7 @@ import compiler.types.TypedAst.TypedLocal;
  * (`$<kind>:<name>:...`), and into the origin of what it asks for. A name is renamed where the declaration's name is a whole
  * segment of it, between colons; anything else keeps its name, and a local that keeps its name stays the same local.
  */
+@:nullSafety(Strict)
 class BodyRename {
 	/** The declaration's name, which the body's typing wrote. */
 	public final from:String;

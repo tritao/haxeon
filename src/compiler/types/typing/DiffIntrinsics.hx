@@ -32,6 +32,7 @@ typedef ConformanceMethod = {
 }
 
 /** Compiler expansion for Diffable field masks, class copies, and snapshot fingerprints. */
+@:nullSafety(Strict)
 class DiffIntrinsics {
 
 	public static function handles(name:String):Bool
@@ -92,7 +93,8 @@ class DiffIntrinsics {
 						resolved == null ? null : {root: resolved.root, fields: resolved.fields};
 				};
 				if (path == null || path.fields.length != 1)
-					fail(DiagnosticCode.VALUE_CONVERSION, '$name requires a known direct-field key path', span);
+					throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+						'$name requires a known direct-field key path', span));
 				var declaration = classOf(session, path.root, name, span), field = path.fields[0].field.name;
 				requireDiffable(session, declaration, name, span);
 				var fields = maskedFields(session, declaration, name, span);
@@ -102,7 +104,8 @@ class DiffIntrinsics {
 			case "all":
 				expectArguments(name, arguments, 0, span);
 				if (typeArgument == null)
-					fail(DiagnosticCode.CALL_FORM, '$name takes the type as a type argument: Diff.all<T>()', span);
+					throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
+						'$name takes the type as a type argument: Diff.all<T>()', span));
 				var declaration = classOf(session, typeArgument, name, span);
 				requireDiffable(session, declaration, name, span);
 				var count = maskedFields(session, declaration, name, span).length;
@@ -264,17 +267,20 @@ class DiffIntrinsics {
 				if (found != null) {
 					declaration: declaration, method: found, type: type
 				};
-				else if (declaration.base == null) null;
 				else {
-					var substitutions:Map<String, CompilerType> = [];
-					for (index in 0...declaration.typeParameters.length) {
-						var parameter = declaration.typeParameters[index],
-							argument = index < arguments.length ? arguments[index] : TTypeParameter(name, parameter);
-						substitutions.set(parameter, argument);
-						substitutions.set(name + "." + parameter, argument);
+					var base = declaration.base;
+					if (base == null) null;
+					else {
+						var substitutions:Map<String, CompilerType> = [];
+						for (index in 0...declaration.typeParameters.length) {
+							var parameter = declaration.typeParameters[index],
+								argument = index < arguments.length ? arguments[index] : TTypeParameter(name, parameter);
+							substitutions.set(parameter, argument);
+							substitutions.set(name + "." + parameter, argument);
+						}
+						conformanceMethod(session,
+							session.declarations.resolve(base, declaration.span, substitutions), methodName);
 					}
-					conformanceMethod(session,
-						session.declarations.resolve(declaration.base, declaration.span, substitutions), methodName);
 				}
 			default: null;
 		};

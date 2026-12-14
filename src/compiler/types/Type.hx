@@ -70,6 +70,7 @@ enum CompilerType {
 }
 
 /** A type variable: empty until the first use that fixes it fills it, then that type for good. */
+@:nullSafety(Strict)
 class MonomorphCell {
 	/** What this is the type of, as an error names it when nothing fixes it: `the type of local "x"`. */
 	public final origin:String;

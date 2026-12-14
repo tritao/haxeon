@@ -25,6 +25,7 @@ import compiler.types.typing.TypingSession;
  * Native memory (`CallResolver`): `RawPtr` methods and operations by the pointee's native layout, frame bytes, and `Span`
  * element access.
  */
+@:nullSafety(Strict)
 class RawMemoryCalls {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -44,14 +45,16 @@ class RawMemoryCalls {
 			return null;
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'RawPtr.nullPtr expects no arguments, got ${arguments.length}', span);
-		return switch expectedType {
-			case TAbstract(declaration, typeArguments,
-				_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
-				new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), expectedType, span);
-			case _:
-				fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.nullPtr needs an expected RawPtr<T> type", span);
-				null;
-		};
+		if (expectedType != null)
+			switch expectedType {
+				case TAbstract(declaration, typeArguments,
+					_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
+					return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
+						expectedType, span);
+				case _:
+			}
+		fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.nullPtr needs an expected RawPtr<T> type", span);
+		return null;
 	}
 
 	/** `RawPtr.frameBytes(N)`: bytes in the caller's frame, on the targets that declare it (`IrHlFrameStorage.FRAME_BYTES`). */
@@ -66,15 +69,16 @@ class RawMemoryCalls {
 		}) : 0;
 		if (size <= 0)
 			fail(DiagnosticCode.CALL_FORM, "RawPtr.frameBytes expects one positive constant byte count", span);
-		return switch expectedType {
-			case TAbstract(declaration, typeArguments,
-				_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
-				new TypedExpression(TCall("$rawptr.frameBytes", [new TypedExpression(TIntLiteral(size), TInt, span)]),
-					expectedType, span);
-			case _:
-				fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.frameBytes needs an expected RawPtr<T> type", span);
-				null;
-		};
+		if (expectedType != null)
+			switch expectedType {
+				case TAbstract(declaration, typeArguments,
+					_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
+					return new TypedExpression(TCall("$rawptr.frameBytes", [new TypedExpression(TIntLiteral(size), TInt, span)]),
+						expectedType, span);
+				case _:
+			}
+		throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+			"RawPtr.frameBytes needs an expected RawPtr<T> type", span));
 	}
 
 	public function typeRawPointerMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
@@ -128,14 +132,15 @@ class RawMemoryCalls {
 			case "castTo":
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.castTo expects no arguments", span);
-				return switch expectedType {
-					case TAbstract(declaration, castArguments,
-						_) if (isRawPointerAbstract(declaration.name) && castArguments.length == 1):
-						session.representation.boundaryCast(receiver, expectedType);
-					case _:
-						fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.castTo needs an expected RawPtr<U> type", span);
-						null;
-				};
+				if (expectedType != null)
+					switch expectedType {
+						case TAbstract(declaration, castArguments,
+							_) if (isRawPointerAbstract(declaration.name) && castArguments.length == 1):
+							return session.representation.boundaryCast(receiver, expectedType);
+						case _:
+					}
+				fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.castTo needs an expected RawPtr<U> type", span);
+				return null;
 			case _:
 				return null;
 		}
@@ -156,7 +161,8 @@ class RawMemoryCalls {
 			if (layout == null)
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Native value "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
-			return {size: layout.size, signed: false};
+			else
+				return {size: layout.size, signed: false};
 		}
 		var shown = compiler.semantic.SemanticSignature.display(type);
 		var hxiType = try NativeLayout.fieldType(type) catch (_:Dynamic) {
@@ -168,8 +174,8 @@ class RawMemoryCalls {
 			cast null;
 		}, abi = HxiAbi.forTarget(session.nativeAbiTarget), layout = abi.layout(hxiType);
 		if (layout == null)
-			fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Type "$shown" has no fixed native memory layout for "${session.nativeAbiTarget}"', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
+				'Type "$shown" has no fixed native memory layout for "${session.nativeAbiTarget}"', span));
 		var signed = switch abi.classify(hxiType) {
 			case IntegerValue(_, HxiIntegerSign.Signed) | EnumerationValue(_, _, HxiIntegerSign.Signed): true;
 			case _: false;
@@ -190,7 +196,8 @@ class RawMemoryCalls {
 			if (layout == null)
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Flat value "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
-			return layout.size;
+			else
+				return layout.size;
 		}
 		if ((switch (type) {
 			case TDynamic: true;

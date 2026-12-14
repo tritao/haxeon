@@ -36,6 +36,7 @@ enum TrackedValue {
 }
 
 /** Something recorded per tracked value: locals by their local, captures by their field. */
+@:nullSafety(Strict)
 final class Tracked<T> {
 	// Most bodies track no capture, and many no local, so each table is made with its first entry.
 	var locals:Null<Map<TypedLocal, T>> = null;
@@ -123,6 +124,7 @@ final class Tracked<T> {
  * meets. A lambda's own analysis is summarized for the body that writes it (`TypingContext.lambdaKeeps`): which of its captures
  * it keeps.
  */
+@:nullSafety(Strict)
 class ClosureEscapes {
 	final tracked:Tracked<Bool>;
 	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
@@ -341,9 +343,10 @@ class ClosureEscapes {
 
 	function expression(value:TypedExpression):Void
 		switch value.expression {
-			case TLocal(_), TCaptured(_) if (trackedName(value) != null):
-				if (!borrowed.exists(value))
-					keep(trackedName(value), "is used as a value", value.span);
+			case TLocal(_), TCaptured(_):
+				var name = trackedName(value);
+				if (name != null && !borrowed.exists(value))
+					keep(name, "is used as a value", value.span);
 			case TClosureCall(callee, items):
 				if (trackedName(callee) == null)
 					expression(callee);
@@ -360,11 +363,19 @@ class ClosureEscapes {
 					expression(left);
 				if (trackedName(right) == null)
 					expression(right);
-			case TArrayPush(array, item), TArrayUnshift(array, item) if (trackedName(item) != null):
-				expression(array);
-				keep(trackedName(item), "is stored", item.span);
-			case TToDynamic(inner), TToInterface(inner, _) if (trackedName(inner) != null):
-				keep(trackedName(inner), "is converted to Dynamic or an interface", inner.span);
+			case TArrayPush(array, item), TArrayUnshift(array, item):
+				var name = trackedName(item);
+				if (name != null) {
+					expression(array);
+					keep(name, "is stored", item.span);
+				} else
+					TypedChildren.ofExpression(value.expression, expression, statements);
+			case TToDynamic(inner), TToInterface(inner, _):
+				var name = trackedName(inner);
+				if (name != null)
+					keep(name, "is converted to Dynamic or an interface", inner.span);
+				else
+					TypedChildren.ofExpression(value.expression, expression, statements);
 			case TLambda(name, _, captures):
 				lambda(value, name, captures);
 			default:
@@ -406,11 +417,12 @@ class ClosureEscapes {
  * Finds the local functions a body declares, with the lambdas bound to each (`ClosureEscapes.localFunctions`). Its visits are
  * bound once, so walking a body makes no closure per node.
  */
+@:nullSafety(Strict)
 private class LocalFunctionFinder {
 	public final locals = new Tracked<Array<TypedExpression>>();
 
-	final visitExpression:TypedExpression->Void;
-	final visitStatements:Array<TypedStatement>->Void;
+	var visitExpression:TypedExpression->Void = _ -> {};
+	var visitStatements:Array<TypedStatement>->Void = _ -> {};
 
 	public function new() {
 		visitExpression = expression;

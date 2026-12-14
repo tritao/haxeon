@@ -26,6 +26,7 @@ import compiler.types.typing.calls.CallArguments;
 import compiler.types.typing.calls.VoidArguments;
 
 /** Resolves generic substitutions and requests/reuses emitted function specializations. */
+@:nullSafety(Strict)
 class GenericInstantiation {
 	/**
 	 * The prefix of the type name a specialized body declares an iteration parameter with, which stands for the concrete
@@ -66,10 +67,11 @@ class GenericInstantiation {
 				expected = semanticExpected[index];
 			// A map for a key-value iterable stays erased: a loop over the parameter takes `keyValueIterator()`, a copy,
 			// and has no copy of both keys and values to read in a specialized body (ADR 0029).
-			if (IterationProtocol.name(expected) != null
+			var protocol = IterationProtocol.name(expected);
+			if (protocol != null
 				&& (switch (argument.type) {
 					case TNull: false;
-					case TMap(_, _): IterationProtocol.name(expected) == "Iterable";
+					case TMap(_, _): protocol == "Iterable";
 					default: true;
 				})
 					&& (switch (argument.type) {
@@ -80,8 +82,7 @@ class GenericInstantiation {
 				{
 				// The value's element meets the parameter's, as a coerced argument's type does: `Lambda.has([], 3)` makes `[]` an
 				// Array<Int>.
-				var protocol = IterationProtocol.name(expected),
-					actualElement = IterationProtocol.protocolElement(session.declarations, argument.type, protocol),
+				var actualElement = IterationProtocol.protocolElement(session.declarations, argument.type, protocol),
 					expectedElement = IterationProtocol.protocolElement(session.declarations, expected, protocol);
 				if (actualElement != null && expectedElement != null)
 					Monomorphs.unify(actualElement, expectedElement);
@@ -462,8 +463,10 @@ class GenericInstantiation {
 			span:SourceSpan):CompilerType
 		return TInstance(Enum, DeclarationId.of(name), [for (parameter in typeParameters) {
 			var type = inferred == null ? null : inferred.get(parameter);
-			switch type {
-				case null | TNull | TVoid | TNever:
+			if (type == null)
+				session.monomorphs.create('the type parameter "$parameter" of $name', span) ?? TDynamic;
+			else switch type {
+				case TNull | TVoid | TNever:
 					session.monomorphs.create('the type parameter "$parameter" of $name', span) ?? TDynamic;
 				default: type;
 			}
@@ -753,9 +756,10 @@ class GenericInstantiation {
 		return fn.typeParameters == null ? [] : fn.typeParameters;
 
 	static function requiredMapValue<T>(source:Map<String, T>, name:String):T {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Missing map entry "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	static function requiredString(value:Null<String>):String {

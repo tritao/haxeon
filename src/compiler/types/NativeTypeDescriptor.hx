@@ -73,6 +73,7 @@ typedef NativeTypeDescriptorData = {
 }
 
 /** Stable, recursively length-prefixed content hashing for compiler-emitted type descriptors. */
+@:nullSafety(Strict)
 class NativeTypeDescriptor {
 	public static inline final VERSION = 5;
 
@@ -93,7 +94,7 @@ class NativeTypeDescriptor {
 		var depth = 0;
 		for (index in open...length) {
 			var code = value.charCodeAt(index);
-			if (code <= 32 || code == 127)
+			if (code == null || code <= 32 || code == 127)
 				return false;
 			switch code {
 				case 60:

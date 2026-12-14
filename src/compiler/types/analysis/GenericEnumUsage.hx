@@ -12,6 +12,7 @@ import compiler.types.analysis.BindingWalker.BindingKind;
  * declared types, casts, type checks and generic constructions for a type that `mentions`, which each search overrides,
  * accepts.
  */
+@:nullSafety(Strict)
 class GenericEnumUsage extends BindingWalker {
 	var found = false;
 

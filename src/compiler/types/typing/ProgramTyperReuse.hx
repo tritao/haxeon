@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.semantic.InitializerUnit;
 import compiler.syntax.Ast.AstClass;
@@ -23,6 +24,7 @@ import compiler.types.typing.ProgramTyper.LazyDeclarationSlots;
  * Incremental declaration reuse, `LazyDeclarationSlots` splicing, previous-build carry-over,
  * and parallel class-body worker-delta merging for `ProgramTyper`.
  */
+@:nullSafety(Strict)
 class ProgramTyperReuse {
 	/** Splices freshly typed unkept items into `keptList` at their exact module-order slots (ADR 0025, F5.3c). */
 	public static function spliceLazy<T>(keptList:Array<T>, additions:Array<{at:Int, item:T}>):Array<T> {
@@ -183,19 +185,21 @@ class ProgramTyperReuse {
 				continue;
 			if (!retained.classes.exists(cached.name))
 				continue;
-			if (cached.specializationOrigin != null) {
-				if (cached.specializationArguments != null
-					&& session.classDecls.exists(cached.specializationOrigin)
-					&& session.representation.typeNamesExist(cached.specializationArguments)) {
+			var specializationOrigin = cached.specializationOrigin;
+			if (specializationOrigin != null) {
+				var specializationArguments = cached.specializationArguments;
+				if (specializationArguments != null
+					&& session.classDecls.exists(specializationOrigin)
+					&& session.representation.typeNamesExist(specializationArguments)) {
 					var kept = keptSpecializations.get(cached.name);
 					if (kept != null && kept.output != null
-						&& kept.typed.specializationOrigin == cached.specializationOrigin) {
-						session.representation.restoreKeptGenericOwner(cached.name, cached.specializationOrigin,
-							cached.specializationArguments);
+						&& kept.typed.specializationOrigin == specializationOrigin) {
+						session.representation.restoreKeptGenericOwner(cached.name, specializationOrigin,
+							specializationArguments);
 						named.set(cached.name, true);
 					} else {
 						var owner = session.representation.genericOwner(TInstance(NominalKind.Class,
-							DeclarationId.of(cached.specializationOrigin), cached.specializationArguments));
+							DeclarationId.of(specializationOrigin), specializationArguments));
 						if (owner != null && owner.name == cached.name)
 							named.set(cached.name, true);
 					}
@@ -367,12 +371,15 @@ class ProgramTyperReuse {
 	static function mergeRefreshedClass(refreshed:TypedClass, cachedClass:TypedClass,
 			selected:Null<Map<String, Bool>>):TypedClass {
 		var cachedMethods = [for (method in cachedClass.methods) method.name => method];
-		var methods = [
-			for (method in refreshed.methods)
-				selected == null
-				|| selected.exists(method.name) ? method : cachedMethods.exists(method.name)
-				? cachedMethods.get(method.name) : method
-		];
+		var methods:Array<TypedFunction> = [];
+		for (method in refreshed.methods) {
+			if (selected == null || selected.exists(method.name)) {
+				methods.push(method);
+			} else {
+				var cachedMethod = cachedMethods.get(method.name);
+				methods.push(cachedMethod != null ? cachedMethod : method);
+			}
+		}
 		return {
 			name: refreshed.name,
 			genericParameters: refreshed.genericParameters,
@@ -403,8 +410,11 @@ class ProgramTyperReuse {
 					|| compiler.semantic.GeneratedNames.isOwnerSpecialization(cachedClass.base)))
 					requestBaseOwner(declaration);
 				cachedClass;
-			} else
+			} else {
+				if (declaration == null)
+					throw new InternalError('Missing declaration for refreshing class "${cachedClass.name}"');
 				mergeRefreshedClass(typeClass(declaration, selected), cachedClass, selected);
+			}
 		}];
 	}
 
@@ -570,7 +580,8 @@ class ProgramTyperReuse {
 			workersLock.release();
 			return worker;
 		}, (slot, worker) -> {
-			var index = workIndices == null ? slot : workIndices[slot],
+			var indices = workIndices,
+				index = indices == null ? slot : indices[slot],
 				declaration = classDeclarations[index];
 			if (declaration != null) {
 				var classOutputs:Array<TypingOutput> = [];

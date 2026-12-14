@@ -24,23 +24,22 @@ import compiler.types.typing.TypingSession;
 
 /** Lowers service calls to typed descriptors and ordinary closure-backed stub fields. */
 @:access(compiler.types.typing.BodyTyper)
+@:nullSafety(Strict)
 class RpcServiceTyping {
 	public static function typeCall(session:TypingSession, body:BodyTyping, receiver:TypedExpression, methodKey:String,
 			operation:String, serviceType:Null<CompilerType>, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var serving = operation == "serve";
-		var owner = switch serviceType {
+		if (serviceType == null)
+			throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.CALL_FORM,
+				'RpcConnection.$operation takes the service interface as a type argument: $operation<Service>(...)',
+				span));
+		var owner:String = switch serviceType {
 			case TInstance(NominalKind.Interface, name, []): name.name;
-			case null:
-				BodyTyper.fail(DiagnosticCode.CALL_FORM,
-					'RpcConnection.$operation takes the service interface as a type argument: $operation<Service>(...)',
-					span);
-				null;
 			default:
-				BodyTyper.fail(DiagnosticCode.VALUE_CONVERSION,
+				throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 					'RpcConnection.$operation expects a service interface, got ${compiler.semantic.SemanticSignature.display(serviceType)}',
-					span);
-				null;
+					span));
 		};
 		if (serving ? arguments.length != 1 : arguments.length > 1)
 			BodyTyper.fail(DiagnosticCode.CALL_FORM,

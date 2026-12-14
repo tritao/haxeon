@@ -12,6 +12,7 @@ import compiler.syntax.AstFunctions;
  * type of property `x`. It is a declared rule, not an inference from the body, so it is applied to the syntax before anything is
  * typed, as an annotation would be (docs/design/LAZY_DECLARATION_TYPING.md, semantics 7).
  */
+@:nullSafety(Strict)
 class AccessorSignatures {
 	/** `program` with each unannotated accessor of an annotated property given the property's type. */
 	public static function withPropertyTypes(program:AstProgram):AstProgram {
@@ -78,6 +79,7 @@ class AccessorSignatures {
 				propertyType = field.type;
 		if (propertyType == null || (isSetter ? method.arguments.length != 1 : method.arguments.length != 0))
 			return method;
+		var resolvedPropertyType:compiler.syntax.Ast.AstType = propertyType;
 		var arguments = method.arguments, changed = false;
 		if (isSetter && AstFunctions.isInferred(arguments[0].type)) {
 			changed = true;
@@ -85,7 +87,7 @@ class AccessorSignatures {
 			arguments = [
 				{
 					name: argument.name,
-					type: propertyType,
+					type: resolvedPropertyType,
 					span: argument.span,
 					optional: argument.optional,
 					defaultValueSpan: argument.defaultValueSpan,
@@ -99,7 +101,7 @@ class AccessorSignatures {
 		var resultInferred = AstFunctions.isInferred(method.result);
 		if (!changed && !resultInferred)
 			return method;
-		var result = resultInferred ? propertyType : method.result;
+		var result = resultInferred ? resolvedPropertyType : method.result;
 		return AstFunctions.withSignatureBody(method, method.name, method.typeConstraints, arguments, result,
 			method.body);
 	}

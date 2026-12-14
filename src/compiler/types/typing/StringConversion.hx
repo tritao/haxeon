@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.core.DiagnosticCode;
+import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.InlineConstantEvaluator;
@@ -27,6 +28,7 @@ import compiler.types.typing.enums.EnumTextGenerator;
  * - Float and Dynamic values go through `runtime.ValueText.of`, and everything else through the runtime's boxed
  *   conversion.
  */
+@:nullSafety(Strict)
 class StringConversion {
 	/** Whether a value of `type` is a String or converts to one implicitly. */
 	public static function isStringConvertible(session:TypingSession, type:CompilerType):Bool
@@ -121,7 +123,10 @@ class StringConversion {
 			return new TypedExpression(TStringLiteral(constant), TString, value.span);
 		switch value.type {
 			case TMap(_, _) | TNullable(TMap(_, _)):
-				return declaredToString(session, value, bodyTyper, new Scope());
+				var converted = declaredToString(session, value, bodyTyper, new Scope());
+				if (converted == null)
+					throw new InternalError("Expected declaredToString for Map");
+				return converted;
 			default:
 		}
 		var named = name(session, value);

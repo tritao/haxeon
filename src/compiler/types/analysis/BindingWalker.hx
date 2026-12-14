@@ -31,6 +31,7 @@ enum BindingKind {
  * negative. Every use is resolved to the innermost declaration visible at that point. Subclasses override the hooks and, to look at a construct in
  * context, `expression` and `statement`, calling the inherited version to keep walking.
  */
+@:nullSafety(Strict)
 class BindingWalker implements AstChildVisitor {
 	/**
 	 * The visible bindings, innermost last: a name and the declaration it refers to. A scope is the height the stack had when
@@ -1000,6 +1001,7 @@ class BindingWalker implements AstChildVisitor {
 }
 
 /** What `BindingWalker` keeps about local inline functions (`LocalInlineFunctions`), in a body that declares one. */
+@:nullSafety(Strict)
 private class InlineCalls {
 	/**
 	 * The functions declared so far, by declaration: their parameters and body, which each call walks where it is, how many

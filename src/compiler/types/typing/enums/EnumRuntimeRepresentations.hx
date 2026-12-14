@@ -12,6 +12,7 @@ import compiler.types.typing.ProgramTypeUses;
 import compiler.types.typing.TypingSession;
 
 /** Concrete enum declarations are retained before erasure, including cases which do not mention T. */
+@:nullSafety(Strict)
 class EnumRuntimeRepresentations {
 	final session:TypingSession;
 	final recursion:EnumRecursion;
@@ -40,13 +41,15 @@ class EnumRuntimeRepresentations {
 
 	/** Ask again for the retained specializations of `enums`, so unchanged incremental callers keep their names. */
 	public function restore(enums:Array<TypedEnum>, retained:Map<String, Bool>):Void
-		for (declaration in enums)
-			if (declaration.specializationOrigin != null
+		for (declaration in enums) {
+			var origin = declaration.specializationOrigin,
+				arguments = declaration.specializationArguments;
+			if (origin != null && arguments != null
 				&& retained.exists(declaration.name)
-				&& session.hasEnum(declaration.specializationOrigin)
-				&& session.representation.typeNamesExist(declaration.specializationArguments))
-				discover(TInstance(NominalKind.Enum, DeclarationId.of(declaration.specializationOrigin),
-					declaration.specializationArguments));
+				&& session.hasEnum(origin)
+				&& session.representation.typeNamesExist(arguments))
+				discover(TInstance(NominalKind.Enum, DeclarationId.of(origin), arguments));
+		}
 
 	public function declaration(index:Int):TypedEnum {
 		var type = session.programOutput.enumType(index), origin = switch type {
@@ -59,8 +62,11 @@ class EnumRuntimeRepresentations {
 			case TInstance(_, _, arguments): arguments;
 			default: [];
 		};
+		var runtimeName = EnumRuntimeType.name(type);
+		if (runtimeName == null) throw new InternalError('Missing enum runtime name for "$origin"');
+		var resolvedName:String = runtimeName;
 		return {
-			name: EnumRuntimeType.name(type),
+			name: resolvedName,
 			specializationOrigin: origin.name,
 			specializationArguments: arguments,
 			isRecursive: isRecursive(origin.name),

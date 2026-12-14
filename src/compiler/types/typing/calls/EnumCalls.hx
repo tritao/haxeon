@@ -44,6 +44,7 @@ typedef EnumConstructorInfo = {
  * Calls involving enums (`CallResolver`): constructing a case, an enum's own static and instance methods, the case lookup of
  * a name, the `match` of a pattern, and the functions on an enum value (`enumIndex`, `enumEq`, ...).
  */
+@:nullSafety(Strict)
 class EnumCalls {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -352,7 +353,7 @@ class EnumCalls {
 		}];
 		// The constructed enum's storage is named after its type arguments, so a literal's structure among them closes here.
 		var resultType:CompilerType = enumCase.aliasType ?? session.monomorphs.closeReached(instance);
-		if (enumCase.aliasType == null && enumInstanceOf(enumCase, expectedType) != null)
+		if (enumCase.aliasType == null && expectedType != null && enumInstanceOf(enumCase, expectedType) != null)
 			resultType = expectedType;
 		for (index in 0...typedArguments.length)
 			typedArguments[index] = session.representation.boundaryCast(typedArguments[index],

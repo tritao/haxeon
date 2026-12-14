@@ -3,13 +3,14 @@ package compiler.types.analysis;
 import compiler.syntax.Ast;
 
 /** Instance methods that some subclass overrides; a call through the base may reach another body. */
+@:nullSafety(Strict)
 class OverrideAnalysis {
 	public static function overriddenMethods(classes:Map<String, AstClass>):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		for (className => classDecl in classes) {
 			var ancestors:Array<String> = [],
 				seen:Map<String, Bool> = [className => true],
-				current = classDecl;
+				current:Null<AstClass> = classDecl;
 			while (current != null && current.base != null) {
 				var baseName = inheritanceName(current.base);
 				if (baseName == null || seen.exists(baseName))
@@ -60,6 +61,8 @@ class OverrideAnalysis {
 		worklist = worklist.copy();
 		while (worklist.length > 0) {
 			var child = worklist.pop();
+			if (child == null)
+				continue;
 			var classDecl = classes.get(child);
 			if (classDecl == null)
 				continue;

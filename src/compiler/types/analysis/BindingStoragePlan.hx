@@ -10,6 +10,7 @@ private typedef StorageCandidate = {
 }
 
 /** Resolves declaration-site storage requests, by declaration identity (`BindingWalker`), to the typed locals they bind. */
+@:nullSafety(Strict)
 class BindingStoragePlan {
 	// Each table is made with its first entry: most functions need no cell.
 	var candidates:Null<Map<Int, StorageCandidate>> = null;
@@ -82,13 +83,15 @@ class BindingStoragePlan {
 	public function requestBinding(local:TypedLocal, cellPrefix:String, kind:CellStorageKind,
 			type:CompilerType):String {
 		var cells = boundCells();
-		if (!cells.cells.exists(local)) {
-			cells.cells.set(local, cellName(cellPrefix));
+		var name = cells.cells.get(local);
+		if (name == null) {
+			name = cellName(cellPrefix);
+			cells.cells.set(local, name);
 			cells.types.set(local, type);
 			cells.kinds.set(local, kind);
 		} else if (cells.kinds.get(local) == ExceptionEdge && kind == MutableCapture)
 			cells.kinds.set(local, kind);
-		return cells.cells.get(local);
+		return name;
 	}
 
 	function boundCells():BoundCells {
@@ -107,7 +110,7 @@ class BindingStoragePlan {
 		var counts = prefixCounts;
 		if (counts == null)
 			prefixCounts = counts = [];
-		var ordinal:Int = counts.exists(prefix) ? counts.get(prefix) : 0;
+		var ordinal:Int = counts.get(prefix) ?? 0;
 		counts.set(prefix, ordinal + 1);
 		return prefix + "#" + ordinal;
 	}
@@ -153,6 +156,7 @@ class BindingStoragePlan {
 }
 
 /** The cells a `BindingStoragePlan` bound locals to, with each cell's value type and storage kind. */
+@:nullSafety(Strict)
 private class BoundCells {
 	public final cells:Map<TypedLocal, String> = [];
 	public final types:Map<TypedLocal, CompilerType> = [];

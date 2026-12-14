@@ -33,6 +33,7 @@ import compiler.types.typing.calls.CallArguments;
  * native reaches through the class's descriptor (docs/design/TYPE_VALUES.md, phase 3). Being expanded, a call on a named
  * class reaches no body of `runtime.ClassOf`, so it types no creator.
  */
+@:nullSafety(Strict)
 class TypeReflection {
 	/** The creator that runs a class's constructor on `Dynamic` arguments (`Type.createInstance`). */
 	public static inline final CREATE_PREFIX = "$class-create:";
@@ -172,7 +173,13 @@ class TypeReflection {
 		}
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name)];
+		var result:Array<TypedFunction> = [];
+		for (name in names) {
+			var fn = generated.get(name);
+			if (fn != null)
+				result.push(fn);
+		}
+		return result;
 	}
 
 	/**

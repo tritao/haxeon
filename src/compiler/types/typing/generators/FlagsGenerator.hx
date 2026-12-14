@@ -27,6 +27,7 @@ import compiler.types.typing.BodyTyper;
 
 /** Closed integer sets have value-returning operations; no reader or mutation wrapper is needed. */
 @:access(compiler.types.typing.BodyTyper)
+@:nullSafety(Strict)
 class FlagsGenerator {
 	public static inline final PREFIX = "$flags:";
 
@@ -113,7 +114,7 @@ class FlagsGenerator {
 				'Enum "${declaration.name}" has raw values, so it is a closed set, not Flags; declare it as an enum abstract',
 				declaration.span);
 		var bitsType = storage(typer, declaration), mask = haxe.Int64.ofInt(0);
-		for (value in declaration.values) {
+		for (value in declaration.values ?? []) {
 			if (isMember(value.name, true) || isMember(value.name, false))
 				BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 					'Constant "${declaration.name}.${value.name}" conflicts with a synthesized Flags member',
@@ -122,7 +123,7 @@ class FlagsGenerator {
 			if (single(bits))
 				mask = haxe.Int64.or(mask, bits);
 		}
-		for (value in declaration.values)
+		for (value in declaration.values ?? [])
 			if (!isZero(haxe.Int64.and(code(typer, declaration, value, bitsType), complement(mask))))
 				BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 					'Flags constant "${declaration.name}.${value.name}" contains bits without a declared single-bit constant',
@@ -156,8 +157,10 @@ class FlagsGenerator {
 
 	/** The member `name` a `Flags` abstract was asked for. */
 	static function member(session:TypingSession, typer:BodyTyper, name:String):TypedFunction {
-		var request:MemberHelperRequest = session.programOutput.requests.byKind().flags.get(name),
-			declaration = session.enumAbstractDecls.get(request.owner);
+		var request = session.programOutput.requests.byKind().flags.get(name);
+		if (request == null)
+			throw new InternalError('Missing Flags helper request "$name"');
+		var declaration = session.enumAbstractDecls.get(request.owner);
 		if (declaration == null || !conforms(session, declaration))
 			throw new InternalError('Missing Flags declaration "${request.owner}"');
 		var span = declaration.span,
@@ -187,8 +190,9 @@ class FlagsGenerator {
 			return boolean(TEqual(a, b));
 		function not(value:TypedExpression):TypedExpression
 			return boolean(TNot(value));
+		final ownerId = DeclarationId.of(request.owner);
 		function wrap(value:TypedExpression):TypedExpression
-			return expression(TAbiCast(value), TAbstract(DeclarationId.of(request.owner), [], bitsType));
+			return expression(TAbiCast(value), TAbstract(ownerId, [], bitsType));
 		var input = method == "empty" ? small(0) : expression(TLocal(valueLocal), info.arguments[0]),
 			bits = method == "fromRaw" ? input : expression(TAbiCast(input), bitsType),
 			flag = expression(TAbiCast(expression(TLocal(flagLocal),
@@ -224,7 +228,7 @@ class FlagsGenerator {
 					[TThrow(text('Unknown bits in ${request.owner}.fromRaw'), span)], [], span));
 				result = wrap(bits);
 			case "toString":
-				for (value in declaration.values)
+				for (value in declaration.values ?? [])
 					statements.push(TIf(equal(bits, integer(code(typer, declaration, value, bitsType))),
 						[TReturn(text(request.owner + "." + value.name), span)],
 						[], span));
@@ -234,7 +238,7 @@ class FlagsGenerator {
 				statements.push(TVar(textLocal, text(request.owner + "["), span));
 				statements.push(TVar(firstLocal, expression(TBoolLiteral(true), TBool), span));
 				var seen:Map<String, Bool> = [];
-				for (value in declaration.values) {
+				for (value in declaration.values ?? []) {
 					var bit = code(typer, declaration, value, bitsType);
 					if (!single(bit) || seen.exists(haxe.Int64.toStr(bit)))
 						continue;

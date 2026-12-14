@@ -16,6 +16,7 @@ import compiler.core.StdlibNames;
  * position on, which the call passes packed in an array (`f(1, 2, 3)` passes `[1, 2, 3]`, `f()` an empty one), or an array of
  * them as it is (`f(...array)`), which `haxe.Rest` holds. A function's value is called with the `haxe.Rest` itself.
  */
+@:nullSafety(Strict)
 class RestArguments {
 	/** Whether `type` is a rest parameter's, `haxe.Rest<T>`. */
 	public static function isRest(type:AstType):Bool

@@ -23,6 +23,7 @@ import compiler.types.typing.calls.VoidArguments;
  * as its representation is, by the elaboration pass. A value of `Dynamic` or `EnumValue` is read at run time, through the
  * enum it holds (`runtime.EnumOf`, `docs/design/TYPE_VALUES.md`).
  */
+@:nullSafety(Strict)
 class EnumReflection {
 	/** The enum type of `value`, or null when it is not an enum value; a `Null<E>` value reads as `E`. */
 	public static function enumType(type:CompilerType):Null<CompilerType>

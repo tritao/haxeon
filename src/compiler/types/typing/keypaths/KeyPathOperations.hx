@@ -21,6 +21,7 @@ import compiler.types.typing.ValueCopy;
 import compiler.types.typing.ValuePlaceRules;
 
 /** Path operations preserve typed field access instead of crossing Dynamic. */
+@:nullSafety(Strict)
 class KeyPathOperations {
 	public static function call(session:TypingSession, receiver:TypedExpression, name:String,
 			arguments:AstExprList, span:SourceSpan,
@@ -187,14 +188,15 @@ class KeyPathOperations {
 		};
 
 	static function storePlace(session:TypingSession, place:TypedExpression, value:TypedExpression,
-			span:SourceSpan):Array<TypedStatement>
+			span:SourceSpan):Array<TypedStatement> {
+		var scope = session.currentContext.scope;
 		return switch place.expression {
 			case TCall("$rawptr.ref.flat", [_]): copyFields(session, place, value, span);
 			// A value local in a cell is replaced whole, as the closures that share the cell see it.
 			case TLocal(local) if (session.relations.isValueClass(session.represented(place.type))
 				&& session.currentContext.storage.cell(local) == null): copyFields(session, place, value, span);
 			case TLocal(name): [TAssign(name, value, span)];
-			case TCaptured(name) if (ExpressionTyper.isCellCapture(session.currentContext.scope, name))
+			case TCaptured(name) if (scope != null && ExpressionTyper.isCellCapture(scope, name))
 				: [TCapturedAssign(name, value,
 				span)];
 			case TField(parent, name): [TFieldAssign(parent, name, value, span)];
@@ -212,6 +214,7 @@ class KeyPathOperations {
 				storePlace(session, inner, assigned, span);
 			default: throw new InternalError("Unsupported key path root place");
 		};
+	}
 
 	static function copyFields(session:TypingSession, place:TypedExpression, value:TypedExpression,
 			span:SourceSpan):Array<TypedStatement> {

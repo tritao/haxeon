@@ -11,6 +11,7 @@ import compiler.types.typing.TypingSession;
 import compiler.types.typing.AnonymousTypeRegistry;
 
 /** Concatenation owns its closures; dispatch itself only passes typed values. */
+@:nullSafety(Strict)
 class KeyPathComposition {
 	public static function create(session:TypingSession, left:TypedExpression, right:TypedExpression,
 			root:CompilerType, middle:CompilerType, value:CompilerType, writable:Bool,

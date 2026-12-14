@@ -29,6 +29,7 @@ typedef InterfaceProperty = {
  * - a read or write through the interface calls the interface method of that side (`InterfaceFieldAccessors`), so it reaches the
  *   object's accessor or variable; a `never` side, and a `null` one, cannot be accessed through it.
  */
+@:nullSafety(Strict)
 class InterfaceProperties {
 	/** The variable or property `name` of the interface `type` is a value of, its own or a base interface's, or null. */
 	public static function find(session:TypingSession, type:CompilerType, name:String):Null<InterfaceProperty>

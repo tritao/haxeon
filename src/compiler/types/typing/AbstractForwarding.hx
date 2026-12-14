@@ -5,6 +5,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.types.Type.CompilerType;
 
 /** Read-only forwarding declared on an abstract, without implicit conversion to its storage type. */
+@:nullSafety(Strict)
 class AbstractForwarding {
 	/** Named field reads only; forwarding never grants assignment or implicit conversion. */
 	public static function classStorage(session:TypingSession, type:CompilerType, member:String):Null<CompilerType> {

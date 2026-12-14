@@ -18,6 +18,7 @@ import compiler.types.TypedAst.TypedLocal;
 import compiler.types.typing.calls.DefaultArguments;
 
 /** A dynamic method has a virtual implementation for initial binding and a field for its current value. */
+@:nullSafety(Strict)
 class DynamicMethods {
 	public static function declaration(session:TypingSession, owner:String, name:String,
 			isStatic:Bool):Null<AstFunction> {
@@ -199,7 +200,10 @@ class DynamicMethods {
 		// The original declaration owns the field, even when the method was overridden in a different generic owner.
 		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.getById(info.ownerSymbol);
 		while (cls != null && inherited(session, cls, name)) {
-			var parent = MemberAccess.methodInfo(session, BodyTyper.inheritanceName(cls.base), name);
+			var base = cls.base;
+			if (base == null)
+				break;
+			var parent = MemberAccess.methodInfo(session, BodyTyper.inheritanceName(base), name);
 			if (parent == null)
 				throw new InternalError('Missing dynamic method "$name" in base of "$storageOwner"');
 			storageOwner = parent.owner;

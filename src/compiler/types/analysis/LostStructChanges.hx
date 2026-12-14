@@ -27,6 +27,7 @@ import compiler.types.TypedAst.TypedSwitchPredicate;
  * a reference. It is conservative where precision would cost more than it finds: whole locals rather than their fields,
  * a block inside an expression only read, and a local a lambda captures or a `defer` reads is not analyzed.
  */
+@:nullSafety(Strict)
 class LostStructChanges {
 	final relations:TypeRelations;
 
@@ -363,18 +364,24 @@ class LostStructChanges {
 			case TExpression(value, span):
 				switch value.expression {
 					// `s.x++` as a statement reads `s.x` only to write it back.
-					case TPostfixField(object, _, _) if (storageOf(object) != null):
+					case TPostfixField(object, _, _):
 						var target = storageOf(object);
-						wrote(target, span, after.has(target));
-						after.with(target);
+						if (target != null) {
+							wrote(target, span, after.has(target));
+							after.with(target);
+						} else
+							after.union(reads(value));
 					// `s.x = v` through x's setter: a write, after the value's reads (`s.x += v` reads `s.x` in it).
-					case TMethodCall(object, functionName,
-						arguments) if (isSetter(functionName) && storageOf(object) != null):
-						var target = storageOf(object), live = after;
-						wrote(target, span, after.has(target));
-						for (argument in arguments)
-							live = live.union(reads(argument));
-						live;
+					case TMethodCall(object, functionName, arguments) if (isSetter(functionName)):
+						var target = storageOf(object);
+						if (target != null) {
+							var live = after;
+							wrote(target, span, after.has(target));
+							for (argument in arguments)
+								live = live.union(reads(argument));
+							live;
+						} else
+							after.union(reads(value));
 					default:
 						after.union(reads(value));
 				}
@@ -501,8 +508,9 @@ class LostStructChanges {
 			}
 
 	function expression(item:TypedExpression):Void {
-		if (item.mapKeySource != null)
-			expression(item.mapKeySource);
+		var mapKeySource = item.mapKeySource;
+		if (mapKeySource != null)
+			expression(mapKeySource);
 		switch item.expression {
 			case TLocal(local):
 				read(local);
@@ -584,6 +592,7 @@ class LostStructChanges {
 }
 
 /** A set of locals, live at a point of a function. Small: a function has few struct locals. */
+@:nullSafety(Strict)
 private class Live {
 	final items:Array<TypedLocal>;
 

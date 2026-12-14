@@ -14,6 +14,7 @@ import compiler.types.TypedAst.TypedStatement;
  * converted to the target's type, to `bind`, which binds it to a local the store then writes; a store through a setter hands
  * the setter's call to `setter`.
  */
+@:nullSafety(Strict)
 class AssignedValue {
 	final session:TypingSession;
 	final span:SourceSpan;
@@ -55,8 +56,10 @@ class AssignedValue {
 	/** The assignment as a value, from `statement`, the store its typing gave. */
 	public function value(statement:TypedStatement):TypedExpression {
 		var statements:Array<TypedStatement> = binding == null ? [] : [binding];
+		var setterCall = this.setterCall;
 		if (setterCall != null)
 			return new TypedExpression(TBlockExpression(statements, setterCall), setterCall.type, span);
+		var stored = this.stored;
 		if (stored == null)
 			throw new InternalError("An assignment used as a value bound no value");
 		statements.push(statement);

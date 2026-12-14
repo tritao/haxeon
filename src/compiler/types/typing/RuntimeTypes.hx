@@ -18,6 +18,7 @@ import compiler.types.TypedAst.TypedExpression;
  * (`value is T`), and they are values themselves. One rule, so the test and the value agree, and every other name is
  * rejected for the reason it has none, with one diagnostic.
  */
+@:nullSafety(Strict)
 class RuntimeTypes {
 	/**
 	 * The runtime type `name` names, as a type test reads it: a class, interface or enum with its generic arguments erased (a
@@ -150,11 +151,14 @@ class RuntimeTypes {
 			'"$name" is a number type, which is not a value yet', span)) : error(name, "a C type", span);
 
 	/** The runtime type of the sized scalar whose tag is `tag`, or null for a C type: each sized number boxes at its width. */
-	static function runtimeWidth(tag:Null<String>):Null<CompilerType>
+	static function runtimeWidth(tag:Null<String>):Null<CompilerType> {
+		if (tag == null)
+			return null;
 		return switch tag {
 			case "i8" | "u8" | "i16" | "u16" | "u32" | "u64" | "f32": TNativeScalar(tag);
 			default: null;
 		};
+	}
 
 	static function reject(name:String, kind:String, span:SourceSpan):Void
 		throw error(name, kind, span);

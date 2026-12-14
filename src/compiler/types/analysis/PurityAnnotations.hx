@@ -12,6 +12,7 @@ import compiler.syntax.Ast.AstMetadata;
  * them against its own live declaration maps) and the purity inference `SemanticAssembly` moves the answers typed bodies read
  * by (which resolves them against a plain canonical program, before any type is connected).
  */
+@:nullSafety(Strict)
 class PurityAnnotations {
 	public static function isTypeName(name:String, classDecls:Map<String, AstClass>,
 			interfaceDecls:Map<String, AstInterface>, enumDecls:Map<String, AstEnum>,

@@ -5,6 +5,7 @@ import compiler.syntax.Ast;
 import compiler.types.Type.CompilerType;
 
 /** Writes to a class's fields: the source reaches the field, and its property's write side allows the write (`ClassProperties`). */
+@:nullSafety(Strict)
 class PropertyWriteRules {
 	public static function rejectInstanceMutation(session:TypingSession, type:CompilerType, name:String,
 			span:SourceSpan):Void {

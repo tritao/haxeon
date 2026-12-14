@@ -16,6 +16,7 @@ import haxe.ds.ObjectMap;
  * syntax for the typing session (docs/design/BODY_RESOLUTION.md). A body's is kept by its `AstBody`, which the function's
  * copies share; a function typed once resolves its body without keeping it.
  */
+@:nullSafety(Strict)
 class SyntaxResolutions {
 	final initializers = new ObjectMap<AstField, BodyResolution>();
 	final defaults = new ObjectMap<AstArgument, BodyResolution>();

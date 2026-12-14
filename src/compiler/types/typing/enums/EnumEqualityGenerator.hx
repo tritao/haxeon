@@ -28,6 +28,7 @@ import compiler.types.typing.generators.ValueEqualityGenerator;
  * makes values of an enum known only at run time: the reader of a value's arguments that `Type.enumParameters` calls, and the
  * creator `Type.createEnumIndex` and `Type.allEnums` call on an enum held as a value (`Enum<T>`).
  */
+@:nullSafety(Strict)
 class EnumEqualityGenerator {
 	public static inline final EQUALS_PREFIX = "$enum-equals:";
 	public static inline final REFLECTIVE_PREFIX = "$enum-reflect-equals:";
@@ -149,7 +150,7 @@ class EnumEqualityGenerator {
 		}
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name)];
+		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated enum helper "$name"')];
 	}
 
 	/** Whether a case of the enum `type` has an argument. */

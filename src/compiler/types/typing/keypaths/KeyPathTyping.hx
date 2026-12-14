@@ -38,6 +38,7 @@ typedef KeyPathDefinition = {
 }
 
 /** Resolves declaration identities and capabilities before any path can become a value. */
+@:nullSafety(Strict)
 class KeyPathTyping {
 	public static inline final HELPER_PREFIX = "$keypath.";
 	public static inline final LITERAL_PREFIX = "$keypath.literal:";
@@ -225,8 +226,8 @@ class KeyPathTyping {
 				if (declaration.base != null)
 					return resolveField(session, session.declarations.resolve(declaration.base, span, substitutions),
 						name, span);
-				fail('Type "${SemanticSignature.display(owner)}" has no stored field "$name"', span);
-				null;
+				throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+					'Type "${SemanticSignature.display(owner)}" has no stored field "$name"', span));
 			default: throw new InternalError("Expected nominal key path owner");
 		};
 	}

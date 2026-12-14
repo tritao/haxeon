@@ -12,6 +12,7 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstFunctions;
 
 /** Recasts an abstract constructor as an ordinary function returning its representation. */
+@:nullSafety(Strict)
 class AbstractConstructorNormalizer {
 	public static final RESULT_PREFIX = '$' + 'abstract-constructor-result';
 

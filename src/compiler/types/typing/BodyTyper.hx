@@ -86,18 +86,53 @@ import compiler.types.typing.enums.EnumReflection;
 @:allow(compiler.types.typing.DeclaredConformance)
 @:allow(compiler.types.typing.enums.EnumEqualityGenerator)
 @:allow(compiler.types.typing.enums.EnumConformanceMethods)
+@:nullSafety(Strict)
 class BodyTyper implements BodyTyping {
 	final session:TypingSession;
 	/** Encoding finishes before typing can recurse. Each finished body owns its columns. */
 	final syntaxBuilder = new AstBodyBuilder();
-	final expressionTyper:ExpressionTyper;
-	final closureTyper:ClosureTyper;
-	final statementTyper:StatementTyper;
-	final conversionResolver:ConversionResolver;
-	final callResolver:CallResolver;
-	public final genericInstantiation:GenericInstantiation;
-	final inlineConstantResolver:InlineConstantResolver;
+	var _expressionTyper:Null<ExpressionTyper> = null;
+	var _closureTyper:Null<ClosureTyper> = null;
+	var _statementTyper:Null<StatementTyper> = null;
+	var _conversionResolver:Null<ConversionResolver> = null;
+	var _callResolver:Null<CallResolver> = null;
+	var _genericInstantiation:Null<GenericInstantiation> = null;
+	var _inlineConstantResolver:Null<InlineConstantResolver> = null;
 	final anonymousTypeRegistry:AnonymousTypeRegistry;
+	var expressionTyper(get, never):ExpressionTyper;
+	var closureTyper(get, never):ClosureTyper;
+	var statementTyper(get, never):StatementTyper;
+	var conversionResolver(get, never):ConversionResolver;
+	var callResolver(get, never):CallResolver;
+	public var genericInstantiation(get, never):GenericInstantiation;
+	var inlineConstantResolver(get, never):InlineConstantResolver;
+
+	static inline function requiredComponent<T>(value:Null<T>):T {
+		if (value == null)
+			throw new InternalError("BodyTyper component not initialized");
+		return value;
+	}
+
+	inline function get_expressionTyper():ExpressionTyper
+		return requiredComponent(_expressionTyper);
+
+	inline function get_closureTyper():ClosureTyper
+		return requiredComponent(_closureTyper);
+
+	inline function get_statementTyper():StatementTyper
+		return requiredComponent(_statementTyper);
+
+	inline function get_conversionResolver():ConversionResolver
+		return requiredComponent(_conversionResolver);
+
+	inline function get_callResolver():CallResolver
+		return requiredComponent(_callResolver);
+
+	inline function get_genericInstantiation():GenericInstantiation
+		return requiredComponent(_genericInstantiation);
+
+	inline function get_inlineConstantResolver():InlineConstantResolver
+		return requiredComponent(_inlineConstantResolver);
 	public final bodyBuilder:compiler.types.TypedBody.TypedBodyBuilder =
 		new compiler.types.TypedBody.TypedBodyBuilder();
 	final builderPool:Array<compiler.types.TypedBody.TypedBodyBuilder> = [
@@ -132,7 +167,11 @@ class BodyTyper implements BodyTyping {
 		builderDepth--;
 		b.abort();
 	}
-	final exhaustiveSwitchFn:(CompilerType, Array<TypedSwitchCase>) -> Bool;
+	var _exhaustiveSwitchFn:Null<(CompilerType, Array<TypedSwitchCase>) -> Bool> = null;
+	var exhaustiveSwitchFn(get, never):(CompilerType, Array<TypedSwitchCase>) -> Bool;
+
+	inline function get_exhaustiveSwitchFn():(CompilerType, Array<TypedSwitchCase>) -> Bool
+		return requiredComponent(_exhaustiveSwitchFn);
 	var defaultArgumentCaller:Null<String>;
 	var context(get, never):TypingContext;
 
@@ -151,23 +190,26 @@ class BodyTyper implements BodyTyping {
 			?existingSession:TypingSession) {
 		this.session = existingSession != null ? existingSession : new TypingSession(externals, specializations,
 			nativeAbiTarget);
+		this.anonymousTypeRegistry = new AnonymousTypeRegistry(session);
 		// A `@:to` function is called as the abstract's other instance methods are, in the body being typed.
-		this.conversionResolver = new ConversionResolver(session,
+		var conversion = new ConversionResolver(session,
 			(receiver, method, span) -> callResolver.abstracts.typeAbstractAccessorCall(receiver, method, [], span,
 			context.scope ?? new Scope()),
 			(receiver, method) -> callResolver.builtinMethods.typeCollectionProtocolMethod(receiver, method,
 			context.scope ?? new Scope()));
-		session.representation.useConversions(conversionResolver);
-		this.inlineConstantResolver = new InlineConstantResolver(session, this);
-		this.anonymousTypeRegistry = new AnonymousTypeRegistry(session);
-		this.exhaustiveSwitchFn = (type:CompilerType, cases:Array<TypedSwitchCase>) -> this.exhaustiveSwitch(type,
+		this._conversionResolver = conversion;
+		session.representation.useConversions(conversion);
+		this._inlineConstantResolver = new InlineConstantResolver(session, this);
+		this._exhaustiveSwitchFn = (type:CompilerType, cases:Array<TypedSwitchCase>) -> this.exhaustiveSwitch(type,
 			cases);
-		this.closureTyper = new ClosureTyper(session, this);
-		this.genericInstantiation = new GenericInstantiation(session, this);
-		this.callResolver = new CallResolver(session, genericInstantiation, this);
-		this.expressionTyper = new ExpressionTyper(session, conversionResolver, callResolver, closureTyper,
-			anonymousTypeRegistry, this);
-		this.statementTyper = new StatementTyper(session, this, closureTyper);
+		var closure = new ClosureTyper(session, this);
+		this._closureTyper = closure;
+		var generic = new GenericInstantiation(session, this);
+		this._genericInstantiation = generic;
+		var calls = new CallResolver(session, generic, this);
+		this._callResolver = calls;
+		this._expressionTyper = new ExpressionTyper(session, conversion, calls, closure, anonymousTypeRegistry, this);
+		this._statementTyper = new StatementTyper(session, this, closure);
 	}
 
 	/** Creates a worker-local `BodyTyper` bound to an already-cloned worker `TypingSession`. */
@@ -603,8 +645,10 @@ class BodyTyper implements BodyTyping {
 		}
 		context.receiver = scope.receiverType();
 		var arguments:Array<TypedArgument> = [];
-		if (abstractReceiver != null)
-			arguments.push({local: TypedLocal.RECEIVER, type: abstractReceiver});
+		if (abstractReceiver != null) {
+			var receiverType:CompilerType = abstractReceiver;
+			arguments.push({local: TypedLocal.RECEIVER, type: receiverType});
+		}
 		// Resolved again inside the body: with no substitutions given, the body's own context supplies them.
 		rejectDuplicateParameters(fn.arguments);
 		var bodyArgumentTypes = argumentTypesOf(declaration, substitutions),
@@ -755,33 +799,63 @@ class BodyTyper implements BodyTyping {
 			owner:Null<String>, physicalOwner:Null<String>, isStatic:Bool, isConstructor:Bool, takesReceiver:Bool,
 			arguments:Array<TypedArgument>, result:CompilerType, statements:Array<TypedStatement>,
 			body:Null<compiler.types.TypedBody>, cells:Map<TypedLocal, String>,
-			warnings:Array<compiler.core.Diagnostic>, isNullSafe:Bool):TypedFunction
+			warnings:Array<compiler.core.Diagnostic>, isNullSafe:Bool):TypedFunction {
+		var isInline = fn.isInline == true,
+			isKept = hasFunctionMetadata(fn, "keep"),
+			isExposed = hasFunctionMetadata(fn, "expose"),
+			dispatchEntry = !isConstructor && !takesReceiver && arguments.length == fn.arguments.length
+				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
+				session.relations) ? DefaultArguments.dispatchName(name) : null,
+			keptWarnings = warnings.length == 0 ? EMPTY_WARNINGS : warnings.copy();
+		if (origin == null)
+			return {
+				name: name,
+				role: UserFunction,
+				origin: null,
+				typeArguments: typeArguments,
+				owner: owner,
+				physicalOwner: physicalOwner,
+				isStatic: isStatic,
+				isConstructor: isConstructor,
+				isInline: isInline,
+				isKept: isKept,
+				isExposed: isExposed,
+				isNullSafe: isNullSafe,
+				arguments: arguments,
+				result: result,
+				dispatchEntry: dispatchEntry,
+				statements: statements,
+				body: body,
+				cells: cells,
+				cellCaptures: EMPTY_STRING_MAP,
+				span: fn.span,
+				warnings: keptWarnings
+			};
 		return {
 			name: name,
-			role: origin == null ? UserFunction : GenericFunction,
+			role: GenericFunction,
 			origin: origin,
-			originKind: origin == null ? null : compiler.types.TypedAst.FunctionOriginKind.Specialization,
+			originKind: compiler.types.TypedAst.FunctionOriginKind.Specialization,
 			typeArguments: typeArguments,
 			owner: owner,
 			physicalOwner: physicalOwner,
 			isStatic: isStatic,
 			isConstructor: isConstructor,
-			isInline: fn.isInline == true,
-			isKept: hasFunctionMetadata(fn, "keep"),
-			isExposed: hasFunctionMetadata(fn, "expose"),
+			isInline: isInline,
+			isKept: isKept,
+			isExposed: isExposed,
 			isNullSafe: isNullSafe,
 			arguments: arguments,
 			result: result,
-			dispatchEntry: !isConstructor && !takesReceiver && arguments.length == fn.arguments.length
-				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
-				session.relations) ? DefaultArguments.dispatchName(name) : null,
+			dispatchEntry: dispatchEntry,
 			statements: statements,
 			body: body,
 			cells: cells,
 			cellCaptures: EMPTY_STRING_MAP,
 			span: fn.span,
-			warnings: warnings.length == 0 ? EMPTY_WARNINGS : warnings.copy()
+			warnings: keptWarnings
 		};
+	}
 
 	/**
 	 * Types the body of `fn`, a generic body (`GenericBody`), once: under its declaration's name, with its own and its owner's type
@@ -858,9 +932,11 @@ class BodyTyper implements BodyTyping {
 			session.rewind(mark);
 			// The editor indexes what its statements that type give, as of a declared body (`typeFunction`).
 			var known = given;
-			if (!partial && known != null)
+			if (!partial && known != null) {
+				var captured = known;
 				session.recordFailedBody(name, () -> typePartialFunction(() -> checkedFunction(typeGenericBody(fn,
-					owner, isStatic, () -> known))));
+					owner, isStatic, () -> captured))));
+			}
 			return new GenericBody(name, fn, owner, isStatic, receiver, substitutions, made.reads, null, error);
 		}
 	}
@@ -1351,13 +1427,15 @@ class BodyTyper implements BodyTyping {
 			if (cell.mustBeFixed && unfixed == null)
 				unfixed = cell;
 			var localName = cell.localName, localSpan = cell.localSpan;
-			if (localName != null && localSpan != null && !cell.mustBeFixed)
+			if (localName != null && localSpan != null && !cell.mustBeFixed) {
+				var unboundName:String = localName, unboundSpan:SourceSpan = localSpan;
 				session.output.records.lintFacts().unboundLocals.push({
-					name: localName,
-					span: localSpan,
+					name: unboundName,
+					span: unboundSpan,
 					what: cell.origin,
 					unit: session.currentContext.name
 				});
+			}
 			compiler.types.Monomorphs.unify(TMonomorph(cell), TDynamic);
 		}
 		// The literals' structures close once their fields' type variables are settled: each is named after its final fields.
@@ -1800,7 +1878,9 @@ class BodyTyper implements BodyTyping {
 				homogeneous = element != null;
 				for (index in 1...values.length) {
 					var candidate = knownExpressionType(values[index], bindings);
-					if (candidate == null || element == null || !sameType(candidate, element))
+					if (candidate == null || element == null)
+						homogeneous = false;
+					else if (!sameType(candidate, element))
 						homogeneous = false;
 				}
 				homogeneous && element != null ? CompilerTypes.array(element) : null;
@@ -1834,7 +1914,9 @@ class BodyTyper implements BodyTyping {
 					var homogeneous = element != null;
 					for (index in 1...count) {
 						var candidate = knownColumnarExpressionType(body, body.poolAt(start + index));
-						if (candidate == null || element == null || !sameType(candidate, element))
+						if (candidate == null || element == null)
+							homogeneous = false;
+						else if (!sameType(candidate, element))
 							homogeneous = false;
 					}
 					homogeneous && element != null ? CompilerTypes.array(element) : null;
@@ -1908,9 +1990,10 @@ class BodyTyper implements BodyTyping {
 	}
 
 	public function lexicalMethod(name:String):Null<SemanticMethodInfo> {
-		if (name.indexOf(".") >= 0 || context.lexicalOwner == null)
+		var owner = context.lexicalOwner;
+		if (name.indexOf(".") >= 0 || owner == null)
 			return null;
-		return findMethod(context.lexicalOwner, name);
+		return findMethod(owner, name);
 	}
 
 	function typeSwitchArrayPattern(value:AstExpression, expected:CompilerType,
@@ -2160,8 +2243,9 @@ class BodyTyper implements BodyTyping {
 								fail(DiagnosticCode.PATTERN_OR_DEFER,
 									'Unknown anonymous field "${field.name}" in enum pattern',
 									field.span);
-							part(field.value, expectedField.type, null,
-								ObjectField(type, field.name, expectedField.type));
+							else
+								part(field.value, expectedField.type, null,
+									ObjectField(type, field.name, expectedField.type));
 						}
 					default:
 						fail(DiagnosticCode.PATTERN_OR_DEFER,
@@ -2440,10 +2524,13 @@ class BodyTyper implements BodyTyping {
 				_) | TNullable(TAbstract(name, _, _)): session.enumAbstractDecls.getById(name.symbol);
 			default: null;
 		};
-		if (declaration != null)
-			for (value in declaration.values)
-				if (value.name == valueName)
-					return true;
+		if (declaration != null) {
+			var values = declaration.values;
+			if (values != null)
+				for (value in values)
+					if (value.name == valueName)
+						return true;
+		}
 		return false;
 	}
 
@@ -2472,9 +2559,11 @@ class BodyTyper implements BodyTyping {
 		if (declaration == null)
 			return null;
 		var memberName = lastPathSegment(name);
-		for (value in declaration.values)
-			if (value.name == memberName)
-				return abstractName + "." + memberName;
+		var values = declaration.values;
+		if (values != null)
+			for (value in values)
+				if (value.name == memberName)
+					return abstractName + "." + memberName;
 		return null;
 	}
 
@@ -2863,14 +2952,16 @@ class BodyTyper implements BodyTyping {
 			// An abstract's implementation reads `this` as its underlying value.
 			// Keep the nominal receiver in scope for calls to its own methods.
 			// A raw-value enum's `this` is the enum value, as in any enum; rawValue reaches the code.
-			if (name == "this" && !asAbstract && context.lexicalOwner != null
-				&& session.declarations.abstracts.exists(context.lexicalOwner)
-				&& session.declarations.abstracts.get(context.lexicalOwner).isRawEnum != true)
-				switch type {
-					case TAbstract(_, _, representation):
-						value = session.representation.boundaryCast(value, representation);
-					default:
-				}
+			var lexicalOwner = context.lexicalOwner;
+			if (name == "this" && !asAbstract && lexicalOwner != null) {
+				var abstractDecl = session.declarations.abstracts.get(lexicalOwner);
+				if (abstractDecl != null && abstractDecl.isRawEnum != true)
+					switch type {
+						case TAbstract(_, _, representation):
+							value = session.representation.boundaryCast(value, representation);
+						default:
+					}
+			}
 			var generic = called == null ? null : called.generic;
 			generic == null
 				|| rawGeneric ? value : callResolver.functionValues.instantiateLocalValue(generic, value, expectedType);
@@ -2942,15 +3033,19 @@ class BodyTyper implements BodyTyping {
 				new TypedExpression(TFunctionRef(DefaultArguments.hasDispatchEntry(sig.arguments, types,
 					session.relations) ? DefaultArguments.dispatchName(functionName) : functionName),
 					dispatchFunctionType(sig, types, functionResultType(sig, sig.span)), span);
-			}
-				else if (session.env.externals.exists(name)) {
+			} else if (session.env.externals.exists(name)) {
 				var external = session.env.externals.get(name);
+				if (external == null)
+					throw new InternalError('Missing external "$name"');
 				new TypedExpression(TFunctionRef(name),
 					CompilerTypes.fn(external.arguments, external.result, CompilerTypes.EMPTY_FLAGS), span);
 			} else if ((abstractName = session.enumAbstractName(name)) != null) {
+				var resolvedAbstract = session.enumAbstractName(name);
+				if (resolvedAbstract == null)
+					throw new InternalError('Missing enum abstract "$name"');
 				if (!receiver)
-					RuntimeTypes.rejectAbstract(abstractName, span);
-				TypeValues.classReference(abstractName, span);
+					RuntimeTypes.rejectAbstract(resolvedAbstract, span);
+				TypeValues.classReference(resolvedAbstract, span);
 			} else if (!receiver && RuntimeTypes.coreType(name) != null)
 				RuntimeTypes.coreValue(name, span);
 			else if (session.hasClass(name) || PlatformAbi.isType(name))
@@ -3004,16 +3099,21 @@ class BodyTyper implements BodyTyping {
 								break;
 							}
 					if (expectedAbstract != null) {
-						for (value in expectedAbstract.values)
-							if (value.name == name)
-								return EnumAbstractValues.typed(this, expectedAbstract, value, span);
+						var values = expectedAbstract.values;
+						if (values != null)
+							for (value in values)
+								if (value.name == name)
+									return EnumAbstractValues.typed(this, expectedAbstract, value, span);
 					}
 					// Without an expected type, resolve a uniquely visible constant.
 					var unqualifiedAbstract = findBareEnumAbstract(name, span);
-					if (unqualifiedAbstract != null)
-						for (value in unqualifiedAbstract.values)
-							if (value.name == name)
-								return EnumAbstractValues.typed(this, unqualifiedAbstract, value, span);
+					if (unqualifiedAbstract != null) {
+						var values = unqualifiedAbstract.values;
+						if (values != null)
+							for (value in values)
+								if (value.name == name)
+									return EnumAbstractValues.typed(this, unqualifiedAbstract, value, span);
+					}
 					var payloadCase = namedPayloadCase(name, expectedType, span);
 					if (payloadCase != null)
 						return enumConstructorFunction(payloadCase.enumName, payloadCase.enumName, payloadCase.index,
@@ -3051,9 +3151,11 @@ class BodyTyper implements BodyTyping {
 					var enumAbstractName = session.enumAbstractName(enumName);
 					if (enumAbstractName != null) {
 						var enumAbstract = session.enumAbstractDecls.required(enumAbstractName);
-						for (value in enumAbstract.values)
-							if (value.name == enumCaseName)
-								return EnumAbstractValues.typed(this, enumAbstract, value, span);
+						var values = enumAbstract.values;
+						if (values != null)
+							for (value in values)
+								if (value.name == enumCaseName)
+									return EnumAbstractValues.typed(this, enumAbstract, value, span);
 					}
 					var qualifiedEnum = session.declarations.enumQualifierType(enumName),
 						resolvedEnumName = BodyTyper.enumName(qualifiedEnum),
@@ -3075,9 +3177,8 @@ class BodyTyper implements BodyTyping {
 						if (enumDecl.cases[index].params.length > 0)
 							return enumConstructorFunction(isEnumAlias ? qualifierName : enumName, enumName, index,
 								expectedType, span, reference, scope);
-						var literalType:CompilerType = isEnumAlias ? qualifiedEnum : enumLiteralType(enumDecl,
-							expectedType,
-							span);
+						var literalType:CompilerType = isEnumAlias && qualifiedEnum != null ? qualifiedEnum
+							: enumLiteralType(enumDecl, expectedType, span);
 						return new TypedExpression(TEnumLiteral(enumName, index), literalType, span, false, null, null,
 							isEnumAlias ? qualifierName : null);
 					}
@@ -3472,10 +3573,13 @@ class BodyTyper implements BodyTyping {
 				return;
 		}
 		var reason = switch unwrappedCast(object).expression {
-			case TLocal(_), TCaptured(_) if (session.closureWritableBindings(scope)
-				.indexOf(scope.typedBinding(unwrappedCast(object))) >= 0):
-				var local = writtenName(unwrappedCast(object));
-				'"$local" is assigned by a closure, so a call that may run an escaped closure clears its null check';
+			case TLocal(_), TCaptured(_):
+				var binding = scope.typedBinding(unwrappedCast(object));
+				if (binding != null && session.closureWritableBindings(scope).indexOf(binding) >= 0) {
+					var local = writtenName(unwrappedCast(object));
+					'"$local" is assigned by a closure, so a call that may run an escaped closure clears its null check';
+				} else
+					null;
 			case TField(_, _):
 				var access = unwrappedCast(object), described = describeAccess(access);
 				if (described != null && !scope.accessWasCleared(access))
@@ -3677,9 +3781,11 @@ class BodyTyper implements BodyTyping {
 			case TClassRef(className):
 				if (session.enumAbstractDecls.exists(className)) {
 					var abstractDecl = session.enumAbstractDecls.required(className);
-					for (value in abstractDecl.values)
-						if (value.name == name)
-							return EnumAbstractValues.typed(this, abstractDecl, value, span);
+					var values = abstractDecl.values;
+					if (values != null)
+						for (value in values)
+							if (value.name == name)
+								return EnumAbstractValues.typed(this, abstractDecl, value, span);
 				}
 				var staticField = findStaticField(className, name, span);
 				MemberAccess.field(session, staticField.owner, name, true, span);
@@ -3707,7 +3813,10 @@ class BodyTyper implements BodyTyping {
 		if (name == "code")
 			switch typedObject.expression {
 				case TStringLiteral(value) if (value.length == 1):
-					return new TypedExpression(TIntLiteral(value.charCodeAt(0)), TInt, span);
+					var code = value.charCodeAt(0);
+					if (code == null)
+						throw new InternalError("Expected character code for single-character string");
+					return new TypedExpression(TIntLiteral(code), TInt, span);
 				case TStringLiteral(_):
 					fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "String literal .code requires exactly one character",
 						span);
@@ -3735,15 +3844,16 @@ class BodyTyper implements BodyTyping {
 		var getter = interfaceProperty != null ? InterfaceProperties.accessor(session, interfaceProperty, true,
 			span) : ClassProperties.instanceAccessorFor(session, property, name, true, typedObject, span);
 		if (getter != null) {
-			var method = session.signatures.required(getter);
-			var methodInfo = session.methodInfoOf(getter),
-				owner = methodInfo == null ? requiredString(parentPath(getter)) : methodInfo.owner,
+			final getterName:String = getter;
+			var method = session.signatures.required(getterName);
+			var methodInfo = session.methodInfoOf(getterName),
+				owner = methodInfo == null ? requiredString(parentPath(getterName)) : methodInfo.owner,
 				representation = session.representation;
 			return representation.throughOwner(typedObject.type, [typedObject],
-				representation.resolveMethodResult(typedObject.type, owner, method).semantic, Calls(getter), span,
+				representation.resolveMethodResult(typedObject.type, owner, method).semantic, Calls(getterName), span,
 				(ownerType, values) -> {
 					var methodResult = representation.resolveMethodResult(ownerType, owner, method),
-						call = new TypedExpression(TMethodCall(values[0], getter, []), methodResult.physical, span);
+						call = new TypedExpression(TMethodCall(values[0], getterName, []), methodResult.physical, span);
 					representation.memberResultBoundary(call, methodResult, ownerType, owner, method);
 				});
 		}
@@ -4161,29 +4271,32 @@ class BodyTyper implements BodyTyping {
 					}
 				}
 			}
-		} else if (context.lexicalOwner != null && !session.declarations.abstracts.exists(context.lexicalOwner)) {
+		} else {
 			var owner = context.lexicalOwner;
-			var ownerDecl = session.classDecls.get(owner);
-			if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
-				var methodInfo = scope.receiverType() == null
-					? MemberAccess.ownMethodInfo(session, owner, name)
-					: MemberAccess.methodInfo(session, owner, name);
-				if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
-					var methodKey = methodInfo.qualifiedName;
-					var method = methodInfo.signature;
-					if (method.isExtern != true
-						&& (method.typeParameters == null || method.typeParameters.length == 0)
-						&& method.arguments.length == argCount && !hasRestParam(method)
-						&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
-						methodInfo.isStatic) == null) {
-						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
-							var recvId = methodInfo.isStatic
-								? compiler.types.TypedBody.TypedExprId.NONE : b.emitLocal(TypedLocal.RECEIVER,
-								scope.receiverType(), span);
-							return emitFastDirectCallId(recvId, methodKey, argTypes, resType, body, argStartSrc,
-								argCount, span, scope);
+			if (owner != null && !session.declarations.abstracts.exists(owner)) {
+				var ownerDecl = session.classDecls.get(owner);
+				if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
+					var receiverType = scope.receiverType();
+					var methodInfo = receiverType == null
+						? MemberAccess.ownMethodInfo(session, owner, name)
+						: MemberAccess.methodInfo(session, owner, name);
+					if (methodInfo != null && (methodInfo.isStatic || receiverType != null)) {
+						var methodKey = methodInfo.qualifiedName;
+						var method = methodInfo.signature;
+						if (method.isExtern != true
+							&& (method.typeParameters == null || method.typeParameters.length == 0)
+							&& method.arguments.length == argCount && !hasRestParam(method)
+							&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
+							methodInfo.isStatic) == null) {
+							var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
+							var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
+							if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
+								var recvId = methodInfo.isStatic || receiverType == null
+									? compiler.types.TypedBody.TypedExprId.NONE : b.emitLocal(TypedLocal.RECEIVER,
+									receiverType, span);
+								return emitFastDirectCallId(recvId, methodKey, argTypes, resType, body, argStartSrc,
+									argCount, span, scope);
+							}
 						}
 					}
 				}
@@ -4309,8 +4422,9 @@ class BodyTyper implements BodyTyping {
 				if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
 					return enumId;
 				if (!session.hasEnum(prefix) && memberName != "match") {
-					if (prefix == "this" && scope.receiverType() != null) {
-						var recvId = b.emitLocal(TypedLocal.RECEIVER, scope.receiverType(), span);
+					var receiverType = scope.receiverType();
+					if (prefix == "this" && receiverType != null) {
+						var recvId = b.emitLocal(TypedLocal.RECEIVER, receiverType, span);
 						var fast = tryFastMethodCallOnId(recvId, memberName, body, argStartSrc, argCount,
 							plainArgs, span, scope);
 						if (fast != compiler.types.TypedBody.TypedExprId.NONE)
@@ -4338,28 +4452,28 @@ class BodyTyper implements BodyTyping {
 									if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 										return fast;
 								}
-							} else if (binding == null && !StringTools.endsWith(context.name, ".new")
-								&& scope.receiverType() != null) {
+							} else if (binding == null && !StringTools.endsWith(context.name, ".new")) {
 								var recvType = scope.receiverType();
-								switch recvType {
-									case TInstance(NominalKind.Class, className, args)
-										if (args.length == 0 && prefix != "rawValue" && prefix != "ref"
-										&& PlatformAbi.field(recvType, prefix) == null
-										&& DynamicMethods.declarationById(session, className, prefix, false) == null
-										&& ClassProperties.instanceField(session, recvType, prefix) == null):
-										var fieldType = findFieldType(recvType, prefix);
-										if (fieldType != null && isFastIdentityType(fieldType)) {
-											MemberAccess.fieldById(session, className, prefix, false, span);
-											var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
-											var isStable = isFinalInstanceField(recvType, prefix);
-											var fieldId = b.emitField(recvId, prefix, fieldType, span, isStable);
-											var fast = tryFastMethodCallOnId(fieldId, memberName, body, argStartSrc,
-												argCount, plainArgs, span, scope);
-											if (fast != compiler.types.TypedBody.TypedExprId.NONE)
-												return fast;
-										}
-									default:
-								}
+								if (recvType != null)
+									switch recvType {
+										case TInstance(NominalKind.Class, className, args)
+											if (args.length == 0 && prefix != "rawValue" && prefix != "ref"
+											&& PlatformAbi.field(recvType, prefix) == null
+											&& DynamicMethods.declarationById(session, className, prefix, false) == null
+											&& ClassProperties.instanceField(session, recvType, prefix) == null):
+											var fieldType = findFieldType(recvType, prefix);
+											if (fieldType != null && isFastIdentityType(fieldType)) {
+												MemberAccess.fieldById(session, className, prefix, false, span);
+												var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
+												var isStable = isFinalInstanceField(recvType, prefix);
+												var fieldId = b.emitField(recvId, prefix, fieldType, span, isStable);
+												var fast = tryFastMethodCallOnId(fieldId, memberName, body, argStartSrc,
+													argCount, plainArgs, span, scope);
+												if (fast != compiler.types.TypedBody.TypedExprId.NONE)
+													return fast;
+											}
+										default:
+									}
 							}
 						}
 					}
@@ -4403,8 +4517,10 @@ class BodyTyper implements BodyTyping {
 				if (!fastReceiver)
 					return compiler.types.TypedBody.TypedExprId.NONE;
 				curId = typeBoundVariableId(binding, seg0, span, scope, null);
-			} else if (binding == null && !StringTools.endsWith(context.name, ".new") && scope.receiverType() != null) {
+			} else if (binding == null && !StringTools.endsWith(context.name, ".new")) {
 				var recvType = scope.receiverType();
+				if (recvType == null)
+					return compiler.types.TypedBody.TypedExprId.NONE;
 				switch recvType {
 					case TInstance(NominalKind.Class, className, args)
 						if (args.length == 0 && seg0 != "rawValue" && seg0 != "ref"
@@ -4778,10 +4894,13 @@ class BodyTyper implements BodyTyping {
 				default:
 					constantOwner == null ? null : session.enumAbstractDecls.get(constantOwner);
 			};
-		if (declaration != null)
-			for (value in declaration.values)
-				if (value.name == valueName)
-					return EnumAbstractValues.typed(this, declaration, value, span);
+		if (declaration != null) {
+			var values = declaration.values;
+			if (values != null)
+				for (value in values)
+					if (value.name == valueName)
+						return EnumAbstractValues.typed(this, declaration, value, span);
+		}
 		return null;
 	}
 
@@ -4796,9 +4915,11 @@ class BodyTyper implements BodyTyping {
 		}
 		if (declaration != null) {
 			var valueName = name.substr(dot + 1);
-			for (value in declaration.values)
-				if (value.name == valueName)
-					return EnumAbstractValues.typed(this, declaration, value, span);
+			var values = declaration.values;
+			if (values != null)
+				for (value in values)
+					if (value.name == valueName)
+						return EnumAbstractValues.typed(this, declaration, value, span);
 		}
 		return null;
 	}
@@ -4814,18 +4935,24 @@ class BodyTyper implements BodyTyping {
 		var lexicalOwner = context.lexicalOwner,
 			own = lexicalOwner == null
 				? null : session.enumAbstractDecls.get(TypeStatics.displayOwner(lexicalOwner));
-		if (own != null)
-			for (value in own.values)
-				if (value.name == name)
-					return own;
+		if (own != null) {
+			var values = own.values;
+			if (values != null)
+				for (value in values)
+					if (value.name == name)
+						return own;
+		}
 		var found:Null<compiler.syntax.Ast.AstAbstract> = null,
 			declaredBy:Array<String> = [];
-		for (candidate in session.enumAbstractsInFile(span.file.path))
-			for (value in candidate.values)
-				if (value.name == name) {
-					found = candidate;
-					declaredBy.push(candidate.name);
-				}
+		for (candidate in session.enumAbstractsInFile(span.file.path)) {
+			var values = candidate.values;
+			if (values != null)
+				for (value in values)
+					if (value.name == name) {
+						found = candidate;
+						declaredBy.push(candidate.name);
+					}
+		}
 		if (declaredBy.length > 1) {
 			declaredBy.sort(Reflect.compare);
 			fail(DiagnosticCode.NAME_OR_MEMBER,
@@ -4936,7 +5063,9 @@ class BodyTyper implements BodyTyping {
 	function enumLiteralType(declaration:compiler.syntax.Ast.AstEnum, expectedType:Null<CompilerType>,
 			span:SourceSpan):CompilerType {
 		var expected = enumInstance(expectedType);
-		var result = switch expected {
+		var result = if (expected == null)
+			genericInstantiation.constructedEnumType(declaration.name, declaration.typeParameters, null, span);
+		else switch expected {
 			case TInstance(Enum, name, arguments) if (name.name == declaration.name
 				&& arguments.length == declaration.typeParameters.length):
 				expected;
@@ -5041,6 +5170,8 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function implicitReceiver(span:SourceSpan, scope:Scope):TypedExpression {
 		var receiver = typeVariable("this", span, null, scope), thisType = scope.receiverType();
+		if (thisType == null)
+			return receiver;
 		return switch thisType {
 			case TAbstract(_, _, _): session.representation.boundaryCast(receiver, thisType);
 			default: receiver;
@@ -5231,12 +5362,14 @@ class BodyTyper implements BodyTyping {
 		if (declaration == null || FlagsGenerator.conforms(session, declaration))
 			return null;
 		var values = [];
-		for (value in declaration.values) {
-			var key = constantPatternKey(EnumAbstractValues.raw(this, declaration, value));
-			if (key == null)
-				return null;
-			values.push({name: value.name, key: key});
-		}
+		var declValues = declaration.values;
+		if (declValues != null)
+			for (value in declValues) {
+				var key = constantPatternKey(EnumAbstractValues.raw(this, declaration, value));
+				if (key == null)
+					return null;
+				values.push({name: value.name, key: key});
+			}
 		return values;
 	}
 
@@ -5289,9 +5422,10 @@ class BodyTyper implements BodyTyping {
 		return session.representation.semanticType(type, span, context.typeSubstitutions);
 
 	static function requiredMapValue<T>(source:Map<String, T>, name:String):T {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Missing map entry "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	static function isGeneric(fn:AstFunction):Bool
@@ -5393,6 +5527,7 @@ class BodyTyper implements BodyTyping {
 }
 
 /** One position of a switch arm's pattern, as `BodyTyper.enumCaseCovered` reads it. */
+@:nullSafety(Strict)
 private class CoverageNode {
 	/** The value matched there: `enum:N` for a constructor, a constant's key; null for a wildcard or binding. */
 	public var key:Null<String> = null;

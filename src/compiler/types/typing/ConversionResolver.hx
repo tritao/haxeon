@@ -28,6 +28,7 @@ import compiler.types.typing.enums.EnumRuntimeType;
 import compiler.types.typing.enums.EnumInterfaceAdapter;
 
 /** Applies the conversion plan selected by the compilation's type relations. */
+@:nullSafety(Strict)
 class ConversionResolver {
 	final session:TypingSession;
 
@@ -630,8 +631,10 @@ class ConversionResolver {
 		expected = nonNullable(expected);
 		if (!inheritance.isGenericClass(expected))
 			return null;
-		var name = NominalInheritance.name(expected),
-			instance = inheritance.project(nonNullable(actual), name);
+		var name = NominalInheritance.name(expected);
+		if (name == null)
+			return null;
+		var instance = inheritance.project(nonNullable(actual), name);
 		if (instance == null || !TypeRelations.equalsWithDynamicArguments(instance, expected))
 			return null;
 		return '$name is @:generic, so each of its instances is a class of its own and a Dynamic type argument does not stand for '

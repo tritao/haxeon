@@ -13,6 +13,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.typing.TypingSession;
 
 /** Structural collection contracts. Concrete loops retain the receiver's own representation. */
+@:nullSafety(Strict)
 class IterationProtocol {
 	public static function contract(name:String, element:CompilerType):CompilerType {
 		var fields:Array<AnonymousField> = name == "Iterator" ? [
@@ -293,18 +294,22 @@ class IterationProtocol {
 							result);
 					});
 			default:
-				var signature = session.signatures.get(found.owner + "." + name);
+				var owner = found.owner;
+				if (owner == null)
+					throw new InternalError('Missing iteration method owner for "$name"');
+				var signature = session.signatures.get(owner + "." + name);
 				if (signature == null)
 					throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
 						'Missing iteration method signature "$name"', span));
 				// A loop calls the iterable's methods as source would, and reaches a private one only where source could (Haxe
 				// reports a private `iterator()` at the iterated expression).
-				compiler.types.typing.MemberAccess.method(session, found.owner, name, span);
-				var owner = found.owner, representation = session.representation;
-				expression = representation.throughOwner(receiver.type, [receiver], result, Calls(owner + "." + name),
+				compiler.types.typing.MemberAccess.method(session, owner, name, span);
+				var ownerName:String = owner;
+				var representation = session.representation;
+				expression = representation.throughOwner(receiver.type, [receiver], result, Calls(ownerName + "." + name),
 					span,
 					(ownerType, values) -> representation.boundaryCast(new TypedExpression(TMethodCall(values[0],
-					owner + "." + name, []), representation.resolveMethodResult(ownerType, owner, signature).physical,
+					ownerName + "." + name, []), representation.resolveMethodResult(ownerType, ownerName, signature).physical,
 					span), result));
 		}
 		return expression;

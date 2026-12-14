@@ -65,6 +65,7 @@ typedef ScalarMapRecordPair = {
 };
 
 /** A walk for generic enums through owners' members: the owners and aliases on its path, and the methods it read. */
+@:nullSafety(Strict)
 private class EnumUseWalk {
 	public final seen:Array<String> = [];
 	public final methods:Array<String> = [];
@@ -74,6 +75,7 @@ private class EnumUseWalk {
 
 /** A search of a body for a type that reaches a generic enum through an owner's type parameter (`enumContainsParameter`). */
 @:access(compiler.types.typing.TypeRepresentation)
+@:nullSafety(Strict)
 private class ParameterEnumUsage extends compiler.types.analysis.GenericEnumUsage {
 	final representation:TypeRepresentation;
 	final parameter:String;
@@ -94,6 +96,7 @@ private class ParameterEnumUsage extends compiler.types.analysis.GenericEnumUsag
  * Walks an unannotated instance member's body or field initializer to detect whether it constructs a structure
  * holding a generic owner's type parameter `parameter` (e.g. `function wrap(key:Int) return {key: key, value: item};`).
  */
+@:nullSafety(Strict)
 private class ParameterStructureUsage extends compiler.types.analysis.BindingWalker {
 	final parameter:String;
 	final paramNames:Map<String, Bool>;
@@ -180,6 +183,7 @@ private class ParameterStructureUsage extends compiler.types.analysis.BindingWal
  * them again, as working it out again would, so what a unit reads does not depend on which unit asked first. The reads are fact ids
  * of `recorder`, the recorder of the units that asked first; null when nothing recorded then.
  */
+@:nullSafety(Strict)
 private class KeptAnswer {
 	public final found:Bool;
 	public final reads:Array<Int>;
@@ -201,6 +205,7 @@ private class KeptAnswer {
  * in shared bodies. Keeping both values here prevents individual typing
  * paths from making independent Dynamic decisions.
  */
+@:nullSafety(Strict)
 class TypeRepresentation {
 	/** Bound polymorphic owner recursion before it can exhaust the compiler. */
 	static inline var MAX_OWNER_TYPE_DEPTH:Int = 64;
@@ -434,8 +439,10 @@ class TypeRepresentation {
 		if (contract != null)
 			parameters = contract.typeParameters;
 		var arguments:Array<CompilerType> = [
-			for (parameter in parameters)
-				substitutions != null && substitutions.exists(parameter) ? substitutions.get(parameter) : TDynamic
+			for (parameter in parameters) {
+				var resolved = substitutions != null ? substitutions.get(parameter) : null;
+				resolved != null ? resolved : TDynamic;
+			}
 		];
 		return CompilerTypes.instance(contract != null ? NominalKind.Interface : NominalKind.Class,
 			DeclarationId.of(owner), arguments);
@@ -517,10 +524,12 @@ class TypeRepresentation {
 		// A generic struct has one layout, its type parameters' fields held as references (docs/design/STRUCTS.md).
 		if (declaration.isStruct == true)
 			return null;
-		var needsSpecialization = declaration.typeConstraints != null && declaration.typeConstraints.length > 0
+		var typeConstraints = declaration.typeConstraints,
+			hasTypeConstraints = if (typeConstraints != null) typeConstraints.length > 0 else false;
+		var needsSpecialization = hasTypeConstraints
 			|| GenericSpecializationPolicy.isGeneric(declaration);
-		if (declaration.typeConstraints != null)
-			for (constraint in declaration.typeConstraints) {
+		if (typeConstraints != null)
+			for (constraint in typeConstraints) {
 				var index = declaration.typeParameters.indexOf(constraint.parameter);
 				if (index >= 0 && (switch (arguments[index]) {
 					case TDynamic: true;
@@ -1118,13 +1127,15 @@ class TypeRepresentation {
 		for (field in owner.fields)
 			if (!field.isStatic && field.type != null && containsSyntaxParameter(field.type, parameter))
 				paramFields.set(field.name, true);
-		for (field in owner.fields)
+		for (field in owner.fields) {
+			var initializer = field.initializer;
 			if (!field.isStatic && (field.type == null || field.type.match(InferredType))
-				&& field.initializer != null) {
+				&& initializer != null) {
 				session.readMember(compiler.semantic.DeclarationFacts.FactAspect.Initializer, owner.name, field.name);
-				if (new ParameterStructureUsage(parameter, paramFields).usesExpression(field.initializer))
+				if (new ParameterStructureUsage(parameter, paramFields).usesExpression(initializer))
 					return true;
 			}
+		}
 		for (method in owner.methods) {
 			if (method.isStatic || (method.typeParameters != null && method.typeParameters.indexOf(parameter) >= 0))
 				continue;
@@ -1922,8 +1933,9 @@ class TypeRepresentation {
 	}
 
 	static function requiredMapValue<T>(source:Map<String, T>, name:String):T {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Missing map entry "$name"');
-		return source.get(name);
+		return value;
 	}
 }

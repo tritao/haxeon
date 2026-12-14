@@ -14,6 +14,7 @@ import compiler.types.TypedAst.TypedExpression;
  * whether it is then a static member's receiver (`Child.create()`), which the typer reads as the class, or a value
  * (`var type = Child;`), which lowers to the declaration's runtime descriptor; an enum name is `Enum<T>`, the same way.
  */
+@:nullSafety(Strict)
 class TypeValues {
 	/** The class `name` written as an expression. */
 	public static function classReference(name:String, span:SourceSpan):TypedExpression

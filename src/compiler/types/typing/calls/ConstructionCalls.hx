@@ -36,6 +36,7 @@ import compiler.types.typing.AnonymousTypeRegistry;
  * Constructions (`CallResolver`): `new` of a class, an alias or an abstract, its type arguments written or inferred from the
  * constructor's arguments and checked against their constraints, and a struct's copy with fields replaced (`with`).
  */
+@:nullSafety(Strict)
 class ConstructionCalls {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -62,7 +63,9 @@ class ConstructionCalls {
 			case TInstance(_, name, _): name.name;
 			default: null;
 		};
-		var constructor = typeName == null ? null : session.signatureOf(typeName + ".new");
+		if (typeName == null)
+			return null;
+		var constructor = session.signatureOf(typeName + ".new");
 		if (constructor == null)
 			return null;
 		if (!compiler.semantic.ImplicitConstructors.isMemberwise(constructor))
@@ -334,7 +337,8 @@ class ConstructionCalls {
 			constructorName = name + ".new",
 			constructor = session.signatureOf(constructorName);
 		if (constructor == null)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Abstract "$name" has no constructor', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Abstract "$name" has no constructor', span));
 		var inferred = typeArguments.length == 0
 			&& decl.typeParameters.length > 0 ? inferAbstractConstruction(decl, constructor, arguments, span, scope,
 			expectedType) : null,
@@ -405,7 +409,7 @@ class ConstructionCalls {
 				for (index in 0...parameters.length)
 					if (index < values.length) {
 						var inferred = substitutions.get(parameters[index]);
-						if (CallArguments.isUninferredParameter(parameters[index], substitutions))
+						if (inferred == null || CallArguments.isUninferredParameter(parameters[index], substitutions))
 							substitutions.set(parameters[index], values[index]);
 						else if (Monomorphs.follow(inferred).match(TMonomorph(_))) {
 							// An argument that left it open (`[]`) takes it, as a type variable unifies.

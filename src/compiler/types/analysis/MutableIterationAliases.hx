@@ -8,6 +8,7 @@ import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 
 /** A concrete iterable representation must not narrow mutable parameters or inferred local storage. */
+@:nullSafety(Strict)
 class MutableIterationAliases extends BindingWalker {
 	final reads:Array<Map<Int, Bool>> = [];
 	final dependencies:Map<Int, Map<Int, Bool>> = [];

@@ -25,6 +25,7 @@ typedef InactiveCode = {
 }
 
 /** A local the walk saw declared, and what the body did with it. */
+@:nullSafety(Strict)
 private class LocalUse {
 	public final name:String;
 	public final kind:BindingKind;
@@ -59,6 +60,7 @@ private class LocalUse {
  * It checks source binding identities before canonicalization erases declaration syntax. The result depends only on the
  * module's text, so it is the same for every entry point and typing order.
  */
+@:nullSafety(Strict)
 class LocalBindingChecker extends BindingWalker {
 	final finals:Map<Int, Bool>;
 	final functions:Map<Int, Bool> = [];

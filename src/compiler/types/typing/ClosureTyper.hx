@@ -35,6 +35,7 @@ import compiler.types.typing.calls.DefaultArguments;
 import compiler.types.typing.calls.VoidArguments;
 
 /** Types lambda bodies and coordinates their capture and closure-conversion records. */
+@:nullSafety(Strict)
 class ClosureTyper {
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;
@@ -131,22 +132,25 @@ class ClosureTyper {
 				fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Cannot infer lambda parameter "${argument.name}" without a function context',
 					argument.span);
-			// A lambda has no direct entry: it takes `Null<T>` for an argument with a value default and fills it itself.
-			var declaredType = argumentType;
-			if (DefaultArguments.valueDefault(argument, argumentType, session.relations))
-				argumentType = TNullable(argumentType);
-			// A typed argument need only take what the context passes, as Haxe unifies a function's arguments the
-			// other way round: `(text:String) -> ...` stands for a `Dynamic->Void`.
-			if (expectedFunction != null && !TypeRelations.equals(argumentType, expectedFunction.arguments[i])
-				&& !TypeRelations.equals(declaredType, expectedFunction.arguments[i])
-				&& !session.relations.convertsInFunction(expectedFunction.arguments[i], argumentType))
-				fail(DiagnosticCode.TYPE_CONSTRAINT, "Lambda argument type does not match its context", argument.span);
-			var filledByCallee = DefaultArguments.filledByCallee(argument, argumentType, session.relations);
-			lambdaArguments.push({
-				local: lambdaScope.define(localName, argumentType, argument.span).local,
-				type: argumentType,
-				filledByCallee: filledByCallee ? true : null
-			});
+			else {
+				// A lambda has no direct entry: it takes `Null<T>` for an argument with a value default and fills it itself.
+				var declaredType:CompilerType = argumentType;
+				var resolvedType:CompilerType = DefaultArguments.valueDefault(argument, declaredType, session.relations)
+					? TNullable(declaredType) : declaredType;
+				// A typed argument need only take what the context passes, as Haxe unifies a function's arguments the
+				// other way round: `(text:String) -> ...` stands for a `Dynamic->Void`.
+				if (expectedFunction != null && !TypeRelations.equals(resolvedType, expectedFunction.arguments[i])
+					&& !TypeRelations.equals(declaredType, expectedFunction.arguments[i])
+					&& !session.relations.convertsInFunction(expectedFunction.arguments[i], resolvedType))
+					fail(DiagnosticCode.TYPE_CONSTRAINT, "Lambda argument type does not match its context",
+						argument.span);
+				var filledByCallee = DefaultArguments.filledByCallee(argument, resolvedType, session.relations);
+				lambdaArguments.push({
+					local: lambdaScope.define(localName, resolvedType, argument.span).local,
+					type: resolvedType,
+					filledByCallee: filledByCallee ? true : null
+				});
+			}
 		}
 		var argumentTypes = [for (argument in lambdaArguments) argument.type];
 		var prologue = DefaultArguments.prologue(arguments, argumentTypes, session.relations);
@@ -404,8 +408,9 @@ class ClosureTyper {
 				bodyTyper.abortBuilder();
 				throw error;
 			}
-			if (compactBody.rootCount == 0) {
-				compactBody.release();
+			var finishedBody = compactBody;
+			if (finishedBody != null && finishedBody.rootCount == 0) {
+				finishedBody.release();
 				compactBody = null;
 			}
 		}
@@ -574,9 +579,10 @@ class ClosureTyper {
 	}
 
 	static function requiredMapValue<T>(source:Map<String, T>, name:String):T {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Missing map entry "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	@:noReturn

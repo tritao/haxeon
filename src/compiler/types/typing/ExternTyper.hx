@@ -19,6 +19,7 @@ typedef ArgumentTypesResolver = AstFunction->Array<CompilerType>;
 typedef ResultTypeResolver = AstFunction->CompilerType;
 
 /** Projects extern and native declarations into the typed native boundary. */
+@:nullSafety(Strict)
 class ExternTyper {
 	final argumentTypes:ArgumentTypesResolver;
 	final resultType:ResultTypeResolver;
@@ -105,13 +106,16 @@ class ExternTyper {
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Native layout types cannot cross a foreign function boundary by value yet', fn.span);
 		// An extern function has no body, so its result is always written: it does not need DeclarationIndex.resultType.
-		var result = resultOverride == null ? resultType(fn) : resultOverride;
+		var result:CompilerType = resultOverride != null ? resultOverride : resultType(fn);
 		if (NativeLayout.containsNativeLayoutType(result))
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Native layout types cannot cross a foreign function boundary by value yet', fn.span);
+		if (library == null)
+			throw new compiler.core.InternalError('Extern function "${fn.name}" has no library');
+		var resolvedLibrary:String = library;
 		return {
 			name: externalName == null ? fn.name : externalName,
-			library: library,
+			library: resolvedLibrary,
 			symbol: symbol,
 			arguments: arguments,
 			result: result,

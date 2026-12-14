@@ -10,6 +10,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.core.StdlibNames;
 
 /** Writes to values must reach owned storage, rather than a discarded temporary copy. */
+@:nullSafety(Strict)
 class ValuePlaceRules {
 	public static function requireWritable(session:TypingSession, receiver:TypedExpression, span:SourceSpan):Void {
 		if (!session.relations.isValueClass(receiver.type))

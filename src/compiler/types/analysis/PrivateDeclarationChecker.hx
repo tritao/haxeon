@@ -21,6 +21,7 @@ import compiler.syntax.Ast.AstVisibility;
  * property accessors, overrides, methods of a type that implements interfaces, `toString`, iterators, and anything with
  * metadata. The parse runs it, like `LocalBindingChecker`, so it follows the module's text and nothing else.
  */
+@:nullSafety(Strict)
 class PrivateDeclarationChecker {
 	/** Members the compiler or the runtime calls without their name being written. */
 	static final IMPLICIT = [

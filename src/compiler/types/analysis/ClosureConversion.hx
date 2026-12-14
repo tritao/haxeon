@@ -17,6 +17,7 @@ typedef ClosureConversionMark = {
 
 /** Collects the runtime artifacts produced by closure conversion. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 class ClosureConversion {
 	/** Where a conversion that collected nothing stands. */
 	public static final START:ClosureConversionMark = {functions: 0, storage: 0, environments: 0};
@@ -170,6 +171,7 @@ class ClosureConversion {
 
 /** The artifacts a `ClosureConversion` collected. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 private class ClosureArtifacts {
 	public final functions:Array<TypedFunction> = [];
 	public final storage:Array<TypedStorageRequirement> = [];

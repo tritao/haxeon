@@ -27,6 +27,7 @@ typedef KeptRegistrationSummary = {
 }
 
 /** Registers final anonymous types and assembles the typed program value. */
+@:nullSafety(Strict)
 class TypedProgramAssembler {
 	final session:TypingSession;
 
@@ -222,8 +223,9 @@ class TypedProgramAssembler {
 				made = ProgramTypeUses.add(session, made, field.type);
 			uses = keptOrMade(classDecl.name, classDecl.fields, kept, made, true);
 		}
-		if (trackingActive && index >= 0 && (isEquatableValue || (uses != null && !uses.isEmpty())))
-			activeClassIndices.push(index);
+		var activeClasses = activeClassIndices;
+		if (trackingActive && activeClasses != null && index >= 0 && (isEquatableValue || (uses != null && !uses.isEmpty())))
+			activeClasses.push(index);
 		registerClassUses(classDecl, uses);
 		return uses;
 	}
@@ -241,9 +243,10 @@ class TypedProgramAssembler {
 			// erased layout, whose fields of a type parameter hold Dynamic values, and that is the runtime type a
 			// Dynamic comparison meets: so its equality is asked for at that erased instantiation, every type
 			// argument Dynamic, even when no source comparison names one.
+			var genericParameters = classDecl.genericParameters;
 			var type = TInstance(NominalKind.Class,
 				DeclarationId.of(classDecl.specializationOrigin ?? classDecl.name),
-				classDecl.specializationArguments ?? [for (_ in classDecl.genericParameters) TDynamic]);
+				classDecl.specializationArguments ?? (genericParameters == null ? [] : [for (_ in genericParameters) TDynamic]));
 			if (!session.representation.containsTypeParameter(type, [])
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
 				ValueEqualityGenerator.request(session, type, classDecl.span);
@@ -272,8 +275,9 @@ class TypedProgramAssembler {
 					made = ProgramTypeUses.add(session, made, parameter);
 			uses = keptOrMade(enumDecl.name, enumDecl.cases, kept, made, true);
 		}
-		if (trackingActive && index >= 0 && uses != null && !uses.isEmpty())
-			activeEnumIndices.push(index);
+		var activeEnums = activeEnumIndices;
+		if (trackingActive && activeEnums != null && index >= 0 && uses != null && !uses.isEmpty())
+			activeEnums.push(index);
 		if (uses != null)
 			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + enumDecl.name, checkUses);
 	}
@@ -289,8 +293,9 @@ class TypedProgramAssembler {
 			}
 			uses = keptOrMade(interfaceDecl.name, interfaceDecl.methods, kept, made, true);
 		}
-		if (trackingActive && index >= 0 && uses != null && !uses.isEmpty())
-			activeInterfaceIndices.push(index);
+		var activeInterfaces = activeInterfaceIndices;
+		if (trackingActive && activeInterfaces != null && index >= 0 && uses != null && !uses.isEmpty())
+			activeInterfaces.push(index);
 		if (uses != null)
 			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + interfaceDecl.name, checkUses);
 	}
@@ -399,9 +404,15 @@ class TypedProgramAssembler {
 	function orderedAnonymousTypes():Array<compiler.types.TypedAst.TypedAnonymous> {
 		var names = [for (name in session.anonymousTypes.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) {
-			name: name, fields: session.anonymousTypes.get(name)
-		}];
+		var result:Array<compiler.types.TypedAst.TypedAnonymous> = [];
+		for (name in names) {
+			var fields = session.anonymousTypes.get(name);
+			if (fields != null) {
+				var nonNullFields:Array<compiler.types.Type.AnonymousField> = fields;
+				result.push({name: name, fields: nonNullFields});
+			}
+		}
+		return result;
 	}
 }
 
@@ -410,6 +421,7 @@ class TypedProgramAssembler {
  * it (`OwnerSpecialization.registration`): the uses of each of its methods, in order, and of its class's fields. All are settled, so
  * registering them again gives the program what registering the same `typed` gave it.
  */
+@:nullSafety(Strict)
 class SpecializationRegistration {
 	public final typed:TypedClass;
 	public final methodUses:Array<ProgramTypeUses>;

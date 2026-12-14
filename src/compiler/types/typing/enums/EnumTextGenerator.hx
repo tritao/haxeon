@@ -19,6 +19,7 @@ import compiler.types.typing.calls.VoidArguments;
  * commas, as the runtime prints the value itself. An argument that is an enum value is printed by its own helper, so neither
  * the value nor an enum it holds is put in `Dynamic`: printing an enum does not keep it from being an inline value.
  */
+@:nullSafety(Strict)
 class EnumTextGenerator {
 	public static inline final PREFIX = "$enum-text:";
 
@@ -85,7 +86,7 @@ class EnumTextGenerator {
 		}
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name)];
+		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated enum text helper "$name"')];
 	}
 
 	static function textFunction(session:TypingSession, name:String, req:EqualityRequest):TypedFunction {

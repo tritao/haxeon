@@ -7,6 +7,7 @@ package compiler.types.analysis;
  * its declaration by its own scoping, and the typer resolves them again by its own. A use the typer meets that the
  * analysis did not classify means the two disagree, and a map treated as private then could be reachable after all.
  */
+@:nullSafety(Strict)
 class MapPrivacy {
 	public static final none = new MapPrivacy([]);
 

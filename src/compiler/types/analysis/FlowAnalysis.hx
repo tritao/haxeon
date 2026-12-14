@@ -9,6 +9,7 @@ import compiler.types.analysis.FlowPlace.FlowMapKey;
 import compiler.types.analysis.FlowPlace.FlowPlaces;
 
 /** Applies branch-local type facts without owning declaration or body typing. */
+@:nullSafety(Strict)
 class FlowAnalysis {
 	/** `isPureCall` decides which calls inside the condition keep earlier mutable facts. */
 	public static function narrowedScope(scope:Scope, condition:TypedExpression, truthy:Bool,

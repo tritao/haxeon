@@ -15,6 +15,7 @@ import compiler.types.analysis.Scope;
  * gone by the next, and by the time the loop ends. Anything the body might change is therefore forgotten on entering
  * the loop, which is also where the facts leave it.
  */
+@:nullSafety(Strict)
 class LoopFlow {
 	/** The same for a comprehension, whose predicate and result expressions run once per item. */
 	public static function enterExpressions(session:TypingSession, scope:Scope, expressions:Array<AstExpression>,

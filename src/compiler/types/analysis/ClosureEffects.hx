@@ -34,6 +34,7 @@ interface ClosureNames {
 	function isPureCall(name:String):Bool;
 }
 
+@:nullSafety(Strict)
 class ClosureEffects extends BindingWalker {
 	/** Source names of the outer variables the closure may assign. */
 	public final writes:Map<String, Bool> = [];

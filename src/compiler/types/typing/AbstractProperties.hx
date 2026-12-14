@@ -20,6 +20,7 @@ typedef AbstractProperty = {
  * property is only its accessors. A read calls `get_length` and a write `set_length` on the abstract value; `never` forbids the
  * access. A static variable or property is its storage class's (`TypeStatics`, `ClassProperties`).
  */
+@:nullSafety(Strict)
 class AbstractProperties {
 	/** The instance property `name` of the abstract `type` is a value of, or null. */
 	public static function find(session:TypingSession, type:CompilerType, name:String):Null<AbstractProperty> {

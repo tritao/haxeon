@@ -36,6 +36,7 @@ import compiler.types.typing.MemberAccess;
  * fields and dynamic methods that hold functions, and methods taken as values (`value.method` bound to its receiver). It
  * also tells closure effects which local a name refers to (`ClosureEffects.ClosureNames`).
  */
+@:nullSafety(Strict)
 class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.ClosureNames {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -236,8 +237,8 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			return new TypedExpression(TClosureCall(typedCallee, typedArguments), TDynamic, span);
 		}
 		if (functionType == null)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, callableName == null
-				? "Cannot call non-function expression" : 'Cannot call non-function "$callableName"', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER, callableName == null
+				? "Cannot call non-function expression" : 'Cannot call non-function "$callableName"', span));
 		var calleeLocal = callableName == null ? null : bodyTyper.localAt(callee, scope),
 			calleeFunction = calleeLocal == null ? null : calleeLocal.localFunction,
 			typedArguments = calls.callArguments.functionValueArguments(arguments, functionType.arguments,

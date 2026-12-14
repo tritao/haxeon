@@ -20,6 +20,7 @@ import compiler.types.typing.TypingSession;
 
 /** A raw-value enum's `rawValue`, `fromRaw()` and `toString()`, synthesized from its cases, never from runtime reflection. */
 @:access(compiler.types.typing.BodyTyper)
+@:nullSafety(Strict)
 class RawEnumGenerator {
 	public static inline final PREFIX = "$raw-enum:";
 
@@ -51,7 +52,7 @@ class RawEnumGenerator {
 				BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 					'Enum "${declaration.name}" synthesizes ${field.name}; it cannot declare one', field.span);
 		var seen:Map<String, String> = [];
-		for (value in declaration.values) {
+		for (value in declaration.values ?? []) {
 			if (value.name == "rawValue" || value.name == "fromRaw" || value.name == "toString")
 				BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 					'Enum case ${declaration.name}.${value.name} has the name of a synthesized member', value.span);
@@ -59,18 +60,20 @@ class RawEnumGenerator {
 			if (constant == null)
 				BodyTyper.fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					'Enum case ${declaration.name}.${value.name} needs a compile-time constant raw value', value.span);
-			// A code names one case, so fromRaw can return it.
-			var key = switch constant.expression {
-				case TIntLiteral(raw): "int:" + raw;
-				case TStringLiteral(raw): "string:" + raw;
-				default: value.name;
-			};
-			var other = seen.get(key);
-			if (other != null)
-				BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
-					'Enum case ${declaration.name}.${value.name} has the raw value of ${declaration.name}.$other',
-					value.span);
-			seen.set(key, value.name);
+			else {
+				// A code names one case, so fromRaw can return it.
+				var key = switch constant.expression {
+					case TIntLiteral(raw): "int:" + raw;
+					case TStringLiteral(raw): "string:" + raw;
+					default: value.name;
+				};
+				var other = seen.get(key);
+				if (other != null)
+					BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
+						'Enum case ${declaration.name}.${value.name} has the raw value of ${declaration.name}.$other',
+						value.span);
+				seen.set(key, value.name);
+			}
 		}
 	}
 
@@ -96,7 +99,7 @@ class RawEnumGenerator {
 		function text(value:String):TypedExpression
 			return new TypedExpression(TStringLiteral(value), TString, span);
 		var statements:Array<TypedStatement> = [], seen:Map<String, Bool> = [];
-		for (value in declaration.values) {
+		for (value in declaration.values ?? []) {
 			var constant = InlineConstantEvaluator.evaluate(EnumAbstractValues.raw(typer, declaration, value));
 			if (constant == null)
 				throw new InternalError("Nonconstant raw value after conformance validation");
@@ -139,8 +142,10 @@ class RawEnumGenerator {
 	/** The member `helper` a raw-value enum was asked for. */
 	static function member(session:TypingSession, typer:BodyTyper, helper:String):TypedFunction {
 		var valueLocal = new TypedLocal("value");
-		var request:MemberHelperRequest = session.programOutput.requests.byKind().rawEnums.get(helper),
-			declaration = session.enumAbstractDecls.get(request.owner);
+		var request = session.programOutput.requests.byKind().rawEnums.get(helper);
+		if (request == null)
+			throw new InternalError('Missing raw-value enum request "$helper"');
+		var declaration = session.enumAbstractDecls.get(request.owner);
 		if (declaration == null || !conforms(session, declaration))
 			throw new InternalError('Missing raw-value enum "${request.owner}"');
 		var raw = typer.lowerType(declaration.underlying, declaration.span),
@@ -169,14 +174,15 @@ class RawEnumGenerator {
 					outputType, span), span),
 				cases:Array<compiler.types.TypedAst.TypedSwitchCase> = [],
 				seen:Map<Int, Bool> = [];
-			for (value in declaration.values) {
+			for (value in declaration.values ?? []) {
 				var constant = InlineConstantEvaluator.evaluate(EnumAbstractValues.raw(typer, declaration,
 					value));
 				if (constant == null)
 					throw new InternalError("Nonconstant raw value after conformance validation");
+				var constantValue:TypedExpression = constant;
 				switch raw {
 					case TInt:
-						var code = switch constant.expression {
+						var code = switch constantValue.expression {
 							case TIntLiteral(value): value;
 							default: throw new InternalError("Noninteger raw constant");
 						};
@@ -185,7 +191,7 @@ class RawEnumGenerator {
 						seen.set(code, true);
 						cases.push({
 							arms: [{
-								value: constant,
+								value: constantValue,
 								subjectBinding: null,
 								arrayPattern: null,
 								isCatchAll: false,
@@ -199,7 +205,7 @@ class RawEnumGenerator {
 							statements: [TReturn(present, span)]
 						});
 					default:
-						statements.push(TIf(new TypedExpression(TEqual(input, constant), TBool, span),
+						statements.push(TIf(new TypedExpression(TEqual(input, constantValue), TBool, span),
 							[TReturn(present, span)], [], span));
 				}
 			}

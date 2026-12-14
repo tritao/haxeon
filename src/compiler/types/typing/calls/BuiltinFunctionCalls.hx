@@ -43,6 +43,7 @@ import compiler.types.typing.ConversionResolver;
  * The functions the compiler implements (`CallResolver`): the built-in functions, equality, comparison and hashing helpers,
  * type tests (`is`, `Std.isOfType`), runtime data, and the wire formats' encode and decode calls.
  */
+@:nullSafety(Strict)
 class BuiltinFunctionCalls {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -199,9 +200,9 @@ class BuiltinFunctionCalls {
 		// MessagePack.decode(bytes)`, or `try`'s (`ExpressionTyper.propagatedExpectation`).
 		var valueType = named != null ? named[0] : expectedValueType(format, expectedType, span);
 		if (valueType == null || compiler.types.Monomorphs.isUnbound(valueType))
-			fail(DiagnosticCode.VALUE_CONVERSION,
+			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 				'$format.decode needs the type it decodes: write it, $format.decode<T>(input), or expect a Result<T, WireError>',
-				span);
+				span));
 		var inputType = json ? TString : TBytes,
 			source = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), inputType,
 				'$format.decode input',
@@ -254,43 +255,44 @@ class BuiltinFunctionCalls {
 			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects $count argument(s), got ${arguments.length}',
 				span);
 		var owner = StdlibNames.RPC_METHOD;
-		switch expectedType {
-			case TInstance(NominalKind.Class, methodOwner, [request, response]) if (methodOwner.name == owner):
-				var id = bodyTyper.coerceArgument(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, name,
-					1);
-				var constructorArguments = [id], inner = new Scope(scope), statements:Array<TypedStatement> = [];
-				for (type in [request, response]) {
-					var keyed = session.helperType(type);
-					constructorArguments.push(new TypedExpression(TFunctionRef(codecName(keyed, span, false, true)),
-						TFunction([keyed], TBytes, []), span));
-					// The generated decoder throws a `WireFailure`; the method's decoder returns it as the `Err`.
-					var decoder =
-						session.numberedTemporary("__haxeon_rpc_decoder" + constructorArguments.length + "_"),
-						value = new TypedExpression(TFunctionRef(codecName(keyed, span, false, false)),
-							TFunction([TBytes], keyed, []), span),
-						binding = inner.define(decoder.name, value.type, span, true, null, false, null, decoder);
-					bodyTyper.bindCell(binding, value.type);
-					statements.push(TVar(binding.local, value, span));
-					constructorArguments.push(bodyTyper.typeExpression(AnnotatedExpression(PrivateAccess,
-						Call(StdlibNames.WIRE_FAILURE_DECODING, [TemporaryVariable(decoder, span)], span), span),
-						inner));
-				}
-				var methodName = serviceMethod ? arguments.syntax(1) : NullLiteral(span);
-				constructorArguments.push(bodyTyper.coerceArgument(calls.callArguments.typeExpressionValue(methodName,
-					scope),
-					TNullable(TString), name, 2));
-				var constructor = session.signatures.required(owner + ".new");
-				var typed = session.representation.adaptConstructorArguments(expectedType, owner, constructor,
-					constructorArguments);
-				session.invalidateUnknownCall(scope);
-				return new TypedExpression(TBlockExpression(statements,
-					new TypedExpression(TNew(owner, typed, true), expectedType, span)), expectedType, span, false,
-					null, null, serviceMethod ? null : name);
-			default:
-				throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-					"RpcMethod.wire needs its request and response types: write them, RpcMethod.wire<Request, Response>(id), or expect an RpcMethod<Request, Response>",
-					span));
-		}
+		if (expectedType != null)
+			switch expectedType {
+				case TInstance(NominalKind.Class, methodOwner, [request, response]) if (methodOwner.name == owner):
+					var id = bodyTyper.coerceArgument(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, name,
+						1);
+					var constructorArguments = [id], inner = new Scope(scope), statements:Array<TypedStatement> = [];
+					for (type in [request, response]) {
+						var keyed = session.helperType(type);
+						constructorArguments.push(new TypedExpression(TFunctionRef(codecName(keyed, span, false, true)),
+							TFunction([keyed], TBytes, []), span));
+						// The generated decoder throws a `WireFailure`; the method's decoder returns it as the `Err`.
+						var decoder =
+							session.numberedTemporary("__haxeon_rpc_decoder" + constructorArguments.length + "_"),
+							value = new TypedExpression(TFunctionRef(codecName(keyed, span, false, false)),
+								TFunction([TBytes], keyed, []), span),
+							binding = inner.define(decoder.name, value.type, span, true, null, false, null, decoder);
+						bodyTyper.bindCell(binding, value.type);
+						statements.push(TVar(binding.local, value, span));
+						constructorArguments.push(bodyTyper.typeExpression(AnnotatedExpression(PrivateAccess,
+							Call(StdlibNames.WIRE_FAILURE_DECODING, [TemporaryVariable(decoder, span)], span), span),
+							inner));
+					}
+					var methodName = serviceMethod ? arguments.syntax(1) : NullLiteral(span);
+					constructorArguments.push(bodyTyper.coerceArgument(calls.callArguments.typeExpressionValue(methodName,
+						scope),
+						TNullable(TString), name, 2));
+					var constructor = session.signatures.required(owner + ".new");
+					var typed = session.representation.adaptConstructorArguments(expectedType, owner, constructor,
+						constructorArguments);
+					session.invalidateUnknownCall(scope);
+					return new TypedExpression(TBlockExpression(statements,
+						new TypedExpression(TNew(owner, typed, true), expectedType, span)), expectedType, span, false,
+						null, null, serviceMethod ? null : name);
+				default:
+			}
+		throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+			"RpcMethod.wire needs its request and response types: write them, RpcMethod.wire<Request, Response>(id), or expect an RpcMethod<Request, Response>",
+			span));
 	}
 
 	public function typeBuiltinCall(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
@@ -536,8 +538,8 @@ class BuiltinFunctionCalls {
 				"RuntimeData.address data must contain complete 32-bit hexadecimal words", span);
 		var result:Array<Int> = [];
 		for (index in 0...Std.int(encoded.length / 2)) {
-			var high = runtimeDataHexDigit(encoded.charCodeAt(index * 2)),
-				low = runtimeDataHexDigit(encoded.charCodeAt(index * 2 + 1));
+			var high = runtimeDataHexDigit(encoded.charCodeAt(index * 2) ?? -1),
+				low = runtimeDataHexDigit(encoded.charCodeAt(index * 2 + 1) ?? -1);
 			if (high < 0 || low < 0)
 				fail(DiagnosticCode.VALUE_CONVERSION, "RuntimeData.address data contains a non-hexadecimal character",
 					span);
@@ -572,35 +574,48 @@ class BuiltinFunctionCalls {
 		var value = testValue(calls.callArguments.typeCallArgument(arguments, 0, scope)),
 			target = typeTestTarget(arguments.syntax(1), scope),
 			// The type a cast to it gives, and whether it is a class (or, for `downcast`, an interface).
-			castType:CompilerType = null,
-			accepted = name == StdlibNames.STD_IS_OF_TYPE;
-		if (target.held == null)
-			switch target.type {
-				case TInstance(NominalKind.Class, _, _):
-					castType = target.type;
-					accepted = true;
-				case TInstance(NominalKind.Interface, _, _):
-					castType = target.type;
-					accepted = accepted || name == StdlibNames.STD_DOWNCAST;
-				default:
-			}
-				else
-				switch target.held.type {
-					case TAbstract(kind, [described], _) | TNullable(TAbstract(kind, [described], _)) if (kind.name
-						== StdlibNames.CLASS || kind.name == StdlibNames.TYPE_VALUE):
-						castType = described;
+			castType:Null<CompilerType> = null,
+			accepted = name == StdlibNames.STD_IS_OF_TYPE,
+			targetHeld = target.held,
+			targetType = target.type;
+		if (targetHeld == null) {
+			if (targetType != null)
+				switch targetType {
+					case TInstance(NominalKind.Class, _, _):
+						castType = targetType;
 						accepted = true;
+					case TInstance(NominalKind.Interface, _, _):
+						castType = targetType;
+						accepted = accepted || name == StdlibNames.STD_DOWNCAST;
 					default:
 				}
+		} else
+			switch targetHeld.type {
+				case TAbstract(kind, [described], _) | TNullable(TAbstract(kind, [described], _)) if (kind.name
+					== StdlibNames.CLASS || kind.name == StdlibNames.TYPE_VALUE):
+					castType = described;
+					accepted = true;
+				default:
+			}
 		if (!accepted)
 			fail(DiagnosticCode.VALUE_CONVERSION, name == StdlibNames.STD_DOWNCAST
 				? "Std.downcast expects a class or interface as its second argument"
 				: "Std.isExactType expects a class as its second argument", span);
-		function test(tested:TypedExpression, exact:Bool):TypedExpression
-			return target.held == null ? typeTestOf(tested, target.type, exact ? Exact : Instance,
-				span) : heldTypeTest(tested, target.held, exact, span);
+		final resolvedHeld = targetHeld;
+		final resolvedType = targetType;
+		function test(tested:TypedExpression, exact:Bool):TypedExpression {
+			var h = resolvedHeld;
+			if (h != null)
+				return heldTypeTest(tested, h, exact, span);
+			var t = resolvedType;
+			if (t == null)
+				throw new InternalError("Type test target has neither type nor held expression");
+			return typeTestOf(tested, t, exact ? Exact : Instance, span);
+		}
 		if (name != StdlibNames.STD_DOWNCAST)
 			return test(value, name == StdlibNames.STD_IS_EXACT_TYPE);
+		if (castType == null)
+			throw new InternalError("Std.downcast target has no cast type");
 		// `value` is evaluated once: test the held copy, then cast it or yield null.
 		var held = new TypedLocal(session.temporaryName('$' + 'downcast:')),
 			heldValue = new TypedExpression(TLocal(held), TDynamic, span),

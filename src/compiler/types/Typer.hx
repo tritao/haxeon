@@ -93,6 +93,7 @@ typedef TypingRequest = {
  * Typing of an analyzed program: the frontend's step (`FrontendCompilation`). A program is typed with its standard library,
  * which declares the built-in types' methods, so code outside the compiler types sources through `Compiler` or `Frontend`.
  */
+@:nullSafety(Strict)
 class Typer {
 	/** `semantic` typed as `request` asks. */
 	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram

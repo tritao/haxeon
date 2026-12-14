@@ -62,6 +62,7 @@ import compiler.types.typing.calls.DefaultArguments;
 typedef StaticFieldInfo = {owner:String, type:CompilerType};
 
 /** Types declarations, exits, and structured control flow within a body context. */
+@:nullSafety(Strict)
 class StatementTyper {
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;
@@ -371,7 +372,8 @@ class StatementTyper {
 		if (declared == null)
 			compiler.types.Monomorphs.nameLocal(declaredType != null ? declaredType : valueType, name, span);
 		if (recursiveCell != null && predeclared != null) {
-			builder.pushStmt(builder.emitDeclare(predeclared.local, declaredType, span));
+			builder.pushStmt(builder.emitDeclare(predeclared.local, declaredType != null ? declaredType : valueType,
+				span));
 			builder.pushStmt(builder.emitAssignId(predeclared.local, valueId, span));
 			return;
 		} else if (TypeRelations.equals(valueType, TNull))
@@ -580,9 +582,11 @@ class StatementTyper {
 		// number the same way, reading null as 0 as Haxe does.
 		var root = rootBinding == null ? null : scope.typeOf(rootBinding);
 		// The stored type decides, not a narrowed one: a `Null<Int>` incremented once reads as an Int but still holds a Null<Int>.
-		if ((binding != null && current != null
-			&& (sameType(current, TDynamic) || ExpressionTyper.isNullableNumber(scope.declaredTypeOf(binding))))
-			|| (current == null && root != null && sameType(root, TDynamic))) {
+		var isDynamicOrNullableNumber = if (binding != null && current != null)
+			sameType(current, TDynamic) || ExpressionTyper.isNullableNumber(scope.declaredTypeOf(binding))
+		else
+			current == null && root != null && sameType(root, TDynamic);
+		if (isDynamicOrNullableNumber) {
 			// Adding keeps an Int an Int; subtracting would give a Float, as `target -= 1` does.
 			var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
 			return incrementStore(name, step, span, reference, scope);
@@ -603,7 +607,10 @@ class StatementTyper {
 				var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
 				return incrementStore(name, step, span, reference, scope);
 			}
-			if (staticField == null || (!sameType(staticField.type, TInt) && !sameType(staticField.type, TFloat)))
+			if (staticField == null)
+				throw new CompileError(new Diagnostic(DiagnosticCode.INCREMENT_TARGET,
+					'Increment requires a numeric local or static field "$name"', span));
+			if (!sameType(staticField.type, TInt) && !sameType(staticField.type, TFloat))
 				fail(DiagnosticCode.INCREMENT_TARGET, 'Increment requires a numeric local or static field "$name"',
 					span);
 			bodyTyper.rejectInlineFieldMutation(staticField.owner, fieldName, span);
@@ -614,7 +621,9 @@ class StatementTyper {
 					TFloat, span),
 				updated = delta > 0 ? new TypedExpression(TAdd(oldValue, one), staticField.type,
 					span) : new TypedExpression(TSub(oldValue, one), staticField.type, span);
-			scope.invalidateExpression(scope.places.staticField(staticField.owner, fieldName, true));
+			var staticPlace = scope.places.staticField(staticField.owner, fieldName, true);
+			if (staticPlace != null)
+				scope.invalidateExpression(staticPlace);
 			return b().emitStaticFieldAssign(staticField.owner, fieldName, updated, span);
 		}
 		if (!sameType(current, TInt) && !sameType(current, TFloat))
@@ -640,8 +649,9 @@ class StatementTyper {
 		if (bodyTyper.referenceBinding(source, span, source, scope) != null)
 			return source;
 		var thisType = scope.receiverType(), owner = session.currentContext.lexicalOwner;
-		if (thisType != null && bodyTyper.findFieldType(thisType, source) != null
-			|| owner != null && bodyTyper.findStaticFieldNullable(owner, source) != null)
+		if (thisType != null && bodyTyper.findFieldType(thisType, source) != null)
+			return source;
+		if (owner != null && bodyTyper.findStaticFieldNullable(owner, source) != null)
 			return source;
 		return name;
 	}
@@ -799,8 +809,10 @@ class StatementTyper {
 					scope.invalidateField(name);
 					if (receiverPlace != null) {
 						var fieldPlace = receiverPlace.field(name, true);
-						scope.invalidateExpression(fieldPlace);
-						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, instanceField));
+						if (fieldPlace != null) {
+							scope.invalidateExpression(fieldPlace);
+							scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, instanceField));
+						}
 					}
 					value = session.nullSafety.guardLegacyToStrictField(value, instanceField, thisType);
 					return b().emitFieldAssign(receiver, name,
@@ -910,8 +922,10 @@ class StatementTyper {
 					&& propertySetter == null ? FlowAnalysis.accessPlace(object, scope.places, true) : null;
 				if (objectPlace != null) {
 					var fieldPlace = objectPlace.field(fieldName, true);
-					scope.invalidateExpression(fieldPlace);
-					scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, expected));
+					if (fieldPlace != null) {
+						scope.invalidateExpression(fieldPlace);
+						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, expected));
+					}
 				}
 				statement;
 		};
@@ -1083,8 +1097,10 @@ class StatementTyper {
 						var objPlace = FlowAnalysis.accessPlaceId(builder, objId, scope.places, true);
 						if (objPlace != null) {
 							var fieldPlace = objPlace.field(fieldName, true);
-							scope.invalidateExpression(fieldPlace);
-							scope.refineExpression(fieldPlace, assignmentFlowType(assignedType, expected));
+							if (fieldPlace != null) {
+								scope.invalidateExpression(fieldPlace);
+								scope.refineExpression(fieldPlace, assignmentFlowType(assignedType, expected));
+							}
 						}
 						valId = session.nullSafety.guardLegacyToStrictFieldId(builder, valId, expected, className.name);
 						return builder.emitFieldAssignId(objId, fieldName, valId, span);
@@ -1158,8 +1174,10 @@ class StatementTyper {
 					&& propertySetter == null ? FlowAnalysis.accessPlace(object, scope.places, true) : null;
 				if (objectPlace != null) {
 					var fieldPlace = objectPlace.field(fieldName, true);
-					scope.invalidateExpression(fieldPlace);
-					scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, expected));
+					if (fieldPlace != null) {
+						scope.invalidateExpression(fieldPlace);
+						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, expected));
+					}
 				}
 				statement;
 		};
@@ -1173,17 +1191,18 @@ class StatementTyper {
 			return TypedStmtId.NONE;
 		var field = DynamicMethods.resolve(session, object, name, span);
 		if (field == null)
-			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+			throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				"Cannot rebind this method : please use 'dynamic' before method declaration",
-				AbstractProperties.nameSpan(span, name, false));
+				AbstractProperties.nameSpan(span, name, false)));
 		var source = bodyTyper.typeWritten(valueExpr, scope, field.type),
 			value = stored(assigned, bodyTyper.coerce(source, field.type, 'field "$name"',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)),
 				source);
 		scope.invalidateField(name);
-		if (field.setter != null) {
+		var setter = field.setter;
+		if (setter != null) {
 			session.invalidateUnknownCall(scope);
-			var call = bodyTyper.propertySetterCall(object, field.setter, value, span);
+			var call = bodyTyper.propertySetterCall(object, setter, value, span);
 			return b().emitExpressionStmt(assigned == null ? call : assigned.setter(call), span);
 		}
 		return isStatic ? staticStore(DynamicMethods.staticOwner(session, owner), name, value, source.type, field.type,
@@ -1207,8 +1226,10 @@ class StatementTyper {
 	static function refineStaticStore(scope:Scope, owner:String, name:String, assigned:CompilerType,
 			stored:CompilerType):Void {
 		var place = scope.places.staticField(owner, name, true);
-		scope.invalidateExpression(place);
-		scope.refineExpression(place, assignmentFlowType(assigned, stored));
+		if (place != null) {
+			scope.invalidateExpression(place);
+			scope.refineExpression(place, assignmentFlowType(assigned, stored));
+		}
 	}
 
 	static function assignmentFlowType(source:CompilerType, stored:CompilerType):CompilerType
@@ -1526,7 +1547,8 @@ class StatementTyper {
 		typedIterable = BuiltinMethodCalls.iterationParameterSource(typedIterable, scope);
 		var originalIterable = typedIterable,
 			walk = BuiltinMethodCalls.mapLoopSource(typedIterable, valueName);
-		LoopFlow.enterColumnar(session, scope, body, start, count, AstExprId.NONE, [name, valueName], span);
+		LoopFlow.enterColumnar(session, scope, body, start, count, AstExprId.NONE,
+			valueName == null ? [name] : [name, valueName], span);
 		var element:CompilerType = if (walk != null) switch walk.map.type {
 			case TMap(key, value):
 				DeclaredConformance.requireMapRuntime(session, key, value, span);

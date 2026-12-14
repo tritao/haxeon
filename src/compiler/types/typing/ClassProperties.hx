@@ -32,6 +32,7 @@ import compiler.types.typing.MemberAccess.DeclaredField;
  *
  * `default` sides, and `null` ones where allowed, read and write the variable.
  */
+@:nullSafety(Strict)
 class ClassProperties {
 	/** Whether a side of this access calls an accessor. */
 	static inline function callsAccessor(access:Null<AstFieldAccess>):Bool
@@ -244,7 +245,9 @@ class ClassProperties {
 		if (argumentTypes.length != 1)
 			return null;
 		session.invalidateCallEffects(setter, scope);
-		scope.invalidateExpression(scope.places.staticField(owner, name, true));
+		var place = scope.places.staticField(owner, name, true);
+		if (place != null)
+			scope.invalidateExpression(place);
 		return new TypedExpression(TCall(setter,
 			[bodyTyper.coerce(value, argumentTypes[0], 'property "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 			Assignment(value.span))]),

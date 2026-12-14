@@ -13,6 +13,7 @@ import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 
 /** Conservative syntactic proof that a value method cannot write its receiver. */
+@:nullSafety(Strict)
 class ReceiverMutationInference extends BindingWalker {
 	public static inline final PREFIX = "$receiver-readonly:";
 
@@ -239,6 +240,7 @@ class ReceiverMutationInference extends BindingWalker {
 }
 
 /** What a proof needs of the class whose method it walks: its instance fields by kind, and its instance methods. */
+@:nullSafety(Strict)
 private class ReceiverShape {
 	public final fields:Map<String, Bool> = [];
 	public final scalarFields:Map<String, Bool> = [];

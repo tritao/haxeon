@@ -6,12 +6,15 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Persistent runtime-independent identity of a declared source type. */
+@:nullSafety(Strict)
 abstract StableTypeId(Int) from Int to Int {}
 
 /** Persistent identity of a field within its declaring type. */
+@:nullSafety(Strict)
 abstract StableFieldId(Int) from Int to Int {}
 
 /** Persistent identity of a method within its declaring type. */
+@:nullSafety(Strict)
 abstract StableMethodId(Int) from Int to Int {}
 
 /** Name and canonical semantic type supplied when declaring a field layout. */
@@ -27,6 +30,7 @@ typedef DeclaredMethod = {
 }
 
 /** Stable field identity and its current physical layout slot. */
+@:nullSafety(Strict)
 class TypeField {
 	public final id:StableFieldId;
 	public final name:String;
@@ -42,6 +46,7 @@ class TypeField {
 }
 
 /** Stable method identity and its current semantic signature. */
+@:nullSafety(Strict)
 class TypeMethod {
 	public final id:StableMethodId;
 	public final name:String;
@@ -55,6 +60,7 @@ class TypeMethod {
 }
 
 /** Current source-level layout and identities of a declared class. */
+@:nullSafety(Strict)
 final class TypeDescriptor {
 	public final id:StableTypeId;
 	public final name:String;
@@ -92,6 +98,7 @@ typedef TypeDeclarationResult = {
 }
 
 /** Stable source-level identities, independent of transient HashLink indices. */
+@:nullSafety(Strict)
 class TypeRegistry {
 	static inline final MAGIC = "TID";
 	static inline final VERSION = 1;
@@ -149,8 +156,10 @@ class TypeRegistry {
 			previous = descriptors.get(name),
 			compatibility = classify(previous, descriptor);
 		// A compatible declaration is the registered one: its identities follow from the names, its slots from the order.
-		if (previous != null && compatibility == Compatible)
-			return {descriptor: previous, compatibility: compatibility};
+		if (previous != null && compatibility == Compatible) {
+			var existing:TypeDescriptor = previous;
+			return {descriptor: existing, compatibility: compatibility};
+		}
 		own();
 		descriptors.set(name, descriptor);
 		return {descriptor: descriptor, compatibility: compatibility};
@@ -208,8 +217,9 @@ class TypeRegistry {
 	}
 
 	function idFor(name:String):Int {
-		if (ids.exists(name))
-			return ids.get(name);
+		var existing = ids.get(name);
+		if (existing != null)
+			return existing;
 		var result = nextId++;
 		own();
 		ids.set(name, result);

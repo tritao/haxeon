@@ -34,6 +34,7 @@ enum ConversionPlan {
 }
 
 /** Two anonymous structures whose comparison is in progress. */
+@:nullSafety(Strict)
 class FieldPair {
 	public final left:Array<compiler.types.Type.AnonymousField>;
 	public final right:Array<compiler.types.Type.AnonymousField>;
@@ -46,6 +47,7 @@ class FieldPair {
 }
 
 /** All semantic equality, assignability, and implicit-conversion decisions. */
+@:nullSafety(Strict)
 class TypeRelations {
 	final declarations:DeclarationIndex;
 
@@ -418,9 +420,10 @@ class TypeRelations {
 	}
 
 	static function requiredDepth(depths:Map<String, Int>, key:String):Int {
-		if (!depths.exists(key))
+		var depth = depths.get(key);
+		if (depth == null)
 			throw new InternalError('Missing recursion depth "$key"');
-		return depths.get(key);
+		return depth;
 	}
 
 	/** Find the field closing a recursion through an anonymous structure. */
@@ -450,16 +453,16 @@ class TypeRelations {
 			case TInstance(NominalKind.Class, name, arguments) if (isStruct(type)):
 				var declaration = declarations.classes.getById(name.symbol);
 				var key = "struct:" + name,
-					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type);
+					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type),
+					priorType = nominalTypes.get(key);
 				if (declaration == null) null;
 				else if (visiting.exists(exactKey)) anonymousDepth > requiredDepth(visiting,
 					exactKey) ? field : null;
-				else if (nominalTypes.exists(key)
-					&& typeArgumentsExpand(nominalTypes.get(key), type)) anonymousDepth > requiredDepth(visiting, key)
+				else if (priorType != null
+					&& typeArgumentsExpand(priorType, type)) anonymousDepth > requiredDepth(visiting, key)
 					? field : null;
 				else {
-					var priorDepth = visiting.get(key),
-						priorType = nominalTypes.get(key);
+					var priorDepth = visiting.get(key);
 					visiting.set(key, anonymousDepth);
 					nominalTypes.set(key, type);
 					visiting.set(exactKey, anonymousDepth);
@@ -484,7 +487,7 @@ class TypeRelations {
 									break;
 							}
 					visiting.remove(exactKey);
-					if (priorDepth == null) {
+					if (priorDepth == null || priorType == null) {
 						visiting.remove(key);
 						nominalTypes.remove(key);
 					} else {
@@ -496,16 +499,16 @@ class TypeRelations {
 			case TInstance(NominalKind.Enum, name, arguments):
 				var declaration = declarations.enums.getById(name.symbol);
 				var key = "enum:" + name.name,
-					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type);
+					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type),
+					priorType = nominalTypes.get(key);
 				if (declaration == null) null;
 				else if (visiting.exists(exactKey)) anonymousDepth > requiredDepth(visiting,
 					exactKey) ? field : null;
-				else if (nominalTypes.exists(key)
-					&& typeArgumentsExpand(nominalTypes.get(key), type)) anonymousDepth > requiredDepth(visiting, key)
+				else if (priorType != null
+					&& typeArgumentsExpand(priorType, type)) anonymousDepth > requiredDepth(visiting, key)
 					? field : null;
 				else {
-					var priorDepth = visiting.get(key),
-						priorType = nominalTypes.get(key);
+					var priorDepth = visiting.get(key);
 					visiting.set(key, anonymousDepth);
 					nominalTypes.set(key, type);
 					visiting.set(exactKey, anonymousDepth);
@@ -530,7 +533,7 @@ class TypeRelations {
 							break;
 					}
 					visiting.remove(exactKey);
-					if (priorDepth == null) {
+					if (priorDepth == null || priorType == null) {
 						visiting.remove(key);
 						nominalTypes.remove(key);
 					} else {
@@ -681,14 +684,17 @@ class TypeRelations {
 				case TInstance(NominalKind.Interface, _, _): true;
 				default: false;
 			})): var declaration = declarations.enums.headerById(name.symbol);
-			if (declaration == null || declaration.conformances == null)
+			if (declaration == null)
+				return false;
+			var conformances = declaration.conformances;
+			if (conformances == null)
 				return false;
 			var substitutions:Map<String, CompilerType> = [];
 			for (index in 0...declaration.typeParameters.length)
 				substitutions.set(declaration.typeParameters[index],
 					index < arguments.length ? arguments[index] : CompilerTypes.typeParameter(name,
 					declaration.typeParameters[index]));
-			for (conformance in declaration.conformances) {
+			for (conformance in conformances) {
 				var resolved = declarations.resolve(conformance, declaration.span, substitutions);
 				if (equals(resolved, expected) || nominalReaches(resolved, expected))
 					return true;

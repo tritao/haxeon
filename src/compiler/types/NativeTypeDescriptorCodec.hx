@@ -13,6 +13,7 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Versioned container for the descriptors emitted by a compiled program. */
+@:nullSafety(Strict)
 class NativeTypeDescriptorCodec {
 	public static inline final FORMAT_VERSION:Int = 4;
 	static inline final MAGIC = "HTD";
@@ -456,7 +457,7 @@ class NativeTypeDescriptorCodec {
 	static function multiplyDecimalDigits(value:String, factor:Int):String {
 		var digits:Array<Int> = [], carry = 0;
 		for (index in 0...value.length) {
-			var digit = value.charCodeAt(value.length - index - 1) - "0".code,
+			var digit = (value.charCodeAt(value.length - index - 1) ?? 0) - "0".code,
 				product = digit * factor + carry;
 			digits.push(product % 10);
 			carry = Std.int(product / 10);

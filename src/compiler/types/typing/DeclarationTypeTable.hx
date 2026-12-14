@@ -45,6 +45,7 @@ typedef InferredFunction = {
  * provisional signature a read of the function gets while its body is typed (its type variables, of the body's own frame), and the
  * signature once that frame is settled.
  */
+@:nullSafety(Strict)
 class FunctionInference {
 	final onProvisional:InferredSignature->Void;
 
@@ -145,6 +146,7 @@ private enum FieldState {
  * function's name for a module function. Entries and the reads recorded for invalidation use it, never an AST node's identity,
  * since a warm session replaces the AST of an edited module.
  */
+@:nullSafety(Strict)
 class DeclarationTypeTable implements DeclarationTypes {
 	final declared:DeclaredTypes;
 
@@ -214,7 +216,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * declarations, and are made here only for the functions the semantic program made; with `check` (`--check-reuse`) they are
 	 * compared with keys made from the whole program.
 	 */
-	public function new(declared:DeclaredTypes, semantic:SemanticProgram,
+	public function new(declared:DeclaredTypes, semantic:Null<SemanticProgram>,
 			defaultValueType:Null<AstExpression->Null<CompilerType>>, ?session:TypingSession,
 			?typing:DeclarationTyping, ?moduleKeys:Array<ModuleDeclarationKeys>, check:Bool = false,
 			?workerParent:DeclarationTypeTable) {
@@ -223,24 +225,18 @@ class DeclarationTypeTable implements DeclarationTypes {
 		this.session = session;
 		this.typing = typing;
 		this.isWorker = workerParent != null;
-		if (workerParent != null) {
-			this.program = workerParent.program;
-			this.classes = session == null ? workerParent.classes : session.declarations.classes;
-			this.fields = [];
-			this.parentFields = workerParent.fields;
-			this.functions = [];
-			this.parentFunctions = workerParent.functions;
-			this.keys = workerParent.keys.workerClone();
-			return;
-		}
-		this.program = semantic.program;
-		this.classes = semantic.declarations.classes;
 		this.fields = [];
-		this.parentFields = null;
 		this.functions = [];
-		this.parentFunctions = null;
-		keys = new DeclarationKeys(semantic, moduleKeys == null ? [] : moduleKeys);
-		if (check)
+		this.parentFields = workerParent != null ? workerParent.fields : null;
+		this.parentFunctions = workerParent != null ? workerParent.functions : null;
+		this.program = workerParent != null ? workerParent.program
+			: (semantic != null ? semantic.program : throw new InternalError("DeclarationTypeTable requires semantic program"));
+		this.classes = workerParent != null ? (session == null ? workerParent.classes : session.declarations.classes)
+			: (semantic != null ? semantic.declarations.classes : throw new InternalError("DeclarationTypeTable requires semantic program"));
+		this.keys = workerParent != null ? workerParent.keys.workerClone()
+			: new DeclarationKeys(semantic != null ? semantic : throw new InternalError("DeclarationTypeTable requires semantic program"),
+				moduleKeys == null ? [] : moduleKeys);
+		if (workerParent == null && check && semantic != null)
 			keys.check(semantic);
 	}
 
@@ -410,10 +406,11 @@ class DeclarationTypeTable implements DeclarationTypes {
 				for (field in fields) {
 					var next = substituteOrNull(field.type, substitutions, active);
 					if (next != null) {
+						var nextType:CompilerType = next;
 						changed = true;
 						made.push({
 							name: field.name,
-							type: next,
+							type: nextType,
 							optional: field.optional,
 							isFinal: field.isFinal
 						});
@@ -481,7 +478,9 @@ class DeclarationTypeTable implements DeclarationTypes {
 	/** Seeds the unannotated function `fn` (key `key`) with the signature an earlier build gave it, if any; whether it did. */
 	function seed(fn:AstFunction, key:String):Bool {
 		var previous = previousSignature, selected = this.selected;
-		if (previous == null || selected == null || selected.exists(key))
+		if (previous == null || selected == null)
+			return false;
+		if (selected.exists(key))
 			return false;
 		var signature = previous(key);
 		if (signature == null)
@@ -623,10 +622,12 @@ class DeclarationTypeTable implements DeclarationTypes {
 		var key = keys.inferredKey(fn);
 		if (key == null)
 			return [
-				for (argument in fn.arguments)
+				for (argument in fn.arguments) {
+					var defaultValue = argument.defaultValue;
 					declared.argumentType(argument, substitutions,
-					DeclaredTypes.typedByDefault(argument)
-					&& defaultValueType != null ? defaultValueType(argument.defaultValue) : null)
+						DeclaredTypes.typedByDefault(argument) && defaultValue != null
+						&& defaultValueType != null ? defaultValueType(defaultValue) : null);
+				}
 			];
 		if (session != null)
 			session.readUnit(key);
@@ -786,12 +787,13 @@ class DeclarationTypeTable implements DeclarationTypes {
 		var signature = inference.signature;
 		if (signature == null)
 			throw new InternalError('Function "$key" was typed without settling its signature');
+		var resolvedSignature:InferredSignature = signature;
 		if (inCycle.exists(key))
 			functions.set(key, Failed);
 		else if (typed.kept)
-			functions.set(key, Typed({signature: signature, typed: typed.typed, output: begun.unit}));
+			functions.set(key, Typed({signature: resolvedSignature, typed: typed.typed, output: begun.unit}));
 		else
-			functions.set(key, Known(signature));
+			functions.set(key, Known(resolvedSignature));
 	}
 
 	/**
@@ -884,6 +886,7 @@ class DeclarationTypeTable implements DeclarationTypes {
  * A cycle of unannotated declarations, each needing the next one's type, found while typing their initializers or bodies. It
  * unwinds the units of the members forced since `target`, the declaration whose read closed it, which records it once.
  */
+@:nullSafety(Strict)
 class DeclarationCycle extends CompileError {
 	public final target:String;
 

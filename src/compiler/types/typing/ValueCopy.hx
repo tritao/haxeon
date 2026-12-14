@@ -14,6 +14,7 @@ import compiler.types.TypedBody.TypedExprId;
  * point inside its parent, so sharing that address with a new location would not give the location owned storage.
  * Scalar replacement and copy elision remove copies when the uses prove that sharing is safe.
  */
+@:nullSafety(Strict)
 class ValueCopy {
 	/**
 	 * `value` as bound to a location of `type`: wrapped in a copy unless it is fresh. A location of a value class, or of a

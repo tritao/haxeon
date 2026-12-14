@@ -12,6 +12,7 @@ import compiler.syntax.Ast.AstType;
  * value survives the exception edge. Only the locals the function or lambda declares itself are its own: a nested lambda's
  * are decided when it is typed.
  */
+@:nullSafety(Strict)
 class StorageRequirements {
 	public final mutableCaptures:Map<Int, String> = [];
 	public final exceptionCells:Map<Int, String> = [];
@@ -125,24 +126,25 @@ class StorageRequirements {
 
 	/** Whether the receiver of the `set` call of `PathSet` `index` may be a key path. */
 	function pathReceiver(index:Int):Bool {
-		var path = resolution.pathTargetAt(index);
-		if (mayBeKeyPath == null || path == null)
+		var path = resolution.pathTargetAt(index), check = mayBeKeyPath;
+		if (check == null || path == null)
 			return false;
 		return switch path.target {
 			case Variable(name, _) if (name.indexOf(".") < 0):
 				path.declaration < 0
-					|| mayBeKeyPath(resolution.declarationType(path.declaration, arguments),
+					|| check(resolution.declarationType(path.declaration, arguments),
 					resolution.storageInitializerAt(path.declaration));
-			default: mayBeKeyPath(null, path.target);
+			default: check(null, path.target);
 		};
 	}
 
 	function isValue(declaration:Int):Bool {
-		if (mayHoldValue == null)
+		var check = mayHoldValue;
+		if (check == null)
 			return false;
 		var known = values.get(declaration);
 		if (known == null) {
-			known = mayHoldValue(resolution.declarationType(declaration, arguments),
+			known = check(resolution.declarationType(declaration, arguments),
 				resolution.storageInitializerAt(declaration));
 			values.set(declaration, known);
 		}

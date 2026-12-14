@@ -36,6 +36,7 @@ typedef StaticExtension = {
  * the module's list, as in Haxe. They are ordinary stdlib functions bounded by `EnumValue`, which a call of one of their names
  * loads (`DependencyScanner`).
  */
+@:nullSafety(Strict)
 class StaticExtensions {
 	final session:TypingSession;
 	final genericInstantiation:GenericInstantiation;

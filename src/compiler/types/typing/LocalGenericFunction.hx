@@ -18,6 +18,7 @@ import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.calls.DefaultArguments;
 
 /** A lexical generic signature and the closure variants owned by its declaration. */
+@:nullSafety(Strict)
 class LocalGenericFunction {
 	public final signature:AstFunction;
 	public final parameters:Array<String>;
@@ -30,11 +31,11 @@ class LocalGenericFunction {
 	final physicalResult:CompilerType;
 	final variants:Map<String, Int> = [];
 	final initializers:Array<TypedStatement> = [];
-	var familyBinding:TypedLocal;
+	var familyBinding:Null<TypedLocal> = null;
 
 	/** Whether the family's variants are pushed (`initialize`): none can be added. */
 	var closed = false;
-	var compileVariant:(Map<String, CompilerType>, CompilerType, String) -> TypedExpression;
+	var compileVariant:Null<(Map<String, CompilerType>, CompilerType, String) -> TypedExpression> = null;
 
 	/**
 	 * The statements declaring the family `binding` of the closure variants, first `closure`, the generic one; `compileVariant` types
@@ -82,7 +83,10 @@ class LocalGenericFunction {
 	 */
 	function selected(session:TypingSession, family:TypedExpression, substitutions:Map<String, CompilerType>,
 			type:CompilerType):TypedExpression {
-		var actuals = [for (parameter in parameters) session.monomorphs.closeReached(substitutions.get(parameter))];
+		var actuals = [
+			for (parameter in parameters)
+				session.monomorphs.closeReached(requiredType(substitutions, parameter))
+		];
 		if (!Lambda.exists(actuals, TypeRepresentation.mentionsTypeParameter))
 			return session.representation.boundaryCast(callee(session, family, substitutions), type);
 		return session.represent([type].concat(actuals), [family], Converts, type, family.span, (types, values) -> {
@@ -97,14 +101,18 @@ class LocalGenericFunction {
 			substitutions:Map<String, CompilerType>):TypedExpression {
 		var type = physical, index = 0;
 		var concrete = substitutions.copy();
-		var actuals = [for (parameter in parameters) session.monomorphs.closeReached(concrete.get(parameter))];
+		var actuals = [
+			for (parameter in parameters)
+				session.monomorphs.closeReached(requiredType(concrete, parameter))
+		];
 		for (index in 0...parameters.length)
 			concrete.set(parameters[index], actuals[index]);
-		var known = compileVariant != null;
+		var compile = compileVariant, binding = familyBinding;
+		var known = compile != null && binding != null;
 		for (actual in actuals)
 			if (Monomorphs.containsUnbound(actual) || session.representation.containsTypeParameter(actual, []))
 				known = false;
-		if (known) {
+		if (known && compile != null && binding != null) {
 			type = instantiate(concrete, session.relations);
 			if (Lambda.exists(actuals, actual -> !actual.match(TDynamic))) {
 				var key = variantKey(actuals);
@@ -116,9 +124,10 @@ class LocalGenericFunction {
 					index = initializers.length;
 					variants.set(key, index);
 					// Reserve the slot before typing the body so recursive calls find the same variant.
-					initializers.push(null);
-					var local = new TypedExpression(TLocal(familyBinding), TArray(TDynamic), signature.span);
-					initializers[index] = push(local, compileVariant(concrete, type, key));
+					initializers.push(TExpression(new TypedExpression(TIntLiteral(0), TInt, signature.span),
+						signature.span));
+					var local = new TypedExpression(TLocal(binding), TArray(TDynamic), signature.span);
+					initializers[index] = push(local, compile(concrete, type, key));
 				} else
 					index = existing;
 			}
@@ -153,9 +162,10 @@ class LocalGenericFunction {
 		var flags = ArgumentFlags.ofArguments(signature.arguments);
 		semantic = TFunction(arguments, result, flags);
 		physicalResult = inferred ? variable(session, 'the closure result of "${signature.name}"', signature.span)
-			: erase(result);
+			: eraseType(result, owner, erased);
 		physical = TFunction([for (index in 0...arguments.length)
-			erase(DefaultArguments.dispatchType(signature.arguments[index], arguments[index], session.relations))],
+			eraseType(DefaultArguments.dispatchType(signature.arguments[index], arguments[index], session.relations),
+				owner, erased)],
 			physicalResult, flags);
 	}
 
@@ -176,8 +186,15 @@ class LocalGenericFunction {
 				throw new InternalError("Generic local without a function type");
 		};
 
-	function erase(type:CompilerType):CompilerType
+	static function eraseType(type:CompilerType, owner:String, erased:Map<String, CompilerType>):CompilerType
 		return GenericElaboration.substitute(type, [owner], erased);
+
+	static function requiredType(map:Map<String, CompilerType>, name:String):CompilerType {
+		var value = map.get(name);
+		if (value == null)
+			throw new InternalError('Missing type parameter "$name"');
+		return value;
+	}
 
 	public static function variable(session:TypingSession, origin:String, span:SourceSpan):CompilerType
 		return session.monomorphs.create(origin, span) ?? TDynamic;

@@ -54,35 +54,59 @@ import compiler.types.typing.MemberAccess;
  * constructions (`ConstructionCalls`), built-in methods (`BuiltinMethodCalls`) and functions (`BuiltinFunctionCalls`), and
  * native memory (`RawMemoryCalls`).
  */
+@:nullSafety(Strict)
 class CallResolver {
 	final session:TypingSession;
 	final genericInstantiation:GenericInstantiation;
 	final bodyTyper:BodyTyping;
 	public final staticExtensions:StaticExtensions;
-	public final callArguments:CallArguments;
-	public final abstracts:AbstractCalls;
-	public final enums:EnumCalls;
-	public final functionValues:FunctionValueCalls;
-	public final constructions:ConstructionCalls;
-	public final builtinMethods:BuiltinMethodCalls;
-	public final builtinFunctions:BuiltinFunctionCalls;
-	public final rawMemory:RawMemoryCalls;
-	public final bytesStructs:BytesStructCalls;
+	var _callArguments:Null<CallArguments>;
+	var _abstracts:Null<AbstractCalls>;
+	var _enums:Null<EnumCalls>;
+	var _functionValues:Null<FunctionValueCalls>;
+	var _constructions:Null<ConstructionCalls>;
+	var _builtinMethods:Null<BuiltinMethodCalls>;
+	var _builtinFunctions:Null<BuiltinFunctionCalls>;
+	var _rawMemory:Null<RawMemoryCalls>;
+	var _bytesStructs:Null<BytesStructCalls>;
+
+	public var callArguments(get, never):CallArguments;
+	public var abstracts(get, never):AbstractCalls;
+	public var enums(get, never):EnumCalls;
+	public var functionValues(get, never):FunctionValueCalls;
+	public var constructions(get, never):ConstructionCalls;
+	public var builtinMethods(get, never):BuiltinMethodCalls;
+	public var builtinFunctions(get, never):BuiltinFunctionCalls;
+	public var rawMemory(get, never):RawMemoryCalls;
+	public var bytesStructs(get, never):BytesStructCalls;
+
+	static inline function initialized<T>(value:Null<T>):T
+		return value != null ? value : throw new InternalError("CallResolver helper accessed before initialization");
+
+	inline function get_callArguments():CallArguments return initialized(_callArguments);
+	inline function get_abstracts():AbstractCalls return initialized(_abstracts);
+	inline function get_enums():EnumCalls return initialized(_enums);
+	inline function get_functionValues():FunctionValueCalls return initialized(_functionValues);
+	inline function get_constructions():ConstructionCalls return initialized(_constructions);
+	inline function get_builtinMethods():BuiltinMethodCalls return initialized(_builtinMethods);
+	inline function get_builtinFunctions():BuiltinFunctionCalls return initialized(_builtinFunctions);
+	inline function get_rawMemory():RawMemoryCalls return initialized(_rawMemory);
+	inline function get_bytesStructs():BytesStructCalls return initialized(_bytesStructs);
 
 	public function new(session:TypingSession, genericInstantiation:GenericInstantiation, bodyTyper:BodyTyping) {
 		this.session = session;
 		this.genericInstantiation = genericInstantiation;
 		this.bodyTyper = bodyTyper;
 		this.staticExtensions = new StaticExtensions(session, genericInstantiation);
-		this.callArguments = new CallArguments(this, session, genericInstantiation, bodyTyper);
-		this.abstracts = new AbstractCalls(this, session, genericInstantiation, bodyTyper);
-		this.enums = new EnumCalls(this, session, genericInstantiation, bodyTyper);
-		this.functionValues = new FunctionValueCalls(this, session, genericInstantiation, bodyTyper);
-		this.constructions = new ConstructionCalls(this, session, genericInstantiation, bodyTyper);
-		this.builtinMethods = new BuiltinMethodCalls(this, session, genericInstantiation, bodyTyper);
-		this.builtinFunctions = new BuiltinFunctionCalls(this, session, bodyTyper);
-		this.rawMemory = new RawMemoryCalls(this, session, bodyTyper);
-		this.bytesStructs = new BytesStructCalls(this, session, bodyTyper);
+		this._callArguments = new CallArguments(this, session, genericInstantiation, bodyTyper);
+		this._abstracts = new AbstractCalls(this, session, genericInstantiation, bodyTyper);
+		this._enums = new EnumCalls(this, session, genericInstantiation, bodyTyper);
+		this._functionValues = new FunctionValueCalls(this, session, genericInstantiation, bodyTyper);
+		this._constructions = new ConstructionCalls(this, session, genericInstantiation, bodyTyper);
+		this._builtinMethods = new BuiltinMethodCalls(this, session, genericInstantiation, bodyTyper);
+		this._builtinFunctions = new BuiltinFunctionCalls(this, session, bodyTyper);
+		this._rawMemory = new RawMemoryCalls(this, session, bodyTyper);
+		this._bytesStructs = new BytesStructCalls(this, session, bodyTyper);
 	}
 
 	/**
@@ -223,8 +247,9 @@ class CallResolver {
 		if (!PlatformAbi.signalsOutsideBounds(method.nativeName))
 			return new TypedExpression(TCall(method.nativeName, call), method.result, span);
 		// The check stays at the call site, so a write inside the bytes calls no Haxe function.
-		session.runtimeDependencyTracker.record(session.currentContext.name,
-			PlatformAbi.sourceModule(StdlibNames.BYTES_OUTSIDE_BOUNDS));
+		var module = PlatformAbi.sourceModule(StdlibNames.BYTES_OUTSIDE_BOUNDS);
+		if (module != null)
+			session.runtimeDependencyTracker.record(session.currentContext.name, module);
 		var stored = new TypedExpression(TCall(method.nativeName, call), CompilerType.TBool, span),
 			outside = new TypedExpression(TCall(StdlibNames.BYTES_OUTSIDE_BOUNDS, []), CompilerType.TVoid, span);
 		return new TypedExpression(TBlockExpression([
@@ -721,13 +746,14 @@ class CallResolver {
 			return null;
 		// An abstract's own instance method called without a receiver is a call on `this`, whose type
 		// arguments are the method's: they are not inferred again from the call's arguments.
-		var abstractDeclaration = session.declarations.abstracts.get(owner);
-		if (abstractDeclaration != null && scope.receiverType() != null)
+		var abstractDeclaration = session.declarations.abstracts.get(owner),
+			receiverType = scope.receiverType();
+		if (abstractDeclaration != null && receiverType != null)
 			for (candidate in abstractDeclaration.methods)
 				if (candidate.name == name && !candidate.isStatic && candidate.name != "new")
 					return abstracts.typeAbstractMethodCall(session.representation
 						.boundaryCast(typeThis(span, scope),
-						scope.receiverType()), name, arguments, span,
+						receiverType), name, arguments, span,
 						scope);
 		// So is an enum's own instance method, where `this` is the value; its static method needs no receiver.
 		var enumMethod = enums.declaredEnumMethod(owner, name);
@@ -825,10 +851,8 @@ class CallResolver {
 			qualifierAbstract = lastDot > 0 ? session.enumAbstractName(qualifier) : null;
 		if (qualifierAbstract != null) {
 			var declaration = session.enumAbstractDecls.get(qualifierAbstract);
-			if (declaration != null && AbstractCalls.declaresMethod(declaration, member, true))
-				declaration = null;
-			if (declaration != null && FlagsGenerator.conforms(session, declaration)
-				&& FlagsGenerator.isMember(member, true)) {
+			if (declaration != null && !AbstractCalls.declaresMethod(declaration, member, true)
+				&& FlagsGenerator.conforms(session, declaration) && FlagsGenerator.isMember(member, true)) {
 				var info = FlagsGenerator.signature(qualifierAbstract, member,
 					FlagsGenerator.storage(bodyTyper, declaration)),
 					typed = callArguments.typeCallArguments(arguments, info.arguments, scope, name, span);
@@ -868,9 +892,10 @@ class CallResolver {
 		if (calleeLocal != null) {
 			// A local function runs a known body, so a call through it only clears facts when that body might.
 			var local = calleeLocal.localFunction;
-			if (local != null && local.generic != null) {
+			var generic = local == null ? null : local.generic;
+			if (generic != null) {
 				var callee = bodyTyper.typeVariableExpression(name, span, reference, scope, null, calleeLocal, true);
-				return functionValues.typeLocalGenericCall(local.generic, callee, arguments, span, scope, expectedType);
+				return functionValues.typeLocalGenericCall(generic, callee, arguments, span, scope, expectedType);
 			}
 			if (local != null && local.isInline == true)
 				return functionValues.typeInlineCall(name, local, arguments, span, scope, expectedType);
@@ -886,8 +911,7 @@ class CallResolver {
 			if (methodCall != null)
 				return methodCall;
 		}
-		var receiverName:Null<String> = null,
-			receiver:Null<TypedExpression> = null,
+		var receiver:Null<TypedExpression> = null,
 			methodName:Null<String> = null;
 		if (lastDot >= 0) {
 			methodName = member;
@@ -901,9 +925,9 @@ class CallResolver {
 					path = name,
 					firstMember = 1;
 				// With one dot in the name, its first part is the qualifier.
-				receiverName = firstDot < 0 ? source : source == name
+				var initialReceiverName = firstDot < 0 ? source : source == name
 					&& firstDot == lastDot ? qualifier : source.substring(0, firstDot);
-				receiver = bodyTyper.resolveReceiver(receiverName, span, reference, scope);
+				receiver = bodyTyper.resolveReceiver(initialReceiverName, span, reference, scope);
 				// A type is no value: the resolved name's longest type prefix names the receiver, which can be a sub-type of the
 				// module the first part names (`Lib.Helper.no()`).
 				if (receiver != null && receiver.expression.match(TClassRef(_)))
@@ -932,10 +956,12 @@ class CallResolver {
 				}
 				// Members between the receiver and the method: the path is split only when there are any.
 				if (receiver != null && firstMember < dots(path)) {
+					var current:TypedExpression = receiver;
 					var parts = splitPath(path);
 					for (index in firstMember...parts.length - 1)
-						receiver = bodyTyper.typedMemberWithFlow(receiver, parts[index],
+						current = bodyTyper.typedMemberWithFlow(current, parts[index],
 							BodyTyper.referencePrefixSpan(parts.slice(0, index + 1).join("."), span), scope);
+					receiver = current;
 				}
 			}
 		}
@@ -979,10 +1005,12 @@ class CallResolver {
 				return typeMethodCall(abstractValue, methodName, arguments, span, scope, expectedType, false, false);
 		}
 		if (lastDot > 0) {
-			var enumOwner = enums.enumTypeNamed(qualifier),
-				enumMethod = enumOwner == null ? null : enums.declaredEnumMethod(enumOwner, member);
-			if (enumMethod != null && enumMethod.isStatic)
-				return enums.typeEnumStaticCall(enumOwner, enumMethod, arguments, span, scope, expectedType);
+			var enumOwner = enums.enumTypeNamed(qualifier);
+			if (enumOwner != null) {
+				var enumMethod = enums.declaredEnumMethod(enumOwner, member);
+				if (enumMethod != null && enumMethod.isStatic)
+					return enums.typeEnumStaticCall(enumOwner, enumMethod, arguments, span, scope, expectedType);
+			}
 		}
 		var method = session.signatureOf(name);
 		if (method != null && method.isStatic) {
@@ -1089,7 +1117,8 @@ class CallResolver {
 		if (owner != null && session.hasClass(owner))
 			baseType = session.classDecls.required(owner).base;
 		if (baseType == null)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "super() requires a base-class constructor", span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				"super() requires a base-class constructor", span));
 		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
 		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
 			for (index in 0...arguments.length)
@@ -1132,7 +1161,8 @@ class CallResolver {
 		if (owner != null && session.hasClass(owner))
 			baseType = session.classDecls.required(owner).base;
 		if (baseType == null)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires a base class', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'super.$name() requires a base class', span));
 		if (scope.receiverType() == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires an instance method', span);
 		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
@@ -1152,7 +1182,8 @@ class CallResolver {
 			return new TypedExpression(TNullLiteral, TDynamic, span);
 		}
 		if (methodInfo == null || methodInfo.isStatic)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Base class has no instance method "$name"', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Base class has no instance method "$name"', span));
 		var methodKey = methodInfo.qualifiedName,
 			method = methodInfo.signature;
 		// No class replaces an intrinsic instance method (`Span.get`), so the base's is this object's: expand it on `this`.
@@ -1201,12 +1232,13 @@ class CallResolver {
 			if (currentName == null || seen.exists(currentName) || !session.hasClass(currentName))
 				return false;
 			seen.set(currentName, true);
-			var parent = session.classDecls.required(currentName);
-			if (parent.base == null)
+			var parent = session.classDecls.required(currentName),
+				parentBase = parent.base;
+			if (parentBase == null)
 				return false;
 			var inherited = session.representation.nominalSubstitutions(current),
-				next = session.declarations.resolve(parent.base, parent.span, inherited);
-			if (session.declarations.isToleratedSupertype(parent.base, next))
+				next = session.declarations.resolve(parentBase, parent.span, inherited);
+			if (session.declarations.isToleratedSupertype(parentBase, next))
 				return true;
 			current = next;
 		}

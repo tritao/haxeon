@@ -37,6 +37,7 @@ import compiler.types.typing.enums.RawEnumGenerator;
  * extern registration, and `prewarmForParallel`), then strictly read-only during body typing. Per-worker read recording
  * (`DeclarationReads`) stays on each `TypingSession`'s lightweight `declarations`, `relations`, and `signatures` overlays.
  */
+@:nullSafety(Strict)
 class ProgramTypeEnv {
 	/** Registered native external function signatures. */
 	public final externals:Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;
@@ -134,6 +135,21 @@ class ProgramTypeEnv {
 	@:processWide("a shared empty value, never added to")
 	static final noEnums:Array<{name:String, declaration:AstEnum}> = [];
 
+	@:processWide("shared empty placeholder declarations before bindSemantic")
+	static final emptyDeclarations:DeclarationIndex = DeclarationIndex.registered({
+		packageName: null,
+		imports: [],
+		aliases: [],
+		enums: [],
+		abstracts: [],
+		interfaces: [],
+		classes: [],
+		functions: []
+	}, null, false, SourceSpan.generated("empty"));
+
+	@:processWide("shared empty placeholder relations before bindSemantic")
+	static final emptyRelations:TypeRelations = new TypeRelations(emptyDeclarations);
+
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
 			?nativeAbiTarget:String) {
 		this.externals = externals == null ? [] : externals;
@@ -143,6 +159,12 @@ class ProgramTypeEnv {
 		this.noReturnFunctions = [];
 		this.flagsMasks = [];
 		this.cNativeFunctions = [];
+		this.declarations = emptyDeclarations;
+		this.relations = emptyRelations;
+		this.classDecls = emptyDeclarations.classes;
+		this.interfaceDecls = emptyDeclarations.interfaces;
+		this.enumDecls = emptyDeclarations.enums;
+		this.enumAbstractDecls = emptyDeclarations.enumAbstracts;
 	}
 
 	/** Binds program-wide semantic tables from `semantic`. */

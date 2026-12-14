@@ -25,6 +25,7 @@ import compiler.types.typing.TypingSession;
  * An enum's methods lower to statically dispatched functions: an instance method takes the enum value first, a static one
  * takes only its arguments.
  */
+@:nullSafety(Strict)
 class EnumConformanceMethods {
 	public static function method(session:TypingSession, type:CompilerType, name:String):Null<AstFunction> {
 		return switch type {
@@ -65,7 +66,7 @@ class EnumConformanceMethods {
 	public static function request(session:TypingSession, type:CompilerType, method:String, span:SourceSpan,
 			?typeArguments:Array<CompilerType>):CompilerType {
 		type = session.helperType(type);
-		var arguments = typeArguments == null ? [] : typeArguments,
+		var arguments:Array<CompilerType> = typeArguments ?? [],
 			key = name(type, method, arguments);
 		session.requestHelper(EnumMethodHelper(key, {
 			type: type,
@@ -96,7 +97,7 @@ class EnumConformanceMethods {
 		}
 		var keys = [for (key in generated.keys()) key];
 		keys.sort(Reflect.compare);
-		return [for (key in keys) generated.get(key)];
+		return [for (key in keys) generated.get(key) ?? throw new InternalError('Missing generated enum method "$key"')];
 	}
 
 	/**

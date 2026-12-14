@@ -146,6 +146,7 @@ enum abstract TypedStmtKind(Int) from Int to Int {
 
 /** Sparse extra metadata for the rare `TypedExpression` nodes that set non-boolean `TypedExpressionExtra` fields. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodyExtra {
 	public final stableFlowValue:Bool;
 	public final mapKeySource:TypedExprId;
@@ -165,6 +166,7 @@ final class TypedBodyExtra {
 
 /** Columnar catch arm belonging to a `STry` statement. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodyCatch {
 	public final local:Int;
 	public final type:Int;
@@ -190,6 +192,7 @@ final class TypedBodyCatch {
 
 /** Columnar closure capture belonging to a `KLambda` expression. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodyCapture {
 	public static inline final SRC_LOCAL = 0;
 	public static inline final SRC_RECEIVER = 1;
@@ -220,6 +223,7 @@ final class TypedBodyCapture {
 
 /** Columnar switch statement case. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodySwitchCase {
 	public final armsStart:Int;
 	public final armsCount:Int;
@@ -236,6 +240,7 @@ final class TypedBodySwitchCase {
 
 /** Columnar switch expression case. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodySwitchExprCase {
 	public final armsStart:Int;
 	public final armsCount:Int;
@@ -250,6 +255,7 @@ final class TypedBodySwitchExprCase {
 
 /** Columnar predicate inside a switch arm or array pattern element. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodySwitchPredicate {
 	public final valueExpr:TypedExprId;
 	public final arrayLength:Int;
@@ -273,6 +279,7 @@ final class TypedBodySwitchPredicate {
 
 /** Columnar element of a fixed-length switch array pattern. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodySwitchArrayElement {
 	public final type:Int;
 	public final valueExpr:TypedExprId;
@@ -296,6 +303,7 @@ final class TypedBodySwitchArrayElement {
 
 /** Columnar switch arm shared by `SSwitch` and `KSwitchExpression`. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodySwitchArm {
 	public final valueExpr:TypedExprId;
 	public final subjectBinding:Int;
@@ -331,6 +339,7 @@ final class TypedBodySwitchArm {
 
 /** Cold side-tables allocated only for bodies that contain switches, catches, lambdas, extras, multi-file spans, copies, or paramOps. */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBodyCold {
 	public final extraExprIds:Null<Array<Int>>;
 	public final extras:Null<Array<TypedBodyExtra>>;
@@ -378,6 +387,7 @@ final class TypedBodyCold {
  * Rare non-boolean `TypedExpressionExtra` records are stored sparsely in `cold.extraExprIds` / `cold.extras`.
  */
 @:lifetime(typed)
+@:nullSafety(Strict)
 final class TypedBody {
 	public static inline final EXPR_STRIDE = 5;
 	public static inline final STMT_STRIDE = 4;
@@ -1216,8 +1226,9 @@ final class TypedBody {
 			}
 		}
 		var bIds = activeBorrowedIds;
-		if (bIds != null && activeBorrowedOut != null && containsSortedInt(bIds, id))
-			activeBorrowedOut.set(result, true);
+		var borrowedOut = activeBorrowedOut;
+		if (bIds != null && borrowedOut != null && containsSortedInt(bIds, id))
+			borrowedOut.set(result, true);
 		return result;
 	}
 
@@ -1448,6 +1459,7 @@ final class TypedBody {
  * Reusable per-worker scratch builder that encodes `Array<TypedStatement>` into a 2-buffer `TypedBody`
  * without reallocating scratch buffers between functions.
  */
+@:nullSafety(Strict)
 final class TypedBodyBuilder {
 	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_FLOATS:Array<Float> = [];
@@ -1713,9 +1725,10 @@ final class TypedBodyBuilder {
 				ex.semanticReference < 0 ? null : scratchStrings[ex.semanticReference], ex.parameterSource,
 				nonNullCast);
 		}
-		if (borrowedSource != null && lastBorrowedExprIds.length > 0
+		var borrowed = borrowedSource;
+		if (borrowed != null && lastBorrowedExprIds.length > 0
 			&& TypedBody.containsSortedInt(lastBorrowedExprIds, id))
-			borrowedSource.set(result, true);
+			borrowed.set(result, true);
 		return result;
 	}
 
@@ -1754,6 +1767,7 @@ final class TypedBodyBuilder {
 			case STry:
 				var cStart = intPool[a2], cCount = intPool[a2 + 1];
 				var decodedCatches:Array<TypedCatch> = [];
+				var catches = this.catches;
 				if (catches != null)
 					for (i in 0...cCount) {
 						var c = catches[cStart + i];
@@ -1784,6 +1798,7 @@ final class TypedBodyBuilder {
 				var cStart = intPool[a1], cCount = intPool[a1 + 1];
 				var defStart = intPool[a1 + 2], defCount = intPool[a1 + 3];
 				var decodedCases:Array<TypedSwitchCase> = [];
+				var switchCases = this.switchCases;
 				if (switchCases != null)
 					for (i in 0...cCount) {
 						var sc = switchCases[cStart + i];
@@ -1802,6 +1817,7 @@ final class TypedBodyBuilder {
 
 	function decodeBuilderSwitchArms(start:Int, count:Int):Array<TypedSwitchArm> {
 		var out:Array<TypedSwitchArm> = [];
+		var switchArms = this.switchArms;
 		if (switchArms == null)
 			return out;
 		for (i in 0...count) {
@@ -1885,6 +1901,7 @@ final class TypedBodyBuilder {
 			case KVoidLiteral: TVoidLiteral;
 			case KNullableWrap: TNullableWrap(decodeExpr(a0));
 			case KCopy:
+				var copyLayouts = this.copyLayouts;
 				if (copyLayouts == null)
 					throw new InternalError("Missing copyLayouts in TypedBodyBuilder");
 				TCopy(decodeExpr(a0), copyLayouts[a1]);
@@ -1909,6 +1926,7 @@ final class TypedBodyBuilder {
 				TMethodRef(decodeExpr(a0), scratchStrings[a1], dyn);
 			case KLambda:
 				var decodedCaptures:Array<TypedCapture> = [];
+				var captures = this.captures;
 				if (aux >= 0 && captures != null) {
 					var cStart = intPool[aux], cCount = intPool[aux + 1];
 					for (i in 0...cCount) {
@@ -1974,6 +1992,7 @@ final class TypedBodyBuilder {
 				TParameterOperation(paramOps[a0], decodeBuilderExprs(a1, aux));
 			case KSwitchExpression:
 				var decodedCases:Array<TypedSwitchExpressionCase> = [];
+				var switchExprCases = this.switchExprCases;
 				if (aux >= 0 && switchExprCases != null) {
 					var cStart = intPool[aux], cCount = intPool[aux + 1];
 					for (i in 0...cCount) {
@@ -2981,12 +3000,19 @@ final class TypedBodyBuilder {
 			var semRefId = semRef == null ? -1 : internString(semRef);
 			var extraTable = extras;
 			var idTable = extraExprIds;
+			var resolvedExtras:Array<TypedBodyExtra>;
+			var resolvedIds:Array<Int>;
 			if (extraTable == null || idTable == null) {
-				extras = extraTable = [];
-				extraExprIds = idTable = [];
+				resolvedExtras = [];
+				resolvedIds = [];
+				extras = resolvedExtras;
+				extraExprIds = resolvedIds;
+			} else {
+				resolvedExtras = extraTable;
+				resolvedIds = idTable;
 			}
-			idTable.push(id);
-			extraTable.push(new TypedBodyExtra(stable, mapKeyId, storageId, semRefId, paramSrc));
+			resolvedIds.push(id);
+			resolvedExtras.push(new TypedBodyExtra(stable, mapKeyId, storageId, semRefId, paramSrc));
 		}
 		return id;
 	}

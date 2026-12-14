@@ -5,6 +5,7 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 
 /** Looks through the parser's result-annotated lambda binding. */
+@:nullSafety(Strict)
 class LambdaSyntax {
 	/** The start of the name of the local the parser binds a result-annotated lambda to (`Parser`). */
 	public static inline final TYPED_LAMBDA_PREFIX = "$typedLambda";

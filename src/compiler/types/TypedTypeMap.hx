@@ -9,6 +9,7 @@ import haxe.ds.ReadOnlyArray;
  * patterns and catches, and the types inside the functions a body made (its lambdas). The typer uses it to replace the type
  * variables a body filled (`Monomorphs`) once the body is typed, so no type variable reaches what follows the typer.
  */
+@:nullSafety(Strict)
 class TypedTypeMap {
 	final map:CompilerType->CompilerType;
 
@@ -325,9 +326,10 @@ class TypedTypeMap {
 				recordValues(fields, recordFields), false);
 			default: kind(item.expression);
 		};
+		var mapKeySource = item.mapKeySource, storageType = item.storageType;
 		return new TypedExpression(expression, type, item.span, item.stableFlowValue,
-			item.mapKeySource == null ? null : this.expression(item.mapKeySource),
-			item.storageType == null ? null : map(item.storageType),
+			mapKeySource == null ? null : this.expression(mapKeySource),
+			storageType == null ? null : map(storageType),
 			item.semanticReference, parameterSource(item.parameterSource), item.nonNullCast);
 	}
 

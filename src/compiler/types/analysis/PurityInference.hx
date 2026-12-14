@@ -13,6 +13,7 @@ import compiler.syntax.AstBody.AstStmtKind;
  * What a function (or a constructor) was found to depend on, null for a direct effect, with the declaration facts its walk read
  * (`DeclarationFacts`): its own signature and body, and what it asked of the rest of the program (`PurityInference.record`).
  */
+@:nullSafety(Strict)
 class PurityDependencyEntry extends compiler.query.RecordedQueryKind.RecordedResult {
 	public final dependencies:Null<Map<String, Bool>>;
 
@@ -41,6 +42,7 @@ interface PurityNames {
 	function isTypeName(name:String):Bool;
 }
 
+@:nullSafety(Strict)
 class PurityInference {
 	public static inline var TO_STRING = "$to-string";
 	static inline var FRESH_CONSTRUCTOR = "$fresh-constructor:";
@@ -113,19 +115,14 @@ class PurityInference {
 		this.signatures = signatures;
 		this.names = names;
 		this.classes = classes;
-		if (tables != null) {
-			overridden = tables.overridden;
-			overrideFamilies = tables.overrideFamilies;
-			getters = tables.getters;
-			setters = tables.setters;
-			constructors = tables.constructors;
+		overridden = tables != null ? tables.overridden : OverrideAnalysis.overriddenMethods(classes);
+		overrideFamilies = tables != null ? tables.overrideFamilies : OverrideAnalysis.overrideFamilies(classes,
+			overridden);
+		getters = tables != null ? tables.getters : [];
+		setters = tables != null ? tables.setters : [];
+		constructors = tables != null ? tables.constructors : [];
+		if (tables != null)
 			return;
-		}
-		overridden = OverrideAnalysis.overriddenMethods(classes);
-		overrideFamilies = OverrideAnalysis.overrideFamilies(classes, overridden);
-		getters = [];
-		setters = [];
-		constructors = [];
 		for (className => classDecl in classes)
 			for (field in classDecl.fields)
 				if (field.readAccess == GetAccess || field.readAccess == DynamicAccess) {
@@ -187,7 +184,10 @@ class PurityInference {
 		if (!sameKeys(left, right))
 			return false;
 		for (key => list in left) {
-			var sorted = list.copy(), other = right.get(key).copy();
+			var rightList = right.get(key);
+			if (rightList == null)
+				return false;
+			var sorted = list.copy(), other = rightList.copy();
 			sorted.sort(Reflect.compare);
 			other.sort(Reflect.compare);
 			if (sorted.join("\n") != other.join("\n"))
@@ -665,15 +665,15 @@ class PurityInference {
 	public function resolveStatic(typeName:String, method:String, functionName:String):Null<String> {
 		var owner = compiler.core.QualifiedName.parent(functionName),
 			packageName = owner == null ? null : compiler.core.QualifiedName.parent(owner);
-		for (candidate in [
-			typeName + "." + method,
-			packageName == null ? null : packageName + "." + typeName + "." + method
-		]) {
-			if (candidate != null)
-				noteAnnotation(candidate);
-			if (candidate != null
-				&& (names.isAnnotatedPure(candidate)
-				|| (signatures.exists(candidate) && signatures.get(candidate).isStatic)))
+		var candidates = [typeName + "." + method];
+		if (packageName != null)
+			candidates.push(packageName + "." + typeName + "." + method);
+		for (candidate in candidates) {
+			noteAnnotation(candidate);
+			if (names.isAnnotatedPure(candidate))
+				return candidate;
+			var signature = signatures.get(candidate);
+			if (signature != null && signature.isStatic)
 				return candidate;
 		}
 		return null;
@@ -750,6 +750,7 @@ private typedef LocalFact = {
 }
 
 /** Walks one body with lexical locals, collecting callees and rejecting direct effects. */
+@:nullSafety(Strict)
 private class PurityWalker {
 	public final dependencies:Map<String, Bool> = [];
 
@@ -956,12 +957,19 @@ private class PurityWalker {
 						}),
 							isStringArrayType(type), isMapType(type));
 				pure;
-			case Assignment(name, value, _) if (freshReceiver != null && freshAssignment(name)): freshFieldValue(value);
-			case Assignment(name, value, _) if (setterField(name) != null): recordFieldStore(setterField(name));
-				expression(value);
-			case Assignment(name, value, _) if (stores != null && !isLocal(name)): dottedFieldStore(name)
-				&& expression(value);
-			case Assignment(name, value, _): isLocal(name) && expression(value);
+			case Assignment(name, value, _):
+				if (freshReceiver != null && freshAssignment(name))
+					freshFieldValue(value);
+				else {
+					var field = setterField(name);
+					if (field != null) {
+						recordFieldStore(field);
+						expression(value);
+					} else if (stores != null && !isLocal(name))
+						dottedFieldStore(name) && expression(value);
+					else
+						isLocal(name) && expression(value);
+				}
 			case TemporaryDeclaration(local, _, initializer, _):
 				var pure = expression(initializer);
 				declare(local.name, isNumeric(initializer), null, isIterableInitializer(initializer),
@@ -971,10 +979,15 @@ private class PurityWalker {
 				pure;
 			case TemporaryAssignment(local, value, _): isLocal(local.name) && expression(value);
 			case DeclaredAssignment(name, _, value, _): isLocal(name) && expression(value);
-			case Increment(name, _, _) if (setterField(name) != null): recordFieldStore(setterField(name));
-				true;
-			case Increment(name, _, _) if (stores != null && !isLocal(name)): dottedFieldStore(name);
-			case Increment(name, _, _): isLocal(name);
+			case Increment(name, _, _):
+				var field = setterField(name);
+				if (field != null) {
+					recordFieldStore(field);
+					true;
+				} else if (stores != null && !isLocal(name))
+					dottedFieldStore(name);
+				else
+					isLocal(name);
 			case IndexAssignment(Variable(name, _), key, value, _) if (isOuterPrivateMap(name)): expression(key)
 				&& expression(value);
 			case IndexAssignment(target, key, value, _) if (stores != null): recordIndexedStore();
@@ -1041,10 +1054,11 @@ private class PurityWalker {
 		};
 
 	function freshAssignment(name:String):Bool {
-		if (freshReceiver == null) return false;
+		var receiver = freshReceiver;
+		if (receiver == null) return false;
 		var field = StringTools.startsWith(name, "this.") ? name.substr(5) : name;
 		return field.indexOf(".") < 0 && (!isLocal(name) || StringTools.startsWith(name, "this."))
-			&& inference.freshField(freshReceiver, field);
+			&& inference.freshField(receiver, field);
 	}
 
 	/** Records that the function stores into an array element, when stores are being recorded. */
@@ -1187,11 +1201,12 @@ private class PurityWalker {
 					case Variable("this", _): inference.resolveOwnMethod(name, functionName);
 					case Variable(typeName, _) if (!isLocal(typeName)): inference.resolveStatic(typeName, name,
 						functionName);
-					case Variable(local, _) if (classNameOfLocal(local) != null)
-						: inference.resolveInstance(classNameOfLocal(local), name);
-					case Member(Variable("this", _), field,
-						_) if (fieldClassName(field) != null && readsProperty(field)):
-						inference.resolveInstance(fieldClassName(field), name);
+					case Variable(local, _):
+						var localClass = classNameOfLocal(local);
+						localClass != null ? inference.resolveInstance(localClass, name) : null;
+					case Member(Variable("this", _), field, _):
+						var fieldClass = fieldClassName(field);
+						fieldClass != null && readsProperty(field) ? inference.resolveInstance(fieldClass, name) : null;
 					default: null;
 				};
 				if (key != null && !inference.isCandidate(key))
@@ -1202,10 +1217,15 @@ private class PurityWalker {
 				true;
 			case PostfixIncrement(target, _, _):
 				switch target {
-					case Variable(name, _) if (setterField(name) != null): recordFieldStore(setterField(name));
-						true;
-					case Variable(name, _) if (stores != null && !isLocal(name)): dottedFieldStore(name);
-					case Variable(name, _): isLocal(name);
+					case Variable(name, _):
+						var field = setterField(name);
+						if (field != null) {
+							recordFieldStore(field);
+							true;
+						} else if (stores != null && !isLocal(name))
+							dottedFieldStore(name);
+						else
+							isLocal(name);
 					case Member(object, field, _) if (stores != null && !inference.mayHaveSetter(field)):
 						recordFieldStore(field);
 						expression(object);
@@ -1600,13 +1620,16 @@ private class PurityWalker {
 				var valId:AstExprId = b.stmtArg1At(id);
 				if (freshReceiver != null && freshAssignment(name))
 					freshFieldValueCol(b, valId);
-				else if (setterField(name) != null) {
-					recordFieldStore(setterField(name));
-					columnarExpression(b, valId);
-				} else if (stores != null && !isLocal(name))
-					dottedFieldStore(name) && columnarExpression(b, valId);
-				else
-					isLocal(name) && columnarExpression(b, valId);
+				else {
+					var field = setterField(name);
+					if (field != null) {
+						recordFieldStore(field);
+						columnarExpression(b, valId);
+					} else if (stores != null && !isLocal(name))
+						dottedFieldStore(name) && columnarExpression(b, valId);
+					else
+						isLocal(name) && columnarExpression(b, valId);
+				}
 			case STemporaryDeclaration:
 				var local = b.decodeTemporaryAt(b.stmtArg0At(id));
 				var initId:AstExprId = b.stmtArg1At(id);
@@ -1622,8 +1645,9 @@ private class PurityWalker {
 				isLocal(b.strings[b.stmtArg0At(id)]) && columnarExpression(b, b.stmtArg2At(id));
 			case SIncrement:
 				var name = b.strings[b.stmtArg0At(id)];
-				if (setterField(name) != null) {
-					recordFieldStore(setterField(name));
+				var field = setterField(name);
+				if (field != null) {
+					recordFieldStore(field);
 					true;
 				} else if (stores != null && !isLocal(name))
 					dottedFieldStore(name);
@@ -1941,15 +1965,17 @@ private class PurityWalker {
 							var vname = b.strings[b.exprArg0At(objId)];
 							if (vname == "this") inference.resolveOwnMethod(name, functionName);
 							else if (!isLocal(vname)) inference.resolveStatic(vname, name, functionName);
-							else if (classNameOfLocal(vname) != null)
-								inference.resolveInstance(classNameOfLocal(vname), name);
-							else null;
+							else {
+								var localClass = classNameOfLocal(vname);
+								localClass != null ? inference.resolveInstance(localClass, name) : null;
+							}
 						case KMember:
 							var innerObj:AstExprId = b.exprArg0At(objId);
 							var field = b.strings[b.exprArg1At(objId)];
-							if (b.exprKindAt(innerObj) == KVariable && b.strings[b.exprArg0At(innerObj)] == "this"
-								&& fieldClassName(field) != null && readsProperty(field))
-								inference.resolveInstance(fieldClassName(field), name);
+							var fieldClass = b.exprKindAt(innerObj) == KVariable
+								&& b.strings[b.exprArg0At(innerObj)] == "this" ? fieldClassName(field) : null;
+							if (fieldClass != null && readsProperty(field))
+								inference.resolveInstance(fieldClass, name);
 							else null;
 						default: null;
 					};
@@ -1967,8 +1993,9 @@ private class PurityWalker {
 				switch b.exprKindAt(targetId) {
 					case KVariable:
 						var name = b.strings[b.exprArg0At(targetId)];
-						if (setterField(name) != null) {
-							recordFieldStore(setterField(name));
+						var field = setterField(name);
+						if (field != null) {
+							recordFieldStore(field);
 							true;
 						} else if (stores != null && !isLocal(name))
 							dottedFieldStore(name);

@@ -42,6 +42,7 @@ interface DeclarationTypes {
  * what that table answers for annotated declarations. An unannotated field, result or argument has no declared type: only the
  * table gives it (an argument with a default value and no type has the default's, as the body typer gives it).
  */
+@:nullSafety(Strict)
 class DeclaredTypes implements DeclarationTypes {
 	final declarations:DeclarationIndex;
 	final parent:Null<DeclaredTypes>;
@@ -160,6 +161,7 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(declarations.declaredFieldType(owner, field), field.span, substitutions);
 		var cached = fieldTypes.get(field);
+		var parent = this.parent;
 		if (cached == null && parent != null) {
 			cached = parent.fieldTypes.get(field);
 			if (cached != null) {
@@ -195,6 +197,7 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(fn.result, fn.span, substitutions);
 		var cached = resultTypes.get(fn);
+		var parent = this.parent;
 		if (cached == null && parent != null) {
 			cached = parent.resultTypes.get(fn);
 			if (cached != null) {
@@ -228,6 +231,7 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(parameter.type, parameter.span, substitutions);
 		var cached = enumParameterTypes.get(parameter);
+		var parent = this.parent;
 		if (cached == null && parent != null) {
 			cached = parent.enumParameterTypes.get(parameter);
 			if (cached != null) {
@@ -266,6 +270,7 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return optional(argument, declarations.resolve(argument.type, argument.span, substitutions));
 		var cached = argumentTypesByArgument.get(argument);
+		var parent = this.parent;
 		if (cached == null && parent != null) {
 			cached = parent.argumentTypesByArgument.get(argument);
 			if (cached != null) {
@@ -307,6 +312,7 @@ class DeclaredTypes implements DeclarationTypes {
 }
 
 /** Where what a kept resolution read is in `DeclaredTypes.reads`: `count` fact ids from `at`. */
+@:nullSafety(Strict)
 private class ReadRun {
 	public final at:Int;
 	public final count:Int;

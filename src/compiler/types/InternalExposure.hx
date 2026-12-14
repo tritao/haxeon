@@ -13,6 +13,7 @@ import compiler.syntax.Ast;
  * and the package could no longer change that type freely. An internal declaration, a private one and a private member may
  * name internal types. Uses from another package are `InternalAccess`'s.
  */
+@:nullSafety(Strict)
 class InternalExposure {
 	public static function check(program:AstProgram, internalTypes:Map<String, SourceSpan>):Void {
 		if (!internalTypes.iterator().hasNext())

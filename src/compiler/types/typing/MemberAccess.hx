@@ -50,6 +50,7 @@ typedef DeclaredMember = {
  * may, which is where Haxe's `private` is decided (`canAccess`: the declaring class and its subclasses, `@:allow`, `@:access`,
  * `@:privateAccess`). A site the compiler generates, or one that reads a member for its own reasons, does not call them.
  */
+@:nullSafety(Strict)
 class MemberAccess {
 	/**
 	 * The field `name` of class `className`: an instance field of it or of the nearest base class declaring it, or a static field of
@@ -482,11 +483,13 @@ class MemberAccess {
 			}
 		}
 		var functionName = session.currentContext.sourceFunctionName;
-		return caller != null
-			&& (grants(ownerMetadata, "allow", caller, functionName)
-			|| memberMetadata != null && grants(memberMetadata, "allow", caller, functionName)
-			|| hasAccess(session, caller, session.currentContext.lexicalOwnerSymbol(), owner, member))
-			|| moduleFunctionHasAccess(session, functionName, owner, member);
+		if (caller != null) {
+			if (grants(ownerMetadata, "allow", caller, functionName)
+				|| (memberMetadata != null && grants(memberMetadata, "allow", caller, functionName))
+				|| hasAccess(session, caller, session.currentContext.lexicalOwnerSymbol(), owner, member))
+				return true;
+		}
+		return moduleFunctionHasAccess(session, functionName, owner, member);
 	}
 
 	/**

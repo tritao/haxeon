@@ -19,6 +19,7 @@ import compiler.types.TypedChildren;
  * constructor as Haxe reads its typed one, so it follows the same simple flow: assignments in sequence and in both branches of an
  * `if` with an `else`; anything else that mentions an unassigned field is a use.
  */
+@:nullSafety(Strict)
 class NullSafetyInitialization {
 	/**
 	 * Checks `classDecl`, whose typed fields are `fields`. `constructor` is its constructor as this compile typed it, or null when
@@ -95,6 +96,7 @@ class NullSafetyInitialization {
 }
 
 /** The constructor's walk: which fields are still unassigned at each point, and what uses them before that. */
+@:nullSafety(Strict)
 private class ConstructorFlow {
 	/** Where a use before assignment is reported (`NullSafety.reportFor`). */
 	final checker:NullSafety;

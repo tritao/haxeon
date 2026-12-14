@@ -24,6 +24,7 @@ private typedef ElementValue = {
  * type, so `[IrInstruction, IrTerminator]` needs no common element type, every case is `_` or an array pattern with one
  * element per subject element, and the arms must cover every tuple unless the switch has a default.
  */
+@:nullSafety(Strict)
 class TupleSwitch {
 	/** The subject's elements when it is an array literal, which makes the switch a tuple switch; otherwise null. */
 	public static function subjectElements(subject:AstExpression):Null<Array<AstExpression>>
@@ -204,12 +205,13 @@ class TupleSwitch {
 				keys.push(key);
 		}
 		for (key in keys) {
-			var matching = [
-				for (row in rows)
-					if (row[column].isCatchAll || valueKey(bodyTyper, row[column].value) == key)
-					row
-			],
-				rest = missing(session, bodyTyper, types, matching, column + 1, false);
+			var matching = [];
+			for (row in rows) {
+				var element = row[column], elementValue = element.value;
+				if (element.isCatchAll || (elementValue != null && valueKey(bodyTyper, elementValue) == key))
+					matching.push(row);
+			}
+			var rest = missing(session, bodyTyper, types, matching, column + 1, false);
 			if (rest != null)
 				return {witness: [key.substr(key.indexOf(":") + 1)].concat(rest)};
 		}

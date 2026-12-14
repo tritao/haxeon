@@ -24,6 +24,7 @@ typedef InlineBody = {
  * `try`), or with an optional parameter, stays a local function that is called through its closure, which behaves the same;
  * so does one called in a lambda that also reads another local named as one its body reads (`BodyResolution.callsThroughClosure`).
  */
+@:nullSafety(Strict)
 class LocalInlineFunctions {
 	/** Whether the lambda a local function is initialized with is inline and is replaced by its body at each call. */
 	public static function expands(lambda:AstExpression):Bool

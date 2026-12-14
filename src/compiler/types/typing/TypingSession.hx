@@ -80,6 +80,7 @@ typedef TypingCheckpoint = {
  * `classDecls`, `interfaceDecls`, `enumDecls`, `enumAbstractDecls`) and per-body mutable typing state (the body context
  * stack, type variables, and the unit/program outputs merged in declaration order).
  */
+@:nullSafety(Strict)
 class TypingSession implements compiler.types.analysis.PurityInference.PurityNames {
 	/** Immutable program-wide type environment shared across the main session and all parallel worker sessions. */
 	public final env:ProgramTypeEnv;
@@ -221,7 +222,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public var interfaceDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstInterface>;
 	public var enumDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstEnum>;
 
-	public final enumRepresentations:EnumRuntimeRepresentations;
+	var _enumRepresentations:Null<EnumRuntimeRepresentations> = null;
+	public var enumRepresentations(get, never):EnumRuntimeRepresentations;
+	inline function get_enumRepresentations():EnumRuntimeRepresentations
+		return requireInitialized(_enumRepresentations, "enumRepresentations");
 	public var enumAbstractDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstAbstract>;
 
 	/**
@@ -362,8 +366,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				lambdas.push(made);
 		}
 		if (keepsCheckedBodies) {
-			if (typed != null)
-				checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: typed});
+			if (typed != null) {
+				var typedFn:compiler.types.TypedAst.TypedFunction = typed;
+				checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: typedFn});
+			}
 			for (made in lambdas)
 				checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: made});
 		}
@@ -455,7 +461,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function recordCheckUnit(unit:String, read:Array<Int>):Void
 		if (beginReads(unit, true)) {
 			replayReads(read);
-			reads().end();
+			var recorder = reads();
+			if (recorder != null)
+				recorder.end();
 		}
 
 	function pushUnit(unit:TypingOutput):TypingOutput {
@@ -467,7 +475,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function endUnit(unit:TypingOutput):Void {
 		if (output != unit)
 			throw new InternalError("Typing outputs must be left in stack order");
-		output = outputs.pop();
+		var previous = outputs.pop();
+		if (previous == null)
+			throw new InternalError("Typing output stack underflow");
+		output = previous;
 	}
 
 	/**
@@ -572,7 +583,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	function endSharedReads(recording:Bool):Void
 		if (recording) {
 			sharedReadDepths.pop();
-			reads().end();
+			var recorder = reads();
+			if (recorder != null)
+				recorder.end();
 		}
 
 	/**
@@ -580,8 +593,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * it is made from, as `enterBody` records for a body.
 	 */
 	public function recordComposedUnit(unit:String):Void
-		if (beginReads(unit, false))
-			reads().end();
+		if (beginReads(unit, false)) {
+			var recorder = reads();
+			if (recorder != null)
+				recorder.end();
+		}
 
 	/** The name prefix of an inline constant's shared unit (`InlineConstantResolver`). */
 	public static inline final INLINE_CONSTANT_PREFIX = "$inline:";
@@ -1009,7 +1025,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			uses.registerStructures(this);
 	}
 
-	final anonymousTypeRegistry:AnonymousTypeRegistry;
+	var _anonymousTypeRegistry:Null<AnonymousTypeRegistry> = null;
+	var anonymousTypeRegistry(get, never):AnonymousTypeRegistry;
+	inline function get_anonymousTypeRegistry():AnonymousTypeRegistry
+		return requireInitialized(_anonymousTypeRegistry, "anonymousTypeRegistry");
 
 	/**
 	 * The unit the anonymous types used here belong to: the unit's outermost body, or null for the user of the shared unit being
@@ -1020,7 +1039,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			: bodyContexts[output.shared ? 1 : output.baseDepth].name;
 
 	/** The type variables of the bodies being typed; see `Monomorphs`. */
-	public final monomorphs:MonomorphFrames;
+	var _monomorphs:Null<MonomorphFrames> = null;
+	public var monomorphs(get, never):MonomorphFrames;
+	inline function get_monomorphs():MonomorphFrames
+		return requireInitialized(_monomorphs, "monomorphs");
 
 	/**
 	 * Numbering of the names each body generates, and the lambdas typed so far: the unit's. A default argument is typed inside
@@ -1147,7 +1169,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	public final helperNames = new HelperNames();
 
-	public final representation:TypeRepresentation;
+	var _representation:Null<TypeRepresentation> = null;
+	public var representation(get, never):TypeRepresentation;
+	inline function get_representation():TypeRepresentation
+		return requireInitialized(_representation, "representation");
 
 	public var currentContext(get, never):TypingContext;
 
@@ -1170,32 +1195,45 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public static function defaultArgumentBody(caller:String, declaration:String):String
 		return DEFAULT_ARGUMENT_PREFIX + caller + DEFAULT_ARGUMENT_SEPARATOR + declaration;
 
+	static inline function requireInitialized<T>(value:Null<T>, name:String):T {
+		if (value == null)
+			throw new InternalError('TypingSession.$name accessed before initialization');
+		return value;
+	}
+
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
 			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
 			?workerSource:TypingSession) {
-		output = programOutput;
+		this.output = programOutput;
+		var env = workerSource != null ? workerSource.env : new ProgramTypeEnv(externals, nativeAbiTarget);
+		this.env = env;
+		this.genericSpecializations = workerSource != null ? workerSource.genericSpecializations.copy() : (specializations == null ? new GenericSpecializationRegistry() : specializations);
+		this.keyPaths = workerSource != null ? workerSource.keyPaths.workerCopy() : new KeyPathState();
+		var workerReads = if (workerSource != null) {
+			var parentReads = env.declarations.reads;
+			parentReads == null ? null : parentReads.workerClone();
+		} else null;
+		var declarations = workerSource != null ? env.declarations.workerClone(workerReads) : env.declarations;
+		this.declarations = declarations;
+		this.relations = workerSource != null ? new TypeRelations(declarations) : env.relations;
+		this.classDecls = declarations.classes;
+		this.interfaceDecls = declarations.interfaces;
+		this.enumDecls = declarations.enums;
+		this.enumAbstractDecls = declarations.enumAbstracts;
+		var anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+		this._anonymousTypeRegistry = anonymousTypeRegistry;
+		this._monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
+		var representation = new TypeRepresentation(this);
+		this._representation = representation;
+		this._enumRepresentations = new EnumRuntimeRepresentations(this);
+		var nullSafety = new NullSafety(this);
+		this._nullSafety = nullSafety;
 		if (workerSource != null) {
-			this.env = workerSource.env;
-			this.genericSpecializations = workerSource.genericSpecializations.copy();
-			this.keyPaths = workerSource.keyPaths.workerCopy();
-			this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
-			this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
-			this.representation = new TypeRepresentation(this);
-			this.representation.seedFrom(workerSource.representation);
-			this.enumRepresentations = new EnumRuntimeRepresentations(this);
-			this.nullSafety = new NullSafety(this);
-			this.nullSafety.rules = workerSource.nullSafety.rules;
-			var parentReads = env.declarations.reads,
-				workerReads = parentReads == null ? null : parentReads.workerClone();
+			representation.seedFrom(workerSource.representation);
+			nullSafety.rules = workerSource.nullSafety.rules;
 			this.workerFactMap = workerReads == null ? null : [];
-			this.declarations = env.declarations.workerClone(workerReads);
-			this.relations = new TypeRelations(this.declarations);
 			this.signatures = env.signatures.withReads(workerReads);
-			this.classDecls = this.declarations.classes;
-			this.interfaceDecls = this.declarations.interfaces;
-			this.enumDecls = this.declarations.enums;
-			this.enumAbstractDecls = this.declarations.enumAbstracts;
-			this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
+			this.localPurity = env.createLocalPurity(this.signatures, this.classDecls, this.enumDecls, this);
 			this.constants.seedFrom(workerSource.constants);
 			for (k => v in workerSource.anonymousTypes)
 				this.anonymousTypes.set(k, v);
@@ -1208,16 +1246,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			this.addedAnonymousTypes = [];
 			this.addedSharedOutputs = [];
 			this.addedTypedUnits = [];
-			return;
 		}
-		this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
-		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
-		this.keyPaths = new KeyPathState();
-		anonymousTypeRegistry = new AnonymousTypeRegistry(this);
-		this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
-		this.representation = new TypeRepresentation(this);
-		this.enumRepresentations = new EnumRuntimeRepresentations(this);
-		this.nullSafety = new NullSafety(this);
 	}
 
 	/** Pre-warms every lazy read-only cache so parallel workers can share `env` safely. */
@@ -1357,7 +1386,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** The null-safety checker of the bodies this session types. */
-	public final nullSafety:NullSafety;
+	var _nullSafety:Null<NullSafety> = null;
+	public var nullSafety(get, never):NullSafety;
+	inline function get_nullSafety():NullSafety
+		return requireInitialized(_nullSafety, "nullSafety");
 
 	/** The span of the lambda being typed as a call's argument, which runs during the call (`CallArguments.typeCallArgument`). */
 	public var immediateLambda:Null<SourceSpan> = null;

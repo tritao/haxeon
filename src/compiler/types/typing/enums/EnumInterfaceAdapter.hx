@@ -18,6 +18,7 @@ import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.TypingSession;
 
 /** An enum obtains an object only at an explicit interface conversion boundary. */
+@:nullSafety(Strict)
 class EnumInterfaceAdapter {
 	/** What every adapter class's name starts with. */
 	public static inline final PREFIX = "$enum-interface:";
@@ -50,6 +51,7 @@ class EnumInterfaceAdapter {
 	static function build(session:TypingSession, key:String):TypedClass {
 		var request = session.programOutput.requests.byKind().enumInterfaceAdapters.get(key);
 		if (request == null) throw new InternalError('Missing enum interface adapter "$key"');
+		final requestType = request.type, requestOrigin = request.origin;
 		var interfaceName = switch request.interfaceType {
 			case TInstance(NominalKind.Interface, name, _): name;
 			default: throw new InternalError('Invalid enum interface adapter contract "$key"');
@@ -93,9 +95,9 @@ class EnumInterfaceAdapter {
 			for (contract in declaration.methods) {
 				if (seen.exists(contract.name)) continue;
 				seen.set(contract.name, true);
-				var implementation = EnumConformanceMethods.method(session, request.type, contract.name);
+				var implementation = EnumConformanceMethods.method(session, requestType, contract.name);
 				if (implementation == null) throw new InternalError('Missing enum method "$enumName.${contract.name}"');
-				var actualArguments = switch request.type {
+				var actualArguments = switch requestType {
 					case TInstance(_, _, arguments): arguments;
 					default: [];
 				};
@@ -111,12 +113,12 @@ class EnumInterfaceAdapter {
 					type: session.declarations.resolve(argument.type, argument.span, enumSubstitutions)
 				}];
 				var result = session.declarations.types.resultType(implementation, enumSubstitutions);
-				EnumConformanceMethods.request(session, request.type, contract.name, span);
+				EnumConformanceMethods.request(session, requestType, contract.name, span);
 				var callArguments = [payload];
 				for (argument in args) callArguments.push(new TypedExpression(TLocal(argument.local),
 					argument.type,
 					span));
-				var call = new TypedExpression(TCall(EnumConformanceMethods.name(request.type, contract.name),
+				var call = new TypedExpression(TCall(EnumConformanceMethods.name(requestType, contract.name),
 					callArguments), result, span);
 				var body:Array<TypedStatement> = switch result {
 					case TVoid: [TExpression(call, span), TReturnVoid(span)];
@@ -125,7 +127,7 @@ class EnumInterfaceAdapter {
 				methods.push({
 					name: key + "." + contract.name,
 					role: OtherFunction,
-					origin: request.origin,
+					origin: requestOrigin,
 					originKind: Helper,
 					owner: key,
 					isStatic: false,

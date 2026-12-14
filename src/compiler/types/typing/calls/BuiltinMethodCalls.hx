@@ -40,6 +40,7 @@ import compiler.types.typing.ConversionResolver;
  * The methods of the built-in types the compiler implements (`CallResolver`): `Array`, `String`, `Map`, `Iterator` and
  * `Int64` methods expanded in place or called on their standard library module, and how loops walk maps.
  */
+@:nullSafety(Strict)
 class BuiltinMethodCalls {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -245,9 +246,9 @@ class BuiltinMethodCalls {
 		call.arguments), CompilerTypes.array(element), call.span),
 		// The runtime takes the end, the length when it is omitted.
 		"slice" => (methods, call, element) -> methods.withOptional(call, 1, true,
-		(values, arguments) -> new TypedExpression(TCollectionCall(values, "slice", [
-			arguments[0],
-			arguments[1] ?? new TypedExpression(TArrayLength(values), TInt, call.span)
+		(values, start, end) -> new TypedExpression(TCollectionCall(values, "slice", [
+			start,
+			end ?? new TypedExpression(TArrayLength(values), TInt, call.span)
 		]), CompilerTypes.array(element), call.span)),
 		"iterator" => (methods, call, element) -> methods.iterator(call.receiver, element, call.span),
 		"sort" => (methods, call, element) -> {
@@ -277,18 +278,16 @@ class BuiltinMethodCalls {
 		"charCodeAt" => (methods, call) -> new TypedExpression(TStringCharCodeAt(call.receiver, call.arguments[0]),
 		TInt,
 		call.span),
-		"indexOf" => (methods, call) -> methods.withOptional(call, 1, false, (text, arguments) -> {
-			var start = arguments[1];
-			start == null ? new TypedExpression(TStringIndexOf(text, arguments[0]), TInt, call.span)
-				: new TypedExpression(TCall("__string_index_of_from", [text, arguments[0], start]), TInt, call.span);
-		}),
-			"lastIndexOf" => (methods, call) -> methods.withOptional(call, 1, false, (text, arguments) -> {
-		var start = arguments[1];
-		new TypedExpression(start == null ? TCall("__string_last_index_of", [text, arguments[0]])
-			: TCall("__string_last_index_of_from", [text, arguments[0], start]), TInt, call.span);
-	}),
+		"indexOf" => (methods, call) -> methods.withOptional(call, 1, false, (text, needle, start) ->
+			start == null ? new TypedExpression(TStringIndexOf(text, needle), TInt, call.span)
+				: new TypedExpression(TCall("__string_index_of_from", [text, needle, start]), TInt, call.span)
+		),
+			"lastIndexOf" => (methods, call) -> methods.withOptional(call, 1, false, (text, needle, start) ->
+		new TypedExpression(start == null ? TCall("__string_last_index_of", [text, needle])
+			: TCall("__string_last_index_of_from", [text, needle, start]), TInt, call.span)
+	),
 		"substr" => (methods, call) -> methods.withOptional(call, 1, false,
-		(text, arguments) -> methods.typeSubstr(text, arguments[0], arguments[1], call.span)),
+		(text, position, length) -> methods.typeSubstr(text, position, length, call.span)),
 		"substring" => (methods, call) -> methods.substring(call),
 		"split" => (methods, call) -> new TypedExpression(TCall("__string_split", [
 			call.receiver,
@@ -337,9 +336,17 @@ class BuiltinMethodCalls {
 	 * chooses between the two operations; so does an absent one when `repeatsReceiver`, `build` then reading the receiver twice.
 	 */
 	function withOptional(call:BuiltinCall, index:Int, repeatsReceiver:Bool,
-			build:(TypedExpression, Array<Null<TypedExpression>>) -> TypedExpression):TypedExpression {
-		var arguments:Array<Null<TypedExpression>> = call.arguments.copy(),
-			optional = call.arguments[index],
+			build:(TypedExpression, TypedExpression, Null<TypedExpression>) -> TypedExpression):TypedExpression {
+		function invoke(target:TypedExpression, values:Array<Null<TypedExpression>>):TypedExpression {
+			var first = values[0];
+			if (first == null)
+				throw new InternalError("Missing required builtin call argument");
+			return build(target, first, values[index]);
+		}
+		var arguments:Array<Null<TypedExpression>> = [];
+		for (argument in call.arguments)
+			arguments.push(argument);
+		var optional = call.arguments[index],
 			runtime = false;
 		if (isOmitted(optional))
 			arguments[index] = null;
@@ -350,7 +357,7 @@ class BuiltinMethodCalls {
 			}
 		var receiverLocal = call.receiver.expression.match(TLocal(_));
 		if (!runtime && (!repeatsReceiver || arguments[index] != null || receiverLocal))
-			return build(call.receiver, arguments);
+			return invoke(call.receiver, arguments);
 		var context = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(context),
 			statements:Array<compiler.types.TypedAst.TypedStatement> = [];
@@ -365,9 +372,15 @@ class BuiltinMethodCalls {
 			if (argument != null)
 				arguments[position] = bind(argument, 'argument$position');
 		}
-		var result = build(receiver, arguments);
+		var result = invoke(receiver, arguments);
 		if (runtime) {
-			var value = arguments[index], absent = arguments.copy(), present = arguments.copy();
+			var value = arguments[index],
+				absent:Array<Null<TypedExpression>> = [],
+				present:Array<Null<TypedExpression>> = [];
+			for (argument in arguments) {
+				absent.push(argument);
+				present.push(argument);
+			}
 			if (value == null)
 				throw new InternalError("A bound optional argument has no local");
 			absent[index] = null;
@@ -375,8 +388,8 @@ class BuiltinMethodCalls {
 			var isNull = new TypedExpression(TEqual(value,
 				new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, call.span)), value.type,
 				call.span)), TBool, call.span),
-				whenAbsent = build(receiver, absent);
-			result = new TypedExpression(TConditional(isNull, whenAbsent, build(receiver, present)), whenAbsent.type,
+				whenAbsent = invoke(receiver, absent);
+			result = new TypedExpression(TConditional(isNull, whenAbsent, invoke(receiver, present)), whenAbsent.type,
 				call.span);
 		}
 		return new TypedExpression(TBlockExpression(statements, result), result.type, call.span);
@@ -513,7 +526,7 @@ class BuiltinMethodCalls {
 
 	function substring(call:BuiltinCall):TypedExpression
 		return withOptional(call, 1, false,
-			(text, arguments) -> new TypedExpression(TStringSubstring(text, arguments[0], arguments[1]), TString,
+			(text, start, end) -> new TypedExpression(TStringSubstring(text, start, end), TString,
 			call.span));
 
 	/** Whether `argument` is the null an omitted optional argument of a declared built-in method takes. */

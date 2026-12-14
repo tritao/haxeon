@@ -28,6 +28,7 @@ import compiler.types.typing.TypingSession;
  * the same layout on every target. For a type parameter the elaboration pass makes the operation for the type it stands
  * for (`operation`), so the code is plain field and Bytes code on every backend.
  */
+@:nullSafety(Strict)
 class BytesStructCalls {
 	static inline final SIZE_OF = StdlibNames.BYTES + ".sizeOf";
 	static inline final ALIGN_OF = StdlibNames.BYTES + ".alignOf";
@@ -112,8 +113,8 @@ class BytesStructCalls {
 			return written;
 		if (fallback != null && !Monomorphs.isUnbound(Monomorphs.follow(fallback)))
 			return fallback;
-		fail(DiagnosticCode.CALL_FORM, 'Bytes.$name needs its type written: Bytes.$name<T>', span);
-		return null;
+		throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
+			'Bytes.$name needs its type written: Bytes.$name<T>', span));
 	}
 
 	function writtenTypeOrNull(name:String, span:SourceSpan):Null<CompilerType> {
@@ -133,9 +134,9 @@ class BytesStructCalls {
 			return {size: scalar.size, align: scalar.size};
 		var declaration = structDeclaration(held);
 		if (declaration == null)
-			fail(DiagnosticCode.TYPE_CONSTRAINT,
+			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 				'Bytes.$name needs a flat type (a number, a Bool or a struct of them), and $shown is ${kind(held)}',
-				span);
+				span));
 		var unsupported = unsupportedField(held, shown, []);
 		if (unsupported != null)
 			fail(DiagnosticCode.TYPE_CONSTRAINT,
@@ -257,8 +258,9 @@ class BytesStructCalls {
 
 	/** Throws, as a Bytes method does, unless the `size` bytes at `position` are inside `bytes`. */
 	function rangeCheck(bytes:TypedExpression, position:TypedExpression, size:Int, span:SourceSpan):TypedStatement {
-		session.runtimeDependencyTracker.record(session.currentContext.name,
-			compiler.runtime.PlatformAbi.sourceModule(StdlibNames.BYTES_OUTSIDE_BOUNDS));
+		var module = compiler.runtime.PlatformAbi.sourceModule(StdlibNames.BYTES_OUTSIDE_BOUNDS);
+		if (module != null)
+			session.runtimeDependencyTracker.record(session.currentContext.name, module);
 		// `position > length - size` rather than `position + size > length`, which overflows near the largest Int.
 		var length = new TypedExpression(TCall("__bytes_length", [bytes]), TInt, span),
 			last = new TypedExpression(TSub(length, int(size, span)), TInt, span),

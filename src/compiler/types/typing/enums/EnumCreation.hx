@@ -24,6 +24,7 @@ import compiler.types.typing.TypingSession;
  * `Type` throws: for an index out of range, an unknown name, a constructor with arguments given none, or a count of arguments
  * its constructor does not take.
  */
+@:nullSafety(Strict)
 class EnumCreation {
 	static inline final TEMPORARY_PREFIX = "$enum-creation:";
 
@@ -138,11 +139,14 @@ class EnumCreation {
 	 */
 	public static function creator(session:TypingSession, enumName:String, index:TemporaryLocal,
 			parameters:TemporaryLocal, span:SourceSpan):AstExpression {
-		var declaration:AstEnum = session.enumDecls.get(enumName),
-			type = declaration.typeParameters.length == 0 ? null : dynamicType(enumName, declaration);
+		var declaration:AstEnum = session.enumDecls.required(enumName);
+		final type = declaration.typeParameters.length == 0 ? null : dynamicType(enumName, declaration);
 		return BlockExpression([checkIndex(enumName, declaration.cases.length, index, span)],
 			choice(enumName, declaration.cases, index, parameters, _ -> NullLiteral(span),
-			value -> type == null ? value : CheckType(value, type, span), span), span);
+			value -> {
+				var t = type;
+				t == null ? value : CheckType(value, t, span);
+			}, span), span);
 	}
 
 	/**

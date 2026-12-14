@@ -31,6 +31,7 @@ import compiler.types.typing.ConversionResolver;
  * optional ones and source locations filled in, and a generic callee's type parameters inferred from them, written type
  * arguments (`decode<User>(bytes)`) included, with callbacks typed once what they take is known.
  */
+@:nullSafety(Strict)
 class CallArguments {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -261,8 +262,9 @@ class CallArguments {
 				substitutions:Map<String, CompilerType>
 			} {
 		// A call's name and argument numbers as its source writes them: a receiver passed first (`leading`) is not counted.
-		callName = callName ?? (fn == null ? "constructor" : fn.name);
-		arguments = NamedArguments.bind(declaredArguments, arguments, leading == null ? 0 : leading.length, callName);
+		var resolvedCallName:String = callName != null ? callName : (fn == null ? "constructor" : fn.name);
+		arguments = NamedArguments.bind(declaredArguments, arguments, leading == null ? 0 : leading.length,
+			resolvedCallName);
 		arguments = RestArguments.pack(declaredArguments, arguments, leading == null ? 0 : leading.length, span);
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null ? [] : copyMap(presetSubstitutions),
 			typed:Array<Null<TypedExpression>> = [],
@@ -318,7 +320,7 @@ class CallArguments {
 				genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared, argument.type,
 					parameters, substitutions, argument.span);
 			else if (expected != null)
-				argument = bodyTyper.coerceArgument(argument, expected, callName, index + 1);
+				argument = bodyTyper.coerceArgument(argument, expected, resolvedCallName, index + 1);
 			typed.push(argument);
 		}
 		// Keep unresolved callbacks at the front in source order. Each write is at or behind the read cursor.
@@ -364,10 +366,11 @@ class CallArguments {
 			}
 			if (!allTypeParametersBound(parameters, substitutions))
 				fail(DiagnosticCode.TYPE_CONSTRAINT,
-					'Cannot infer the type of the skipped parameter "${declared.name}" of "$callName"; pass it', span);
+					'Cannot infer the type of the skipped parameter "${declared.name}" of "$resolvedCallName"; pass it',
+					span);
 			var expected = genericInstantiation.expectedArgumentType(fn, offset + index, declared, substitutions);
-			typed[offset + index] = bodyTyper.coerce(bodyTyper.typeDefaultExpression(declared, expected, callName),
-				expected, 'default argument ${offset + index + 1} to "$callName"');
+			typed[offset + index] = bodyTyper.coerce(bodyTyper.typeDefaultExpression(declared, expected,
+				resolvedCallName), expected, 'default argument ${offset + index + 1} to "$resolvedCallName"');
 		}
 		if (fn != null && fn.isExtern != true)
 			ConversionResolver.recordTypeParameterInstantiations(session, fn.name, parameters, substitutions);
@@ -597,9 +600,10 @@ class CallArguments {
 	}
 
 	public static function requiredMapValue<T>(source:Map<String, T>, name:String):T {
-		if (!source.exists(name))
+		var value = source.get(name);
+		if (value == null)
 			throw new InternalError('Missing map entry "$name"');
-		return source.get(name);
+		return value;
 	}
 
 	public static function isSourceLocationParameter(argument:AstArgument):Bool

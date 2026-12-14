@@ -16,6 +16,7 @@ import compiler.types.typing.generators.FlagsGenerator;
  * A body sees its type parameters as themselves only where it is typed for its errors or its signature (a generic function nothing
  * calls, an abstract's member); its code is each specialization's, where the parameter is the type argument.
  */
+@:nullSafety(Strict)
 class TypeParameterMembers {
 	/**
 	 * `receiver` as the bound of its type parameter that has the member `name` (accessed at `span`); `receiver` itself when its

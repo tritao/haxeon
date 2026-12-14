@@ -27,6 +27,7 @@ import compiler.types.typing.MemberAccess;
  * Calls on abstracts (`CallResolver`): an overloaded operator's method, an instance method or property accessor called on an
  * abstract value, and the raw value of an enum abstract.
  */
+@:nullSafety(Strict)
 class AbstractCalls {
 	final calls:CallResolver;
 	final session:TypingSession;
@@ -191,21 +192,20 @@ class AbstractCalls {
 			&& (RawEnumGenerator.conforms(session, rawDeclaration) || FlagsGenerator.conforms(session, rawDeclaration)))
 			fail(DiagnosticCode.CALL_FORM, 'rawValue is a property: read it as `value.rawValue`', span);
 		// A member the abstract declares itself wins over the one its conformance synthesizes.
-		if (rawDeclaration != null && declaresMethod(rawDeclaration, name, false))
-			rawDeclaration = null;
-		if (rawDeclaration != null && FlagsGenerator.conforms(session, rawDeclaration)
-			&& FlagsGenerator.isMember(name, false)) {
-			var info = FlagsGenerator.signature(abstractName, name, FlagsGenerator.storage(bodyTyper, rawDeclaration)),
-				typed = calls.callArguments.typeCallArguments(arguments, info.arguments.slice(1), scope, name, span);
-			return new TypedExpression(TCall(FlagsGenerator.request(session, abstractName, name, span),
-				[receiver].concat(typed)), info.result, span);
-		}
+		if (rawDeclaration != null && !declaresMethod(rawDeclaration, name, false)) {
+			if (FlagsGenerator.conforms(session, rawDeclaration) && FlagsGenerator.isMember(name, false)) {
+				var info = FlagsGenerator.signature(abstractName, name, FlagsGenerator.storage(bodyTyper, rawDeclaration)),
+					typed = calls.callArguments.typeCallArguments(arguments, info.arguments.slice(1), scope, name, span);
+				return new TypedExpression(TCall(FlagsGenerator.request(session, abstractName, name, span),
+					[receiver].concat(typed)), info.result, span);
+			}
 
-		if (name == "toString" && rawDeclaration != null && RawEnumGenerator.conforms(session, rawDeclaration)) {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, '$name expects no arguments', span);
-			return new TypedExpression(TCall(RawEnumGenerator.request(session, abstractName, name, span),
-				[receiver]), TString, span);
+			if (name == "toString" && RawEnumGenerator.conforms(session, rawDeclaration)) {
+				if (arguments.length != 0)
+					fail(DiagnosticCode.CALL_FORM, '$name expects no arguments', span);
+				return new TypedExpression(TCall(RawEnumGenerator.request(session, abstractName, name, span),
+					[receiver]), TString, span);
+			}
 		}
 		var declaration = session.declarations.abstractDeclarationById(abstractId.symbol);
 		if (declaration == null)

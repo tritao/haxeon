@@ -21,6 +21,7 @@ import compiler.types.analysis.ClosureEscapes.CheckedParameter;
  * (`reads`): each function made from it makes and reads them again, under its own name (`TypingOutput.replayInto`).
  */
 @:lifetime(typed)
+@:nullSafety(Strict)
 class GenericBody {
 	/** The declaration's name, which the body's typing gave what it named after its function. */
 	public final name:String;
@@ -166,6 +167,7 @@ class GenericBody {
  * A copy of what a generic body's typing made (`GenericBody.output`), for a function made from it: renamed after that function
  * (`BodyRename`), with its types as typed, which the elaboration pass makes once the function's own code is made.
  */
+@:nullSafety(Strict)
 class GenericBodyCopy extends TypedTypeMap {
 	final rename:BodyRename;
 

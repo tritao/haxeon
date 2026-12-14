@@ -24,6 +24,7 @@ import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.EnumConformanceMethods;
 
 /** Emits the single compiler-selected hash implementation for each Hashable type. */
+@:nullSafety(Strict)
 class HashGenerator {
 	public static inline final HASH_PREFIX = "$hash$value$equality:";
 
@@ -76,7 +77,7 @@ class HashGenerator {
 		}
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name)];
+		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated hash helper "$name"')];
 	}
 
 	static function hashFunction(session:TypingSession, req:EqualityRequest):TypedFunction {

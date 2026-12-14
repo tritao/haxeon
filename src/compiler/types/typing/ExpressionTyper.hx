@@ -71,6 +71,7 @@ import compiler.types.typing.enums.EnumEqualityGenerator;
 import compiler.types.typing.switches.StructurePatterns;
 
 /** Dispatches source expressions and owns their expression-specific typing rules. */
+@:nullSafety(Strict)
 class ExpressionTyper {
 	final session:TypingSession;
 	final conversionResolver:ConversionResolver;
@@ -480,7 +481,8 @@ class ExpressionTyper {
 				falseScope, branchExpected),
 			resultType = expectedType == null ? commonConditionalType(trueType, b.exprTypeAt(falseId)) : expectedType;
 		if (resultType == null)
-			fail(DiagnosticCode.TYPE_CONSTRAINT, "Conditional branches must have matching types", span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
+				"Conditional branches must have matching types", span));
 		trueId = branchResultId(trueId, resultType, "conditional branch");
 		falseId = branchResultId(falseId, resultType, "conditional branch");
 		scope.join(continuingPaths([trueScope, falseScope], [b.exprTypeAt(trueId), b.exprTypeAt(falseId)]));
@@ -650,7 +652,8 @@ class ExpressionTyper {
 			valueType = session.monomorphs.create("the value type of this empty map", span, true);
 		if (keyType == null || valueType == null) {
 			b.commitExprs(mark);
-			fail(DiagnosticCode.TYPE_CONSTRAINT, "An empty map literal requires an expected key and value type", span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
+				"An empty map literal requires an expected key and value type", span));
 		}
 		DeclaredConformance.requireMapRuntime(session, keyType, valueType, span);
 		var pairsStart = countSrc == 0 ? 0 : b.commitExprs(mark);
@@ -1006,9 +1009,9 @@ class ExpressionTyper {
 		var litExpected = unwrapLiteralExpected(expectedType);
 		if (litExpected != null && litExpected.match(TNativeScalar("f32")))
 			return b.emitFloatLiteral(value, litExpected, span);
-		var type = switch litExpected {
+		var type:CompilerType = switch litExpected {
 			case TInt64: TInt64;
-			case TNativeScalar(name) if (name != "f32"): litExpected;
+			case TNativeScalar(name) if (name != "f32"): TNativeScalar(name);
 			case _: TInt;
 		};
 		requireFits(value, type, span);
@@ -1032,7 +1035,7 @@ class ExpressionTyper {
 
 	function emitFloatLiteralId(value:Float, expectedType:Null<CompilerType>, span:SourceSpan):TypedExprId {
 		var litExpected = unwrapLiteralExpected(expectedType);
-		var type = switch litExpected {
+		var type = if (litExpected == null) TFloat else switch litExpected {
 			case TNativeScalar("f32"): litExpected;
 			case _: TFloat;
 		};
@@ -1111,6 +1114,8 @@ class ExpressionTyper {
 				throw new InternalError("Expression typing has no rule for this form",
 					compiler.syntax.Parser.expressionSpan(other));
 		};
+		if (result == null)
+			throw new InternalError("Unreachable null expression");
 		return bodyTyper.activeBuilder.encodeExpr(typedValue(result));
 	}
 
@@ -1198,8 +1203,8 @@ class ExpressionTyper {
 			cast null;
 		}, layout = HxiAbi.forTarget(session.nativeAbiTarget).layout(hxiType);
 		if (layout == null)
-			fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Type "$resolved" has no fixed native ABI layout for "${session.nativeAbiTarget}"', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
+				'Type "$resolved" has no fixed native ABI layout for "${session.nativeAbiTarget}"', span));
 		size = switch kind {
 			case SizeOf: layout.size;
 			case AlignOf: layout.align;
@@ -1241,8 +1246,8 @@ class ExpressionTyper {
 			span:SourceSpan):TypedExpression {
 		var layout = session.nativeLayoutsByName.get(name);
 		if (layout == null)
-			fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Record "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
+				'Record "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span));
 		var size = switch kind {
 			case SizeOf: layout.size;
 			case AlignOf: layout.alignment;
@@ -1490,13 +1495,14 @@ class ExpressionTyper {
 				span);
 		var recordId = descriptorRecordId(resolved);
 		if (recordId == null)
-			fail(DiagnosticCode.NATIVE_OR_CATCH,
+			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
 				'typeInfo requires a struct or legacy C value record, got "${SemanticSignature.display(resolved)}"',
-				span);
+				span));
 		var name = recordId.name;
 		var descriptor = buildNativeTypeDescriptor(resolved);
 		if (descriptor == null)
-			fail(DiagnosticCode.NATIVE_OR_CATCH, 'Value "$name" has no source declaration for typeInfo', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
+				'Value "$name" has no source declaration for typeInfo', span));
 		var descriptorType = typeInfoType(),
 			descriptorExpression = ObjectLiteral([
 				objectField("version", IntegerLiteral(descriptor.version, span), span),
@@ -1563,12 +1569,13 @@ class ExpressionTyper {
 						declaration.span);
 				structSchemas.set(declaration.name, declaration);
 			}
-		for (declaration in program.abstracts)
-			if (declaration.values != null && hasMetadata(declaration.metadata, "annotation")) {
+		for (declaration in program.abstracts) {
+			var metadata = declaration.metadata;
+			if (declaration.values != null && metadata != null && hasMetadata(metadata, "annotation")) {
 				if (structSchemas.exists(declaration.name))
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Duplicate annotation declaration "${declaration.name}"',
 						declaration.span);
-				validateAnnotationMarker(declaration.metadata);
+				validateAnnotationMarker(metadata);
 				var underlying = session.declarations.resolve(declaration.underlying, declaration.span);
 				if (!isAnnotationScalar(underlying))
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
@@ -1576,6 +1583,7 @@ class ExpressionTyper {
 						declaration.span);
 				abstractSchemas.set(declaration.name, declaration);
 			}
+		}
 
 		var annotationNames:Map<String, Bool> = [];
 		for (name in structSchemas.keys())
@@ -1584,8 +1592,13 @@ class ExpressionTyper {
 			annotationNames.set(name, true);
 		for (name in structSchemas.keys()) {
 			var schema = structSchemas.get(name);
+			if (schema == null)
+				continue;
 			for (field in schema.fields) {
-				var expected = session.declarations.resolve(field.type, field.span);
+				var fieldType = field.type;
+				if (fieldType == null)
+					throw new InternalError('Annotation field "$name.${field.name}" is missing a type');
+				var expected = session.declarations.resolve(fieldType, field.span);
 				if (!isAnnotationScalar(expected))
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Annotation field "${name}.${field.name}" must use a supported scalar type',
@@ -1625,9 +1638,9 @@ class ExpressionTyper {
 					annotation.span);
 			seen.set(annotation.name, true);
 			var arguments:Array<NativeTypeAnnotationArgument> = [];
-			if (structSchemas.exists(annotation.name)) {
-				var schema = structSchemas.get(annotation.name),
-					fields = [for (field in schema.fields) if (!field.isStatic) field],
+			var structSchema = structSchemas.get(annotation.name);
+			if (structSchema != null) {
+				var fields = [for (field in structSchema.fields) if (!field.isStatic) field],
 					fieldsByName:Map<String, AstField> = [for (field in fields) field.name => field],
 					argumentsByName:Map<String, AstExpression> = [],
 					namedSeen = false,
@@ -1660,7 +1673,10 @@ class ExpressionTyper {
 				}
 				for (index in 0...fields.length) {
 					var field = fields[index],
-						expected = session.declarations.resolve(field.type, field.span),
+						fieldType = field.type;
+					if (fieldType == null)
+						throw new InternalError('Annotation field "${annotation.name}.${field.name}" is missing a type');
+					var expected = session.declarations.resolve(fieldType, field.span),
 						expression = argumentsByName.get(field.name);
 					if (expression == null)
 						expression = field.initializer;
@@ -1672,28 +1688,30 @@ class ExpressionTyper {
 						fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 							'Annotation "${annotation.name}" is missing required argument "${field.name}"',
 							annotation.span);
-					}
-					arguments.push(typeAnnotationArgument(field.name, expected, expression, annotation));
+					} else
+						arguments.push(typeAnnotationArgument(field.name, expected, expression, annotation));
 				}
 			} else {
 				var schema = abstractSchemas.get(annotation.name);
 				if (schema == null)
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Unknown annotation "${annotation.name}" on "$owner"',
 						annotation.span);
-				var expected = session.declarations.resolve(schema.underlying, schema.span);
-				if (annotation.arguments.length != 1)
-					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						'Annotation "${annotation.name}" expects one argument, got ${annotation.arguments.length}',
-						annotation.span);
-				var nominal = TAbstract(DeclarationId.of(schema.name), [], expected),
-					typed = bodyTyper.coerce(bodyTyper.typeExpression(annotation.arguments[0], new Scope(), nominal),
-						nominal, 'annotation argument "value"',
-						DiagnosticCode.ANNOTATION_OR_SCHEMA);
-				arguments.push({
-					name: "value",
-					type: SemanticSignature.type(expected),
-					value: annotationConstant(typed, annotation)
-				});
+				else {
+					var expected = session.declarations.resolve(schema.underlying, schema.span);
+					if (annotation.arguments.length != 1)
+						fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'Annotation "${annotation.name}" expects one argument, got ${annotation.arguments.length}',
+							annotation.span);
+					var nominal = TAbstract(DeclarationId.of(schema.name), [], expected),
+						typed = bodyTyper.coerce(bodyTyper.typeExpression(annotation.arguments[0], new Scope(),
+							nominal), nominal, 'annotation argument "value"',
+							DiagnosticCode.ANNOTATION_OR_SCHEMA);
+					arguments.push({
+						name: "value",
+						type: SemanticSignature.type(expected),
+						value: annotationConstant(typed, annotation)
+					});
+				}
 			}
 			typedAnnotationValues.set(metadataKey(annotation), [{name: annotation.name, arguments: arguments}]);
 		}
@@ -1958,8 +1976,8 @@ class ExpressionTyper {
 						integer)) 'integer literal $integer is outside the range of native scalar ${nativeInteger.name}'
 					else "only scalar literal defaults are supported; executable and computed defaults are unsupported";
 			};
-			fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-				'Native descriptor field "$owner.$fieldName" has an unsupported default: $reason', span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+				'Native descriptor field "$owner.$fieldName" has an unsupported default: $reason', span));
 		}
 		var valueType = switch value {
 			case IntValue(_): "Int";
@@ -2454,7 +2472,7 @@ class ExpressionTyper {
 				case _: false;
 			}) ? CompilerTypes.array(expectedElement) : expectedElement,
 				typedValue = bodyTyper.typeExpression(value, valueScope, valueExpectation),
-				flattenedElement = switch typedValue.expression {
+				flattenedElement:Null<CompilerType> = switch typedValue.expression {
 			case TArrayComprehension(_, _, _, _, _, true): bodyTyper.arrayElementType(typedValue.type, span);
 			case _: switch value {
 					case ArrayComprehension(_, _, _, _, _, true, _, _, _): bodyTyper.arrayElementType(typedValue.type,
@@ -2850,19 +2868,21 @@ class ExpressionTyper {
 			resultType = joined;
 		}
 		if (resultType == null)
-			fail(DiagnosticCode.TYPE_CONSTRAINT, "Switch expression has no result branches", span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
+				"Switch expression has no result branches", span));
+		var resolvedResultType:CompilerType = resultType;
 		typedCases = [for (index in 0...typedCases.length) {
 			var switchCase = typedCases[index],
 				deferred = deferredCaseResults.get(index),
 				result = deferred == null ? switchCase.result : bodyTyper.typeColumnarExpression(body, deferred.id,
-					deferred.scope, resultType);
+					deferred.scope, resolvedResultType);
 			{
-				arms:switchCase.arms, result:branchResult(result, resultType, "switch branch")
+				arms:switchCase.arms, result:branchResult(result, resolvedResultType, "switch branch")
 			};
 		}];
 		if (deferredDefault != null)
 			typedDefault = bodyTyper.typeColumnarExpression(body, deferredDefault.id, deferredDefault.scope,
-				resultType);
+				resolvedResultType);
 		if (typedDefault == null && !seenCases.exists("$catchall")) {
 			typedDefault = exhaustiveEnumAbstractDefault(typedSubject.type, seenCases, span);
 			// As over an enum, a nullable subject need not match null: a null its arms leave throws "Null access".
@@ -2872,13 +2892,13 @@ class ExpressionTyper {
 					arms: [nullArm],
 					result: branchResult(new TypedExpression(TThrowExpression(SwitchNullCoverage.nullAccess(span)),
 						TNever,
-						span), resultType, "switch branch")
+						span), resolvedResultType, "switch branch")
 				});
 				caseScopes.push(new Scope(scope));
 			}
 		}
 		if (typedDefault != null)
-			typedDefault = branchResult(typedDefault, resultType, "switch branch");
+			typedDefault = branchResult(typedDefault, resolvedResultType, "switch branch");
 		if (tupleTypes != null) {
 			var unmatched = typedDefault != null ? null : TupleSwitch.unmatched(session, bodyTyper, tupleTypes,
 				[for (typedCase in typedCases) for (arm in typedCase.arms) arm]);
@@ -2938,7 +2958,7 @@ class ExpressionTyper {
 			pathTypes.push(typedDefault.type);
 		}
 		scope.join(continuingPaths(paths, pathTypes));
-		return new TypedExpression(TSwitchExpression(typedSubject, typedCases, typedDefault), resultType, span);
+		return new TypedExpression(TSwitchExpression(typedSubject, typedCases, typedDefault), resolvedResultType, span);
 	}
 
 	/** The branch scopes control can leave normally: those whose value is not Never (a throw, a return, a break). */
@@ -3162,9 +3182,10 @@ class ExpressionTyper {
 		if (declared == null || compiler.types.Monomorphs.isUnbound(declared)) {
 			var value = session.monomorphs.create('the value of the Result that "try" returns', span);
 			if (value == null)
-				fail(DiagnosticCode.TYPE_CONSTRAINT,
-					'Cannot infer the result of a function that uses "try"; declare it as a Result', span);
-			var result = TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.RESULT), [value, error]);
+				throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
+					'Cannot infer the result of a function that uses "try"; declare it as a Result', span));
+			var valueType:CompilerType = value;
+			var result = TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.RESULT), [valueType, error]);
 			if (declared == null)
 				context.inferredResult = result;
 			else
@@ -3445,9 +3466,9 @@ class ExpressionTyper {
 			case IntegerLiteral(value, span) if (expectedType != null && expectedType.match(TNativeScalar("f32"))):
 				new TypedExpression(TFloatLiteral(value), expectedType, span);
 			case IntegerLiteral(value, span):
-				var type = switch expectedType {
+				var type:CompilerType = switch expectedType {
 					case TInt64: TInt64;
-					case TNativeScalar(name) if (name != "f32"): expectedType;
+					case TNativeScalar(name) if (name != "f32"): TNativeScalar(name);
 					case _: TInt;
 				};
 				requireFits(value, type, span);
@@ -3458,7 +3479,7 @@ class ExpressionTyper {
 					expectedType);
 			case Int64Literal(value, span): typeInt64Literal(value, expectedType, span);
 			case FloatLiteral(value, span):
-				var type = switch expectedType {
+				var type = if (expectedType == null) TFloat else switch expectedType {
 					case TNativeScalar("f32"): expectedType;
 					case _: TFloat;
 				};
@@ -3517,23 +3538,25 @@ class ExpressionTyper {
 	 * integer is, and an `Int64` otherwise.
 	 */
 	function typeInt64Literal(value:haxe.Int64, expectedType:Null<CompilerType>, span:SourceSpan):TypedExpression {
-		var expected = expectedType == null ? null : compiler.types.Monomorphs.follow(expectedType);
-		switch expected {
-			case TFloat:
-				return new TypedExpression(TFloatLiteral(int64ToFloat(value)), TFloat, span);
-			case TNativeScalar("f32"):
-				return new TypedExpression(TFloatLiteral(int64ToFloat(value)), expected, span);
-			// A UInt32 above Int's range is its 32 bits; a UInt64 takes any 64 bits, as a hexadecimal literal writes them.
-			case TNativeScalar("u32") if (value.high == 0):
-				return new TypedExpression(TIntLiteral(value.low), expected, span);
-			case TNativeScalar("u64"):
-				var bits = new TypedExpression(TInt64Literal(value.high, value.low), TInt64, span);
-				return new TypedExpression(TCast(bits), expected, span);
-			case TInt | TNativeScalar(_):
-				throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-					'Integer literal ${haxe.Int64.toStr(value)} is outside the 32-bit range of Int: it is an Int64',
-					span));
-			case _:
+		if (expectedType != null) {
+			var expected = compiler.types.Monomorphs.follow(expectedType);
+			switch expected {
+				case TFloat:
+					return new TypedExpression(TFloatLiteral(int64ToFloat(value)), TFloat, span);
+				case TNativeScalar("f32"):
+					return new TypedExpression(TFloatLiteral(int64ToFloat(value)), expected, span);
+				// A UInt32 above Int's range is its 32 bits; a UInt64 takes any 64 bits, as a hexadecimal literal writes them.
+				case TNativeScalar("u32") if (value.high == 0):
+					return new TypedExpression(TIntLiteral(value.low), expected, span);
+				case TNativeScalar("u64"):
+					var bits = new TypedExpression(TInt64Literal(value.high, value.low), TInt64, span);
+					return new TypedExpression(TCast(bits), expected, span);
+				case TInt | TNativeScalar(_):
+					throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+						'Integer literal ${haxe.Int64.toStr(value)} is outside the 32-bit range of Int: it is an Int64',
+						span));
+				case _:
+			}
 		}
 		return new TypedExpression(TInt64Literal(value.high, value.low), TInt64, span);
 	}
@@ -3788,9 +3811,8 @@ class ExpressionTyper {
 			left = fixed.left;
 			right = fixed.right;
 		}
-		if (symbol == null)
-			symbol = operation == 0 ? "<" : operation == 1 ? "<=" : "==";
-		var overloaded = callResolver.abstracts.typeAbstractOperator(symbol, [left, right], span, scope);
+		var operatorSymbol = symbol != null ? symbol : operation == 0 ? "<" : operation == 1 ? "<=" : "==";
+		var overloaded = callResolver.abstracts.typeAbstractOperator(operatorSymbol, [left, right], span, scope);
 		if (overloaded != null)
 			return overloaded;
 		return compareTyped(left, right, operation, span, reversed, scope);
@@ -4232,18 +4254,21 @@ class ExpressionTyper {
 		var leftNumeric = numericRepresentation(left.type),
 			rightNumeric = numericRepresentation(right.type);
 		if (leftNumeric == null || rightNumeric == null)
-			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires numeric operands", span);
+			throw new CompileError(new Diagnostic(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
+				"Arithmetic requires numeric operands", span));
+		var leftType:CompilerType = leftNumeric,
+			rightType:CompilerType = rightNumeric;
 		// A sized operand gives its type to a literal on the other side that it holds (ADR 0024).
-		if (!sameType(leftNumeric, rightNumeric)) {
-			var literal = sizedLiteral(right, leftNumeric);
+		if (!sameType(leftType, rightType)) {
+			var literal = sizedLiteral(right, leftType);
 			if (literal != null) {
 				right = literal;
-				rightNumeric = leftNumeric;
+				rightType = leftType;
 			} else {
-				literal = sizedLiteral(left, rightNumeric);
+				literal = sizedLiteral(left, rightType);
 				if (literal != null) {
 					left = literal;
-					leftNumeric = rightNumeric;
+					leftType = rightType;
 				}
 			}
 		}
@@ -4251,19 +4276,19 @@ class ExpressionTyper {
 		// of two that fit in 32 bits is a Float); a Float32 operation stays a Float32 with a Float32 or an integer of up to 16
 		// bits, which it holds exactly, and is a Float with any other number; a Float holds no 64-bit integer.
 		var single = TNativeScalar("f32");
-		var leftInteger = TypeRelations.integerKind(leftNumeric),
-			rightInteger = TypeRelations.integerKind(rightNumeric);
-		var wide = leftInteger != null && leftInteger.bits == 64 ? leftNumeric : rightInteger != null
-			&& rightInteger.bits == 64 ? rightNumeric : null;
-		var hasFloat32 = sameType(leftNumeric, single) || sameType(rightNumeric, single);
-		var hasFloat = sameType(leftNumeric, TFloat) || sameType(rightNumeric, TFloat);
+		var leftInteger = TypeRelations.integerKind(leftType),
+			rightInteger = TypeRelations.integerKind(rightType);
+		var wide = leftInteger != null && leftInteger.bits == 64 ? leftType : rightInteger != null
+			&& rightInteger.bits == 64 ? rightType : null;
+		var hasFloat32 = sameType(leftType, single) || sameType(rightType, single);
+		var hasFloat = sameType(leftType, TFloat) || sameType(rightType, TFloat);
 		if (wide != null && (hasFloat || hasFloat32))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
 				'${SemanticSignature.display(wide)} and Float arithmetic requires an explicit conversion', span);
-		var other = sameType(leftNumeric, single) ? rightInteger : leftInteger;
+		var other = sameType(leftType, single) ? rightInteger : leftInteger;
 		var type = if (leftInteger != null && rightInteger != null && (!forceFloat || wide != null))
-			integerOperationType(leftNumeric, rightNumeric, span) else if (hasFloat32 && !hasFloat
-			&& (sameType(leftNumeric, rightNumeric) || (other != null && other.bits <= 16)))
+			integerOperationType(leftType, rightType, span) else if (hasFloat32 && !hasFloat
+			&& (sameType(leftType, rightType) || (other != null && other.bits <= 16)))
 			single else TFloat;
 		return {
 			left: bodyTyper.coerce(left, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
@@ -4280,8 +4305,9 @@ class ExpressionTyper {
 		if (type.match(TNativeScalar("f32")))
 			return float32Literal(value);
 		var number = integerLiteralValue(value);
-		return !isSizedInteger(type) || number == null
-			|| !literalFits(number, type) ? null : new TypedExpression(TIntLiteral(number), type, value.span);
+		if (!isSizedInteger(type) || number == null)
+			return null;
+		return !literalFits(number, type) ? null : new TypedExpression(TIntLiteral(number), type, value.span);
 	}
 
 	/** Whether `type` is a sized integer type: Int8, UInt8, Int16, UInt16, UInt32 or UInt64, not Int or Int64. */

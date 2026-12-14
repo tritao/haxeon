@@ -8,6 +8,7 @@ import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstChildren;
 
 /** Looks through every expression of a statement list, including nested bodies and lambdas, for one that passes a test. */
+@:nullSafety(Strict)
 class AstScan {
 	/** Whether a `return` in `body` returns from the function it belongs to, walking columnar storage directly. */
 	public static function returnsBody(body:AstBody):Bool {
@@ -887,6 +888,7 @@ private enum abstract LoopJump(Int) {
  * overrides. It walks the children through `AstChildren`'s visitor rather than its arrays, which every node of a scanned
  * body would allocate, and stops testing once an expression has passed.
  */
+@:nullSafety(Strict)
 private class ExpressionSearch implements AstChildVisitor {
 	var found = false;
 
@@ -945,6 +947,7 @@ private class ExpressionSearch implements AstChildVisitor {
 }
 
 /** `AstScan.jumpsOut`'s search of expressions: a jump written as one, or in a block expression's statements. */
+@:nullSafety(Strict)
 private class JumpSearch extends ExpressionSearch {
 	final jump:LoopJump;
 
@@ -962,6 +965,7 @@ private class JumpSearch extends ExpressionSearch {
 }
 
 /** `AstScan.mayRemoveMapEntries`'s search: a call of `remove` or `clear`, other than a removal of `visitedKey` alone. */
+@:nullSafety(Strict)
 private class RemovalSearch extends ExpressionSearch {
 	final visitedKey:Null<String>;
 

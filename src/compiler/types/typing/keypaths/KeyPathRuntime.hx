@@ -19,6 +19,7 @@ import compiler.types.typing.TypingSession;
 import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
 
 /** Shared descriptors own typed access functions; calling them never builds a writer. */
+@:nullSafety(Strict)
 class KeyPathRuntime {
 	/** What separates a key path cache's root from the digest that ends its name. */
 	public static inline final CACHE_SEPARATOR = ".$keypaths$";

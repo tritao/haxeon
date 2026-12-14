@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.InternalError;
 import compiler.types.Monomorphs;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
@@ -29,9 +30,10 @@ typedef ReflectedEnumUse = {
 	final reflectiveName:String;
 }
 
+@:nullSafety(Strict)
 class ProgramTypeUses {
 	/** The typed object a declaration's uses were made of: a function, the natives, or a class's fields. */
-	public var source(default, null):Any = null;
+	public var source(default, null):Null<Any> = null;
 
 	public var structures(default, null):Null<Array<TypedAnonymous>> = null;
 
@@ -367,9 +369,12 @@ class ProgramTypeUses {
 				} else {
 					var resolved = Monomorphs.resolve(type);
 					if (!session.representation.containsTypeParameter(resolved, [])) {
+						var enumName = EnumRuntimeType.name(resolved);
+						if (enumName == null)
+							throw new InternalError("Expected enum runtime type name");
 						var into = uses ?? new ProgramTypeUses();
 						uses = into;
-						into.enumNames = pushed(into.enumNames, EnumRuntimeType.name(resolved));
+						into.enumNames = pushed(into.enumNames, enumName);
 						into.enumTypes = pushed(into.enumTypes, resolved);
 					}
 				}
@@ -491,6 +496,7 @@ class ProgramTypeUses {
  * `version` (`TypingSession.ownerDecisionsVersion`): in order, each map's class and each owner, with the signatures it was named
  * by. Asking for them again does what deciding them again at the same version does.
  */
+@:nullSafety(Strict)
 private class ResolvedOwners {
 	public final version:Int;
 

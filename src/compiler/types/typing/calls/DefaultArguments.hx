@@ -29,6 +29,7 @@ import compiler.types.TypeRelations;
  * and they pass null for an omitted argument. Which entries a function has, and their signatures, follow from its own
  * declaration alone.
  */
+@:nullSafety(Strict)
 class DefaultArguments {
 	static inline final DISPATCH_PREFIX = "$dispatch:";
 
@@ -113,13 +114,14 @@ class DefaultArguments {
 			relations:TypeRelations):Array<AstStatement> {
 		var prologue:Array<AstStatement> = [];
 		for (index in 0...arguments.length) {
-			var argument = arguments[index];
-			if (filledByCallee(argument, types[index], relations)) {
+			var argument = arguments[index],
+				defaultValue = argument.defaultValue;
+			if (defaultValue != null && filledByCallee(argument, types[index], relations)) {
 				var span = argument.span,
 					declaration = compiler.types.analysis.BindingWalker.parameterIdentity(argument);
 				// The parameter, by its declaration: a lambda's prologue is built after its body was resolved.
 				prologue.push(If(Equal(DeclaredVariable(argument.name, declaration, span), NullLiteral(span), span), [
-					DeclaredAssignment(argument.name, declaration, argument.defaultValue, span)
+					DeclaredAssignment(argument.name, declaration, defaultValue, span)
 				], [], span));
 			}
 		}

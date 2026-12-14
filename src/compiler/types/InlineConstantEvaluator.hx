@@ -19,6 +19,7 @@ private enum InlineConstantValue {
 }
 
 /** Evaluates the side-effect-free expression subset allowed in inline fields. */
+@:nullSafety(Strict)
 class InlineConstantEvaluator {
 	public static function evaluate(expression:TypedExpression):Null<TypedExpression> {
 		var value = evaluateValue(expression);

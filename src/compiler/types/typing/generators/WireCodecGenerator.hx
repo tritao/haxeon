@@ -59,6 +59,7 @@ private typedef WirePayloadField = {
 }
 
 /** Emits the first compiler-owned MessagePack codec profile. */
+@:nullSafety(Strict)
 class WireCodecGenerator {
 	/** What every name of a binary codec's helpers starts with, and of a JSON codec's. */
 	public static inline final WIRE_PREFIX:String = "$wire:";
@@ -174,7 +175,10 @@ class WireCodecGenerator {
 			needsStringComparator = false,
 			enumComparatorTypes:Map<String, CompilerType> = [];
 		for (key in keys) {
-			var reached = reachable.get(key), root = requested.get(key), type = reached.type;
+			var reached = reachable.get(key), root = requested.get(key);
+			if (reached == null)
+				throw new InternalError('Missing reachable wire codec "$key"');
+			var type = reached.type;
 			// A codec is its type's: its span and its origin (`generatedFunction`) are the type's, whichever caller was typed first.
 			var request:WireCodecRequest = {
 				type: type,
@@ -251,9 +255,11 @@ class WireCodecGenerator {
 				var alias = wireAlias(session, type);
 				alias == null ? null : alias.span;
 			case TInstance(NominalKind.Class, name, _):
-				classes.exists(name.name) ? classes.get(name.name).span : null;
+				var entry = classes.get(name.name);
+				entry == null ? null : entry.span;
 			case TInstance(NominalKind.Enum, name, _):
-				enums.exists(name.name) ? enums.get(name.name).span : null;
+				var entry = enums.get(name.name);
+				entry == null ? null : entry.span;
 			case TNullable(element), TArray(element):
 				declarationSpan(session, element, classes, enums);
 			case TMap(key, value):
@@ -512,21 +518,23 @@ class WireCodecGenerator {
 				if (declaration == null)
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'MessagePack record "$name" is not available in the typed program', span);
-				if (declaration.base != null)
-					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						'MessagePack record "$name" cannot extend another class yet',
-						declaration.span);
-				validateWireMarker(session.classDecls.getById(name.symbol).metadata);
-				if (declaration.isNativeValue)
-					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Wire record "$name" requires managed storage',
-						span);
-				var fields = serializableFields(session, declaration);
-				if (fields.length == 0)
-					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						'MessagePack record "$name" must declare at least one instance field',
-						declaration.span);
-				for (wireField in fields)
-					visit(wireField.field.type, wireField.field.span);
+				else {
+					if (declaration.base != null)
+						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'MessagePack record "$name" cannot extend another class yet',
+							declaration.span);
+					validateWireMarker(session.classDecls.getById(name.symbol).metadata);
+					if (declaration.isNativeValue)
+						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Wire record "$name" requires managed storage',
+							span);
+					var fields = serializableFields(session, declaration);
+					if (fields.length == 0)
+						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'MessagePack record "$name" must declare at least one instance field',
+							declaration.span);
+					for (wireField in fields)
+						visit(wireField.field.type, wireField.field.span);
+				}
 			case TInstance(NominalKind.Enum, name, _):
 				validateWireMarker(session.enumDecls.getById(name.symbol).metadata);
 				var declaration = requiredEnum(enums, name.name, span),

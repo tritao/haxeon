@@ -16,6 +16,7 @@ typedef StructPropertyFacts = {
 }
 
 /** Compiler-owned representation constraints shared by typing and generic checks. */
+@:nullSafety(Strict)
 class StructProperties {
 	public static inline final FLAT_TYPE_NAME = "$haxeon.Flat";
 	public static inline final PORTABLE_TYPE_NAME = "$haxeon.Portable";

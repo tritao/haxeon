@@ -12,6 +12,7 @@ import compiler.syntax.AstFunctions;
 import haxe.ds.ObjectMap;
 
 /** A function's declaration key, and the same key when its signature is left, in part, to its body; else null. */
+@:nullSafety(Strict)
 class DeclarationKey {
 	public final key:Null<String>;
 	public final inferred:Null<String>;
@@ -29,6 +30,7 @@ class DeclarationKey {
  * database (`SessionState.declarationKeys`): a module whose canonical declarations are the ones it was made from keeps it, so a
  * build pays only for the modules canonicalized again.
  */
+@:nullSafety(Strict)
 class ModuleDeclarationKeys {
 	/** The file the declarations' spans name: a function is looked up in the keys of its span's file (`DeclarationKeys`). */
 	public final file:Null<SourceFile>;
@@ -179,6 +181,7 @@ class ModuleDeclarationKeys {
  * program made itself (an abstract's methods with its type parameters, an implicit constructor, an interface variable's accessors,
  * a function given its new body), found by a walk of the program's declarations that skips every one a module holds.
  */
+@:nullSafety(Strict)
 class DeclarationKeys {
 	final modules:ObjectMap<SourceFile, ModuleDeclarationKeys>;
 	final parentOwn:Null<ObjectMap<AstFunction, DeclarationKey>>;
@@ -201,21 +204,22 @@ class DeclarationKeys {
 	public function new(semantic:SemanticProgram, moduleKeys:Array<ModuleDeclarationKeys>, ?parent:DeclarationKeys) {
 		this.semantic = semantic;
 		if (parent != null) {
-			modules = parent.modules;
 			parentOwn = parent.own;
 			parentLookedUp = parent.lookedUp;
 			ownMade = true;
-			return;
+		} else {
+			parentOwn = null;
+			parentLookedUp = null;
 		}
-		modules = new ObjectMap<SourceFile, ModuleDeclarationKeys>();
-		parentOwn = null;
-		parentLookedUp = null;
-		for (module in moduleKeys) {
-			var file = module.file;
-			if (file != null)
-				modules.set(file, module);
+		modules = parent != null ? parent.modules : new ObjectMap<SourceFile, ModuleDeclarationKeys>();
+		if (parent == null) {
+			for (module in moduleKeys) {
+				var file = module.file;
+				if (file != null)
+					modules.set(file, module);
+			}
+			makeOwn();
 		}
-		makeOwn();
 	}
 
 	/** A worker-local view sharing the immutable module keys and reading parent caches read-only. */
@@ -253,8 +257,9 @@ class DeclarationKeys {
 		}
 		for (decl in program.enums) {
 			var module = modules.get(decl.span.file.origin);
-			if (decl.methods != null && (module == null || !module.holdsEnumMethods(decl.methods)))
-				for (method in decl.methods)
+			var methods = decl.methods;
+			if (methods != null && (module == null || !module.holdsEnumMethods(methods)))
+				for (method in methods)
 					addMissing(method, decl.name + "." + method.name, false);
 		}
 		for (decl in program.interfaces) {
@@ -313,9 +318,9 @@ class DeclarationKeys {
 				return known;
 		}
 		var module = modules.get(fn.span.file.origin), found = module == null ? null : module.find(fn);
-		known = found == null ? none : found;
-		lookedUp.set(fn, known);
-		return known;
+		var resolved = found == null ? none : found;
+		lookedUp.set(fn, resolved);
+		return resolved;
 	}
 
 	/**

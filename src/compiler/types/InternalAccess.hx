@@ -11,6 +11,7 @@ import compiler.core.Source.SourceSpan;
  * Each place source names a declaration asks here: a type name (`DeclarationIndex`), a member (`MemberAccess`) and a
  * module-level function (`CallResolver`, `BodyTyper`).
  */
+@:nullSafety(Strict)
 class InternalAccess {
 	/** Requires that the code at `use` may name `name`, internal where `declared` is: both in one package (`E1031`). */
 	public static function require(packages:SourcePackages, name:String, declared:SourceSpan, use:SourceSpan):Void {

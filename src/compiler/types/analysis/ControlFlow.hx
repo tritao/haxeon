@@ -11,6 +11,7 @@ import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypedChildren;
 
 /** Structural exit analysis for typed statement bodies. */
+@:nullSafety(Strict)
 class ControlFlow {
 	/**
 	 * Whether the else of an `if` can run. A bare block `{ ... }` is an `if (true)` without an else (the parser lowers it so), so
@@ -388,8 +389,8 @@ class ControlFlow {
 
 	static function canBreakBodyLoopFull(body:TypedBody, start:Int, count:Int):Bool {
 		var found = false;
-		var visitExpr:TypedExprId->Void = null;
-		var visitStmts:Int->Int->Void = null;
+		var visitExpr:TypedExprId->Void = _ -> {};
+		var visitStmts:Int->Int->Void = (_, _) -> {};
 		visitExpr = (eid:TypedExprId) -> {
 			if (found)
 				return;
@@ -540,7 +541,7 @@ class ControlFlow {
 	 */
 	static function canBreakCurrentLoop(statements:Array<TypedStatement>):Bool {
 		var found = false;
-		var visitStatements:Array<TypedStatement>->Void = null;
+		var visitStatements:Array<TypedStatement>->Void = _ -> {};
 		function visit(child:TypedExpression):Void {
 			if (found)
 				return;
@@ -572,7 +573,7 @@ class ControlFlow {
 	 */
 	public static function containsLoopJump(expression:TypedExpression):Bool {
 		var found = false;
-		var statements:Array<TypedStatement>->Void = null;
+		var statements:Array<TypedStatement>->Void = _ -> {};
 		function visit(child:TypedExpression):Void {
 			if (found)
 				return;

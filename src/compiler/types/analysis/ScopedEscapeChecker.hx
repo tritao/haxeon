@@ -10,6 +10,7 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.types.analysis.BindingWalker.BindingKind;
 
 /** Checks direct, lexical escapes of scoped bindings without treating calls as ownership contracts. */
+@:nullSafety(Strict)
 class ScopedEscapeChecker extends BindingWalker {
 	final scopedDepth:Map<Int, Int> = [];
 
@@ -62,7 +63,8 @@ class ScopedEscapeChecker extends BindingWalker {
 	}
 
 	override function used(name:String, declaration:Int, span:SourceSpan):Void {
-		if (scopedDepth.exists(declaration) && lambdaDepth > scopedDepth.get(declaration))
+		var depth = scopedDepth.get(declaration);
+		if (depth != null && lambdaDepth > depth)
 			reject(name, "captured by a closure", span);
 	}
 

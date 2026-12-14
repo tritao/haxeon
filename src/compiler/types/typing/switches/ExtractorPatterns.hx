@@ -69,6 +69,7 @@ enum PatternParent {
  * it is not one already (a tuple's elements each in its own). `name = expression => pattern` binds what it reads to `name` in the
  * case's guard and body.
  */
+@:nullSafety(Strict)
 class ExtractorPatterns {
 	/** Whether a case of the switch has an extractor, as the whole case or in its pattern. */
 	public static function present(values:Array<AstExpression>):Bool {
@@ -253,7 +254,7 @@ class ExtractorPatterns {
 			throw new compiler.core.InternalError("A switch with extractors has no extractor case");
 		var whole = extractorOf(values[first]);
 		if (whole != null) {
-			var source = sourceText(whole.expression), end = first + 1, inner = [whole];
+			var source = sourceText(whole.expression), end = first + 1, inner:Array<ExtractorParts> = [whole];
 			while (end < values.length) {
 				var next = extractorOf(values[end]);
 				if (next == null || sourceText(next.expression) != source)

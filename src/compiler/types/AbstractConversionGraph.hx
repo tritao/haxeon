@@ -30,6 +30,7 @@ private typedef ConversionEdge = {
 }
 
 /** Indexed direct conversions plus declaration-time validation for future-safe chaining. */
+@:nullSafety(Strict)
 class AbstractConversionGraph {
 	final declarations:DeclarationIndex;
 	final fromEdges:Array<ConversionEdge> = [];
@@ -244,7 +245,7 @@ class AbstractConversionGraph {
 		if (targets == null)
 			return;
 		for (target in targets) {
-			var count = paths.exists(target) ? paths.get(target) : 0;
+			var count = paths.get(target) ?? 0;
 			if (count < 2) {
 				paths.set(target, count + 1);
 				countPaths(target, adjacency, paths);

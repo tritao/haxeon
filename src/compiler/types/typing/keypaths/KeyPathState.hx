@@ -1,6 +1,7 @@
 package compiler.types.typing.keypaths;
 
 /** The key paths typed code uses: resolved definitions, the constant arguments of specialized bodies and compositions made. */
+@:nullSafety(Strict)
 class KeyPathState {
 	/** Resolved field sequences used by path operations and descriptor generation. */
 	public final definitions:Map<String, KeyPathTyping.KeyPathDefinition> = [];
@@ -79,6 +80,7 @@ class KeyPathState {
 }
 
 /** One specialization's key path constants. */
+@:nullSafety(Strict)
 class KeyPathConstants {
 	public final byParameter:Map<String, String>;
 

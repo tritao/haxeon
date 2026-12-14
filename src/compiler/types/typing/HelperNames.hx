@@ -8,6 +8,7 @@ import compiler.types.Type.CompilerType;
  * The names of generated helpers (equality, hashing) for one compilation, by prefix and the spelled type they are for. A
  * name ends in a digest of that spelling; typing asks for the same few many times, so each is hashed once.
  */
+@:nullSafety(Strict)
 class HelperNames {
 	final byPrefix:Map<String, Map<String, String>> = [];
 

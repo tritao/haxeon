@@ -41,6 +41,7 @@ private typedef NullRow = {
  * Which constructors a switch covers is checked apart (`TupleSwitch.unmatched`, `enumCaseCovered`); this check only reports a
  * missing null.
  */
+@:nullSafety(Strict)
 class SwitchNullCoverage {
 	/**
 	 * The arm a switch without a default ends with when its subject may be null and no arm matches null: `case null` throwing
@@ -273,7 +274,7 @@ class SwitchNullCoverage {
 		// A switch that names every value of a finite type has no default, unless a null below the root reaches it.
 		var finite = type == null ? -1 : valueCount(session, bodyTyper, type),
 			reachedBy = hasNull ? [true] : [];
-		if (finite < 0 || values.length < finite || (!root && requiresNull(bodyTyper, type)))
+		if (finite < 0 || values.length < finite || (!root && type != null && requiresNull(bodyTyper, type)))
 			reachedBy.push(false);
 		for (nullCase in reachedBy) {
 			var rest:Array<NullRow> = [];

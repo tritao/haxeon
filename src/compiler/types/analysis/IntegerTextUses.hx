@@ -12,6 +12,7 @@ import compiler.types.TypedChildren;
  * reports. A build that keeps a session finds them in each function it types and each body it checks alone, and keeps them with
  * the unit (`LintFact.IntegerText`), so a lint of a warm session reads them without the bodies.
  */
+@:nullSafety(Strict)
 class IntegerTextUses {
 	/** Adds the uses in `fn`'s body to `out`, as written in `unit`. */
 	public static function inFunction(fn:TypedFunction, unit:String, out:Array<IntegerTextUse>):Void {
@@ -33,8 +34,10 @@ class IntegerTextUses {
 				case KCall: called(body.strings[body.exprArg0At(id)]);
 				default: null;
 			};
-			if (operation != null)
-				out.push({span: body.decodeExprSpan(id), operation: operation, unit: unit});
+			if (operation != null) {
+				var op:String = operation;
+				out.push({span: body.decodeExprSpan(id), operation: op, unit: unit});
+			}
 		});
 
 	static function inStatements(items:Array<TypedStatement>, unit:String, out:Array<IntegerTextUse>):Void
@@ -52,8 +55,10 @@ class IntegerTextUses {
 			case TCall(name, _): called(name);
 			default: null;
 		}
-		if (operation != null)
-			out.push({span: value.span, operation: operation, unit: unit});
+		if (operation != null) {
+			var op:String = operation;
+			out.push({span: value.span, operation: op, unit: unit});
+		}
 		TypedChildren.ofExpression(value.expression, child -> inExpression(child, unit, out),
 			nested -> inStatements(nested, unit, out));
 	}

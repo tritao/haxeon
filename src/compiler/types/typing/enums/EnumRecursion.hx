@@ -23,6 +23,7 @@ private typedef PayloadDependencyNode = {
  * the declarations its payloads reach, so each question solves the part of the program its root reaches, once per session: a build
  * that asks about a few enums reads a few declarations, not every enum and value class of the program.
  */
+@:nullSafety(Strict)
 class EnumRecursion {
 	final session:TypingSession;
 	final kind:EnumDependencyKind;
@@ -80,6 +81,8 @@ class EnumRecursion {
 			queue = [root];
 		while (queue.length > 0) {
 			var currentKey = queue.pop();
+			if (currentKey == null)
+				continue;
 			var node = nodes.get(currentKey);
 			if (node != null)
 				reachableNodes.push(node);
@@ -223,7 +226,10 @@ class EnumRecursion {
 			return;
 		var added:Array<PayloadDependencyNode> = [], pending = [root], queued:Map<String, Bool> = [root => true];
 		while (pending.length > 0) {
-			var node = makeNode(pending.pop());
+			var nextKey = pending.pop();
+			if (nextKey == null)
+				continue;
+			var node = makeNode(nextKey);
 			if (node == null)
 				continue;
 			nodes.set(node.key, node);

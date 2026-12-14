@@ -9,6 +9,7 @@ import compiler.types.InlineConstantEvaluator;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
 
 /** Resolves inline fields, detects cycles, and memoizes their typed constant values. */
+@:nullSafety(Strict)
 class InlineConstantResolver {
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;
@@ -72,14 +73,16 @@ class InlineConstantResolver {
 					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						'Inline field "$constantOwner.$name" requires a compile-time constant initializer',
 						fieldSpan);
-				var targets = [for (target in dependencies.keys()) target];
-				targets.sort(Reflect.compare);
-				typed.push({
-					dependencies: targets,
-					initializer: initializer,
-					value: bodyTyper.coerce(literal, constantType == null ? initializer.type : constantType,
-						'inline field "$constantOwner.$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING)
-				});
+				else {
+					var targets = [for (target in dependencies.keys()) target];
+					targets.sort(Reflect.compare);
+					typed.push({
+						dependencies: targets,
+						initializer: initializer,
+						value: bodyTyper.coerce(literal, constantType == null ? initializer.type : constantType,
+							'inline field "$constantOwner.$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING)
+					});
+				}
 			});
 		} catch (error:haxe.Exception) {
 			dependencyCollectors.pop();

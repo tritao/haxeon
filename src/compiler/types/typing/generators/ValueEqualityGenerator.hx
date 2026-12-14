@@ -23,6 +23,7 @@ import compiler.types.typing.DiffIntrinsics;
 import compiler.types.typing.AnonymousTypeRegistry;
 
 /** Fieldwise declared equality, including nested value helpers. */
+@:nullSafety(Strict)
 class ValueEqualityGenerator {
 	public static inline final PREFIX = "$value$equality:";
 
@@ -108,7 +109,7 @@ class ValueEqualityGenerator {
 		}
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name)];
+		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated equality helper "$name"')];
 	}
 
 	static function collect(session:TypingSession, type:CompilerType, root:EqualityRequest,

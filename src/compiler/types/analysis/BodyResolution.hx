@@ -62,6 +62,7 @@ typedef BodyLambda = {
 
 /** One worker's binding and reference columns, borrowed only during a synchronous binding walk. */
 @:allow(compiler.types.analysis.BodyResolution)
+@:nullSafety(Strict)
 class BodyResolutionScratch {
 	final declarationIdentities:Array<Int> = [];
 	final declarationNames:Array<String> = [];
@@ -98,6 +99,7 @@ class BodyResolutionScratch {
  * type) and the lambda depth it is at. Built by `BindingWalker`, the one implementation of the scoping rules.
  */
 @:lifetime(typed)
+@:nullSafety(Strict)
 class BodyResolution {
 	// Declarations, by id.
 
@@ -578,6 +580,7 @@ class BodyResolution {
 }
 
 /** Walks a body once and writes what `BindingWalker` tells it into a `BodyResolution`. */
+@:nullSafety(Strict)
 private class BodyResolver extends BindingWalker {
 	final bindings:BodyResolution;
 

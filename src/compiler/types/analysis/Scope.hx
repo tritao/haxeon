@@ -70,6 +70,7 @@ typedef LocalBinding = {
  * The locals a scope defines, in definition order, found by name or by local. Most scopes define a few, which a scan finds
  * sooner than a hash; a scope with more gets maps.
  */
+@:nullSafety(Strict)
 private class ScopeDefinitions {
 	static inline final SCAN_LIMIT = 8;
 
@@ -182,6 +183,7 @@ private class ScopeDefinitions {
  * Locals assigned in one scope. Most scopes assign a few locals, so flat parallel arrays avoid allocating an
  * `ObjectMap` and its iterators; a scope with more than `SCAN_LIMIT` promotes to a map.
  */
+@:nullSafety(Strict)
 private class ScopeAssigned {
 	static inline final SCAN_LIMIT = 8;
 
@@ -213,6 +215,8 @@ private class ScopeAssigned {
 			return;
 		}
 		var vals = values;
+		if (vals == null)
+			throw new InternalError("Missing ScopeAssigned values");
 		for (i in 0...list.length)
 			if (list[i] == local) {
 				vals[i] = value;
@@ -238,11 +242,12 @@ private class ScopeAssigned {
 		if (first != null)
 			return first == local ? (value0 ? 1 : 0) : -1;
 		var m = map;
-		if (m != null)
-			return m.exists(local) ? (m.get(local) ? 1 : 0) : -1;
-		var list = locals;
-		if (list != null) {
-			var vals = values;
+		if (m != null) {
+			var found = m.get(local);
+			return found != null ? (found ? 1 : 0) : -1;
+		}
+		var list = locals, vals = values;
+		if (list != null && vals != null) {
 			for (i in 0...list.length)
 				if (list[i] == local)
 					return vals[i] ? 1 : 0;
@@ -293,6 +298,7 @@ private class ScopeAssigned {
 }
 
 /** The locals a scope (a lambda's) captures, and how they are stored. */
+@:nullSafety(Strict)
 private class ScopeCaptures {
 	public final captures:Map<TypedLocal, Bool> = [];
 	public final storageTypes:Map<TypedLocal, CompilerType> = [];
@@ -324,6 +330,7 @@ typedef LoopLocals = {
 	final primitiveMaps:Array<String>;
 }
 
+@:nullSafety(Strict)
 class Scope {
 	final parent:Null<Scope>;
 	final facts:FlowFacts;
@@ -331,8 +338,11 @@ class Scope {
 	/** The places the function's flow facts name, shared by every scope of it (`FlowPlaces`). */
 	public final places:FlowPlaces;
 
-	/** The outermost scope of the function or lambda, which holds its bindings by declaration (`bindingOf`). */
-	final root:Scope;
+	/** The outermost scope of the function or lambda, which holds its bindings by declaration (`bindingOf`); null on the root itself. */
+	final rootScope:Null<Scope>;
+
+	inline function root():Scope
+		return rootScope == null ? this : rootScope;
 
 	/**
 	 * On the root: every binding defined in the function or lambda, by its declaration's identity, a temporary's included;
@@ -397,14 +407,14 @@ class Scope {
 
 	public function new(?parent:Scope) {
 		this.parent = parent;
-		root = parent == null ? this : parent.root;
 		places = parent == null ? new FlowPlaces() : parent.places;
 		facts = new FlowFacts(parent == null ? null : parent.facts);
+		rootScope = parent == null ? null : parent.root();
 	}
 
 	/** The receiver (`this`) as this scope sees it, or null outside a method. */
 	public function receiverBinding():Null<LocalBinding>
-		return root.receiver;
+		return root().receiver;
 
 	/** The binding a typed node names: a `TLocal`'s local, or a `TCaptured`'s capture; null for any other node. */
 	public function typedBinding(expression:TypedExpression):Null<LocalBinding>
@@ -423,7 +433,7 @@ class Scope {
 
 	/** The binding of `local` visible here, the receiver's for `TypedLocal.RECEIVER`. */
 	public function localBinding(local:TypedLocal):Null<LocalBinding>
-		return local == TypedLocal.RECEIVER ? root.receiver : resolveLocal(local);
+		return local == TypedLocal.RECEIVER ? root().receiver : resolveLocal(local);
 
 	/** The capture read as environment field `field` (`TCaptured`) in the lambda this scope is in. */
 	public function captureBinding(field:String):Null<LocalBinding> {
@@ -502,7 +512,7 @@ class Scope {
 
 	/** The receiver's type here, or null outside a method. */
 	public function receiverType():Null<CompilerType> {
-		var value = root.receiver;
+		var value = root().receiver;
 		return value == null ? null : refinedType(value);
 	}
 
@@ -515,8 +525,11 @@ class Scope {
 		var scope:Null<Scope> = this;
 		while (scope != null) {
 			var own = scope.captured;
-			if (own != null && own.storageTypes.exists(value.local))
-				return own.storageTypes.get(value.local);
+			if (own != null) {
+				var stored = own.storageTypes.get(value.local);
+				if (stored != null)
+					return stored;
+			}
 			scope = scope.parent;
 		}
 		return value.declared;
@@ -537,13 +550,20 @@ class Scope {
 			(mapKeySources == null ? mapKeySources = [] : mapKeySources).set(value.local, source);
 	}
 
+	function bindingPlace(local:TypedLocal):FlowPlace {
+		var place = places.binding(local, true);
+		if (place == null)
+			throw new InternalError("Missing binding place");
+		return place;
+	}
+
 	public function recordAssignmentOf(value:LocalBinding,
 			type:CompilerType):Void // Outside a try nothing keeps the write, so the binding needs no place for it.
 		if (facts.recordsAssignments())
-			facts.recordAssignment(places.binding(value.local, true), type);
+			facts.recordAssignment(bindingPlace(value.local), type);
 
 	public function refineBinding(value:LocalBinding, type:CompilerType):Void
-		facts.refine(places.binding(value.local, true), type);
+		facts.refine(bindingPlace(value.local), type);
 
 	/** Forgets the expression and map-key facts derived from `value`'s old value. */
 	public function invalidateExpressionsForBinding(value:LocalBinding):Void {
@@ -557,7 +577,7 @@ class Scope {
 
 	/** A possibly reassigned local also loses field and map-key facts derived from its old value. */
 	public function invalidateBinding(value:LocalBinding):Void {
-		facts.invalidate(places.binding(value.local, true));
+		facts.invalidate(bindingPlace(value.local));
 		invalidateExpressionsForBinding(value);
 	}
 
@@ -597,7 +617,7 @@ class Scope {
 
 	/** The binding of the declaration with identity `declaration` (`BindingWalker`), or null when none was defined. */
 	public function bindingOf(declaration:Int):Null<LocalBinding> {
-		var table = root.byDeclaration;
+		var table = root().byDeclaration;
 		return table == null ? null : table.get(declaration);
 	}
 
@@ -635,11 +655,13 @@ class Scope {
 		ownDefinitions().add(value);
 		ownAssigned().set(value.local, initialized);
 		if (name == "this")
-			root.receiver = value;
+			root().receiver = value;
 		if (entersBindings) {
-			var table = root.byDeclaration;
-			if (table == null)
-				table = root.byDeclaration = [];
+			var r = root(), table = r.byDeclaration;
+			if (table == null) {
+				table = [];
+				r.byDeclaration = table;
+			}
 			table.set(value.declaration, value);
 		}
 		return value;
@@ -737,12 +759,16 @@ class Scope {
 
 	/** An expression fact holds after a join when every path holds the same one; otherwise it is forgotten. */
 	function joinExpressionFact(key:FlowPlace, paths:Array<Scope>):Void {
-		var merged = paths[0].facts.resolve(key),
-			consistent = merged != null,
+		var merged = paths[0].facts.resolve(key);
+		if (merged == null) {
+			facts.invalidate(key);
+			return;
+		}
+		var consistent = true,
 			stable = paths[0].facts.isStable(key);
 		for (index in 1...paths.length) {
 			var candidate = paths[index].facts.resolve(key);
-			if (candidate == null || merged == null || !TypeRelations.equals(merged, candidate)) {
+			if (candidate == null || !TypeRelations.equals(merged, candidate)) {
 				consistent = false;
 				break;
 			}
@@ -1019,7 +1045,7 @@ class Scope {
 	static final LOCAL_PREFIXES = [for (id in 0...100) "$l" + id + ":"];
 
 	function localIdentity(name:String):String {
-		var id = root.nextLocalId++;
+		var id = root().nextLocalId++;
 		return id < LOCAL_PREFIXES.length ? LOCAL_PREFIXES[id] + name : "$l" + id + ":" + name;
 	}
 }

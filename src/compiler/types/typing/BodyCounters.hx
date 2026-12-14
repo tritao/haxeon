@@ -7,6 +7,7 @@ import compiler.types.TypedAst.TypedExpression;
  * shared by the whole typing run made the name depend on how many other functions were typed before it, which differs
  * between a build that types everything and one that retypes only what changed.
  */
+@:nullSafety(Strict)
 class BodyCounters {
 	// Each table is made with its first entry: most bodies generate no names.
 

@@ -14,6 +14,7 @@ import compiler.types.TypedAst.UnboundLocal;
  * non-exception throws), which lint reports, and the types the table gave unannotated declarations;
  * nothing is generated or cached from them.
  */
+@:nullSafety(Strict)
 class TypingFailure extends CompileError {
 	/** The functions typed without error: declared bodies, and the lambdas and specializations they made. */
 	public final typed:Array<TypedFunction>;

@@ -6,6 +6,7 @@ import compiler.types.TypedAst;
  * The direct children of typed code: the expressions and statement lists one node holds, in evaluation order. For an analysis
  * that walks typed code and cares about a few kinds of node, which it matches itself before handing the rest here.
  */
+@:nullSafety(Strict)
 class TypedChildren {
 	public static function ofStatement(item:TypedStatement, expression:TypedExpression->Void,
 			statements:Array<TypedStatement>->Void):Void
