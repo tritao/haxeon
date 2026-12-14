@@ -16,6 +16,7 @@ typedef HlcField = {
  * What one C text names that needs a declaration or a definition elsewhere, by table position: the structs, type descriptors,
  * globals, natives, inline allocation descriptors and generated functions (by slot). A file's declarations are made from it.
  */
+@:nullSafety(Strict)
 class HlcUsage {
 	public final structs:Map<Int, Bool> = [];
 	public final types:Map<Int, Bool> = [];
@@ -33,6 +34,7 @@ class HlcUsage {
  * layout: the type table the HashLink assembly made does, and the generated image checks these offsets against the
  * runtime's at startup.
  */
+@:nullSafety(Strict)
 class HlcTypes {
 	final code:HlCode;
 	final fieldCache:Map<Int, Array<HlcField>> = [];

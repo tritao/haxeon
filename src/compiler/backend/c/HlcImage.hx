@@ -3,6 +3,7 @@ package compiler.backend.c;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlWriter;
+import compiler.core.InternalError;
 
 /**
  * `image.c` of a C build (docs/design/AOT_BACKEND.md): the module image the runtime builds its types, globals, natives and
@@ -10,6 +11,7 @@ import compiler.backend.hl.HlWriter;
  * the files' pointers from, and the layouts the runtime checks. It is written last, from the tables of `module` once every
  * function is written, and is the one file that depends on table positions.
  */
+@:nullSafety(Strict)
 class HlcImage {
 	final module:HlcModule;
 	final code:HlCode;
@@ -196,8 +198,12 @@ class HlcImage {
 			index -> module.typeNames[index]);
 		references(buffer, "void", "global", [for (global in module.used.globals.keys()) global],
 			index -> module.globalNames[index]);
-		references(buffer, "void", "native", [for (slot in module.used.natives.keys()) slot],
-			slot -> module.nativePointers[slot]);
+		references(buffer, "void", "native", [for (slot in module.used.natives.keys()) slot], slot -> {
+			var ptr = module.nativePointers[slot];
+			if (ptr == null)
+				throw new InternalError('Missing native pointer for slot $slot');
+			ptr;
+		});
 		var allocations = [for (type in module.allocationTypes.keys()) type];
 		allocations.sort((a, b) -> a - b);
 		buffer.add('const int hlc_alloc_count = ${allocations.length};\n');

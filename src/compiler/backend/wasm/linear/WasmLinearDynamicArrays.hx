@@ -28,6 +28,7 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
  * element type on the first concrete view (`__array_check_cast`), after every element has been
  * validated, so a rejected element leaves the array untouched.
  */
+@:nullSafety(Strict)
 class WasmLinearDynamicArrays {
 	static final OPERATIONS = [
 		"__array_alloc_typed_ref",
@@ -714,16 +715,18 @@ class WasmLinearDynamicArrays {
 						when([type], builder -> returnNullOr(builder,
 							builder -> boxIsOneOf(builder, valueType, [type])));
 					case Array(_):
-						var nested = nestedElement(type);
 						when([type], builder -> returnNullOr(builder, builder -> {
 							boxIsOneOf(builder, valueType, [Array(Dyn)]);
-							if (nested != null)
+							var nested = nestedElement(type);
+							if (nested != null) {
+								var nestedType:IrType = nested;
 								// An array held where arrays of `nested` are stored must have, or be able to take, that storage.
 								builder.ifElse(builder -> {
 									builder.localGet(value);
-									builder.i32Const(typeId(nested));
+									builder.i32Const(typeId(nestedType));
 									builder.call(builder.functionRef(adoptable()));
 								}, builder -> builder.i32Const(0), I32);
+							}
 						}));
 					default:
 				}
@@ -1576,8 +1579,9 @@ class WasmLinearDynamicArrays {
 					builder.localGet(result);
 					builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
 					builder.localGet(index);
-					if (offset != null) {
-						builder.localGet(offset);
+					var offsetLocal = offset;
+					if (offsetLocal != null) {
+						builder.localGet(offsetLocal);
 						builder.i32Add();
 					}
 					builder.i32Const(4);

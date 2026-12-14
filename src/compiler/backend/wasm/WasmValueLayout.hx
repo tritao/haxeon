@@ -11,6 +11,7 @@ import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 import compiler.ir.IrObjectTable;
 
 /** The scalar storage shape shared by Wasm GC fields and value calling conventions. */
+@:nullSafety(Strict)
 class WasmValueLayout {
 	final objects:Map<String, IrObject>;
 	final layout:IrInlineValueLayout;

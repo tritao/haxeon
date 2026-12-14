@@ -38,6 +38,7 @@ typedef WasmScalarVirtual = {
 }
 
 /** Expands direct value calls before field flattening. Dynamic and method boundaries retain their reference ABI. */
+@:nullSafety(Strict)
 class WasmScalarAbi {
 	public static inline final RETURN_MARKER = compiler.ir.IrIntrinsic.WASM_SCALAR_RETURN;
 	public static inline final RESULT_FIELD_PREFIX = "$wasm:scalar-result:";
@@ -269,10 +270,11 @@ class WasmScalarAbi {
 					var original = index.findMethod(object.name, method),
 						clone = original == null ? null : directClones.get(original),
 						target = original == null ? null : originals.get(original);
-					if (clone == null
-						|| target == null
-						|| target.arguments.length == 0
-						|| !IrVerifier.sameType(target.result, result)) {
+					if (clone == null || target == null) {
+						valid = false;
+						break;
+					}
+					if (target.arguments.length == 0 || !IrVerifier.sameType(target.result, result)) {
 						valid = false;
 						break;
 					}
@@ -289,13 +291,15 @@ class WasmScalarAbi {
 					for (type in params)
 						if (values.isValue(type))
 							hasValue = true;
-					targets.push({typeName: object.name, clone: clone});
+					var cloneName:String = clone;
+					targets.push({typeName: object.name, clone: cloneName});
 				}
 				if (valid && hasValue && arguments != null) {
+					var signatureArgs:Array<IrType> = arguments;
 					targets.sort((left, right) -> depth(right.typeName) - depth(left.typeName));
 					scalarVirtuals.set(key, {
 						signature: {
-							arguments: arguments,
+							arguments: signatureArgs,
 							result: result,
 							mutatesReceiver: false,
 							throwsReceiver: false,
@@ -552,6 +556,8 @@ class WasmScalarAbi {
 
 	function noteClosure(type:IrType, candidates:Map<String, Bool>):Bool {
 		var signature = closureFunction(type);
+		if (signature == null)
+			return false;
 		return switch signature {
 			case Function(arguments, result): var hasValue = values.isValue(result),
 				safe = scalarizable(result);
@@ -763,8 +769,9 @@ class WasmScalarAbi {
 				case IrOpcode.Phi:
 					for (index in 0...body.operandCount(row)) {
 						var input:Int = body.operand(row, index);
-						if (roots.exists(input))
-							valid.set(roots.get(input), false);
+						var root = roots.get(input);
+						if (root != null)
+							valid.set(root, false);
 					}
 					continue;
 				// A value returned whole is written back by its caller; one thrown or branched on is published.
@@ -772,8 +779,9 @@ class WasmScalarAbi {
 					continue;
 				case IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Branch, IrOpcode.Switch:
 					var value:Int = body.operand(row, 0);
-					if (roots.exists(value))
-						valid.set(roots.get(value), false);
+					var root = roots.get(value);
+					if (root != null)
+						valid.set(root, false);
 					continue;
 				default:
 			}
@@ -1034,11 +1042,12 @@ class WasmScalarAbi {
 							name = body.symbol(row).name;
 						var fields = handles.get(owner),
 							index = Std.parseInt(name.substr(RESULT_FIELD_PREFIX.length));
-						if (fields == null
-							|| index == null
-							|| index < 0
-							|| index >= fields.length
-							|| !IrVerifier.sameType(out.type, fields[index]))
+						if (fields == null || index == null)
+							throw new InternalError('Invalid scalar call result "$name" in ${fn.name}');
+						var fieldIndex:Int = index;
+						if (fieldIndex < 0
+							|| fieldIndex >= fields.length
+							|| !IrVerifier.sameType(out.type, fields[fieldIndex]))
 							throw new InternalError('Invalid scalar call result "$name" in ${fn.name}');
 					default:
 				}
@@ -1112,8 +1121,10 @@ class WasmScalarAbi {
 	function scalarCallee(body:IrBody, row:Int, isolated:Map<Int, Bool>):Null<String> {
 		if (body.opcode(row) == IrOpcode.MethodCall) {
 			var receiver = body.operand(row, 0),
-				original = resolveMethod(body.valueType(receiver), body.symbol(row).name),
-				clone = original == null ? null : methodClones.get(original);
+				original = resolveMethod(body.valueType(receiver), body.symbol(row).name);
+			if (original == null)
+				return null;
+			var clone = methodClones.get(original);
 			return clone == null || (!receiverSafe.exists(original) && !isolated.exists(receiver)) ? null : clone;
 		}
 		var name = body.symbol(row).name;
@@ -1153,17 +1164,24 @@ class WasmScalarAbi {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var next = body.nextRow(row), action = change(body, row, isolated);
-				if (action == CLOSURE_TARGET)
-					body.setAux(row, IrSymbol.of(directClones.get(body.symbol(row).name)).id);
-				else if (action != KEEP) {
+				if (action == CLOSURE_TARGET) {
+					var cloneName = directClones.get(body.symbol(row).name);
+					if (cloneName == null)
+						throw new InternalError('Missing scalar closure clone for ${body.symbol(row).name}');
+					body.setAux(row, IrSymbol.of(cloneName).id);
+				} else if (action != KEEP) {
 					cursor.at(block, row);
 					var arguments = [for (index in 0...body.operandCount(row)) body.operand(row, index)];
 					if (action == CLOSURE_CALL)
 						expandClosureCall(cursor, row);
 					else if (action == VIRTUAL_CALL)
 						expandVirtualCall(cursor, row);
-					else
-						expandCall(cursor, body.output(row), scalarCallee(body, row, isolated), arguments);
+					else {
+						var callee = scalarCallee(body, row, isolated);
+						if (callee == null)
+							throw new InternalError('Missing scalar callee in ${body.name}');
+						expandCall(cursor, body.output(row), callee, arguments);
+					}
 					body.removeRow(block, row);
 				}
 				row = next;

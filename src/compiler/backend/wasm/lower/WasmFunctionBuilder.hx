@@ -9,24 +9,28 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 
 /** A function-local index. It remains a lightweight abstract over Wasm's integer index. */
+@:nullSafety(Strict)
 abstract WasmLocalRef(Int) from Int to Int {
 	public inline function new(index:Int)
 		this = index;
 }
 
 /** A module-global index. It remains a lightweight abstract over Wasm's integer index. */
+@:nullSafety(Strict)
 abstract WasmGlobalRef(Int) from Int to Int {
 	public inline function new(index:Int)
 		this = index;
 }
 
 /** A function index. It remains a lightweight abstract over Wasm's integer index. */
+@:nullSafety(Strict)
 abstract WasmFunctionRef(Int) from Int to Int {
 	public inline function new(index:Int)
 		this = index;
 }
 
 /** Direct authoring support for WasmInstruction arrays; no intermediate representation is built. */
+@:nullSafety(Strict)
 class WasmFunctionBuilder {
 	public final name:String;
 	public final type:WasmFunctionType;

@@ -11,6 +11,7 @@ import compiler.ir.Ir.IrNative;
  * id at the start of every object, and the four operations that call the per-layout function through the slot it finds
  * (see WasmReflectionTable).
  */
+@:nullSafety(Strict)
 class WasmLinearReflection {
 	static final ENTRY_FUNCTION = "__reflect_object_entry";
 
@@ -129,7 +130,11 @@ class WasmLinearReflection {
 
 	/** Writes the rows once every function has a slot in the table. */
 	public static function finalize(context:WasmLinearContext, slots:Map<String, Int>):Void {
-		if (context.reflectionBytes != null)
-			WasmReflectionTable.fill(context.reflectionBytes, context.program, slots, context.module.runtimeTypeIds);
+		if (context.reflectionBytes != null) {
+			var typeIds = context.module.runtimeTypeIds;
+			if (typeIds == null)
+				throw new compiler.core.InternalError("Missing runtime type IDs for reflection table");
+			WasmReflectionTable.fill(context.reflectionBytes, context.program, slots, typeIds);
+		}
 	}
 }

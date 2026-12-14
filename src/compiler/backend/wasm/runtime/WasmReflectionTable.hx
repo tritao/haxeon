@@ -14,6 +14,7 @@ private typedef ReflectionRow = {
  * carries one function per layout; looking a value's row up is a binary search whose cost does not depend on how many
  * classes there are. Rows are little-endian 32-bit words, so linear memory and a Wasm GC array read the same bytes.
  */
+@:nullSafety(Strict)
 class WasmReflectionTable {
 	public static final OPERATIONS = [
 		"__reflect_object_field",

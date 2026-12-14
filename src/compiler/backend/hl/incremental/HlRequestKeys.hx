@@ -11,6 +11,7 @@ import compiler.ir.IrTypeIds;
  *
  * The session keeps one, with the lowered functions (`HlFunctionQueries`); it only grows, so the copies of the session share it.
  */
+@:nullSafety(Strict)
 class HlRequestKeys {
 	/** Questions by number, as first asked: the index in them is the asker's answer, which another build may answer otherwise. */
 	final requests:Array<HlSymbolRequest> = [];
@@ -227,7 +228,9 @@ class HlRequestKeys {
 			case MethodSlot(typeName, name, _): setStringPair(methodSlots, typeName, name, key);
 			case MethodSlotKnown(typeName, name, _): setStringPair(knownMethodSlots, typeName, name, key);
 			case EnumValue(enumName, constructor, _): setStringIntPair(enumValues, enumName, constructor, key);
-			default: others.set(fallbackKey, key);
+			default:
+				if (fallbackKey != null)
+					others.set(fallbackKey, key);
 		}
 		tables.push(switch request {
 			case ConstInt(_, _): INTS;

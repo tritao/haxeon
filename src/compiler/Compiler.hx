@@ -271,6 +271,7 @@ typedef AnalysisRequest = {
 @:allow(compiler.compilation.CompilationTransaction)
 @:allow(compiler.compilation.AnalysisTransaction)
 @:allow(compiler.compilation.CompilationContext)
+@:nullSafety(Strict)
 class Compiler {
 	/**
 	 * What the builds own (`SessionState`): the modules, the types, the caches of the last build and the backend. A build works on a
@@ -408,6 +409,7 @@ class Compiler {
 	public function new(stdlib:String, ?identityState:Bytes, ?ffiConfiguration:FfiConfiguration,
 			?stored:compiler.query.QueryStore.StoredQueries) {
 		natives = new NativeRegistry(compiler.runtime.CompilerIntrinsics.configuration());
+		var rehydrateAssembler:Null<HlModuleAssembler> = null;
 		if (identityState == null) {
 			moduleId = HlRuntimeIdentity.createModuleId();
 			state = new SessionState(new TypeRegistry(), new GenericSpecializationRegistry(),
@@ -427,7 +429,7 @@ class Compiler {
 					identity.assemblerState != null);
 			if (identity.assemblerState != null) {
 				state.compiledOnce = true;
-				beginRehydration(assembler);
+				rehydrateAssembler = assembler;
 			}
 		}
 		if (stored != null) {
@@ -437,6 +439,8 @@ class Compiler {
 		}
 		state.inputs.setOptions(options.key());
 		ffi = new FfiRegistry(projectedFfiModule, removedFfiModule);
+		if (rehydrateAssembler != null)
+			beginRehydration(rehydrateAssembler);
 		// In the order a new session registers them (`CompilerSession.prepare`): projections first, so each interface is
 		// projected once, with its profile.
 		if (ffiConfiguration != null) {
@@ -672,8 +676,8 @@ class Compiler {
 			modules.remove(name);
 			state.declarationOwners.release(name);
 		}
-		if (modules.exists(name)) {
-			var current:ModuleState = modules.get(name);
+		var current = modules.get(name);
+		if (current != null) {
 			if (Paths.equals(current.source.path, path)) {
 				if (current.loadedText == source && Paths.equals(current.source.physicalPath, physicalPath ?? path))
 					return current;
@@ -684,8 +688,8 @@ class Compiler {
 			isStandardLibrarySource = sourceLoader.isStandardLibraryFile(physicalPath ?? path);
 		var file = new SourceFile(path, source, isStandardLibrarySource, physicalPath);
 		var state:ModuleState;
-		if (modules.exists(name)) {
-			state = modules.get(name);
+		if (current != null) {
+			state = current;
 			state.update(file);
 		} else {
 			state = new ModuleState(name, file);
@@ -718,9 +722,10 @@ class Compiler {
 	 * build without the file would type it (`SessionState.moduleSetChanges`, `SessionState.removedModules`).
 	 */
 	public function removeModule(name:String):Bool {
-		if (!modules.exists(name))
+		var removed = modules.get(name);
+		if (removed == null)
 			return false;
-		state.removedModules.set(name, modules.get(name));
+		state.removedModules.set(name, removed);
 		modules.remove(name);
 		state.moduleSetChanges.push(name);
 		state.declarationOwners.release(name);
@@ -852,10 +857,15 @@ class Compiler {
 		}
 		if (current != null && current.source.path == path && current.loadedText == source)
 			return candidate;
-		var file = new SourceFile(path, source,
-			current != null && current.source.path == path && current.source.isStandardLibrarySource
-			|| sourceLoader.isStandardLibraryFile(current == null ? path : current.source.physicalPath),
-			current == null ? null : current.source.physicalPath);
+		var isStd = false;
+		var physicalPath:Null<String> = null;
+		if (current != null) {
+			physicalPath = current.source.physicalPath;
+			isStd = current.source.path == path && current.source.isStandardLibrarySource;
+		}
+		if (!isStd)
+			isStd = sourceLoader.isStandardLibraryFile(physicalPath ?? path);
+		var file = new SourceFile(path, source, isStd, physicalPath);
 		if (current == null) {
 			candidate.modules.set(name, new ModuleState(name, file));
 			candidate.moduleSetChanges.push(name);

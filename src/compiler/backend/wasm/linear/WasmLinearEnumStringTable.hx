@@ -17,6 +17,7 @@ private typedef LinearEnumStringGroup = {
 }
 
 /** Encode shared enum string descriptors in linear memory. */
+@:nullSafety(Strict)
 class WasmLinearEnumStringTable {
 	public static function place(module:WasmModule, model:EnumStringDescriptors, layout:WasmLayout,
 			strings:Map<String, Int>, start:Int):{

@@ -11,6 +11,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
 /** Byte-addressed scalar and reference access for Wasm32 inline arrays. */
+@:nullSafety(Strict)
 class WasmLinearValueArrays {
 	public static function register(context:WasmLinearContext, used:Map<String, Bool>):Void {
 		WasmLinearLaneStorage.register(context);

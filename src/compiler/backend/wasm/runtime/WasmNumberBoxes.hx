@@ -11,6 +11,7 @@ import compiler.ir.Ir.IrType;
  * other reader of a number takes it from each backend's box reader, which answers a kind and the value as HashLink's
  * `hl_box_number` does: an integer as an i64, one past the Int64 range (a UInt64's) as its bits, a Float as an f64.
  */
+@:nullSafety(Strict)
 class WasmNumberBoxes {
 	/** No number: null, or a box of another type. */
 	public static inline final NONE = 0;

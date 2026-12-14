@@ -30,6 +30,7 @@ typedef HlSectionPatchContent = {
  * running module (`hl_module_link_patch`, docs/design/MODULE_SECTIONS.md, "As built in slice 4a"): a key the module has keeps its
  * slot, a new one takes the next, and a function whose linked code is the running one's is not compiled again.
  */
+@:nullSafety(Strict)
 class HlSectionPatch {
 	public static inline final MAGIC = "HLP";
 	public static inline final VERSION = 12;

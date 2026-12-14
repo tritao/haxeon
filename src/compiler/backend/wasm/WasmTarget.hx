@@ -21,6 +21,7 @@ typedef WasmTargetConfig = {
 	final debugNames:Bool;
 }
 
+@:nullSafety(Strict)
 class WasmTarget {
 	public static function forBackend(target:BackendTarget, ?debugNames:Bool = true):WasmTargetConfig {
 		return switch target {

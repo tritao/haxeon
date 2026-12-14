@@ -30,6 +30,7 @@ private typedef HlStoredSection = {
 
 /** Serializes the in-memory HashLink model using canonical HLB encodings. */
 @:allow(compiler.backend.hl)
+@:nullSafety(Strict)
 class HlWriter {
 	public static inline final FUNCTION_IDENTITIES = 1;
 	public static inline final OPCODE_SOURCE_SPANS = 2;
@@ -179,7 +180,7 @@ class HlWriter {
 			for (i in 0...body.length)
 				if (body.opcode(i) == HlOp.LoadString) {
 					var index = body.argB(i);
-					uses.set(index, (uses.exists(index) ? uses.get(index) : 0) + 1);
+					uses.set(index, (uses.get(index) ?? 0) + 1);
 				}
 		}
 		var stringUses = [for (index => count in uses) {
@@ -546,7 +547,7 @@ class HlWriter {
 		for (i in 0...count) {
 			var value = strings[i], len = value.length, ascii = true;
 			for (index in 0...len) {
-				var code = value.charCodeAt(index);
+				var code = StringTools.fastCodeAt(value, index);
 				if (code == 0)
 					throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
 				if (code >= 0x80)
@@ -574,7 +575,7 @@ class HlWriter {
 			else {
 				var value = strings[i];
 				for (index in 0...value.length)
-					output.writeByte(value.charCodeAt(index));
+					output.writeByte(StringTools.fastCodeAt(value, index));
 			}
 			output.writeByte(0);
 		}
@@ -859,8 +860,9 @@ class HlWriter {
 	}
 
 	function internDebugFile(path:String):Int {
-		if (debugFileIndices.exists(path))
-			return debugFileIndices.get(path);
+		var existing = debugFileIndices.get(path);
+		if (existing != null)
+			return existing;
 		var index = debugFiles.length;
 		if (index > 0x7FFF)
 			throw new InternalError("Too many HashLink debug files");
@@ -1330,6 +1332,7 @@ class HlWriter {
 }
 
 /** The working arrays of the function being written (see `HlWriter.layout`), reused by every function of a module. */
+@:nullSafety(Strict)
 private class HlFunctionScratch {
 	public final positions:Array<Int> = [];
 	public final labelIndices:Array<Int> = [];
@@ -1351,6 +1354,7 @@ private class HlFunctionScratch {
  * By index in a dense module's tables, the index in one module section's tables of each entry the section names
  * (`HlSectionWriter`); an entry the section does not name is unset.
  */
+@:nullSafety(Strict)
 class HlSectionIndices {
 	public final ints:Array<Int> = [];
 	public final floats:Array<Int> = [];

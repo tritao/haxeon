@@ -18,6 +18,7 @@ typedef MemoryContract = {
 }
 
 /** Loads and serializes the versioned host/guest linear-memory ABI. */
+@:nullSafety(Strict)
 class MemoryContractCodec {
 	public static inline final MAGIC = "HMC";
 	public static inline final SECTION_NAME = "haxeon.memory.contract";

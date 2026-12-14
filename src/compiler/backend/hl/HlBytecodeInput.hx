@@ -9,6 +9,7 @@ import haxe.io.BytesInput;
  * HashLink's binary encodings, read the way the VM reads them (vendor/hashlink/src/code.c): variable-length indices, operand
  * lists, type definitions and string tables, for the module reader (HlModuleReader).
  */
+@:nullSafety(Strict)
 class HlBytecodeInput {
 	/** The largest operand list a decoder accepts, as the VM's patch decoder bounds it, before reading any of it. */
 	public static inline final MAX_OPERAND_COUNT = 0x1000000;

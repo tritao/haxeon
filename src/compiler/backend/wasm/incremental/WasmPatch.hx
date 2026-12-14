@@ -40,6 +40,7 @@ typedef WasmTableIdentity = {
 }
 
 /** Stable semantic manifest used to validate replacement Wasm table entries. */
+@:nullSafety(Strict)
 class WasmPatch {
 	public static inline final VERSION:Int = 1;
 
@@ -52,7 +53,7 @@ class WasmPatch {
 	}
 
 	public static function manifest(program:IrProgram, ?changed:Array<String>):Bytes {
-		var selected:Map<String, Bool> = null;
+		var selected:Null<Map<String, Bool>> = null;
 		if (changed != null) {
 			selected = [];
 			for (name in changed)
@@ -152,7 +153,7 @@ class WasmPatch {
 	static function stableId(name:String):Int {
 		var hash:Int = -2128831035;
 		for (index in 0...name.length) {
-			hash = Std.int(hash ^ name.charCodeAt(index));
+			hash = Std.int(hash ^ (name.charCodeAt(index) ?? 0));
 			hash = Std.int(hash * 16777619);
 		}
 		return hash;

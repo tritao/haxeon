@@ -23,6 +23,7 @@ private typedef WasmControl = {
 }
 
 /** Target-level structural validation before bytes reach an embedding runtime. */
+@:nullSafety(Strict)
 class WasmValidator {
 	/** Control kind of a block that starts in unreachable code. */
 	static inline var DEAD_FRAME = 5;
@@ -957,9 +958,10 @@ class WasmValidator {
 		};
 
 	static function popAny(stack:Array<WasmValueType>, fn:WasmFunction):WasmValueType {
-		if (stack.length == 0)
+		var value = stack.pop();
+		if (value == null)
 			throw new InternalError('Wasm function ${fn.name} underflowed the value stack');
-		return stack.pop();
+		return value;
 	}
 
 	static function reset(stack:Array<WasmValueType>, height:Int, result:Null<WasmValueType>, reachable:Bool,
@@ -977,12 +979,8 @@ class WasmValidator {
 		while (stack.length > height)
 			stack.pop();
 		// A frame's result follows its `end` even when its body ends unreachable: only branches to it supply the value.
-		if (emitResult)
-			switch result {
-				case null:
-				default:
-					stack.push(result);
-			}
+		if (emitResult && result != null)
+			stack.push(result);
 	}
 
 	/** A branch to label `depth` must find the label's values on the stack: a loop's none, another frame's result. */

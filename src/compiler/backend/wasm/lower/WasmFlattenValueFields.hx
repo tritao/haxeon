@@ -32,6 +32,7 @@ private typedef PlaceMethod = {
 }
 
 /** Rewrites value field places to physical leaf accesses before Wasm type planning. */
+@:nullSafety(Strict)
 class WasmFlattenValueFields {
 	final program:IrProgram;
 	final declarations:Map<String, IrObject>;
@@ -394,7 +395,7 @@ class WasmFlattenValueFields {
 	}
 
 	function findField(type:IrType, field:String):Null<IrObjectField> {
-		var name = switch type {
+		var name:Null<String> = switch type {
 			case Obj(value): value;
 			default: return null;
 		};

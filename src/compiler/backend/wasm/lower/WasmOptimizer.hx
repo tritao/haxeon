@@ -12,6 +12,7 @@ import compiler.core.InternalError;
 import portable.Arena;
 
 /** Small target-level cleanup passes over a lowered function body, safe before an external Wasm optimizer. */
+@:nullSafety(Strict)
 class WasmOptimizer {
 	/** How far past a local's write `forward` looks for its one read. */
 	static inline final FORWARD_WINDOW = 256;

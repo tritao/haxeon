@@ -7,6 +7,7 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder;
 import compiler.ir.passes.values.IrValueLaneRuntime.IrLaneStorageOperation;
 
 /** Scalar storage ranges: whole words in the middle, byte accesses only at unaligned ends. */
+@:nullSafety(Strict)
 class WasmGcScalarRange {
 	public static function byteHelpers(module:WasmModule, plan:WasmGcTypePlan, write:Bool):Array<Int> {
 		var result:Array<Int> = [];

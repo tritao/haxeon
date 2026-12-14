@@ -8,6 +8,7 @@ import compiler.core.InternalError;
 import compiler.runtime.RuntimeType;
 
 /** The runtime's walk records on Wasm GC, which loops over a map walk with (ADR 0029). */
+@:nullSafety(Strict)
 class WasmGcWalkRecords {
 	/** The fields of a walk record: the record the map took when it moved its entries, and the positions it dropped. */
 	static inline final WALK_NEXT = 0;

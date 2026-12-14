@@ -22,6 +22,7 @@ import compiler.ir.IrTypeIds;
  * It is a HashLink lowering decision, so the HashLink module assembler applies it to its own copy of the final IR (`HlModuleAssembler`):
  * the IR every backend shares keeps the runtime calls. The helpers are named under `__`, which the inliner would never inline.
  */
+@:nullSafety(Strict)
 class IrSharedRuntimeCalls {
 	/** The runtime functions the HashLink lowering writes a fast path for. */
 	static function shared(name:String):Bool
@@ -181,6 +182,7 @@ typedef SharedCall = {
 }
 
 /** A function's form with its runtime calls through helpers, and those calls; `NONE` for a function that makes none. */
+@:nullSafety(Strict)
 class SharedCalls {
 	@:processWide("the form of a function that makes no shared runtime call: the function itself, never changed")
 	public static final NONE = new SharedCalls(null, []);

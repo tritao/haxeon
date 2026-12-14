@@ -19,6 +19,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 
 /** HXI and C-native ABI conversion for native Wasm GC values. */
+@:nullSafety(Strict)
 class WasmGcInterop implements WasmInteropRepresentation {
 	final gc:WasmGcContext;
 	final plan:WasmGcTypePlan;
@@ -42,7 +43,6 @@ class WasmGcInterop implements WasmInteropRepresentation {
 		this.gc = gc;
 		this.plan = gc.plan;
 		this.functionContext = functionContext;
-		this.moduleInterop = moduleInterop == null ? this : moduleInterop;
 		if (moduleInterop == null) {
 			this.scratchTop = scratchTop;
 			this.scratchAllocator = scratchAllocator;
@@ -56,6 +56,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			this.nativePointerReleaseBySymbol = [];
 			this.nativePointerReleaseIndices = [];
 		}
+		this.moduleInterop = moduleInterop == null ? this : moduleInterop;
 	}
 
 	public function forFunctionContext(context:WasmGcFunctionContext):WasmGcInterop

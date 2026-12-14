@@ -18,6 +18,7 @@ import portable.Lz4;
  *
  * Only `haxe` is imported, so the debugger, which runs on JavaScript, links with the same code.
  */
+@:nullSafety(Strict)
 class HlStaticLink {
 	public static inline final VERSION = 9;
 	static inline final FILE_DEBUG = 1;
@@ -163,7 +164,7 @@ class HlStaticLink {
 	final natives:Array<{lib:String, name:String, type:Int}> = [];
 	var nfunctions = 0;
 	var functionTypes:Array<Int> = [];
-	var functionBodies:Array<Bytes> = [];
+	var functionBodies:Array<Null<Bytes>> = [];
 	var functionNames:Array<String> = [];
 	var debug = false;
 	final spanFiles:Array<String> = [];
@@ -848,33 +849,35 @@ class HlStaticLink {
 			var fieldKinds = kind == HOBJ || kind == HSTRUCT ? objectFieldKinds(type) : null;
 			if (fieldKinds == null || n > fieldKinds.length)
 				malformed("invalid constant");
-			var fields:Array<Int> = [];
-			for (j in 0...n) {
-				var v = uindex();
-				fields.push(switch fieldKinds[j] {
-					case HI32: mapLocal(s.imap, v, "invalid int index");
-					case HBOOL: v;
-					case HF64: mapLocal(s.flmap, v, "invalid float index");
-					case HBYTES: mapLocal(s.smap, v, "invalid string index");
-					case HTYPE:
-						if (v >= s.ntimports + s.ntypes)
-							malformed("invalid type index");
-						s.tmap[v];
-					default:
-						var g = mapLocal(s.gmap, v, "invalid global index");
-						if (g < 0)
-							malformed("a constant refers to a later one");
-						g;
-				});
+			else {
+				var fields:Array<Int> = [];
+				for (j in 0...n) {
+					var v = uindex();
+					fields.push(switch fieldKinds[j] {
+						case HI32: mapLocal(s.imap, v, "invalid int index");
+						case HBOOL: v;
+						case HF64: mapLocal(s.flmap, v, "invalid float index");
+						case HBYTES: mapLocal(s.smap, v, "invalid string index");
+						case HTYPE:
+							if (v >= s.ntimports + s.ntypes)
+								malformed("invalid type index");
+							s.tmap[v];
+						default:
+							var g = mapLocal(s.gmap, v, "invalid global index");
+							if (g < 0)
+								malformed("a constant refers to a later one");
+							g;
+					});
+				}
+				var name = type + ":" + fields.join(","), id = constantIds.get(name);
+				if (id == null) {
+					id = constants.length;
+					constants.push({global: nglobals++, fields: fields});
+					globals.push(type);
+					constantIds.set(name, id);
+				}
+				s.gmap[s.ngimports + s.nglobals + k] = constants[id].global;
 			}
-			var name = type + ":" + fields.join(","), id = constantIds.get(name);
-			if (id == null) {
-				id = constants.length;
-				constants.push({global: nglobals++, fields: fields});
-				globals.push(type);
-				constantIds.set(name, id);
-			}
-			s.gmap[s.ngimports + s.nglobals + k] = constants[id].global;
 		}
 
 	/** The linked encoding of type `type`. */
@@ -1187,8 +1190,12 @@ class HlStaticLink {
 			out.index(natives[index].type);
 			out.index(nfunctions + index);
 		}
-		for (body in functionBodies)
-			out.raw(body, 0, body.length);
+		for (body in functionBodies) {
+			if (body == null)
+				malformed("missing function body");
+			else
+				out.raw(body, 0, body.length);
+		}
 		for (constant in constants) {
 			out.index(constant.global);
 			out.index(constant.fields.length);
@@ -1229,6 +1236,8 @@ class HlStaticLink {
 			payload.index(hashes.length);
 			for (hash in hashes) {
 				var content = snapshots.get(hash);
+				if (content == null)
+					throw new Exception('Missing source snapshot for hash $hash');
 				payload.int32(hash);
 				payload.index(content.length);
 				payload.raw(content, 0, content.length);
@@ -1267,6 +1276,7 @@ private typedef Import = {
 	var resolved:Int;
 }
 
+@:nullSafety(Strict)
 private class Section {
 	public final path:String;
 	public var offset = 0;
@@ -1324,6 +1334,7 @@ private class Section {
 }
 
 /** HLB's encodings, written. */
+@:nullSafety(Strict)
 private class Output {
 	final buffer = new BytesBuffer();
 

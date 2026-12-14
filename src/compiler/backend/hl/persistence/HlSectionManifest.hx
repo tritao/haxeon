@@ -72,6 +72,7 @@ typedef HlManifestPlan = {
  * subsequent plain build, only sections whose functions, lowering facts, or referenced source files changed need decoding,
  * lowering, validation, and encoding (`O(changed)`).
  */
+@:nullSafety(Strict)
 class HlSectionManifest {
 	public final format:String;
 	public final hasDebug:Bool;

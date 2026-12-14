@@ -20,6 +20,7 @@ import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
 
 /** An IR construct the C backend does not lower yet: the compile stops with what and where (docs/design/AOT_BACKEND.md). */
+@:nullSafety(Strict)
 class HlcUnsupported extends InternalError {}
 
 /**
@@ -28,6 +29,7 @@ class HlcUnsupported extends InternalError {}
  * resolves them, so both backends agree on every slot, field and type. What both backends decide alike, such as which rows
  * check their receiver for null, is decided once in `HlLoweringDecisions`.
  */
+@:nullSafety(Strict)
 class HlcFunctionLower {
 	final module:HlcModule;
 	final types:HlcTypes;
@@ -40,7 +42,10 @@ class HlcFunctionLower {
 	/** The C type of each scalar local, by its number. */
 	final scalarLocalTypes:Array<Int> = [];
 
-	var body:IrBody;
+	static final EMPTY_BODY = new compiler.ir.IrBodyBuilder().finishAs("",
+		compiler.ir.IrFunction.IrFunctionKind.Ordinary, 0, false, compiler.ir.IrFunction.IrRetention.Reachable);
+
+	var body:IrBody = EMPTY_BODY;
 
 	/** Where the C text goes; null while the function is collected (`collect`), which writes nothing. */
 	var out:Null<StringBuf>;
@@ -52,7 +57,7 @@ class HlcFunctionLower {
 	var parallelReadOnly = false;
 	var valueTypes:Array<Int> = [];
 	var nullValues:Array<Bool> = [];
-	var nonNull:IrValueMarks;
+	var nonNull = new IrValueMarks();
 	var temporaries = 0;
 	var lastLine = -1;
 	var lastPath = "";

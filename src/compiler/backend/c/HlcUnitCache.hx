@@ -32,14 +32,15 @@ typedef HlcCachedUnit = {
  * verified by a 128-bit process-independent `BackendUnitFingerprint` and records its `HlcUsage` by settled C symbol names so
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
+@:nullSafety(Strict)
 class HlcUnitCache {
 	public static inline final FORMAT = "hlc-unit-v3";
 
 	final module:HlcModule;
-	final envFirst:Int;
-	final envSecond:Int;
-	final envThird:Int;
-	final envFourth:Int;
+	var envFirst = 0;
+	var envSecond = 0;
+	var envThird = 0;
+	var envFourth = 0;
 	final digest = new WideDigest();
 
 	final structIndexByName:Map<String, Int> = [];

@@ -9,6 +9,7 @@ import haxe.ds.ReadOnlyArray;
  * hold (its memo's reads, `HlFunctionQueries.lowered`) and the requests have answers; `HlLink.relocate` finds where that build's
  * tables hold what it names.
  */
+@:nullSafety(Strict)
 class HlLoweredFunction {
 	public final name:String;
 

@@ -46,6 +46,7 @@ import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 
 /** Emits a complete Wasm GC module from the IR its target layer left (`WasmGcTargetIr`); it rewrites no IR. */
+@:nullSafety(Strict)
 class WasmGcModuleBuilder {
 	/** Emits the module of `lowered`, the program as the target layer left it (`WasmGcTargetIr`). */
 	public static function compile(lowered:WasmGcTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
@@ -259,10 +260,10 @@ class WasmGcModuleBuilder {
 					var name = body.symbol(row).name;
 					if (!receiverQueries.exists(name))
 						continue;
-					if (body.operandCount(row) != 2 || !markers.exists(body.operand(row, 1)))
+					var target = body.operandCount(row) == 2 ? markers.get(body.operand(row, 1)) : null;
+					if (target == null)
 						throw new InternalError('Missing static closure marker for $name');
-					var target = markers.get(body.operand(row, 1)),
-						existing = gcContext.closureProbeQueryTargets.get(name);
+					var existing = gcContext.closureProbeQueryTargets.get(name);
 					if (existing != null && existing != target)
 						throw new InternalError('Conflicting closure adapter markers for $name');
 					gcContext.closureProbeQueryTargets.set(name, target);
@@ -285,7 +286,7 @@ class WasmGcModuleBuilder {
 					if (body.opcode(row) != IrOpcode.Call || body.operandCount(row) != 2 || index != 1
 						|| gcContext.closureProbeQueryTargets.get(body.symbol(row).name) != markers.get(input))
 						throw new InternalError('Closure adapter marker escapes its receiver query in ${fn.name}');
-					uses.set(input, (uses.exists(input) ? uses.get(input) : 0) + 1);
+					uses.set(input, (uses.get(input) ?? 0) + 1);
 				}
 			for (id in markers.keys())
 				if (uses.get(id) != 1)
@@ -323,7 +324,7 @@ class WasmGcModuleBuilder {
 						beforeData = module.data.length,
 						beforeStrings = gcContext.stringLiteralTouches;
 					module.setFunction(functionIndex,
-						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, null,
+						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, (cast null : WasmLayout),
 						-1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
@@ -334,7 +335,7 @@ class WasmGcModuleBuilder {
 				} else {
 					module.setFunction(functionIndex,
 						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
-						null, -1, 0, 0, 0, gcContext.globals, [],
+						(cast null : WasmLayout), -1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
@@ -367,12 +368,15 @@ class WasmGcModuleBuilder {
 		if (stringPoolInit != null)
 			startInit = (startInit == null ? [] : startInit).concat(stringPoolInit);
 		module.start = startInit == null ? init : addGcStartFunction(module, startInit, init);
-		module.exports.push({name: "main", functionIndex: entry});
+		var entryIndex:Int = entry;
+		module.exports.push({name: "main", functionIndex: entryIndex});
 		for (exported in exportedFunctions) {
-			var exportIndex = functions.get(exportAdapters.exists(exported) ? exportAdapters.get(exported) : exported);
+			var exportName = exportAdapters.get(exported) ?? exported,
+				exportIndex = functions.get(exportName);
 			if (exportIndex == null)
 				throw new InternalError('Wasm GC export "$exported" is not a reachable function');
-			module.exports.push({name: exported, functionIndex: exportIndex});
+			var index:Int = exportIndex;
+			module.exports.push({name: exported, functionIndex: index});
 		}
 		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
 		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
@@ -1436,16 +1440,18 @@ class WasmGcModuleBuilder {
 			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [],
 			usedCNatives = WasmModuleSupport.reachableCNatives(program, reachable);
-		for (native in program.cNatives)
+		for (native in program.cNatives) {
+			var release = native.pointerRelease;
 			if (usedCNatives.exists(native.name)
 				&& native.pointerOwnership == "owned"
-				&& native.pointerRelease != null
+				&& release != null
 				&& ((WasmModuleSupport.isGcNativePointerType(native.result) && native.pointerLength == null)
 				|| ((switch (native.result) {
 					case ManagedBytes: true;
 					default: false;
 				}) && native.pointerLength != null)))
-					result.set(native.pointerRelease, true);
+					result.set(release, true);
+		}
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody(), strings:Map<Int, String> = [];

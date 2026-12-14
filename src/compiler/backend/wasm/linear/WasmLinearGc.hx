@@ -13,6 +13,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
+@:nullSafety(Strict)
 class WasmLinearGc {
 	/** Defines the collector, whose index the builder reserves so the linked C allocator can call it. */
 	public static function build(context:WasmLinearContext):Void {

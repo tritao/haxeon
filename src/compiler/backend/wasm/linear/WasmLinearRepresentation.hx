@@ -30,6 +30,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
 import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarSignature;
 
 /** Linear32 representation: managed references remain i32 pointers into the custom heap. */
+@:nullSafety(Strict)
 class WasmLinearRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmInteropRepresentation implements WasmModelRepresentation {
 	final layout:WasmLayout;
 	final allocator:Int;
@@ -94,10 +95,11 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	}
 
 	function reserveScalarResults(output:IrValue, types:Array<IrType>):Void {
-		if (allocateLocal == null)
+		var alloc = allocateLocal;
+		if (alloc == null)
 			throw new InternalError("Scalar Wasm results require function locals");
 		scalarResultTypes.set(output.id, types);
-		scalarResults.set(output.id, [for (type in types) allocateLocal(valueType(type))]);
+		scalarResults.set(output.id, [for (type in types) alloc(valueType(type))]);
 	}
 
 	function physicalFields(name:String):Array<IrObjectField> {
@@ -108,12 +110,13 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	}
 
 	public function scalarLocal(ir:IrBody, row:Int, locals:Map<Int, Int>):Null<Array<WasmInstruction>> {
-		if (scalarLocals == null)
+		var localsMap = scalarLocals;
+		if (localsMap == null)
 			return null;
 		return switch ir.opcode(row) {
 			case IrOpcode.ValueInit:
 				var out = ir.value(ir.output(row));
-				var candidate = scalarLocals.get(out);
+				var candidate = localsMap.get(out);
 				if (candidate == null) null;
 				else {
 					var body:Array<WasmInstruction> = [];
@@ -126,7 +129,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				}
 			case IrOpcode.FieldGet:
 				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
-				var candidate = scalarLocals.get(owner);
+				var candidate = localsMap.get(owner);
 				if (candidate == null) null;
 				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD)[];
 				else [
@@ -137,7 +140,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				var owner = ir.value(ir.operand(row, 0)),
 					name = ir.symbol(row).name,
 					value = ir.value(ir.operand(row, 1));
-				var candidate = scalarLocals.get(owner);
+				var candidate = localsMap.get(owner);
 				if (candidate == null) null;
 				else {
 					var body:Array<WasmInstruction> = [LocalGet(requiredScalarValue(locals, value.id))],
@@ -187,6 +190,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		}
 		for (id => types in scalarResultTypes) {
 			var locals = scalarResults.get(id), references:Array<Int> = [];
+			if (locals == null)
+				continue;
 			for (index in 0...types.length)
 				if (compiler.backend.wasm.WasmTarget.isReference(types[index]))
 					references.push(locals[index]);
@@ -270,9 +275,12 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if (StringTools.startsWith(fieldName, WasmScalarAbi.RESULT_FIELD_PREFIX)) {
 			var index = Std.parseInt(fieldName.substr(WasmScalarAbi.RESULT_FIELD_PREFIX.length)),
 				results = scalarResults.get(object.id);
-			if (index == null || results == null || index < 0 || index >= results.length)
+			if (index == null || results == null)
 				throw new InternalError('Missing scalar Wasm call result $fieldName');
-			return [LocalGet(results[index]), LocalSet(destination)];
+			var resultIndex:Int = index;
+			if (resultIndex < 0 || resultIndex >= results.length)
+				throw new InternalError('Missing scalar Wasm call result $fieldName');
+			return [LocalGet(results[resultIndex]), LocalSet(destination)];
 		}
 		if (fieldName == compiler.ir.IrReceiverCheck.CHECK_FIELD)
 			return [LocalGet(objectLocal), I32Load(0), LocalSet(destination)];
@@ -502,7 +510,10 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			if (candidate != null)
 				result.push(LocalGet(requiredScalarField(candidate.fields, field.name)));
 			else {
-				var local = allocateLocal(valueType(field.type));
+				var alloc = allocateLocal;
+				if (alloc == null)
+					throw new InternalError('Scalar method "${ir.name}" requires function locals');
+				var local = alloc(valueType(field.type));
 				for (instruction in fieldGet(receiver, field.name, local, requiredScalarValue(locals, receiver.id)))
 					result.push(instruction);
 				result.push(LocalGet(local));
@@ -591,9 +602,10 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			throw new InternalError('Missing scalar virtual method "$method"');
 		var results:Array<Int> = [];
 		if (abi.isValue(virtual.signature.result)) {
-			results = scalarResults.get(output.id);
-			if (results == null)
+			var existing = scalarResults.get(output.id);
+			if (existing == null)
 				throw new InternalError('Missing scalar virtual result locals for "$method"');
+			results = existing;
 		} else if ((switch (virtual.signature.result) {
 			case Void: false;
 			default: true;

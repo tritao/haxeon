@@ -23,6 +23,7 @@ typedef WasmRootStore = {
  *
  * Values of scalar places (negative ids) change without a definition, so every safepoint they are live at writes them.
  */
+@:nullSafety(Strict)
 class WasmRootFrame {
 	/** A store of null, clearing a slot. */
 	public static inline final NONE = 0x7ffffff0;

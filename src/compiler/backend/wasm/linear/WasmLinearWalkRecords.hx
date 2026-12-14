@@ -9,6 +9,7 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.runtime.RuntimeType;
 
 /** The runtime's walk records on wasm32, which loops over a map walk with (ADR 0029). */
+@:nullSafety(Strict)
 class WasmLinearWalkRecords {
 	/** The runtime type of a walk record, which the collector traces (`WasmLinearGc`). */
 	public static final MAP_WALK_TYPE:IrType = Abstract(RuntimeType.MAP_WALK);

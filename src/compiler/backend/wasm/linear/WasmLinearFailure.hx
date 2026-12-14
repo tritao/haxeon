@@ -11,6 +11,7 @@ import compiler.core.StdlibNames;
  * throw (ADR 0033), which throws, or in a runtime-neutral module sets the pending exception for the function to return; else
  * a trap. It is the module's own, made from its context, never shared state.
  */
+@:nullSafety(Strict)
 class WasmLinearFailure {
 	final raise:Null<Int>;
 	final neutral:Bool;
@@ -35,9 +36,10 @@ class WasmLinearFailure {
 
 	/** The instructions that fail a runtime check with `failure` in a function whose results are `results`. */
 	public function instructions(failure:WasmRuntimeFailure, results:Array<WasmValueType>):Array<WasmInstruction> {
-		var body = raiseCall(failure);
-		if (body == null)
+		var raised = raiseCall(failure);
+		if (raised == null)
 			return [Unreachable];
+		var body:Array<WasmInstruction> = raised;
 		if (!neutral)
 			return body.concat([Unreachable]);
 		for (result in results)

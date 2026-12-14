@@ -22,6 +22,7 @@ import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.StdlibNames;
 
+@:nullSafety(Strict)
 class WasmLinearRuntime {
 	public static function addImports(context:WasmLinearContext, used:Map<String, Bool>):Void {
 		var module = context.module, program = context.program;
@@ -181,7 +182,10 @@ class WasmLinearRuntime {
 			case "__std_int_dynamic": addDynamicInt(module, name, failure);
 			case "__box_sized_i8" | "__box_sized_u8" | "__box_sized_i16" | "__box_sized_u16" | "__box_sized_u32"
 				| "__box_sized_u64":
-				addSizedBox(module, IrInstructions.sizedBoxWidth(name), allocator);
+				var width = IrInstructions.sizedBoxWidth(name);
+				if (width == null)
+					throw new InternalError('Unknown sized box helper: $name');
+				addSizedBox(module, width, allocator);
 			case "__reflect_is_object": addDynamicIsObject(module, name, program);
 			case "__std_string":
 				if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)
@@ -234,7 +238,8 @@ class WasmLinearRuntime {
 						Return,
 						End
 					]);
-				for (pair in module.runtimeTypeIds.remapped())
+				if (plan != null)
+					for (pair in plan.remapped())
 					body = body.concat([
 						LocalGet(0),
 						I32Load(0),

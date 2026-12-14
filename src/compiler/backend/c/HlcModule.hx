@@ -33,16 +33,17 @@ private typedef HlcModuleGroupResult = {
 @:allow(compiler.backend.c.HlcFunctionLower)
 @:allow(compiler.backend.c.HlcImage)
 @:allow(compiler.backend.c.HlcUnitCache)
+@:nullSafety(Strict)
 class HlcModule {
 	public final code:HlCode;
 	public final symbols:HlSymbolTable;
 	public final types:HlcTypes;
 	public var globalOffsets(default, null):Array<Int> = [];
-	public final i32:Int;
-	public final f64:Int;
-	public final bool:Int;
-	public final dyn:Int;
-	public final typeRef:Int;
+	public var i32(default, null):Int = 0;
+	public var f64(default, null):Int = 0;
+	public var bool(default, null):Int = 0;
+	public var dyn(default, null):Int = 0;
+	public var typeRef(default, null):Int = 0;
 
 	final program:IrProgram;
 	final slots:Map<String, Int>;
@@ -164,11 +165,6 @@ class HlcModule {
 		this.program = program;
 		this.slots = slots;
 		types = new HlcTypes(code);
-		i32 = typeIndex(IrType.I32);
-		f64 = typeIndex(IrType.F64);
-		bool = typeIndex(IrType.Bool);
-		dyn = typeIndex(IrType.Dyn);
-		typeRef = typeIndex(IrType.TypeRef);
 		for (object in program.objects)
 			objects.set(object.name, object);
 		nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
@@ -180,6 +176,11 @@ class HlcModule {
 		for (native in program.cNatives)
 			cNatives.set(native.name, native);
 		pureCalls = compiler.ir.analysis.IrLoopBounds.pureNativeCalls(program.natives);
+		i32 = typeIndex(IrType.I32);
+		f64 = typeIndex(IrType.F64);
+		bool = typeIndex(IrType.Bool);
+		dyn = typeIndex(IrType.Dyn);
+		typeRef = typeIndex(IrType.TypeRef);
 		for (fn in code.functions)
 			place(fn.functionIndex, fn.type, false);
 		for (entry in code.natives) {
@@ -303,7 +304,10 @@ class HlcModule {
 		if (native[slot]) {
 			if (target != null)
 				target.natives.set(slot, true);
-			return nativeNames[slot];
+			var name = nativeNames[slot];
+			if (name == null)
+				throw new InternalError('C backend: missing native name for slot $slot');
+			return name;
 		}
 		if (target != null)
 			target.functions.set(slot, true);
@@ -311,7 +315,7 @@ class HlcModule {
 	}
 
 	/** Records what the C text written from now on names in `text`. */
-	function use(text:HlcUsage):Void {
+	function use(text:Null<HlcUsage>):Void {
 		usage = text;
 		types.usage = text;
 	}
@@ -541,7 +545,12 @@ class HlcModule {
 		var lowering = new HlcFunctionLower(this),
 			files:Map<String, StringBuf> = [],
 			fileOrder:Array<String> = [];
-		var functions = [for (fn in program.functions) if (slots.exists(fn.name) && !native[slots.get(fn.name)]) fn];
+		var functions:Array<compiler.ir.IrFunction> = [];
+		for (fn in program.functions) {
+			var slot = slots.get(fn.name);
+			if (slot != null && !native[slot])
+				functions.push(fn);
+		}
 		functions.sort((a, b) -> slotOf(a.name) - slotOf(b.name));
 		var defined:Map<Int, Bool> = [];
 		var bodies = [for (fn in functions) fn.encodedBody()];
@@ -612,9 +621,12 @@ class HlcModule {
 						partEntries.push({path: currentFile, text: buffer, usage: fileUsage});
 					}
 					fileUsage.functions.set(slot, true);
-					if (cacheHelper != null && cachedEntries != null && worker.digest != null) {
-						var fp = cacheHelper.fingerprintWith(fn, body, slot, worker.digest);
-						var entry = cachedEntries.get(fn.name);
+					var helper = cacheHelper;
+					var entries = cachedEntries;
+					var workerDigest = worker.digest;
+					if (helper != null && entries != null && workerDigest != null) {
+						var fp = helper.fingerprintWith(fn, body, slot, workerDigest);
+						var entry = entries.get(fn.name);
 						var cached = entry != null && entry.fingerprint.first == fp.first
 							&& entry.fingerprint.second == fp.second && entry.fingerprint.third == fp.third
 							&& entry.fingerprint.fourth == fp.fourth ? entry : null;
@@ -622,7 +634,7 @@ class HlcModule {
 						if (cached != null) {
 							var decoded = HlcUnitCache.decode(cached.bytes);
 							var replayedUsage = new HlcUsage();
-							if (cacheHelper.replayUsage(decoded, replayedUsage)) {
+							if (helper.replayUsage(decoded, replayedUsage)) {
 								if (checkReuse) {
 									var freshBuf = new StringBuf(),
 										freshUsage = new HlcUsage(),
@@ -667,7 +679,7 @@ class HlcModule {
 							moduleUnits.push({
 								name: fn.name,
 								unit: compiler.query.StoredBackendUnits.makeUnit(fn.name, fp,
-									cacheHelper.encode(cText, fnReads, fnUsage, fnPaths))
+									helper.encode(cText, fnReads, fnUsage, fnPaths))
 							});
 							loweredCount++;
 						}
@@ -732,21 +744,26 @@ class HlcModule {
 		} else
 			for (index in 0...functions.length) {
 				var fn = functions[index], body = bodies[index], slot = slotOf(fn.name), module = fileNames[index];
-				var part = parts.exists(module) ? parts.get(module) : 1;
+				var part = parts.get(module) ?? 1;
 				var file = part == 1 ? module : haxe.io.Path.withoutExtension(module) + '.part$part.c';
-				var buffer = files.get(file);
-				if (buffer != null && buffer.length >= FILE_SIZE) {
+				var existingBuffer = files.get(file);
+				if (existingBuffer != null && existingBuffer.length >= FILE_SIZE) {
 					parts.set(module, ++part);
 					file = haxe.io.Path.withoutExtension(module) + '.part$part.c';
-					buffer = null;
+					existingBuffer = null;
 				}
-				var fileUsage = usages.get(file);
-				if (buffer == null || fileUsage == null) {
+				var existingUsage = usages.get(file);
+				var buffer:StringBuf;
+				var fileUsage:HlcUsage;
+				if (existingBuffer == null || existingUsage == null) {
 					buffer = new StringBuf();
 					fileUsage = new HlcUsage();
 					files.set(file, buffer);
 					usages.set(file, fileUsage);
 					fileOrder.push(file);
+				} else {
+					buffer = existingBuffer;
+					fileUsage = existingUsage;
 				}
 				// A file declares its own functions too: the prototype puts each in the generated code's section (`HLC_FUNCTION`).
 				fileUsage.functions.set(slot, true);
@@ -866,7 +883,7 @@ class HlcModule {
 					var position = body.position(row);
 					if (position.located()) {
 						var path = sources.path(position.anchor()),
-							count = (counts.exists(path) ? counts.get(path) : 0) + 1;
+							count = (counts.get(path) ?? 0) + 1;
 						counts.set(path, count);
 						if (count > bestCount || count == bestCount && path < best) {
 							best = path;
@@ -889,7 +906,14 @@ class HlcModule {
 			taken.set(name.toLowerCase(), true);
 			names.set(path, name + ".c");
 		}
-		return [for (path in paths) names.get(path)];
+		return [
+			for (path in paths) {
+				var name = names.get(path);
+				if (name == null)
+					throw new InternalError('C backend: missing file name for $path');
+				name;
+			}
+		];
 	}
 
 	/**
@@ -974,13 +998,21 @@ class HlcModule {
 	/** Parallel-safe variant of `withDeclarations` that does not mutate `this.usage`, `types.usage`, or `this.used`. */
 	function withDeclarationsInto(text:String, names:HlcUsage, include = true, readOnlyFields = true):String {
 		var calls = new StringBuf();
-		var natives = sorted(names.natives, slot -> nativeNames[slot]),
+		var natives = sorted(names.natives, slot -> {
+				var name = nativeNames[slot];
+				if (name == null)
+					throw new InternalError('C backend: missing native name for slot $slot');
+				name;
+			}),
 			functions = sorted(names.functions, slot -> cNames[slot]);
 		for (slot in natives)
 			nativeDeclarationInto(slot, calls, names);
 		for (slot in functions)
 			calls.add('HLC_FUNCTION ${prototypeInto(slot, null, names)}; /* ${slotName(slot)} */\n');
-		var structNames:Array<String> = types.structNames, definitions = new StringBuf();
+		var structNames = types.structNames;
+		if (structNames == null)
+			throw new InternalError("C backend: struct names not settled");
+		var definitions = new StringBuf();
 		types.structDefinitionsInto(sorted(names.structs, index -> structNames[index]), definitions, names,
 			readOnlyFields);
 		var buffer = new StringBuf();

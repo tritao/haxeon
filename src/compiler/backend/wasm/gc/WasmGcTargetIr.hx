@@ -19,6 +19,7 @@ import compiler.ir.passes.scalars.IrScalarReplacement;
  * decisions the module builder reads from them. Closure escapes, the scalar ABI, field flattening, the lane runtime and scalar
  * replacement all happen here; `WasmGcModuleBuilder` emits `program` (each function from its `bodies` entry) and never rewrites IR.
  */
+@:nullSafety(Strict)
 class WasmGcTargetIr {
 	/** The program as the backend gave it, which the patch manifest describes. */
 	public final source:IrProgram;
@@ -58,9 +59,9 @@ class WasmGcTargetIr {
 		// Closure escapes need their explicit logical adapters before the verifier
 		// checks that inline values do not cross Dynamic boundaries unadapted.
 		IrVerifier.verify(program);
-		var exportRoots = [
+		var exportRoots:Array<String> = [
 			for (name in boundaryExports)
-				exportAdapters.exists(name) ? exportAdapters.get(name) : name
+				exportAdapters.get(name) ?? name
 		];
 		var abi = new WasmScalarAbi(program, exportRoots, false, true);
 		program = abi.rewrite();

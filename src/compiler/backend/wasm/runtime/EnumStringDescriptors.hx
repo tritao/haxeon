@@ -36,6 +36,7 @@ typedef EnumStringGroupDescriptor = {
 }
 
 /** Target-independent names, field kinds and shared payload shapes for enum stringification. */
+@:nullSafety(Strict)
 class EnumStringDescriptors {
 	public static inline final REFERENCE = 0;
 	public static inline final INTEGER = 1;

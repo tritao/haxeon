@@ -11,6 +11,7 @@ import compiler.ir.reuse.IrWalkMemo;
  * fresh assembler. `HashLinkBackendSession` assembles every build without live patching this way, and `HlBackend` is the same
  * assembly without a session.
  */
+@:nullSafety(Strict)
 class HlPlainBuild {
 	/**
 	 * What a plain module is made of: a copy of `program` without the functions the entry does not reach, and without the methods of

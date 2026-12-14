@@ -29,6 +29,7 @@ import compiler.ir.passes.scalars.IrScalarArguments;
  * descriptors; bound closures keep their signature in the existing header. A Dynamic cast to a
  * different signature creates an adapter, as on the other runtimes (see `generate` for its shape).
  */
+@:nullSafety(Strict)
 class WasmLinearClosureAdapters {
 	public static inline final SIGNATURE_FUNCTION = "__haxeon_closure_signature";
 	static inline final ARITY_FUNCTION = "__haxeon_closure_arity";
@@ -194,14 +195,17 @@ class WasmLinearClosureAdapters {
 			var keys = [for (key in planned.keys()) key];
 			keys.sort(Reflect.compare);
 			for (key in keys) {
+				var type = planned.get(key);
+				if (type == null)
+					continue;
 				if (!invokers.exists(key)) {
-					var fn = adapters.invoker(planned.get(key));
+					var fn = adapters.invoker(type);
 					invokers.set(key, fn);
 					if (noteCasts(fn))
 						changed = true;
 				}
 				if (!targetAdapters.exists(key)) {
-					var fn = adapters.adapter(planned.get(key));
+					var fn = adapters.adapter(type);
 					targetAdapters.set(key, fn);
 					if (noteCasts(fn))
 						changed = true;
@@ -213,10 +217,16 @@ class WasmLinearClosureAdapters {
 		var varargs = reachable.exists(compiler.core.Symbol.SymbolTable.intern(WasmDynamicCalls.VARARGS_TARGET)),
 			byArity:Map<Int, Array<IrType>> = [];
 		for (key in keys) {
-			var type = planned.get(key), arity = arguments(type).length;
-			if (!byArity.exists(arity))
-				byArity.set(arity, []);
-			byArity.get(arity).push(type);
+			var type = planned.get(key);
+			if (type == null)
+				continue;
+			var arity = arguments(type).length;
+			var list = byArity.get(arity);
+			if (list == null) {
+				list = [];
+				byArity.set(arity, list);
+			}
+			list.push(type);
 		}
 		var arities = [for (arity in byArity.keys()) arity];
 		arities.sort((left, right) -> left - right);
@@ -225,12 +235,20 @@ class WasmLinearClosureAdapters {
 		program.functions.push(adapters.signatureQuery());
 		adapters.rewriteSignatureChecks();
 		program.functions.push(adapters.arityQuery(arities, byArity));
-		for (arity in arities)
-			program.functions.push(adapters.dispatcher(arity, byArity.get(arity)));
+		for (arity in arities) {
+			var sources = byArity.get(arity);
+			if (sources != null)
+				program.functions.push(adapters.dispatcher(arity, sources));
+		}
 		for (key in keys) {
-			program.functions.push(invokers.get(key));
-			program.functions.push(targetAdapters.get(key));
-			program.functions.push(adapters.castFunction(planned.get(key), varargs));
+			var invoker = invokers.get(key),
+				targetAdapter = targetAdapters.get(key),
+				type = planned.get(key);
+			if (invoker == null || targetAdapter == null || type == null)
+				continue;
+			program.functions.push(invoker);
+			program.functions.push(targetAdapter);
+			program.functions.push(adapters.castFunction(type, varargs));
 		}
 		return adapters;
 	}
@@ -278,8 +296,10 @@ class WasmLinearClosureAdapters {
 		var names = [for (name in helpers.keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
-			var type = helpers.get(name),
-				b = new IrBuilder(),
+			var type = helpers.get(name);
+			if (type == null)
+				continue;
+			var b = new IrBuilder(),
 				value = b.argument("closure", Dyn),
 				signature = b.call(SIGNATURE_FUNCTION, [value], I32);
 			b.returnValue(b.equal(signature, b.constInt(signatureId(type))));
@@ -376,8 +396,10 @@ class WasmLinearClosureAdapters {
 			var block = builder.createBlock();
 			builder.select(block);
 			builder.returnValue(builder.constInt(arity));
-			for (type in byArity.get(arity))
-				targets[signatureId(type)] = block;
+			var types = byArity.get(arity);
+			if (types != null)
+				for (type in types)
+					targets[signatureId(type)] = block;
 		}
 		builder.select(start);
 		builder.switchOn(signature, targets, otherwise);

@@ -108,6 +108,7 @@ typedef HlStoredSection = {
  * how the dense tables are numbered: each is in order of first use, and an entry is its content.
  */
 @:allow(compiler.backend.hl)
+@:nullSafety(Strict)
 class HlSectionWriter {
 	public static inline final VERSION = 9;
 
@@ -185,7 +186,7 @@ class HlSectionWriter {
 			|| compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(name) != null)
 			return null;
 		var end = 0;
-		while (end < name.length && !endsDeclaration(name.charCodeAt(end)))
+		while (end < name.length && !endsDeclaration(StringTools.fastCodeAt(name, end)))
 			end++;
 		var start = 0;
 		while (start < end) {
@@ -539,9 +540,11 @@ class HlSectionWriter {
 	/** By content hash, the module of that text first in path order: a snapshot is of a module's file. */
 	static function modulesByHash(modules:Map<String, Int>):Map<Int, String> {
 		var byHash:Map<Int, String> = [];
-		for (module => hash in modules)
-			if (!byHash.exists(hash) || StaticInitializationOrder.compareModules(module, byHash.get(hash)) < 0)
+		for (module => hash in modules) {
+			var existing = byHash.get(hash);
+			if (existing == null || StaticInitializationOrder.compareModules(module, existing) < 0)
 				byHash.set(hash, module);
+		}
 		return byHash;
 	}
 
@@ -1255,6 +1258,7 @@ private typedef EncodedSectionResult = {
  * Per-worker encoder holding all mutable scratch state needed to check, collect, and encode one section at a time so
  * `HlSectionWriter.encode` can process disjoint section ids concurrently.
  */
+@:nullSafety(Strict)
 private class SectionEncoder {
 	/** In `local`, an entry the section names, whose index `settleIndices` gives. */
 	static inline final NAMED = -2;
@@ -1336,9 +1340,9 @@ private class SectionEncoder {
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} was held, but what its encoding reads changed');
 				collect(id, owned, ownedGlobals, ownedTypes);
 				settleIndices();
+				var keptFp = kept.fingerprint;
 				if (held && kept.own == null
-					&& (kept.fingerprint == null
-					|| !sameFingerprint(computeFingerprint(owned, snapshots), kept.fingerprint)))
+					&& (keptFp == null || !sameFingerprint(computeFingerprint(owned, snapshots), keptFp)))
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} was held, but what its encoding reads changed');
 				if (sectionBytes(snapshots).compare(kept.bytes) != 0)
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
@@ -1358,21 +1362,23 @@ private class SectionEncoder {
 			bytes:Null<Bytes> = null;
 		var matchedKept = false;
 		if (memoize && kept != null) {
-			if (kept.own != null && kept.named != null) {
-				kept.own.check();
-				if (readOwn(kept.own, owned, snapshots) && kept.own.complete()) {
-					kept.named.check();
-					if (readNamed(kept.named) && kept.named.complete())
+			var keptOwn = kept.own, keptNamed = kept.named, keptFp = kept.fingerprint;
+			if (keptOwn != null && keptNamed != null) {
+				keptOwn.check();
+				if (readOwn(keptOwn, owned, snapshots) && keptOwn.complete()) {
+					keptNamed.check();
+					if (readNamed(keptNamed) && keptNamed.complete())
 						matchedKept = true;
 				}
-			} else if (kept.fingerprint != null) {
-				fingerprint = computeFingerprint(owned, snapshots);
-				if (sameFingerprint(fingerprint, kept.fingerprint))
+			} else if (keptFp != null) {
+				var computed = computeFingerprint(owned, snapshots);
+				fingerprint = computed;
+				if (sameFingerprint(computed, keptFp))
 					matchedKept = true;
 			}
 		}
 		var wasEncoded = false;
-		if (matchedKept) {
+		if (matchedKept && kept != null) {
 			var known:HlSectionEntry = kept;
 			if (known.own != null && known.named != null) {
 				if (known.own.exactObjects)
@@ -2242,8 +2248,10 @@ private class SectionEncoder {
 							types = [];
 						types.push(type);
 					}
-				if (types != null)
-					groups.push({group: entry.group, types: types});
+				if (types != null) {
+					var nonNullTypes:Array<Int> = types;
+					groups.push({group: entry.group, types: nonNullTypes});
+				}
 			}
 			if (groups.length > 0)
 				sections.push({
@@ -2329,6 +2337,7 @@ private class SectionEncoder {
 }
 
 /** The tables of the section being written, each by index in this build's dense table, in the section's order. */
+@:nullSafety(Strict)
 private class HlSectionTables {
 	public final names:Array<String> = [];
 	/** Function indices. */
@@ -2438,6 +2447,7 @@ private class HlSectionTables {
  * build leaves it as it was.
  */
 @:allow(compiler.backend.hl.HlSectionWriter)
+@:nullSafety(Strict)
 class HlSectionCache {
 	/** The sections, by path, of a write that laid out none (`layout`), as a live build's. */
 	final entries:Map<String, HlSectionEntry>;
@@ -2544,11 +2554,11 @@ class HlSectionCache {
 	/** The section `name` belongs to: the module that declares what it is named after, or the shared section. */
 	function homeOf(name:String, declarations:DeclarationOwners, modules:Map<String, Int>):String {
 		var known = homes.get(name);
-		if (known == null) {
-			known = HlSectionWriter.declaringModule(name, declarations, modules) ?? HlSectionWriter.SHARED_SECTION;
-			homes.set(name, known);
-		}
-		return known;
+		if (known != null)
+			return known;
+		var resolved = HlSectionWriter.declaringModule(name, declarations, modules) ?? HlSectionWriter.SHARED_SECTION;
+		homes.set(name, resolved);
+		return resolved;
 	}
 
 	/** The sections `named` in file order: modules in path order (`StaticInitializationOrder.compareModules`), shared last. */
@@ -2598,10 +2608,11 @@ class HlSectionCache {
 			for (id in 0...last.paths.length) {
 				var entry = last.sections[id], fp = entry.fingerprint;
 				if (fp != null) {
+					var nonNullFp:HlSectionFingerprint = fp;
 					var path = last.paths[id];
 					result.set(path, {
 						path: path,
-						fingerprint: fp,
+						fingerprint: nonNullFp,
 						bytes: entry.bytes,
 						digestLow: entry.digestLow,
 						digestHigh: entry.digestHigh,
@@ -2612,15 +2623,17 @@ class HlSectionCache {
 		} else {
 			for (path => entry in entries) {
 				var fp = entry.fingerprint;
-				if (fp != null)
+				if (fp != null) {
+					var nonNullFp:HlSectionFingerprint = fp;
 					result.set(path, {
 						path: path,
-						fingerprint: fp,
+						fingerprint: nonNullFp,
 						bytes: entry.bytes,
 						digestLow: entry.digestLow,
 						digestHigh: entry.digestHigh,
 						digest: entry.digest
 					});
+				}
 			}
 		}
 		return {format: format, sections: result};
@@ -2633,6 +2646,7 @@ class HlSectionCache {
  * their lengths, the places of its functions, the hashes of the modules' texts, its snapshots, and the sections written, by
  * position. Nothing changes any of it once made: a write that adds to it adds to copies.
  */
+@:nullSafety(Strict)
 private class HlSectionLayout {
 	public final serial:Int;
 	public final functionIndices:Array<Int>;
@@ -2701,6 +2715,7 @@ private class HlSectionLayout {
  * One section as written: its bytes and digest, with what its encoding read (`HlSectionWriter.readOwn`, `readNamed`) and the
  * hashes of the files its functions' lines are in.
  */
+@:nullSafety(Strict)
 private class HlSectionEntry {
 	public final own:Null<HlSectionReads>;
 	public final named:Null<HlSectionReads>;
@@ -2819,6 +2834,7 @@ private typedef HlCollected = {
  * The values a section's encoding read (`HlSectionWriter.readOwn`, `readNamed`), recorded in order; then checked against what a later
  * build reads in the same order, which reads the same while `same` holds and `complete` says every value was read again.
  */
+@:nullSafety(Strict)
 private class HlSectionReads {
 	final ints:Array<Int> = [];
 	final floats:Array<Float> = [];
@@ -3308,11 +3324,14 @@ private class HlSectionReads {
 		var nextLabel = 0;
 		inline function canonicalLabel(label:Int):Int {
 			var mapped = labelMap.get(label);
+			var result:Int;
 			if (mapped == null) {
-				mapped = nextLabel++;
-				labelMap.set(label, mapped);
+				result = nextLabel++;
+				labelMap.set(label, result);
+			} else {
+				result = mapped;
 			}
-			return mapped;
+			return result;
 		}
 		for (index in 0...body.length) {
 			var op = body.opcode(index);

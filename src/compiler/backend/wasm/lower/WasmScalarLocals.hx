@@ -12,6 +12,7 @@ typedef WasmScalarLocal = {
 }
 
 /** Mutable Wasm locals for value objects used only as field places, including across exception handlers. */
+@:nullSafety(Strict)
 class WasmScalarLocals {
 	final candidates:Map<Int, WasmScalarLocal> = [];
 
@@ -39,17 +40,17 @@ class WasmScalarLocals {
 			while (row >= 0) {
 				var opcode = body.opcode(row);
 				for (index in 0...body.operandCount(row)) {
-					var input:Int = body.operand(row, index);
-					if (!roots.exists(input))
+					var input:Int = body.operand(row, index), rootType = roots.get(input);
+					if (rootType == null)
 						continue;
 					var allowed = switch opcode {
 						case IrOpcode.FieldGet:
 							var name = body.symbol(row).name;
 							name == compiler.ir.IrReceiverCheck.CHECK_FIELD
-								|| hasField(physicalFields(roots.get(input)), name);
+								|| hasField(physicalFields(rootType), name);
 						case IrOpcode.FieldSet:
 							index == 0 && (body.operand(row, 1):Int) != input
-								&& hasField(physicalFields(roots.get(input)), body.symbol(row).name);
+								&& hasField(physicalFields(rootType), body.symbol(row).name);
 						default: false;
 					};
 					if (!allowed)

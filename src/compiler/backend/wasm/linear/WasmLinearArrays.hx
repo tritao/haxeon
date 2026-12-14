@@ -11,6 +11,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
+@:nullSafety(Strict)
 class WasmLinearArrays {
 	/** The Wasm value an element of storage type `element` is held in. */
 	public static function elementValue(element:IrType):WasmValueType
@@ -177,7 +178,7 @@ class WasmLinearArrays {
 	public static function addArrayIndexOf(module:WasmModule, name:String, element:IrType,
 			stringEqual:Null<Int>):Int {
 		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
-		var compare = stringEqual == null ? arrayEqual(element) : null;
+		var compare:WasmInstruction = stringEqual == null ? arrayEqual(element) : Call(stringEqual);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, elementType], results: [I32]}),
 			array = builder.parameter("array", 0),
 			searched = builder.parameter("searched", 1),
@@ -202,7 +203,7 @@ class WasmLinearArrays {
 					builder.i32Add();
 					builder.emit(arrayLoad(element, 0));
 					builder.localGet(searched);
-					builder.emit(stringEqual == null ? compare : Call(stringEqual));
+					builder.emit(compare);
 					builder.if_(builder -> {
 						builder.localGet(index);
 						builder.localSet(foundIndex);
@@ -943,7 +944,7 @@ class WasmLinearArrays {
 	public static function addArrayRemove(module:WasmModule, name:String, element:IrType,
 			stringEqual:Null<Int>):Int {
 		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
-		var compare = stringEqual == null ? arrayEqual(element) : null,
+		var compare:WasmInstruction = stringEqual == null ? arrayEqual(element) : Call(stringEqual),
 			builder = new WasmFunctionBuilder(name, {parameters: [I32, elementType], results: [I32]}),
 			array = builder.parameter("array", 0),
 			searched = builder.parameter("searched", 1),
@@ -971,7 +972,7 @@ class WasmLinearArrays {
 					builder.i32Add();
 					builder.emit(arrayLoad(element, 0));
 					builder.localGet(searched);
-					builder.emit(stringEqual == null ? compare : Call(stringEqual));
+					builder.emit(compare);
 					builder.if_(builder -> {
 						builder.localGet(index);
 						builder.localSet(foundIndex);

@@ -30,6 +30,7 @@ typedef WasmLinearContextState = {
 }
 
 /** Shared state used while generating the Linear32 runtime functions. */
+@:nullSafety(Strict)
 class WasmLinearContext {
 	public final module:WasmModule;
 	public final program:IrProgram;

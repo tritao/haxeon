@@ -19,6 +19,7 @@ import compiler.ir.analysis.IrReachability;
  * the decisions the module builder reads from them. Closure escapes and adapters, the scalar ABI, field flattening, scalar
  * replacement and the lane runtime all happen here; `WasmLinearModuleBuilder` emits `program` and never rewrites IR.
  */
+@:nullSafety(Strict)
 class WasmLinearTargetIr {
 	/** The program the module is emitted from: flattened, on the scalar ABI, with the lane runtime linked when it is used. */
 	public final program:IrProgram;
@@ -149,7 +150,7 @@ class WasmLinearTargetIr {
 			"Main.main") ? "Main.main" : program.entryPoint;
 
 	static function exportRoots(exports:Array<String>, adapters:Map<String, String>):Array<String>
-		return [for (name in exports) adapters.exists(name) ? adapters.get(name) : name];
+		return [for (name in exports) adapters.get(name) ?? name];
 
 	/** The objects with their value fields laid out in place, as the flattened program and the module read them. */
 	static function valueObjects(logical:IrProgram, values:WasmValueLayout):Array<compiler.ir.Ir.IrObject>

@@ -10,6 +10,7 @@ import compiler.core.TextDigest;
  * its name, a native by its library and name. A source change that adds or removes a type, a global or a native then leaves the
  * names of the others as they were, so only the C files that use what changed are written and compiled again.
  */
+@:nullSafety(Strict)
 class HlcStableNames {
 	/** The longest name part kept as it is; a longer one is cut and given a digest of the whole. */
 	static inline final MAX_LENGTH = 64;
@@ -22,10 +23,10 @@ class HlcStableNames {
 	final visiting:Map<Int, Bool> = [];
 
 	/** Each type's name part (`hlc_obj_` + it is its struct, `hlc_t_` + it its descriptor), by type index. */
-	public final types:Array<String>;
+	public var types(default, null):Array<String> = [];
 
 	/** Each global's name part, by global index. */
-	public final globals:Array<String>;
+	public var globals(default, null):Array<String> = [];
 
 	/** Each native's name part, by native slot. */
 	public final natives:Map<Int, String> = [];
@@ -41,11 +42,17 @@ class HlcStableNames {
 		for (name => index in globalNames)
 			if (index < named.length)
 				named[index] = name;
-		globals = unique([for (index in 0...code.globals.length) named[index] == null ? "global" : part(named[index])],
-			[
-				for (index in 0...code.globals.length)
-					(named[index] == null ? "#" + index : named[index]) + ":" + reference(code.globals[index])
-			]);
+		globals = unique([
+			for (index in 0...code.globals.length) {
+				var name = named[index];
+				name == null ? "global" : part(name);
+			}
+		], [
+			for (index in 0...code.globals.length) {
+				var name = named[index];
+				(name == null ? "#" + index : name) + ":" + reference(code.globals[index]);
+			}
+		]);
 		var slots = [for (entry in code.natives) entry.functionIndex];
 		var nativeNames = unique([
 			for (entry in code.natives)

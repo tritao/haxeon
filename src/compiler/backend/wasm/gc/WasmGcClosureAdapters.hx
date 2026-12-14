@@ -29,6 +29,7 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  * calls the original at its own Wasm signature and converts the result. Two source signatures can share a Wasm
  * signature while requiring different Dynamic boxes for a varargs call or different closure-cast behavior.
  */
+@:nullSafety(Strict)
 class WasmGcClosureAdapters {
 	final plan:WasmGcTypePlan;
 	final module:WasmModule;
@@ -118,7 +119,7 @@ class WasmGcClosureAdapters {
 			}
 		// An adapted closure has its target's signature and may be cast again.
 		for (key in castTo.keys())
-			note(adapters.targetTypes.get(key), created);
+			note(adapters.requireTargetType(key), created);
 		for (key in castTo.keys())
 			adapters.targets.push(key);
 		for (key in created.keys())
@@ -135,12 +136,26 @@ class WasmGcClosureAdapters {
 				var name = adapterName(source, target);
 				functions.set(name,
 					source == -1 ? WasmModuleSupport.requiredFunctionIndex(functions,
-					WasmDynamicCalls.varargsAdapterName(adapters.targetTypes.get(target)))
+					WasmDynamicCalls.varargsAdapterName(adapters.requireTargetType(target)))
 					: module.addFunction(new WasmFunction(name,
-					module.functionTypeAt(instanceType(module, plan, adapters.targetTypes.get(target))))));
+					module.functionTypeAt(instanceType(module, plan, adapters.requireTargetType(target))))));
 			}
 		}
 		return adapters;
+	}
+
+	function requireType(key:Int):IrType {
+		var type = types.get(key);
+		if (type == null)
+			throw new InternalError('Missing Wasm GC closure source type $key');
+		return type;
+	}
+
+	function requireTargetType(key:Int):IrType {
+		var type = targetTypes.get(key);
+		if (type == null)
+			throw new InternalError('Missing Wasm GC closure target type $key');
+		return type;
 	}
 
 	/** Created signatures a closure cast to `target` may have and needs adapting from: other ones of the same arity. */
@@ -188,7 +203,7 @@ class WasmGcClosureAdapters {
 			];
 		for (source in adaptable(target)) {
 			var slot = tableSlots.get(source == -1
-				? WasmDynamicCalls.varargsAdapterName(targetTypes.get(target)) : adapterName(source, target));
+				? WasmDynamicCalls.varargsAdapterName(requireTargetType(target)) : adapterName(source, target));
 			if (slot == null)
 				throw new InternalError('Wasm GC closure adapter ${adapterName(source, target)} has no table slot');
 			body = body.concat([
@@ -270,8 +285,9 @@ class WasmGcClosureAdapters {
 			case Void: true;
 			default: false;
 		}) ? -1 : allocateLocal(plan.valueType(IrTypeTools.valueType(sourceResult)));
-		body = body.concat(handled(lowering.callClosure(signature(module, plan, types.get(source)),
-			instanceType(module, plan, types.get(source)),
+		var sourceType = requireType(source);
+		body = body.concat(handled(lowering.callClosure(signature(module, plan, sourceType),
+			instanceType(module, plan, sourceType),
 			[for (argument in sourceArguments) value(argument)], closure, result, converted)));
 		if ((switch (targetResult) {
 			case Void: false;

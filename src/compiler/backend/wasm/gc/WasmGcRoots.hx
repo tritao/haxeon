@@ -20,6 +20,7 @@ typedef WasmSafepoint = {
 typedef WasmAnalysisVisitor = IrFunction->Array<WasmSafepoint>->Void;
 
 /** Computes precise managed-reference roots from SSA liveness at safepoints. */
+@:nullSafety(Strict)
 class WasmGcRoots {
 	public static inline final SECTION_VERSION:Int = 1;
 
@@ -60,7 +61,7 @@ class WasmGcRoots {
 					out = emptyBitSet(wordCount);
 				for (edge in 0...graph.successorCount(id)) {
 					var successor = graph.successor(id, edge);
-					unionBitsInto(out, liveIn.get(successor));
+					unionBitsInto(out, requireBitSet(liveIn, successor));
 					addPhiEdgeReferences(out, body, graph.indexOf(successor), id, referenceIndices);
 				}
 				var current = out.copy(), block = graph.indexOf(id), row = body.lastRow(block);
@@ -70,7 +71,7 @@ class WasmGcRoots {
 					transfer(current, body, row, referenceIndices);
 					row = body.previousRow(row);
 				}
-				if (!sameBitSet(out, liveOut.get(id)) || !sameBitSet(current, liveIn.get(id))) {
+				if (!sameBitSet(out, requireBitSet(liveOut, id)) || !sameBitSet(current, requireBitSet(liveIn, id))) {
 					liveOut.set(id, out);
 					liveIn.set(id, current);
 					changed = true;
@@ -80,7 +81,7 @@ class WasmGcRoots {
 		var result:Array<WasmSafepoint> = [];
 		for (id in graph.order) {
 			var block = graph.indexOf(id),
-				current = liveOut.get(id).copy(),
+				current = requireBitSet(liveOut, id).copy(),
 				terminator = body.terminatorRow(block),
 				count = 0,
 				row = body.firstRow(block);
@@ -236,9 +237,17 @@ class WasmGcRoots {
 		return result;
 	}
 
+	static function requireBitSet(sets:Map<Int, Array<Int>>, blockId:Int):Array<Int> {
+		var bits = sets.get(blockId);
+		if (bits == null)
+			throw new InternalError('Missing Wasm GC-root bitset for block $blockId');
+		return bits;
+	}
+
 	static function requiredIndex(indices:Map<Int, Int>, valueId:Int):Int {
-		if (!indices.exists(valueId))
+		var index = indices.get(valueId);
+		if (index == null)
 			throw new InternalError('Missing Wasm GC-root index for value $valueId');
-		return indices.get(valueId);
+		return index;
 	}
 }

@@ -30,6 +30,7 @@ typedef HlFunctionCacheState = {
  * Owns append-only user-function slots. Removed names retain their slots until an explicit assembler compaction. The runtime's
  * stable ids are the loader's: each function's slot, which a rename keeps.
  */
+@:nullSafety(Strict)
 class HlFunctionCache {
 	public var userSlots(default, null):Map<String, Int> = [];
 	public var slots(default, null):Array<String> = [];
@@ -101,9 +102,9 @@ class HlFunctionCache {
 		}
 		var signed:Map<String, Bool> = [];
 		for (entry in state.signatures) {
-			if (!result.functions.exists(entry.name) || signed.exists(entry.name))
-				throw new InternalError("Invalid function signature state");
 			var fn = result.functions.get(entry.name);
+			if (fn == null || signed.exists(entry.name))
+				throw new InternalError("Invalid function signature state");
 			if (entry.signature != signature(fn))
 				throw new InternalError("Cached function signature mismatch");
 			signed.set(entry.name, true);
@@ -154,16 +155,18 @@ class HlFunctionCache {
 		var slotsOf:Map<String, Int> = [],
 			bodies:Map<String, IrFunction> = [];
 		for (entry in moved) {
-			if (userSlots.exists(entry.from))
-				slotsOf.set(entry.from, userSlots.get(entry.from));
-			if (functions.exists(entry.from))
-				bodies.set(entry.from, functions.get(entry.from));
+			var slot = userSlots.get(entry.from);
+			if (slot != null)
+				slotsOf.set(entry.from, slot);
+			var body = functions.get(entry.from);
+			if (body != null)
+				bodies.set(entry.from, body);
 			userSlots.remove(entry.from);
 			functions.remove(entry.from);
 		}
 		for (entry in moved) {
-			if (slotsOf.exists(entry.from)) {
-				var slot = slotsOf.get(entry.from);
+			var slot = slotsOf.get(entry.from);
+			if (slot != null) {
 				userSlots.set(entry.to, slot);
 				slots[slot] = entry.to;
 			}
@@ -227,7 +230,14 @@ class HlFunctionCache {
 	}
 
 	public function ordered():Array<IrFunction>
-		return [for (name in slots) functions.get(name)];
+		return [
+			for (name in slots) {
+				var fn = functions.get(name);
+				if (fn == null)
+					throw new InternalError('Missing cached function $name');
+				fn;
+			}
+		];
 
 	/** `(a,b)->r` with each type's identity text (`IrTypeIdentity`), the same whichever compiler built the compiler. */
 	public static function signature(fn:IrFunction):String {

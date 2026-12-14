@@ -7,6 +7,7 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import haxe.io.Bytes;
 
 /** The versioned module contract shared by the compiler and a runtime-neutral Wasm host. */
+@:nullSafety(Strict)
 class WasmRuntimeNeutralProfile {
 	public static inline final SECTION_NAME = "haxeon.runtime.profile";
 	public static inline final FUEL_MODULE = "haxeon_host";

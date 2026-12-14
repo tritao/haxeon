@@ -22,6 +22,7 @@ typedef HlPersistentIdentity = {
 }
 
 /** Encodes runtime manifests and persistent compiler identity state. */
+@:nullSafety(Strict)
 class HlRuntimeIdentity {
 	/** Version 13: object types list the interfaces they implement, in place of a cache field each.
 	 * Version 12: the session's class ids, which the running module's types carry.
@@ -79,10 +80,11 @@ class HlRuntimeIdentity {
 			?specializationState:Bytes, ?classIds:IrClassIdState):Bytes {
 		if (moduleId.length != 16)
 			throw new InternalError("Module ID must contain 16 bytes");
-		if (acknowledgedRevision < 0
-			|| (!publicationTracking && (acknowledgedRevision != 0 || acknowledgedAbi != null))
-			|| (acknowledgedRevision > 0 && (acknowledgedAbi == null || assemblerState == null))
-			|| (acknowledgedRevision == 0 && assemblerState != null))
+		var tracking = publicationTracking == true, ackRevision = acknowledgedRevision ?? 0;
+		if (ackRevision < 0
+			|| (!tracking && (ackRevision != 0 || acknowledgedAbi != null))
+			|| (ackRevision > 0 && (acknowledgedAbi == null || assemblerState == null))
+			|| (ackRevision == 0 && assemblerState != null))
 			throw new InternalError("Invalid acknowledged publication state");
 		var out = new BytesOutput();
 		out.bigEndian = false;
@@ -95,8 +97,8 @@ class HlRuntimeIdentity {
 		var abi = publishedAbi == null ? Bytes.alloc(0) : RuntimeAbiCodec.encode(publishedAbi);
 		out.writeInt32(abi.length);
 		out.write(abi);
-		out.writeByte(publicationTracking ? 1 : 0);
-		out.writeInt32(acknowledgedRevision);
+		out.writeByte(tracking ? 1 : 0);
+		out.writeInt32(ackRevision);
 		var acknowledged = acknowledgedAbi == null ? Bytes.alloc(0) : RuntimeAbiCodec.encode(acknowledgedAbi);
 		out.writeInt32(acknowledged.length);
 		out.write(acknowledged);

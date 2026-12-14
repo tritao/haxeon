@@ -28,6 +28,7 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  * unboxing on write. Dynamic storage takes its element type on the first concrete view
  * (`__array_check_cast`): every element is validated before new storage replaces the old one.
  */
+@:nullSafety(Strict)
 class WasmGcDynamicArrays {
 	public static final OPERATIONS = [
 		"__array_alloc_typed_ref",
@@ -413,12 +414,14 @@ class WasmGcDynamicArrays {
 			push([LocalGet(typeLocal), I32Const(typeId(element)), I32Eq, If(null)]);
 			armLocals.push([]);
 			arm(element);
-			for (taken in armLocals.pop()) {
-				var free = freeLocals.get(taken.key);
-				if (free == null)
-					freeLocals.set(taken.key, free = []);
-				free.push(taken.local);
-			}
+			var takenLocals = armLocals.pop();
+			if (takenLocals != null)
+				for (taken in takenLocals) {
+					var free = freeLocals.get(taken.key);
+					if (free == null)
+						freeLocals.set(taken.key, free = []);
+					free.push(taken.local);
+				}
 			push([Br(1), End]);
 		}
 		// Every array is created with one of the planned storage types.

@@ -42,6 +42,7 @@ typedef WasmGcArrayTypePlan = {
 	The planned types are emitted as one recursive group so mutually referring Haxe types
 	can use stable indices before function lowering begins.
 **/
+@:nullSafety(Strict)
 class WasmGcTypePlan {
 	public final program:IrProgram;
 	public final runtimeTypeIds:compiler.backend.wasm.WasmTypeIdPlan;
@@ -50,7 +51,7 @@ class WasmGcTypePlan {
 	public final scalarVirtuals:Map<String, WasmScalarVirtual>;
 	/** Recursive scalar leaves for value locals, signatures and inline holder fields. */
 	public final values:WasmValueLayout;
-	public final typeGroups:Array<WasmTypeGroup>;
+	public final typeGroups:Array<WasmTypeGroup> = [];
 	public final objectTypeIndices:Map<String, Int> = [];
 	public final objectFieldIndices:Map<String, Map<String, Int>> = [];
 	public final enumTypeIndices:Map<String, Int> = [];
@@ -177,7 +178,7 @@ class WasmGcTypePlan {
 		defineRuntimeTypes();
 		defineGenericTypes();
 		defineWalkRecordTypes();
-		typeGroups = [RecGroup(subtypes.copy())];
+		typeGroups.push(RecGroup(subtypes.copy()));
 	}
 
 	/** Appends the plan to a fresh module before function signatures are interned. */
@@ -213,7 +214,7 @@ class WasmGcTypePlan {
 		}
 		while (pending.length > 0) {
 			var name = pending.pop();
-			if (bytePayloadObjects.exists(name)) continue;
+			if (name == null || bytePayloadObjects.exists(name)) continue;
 			bytePayloadObjects.set(name, true);
 			var object = objectDeclarations.get(name);
 			if (object == null) throw new InternalError('Missing Wasm GC record "$name"');
@@ -227,9 +228,10 @@ class WasmGcTypePlan {
 
 	public function objectFieldIndex(objectName:String, fieldName:String):Int {
 		var fields = objectFieldIndices.get(objectName);
-		if (fields == null || !fields.exists(fieldName))
+		var index = fields == null ? null : fields.get(fieldName);
+		if (index == null)
 			throw new InternalError('Unknown field "$objectName.$fieldName" in Wasm GC type plan');
-		return fields.get(fieldName);
+		return index;
 	}
 
 	public function objectField(objectName:String, fieldName:String):IrObjectField {
@@ -654,8 +656,15 @@ class WasmGcTypePlan {
 			enumConstructorTypeIndices.set(enumDecl.name, constructorTypes);
 		}
 		for (object in orderedObjects) {
-			var inherited:Array<IrObjectField> = object.base == null
-				? [] : flattenedObjectFields.get(object.base).copy();
+			var inherited:Array<IrObjectField>;
+			if (object.base == null) {
+				inherited = [];
+			} else {
+				var baseFields = flattenedObjectFields.get(object.base);
+				if (baseFields == null)
+					throw new InternalError('Missing flattened fields for base "${object.base}"');
+				inherited = baseFields.copy();
+			}
 			inherited = inherited.concat(object.fields);
 			flattenedObjectFields.set(object.name, inherited);
 			var physical = inlineValueFields ? values.fields(inherited) : inherited;
@@ -765,6 +774,8 @@ class WasmGcTypePlan {
 				baseFields:Array<WasmFieldType> = [{type: Value(I32), mutable: false}];
 			setType(base, false, [enumRootTypeIndex], Struct(baseFields));
 			var constructorTypes = enumConstructorTypeIndices.get(enumDecl.name);
+			if (constructorTypes == null)
+				throw new InternalError('Missing Wasm GC enum constructor types for "${enumDecl.name}"');
 			for (index in 0...enumDecl.cases.length) {
 				var fields = baseFields.copy();
 				for (parameter in enumDecl.cases[index].params)
@@ -828,6 +839,8 @@ class WasmGcTypePlan {
 				}]));
 		for (width in WasmNumberBoxes.WIDTHS) {
 			var family = WasmNumberBoxes.family(width);
+			if (family == null)
+				throw new InternalError('Missing Wasm number box family for $width');
 			setType(boxedPrimitiveType(width), true, [boxedPrimitiveType(family)], Struct([{type: Value(switch family {
 				case I64: I64;
 				case F64: F64;
@@ -928,9 +941,13 @@ class WasmGcTypePlan {
 	}
 
 	function defineFunctionTypes():Void {
-		for (key in plannedFunctionTypes.keys())
+		for (key in plannedFunctionTypes.keys()) {
+			var fnType = plannedFunctionTypes.get(key);
+			if (fnType == null)
+				throw new InternalError('Missing Wasm GC function type "$key"');
 			setType(requireIndex(functionTypeIndices, key, 'Missing Wasm GC function type "$key"'), true, [],
-				Func(plannedFunctionTypes.get(key)));
+				Func(fnType));
+		}
 	}
 
 	function arrayPlan(element:IrType):WasmGcArrayTypePlan {
@@ -954,9 +971,10 @@ class WasmGcTypePlan {
 		return {nullable: true, heap: Type(index)};
 
 	static function requireIndex(values:Map<String, Int>, key:String, message:String):Int {
-		if (!values.exists(key))
+		var index = values.get(key);
+		if (index == null)
 			throw new InternalError(message);
-		return values.get(key);
+		return index;
 	}
 
 	static function segment(value:String):String

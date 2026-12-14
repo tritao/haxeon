@@ -12,6 +12,7 @@ import compiler.ir.IrTypeTools;
 
 /** Wasm GC objects, fields, arrays, array iterators and enums: the aggregate half of WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
+@:nullSafety(Strict)
 class WasmGcAggregates {
 	final representation:WasmGcRepresentation;
 	final gc:WasmGcContext;
@@ -295,7 +296,9 @@ class WasmGcAggregates {
 		if (StringTools.startsWith(fieldName, WasmScalarAbi.RESULT_FIELD_PREFIX)) {
 			var index = Std.parseInt(fieldName.substr(WasmScalarAbi.RESULT_FIELD_PREFIX.length)),
 				results = representation.functionState().scalarResults.get(object.id);
-			if (index == null || results == null || index < 0 || index >= results.length)
+			if (index == null || results == null)
+				throw new InternalError('Missing scalar Wasm GC call result $fieldName');
+			if (index < 0 || index >= results.length)
 				throw new InternalError('Missing scalar Wasm GC call result $fieldName');
 			return [LocalGet(results[index]), LocalSet(destination)];
 		}

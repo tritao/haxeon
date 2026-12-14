@@ -15,6 +15,7 @@ import compiler.ir.IrTypeTools;
  * collides. `hashOf` gives each id's stable hash back.
  */
 @:allow(compiler.backend.wasm.incremental.WasmUnitCache)
+@:nullSafety(Strict)
 class WasmTypeIdPlan {
 	/** The type id of the class whose class id is 0: ids from here on are class ids, so 0 stays the id of no type. */
 	public static inline final CLASS_BASE = 1;
@@ -46,25 +47,32 @@ class WasmTypeIdPlan {
 			classes:Map<String, Int> = [];
 		// Classes take their dense ids first, so no hash is given an id in their range.
 		if (classIds != null)
-			for (name in names)
-				switch keys.get(name) {
+			for (name in names) {
+				var key = keys.get(name);
+				if (key == null)
+					continue;
+				switch key {
 					case Obj(object) if (classIds.exists(object)):
 						var classId:Int = cast classIds.get(object), id = CLASS_BASE + classId;
 						if (classId < 0 || id == WasmLayout.CLOSURE_TYPE_ID)
 							throw new InternalError('Class id $classId of "$object" has no Wasm type id');
 						classes.set(name, id);
 						used.set(id, true);
-						var hash = IrTypeIdentity.id(keys.get(name));
+						var hash = IrTypeIdentity.id(key);
 						while (classHashes.length <= classId)
 							classHashes.push(0);
 						classHashes[classId] = hash;
 					default:
 				}
+			}
 		// The whole range is the classes', the ids of classes this module plans no type of included.
 		for (index in 0...classHashes.length)
 			used.set(CLASS_BASE + index, true);
 		for (name in names) {
-			var hash = IrTypeIdentity.id(keys.get(name)), group = groups.get(hash);
+			var key = keys.get(name);
+			if (key == null)
+				throw new InternalError('Wasm runtime type key missing for "$name"');
+			var hash = IrTypeIdentity.id(key), group = groups.get(hash);
 			if (group == null) groups.set(hash, group = []);
 			group.push(name);
 		}
@@ -73,7 +81,10 @@ class WasmTypeIdPlan {
 		for (hash in groups.keys()) if (!used.exists(hash)) used.set(hash, true);
 		var nextFree = 1;
 		for (name in names) {
-			var hash = IrTypeIdentity.id(keys.get(name)),
+			var key = keys.get(name);
+			if (key == null)
+				throw new InternalError('Wasm runtime type key missing for "$name"');
+			var hash = IrTypeIdentity.id(key),
 				group = groups.get(hash),
 				id = hash,
 				classId = classes.get(name);
@@ -82,7 +93,8 @@ class WasmTypeIdPlan {
 				hashes.set(classId, hash);
 				continue;
 			}
-			if (hash == 0 || hash == WasmLayout.CLOSURE_TYPE_ID || group[0] != name || inClassRange(hash)) {
+			if (hash == 0 || hash == WasmLayout.CLOSURE_TYPE_ID || group == null || group[0] != name
+				|| inClassRange(hash)) {
 				// One shared cursor bounds all collision probing together, even
 				// when many names have the same initial hash.
 				while (used.exists(nextFree)) nextFree++;

@@ -119,6 +119,7 @@ typedef HlAssemblyResult = {
  * Stateful IR-to-HashLink assembler with append-only published indices.
  * Callers publish or discard a copied instance as one compiler transaction.
  */
+@:nullSafety(Strict)
 class HlModuleAssembler {
 	public var symbols(default, null) = new HlSymbolTable();
 
@@ -508,7 +509,14 @@ class HlModuleAssembler {
 			return {moved: moved, adapted: adapted, guards: guards};
 		cache.rename(renames);
 		renameLowered(renames);
-		recordRenames([for (name in moved) {from: name, to: renames.get(name)}]);
+		recordRenames([
+			for (name in moved) {
+				var target = renames.get(name);
+				if (target == null)
+					throw new InternalError('Missing rename target for $name');
+				{from: name, to: target};
+			}
+		]);
 		// The old slot, and the slots earlier moves left, keep closures the running program made. Each takes an adapter that
 		// calls the function's new code with the old arguments (`signatureAdapter`), so they all reach the latest code in one
 		// step. A slot no adapter can bridge keeps its old code, and the patch applies only when no stored closure is left to
@@ -911,7 +919,7 @@ class HlModuleAssembler {
 
 	/** Whether `object` extends the object named `base`, directly or through other bases of `byName`. */
 	static function extendsObject(byName:Map<String, IrObject>, object:IrObject, base:String):Bool {
-		var current = object;
+		var current:Null<IrObject> = object;
 		while (current != null && current.base != null) {
 			var parent = Std.string(current.base);
 			if (parent == base)
@@ -985,11 +993,15 @@ class HlModuleAssembler {
 	static function changedSinceResumed(regenerated:Array<String>, program:IrProgram,
 			resumed:Map<String, haxe.io.Bytes>):Array<String> {
 		var current:Map<String, IrFunction> = [for (fn in program.functions) fn.name => fn];
-		return [for (name in regenerated) {
+		var changed:Array<String> = [];
+		for (name in regenerated) {
 			var old = resumed.get(name), next = current.get(name);
-			if (old == null || next == null
-				|| old.compare(compiler.ir.codec.IrBodyCodec.encode(next)) != 0) name;
-		}];
+			if (old == null || next == null)
+				changed.push(name);
+			else if (old.compare(compiler.ir.codec.IrBodyCodec.encode(next)) != 0)
+				changed.push(name);
+		}
+		return changed;
 	}
 
 	/**
@@ -1089,14 +1101,18 @@ class HlModuleAssembler {
 		function startFresh():Void {
 			discardPublishedSymbols();
 			// A fresh module keeps nothing of the running one's code: the stubs withheld for it are the functions' code again.
-			if (retained.length > 0 && present != null) {
+			var presentMap = present;
+			if (retained.length > 0 && presentMap != null) {
 				cache.update(retained);
 				noteStubs(retained, program.stubbedFunctions);
 				for (fn in retained)
-					present.set(fn.name, true);
+					presentMap.set(fn.name, true);
 				retained = [];
 			}
-			cache.dropRetired(name -> RetiredName.is(name) || present != null && !present.exists(name));
+			cache.dropRetired(name -> {
+				var p = present;
+				RetiredName.is(name) || p != null && !p.exists(name);
+			});
 			ordered.functions = cache.ordered();
 		}
 		var reuseLowered = initialized && !reload;
@@ -1188,8 +1204,8 @@ class HlModuleAssembler {
 					canReuseSlotLayout = false;
 					break;
 				}
-		var layout = canReuseSlotLayout && prevTables != null && prevTables.slotLayout != null
-			? prevTables.slotLayout : slotLayout();
+		var prevSlotLayout = canReuseSlotLayout && prevTables != null ? prevTables.slotLayout : null;
+		var layout:Map<String, Int> = prevSlotLayout != null ? prevSlotLayout : slotLayout();
 		if (reuseLowered)
 			for (fn in ordered.functions) {
 				var previous = published.entries.get(fn.name);
@@ -1205,7 +1221,10 @@ class HlModuleAssembler {
 		var objectReasons:Array<AbiChange> = [],
 			objectLayout:Null<HlObjectLayout> = null;
 		if (reuseLowered) {
-			var planned = planObjects(program, present, layout);
+			var presentFunctions = present;
+			if (presentFunctions == null)
+				throw new InternalError("Expected present function map when reusing lowered functions");
+			var planned = planObjects(program, presentFunctions, layout);
 			if (planned.reasons.length > 0) {
 				reload = true;
 				objectReasons = planned.reasons;
@@ -1239,11 +1258,17 @@ class HlModuleAssembler {
 				if (!listedForLowering.exists(name))
 					relowered.push(name);
 		}
+		var isRetired:(String) -> Bool = if (present == null) {
+			(_:String) -> false;
+		} else {
+			var presentNonNull:Map<String, Bool> = present;
+			name -> RetiredName.is(name) || !presentNonNull.exists(name);
+		};
 		var lowered = HlLower.lowerStableMeasured(ordered, symbols, layout, relowered, runtimeNatives, fieldReserve,
 			developmentMetadata,
 			livePatching ? published : null, irVerified,
 			livePatching,
-			present == null ? (_:String) -> false : name -> RetiredName.is(name) || !present.exists(name), checkReuse,
+			isRetired, checkReuse,
 			sources, liveChain,
 			queries, livePatching ? null : loweredTables, adapters,
 			consumes ? IrFunction.soleBodies(ordered.functions) : null,

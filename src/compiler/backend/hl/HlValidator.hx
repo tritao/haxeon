@@ -18,6 +18,7 @@ typedef HlValidatedPrefix = {
 }
 
 /** Validates an in-memory HashLink module before serialization. */
+@:nullSafety(Strict)
 class HlValidator {
 	/** Validates `code`, or with `since`, what it adds to a module validated before; `checkReuse` validates all of it. */
 	public static function validate(code:HlCode, ?cache:HlValidationMarks, checkReuse:Bool = false,
@@ -144,7 +145,8 @@ class HlValidator {
 				labels: new HlLabelTable(),
 				arena: new Arena()
 			}, (index, state) -> {
-				var position = positions != null ? positions[index] : index;
+				var pos = positions;
+				var position = pos != null ? pos[index] : index;
 				validateFunction(code, position, cache, functionIndices, state.remap, state.labels, state.arena);
 			});
 		} else {
@@ -222,7 +224,7 @@ class HlValidator {
 				found = false;
 			for (section in code.debugSections)
 				if (section.kind == HlWriter.SOURCE_SNAPSHOTS && section.version == 1) {
-					if (checking && !section.payload.equals(encoded))
+					if (encoded != null && !section.payload.equals(encoded))
 						throw new InternalError("HLB source snapshot section does not match its model");
 					found = true;
 				}
@@ -555,6 +557,7 @@ class HlValidator {
 }
 
 /** Reusable dense label-id -> instruction-position table for `HlValidator.validateInstructions`. */
+@:nullSafety(Strict)
 private class HlLabelTable {
 	static inline final MAX_DENSE = 65536;
 
@@ -582,19 +585,29 @@ private class HlLabelTable {
 					stamps[id] = stamp;
 					positions[id] = position;
 				} else {
-					if (overflow == null)
-						overflow = [];
-					if (overflow.exists(id))
+					var map = overflow;
+					if (map == null) {
+						map = [];
+						overflow = map;
+					}
+					if (map.exists(id))
 						throw new InternalError('Duplicate label $id in function ${fn.functionIndex}');
-					overflow.set(id, position);
+					map.set(id, position);
 				}
 			}
 	}
 
-	public inline function exists(id:Int):Bool
-		return id >= 0 && id < stamps.length ? stamps[id] == stamp : (overflow != null && overflow.exists(id));
+	public inline function exists(id:Int):Bool {
+		if (id >= 0 && id < stamps.length)
+			return stamps[id] == stamp;
+		var map = overflow;
+		return map != null && map.exists(id);
+	}
 
-	public inline function get(id:Int):Int
-		return id >= 0 && id < stamps.length ? (stamps[id] == stamp ? positions[id] : -1)
-			: (overflow != null && overflow.exists(id) ? overflow.get(id) : -1);
+	public inline function get(id:Int):Int {
+		if (id >= 0 && id < stamps.length)
+			return stamps[id] == stamp ? positions[id] : -1;
+		var map = overflow;
+		return map != null ? (map.get(id) ?? -1) : -1;
+	}
 }

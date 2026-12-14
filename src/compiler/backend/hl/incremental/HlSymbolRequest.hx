@@ -72,6 +72,7 @@ enum abstract HlRuntimeHeader(Int) {
  * How a function's indices change between two builds, by table (`HlRequestKeys.INTS` to `FUNCTIONS`), for one function at a time:
  * `start` forgets the last function's.
  */
+@:nullSafety(Strict)
 class HlRemap {
 	final targets:Array<Array<Int>> = [for (_ in 0...HlRequestKeys.FUNCTIONS + 1)[]];
 	final stamps:Array<Array<Int>> = [for (_ in 0...HlRequestKeys.FUNCTIONS + 1)[]];

@@ -13,6 +13,7 @@ import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 
 /** Module-lifetime configuration and indices for native Wasm GC lowering. */
+@:nullSafety(Strict)
 class WasmGcContext {
 	public final module:WasmModule;
 	public final plan:WasmGcTypePlan;
@@ -59,15 +60,16 @@ class WasmGcContext {
 	}
 
 	public function enumTagAdapter(name:String, box:Bool):String {
-		if (enumTagAdapters == null) {
-			enumTagAdapters = [];
+		var adapters = enumTagAdapters;
+		if (adapters == null) {
+			adapters = [];
 			for (fn in plan.program.functions)
 				switch fn.kind {
 					case EnumTagAdapter(EnumTag(type), isBox):
-						var entry = enumTagAdapters.get(type);
+						var entry = adapters.get(type);
 						if (entry == null) {
 							entry = {box: null, unbox: null};
-							enumTagAdapters.set(type, entry);
+							adapters.set(type, entry);
 						}
 						if (isBox)
 							entry.box = fn.name;
@@ -75,8 +77,9 @@ class WasmGcContext {
 							entry.unbox = fn.name;
 					default:
 				}
+			enumTagAdapters = adapters;
 		}
-		var entry = enumTagAdapters.get(name),
+		var entry = adapters.get(name),
 			result = entry == null ? null : (box ? entry.box : entry.unbox);
 		if (result == null)
 			throw new InternalError('Missing enum tag adapter for $name');

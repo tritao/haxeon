@@ -29,6 +29,7 @@ typedef WasmFunctionGcRootState = {
 }
 
 /** Invocation state that exists only while lowering one Wasm function. */
+@:nullSafety(Strict)
 class WasmFunctionLowerContext {
 	public final module:WasmModule;
 	public final irFunction:IrFunction;
@@ -69,17 +70,18 @@ class WasmFunctionLowerContext {
 		this.tableSlots = tableSlots;
 		this.staticDataAddresses = staticDataAddresses;
 		this.exceptionTag = exceptionTag;
-		this.runtimeNeutral = runtimeNeutral;
-		this.hasHaxeExceptions = hasHaxeExceptions;
+		this.runtimeNeutral = runtimeNeutral == true;
+		this.hasHaxeExceptions = hasHaxeExceptions == true;
 		this.pendingExceptionFlag = pendingExceptionFlag;
 		this.pendingExceptionValue = pendingExceptionValue;
 		this.rootPoints = rootPoints;
 
-		placement = new WasmValuePlacement(body, moduleRepresentation.values);
-		valueLocals = placement.values;
-		locals = placement.locals;
+		var valuePlacement = new WasmValuePlacement(body, moduleRepresentation.values);
+		placement = valuePlacement;
+		valueLocals = valuePlacement.values;
+		locals = valuePlacement.locals;
 		var functionContext:WasmFunctionRepresentationContext = {
-			allocateLocal: (type: WasmValueType) -> placement.allocate(type),
+			allocateLocal: (type: WasmValueType) -> valuePlacement.allocate(type),
 			exceptionTag: exceptionTag,
 			body: body
 		};

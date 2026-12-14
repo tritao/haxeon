@@ -12,6 +12,7 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * Lazy-loaded query store kind for `HlSectionManifest` (direct subclass of `QueryKindBase`, with `IrFunctionTable` as its
  * required table so `sources` reload with exact `IrFunction` identities).
  */
+@:nullSafety(Strict)
 class StoredHlManifest extends QueryKindBase {
 	public static inline final KIND = "hl-section-manifest";
 
@@ -70,7 +71,8 @@ class StoredHlManifest extends QueryKindBase {
 			output.flag(false);
 			return;
 		}
-		if (manifest == null) {
+		var current = manifest;
+		if (current == null) {
 			if (cleared && since != 0) {
 				// Delta tombstone: empty format string tells `HlSectionManifest.read` to clear any earlier segment's manifest.
 				output.flag(true);
@@ -85,7 +87,7 @@ class StoredHlManifest extends QueryKindBase {
 			return;
 		}
 		output.flag(true);
-		HlSectionManifest.write(manifest, table, output);
+		HlSectionManifest.write(current, table, output);
 		dirty = false;
 		cleared = false;
 	}

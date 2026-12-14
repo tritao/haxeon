@@ -19,6 +19,7 @@ import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 
 /** Adapts scalar closures only at Dynamic and exported host boundaries. */
+@:nullSafety(Strict)
 class WasmScalarClosureEscapes {
 	public static inline final RESTORE_CALL_PREFIX = "$wasm:closure-restore-call:";
 

@@ -3,6 +3,7 @@ package compiler.backend.hl;
 import compiler.ir.inspect.IrOpportunityCensus;
 
 /** The HashLink part of the `IrOpportunityCensus`: what lowering emitted. */
+@:nullSafety(Strict)
 class HlOpportunityCensus {
 	/**
 	 * Report the actual lowered HashLink operations, after register allocation, and the sizes of the module's parts: of `sections`
@@ -22,8 +23,10 @@ class HlOpportunityCensus {
 		// A sectioned build's functions keep the indices of the builds that lowered them: their indices here are the layout's.
 		var relocations = code.relocations,
 			order = [for (position in 0...code.functions.length) position],
-			indexOf = (position:Int) -> relocations == null
-				? code.functions[position].functionIndex : relocations.functionIndices[position];
+			indexOf = (position:Int) -> {
+				var rel = relocations;
+				rel == null ? code.functions[position].functionIndex : rel.functionIndices[position];
+			};
 		order.sort((a, b) -> indexOf(a) - indexOf(b));
 		for (position in order) {
 			var fn = code.functions[position], index = indexOf(position), histogram:Map<String, Int> = [];

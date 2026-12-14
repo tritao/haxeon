@@ -24,6 +24,7 @@ private typedef WasmLocalInterval = {
 }
 
 /** First value-placement pass: stable SSA values become coalescible Wasm locals. */
+@:nullSafety(Strict)
 class WasmValuePlacement {
 	public final values:Map<Int, Int> = [];
 	public final locals:Array<WasmLocal> = [];
@@ -128,9 +129,10 @@ class WasmValuePlacement {
 	}
 
 	static function requiredPosition(values:Map<Int, Int>, valueId:Int):Int {
-		if (!values.exists(valueId))
+		var position = values.get(valueId);
+		if (position == null)
 			throw new InternalError('Missing Wasm value placement for $valueId');
-		return values.get(valueId);
+		return position;
 	}
 
 }

@@ -19,6 +19,7 @@ import portable.Arena;
  * The liveness sets, the interference matrix and the control-flow tables are scratch of one function, allocated in the
  * caller's arena, which the caller resets between functions.
  */
+@:nullSafety(Strict)
 class WasmLocalCoalescing {
 	/** A function with more locals than this keeps them: the interference matrix grows with their square. */
 	static inline final MAX_LOCALS = 4096;
@@ -247,6 +248,7 @@ class WasmLocalCoalescing {
  * branch target, a block's end or a loop's head is always a block's first instruction; a call inside a try body ends its
  * block, which also continues at the handlers.
  */
+@:nullSafety(Strict)
 private class ControlFlow {
 	public final starts:Array<Int> = [];
 	public final ends:Array<Int> = [];

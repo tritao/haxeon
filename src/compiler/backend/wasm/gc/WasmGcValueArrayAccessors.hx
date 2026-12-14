@@ -23,6 +23,7 @@ typedef WasmGcValueArrayScalarAccess = {
 }
 
 /** Specialize scalar runtime calls using their typed array and constant field operands. */
+@:nullSafety(Strict)
 class WasmGcValueArrayAccessors {
 	public final accesses:Map<String, WasmGcValueArrayScalarAccess> = [];
 	public final program:IrProgram;
@@ -73,7 +74,7 @@ class WasmGcValueArrayAccessors {
 					break;
 				}
 			}
-		if (!specializes)
+		if (!specializes || constants == null)
 			return fn;
 		var known:Map<Int, Int> = constants;
 		// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
@@ -180,11 +181,12 @@ class WasmGcValueArrayAccessors {
 			|| (suffix == "i32" && width > 32) || ((suffix == "ptr" || suffix == "type") && width != 32)) return null;
 		var specialized =
 			'$$value-array:scalar:$symbol:${shape.scalarWordBits}:${shape.scalarStrideBits}:$offset:$width:$signed:${layout.hasValidity}';
+		var offsetBits:Int = offset;
 		if (!accesses.exists(specialized)) {
 			accesses.set(specialized, {
 				wordBits: shape.scalarWordBits,
 				strideBits: shape.scalarStrideBits,
-				offsetBits: offset,
+				offsetBits: offsetBits,
 				widthBits: width,
 				signed: signed,
 				hasValidity: layout.hasValidity

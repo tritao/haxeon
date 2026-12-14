@@ -3,6 +3,7 @@ package compiler.backend.hl;
 import compiler.core.InternalError;
 
 /** Operand shapes for the HashLink instructions emitted by this compiler. */
+@:nullSafety(Strict)
 class HlOpcodeSchema {
 	public static inline final VARIABLE_ARITY = -1;
 

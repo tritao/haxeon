@@ -15,6 +15,7 @@ private typedef Entry = {
 }
 
 /** Static class entries indexed by existing class IDs, with at most two table branches per lookup. */
+@:nullSafety(Strict)
 class WasmTypedInterfaceTables {
 	static function hash(id:Int, seed:Int, bits:Int):Int return bits == 0 ? 0 : (id * seed) >>> (32 - bits);
 	static function bits(size:Int):Int {
@@ -131,8 +132,9 @@ class WasmTypedInterfaceTables {
 				if (module.typeIndex(original.type) != module.typeIndex(module.functionType(targetIndex))) continue;
 				var targetSlot = tableSlots.get(target);
 				if (targetSlot == null) throw new InternalError("Missing typed method table slot");
+				var slotIndex:Int = targetSlot;
 				seen.set(entry.object, true);
-				entries.push({id: module.runtimeTypeId(Obj(entry.object)), slot: targetSlot});
+				entries.push({id: module.runtimeTypeId(Obj(entry.object)), slot: slotIndex});
 			}
 			if (entries.length == 0) continue;
 			var query = entries.length == 1

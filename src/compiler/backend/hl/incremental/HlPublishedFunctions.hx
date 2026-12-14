@@ -5,6 +5,7 @@ package compiler.backend.hl.incremental;
  * next live build keeps without lowering again (`HlLower.trustCache`) and patches against. It follows the assembler, so a refused
  * publication takes it back with it.
  */
+@:nullSafety(Strict)
 class HlPublishedFunctions {
 	/**
 	 * The entries, by function name. A copy shares the map, so it is replaced as a whole (as lowering does) or through

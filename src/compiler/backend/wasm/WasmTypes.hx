@@ -225,6 +225,7 @@ enum WasmInstruction {
 }
 
 /** Exact equality of value and heap types, which carry payloads and so are compared structurally. */
+@:nullSafety(Strict)
 class WasmTypeEquality {
 	public static function valueTypes(left:WasmValueType, right:WasmValueType):Bool
 		return switch [left, right] {

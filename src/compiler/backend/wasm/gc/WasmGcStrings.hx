@@ -18,6 +18,7 @@ import compiler.backend.wasm.runtime.WasmUtf16Strings;
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
 @:allow(compiler.backend.wasm.gc.WasmGcBytes)
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
+@:nullSafety(Strict)
 class WasmGcStrings {
 	final representation:WasmGcRepresentation;
 	final gc:WasmGcContext;

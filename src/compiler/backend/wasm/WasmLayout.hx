@@ -44,6 +44,7 @@ typedef WasmEnumLayout = {
 }
 
 /** One authoritative linear-memory layout for all managed Haxeon values. */
+@:nullSafety(Strict)
 class WasmLayout {
 	public final program:IrProgram;
 	public final runtimeTypeIds:WasmTypeIdPlan;
@@ -143,9 +144,10 @@ class WasmLayout {
 	}
 
 	public function object(name:String):WasmObjectLayout {
-		if (!objects.exists(name))
+		var layout = objects.get(name);
+		if (layout == null)
 			throw new InternalError('Unknown Wasm object layout "$name"');
-		return objects.get(name);
+		return layout;
 	}
 
 	public function field(objectName:String, fieldName:String):WasmFieldLayout {
@@ -156,9 +158,10 @@ class WasmLayout {
 	}
 
 	public function enumType(name:String):WasmEnumLayout {
-		if (!enums.exists(name))
+		var layout = enums.get(name);
+		if (layout == null)
 			throw new InternalError('Unknown Wasm enum layout "$name"');
-		return enums.get(name);
+		return layout;
 	}
 
 	public static function enumLayout(enumDecl:IrEnum):WasmEnumLayout {
@@ -179,8 +182,9 @@ class WasmLayout {
 	}
 
 	function buildObjectLayout(object:IrObject, visiting:Array<String>):WasmObjectLayout {
-		if (objects.exists(object.name))
-			return objects.get(object.name);
+		var existing = objects.get(object.name);
+		if (existing != null)
+			return existing;
 		if (visiting.indexOf(object.name) >= 0)
 			throw new InternalError('Cyclic Wasm object inheritance at "${object.name}"');
 		var nextVisiting = visiting.copy();

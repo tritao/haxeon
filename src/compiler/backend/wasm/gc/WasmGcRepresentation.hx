@@ -36,6 +36,7 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
 @:allow(compiler.backend.wasm.gc.WasmGcBytes)
 @:allow(compiler.backend.wasm.gc.WasmGcStrings)
+@:nullSafety(Strict)
 class WasmGcRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmCallRepresentation implements WasmModelRepresentation {
 	/** Global holding the module's static data array (see WasmGcModuleBuilder.addGcStaticData). */
 	public static inline final STATIC_DATA_GLOBAL = "__haxeon_static_data";
@@ -43,17 +44,41 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	final gc:WasmGcContext;
 	final plan:WasmGcTypePlan;
 	final functionContext:Null<WasmGcFunctionContext>;
-	final aggregates:WasmGcAggregates;
-	final bytes:WasmGcBytes;
-	final strings:WasmGcStrings;
+	var _aggregates:Null<WasmGcAggregates> = null;
+	var _bytes:Null<WasmGcBytes> = null;
+	var _strings:Null<WasmGcStrings> = null;
+	var aggregates(get, never):WasmGcAggregates;
+	var bytes(get, never):WasmGcBytes;
+	var strings(get, never):WasmGcStrings;
 
 	public function new(gc:WasmGcContext, ?functionContext:WasmGcFunctionContext) {
 		this.gc = gc;
 		this.plan = gc.plan;
 		this.functionContext = functionContext;
-		aggregates = new WasmGcAggregates(this);
-		bytes = new WasmGcBytes(this);
-		strings = new WasmGcStrings(this);
+		_aggregates = new WasmGcAggregates(this);
+		_bytes = new WasmGcBytes(this);
+		_strings = new WasmGcStrings(this);
+	}
+
+	inline function get_aggregates():WasmGcAggregates {
+		var value = _aggregates;
+		if (value == null)
+			_aggregates = value = new WasmGcAggregates(this);
+		return value;
+	}
+
+	inline function get_bytes():WasmGcBytes {
+		var value = _bytes;
+		if (value == null)
+			_bytes = value = new WasmGcBytes(this);
+		return value;
+	}
+
+	inline function get_strings():WasmGcStrings {
+		var value = _strings;
+		if (value == null)
+			_strings = value = new WasmGcStrings(this);
+		return value;
 	}
 
 	public function forFunction(context:WasmFunctionRepresentationContext):WasmGcRepresentation {
@@ -967,17 +992,22 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		// An exact test rejects every subclass, so each class needs its descendants.
 		var children:Map<String, Array<String>> = [];
 		if (exact)
-			for (object in plan.program.objects)
-				if (object.base != null) {
-					var list = children.get(object.base);
+			for (object in plan.program.objects) {
+				var base = object.base;
+				if (base != null) {
+					var list = children.get(base);
 					if (list == null)
-						children.set(object.base, list = []);
+						children.set(base, list = []);
 					list.push(object.name);
 				}
+			}
 		function descendants(name:String):Array<String> {
 			var result:Array<String> = [], pending = [name];
 			while (pending.length > 0) {
-				var direct = children.get(pending.pop());
+				var current = pending.pop();
+				if (current == null)
+					break;
+				var direct = children.get(current);
 				if (direct != null)
 					for (child in direct) {
 						result.push(child);

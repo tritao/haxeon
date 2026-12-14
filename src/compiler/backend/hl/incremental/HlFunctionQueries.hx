@@ -19,6 +19,7 @@ import compiler.query.QueryDatabase;
  * what lowering made of each function (`lowered`), which holds while the facts it read did not change. The copies of the session
  * state share them; a compile that keeps no session has none.
  */
+@:nullSafety(Strict)
 class HlFunctionQueries {
 	public final database:QueryDatabase;
 
@@ -118,11 +119,12 @@ class HlFunctionQueries {
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<haxe.ds.ReadOnlyArray<IrNative>>((found, _,
 			output) -> writeNatives(found, table, output),
 			(input, _) -> readNatives(table, input)));
+		var fieldKeyTable = fieldKeys;
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
 			(left, right) -> left.same(right))
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrFieldStores>((stores, _,
-			output) -> IrFieldStores.write(stores, fieldKeys, output),
-			(input, _) -> IrFieldStores.read(fieldKeys, input)));
+			output) -> IrFieldStores.write(stores, fieldKeyTable, output),
+			(input, _) -> IrFieldStores.read(fieldKeyTable, input)));
 		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same)
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<SharedCalls>((form, _,
 			output) -> SharedCalls.write(form, table, output),

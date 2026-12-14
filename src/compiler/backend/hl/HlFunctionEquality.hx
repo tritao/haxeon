@@ -1,6 +1,7 @@
 package compiler.backend.hl;
 
 /** Structural comparison of two lowered functions: type, slot, registers, opcodes, debug locations and assignments. */
+@:nullSafety(Strict)
 class HlFunctionEquality {
 	/**
 	 * Null when the functions are the same; otherwise the first difference. Without `indexed`, the indices of table entries

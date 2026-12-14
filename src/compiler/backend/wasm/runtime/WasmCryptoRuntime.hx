@@ -6,6 +6,7 @@ import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 
 /** Object-model-neutral C kernels linked through the existing C ABI, on both browser backends. */
+@:nullSafety(Strict)
 class WasmCryptoRuntime {
 	public static inline var LIBRARY = "haxeon_crypto";
 

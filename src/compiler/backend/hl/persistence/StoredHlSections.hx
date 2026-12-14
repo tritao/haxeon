@@ -9,6 +9,7 @@ import compiler.query.StoredBackendUnits;
  * Slice C3). Thin adapter over `StoredBackendUnits` keyed by module path with a 128-bit `HlSectionFingerprint`, content
  * digest, and compressed section bytes.
  */
+@:nullSafety(Strict)
 class StoredHlSections extends StoredBackendUnits {
 	public static inline final KIND = "hl-sections";
 

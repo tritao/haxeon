@@ -68,6 +68,7 @@ private enum StructureWork {
 }
 
 /** Everything one structured emission shares while it walks a function's dominator tree. */
+@:nullSafety(Strict)
 private class StructuredEmission {
 	public final structurer:WasmStructurer;
 	public final functions:Map<String, Int>;
@@ -127,6 +128,7 @@ private class StructuredEmission {
 		});
 }
 
+@:nullSafety(Strict)
 class WasmFunctionLower {
 	final context:WasmFunctionLowerContext;
 
@@ -152,7 +154,7 @@ class WasmFunctionLower {
 		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, graph,
 			new compiler.ir.IrPassScratch.IrNonNullScratch(),
 			receiverClass != null
-			&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(ir, objectNamed(receiverClass)),
+			&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(ir, resolution.object(receiverClass)),
 			compiler.ir.analysis.IrNonNullFields.of(context.program).fieldsOf);
 		exactTypes = new compiler.ir.analysis.IrExactTypeFacts().reset(ir, graph);
 		for (block in 0...ir.blockCount()) {
@@ -169,8 +171,9 @@ class WasmFunctionLower {
 	}
 
 	static function requiredLocal(locals:Map<Int, Int>, valueId:Int):Int {
-		if (!locals.exists(valueId)) throw new InternalError('Unknown Wasm local for value $valueId');
-		return locals.get(valueId);
+		var local = locals.get(valueId);
+		if (local == null) throw new InternalError('Unknown Wasm local for value $valueId');
+		return local;
 	}
 
 	public static function lower(module:WasmModule,
@@ -263,9 +266,11 @@ class WasmFunctionLower {
 				live.set(point.block, blockLive);
 			}
 			var references:Array<Int> = [];
-			for (valueId in point.liveReferences) if (scalarRoots.exists(valueId)) for (id in scalarRoots.get(valueId))
-				references.push(id);
-			else references.push(valueId);
+			for (valueId in point.liveReferences) {
+				var ids = scalarRoots.get(valueId);
+				if (ids != null) for (id in ids) references.push(id);
+				else references.push(valueId);
+			}
 			blockLive.set(point.instruction, references);
 			for (valueId in references) {
 				rootIds.set(valueId, true);
@@ -308,15 +313,16 @@ class WasmFunctionLower {
 		if (rootState != null) {
 			var rooted:Array<WasmInstruction> = rootPrologue(rootState, rootLimit);
 			rooted = rooted.concat(body);
-			if (context.exceptionTag != null && !context.runtimeNeutral) {
+			var exceptionTag = context.exceptionTag;
+			if (exceptionTag != null && !context.runtimeNeutral) {
 				var exceptionLocal = placement.allocate(context.representation.values.valueType(Dyn)),
 					protectedBody:Array<WasmInstruction> = [Try(null)];
 				protectedBody = protectedBody.concat(rooted);
-				protectedBody = protectedBody.concat([Catch(context.exceptionTag), LocalSet(exceptionLocal)]);
+				protectedBody = protectedBody.concat([Catch(exceptionTag), LocalSet(exceptionLocal)]);
 				restoreRoots(protectedBody);
 				protectedBody = protectedBody.concat([
 					LocalGet(exceptionLocal),
-					Throw(context.exceptionTag),
+					Throw(exceptionTag),
 					End,
 					Unreachable
 				]);
@@ -361,8 +367,9 @@ class WasmFunctionLower {
 			}
 		}
 		// Neutral profile: an exception no handler here catches leaves this block for the pending return after it.
-		var pending = context.runtimeNeutral && context.exceptionState != null;
-		if (context.exceptionState != null && !pending)
+		var exceptionState = context.exceptionState,
+			pending = context.runtimeNeutral && exceptionState != null;
+		if (exceptionState != null && !pending)
 			state.handlerPayload = context.representation.values.valueType(Dyn);
 		if (pending) {
 			body.push(Block(null));
@@ -370,9 +377,9 @@ class WasmFunctionLower {
 		}
 		structuredTree(body, state, ir.blockId(0));
 		body.push(Unreachable);
-		if (pending) {
+		if (pending && exceptionState != null) {
 			body.push(End);
-			emitPendingReturn(body, context.exceptionState);
+			emitPendingReturn(body, exceptionState);
 		}
 		return body;
 	}
@@ -517,14 +524,15 @@ class WasmFunctionLower {
 			exceptions = context.exceptionState,
 			handler = exceptions == null ? -1 : state.structurer.graph.handlerAtEntry(id),
 			neutral = context.runtimeNeutral && exceptions != null,
+			tag = exceptions != null && !neutral ? exceptions.tag : null,
 			covered:Array<WasmInstruction> = [];
 		function flush():Void {
-			var tag = exceptions == null || neutral ? null : exceptions.tag;
-			if (handler >= 0 && exceptions != null && tag != null && raises(covered)) {
+			var catchTag = tag;
+			if (handler >= 0 && catchTag != null && raises(covered)) {
 				body.push(Try(null));
 				emit(body, covered);
 				emit(body, [
-					Catch(tag),
+					Catch(catchTag),
 					Br(state.exceptionDepth(handler) + 1),
 					End
 				]);
@@ -778,7 +786,8 @@ class WasmFunctionLower {
 			emit(body, scalar);
 			return;
 		}
-		var dereferenced = knownNonNull ? null : dereferencedValue(row);
+		var isNonNull = knownNonNull == true;
+		var dereferenced = isNonNull ? null : dereferencedValue(row);
 		if (dereferenced != null)
 			emit(body, nullAccessCheck(dereferenced, values));
 		var exceptionState = context.exceptionState;
@@ -932,19 +941,19 @@ class WasmFunctionLower {
 					value,
 					requiredLocal(values, output.id),
 					requiredLocal(values, value.id));
-				if (emitIfHandled(body, represented)) {} else switch output.type {
-					case Function(_, _) if (context.representation.model.closureCastName(output.type) != null
-						&& functions.exists(context.representation.model.closureCastName(output.type))):
-						// A closure created with another representation is adapted (WasmLinearClosureAdapters).
-						emit(body,
-							[
-								LocalGet(requiredLocal(values, value.id)),
-								Call(WasmModuleSupport.requiredFunctionIndex(functions,
-									context.representation.model.closureCastName(output.type))),
-								LocalSet(requiredLocal(values, output.id))
-							]);
-					case Function(_, _) if (context.representation.model.closureCastName(output.type) != null):
+				var closureCastName = output.type.match(Function(_, _))
+					? context.representation.model.closureCastName(output.type) : null;
+				if (emitIfHandled(body, represented)) {} else if (closureCastName != null) {
+					if (!functions.exists(closureCastName))
 						throw new InternalError('Missing reachable Wasm32 closure cast helper for ${Std.string(output.type)}');
+					// A closure created with another representation is adapted (WasmLinearClosureAdapters).
+					emit(body,
+						[
+							LocalGet(requiredLocal(values, value.id)),
+							Call(WasmModuleSupport.requiredFunctionIndex(functions, closureCastName)),
+							LocalSet(requiredLocal(values, output.id))
+						]);
+				} else switch output.type {
 					case I32, F64 if ((switch (value.type) {
 						case Dyn:
 							true;
@@ -1206,7 +1215,7 @@ class WasmFunctionLower {
 					methodName = IrSymbol.at(ir.aux(row) >> 1).name,
 					arguments = ir.operandValues(row, 1);
 				// Dispatch must fail as a Haxe exception before reading the receiver's type or calling its method.
-				if (!knownNonNull) emit(body, nullAccessCheck(object, values));
+				if (!isNonNull) emit(body, nullAccessCheck(object, values));
 				var model = context.representation.model;
 				if (model.hasScalarVirtual(object.type, methodName)) {
 					emit(body, model.scalarVirtualCall(object,
@@ -1846,7 +1855,7 @@ class WasmFunctionLower {
 					return;
 				}
 				if (intrinsic == compiler.ir.IrIntrinsic.ReceiverCheck) {
-					if (!knownNonNull) emit(body, nullAccessCheck(arguments[0], values));
+					if (!isNonNull) emit(body, nullAccessCheck(arguments[0], values));
 					return;
 				}
 				if (intrinsic == compiler.ir.IrIntrinsic.ScalarWordPack
@@ -1888,10 +1897,13 @@ class WasmFunctionLower {
 					if (context.runtimeNeutral && context.exceptionState != null) emitNeutralThrow(body,
 						requiredLocal(values, arguments[0].id),
 						context.exceptionDepth + 1);
-					else if (context.exceptionTag == null) body.push(Unreachable);
 					else {
-						body.push(LocalGet(requiredLocal(values, arguments[0].id)));
-						body.push(Throw(context.exceptionTag));
+						var tag = context.exceptionTag;
+						if (tag == null) body.push(Unreachable);
+						else {
+							body.push(LocalGet(requiredLocal(values, arguments[0].id)));
+							body.push(Throw(tag));
+						}
 					}
 					body.push(End);
 					return;
@@ -2575,9 +2587,11 @@ class WasmFunctionLower {
 		];
 
 	function snapshotRoots(body:Array<WasmInstruction>, ?block:Int = -1, ?instruction:Int = -1):Void {
-		var rootState = context.gcRootState;
-		if (rootState == null || block < 0 || instruction < 0) return;
-		var stores = rootState.plan.storesAt(block, instruction);
+		var rootState = context.gcRootState,
+			blockIndex = block ?? -1,
+			instructionIndex = instruction ?? -1;
+		if (rootState == null || blockIndex < 0 || instructionIndex < 0) return;
+		var stores = rootState.plan.storesAt(blockIndex, instructionIndex);
 		if (stores != null)
 			for (store in stores)
 				emit(body, rootStore(rootState, store));

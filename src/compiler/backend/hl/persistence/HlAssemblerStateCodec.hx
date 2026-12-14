@@ -10,6 +10,7 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 
 /** Versioned physical backend baseline used to resume patch construction. */
+@:nullSafety(Strict)
 class HlAssemblerStateCodec {
 	/** 6: the digests of the module's sections, which a live patch compares the next build's with. */
 	static inline final VERSION = 6;
@@ -28,7 +29,7 @@ class HlAssemblerStateCodec {
 		output.writeInt32(state.publishedGlobals == null ? 0 : state.publishedGlobals);
 		writeSection(output, state.symbols);
 		writeSection(output, state.cache);
-		writeNatives(output, state.runtimeNatives);
+		writeNatives(output, state.runtimeNatives ?? []);
 		var dispatch = state.dispatchNatives;
 		output.writeByte(dispatch == null ? 0 : 1);
 		if (dispatch != null) {

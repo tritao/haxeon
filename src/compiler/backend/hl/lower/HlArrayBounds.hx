@@ -12,6 +12,7 @@ import compiler.ir.IrValueId;
  * made when an access first asks. A read and a write alike test again after such a row (ADR 0031). One serves every function
  * lowered: `startFunction` and `startBlock` empty it.
  */
+@:nullSafety(Strict)
 class HlArrayBounds {
 	/** What the loops' proofs of one function after another share. */
 	final loopTables:IrLoopBoundsTables;

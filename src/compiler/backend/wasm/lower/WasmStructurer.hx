@@ -15,6 +15,7 @@ import compiler.ir.IrBodyGraph;
  * requirements, and the IR verifier holds every body to both (`IrVerifier.verifyHandlers`): any shape of nested loops,
  * early exits, `break`, `continue` and try regions structures.
  */
+@:nullSafety(Strict)
 class WasmStructurer {
 	public final functionName:String;
 
@@ -66,13 +67,13 @@ class WasmStructurer {
 				if (isBackEdge(from, to))
 					loopHeaders.set(to, true);
 				else
-					forwardEdges.set(to, (forwardEdges.exists(to) ? forwardEdges.get(to) : 0) + 1);
+					forwardEdges.set(to, (forwardEdges.get(to) ?? 0) + 1);
 			}
 		}
 		// Reverse postorder, so each list below is already in layout order. A handler is entered by a branch from the code
 		// it covers, never inline, so it always follows a `block`.
 		for (id in graph.order)
-			if (forwardEdges.exists(id) && forwardEdges.get(id) >= 2 || graph.isHandler(id)) {
+			if ((forwardEdges.get(id) ?? 0) >= 2 || graph.isHandler(id)) {
 				mergeNodes.set(id, true);
 				var parent = graph.immediateDominator(id);
 				if (parent < 0 || parent == id)

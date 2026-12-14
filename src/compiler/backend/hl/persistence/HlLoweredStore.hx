@@ -24,6 +24,7 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * Debug locations name their anchors, which are numbers of this process too: the store holds each anchor's path and key once,
  * as it holds each request once.
  */
+@:nullSafety(Strict)
 class HlLoweredStore extends QueryObjectTable {
 	public static inline final NAME = "hl-lowering";
 
@@ -226,7 +227,10 @@ class HlLoweredStore extends QueryObjectTable {
 	/** Writes `entry` of `hl-lowered`, packing and LZ4-compressing its integer/bytecode payload per function. */
 	public function write(entry:HlLoweredFunction, output:QueryStoreWriter):Void {
 		output.text(entry.name);
-		output.int(functions.numberOf(entry.source));
+		var source = entry.source;
+		if (source == null)
+			throw new InternalError('Missing source function for lowered entry "${entry.name}"');
+		output.int(functions.numberOf(source));
 		if (preparedActive) {
 			var idx = preparedCursor++;
 			var slab = preparedSlabs[idx];
@@ -643,6 +647,7 @@ class HlLoweredStore extends QueryObjectTable {
  * Numbers of the store for ids of this process (requests, anchors), each written once per store: a segment writes those numbered
  * since the one before (`take`), and a load gives each number the id this process has for what it names (`loaded`).
  */
+@:nullSafety(Strict)
 private class StoreNumbers {
 	/** By id, its number in the store, or -1. Kept until the store is written whole: an id met again is not written again. */
 	final numbers:Array<Int> = [];
@@ -722,6 +727,7 @@ private class StoreNumbers {
 }
 
 #if hl
+@:nullSafety(Strict)
 private class HlLoweredPackWorker {
 	static inline final SLAB_SIZE = 262144;
 

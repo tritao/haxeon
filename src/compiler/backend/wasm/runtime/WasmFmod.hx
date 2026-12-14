@@ -16,6 +16,7 @@ import compiler.backend.wasm.WasmModule;
  * within one of `floor(x / y)`, every product is a whole number no larger than the dividend plus the divisor, so
  * `x - quotient * y` is exact and a single correction step settles it.
  */
+@:nullSafety(Strict)
 class WasmFmod {
 	/** Locals after the two parameters: dividend magnitude, divisor magnitude, scaled divisor, dividend is negative. */
 	public static function locals():Array<WasmLocal>

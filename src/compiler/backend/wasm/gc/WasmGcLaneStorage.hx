@@ -12,6 +12,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
 /** GC storage operations underneath the shared structural lane policy. */
+@:nullSafety(Strict)
 class WasmGcLaneStorage {
 	public static function register(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
 			program:IrProgram, fail:WasmGcFailure):Void {

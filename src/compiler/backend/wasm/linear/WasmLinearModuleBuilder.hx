@@ -40,6 +40,7 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 
 /** Emits a complete Linear32 Wasm module from the IR its target layer left (`WasmLinearTargetIr`); it rewrites no IR. */
+@:nullSafety(Strict)
 class WasmLinearModuleBuilder {
 	final program:IrProgram;
 	final logicalProgram:IrProgram;
@@ -48,45 +49,46 @@ class WasmLinearModuleBuilder {
 	final patchChanged:Null<Array<String>>;
 	final target:WasmTargetConfig;
 	final module:WasmModule;
+	final runtimeTypeIds:compiler.backend.wasm.WasmTypeIdPlan;
 
-	var importMemory:Bool;
+	var importMemory = false;
 	var contract:Null<MemoryContract>;
-	var exportedFunctions:Array<String>;
+	var exportedFunctions:Array<String> = [];
 	final boundaryExportNames:Array<String>;
 	final boundaryExportAdapters:Map<String, String>;
 	final preferredEntry:String;
 	final reachable:compiler.core.Symbol.SymbolMap<Bool>;
-	var stringifiableEnums:Map<String, Bool>;
+	var stringifiableEnums:Map<String, Bool> = [];
 	final usedCNatives:Map<String, Bool>;
 	final usedNatives:Map<String, Bool>;
-	var layout:WasmLayout;
-	var strings:Map<String, Int>;
-	var rootBase:Int;
-	var rootTop:Int;
-	var rootFrameTop:Int;
-	var rootLimit:Int;
-	var heapStart:Int;
-	var heapState:Int;
-	var reflectionTable:Int;
-	var reflectionCount:Int;
+	final layout:WasmLayout;
+	var strings:Map<String, Int> = [];
+	var rootBase = 0;
+	var rootTop = 0;
+	var rootFrameTop = 0;
+	var rootLimit = 0;
+	var heapStart = 0;
+	var heapState = 0;
+	var reflectionTable = 0;
+	var reflectionCount = 0;
 	var reflectionBytes:Null<haxe.io.Bytes>;
-	var markStackTop:Int;
-	var rootGlobals:Array<Int>;
-	var functions:Map<String, Int>;
-	var globals:Map<String, Int>;
-	var linear:WasmLinearContext;
-	var allocator:Int;
-	var methods:Map<String, String>;
+	var markStackTop = 0;
+	var rootGlobals:Array<Int> = [];
+	var functions:Map<String, Int> = [];
+	var globals:Map<String, Int> = [];
+	var linear:Null<WasmLinearContext>;
+	var allocator = 0;
+	var methods:Map<String, String> = [];
 	var fuelImport = -1;
-	var staticDataAddresses:Map<String, Int>;
-	var staticClosureDescriptors:Map<String, Int>;
-	var staticClosureRecords:Map<String, {name:String, bytes:haxe.io.Bytes}>;
-	var closureTypes:Map<String, WasmClosureTypes>;
-	var representation:WasmRepresentationSet;
-	var tableSlots:Map<String, Int>;
+	var staticDataAddresses:Map<String, Int> = [];
+	var staticClosureDescriptors:Map<String, Int> = [];
+	var staticClosureRecords:Map<String, {name:String, bytes:haxe.io.Bytes}> = [];
+	var closureTypes:Map<String, WasmClosureTypes> = [];
+	var representation:Null<WasmRepresentationSet>;
+	var tableSlots:Map<String, Int> = [];
 	var exceptionTag:Null<Int>;
-	var runtimeNeutral:Bool;
-	var hasHaxeExceptions:Bool;
+	var runtimeNeutral = false;
+	var hasHaxeExceptions = false;
 	var pendingExceptionFlag:Null<Int>;
 	var pendingExceptionValue:Null<Int>;
 	var fuelChargeFunction:Null<Int>;
@@ -116,7 +118,9 @@ class WasmLinearModuleBuilder {
 		usedNatives = lowered.usedNatives;
 		usedCNatives = lowered.usedCNatives;
 		module = new WasmModule(target.debugNames ? "haxeon" : null);
-		module.runtimeTypeIds = lowered.runtimeTypeIds;
+		runtimeTypeIds = lowered.runtimeTypeIds;
+		module.runtimeTypeIds = runtimeTypeIds;
+		layout = new WasmLayout(program, logicalProgram, runtimeTypeIds);
 	}
 
 	/** Emits the module of `lowered`, the program as the target layer left it (`WasmLinearTargetIr`). */
@@ -157,10 +161,11 @@ class WasmLinearModuleBuilder {
 		if (unitCache != null)
 			unitCache.finalize(module);
 		WasmOpportunityCensus.report(module, "wasm32", options.irCensus == true);
+		var reused:Int = unitCache == null ? 0 : unitCache.reusedFunctions;
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
-			runtimeTypeIds: module.runtimeTypeIds,
-			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
+			runtimeTypeIds: runtimeTypeIds,
+			reusedFunctions: reused
 		};
 	}
 
@@ -188,7 +193,6 @@ class WasmLinearModuleBuilder {
 		stringifiableEnums = usedNatives.exists("__std_string") ? WasmModuleSupport.stringifiableEnums(program,
 			reachable) : [];
 		var enumStringDescriptors = new EnumStringDescriptors(program, stringifiableEnums, enumDeclarations);
-		layout = new WasmLayout(program, logicalProgram, module.runtimeTypeIds);
 		strings = [];
 		var nextData = memoryBase + WasmLayout.STRING_DATA_OFFSET;
 		for (fn in program.functions) {
@@ -197,7 +201,7 @@ class WasmLinearModuleBuilder {
 				if (body.opcode(row) == IrOpcode.ConstString) {
 					var value = body.string(row);
 					if (!strings.exists(value)) {
-						var bytes = WasmModuleSupport.stringBytes(value, module.runtimeTypeIds);
+						var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds);
 						var offset = nextData;
 						module.data.push({offset: offset, bytes: bytes, censusCategory: "strings"});
 						strings.set(value, offset);
@@ -209,7 +213,7 @@ class WasmLinearModuleBuilder {
 			"Object"].concat(WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors))
 			.concat(WasmLinearDynamicArrays.runtimeStrings(program)))
 			if (!strings.exists(value)) {
-				var bytes = WasmModuleSupport.stringBytes(value, module.runtimeTypeIds),
+				var bytes = WasmModuleSupport.stringBytes(value, runtimeTypeIds),
 					offset = nextData;
 				module.data.push({offset: offset, bytes: bytes, censusCategory: "strings"});
 				strings.set(value, offset);
@@ -251,12 +255,13 @@ class WasmLinearModuleBuilder {
 		reflectionBytes = null;
 		reflectionTable = 0;
 		reflectionCount = 0;
-		var reflectionSize = WasmReflectionTable.tableSize(program, module.runtimeTypeIds);
+		var reflectionSize = WasmReflectionTable.tableSize(program, runtimeTypeIds);
 		if (reflectionSize > 0) {
 			reflectionTable = WasmModuleSupport.align(nextData, 8);
 			reflectionCount = Std.int(reflectionSize / WasmReflectionTable.ROW_SIZE);
-			reflectionBytes = haxe.io.Bytes.alloc(reflectionSize);
-			module.data.push({offset: reflectionTable, bytes: reflectionBytes, censusCategory: "reflection"});
+			var bytes = haxe.io.Bytes.alloc(reflectionSize);
+			reflectionBytes = bytes;
+			module.data.push({offset: reflectionTable, bytes: bytes, censusCategory: "reflection"});
 			nextData = reflectionTable + reflectionSize;
 		}
 		heapState = WasmModuleSupport.align(nextData, 8);
@@ -306,9 +311,10 @@ class WasmLinearModuleBuilder {
 		if (runtimeNeutral && hasHaxeExceptions) {
 			pendingExceptionFlag = module.globals.length;
 			module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
-			pendingExceptionValue = module.globals.length;
+			var pendingValue = module.globals.length;
+			pendingExceptionValue = pendingValue;
 			module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
-			rootGlobals.push(pendingExceptionValue);
+			rootGlobals.push(pendingValue);
 		}
 		functions = [];
 		var linearState:WasmLinearContextState = {
@@ -327,18 +333,33 @@ class WasmLinearModuleBuilder {
 			reflectionCount: reflectionCount,
 			reflectionBytes: reflectionBytes
 		};
-		linear = new WasmLinearContext(module, program, layout, options, linearState);
-		linear.enumStringDescriptors = enumStringDescriptors;
-		linear.enumStringTable = enumStrings.address;
-		linear.enumStringRows = enumStrings.count;
-		linear.pendingExceptionFlag = pendingExceptionFlag;
-		linear.pendingExceptionValue = pendingExceptionValue;
+		var context = new WasmLinearContext(module, program, layout, options, linearState);
+		context.enumStringDescriptors = enumStringDescriptors;
+		context.enumStringTable = enumStrings.address;
+		context.enumStringRows = enumStrings.count;
+		context.pendingExceptionFlag = pendingExceptionFlag;
+		context.pendingExceptionValue = pendingExceptionValue;
+		linear = context;
+	}
+
+	function requiredLinear():WasmLinearContext {
+		var context = linear;
+		if (context == null)
+			throw new InternalError("Linear Wasm context was not initialized");
+		return context;
+	}
+
+	function requiredRepresentation():WasmRepresentationSet {
+		var rep = representation;
+		if (rep == null)
+			throw new InternalError("Linear Wasm representation was not initialized");
+		return rep;
 	}
 
 	/** Imports take the first function indices, so they come before every defined function. */
 	function addImports():Void {
 		WasmModuleSupport.addCNativeImports(module, functions, program, usedCNatives);
-		WasmLinearRuntime.addImports(linear, usedNatives);
+		WasmLinearRuntime.addImports(requiredLinear(), usedNatives);
 		if (runtimeNeutral)
 			fuelImport = WasmRuntimeNeutralProfile.addFuelImport(module);
 	}
@@ -348,21 +369,22 @@ class WasmLinearModuleBuilder {
 	 * a failed check calls `std.RuntimeError.raise`, a dynamic string calls each class's `toString`.
 	 */
 	function buildRuntime():Void {
+		var context = requiredLinear();
 		var first = module.functions.length;
 		if (runtimeNeutral) {
 			fuelChargeFunction = WasmRuntimeNeutralProfile.addFuelFunction(module, fuelImport);
-			linear.fuelChargeFunction = fuelChargeFunction;
+			context.fuelChargeFunction = fuelChargeFunction;
 		}
 		linkRuntime();
 		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary,
 			runtimeNeutral ? requiredFuelFunction() : null);
-		WasmLinearGc.build(linear);
-		allocator = WasmLinearAllocator.build(linear);
+		WasmLinearGc.build(context);
+		allocator = WasmLinearAllocator.build(context);
 		functions.set("__haxeon_alloc", allocator);
 		// Lane storage comes first: the dynamic-view array runtime is built differently when it is linked.
-		WasmLinearValueArrays.register(linear, usedNatives);
-		WasmLinearRuntime.register(linear, usedNatives);
-		linear.noteRuntime(first, module.functions.length);
+		WasmLinearValueArrays.register(context, usedNatives);
+		WasmLinearRuntime.register(context, usedNatives);
+		context.noteRuntime(first, module.functions.length);
 	}
 
 	/**
@@ -370,17 +392,18 @@ class WasmLinearModuleBuilder {
 	 * reserved here and defined by WasmLinearGc.
 	 */
 	function linkRuntime():Void {
+		var context = requiredLinear();
 		if (runtimeNeutral && options.wasmLinearRuntime != null)
 			throw new InternalError("--wasm-runtime-neutral does not accept a custom wasm32 runtime without fuel instrumentation");
 		var runtime = options.wasmLinearRuntime != null
 			? options.wasmLinearRuntime : WasmRuntimeLinker.shipped(options.standardLibrary,
 			runtimeNeutral ? "linear-runtime-neutral.wasm" : "linear-runtime.wasm");
-		linear.collectorFunction = module.addFunction(new WasmFunction("__haxeon_gc_collect", {
+		context.collectorFunction = module.addFunction(new WasmFunction("__haxeon_gc_collect", {
 			parameters: [],
 			results: []
 		}));
 		var exports = WasmRuntimeLinker.link(module, runtime, name -> switch name {
-			case "collect": linear.collectorFunction;
+			case "collect": context.collectorFunction;
 			case "fuel_charge" if (runtimeNeutral): requiredFuelFunction();
 			default: throw new InternalError('The wasm32 runtime imports unknown guest function "$name"');
 		}, runtimeNeutral ? requiredFuelFunction() : null);
@@ -390,8 +413,8 @@ class WasmLinearModuleBuilder {
 				throw new InternalError('The wasm32 runtime does not export $name');
 			return index;
 		}
-		linear.heapAllocFunction = required("haxeon_heap_alloc");
-		linear.heapSweepFunction = required("haxeon_heap_sweep");
+		context.heapAllocFunction = required("haxeon_heap_alloc");
+		context.heapSweepFunction = required("haxeon_heap_sweep");
 	}
 
 	function declareFunctions():Void {
@@ -425,13 +448,14 @@ class WasmLinearModuleBuilder {
 	}
 
 	function finishDeclarations():Void {
+		var context = requiredLinear();
 		closureTypes = WasmModuleSupport.collectClosureTypes(module, program, scalarAbi);
-		var linearRepresentation = new WasmLinearRepresentation(layout, allocator, linear, scalarAbi, null, null,
+		var linearRepresentation = new WasmLinearRepresentation(layout, allocator, context, scalarAbi, null, null,
 			staticClosureDescriptors, closureAdapters);
 		representation = new WasmRepresentationSet(linearRepresentation, linearRepresentation, null,
-			linearRepresentation, linearRepresentation, context -> {
-				var perFunction = new WasmLinearRepresentation(layout, allocator, linear, scalarAbi,
-					context.body, context.allocateLocal, staticClosureDescriptors, closureAdapters);
+			linearRepresentation, linearRepresentation, loweringContext -> {
+				var perFunction = new WasmLinearRepresentation(layout, allocator, context, scalarAbi,
+					loweringContext.body, loweringContext.allocateLocal, staticClosureDescriptors, closureAdapters);
 				return new WasmRepresentationSet(perFunction, perFunction, null, perFunction, perFunction, null);
 			});
 		tableSlots = WasmModuleSupport.buildTableSlots(module, functions);
@@ -442,7 +466,7 @@ class WasmLinearModuleBuilder {
 			record.bytes.setInt32(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET, slot);
 		}
 		closureAdapters.defineSignatureQuery(module, functions);
-		WasmLinearReflection.finalize(linear, tableSlots);
+		WasmLinearReflection.finalize(context, tableSlots);
 		var exceptionTagType:Null<Int> = !runtimeNeutral
 			&& WasmModuleSupport.hasExceptions(program) ? module.typeIndex({
 				parameters: [I32],
@@ -450,12 +474,14 @@ class WasmLinearModuleBuilder {
 			}) : null; // The module declares one tag; instruction immediates use its tag index, not this type index.
 		exceptionTag = exceptionTagType == null ? null : 0;
 		module.exceptionTagType = exceptionTagType;
-		linear.exceptionTag = exceptionTag;
+		context.exceptionTag = exceptionTag;
 		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 	}
 
 	function lowerFunctions():haxe.io.Bytes {
+		var context = requiredLinear();
+		var rep = requiredRepresentation();
 		var metadata = WasmGcRoots.encodeAndVisit(program, (fn, rootPoints) -> {
 			if (!reachable.exists(fn.symbol.symbolId())
 				|| (fn.name == "__entry" && preferredEntry != "__entry")
@@ -479,7 +505,7 @@ class WasmLinearModuleBuilder {
 					WasmFunctionLower.lower(module, fn, functions, fnType, layout, allocator,
 					rootTop, rootFrameTop, rootLimit,
 					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
-					representation, staticDataAddresses,
+					rep, staticDataAddresses,
 					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
 				deferredCompaction.set(functionIndex, true);
 				cache.noteLowered(fn, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals, beforeData);
@@ -489,12 +515,12 @@ class WasmLinearModuleBuilder {
 					allocator,
 					rootTop, rootFrameTop, rootLimit,
 					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
-					representation, staticDataAddresses,
+					rep, staticDataAddresses,
 					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
 				deferredCompaction.set(functionIndex, true);
 			}
 		});
-		WasmLinearGc.wrapRuntimeFunctions(linear, linear.runtimePositions);
+		WasmLinearGc.wrapRuntimeFunctions(context, context.runtimePositions);
 		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots);
 		return metadata;
 	}
@@ -539,8 +565,7 @@ class WasmLinearModuleBuilder {
 			functionIndex: runtimeNeutral ? addNeutralBoundary("__haxeon_export_main", entry) : entry
 		});
 		for (exported in exportedFunctions) {
-			var exportIndex = functions.get(boundaryExportAdapters.exists(exported)
-				? boundaryExportAdapters.get(exported) : exported);
+			var exportIndex = functions.get(boundaryExportAdapters.get(exported) ?? exported);
 			if (exportIndex == null)
 				throw new InternalError('Wasm export "$exported" is not a reachable function');
 			module.exports.push({

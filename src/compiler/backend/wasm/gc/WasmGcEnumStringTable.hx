@@ -4,6 +4,7 @@ import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.InternalError;
 
 /** Passive data for the shared GC enum formatter; offsets in metadata are array indices. */
+@:nullSafety(Strict)
 class WasmGcEnumStringTable {
 	public final bytes:haxe.io.Bytes;
 	public final words:Int;

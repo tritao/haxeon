@@ -37,6 +37,7 @@ private typedef PendingWasmUnit = {
  * is persisted under a 128-bit process-independent fingerprint. On a cache hit, the pre-encoded binary body is installed directly
  * into `WasmFunction.encodedBody`, skipping lowering, post-passes, validation, and body encoding.
  */
+@:nullSafety(Strict)
 class WasmUnitCache {
 	public static inline final LINEAR_FORMAT = "wasm-linear-v1";
 	public static inline final GC_FORMAT = "wasm-gc-v1";
@@ -233,9 +234,11 @@ class WasmUnitCache {
 		d.int(keys.length);
 		for (key in keys) {
 			var entry = map.get(key);
+			if (entry == null)
+				continue;
 			d.string(key);
 			d.int(entry.staticType);
-			d.int(entry.instanceType == null ? -1 : entry.instanceType);
+			d.int(entry.instanceType ?? -1);
 		}
 	}
 

@@ -6,6 +6,7 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.ir.Ir.IrType;
 
 /** State whose lifetime is limited to one native Wasm GC function lowering. */
+@:nullSafety(Strict)
 class WasmGcFunctionContext {
 	public final gc:WasmGcContext;
 	// Generated runtime helpers can have a lowering context without a source body.

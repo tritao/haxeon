@@ -27,6 +27,7 @@ typedef WasmClosureTypes = {
 	var instanceType:Null<Int>;
 }
 
+@:nullSafety(Strict)
 class WasmModuleSupport {
 	/**
 	 * The host natives that name an exception's stack (haxe.CallStack on Wasm): imports from "haxeon_host" with
@@ -515,9 +516,10 @@ class WasmModuleSupport {
 	}
 
 	public static function requiredGlobal(globals:Map<String, Int>, name:String):Int {
-		if (!globals.exists(name))
+		var index = globals.get(name);
+		if (index == null)
 			throw new InternalError('Unknown Wasm global "$name"');
-		return globals.get(name);
+		return index;
 	}
 
 	public static function declaresNative(program:IrProgram, name:String):Bool {
@@ -528,9 +530,10 @@ class WasmModuleSupport {
 	}
 
 	public static function requiredFunctionIndex(functions:Map<String, Int>, name:String):Int {
-		if (!functions.exists(name))
+		var index = functions.get(name);
+		if (index == null)
 			throw new InternalError('Unknown Wasm function "$name"');
-		return functions.get(name);
+		return index;
 	}
 
 	public static function requireValueType(type:IrType):WasmValueType
