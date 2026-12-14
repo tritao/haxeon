@@ -623,7 +623,10 @@ class IrStageFacts extends QueryKindBase {
 					var spaceIdx = input.int(), kind = input.int(), key = input.text();
 					if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
 						throw new compiler.core.InternalError("invalid fact key in query store");
-					result[i] = rawId(loadedSpaces[spaceIdx], kind, key);
+					// Unchanged slots need no index. Holes and reused slots can change the mapping.
+					var space = loadedSpaces[spaceIdx];
+					result[i] = i < keys.length && spaceOf[i] == space && kinds[i] == kind && keys[i] == key
+						? i : rawId(space, kind, key);
 				}
 			}
 		}
