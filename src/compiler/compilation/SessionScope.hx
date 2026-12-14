@@ -213,6 +213,12 @@ class SessionScope {
 	public final purities:WrittenQueryKind<compiler.semantic.ProgramPurity>;
 
 	/**
+	 * The last change of a lowering fact the builds scanned their units for (`SessionState.loweringChangesSeen`), at key 0: a state
+	 * the session returns to has not seen the changes of a build it abandoned, whose IR its units do not hold.
+	 */
+	public final loweringChanges:WrittenQueryKind<Int>;
+
+	/**
 	 * The session's query kinds, made by `SessionState`'s constructor in the order the database numbers its kinds; the written
 	 * values' kinds are registered here, after them.
 	 */
@@ -248,7 +254,9 @@ class SessionScope {
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"));
 		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"));
 		purities = queries.register(new WrittenQueryKind<compiler.semantic.ProgramPurity>("session-purity"));
+		loweringChanges = queries.register(new WrittenQueryKind<Int>("session-lowering-changes-seen"));
 		stageMemos.registerWarmCaches();
+		hlFunctions.registerWarmCaches();
 	}
 
 	inline function get_pipelineSnapshot():Null<PipelineSnapshot>

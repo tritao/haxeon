@@ -1095,8 +1095,14 @@ typed declarations'.
   rollbacks that dropped memos of it (`rollbackDrops`, a clear too), and the layout keeps the two counts it was made at
   (`IrInlineLayout.slotsHeld`), in place of the database's rollbacks. A sweep drops only memos the build did not use, which no
   layout made in it names.
-- **Left on the count.** The HashLink lowering's fact marks (`HlFunctionQueries.startLowering`) still compare the database's
-  rollbacks: the backend's memos, not a stage's cache.
+- **The HashLink lowering's fact marks.** A lowering run right after the last one that reads the same program marks no reader
+  without bringing each fact up to date (`HlFunctionQueries.startLowering`). What the last run read and the revision it started
+  in are the value of a written kind that names memos (`hl-warm last-lowering`, `HlFunctionQueries.lastLowering`, registered
+  after the IR stages' warm caches), so a build not taken leaves none, and so does a rollback that drops memos. That was the
+  last reader of the database's count of rollbacks, which is gone (`QueryDatabase.rollbacks`).
+- **What the builds saw of the lowering facts.** The last change of a lowering fact the builds scanned their units for
+  (`SessionState.loweringChangesSeen`) was a field every candidate state copied; it is the value of a written kind
+  (`session-lowering-changes-seen`, `SessionScope.loweringChanges`), undone with the build that moved it.
 
 
 ### The value array rewrite as built

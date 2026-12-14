@@ -126,6 +126,10 @@ class RecordedQueryKind extends QueryKindBase {
 		writtenAt[key] = database.revision;
 	}
 
+	/** The revision `key`'s result was last written, dropped or undone at (`writtenAt`); 0 for none since the kind was made or loaded. */
+	public inline function writtenRevision(key:Int):Int
+		return key < writtenAt.length ? writtenAt[key] : 0;
+
 	/** Whether a result was written, dropped or undone after revision `since`: a store's next segment holds it (`storedSince`). */
 	function writtenSince(since:Int):Bool {
 		for (at in writtenAt)

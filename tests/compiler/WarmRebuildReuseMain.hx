@@ -392,7 +392,7 @@ class WarmRebuildReuseMain {
 			var facts = compiler.state.declarationFacts,
 				unit = facts.existing(FactAspect.Unit, "Lib.add"),
 				kept = facts.unitRecord(unit),
-				rollbacks = compiler.state.queries.rollbacks;
+				written = facts.writtenRevision(unit);
 			if (kept == null)
 				throw "Lib.add has no record";
 			var validation = compiler.validate("Lib.hx",
@@ -400,8 +400,8 @@ class WarmRebuildReuseMain {
 				"Main");
 			if (!validation.valid)
 				throw "the validated edit does not type";
-			// Undoing a record a memo read is a rollback (`QueryDatabase.rollBack`): none means the validation recorded nothing.
-			if (compiler.state.queries.rollbacks == rollbacks)
+			// A record written or undone is marked for the store (`RecordedQueryKind.writtenAt`): none means the validation recorded nothing.
+			if (facts.writtenRevision(unit) == written)
 				throw "the validation did not record what the edited Lib.add read";
 			if (facts.unitRecord(unit) != kept)
 				throw "the state kept what a validation that was not taken recorded";

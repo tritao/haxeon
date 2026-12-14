@@ -129,8 +129,11 @@ Design debt and levers left once the peak work lands:
   of the forms' and callees' kinds (`ComputedQueryKind.rollbackDrops`). The
   program purity is a written value changed in place
   (`SessionState.updatingPurity`): a `--check-reuse` build after a REPL
-  expression infers it anew (`WarmRebuildReuseMain`). Left on the count: the
-  HashLink lowering's fact marks (`HlFunctionQueries.startLowering`).
+  expression infers it anew (`WarmRebuildReuseMain`). The HashLink lowering's
+  fact marks keep the last run's inputs as a written value that names memos
+  (`HlFunctionQueries.lastLowering`), and what the builds saw of the lowering
+  facts is one too (`SessionScope.loweringChanges`), so the database's count of
+  rollbacks is gone.
 - **Frontend dependency tracking on the query database (ADR 0003 decisions 1,
   11 and 14).** Landed: the unit check's position (`DeclarationFacts.UnitCheck`:
   its point in the facts' change log, its modules, the units it found changed)
@@ -147,8 +150,6 @@ Design debt and levers left once the peak work lands:
     `ProgramPurity`'s filter (the purity is `SessionScope.purities`);
   - the facts' change log on revisions instead of its own counter
     (`changeCount`, `changesSince`), which `ProgramPurity` reads too;
-  - `SessionState.loweringChangesSeen`, the same pattern of a cursor copied
-    per state, as a written value;
   - prints as queries over the sources (QUERY_ENGINE.md step 3d), which
     replaces the partial-read rule and the prints' own store bookkeeping.
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**

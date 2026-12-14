@@ -206,10 +206,19 @@ class SessionState {
 	public var loweringFacts(default, null):LoweringFacts;
 
 	/**
-	 * The last change of a lowering fact this state's builds scanned their units for (`LoweringFacts.changedAt`): a state a
-	 * rollback returns to has not seen the changes of the build it abandoned, whose IR its units do not hold.
+	 * The last change of a lowering fact this state's builds scanned their units for (`LoweringFacts.changedAt`), 0 for none: a
+	 * written value of the session's database (`SessionScope.loweringChanges`), so a state a rollback returns to has not seen the
+	 * changes of the build it abandoned, whose IR its units do not hold.
 	 */
-	public var loweringChangesSeen = 0;
+	public var loweringChangesSeen(get, set):Int;
+
+	function get_loweringChangesSeen():Int
+		return sessionScope.loweringChanges.value(0) ?? 0;
+
+	function set_loweringChangesSeen(value:Int):Int {
+		sessionScope.loweringChanges.write(0, value);
+		return value;
+	}
 
 	/**
 	 * What only the session's next build reads (`SessionScope`). Builds reach it through `CompilationContext.session`, which is null
@@ -508,7 +517,6 @@ class SessionState {
 			result.modules.set(name, state);
 		result.lastTypedProgram = lastTypedProgram;
 		result.lastProgramFacts = lastProgramFacts;
-		result.loweringChangesSeen = loweringChangesSeen;
 		result.lifetimeGroups = lifetimeGroups;
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;

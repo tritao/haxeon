@@ -392,9 +392,9 @@ class IrStageMemos {
 	 * for the next build to start from, as values of written kinds of `database` (`WrittenQueryKind`), registered after every other
 	 * kind of the session (`registerWarmCaches`), at key 0 or at the key of a site (`warmSite`). Each names memos of computed kinds
 	 * (slots, the functions those made) and says what they hold, so its kind is `namesMemos`: what undoes a write leaves none, and a
-	 * rollback that drops memos empties the kind, where a count of the database's rollbacks guarded each before. A build that takes
-	 * a value to reuse and may change it in place says so (`WrittenQueryKind.changeInPlace`). A build not taken so leaves the last
-	 * taken build's value where it neither wrote nor took one, and none where it did.
+	 * rollback that drops memos empties the kind. A build that takes a value to reuse and may change it in place says so
+	 * (`WrittenQueryKind.changeInPlace`). A build not taken so leaves the last taken build's value where it neither wrote nor took
+	 * one, and none where it did.
 	 */
 	public final stageRuns = new WrittenQueryKind<IrStageRunState>("ir-warm stage-runs", true);
 

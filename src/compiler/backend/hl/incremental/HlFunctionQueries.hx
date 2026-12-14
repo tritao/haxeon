@@ -1,11 +1,11 @@
 package compiler.backend.hl.incremental;
 
 import compiler.backend.hl.IrSharedRuntimeCalls.SharedCalls;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.IrFunction;
 import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
 import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
 import compiler.ir.analysis.IrReachability.IrBodyEdges;
-import compiler.ir.Ir.IrNative;
-import compiler.ir.IrFunction;
 import compiler.ir.reuse.IrFunctionValues;
 import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 import compiler.ir.reuse.IrWalkMemo;
@@ -61,10 +61,13 @@ class HlFunctionQueries {
 	var loweringRun = 0;
 	var previousLowering = 0;
 
-	/** Only the immediately preceding run can establish that every lowering fact is unchanged. */
-	var lastInputs:Null<compiler.backend.hl.lower.HlLoweringView.HlLoweringInputs>;
-	var lastRevision = 0;
-	var lastRollbacks = 0;
+	/**
+	 * What the last lowering run read of the program and the revision it started in (`HlLastLowering`), at key 0: a run right after
+	 * it that reads the same marks no reader without bringing each fact up to date (`startLowering`). A written value that names
+	 * memos (`WrittenQueryKind`, `namesMemos`), registered after every other kind of the session (`registerWarmCaches`): a build
+	 * not taken leaves none, and so does a rollback that drops memos, which may be the ones the marks would have kept.
+	 */
+	public final lastLowering = new compiler.query.WrittenQueryKind<HlLastLowering>("hl-warm last-lowering", true);
 
 	/** Whether `lowered` has been loaded/used in this process (false on a fresh restart while lazy-load is still pending). */
 	public var loweredLoaded(default, null) = false;
@@ -175,19 +178,21 @@ class HlFunctionQueries {
 	 */
 	public function startLowering(view:compiler.backend.hl.lower.HlLoweringView):Void {
 		loweredLoaded = true;
-		var space = view.space, previous = lastInputs;
-		lastInputs = null;
+		var space = view.space, previous = lastLowering.value(0);
 		previousLowering = facts.previousRun(space);
-		if (!database.checkReuse && previous != null && previousLowering == lastRevision
-			&& database.rollbacks == lastRollbacks && view.sameFacts(previous))
+		if (!database.checkReuse && previous != null && previousLowering == previous.revision
+			&& view.sameFacts(previous.inputs))
 			facts.markReadersUnchanged(database, space, loweredVisits);
 		else
 			facts.markReaders(database, space, loweredVisits);
 		loweringRun = facts.runOf(space);
-		lastInputs = view.inputs();
-		lastRevision = database.revision;
-		lastRollbacks = database.rollbacks;
+		var inputs = view.inputs();
+		lastLowering.write(0, inputs == null ? null : new HlLastLowering(inputs, database.revision));
 	}
+
+	/** Registers the written values (`lastLowering`) with the database, after every other kind of the session (`SessionScope`). */
+	public function registerWarmCaches():Void
+		database.register(lastLowering);
 
 	/**
 	 * The memo of what lowering made of `fn` in `slot` of `lowered`, when it holds for `fn`: made from `fn` or from a function equal
@@ -313,5 +318,17 @@ class HlFunctionQueries {
 			if (left[index].name != right[index].name || left[index].symbol != right[index].symbol)
 				return false;
 		return true;
+	}
+}
+
+/** What a lowering run read of the program (`HlLoweringView.inputs`) and the revision it started in (`HlFunctionQueries.lastLowering`). */
+@:nullSafety(Strict)
+final class HlLastLowering {
+	public final inputs:compiler.backend.hl.lower.HlLoweringView.HlLoweringInputs;
+	public final revision:Int;
+
+	public function new(inputs:compiler.backend.hl.lower.HlLoweringView.HlLoweringInputs, revision:Int) {
+		this.inputs = inputs;
+		this.revision = revision;
 	}
 }
