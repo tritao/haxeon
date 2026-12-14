@@ -385,7 +385,7 @@ class StatementTyper {
 			false,
 			localFunction);
 		if (valueType.match(TKeyPath(_, _, _)) && !context.assignsDeclaration(binding.declaration)) {
-			var pathConstant = KeyPathTyping.known(session, builder.decodeExpr(valueId));
+			var pathConstant = KeyPathTyping.knownId(session, builder, valueId);
 			if (pathConstant != null) {
 				binding.keyPathConstant = pathConstant.name;
 				return;
@@ -723,6 +723,13 @@ class StatementTyper {
 	static inline function setterStore(assigned:Null<AssignedValue>, call:TypedExpression):TypedExpression
 		return assigned == null ? call : assigned.setter(call);
 
+	inline function storedId(assigned:Null<AssignedValue>, valueId:TypedExprId,
+			sourceType:CompilerType):TypedExprId
+		return assigned == null ? valueId : assigned.bindId(b(), valueId, sourceType);
+
+	inline function setterStoreId(assigned:Null<AssignedValue>, callId:TypedExprId):TypedExprId
+		return assigned == null ? callId : assigned.setterId(b(), callId);
+
 	public function typeColumnarAssignment(body:AstBody, id:AstStmtId, scope:Scope,
 			?assigned:AssignedValue):TypedStmtId
 		return typeAssignment(body.strings[body.stmtArg0At(id)], new AstExprRef(body, body.stmtArg1At(id)),
@@ -964,67 +971,107 @@ class StatementTyper {
 					return builder.emitMapAssignId(arrId, keyId, valId, span);
 				default:
 			}
-		return typeIndexAssignmentOnArray(builder.decodeExpr(arrId), new AstExprRef(body, arrExprId),
+		return typeIndexAssignmentOnArrayId(arrId, new AstExprRef(body, arrExprId),
 			new AstExprRef(body, offsetExprId), new AstExprRef(body, valExprId), span, scope, assigned);
 	}
 
-	function typeIndexAssignmentOnArray(declaredArray:TypedExpression, array:AstExprRef, offset:AstExprRef,
+	function typeIndexAssignmentOnArrayId(declaredArrayId:TypedExprId, array:AstExprRef, offset:AstExprRef,
 			valueExpr:AstExprRef, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
-		var typedArray = BodyTyper.unwrapNullable(declaredArray),
+		var builder = b();
+		var typedArrayId = BodyTyper.unwrapNullableId(builder, declaredArrayId),
 			accessSpan = new SourceSpan(span.file, array.span().start, offset.span().end + 1);
-		session.nullSafety.checkArrayAccess(declaredArray, accessSpan);
-		var setter = bodyTyper.abstractIndexCall(typedArray, offset, valueExpr, span, scope);
-		if (setter != null)
-			return b().emitExpressionStmt(setterStore(assigned, setter), span);
-		var typedIndex = bodyTyper.typeWritten(offset, scope);
-		return switch typedArray.type {
+		session.nullSafety.checkArrayAccessId(builder, declaredArrayId, accessSpan);
+		var setterId = bodyTyper.abstractIndexCallId(typedArrayId, offset, valueExpr, span, scope);
+		if (setterId != TypedExprId.NONE)
+			return builder.emitExpressionStmtId(setterStoreId(assigned, setterId), span);
+		var typedIndexId = bodyTyper.typeWrittenId(offset, scope);
+		var typedArrayType = builder.exprTypeAt(typedArrayId);
+		return switch typedArrayType {
 			case TDynamic:
 				// `dynamicValue[i] = v`: stored when the program runs, as Haxe/HL stores into the array the value holds.
-				var index = bodyTyper.dynamicIndex(typedIndex),
-					assignedValue = bodyTyper.typeWritten(valueExpr, scope),
-					value = bodyTyper.coerce(stored(assigned, assignedValue, assignedValue), TDynamic, "array element",
-						DiagnosticCode.ASSIGNMENT_OR_BINDING);
+				var indexId = bodyTyper.dynamicIndexId(typedIndexId),
+					assignedId = bodyTyper.typeWrittenId(valueExpr, scope),
+					valueId = bodyTyper.coerceId(storedId(assigned, assignedId, builder.exprTypeAt(assignedId)),
+						TDynamic, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				scope.invalidateRegion(FlowRegion.ArrayEntries);
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
-				b().emitExpressionStmt(new TypedExpression(TCall(StdlibNames.DYNAMIC_OPS_SET_INDEX,
-					[typedArray, index, value]), TVoid, span), span);
+				var mark = builder.markExprs();
+				builder.pushExpr(typedArrayId);
+				builder.pushExpr(indexId);
+				builder.pushExpr(valueId);
+				var start = builder.commitExprs(mark);
+				builder.emitExpressionStmtId(builder.emitCallIds(StdlibNames.DYNAMIC_OPS_SET_INDEX, start, 3, TVoid,
+					span), span);
 			case TMap(key, mapValue):
 				DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
-				typedIndex = bodyTyper.coerce(typedIndex, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
+				typedIndexId = bodyTyper.coerceId(typedIndexId, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					ParameterOf("set", "k"));
-				var assignedValue = bodyTyper.typeWritten(valueExpr, scope, mapValue),
-					value = stored(assigned,
-						bodyTyper.coerce(assignedValue, mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING,
+				var assignedId = bodyTyper.typeWrittenId(valueExpr, scope, mapValue),
+					assignedType = builder.exprTypeAt(assignedId),
+					valueId = storedId(assigned,
+						bodyTyper.coerceId(assignedId, mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						ParameterOf("set", "v")),
-						assignedValue),
-					entry = FlowAnalysis.mapEntryPlace(typedArray, typedIndex, scope.places, true);
+						assignedType),
+					entry = FlowAnalysis.mapEntryPlaceId(builder, typedArrayId, typedIndexId, scope.places, true);
 				if (entry != null)
-					scope.refineExpression(entry, mapValue, FlowAnalysis.entryFactsSurviveCalls(scope, typedArray));
-				b().emitMapAssign(typedArray, typedIndex, value, span);
+					scope.refineExpression(entry, mapValue,
+						FlowAnalysis.entryFactsSurviveCallsId(scope, builder, typedArrayId));
+				builder.emitMapAssignId(typedArrayId, typedIndexId, valueId, span);
 			default:
-				typedIndex = ConversionResolver.plainValue(typedIndex, bodyTyper, Index(accessSpan));
-				if ((switch typedIndex.type {
+				typedIndexId = ConversionResolver.plainValueId(typedIndexId, bodyTyper, Index(accessSpan));
+				var idxType = builder.exprTypeAt(typedIndexId);
+				if ((switch idxType {
 					// A Dynamic index (an untyped `cast`) unifies with Int, as in Haxe.
 					case TNever | TDynamic: true;
-					case TAbstract(_, _, _): session.relations.isAssignable(typedIndex.type, TInt);
+					case TAbstract(_, _, _): session.relations.isAssignable(idxType, TInt);
 					default: false;
-				}))
-					typedIndex = bodyTyper.coerce(typedIndex, TInt, "array index", DiagnosticCode.INDEX_OR_ITERATION);
-				if ((switch (typedIndex.type) {
+				})) {
+					typedIndexId = bodyTyper.coerceId(typedIndexId, TInt, "array index",
+						DiagnosticCode.INDEX_OR_ITERATION);
+					idxType = builder.exprTypeAt(typedIndexId);
+				}
+				if ((switch idxType {
 					case TInt: false;
 					default: true;
 				}))
-					fail(DiagnosticCode.INDEX_OR_ITERATION, "Array index must be Int", typedIndex.span);
-				var element = bodyTyper.arrayElementType(typedArray.type, span),
-					assignedValue = bodyTyper.typeWritten(valueExpr, scope, element),
-					value = stored(assigned,
-						bodyTyper.coerce(assignedValue, element, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING,
-						Assignment(span)), assignedValue);
+					fail(DiagnosticCode.INDEX_OR_ITERATION, "Array index must be Int", builder.exprSpanAt(typedIndexId));
+				var element = bodyTyper.arrayElementType(typedArrayType, span),
+					assignedId = bodyTyper.typeWrittenId(valueExpr, scope, element),
+					assignedType = builder.exprTypeAt(assignedId),
+					valueId = storedId(assigned,
+						bodyTyper.coerceId(assignedId, element, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING,
+						Assignment(span)), assignedType);
 				// A stored value can replace any literal-index element reached through an alias.
 				// Drop these transient refinements globally rather than retaining an unsound path fact.
 				scope.invalidateRegion(FlowRegion.ArrayEntries);
-				b().emitIndexAssign(typedArray, typedIndex, value, span);
+				builder.emitIndexAssignId(typedArrayId, typedIndexId, valueId, span);
 		};
+	}
+
+	/** `dynamicValue.field = value` (columnar): the field is set when the program runs, and the value is boxed. */
+	function dynamicFieldAssignmentId(objectId:TypedExprId, fieldName:String, valueExpr:AstExprRef, span:SourceSpan,
+			scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
+		var builder = b();
+		var assignedId = bodyTyper.typeWrittenId(valueExpr, scope),
+			valId = storedId(assigned, assignedId, builder.exprTypeAt(assignedId));
+		scope.invalidateField(fieldName);
+		return dynamicFieldStoreId(objectId, fieldName, valId, span);
+	}
+
+	function dynamicFieldStoreId(objectId:TypedExprId, fieldName:String, valueId:TypedExprId,
+			span:SourceSpan):TypedStmtId {
+		var builder = b();
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
+		var boxedId = bodyTyper.coerceId(valueId, TDynamic, 'field "$fieldName"',
+			DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		var fieldStrId = builder.emitStringLiteral(fieldName, TString, span);
+		var mark = builder.markExprs();
+		builder.pushExpr(objectId);
+		builder.pushExpr(fieldStrId);
+		builder.pushExpr(boxedId);
+		var start = builder.commitExprs(mark);
+		return builder.emitExpressionStmtId(builder.emitCallIds(StdlibNames.DYNAMIC_ACCESS_SET_FIELD, start, 3, TVoid,
+			span), span);
 	}
 
 	/** `dynamicValue.field = value`: the field is set when the program runs, and the value is boxed. */
@@ -1108,79 +1155,122 @@ class StatementTyper {
 				}
 			default:
 		}
-		var declaredObject = builder.decodeExpr(objId);
-		return typeFieldAssignmentOnReceiver(declaredObject, fieldName, new AstExprRef(body, valExprId), span, scope,
+		return typeFieldAssignmentOnReceiverId(objId, fieldName, new AstExprRef(body, valExprId), span, scope,
 			assigned);
 	}
 
-	function typeFieldAssignmentOnReceiver(declaredObject:TypedExpression, fieldName:String, valueExpr:AstExprRef,
+	function typeFieldAssignmentOnReceiverId(declaredObjectId:TypedExprId, fieldName:String, valueExpr:AstExprRef,
 			span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
-		var object = TypeParameterMembers.receiver(session, bodyTyper,
-			bodyTyper.writeReceiver(declaredObject, fieldName,
-			NullSafety.memberSpan(declaredObject.span, fieldName,
-			span), scope),
-			fieldName,
-			span);
-		if (sameType(object.type, TDynamic))
-			return dynamicFieldAssignment(object, fieldName, valueExpr, span, scope, assigned);
-		var methodStore = methodAssignment(object, fieldName, valueExpr, span, scope, assigned);
+		var builder = b();
+		var objectId = TypeParameterMembers.receiverId(session, bodyTyper, builder,
+			bodyTyper.writeReceiverId(declaredObjectId, fieldName,
+				NullSafety.memberSpan(builder.exprSpanAt(declaredObjectId), fieldName, span), scope),
+			fieldName, span);
+		var objectType = builder.exprTypeAt(objectId);
+		if (sameType(objectType, TDynamic))
+			return dynamicFieldAssignmentId(objectId, fieldName, valueExpr, span, scope, assigned);
+		var methodStore = methodAssignmentId(objectId, fieldName, valueExpr, span, scope, assigned);
 		if (methodStore != TypedStmtId.NONE)
 			return methodStore;
-		var propertyWrite = bodyTyper.accessorPropertyWrite(object, fieldName, valueExpr, span, scope, assigned);
-		if (propertyWrite != null)
-			return b().emitExpressionStmt(propertyWrite, span);
-		PropertyWriteRules.rejectInstanceMutation(session, object.type, fieldName, span);
-		rejectFinalAnonymousFieldMutation(object.type, fieldName, span);
-		rejectEnumConstantMutation(object.type, fieldName, span);
-		FinalFieldRules.rejectInstanceMutation(session, object, fieldName, span);
-		ValuePlaceRules.requireWritable(session, object, span);
-		return switch object.expression {
-			case TClassRef(className):
-				var staticField = bodyTyper.findStaticField(className, fieldName, span);
-				PropertyWriteRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
-				bodyTyper.rejectInlineFieldMutation(staticField.owner, fieldName, span);
-				FinalFieldRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
-				var assignedValue = bodyTyper.typeWritten(valueExpr, scope, staticField.type),
-					value = stored(assigned, bodyTyper.coerce(assignedValue, staticField.type, 'field "$fieldName"',
-						DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)), assignedValue);
-				staticStore(staticField.owner, fieldName, value, assignedValue.type, staticField.type, span, scope,
-					assigned);
-			default:
-				var platformField = PlatformAbi.field(object.type, fieldName),
-					expected = bodyTyper.fieldType(object.type, fieldName, span),
-					assignedValue = bodyTyper.typeWritten(valueExpr, scope, expected),
-					value = stored(assigned, bodyTyper.coerce(assignedValue, expected, 'field "$fieldName"',
-						DiagnosticCode.ASSIGNMENT_OR_BINDING,
-						Assignment(span)), assignedValue);
-				var setter:Null<String> = platformField == null ? null : platformField.set,
-					propertySetter = setter == null ? ClassProperties.instanceAccessor(session, object.type, fieldName,
-						false, object, span) : null;
-				var statement = if (setter != null) b().emitExpressionStmt(new TypedExpression(TCall(setter,
-					[object, value]), TVoid, span), span) else {
-						if (propertySetter != null)
-							b().emitExpressionStmt(setterStore(assigned,
-								bodyTyper.propertySetterCall(object, propertySetter, value,
-								span)), span)
-								else {
-								value = session.nullSafety.guardLegacyToStrictField(value, expected, object.type);
-								value = session.representation.storedField(object.type, fieldName, value, span);
-								b().emitFieldAssign(object, fieldName, value, span);
-							}
-					};
-				if (setter != null) session.invalidateUnknownCall(scope);
-				else if (propertySetter != null) session.invalidateSetterEffects(propertySetter, fieldName, scope);
-				scope.invalidateField(fieldName);
-				var objectPlace = setter == null
-					&& propertySetter == null ? FlowAnalysis.accessPlace(object, scope.places, true) : null;
-				if (objectPlace != null) {
-					var fieldPlace = objectPlace.field(fieldName, true);
-					if (fieldPlace != null) {
-						scope.invalidateExpression(fieldPlace);
-						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, expected));
-					}
-				}
-				statement;
+		var propertyWriteId = bodyTyper.accessorPropertyWriteId(objectId, fieldName, valueExpr, span, scope, assigned);
+		if (propertyWriteId != TypedExprId.NONE)
+			return builder.emitExpressionStmtId(propertyWriteId, span);
+		PropertyWriteRules.rejectInstanceMutation(session, objectType, fieldName, span);
+		rejectFinalAnonymousFieldMutation(objectType, fieldName, span);
+		rejectEnumConstantMutation(objectType, fieldName, span);
+		FinalFieldRules.rejectInstanceMutationId(session, builder, objectId, fieldName, span);
+		ValuePlaceRules.requireWritableId(session, builder, objectId, span);
+		if (builder.exprKindAt(objectId) == KClassRef) {
+			var className = builder.stringAt(builder.exprArg0At(objectId));
+			var staticField = bodyTyper.findStaticField(className, fieldName, span);
+			PropertyWriteRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
+			bodyTyper.rejectInlineFieldMutation(staticField.owner, fieldName, span);
+			FinalFieldRules.rejectStaticMutation(session, staticField.owner, fieldName, span);
+			var assignedId = bodyTyper.typeWrittenId(valueExpr, scope, staticField.type),
+				assignedType = builder.exprTypeAt(assignedId),
+				valId = storedId(assigned, bodyTyper.coerceId(assignedId, staticField.type, 'field "$fieldName"',
+					DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)), assignedType);
+			return staticStoreId(staticField.owner, fieldName, valId, assignedType, staticField.type, span, scope,
+				assigned);
+		}
+		var platformField = PlatformAbi.field(objectType, fieldName),
+			expected = bodyTyper.fieldType(objectType, fieldName, span),
+			assignedId = bodyTyper.typeWrittenId(valueExpr, scope, expected),
+			assignedType = builder.exprTypeAt(assignedId),
+			valId = storedId(assigned, bodyTyper.coerceId(assignedId, expected, 'field "$fieldName"',
+				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)), assignedType);
+		var setter:Null<String> = platformField == null ? null : platformField.set,
+			propertySetter = setter == null ? ClassProperties.instanceAccessorId(session, objectType, fieldName, false,
+				builder, objectId, span) : null;
+		var statement = if (setter != null) {
+			var mark = builder.markExprs();
+			builder.pushExpr(objectId);
+			builder.pushExpr(valId);
+			var start = builder.commitExprs(mark);
+			builder.emitExpressionStmtId(builder.emitCallIds(setter, start, 2, TVoid, span), span);
+		} else if (propertySetter != null) {
+			builder.emitExpressionStmtId(setterStoreId(assigned,
+				bodyTyper.propertySetterCallId(objectId, propertySetter, valId, span)), span);
+		} else {
+			valId = session.nullSafety.guardLegacyToStrictFieldReceiverId(builder, valId, expected, objectType);
+			valId = session.representation.storedFieldId(builder, objectType, fieldName, valId, span);
+			builder.emitFieldAssignId(objectId, fieldName, valId, span);
 		};
+		if (setter != null) session.invalidateUnknownCall(scope);
+		else if (propertySetter != null) session.invalidateSetterEffects(propertySetter, fieldName, scope);
+		scope.invalidateField(fieldName);
+		var objectPlace = setter == null
+			&& propertySetter == null ? FlowAnalysis.accessPlaceId(builder, objectId, scope.places, true) : null;
+		if (objectPlace != null) {
+			var fieldPlace = objectPlace.field(fieldName, true);
+			if (fieldPlace != null) {
+				scope.invalidateExpression(fieldPlace);
+				scope.refineExpression(fieldPlace, assignmentFlowType(assignedType, expected));
+			}
+		}
+		return statement;
+	}
+
+	function methodAssignmentId(objectId:TypedExprId, name:String, valueExpr:AstExprRef, span:SourceSpan, scope:Scope,
+			assigned:Null<AssignedValue>):TypedStmtId {
+		var builder = b();
+		var owner = TypeValues.memberOwnerId(builder, objectId),
+			isStatic = builder.exprKindAt(objectId) == KClassRef;
+		if (owner == null || DynamicMethods.declaration(session, owner, name, isStatic) == null)
+			return TypedStmtId.NONE;
+		var field = DynamicMethods.resolveForWriteId(session, builder, objectId, name, span);
+		if (field == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+				"Cannot rebind this method : please use 'dynamic' before method declaration",
+				AbstractProperties.nameSpan(span, name, false)));
+		var sourceId = bodyTyper.typeWrittenId(valueExpr, scope, field.type),
+			sourceType = builder.exprTypeAt(sourceId),
+			valId = storedId(assigned, bodyTyper.coerceId(sourceId, field.type, 'field "$name"',
+				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)), sourceType);
+		scope.invalidateField(name);
+		var setter = field.setter;
+		if (setter != null) {
+			session.invalidateUnknownCall(scope);
+			var callId = bodyTyper.propertySetterCallId(objectId, setter, valId, span);
+			return builder.emitExpressionStmtId(assigned == null ? callId : assigned.setterId(builder, callId), span);
+		}
+		return isStatic ? staticStoreId(DynamicMethods.staticOwner(session, owner), name, valId, sourceType, field.type,
+			span, scope, assigned)
+			: builder.emitFieldAssignId(objectId, name,
+			session.representation.boundaryCastId(builder, valId, field.storageType, builder.exprTypeAt(objectId)),
+			span);
+	}
+
+	function staticStoreId(owner:String, name:String, valueId:TypedExprId, assignedType:CompilerType,
+			storedType:CompilerType, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
+		var builder = b();
+		var setterCallId = ClassProperties.writeStaticId(session, bodyTyper, builder, owner, name, valueId, span,
+			scope);
+		if (setterCallId != TypedExprId.NONE)
+			return builder.emitExpressionStmtId(setterStoreId(assigned, setterCallId), span);
+		refineStaticStore(scope, owner, name, assignedType, storedType);
+		valueId = session.nullSafety.guardLegacyToStrictFieldId(builder, valueId, storedType, owner);
+		return builder.emitStaticFieldAssignId(owner, name, valueId, span);
 	}
 
 	function methodAssignment(object:TypedExpression, name:String, valueExpr:AstExprRef, span:SourceSpan,
@@ -1483,46 +1573,54 @@ class StatementTyper {
 					return builder.emitForInId(keyBinding.local, null, iterId, bodyStart, bodyCount, span);
 				default:
 			}
-			return typeForInOnTyped(builder.decodeExpr(iterId), name, valueName, body.decodeExpression(iterExprId),
-				body, bodyStartSrc, bodyCountSrc, span, keySpan, valueSpan, scope, result);
+			return typeForInOnTypedId(iterId, name, valueName, iterExprId, body, bodyStartSrc, bodyCountSrc, span,
+				keySpan, valueSpan, scope, result);
 		}
-		return typeForInOnTyped(builder.decodeExpr(bodyTyper.typeColumnarExpressionId(body, iterExprId, scope)), name,
-			valueName, body.decodeExpression(iterExprId), body, bodyStartSrc, bodyCountSrc, span, keySpan, valueSpan,
-			scope,
-			result);
+		return typeForInOnTypedId(bodyTyper.typeColumnarExpressionId(body, iterExprId, scope), name, valueName,
+			iterExprId, body, bodyStartSrc, bodyCountSrc, span, keySpan, valueSpan, scope, result);
 	}
 
 	/**
-	 * A for-in loop over `declaredIterable`, the typed `iterable`, whose statements are the block of `body` at
-	 * `[start, start + count)`.
+	 * A for-in loop over `declaredIterableId`, the typed `iterExprId` of `body`, whose statements are the block of
+	 * `body` at `[start, start + count)`.
 	 */
-	function typeForInOnTyped(declaredIterable:TypedExpression, name:String, valueName:Null<String>,
-			iterable:AstExpression, body:AstBody, start:Int, count:Int, span:SourceSpan, keySpan:SourceSpan,
+	function typeForInOnTypedId(declaredIterableId:TypedExprId, name:String, valueName:Null<String>,
+			iterExprId:AstExprId, body:AstBody, start:Int, count:Int, span:SourceSpan, keySpan:SourceSpan,
 			valueSpan:Null<SourceSpan>, scope:Scope, result:Null<CompilerType>):TypedStmtId {
-		var typedIterable = BodyTyper.unwrapNullable(declaredIterable);
-		session.nullSafety.checkIterable(declaredIterable);
+		var builder = b();
+		var typedIterableId = BodyTyper.unwrapNullableId(builder, declaredIterableId);
+		session.nullSafety.checkIterableId(builder, declaredIterableId);
+		var typedIterableType = builder.exprTypeAt(typedIterableId);
 		// Haxe iterates an abstract through the `iterator()` or `keyValueIterator()` it declares: the loop runs over that call.
-		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
+		var declared = IterationProtocol.declaredBy(session.declarations, typedIterableType, valueName != null);
 		if (declared != null)
-			return bodyTyper.typeBuiltStatement(ForIn(name, valueName, MethodCall(iterable, declared, [], span),
+			return bodyTyper.typeBuiltStatement(ForIn(name, valueName,
+				MethodCall(body.decodeExpression(iterExprId), declared, [], span),
 				body.decodeBlock(start, count), span, keySpan, valueSpan), scope, result);
-		if (IterationProtocol.structuralIterator(typedIterable.type))
+		if (IterationProtocol.structuralIterator(typedIterableType))
 			IterationProtocol.invalidateEffects(session, scope);
-		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterable.type, "iterator");
-		if (forwardedArray != null)
-			typedIterable = session.representation.boundaryCast(typedIterable, forwardedArray);
-		var forwardedMap = AbstractForwarding.mapStorage(session, typedIterable.type,
+		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterableType, "iterator");
+		if (forwardedArray != null) {
+			typedIterableId = session.representation.boundaryCastId(builder, typedIterableId, forwardedArray);
+			typedIterableType = builder.exprTypeAt(typedIterableId);
+		}
+		var forwardedMap = AbstractForwarding.mapStorage(session, typedIterableType,
 			valueName == null ? "iterator" : "keyValueIterator");
-		if (forwardedMap != null)
-			typedIterable = session.representation.boundaryCast(typedIterable, forwardedMap);
+		if (forwardedMap != null) {
+			typedIterableId = session.representation.boundaryCastId(builder, typedIterableId, forwardedMap);
+			typedIterableType = builder.exprTypeAt(typedIterableId);
+		}
 		// Haxe iterates any class instance or structure through its `iterator()` method.
 		if (valueName == null
-			&& IterationProtocol.structuralIterator(typedIterable.type)
-			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
-			typedIterable = BodyTyper.unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
+			&& IterationProtocol.structuralIterator(typedIterableType)
+			&& IterationProtocol.method(session.declarations, typedIterableType, "iterator") != null) {
+			typedIterableId = BodyTyper.unwrapNullableId(builder,
+				IterationProtocol.callId(session, builder, typedIterableId, "iterator"));
+			typedIterableType = builder.exprTypeAt(typedIterableId);
+		}
 		// `for (index => element in array)` is a loop over the indices that binds each element.
 		if (valueName != null)
-			switch typedIterable.type {
+			switch typedIterableType {
 				case TArray(_):
 					var array = session.numberedTemporary("__haxeon_array"),
 						loopBody:Array<AstStatement> = [
@@ -1533,33 +1631,35 @@ class StatementTyper {
 					for (statement in body.decodeBlock(start, count))
 						loopBody.push(statement);
 					return bodyTyper.typeBuiltStatement(If(BoolLiteral(true, span), [
-						TemporaryDeclaration(array, null, iterable, span),
+						TemporaryDeclaration(array, null, body.decodeExpression(iterExprId), span),
 						ForIn(name, null,
 							Range(IntegerLiteral(0, span), Member(TemporaryVariable(array, span), "length",
 							span), span), loopBody, span, keySpan, null)
 					], [], span), scope, result);
 				case TMap(_, _):
 				case type if (IterationProtocol.structuralIterator(type) || type.match(TIterator(_))):
-					return typeKeyValueForIn(name, keySpan, valueName, BindingWalker.valuePosition(valueSpan, span),
-						iterable, typedIterable, body.decodeBlock(start, count), span, scope, result);
+					return typeKeyValueForInOf(name, keySpan, valueName, BindingWalker.valuePosition(valueSpan, span),
+						body.decodeExpression(iterExprId), typedIterableType, builder.exprSpanAt(typedIterableId),
+						body.decodeBlock(start, count), span, scope, result);
 				default:
 			}
-		typedIterable = BuiltinMethodCalls.iterationParameterSource(typedIterable, scope);
-		var originalIterable = typedIterable,
-			walk = BuiltinMethodCalls.mapLoopSource(typedIterable, valueName);
+		typedIterableId = BuiltinMethodCalls.iterationParameterSourceId(builder, typedIterableId, scope);
+		typedIterableType = builder.exprTypeAt(typedIterableId);
+		var originalIterableId = typedIterableId,
+			walk = BuiltinMethodCalls.mapLoopSourceId(builder, typedIterableId, valueName);
 		LoopFlow.enterColumnar(session, scope, body, start, count, AstExprId.NONE,
 			valueName == null ? [name] : [name, valueName], span);
-		var element:CompilerType = if (walk != null) switch walk.map.type {
+		var element:CompilerType = if (walk != null) switch builder.exprTypeAt(walk.mapId) {
 			case TMap(key, value):
 				DeclaredConformance.requireMapRuntime(session, key, value, span);
 				walk.bindsKey ? key : value;
 			default: throw new InternalError("A map loop walks a map");
-		} else switch typedIterable.type {
+		} else switch typedIterableType {
 			case TArray(element): element;
 			case TIterator(element): element;
 			case TRange: TInt;
 			default:
-				var item = valueName == null ? IterationProtocol.element(session.declarations, typedIterable.type,
+				var item = valueName == null ? IterationProtocol.element(session.declarations, typedIterableType,
 					false) : null;
 				if (item == null)
 					fail(DiagnosticCode.INDEX_OR_ITERATION,
@@ -1572,30 +1672,46 @@ class StatementTyper {
 		bodyTyper.bindCell(keyBinding, element);
 		// The body may remove an entry and read it again, so what is known of the entries holds only when it removes none.
 		if (valueName == null && !AstScan.mayRemoveMapEntriesColumnar(body, start, count, AstExprId.NONE, name)) {
-			var map = BuiltinMethodCalls.mapKeyIteratorSource(originalIterable);
-			if (map == null)
-				map = FlowAnalysis.mapKeySource(originalIterable, scope);
-			if (map != null) {
-				var key = new TypedExpression(TLocal(keyBinding.local), element, span),
-					entry = FlowAnalysis.mapEntryPlace(map, key, scope.places, true);
+			var mapId = BuiltinMethodCalls.mapKeyIteratorSourceId(builder, originalIterableId);
+			var mapExpr:Null<TypedExpression> = null;
+			if (mapId == TypedExprId.NONE) {
+				var found = FlowAnalysis.mapKeySourceId(builder, originalIterableId, scope);
+				if (found != null) {
+					mapId = found.id;
+					mapExpr = found.expr;
+				}
+			}
+			if (mapId != TypedExprId.NONE) {
+				var keyId = builder.emitLocal(keyBinding.local, element, span),
+					entry = FlowAnalysis.mapEntryPlaceId(builder, mapId, keyId, scope.places, true);
 				if (entry != null)
-					switch map.type {
+					switch builder.exprTypeAt(mapId) {
 						case TMap(_, value):
 							loopScope.refineExpression(entry, value,
-								FlowAnalysis.entryFactsSurviveCalls(scope, map));
+								FlowAnalysis.entryFactsSurviveCallsId(scope, builder, mapId));
+						default:
+					}
+			} else if (mapExpr != null) {
+				var key = new TypedExpression(TLocal(keyBinding.local), element, span),
+					entry = FlowAnalysis.mapEntryPlace(mapExpr, key, scope.places, true);
+				if (entry != null)
+					switch mapExpr.type {
+						case TMap(_, value):
+							loopScope.refineExpression(entry, value,
+								FlowAnalysis.entryFactsSurviveCalls(scope, mapExpr));
 						default:
 					}
 			}
 		}
 		if (valueName != null)
-			switch originalIterable.type {
+			switch builder.exprTypeAt(originalIterableId) {
 				case TMap(_, value):
 					valueBinding = loopScope.define(valueName, value, BindingWalker.valuePosition(valueSpan, span));
 					bodyTyper.bindCell(valueBinding, value);
 				default:
 					fail(DiagnosticCode.INDEX_OR_ITERATION, "Key/value for-in requires a Map", span);
 			}
-		var builder = b(), context = session.currentContext;
+		var context = session.currentContext;
 		context.loopDepth++;
 		var bodyMark = builder.markStmts();
 		bodyTyper.typeColumnarBlock(body, start, count, loopScope, result);
@@ -1603,36 +1719,36 @@ class StatementTyper {
 		var bodyStart = builder.commitStmts(bodyMark);
 		context.loopDepth--;
 		var valueLocal:Null<TypedLocal> = valueBinding == null ? null : valueBinding.local;
-		if (IterationProtocol.structuralIterator(typedIterable.type)) {
+		if (IterationProtocol.structuralIterator(typedIterableType)) {
 			var held = new TypedLocal(session.temporaryName("$for-iterator:"));
-			var receiver = new TypedExpression(TLocal(held), typedIterable.type, span);
-			var hasNext = IterationProtocol.call(session, receiver, "hasNext");
-			var next = IterationProtocol.call(session, receiver, "next");
+			var receiverId = builder.emitLocal(held, typedIterableType, span);
+			var hasNextId = IterationProtocol.callId(session, builder, receiverId, "hasNext");
+			var nextId = IterationProtocol.callId(session, builder, receiverId, "next");
 			var loopMark = builder.markStmts();
-			builder.pushStmt(builder.emitVar(keyBinding.local, next, span));
+			builder.pushStmt(builder.emitVarId(keyBinding.local, nextId, span));
 			for (i in 0...bodyCount)
 				builder.pushStmt(builder.poolAt(bodyStart + i));
 			var loopCount = builder.stmtStack.length - loopMark;
 			var loopStart = builder.commitStmts(loopMark);
 			var ifMark = builder.markStmts();
-			builder.pushStmt(builder.emitVar(held, typedIterable, span));
-			builder.pushStmt(builder.emitWhile(hasNext, loopStart, loopCount, span));
+			builder.pushStmt(builder.emitVarId(held, typedIterableId, span));
+			builder.pushStmt(builder.emitWhileId(hasNextId, loopStart, loopCount, span));
 			var ifCount = builder.stmtStack.length - ifMark;
 			var ifStart = builder.commitStmts(ifMark);
 			return builder.emitIfId(builder.emitBoolLiteral(true, TBool, span), ifStart, ifCount, 0, 0, span);
 		}
 		if (walk != null)
-			return builder.emitForIn(walk.bindsKey ? keyBinding.local : null,
-				walk.bindsKey ? valueLocal : keyBinding.local, walk.map, bodyStart, bodyCount, span);
-		return builder.emitForIn(keyBinding.local, null, typedIterable, bodyStart, bodyCount, span);
+			return builder.emitForInId(walk.bindsKey ? keyBinding.local : null,
+				walk.bindsKey ? valueLocal : keyBinding.local, walk.mapId, bodyStart, bodyCount, span);
+		return builder.emitForInId(keyBinding.local, null, typedIterableId, bodyStart, bodyCount, span);
 	}
 
 	/**
 	 * `for (key => value in iterable)` over anything but an array or a map, as Haxe types it: a loop over the entries of
 	 * `keyValueSource`, each `next()` giving the `key` and `value` fields the loop binds afresh for every step.
 	 */
-	function typeKeyValueForIn(name:String, keySpan:SourceSpan, valueName:String, valueSpan:SourceSpan,
-			iterable:AstExpression, typedIterable:TypedExpression,
+	function typeKeyValueForInOf(name:String, keySpan:SourceSpan, valueName:String, valueSpan:SourceSpan,
+			iterable:AstExpression, iterableType:CompilerType, iterableSpan:SourceSpan,
 			body:Array<AstStatement>, span:SourceSpan, scope:Scope, result:Null<CompilerType>):TypedStmtId {
 		var iterator = session.numberedTemporary("__haxeon_key_value_iterator"),
 			entry = session.numberedTemporary("__haxeon_key_value_entry"),
@@ -1645,7 +1761,8 @@ class StatementTyper {
 		for (statement in body)
 			step.push(statement);
 		return bodyTyper.typeBuiltStatement(If(BoolLiteral(true, span), [
-			TemporaryDeclaration(iterator, null, keyValueSource(session, iterable, typedIterable, span), span),
+			TemporaryDeclaration(iterator, null,
+				keyValueSourceOf(session, iterable, iterableType, iterableSpan, span), span),
 			While(MethodCall(TemporaryVariable(iterator, span), "hasNext", [], span), step, span)
 		], [], span), scope, result);
 	}
@@ -1656,15 +1773,19 @@ class StatementTyper {
 	 * `key` and `value` fields; Haxe reports a missing one at the iterated expression (`Int has no field key`).
 	 */
 	public static function keyValueSource(session:TypingSession, iterable:AstExpression, typedIterable:TypedExpression,
-			span:SourceSpan):AstExpression {
-		var type = typedIterable.type, declarations = session.declarations;
+			span:SourceSpan):AstExpression
+		return keyValueSourceOf(session, iterable, typedIterable.type, typedIterable.span, span);
+
+	static function keyValueSourceOf(session:TypingSession, iterable:AstExpression, type:CompilerType,
+			iterableSpan:SourceSpan, span:SourceSpan):AstExpression {
+		var declarations = session.declarations;
 		var iteratorType = IterationProtocol.result(declarations, type, "keyValueIterator");
 		var entryType = IterationProtocol.element(declarations, iteratorType ?? type, false);
 		if (entryType == null)
-			throw MissingMember.field(MissingMember.haxeType(type), "keyValueIterator", typedIterable.span);
+			throw MissingMember.field(MissingMember.haxeType(type), "keyValueIterator", iterableSpan);
 		for (field in ["key", "value"])
 			if (!entryType.match(TDynamic) && IterationProtocol.method(declarations, entryType, field) == null)
-				throw MissingMember.field(MissingMember.haxeType(entryType), field, typedIterable.span);
+				throw MissingMember.field(MissingMember.haxeType(entryType), field, iterableSpan);
 		return iteratorType == null ? iterable : MethodCall(iterable, "keyValueIterator", [], span);
 	}
 

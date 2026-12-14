@@ -6,6 +6,8 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.DeclaredConformance;
 import compiler.types.typing.ProgramTypeUses.ReflectedEnumUse;
 import compiler.types.typing.TypingSession;
@@ -106,11 +108,25 @@ class EnumDynamicBox {
 		return new TypedExpression(TEnumDynamicView(array, type), array.type, span);
 	}
 
+	/** Columnar version of `view`. */
+	public static function viewId(session:TypingSession, b:TypedBodyBuilder, arrayId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		requestEscaped(session, type, span);
+		return b.emitEnumDynamicViewId(arrayId, type, b.exprTypeAt(arrayId), span);
+	}
+
 	/** `value`, of the enum `type`, boxed as `Dynamic`; typed `as` where that is another type the box is (`EnumValue`). */
 	public static function box(session:TypingSession, value:TypedExpression, type:CompilerType, span:SourceSpan,
 			?as:CompilerType):TypedExpression {
 		requestEscaped(session, type, span);
 		return new TypedExpression(TEnumDynamicBox(value, type), as ?? TDynamic, span);
+	}
+
+	/** Columnar version of `box`. */
+	public static function boxId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId, type:CompilerType,
+			span:SourceSpan, ?as:CompilerType):TypedExprId {
+		requestEscaped(session, type, span);
+		return b.emitEnumDynamicBoxId(valueId, type, as ?? TDynamic, span);
 	}
 
 	/**

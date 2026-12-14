@@ -8,6 +8,8 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
@@ -38,6 +40,16 @@ class EnumTextGenerator {
 	public static function call(session:TypingSession, value:TypedExpression):TypedExpression
 		return new TypedExpression(TCall(requestName(session, value.type, value.span),
 			[value]), TString, value.span);
+
+	/** Columnar version of `call`. */
+	public static function callId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId):TypedExprId {
+		var span = b.exprSpanAt(valueId);
+		var name = requestName(session, b.exprTypeAt(valueId), span);
+		var mark = b.markExprs();
+		b.pushExpr(valueId);
+		var argStart = b.commitExprs(mark);
+		return b.emitCallIds(name, argStart, 1, TString, span);
+	}
 
 	/**
 	 * Requests the helper printing values of `type` and returns its name: once the type variables `type` mentions are filled

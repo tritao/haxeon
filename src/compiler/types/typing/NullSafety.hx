@@ -401,7 +401,7 @@ class NullSafety {
 		if (acceptsNull(expectedType))
 			return;
 		if (isNullable(value)) {
-			reportUse(use, value, expectedType);
+			reportUse(use, value.type, value.span, expectedType);
 			return;
 		}
 		var actual = unfoldNull(Monomorphs.follow(value.type));
@@ -413,7 +413,7 @@ class NullSafety {
 				});
 	}
 
-	function reportUse(use:NullSafetyUse, value:TypedExpression, expected:CompilerType):Void
+	function reportUse(use:NullSafetyUse, valueType:CompilerType, valueSpan:SourceSpan, expected:CompilerType):Void
 		switch use {
 			case Unchecked:
 			case Assignment(span):
@@ -425,18 +425,18 @@ class NullSafety {
 				if (parameter == null)
 					return;
 				report('Cannot pass nullable value to not-nullable argument${parameter == "" ? "" : ' "$parameter"'}'
-					+ ' of function "${displayName(callee)}".', value.span);
+					+ ' of function "${displayName(callee)}".', valueSpan);
 			case ParameterOf(callee, name):
 				report('Cannot pass nullable value to not-nullable argument "$name" of function "$callee".',
-					value.span);
+					valueSpan);
 			case Return(span):
-				report('Cannot return nullable value of ${SemanticSignature.display(value.type)} as ${SemanticSignature.display(expected)}',
+				report('Cannot return nullable value of ${SemanticSignature.display(valueType)} as ${SemanticSignature.display(expected)}',
 					span);
 			case ArrayItem:
 				// A null literal has the element's type in Haxe's message.
-				var item = value.type.match(TNull) ? expected : value.type;
+				var item = valueType.match(TNull) ? expected : valueType;
 				report('Cannot use nullable value of ${SemanticSignature.display(item)} as an item in Array<${SemanticSignature.display(expected)}>',
-					value.span);
+					valueSpan);
 			case Cast(span):
 				report("Cannot cast nullable value to not nullable type.", span);
 			case Operand(span):
@@ -447,7 +447,7 @@ class NullSafety {
 				report("Cannot use nullable value as an index for array access.", span);
 			case Condition(keyword):
 				report('Cannot use nullable value as ${keyword == "while" ? "a " : ""}condition in "$keyword".',
-					value.span);
+					valueSpan);
 		}
 
 	/**
@@ -591,7 +591,7 @@ class NullSafety {
 		if (acceptsNull(expectedType))
 			return;
 		if (isNullableId(b, id)) {
-			reportUse(use, b.decodeExpr(id), expectedType);
+			reportUse(use, b.exprTypeAt(id), b.exprSpanAt(id), expectedType);
 			return;
 		}
 		var actual = unfoldNull(Monomorphs.follow(b.exprTypeAt(id)));
@@ -736,6 +736,19 @@ class NullSafety {
 		if (b.exprKindAt(valueId) == compiler.types.TypedBody.TypedExprKind.KCast && b.exprArg1At(valueId) != 0)
 			return valueId;
 		return b.emitCastId(valueId, expected, b.exprSpanAt(valueId), true);
+	}
+
+	/** Guards a legacy-to-strict instance field write (columnar path) on receiver type `receiverType`. */
+	public function guardLegacyToStrictFieldReceiverId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
+			receiverType:CompilerType):TypedExprId {
+		if (!session.hasBody() || isStrictContext() || !needsRuntimeNonNullCheck(expected))
+			return valueId;
+		return switch Monomorphs.follow(receiverType) {
+			case TInstance(NominalKind.Class, owner, _):
+				guardLegacyToStrictFieldId(b, valueId, expected, owner.name);
+			default:
+				valueId;
+		};
 	}
 
 	/** Guards a legacy-to-strict field write (tree path) on class `owner`. */

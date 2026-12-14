@@ -281,7 +281,7 @@ class ExpressionTyper {
 				if (b.exprTypeAt(vId).match(TString))
 					vId;
 				else
-					b.encodeExpr(StringConversion.convert(session, b.decodeExpr(vId), bodyTyper, scope));
+					StringConversion.convertId(session, vId, bodyTyper, scope);
 			case KObjectLiteral:
 				typeColumnarObjectLiteralId(body, id, scope, expectedType);
 			case KLambda:
@@ -401,8 +401,8 @@ class ExpressionTyper {
 		var castsNull = vt.match(TNull);
 		if (castsNull) {
 			if (session.relations.isAssignable(vt, targetType))
-				return b.encodeExpr(coerceCastNull(b.decodeExpr(vId), targetType));
-			vId = b.encodeExpr(coerceCastNull(b.decodeExpr(vId), TDynamic));
+				return coerceCastNullId(vId, targetType);
+			vId = coerceCastNullId(vId, TDynamic);
 			vt = b.exprTypeAt(vId);
 		}
 		// Where a type parameter is on either side, what the cast makes depends on what the parameter stands for (a Dynamic
@@ -793,14 +793,15 @@ class ExpressionTyper {
 		return TypedExprId.NONE;
 	}
 
-	function logicalNotTyped(typed:TypedExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var overloaded = callResolver.abstracts.typeAbstractOperator("!", [typed], span, scope);
-		if (overloaded != null)
+	function logicalNotTypedId(vId:TypedExprId, span:SourceSpan, scope:Scope):TypedExprId {
+		var overloaded = callResolver.abstracts.typeAbstractOperator1Id("!", vId, span, scope);
+		if (overloaded != TypedExprId.NONE)
 			return overloaded;
-		typed = ConversionResolver.boolValue(typed, bodyTyper, Operand(span));
-		if (!sameType(typed.type, TBool))
+		var b = bodyTyper.activeBuilder;
+		vId = ConversionResolver.boolValueId(vId, bodyTyper, Operand(span));
+		if (!sameType(b.exprTypeAt(vId), TBool))
 			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical negation requires Bool", span);
-		return new TypedExpression(TNot(typed), TBool, span);
+		return b.emitUnary(KNot, vId, TBool, span);
 	}
 
 	function finishFastBinaryId(lId:TypedExprId, rId:TypedExprId, scope:Scope, kind:TypedExprKind, span:SourceSpan,
@@ -813,14 +814,13 @@ class ExpressionTyper {
 			return b.emitBinary(kind, lId, rId, TFloat, span);
 		if (kind == KAdd && lt.match(TString) && rt.match(TString))
 			return b.emitBinary(KAdd, lId, rId, TString, span);
-		var l = b.decodeExpr(lId), r = b.decodeExpr(rId);
-		return b.encodeExpr(switch kind {
-			case KAdd: arithmeticTyped(l, r, scope, true, span, expected);
-			case KSub: arithmeticTyped(l, r, scope, false, span, expected);
-			case KMul: numericTyped(l, r, scope, 2, span);
-			case KMod: moduloTyped(l, r, scope, span);
+		return switch kind {
+			case KAdd: arithmeticTypedId(lId, rId, scope, true, span, expected);
+			case KSub: arithmeticTypedId(lId, rId, scope, false, span, expected);
+			case KMul: numericTypedId(lId, rId, scope, 2, span);
+			case KMod: moduloTypedId(lId, rId, scope, span);
 			default: throw new InternalError("Unexpected binary kind");
-		});
+		};
 	}
 
 	function finishFastDivId(lId:TypedExprId, rId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
@@ -831,7 +831,7 @@ class ExpressionTyper {
 		if (lt.match(TInt) && rt.match(TInt))
 			return b.emitBinary(KDiv, b.emitIntToFloatId(lId, b.exprSpanAt(lId)),
 				b.emitIntToFloatId(rId, b.exprSpanAt(rId)), TFloat, span);
-		return b.encodeExpr(numericTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, 3, span));
+		return numericTypedId(lId, rId, scope, 3, span);
 	}
 
 	function finishNewArrayId(lenId:TypedExprId, element:AstType, span:SourceSpan):TypedExprId {
@@ -864,7 +864,7 @@ class ExpressionTyper {
 		var b = bodyTyper.activeBuilder;
 		if (b.exprTypeAt(vId).match(TBool))
 			return b.emitUnary(KNot, vId, TBool, span);
-		return b.encodeExpr(logicalNotTyped(b.decodeExpr(vId), span, scope));
+		return logicalNotTypedId(vId, span, scope);
 	}
 
 	static inline function negateExpectedType(expectedType:Null<CompilerType>):Null<CompilerType>
@@ -878,7 +878,7 @@ class ExpressionTyper {
 		var vt = b.exprTypeAt(vId);
 		if (vt.match(TInt) || vt.match(TFloat))
 			return b.emitUnary(KNegate, vId, vt, span);
-		return b.encodeExpr(negateTyped(b.decodeExpr(vId), span, scope));
+		return negateTypedId(vId, span, scope);
 	}
 
 	function requireBoolOperandId(rawId:TypedExprId, span:SourceSpan):TypedExprId {
@@ -915,7 +915,7 @@ class ExpressionTyper {
 		var b = bodyTyper.activeBuilder;
 		if (b.exprTypeAt(lId).match(TInt) && b.exprTypeAt(rId).match(TInt))
 			return b.emitBinary(kind, lId, rId, TInt, span);
-		return b.encodeExpr(bitwiseTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, operation, span));
+		return bitwiseTypedId(lId, rId, scope, operation, span);
 	}
 
 	function finishFastOrderId(lId:TypedExprId, rId:TypedExprId, scope:Scope, operation:Int, kind:TypedExprKind,
@@ -924,8 +924,8 @@ class ExpressionTyper {
 		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
 		if ((lt.match(TInt) && rt.match(TInt)) || (lt.match(TFloat) && rt.match(TFloat)))
 			return reversed ? b.emitBinary(kind, rId, lId, TBool, span) : b.emitBinary(kind, lId, rId, TBool, span);
-		return b.encodeExpr(comparisonTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, operation, span,
-			reversed ? (operation == 0 ? ">" : ">=") : null, reversed));
+		return comparisonTypedId(lId, rId, scope, operation, span, reversed ? (operation == 0 ? ">" : ">=") : null,
+			reversed);
 	}
 
 	function finishFastEqualityId(lId:TypedExprId, rId:TypedExprId, scope:Scope, negated:Bool,
@@ -971,9 +971,8 @@ class ExpressionTyper {
 			var eqId = b.emitBinary(KEqual, wrapped, rId, TBool, span);
 			return negated ? b.emitUnary(KNot, eqId, TBool, span) : eqId;
 		}
-		var l = b.decodeExpr(lId), r = b.decodeExpr(rId);
-		return b.encodeExpr(negated ? notEqualTyped(l, r, scope, span) : comparisonTyped(l, r, scope, 2, span, "==",
-			false));
+		return negated ? notEqualTypedId(lId, rId, scope, span) : comparisonTypedId(lId, rId, scope, 2, span, "==",
+			false);
 	}
 
 	static function hasRestArg(fn:compiler.syntax.Ast.AstFunction):Bool {
@@ -1006,8 +1005,7 @@ class ExpressionTyper {
 	function emitHexBitsLiteralId(bits:Int, expectedType:Null<CompilerType>, span:SourceSpan):TypedExprId {
 		var litExpected = unwrapLiteralExpected(expectedType);
 		var wide = litExpected == null ? null : takesHexValue(compiler.types.Monomorphs.follow(litExpected));
-		return wide != null ? bodyTyper.activeBuilder.encodeExpr(unsignedHexLiteral(bits, wide,
-			span)) : emitIntLiteralId(bits, litExpected, span);
+		return wide != null ? unsignedHexLiteralId(bits, wide, span) : emitIntLiteralId(bits, litExpected, span);
 	}
 
 	function emitInt64LiteralId(high:Int, low:Int, expectedType:Null<CompilerType>, span:SourceSpan):TypedExprId {
@@ -1015,7 +1013,7 @@ class ExpressionTyper {
 		var litExpected = unwrapLiteralExpected(expectedType);
 		if (litExpected == null || litExpected.match(TInt64))
 			return b.emitInt64Literal(high, low, TInt64, span);
-		return b.encodeExpr(typeInt64Literal(haxe.Int64.make(high, low), litExpected, span));
+		return typeInt64LiteralId(high, low, litExpected, span);
 	}
 
 	function emitFloatLiteralId(value:Float, expectedType:Null<CompilerType>, span:SourceSpan):TypedExprId {
@@ -3006,24 +3004,73 @@ class ExpressionTyper {
 	}
 
 	/** Give each null-producing arm a concrete type without discarding its evaluation. */
-	function coerceCastNull(value:TypedExpression, expected:CompilerType):TypedExpression {
-		return switch value.expression {
-			case TBlockExpression(statements, result):
-				new TypedExpression(TBlockExpression(statements, coerceCastNull(result, expected)), expected,
-					value.span);
-			case TConditional(condition, whenTrue, whenFalse):
-				new TypedExpression(TConditional(condition, coerceCastNull(whenTrue, expected),
-					coerceCastNull(whenFalse, expected)), expected, value.span);
-			case TSwitchExpression(subject, cases, defaultExpression):
-				var converted:Array<TypedSwitchExpressionCase> = [for (item in cases)
-					{
-						arms: item.arms, result: coerceCastNull(item.result, expected)
-					}];
-				new TypedExpression(TSwitchExpression(subject, converted,
-					defaultExpression == null ? null : coerceCastNull(defaultExpression, expected)),
-					expected, value.span);
-			default: bodyTyper.coerce(value, expected, "cast", DiagnosticCode.TYPE_CONSTRAINT);
+	function coerceCastNullId(valueId:TypedExprId, expected:CompilerType):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprKindAt(valueId) {
+			case KBlockExpression:
+				b.emitBlockExpr(b.exprArg0At(valueId), b.exprArg1At(valueId),
+					coerceCastNullId(b.exprAuxAt(valueId), expected), expected, b.exprSpanAt(valueId));
+			case KConditional:
+				b.emitConditional(b.exprArg0At(valueId), coerceCastNullId(b.exprArg1At(valueId), expected),
+					coerceCastNullId(b.exprAuxAt(valueId), expected), expected, b.exprSpanAt(valueId));
+			case KSwitchExpression:
+				b.emitMappedSwitchExprId(valueId, expected, resultId -> coerceCastNullId(resultId, expected));
+			default:
+				bodyTyper.coerceId(valueId, expected, "cast", DiagnosticCode.TYPE_CONSTRAINT);
 		};
+	}
+
+	function dynamicOperation1Id(name:String, operandId:TypedExprId, result:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (!sameType(b.exprTypeAt(operandId), TDynamic))
+			return TypedExprId.NONE;
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
+		var boxed = bodyTyper.coerceId(operandId, TDynamic, "dynamic operand",
+			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+		var mark = b.markExprs();
+		b.pushExpr(boxed);
+		var argsStart = b.commitExprs(mark);
+		return b.emitCallIds(StdlibNames.DYNAMIC_OPS + "." + name, argsStart, 1, result, span);
+	}
+
+	function dynamicOperation2Id(name:String, leftId:TypedExprId, rightId:TypedExprId, result:CompilerType,
+			span:SourceSpan, orderable:Bool = false):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		var leftDyn = sameType(lt, TDynamic), rightDyn = sameType(rt, TDynamic);
+		if (!leftDyn && !rightDyn)
+			return TypedExprId.NONE;
+		if (!leftDyn && !isNumeric(lt) && !(orderable && sameType(lt, TString)))
+			return TypedExprId.NONE;
+		if (!rightDyn && !isNumeric(rt) && !(orderable && sameType(rt, TString)))
+			return TypedExprId.NONE;
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
+		var boxedLeft = bodyTyper.coerceId(leftId, TDynamic, "dynamic operand",
+			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+		var boxedRight = bodyTyper.coerceId(rightId, TDynamic, "dynamic operand",
+			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+		var mark = b.markExprs();
+		b.pushExpr(boxedLeft);
+		b.pushExpr(boxedRight);
+		var argsStart = b.commitExprs(mark);
+		return b.emitCallIds(StdlibNames.DYNAMIC_OPS + "." + name, argsStart, 2, result, span);
+	}
+
+	function negateTypedId(vId:TypedExprId, span:SourceSpan, scope:Scope):TypedExprId {
+		var overloaded = callResolver.abstracts.typeAbstractOperator1Id("u-", vId, span, scope);
+		if (overloaded != TypedExprId.NONE)
+			return overloaded;
+		var b = bodyTyper.activeBuilder;
+		vId = ConversionResolver.plainValueId(vId, bodyTyper, UnaryOperand(span));
+		var dynamicResult = dynamicOperation1Id("neg", vId, TFloat, span);
+		if (dynamicResult != TypedExprId.NONE)
+			return dynamicResult;
+		var vt = b.exprTypeAt(vId);
+		if (!isNumeric(vt))
+			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
+				"Numeric negation requires an Int, Int64, Float or Float32 operand", span);
+		return b.emitUnary(KNegate, vId, vt, span);
 	}
 
 	/**
@@ -3516,6 +3563,705 @@ class ExpressionTyper {
 		if (sameType(type, TNativeScalar("u32")))
 			return new TypedExpression(TIntLiteral(value), type, span);
 		return typeInt64Literal(haxe.Int64.make(0, value), type, span);
+	}
+
+	function unsignedHexLiteralId(value:Int, type:CompilerType, span:SourceSpan):TypedExprId {
+		if (sameType(type, TNativeScalar("u32")))
+			return bodyTyper.activeBuilder.emitIntLiteral(value, type, span);
+		return typeInt64LiteralId(0, value, type, span);
+	}
+
+	function typeInt64LiteralId(high:Int, low:Int, expectedType:Null<CompilerType>, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (expectedType != null) {
+			var expected = compiler.types.Monomorphs.follow(expectedType);
+			switch expected {
+				case TFloat:
+					return b.emitFloatLiteral(int64ToFloat(haxe.Int64.make(high, low)), TFloat, span);
+				case TNativeScalar("f32"):
+					return b.emitFloatLiteral(int64ToFloat(haxe.Int64.make(high, low)), expected, span);
+				case TNativeScalar("u32") if (high == 0):
+					return b.emitIntLiteral(low, expected, span);
+				case TNativeScalar("u64"):
+					return b.emitCastId(b.emitInt64Literal(high, low, TInt64, span), expected, span);
+				case TInt | TNativeScalar(_):
+					throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+						'Integer literal ${haxe.Int64.toStr(haxe.Int64.make(high, low))} is outside the 32-bit range of Int: it is an Int64',
+						span));
+				case _:
+			}
+		}
+		return b.emitInt64Literal(high, low, TInt64, span);
+	}
+
+	function fixUnknownOperandsId(leftId:TypedExprId, rightId:TypedExprId):Void {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		var leftOpen = compiler.types.Monomorphs.isUnbound(lt),
+			rightOpen = compiler.types.Monomorphs.isUnbound(rt);
+		if (leftOpen && rightOpen) {
+			compiler.types.Monomorphs.unify(lt, TInt);
+			compiler.types.Monomorphs.unify(rt, TInt);
+		} else if (leftOpen)
+			compiler.types.Monomorphs.unify(lt, rt);
+		else
+			compiler.types.Monomorphs.unify(rt, lt);
+		b.setExprTypeAt(leftId, compiler.types.Monomorphs.resolve(lt));
+		b.setExprTypeAt(rightId, compiler.types.Monomorphs.resolve(rt));
+	}
+
+	function arithmeticTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, add:Bool, span:SourceSpan,
+			expected:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
+			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
+			fixUnknownOperandsId(leftId, rightId);
+		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(add ? "+" : "-", leftId, rightId, span, scope);
+		if (overloaded != TypedExprId.NONE)
+			return overloaded;
+		if (expected != null && isNumeric(expected)) {
+			if (b.exprTypeAt(leftId).match(TDynamic))
+				leftId = bodyTyper.coerceId(leftId, expected, "arithmetic operand",
+					DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+			if (b.exprTypeAt(rightId).match(TDynamic))
+				rightId = bodyTyper.coerceId(rightId, expected, "arithmetic operand",
+					DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+		}
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		if (lt.match(TNever) && isNumeric(rt)) {
+			leftId = bodyTyper.coerceId(leftId, rt, "arithmetic operand");
+			lt = b.exprTypeAt(leftId);
+		}
+		if (rt.match(TNever) && isNumeric(lt)) {
+			rightId = bodyTyper.coerceId(rightId, lt, "arithmetic operand");
+			rt = b.exprTypeAt(rightId);
+		}
+		if (add && (isStringOperand(lt) || isStringOperand(rt))) {
+			session.nullSafety.checkConcatenationId(b, leftId, rightId, span);
+			leftId = StringConversion.convertId(session, leftId, bodyTyper, scope);
+			rightId = StringConversion.convertId(session, rightId, bodyTyper, scope);
+			return b.emitBinary(KAdd, leftId, rightId, TString, span);
+		}
+		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
+		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
+		var dynamicResult = dynamicOperation2Id(add ? "add" : "sub", leftId, rightId, add ? TDynamic : TFloat, span);
+		if (dynamicResult != TypedExprId.NONE)
+			return dynamicResult;
+		if (!isNumeric(b.exprTypeAt(leftId)) || !isNumeric(b.exprTypeAt(rightId)))
+			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires matching numeric operands", span);
+		var promoted = promoteNumericOperandsId(leftId, rightId, span);
+		return b.emitBinary(add ? KAdd : KSub, promoted.leftId, promoted.rightId, promoted.type, span);
+	}
+
+	function numericTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
+			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
+			fixUnknownOperandsId(leftId, rightId);
+		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operation == 2 ? "*" : "/", leftId, rightId,
+			span, scope);
+		if (overloaded != TypedExprId.NONE)
+			return overloaded;
+		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
+		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
+		var dynamicResult = dynamicOperation2Id(operation == 2 ? "mul" : "div", leftId, rightId, TFloat, span);
+		if (dynamicResult != TypedExprId.NONE)
+			return dynamicResult;
+		if (!isNumeric(b.exprTypeAt(leftId)) || !isNumeric(b.exprTypeAt(rightId)))
+			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires matching numeric operands", span);
+		var promoted = promoteNumericOperandsId(leftId, rightId, span, operation != 2);
+		return b.emitBinary(operation == 2 ? KMul : KDiv, promoted.leftId, promoted.rightId, promoted.type, span);
+	}
+
+	function moduloTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
+			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
+			fixUnknownOperandsId(leftId, rightId);
+		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("%", leftId, rightId, span, scope);
+		if (overloaded != TypedExprId.NONE)
+			return overloaded;
+		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
+		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
+		var dynamicResult = dynamicOperation2Id("mod", leftId, rightId, TFloat, span);
+		if (dynamicResult != TypedExprId.NONE)
+			return dynamicResult;
+		if (!isNumeric(b.exprTypeAt(leftId)) || !isNumeric(b.exprTypeAt(rightId)))
+			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Modulo requires matching numeric operands", span);
+		var promoted = promoteNumericOperandsId(leftId, rightId, span);
+		if (TypeRelations.integerKind(promoted.type) != null)
+			return b.emitBinary(KMod, promoted.leftId, promoted.rightId, promoted.type, span);
+		var cLeft = bodyTyper.coerceId(promoted.leftId, TFloat, "numeric operand");
+		var cRight = bodyTyper.coerceId(promoted.rightId, TFloat, "numeric operand");
+		var mark = b.markExprs();
+		b.pushExpr(cLeft);
+		b.pushExpr(cRight);
+		var argsStart = b.commitExprs(mark);
+		var remainder = b.emitCallIds("__math_fmod", argsStart, 2, TFloat, span);
+		return sameType(promoted.type, TFloat) ? remainder : b.emitCastId(remainder, promoted.type, span);
+	}
+
+	function bitwiseTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
+			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
+			fixUnknownOperandsId(leftId, rightId);
+		var opSymbol = switch operation {
+			case 0: "&";
+			case 1: "^";
+			case 2: "|";
+			case 3: "<<";
+			case 4: ">>";
+			default: ">>>";
+		};
+		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(opSymbol, leftId, rightId, span, scope);
+		if (overloaded != TypedExprId.NONE)
+			return overloaded;
+		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
+		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
+		var dynName = switch operation {
+			case 0: "bitAnd";
+			case 1: "bitXor";
+			case 2: "bitOr";
+			case 3: "shiftLeft";
+			case 4: "shiftRight";
+			default: "unsignedShiftRight";
+		};
+		var dynamicResult = dynamicOperation2Id(dynName, leftId, rightId, TInt, span);
+		if (dynamicResult != TypedExprId.NONE)
+			return dynamicResult;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		var leftNumeric = numericRepresentation(lt),
+			rightNumeric = numericRepresentation(rt);
+		if (leftNumeric != null && !sameType(lt, leftNumeric)) {
+			leftId = bodyTyper.coerceId(leftId, leftNumeric, "bitwise operand",
+				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+			lt = b.exprTypeAt(leftId);
+		}
+		if (rightNumeric != null && !sameType(rt, rightNumeric)) {
+			rightId = bodyTyper.coerceId(rightId, rightNumeric, "bitwise operand",
+				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+			rt = b.exprTypeAt(rightId);
+		}
+		if (operation >= 3) {
+			if (!isIntegerOperand(lt))
+				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift operators require an integer value",
+					span);
+			if (!sameType(rt, TInt) && TypeRelations.narrowIntegerRange(rt) == null)
+				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift counts must be Int values", span);
+			rightId = bodyTyper.coerceId(rightId, TInt, "shift count", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+			var shiftKind:TypedExprKind = switch operation {
+				case 3: KShiftLeft;
+				case 4: KShiftRight;
+				default: KUnsignedShiftRight;
+			};
+			return b.emitBinary(shiftKind, leftId, rightId, lt, span);
+		}
+		if (!isIntegerOperand(lt) || !isIntegerOperand(rt))
+			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Bitwise operators require integer operands", span);
+		var sizedLiteralOperand = isSizedInteger(lt) ? sizedLiteralId(rightId, lt) : TypedExprId.NONE;
+		if (sizedLiteralOperand != TypedExprId.NONE) {
+			rightId = sizedLiteralOperand;
+			rt = b.exprTypeAt(rightId);
+		} else {
+			sizedLiteralOperand = isSizedInteger(rt) ? sizedLiteralId(leftId, rt) : TypedExprId.NONE;
+			if (sizedLiteralOperand != TypedExprId.NONE) {
+				leftId = sizedLiteralOperand;
+				lt = b.exprTypeAt(leftId);
+			}
+		}
+		var operandType = integerOperationType(lt, rt, span);
+		leftId = bodyTyper.coerceId(leftId, operandType, "bitwise operand",
+			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+		rightId = bodyTyper.coerceId(rightId, operandType, "bitwise operand",
+			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+		var opKind:TypedExprKind = switch operation {
+			case 0: KBitAnd;
+			case 1: KBitXor;
+			case 2: KBitOr;
+			default: throw new InternalError("Unknown bitwise operation");
+		};
+		return b.emitBinary(opKind, leftId, rightId, operandType, span);
+	}
+
+	function comparisonTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int, span:SourceSpan,
+			symbol:Null<String>, reversed:Bool):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(leftId))
+			|| compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(rightId)))
+			fixUnknownOperandsId(leftId, rightId);
+		var operatorSymbol = symbol != null ? symbol : operation == 0 ? "<" : operation == 1 ? "<=" : "==";
+		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operatorSymbol, leftId, rightId, span, scope);
+		if (overloaded != TypedExprId.NONE)
+			return overloaded;
+		return compareTypedId(leftId, rightId, operation, span, reversed, scope);
+	}
+
+	function notEqualTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(leftId))
+			|| compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(rightId)))
+			fixUnknownOperandsId(leftId, rightId);
+		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("!=", leftId, rightId, span, scope);
+		if (overloaded != TypedExprId.NONE)
+			return overloaded;
+		return b.emitUnary(KNot, compareTypedId(leftId, rightId, 2, span, false, scope), TBool, span);
+	}
+
+	function compareTypedId(leftId:TypedExprId, rightId:TypedExprId, operation:Int, span:SourceSpan, reversed:Bool,
+			?scope:Scope):TypedExprId {
+		if (operation == 2) {
+			var test = constructorComparisonId(leftId, rightId, span, scope);
+			if (test != TypedExprId.NONE)
+				return test;
+		} else {
+			leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
+			rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
+		}
+		var resultId = compareOperandsId(leftId, rightId, operation, span, reversed);
+		return operation == 2 ? enumValueComparisonId(resultId) : resultId;
+	}
+
+	function enumValueComparisonId(comparisonId:TypedExprId):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (b.exprKindAt(comparisonId) != KEqual)
+			return comparisonId;
+		var leftId:TypedExprId = b.exprArg0At(comparisonId);
+		var rightId:TypedExprId = b.exprArg1At(comparisonId);
+		if (isNullOperandId(leftId) || isNullOperandId(rightId))
+			return comparisonId;
+		var lt = b.exprTypeAt(leftId);
+		var id = enumIdOf(lt);
+		if (id == null || id != enumIdOf(b.exprTypeAt(rightId)))
+			return comparisonId;
+		var declaration = session.enumDecls.getById(id.symbol);
+		if (declaration == null)
+			return comparisonId;
+		var payload = false;
+		for (constructor in declaration.cases)
+			if (constructor.params.length > 0)
+				payload = true;
+		if (!payload)
+			return comparisonId;
+		var span = b.exprSpanAt(comparisonId);
+		if (!DeclaredConformance.has(session, lt, StdlibNames.EQUATABLE))
+			fail(DiagnosticCode.CONFORMANCE, 'Enum "${id.name}" does not conform to Equatable', span);
+		var helper = EnumEqualityGenerator.requestName(session, lt, span);
+		var mark = b.markExprs();
+		b.pushExpr(leftId);
+		b.pushExpr(rightId);
+		var argsStart = b.commitExprs(mark);
+		return b.emitCallIds(helper, argsStart, 2, TBool, span);
+	}
+
+	function constructorComparisonId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan,
+			scope:Null<Scope>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var literal = knownConstructorId(rightId, scope), otherId = leftId;
+		if (literal < 0) {
+			literal = knownConstructorId(leftId, scope);
+			otherId = rightId;
+		}
+		var id = enumIdOf(b.exprTypeAt(otherId));
+		if (literal < 0 || id == null || id != enumIdOf(b.exprTypeAt(otherId == leftId ? rightId : leftId)))
+			return TypedExprId.NONE;
+		var declaration = session.enumDecls.getById(id.symbol);
+		if (declaration == null)
+			return TypedExprId.NONE;
+		for (constructor in declaration.cases)
+			if (constructor.params.length > 0)
+				return constructorTestId(otherId, literal, span);
+		return TypedExprId.NONE;
+	}
+
+	function constructorTestId(valueId:TypedExprId, index:Int, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		function indexIs(subjectId:TypedExprId):TypedExprId
+			return b.emitBinary(KEqual, b.emitEnumIndexId(subjectId, span), b.emitIntLiteral(index, TInt, span),
+				TBool, span);
+		var vt = b.exprTypeAt(valueId);
+		var element = switch vt {
+			case TNullable(inner): inner;
+			default: return indexIs(valueId);
+		};
+		var hasStmt = false, stmtId:compiler.types.TypedBody.TypedStmtId = 0, heldId = valueId;
+		if (b.exprKindAt(valueId) != KLocal) {
+			var name = new TypedLocal(session.temporaryName('$' + 'constructor-test:'));
+			stmtId = b.emitVarId(name, valueId, span);
+			hasStmt = true;
+			heldId = b.emitLocal(name, vt, span);
+		}
+		var absent = compareOperandsId(heldId, b.emitNullLiteral(TNull, span), 2, span, false),
+			present = b.emitUnary(KNot, absent, TBool, span),
+			unwrapped = b.emitLocal(b.localAt(b.exprArg0At(heldId)), element, span),
+			test = b.emitBinary(KAnd, present, indexIs(unwrapped), TBool, span);
+		if (!hasStmt)
+			return test;
+		var mark = b.markStmts();
+		b.pushStmt(stmtId);
+		var start = b.commitStmts(mark);
+		return b.emitBlockExpr(start, 1, test, TBool, span);
+	}
+
+	function knownConstructorId(id:TypedExprId, scope:Null<Scope>):Int {
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprKindAt(id) {
+			case KEnumLiteral: b.exprArg1At(id);
+			case KEnumConstruct if (b.exprAuxAt(id) < 0): b.exprArg1At(id);
+			case KLocal if (scope != null): scope.knownConstructor(b.localAt(b.exprArg0At(id)));
+			case KStaticField: callResolver.enums.staticFinalConstructor(b.stringAt(b.exprArg0At(id)),
+				b.stringAt(b.exprArg1At(id)));
+			default: -1;
+		};
+	}
+
+	function isNullOperandId(id:TypedExprId):Bool {
+		var b = bodyTyper.activeBuilder;
+		if (b.exprTypeAt(id).match(TNull))
+			return true;
+		return switch b.exprKindAt(id) {
+			case KNullLiteral: true;
+			case KNullableWrap | KCast | KParameterConversion: isNullOperandId(b.exprArg0At(id));
+			case KParameterOperation if (b.exprAuxAt(id) == 1):
+				var op = b.exprParamOpAt(id);
+				op != null && op.match(Represented(_)) && isNullOperandId(b.poolAt(b.exprArg1At(id)));
+			default: false;
+		};
+	}
+
+	function abstractEqualityOperandId(operandId:TypedExprId):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var nullable = false, type = b.exprTypeAt(operandId);
+		switch type {
+			case TNullable(element):
+				nullable = true;
+				type = element;
+			default:
+		}
+		return switch type {
+			case TAbstract(name, _, representation) if (!session.declarations.enumAbstracts.existsById(name.symbol)):
+				switch representation {
+					case TInt | TInt64 | TFloat | TBool | TString | TNativeScalar(_): TypedExprId.NONE;
+					default: b.emitCastId(operandId, nullable ? TNullable(representation) : representation,
+						b.exprSpanAt(operandId));
+				}
+			default: TypedExprId.NONE;
+		};
+	}
+
+	function equalAsId(type:CompilerType, leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (DeclaredConformance.isEquatableInterface(session, type)) {
+			var helper = ValueEqualityGenerator.requestName(session, type, span);
+			var mark = b.markExprs();
+			b.pushExpr(leftId);
+			b.pushExpr(rightId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitCallIds(helper, argsStart, 2, TBool, span);
+		}
+		return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+	}
+
+	function compareOperandsId(leftId:TypedExprId, rightId:TypedExprId, operation:Int, span:SourceSpan,
+			reversed:Bool):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		if (operation == 2 && TypeRelations.equals(lt, rt)) {
+			var leftValue = abstractEqualityOperandId(leftId),
+				rightValue = abstractEqualityOperandId(rightId);
+			if (leftValue != TypedExprId.NONE && rightValue != TypedExprId.NONE)
+				return compareOperandsId(leftValue, rightValue, operation, span, reversed);
+		}
+		if (operation == 2 && !isNullOperandId(leftId) && !isNullOperandId(rightId)) {
+			for (opType in [lt, rt]) {
+				var valueType = switch opType {
+					case TNullable(element): element;
+					default: opType;
+				};
+				if (session.relations.isStruct(valueType) && !DeclaredConformance.supportsEquality(session, valueType))
+					fail(DiagnosticCode.CONFORMANCE,
+						'Struct "${compiler.semantic.SemanticSignature.display(valueType)}" does not conform to Equatable',
+						span);
+			}
+		}
+		if (operation != 2 && sameType(lt, TString) && sameType(rt, TString)) {
+			var mark = b.markExprs();
+			b.pushExpr(leftId);
+			b.pushExpr(rightId);
+			var argsStart = b.commitExprs(mark);
+			var order = b.emitCallIds("__string_compare_full", argsStart, 2, TInt, span);
+			var zero = b.emitIntLiteral(0, TInt, span);
+			var first = reversed ? zero : order, second = reversed ? order : zero;
+			return b.emitBinary(operation == 0 ? KLess : KLessEqual, first, second, TBool, span);
+		}
+		if (reversed) {
+			var originalId = leftId;
+			leftId = rightId;
+			rightId = originalId;
+			var originalType = lt;
+			lt = rt;
+			rt = originalType;
+		}
+		if (operation == 2) {
+			var testedType = sameType(lt, TNull) ? rt : sameType(rt, TNull) ? lt : null;
+			if (testedType != null && isTypeParameter(testedType)) {
+				var mark = b.markExprs();
+				b.pushExpr(leftId);
+				b.pushExpr(rightId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitParameterOperationIds(NullComparison, argsStart, 2, TBool, span);
+			}
+		}
+		if (operation == 2 && ((sameType(lt, TNull) && !isNullable(rt) && !rt.match(TNull)
+			&& !TypeRelations.isReference(rt)) || (sameType(rt, TNull) && !isNullable(lt) && !lt.match(TNull)
+			&& !TypeRelations.isReference(lt))))
+			return b.emitBoolLiteral(false, TBool, span);
+		if (operation == 2 && ((sameType(lt, TNull) && session.relations.isStruct(rt))
+			|| (sameType(rt, TNull) && session.relations.isStruct(lt))))
+			return b.emitBoolLiteral(false, TBool, span);
+		if (operation == 2) {
+			if (sameType(lt, TNull) && isNullable(rt)) {
+				leftId = bodyTyper.coerceId(leftId, rt, "null comparison");
+				lt = b.exprTypeAt(leftId);
+			} else if (sameType(rt, TNull) && isNullable(lt)) {
+				rightId = bodyTyper.coerceId(rightId, lt, "null comparison");
+				rt = b.exprTypeAt(rightId);
+			}
+		}
+		if (operation == 2 && isNullable(lt) && TypeRelations.equals(lt, rt)) {
+			var declaredNullable = switch lt {
+				case TNullable(element): session.relations.isStruct(element) || usesOperatorEquality(element);
+				default: false;
+			};
+			if ((session.relations.isNullableValueClass(lt) || declaredNullable) && !isNullOperandId(leftId)
+				&& !isNullOperandId(rightId)) {
+				var helper = ValueEqualityGenerator.requestName(session, lt, span);
+				var mark = b.markExprs();
+				b.pushExpr(leftId);
+				b.pushExpr(rightId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitCallIds(helper, argsStart, 2, TBool, span);
+			}
+			return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		}
+		if (operation == 2) {
+			var nullableElement:Null<CompilerType> = switch lt {
+				case TNullable(element)
+					if ((session.relations.isStruct(element) || usesOperatorEquality(element))
+					&& TypeRelations.equals(element, rt)): element;
+				default: null;
+			};
+			if (nullableElement != null) {
+				rightId = bodyTyper.coerceId(rightId, lt, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+				var helper = ValueEqualityGenerator.requestName(session, lt, span);
+				var mark = b.markExprs();
+				b.pushExpr(leftId);
+				b.pushExpr(rightId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitCallIds(helper, argsStart, 2, TBool, span);
+			}
+			nullableElement = switch rt {
+				case TNullable(element) if ((session.relations.isStruct(element) || usesOperatorEquality(element))
+					&& TypeRelations.equals(element, lt)): element;
+				default: null;
+			};
+			if (nullableElement != null) {
+				leftId = bodyTyper.coerceId(leftId, rt, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+				var helper = ValueEqualityGenerator.requestName(session, rt, span);
+				var mark = b.markExprs();
+				b.pushExpr(leftId);
+				b.pushExpr(rightId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitCallIds(helper, argsStart, 2, TBool, span);
+			}
+		}
+		if (operation == 2 && sameType(lt, TString) && sameType(rt, TString))
+			return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		if (operation == 2 && sameType(lt, TBool) && sameType(rt, TBool))
+			return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		if (operation == 2)
+			switch [lt, rt] {
+				case [TKeyPath(root, value, _), TKeyPath(otherRoot, otherValue, _)]
+					if (TypeRelations.equals(root, otherRoot) && TypeRelations.equals(value, otherValue)):
+					new AnonymousTypeRegistry(session).register(lt);
+					return b.emitBinary(KEqual, b.emitField(leftId, "$key", TString, span),
+						b.emitField(rightId, "$key", TString, span), TBool, span);
+				default:
+			}
+		if (operation == 2 && TypeRelations.equals(lt, rt) && usesOperatorEquality(lt)) {
+			var helper = ValueEqualityGenerator.requestName(session, lt, span);
+			var mark = b.markExprs();
+			b.pushExpr(leftId);
+			b.pushExpr(rightId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitCallIds(helper, argsStart, 2, TBool, span);
+		}
+		if (operation == 2 && sameType(lt, TDynamic) != sameType(rt, TDynamic) && !isNullOperandId(leftId)
+			&& !isNullOperandId(rightId)) {
+			leftId = bodyTyper.coerceId(leftId, TDynamic, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+			rightId = bodyTyper.coerceId(rightId, TDynamic, "equality comparison",
+				DiagnosticCode.LOGIC_OR_COMPARISON);
+			return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		}
+		if (operation == 2 && session.relations.isAssignable(lt, rt)) {
+			leftId = bodyTyper.coerceId(leftId, rt, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+			return equalAsId(rt, leftId, rightId, span);
+		}
+		if (operation == 2 && session.relations.isAssignable(rt, lt)) {
+			rightId = bodyTyper.coerceId(rightId, lt, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+			return equalAsId(lt, leftId, rightId, span);
+		}
+		if (operation == 2 && ((sameType(lt, TNull) && TypeRelations.isReference(rt))
+			|| (sameType(rt, TNull) && TypeRelations.isReference(lt)))) {
+			if (sameType(lt, TNull))
+				leftId = b.emitNullableWrapId(leftId, rt, b.exprSpanAt(leftId));
+			else
+				rightId = b.emitNullableWrapId(rightId, lt, b.exprSpanAt(rightId));
+			return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		}
+		if (operation == 2 && (sameType(lt, TNull) || sameType(rt, TNull))) {
+			var nullableComparison = switch lt {
+				case TNull: rt.match(TNullable(_));
+				case TNullable(_): rt.match(TNull | TNullable(_));
+				default: false;
+			};
+			if (nullableComparison)
+				return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		}
+		if (operation == 2 && TypeValues.descriptorKind(lt) != null
+			&& TypeValues.descriptorKind(lt) == TypeValues.descriptorKind(rt))
+			return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		if (operation == 2 && sameType(lt, rt))
+			switch lt {
+				case TDynamic, TNativeAbstract(_), TAbstract(_, _, _), TInstance(Class, _, []),
+					TInstance(Interface, _, []), TInstance(Enum, _, _),
+					TNullable(_), TArray(_), TIterator(_), TMap(_, _), TFunction(_, _, _), TAnonymous(_, _):
+					return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+				default:
+			}
+		if (operation == 2) {
+			var widenedRight = widenToNullableNumericId(rightId, lt),
+				widenedLeft = widenToNullableNumericId(leftId, rt);
+			if (widenedRight != TypedExprId.NONE)
+				return b.emitBinary(KEqual, leftId, widenedRight, TBool, span);
+			if (widenedLeft != TypedExprId.NONE)
+				return b.emitBinary(KEqual, widenedLeft, rightId, TBool, span);
+		}
+		var dynamicOrder = dynamicOperation2Id(operation == 0 ? "less" : "lessEqual", leftId, rightId, TBool, span,
+			true);
+		if (dynamicOrder != TypedExprId.NONE)
+			return dynamicOrder;
+		if (!isNumeric(lt) || !isNumeric(rt))
+			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Comparison requires matching numeric operands", span);
+		var promoted = promoteNumericOperandsId(leftId, rightId, span);
+		return b.emitBinary(switch operation {
+			case 0: KLess;
+			case 1: KLessEqual;
+			default: KEqual;
+		}, promoted.leftId, promoted.rightId, TBool, span);
+	}
+
+	function widenToNullableNumericId(valueId:TypedExprId, other:CompilerType):TypedExprId {
+		var inner = switch other {
+			case TNullable(element): element;
+			default: return TypedExprId.NONE;
+		};
+		var b = bodyTyper.activeBuilder;
+		var literal = sizedLiteralId(valueId, inner);
+		if (literal != TypedExprId.NONE)
+			valueId = literal;
+		else if (!session.relations.conversion(b.exprTypeAt(valueId), inner)
+			.match(IntToFloat | IntToInt64 | Float32ToFloat | IntegerWidening))
+			return TypedExprId.NONE;
+		return bodyTyper.coerceId(bodyTyper.coerceId(valueId, inner, "numeric operand",
+			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION), other,
+			"equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+	}
+
+	function promoteNumericOperandsId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan,
+			forceFloat:Bool = false):{
+				leftId:TypedExprId,
+				rightId:TypedExprId,
+				type:CompilerType
+			} {
+		var b = bodyTyper.activeBuilder;
+		var leftNumeric = numericRepresentation(b.exprTypeAt(leftId)),
+			rightNumeric = numericRepresentation(b.exprTypeAt(rightId));
+		if (leftNumeric == null || rightNumeric == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
+				"Arithmetic requires numeric operands", span));
+		var leftType:CompilerType = leftNumeric,
+			rightType:CompilerType = rightNumeric;
+		if (!sameType(leftType, rightType)) {
+			var literal = sizedLiteralId(rightId, leftType);
+			if (literal != TypedExprId.NONE) {
+				rightId = literal;
+				rightType = leftType;
+			} else {
+				literal = sizedLiteralId(leftId, rightType);
+				if (literal != TypedExprId.NONE) {
+					leftId = literal;
+					leftType = rightType;
+				}
+			}
+		}
+		var single = TNativeScalar("f32");
+		var leftInteger = TypeRelations.integerKind(leftType),
+			rightInteger = TypeRelations.integerKind(rightType);
+		var wide = leftInteger != null && leftInteger.bits == 64 ? leftType : rightInteger != null
+			&& rightInteger.bits == 64 ? rightType : null;
+		var hasFloat32 = sameType(leftType, single) || sameType(rightType, single);
+		var hasFloat = sameType(leftType, TFloat) || sameType(rightType, TFloat);
+		if (wide != null && (hasFloat || hasFloat32))
+			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
+				'${SemanticSignature.display(wide)} and Float arithmetic requires an explicit conversion', span);
+		var other = sameType(leftType, single) ? rightInteger : leftInteger;
+		var type = if (leftInteger != null && rightInteger != null && (!forceFloat || wide != null))
+			integerOperationType(leftType, rightType, span) else if (hasFloat32 && !hasFloat
+			&& (sameType(leftType, rightType) || (other != null && other.bits <= 16)))
+			single else TFloat;
+		return {
+			leftId: bodyTyper.coerceId(leftId, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
+			rightId: bodyTyper.coerceId(rightId, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
+			type: type
+		};
+	}
+
+	function sizedLiteralId(valueId:TypedExprId, type:CompilerType):TypedExprId {
+		if (type.match(TNativeScalar("f32")))
+			return float32LiteralId(valueId);
+		var number = integerLiteralValueId(valueId);
+		if (!isSizedInteger(type) || number == null)
+			return TypedExprId.NONE;
+		var b = bodyTyper.activeBuilder;
+		return !literalFits(number, type) ? TypedExprId.NONE : b.emitIntLiteral(number, type, b.exprSpanAt(valueId));
+	}
+
+	function integerLiteralValueId(valueId:TypedExprId):Null<Int> {
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprKindAt(valueId) {
+			case KIntLiteral: b.exprArg0At(valueId);
+			case KNegate:
+				var number = integerLiteralValueId(b.exprArg0At(valueId));
+				number == null ? null : -number;
+			default: null;
+		};
+	}
+
+	function float32LiteralId(valueId:TypedExprId):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprKindAt(valueId) {
+			case KIntLiteral: b.emitFloatLiteral(b.exprArg0At(valueId), TNativeScalar("f32"), b.exprSpanAt(valueId));
+			case KFloatLiteral: b.emitFloatLiteral(b.floatAt(b.exprArg0At(valueId)), TNativeScalar("f32"),
+				b.exprSpanAt(valueId));
+			case KNegate:
+				var literal = float32LiteralId(b.exprArg0At(valueId));
+				literal == TypedExprId.NONE ? TypedExprId.NONE : b.emitUnary(KNegate, literal,
+					b.exprTypeAt(literal), b.exprSpanAt(valueId));
+			default: TypedExprId.NONE;
+		};
 	}
 
 	/** `value` as the nearest Float, from its halves: both compilers' Int64 have `high` and `low`. */

@@ -10,6 +10,8 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.TypingSession;
 
 /** Structural collection contracts. Concrete loops retain the receiver's own representation. */
@@ -313,6 +315,72 @@ class IterationProtocol {
 					span), result));
 		}
 		return expression;
+	}
+
+	/** Columnar version of `call`. */
+	public static function callId(session:TypingSession, b:TypedBodyBuilder, receiverId:TypedExprId,
+			name:String):TypedExprId {
+		var span = b.exprSpanAt(receiverId),
+			receiverType = b.exprTypeAt(receiverId),
+			found = method(session.declarations, receiverType, name);
+		if (found == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.INDEX_OR_ITERATION, 'Iteration requires "$name()"',
+				span));
+		var result = switch found.type {
+			case TFunction([], result, _): result;
+			default: throw new CompileError(new Diagnostic(DiagnosticCode.INDEX_OR_ITERATION,
+				'Iteration requires a zero-argument "$name()"',
+				span));
+		};
+		return switch receiverType {
+			case TArray(_), TMap(_, _) if (name == "iterator"):
+				var valuesId = switch receiverType {
+					case TMap(_, element): b.emitCollectionCallIds(receiverId, "values", 0, 0, TArray(element), span);
+					default: receiverId;
+				};
+				var dynamicValuesId = b.emitToDynamicId(valuesId, span);
+				var mark = b.markExprs();
+				b.pushExpr(dynamicValuesId);
+				var start = b.commitExprs(mark);
+				b.emitCallIds("__iterator_new", start, 1, result, span);
+			case TIterator(_):
+				var mark = b.markExprs();
+				b.pushExpr(receiverId);
+				var start = b.commitExprs(mark);
+				b.emitCallIds(name == "next" ? "__iterator_next" : "__iterator_has_next", start, 1, result, span);
+			case _ if (found.owner == null):
+				var representation = session.representation;
+				if (representation.dependsOnRepresentation(receiverType))
+					b.encodeExpr(call(session, b.decodeExpr(receiverId), name));
+				else {
+					var stored = representation.resolveField(receiverType, name, span).physical,
+						physicalResult = switch stored {
+							case TFunction([], r, _): r;
+							default: throw new InternalError("Expected callable iteration field");
+						};
+					var fieldId = b.emitField(receiverId, name, stored, span);
+					var closureCallId = b.emitExprDirect(KClosureCall, physicalResult, span, fieldId, 0, 0);
+					representation.boundaryCastId(b, closureCallId, result);
+				}
+			default:
+				var owner = found.owner;
+				if (owner == null)
+					throw new InternalError('Missing iteration method owner for "$name"');
+				var signature = session.signatures.get(owner + "." + name);
+				if (signature == null)
+					throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+						'Missing iteration method signature "$name"', span));
+				compiler.types.typing.MemberAccess.method(session, owner, name, span);
+				var ownerName:String = owner;
+				var representation = session.representation;
+				if (representation.dependsOnRepresentation(receiverType))
+					b.encodeExpr(call(session, b.decodeExpr(receiverId), name));
+				else {
+					var methodCallId = b.emitMethodCallIds(receiverId, ownerName + "." + name, 0, 0,
+						representation.resolveMethodResult(receiverType, ownerName, signature).physical, span);
+					representation.boundaryCastId(b, methodCallId, result);
+				}
+		};
 	}
 
 	/** Implicit user calls have the same conservative effects as an unknown closure call. */

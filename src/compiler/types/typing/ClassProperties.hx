@@ -14,6 +14,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.MemberAccess.DeclaredField;
 
@@ -107,6 +109,30 @@ class ClassProperties {
 			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
 		return method.owner + "." + simple;
 	}
+
+	/** Columnar version of `instanceAccessor`. */
+	public static function instanceAccessorId(session:TypingSession, type:CompilerType, name:String, read:Bool,
+			builder:TypedBodyBuilder, receiverId:TypedExprId, span:SourceSpan):Null<String> {
+		var found = instanceField(session, type, name);
+		if (found == null || !callsAccessor(accessOf(found.field, read)))
+			return null;
+		var simple = accessorName(name, read), context = session.currentContext;
+		if (isThisId(builder, receiverId) && context.functionName == context.lexicalOwner + "." + simple) {
+			requireStorage(found.field, read, span);
+			return null;
+		}
+		var method = MemberAccess.methodInfo(session, found.declaration.name, simple);
+		if (method == null || method.isStatic)
+			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
+		return method.owner + "." + simple;
+	}
+
+	static function isThisId(builder:TypedBodyBuilder, receiverId:TypedExprId):Bool
+		return switch builder.exprKindAt(receiverId) {
+			case KLocal: builder.localAt(builder.exprArg0At(receiverId)) == TypedLocal.RECEIVER;
+			case KCast: isThisId(builder, builder.exprArg0At(receiverId));
+			default: false;
+		};
 
 	/** Whether the instance property `name` of a value of `type` reads or writes through an accessor. */
 	public static function hasInstanceAccessor(session:TypingSession, type:CompilerType, name:String):Bool {
@@ -252,5 +278,31 @@ class ClassProperties {
 			[bodyTyper.coerce(value, argumentTypes[0], 'property "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 			Assignment(value.span))]),
 			bodyTyper.functionResultType(method, method.span), span);
+	}
+
+	/** Columnar version of `writeStatic`; returns `TypedExprId.NONE` when no static setter is called. */
+	public static function writeStaticId(session:TypingSession, bodyTyper:BodyTyping, builder:TypedBodyBuilder,
+			owner:String, name:String, valueId:TypedExprId, span:SourceSpan, scope:Scope):TypedExprId {
+		var setter = staticAccessor(session, owner, name, false);
+		if (setter == null) {
+			requireStaticStorage(session, owner, name, false, span);
+			return TypedExprId.NONE;
+		}
+		var method = session.signatureOf(setter);
+		if (method == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
+		var argumentTypes = bodyTyper.argumentTypesOf(method);
+		if (argumentTypes.length != 1)
+			return TypedExprId.NONE;
+		session.invalidateCallEffects(setter, scope);
+		var place = scope.places.staticField(owner, name, true);
+		if (place != null)
+			scope.invalidateExpression(place);
+		var coercedId = bodyTyper.coerceId(valueId, argumentTypes[0], 'property "$name"',
+			DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(builder.exprSpanAt(valueId)));
+		var mark = builder.markExprs();
+		builder.pushExpr(coercedId);
+		var start = builder.commitExprs(mark);
+		return builder.emitCallIds(setter, start, 1, bodyTyper.functionResultType(method, method.span), span);
 	}
 }

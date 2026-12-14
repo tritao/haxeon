@@ -13,6 +13,8 @@ import compiler.syntax.Ast.AstType;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.PropertyWriteRules;
 import compiler.types.typing.ValuePlaceRules;
 import compiler.types.typing.TypingSession;
@@ -50,6 +52,23 @@ class KeyPathTyping {
 			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _):
 				var definition = known(session, inner);
 				switch value.type {
+					case TKeyPath(root, fieldType, _) if (definition != null
+						&& compiler.types.TypeRelations.equals(root, definition.root)
+						&& compiler.types.TypeRelations.equals(fieldType, definition.value)): definition;
+					default: null;
+				}
+			default: null;
+		};
+
+	public static function knownId(session:TypingSession, builder:TypedBodyBuilder,
+			valueId:TypedExprId):Null<KeyPathDefinition>
+		return switch builder.exprKindAt(valueId) {
+			case KCall:
+				var name = builder.stringAt(builder.exprArg0At(valueId));
+				StringTools.startsWith(name, LITERAL_PREFIX) ? session.keyPaths.definitions.get(name) : null;
+			case KCast | KAbiCast | KParameterConversion:
+				var definition = knownId(session, builder, builder.exprArg0At(valueId));
+				switch builder.exprTypeAt(valueId) {
 					case TKeyPath(root, fieldType, _) if (definition != null
 						&& compiler.types.TypeRelations.equals(root, definition.root)
 						&& compiler.types.TypeRelations.equals(fieldType, definition.value)): definition;

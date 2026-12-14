@@ -13,6 +13,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypeRelations;
 import compiler.types.DeclarationIndex;
 import compiler.types.typing.BodyTyping;
@@ -136,6 +137,127 @@ class AbstractCalls {
 		];
 		session.invalidateCallEffects(selected.key, scope);
 		return new TypedExpression(TCall(selected.key, arguments), resultType, span);
+	}
+
+	public function typeAbstractOperator1Id(symbol:String, operandId:TypedExprId, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		if (!bodyTyper.activeBuilder.exprTypeAt(operandId).match(TAbstract(_, _, _)))
+			return TypedExprId.NONE;
+		return typeAbstractOperatorIds(symbol, [operandId], span, scope);
+	}
+
+	public function typeAbstractOperator2Id(symbol:String, leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (!b.exprTypeAt(leftId).match(TAbstract(_, _, _)) && !b.exprTypeAt(rightId).match(TAbstract(_, _, _)))
+			return TypedExprId.NONE;
+		return typeAbstractOperatorIds(symbol, [leftId, rightId], span, scope);
+	}
+
+	function typeAbstractOperatorIds(symbol:String, operandIds:Array<TypedExprId>, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if ((symbol == "|" || symbol == "&") && operandIds.length == 2)
+			for (opId in operandIds) {
+				var opType = b.exprTypeAt(opId);
+				switch opType {
+					case TAbstract(owner, _, _):
+						var declaration = session.enumAbstractDecls.getById(owner.symbol);
+						if (declaration != null && FlagsGenerator.conforms(session, declaration)) {
+							if (!TypeRelations.equals(b.exprTypeAt(operandIds[0]), opType)
+								|| !TypeRelations.equals(b.exprTypeAt(operandIds[1]), opType))
+								fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
+									"Flags operators require two values of the same flags type", span);
+							var mark = b.markExprs();
+							b.pushExpr(operandIds[0]);
+							b.pushExpr(operandIds[1]);
+							var argsStart = b.commitExprs(mark);
+							return b.emitCallIds(FlagsGenerator.request(session, owner.name,
+								symbol == "|" ? "$or" : "$and", span), argsStart, 2, opType, span);
+						}
+					default:
+				}
+			}
+
+		var owners:Array<String> = [];
+		for (opId in operandIds)
+			switch b.exprTypeAt(opId) {
+				case TAbstract(name, _, underlying):
+					if (((switch (underlying) {
+						case TInt: true;
+						default: false;
+					}) || (switch (underlying) {
+						case TFloat: true;
+						default: false;
+					})) && owners.indexOf(name.name) < 0)
+						owners.push(name.name);
+				default:
+			}
+		var selected:Null<{
+			key:String,
+			method:AstFunction,
+			expected:Array<CompilerType>,
+			score:Int
+		}> = null,
+			ambiguous:Null<String> = null;
+		for (owner in owners) {
+			var declaration = session.declarations.abstractDeclaration(owner);
+			if (declaration == null)
+				throw new InternalError('Missing abstract declaration "$owner"');
+			for (method in declaration.methods) {
+				if (method.arguments.length != operandIds.length
+					|| !DeclarationIndex.methodDeclaresOperator(method, symbol))
+					continue;
+				var expected = bodyTyper.argumentTypesOf(method),
+					score = 0,
+					compatible = true;
+				for (index in 0...operandIds.length) {
+					var opType = b.exprTypeAt(operandIds[index]);
+					if (TypeRelations.equals(opType, expected[index]))
+						score++;
+					else if (!session.relations.isAssignable(opType, expected[index]))
+						compatible = false;
+				}
+				if (!compatible)
+					continue;
+				var key = owner + "." + method.name;
+				if (selected != null && selected.score == score && ambiguous == null)
+					ambiguous = key;
+				if (selected == null || score > selected.score) {
+					ambiguous = null;
+					selected = {
+						key: key,
+						method: method,
+						expected: expected,
+						score: score
+					};
+				}
+			}
+		}
+		if (selected == null)
+			return TypedExprId.NONE;
+		if (ambiguous != null)
+			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
+				'Ambiguous abstract operator "$symbol" between "${selected.key}" and "$ambiguous"', span);
+		var resultType = bodyTyper.lowerType(selected.method.result, selected.method.span);
+		if ((symbol == "<" || symbol == "<=" || symbol == ">" || symbol == ">=" || symbol == "==" || symbol == "!=")
+			&& (switch (resultType) {
+				case TBool: false;
+				default: true;
+			}))
+				fail(DiagnosticCode.LOGIC_OR_COMPARISON, 'Abstract comparison operator "$symbol" must return Bool',
+				selected.method.span);
+		var coerced:Array<TypedExprId> = [
+			for (index in 0...operandIds.length)
+				bodyTyper.coerceId(operandIds[index], selected.expected[index], "abstract operator",
+				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION)
+		];
+		var mark = b.markExprs();
+		for (argId in coerced)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark);
+		session.invalidateCallEffects(selected.key, scope);
+		return b.emitCallIds(selected.key, argsStart, coerced.length, resultType, span);
 	}
 
 	public static function declaresMethod(declaration:AstAbstract, name:String, isStatic:Bool):Bool {

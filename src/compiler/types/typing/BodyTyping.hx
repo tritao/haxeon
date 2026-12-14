@@ -99,8 +99,12 @@ interface BodyTyping {
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;
 	function functionResultType(fn:AstFunction, span:SourceSpan):CompilerType;
 	function dynamicIndex(index:TypedExpression):TypedExpression;
+	function dynamicIndexId(indexId:compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId;
 	function abstractIndexCall(receiver:TypedExpression, index:compiler.syntax.AstExprRef,
 			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):Null<TypedExpression>;
+	function abstractIndexCallId(receiverId:compiler.types.TypedBody.TypedExprId, index:compiler.syntax.AstExprRef,
+			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function arrayElementType(type:CompilerType, span:SourceSpan):CompilerType;
 	function exhaustiveSwitch(type:CompilerType, cases:Array<TypedSwitchCase>):Bool;
 
@@ -167,10 +171,17 @@ interface BodyTyping {
 	function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType};
 	function rejectInlineFieldMutation(owner:String, name:String, span:SourceSpan):Void;
 	function writeReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
+	function writeReceiverId(objectId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function propertySetterCall(object:TypedExpression, setter:String, value:TypedExpression,
 			span:SourceSpan):TypedExpression;
+	function propertySetterCallId(objectId:compiler.types.TypedBody.TypedExprId, setter:String,
+			valueId:compiler.types.TypedBody.TypedExprId, span:SourceSpan):compiler.types.TypedBody.TypedExprId;
 	function accessorPropertyWrite(object:TypedExpression, name:String, valueExpr:compiler.syntax.AstExprRef,
 			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):Null<TypedExpression>;
+	function accessorPropertyWriteId(objectId:compiler.types.TypedBody.TypedExprId, name:String,
+			valueExpr:compiler.syntax.AstExprRef, span:SourceSpan, scope:Scope,
+			?assigned:AssignedValue):compiler.types.TypedBody.TypedExprId;
 	/** An assignment used as a value (`AssignmentValue`), with Haxe's value: see `StatementTyper.typeAssignmentValue`. */
 	function typeAssignmentValue(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstStmtId, span:SourceSpan,
 			scope:Scope):TypedExpression;

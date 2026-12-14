@@ -7,6 +7,8 @@ import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 /**
  * The value of an assignment used as one (`AssignmentValue`: `(a = b)`, `(a += b)`, `++a`), as Haxe gives it: the result of the
@@ -47,10 +49,35 @@ class AssignedValue {
 		return local;
 	}
 
+	/** Columnar version of `bind`. */
+	public function bindId(builder:TypedBodyBuilder, valueId:TypedExprId, source:CompilerType):TypedExprId {
+		if (binding != null)
+			throw new InternalError("An assignment stores one value");
+		var id = new TypedLocal('$' + 'assigned-value:${session.currentContext.assignedValueTemporary++}');
+		var valueType = builder.exprTypeAt(valueId);
+		var valueSpan = builder.exprSpanAt(valueId);
+		var boundId = ValueCopy.bindId(session, builder, valueId, valueType);
+		binding = TVar(id, builder.decodeExpr(boundId), valueSpan);
+		var local = new TypedExpression(TLocal(id), valueType, valueSpan),
+			known = switch [source, valueType] {
+				case [TNull | TNullable(_) | TDynamic, _]: valueType;
+				case [_, TNullable(element)]: element;
+				default: valueType;
+			};
+		stored = TypeRelations.equals(known, valueType) ? local : new TypedExpression(TCast(local), known, valueSpan);
+		return builder.emitLocal(id, valueType, valueSpan);
+	}
+
 	/** `call`, the call of the setter that stores the value, is the assignment's value. */
 	public function setter(call:TypedExpression):TypedExpression {
 		setterCall = call;
 		return call;
+	}
+
+	/** Columnar version of `setter`. */
+	public function setterId(builder:TypedBodyBuilder, callId:TypedExprId):TypedExprId {
+		setterCall = builder.decodeExpr(callId);
+		return callId;
 	}
 
 	/** The assignment as a value, from `statement`, the store its typing gave. */

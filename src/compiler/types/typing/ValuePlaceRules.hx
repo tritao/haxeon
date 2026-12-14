@@ -7,6 +7,8 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.core.StdlibNames;
 
 /** Writes to values must reach owned storage, rather than a discarded temporary copy. */
@@ -17,6 +19,72 @@ class ValuePlaceRules {
 			return;
 		rejectObservableMutation(session, receiver, span);
 		checkPlace(session, receiver, span);
+	}
+
+	/** Columnar version of `requireWritable`. */
+	public static function requireWritableId(session:TypingSession, builder:TypedBodyBuilder, receiverId:TypedExprId,
+			span:SourceSpan):Void {
+		if (!session.relations.isValueClass(builder.exprTypeAt(receiverId)))
+			return;
+		rejectObservableMutationId(session, builder, receiverId, span);
+		checkPlaceId(session, builder, receiverId, span);
+	}
+
+	static function rejectObservableMutationId(session:TypingSession, builder:TypedBodyBuilder, receiverId:TypedExprId,
+			span:SourceSpan):Void {
+		switch builder.exprKindAt(receiverId) {
+			case KField:
+				var parentId = builder.exprArg0At(receiverId);
+				var parentType = builder.exprTypeAt(parentId);
+				var name = builder.stringAt(builder.exprArg1At(receiverId));
+				if (session.relations.isValueClass(parentType) || session.relations.isNullableValueClass(parentType))
+					rejectObservableMutationId(session, builder, parentId, span);
+				else if (isObservableField(session, parentType, name))
+					throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_PLACE,
+						'Cannot mutate a struct inside Observable field "$name"; copy the value, mutate it, and assign it back',
+						span));
+			case KCast | KAbiCast | KParameterConversion:
+				var valueId = builder.exprArg0At(receiverId);
+				var valueType = builder.exprTypeAt(valueId);
+				if (session.relations.isValueClass(valueType) || session.relations.isNullableValueClass(valueType))
+					rejectObservableMutationId(session, builder, valueId, span);
+			case KParameterOperation:
+				rejectObservableMutation(session, builder.decodeExpr(receiverId), span);
+			default:
+		}
+	}
+
+	static function checkPlaceId(session:TypingSession, builder:TypedBodyBuilder, receiverId:TypedExprId,
+			span:SourceSpan):Void {
+		switch builder.exprKindAt(receiverId) {
+			case KLocal | KCaptured | KIndex:
+			case KStaticField:
+				FinalFieldRules.rejectStaticMutation(session, builder.stringAt(builder.exprArg0At(receiverId)),
+					builder.stringAt(builder.exprArg1At(receiverId)), span);
+			case KField:
+				var parentId = builder.exprArg0At(receiverId);
+				var name = builder.stringAt(builder.exprArg1At(receiverId));
+				FinalFieldRules.rejectInstanceMutationId(session, builder, parentId, name, span);
+				requireWritableId(session, builder, parentId, span);
+			case KParameterOperation:
+				checkPlace(session, builder.decodeExpr(receiverId), span);
+			case KCast | KAbiCast | KParameterConversion:
+				var valueId = builder.exprArg0At(receiverId);
+				var valueType = builder.exprTypeAt(valueId);
+				if (session.relations.isValueClass(valueType) || session.relations.isNullableValueClass(valueType))
+					checkPlaceId(session, builder, valueId, span);
+				else
+					rejectTemporarySpan(builder.exprSpanAt(receiverId), span);
+			case KCall if (builder.stringAt(builder.exprArg0At(receiverId)) == "$rawptr.ref.flat"):
+			default:
+				rejectTemporarySpan(builder.exprSpanAt(receiverId), span);
+		}
+	}
+
+	static function rejectTemporarySpan(origin:SourceSpan, span:SourceSpan):Void {
+		var expression = origin.file.slice(origin.start, origin.end);
+		throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_PLACE,
+			'Cannot mutate temporary struct copy produced by "$expression"; bind it to a local first', span));
 	}
 
 	/** A bound mutating method can own a temporary value, but must not capture a tracked field place. */

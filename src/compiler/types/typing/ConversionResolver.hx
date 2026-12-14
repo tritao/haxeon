@@ -114,8 +114,14 @@ class ConversionResolver {
 	/** `value ?? default`: a nullable scalar read as its element type, null giving the type's Haxe default. Evaluates `value` once. */
 	function nullableWithDefault(value:TypedExpression, expected:CompilerType, context:String, position:Int,
 			code:DiagnosticCode):TypedExpression {
-		warnNullDefault(value, expected);
+		warnNullDefaultType(value.type, value.span, expected);
 		return readWithDefault(value, expected, context, position, code);
+	}
+
+	function nullableWithDefaultId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
+			position:Int, code:DiagnosticCode):TypedExprId {
+		warnNullDefaultType(b.exprTypeAt(valueId), b.exprSpanAt(valueId), expected);
+		return readWithDefaultId(b, valueId, expected, context, position, code);
 	}
 
 	/** `value`, a nullable number, read as `expected`, with null read as the type's default (0, 0.0, false). */
@@ -144,17 +150,42 @@ class ConversionResolver {
 			expected, span);
 	}
 
+	function readWithDefaultId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
+			position:Int, code:DiagnosticCode):TypedExprId {
+		var actual = b.exprTypeAt(valueId),
+			span = b.exprSpanAt(valueId),
+			element = switch actual {
+				case TNullable(inner): inner;
+				default: actual;
+			};
+		var id = new TypedLocal('$' + 'nullable-default-value:${session.currentContext.nullableDefaultTemporary++}');
+		var stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(id, valueId, span));
+		var stmtStart = b.commitStmts(stmtMark);
+		var local = b.emitLocal(id, actual, span),
+			nilValue = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), actual, span),
+			isNull = b.emitBinary(KEqual, local, nilValue, TBool, span),
+			present = convertId(b, b.emitCastId(local, element, span), expected, context, position, code),
+			fallback = switch expected {
+				case TFloat: b.emitFloatLiteral(0.0, TFloat, span);
+				case TBool: b.emitBoolLiteral(false, TBool, span);
+				case TInt64: b.emitIntToInt64Id(b.emitIntLiteral(0, TInt, span), span);
+				default: b.emitIntLiteral(0, TInt, span);
+			};
+		return b.emitBlockExpr(stmtStart, 1, b.emitConditional(isNull, fallback, present, expected, span), expected,
+			span);
+	}
+
 	/**
 	 * W1001: a nullable read as its plain type turns null into a default silently, which hides a missing map entry or an
 	 * empty pop. The fix writes the default out with `??`, which says it was meant and reads the same.
 	 */
-	function warnNullDefault(value:TypedExpression, expected:CompilerType):Void {
-		var span = value.span,
-			defaultText = switch expected {
-				case TFloat: "0.0";
-				case TBool: "false";
-				default: "0";
-			};
+	function warnNullDefaultType(actual:CompilerType, span:SourceSpan, expected:CompilerType):Void {
+		var defaultText = switch expected {
+			case TFloat: "0.0";
+			case TBool: "false";
+			default: "0";
+		};
 		var fixes:Array<DiagnosticFix> = if (span.end > span.start)[
 			{
 				id: "explicit-null-default",
@@ -163,7 +194,7 @@ class ConversionResolver {
 			}
 		] else [];
 		session.warn(new Diagnostic(DiagnosticCode.NULL_DEFAULT,
-			'${SemanticSignature.display(value.type)} is read as ${SemanticSignature.display(expected)}, so null becomes $defaultText; write "?? $defaultText" if that is meant',
+			'${SemanticSignature.display(actual)} is read as ${SemanticSignature.display(expected)}, so null becomes $defaultText; write "?? $defaultText" if that is meant',
 			span, Warning, fixes));
 	}
 
@@ -244,14 +275,41 @@ class ConversionResolver {
 				b.exprStableFlowAt(valueId));
 		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
 			return b.emitCastId(valueId, expected, b.exprSpanAt(valueId), requiresNonNullDynamicCast(expected));
-		if (IterationProtocol.name(expected) != null && !actual.match(TNull) && !TypeRelations.equals(actual, expected))
-			return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+		if (IterationProtocol.name(expected) != null && !actual.match(TNull) && !TypeRelations.equals(actual, expected)) {
+			if (!session.relations.isAssignable(actual, expected))
+				fail(code,
+					'Type mismatch for ${subject(context, position)}: iteration requires compatible iterator(), hasNext():Bool and next() methods',
+					b.exprSpanAt(valueId));
+			return iterationAdapterId(b, valueId, expected);
+		}
 		switch actual {
-			case TNullable(TInstance(NominalKind.Enum, _, _)):
-				switch expected {
-					case TInstance(NominalKind.Interface, _, _) | TNullable(TInstance(NominalKind.Interface, _, _)):
-						return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
-					default:
+			case TNullable(TInstance(NominalKind.Enum, enumName, enumArguments)):
+				var element:CompilerType = CompilerTypes.instance(NominalKind.Enum, enumName, enumArguments);
+				var interfaceType = switch expected {
+					case TInstance(NominalKind.Interface, _, _): expected;
+					case TNullable(TInstance(NominalKind.Interface, interfaceName, interfaceArguments)):
+						CompilerTypes.instance(NominalKind.Interface, interfaceName, interfaceArguments);
+					default: null;
+				};
+				if (interfaceType != null && session.relations.satisfiesConstraint(element, interfaceType)) {
+					var span = b.exprSpanAt(valueId),
+						id = new TypedLocal('$'
+							+ 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}');
+					var stmtMark = b.markStmts();
+					b.pushStmt(b.emitVarId(id, valueId, span));
+					var stmtStart = b.commitStmts(stmtMark);
+					var local = b.emitLocal(id, actual, span),
+						nilValue = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), actual, span),
+						isNull = b.emitBinary(KEqual, local, nilValue, TBool, span),
+						present = convertId(b, b.emitCastId(local, element, span), interfaceType, context, position,
+							code),
+						nilResult = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), expected, span),
+						result = switch expected {
+							case TNullable(_): b.emitNullableWrapId(present, expected, span);
+							default: present;
+						};
+					return b.emitBlockExpr(stmtStart, 1, b.emitConditional(isNull, nilResult, result, expected, span),
+						expected, span);
 				}
 			case TNullable(TNativeScalar("u32")) if (TypeRelations.equals(expected, TDynamic)):
 				return b.emitToDynamicId(valueId, b.exprSpanAt(valueId));
@@ -265,11 +323,26 @@ class ConversionResolver {
 		}
 		switch [actual, expected] {
 			case [TNullable(element), TNullable(target)]
-				if (session.relations.conversion(element, target).match(AbstractCast)):
-				return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+				if (target.match(TAbstract(_, _, _))
+					&& session.relations.conversion(element, target).match(AbstractCast)):
+				var span = b.exprSpanAt(valueId),
+					id = new TypedLocal('$'
+						+ 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}');
+				var stmtMark = b.markStmts();
+				b.pushStmt(b.emitVarId(id, valueId, span));
+				var stmtStart = b.commitStmts(stmtMark);
+				var local = b.emitLocal(id, actual, span),
+					nilValue = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), actual, span),
+					isNull = b.emitBinary(KEqual, local, nilValue, TBool, span),
+					present = convertId(b, b.emitCastId(local, element, span), target, context, position, code),
+					nilResult = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), expected, span),
+					result = b.emitNullableWrapId(present, expected, span);
+				return b.emitBlockExpr(stmtStart, 1, b.emitConditional(isNull, nilResult, result, expected, span),
+					expected, span);
 			case [TNullable(element), TAbstract(_, _, _)]
 				if (session.relations.conversion(element, expected).match(AbstractCast)):
-				return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+				return convertId(b, b.emitCastId(valueId, element, b.exprSpanAt(valueId)), expected, context, position,
+					code);
 			default:
 		}
 		return switch session.relations.conversion(actual, expected) {
@@ -283,9 +356,8 @@ class ConversionResolver {
 				switch [actual, expected] {
 					case [TInstance(NominalKind.Enum, _, aArgs), TInstance(NominalKind.Enum, _, eArgs)]
 						if (aArgs.length > 0 || eArgs.length > 0):
-						var decoded = b.decodeExpr(valueId);
-						var rebuilt = enumSpecializationConversion(decoded, expected, decoded.span);
-						rebuilt != null ? b.encodeExpr(rebuilt) : ValueCopy.bindId(session, b, valueId, expected);
+						var rebuilt = enumSpecializationConversionId(b, valueId, expected, b.exprSpanAt(valueId));
+						rebuilt != TypedExprId.NONE ? rebuilt : ValueCopy.bindId(session, b, valueId, expected);
 					default:
 						ValueCopy.bindId(session, b, valueId, expected);
 				}
@@ -308,34 +380,53 @@ class ConversionResolver {
 				b.emitCastId(valueId, expected, b.exprSpanAt(valueId), requiresNonNullDynamicCast(expected));
 			case IntegerWidening | UnwrapNullable:
 				b.emitCastId(valueId, expected, b.exprSpanAt(valueId));
-			// To `EnumValue`, a box typed as it: converted as the typed tree is.
-			case ToDynamic if (!expected.match(TDynamic)):
-				b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
 			case ToDynamic:
+				var span = b.exprSpanAt(valueId);
 				var owned = ValueCopy.bindId(session, b, valueId, actual);
 				var enumType = EnumDynamicBox.enumType(actual);
 				if (enumType != null)
-					b.encodeExpr(EnumDynamicBox.box(session, b.decodeExpr(owned), enumType, b.exprSpanAt(owned)));
+					EnumDynamicBox.boxId(session, b, owned, enumType, span, expected);
 				else switch actual {
-					case TArray(element) if (EnumDynamicBox.enumType(element) != null):
-						b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+					case TArray(element):
+						var arrayEnum = EnumDynamicBox.enumType(element);
+						if (arrayEnum == null)
+							b.emitToDynamicId(owned, span, expected);
+						else {
+							var view = b.emitCastId(owned, CompilerTypes.ARRAY_DYNAMIC, span);
+							b.emitToDynamicId(EnumDynamicBox.viewId(session, b, view, arrayEnum, span), span, expected);
+						}
 					default:
-						b.emitToDynamicId(owned, b.exprSpanAt(owned));
+						b.emitToDynamicId(owned, span, expected);
 				}
 			case ToInterface(name):
-				switch actual {
+				var span = b.exprSpanAt(valueId);
+				var converted = switch actual {
 					case TInstance(NominalKind.Enum, _, _):
-						b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+						var adapter = EnumInterfaceAdapter.request(session, actual, expected, span);
+						var argMark = b.markExprs();
+						b.pushExpr(valueId);
+						var argsStart = b.commitExprs(argMark);
+						b.emitNewIds(adapter, true, argsStart, 1,
+							CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(adapter)), span);
 					default:
-						var owned = ValueCopy.bindId(session, b, valueId, actual);
-						b.emitToInterfaceId(owned, name, expected, b.exprSpanAt(owned));
-				}
+						ValueCopy.bindId(session, b, valueId, actual);
+				};
+				b.emitToInterfaceId(converted, name, expected, span);
 			case WrapNullable:
 				wrapNullableId(b, valueId, expected);
 			case ReferenceCast:
 				adaptFunctionId(b, valueId, expected, b.exprSpanAt(valueId));
-			case AbstractCast | UnwrapNullableDefault | Incompatible:
-				b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+			case AbstractCast:
+				abstractCastId(b, valueId, expected, context, position, code);
+			case UnwrapNullableDefault:
+				nullableWithDefaultId(b, valueId, expected, context, position, code);
+			case Incompatible:
+				var closed = closedLiteralMismatch(actual, expected),
+					mismatch =
+						'Type mismatch for ${subject(context, position)}: expected ${SemanticSignature.display(expected)}, got ${SemanticSignature.display(actual)}',
+					generic = genericInstanceMismatch(actual, expected);
+				fail(code, closed ?? (generic == null ? mismatch : '$mismatch; $generic'), b.exprSpanAt(valueId));
+				valueId;
 		};
 	}
 
@@ -345,20 +436,284 @@ class ConversionResolver {
 	public function adaptFunctionId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
 			span:SourceSpan, checkNonNull:Bool = true):TypedExprId {
 		var actual = b.exprTypeAt(valueId);
-		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
-			return b.emitCastId(valueId, expected, span, checkNonNull && requiresNonNullDynamicCast(expected));
-		if (expectedFunctionType(actual) != null && expectedFunctionType(expected) != null)
-			return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
-		switch [actual, expected] {
-			case [TArray(element), TArray(TDynamic)] if (EnumDynamicBox.enumType(element) != null):
-				return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
-			case [TInstance(NominalKind.Enum, _, aArgs), TInstance(NominalKind.Enum, _, eArgs)]
-				if (aArgs.length > 0 || eArgs.length > 0):
-				return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
-			default:
+		var converted = if (actual.match(TDynamic) && anonymousTarget(expected) != null)
+			b.emitCastId(valueId, expected, span, checkNonNull && requiresNonNullDynamicCast(expected));
+		else
+			functionAdapterId(b, valueId, expected, span, checkNonNull);
+		return switch [actual, expected] {
+			case [TArray(element), TArray(TDynamic)]:
+				var enumType = EnumDynamicBox.enumType(element);
+				enumType == null ? converted : EnumDynamicBox.viewId(session, b, converted, enumType, span);
+			default: converted;
+		};
+	}
+
+	function functionAdapterId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, span:SourceSpan,
+			checkNonNull:Bool = true):TypedExprId {
+		var actual = b.exprTypeAt(valueId);
+		var sourceSignature = expectedFunctionType(actual),
+			targetSignature = expectedFunctionType(expected);
+		if (sourceSignature == null || targetSignature == null) {
+			var rebuilt = enumSpecializationConversionId(b, valueId, expected, span);
+			return rebuilt != TypedExprId.NONE ? rebuilt : b.emitCastId(valueId, expected, span,
+				checkNonNull && actual.match(TDynamic) && requiresNonNullDynamicCast(expected));
 		}
-		return b.emitCastId(valueId, expected, span,
-			checkNonNull && actual.match(TDynamic) && requiresNonNullDynamicCast(expected));
+		if (isNullable(actual) && functionSignaturesDiffer(actual, expected)) {
+			var contextName = session.currentContext.name,
+				adapterId = session.counters.peekFunctionAdapter(contextName),
+				localName = new TypedLocal('$' + 'nullable-function-adapter:$contextName:$adapterId');
+			var stmtMark = b.markStmts();
+			b.pushStmt(b.emitVarId(localName, valueId, span));
+			var stmtStart = b.commitStmts(stmtMark);
+			var local = b.emitLocal(localName, actual, span),
+				sourceType = TFunction(sourceSignature.arguments, sourceSignature.result, []),
+				nonNull = b.emitCastId(local, sourceType, span),
+				adapted = functionAdapterId(b, nonNull, expected, span, false),
+				nullValue = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), actual, span),
+				condition = b.emitBinary(KEqual, local, nullValue, TBool, span),
+				nullResult = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), expected, span),
+				result = b.emitConditional(condition, nullResult, adapted, expected, span);
+			return b.emitBlockExpr(stmtStart, 1, result, expected, span);
+		}
+		var sourceArguments = sourceSignature.arguments,
+			sourceResult = sourceSignature.result,
+			targetArguments = targetSignature.arguments,
+			targetResult = targetSignature.result;
+		if (sourceArguments.length != targetArguments.length || TypeRelations.equals(actual, expected))
+			return b.emitCastId(valueId, expected, span);
+		var contextName = session.currentContext.name,
+			adapterId = session.counters.nextFunctionAdapter(contextName);
+		var adapterName = '$' + 'function-adapter:$contextName:$adapterId',
+			environmentName = '$' + 'function-adapter-env:$contextName:$adapterId',
+			captureName = '__adapted_callable',
+			captureLocal = new TypedLocal(captureName),
+			arguments:Array<TypedArgument> = [for (index in 0...targetArguments.length)
+				{
+					local: new TypedLocal('$' + 'adapter_arg_$index'),
+					type: targetArguments[index]
+				}],
+			envCaptures:Array<TypedCapture> = [
+				{
+					field: captureName,
+					local: captureLocal,
+					type: actual,
+					storageType: actual,
+					source: CaptureLocal(captureLocal)
+				}
+			],
+			callable = new TypedExpression(TCaptured(captureName), actual, span, false, null, actual),
+			callArguments = [
+				for (index in 0...arguments.length)
+					adaptFunctionValue(new TypedExpression(TLocal(arguments[index].local),
+						arguments[index].type, span), sourceArguments[index], span)
+			],
+			call = new TypedExpression(TClosureCall(callable, callArguments), sourceResult, span),
+			statements:Array<TypedStatement> = [];
+		if (targetResult.match(TVoid)) {
+			statements.push(TExpression(call, span));
+			statements.push(TReturnVoid(span));
+		} else if (!sourceResult.match(TVoid))
+			statements.push(TReturn(adaptFunctionValue(call, targetResult, span), span));
+		else
+			return b.emitCastId(valueId, expected, span);
+		session.closureConversion.addEnvironment(environmentName, envCaptures);
+		session.closureConversion.addFunction({
+			name: adapterName, role: OtherFunction,
+			origin: contextName,
+			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
+			owner: environmentName,
+			isStatic: false,
+			isConstructor: false,
+			arguments: arguments,
+			result: targetResult,
+			statements: statements,
+			cells: [],
+			cellCaptures: [],
+			span: span
+		});
+		return b.emitLambdaCaptureExprId(adapterName, environmentName, captureName, captureLocal, actual, actual,
+			valueId, expected, span);
+	}
+
+	function adaptFunctionValueId(b:TypedBodyBuilder, valueId:TypedExprId, target:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var actual = b.exprTypeAt(valueId);
+		if (TypeRelations.equals(actual, target))
+			return valueId;
+		if (functionSignaturesDiffer(actual, target))
+			return functionAdapterId(b, valueId, target, span, false);
+		if (session.relations.conversion(actual, target).match(UnwrapNullableDefault))
+			return readWithDefaultId(b, valueId, target, "function value", 0, DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		if (actual.match(TInt) && target.match(TFloat))
+			return b.emitIntToFloatId(valueId, span);
+		if (actual.match(TInt) && target.match(TInt64))
+			return b.emitIntToInt64Id(valueId, span);
+		if (actual.match(TFloat) && target.match(TInt))
+			return b.emitFloatToIntId(valueId, span);
+		var rebuilt = enumSpecializationConversionId(b, valueId, target, span);
+		if (rebuilt != TypedExprId.NONE)
+			return rebuilt;
+		return b.emitCastId(valueId, target, span);
+	}
+
+	public function enumSpecializationConversionId(b:TypedBodyBuilder, valueId:TypedExprId, target:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var sourceType = Monomorphs.follow(b.exprTypeAt(valueId)), targetType = Monomorphs.follow(target);
+		var enumId = switch [sourceType, targetType] {
+			case [TInstance(NominalKind.Enum, from, fromArguments), TInstance(NominalKind.Enum, to, toArguments)]
+				if (from == to && fromArguments.length > 0 && toArguments.length > 0):
+				from;
+			default: null;
+		};
+		if (enumId == null || EnumRuntimeType.name(sourceType) == EnumRuntimeType.name(targetType))
+			return TypedExprId.NONE;
+		var declaration = session.enumDecls.getById(enumId.symbol);
+		if (declaration == null)
+			return TypedExprId.NONE;
+		var name = enumId.name;
+		if (session.enumRepresentations.isRecursive(name))
+			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+				'Converting the recursive generic enum "$name" between instantiations is not supported yet ('
+				+ SemanticSignature.display(sourceType) + ' to ' + SemanticSignature.display(targetType) + ')', span));
+		var representation = session.representation,
+			localName = new TypedLocal(session.temporaryName('$' + 'enum-conversion:'));
+		var rebuilt:TypedExprId = TypedExprId.NONE;
+		for (offset in 0...declaration.cases.length) {
+			var caseIndex = declaration.cases.length - 1 - offset,
+				parameters = declaration.cases[caseIndex].params;
+			var argIds:Array<TypedExprId> = [];
+			for (fieldIndex in 0...parameters.length) {
+				var parameter = parameters[fieldIndex],
+					localId = b.emitLocal(localName, sourceType, span),
+					fieldId = b.emitEnumFieldId(localId, caseIndex, fieldIndex,
+						representation.enumStorageType(declaration.typeParameters, parameter, sourceType), span),
+					read = representation.boundaryCastId(b, fieldId,
+						representation.enumParameterType(declaration.typeParameters, parameter, sourceType)),
+					converted = adaptFunctionValueId(b, read,
+						representation.enumParameterType(declaration.typeParameters, parameter, targetType), span);
+				argIds.push(representation.boundaryCastId(b, converted,
+					representation.enumStorageType(declaration.typeParameters, parameter, targetType)));
+			}
+			var argsStart = 0;
+			if (argIds.length > 0) {
+				var argMark = b.markExprs();
+				for (argId in argIds)
+					b.pushExpr(argId);
+				argsStart = b.commitExprs(argMark);
+			}
+			var constructed = b.emitEnumConstructIds(name, caseIndex, argsStart, argIds.length, targetType, span);
+			rebuilt = rebuilt == TypedExprId.NONE ? constructed
+				: b.emitConditional(b.emitBinary(KEqual,
+					b.emitEnumIndexId(b.emitLocal(localName, sourceType, span), span),
+					b.emitIntLiteral(caseIndex, TInt, span), TBool, span), constructed, rebuilt, targetType, span);
+		}
+		if (rebuilt == TypedExprId.NONE)
+			return TypedExprId.NONE;
+		var stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(localName, valueId, span));
+		var stmtStart = b.commitStmts(stmtMark);
+		return b.emitBlockExpr(stmtStart, 1, rebuilt, targetType, span);
+	}
+
+	function iterationAdapterId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType):TypedExprId {
+		var fields = switch expected {
+			case TAnonymous(_, fields): fields;
+			default: throw new InternalError("Expected iteration contract");
+		};
+		var actual = b.exprTypeAt(valueId),
+			span = b.exprSpanAt(valueId),
+			context = session.currentContext.name;
+		var id = session.counters.nextFunctionAdapter(context);
+		var localName = new TypedLocal("$iteration-source:" + context + ":" + id);
+		var localExpr = new TypedExpression(TLocal(localName), actual, span);
+		var boundId = ValueCopy.bindId(session, b, valueId, actual);
+		var stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(localName, boundId, span));
+		var stmtStart = b.commitStmts(stmtMark);
+		var fieldNames:Array<String> = [];
+		var fieldValIds:Array<TypedExprId> = [];
+		for (field in fields) {
+			var functionName = "$iteration-adapter:" + context + ":" + id + ":" + field.name;
+			var environment = functionName + ":env";
+			var captures:Array<TypedCapture> = [
+				{
+					field: "source",
+					local: localName,
+					type: actual,
+					storageType: actual,
+					source: CaptureExpression(localExpr)
+				}
+			];
+			var captured = new TypedExpression(TCaptured("source"), actual, span, false, null, actual);
+			var result = switch field.type {
+				case TFunction([], result, _): result;
+				default: throw new InternalError("Expected protocol method");
+			};
+			var call = switch (captured.type) {
+				case TArray(_), TMap(_, _) if (field.name == "keyValueIterator"):
+					collectionMethodCall(captured, field.name);
+				default: IterationProtocol.call(session, captured, field.name);
+			};
+			var converted = coerce(call, result, "iteration method result");
+			session.closureConversion.addEnvironment(environment, captures);
+			session.closureConversion.addFunction({
+				name: functionName, role: IterationFunction,
+				origin: context,
+				originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
+				owner: environment,
+				isStatic: false,
+				isConstructor: false,
+				arguments: [],
+				result: result,
+				statements: [TReturn(converted, span)],
+				cells: [],
+				cellCaptures: [],
+				span: span
+			});
+			var localId = b.emitLocal(localName, actual, span);
+			fieldNames.push(field.name);
+			fieldValIds.push(b.emitLambdaCaptureExprId(functionName, environment, "source", localName, actual, actual,
+				localId, field.type, span));
+		}
+		var valMark = b.markExprs();
+		for (valId in fieldValIds)
+			b.pushExpr(valId);
+		var fieldValsStart = b.commitExprs(valMark);
+		new AnonymousTypeRegistry(session).register(expected);
+		var name = switch expected {
+			case TAnonymous(name, _): name;
+			default: "";
+		};
+		var objId = b.emitObjectLiteralIds(name, fieldNames, fieldValsStart, false, expected, span);
+		return b.emitBlockExpr(stmtStart, 1, objId, expected, span);
+	}
+
+	function abstractCastId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
+			position:Int, code:DiagnosticCode):TypedExprId {
+		var actual = b.exprTypeAt(valueId),
+			span = b.exprSpanAt(valueId),
+			route = session.declarations.conversions.route(actual, expected);
+		return switch route {
+			case FromFunction(name, argument):
+				var argId = convertId(b, valueId, argument, context, position, code);
+				var argMark = b.markExprs();
+				b.pushExpr(argId);
+				var argsStart = b.commitExprs(argMark);
+				b.emitCallIds(name, argsStart, 1, expected, span);
+			case FromType(declared):
+				var converted = TypeRelations.equals(actual, declared) ? valueId : convertId(b, valueId, declared,
+					context, position, code);
+				session.representation.boundaryCastId(b, converted, expected);
+			case ToFunction(method, _):
+				var call = b.encodeExpr(abstractMethodCall(b.decodeExpr(valueId), method, span));
+				convertId(b, call, expected, context, position, code);
+			case ToType(declared):
+				var converted = session.representation.boundaryCastId(b, valueId, declared);
+				TypeRelations.equals(declared, expected) ? converted : convertId(b, converted, expected, context,
+					position, code);
+			case null:
+				throw new InternalError("An abstract cast has no conversion route");
+		};
 	}
 
 	static function neverAsId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType):TypedExprId {

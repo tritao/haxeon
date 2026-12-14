@@ -15,6 +15,8 @@ import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.calls.DefaultArguments;
 
 /** A dynamic method has a virtual implementation for initial binding and a field for its current value. */
@@ -227,4 +229,64 @@ class DynamicMethods {
 
 	public static function staticOwner(session:TypingSession, owner:String):String
 		return session.declarations.abstracts.exists(owner) ? TypeStatics.storageName(owner) : owner;
+
+	/** Columnar dynamic-method write resolution: returns the callback type, physical storage type, and optional interface setter. */
+	public static function resolveForWriteId(session:TypingSession, builder:TypedBodyBuilder, receiverId:TypedExprId,
+			name:String, span:SourceSpan):Null<{
+				type:CompilerType,
+				storageType:CompilerType,
+				?setter:String
+			}> {
+		var isStatic = builder.exprKindAt(receiverId) == KClassRef;
+		var receiverType = builder.exprTypeAt(receiverId);
+		var info = if (isStatic) {
+			var owner = TypeValues.memberOwnerId(builder, receiverId);
+			if (owner == null)
+				return null;
+			MemberAccess.ownMethodInfo(session, TypeStatics.displayOwner(owner), name);
+		} else {
+			switch receiverType {
+				case TInstance(NominalKind.Class, ownerId, _), TInstance(NominalKind.Interface, ownerId, _):
+					MemberAccess.methodInfoById(session, ownerId, name);
+				default:
+					var owner = TypeValues.memberOwnerId(builder, receiverId);
+					owner == null ? null : MemberAccess.methodInfo(session, owner, name);
+			}
+		};
+		if (info == null || info.isStatic != isStatic || info.isConstructor)
+			return null;
+		var method = info.signature;
+		if (!isDynamicBySymbol(session, method, info.ownerSymbol))
+			return null;
+		MemberAccess.methodDeclared(session, info.owner, name, method, span);
+		if (isStatic) {
+			var type = functionType(session, method, eraseParameters(method, []));
+			return {type: type, storageType: type};
+		}
+		if (session.interfaceDecls.existsById(info.ownerSymbol)) {
+			var getter = info.owner + "." + InterfaceFieldAccessors.dynamicAccessorName(name, true),
+				setter = info.owner + "." + InterfaceFieldAccessors.dynamicAccessorName(name, false),
+				result = session.representation.resolveMethodResult(receiverType, info.owner,
+					session.signatures.required(getter));
+			return {type: result.semantic, storageType: result.physical, setter: setter};
+		}
+		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.getById(info.ownerSymbol);
+		while (cls != null && inherited(session, cls, name)) {
+			var base = cls.base;
+			if (base == null)
+				break;
+			var parent = MemberAccess.methodInfo(session, BodyTyper.inheritanceName(base), name);
+			if (parent == null)
+				throw new InternalError('Missing dynamic method "$name" in base of "$storageOwner"');
+			storageOwner = parent.owner;
+			storageMethod = parent.signature;
+			cls = session.classDecls.getById(parent.ownerSymbol);
+		}
+		var substitutions = session.representation.methodSubstitutions(receiverType, storageOwner),
+			storageType = functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.physical));
+		return {
+			type: functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.semantic)),
+			storageType: storageType
+		};
+	}
 }

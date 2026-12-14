@@ -8,6 +8,8 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 /**
  * Classes and enums as values (docs/design/TYPE_VALUES.md): a class name written as an expression is Haxe's `Class<T>`,
@@ -74,4 +76,9 @@ class TypeValues {
 			case TClassRef(name): name;
 			default: compiler.types.NominalInheritance.name(receiver.type);
 		};
+
+	public static function memberOwnerId(builder:TypedBodyBuilder, receiverId:TypedExprId):Null<String>
+		return builder.exprKindAt(receiverId) == KClassRef
+			? builder.stringAt(builder.exprArg0At(receiverId))
+			: compiler.types.NominalInheritance.name(builder.exprTypeAt(receiverId));
 }

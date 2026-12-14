@@ -1669,6 +1669,15 @@ final class TypedBodyBuilder {
 	public inline function typeAt(index:Int):CompilerType
 		return scratchTypes[index];
 
+	public inline function floatAt(index:Int):Float
+		return scratchFloats[index];
+
+	public function exprParamOpAt(id:TypedExprId):Null<ParameterOperation> {
+		if (exprKindAt(id) != KParameterOperation || paramOps == null)
+			return null;
+		return paramOps[exprArg0At(id)];
+	}
+
 	public function exprStorageTypeAt(id:TypedExprId):Null<CompilerType> {
 		var extraId = exprExtraAt(id);
 		if (extraId < 0 || extras == null)
@@ -2642,6 +2651,16 @@ final class TypedBodyBuilder {
 		return id;
 	}
 
+	/** Copies expression `id` with a new `type` (dropping flow stability and extras, matching `new TypedExpression(e.expression, type, e.span)`). */
+	public function cloneExprWithType(id:TypedExprId, type:CompilerType):TypedExprId {
+		var newId = exprKind.length;
+		exprKind.push(exprKind[id] & 0x7F);
+		exprSpanFiles.push(exprSpanFiles[id]);
+		var base = id * 5;
+		exprInts.push5(internType(type), exprInts[base + 1], exprInts[base + 2], exprInts[base + 3], exprInts[base + 4]);
+		return newId;
+	}
+
 	public inline function emitIntLiteral(value:Int, type:CompilerType, span:SourceSpan):TypedExprId
 		return emitExprDirect(KIntLiteral, type, span, value, 0, 0);
 
@@ -2812,14 +2831,43 @@ final class TypedBodyBuilder {
 			nonNull:Bool = false):TypedExprId
 		return emitExprDirect(KCast, type, span, valId, nonNull ? 1 : 0, 0);
 
-	public inline function emitAbiCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
-		return emitExprDirect(KAbiCast, type, span, valId, 0, 0);
+	public inline function emitAbiCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan,
+			stable:Bool = false):TypedExprId
+		return emitExprDirect(KAbiCast, type, span, valId, 0, 0, stable);
 
 	public inline function emitNullableWrapId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
 		return emitExprDirect(KNullableWrap, type, span, valId, 0, 0);
 
-	public inline function emitToDynamicId(valId:TypedExprId, span:SourceSpan):TypedExprId
-		return emitExprDirect(KToDynamic, TDynamic, span, valId, 0, 0);
+	public inline function emitToDynamicId(valId:TypedExprId, span:SourceSpan, ?type:CompilerType):TypedExprId
+		return emitExprDirect(KToDynamic, type == null ? TDynamic : type, span, valId, 0, 0);
+
+	public inline function emitEnumDynamicBoxId(valId:TypedExprId, enumType:CompilerType, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KEnumDynamicBox, type, span, valId, internType(enumType), 0);
+
+	public inline function emitEnumDynamicViewId(arrayId:TypedExprId, enumType:CompilerType, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KEnumDynamicView, type, span, arrayId, internType(enumType), 0);
+
+	public inline function emitEnumIndexId(valId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KEnumIndex, TInt, span, valId, 0, 0);
+
+	public inline function emitEnumFieldId(valId:TypedExprId, constructor:Int, field:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KEnumField, type, span, valId, constructor, field);
+
+	public function emitLambdaCaptureExprId(name:String, environment:String, field:String, local:TypedLocal,
+			capType:CompilerType, storageType:CompilerType, capExprId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var capTable = captures;
+		if (capTable == null)
+			captures = capTable = [];
+		var cStart = capTable.length;
+		capTable.push(new TypedBodyCapture(internString(field), internLocal(local), internType(capType),
+			internType(storageType), TypedBodyCapture.SRC_EXPRESSION, capExprId, 0));
+		var meta = pushPool2(cStart, 1);
+		return emitExprDirect(KLambda, type, span, internString(name), internString(environment), meta);
+	}
 
 	public inline function emitToInterfaceId(valId:TypedExprId, name:String, type:CompilerType,
 			span:SourceSpan):TypedExprId
@@ -2865,6 +2913,39 @@ final class TypedBodyBuilder {
 			case Bind: 3;
 		};
 		return emitExprDirect(KParameterConversion, type, span, valId, kindCode, 0, stable);
+	}
+
+	public function emitParameterOperationIds(op:ParameterOperation, argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var ops = paramOps;
+		if (ops == null)
+			paramOps = ops = [];
+		var opId = ops.length;
+		ops.push(op);
+		return emitExprDirect(KParameterOperation, type, span, opId, argsStart, argsCount);
+	}
+
+	public function emitMappedSwitchExprId(switchId:TypedExprId, type:CompilerType,
+			mapResult:TypedExprId->TypedExprId):TypedExprId {
+		var subjId = exprArg0At(switchId);
+		var defId = exprArg1At(switchId);
+		var aux = exprAuxAt(switchId);
+		var meta = -1;
+		var caseTable = switchExprCases;
+		if (aux >= 0 && caseTable != null) {
+			var cStart = intPool[aux], cCount = intPool[aux + 1];
+			var built:Array<TypedBodySwitchExprCase> = [];
+			for (i in 0...cCount) {
+				var sc = caseTable[cStart + i];
+				built.push(new TypedBodySwitchExprCase(sc.armsStart, sc.armsCount, mapResult(sc.resultExpr)));
+			}
+			var newStart = caseTable.length;
+			for (item in built)
+				caseTable.push(item);
+			meta = pushPool2(newStart, built.length);
+		}
+		var newDef = defId == TypedExprId.NONE ? TypedExprId.NONE : mapResult(defId);
+		return emitExprDirect(KSwitchExpression, type, exprSpanAt(switchId), subjId, newDef, meta);
 	}
 
 	public function encodeStmt(stmt:TypedStatement):TypedStmtId {

@@ -9,6 +9,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 /**
  * `final` on a class field. An instance field can be assigned only through `this`, inside the constructor of the class that declares
@@ -47,6 +49,21 @@ class FinalFieldRules {
 			case TLocal(local) if (local == TypedLocal.RECEIVER): true;
 			default: false;
 		};
+		if (viaThis && session.currentContext.sourceFunctionName == owner + ".new")
+			return;
+		fail(DiagnosticCode.READ_ONLY_BINDING,
+			'Final field "$owner.$name" can only be assigned through this in the constructor of "$owner"',
+			span);
+	}
+
+	/** Columnar version of `rejectInstanceMutation`. */
+	public static function rejectInstanceMutationId(session:TypingSession, builder:TypedBodyBuilder,
+			objectId:TypedExprId, name:String, span:SourceSpan):Void {
+		var owner = finalInstanceFieldOwner(session, builder.exprTypeAt(objectId), name);
+		if (owner == null)
+			return;
+		var viaThis = builder.exprKindAt(objectId) == KLocal
+			&& builder.localAt(builder.exprArg0At(objectId)) == TypedLocal.RECEIVER;
 		if (viaThis && session.currentContext.sourceFunctionName == owner + ".new")
 			return;
 		fail(DiagnosticCode.READ_ONLY_BINDING,

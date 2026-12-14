@@ -22,6 +22,8 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
@@ -775,6 +777,65 @@ class BuiltinMethodCalls {
 			case TCall("__iterator_new", [source]), TToDynamic(source), TCast(source),
 				TAbiCast(source): mapKeyIteratorSource(source);
 			default: null;
+		};
+
+	/** Columnar version of `mapLoopSource`. */
+	public static function mapLoopSourceId(b:TypedBodyBuilder, iterableId:TypedExprId,
+			valueName:Null<String>):Null<{mapId:TypedExprId, bindsKey:Bool, bindsValue:Bool}> {
+		switch b.exprTypeAt(iterableId) {
+			case TMap(_, _): return {mapId: iterableId, bindsKey: valueName != null, bindsValue: true};
+			default:
+		}
+		if (valueName != null)
+			return null;
+		var projectionId = switch b.exprKindAt(iterableId) {
+			case KCall if (b.stringAt(b.exprArg0At(iterableId)) == "__iterator_new"
+				&& b.exprAuxAt(iterableId) == 1):
+				var sourceId:TypedExprId = b.poolAt(b.exprArg1At(iterableId));
+				b.exprKindAt(sourceId) == KToDynamic ? b.exprArg0At(sourceId) : sourceId;
+			default: TypedExprId.NONE;
+		};
+		if (projectionId == TypedExprId.NONE)
+			return null;
+		return switch b.exprKindAt(projectionId) {
+			case KCollectionCall if (b.exprAuxAt(projectionId) < 0):
+				var op = b.stringAt(b.exprArg1At(projectionId));
+				var mapId:TypedExprId = b.exprArg0At(projectionId);
+				if ((op == "keys" || op == "values") && b.exprTypeAt(mapId).match(TMap(_, _))) {
+					mapId: mapId,
+					bindsKey: op == "keys",
+					bindsValue: op == "values"
+				} else null;
+			default: null;
+		};
+	}
+
+	/** Columnar version of `iterationParameterSource`. */
+	public static function iterationParameterSourceId(b:TypedBodyBuilder, iterableId:TypedExprId,
+			scope:Scope):TypedExprId {
+		var value = switch b.exprTypeAt(iterableId) {
+			case TMap(_, value): value;
+			default: return iterableId;
+		};
+		var binding = b.exprKindAt(iterableId) == KLocal
+			? scope.localBinding(b.localAt(b.exprArg0At(iterableId))) : null;
+		return binding != null && binding.iterationParameter
+			? b.emitCollectionCallIds(iterableId, "valueArray", 0, 0, CompilerTypes.array(value),
+				b.exprSpanAt(iterableId))
+			: iterableId;
+	}
+
+	/** Columnar version of `mapKeyIteratorSource`; returns `TypedExprId.NONE` when not a map key iterator. */
+	public static function mapKeyIteratorSourceId(b:TypedBodyBuilder, valueId:TypedExprId):TypedExprId
+		return switch b.exprKindAt(valueId) {
+			case KCollectionCall if (b.exprAuxAt(valueId) < 0
+				&& b.stringAt(b.exprArg1At(valueId)) == "keys"):
+				b.exprArg0At(valueId);
+			case KCall if (b.stringAt(b.exprArg0At(valueId)) == "__iterator_new" && b.exprAuxAt(valueId) == 1):
+				mapKeyIteratorSourceId(b, b.poolAt(b.exprArg1At(valueId)));
+			case KToDynamic | KCast | KAbiCast:
+				mapKeyIteratorSourceId(b, b.exprArg0At(valueId));
+			default: TypedExprId.NONE;
 		};
 
 	public function typeIteratorMethod(receiver:TypedExpression, name:String, arguments:AstExprList,

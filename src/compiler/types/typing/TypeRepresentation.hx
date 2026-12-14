@@ -23,6 +23,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
 import compiler.types.typing.calls.DefaultArguments;
@@ -370,6 +372,21 @@ class TypeRepresentation {
 				(ownerType, values) -> boundaryCast(values[0], methodArgumentTargets(ownerType, owner, method,
 				dispatch)[index], ownerType))];
 		return [for (index in 0...arguments.length) boundaryCast(arguments[index], targets[index], receiver)];
+	}
+
+	/** Columnar adaptation of a single method argument when `!dependsOnRepresentation(receiver)`. */
+	public function adaptSingleMethodArgumentId(b:TypedBodyBuilder, receiver:CompilerType, owner:String,
+			method:AstFunction, argumentId:TypedExprId, dispatch:Bool = false):TypedExprId {
+		if (isOwnNonGeneric(receiver, owner)) {
+			var physical = session.declarations.types.argumentTypes(method,
+				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
+			var target = dispatch
+				&& DefaultArguments.valueDefault(method.arguments[0], physical[0], session.relations)
+				? CompilerTypes.nullable(physical[0]) : physical[0];
+			return boundaryCastId(b, argumentId, target, receiver);
+		}
+		var targets = methodArgumentTargets(receiver, owner, method, dispatch);
+		return boundaryCastId(b, argumentId, targets[0], receiver);
 	}
 
 	/** The types the body of `method` of `owner` takes its arguments as on `receiver`, or its dispatch entry with `dispatch`. */
@@ -807,6 +824,13 @@ class TypeRepresentation {
 	public function storedField(owner:CompilerType, name:String, value:TypedExpression, span:SourceSpan):TypedExpression
 		return throughOwner(owner, [value], resolveField(owner, name, span).physical, Converts, span,
 			(ownerType, values) -> boundaryCast(values[0], resolveField(ownerType, name, span).physical));
+
+	/** Columnar version of `storedField`. */
+	public function storedFieldId(b:TypedBodyBuilder, owner:CompilerType, name:String, valueId:TypedExprId,
+			span:SourceSpan):TypedExprId
+		return dependsOnRepresentation(owner)
+			? b.encodeExpr(storedField(owner, name, b.decodeExpr(valueId), span))
+			: boundaryCastId(b, valueId, resolveField(owner, name, span).physical);
 
 	/**
 	 * Each instance of a `@:generic` class is a class of its own, which a static would not belong to: Haxe rejects one where the
@@ -1556,6 +1580,43 @@ class TypeRepresentation {
 			return rebuilt;
 		return new TypedExpression(TAbiCast(value), target, value.span, value.stableFlowValue);
 	}
+
+	/** Columnar version of `boundaryCast`. */
+	public function boundaryCastId(b:TypedBodyBuilder, valueId:TypedExprId, target:CompilerType,
+			?owner:CompilerType):TypedExprId {
+		var actual = b.exprTypeAt(valueId);
+		if (TypeRelations.equals(actual, target))
+			return valueId;
+		var span = b.exprSpanAt(valueId);
+		if (mentionsTypeParameter(actual) || mentionsTypeParameter(target))
+			return b.emitParameterConversionId(valueId, Boundary, target, span, b.exprStableFlowAt(valueId));
+		rejectMapStorageChangeId(b, valueId, target, owner);
+		if (ConversionResolver.functionSignaturesDiffer(actual, target))
+			return requiredConversions().adaptFunctionId(b, valueId, target, span, false);
+		var rebuilt = requiredConversions().enumSpecializationConversionId(b, valueId, target, span);
+		if (rebuilt != TypedExprId.NONE)
+			return rebuilt;
+		return b.emitAbiCastId(valueId, target, span, b.exprStableFlowAt(valueId));
+	}
+
+	function rejectMapStorageChangeId(b:TypedBodyBuilder, valueId:TypedExprId, target:CompilerType,
+			owner:Null<CompilerType>):Void {
+		if (isNullMapValueId(b, valueId)) return;
+		var actual = b.exprTypeAt(valueId);
+		if (hasMapStorageChange(mapBoundaryType(actual), mapBoundaryType(target), [])) {
+			var context = owner == null ? "Generic map boundary" : 'Type "${SemanticSignature.display(owner)}"';
+			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+				'$context: scalar map values in unspecialized generic owners are not supported yet at a storage-changing boundary (${SemanticSignature.display(actual)} to ${SemanticSignature.display(target)})',
+				b.exprSpanAt(valueId)));
+		}
+	}
+
+	static function isNullMapValueId(b:TypedBodyBuilder, valueId:TypedExprId):Bool
+		return switch b.exprKindAt(valueId) {
+			case KNullLiteral: true;
+			case KAbiCast: isNullMapValueId(b, b.exprArg0At(valueId));
+			default: false;
+		};
 
 	/** a2 removes this diagnostic when erased map ABI crossings retain their storage kind. */
 	function rejectMapStorageChange(value:TypedExpression, target:CompilerType, owner:Null<CompilerType>):Void {

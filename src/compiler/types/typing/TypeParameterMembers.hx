@@ -6,6 +6,8 @@ import compiler.core.StdlibNames;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.generators.FlagsGenerator;
 
 /**
@@ -36,6 +38,24 @@ class TypeParameterMembers {
 			if (hasMember(session, bodyTyper, bound, name))
 				return new TypedExpression(TCast(receiver), bound, receiver.span);
 		// A missing member, so a call tries the static extensions of the value (through its bounds, `StaticExtensions`).
+		throw new MissingMember(DiagnosticCode.NAME_OR_MEMBER, '$display has no field $name', span,
+			AbstractProperties.nameSpan(span, name, true));
+	}
+
+	/** Columnar version of `receiver`. */
+	public static function receiverId(session:TypingSession, bodyTyper:BodyTyping, builder:TypedBodyBuilder,
+			receiverId:TypedExprId, name:String, span:SourceSpan):TypedExprId {
+		var receiverType = builder.exprTypeAt(receiverId);
+		var display = switch receiverType {
+			case TTypeParameter(owner, parameter):
+				var ownerName:String = owner.name;
+				ownerName.substr(ownerName.lastIndexOf(".") + 1) + "." + parameter;
+			default:
+				return receiverId;
+		};
+		for (bound in session.declarations.typeParameterBounds(receiverType))
+			if (hasMember(session, bodyTyper, bound, name))
+				return builder.emitCastId(receiverId, bound, builder.exprSpanAt(receiverId));
 		throw new MissingMember(DiagnosticCode.NAME_OR_MEMBER, '$display has no field $name', span,
 			AbstractProperties.nameSpan(span, name, true));
 	}

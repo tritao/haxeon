@@ -50,6 +50,8 @@ import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedSwitchBinding;
 import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedAst.TypedSwitchPredicate;
@@ -3644,6 +3646,26 @@ class BodyTyper implements BodyTyping {
 	public function writeReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression
 		return unwrapNullable(memberReceiver(object, name, span, scope));
 
+	/** Columnar version of `memberReceiver`. */
+	public function memberReceiverId(objectId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = activeBuilder;
+		var refinedObject = scope.resolveAccessId(b, objectId);
+		if (refinedObject != null && !sameType(b.exprTypeAt(objectId), refinedObject))
+			objectId = b.emitCastId(objectId, refinedObject, b.exprSpanAt(objectId));
+		session.nullSafety.checkReceiverId(b, objectId, name, span);
+		if (session.nullSafety.active())
+			objectId = unwrapNullableId(b, objectId);
+		switch b.exprTypeAt(objectId) {
+			case TNullable(_): explainNullableReceiver(b.decodeExpr(objectId), name, span, scope);
+			default:
+		}
+		return objectId;
+	}
+
+	/** Columnar version of `writeReceiver`. */
+	public function writeReceiverId(objectId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId
+		return unwrapNullableId(activeBuilder, memberReceiverId(objectId, name, span, scope));
+
 	public function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		object = memberReceiver(object, name, span, scope);
@@ -3947,6 +3969,17 @@ class BodyTyper implements BodyTyping {
 			default: value;
 		};
 
+	/** Columnar version of `unwrapNullable`. */
+	public static function unwrapNullableId(b:TypedBodyBuilder, valueId:TypedExprId):TypedExprId
+		return switch b.exprTypeAt(valueId) {
+			case TNullable(element) if (boxedWhenNullable(element)):
+				b.emitCastId(valueId, element, b.exprSpanAt(valueId));
+			case TNullable(element):
+				b.cloneExprWithType(valueId, element);
+			default:
+				valueId;
+		};
+
 	/**
 	 * `declared`, the receiver of a method call, as the value the method is called on. A nullable number reads as the number,
 	 * null giving its default with W1001, as it does wherever a number is needed. A nullable abstract over a number is not
@@ -3989,6 +4022,25 @@ class BodyTyper implements BodyTyping {
 					methodResult = representation.resolveMethodResult(ownerType, owner, method);
 				new TypedExpression(TMethodCall(values[0], setter, arguments), methodResult.physical, span);
 			});
+	}
+
+	/** Columnar version of `propertySetterCall`. */
+	public function propertySetterCallId(objectId:TypedExprId, setter:String, valueId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var b = activeBuilder,
+			objectType = b.exprTypeAt(objectId),
+			representation = session.representation;
+		if (representation.dependsOnRepresentation(objectType))
+			return b.encodeExpr(propertySetterCall(b.decodeExpr(objectId), setter, b.decodeExpr(valueId), span));
+		var method = session.signatures.required(setter),
+			methodInfo = session.methodInfoOf(setter),
+			owner = methodInfo == null ? requiredString(parentPath(setter)) : methodInfo.owner,
+			adaptedArgId = representation.adaptSingleMethodArgumentId(b, objectType, owner, method, valueId),
+			methodResult = representation.resolveMethodResult(objectType, owner, method);
+		var mark = b.markExprs();
+		b.pushExpr(adaptedArgId);
+		var start = b.commitExprs(mark);
+		return b.emitMethodCallIds(objectId, setter, start, 1, methodResult.physical, span);
 	}
 
 	public function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType} {
@@ -5161,6 +5213,38 @@ class BodyTyper implements BodyTyping {
 		return assigned == null ? call : assigned.setter(call);
 	}
 
+	/** Columnar version of `accessorPropertyWrite`; returns `TypedExprId.NONE` when `objectId` has no such property. */
+	public function accessorPropertyWriteId(objectId:TypedExprId, name:String, valueExpr:compiler.syntax.AstExprRef,
+			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):TypedExprId {
+		var b = activeBuilder,
+			objectType = b.exprTypeAt(objectId);
+		var interfaceProperty = InterfaceProperties.find(session, objectType, name);
+		if (interfaceProperty != null) {
+			var setter = InterfaceProperties.accessor(session, interfaceProperty, false, span),
+				type = InterfaceProperties.typeOf(session, objectType, interfaceProperty),
+				valId = coerceId(typeWrittenId(valueExpr, scope, type), type, 'field "$name"',
+					DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+			if (assigned != null)
+				valId = assigned.bindId(b, valId, b.exprTypeAt(valId));
+			session.invalidateUnknownCall(scope);
+			scope.invalidateField(name);
+			var callId = propertySetterCallId(objectId, setter, valId, span);
+			return assigned == null ? callId : assigned.setterId(b, callId);
+		}
+		var property = AbstractProperties.find(session, objectType, name);
+		if (property == null)
+			return TypedExprId.NONE;
+		var setter = AbstractProperties.accessor(session, property, false, span),
+			type = AbstractProperties.typeOf(session, objectType, property),
+			valId = coerceId(typeWrittenId(valueExpr, scope, type), type, 'field "$name"',
+				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+		if (assigned != null)
+			valId = assigned.bindId(b, valId, b.exprTypeAt(valId));
+		var call = callResolver.abstracts.typeAbstractAccessorCall(b.decodeExpr(objectId), setter,
+			[b.decodeExpr(valId)], span, scope);
+		return b.encodeExpr(assigned == null ? call : assigned.setter(call));
+	}
+
 	public function typeAssignmentValue(body:AstBody, id:AstStmtId, span:SourceSpan, scope:Scope):TypedExpression
 		return statementTyper.typeAssignmentValue(body, id, span, scope);
 
@@ -5443,6 +5527,11 @@ class BodyTyper implements BodyTyping {
 		return coerce(ConversionResolver.plainValue(index, this), TInt, "array index",
 			DiagnosticCode.INDEX_OR_ITERATION);
 
+	/** Columnar version of `dynamicIndex`. */
+	public function dynamicIndexId(indexId:TypedExprId):TypedExprId
+		return coerceId(ConversionResolver.plainValueId(indexId, this), TInt, "array index",
+			DiagnosticCode.INDEX_OR_ITERATION);
+
 	/**
 	 * `receiver[index]` read, or with `store` `receiver[index] = value` stored, through the method its abstract declares
 	 * `@:arrayAccess` (`arguments` are the index and, for a store, the value); null when it declares none.
@@ -5463,6 +5552,27 @@ class BodyTyper implements BodyTyping {
 		if (call == null)
 			throw new InternalError('@:arrayAccess method $method was not resolved');
 		return call;
+	}
+
+	/** Columnar version of `abstractIndexCall`; returns `TypedExprId.NONE` when no `@:arrayAccess` method applies. */
+	public function abstractIndexCallId(receiverId:TypedExprId, index:compiler.syntax.AstExprRef,
+			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = activeBuilder,
+			receiverType = b.exprTypeAt(receiverId),
+			store = stored != null;
+		var method = AbstractForwarding.accessMethod(session, receiverType, store);
+		if (method == null && store && AbstractForwarding.accessMethod(session, receiverType, false) != null)
+			fail(DiagnosticCode.ARRAY_REQUIRED,
+				'"${compiler.semantic.SemanticSignature.display(receiverType)}" is indexed for reads only: a store needs an @:arrayAccess method taking the index and the value',
+				span);
+		if (method == null)
+			return TypedExprId.NONE;
+		var call = callResolver.abstracts.typeAbstractMethodCall(b.decodeExpr(receiverId), method,
+			compiler.syntax.AstExprList.ofSyntax(stored == null ? [index.syntax()] : [index.syntax(), stored.syntax()]),
+			span, scope);
+		if (call == null)
+			throw new InternalError('@:arrayAccess method $method was not resolved');
+		return b.encodeExpr(call);
 	}
 
 	public function arrayElementType(type:CompilerType, span:SourceSpan):CompilerType

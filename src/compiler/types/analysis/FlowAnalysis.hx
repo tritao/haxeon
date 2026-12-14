@@ -339,6 +339,30 @@ class FlowAnalysis {
 		};
 	}
 
+	/** Columnar version of `mapKeySource`: returns the builder `TypedExprId` if present, or a scope-held `TypedExpression`. */
+	public static function mapKeySourceId(b:TypedBodyBuilder, id:TypedExprId,
+			scope:Scope):Null<{id:TypedExprId, expr:Null<TypedExpression>}> {
+		return switch b.exprKindAt(id) {
+			case KLocal | KCaptured:
+				var binding = scope.typedBindingId(b, id),
+					source = binding == null ? null : scope.mapKeySourceOf(binding);
+				if (source != null)
+					{id: TypedExprId.NONE, expr: source};
+				else {
+					var mks = b.exprMapKeySourceAt(id);
+					mks == TypedExprId.NONE ? null : {id: mks, expr: null};
+				}
+			case KCast | KAbiCast | KToDynamic | KParameterConversion:
+				mapKeySourceId(b, b.exprArg0At(id), scope);
+			case KParameterOperation:
+				var res = mapKeySource(b.decodeExpr(id), scope);
+				res == null ? null : {id: TypedExprId.NONE, expr: res};
+			default:
+				var mks = b.exprMapKeySourceAt(id);
+				mks == TypedExprId.NONE ? null : {id: mks, expr: null};
+		};
+	}
+
 	static function isNullValue(expression:TypedExpression):Bool
 		return switch expression.expression {
 			case TNullLiteral: true;
