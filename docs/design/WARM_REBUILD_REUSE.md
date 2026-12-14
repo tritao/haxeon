@@ -138,8 +138,10 @@ and no edge between declarations is kept by hand.
   (`ReadFilter`), so the units of the modules whose filter may hold a change are checked, and a unit that read one leads to
   the units reading it; so are the units the last check found changed, of which one no build types again (an initializer
   whose field is gone) stays changed. A filter only grows, so it holds every record a rollback can restore; the filters are built again once
-  they took twice the reads they were built with. A build whose modules were not all in the last check, or whose changes the
-  log no longer reaches, checks every unit. A build in which no fact changed checks nothing.
+  they took twice the reads they were built with. Where the last check stood (its point in the log, its modules and the units it
+  found changed, `DeclarationFacts.UnitCheck`) is a written value of the session's database (`SessionScope.unitCheck`), undone
+  with the records it vouches for when a build is not taken. A build whose modules were not all in the last check, or whose
+  changes the log no longer reaches, or that keeps no session, checks every unit. A build in which no fact changed checks nothing.
 - **Purity and never-returns answers** are kept with the session (`ProgramPurity`), as the greatest fixpoint over each
   walked function's dependencies, and brought up to date in proportion to the edit: the functions of the modules made again
   and those that read a changed fact are walked again, and when what one depends on comes out otherwise the fixpoint is

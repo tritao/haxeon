@@ -51,6 +51,10 @@ class TestWritten extends RecordedQueryKind {
 
 	override function ownChange(key:Int):Int
 		return key < own.length ? own[key] : 0;
+
+	/** The keys a store's segment written after revision `since` holds (`RecordedQueryKind.storedSince`). */
+	public function storedAfter(since:Int):Array<Int>
+		return storedSince(since);
 }
 
 /** A boxed value: identity tells a value kept by early cutoff from an equal one computed again. */
@@ -183,6 +187,7 @@ class QueryEngineMain {
 		stageFrames();
 		inputRevisions();
 		transactions();
+		storedResults();
 		computedKinds();
 		stageKinds();
 		summaries();
@@ -342,6 +347,44 @@ class QueryEngineMain {
 		expect(refused && written.result(0) == null, "a rollback before what is kept is refused");
 		database.rollBack(fourth);
 		expect(written.result(0) == null && written.result(1) != null, "returning to the kept commit changes nothing");
+	}
+
+	/**
+	 * What a store's next segment holds of a recorded kind: the results written, dropped or undone after the last segment, so that one
+	 * written after a rollback holds the results the state returned to, not the ones undone.
+	 */
+	static function storedResults():Void {
+		var database = new QueryDatabase();
+		var written = new TestWritten(database);
+		var start = database.newRevision(false), kept = new RecordedResult(start, []);
+		written.write(0, kept);
+		var taken = database.commit(), saved = database.revision;
+		expect(sameKeys(written.storedAfter(0), [0]) && written.storedAfter(saved).length == 0,
+			"a whole store holds every result; a segment holds what was written after the last");
+		written.write(0, kept);
+		expect(written.storedAfter(saved).length == 0,
+			"writing a result again to the one held leaves the store's as it is");
+
+		database.newRevision(false);
+		written.write(0, null);
+		written.write(1, new RecordedResult(database.revision, []));
+		database.commit();
+		saved = database.revision;
+		expect(written.storedAfter(saved).length == 0, "a segment written after the build holds its results");
+		database.rollBack(taken);
+		expect(written.result(0) == kept && written.result(1) == null, "the rollback returns to the commit taken");
+		expect(sameKeys(written.storedAfter(saved), [0, 1]),
+			"a result undone after a segment was written is in the next segment");
+		expect(sameKeys(written.storedAfter(0), [0]), "a whole store holds the results the state returned to");
+	}
+
+	static function sameKeys(left:Array<Int>, right:Array<Int>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
 	}
 
 	static function throwsInternal(action:() -> Void):Bool {

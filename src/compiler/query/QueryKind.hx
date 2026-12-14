@@ -113,12 +113,16 @@ class QueryKindBase {
 	function commitWrites(commit:Int):Void {}
 
 	/**
-	 * Undoes the writes of the commits after `commit` and those no commit took; whether it undid a result a memo may have read (a
-	 * value no memo reads, `WrittenQueryKind`'s, is undone without it).
+	 * Whether `undoAfter(commit)` would undo a result a memo may have read (a value no memo reads, `WrittenQueryKind`'s, is undone
+	 * without it): the rollback then starts a revision before undoing (`QueryDatabase.rollBack`).
 	 */
 	@:allow(compiler.query.QueryDatabase)
-	function undoAfter(commit:Int):Bool
+	function undoesResultsAfter(commit:Int):Bool
 		return false;
+
+	/** Undoes the writes of the commits after `commit` and those no commit took. */
+	@:allow(compiler.query.QueryDatabase)
+	function undoAfter(commit:Int):Void {}
 
 	/** Forgets what undoes the commits up to `through`: no rollback returns before it. */
 	@:allow(compiler.query.QueryDatabase)

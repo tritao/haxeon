@@ -489,7 +489,8 @@ class WarmRebuildReuseMain {
 			"reachability" => scope.reachability,
 			"hlLinkedIndices" => scope.hlLinkedIndices,
 			"assemblySnapshot" => scope.assemblySnapshot,
-			"programUnits" => scope.programUnits
+			"programUnits" => scope.programUnits,
+			"unitCheck" => scope.unitCheck
 		];
 	}
 

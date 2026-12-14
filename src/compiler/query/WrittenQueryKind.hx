@@ -67,8 +67,8 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		}
 	}
 
-	/** Undoes the writes after `commit`; returns false whatever it undid, as no memo read a written value. */
-	override function undoAfter(commit:Int):Bool {
+	/** Undoes the writes after `commit`; no memo read a written value, so none is dropped for it (`undoesResultsAfter`). */
+	override function undoAfter(commit:Int):Void {
 		var index = undoCommits.length;
 		while (index > 0 && undoCommits[index - 1] > commit) {
 			index--;
@@ -79,7 +79,6 @@ class WrittenQueryKind<V> extends QueryKindBase {
 			undoKeys.resize(index);
 			undoValues.resize(index);
 		}
-		return false;
 	}
 
 	override function forgetUndo(through:Int):Void {

@@ -78,18 +78,6 @@ class SessionState {
 	public var purity(default, null):compiler.semantic.ProgramPurity;
 
 	/**
-	 * When the units of `unitsCheckedIn`'s modules were last checked against what they read, as a count of the facts' changes
-	 * (`DeclarationFacts.changeCount`): each was current then or typed after, so only a fact changed since can have changed one
-	 * (`DeclarationFacts.unitsReading`). `unitsCheckedIn` is null before any check.
-	 */
-	public var unitsCheckedAt:Int = 0;
-
-	public var unitsCheckedIn:Null<Map<String, Bool>> = null;
-
-	/** The units that check found changed: one a build does not type again (an initializer whose field is gone) stays changed. */
-	public var unitsPending:Array<Int> = [];
-
-	/**
 	 * How many builds of this state pruned their modules: a module takes its last prune as it is only when that prune was the
 	 * previous one (`FrontendPrunePhase.keepsPrune`), so a module the program left for a while, or one a build that was not taken
 	 * pruned, is pruned again.
@@ -498,9 +486,6 @@ class SessionState {
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;
 		result.semanticProgramAt = semanticProgramAt;
-		result.unitsCheckedAt = unitsCheckedAt;
-		result.unitsCheckedIn = unitsCheckedIn;
-		result.unitsPending = unitsPending;
 		result.prunes = prunes;
 		result.aliasUniverse = aliasUniverse;
 		result.aliasUniverseRevision = aliasUniverseRevision;

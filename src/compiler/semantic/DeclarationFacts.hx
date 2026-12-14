@@ -111,6 +111,32 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 }
 
 /**
+ * Where the last check of the units against what they read stood (`SemanticAssembly`): a value of the session's database
+ * (`compiler.compilation.SessionScope.unitCheck`), written in the transaction of the build that checked, so that it goes with the
+ * units' records it vouches for. A build not taken undoes both; a state the session returns to has the check its records had.
+ */
+@:nullSafety(Strict)
+final class UnitCheck {
+	/**
+	 * The facts' changes the check was brought up to date with (`DeclarationFacts.changeCount`): each unit of `modules` was current
+	 * then or typed after, so only a fact changed since can have changed one (`DeclarationFacts.unitsReading`).
+	 */
+	public final at:Int;
+
+	/** The modules whose units were checked. */
+	public final modules:Map<String, Bool>;
+
+	/** The units the check found changed: one a build does not type again (an initializer whose field is gone) stays changed. */
+	public final pending:Array<Int>;
+
+	public function new(at:Int, modules:Map<String, Bool>, pending:Array<Int>) {
+		this.at = at;
+		this.modules = modules;
+		this.pending = pending;
+	}
+}
+
+/**
  * The facts typed units read, for a session (`WARM_REBUILD_REUSE.md`, "Typing: recorded reads"), as a kind of the session's query
  * database (`RecordedQueryKind`). A fact is an aspect of a declaration or of the program, by name, interned to a dense id, which is
  * its key and, the kind being the database's first, its read. It keeps the revision its print last changed at and the facts its
@@ -263,7 +289,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		unitDepReaders.clear();
 		unitGroups = [];
 		unitGroupCount = 0;
-		recordsWrittenAt = [];
 		ownerDecisionsVersion++;
 	}
 
@@ -633,24 +658,22 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// A unit typed again can now read a fact that changed before this build's unit check (for instance a new enum in the same
 		// module scanned during unqualified lookup), raising `latestChange(id)` without moving `printChangedAt[id]`. Logging `id`
 		// lets the next `unitsReading` visit units that read `id`. A unit with no prior record (`before == null`) cannot have been
-		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`). One typed again
-		// to the record it had also leaves the store's as it is: an older revision holds while a newer one would.
+		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`).
 		if (!sameFacts) {
 			indexUnitReads(id, reads.reads);
 			if (before != null)
 				logChange(id);
 		}
-		if (before == null || !before.sameReads(reads))
-			recordWritten(id);
 	}
 
-	/** By unit fact, the revision its record was last set or dropped at, so a store's segment writes the records that changed. */
-	var recordsWrittenAt:Array<Int> = [];
-
-	function recordWritten(id:Int):Void {
-		while (recordsWrittenAt.length <= id)
-			recordsWrittenAt.push(0);
-		recordsWrittenAt[id] = revision;
+	/**
+	 * A unit typed again to the record it had leaves the store's as it is (`RecordedQueryKind.write`): an older revision holds while
+	 * a newer one would.
+	 */
+	override function sameStored(before:compiler.query.RecordedQueryKind.RecordedResult,
+			after:compiler.query.RecordedQueryKind.RecordedResult):Bool {
+		var was:UnitReads = cast before, now:UnitReads = cast after;
+		return was.sameReads(now);
 	}
 
 	/** Which units may have read a fact, by the module whose state holds them (`unitGroups`). */
@@ -790,10 +813,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		});
 
 	/** Drops the record of unit fact `id`, whose unit is gone, in the build's transaction. */
-	public function removeUnit(id:Int):Void {
+	public function removeUnit(id:Int):Void
 		write(id, null);
-		recordWritten(id);
-	}
 
 	/** What unit fact `id` read when it was last typed, or null when no unit with a record has that fact. */
 	public inline function unitRecord(id:Int):Null<UnitReads>
@@ -839,17 +860,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (at in printsChangedAt)
 			if (at > since)
 				return true;
-		for (at in recordsWrittenAt)
-			if (at > since)
-				return true;
-		return printsRemoved.iterator().hasNext();
+		return writtenSince(since) || printsRemoved.iterator().hasNext();
 	}
 
 	/**
 	 * Writes every fact's name, then each fact whose print, kind, dependencies or expansion changed after revision `since`, then
 	 * the prints of the modules whose declarations changed after it, and the modules whose prints were dropped, then the units'
-	 * records set or dropped after it (all of them for a whole store): a restarted session keeps a unit a store restores
-	 * (`compiler.modules.StoredModules`) until what its record read changes, as the session it restarts from would have.
+	 * records set, dropped or undone after it (all of them for a whole store, `RecordedQueryKind.storedSince`): a restarted session
+	 * keeps a unit a store restores (`compiler.modules.StoredModules`) until what its record read changes, as the session it
+	 * restarts from would have.
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity;
@@ -891,10 +910,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (module in removed)
 			output.text(module);
 		printsRemoved.clear();
-		var records = [
-			for (id in 0...(since == 0 ? resultLimit : recordsWrittenAt.length))
-				if (since == 0 ? unitRecord(id) != null : recordsWrittenAt[id] > since) id
-		];
+		var records = storedSince(since);
 		output.count(records.length);
 		for (id in records) {
 			output.int(id);

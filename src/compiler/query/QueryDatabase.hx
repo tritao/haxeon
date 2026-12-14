@@ -153,26 +153,32 @@ class QueryDatabase {
 
 	/**
 	 * Returns the written results to what commit `commit` left: the commits after it, and the writes of a build no commit took,
-	 * are undone. Anything found for the revision was found over the results undone, so a rollback that undid something starts a
-	 * revision. A result undone takes back the revision it changed at, older than what was computed over the undone one, so what
-	 * was computed after the commit is dropped too: verified against the older revision, it would hold.
+	 * are undone. Anything found for the revision was found over the results that are undone, so a rollback that undoes one starts a
+	 * revision, before undoing: what it undoes changed at it (`RecordedQueryKind.undoAfter`). A result undone takes back the revision
+	 * it changed at, older than what was computed over the undone one, so what was computed after the commit is dropped too:
+	 * verified against the older revision, it would hold.
 	 */
 	public function rollBack(commit:Int):Void {
 		if (commit < rollbackFloor)
 			throw new compiler.core.InternalError("query results cannot return to commit " + commit + ", before "
 				+ rollbackFloor);
-		var undone = false, since = commitRevisions[commit];
+		var undoes = false, since = commitRevisions[commit];
+		for (kind in kinds)
+			if (kind.undoesResultsAfter(commit)) {
+				undoes = true;
+				break;
+			}
+		if (undoes) {
+			rollbacks++;
+			revision++;
+		}
 		for (kind in kinds) {
-			if (kind.undoAfter(commit))
-				undone = true;
+			kind.undoAfter(commit);
 			kind.forgetStateAfter(since);
 		}
-		if (!undone)
-			return;
-		rollbacks++;
-		revision++;
-		for (kind in kinds)
-			kind.forgetComputedAfter(since);
+		if (undoes)
+			for (kind in kinds)
+				kind.forgetComputedAfter(since);
 	}
 
 	/** Keeps what returns to commit `commit` or a later one (`rollBack`), and forgets what returns before it. */

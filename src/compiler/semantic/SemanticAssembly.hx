@@ -18,6 +18,7 @@ import compiler.semantic.Invalidation.InvalidatedArtifact;
 import compiler.semantic.Invalidation.InvalidationKind;
 import compiler.semantic.Invalidation.InvalidationReason;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.DeclarationFacts.UnitCheck;
 import compiler.semantic.ProgramNames.ModuleNames;
 import compiler.semantic.ProgramNames.ProgramNameIndex;
 
@@ -301,7 +302,9 @@ class SemanticAssembly {
 		var previousNames = context.state.programNames.kept(0),
 			programNames = programNames(context, names, entryModule),
 			staticExtensions = programNames.staticExtensions,
-			session = context.state;
+			session = context.state,
+			scope = context.session,
+			lastUnitCheck = scope == null ? null : scope.unitCheck;
 		if (session.aliasUniverse != programNames.universe) {
 			session.aliasUniverse = programNames.universe;
 			session.aliasUniverseRevision = facts.revision;
@@ -360,7 +363,7 @@ class SemanticAssembly {
 		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
 			&& demandRoots == session.demandRoots && !reachMayDrop
-			&& !facts.changedInBuild() && session.unitsPending.length == 0;
+			&& !facts.changedInBuild() && (lastUnitCheck == null || lastUnitCheck.pending.length == 0);
 		var lazySet:Map<String, Bool> = [];
 		if (canTryLazy) {
 			for (name in names) {
@@ -1174,23 +1177,25 @@ class SemanticAssembly {
 		if (initialBuild) {
 			for (fn in functions)
 				invalidate(invalid, invalidationReasons, fn.name, SourceRevision, owners.get(fn.name) ?? "");
-			context.state.unitsCheckedAt = facts.changeCount;
-			context.state.unitsCheckedIn = [for (moduleName in names) moduleName => true];
-			context.state.unitsPending = [];
+			if (scope != null)
+				scope.unitCheck = new UnitCheck(facts.changeCount, [for (moduleName in names) moduleName => true], []);
 		} else if (facts.changedInBuild()) {
 			// A unit is typed again when a fact it read, or one that fact goes through, changed after it was typed. When no fact
 			// changed in this build, every unit is current. Only the build's modules' units are checked: another module's bodies are
 			// not part of this program, and are checked when a build has it again. Every unit was current when the units of the
 			// modules last checked were, so only those that read a fact changed since can have changed (`unitsReading`).
 			var inBuild:Map<String, Bool> = [for (moduleName in names) moduleName => true];
-			var checkedIn = context.state.unitsCheckedIn, sinceChecked = checkedIn != null;
-			if (checkedIn != null)
+			var candidates:Null<Array<Int>> = null, pending:Array<Int> = [];
+			if (lastUnitCheck != null) {
+				var sinceChecked = true;
 				for (moduleName in names)
-					if (!checkedIn.exists(moduleName))
+					if (!lastUnitCheck.modules.exists(moduleName))
 						sinceChecked = false;
-			// A unit found changed and not typed again since (an initializer whose field is gone) is changed still.
-			var candidates = sinceChecked ? facts.unitsReading(context.state.unitsCheckedAt) : null,
-				pending = context.state.unitsPending;
+				// A unit found changed and not typed again since (an initializer whose field is gone) is changed still.
+				if (sinceChecked)
+					candidates = facts.unitsReading(lastUnitCheck.at);
+				pending = lastUnitCheck.pending;
+			}
 			if (candidates != null && pending.length > 0) {
 				var listed:Map<Int, Bool> = [for (id in candidates) id => true];
 				for (id in pending)
@@ -1228,9 +1233,8 @@ class SemanticAssembly {
 				for (id in 0...facts.resultLimit)
 					check(id);
 			}
-			context.state.unitsCheckedAt = facts.changeCount;
-			context.state.unitsCheckedIn = inBuild;
-			context.state.unitsPending = changedUnits;
+			if (scope != null)
+				scope.unitCheck = new UnitCheck(facts.changeCount, inBuild, changedUnits);
 			// A function a change to another declaration made (an implicit constructor, an interface variable's accessor) and
 			// never typed has nothing to be current with. Any other function is new only in a module that changed, which is typed
 			// again as a whole (below). Package code's bodies are typed when the program reaches them (`DemandedBodies`), so one of

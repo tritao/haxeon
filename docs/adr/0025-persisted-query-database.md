@@ -544,7 +544,7 @@ are stored, and the oracles compare diagnostics as well as bytes.
   - Types are written by structure: a declaration by name, an anonymous type through a per-segment table, a bound
     monomorph as what it is bound to. The writer raises on an unbound one.
   - Spans are written as anchor plus relative range, never as `SourceFile` plus offsets.
-- Not written; reset at load by a stated rule: the change counter, `unitsCheckedAt`, `aliasUniverseRevision`, and the
+- Not written; reset at load by a stated rule: the change counter, the unit check (`SessionScope.unitCheck`), `aliasUniverseRevision`, and the
   `ModuleState` revision counters. The per-unit revision maps are deleted, since a unit's record states what they
   approximate.
 - Never hold across a restart: identity keeps (`ObjectInputs`, `ProgramTypeUses`, `KeptObject`). They miss once and are

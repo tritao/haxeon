@@ -116,8 +116,20 @@ driven by the engine (step 3, later slices), its units are results of a **record
   What undoes a commit is kept while a state before it can be returned to: the state the last build replaced and the
   publications' snapshots (`keepRollbackTo`). Computed memos take no part: a memo is a function of its reads, whichever build
   made it. But an undone result takes back the older revision it changed at, against which a memo computed over the undone
-  one would verify, so a rollback that undid anything drops the memos computed after the commit it returns to
-  (`forgetComputedAfter`).
+  one would verify, so a rollback that undoes anything starts a revision before undoing and drops the memos computed after the
+  commit it returns to (`forgetComputedAfter`).
+- **Results in a store.** A recorded kind keeps, by key, the revision its result was last written, dropped or undone at
+  (`RecordedQueryKind.writtenAt`), from which a store's next segment takes the results it holds (`storedSince`). A result
+  written again to what a store holds of it is not marked (`sameStored`: a unit typed again to the same reads, module,
+  specializations and kind), so a body edit writes only the records that moved. An undone result is marked at the revision the
+  rollback started, so a segment written after a build that was not taken, or after a retracted publication, holds the result
+  the state returned to, not the one undone. A load restores what the store holds and marks nothing.
+- **What the unit check last saw.** The check of the units against what they read starts from where the last one stood: a
+  point in the facts' change log, the modules it covered and the units it found changed (`DeclarationFacts.UnitCheck`). It is
+  the value of a written kind (`session-unit-check`, `SessionScope.unitCheck`), written in the transaction of the build that
+  checked, so it is undone with the records it vouches for, by the same rollback. It was three fields every candidate state
+  copied (`unitsCheckedAt`, `unitsCheckedIn`, `unitsPending`), rolled back by which copy the compiler kept rather than by the
+  database. A compile without a session keeps none, and its check takes every unit, as before any check.
 - **Revisions.** A build starts a revision of its own (`QueryDatabase.newRevision`), since prints move while it runs and a
   unit is current when nothing it read changed after the revision it was typed at. Input changes advance the **input
   revision** besides; a result reused whole (`Compiler.compile`'s no-op result) is current while the input revision is.

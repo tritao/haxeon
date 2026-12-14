@@ -47,6 +47,12 @@ class RecordedQueryKind extends QueryKindBase {
 	/** Each key's result as written so far (`write`), committed or not; null for none. */
 	var results:Array<Null<RecordedResult>> = [];
 
+	/**
+	 * By key, the revision its result was last written, dropped or undone at, 0 for none since the kind was made or loaded: what a
+	 * store's next segment writes (`storedSince`). A load restores what the store holds, so it writes nothing here.
+	 */
+	var writtenAt:Array<Int> = [];
+
 	// What undoes each write, oldest first: the commit that took it (`OPEN` while none has), its key and the result it replaced.
 	var undoCommits:Array<Int> = [];
 	var undoKeys:Array<Int> = [];
@@ -100,10 +106,43 @@ class RecordedQueryKind extends QueryKindBase {
 		ensureLoaded();
 		while (results.length <= key)
 			results.push(null);
+		var before = results[key];
 		undoCommits.push(OPEN);
 		undoKeys.push(key);
-		undoResults.push(results[key]);
+		undoResults.push(before);
 		results[key] = result;
+		// A result written again to what a store holds of it leaves the store's as it is.
+		if (before == null || result == null ? before != result : !sameStored(before, result))
+			written(key);
+	}
+
+	/** Whether a store holds `before` and `after` alike: writing one over the other leaves a store's segment as it is. */
+	function sameStored(before:RecordedResult, after:RecordedResult):Bool
+		return before == after;
+
+	function written(key:Int):Void {
+		while (writtenAt.length <= key)
+			writtenAt.push(0);
+		writtenAt[key] = database.revision;
+	}
+
+	/** Whether a result was written, dropped or undone after revision `since`: a store's next segment holds it (`storedSince`). */
+	function writtenSince(since:Int):Bool {
+		for (at in writtenAt)
+			if (at > since)
+				return true;
+		return false;
+	}
+
+	/**
+	 * The keys a store's segment holds results of, in order: every key with a result for a whole store (`since` 0), else every key
+	 * written, dropped or undone after revision `since`, whose result a segment writes, or writes as dropped.
+	 */
+	function storedSince(since:Int):Array<Int> {
+		ensureLoaded();
+		return since == 0 ? [for (key in 0...results.length) if (results[key] != null) key] : [
+			for (key in 0...writtenAt.length) if (writtenAt[key] > since) key
+		];
 	}
 
 	/** Calls `each` with every key the build in progress wrote (`write`) and the result it had before, in write order. */
@@ -124,18 +163,26 @@ class RecordedQueryKind extends QueryKindBase {
 		}
 	}
 
-	override function undoAfter(commit:Int):Bool {
+	override function undoesResultsAfter(commit:Int):Bool
+		return undoCommits.length > 0 && undoCommits[undoCommits.length - 1] > commit;
+
+	/**
+	 * Undoes the writes after `commit`, at the revision the rollback started (`QueryDatabase.rollBack`): a result undone is written
+	 * again by a store's next segment, which may hold the one undone.
+	 */
+	override function undoAfter(commit:Int):Void {
 		var index = undoCommits.length;
 		while (index > 0 && undoCommits[index - 1] > commit) {
 			index--;
-			results[undoKeys[index]] = undoResults[index];
+			var key = undoKeys[index];
+			results[key] = undoResults[index];
+			written(key);
 		}
 		if (index == undoCommits.length)
-			return false;
+			return;
 		undoCommits.resize(index);
 		undoKeys.resize(index);
 		undoResults.resize(index);
-		return true;
 	}
 
 	override function forgetUndo(through:Int):Void {
@@ -284,6 +331,7 @@ class RecordedQueryKind extends QueryKindBase {
 	function clearKeys():Void {
 		clearRecorded();
 		results = [];
+		writtenAt = [];
 		undoCommits = [];
 		undoKeys = [];
 		undoResults = [];

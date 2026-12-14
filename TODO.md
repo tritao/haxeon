@@ -130,6 +130,26 @@ Design debt and levers left once the peak work lands:
   (`SessionState.purity`) is moved by a dropped build to its program: a
   `--check-reuse` build after a REPL expression finds its enum constructors
   differ from the typed declarations'.
+- **Frontend dependency tracking on the query database (ADR 0003 decisions 1,
+  11 and 14).** Landed: the unit check's position (`DeclarationFacts.UnitCheck`:
+  its point in the facts' change log, its modules, the units it found changed)
+  is a written value (`SessionScope.unitCheck`), undone with the records it
+  vouches for instead of copied with every candidate state; a recorded kind
+  keeps its results' store bookkeeping (`RecordedQueryKind.writtenAt`,
+  `storedSince`), marked on write and on undo, so a segment written after a
+  rollback holds the records the state returned to; a rollback that undoes a
+  result starts its revision before undoing. Store format unchanged. Left, in
+  order:
+  - who read what (the per-module `ReadFilter` and the exact unit-to-unit edges
+    of `DeclarationFacts.unitsReading`) as an index the recorded kind keeps
+    with its results, maintained by `write`, load and undo; with a second user,
+    `ProgramPurity`'s filter, once `SessionState.purity` is on the database;
+  - the facts' change log on revisions instead of its own counter
+    (`changeCount`, `changesSince`), which `ProgramPurity` reads too;
+  - `SessionState.loweringChangesSeen`, the same pattern of a cursor copied
+    per state, as a written value;
+  - prints as queries over the sources (QUERY_ENGINE.md step 3d), which
+    replaces the partial-read rule and the prints' own store bookkeeping.
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**
   `IrGenerator` is target-free (`IrTargetLowering` + `IrVerifier.verifyTargetFree`),
   all representation passes are query-engine summaries + local rewrites, Wasm

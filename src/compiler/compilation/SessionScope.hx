@@ -3,6 +3,7 @@ package compiler.compilation;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.WrittenQueryKind;
+import compiler.semantic.DeclarationFacts.UnitCheck;
 import compiler.semantic.SemanticAssembly.AssemblySnapshot;
 import compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache;
 import compiler.types.typing.ProgramTypeUses;
@@ -180,6 +181,13 @@ class SessionScope {
 	 */
 	public var programUnits(get, set):Null<ProgramUnits.ProgramUnitsMark>;
 
+	/**
+	 * Where the last check of the units against what they read stood (`DeclarationFacts.UnitCheck`), which the next build's check
+	 * starts from; null before one, and in a compile without a session, whose check takes every unit. A written value (`unitChecks`),
+	 * so it is undone with the units' records it vouches for.
+	 */
+	public var unitCheck(get, set):Null<UnitCheck>;
+
 	// The written values above, each at key 0.
 	public final pipelineSnapshots:WrittenQueryKind<PipelineSnapshot>;
 	public final reachabilities:WrittenQueryKind<Map<String, ReachabilityCache>>;
@@ -192,6 +200,7 @@ class SessionScope {
 	final linkedIndices:WrittenQueryKind<HlLinkedIndices>;
 	final assemblySnapshots:WrittenQueryKind<AssemblySnapshot>;
 	final units:WrittenQueryKind<ProgramUnits.ProgramUnitsMark>;
+	final unitChecks:WrittenQueryKind<UnitCheck>;
 
 	/**
 	 * The session's query kinds, made by `SessionState`'s constructor in the order the database numbers its kinds; the written
@@ -227,6 +236,7 @@ class SessionScope {
 		linkedIndices = queries.register(new WrittenQueryKind<HlLinkedIndices>("session-hl-linked-indices"));
 		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot"));
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"));
+		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"));
 	}
 
 	inline function get_pipelineSnapshot():Null<PipelineSnapshot>
@@ -301,6 +311,14 @@ class SessionScope {
 
 	inline function set_programUnits(value:Null<ProgramUnits.ProgramUnitsMark>):Null<ProgramUnits.ProgramUnitsMark> {
 		units.write(0, value);
+		return value;
+	}
+
+	inline function get_unitCheck():Null<UnitCheck>
+		return unitChecks.value(0);
+
+	inline function set_unitCheck(value:Null<UnitCheck>):Null<UnitCheck> {
+		unitChecks.write(0, value);
 		return value;
 	}
 
