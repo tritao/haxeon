@@ -43,12 +43,13 @@ class IrValueConstructorJoins extends IrValueConstructors {
 	public function new(program:IrProgram, scratch:IrPassScratch, memos:Null<IrStageMemos>, scalarizeJoins:Bool) {
 		super(program, scratch, memos);
 		this.scalarizeJoins = scalarizeJoins;
-		var cache = memos != null && !memos.checks ? memos.valueConstructorJoinsCache : null;
+		var cache = memos != null && !memos.checks ? memos.valueConstructorJoinsCache.value(0) : null;
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& cache.scalarizeJoins == scalarizeJoins
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)
 			&& compiler.ir.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)) {
+			// Taken: the run fills its tables in place and patches the functions it was made from.
+			memos.valueConstructorJoinsCache.changeInPlace(0);
 			cacheHit = cache;
 			this.table = cache.table;
 			this.layouts = cache.layouts;
@@ -143,8 +144,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				keys.set(name, true);
 			candidateKeys = keys;
 			var factVal = hasCachedPhiFact ? cachedPhiFact : phiDeclarations();
-			memos.valueConstructorJoinsCache = {
-				rollbacks: memos.database.rollbacks,
+			memos.valueConstructorJoinsCache.write(0, {
 				scalarizeJoins: scalarizeJoins,
 				objectsIn: program.objects.copy(),
 				enumsIn: program.enums.copy(),
@@ -159,13 +159,13 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				accessors: accessors,
 				forms: forms,
 				phiFact: factVal
-			};
+			});
 		}
 	}
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
-		var known = stageMemos == null ? null : stageMemos.valueConstructorJoinsCache;
+		var known = stageMemos == null ? null : stageMemos.valueConstructorJoinsCache.value(0);
 		var token:Dynamic = cacheHit != null ? cacheHit : (known != null ? known : this);
 		var sameExtra = stage.sameExtra(token);
 		return cacheHit != null && sameExtra;

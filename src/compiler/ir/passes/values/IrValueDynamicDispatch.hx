@@ -105,9 +105,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		this.names = names;
 		var memos = stageMemos,
-			cache = memos != null && !memos.checks ? memos.valueDynamicDispatchCache : null;
+			cache = memos != null && !memos.checks ? memos.valueDynamicDispatchCache.value(0) : null;
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& cache.functionsIn.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)
 			&& IrDeclarationEquality.sameNameSet(cache.unreached, unreached)
@@ -128,6 +127,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				}
 			}
 			if (ok) {
+				memos.valueDynamicDispatchCache.changeInPlace(0);
 				if (dirty != null)
 					for (idx in dirty)
 						cache.functionsIn[idx] = functions[idx];
@@ -180,7 +180,6 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		requested = found;
 		if (memos != null && !memos.checks) {
 			pendingCache = {
-				rollbacks: memos.database.rollbacks,
 				objectsIn: objects.copy(),
 				unreached: unreached,
 				createdClasses: createdClasses,
@@ -192,7 +191,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				generatedEqual: null,
 				derivedSlot: -1
 			};
-			memos.valueDynamicDispatchCache = pendingCache;
+			memos.valueDynamicDispatchCache.write(0, pendingCache);
 		}
 	}
 

@@ -328,7 +328,8 @@ private class ValueArrayFunctionIndex {
 		for (index in 0...functions.length) {
 			var fn = functions[index], entry = summaries.get(fn.name);
 			if (entry != null && entry.source == fn && entry.dynamicViews
-				&& (entry.elements == null || Maps.isEmpty(entry.elements)) && dynamicDone.get(fn.symbol.symbolId()) != fn)
+				&& (entry.elements == null || Maps.isEmpty(entry.elements))
+				&& dynamicDone.get(fn.symbol.symbolId()) != fn)
 				result.push(index);
 		}
 		return result;
@@ -439,9 +440,8 @@ class IrValueArrayProgramRewrite {
 			scratch = new IrPassScratch();
 		var builder = scratch.bodyBuilder;
 		var canCache = stageMemos != null && !stageMemos.checks;
-		var cache = canCache && stageMemos != null ? stageMemos.valueArrayRewriteCache : null;
+		var cache = canCache && stageMemos != null ? stageMemos.valueArrayRewriteCache.value(0) : null;
 		if (cache != null && stageMemos != null
-			&& cache.rollbacks == stageMemos.database.rollbacks
 			&& cache.pointerBits == pointerBits
 			&& cache.target == target
 			&& cache.functionsIn.length == program.functions.length
@@ -493,6 +493,7 @@ class IrValueArrayProgramRewrite {
 				}
 			}
 			if (ok) {
+				stageMemos.valueArrayRewriteCache.changeInPlace(0);
 				var out = cache.functionsOut.copy();
 				if (dirty != null)
 					for (entry in dirty) {
@@ -689,8 +690,7 @@ class IrValueArrayProgramRewrite {
 				if (aSlot >= 0)
 					addedSlots.push(aSlot);
 			}
-			stageMemos.valueArrayRewriteCache = {
-				rollbacks: stageMemos.database.rollbacks,
+			stageMemos.valueArrayRewriteCache.write(0, {
 				pointerBits: pointerBits,
 				target: target,
 				objectsIn: cacheObjects,
@@ -711,7 +711,7 @@ class IrValueArrayProgramRewrite {
 				namedHelperSlots: namedHelperSlots,
 				addedSlots: addedSlots,
 				stageSpaceNames: cacheSpaceNames
-			};
+			});
 		}
 	}
 

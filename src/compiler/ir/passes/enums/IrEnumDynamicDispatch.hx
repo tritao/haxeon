@@ -322,9 +322,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		var memos = stageMemos,
 			program = reflectionProgram,
 			usedReflection = program != null && IrObjectReflection.usedByProgram(program),
-			cached = memos != null && !memos.checks ? memos.enumDynamicDispatchCache : null;
+			cached = memos != null && !memos.checks ? memos.enumDynamicDispatchCache.value(0) : null;
 		if (cached != null && memos != null
-			&& cached.rollbacks == memos.database.rollbacks
 			&& cached.hasReflection == (program != null)
 			&& (!cached.hasReflection || cached.usedReflection == usedReflection)
 			&& cached.functionsIn.length == functions.length
@@ -379,6 +378,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				}
 			}
 			if (ok) {
+				memos.enumDynamicDispatchCache.changeInPlace(0);
 				if (dirty != null)
 					for (idx in dirty) {
 						cached.functionsIn[idx] = functions[idx];
@@ -532,7 +532,6 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		}
 		if (memos != null && !memos.checks && summaries.length == functions.length) {
 			var entry:compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache = {
-				rollbacks: memos.database.rollbacks,
 				preparedRun: currentRunNumber,
 				unreached: unreached == null ? null : unreached.copy(),
 				hasReflection: program != null,
@@ -570,7 +569,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				finishDerivedSlots: null,
 				finishNamedKeys: null
 			};
-			memos.enumDynamicDispatchCache = entry;
+			memos.enumDynamicDispatchCache.write(0, entry);
 			prepareCacheEntry = entry;
 		}
 	}

@@ -1,7 +1,7 @@
 package compiler.ir.reuse;
 
-import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 import compiler.ir.IrFunction;
+import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 import compiler.ir.reuse.IrStageMemos.IrKeptKey;
 
 /** What a walk found of one function. */
@@ -55,17 +55,22 @@ class IrLiveness {
 	final memos:IrStageMemos;
 	final key:IrKeptKey<IrLivenessState>;
 
-	/** The walk result and the functions' keys, in order, last published, and the database's rollbacks then. */
-	var walk:Null<IrWalkResult> = null;
-
-	var keys:Array<Int> = [];
-	var rollbacks = -1;
+	/**
+	 * Where the walk's last publish is kept (`IrStageMemos.livenessPublished`): a warm cache, as the functions' keys name values of
+	 * the kind, so a rollback that drops memos leaves none, and a build not taken leaves the last taken build's or none.
+	 */
+	final site:Int;
 
 	/**
 	 * The revision of the last publish that changed the liveness of a function, or the functions it is of: a reader that kept what it
 	 * made from the liveness at this revision keeps it while it is the same.
 	 */
-	public var changedIn(default, null) = 0;
+	public var changedIn(get, never):Int;
+
+	function get_changedIn():Int {
+		var last = memos.livenessPublished.value(site);
+		return last == null ? 0 : last.changedIn;
+	}
 
 	/** The functions whose liveness the last publish changed, made live or dead, or that joined or left the program, in order. */
 	public var changed(default, null):Array<String> = [];
@@ -76,6 +81,7 @@ class IrLiveness {
 	public function new(memos:IrStageMemos, key:IrKeptKey<IrLivenessState>) {
 		this.memos = memos;
 		this.key = key;
+		site = memos.warmSite(key.name());
 	}
 
 	/**
@@ -83,15 +89,20 @@ class IrLiveness {
 	 * puts nothing: its result is last build's, and so is every function's liveness.
 	 */
 	public function publish(functions:Array<IrFunction>, walk:IrWalkResult):Void {
-		var database = memos.database, kind = key.of(memos), count = functions.length;
-		var sameKeys = rollbacks == database.rollbacks && keys.length == count;
+		var database = memos.database,
+			kind = key.of(memos),
+			count = functions.length,
+			last = memos.livenessPublished.value(site);
+		var keys:Array<Int> = last == null ? [] : last.keys;
+
+		var sameKeys = last != null && keys.length == count;
 		if (sameKeys)
 			for (index in 0...count)
 				if (keys[index] != functions[index].symbol.functionKey()) {
 					sameKeys = false;
 					break;
 				}
-		if (sameKeys && walk == this.walk && !memos.checks) {
+		if (sameKeys && last != null && walk == last.walk && !memos.checks) {
 			put = false;
 			changed = [];
 			return;
@@ -99,7 +110,7 @@ class IrLiveness {
 		// The functions published last, when this process published them over the database as it is: a function that joins the
 		// program is new to its readers even when the kind still holds a value of it from before.
 		var previous:Null<Map<Int, Bool>> = null;
-		if (!sameKeys && rollbacks == database.rollbacks)
+		if (!sameKeys && last != null)
 			previous = [for (known in keys) known => true];
 		var made:Array<String> = [], now:Array<Int> = [];
 		now.resize(count);
@@ -117,14 +128,14 @@ class IrLiveness {
 				if (!present.exists(id))
 					made.push(IrStageMemos.functionName(id));
 		}
-		if (memos.checks && sameKeys && walk == this.walk && made.length > 0)
+		if (memos.checks && sameKeys && last != null && walk == last.walk && made.length > 0)
 			throw new compiler.core.InternalError('--check-reuse: the walk ${key.name()} was held, yet the liveness of '
 				+ made.join(", ") + ' changed');
-		if (made.length > 0 || !sameKeys)
-			changedIn = database.revision;
-		this.walk = walk;
-		keys = now;
-		rollbacks = database.rollbacks;
+		memos.livenessPublished.write(site, {
+			walk: walk,
+			keys: now,
+			changedIn: made.length > 0 || !sameKeys || last == null ? database.revision : last.changedIn
+		});
 		put = true;
 		changed = made;
 	}
@@ -138,4 +149,11 @@ class IrLiveness {
 		var kind = key.of(memos);
 		return kind.valueChangedRevision(kind.slotOf(compiler.ir.IrSymbol.of(name).functionKey()));
 	}
+}
+
+/** What a walk's last publish of the liveness left (`IrLiveness.publish`): its result, the functions' keys in order, and `changedIn`. */
+typedef IrLivenessPublished = {
+	final walk:IrWalkResult;
+	final keys:Array<Int>;
+	final changedIn:Int;
 }

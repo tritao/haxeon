@@ -90,11 +90,10 @@ class IrEnumRuntimeSpecializations {
 			?stageMemos:compiler.ir.reuse.IrStageMemos):Array<IrEnum> {
 		var asked = mentionsOf(functions, mentions, stageMemos);
 		var memos = stageMemos,
-			cacheKey = mentions.name(),
-			cached = memos != null && !memos.checks ? memos.enumRuntimeSpecCaches.get(cacheKey) : null;
+			site = memos == null ? 0 : memos.warmSite(mentions.name()),
+			cached = memos != null && !memos.checks ? memos.enumRuntimeSpecCaches.value(site) : null;
 		if (cached != null
 			&& memos != null
-			&& cached.rollbacks == memos.database.rollbacks
 			&& sameEnumArray(cached.enumsIn, enums)
 			&& sameStrings(cached.mentions, asked)
 			&& IrDeclarationEquality.sameObjects(cached.objectsIn, objects)
@@ -152,8 +151,7 @@ class IrEnumRuntimeSpecializations {
 		if (cached != null && sameEnumArray(cached.result, result))
 			result = cached.result;
 		if (stageMemos != null && !stageMemos.checks)
-			stageMemos.enumRuntimeSpecCaches.set(cacheKey, {
-				rollbacks: stageMemos.database.rollbacks,
+			stageMemos.enumRuntimeSpecCaches.write(site, {
 				enumsIn: enums.copy(),
 				mentions: asked,
 				objectsIn: objects.copy(),

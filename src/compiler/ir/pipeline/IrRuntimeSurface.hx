@@ -68,9 +68,8 @@ class IrRuntimeSurface {
 		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
 		var stageMemos = context.stageMemos,
 			cache = stageMemos != null && !stageMemos.checks && context.unreachedBodies.length == 0
-				? stageMemos.runtimeSurfaceCache : null;
+				? stageMemos.runtimeSurfaceCache.value(0) : null;
 		if (cache != null && stageMemos != null
-			&& cache.rollbacks == stageMemos.database.rollbacks
 			&& cache.entryPoint == entryPoint
 			&& cache.hasInit == hasInit
 			&& cache.unreachedBodiesEmpty
@@ -116,11 +115,14 @@ class IrRuntimeSurface {
 				outProgram.natives = cache.nativesOut.copy();
 				// A function that changed passes through as it is. Its cached input and output change together: a later build that
 				// finds the new input unchanged takes its output from the cache.
-				if (dirty != null)
+				if (dirty != null) {
+					stageMemos.runtimeSurfaceCache.changeInPlace(0);
 					for (idx in dirty) {
 						cache.functionsIn[idx] = allFunctions[idx];
 						cache.functionsOut[idx] = allFunctions[idx];
 					}
+				}
+
 				outProgram.functions = cache.functionsOut.copy();
 				var derivedKind = stageMemos.sharedStage("ir-derived", true).functions,
 					db = stageMemos.database;
@@ -250,7 +252,7 @@ class IrRuntimeSurface {
 									take(needs);
 								case IrOpcode.IteratorNext
 									if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
-										|| body.valueType(body.output(row)).match(Structure(_))):
+									|| body.valueType(body.output(row)).match(Structure(_))):
 									flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
 								case IrOpcode.Unreachable:
 									flags |= IrRuntimeNeeds.UNREACHABLE;
@@ -323,8 +325,7 @@ class IrRuntimeSurface {
 			}
 			var entryDerivedSlot = derivedKind.slotOf(derivedQueries.sharedKey("runtime-surface",
 				entryFn.symbol.functionKey()));
-			stageMemos.runtimeSurfaceCache = {
-				rollbacks: stageMemos.database.rollbacks,
+			stageMemos.runtimeSurfaceCache.write(0, {
 				entryPoint: entryPoint,
 				hasInit: hasInit,
 				unreachedBodiesEmpty: true,
@@ -342,7 +343,7 @@ class IrRuntimeSurface {
 				enumsOut: program.enums.copy(),
 				nativesOut: program.natives.copy(),
 				functionsOut: program.functions.copy()
-			};
+			});
 		}
 		return program;
 	}
@@ -368,7 +369,7 @@ class IrRuntimeSurface {
 								stringFastPathNames.set(name, true);
 						case IrOpcode.IteratorNext
 							if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
-								|| body.valueType(body.output(row)).match(Structure(_))):
+							|| body.valueType(body.output(row)).match(Structure(_))):
 							needFlags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
 						case IrOpcode.Unreachable:
 							needFlags |= IrRuntimeNeeds.UNREACHABLE;
@@ -969,7 +970,7 @@ class IrRuntimeNeeds {
 					// Dynamic and structure iterators read through the storage element type, like Array<Dynamic> reads.
 					case IrOpcode.IteratorNext
 						if (IrTypeTools.isDynamic(body.valueType(body.output(row)))
-							|| body.valueType(body.output(row)).match(Structure(_))):
+						|| body.valueType(body.output(row)).match(Structure(_))):
 						flags |= ARRAY | ANY_ARRAY;
 					case IrOpcode.Unreachable:
 						flags |= UNREACHABLE;

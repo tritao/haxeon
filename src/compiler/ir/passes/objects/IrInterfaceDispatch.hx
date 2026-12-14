@@ -291,9 +291,8 @@ class IrInterfaceDispatch {
 			?builder:IrBodyBuilder):Void {
 		var classIds = classIdState.ids, idsProveClasses = classIdState.ofProgram;
 		var memos = stageMemos;
-		var cache = memos != null && !memos.checks ? memos.interfaceDispatchCache : null;
+		var cache = memos != null && !memos.checks ? memos.interfaceDispatchCache.value(0) : null;
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& cache.ofProgram == idsProveClasses
 			&& cache.classIds == classIds
 			&& cache.foreignObjects == foreignObjects
@@ -340,8 +339,7 @@ class IrInterfaceDispatch {
 		var asked = requests(functions, memos);
 		if (asked.length == 0) {
 			if (memos != null && !memos.checks)
-				memos.interfaceDispatchCache = {
-					rollbacks: memos.database.rollbacks,
+				memos.interfaceDispatchCache.write(0, {
 					asked: asked,
 					objects: declarations.objects().copy(),
 					interfaces: declarations.interfaces().copy(),
@@ -354,7 +352,7 @@ class IrInterfaceDispatch {
 					positions: [],
 					planSlots: [],
 					derivedSlots: []
-				};
+				});
 			return;
 		}
 		var cacheInput = memos != null && !memos.checks ? functions.copy() : null;
@@ -426,8 +424,7 @@ class IrInterfaceDispatch {
 		}
 		if (memos != null && cacheInput != null && cacheEntries != null && cachePositions != null
 			&& cachePlanSlots != null && cacheDerivedSlots != null)
-			memos.interfaceDispatchCache = {
-				rollbacks: memos.database.rollbacks,
+			memos.interfaceDispatchCache.write(0, {
 				asked: asked,
 				objects: declarations.objects().copy(),
 				interfaces: declarations.interfaces().copy(),
@@ -440,7 +437,7 @@ class IrInterfaceDispatch {
 				positions: cachePositions,
 				planSlots: cachePlanSlots,
 				derivedSlots: cacheDerivedSlots
-			};
+			});
 	}
 
 	/** Whether `object` is undeclared (0), a value (1) or a reference (2) in `byName`: what a plan reads of each object it names. */

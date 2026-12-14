@@ -72,10 +72,39 @@ class SessionState {
 	public var semanticProgramAt = 0;
 
 	/**
-	 * The purity and never-returns answers over the last canonical program (`SemanticAssembly`). Every copy shares them: they are
-	 * brought up to date from whatever program they were last over, and the facts they move only move forward.
+	 * The purity and never-returns answers over the last canonical program (`SemanticAssembly`), made when there are none. Every
+	 * copy shares them, as a written value of the session's database (`SessionScope.purities`): they are brought up to date in
+	 * place from whatever program they were last over (`updatingPurity`), so a build not taken leaves none, and the next build
+	 * infers them anew from the stored nodes rather than from the program that build moved them to.
 	 */
-	public var purity(default, null):compiler.semantic.ProgramPurity;
+	public var purity(get, never):compiler.semantic.ProgramPurity;
+
+	function get_purity():compiler.semantic.ProgramPurity {
+		var purities = sessionScope.purities, known = purities.value(0);
+		if (known == null) {
+			known = new compiler.semantic.ProgramPurity(declarationFacts);
+			purities.write(0, known);
+		}
+		return known;
+	}
+
+	/** The purity answers (`purity`), which the build in progress changes in place: what undoes the build leaves none. */
+	public function updatingPurity():compiler.semantic.ProgramPurity {
+		var known = purity;
+		sessionScope.purities.changeInPlace(0);
+		return known;
+	}
+
+	/**
+	 * Lets the purity answers go, for a build that keeps no session: emptied in place, as what the typer was given of them may hold
+	 * them, and dropped with what would undo them.
+	 */
+	function releasePurity():Void {
+		var known = sessionScope.purities.value(0);
+		if (known != null)
+			known.clear();
+		sessionScope.purities.clear();
+	}
 
 	/**
 	 * How many builds of this state pruned their modules: a module takes its last prune as it is only when that prune was the
@@ -255,7 +284,7 @@ class SessionState {
 		lastProgramFacts = null;
 		typedDeclarations = null;
 		semanticProgram = null;
-		purity.clear();
+		releasePurity();
 	}
 
 	/**
@@ -290,7 +319,7 @@ class SessionState {
 	public function releaseParses():Void {
 		moduleNames.clear();
 		programNames.clear();
-		purity.clear();
+		releasePurity();
 		for (state in modules)
 			state.releaseParses();
 	}
@@ -352,7 +381,7 @@ class SessionState {
 	 */
 	public function releaseFrontendRecords():Void {
 		declarationFacts.clear();
-		purity.clear();
+		releasePurity();
 		for (state in modules) {
 			state.units.clearKeyPathUses();
 			state.releaseLoadedText();
@@ -369,7 +398,6 @@ class SessionState {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
 			var storedPurity = queries.register(new compiler.semantic.StoredPurity());
-			purity = new compiler.semantic.ProgramPurity(declarationFacts);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
 			var symbolKeys = compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName,
@@ -441,7 +469,6 @@ class SessionState {
 			storedModules = sharing.storedModules;
 			buildResults = sharing.buildResults;
 			sessionScope = sharing.sessionScope;
-			purity = sharing.purity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;
 			storedFunctions = sharing.storedFunctions;

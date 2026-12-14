@@ -524,7 +524,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
 		var sameObjects = stage.sameObjects(objectList);
-		var last = stage.runState(null).lastInput;
+		var run = stage.lastRunState(null), last = run == null ? null : run.lastInput;
+
 		var now = inputs;
 		if (!sameObjects || summariesChanged || last == null || now == null)
 			return false;

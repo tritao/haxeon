@@ -1028,7 +1028,8 @@ rollback reached: a counter of rollbacks guarded it, and a build not taken left 
   it. Undoing one says it undid nothing a memo read (`QueryKindBase.undoAfter`), so it drops no memo, and the kind is not persisted.
 - **The run.** The inliner writes one value per build at key 0 of `IrInlineQueries.runs`: an `IrInlineRun`, by function id the
   function it was given, what it published and the call edges it read, the instrumented forms' sources and scope, and the layout a
-  next build may start from (`IrInlineLayout`: slots, components, objects, enums, settings, the database's rollbacks), shared by
+  next build may start from (`IrInlineLayout`: slots, components, objects, enums, settings, and the drop counts of the forms'
+  and callees' kinds, below), shared by
   the runs over the same functions. A run is never changed once written, so a build that starts from it copies the columns it
   changes. `IrInlineCache`, its copy and `SessionScope.inlineCache` are gone, and a compile without the session's memos has no run
   to compare with.
@@ -1060,6 +1061,43 @@ the numbering of the others is unchanged), read and written through a property o
   between builds too, not only once the next build starts.
 - **Not persisted.** The kinds are in memory only; the store format does not change. What a restarted session takes from a store
   (`StoredPipelineSnapshot`) is recorded from the written snapshot when a build is taken, as before.
+
+### The IR stages' warm caches as written values
+
+The warm paths of the IR stages kept what they last made on `IrStageMemos` as plain fields: each stage run's state for its
+`O(changed)` path (`IrStageRunState`: the last input, slots, summaries, baseline), the liveness each walk last published
+(`IrLiveness`), and the last inputs and outputs of the whole-program steps (the entry prune, the dispatch input, the static null
+checks, the value constructor joins, the enum and value dynamic dispatch, the closed enum tag tables, the nullable and optional
+scalar flows, the override bridges, the interface and typed dispatch, the enum tag lowering and escapes, the runtime
+surface, the value array rewrite, the reflection steps, the generic owner erasure, the enum runtime specializations and the inline
+enum setup). Each was guarded by the database's count of rollbacks (`QueryDatabase.rollbacks`): a rollback may have dropped memos
+the cache names, its slots or the functions those made. A build not taken left its caches behind, and any rollback that dropped
+memos threw every one away. The program purity every state shares (`SessionState.purity`) was changed in place by every build,
+so a REPL expression left it over its own program, and a checked build after it found its enum constructors differed from the
+typed declarations'.
+
+- **Written values that name memos.** Each cache is the value of a `WrittenQueryKind` on `IrStageMemos` (`ir-warm ...`), at key
+  0 or at the key of a site (`IrStageMemos.warmSite`: a stage's part, a walk, a mention set), registered after every other kind
+  of the session (`IrStageMemos.registerWarmCaches`, called by `SessionScope`), so the numbering of the persisted kinds is
+  unchanged. The kinds are `namesMemos`: a value says what memos hold, and a build not taken may have changed those memos
+  (a rollback that undoes no recorded result keeps what it computed), so what undoes a write leaves no value rather than the one
+  before; and a rollback that drops memos (`forgetComputedAfter`) empties the kinds, values and what undoes them, as it did the
+  count's guards.
+- **Changed in place.** A run state, and a whole-program step's cache it patches as it takes it (the inputs it compares, a
+  finish's outputs), are changed in place rather than replaced, so a build says so as it takes one
+  (`WrittenQueryKind.changeInPlace`): what undoes the build leaves no value there either. A build not taken so leaves the last
+  taken build's cache where it neither wrote nor took one, and none where it did; the next build makes that one anew.
+- **The program purity** is the value at key 0 of `SessionScope.purities`, made when there is none (`SessionState.purity`). The
+  build that brings it up to date changes it in place (`SessionState.updatingPurity`), so a build not taken leaves none, and the
+  next build infers it anew from the stored nodes (`StoredPurity`), over its own program.
+- **A drop count per computed kind.** The inliner's run is undone with a build not taken, its memos are not (above), so its
+  layout's slots stay right unless a rollback dropped memos of the forms' or callees' kinds. Each `ComputedQueryKind` counts the
+  rollbacks that dropped memos of it (`rollbackDrops`, a clear too), and the layout keeps the two counts it was made at
+  (`IrInlineLayout.slotsHeld`), in place of the database's rollbacks. A sweep drops only memos the build did not use, which no
+  layout made in it names.
+- **Left on the count.** The HashLink lowering's fact marks (`HlFunctionQueries.startLowering`) still compare the database's
+  rollbacks: the backend's memos, not a stage's cache.
+
 
 ### The value array rewrite as built
 

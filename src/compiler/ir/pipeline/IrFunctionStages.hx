@@ -521,7 +521,6 @@ class IrFunctionStages {
 			changes.clear();
 		if (!checks && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
 			&& runState.lastRunRevision == previous && previous != 0
-			&& runState.lastRollbacks == database.rollbacks
 			&& (!hasSummary || (prevSummaries != null && prevSummaries.length == count))) {
 			var dirty:Array<Int> = [], maxDirty = count >> 3;
 			if (maxDirty < 16)
@@ -673,7 +672,6 @@ class IrFunctionStages {
 						runState.lastBaseline = output.copy();
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
-					runState.lastRollbacks = database.rollbacks;
 					var result = finishMemoized(output ?? functions);
 					runState.received = received;
 					if (changes != null && pass.keepsPlaces() && result.length >= count) {
@@ -751,9 +749,7 @@ class IrFunctionStages {
 				preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
 				// Checking reuse, which takes no fast path, the pass is still told what changed, so it checks what it keeps by it.
 				pass.prepareRun(functions, summaries, preparedNames,
-					checks
-					&& prevInput != null
-					&& runState.lastRollbacks == database.rollbacks ? changedSince(runNumber, runState.lastRun,
+					checks && prevInput != null ? changedSince(runNumber, runState.lastRun,
 					prevInput, functions) : new IrStageRun(runNumber, 0, null));
 			}
 		}
@@ -1005,14 +1001,12 @@ class IrFunctionStages {
 			runState.lastRequestIndices = reqIndices;
 			runState.lastRun = runNumber;
 			runState.lastRunRevision = stageRev;
-			runState.lastRollbacks = database.rollbacks;
 		} else {
 			runState.reset();
 			// Checking reuse, the input is kept for `changedSince` alone: a check never takes the fast path.
 			if (part == null) {
 				runState.lastInput = functions.copy();
 				runState.lastRun = runNumber;
-				runState.lastRollbacks = database.rollbacks;
 			}
 		}
 		var result = finishMemoized(output ?? functions);

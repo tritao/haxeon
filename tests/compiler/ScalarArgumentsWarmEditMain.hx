@@ -62,12 +62,14 @@ class ScalarArgumentsWarmEditMain {
 	static function checkCloneEdits():Void {
 		var files = initialSources(), session = newCompiler(files, false);
 		session.compile("Main");
-		var stage = session.sessionScope.stageMemos.stage("scalar-closures").unpartedRun;
+		var stage = session.sessionScope.stageMemos.stage("scalar-closures");
 		function cloneVersion():Int {
-			var input = stage.lastInput;
+			var run = stage.lastRunState(null), input = run == null ? null : run.lastInput;
+
 			if (input != null)
 				for (fn in input)
-					if (StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) && StringTools.endsWith(fn.name, "Twice.of"))
+					if (StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)
+						&& StringTools.endsWith(fn.name, "Twice.of"))
 						return fn.version;
 			throw "The scalar closure pass did not receive the Twice.of clone";
 		}
@@ -82,7 +84,8 @@ class ScalarArgumentsWarmEditMain {
 			if (current == previous)
 				throw 'Stale Twice.of clone after changing its factor to $factor';
 			previous = current;
-			if (warm.artifact.hashLink().hashLinkBytes().flatten().compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (warm.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
 				throw 'Warm and fresh modules differ for factor $factor';
 		}
 	}

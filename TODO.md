@@ -119,17 +119,18 @@ Design debt and levers left once the peak work lands:
   leaves the last one's without a copy per state: every copy of a state shares
   the one `SessionScope`, and a build that fails or is dropped (a validation,
   a REPL expression) undoes its writes as it ends (`SessionState.undoUntaken`).
-  Left with the old shape: the warm paths that keep a last input and guard it
-  with `QueryDatabase.rollbacks` (`IrFunctionStages` run state, `IrEntryPrune`,
-  `IrLiveness`, `IrValueConstructorJoins`, `IrStaticNullChecks`,
-  `IrEnumDynamicDispatch`, `IrValueDynamicDispatch`, `IrClosedEnumTagAbi`,
-  `IrNullableScalarFlow`), which a build not taken leaves behind. The
-  inliner's layout keeps its rollback guard too: a rollback that drops memos
-  frees the slots it names (`IrInlineLayout.rollbacks`); a drop count per
-  computed kind would say so exactly. The program purity every state shares
-  (`SessionState.purity`) is moved by a dropped build to its program: a
-  `--check-reuse` build after a REPL expression finds its enum constructors
-  differ from the typed declarations'.
+  The IR stages' warm caches that kept a last input under a
+  `QueryDatabase.rollbacks` guard (each stage run's state, the liveness each
+  walk published, and the whole-program steps' caches on `IrStageMemos`) are
+  written values that name memos (`WrittenQueryKind`, `namesMemos`): undoing a
+  write leaves none, a rollback that drops memos empties them, and a build that
+  changes one in place says so (`changeInPlace`), so a build not taken leaves
+  the last taken build's or none. The inliner's layout keeps the drop counts
+  of the forms' and callees' kinds (`ComputedQueryKind.rollbackDrops`). The
+  program purity is a written value changed in place
+  (`SessionState.updatingPurity`): a `--check-reuse` build after a REPL
+  expression infers it anew (`WarmRebuildReuseMain`). Left on the count: the
+  HashLink lowering's fact marks (`HlFunctionQueries.startLowering`).
 - **Frontend dependency tracking on the query database (ADR 0003 decisions 1,
   11 and 14).** Landed: the unit check's position (`DeclarationFacts.UnitCheck`:
   its point in the facts' change log, its modules, the units it found changed)
@@ -143,7 +144,7 @@ Design debt and levers left once the peak work lands:
   - who read what (the per-module `ReadFilter` and the exact unit-to-unit edges
     of `DeclarationFacts.unitsReading`) as an index the recorded kind keeps
     with its results, maintained by `write`, load and undo; with a second user,
-    `ProgramPurity`'s filter, once `SessionState.purity` is on the database;
+    `ProgramPurity`'s filter (the purity is `SessionScope.purities`);
   - the facts' change log on revisions instead of its own counter
     (`changeCount`, `changesSince`), which `ProgramPurity` reads too;
   - `SessionState.loweringChangesSeen`, the same pattern of a cursor copied

@@ -3,6 +3,7 @@ package compiler.ir.reuse;
 import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
 import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
+import compiler.query.WrittenQueryKind;
 
 /**
  * The reuse state of the IR stages in a session (docs/design/QUERY_ENGINE.md, the stage driver): what each per-function stage
@@ -276,7 +277,7 @@ class IrStageMemos {
 		return queriesOf(name, settles, true);
 
 	function declareStage(name:String, settles:Bool, shared:Bool):Void
-		queries.set(name, new IrStageQueries(database, name, settles, shared, table));
+		queries.set(name, new IrStageQueries(database, name, settles, shared, table, stageRuns, warmSite));
 
 	function queriesOf(name:String, settles:Bool, shared:Bool):IrStageQueries {
 		var known = queries.get(name);
@@ -387,49 +388,73 @@ class IrStageMemos {
 	}
 
 	/**
+	 * The warm caches below, the stage runs' states and the liveness walks published: what a stage run or a whole-program step kept
+	 * for the next build to start from, as values of written kinds of `database` (`WrittenQueryKind`), registered after every other
+	 * kind of the session (`registerWarmCaches`), at key 0 or at the key of a site (`warmSite`). Each names memos of computed kinds
+	 * (slots, the functions those made) and says what they hold, so its kind is `namesMemos`: what undoes a write leaves none, and a
+	 * rollback that drops memos empties the kind, where a count of the database's rollbacks guarded each before. A build that takes
+	 * a value to reuse and may change it in place says so (`WrittenQueryKind.changeInPlace`). A build not taken so leaves the last
+	 * taken build's value where it neither wrote nor took one, and none where it did.
+	 */
+	public final stageRuns = new WrittenQueryKind<IrStageRunState>("ir-warm stage-runs", true);
+
+	public final livenessPublished = new WrittenQueryKind<IrLiveness.IrLivenessPublished>("ir-warm liveness", true);
+
+	/**
 	 * The last build's inline enum setup (`IrInlineEnumSetup`): what the lowering reads of the declarations, kept while they and
 	 * the eligibility's selection are the same.
 	 */
-	public var inlineEnumSetup:Null<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup> = null;
+	public final inlineEnumSetup =
+		new WrittenQueryKind<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup>("ir-warm inline-enum-setup",
+		true);
 
 	/** Cached output of `IrEnumRuntimeSpecializations.materialize`, keyed by mention site. */
-	public final enumRuntimeSpecCaches:Map<String, IrEnumRuntimeSpecCache> = [];
+	public final enumRuntimeSpecCaches = new WrittenQueryKind<IrEnumRuntimeSpecCache>("ir-warm enum-runtime-spec",
+		true);
 
 	/** Cached prepared and finished state of `IrValueDynamicDispatch`. */
-	public var valueDynamicDispatchCache:Null<IrValueDynamicDispatchCache> = null;
+	public final valueDynamicDispatchCache =
+		new WrittenQueryKind<IrValueDynamicDispatchCache>("ir-warm value-dynamic-dispatch", true);
 
 	/** Cached prepared state of `IrOverrideBridges`. */
-	public var overrideBridgesCache:Null<IrOverrideBridgesCache> = null;
+	public final overrideBridgesCache = new WrittenQueryKind<IrOverrideBridgesCache>("ir-warm override-bridges", true);
 
 	/** Cached reachable set and derived check helpers of `IrStaticNullChecks`. */
-	public var staticNullChecksCache:Null<IrStaticNullChecksCache> = null;
+	public final staticNullChecksCache = new WrittenQueryKind<IrStaticNullChecksCache>("ir-warm static-null-checks",
+		true);
 
 	/** Cached runtime surface program outputs of `IrRuntimeSurface.finish`. */
-	public var runtimeSurfaceCache:Null<IrRuntimeSurfaceCache> = null;
+	public final runtimeSurfaceCache = new WrittenQueryKind<IrRuntimeSurfaceCache>("ir-warm runtime-surface", true);
 
 	/** Cached whole-stage output of `IrValueArrayProgramRewrite.rewriteAll`. */
-	public var valueArrayRewriteCache:Null<IrValueArrayRewriteCache> = null;
+	public final valueArrayRewriteCache = new WrittenQueryKind<IrValueArrayRewriteCache>("ir-warm value-array-rewrite",
+		true);
 
 	/** Cached constructor/accessor expansion tables for `IrValueConstructorJoins`. */
-	public var valueConstructorJoinsCache:Null<IrValueConstructorJoinsCache> = null;
+	public final valueConstructorJoinsCache =
+		new WrittenQueryKind<IrValueConstructorJoinsCache>("ir-warm value-constructor-joins", true);
 
 	/** Cached callee snapshot sensitivity state of `IrOptionalScalarFlow`. */
-	public var optionalScalarFlowCache:Null<IrOptionalScalarFlowCache> = null;
+	public final optionalScalarFlowCache =
+		new WrittenQueryKind<IrOptionalScalarFlowCache>("ir-warm optional-scalar-flow", true);
 
 	/** Cached specializations and helpers of `IrNullableScalarFlow.finish`. */
-	public var nullableScalarFlowFinishCache:Null<IrNullableScalarFlowFinishCache> = null;
+	public final nullableScalarFlowFinishCache =
+		new WrittenQueryKind<IrNullableScalarFlowFinishCache>("ir-warm nullable-scalar-flow-finish", true);
 
 	/** Cached adapter lookup tables of `IrTagEscapesPass` / `IrPreInlineFinalize` by stage key. */
-	public final enumTagEscapesCaches:Map<String, IrTagEscapesCache> = [];
+	public final enumTagEscapesCaches = new WrittenQueryKind<IrTagEscapesCache>("ir-warm enum-tag-escapes", true);
 
 	/** Cached prepared state and lowered declarations of `IrEnumTagLoweringPass`. */
-	public var enumTagLoweringCache:Null<IrEnumTagLoweringCache> = null;
+	public final enumTagLoweringCache = new WrittenQueryKind<IrEnumTagLoweringCache>("ir-warm enum-tag-lowering", true);
 
 	/** Cached whole-stage output of `IrInterfaceDispatch.generate`. */
-	public var interfaceDispatchCache:Null<IrInterfaceDispatchCache> = null;
+	public final interfaceDispatchCache = new WrittenQueryKind<IrInterfaceDispatchCache>("ir-warm interface-dispatch",
+		true);
 
 	/** Cached whole-stage output of `IrGenericOwnerErasure.generate` + `IrMethodReferences.generate`. */
-	public var genericOwnerErasureCache:Null<IrGenericOwnerErasureCache> = null;
+	public final genericOwnerErasureCache =
+		new WrittenQueryKind<IrGenericOwnerErasureCache>("ir-warm generic-owner-erasure", true);
 
 	/** The liveness of each function after each walk that publishes it (`IrLiveness`), by the walk's declaration. */
 	final livenessByWalk:Map<String, IrLiveness> = [];
@@ -445,37 +470,41 @@ class IrStageMemos {
 	}
 
 	/** Cached output of `IrEntryPrune.run`. */
-	public var entryPruneCache:Null<IrEntryPruneCache> = null;
+	public final entryPruneCache = new WrittenQueryKind<IrEntryPruneCache>("ir-warm entry-prune", true);
 
 	/** Cached unreached set of `IrPipeline.dispatchWalk`. */
 	public var dispatchWalkCache:Null<IrDispatchWalkCache> = null;
 
 	/** Cached per-site typed dispatchers (`IrTypedDispatch.generate`). */
-	public final typedDispatchCaches:Map<String, IrTypedDispatchCache> = [];
+	public final typedDispatchCaches = new WrittenQueryKind<IrTypedDispatchCache>("ir-warm typed-dispatch", true);
 
 	/** Cached filtered program view of `IrPipeline.enumDynamicDispatchInput`. */
-	public var enumDynamicDispatchInputCache:Null<IrEnumDynamicDispatchInputCache> = null;
+	public final enumDynamicDispatchInputCache =
+		new WrittenQueryKind<IrEnumDynamicDispatchInputCache>("ir-warm enum-dynamic-dispatch-input", true);
 
 	/** Cached prepared and finished state of `IrEnumDynamicDispatch`. */
-	public var enumDynamicDispatchCache:Null<IrEnumDynamicDispatchCache> = null;
+	public final enumDynamicDispatchCache =
+		new WrittenQueryKind<IrEnumDynamicDispatchCache>("ir-warm enum-dynamic-dispatch", true);
 
 	/** Cached extended reflectable object names (`IrPipeline.reflectableObjects`). */
-	public var reflectableCache:Null<IrReflectableCache> = null;
+	public final reflectableCache = new WrittenQueryKind<IrReflectableCache>("ir-warm reflectable", true);
 
 	/** Cached output of `IrObjectReflection.generate`. */
-	public var objectReflectionCache:Null<IrObjectReflectionCache> = null;
+	public final objectReflectionCache = new WrittenQueryKind<IrObjectReflectionCache>("ir-warm object-reflection",
+		true);
 
 	/** Cached `IrClassIdState` for `IrPipeline.classIds`. */
 	public var classIdsCache:Null<IrClassIdsCache> = null;
 
 	/** Cached split-field helper functions for `IrNullableScalarFlow.fieldHelpers`. */
-	public var fieldHelpersCache:Null<IrFieldHelpersCache> = null;
+	public final fieldHelpersCache = new WrittenQueryKind<IrFieldHelpersCache>("ir-warm field-helpers", true);
 
 	/** Cached `IrInlineValueLayout.valueDeclarations` fact id keyed by objects array identity. */
 	public var valueDeclarationsCache:Null<IrValueDeclarationsCache> = null;
 
 	/** Cached lowered tables of `IrClosedEnumTagAbi`. */
-	public var closedEnumTagTableCache:Null<IrClosedEnumTagTableCache> = null;
+	public final closedEnumTagTableCache =
+		new WrittenQueryKind<IrClosedEnumTagTableCache>("ir-warm closed-enum-tag-table", true);
 
 	/** Cached joined reflectable object names for `IrClosedEnumTagAbi.prepare`. */
 	public var lastClosedReflectable:Null<Array<String>> = null;
@@ -491,8 +520,48 @@ class IrStageMemos {
 	/** Shared type-id -> changing bit (-1 unknown, 0 no, 1 yes) cache for `IrClosedEnumTagAbi.changesId`. */
 	public final closedChanging:Array<Int> = [];
 
+	var warmRegistered = false;
+
+	/** The sites of the warm caches kept by site, each with its key, given the first time it is asked for. */
+	final warmSites:Map<String, Int> = [];
+
+	/** The key of the warm caches' site `name` (`warmSite`), kept for the session: the sites name no memo. */
+	public function warmSite(name:String):Int {
+		var known = warmSites.get(name);
+		if (known != null)
+			return known;
+		var given = warmSitesGiven++;
+		warmSites.set(name, given);
+		return given;
+	}
+
+	var warmSitesGiven = 0;
+
+	/**
+	 * Registers the kinds of the warm caches with `database`: called once the session has registered every other kind, so that the
+	 * numbers of the kinds a store keeps stay what they were (`compiler.compilation.SessionScope`).
+	 */
+	public function registerWarmCaches():Void {
+		if (warmRegistered)
+			throw new compiler.core.InternalError("the warm caches of the IR stages are registered twice");
+		warmRegistered = true;
+		var kinds:Array<compiler.query.QueryKind.QueryKindBase> = [
+			stageRuns, livenessPublished, inlineEnumSetup, enumRuntimeSpecCaches,
+			valueDynamicDispatchCache, overrideBridgesCache, staticNullChecksCache, runtimeSurfaceCache,
+			valueArrayRewriteCache, valueConstructorJoinsCache, optionalScalarFlowCache,
+			nullableScalarFlowFinishCache, enumTagEscapesCaches, enumTagLoweringCache, interfaceDispatchCache,
+			genericOwnerErasureCache, entryPruneCache, typedDispatchCaches, enumDynamicDispatchInputCache,
+			enumDynamicDispatchCache, reflectableCache, objectReflectionCache, fieldHelpersCache,
+			closedEnumTagTableCache
+		];
+		for (kind in kinds)
+			database.register(kind);
+	}
+
 	/** Lets go of every memo, for a compile that keeps no session: their values would keep the functions alive. */
 	public function clear():Void {
+		stageRuns.clear();
+		livenessPublished.clear();
 		for (stage in queries)
 			stage.clear();
 		stageFacts.clearReaders();
@@ -510,32 +579,32 @@ class IrStageMemos {
 		indexTables.clear();
 		prevStartFunctions = null;
 		startSent = 0;
-		inlineEnumSetup = null;
+		inlineEnumSetup.clear();
 		enumRuntimeSpecCaches.clear();
-		valueDynamicDispatchCache = null;
-		overrideBridgesCache = null;
-		staticNullChecksCache = null;
-		runtimeSurfaceCache = null;
-		valueArrayRewriteCache = null;
-		valueConstructorJoinsCache = null;
-		optionalScalarFlowCache = null;
-		nullableScalarFlowFinishCache = null;
+		valueDynamicDispatchCache.clear();
+		overrideBridgesCache.clear();
+		staticNullChecksCache.clear();
+		runtimeSurfaceCache.clear();
+		valueArrayRewriteCache.clear();
+		valueConstructorJoinsCache.clear();
+		optionalScalarFlowCache.clear();
+		nullableScalarFlowFinishCache.clear();
 		enumTagEscapesCaches.clear();
-		enumTagLoweringCache = null;
-		interfaceDispatchCache = null;
-		genericOwnerErasureCache = null;
-		entryPruneCache = null;
+		enumTagLoweringCache.clear();
+		interfaceDispatchCache.clear();
+		genericOwnerErasureCache.clear();
+		entryPruneCache.clear();
 		livenessByWalk.clear();
 		dispatchWalkCache = null;
 		typedDispatchCaches.clear();
-		enumDynamicDispatchInputCache = null;
-		enumDynamicDispatchCache = null;
-		reflectableCache = null;
-		objectReflectionCache = null;
+		enumDynamicDispatchInputCache.clear();
+		enumDynamicDispatchCache.clear();
+		reflectableCache.clear();
+		objectReflectionCache.clear();
 		classIdsCache = null;
-		fieldHelpersCache = null;
+		fieldHelpersCache.clear();
 		valueDeclarationsCache = null;
-		closedEnumTagTableCache = null;
+		closedEnumTagTableCache.clear();
 		lastClosedReflectable = null;
 		lastClosedReflectableJoined = "";
 		closedTagNames.truncate(0);
@@ -615,9 +684,14 @@ class IrStageQueries {
 	 * which the table maps to the function's number (`IrFunctionTable.version`).
 	 */
 	public function new(database:compiler.query.QueryDatabase, name:String, settles:Bool, shared:Bool,
-			table:compiler.ir.codec.IrFunctionTable) {
+			table:compiler.ir.codec.IrFunctionTable, runs:WrittenQueryKind<IrStageRunState>,
+			@:escaping siteOf:String->Int) {
 		this.settles = settles;
 		this.shared = shared;
+		this.runs = runs;
+		this.siteOf = siteOf;
+		runName = name;
+		unpartedSite = siteOf(name);
 		this.parted = shared || name == compiler.ir.passes.arrays.IrValueArrayProgramRewrite.STAGE
 			|| name == compiler.ir.passes.arrays.IrValueArrayScalarLowering.STAGE;
 		// Locals, so that naming a key does not read the queries before they are made.
@@ -844,24 +918,45 @@ class IrStageQueries {
 		return slot < asks.length && asks[slot] != 0 ? requests.get(slot) : null;
 
 	/**
-	 * Cached unparted run state for `O(changed)` incremental propagation (`IrFunctionStages.run`): when the next run receives
-	 * the same function count and keys with only a few changed indices and no fact changes, only those indices are visited.
+	 * The states of the stage's runs for `O(changed)` incremental propagation (`IrFunctionStages.run`), one per part and one for an
+	 * unparted run, kept by the stage memos (`IrStageMemos.stageRuns`): when the next run receives the same function count and keys
+	 * with only a few changed indices and no fact changes, only those indices are visited.
 	 */
-	public final unpartedRun = new IrStageRunState();
+	final runs:WrittenQueryKind<IrStageRunState>;
 
-	final partRuns:Map<String, IrStageRunState> = [];
+	final siteOf:String->Int;
+	final runName:String;
+	final unpartedSite:Int;
+	final partSites:Map<String, Int> = [];
 
-	/** Returns the cached `O(changed)` run state for `part` (null for unparted runs). */
-	public function runState(part:Null<String>):IrStageRunState {
+	function runSite(part:Null<String>):Int {
 		if (part == null)
-			return unpartedRun;
-		var known = partRuns.get(part);
+			return unpartedSite;
+		var known = partSites.get(part);
 		if (known == null) {
-			known = new IrStageRunState();
-			partRuns.set(part, known);
+			known = siteOf(runName + PART_END + part);
+			partSites.set(part, known);
 		}
 		return known;
 	}
+
+	/**
+	 * The state of the run on `part` (null for an unparted run), made when there is none: the run changes it in place
+	 * (`WrittenQueryKind.changeInPlace`).
+	 */
+	public function runState(part:Null<String>):IrStageRunState {
+		var site = runSite(part), known = runs.value(site);
+		if (known == null) {
+			known = new IrStageRunState();
+			runs.write(site, known);
+		} else
+			runs.changeInPlace(site);
+		return known;
+	}
+
+	/** The state the last run on `part` left (null for an unparted run), without taking it; null for none. */
+	public function lastRunState(part:Null<String>):Null<IrStageRunState>
+		return runs.value(runSite(part));
 
 	var lastFactTables:Null<IrWalkTables> = null;
 	var lastFactObjects:Null<Array<compiler.ir.Ir.IrObject>> = null;
@@ -958,8 +1053,6 @@ class IrStageQueries {
 		lastPartName = null;
 		lastPartKeys = null;
 		functionsByKey.truncate(0);
-		unpartedRun.reset();
-		partRuns.clear();
 		lastFactTables = null;
 		lastFactObjects = null;
 		lastFactInterfaces = null;
@@ -971,7 +1064,8 @@ class IrStageQueries {
 }
 
 /**
- * Per-run cache (`unpartedRun` or one entry per `part`) for `IrFunctionStages.run` `O(changed)` incremental propagation.
+ * The state a stage's run (`IrStageQueries.runState`, unparted or one per `part`) keeps for `IrFunctionStages.run`'s `O(changed)`
+ * incremental propagation: a warm cache (`IrStageMemos.stageRuns`), changed in place by each run.
  */
 @:nullSafety(Strict)
 class IrStageRunState {
@@ -992,7 +1086,6 @@ class IrStageRunState {
 	public var lastSummaries:Null<Array<Int>> = null;
 	public var lastRequestIndices:Null<Array<Int>> = null;
 	public var lastRunRevision:Int = 0;
-	public var lastRollbacks:Int = 0;
 
 	/** The number of the run whose input `lastInput` holds (`IrStageRun`), or 0. */
 	public var lastRun:Int = 0;
@@ -1014,7 +1107,6 @@ class IrStageRunState {
 		lastSummaries = null;
 		lastRequestIndices = null;
 		lastRunRevision = 0;
-		lastRollbacks = 0;
 		lastRun = 0;
 		hasPartFact = false;
 		lastPartFact = 0;
@@ -1521,7 +1613,6 @@ class IrContributionKey<T> implements IrContributionDeclaration implements IrCon
 }
 
 typedef IrEnumRuntimeSpecCache = {
-	final rollbacks:Int;
 	final enumsIn:Array<compiler.ir.Ir.IrEnum>;
 	final mentions:Array<String>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
@@ -1533,7 +1624,6 @@ typedef IrEnumRuntimeSpecCache = {
 }
 
 typedef IrTagEscapesCache = {
-	final rollbacks:Int;
 	final eligibleNames:Array<String>;
 	final functionsIn:Array<IrFunction>;
 	final boxNames:Map<String, String>;
@@ -1543,7 +1633,6 @@ typedef IrTagEscapesCache = {
 }
 
 typedef IrEnumTagLoweringCache = {
-	final rollbacks:Int;
 	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final staticsIn:Array<compiler.ir.Ir.IrStaticField>;
@@ -1583,7 +1672,6 @@ typedef IrEnumTagLoweringCache = {
 }
 
 typedef IrInterfaceDispatchCache = {
-	final rollbacks:Int;
 	final asked:Array<String>;
 	final objects:Array<compiler.ir.Ir.IrObject>;
 	final interfaces:Array<compiler.ir.Ir.IrInterface>;
@@ -1599,7 +1687,6 @@ typedef IrInterfaceDispatchCache = {
 }
 
 typedef IrGenericOwnerErasureCache = {
-	final rollbacks:Int;
 	final facts:compiler.ir.pipeline.ProgramFacts;
 	final objects:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
@@ -1608,7 +1695,6 @@ typedef IrGenericOwnerErasureCache = {
 }
 
 typedef IrEntryPruneCache = {
-	final rollbacks:Int;
 	final declaredMethods:Bool;
 
 	/** The walk last pruned by, and the revision of the liveness it published (`IrLiveness.changedIn`). */
@@ -1643,7 +1729,6 @@ typedef IrTypedDispatchPlacement = {
 }
 
 typedef IrTypedDispatchCache = {
-	final rollbacks:Int;
 	final requests:Array<compiler.ir.passes.objects.IrTypedDispatch.IrTypedDispatchRequest>;
 	final objects:Array<compiler.ir.Ir.IrObject>;
 	final interfaces:Array<compiler.ir.Ir.IrInterface>;
@@ -1656,7 +1741,6 @@ typedef IrTypedDispatchCache = {
 }
 
 typedef IrEnumDynamicDispatchInputCache = {
-	final rollbacks:Int;
 
 	/** The revision of the dispatch walk's liveness the filtered functions were made from (`IrLiveness.changedIn`). */
 	final liveness:Int;
@@ -1677,7 +1761,6 @@ typedef IrEnumDynamicDispatchInputCache = {
 }
 
 typedef IrEnumDynamicDispatchCache = {
-	final rollbacks:Int;
 	var preparedRun:Int;
 	final unreached:Null<Map<String, Bool>>;
 	final hasReflection:Bool;
@@ -1717,14 +1800,12 @@ typedef IrEnumDynamicDispatchCache = {
 }
 
 typedef IrReflectableCache = {
-	final rollbacks:Int;
 	final reflectableIn:Array<String>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final result:Array<String>;
 }
 
 typedef IrObjectReflectionCache = {
-	final rollbacks:Int;
 	final facts:compiler.ir.pipeline.ProgramFacts;
 	final observableBitsPrint:String;
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
@@ -1748,7 +1829,6 @@ typedef IrClassIdsCache = {
 }
 
 typedef IrFieldHelpersCache = {
-	final rollbacks:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final helpers:Array<IrFunction>;
 	final helperSlots:Array<Int>;
@@ -1760,7 +1840,6 @@ typedef IrValueDeclarationsCache = {
 }
 
 typedef IrClosedEnumTagTableCache = {
-	final rollbacks:Int;
 	final closed:Array<String>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final interfacesIn:Array<compiler.ir.Ir.IrInterface>;
@@ -1777,7 +1856,6 @@ typedef IrClosedEnumTagTableCache = {
 }
 
 typedef IrValueDynamicDispatchCache = {
-	final rollbacks:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final unreached:Null<Map<String, Bool>>;
 	final createdClasses:Null<Map<String, Bool>>;
@@ -1791,7 +1869,6 @@ typedef IrValueDynamicDispatchCache = {
 }
 
 typedef IrOverrideBridgesCache = {
-	final rollbacks:Int;
 	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
@@ -1803,7 +1880,6 @@ typedef IrOverrideBridgesCache = {
 }
 
 typedef IrStaticNullChecksCache = {
-	final rollbacks:Int;
 	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
@@ -1817,7 +1893,6 @@ typedef IrStaticNullChecksCache = {
 }
 
 typedef IrRuntimeSurfaceCache = {
-	final rollbacks:Int;
 	final entryPoint:Null<String>;
 	final hasInit:Bool;
 	final unreachedBodiesEmpty:Bool;
@@ -1838,7 +1913,6 @@ typedef IrRuntimeSurfaceCache = {
 }
 
 typedef IrValueArrayRewriteCache = {
-	final rollbacks:Int;
 	final pointerBits:Int;
 	final target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
@@ -1862,7 +1936,6 @@ typedef IrValueArrayRewriteCache = {
 }
 
 typedef IrValueConstructorJoinsCache = {
-	final rollbacks:Int;
 	final scalarizeJoins:Bool;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final enumsIn:Array<compiler.ir.Ir.IrEnum>;
@@ -1880,7 +1953,6 @@ typedef IrValueConstructorJoinsCache = {
 }
 
 typedef IrOptionalScalarFlowCache = {
-	final rollbacks:Int;
 	var preparedRun:Int;
 	final declarationsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
@@ -1888,7 +1960,6 @@ typedef IrOptionalScalarFlowCache = {
 }
 
 typedef IrNullableScalarFlowFinishCache = {
-	final rollbacks:Int;
 	final results:compiler.ir.passes.nullability.IrNullableScalarFlow.NullableScalarResults;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final candidateNames:Array<String>;

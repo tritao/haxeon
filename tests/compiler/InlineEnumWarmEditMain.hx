@@ -65,7 +65,7 @@ class InlineEnumWarmEditMain {
 				for (name in ["Shape", "Tone"])
 					if (!Lambda.exists(first.ir.enums, entry -> entry.name == name && entry.inlineStorage != null))
 						throw 'the enum $name is not stored inline';
-				var setup = session.sessionScope.stageMemos.inlineEnumSetup;
+				var setup = session.sessionScope.stageMemos.inlineEnumSetup.value(0);
 				if (setup == null)
 					throw 'the session keeps no inline enum setup';
 				change(files);
@@ -80,7 +80,7 @@ class InlineEnumWarmEditMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				if (!check) {
-					if ((session.sessionScope.stageMemos.inlineEnumSetup == setup) != keepsSetup)
+					if ((session.sessionScope.stageMemos.inlineEnumSetup.value(0) == setup) != keepsSetup)
 						throw keepsSetup ? 'the inline enum setup was made again, though no declaration changed'
 							: 'the inline enum setup was kept, though an enum changed';
 					for (name in lowered)

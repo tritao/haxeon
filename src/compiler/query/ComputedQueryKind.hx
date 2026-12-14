@@ -81,6 +81,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public inline function hasGrown():Bool
 		return grown;
 
+	/**
+	 * How many times a rollback dropped memos of this kind (`forgetComputedAfter`), or a clear all of them: what keeps slots of the
+	 * kind past a build holds them while this is what it was then, as a dropped slot is given to the next new key. A sweep drops
+	 * only memos the build did not use, which no such holder made in it names.
+	 */
+	public var rollbackDrops(default, null) = 0;
+
 	/** The last revision at which the value in `slot` changed (without triggering verification). */
 	public inline function valueChangedRevision(slot:Int):Int
 		return slot >= 0 && slot < changes.length ? changes[slot] : 0;
@@ -902,6 +909,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/** Drops every memo and the columns, for a compile that keeps no session: their values would stay alive. */
 	public function clear():Void {
 		cancelPendingLoad();
+		rollbackDrops++;
 		slots = [];
 		keys = [];
 		given = 0;
@@ -989,9 +997,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	override function forgetComputedAfter(since:Int):Void {
 		if (pendingDatabase != null)
 			return;
+		var dropped = false;
 		for (slot in 0...given)
-			if (verifiedAt[slot] != 0 && computedAt[slot] > since)
+			if (verifiedAt[slot] != 0 && computedAt[slot] > since) {
 				drop(slot);
+				dropped = true;
+			}
+		if (dropped)
+			rollbackDrops++;
 	}
 
 	override function forgetStateAfter(since:Int):Void

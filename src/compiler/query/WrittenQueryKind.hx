@@ -12,6 +12,16 @@ import compiler.query.QueryKind.QueryKindBase;
  * (`QueryDatabase.rollBack`). So a failed or rejected build leaves the values the state it started from had, without a copy of them
  * per state.
  *
+ * A value a build changes in place rather than replaces (`changeInPlace`), such as a stage's run state or the program purity, is
+ * not the one the state before it had any more: what undoes that build leaves no value, and the next build makes one anew.
+ *
+ * The IR stages' warm caches name memos of computed kinds (their slots, the functions they made), and say what those hold. A rollback
+ * leaves the memos a build not taken made, unless it undoes a recorded result, when it drops those computed after the commit it
+ * returns to (`QueryDatabase.rollBack`). Their kinds are made `namesMemos`: what undoes a write leaves no value, as the value before
+ * may no longer say what the memos hold, and a rollback that drops memos empties the kind, values and what undoes them, so a cache
+ * never outlives a memo it names. A build not taken so leaves the last taken build's value where it wrote none, and none where it
+ * did.
+ *
  * No memo reads these values, so undoing one leaves every memo holding (`undoAfter`). They are not persisted: a new process starts
  * without them.
  *
@@ -31,8 +41,16 @@ class WrittenQueryKind<V> extends QueryKindBase {
 	/** The commit of a write no commit took yet (`commitWrites`). */
 	final open = 0x7FFFFFFF;
 
-	public function new(name:String)
+	/**
+	 * Whether the values name memos of computed kinds: what undoes a write leaves none, and a rollback that drops memos empties the
+	 * kind (`forgetComputedAfter`).
+	 */
+	final namesMemos:Bool;
+
+	public function new(name:String, namesMemos = false) {
 		super(name);
+		this.namesMemos = namesMemos;
+	}
 
 	/** `key`'s value, or null for none. */
 	public inline function value(key:Int):Null<V>
@@ -47,8 +65,26 @@ class WrittenQueryKind<V> extends QueryKindBase {
 			return;
 		undoCommits.push(open);
 		undoKeys.push(key);
-		undoValues.push(before);
+		undoValues.push(namesMemos ? null : before);
 		values[key] = value;
+	}
+
+	/**
+	 * Says that the build in progress changes `key`'s value in place: the value the transaction started with is gone, so what undoes
+	 * the transaction leaves none at `key`. Nothing when the transaction wrote or changed `key` already, as what undoes that stands.
+	 */
+	public function changeInPlace(key:Int):Void {
+		var index = undoCommits.length;
+		while (index > 0 && undoCommits[index - 1] == open) {
+			index--;
+			if (undoKeys[index] == key)
+				return;
+		}
+		if (value(key) == null)
+			return;
+		undoCommits.push(open);
+		undoKeys.push(key);
+		undoValues.push(null);
 	}
 
 	/** Drops every value and what undoes them, for a compile that keeps no session: the values would stay alive. */
@@ -80,6 +116,10 @@ class WrittenQueryKind<V> extends QueryKindBase {
 			undoValues.resize(index);
 		}
 	}
+
+	override function forgetComputedAfter(since:Int):Void
+		if (namesMemos)
+			clear();
 
 	override function forgetUndo(through:Int):Void {
 		var count = 0;

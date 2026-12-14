@@ -140,9 +140,8 @@ class IrEntryPrune {
 		var liveness = stageMemos == null ? null : stageMemos.liveness(PRUNE_LIVENESS);
 		if (liveness != null)
 			liveness.publish(program.functions, walked);
-		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.entryPruneCache : null;
+		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.entryPruneCache.value(0) : null;
 		if (cache != null && stageMemos != null && liveness != null
-			&& cache.rollbacks == stageMemos.database.rollbacks
 			&& cache.declaredMethods == declaredMethods
 			&& cache.liveness == liveness.changedIn
 			&& (cache.walked == walked
@@ -173,6 +172,7 @@ class IrEntryPrune {
 				}
 			}
 			if (ok) {
+				stageMemos.entryPruneCache.changeInPlace(0);
 				cache.walked = walked;
 				var db = stageMemos.database;
 				if (cache.stubSlots.length > 0) {
@@ -240,8 +240,7 @@ class IrEntryPrune {
 				if (removed.exists(method.functionName.symbolId()))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
 		IrReachability.pruneBySymbol(program, reachable, hasStubs ? stubbed : null);
-		if (cache != null && stageMemos != null && cacheInputObjs != null
-			&& cache.rollbacks == stageMemos.database.rollbacks)
+		if (cache != null && stageMemos != null && cacheInputObjs != null)
 			keepPrunedObjects(program.objects, cacheInputObjs, cache);
 		var uninitialized:Map<String, Bool> = [],
 			initDerivedNames:Array<String> = [],
@@ -328,8 +327,7 @@ class IrEntryPrune {
 						initDerivedSlots.push(slot);
 				}
 			}
-			stageMemos.entryPruneCache = {
-				rollbacks: stageMemos.database.rollbacks,
+			stageMemos.entryPruneCache.write(0, {
 				declaredMethods: declaredMethods,
 				walked: walked,
 				liveness: liveness == null ? 0 : liveness.changedIn,
@@ -344,7 +342,7 @@ class IrEntryPrune {
 				stubSlots: stubSlots,
 				initDerivedSlots: initDerivedSlots,
 				result: result
-			};
+			});
 		}
 		return result;
 	}

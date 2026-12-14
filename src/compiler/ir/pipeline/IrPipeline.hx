@@ -48,7 +48,6 @@ import compiler.ir.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.core.InternalError;
-import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.pipeline.IrStage.IrAssemblyStage;
 import compiler.ir.pipeline.IrStage.IrAssemblyStageList;
@@ -403,10 +402,9 @@ class IrPipeline {
 		// The reflection decisions of the enum dispatch read what reached code does, not what every loaded module declares.
 		reflectionInput.reachedNatives = assembly.reachedNatives;
 		if (walk != null && context.pruneFromEntry) {
-			var cache = memos != null && !memos.checks ? memos.enumDynamicDispatchInputCache : null,
+			var cache = memos != null && !memos.checks ? memos.enumDynamicDispatchInputCache.value(0) : null,
 				liveness = memos == null ? 0 : memos.liveness(IrEntryPrune.DISPATCH_LIVENESS).changedIn;
 			if (cache != null && memos != null
-				&& cache.rollbacks == memos.database.rollbacks
 				&& cache.liveness == liveness
 				&& cache.pruneFromEntry
 				&& cache.entryPoint == entryPoint
@@ -432,6 +430,7 @@ class IrPipeline {
 					}
 				}
 				if (ok) {
+					memos.enumDynamicDispatchInputCache.changeInPlace(0);
 					var outFunctions = cache.functionsOut;
 					if (dirty != null) {
 						var patched:Null<Array<IrFunction>> = null;
@@ -481,8 +480,7 @@ class IrPipeline {
 			reflectionInput.natives = filteredNatives;
 			reflectionInput.cNatives = filteredCNatives;
 			if (memos != null && !memos.checks)
-				memos.enumDynamicDispatchInputCache = {
-					rollbacks: memos.database.rollbacks,
+				memos.enumDynamicDispatchInputCache.write(0, {
 					liveness: liveness,
 					pruneFromEntry: true,
 					entryPoint: entryPoint,
@@ -498,7 +496,7 @@ class IrPipeline {
 					functionsOut: filteredFunctions,
 					nativesOut: filteredNatives,
 					cNativesOut: filteredCNatives
-				};
+				});
 		}
 		assembly.reflectionInput = reflectionInput;
 		return assembly;
@@ -534,9 +532,8 @@ class IrPipeline {
 			functions = assembly.functions,
 			facts = assembly.generator.facts,
 			objects = assembly.objects,
-			cache = memos != null && !memos.checks ? memos.genericOwnerErasureCache : null;
+			cache = memos != null && !memos.checks ? memos.genericOwnerErasureCache.value(0) : null;
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& cache.functionsIn.length == functions.length
 			&& ProgramFacts.sameGenericOwnerOrigins(cache.facts, facts)
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objects, objects)) {
@@ -591,14 +588,13 @@ class IrPipeline {
 						derivedSlots.push(slot);
 				}
 			}
-			memos.genericOwnerErasureCache = {
-				rollbacks: memos.database.rollbacks,
+			memos.genericOwnerErasureCache.write(0, {
 				facts: facts,
 				objects: objects.copy(),
 				functionsIn: cacheInput,
 				generated: generated,
 				derivedSlots: derivedSlots
-			};
+			});
 		}
 		return assembly;
 	}
@@ -897,9 +893,8 @@ class IrPipeline {
 		var memos = context.stageMemos,
 			reflectableIn = assembly.reflectableObjects,
 			objects = assembly.objects,
-			cache = memos != null && !memos.checks ? memos.reflectableCache : null;
+			cache = memos != null && !memos.checks ? memos.reflectableCache.value(0) : null;
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectableIn)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)) {
 			assembly.reflectableObjects = cache.result;
@@ -918,12 +913,11 @@ class IrPipeline {
 				known.set(object.name, true);
 			}
 		if (memos != null && !memos.checks)
-			memos.reflectableCache = {
-				rollbacks: memos.database.rollbacks,
+			memos.reflectableCache.write(0, {
 				reflectableIn: reflectableIn.copy(),
 				objectsIn: objects.copy(),
 				result: reflectable
-			};
+			});
 		assembly.reflectableObjects = reflectable;
 		return assembly;
 	}
@@ -935,9 +929,8 @@ class IrPipeline {
 			objects = assembly.objects,
 			reflectable = assembly.reflectableObjects,
 			memos = context.stageMemos,
-			cache = memos != null && !memos.checks ? memos.objectReflectionCache : null;
+			cache = memos != null && !memos.checks ? memos.objectReflectionCache.value(0) : null;
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
 			&& cache.tableDispatch == context.profile.nativeReflectionDispatch
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
@@ -969,6 +962,8 @@ class IrPipeline {
 				}
 				memos.stageFacts.markStageLive(db, IrObjectReflection.STAGE + ":helpers");
 				if (dirty != null) {
+					memos.objectReflectionCache.changeInPlace(0);
+
 					// The session's memo (`memos`) keeps them: frozen.
 					var builder = context.passScratch.bodyBuilder;
 					for (idx in dirty) {
@@ -1016,8 +1011,7 @@ class IrPipeline {
 						derivedSlots.push(slot);
 				}
 			}
-			memos.objectReflectionCache = {
-				rollbacks: memos.database.rollbacks,
+			memos.objectReflectionCache.write(0, {
 				facts: generator.facts,
 				observableBitsPrint: generator.facts.observableBitsInput(""),
 				nativesIn: nativesIn,
@@ -1030,7 +1024,7 @@ class IrPipeline {
 				nativesOut: nativesOut.copy(),
 				generated: generated,
 				derivedSlots: derivedSlots
-			};
+			});
 		}
 		return assembly;
 	}

@@ -99,13 +99,18 @@ makes from the same sources, and its work is proportional to the edit.
   successful build put it. `--check-reuse` compares every taken placement with the sources' and places the fresh assembly's
   anchors afresh.
 
-A failed or rejected build leaves every cache as the last successful build left it: a build works on a copy of the
+A failed or rejected build leaves every cache as the last successful build left it, or none: a build works on a copy of the
 `SessionState` it started from, and what its units read, what its inliner published and what the session scope keeps for the next
 build (the pipeline snapshot, type uses, reachability, HashLink function indices, assembly snapshot, program units, ...:
 `SessionScope`) are written in a transaction of the session's query database that only the build taken commits, and that a build
 not taken undoes as it ends ([QUERY_ENGINE.md](QUERY_ENGINE.md), "Results computed outside the engine" and "The session scope's
 values as written values"). A memo a computed kind holds is a function of its reads, whichever build made it, so a rollback keeps it, and a reader
-that starts from a written value checks that the memos it takes were made from what it is given.
+that starts from a written value checks that the memos it takes were made from what it is given. The IR stages' warm caches
+(each stage run's last input and slots, the liveness each walk published, the whole-program steps' last inputs and outputs) and
+the program purity are written values too, of which a build not taken leaves none where it wrote or changed one: they say what
+memos hold, which that build may have changed ([QUERY_ENGINE.md](QUERY_ENGINE.md), "The IR stages' warm caches as written
+values").
+
 
 ## Typing: recorded reads
 

@@ -75,7 +75,10 @@ typedef HlLinkedIndices = {
  * (`WrittenQueryKind`), set in the transaction of the build in progress: the database keeps it when the build is taken and undoes it
  * when the session returns to a state before it (`QueryDatabase.rollBack`), so a build that fails or is dropped leaves the last
  * taken build's values without a copy of them per state. A value is replaced whole, never changed in place, except the caches that
- * check what they hold against the objects they were made from (`retentionCache`, `parallelSafetyCache`).
+ * check what they hold against the objects they were made from (`retentionCache`, `parallelSafetyCache`) and the program purity
+ * (`purities`), which every build reads, with a session or without, and the build that brings it up to date changes in place
+ * (`WrittenQueryKind.changeInPlace`). The IR stages' warm caches are written values too, registered here after the rest
+ * (`IrStageMemos.registerWarmCaches`).
  */
 @:nullSafety(Strict)
 class SessionScope {
@@ -203,6 +206,13 @@ class SessionScope {
 	final unitChecks:WrittenQueryKind<UnitCheck>;
 
 	/**
+	 * The program purity every copy of the state shares (`SessionState.purity`), at key 0: changed in place by the build that brings
+	 * it up to date (`SessionState.updatingPurity`), so a build not taken leaves none, and the next build infers it anew from
+	 * `storedPurity`.
+	 */
+	public final purities:WrittenQueryKind<compiler.semantic.ProgramPurity>;
+
+	/**
 	 * The session's query kinds, made by `SessionState`'s constructor in the order the database numbers its kinds; the written
 	 * values' kinds are registered here, after them.
 	 */
@@ -237,6 +247,8 @@ class SessionScope {
 		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot"));
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"));
 		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"));
+		purities = queries.register(new WrittenQueryKind<compiler.semantic.ProgramPurity>("session-purity"));
+		stageMemos.registerWarmCaches();
 	}
 
 	inline function get_pipelineSnapshot():Null<PipelineSnapshot>

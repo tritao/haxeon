@@ -279,21 +279,28 @@ class IrInlineLayout {
 	public final settings:String;
 
 	/**
-	 * The database's rollbacks when it was made (`QueryDatabase.rollbacks`): a rollback since then may have dropped memos in its
-	 * slots, which only a build that inlines them all gives again.
+	 * The drops of `forms` and `callees` when it was made (`ComputedQueryKind.rollbackDrops`): a rollback that dropped memos of
+	 * either since then may have dropped some in its slots, which only a build that inlines them all gives again.
 	 */
-	public final rollbacks:Int;
+	public final formDrops:Int;
+
+	public final calleeDrops:Int;
 
 	public function new(slots:Array<Int>, calleeSlots:Array<Int>, components:Array<Int>, objects:Array<IrObject>,
-			enums:Array<IrEnum>, settings:String, rollbacks:Int) {
+			enums:Array<IrEnum>, settings:String, queries:IrInlineQueries) {
 		this.slots = slots;
 		this.calleeSlots = calleeSlots;
 		this.components = components;
 		this.objects = objects;
 		this.enums = enums;
 		this.settings = settings;
-		this.rollbacks = rollbacks;
+		formDrops = queries.forms.rollbackDrops;
+		calleeDrops = queries.callees.rollbackDrops;
 	}
+
+	/** Whether no rollback dropped a memo of `queries`' kinds since it was made, so its slots name the memos they did. */
+	public inline function slotsHeld(queries:IrInlineQueries):Bool
+		return formDrops == queries.forms.rollbackDrops && calleeDrops == queries.callees.rollbackDrops;
 }
 
 /**
@@ -1439,7 +1446,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			// The next build may start from this run when it made or checked the memo of every function as given, once each.
 			var layout = !inliner.checkingMemo && instrument == null && unique
 				? new IrInlineLayout(inliner.slots.copy(), inliner.calleeSlots.copy(), inliner.components.copy(),
-				program.objects.copy(), program.enums.copy(), inliner.settings, memos.database.rollbacks) : null;
+				program.objects.copy(), program.enums.copy(), inliner.settings, queries) : null;
 			queries.runs.write(0, new IrInlineRun(inliner.idsByKey.copy(), inliner.functions.copy(), published,
 				instrumentedFrom, scope, layout, layout == null ? [] : inliner.edges.copy()));
 			queries.forgetIndex();
@@ -1478,7 +1485,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (last == null)
 			return null;
 		var layout = last.layout;
-		if (layout == null || count == 0 || last.sources.length != count || layout.rollbacks != db.rollbacks
+		if (layout == null || count == 0 || last.sources.length != count || !layout.slotsHeld(queries)
 			|| queries.forms.hasGrown() || queries.callees.hasGrown())
 			return null;
 		var wantSettings = settingsText(program.entryPoint, profile, options.inlining, options.loadStoreForwarding,

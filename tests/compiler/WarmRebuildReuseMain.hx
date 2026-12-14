@@ -419,8 +419,9 @@ class WarmRebuildReuseMain {
 	/**
 	 * What the session scope keeps for the next build (`SessionScope`) is written in the transaction of the build that makes it, so a
 	 * build that is not taken leaves the last taken build's, the same objects: an expression compiled on a copy of the state
-	 * (`Compiler.compileExpressionInt`, a whole build with another entry), a build that fails to type, and a validation. The next
-	 * build then equals a fresh one, and, checked, a fresh lowering.
+	 * (`Compiler.compileExpressionInt`, a whole build with another entry), a build that fails to type, and a validation. The IR
+	 * stages' warm caches (`IrStageMemos.registerWarmCaches`) are the last taken build's or none, never that build's. The next build then equals a
+	 * fresh one, and, checked, a fresh lowering: the program purity the expression moved to its own program is undone with it.
 	 */
 	static function discardedBuildsLeaveSessionValues(failures:Array<String>):Void {
 		for (checked in [false, true])
@@ -442,20 +443,30 @@ class WarmRebuildReuseMain {
 		// A checked build keeps no registration summary, as it registers every declaration again.
 		if (missing.join(",") != (checked ? "registrationSummary" : ""))
 			throw 'the taken build left no ${missing.join(", ")}';
+		// A checked build keeps none of the IR stages' warm caches, as it reuses none.
+		var takenCaches = warmCaches(compiler);
+		if (!checked)
+			for (name => value in takenCaches)
+				if (value == null)
+					throw 'the taken build left no $name';
 		function check(after:String):Void {
 			var now = sessionValues(compiler);
 			for (name => value in taken)
 				if (now.get(name) != value)
 					throw '$after, the session\'s $name is not the last taken build\'s';
+			// A warm cache the build that was not taken wrote or took is gone: it named that build's memos.
+			var caches = warmCaches(compiler);
+			for (name => value in takenCaches) {
+				var cache = caches.get(name);
+				if (cache != null && cache != value)
+					throw '$after, the IR stages\' $name is the build\'s that was not taken';
+			}
 		}
-		// Not checked: the expression's build moves the program purity every state shares to its own program, which a checked
-		// build then finds differs from its typed declarations' enum constructors.
-		if (!checked) {
-			if (compiler.compileExpressionInt("Lib.add(1, 2)").artifact.hashLink().hashLinkBytes().flatten().length
-				== 0)
-				throw "the expression compiled to nothing";
-			check("after an expression compiled on a copy of the state");
-		}
+		// The expression's build moves the program purity every state shares to its own program: undone with it, so a checked build
+		// after it finds the purity of its own program.
+		if (compiler.compileExpressionInt("Lib.add(1, 2)").artifact.hashLink().hashLinkBytes().flatten().length == 0)
+			throw "the expression compiled to nothing";
+		check("after an expression compiled on a copy of the state");
 		var broken = StringTools.replace(libSource, "return a + b;", "return a + \"b\";");
 		compiler.update("Lib.hx", broken);
 		var failed = try {
@@ -474,6 +485,18 @@ class WarmRebuildReuseMain {
 			freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
 		if (warmBytes.compare(freshBytes) != 0)
 			throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+	}
+
+	/** Some of the IR stages' warm caches the session keeps for the next build (`IrStageMemos.registerWarmCaches`), by name. */
+	static function warmCaches(compiler:Compiler):Map<String, Dynamic> {
+		var memos = compiler.sessionScope.stageMemos;
+		return [
+			"entry prune" => memos.entryPruneCache.value(0),
+			"static null checks" => memos.staticNullChecksCache.value(0),
+			"value constructor joins" => memos.valueConstructorJoinsCache.value(0),
+			"runtime surface" => memos.runtimeSurfaceCache.value(0),
+			"scalar closures' run" => memos.stage("scalar-closures").lastRunState(null)
+		];
 	}
 
 	/** The values the session scope keeps for the next build, by name. */

@@ -116,9 +116,8 @@ class IrOverrideBridges extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var memos = stageMemos,
-			cache = memos != null && !memos.checks ? memos.overrideBridgesCache : null;
+			cache = memos != null && !memos.checks ? memos.overrideBridgesCache.value(0) : null;
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& cache.functionsIn.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
 			var ok = true, dirty:Null<Array<Int>> = null;
@@ -139,6 +138,7 @@ class IrOverrideBridges extends IrFunctionPass {
 				}
 			}
 			if (ok) {
+				memos.overrideBridgesCache.changeInPlace(0);
 				if (dirty != null)
 					for (idx in dirty)
 						cache.functionsIn[idx] = functions[idx];
@@ -191,8 +191,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			for (object in inputObjects)
 				for (entry in object.methods)
 					methodNames.set(entry.functionName.name, true);
-			memos.overrideBridgesCache = {
-				rollbacks: memos.database.rollbacks,
+			memos.overrideBridgesCache.write(0, {
 				preparedRun: currentRunNumber,
 				objectsIn: inputObjects,
 				functionsIn: functions.copy(),
@@ -201,7 +200,7 @@ class IrOverrideBridges extends IrFunctionPass {
 				bridges: bridges,
 				objectsOut: objects,
 				rewrittenByName: rewrittenByName
-			};
+			});
 		}
 	}
 

@@ -72,9 +72,8 @@ class IrInlineEnumLowering {
 			?reflectableObjects:Array<String>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos,
 			?scratch:compiler.ir.IrPassScratch, ?createdClasses:Map<String, Bool>,
 			?interfaceBoxes:Map<String, Bool>):IrProgram {
-		var rollbacks = stageMemos == null ? 0 : stageMemos.database.rollbacks,
-			kept = stageMemos == null ? null : stageMemos.inlineEnumSetup;
-		if (kept != null && !kept.reads(program, target, canonicalObjects, rollbacks))
+		var kept = stageMemos == null ? null : stageMemos.inlineEnumSetup.value(0);
+		if (kept != null && !kept.reads(program, target, canonicalObjects))
 			kept = null;
 		var checks = stageMemos != null && stageMemos.checks;
 		var decisionLayout = kept != null && !checks
@@ -83,18 +82,20 @@ class IrInlineEnumLowering {
 			canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsById());
 		var eligibility = new IrInlineEnumEligibility(program, decisionLayout, reflectableObjects, builder, stageMemos);
 		if (stageMemos != null && kept == null)
-			stageMemos.inlineEnumSetup = null;
+			stageMemos.inlineEnumSetup.write(0, null);
 		if (Maps.isEmpty(eligibility.allowed))
 			return program;
 		var selected = kept != null && kept.selects(eligibility.allowed) ? kept : null;
 		var setup = selected != null && !checks
 			? selected
-			: new IrInlineEnumSetup(program, target, canonicalObjects, decisionLayout, eligibility.allowed, rollbacks,
-			stageMemos);
+			: new IrInlineEnumSetup(program, target, canonicalObjects, decisionLayout, eligibility.allowed, stageMemos);
 		if (selected != null && setup != selected && !setup.sameTables(selected))
 			throw new InternalError('--check-reuse: the inline enum lowering reused a setup that differs from making it now');
-		if (stageMemos != null)
-			stageMemos.inlineEnumSetup = setup;
+		// A setup reused is taken, as its layouts keep what they work out in place.
+		if (stageMemos != null && setup == kept)
+			stageMemos.inlineEnumSetup.changeInPlace(0);
+		else if (stageMemos != null)
+			stageMemos.inlineEnumSetup.write(0, setup);
 		var result = new IrProgram(program.entryPoint);
 		result.enums = setup.enums;
 		result.interfaces = setup.interfaces;
@@ -658,7 +659,6 @@ class IrInlineEnumLowering {
  */
 @:nullSafety(Strict)
 class IrInlineEnumSetup {
-	final rollbacks:Int;
 	final target:IrValueLaneTarget;
 	final canonicalIn:Array<IrObject>;
 	final enumsIn:Array<IrEnum>;
@@ -722,8 +722,7 @@ class IrInlineEnumSetup {
 	 * (`stageMemos`) the layouts' lanes are its memos (`IrInlineEnumLayout`).
 	 */
 	public function new(program:IrProgram, target:IrValueLaneTarget, canonicalObjects:Array<IrObject>,
-			decisionLayout:IrInlineEnumLayout, allowed:Map<String, Bool>, rollbacks:Int, ?stageMemos:IrStageMemos) {
-		this.rollbacks = rollbacks;
+			decisionLayout:IrInlineEnumLayout, allowed:Map<String, Bool>, ?stageMemos:IrStageMemos) {
 		this.target = target;
 		canonicalIn = canonicalObjects;
 		enumsIn = program.enums;
@@ -736,7 +735,8 @@ class IrInlineEnumSetup {
 		declarations = programIndex.enumsByName();
 		objectsByName = IrObjectTable.ofIndex(programIndex);
 		planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
-			canonicalObjects, false, allowed, stageMemos, programIndex.objectsById(), decisionLayout.sharedDecisionPlanner());
+			canonicalObjects, false, allowed, stageMemos, programIndex.objectsById(),
+			decisionLayout.sharedDecisionPlanner());
 		var selectedStorage:Map<String, String> = [];
 		for (entry in program.enums)
 			if (allowed.exists(entry.name)) {
@@ -774,9 +774,8 @@ class IrInlineEnumSetup {
 	}
 
 	/** Whether this setup is of `program`'s declarations as they are now, for `target` and `canonicalObjects`. */
-	public function reads(program:IrProgram, target:IrValueLaneTarget, canonicalObjects:Array<IrObject>,
-			rollbacks:Int):Bool
-		return this.rollbacks == rollbacks && this.target == target
+	public function reads(program:IrProgram, target:IrValueLaneTarget, canonicalObjects:Array<IrObject>):Bool
+		return this.target == target
 			&& IrDeclarationEquality.sameObjects(canonicalIn, canonicalObjects)
 			&& IrDeclarationEquality.sameEnums(enumsIn, program.enums)
 			&& IrDeclarationEquality.sameObjects(objectsIn, program.objects)

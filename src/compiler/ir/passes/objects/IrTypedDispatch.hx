@@ -266,9 +266,9 @@ class IrTypedDispatch {
 		];
 		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
 		var objects = declarations.objects(), interfaces = declarations.interfaces();
-		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.typedDispatchCaches.get(site.name) : null;
+		var cacheSite = stageMemos == null ? 0 : stageMemos.warmSite(site.name),
+			cache = stageMemos != null && !stageMemos.checks ? stageMemos.typedDispatchCaches.value(cacheSite) : null;
 		if (cache != null && stageMemos != null
-			&& cache.rollbacks == stageMemos.database.rollbacks
 			&& functions.length == cache.functionsIn.length
 			&& sameRequestEntries(cache.requests, sorted)
 			&& compiler.ir.IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)
@@ -542,8 +542,7 @@ class IrTypedDispatch {
 			var savedFunctionsIn:Array<IrFunction> = cacheInput,
 				savedSensitiveNames:Map<String, Bool> = sensitiveNames,
 				savedPlacements:Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement> = placements;
-			stageMemos.typedDispatchCaches.set(site.name, {
-				rollbacks: stageMemos.database.rollbacks,
+			stageMemos.typedDispatchCaches.write(cacheSite, {
 				requests: [for (item in sorted) {
 					name: item.name,
 					arguments: item.signature.arguments,

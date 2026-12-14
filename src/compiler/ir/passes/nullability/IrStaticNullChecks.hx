@@ -132,11 +132,10 @@ class IrStaticNullChecks extends IrFunctionPass {
 	/** The functions initialization may call, from what the functions that store something give (`STORES`). */
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var memos = stageMemos,
-			cache = memos != null && !memos.checks ? memos.staticNullChecksCache : null,
+			cache = memos != null && !memos.checks ? memos.staticNullChecksCache.value(0) : null,
 			index = declarations,
 			objects = index == null ? [] : index.objects();
 		if (cache != null && memos != null
-			&& cache.rollbacks == memos.database.rollbacks
 			&& cache.functionsIn.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
 			var ok = true, dirty:Null<Array<Int>> = null;
@@ -172,6 +171,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 				}
 			}
 			if (ok) {
+				memos.staticNullChecksCache.changeInPlace(0);
 				if (dirty != null)
 					for (idx in dirty) {
 						cache.functionsIn[idx] = functions[idx];
@@ -192,7 +192,6 @@ class IrStaticNullChecks extends IrFunctionPass {
 		reached = calls.reachable("__init", names.exists);
 		if (memos != null && !memos.checks) {
 			pendingCache = {
-				rollbacks: memos.database.rollbacks,
 				preparedRun: currentRunNumber,
 				objectsIn: objects.copy(),
 				functionsIn: functions.copy(),
@@ -204,7 +203,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 				finishMadeHelpers: null,
 				finishDerivedSlots: null
 			};
-			memos.staticNullChecksCache = pendingCache;
+			memos.staticNullChecksCache.write(0, pendingCache);
 		}
 	}
 

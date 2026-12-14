@@ -113,7 +113,7 @@ class ReachabilityWarmEditMain {
 				var files = initialSources(), session = newCompiler(files, check);
 				session.compile("Main");
 				var memos = session.sessionScope.stageMemos,
-					pruned = memos.entryPruneCache,
+					pruned = memos.entryPruneCache.value(0),
 					unreached = memos.dispatchWalkCache,
 					steps = inertSteps(memos),
 					walks = [for (name => step in steps) name => step.walkCount],
@@ -182,9 +182,11 @@ class ReachabilityWarmEditMain {
 						// compares the changed positions alone: from the start of the assembly, after the walks, after a stage
 						// that reads its pass into the tables (`done`). Checking reuse takes no such shortcut.
 						if (!check && joined == 0 && left == 0)
-							for (name in toldStages)
-								if (!memos.stage(name).runState(null).toldChanges)
+							for (name in toldStages) {
+								var run = memos.stage(name).lastRunState(null);
+								if (run == null || !run.toldChanges)
 									throw 'stage $name compared every function with its last input, not the changed ones';
+							}
 					case Prepared:
 						if (kept != 0 || full != 1)
 							throw 'the verifier kept its prepared program $kept times and prepared it $full times';
@@ -199,7 +201,7 @@ class ReachabilityWarmEditMain {
 							throw '$name was walked $walked times and compared $compared times, not once and once';
 					}
 				if (!check && flipped.length == 0) {
-					var prunedNow = memos.entryPruneCache, unreachedNow = memos.dispatchWalkCache;
+					var prunedNow = memos.entryPruneCache.value(0), unreachedNow = memos.dispatchWalkCache;
 					if (pruned == null || prunedNow == null || prunedNow.result != pruned.result)
 						throw "the prune ran again, though no function's liveness changed";
 					if (unreached == null || unreachedNow == null || unreachedNow.unreached != unreached.unreached)

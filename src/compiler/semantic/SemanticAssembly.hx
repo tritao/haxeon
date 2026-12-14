@@ -1155,7 +1155,8 @@ class SemanticAssembly {
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
 		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
-		var purity = context.state.purity, storedPurity = context.session == null ? null : context.session.storedPurity;
+		var purity = stayLazy ? context.state.purity : context.state.updatingPurity(),
+			storedPurity = context.session == null ? null : context.session.storedPurity;
 		if (!stayLazy) {
 			purity.update(modules, names, derivedClasses, derived, owners, storedPurity);
 			if (context.options.checkReuse)
@@ -1498,7 +1499,7 @@ class SemanticAssembly {
 							defaultUnits.set(declaration.name + "." + method.name, ifaceMod);
 					}
 			indexClassMetadata();
-			purity.update(modules, names, derivedClasses, derived, owners, storedPurity);
+			context.state.updatingPurity().update(modules, names, derivedClasses, derived, owners, storedPurity);
 			canonicalProgram = {
 				packageName: null,
 				imports: [],

@@ -325,9 +325,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			for (fn in candidates)
 				versions.set(fn.name, fn.version);
 		if (known != null && !known.checks) {
-			var cache = known.optionalScalarFlowCache;
+			var cache = known.optionalScalarFlowCache.value(0);
 			if (choiceKept && cache != null
-				&& cache.rollbacks == known.database.rollbacks
 				&& cache.functionsIn.length == functions.length
 				&& IrWalkTables.sameObjectList(cache.declarationsIn, declarations)
 				&& sameCandidateNames(cache.candidates, candidates)) {
@@ -352,6 +351,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					}
 				}
 				if (ok) {
+					known.optionalScalarFlowCache.changeInPlace(0);
 					if (dirty != null)
 						for (idx in dirty)
 							cache.functionsIn[idx] = functions[idx];
@@ -364,13 +364,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			for (fn in candidates)
 				savedCandidates.set(fn.name, true);
 			pendingCache = {
-				rollbacks: known.database.rollbacks,
 				preparedRun: stageRun == null ? 0 : stageRun.number,
 				declarationsIn: declarations.copy(),
 				functionsIn: functions.copy(),
 				candidates: savedCandidates
 			};
-			known.optionalScalarFlowCache = pendingCache;
+			known.optionalScalarFlowCache.write(0, pendingCache);
 		}
 	}
 
@@ -454,7 +453,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			case VALUE: isValueName(key) ? 1 : 0;
 			case ANY: anyCandidate ? 1 : 0;
 			case CANDIDATE:
-				var keyId = SymbolTable.known(key), called = keyId.isNone() ? null : candidates.get(keyId), known = stageMemos;
+				var keyId = SymbolTable.known(key),
+					called = keyId.isNone() ? null : candidates.get(keyId),
+					known = stageMemos;
 				// Without a session a read is answered here and checked by nothing, so no text is made for it.
 				called == null ? 0 : known == null ? 1 : known.stageFacts.intern(candidateText(called));
 			case _:
