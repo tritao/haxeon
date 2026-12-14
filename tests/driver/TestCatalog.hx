@@ -672,6 +672,8 @@ class TestCatalog {
 				"inserting, deleting and reordering lambdas at one anchor patches, and stored closures keep their functions"),
 			testMainCase("runtime", "live-signature-patch", "LiveSignaturePatchMain", 0,
 				"changed constructor and function signatures patch, and a changed method signature reloads"),
+			testMainCase("runtime", "module-exception-stack", "ModuleExceptionStackMain", 0,
+				"an exception a loaded module throws names the module's frames in the host"),
 			testMainCase("runtime", "live-caller-patch", "LiveCallerPatchMain", 0,
 				"callers of a function whose signature changed call its new code, from files the edit did not touch too"),
 			testMainCase("runtime", "live-closure-guard", "LiveClosureGuardMain", 0,

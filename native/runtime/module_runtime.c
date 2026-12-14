@@ -1,11 +1,47 @@
 #include "runtime.h"
 
+/* Room for the module's frames that a re-raised exception names, as text. */
+#define MODULE_FRAMES_TEXT 8192
+
+/*
+ * Names the frames the module's exception was thrown through, one "\n  at <symbol>" line each, into `out` (a NUL-terminated
+ * host string of `size` units). The thread's exception stack ends with the host's own frames below the call into the module;
+ * the stack the host raises from shows those again, so they are left out: the frames are compared from the bottom of both.
+ * Named now, while the module that owns the code is held, never later: its code may retire before the host reports.
+ */
+static void module_frames_text( hl_thread_info *thread, uchar *out, int size ) {
+	void *host[HL_EXC_MAX_STACK];
+	int count = thread->exc_stack_count, host_count, length = 0;
+	out[0] = 0;
+	if( hl_setup.resolve_symbol == NULL || count <= 0 ) return;
+	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, HL_EXC_MAX_STACK);
+	while( count > 0 && host_count > 0 && thread->exc_stack_trace[count - 1] == host[host_count - 1] ) {
+		count--;
+		host_count--;
+	}
+	for( int i = 0; i < count; i++ ) {
+		uchar symbol[512];
+		int symbol_length = 512;
+		uchar *text = hl_setup.resolve_symbol(thread->exc_stack_trace[i], symbol, &symbol_length);
+		if( text == NULL ) continue;
+		int needed = 6 + (int)ustrlen(text);
+		if( length + needed + 1 > size ) break;
+		memcpy(out + length, USTR("\n  at "), 6 * sizeof(uchar));
+		memcpy(out + length + 6, text, (needed - 6) * sizeof(uchar));
+		length += needed;
+		out[length] = 0;
+	}
+}
+
 static HL_NO_RETURN( void realtime_raise_module_exception( vdynamic *exception ) );
 static void realtime_raise_module_exception( vdynamic *exception ) {
 	/* Format the exception into a plain host UTF-16 string while it is still intact,
 	   then clear the thread's exception state before any host allocation so no
-	   generation-specific type metadata or stale module JIT PCs escape if allocation fails. */
+	   generation-specific type metadata or stale module JIT PCs escape if allocation fails.
+	   The module's frames are named first: formatting can throw, and a throw captures the stack again. */
 	uchar *volatile formatted = NULL;
+	uchar frames[MODULE_FRAMES_TEXT];
+	module_frames_text(hl_get_thread(), frames, MODULE_FRAMES_TEXT);
 	if( exception != NULL ) {
 		hl_trap_ctx trap;
 		vdynamic *format_exc = NULL;
@@ -26,8 +62,10 @@ static void realtime_raise_module_exception( vdynamic *exception ) {
 	uchar *text = formatted;
 	vdynamic *message = NULL;
 	if( text != NULL && text[0] != 0 ) {
-		int length = (int)ustrlen(text);
-		vbyte *copy = hl_copy_bytes((vbyte*)text, (length + 1) * (int)sizeof(uchar));
+		int length = (int)ustrlen(text), frames_length = (int)ustrlen(frames);
+		vbyte *copy = (vbyte*)hl_gc_alloc_noptr((length + frames_length + 1) * (int)sizeof(uchar));
+		memcpy(copy, text, length * sizeof(uchar));
+		memcpy((uchar*)copy + length, frames, (frames_length + 1) * sizeof(uchar));
 		message = hl_alloc_dynamic(&hlt_bytes);
 		message->v.ptr = copy;
 	}
