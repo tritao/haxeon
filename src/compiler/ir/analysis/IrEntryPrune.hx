@@ -128,7 +128,14 @@ class IrEntryPrune {
 	 */
 	public static function run(program:IrProgram, roots:Array<String>, initializers:Array<String>,
 			?classDependencies:IrClassDependencies,
-			?stageMemos:compiler.ir.reuse.IrStageMemos, declaredMethods:Bool = false):IrPruneResult {
+			?stageMemos:compiler.ir.reuse.IrStageMemos, declaredMethods:Bool = false,
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):IrPruneResult {
+		var received = changes == null ? 0 : changes.producer;
+		var inPrevious = changes == null ? 0 : changes.previous;
+		var inCurrent = changes == null ? null : changes.current;
+		var inPrefix = changes == null ? 0 : changes.prefix;
+		if (changes != null)
+			changes.clear();
 		var removedMethods:Map<String, Bool> = [];
 		// The type-aware walk alone: a class that is only mentioned, never created, keeps none of its methods. Its reach beyond what the old walk
 		// keeps are the provider rows a dynamic site reaches over the created types (the equality helper of a struct that only `__dynamic_equal`
@@ -152,25 +159,46 @@ class IrEntryPrune {
 			&& IrObjectTools.sameNames(cache.initializers, initializers)
 			&& cache.functionsIn.length == program.functions.length
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)) {
-			var fns = program.functions, prevFns = cache.functionsIn, dirtyKept:Null<Array<Int>> = null, ok = true;
-			for (i in 0...fns.length) {
+			var fns = program.functions, prevFns = cache.functionsIn, dirtyKept:Null<Array<Int>> = null,
+				dirtyRemoved:Null<Array<Int>> = null, ok = true;
+			var fastCandidates = inPrevious != 0 && inPrevious == cache.receivedRun ? inCurrent : null;
+			var scanFrom = fastCandidates != null ? inPrefix : 0;
+			inline function checkPos(i:Int):Bool {
 				var fn = fns[i], prev = prevFns[i];
-				if (fn == prev)
-					continue;
-				if (fn.name != prev.name || cache.initializerSet.exists(fn.name)
-					|| cache.result.stubbed.exists(fn.symbol.symbolId())) {
-					ok = false;
-					break;
+				var valid = true;
+				if (fn != prev) {
+					if (fn.name != prev.name || cache.initializerSet.exists(fn.name)
+						|| cache.result.stubbed.exists(fn.symbol.symbolId())) {
+						valid = false;
+					} else if (cache.keptOutIndex[i] >= 0) {
+						if (dirtyKept == null)
+							dirtyKept = [];
+						dirtyKept.push(i);
+					} else if (declaredMethods || !cache.result.removed.exists(fn.symbol.symbolId())) {
+						valid = false;
+					} else {
+						if (dirtyRemoved == null)
+							dirtyRemoved = [];
+						dirtyRemoved.push(i);
+					}
 				}
-				if (cache.keptOutIndex[i] >= 0) {
-					if (dirtyKept == null)
-						dirtyKept = [];
-					dirtyKept.push(i);
-				} else if (declaredMethods || !cache.result.removed.exists(fn.symbol.symbolId())) {
-					ok = false;
-					break;
-				}
+				return valid;
 			}
+			if (fastCandidates != null)
+				for (i in fastCandidates) {
+					if (i >= scanFrom)
+						break;
+					if (!checkPos(i)) {
+						ok = false;
+						break;
+					}
+				}
+			if (ok)
+				for (i in scanFrom...fns.length)
+					if (!checkPos(i)) {
+						ok = false;
+						break;
+					}
 			if (ok) {
 				stageMemos.entryPruneCache.changeInPlace(0);
 				cache.walked = walked;
@@ -187,10 +215,23 @@ class IrEntryPrune {
 				}
 				if (initializers.length > 0)
 					stageMemos.stageFacts.markStageLive(db, STAGE + ":helpers");
-				var out = cache.functionsOut.copy();
+				if (dirtyRemoved != null)
+					for (i in dirtyRemoved)
+						prevFns[i] = fns[i];
+				var outDirty:Array<Int> = [];
 				if (dirtyKept != null)
-					for (i in dirtyKept)
-						out[cache.keptOutIndex[i]] = fns[i];
+					for (i in dirtyKept) {
+						var fn = fns[i], outPos = cache.keptOutIndex[i];
+						prevFns[i] = fn;
+						cache.functionsOut[outPos] = fn;
+						outDirty.push(outPos);
+					}
+				var out = cache.functionsOut.copy();
+				var runNumber = stageMemos.nextRun(), prevSent = cache.sentRun;
+				cache.receivedRun = received;
+				cache.sentRun = runNumber;
+				if (changes != null)
+					changes.produced(runNumber, prevSent, prevSent != 0 ? outDirty : null, out.length);
 				program.functions = out;
 				program.objects = cache.objectsOut;
 				return cache.result;
@@ -327,7 +368,10 @@ class IrEntryPrune {
 						initDerivedSlots.push(slot);
 				}
 			}
+			var runNumber = stageMemos.nextRun();
 			stageMemos.entryPruneCache.write(0, {
+				receivedRun: received,
+				sentRun: runNumber,
 				declaredMethods: declaredMethods,
 				walked: walked,
 				liveness: liveness == null ? 0 : liveness.changedIn,
@@ -343,6 +387,8 @@ class IrEntryPrune {
 				initDerivedSlots: initDerivedSlots,
 				result: result
 			});
+			if (changes != null)
+				changes.produced(runNumber, 0, null, program.functions.length);
 		}
 		return result;
 	}

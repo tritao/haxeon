@@ -24,6 +24,9 @@ class IrStage extends IrStageHooks {
 
 	public var donePass(default, null):Null<(IrProgram, IrFunctionPass) -> IrProgram> = null;
 
+	/** Optional session-aware runner that reads and updates `IrStageChanges` directly. */
+	public var runWithChanges(default, null):Null<(IrProgram, IrPipelineContext, IrStageChanges) -> IrProgram> = null;
+
 	/** Whether a cold-run fused window may fuse the following stage even when `donePass` is non-null. */
 	public var allowsFusionAcrossDone(default, null) = false;
 
@@ -36,6 +39,11 @@ class IrStage extends IrStageHooks {
 			?done:(IrProgram, IrFunctionPass) -> IrProgram):IrStage {
 		makePass = make;
 		donePass = done;
+		return this;
+	}
+
+	public function withChanges(@:escaping run:(IrProgram, IrPipelineContext, IrStageChanges) -> IrProgram):IrStage {
+		runWithChanges = run;
 		return this;
 	}
 
@@ -179,6 +187,9 @@ class IrAssemblyStage extends IrStageHooks {
 
 	public var donePass(default, null):Null<(IrAssembly, IrFunctionPass) -> Void> = null;
 
+	/** Optional session-aware runner that reads and updates `IrStageChanges` directly. */
+	public var runWithChanges(default, null):Null<(IrAssembly, IrPipelineContext, IrStageChanges) -> IrAssembly> = null;
+
 	/** Whether a cold-run fused window may fuse the following stage even when `donePass` is non-null. */
 	public var allowsFusionAcrossDone(default, null) = false;
 
@@ -191,6 +202,11 @@ class IrAssemblyStage extends IrStageHooks {
 			?done:(IrAssembly, IrFunctionPass) -> Void):IrAssemblyStage {
 		makePass = make;
 		donePass = done;
+		return this;
+	}
+
+	public function withChanges(@:escaping run:(IrAssembly, IrPipelineContext, IrStageChanges) -> IrAssembly):IrAssemblyStage {
+		runWithChanges = run;
 		return this;
 	}
 
@@ -258,6 +274,21 @@ class IrAssemblyStage extends IrStageHooks {
 		memos.settle(name, result.functions, since, context.passScratch.bodyBuilder, kept);
 		return result;
 	}
+
+	public function runSettledWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:IrStageChanges):IrAssembly {
+		var runner = runWithChanges;
+		if (runner == null) {
+			changes.clear();
+			return runSettled(assembly, context);
+		}
+		var memos = context.stageMemos;
+		if (memos == null || memoizes)
+			return runner(assembly, context, changes);
+		var since = IrFunction.versionsGiven(), result = runner(assembly, context, changes);
+		memos.settle(name, result.functions, since, context.passScratch.bodyBuilder, 0);
+		return result;
+	}
 }
 
 /** An ordered list of program stages and the loop that runs them, with the metering the stages declare. */
@@ -303,6 +334,8 @@ class IrStageList {
 							if (program.functions != functions)
 								changes.clear();
 						}
+					} else if (stage.runWithChanges != null) {
+						program = stage.runWithChanges(program, context, changes);
 					} else if (stage.placesKept) {
 						var given = context.options.checkReuse ? program.functions.copy() : null;
 						program = stage.run(program, context);
@@ -578,6 +611,8 @@ class IrAssemblyStageList {
 									if (assembly.functions != functions)
 										changes.clear();
 								}
+							} else if (stage.runWithChanges != null) {
+								assembly = stage.runSettledWithChanges(assembly, context, changes);
 							} else if (stage.placesKept) {
 								var kept = stage.keptPlaces(assembly),
 									given = context.options.checkReuse ? assembly.functions.slice(0, kept) : null;

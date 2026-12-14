@@ -473,8 +473,10 @@ typer's drain order) and 5 (live pruning).
     slope went from 168,834 to 154,229 instructions a unit, the 1,200-unit
     body edit from 253.0M to 235.8M and the 300-unit one from 101.1M to
     97.0M. The frozen self-compile's body edit (release mode, no source
-    snapshots) moved within noise (299.4M, 300.8M). What is left of
-    `attachSourceSnapshots` is a walk of every function's snapshot anchors.
+    snapshots) moved within noise (299.4M, 300.8M). `attachSourceSnapshots`
+    now also keeps incremental `HlFunction.snapshotAnchors()` reference
+    counts (`HashLinkBackendSession.snapshotCache`) across non-manifest warm
+    builds instead of walking every function's anchors.
   - **The stage driver and the stages' `prepare`/`finish`.** Measured on
     the 1,200-unit body edit (instrumented driver): every per-function
     stage takes the fast path with one changed function, and each run
@@ -505,25 +507,25 @@ typer's drain order) and 5 (live pruning).
     300-unit one from 96.7M to 94.7M and the frozen self-compile's from
     299.0M to 291M-294M. Left, about 3% of the 1,200-unit edit (perf on
     the compile thread):
-    - the scans after the stages that give no change list: the prune,
+    - the scans after the stages that give no change list:
+      `IrEnumDynamicDispatch.finish`, `IrTagEscapesPass`, `IrEntryPrune`,
+      and `IrInliner` now consume and emit `IrStageChanges` on warm runs
+      (via `IrFunctionPass.finishRun`/`finishChanged` and
+      `IrStage.withChanges`/`IrAssemblyStage.withChanges`). Remaining:
       the typed and interface dispatch entries (placed among the
-      functions), the passes whose `finish` drops functions
-      (`IrEnumDynamicDispatch`, `IrTagEscapesPass`) or rewrites the program
-      (`IrEnumTagLoweringPass`'s adapters),
-      the inline enum lowering, the runtime surface, the value array
-      rewrite and the inliner. Each would have to report what it changed;
+      functions), `IrEnumTagLoweringPass`'s adapters, the inline enum
+      lowering, the runtime surface, and the value array rewrite;
     - the output copy (`copyFrom`, one pass over the list, 0.7%) of each
       stage that rewrote the changed function;
     - per-pass whole-program steps, 0.1 to 0.5% each:
-      `IrEnumDynamicDispatch.prepare`, `IrOverrideBridges.prepare`,
-      `IrEnumTagLowering.prepare`, `IrStaticNullChecks.prepare`, and
-      `IrOptionalScalarFlow.prepare` now take `prepareRun`'s changed
-      positions to skip full-program cache scans on warm edits. Remaining:
-      `IrScalarArguments.finish` (its clones, published each build),
-      `IrNullableScalarFlow.finish` (a copy of the list),
-      `IrEnumDynamicDispatch.finish`, `IrPreInlineFinalize`,
-      `IrTagEscapesPass`, the implementors devirtualization builds, and
-      the walk tables' `holds`.
+      `IrEnumDynamicDispatch` (`prepare` and `finish`), `IrOverrideBridges`,
+      `IrEnumTagLowering.prepare`, `IrStaticNullChecks.prepare`,
+      `IrOptionalScalarFlow.prepare`, `IrTagEscapesPass`,
+      `IrPreInlineFinalize`, and `IrDevirtualization` (lazy `implementorsOf`)
+      now use `prepareRun`/`finishRun` changed positions on warm edits.
+      Remaining: `IrScalarArguments.finish` (its clones, published each
+      build), `IrNullableScalarFlow.finish` (a copy of the list), and the
+      walk tables' `holds`.
   - **Typing and semantic assembly**, about 19M and 15M of the difference.
   - The first edit after a cold build also rebuilds `DeclarationFacts`'s
     read filters once. That build is not in the median.

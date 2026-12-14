@@ -89,7 +89,7 @@ class IrPipeline {
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability).keepsPlaces(),
 		IrFunctionStages.stage(IrValueDynamicDispatch.STAGE, valueDynamicDispatch),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects),
-		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
+		new IrAssemblyStage("entry-prune", entryPrune).withChanges(entryPruneWithChanges).when(pruning).prunes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
 			addBoxObjects).fusesAcrossDone().checksPrune(),
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls),
@@ -137,7 +137,7 @@ class IrPipeline {
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
 			compiler.ir.passes.cleanup.IrPreInlineFinalize.stage),
-		new IrStage("inliner", inliner),
+		new IrStage("inliner", inliner).withChanges(inlinerWithChanges),
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.STAGE,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).when(prunesBindings),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
@@ -613,12 +613,16 @@ class IrPipeline {
 	 * initializers `__init` runs. With `--check-reuse`, after each later stage that checks the prune nothing may call a function it
 	 * removed (the failure of 2026-11-10).
 	 */
-	static function entryPrune(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	static function entryPrune(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return entryPruneWithChanges(assembly, context, null);
+
+	static function entryPruneWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
 		var functions = assembly.functions;
 		var pruneInput = pruneInputOf(assembly, context, functions);
 		var pruned = IrEntryPrune.run(pruneInput, context.pruneRoots,
 			[for (fn in context.staticInitializers) fn.name], pruneDependencies(assembly, functions),
-			context.stageMemos, context.declaredMethods);
+			context.stageMemos, context.declaredMethods, changes);
 		context.pruned = pruned.removed;
 		context.stubbed = pruned.stubbed;
 		context.uninitialized = pruned.uninitialized;
@@ -1165,9 +1169,13 @@ class IrPipeline {
 			context.options.checkReuse, context.isWasm() ? ValuePair : ResultArea);
 
 	/** Runs also when only load/store forwarding is enabled: it compares and publishes the final IR. */
-	static function inliner(program:IrProgram, context:IrPipelineContext):IrProgram {
+	static function inliner(program:IrProgram, context:IrPipelineContext):IrProgram
+		return inlinerWithChanges(program, context, null);
+
+	static function inlinerWithChanges(program:IrProgram, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
 		context.inlinerChanged = IrInliner.run(program, context.profile, context.options, context.instrumentScope,
-			context.stageMemos, context.passScratch);
+			context.stageMemos, context.passScratch, changes);
 		compiler.ir.inspect.IrAllocationReport.report(program, context.sources);
 		var memos = context.stageMemos;
 		// `--check-reuse`: what the session keeps for the next compile is frozen, so no stage of this one changed it in place.

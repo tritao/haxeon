@@ -1624,6 +1624,7 @@ typedef IrEnumRuntimeSpecCache = {
 }
 
 typedef IrTagEscapesCache = {
+	var preparedRun:Int;
 	final eligibleNames:Array<String>;
 	final functionsIn:Array<IrFunction>;
 	final boxNames:Map<String, String>;
@@ -1695,6 +1696,8 @@ typedef IrGenericOwnerErasureCache = {
 }
 
 typedef IrEntryPruneCache = {
+	var receivedRun:Int;
+	var sentRun:Int;
 	final declaredMethods:Bool;
 
 	/** The walk last pruned by, and the revision of the liveness it published (`IrLiveness.changedIn`). */
@@ -1790,6 +1793,7 @@ typedef IrEnumDynamicDispatchCache = {
 	final encodings:Map<String, String>;
 	final made:Array<IrFunction>;
 	var finishBaselineIn:Null<Array<IrFunction>>;
+	var finishedRun:Int;
 	/** What `finish` returned last build, its own copy: never the array the stages after it were given. */
 	var finishTemplate:Null<Array<IrFunction>>;
 	var finishOutIndexOfIn:Null<Array<Int>>;

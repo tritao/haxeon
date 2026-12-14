@@ -51,6 +51,9 @@ class HashLinkBackendSession implements BackendSession {
 	/** The last build's sources (`HlCode.sources`), whose placements the next build takes for the files whose text is the same. */
 	var placedSources:Null<compiler.core.SourceAnchor.SourceAnchors> = null;
 
+	/** Incremental reference counts of `HlFunction.snapshotAnchors()` across non-manifest warm builds. */
+	var snapshotCache:Null<HlSnapshotAnchorCache> = null;
+
 	/** Under `--check-reuse`, the build id of each module this session wrote, by its bytes' SHA-256, and the reverse. */
 	var buildIdsByContent:Map<String, String> = [];
 
@@ -80,6 +83,7 @@ class HashLinkBackendSession implements BackendSession {
 		result.placedFiles = placedFiles;
 		result.placedAnchors = placedAnchors;
 		result.placedSources = placedSources;
+		result.snapshotCache = snapshotCache;
 		result.buildIdsByContent = buildIdsByContent;
 		result.contentsByBuildId = contentsByBuildId;
 		return result;
@@ -310,7 +314,7 @@ class HashLinkBackendSession implements BackendSession {
 		var allocationAfterAssembly = AllocationMeter.sample();
 		var manifestPlan = assembly.manifestPlan;
 		if (candidateAssembler.developmentMetadata) {
-			attachSourceSnapshots(context, assembly.module, manifestPlan);
+			snapshotCache = attachSourceSnapshots(context, assembly.module, manifestPlan, snapshotCache);
 			if (manifestPlan != null && manifestPlan.dirtyCount > 0
 				&& cleanSectionSnapshotsChanged(assembly.module, manifestPlan, modules, declarations)) {
 				// Ultra-rare: a dirty section added or removed a source snapshot owned by a clean section.
@@ -327,7 +331,7 @@ class HashLinkBackendSession implements BackendSession {
 					context.state.rehydrationBaseline);
 				candidateAssembler = fallback;
 				manifestPlan = null;
-				attachSourceSnapshots(context, assembly.module, null);
+				snapshotCache = attachSourceSnapshots(context, assembly.module, null, snapshotCache);
 			}
 		}
 		if (manifestPlan == null || manifestPlan.dirtyCount > 0)
@@ -607,10 +611,12 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	static function attachSourceSnapshots(context:CompilationContext, code:HlCode,
-			?plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
+			?plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan,
+			?cache:HlSnapshotAnchorCache):Null<HlSnapshotAnchorCache> {
 		if (plan != null && plan.dirtyCount == 0)
-			return;
+			return cache;
 		var referenced:Map<Int, Bool> = [], sources = code.sources;
+		var nextCache = cache;
 		// A function keeps the anchors of its source text (`HlFunction.snapshotAnchors`), so a function kept from the last build
 		// adds its few anchors, not a walk of its locations.
 		inline function reference(fn:compiler.backend.hl.HlFunction):Void
@@ -626,9 +632,64 @@ class HashLinkBackendSession implements BackendSession {
 						referenced.set(hash, true);
 			for (position in plan.dirtyPositions)
 				reference(code.functions[position]);
-		} else
-			for (fn in code.functions)
-				reference(fn);
+		} else {
+			var fns = code.functions;
+			var counts:Map<Int, Int>;
+			if (cache != null) {
+				var prevFns = cache.functions;
+				var minLen = fns.length < prevFns.length ? fns.length : prevFns.length;
+				var dirty:Null<Array<Int>> = null;
+				for (i in 0...minLen)
+					if (fns[i] != prevFns[i]) {
+						if (dirty == null)
+							dirty = [];
+						dirty.push(i);
+					}
+				if (dirty == null && fns.length == prevFns.length) {
+					counts = cache.anchorCounts;
+				} else {
+					counts = cache.anchorCounts.copy();
+					inline function addAnchors(fn:compiler.backend.hl.HlFunction):Void
+						for (anchor in fn.snapshotAnchors())
+							counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
+					inline function removeAnchors(fn:compiler.backend.hl.HlFunction):Void
+						for (anchor in fn.snapshotAnchors()) {
+							var next = (counts.get(anchor) ?? 0) - 1;
+							if (next <= 0)
+								counts.remove(anchor);
+							else
+								counts.set(anchor, next);
+						}
+					if (dirty != null)
+						for (i in dirty) {
+							removeAnchors(prevFns[i]);
+							addAnchors(fns[i]);
+						}
+					for (i in minLen...prevFns.length)
+						removeAnchors(prevFns[i]);
+					for (i in minLen...fns.length)
+						addAnchors(fns[i]);
+					nextCache = {
+						functions: fns.copy(),
+						anchorCounts: counts
+					};
+				}
+			} else {
+				counts = [];
+				for (fn in fns)
+					for (anchor in fn.snapshotAnchors())
+						counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
+				nextCache = {
+					functions: fns.copy(),
+					anchorCounts: counts
+				};
+			}
+			for (anchor in counts.keys()) {
+				var hash = sources.hash(anchor);
+				if (hash != 0)
+					referenced.set(hash, true);
+			}
+		}
 		var byHash:Map<Int, Bytes> = [];
 		for (state in context.state.modules) {
 			var source = state.source, hash = source.contentHash();
@@ -647,6 +708,7 @@ class HashLinkBackendSession implements BackendSession {
 		if (code.sourceSnapshots.length > 0)
 			code.debugSections.push(compiler.backend.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
+		return nextCache;
 	}
 
 	/**
@@ -706,4 +768,9 @@ class HashLinkBackendSession implements BackendSession {
 		}
 		return {program: plain.program, regenerated: names};
 	}
+}
+
+typedef HlSnapshotAnchorCache = {
+	final functions:Array<compiler.backend.hl.HlFunction>;
+	final anchorCounts:Map<Int, Int>;
 }

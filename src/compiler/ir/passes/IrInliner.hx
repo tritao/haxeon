@@ -234,9 +234,15 @@ class IrInlineRun {
 	/** By id, what each source calls (`IrCallEdges`), as far as the run read it; null for not read. */
 	public final edges:Array<Null<IrCallEdges>>;
 
+	/** The producer run (`IrStageChanges.producer`) whose output this run received, or 0. */
+	public final receivedRun:Int;
+
+	/** The run number this run named its published output by, or 0. */
+	public final sentRun:Int;
+
 	public function new(idsByKey:Array<Int>, sources:Array<IrFunction>, published:Array<IrFunction>,
 			instrumentedFrom:Null<Array<IrFunction>>, scope:Null<String>, layout:Null<IrInlineLayout>,
-			edges:Array<Null<IrCallEdges>>) {
+			edges:Array<Null<IrCallEdges>>, receivedRun = 0, sentRun = 0) {
 		this.idsByKey = idsByKey;
 		this.sources = sources;
 		this.published = published;
@@ -244,6 +250,8 @@ class IrInlineRun {
 		this.scope = scope;
 		this.layout = layout;
 		this.edges = edges;
+		this.receivedRun = receivedRun;
+		this.sentRun = sentRun;
 	}
 
 	/** The id of the function whose name's number is `key`, or -1. */
@@ -1315,13 +1323,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	public static function run(program:IrProgram, profile:TargetProfile, ?options:compiler.CompileOptions,
 			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos,
-			?passScratch:IrPassScratch):Array<String> {
+			?passScratch:IrPassScratch, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Array<String> {
 		var settings = options == null ? new compiler.CompileOptions() : options;
+		var received = changes == null ? 0 : changes.producer;
 		if (stageMemos != null && !settings.checkReuse && instrument == null) {
-			var fastResult = runFast(program, profile, settings, stageMemos, passScratch);
+			var fastResult = runFast(program, profile, settings, stageMemos, passScratch, changes);
 			if (fastResult != null)
 				return fastResult;
 		}
+		if (changes != null)
+			changes.clear();
 		var inliner = new IrInliner(program, profile, settings, stageMemos, passScratch),
 			inputFunctions = program.functions,
 			unique = inliner.functions.length == inputFunctions.length,
@@ -1444,11 +1455,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var memos = inliner.memos;
 		if (queries != null && memos != null && published != null) {
 			// The next build may start from this run when it made or checked the memo of every function as given, once each.
+			var runNumber = memos.nextRun();
 			var layout = !inliner.checkingMemo && instrument == null && unique
 				? new IrInlineLayout(inliner.slots.copy(), inliner.calleeSlots.copy(), inliner.components.copy(),
 				program.objects.copy(), program.enums.copy(), inliner.settings, queries) : null;
 			queries.runs.write(0, new IrInlineRun(inliner.idsByKey.copy(), inliner.functions.copy(), published,
-				instrumentedFrom, scope, layout, layout == null ? [] : inliner.edges.copy()));
+				instrumentedFrom, scope, layout, layout == null ? [] : inliner.edges.copy(), received, runNumber));
+			if (changes != null && unique)
+				changes.produced(runNumber, 0, null, program.functions.length);
 			queries.forgetIndex();
 			queries.scratch.release();
 			queries.scratch.releaseFast();
@@ -1476,7 +1490,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * reach are inlined again; the rest are the run's. Returns null when the program may not start from it.
 	 */
 	static function runFast(program:IrProgram, profile:TargetProfile, options:compiler.CompileOptions,
-			stageMemos:IrStageMemos, passScratch:Null<IrPassScratch>):Null<Array<String>> {
+			stageMemos:IrStageMemos, passScratch:Null<IrPassScratch>,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):Null<Array<String>> {
 		var queries = stageMemos.inliner(),
 			last = queries.lastRun(),
 			inputFunctions = program.functions,
@@ -1500,7 +1515,22 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		// A function changed when it is not the run's, or when its memo was not made from it: the run is undone with a build that is
 		// not taken, its memos are not, so after one they may be that build's.
 		var dirty:Array<Int> = [], prevInput = last.sources, slots = layout.slots;
-		for (i in 0...count) {
+		var received = changes == null ? 0 : changes.producer;
+		var fastCandidates = changes != null && changes.previous != 0 && changes.previous == last.receivedRun
+			? changes.current : null;
+		var scanFrom = changes != null && fastCandidates != null ? changes.prefix : 0;
+		if (fastCandidates != null)
+			for (i in fastCandidates) {
+				if (i >= scanFrom)
+					break;
+				var fn = inputFunctions[i];
+				if (fn != prevInput[i] || !queries.madeFrom(slots[i], fn.version)) {
+					if (dirty.length >= maxDirty || fn.symbol.functionKey() != prevInput[i].symbol.functionKey())
+						return null;
+					dirty.push(i);
+				}
+			}
+		for (i in scanFrom...count) {
 			var fn = inputFunctions[i];
 			if (fn != prevInput[i] || !queries.madeFrom(slots[i], fn.version)) {
 				if (dirty.length >= maxDirty || fn.symbol.functionKey() != prevInput[i].symbol.functionKey())
@@ -1515,6 +1545,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			// The last run holds as it is.
 			program.functions = last.published.copy();
 			facts.markStageLive(db, STAGE);
+			if (changes != null) {
+				if (last.sentRun != 0)
+					changes.produced(last.sentRun, last.sentRun, [], count);
+				else
+					changes.clear();
+			}
 			IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 			return [];
 		}
@@ -1644,7 +1680,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 
 		var output = last.published.copy(),
-			changed:Array<String> = [];
+			changed:Array<String> = [],
+			changedIds:Array<Int> = [];
 		for (id in potentialIds) {
 			var fn = inputFunctions[id],
 				early = inliner.cleanedForms[id],
@@ -1661,8 +1698,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (IrFunctionStateEquality.same(previous, result)) {
 					result = previous;
 					cleaned = previous;
-				} else
+				} else {
 					changed.push(fn.name);
+					changedIds.push(id);
+				}
 			}
 			inliner.keepCleaned(id, cleaned);
 			output[id] = result;
@@ -1688,7 +1727,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		for (id in potentialIds)
 			potential[id] = false;
-		queries.runs.write(0, new IrInlineRun(last.idsByKey, sources, output.copy(), null, null, layout, edges));
+		var runNumber = stageMemos.nextRun();
+		queries.runs.write(0, new IrInlineRun(last.idsByKey, sources, output.copy(), null, null, layout, edges,
+			received, runNumber));
+		if (changes != null) {
+			if (changedIds.length > 1)
+				changedIds.sort((a, b) -> a - b);
+			changes.produced(runNumber, last.sentRun, last.sentRun != 0 ? changedIds : null, count);
+		}
 		program.functions = output;
 		IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 		return changed;

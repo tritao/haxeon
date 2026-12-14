@@ -134,6 +134,27 @@ class IrFunctionPass extends IrFactSource {
 	/** The program's functions from the rewritten ones, in program order: the helpers the stage made added. */
 	public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		throw unimplemented();
+
+	/**
+	 * Like `finish(functions)`, given the session's run (`IrStageRun`) so a pass with a warm finish cache can inspect only
+	 * `run.changed` instead of scanning every function. Default delegates to `finish(functions)`.
+	 */
+	public function finishRun(functions:Array<IrFunction>, run:IrStageRun):Array<IrFunction>
+		return finish(functions);
+
+	/**
+	 * Whether `finishRun` tracks its output layout across builds even when `keepsPlaces()` is false (for example, when `finish`
+	 * drops functions compared to its input, yet preserves the places of its own previous output on warm hits).
+	 */
+	public function finishTracksOutput():Bool
+		return false;
+
+	/**
+	 * When `finishTracksOutput()` is true and `finishRun` preserved the layout of its previous run's output, the output positions
+	 * that changed relative to that previous output, in ascending order; null when the layout changed or is not known.
+	 */
+	public function finishChanged():Null<Array<Int>>
+		return null;
 }
 
 /**

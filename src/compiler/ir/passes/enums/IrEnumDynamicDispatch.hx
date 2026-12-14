@@ -133,6 +133,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
 	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var finishRunNumber = 0;
+	var finishRunSince = 0;
+	var finishRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var lastFinishChanged:Null<Array<Int>> = null;
+	var trackedOutput = false;
 
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, index:IrFunctionIndex,
 			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
@@ -141,6 +146,22 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		currentRunChanged = run.changed;
 		prepare(functions, summaries, index);
 		currentRunChanged = null;
+	}
+
+	override public function finishTracksOutput():Bool
+		return trackedOutput;
+
+	override public function finishChanged():Null<Array<Int>>
+		return lastFinishChanged;
+
+	override public function finishRun(functions:Array<IrFunction>,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<IrFunction> {
+		finishRunNumber = run.number;
+		finishRunSince = run.since;
+		finishRunChanged = run.changed;
+		var result = finish(functions);
+		finishRunChanged = null;
+		return result;
 	}
 	var reflectiveHelperSet:Map<String, Bool> = [];
 
@@ -562,6 +583,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				encodings: encodings.copy(),
 				made: made.copy(),
 				finishBaselineIn: null,
+				finishedRun: 0,
 				finishTemplate: null,
 				finishOutIndexOfIn: null,
 				finishUnboxNames: null,
@@ -725,6 +747,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			cache = prepareCacheEntry,
 			unboxKeyNames = [for (u in usedUnboxes) u.name],
 			testKeyNames = [for (t in tests) t.name];
+		lastFinishChanged = null;
+		trackedOutput = false;
 		if (preparedFromCache && cache != null && session != null && !session.checks) {
 			var prevIn = cache.finishBaselineIn,
 				template = cache.finishTemplate,
@@ -734,7 +758,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				&& compiler.ir.IrDeclarationEquality.sameStringArrays(unboxKeyNames, cache.finishUnboxNames)
 				&& compiler.ir.IrDeclarationEquality.sameStringArrays(testKeyNames, cache.finishTestNames)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
-				for (i in 0...functions.length) {
+				var fastChanged = cache.finishedRun != 0 && cache.finishedRun == finishRunSince ? finishRunChanged : null;
+				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+				for (pos in 0...scanCount) {
+					var i = fastChanged != null ? fastChanged[pos] : pos;
 					var fn = functions[i], prev = prevIn[i];
 					if (fn != prev) {
 						if (fn.symbol.functionKey() != prev.symbol.functionKey()) {
@@ -759,14 +786,20 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 							derivedKind.hold(db, slot);
 					}
 					session.stageFacts.markStageLive(db, STAGE + ":helpers");
+					var outDirty:Array<Int> = [];
 					if (dirty != null)
 						for (idx in dirty) {
 							var fn = functions[idx];
 							prevIn[idx] = fn;
-							var pos = outIndexOfIn[idx];
-							if (pos >= 0)
-								template[pos] = fn;
+							var outPos = outIndexOfIn[idx];
+							if (outPos >= 0) {
+								template[outPos] = fn;
+								outDirty.push(outPos);
+							}
 						}
+					cache.finishedRun = finishRunNumber;
+					lastFinishChanged = outDirty;
+					trackedOutput = true;
 					return template.copy();
 				}
 			}
@@ -830,6 +863,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				}
 			}
 			cache.finishBaselineIn = baselineIn;
+			cache.finishedRun = finishRunNumber;
 			// The stages after this one may edit the array they are given in place (`IrEntryPrune` stubs into it).
 			cache.finishTemplate = rewritten.copy();
 			cache.finishOutIndexOfIn = outIndexOfIn;
@@ -837,6 +871,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			cache.finishTestNames = testKeyNames;
 			cache.finishDerivedSlots = derivedSlots;
 			cache.finishNamedKeys = namedSlots;
+			trackedOutput = true;
 		}
 		return rewritten;
 	}

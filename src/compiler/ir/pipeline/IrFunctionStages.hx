@@ -465,10 +465,10 @@ class IrFunctionStages {
 			}
 			return buffer;
 		}
-		inline function finishMemoized(baseline:Array<IrFunction>):Array<IrFunction> {
+		inline function finishMemoized(baseline:Array<IrFunction>, finishRun:IrStageRun):Array<IrFunction> {
 			if (shared)
 				memos.columnsTaken = false;
-			var result = pass.finish(baseline),
+			var result = pass.finishRun(baseline, finishRun),
 				keeps = pass.keepsPlaces(),
 				first = result == baseline || keeps ? count : 0;
 			// What `finish` added (the helpers the rewrites asked for) is last build's when made the same. What the rewrites made is told
@@ -670,13 +670,20 @@ class IrFunctionStages {
 						runState.lastRequestIndices = nextReq;
 					if (prevBaseline == null && output != null)
 						runState.lastBaseline = output.copy();
+					var prevRun = runState.lastRun;
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
-					var result = finishMemoized(output ?? functions);
+					var result = finishMemoized(output ?? functions, new IrStageRun(runNumber, prevRun, dirty));
 					runState.received = received;
-					if (changes != null && pass.keepsPlaces() && result.length >= count) {
-						changes.produced(runNumber, previousOutput, dirty, count);
-						runState.sent = runNumber;
+					if (changes != null) {
+						if (pass.keepsPlaces() && result.length >= count) {
+							changes.produced(runNumber, previousOutput, dirty, count);
+							runState.sent = runNumber;
+						} else if (pass.finishTracksOutput()) {
+							var outChanged = pass.finishChanged();
+							changes.produced(runNumber, outChanged != null ? previousOutput : 0, outChanged, result.length);
+							runState.sent = runNumber;
+						}
 					}
 					return result;
 				}
@@ -1009,12 +1016,17 @@ class IrFunctionStages {
 				runState.lastRun = runNumber;
 			}
 		}
-		var result = finishMemoized(output ?? functions);
+		var result = finishMemoized(output ?? functions, new IrStageRun(runNumber, 0, null));
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
 		runState.received = received;
-		if (changes != null && part == null && pass.keepsPlaces() && result.length >= count) {
-			changes.produced(runNumber, 0, null, count);
-			runState.sent = runNumber;
+		if (changes != null && part == null) {
+			if (pass.keepsPlaces() && result.length >= count) {
+				changes.produced(runNumber, 0, null, count);
+				runState.sent = runNumber;
+			} else if (pass.finishTracksOutput()) {
+				changes.produced(runNumber, 0, null, result.length);
+				runState.sent = runNumber;
+			}
 		}
 		return result;
 	}

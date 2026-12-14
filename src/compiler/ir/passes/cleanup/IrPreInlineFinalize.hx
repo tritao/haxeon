@@ -88,6 +88,14 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 			d.prepare(functions, summaries, names);
 	}
 
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		super.prepareRun(functions, summaries, names, run);
+		var d = devirt;
+		if (d != null)
+			d.prepareRun(functions, summaries, names, run);
+	}
+
 	override public function prepareParallel():Void {
 		super.prepareParallel();
 		var d = devirt;

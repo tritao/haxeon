@@ -192,7 +192,6 @@ class IrDevirtualization extends IrFunctionPass {
 				}
 			}
 		}
-		programIndex.implementorsOf("");
 	}
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,

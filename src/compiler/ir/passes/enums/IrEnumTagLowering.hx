@@ -433,12 +433,24 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	final program:IrProgram;
 	final builder:IrBodyBuilder;
 	var existing:Null<IrFunctionIndex> = null;
+	var escapesRunNumber = 0;
+	var escapesRunSince = 0;
+	var escapesRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
 
 	public function new(program:IrProgram, builder:IrBodyBuilder, ?memos:compiler.ir.reuse.IrStageMemos,
 			stageKey:String = "tag-escapes") {
 		super(program, memos, stageKey);
 		this.program = program;
 		this.builder = builder;
+	}
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		escapesRunNumber = run.number;
+		escapesRunSince = run.since;
+		escapesRunChanged = run.changed;
+		prepare(functions, summaries, names);
+		escapesRunChanged = null;
 	}
 
 	override public function summarize(fn:IrFunction):Int
@@ -451,6 +463,9 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 		return true;
 
 	override public function parallelMemoized():Bool
+		return true;
+
+	override public function keepsPlaces():Bool
 		return true;
 
 	static function sameStringArray(left:Array<String>, right:Array<String>):Bool {
@@ -474,14 +489,27 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 				&& cache.functionsIn.length == functions.length
 				&& sameStringArray(cache.eligibleNames, eligibleNames)) {
 				var ok = true;
-				for (i in 0...functions.length)
+				var fastChanged = cache.preparedRun != 0 && cache.preparedRun == escapesRunSince ? escapesRunChanged : null;
+				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+				for (pos in 0...scanCount) {
+					var i = fastChanged != null ? fastChanged[pos] : pos;
 					if (functions[i] != cache.functionsIn[i]
 						&& (IrEnumTagStorage.adapterNamed(cache.functionsIn[i])
 						|| IrEnumTagStorage.adapterNamed(functions[i]))) {
 						ok = false;
 						break;
 					}
+				}
 				if (ok) {
+					memos.enumTagEscapesCaches.changeInPlace(site);
+					if (fastChanged != null)
+						for (i in fastChanged)
+							cache.functionsIn[i] = functions[i];
+					else
+						for (i in 0...functions.length)
+							if (functions[i] != cache.functionsIn[i])
+								cache.functionsIn[i] = functions[i];
+					cache.preparedRun = escapesRunNumber;
 					setPreparedEscapes(cache.boxNames, cache.unboxNames, cache.adapterEnums, cache.tags, tables,
 						names);
 					return;
@@ -489,6 +517,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 			}
 			prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, tables, names, false);
 			memos.enumTagEscapesCaches.write(site, {
+				preparedRun: escapesRunNumber,
 				eligibleNames: eligibleNames,
 				functionsIn: functions.copy(),
 				boxNames: boxNames,
