@@ -167,12 +167,21 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var callableFieldType = bodyTyper.findFieldType(receiver.type, name);
 		if (callableFieldType == null)
 			return null;
-		return switch callableFieldType {
+		var callee = bodyTyper.typedMember(receiver, name, span),
+			refined = scope.resolveAccess(callee);
+		if (refined != null)
+			callee = new TypedExpression(TCast(callee), refined, span);
+		if (session.nullSafety.active() && callee.type.match(TNullable(TFunction(_, _, _)))) {
+			session.nullSafety.checkCallee(callee);
+			callee = BodyTyper.unwrapNullable(callee);
+		} else
+			session.nullSafety.checkCallee(callee);
+		return switch callee.type {
 			case TFunction(argumentTypes, result, flags):
 				var typed = calls.callArguments.functionValueArguments(arguments, argumentTypes, flags, null, scope,
 					span,
 					'Function field "$name"', name);
-				new TypedExpression(TClosureCall(bodyTyper.typedMember(receiver, name, span), typed), result, span);
+				new TypedExpression(TClosureCall(callee, typed), result, span);
 			default:
 				fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call non-function field "$name"', span);
 				null;

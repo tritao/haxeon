@@ -1,6 +1,6 @@
 # Program units: one mark decides what a warm build keeps (design note)
 
-Status: accepted. Helpers, specializations and structures are built (steps 1 to 3, `ProgramUnits`); the sweep is not.
+Status: implemented. Helpers, specializations, structures, and library-body reachability are unified in `ProgramUnits` (steps 1 to 4); `sweepUnreachedBodies` is deleted.
 
 ## Problem
 
@@ -89,8 +89,10 @@ state, replaced by each build that prunes, so a build that is not taken leaves t
 3. Built: the program's structures are those the units the prune kept met (`publishKeptStructures`, after the prune, from the
    modules' lists), beside those this build's typing met. `ModuleStructures.stays` and `programObjects`' correction are gone, and
    typing no longer lists kept units' structures.
-4. Fold the sweep's mark into this one, and delete `stillCalled` (retention's guess before typing, `helpersMadeAgain`, still asks
-   it), the IR part of `HelperEdge.uses`, and the `madeFor` and `origin` rules of `pruneModule` that the mark replaces.
+4. Built: the sweep's mark (`ReachedBodies.reachesOf` / `TypedReaches`, created classes' constructors, methods, instance
+   initializers, and bases, and `wholeReach`/`checkedReach`) is folded into `ProgramUnits`, `sweepUnreachedBodies` is deleted,
+   and `pruneModule`, `keepsPrune`, and `applyPrune` drop unreached library bodies directly from `ProgramUnits`. (Pre-typing
+   retention estimation in `FrontendTypingPhase.helpersMadeAgain` still uses `ModuleFunctionEdges.stillCalled`.)
 
 ## Checks
 

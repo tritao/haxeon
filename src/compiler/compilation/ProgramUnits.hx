@@ -105,8 +105,23 @@ typedef ProgramUnitsBuild = {
 	final currentSpecializedOwners:Map<String, Bool>;
 	final setUp:Null<Map<String, Bool>>;
 
-	/** Whether the build's edit can have stopped the program reaching a library body (`SemanticAssemblyResult.wholeReach`). */
-	final reachMayDrop:Bool;
+	/**
+	 * What the demand walk reached when the build's edit can have stopped the program reaching a library body
+	 * (`SemanticAssemblyResult.wholeReach`); null otherwise.
+	 */
+	final wholeReach:Null<Map<String, Bool>>;
+
+	/**
+	 * With `--check-reuse`, when `wholeReach` is null: what a whole-program demand walk reaches
+	 * (`SemanticAssemblyResult.checkedReach`), against which marking afresh checks that no kept body stopped being reached.
+	 */
+	final checkedReach:Null<Map<String, Bool>>;
+
+	/** Declared classes of the program (for `create` walking methods and base classes). */
+	final classes:Array<compiler.syntax.Ast.AstClass>;
+
+	/** Typed classes of the program (for static and instance field initializers). */
+	final typedClasses:Array<compiler.types.TypedAst.TypedClass>;
 
 	final checkReuse:Bool;
 }
@@ -138,6 +153,9 @@ class ProgramUnits {
 	/** The last build's mark this one extends, or null when it marks afresh. */
 	final last:Null<ProgramUnitsMark>;
 
+	/** What the demand walk reached when marking afresh with library-body reachability; null otherwise. */
+	final reach:Null<Map<String, Bool>>;
+
 	/** The units this marking reached besides the last mark's, by name, and the ids of those that are `Unit` facts. */
 	final visited:Map<String, Bool> = [];
 
@@ -151,12 +169,18 @@ class ProgramUnits {
 	/** What was made for each function of a module, by origin: a specialization is not, as it stays only while asked for. */
 	final madeIn:Map<String, Map<String, Array<String>>> = [];
 
-	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>, builtMap:Map<String, Bool>) {
+	var classesByName:Null<Map<String, compiler.syntax.Ast.AstClass>> = null;
+	var typedClassesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
+	final created:Map<String, Bool> = [];
+
+	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>, builtMap:Map<String, Bool>,
+			reach:Null<Map<String, Bool>>) {
 		this.build = build;
 		modules = build.session.modules;
 		facts = build.session.declarationFacts;
 		baseBuiltSet = builtMap;
 		this.last = last;
+		this.reach = reach;
 		joined = last == null ? [] : last.joined.copy();
 		for (module in joined)
 			if (!baseBuiltSet.exists(module))
@@ -171,9 +195,14 @@ class ProgramUnits {
 		var kept = last == null ? null : lost(build, last, builtMap) ? null : extended(build, last, builtMap);
 		var mark = kept;
 		if (mark == null || build.checkReuse) {
-			var fresh = afresh(build, builtMap);
+			var reach = build.wholeReach != null ? build.wholeReach : build.checkReuse ? build.checkedReach : null;
+			var fresh = afresh(build, builtMap, reach);
 			if (kept != null)
 				compare(build, kept, fresh);
+			else if (build.checkReuse && build.wholeReach == null && build.checkedReach != null) {
+				var unchecked = afresh(build, builtMap, null);
+				compare(build, unchecked, fresh);
+			}
 			mark = fresh;
 		}
 		if (mark.joined.length > 0) {
@@ -187,9 +216,14 @@ class ProgramUnits {
 		return mark;
 	}
 
-	static function afresh(build:ProgramUnitsBuild, builtMap:Map<String, Bool>):ProgramUnitsMark {
-		var marker = new ProgramUnits(build, null, builtMap);
+	static function afresh(build:ProgramUnitsBuild, builtMap:Map<String, Bool>,
+			reach:Null<Map<String, Bool>>):ProgramUnitsMark {
+		var marker = new ProgramUnits(build, null, builtMap, reach);
 		marker.markRoots();
+		for (typedClass in build.typedClasses)
+			for (field in typedClass.fields)
+				if (field.isStatic && field.initializer != null)
+					marker.live(compiler.semantic.InitializerUnit.of(typedClass.name, field.name), null);
 		var facts = marker.facts, modules = marker.modules;
 		for (id in 0...facts.resultLimit) {
 			var record = facts.unitRecord(id);
@@ -206,18 +240,21 @@ class ProgramUnits {
 	 */
 	static function extended(build:ProgramUnitsBuild, last:ProgramUnitsMark,
 			builtMap:Map<String, Bool>):ProgramUnitsMark {
-		var marker = new ProgramUnits(build, last, builtMap);
+		var marker = new ProgramUnits(build, last, builtMap, null);
 		marker.markRoots();
 		var facts = marker.facts;
-		// A record written in this build that gained a `Unit` read is followed though the last mark has its unit.
+		// A record written in this build that gained a `Unit` read (or an edited field initializer) is followed though
+		// the last mark has its unit.
 		facts.forEachOpenWrite((id, before) -> {
 			var record = facts.unitRecord(id);
 			if (record == null || !marker.hasModule(record.module))
 				return;
+			var name = facts.name(id);
 			if (!last.hasId(id))
-				marker.markIfRoot(facts.name(id), marker.modules.get(record.module));
-			else if (gainedUnitRead(facts, cast before, record))
-				marker.live(facts.name(id), marker.modules.get(record.module), true);
+				marker.markIfRoot(name, marker.modules.get(record.module));
+			else if (gainedUnitRead(facts, cast before, record)
+				|| compiler.semantic.InitializerUnit.ownerClass(name) != null)
+				marker.live(name, marker.modules.get(record.module), true);
 		});
 		var owners = build.currentSpecializedOwners, hasNewOwner = false;
 		for (owner in owners.keys())
@@ -247,7 +284,7 @@ class ProgramUnits {
 	 * typed again no longer made something of the mark it made before. A unit without a fact counts when something was made for it.
 	 */
 	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark, built:Map<String, Bool>):Bool {
-		if (build.reachMayDrop)
+		if (build.wholeReach != null)
 			return true;
 		if (built != last.builtSet)
 			for (module in last.built)
@@ -266,7 +303,7 @@ class ProgramUnits {
 			if (setUp == null || !setUp.exists(name)) {
 				var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
 				if (record == null || !built.exists(record.module) && last.joined.indexOf(record.module) < 0
-					|| !root(build, name, modules.get(record.module)))
+					|| !root(build, name, modules.get(record.module), null, null))
 					return true;
 			}
 		function counts(name:String, state:Null<ModuleState>):Bool {
@@ -409,13 +446,37 @@ class ProgramUnits {
 		return new ProgramUnitsMark(facts, ProgramUnitsMark.wordsOf(last, added), nextBuilt, nextBuiltSet, joined,
 			ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name]);
 	}
+	function classOf(name:String):Null<compiler.syntax.Ast.AstClass> {
+		var map = classesByName;
+		if (map == null) {
+			map = [for (declaration in build.classes) declaration.name => declaration];
+			classesByName = map;
+		}
+		return map.get(name);
+	}
+
+	function typedClassOf(name:String):Null<compiler.types.TypedAst.TypedClass> {
+		var map = typedClassesByName;
+		if (map == null) {
+			map = [for (declaration in build.typedClasses) declaration.name => declaration];
+			typedClassesByName = map;
+		}
+		return map.get(name);
+	}
+
 	/**
-	 * The roots every build has: what it typed, what the set-up asks for, and the specialized owners the program has. A unit typed
-	 * again whose record changed is a write of the build, which `extended` follows again.
+	 * The roots every build has: what it typed (filtered by `reach` when checking/dropping reachability), what the set-up asks
+	 * for, and the specialized owners the program has. A unit typed again whose record changed is a write of the build, which
+	 * `extended` follows again.
 	 */
 	function markRoots():Void {
-		for (name in build.typedByName.keys())
-			live(name, null);
+		if (reach == null) {
+			for (name in build.typedByName.keys())
+				live(name, null, last != null);
+		} else {
+			for (name in build.typedByName.keys())
+				markIfRoot(name, holderOf(name, null));
+		}
 		var setUp = build.setUp;
 		if (setUp != null)
 			for (name in setUp.keys())
@@ -426,41 +487,100 @@ class ProgramUnits {
 
 	/** Marks unit `name`, whose record `state` holds, when it is a root (`root`). */
 	function markIfRoot(name:String, state:Null<ModuleState>):Void
-		if (root(build, name, state))
+		if (root(build, name, state, reach, typedClassOf))
 			live(name, state);
 
 	/**
 	 * Whether unit `name`, whose record `state` holds in a module of the build, is a root whatever asks for it: a field's
-	 * initializer, a current specialized owner, a function the module holds that is no generated one, or a member of a current
-	 * owner. A function the module does not hold is not the program's (a body typed only for its errors, or not reached), though
-	 * its record stays.
+	 * initializer (static only for library classes; instance initializers of library classes are reached when their class is
+	 * created or its constructor runs), a current specialized owner, a function the module holds that is no generated one
+	 * (gated by `reach` for library code when reachability may drop), or a member of a current owner. A function the module
+	 * does not hold is not the program's (a body typed only for its errors, or not reached), though its record stays.
 	 */
-	static function root(build:ProgramUnitsBuild, name:String, state:Null<ModuleState>):Bool {
+	static function root(build:ProgramUnitsBuild, name:String, state:Null<ModuleState>,
+			reach:Null<Map<String, Bool>>,
+			lookupTypedClass:Null<String->Null<compiler.types.TypedAst.TypedClass>>):Bool {
 		var fn = state == null ? null : state.units.typed(name);
-		if (fn == null)
-			return compiler.semantic.GeneratedNames.isOwnerSpecialization(name) ? build.currentSpecializedOwners
-				.exists(name) : compiler.semantic.InitializerUnit.ownerClass(name) != null;
-		return fn.origin == null && !ModuleFunctionEdges.shared(fn) && build.owners.exists(name)
-			|| fn.physicalOwner != null && build.currentSpecializedOwners.exists(fn.physicalOwner);
+		if (fn == null) {
+			if (compiler.semantic.GeneratedNames.isOwnerSpecialization(name))
+				return build.currentSpecializedOwners.exists(name);
+			var initOwner = compiler.semantic.InitializerUnit.ownerClass(name);
+			if (initOwner == null)
+				return false;
+			if (state == null || !state.packageCode)
+				return true;
+			var typedClass = lookupTypedClass != null ? lookupTypedClass(initOwner) : findTypedClass(build, initOwner);
+			if (typedClass == null)
+				return false;
+			for (field in typedClass.fields)
+				if (field.isStatic && compiler.semantic.InitializerUnit.of(initOwner, field.name) == name)
+					return true;
+			return false;
+		}
+		if (fn.physicalOwner != null && build.currentSpecializedOwners.exists(fn.physicalOwner))
+			return true;
+		if (fn.origin != null || ModuleFunctionEdges.shared(fn) || !build.owners.exists(name))
+			return false;
+		if (state != null && state.packageCode && reach != null)
+			return reach.exists(name);
+		return true;
+	}
+
+	static function findTypedClass(build:ProgramUnitsBuild, name:String):Null<compiler.types.TypedAst.TypedClass> {
+		for (typedClass in build.typedClasses)
+			if (typedClass.name == name)
+				return typedClass;
+		return null;
+	}
+
+	function noteReach(name:String):Void
+		live(name, null);
+
+	/**
+	 * Marks a created class and its base chain: its constructor, all declared methods, and its instance field initializers.
+	 */
+	function create(name:String):Void {
+		var current:Null<String> = name, seen = 0;
+		while (current != null && !created.exists(current) && seen++ < 64) {
+			created.set(current, true);
+			var typedClass = typedClassOf(current);
+			if (typedClass != null)
+				for (field in typedClass.fields)
+					if (!field.isStatic && field.initializer != null)
+						live(compiler.semantic.InitializerUnit.of(current, field.name), null);
+			var declaration = classOf(current);
+			if (declaration == null)
+				return;
+			// An implicit constructor is derived (`SemanticAssemblyResult.derived`), not among the declared methods.
+			live(current + ".new", null);
+			for (method in declaration.methods)
+				live(current + "." + method.name, null);
+			current = switch declaration.base {
+				case NamedType(base), AppliedType(base, _): base;
+				default: null;
+			};
+		}
 	}
 
 	/**
 	 * Marks unit `name`, held by `holder` when known, and follows its edges, unless this marking has it or it is stale. A unit the last
-	 * mark has is followed only `again`, when its record may have changed.
+	 * mark has is followed only `again`, when its record or body may have changed.
 	 */
 	function live(name:String, holder:Null<ModuleState>, again = false):Void {
 		if (visited.exists(name))
 			return;
 		var id = facts.existing(FactAspect.Unit, name);
+		var record = id >= 0 ? facts.unitRecord(id) : null;
 		if (build.invalidated.exists(name) && !build.typedByName.exists(name)) {
-			var record = facts.unitRecord(id);
 			if (record == null || record.revision != facts.revision)
 				return;
 		}
 		if (!again && id >= 0 && last != null && last.hasId(id))
 			return;
 		visited.set(name, true);
-		if (id >= 0 && (last == null || !last.hasId(id)))
+		if (id >= 0 && (record != null || build.typedByName.exists(name)
+			|| build.currentSpecializedOwners.exists(name)
+			|| build.setUp != null && build.setUp.exists(name)) && (last == null || !last.hasId(id)))
 			added.push(id);
 		if (holder != null)
 			holderHints.set(name, holder);
@@ -475,6 +595,30 @@ class ProgramUnits {
 				for (fact in record.reads)
 					if (facts.aspect(fact) == FactAspect.Unit)
 						live(facts.name(fact), null);
+			var initOwner = compiler.semantic.InitializerUnit.ownerClass(name);
+			if (initOwner != null) {
+				var typedClass = typedClassOf(initOwner);
+				if (typedClass != null)
+					for (field in typedClass.fields) {
+						var initializer = field.initializer;
+						if (initializer != null
+							&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name) {
+							compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfInitializer(initializer,
+								noteReach, create);
+							break;
+						}
+					}
+				if (record != null) {
+					var initHolder = modules.get(record.module);
+					if (initHolder != null) {
+						var made = madeFor(initHolder).get(name);
+						if (made != null)
+							for (child in made)
+								live(child, initHolder);
+					}
+				}
+				continue;
+			}
 			var holder = holderOf(name, record);
 			if (holder == null)
 				continue;
@@ -493,6 +637,19 @@ class ProgramUnits {
 			var physicalOwner = fn.physicalOwner;
 			if (physicalOwner != null)
 				live(physicalOwner, null);
+			if (StringTools.endsWith(name, ".new")) {
+				var ownerClass = name.substr(0, name.length - 4);
+				var typedClass = typedClassOf(ownerClass);
+				if (typedClass != null)
+					for (field in typedClass.fields)
+						if (!field.isStatic && field.initializer != null)
+							live(compiler.semantic.InitializerUnit.of(ownerClass, field.name), null);
+			}
+			var released = fn.releasedReaches;
+			if (released != null)
+				released.follow(noteReach, create);
+			else
+				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, noteReach, create);
 		}
 
 	/** The module holding function `name`: its record's, its owner's, or the one it was reached in. */

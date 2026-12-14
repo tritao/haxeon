@@ -34,229 +34,12 @@ typedef FreshPrune = {
 }
 
 /**
- * Function pruning phase of the frontend: sweeping unreached library bodies, pruning cached
- * module functions, incremental prune reuse, and `--check-reuse` prune verification.
+ * Function pruning phase of the frontend: pruning cached module functions (helpers,
+ * specializations, and unreached library bodies via `ProgramUnits`), incremental prune reuse,
+ * and `--check-reuse` prune verification.
  */
 @:nullSafety(Strict)
 class FrontendPrunePhase {
-	/**
-	 * After an edit that can have stopped the program reaching a library body (`SemanticAssemblyResult.wholeReach`), drops each
-	 * library body it no longer reaches, which a fresh build would not type (docs/design/DEMAND_TYPING.md, "Incremental builds").
-	 * A body stays while the walk reaches it, or while typed code of a function that stays reaches it, by the rule typing's closure
-	 * follows (`ReachedBodies.reachesOf`): the mark starts from what the walk reached and follows typed code, and a function
-	 * marked keeps its origin and the lambdas and helpers made for it. A function made for a body dropped goes with it. A body
-	 * dropped is forgotten as typed too (`ModuleUnit.typedBody`), so the program reaching it again types it again.
-	 */
-	public static function sweepUnreachedBodies(build:FrontendBuild):Void {
-		var whole = build.semanticAssembly.wholeReach, checked = build.semanticAssembly.checkedReach;
-		if (whole != null) {
-			for (module => list in unreachedBodies(build, whole)) {
-				var state = build.context.state.writableState(module, build.rollbackModules);
-				removeCachedFunctions(build.context.state, state, list);
-				for (name in list)
-					state.units.setTypedBody(name, false);
-				build.touchedModules.set(module, true);
-			}
-		} else if (checked != null) {
-			// The edit was taken to leave every body reached: `--check-reuse` holds the build to it.
-			var unreached = [for (list in unreachedBodies(build, checked)) for (name in list) name];
-			if (unreached.length > 0) {
-				unreached.sort(Reflect.compare);
-				throw new InternalError('--check-reuse: the build kept bodies the program no longer reaches, though nothing in the edit was taken to drop one: ${unreached.join(", ")}');
-			}
-		}
-	}
-
-	/** The library bodies `whole` (what the walk reaches) and typed code no longer reach, and the functions made for them, by module. */
-	static function unreachedBodies(build:FrontendBuild, whole:Map<String, Bool>):Map<String, Array<String>> {
-		var context = build.context, modules = context.state.modules, owners = build.semanticAssembly.owners;
-		var hasLibraryBodies = false;
-		for (module in build.names) {
-			var state = modules.get(module);
-			if (state != null && state.packageCode)
-				for (unit in state.units.all)
-					if (unit.typed != null) {
-						hasLibraryBodies = true;
-						break;
-					}
-			if (hasLibraryBodies)
-				break;
-		}
-		if (!hasLibraryBodies)
-			return [];
-		var holders:Map<String, ModuleState> = [], madeFor:Map<String, Array<String>> = [];
-		for (module in build.names) {
-			var state = modules.get(module);
-			if (state != null) {
-				for (name => unit in state.units.all) {
-					var fn = unit.typed;
-					if (fn == null)
-						continue;
-					holders.set(name, state);
-					var origin = fn.origin;
-					// What was made for a function lives with it, as the prune keeps it: its parts (lambdas, its dispatch entry)
-					// and the adapters made for it. A specialization, or a shared helper (made for its subject), lives only while
-					// something asks for it.
-					if (origin != null && fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Specialization) {
-						var made = madeFor.get(origin);
-						if (made == null) {
-							made = [];
-							madeFor.set(origin, made);
-						}
-						made.push(name);
-					}
-				}
-			}
-		}
-		var classes:Map<String, compiler.syntax.Ast.AstClass> = [
-			for (declaration in build.semanticAssembly.canonicalProgram.classes) declaration.name => declaration
-		];
-		// The mark is over units: a function, a field's initializer, a struct's constructor, a specialized owner. A live unit
-		// makes live what its record says typing it asked for (the specializations and helpers it used), what its typed code
-		// reaches, the shared helpers it uses (as the prune keeps them, `ProgramUnits`), and what was
-		// made for it.
-		var facts = context.state.declarationFacts,
-			irFacts = context.session == null ? null : context.session.unitIrFacts;
-		var marked:Map<String, Bool> = [], queue:Array<String> = [];
-		function live(name:String):Void
-			if (!marked.exists(name)) {
-				marked.set(name, true);
-				queue.push(name);
-			}
-		// Field initializers are typed with their class, not as functions: a static one runs at start-up, as a fresh build's walk
-		// has every static initializer a root, and an instance one runs in the constructor of the class it is created with.
-		var typedClasses:Map<String, compiler.types.TypedAst.TypedClass> = [
-			for (declaration in build.typed().classes) declaration.name => declaration
-		];
-		var created:Map<String, Bool> = [];
-		function create(name:String):Void {
-			var current:Null<String> = name;
-			while (current != null && !created.exists(current)) {
-				created.set(current, true);
-				var typedClass = typedClasses.get(current);
-				if (typedClass != null)
-					for (field in typedClass.fields) {
-						var initializer = field.initializer;
-						if (!field.isStatic && initializer != null) {
-							live(compiler.semantic.InitializerUnit.of(current, field.name));
-							compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfInitializer(initializer, live,
-								create);
-						}
-					}
-				var declaration = classes.get(current);
-				if (declaration == null)
-					return;
-				// An implicit constructor is derived (`SemanticAssemblyResult.derived`), not among the declared methods.
-				live(current + ".new");
-				for (method in declaration.methods)
-					live(current + "." + method.name);
-				current = switch declaration.base {
-					case NamedType(base), AppliedType(base, _): base;
-					default: null;
-				};
-			}
-		}
-		// A member of a specialized owner the program has is kept with it, as the prune keeps it (`keepsPrune`).
-		var currentSpecializedOwners = build.currentSpecializedOwners;
-		for (name => holder in holders) {
-			var fn = holder.units.typed(name);
-			if (fn == null)
-				continue;
-			var physicalOwner = fn.physicalOwner;
-			if (whole.exists(name) || !holder.packageCode && fn.origin == null
-				|| physicalOwner != null && currentSpecializedOwners.exists(physicalOwner))
-				live(name);
-		}
-		var reads = build.reads;
-		if (reads != null)
-			for (name in reads.programUnits.keys())
-				live(name);
-		for (typedClass in typedClasses)
-			for (field in typedClass.fields) {
-				var initializer = field.initializer;
-				if (field.isStatic && initializer != null) {
-					live(compiler.semantic.InitializerUnit.of(typedClass.name, field.name));
-					compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfInitializer(initializer, live, create);
-				}
-			}
-		while (queue.length > 0) {
-			var name = queue.pop() ?? "";
-			var record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, name));
-			if (record != null)
-				for (fact in record.reads)
-					if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit)
-						live(facts.name(fact));
-			var made = madeFor.get(name);
-			if (made != null)
-				for (child in made)
-					live(child);
-			var holder = holders.get(name);
-			if (holder == null)
-				continue;
-			var fn = holder.units.typed(name);
-			if (fn == null)
-				continue;
-			var edge = ModuleFunctionEdges.helperEdge(holder, name, facts, irFacts),
-				helpers = edge == null ? null : edge.uses;
-			if (helpers != null)
-				for (helper in helpers)
-					live(helper);
-			var physicalOwner = fn.physicalOwner;
-			if (physicalOwner != null)
-				live(physicalOwner);
-			var released = fn.releasedReaches;
-			if (released != null)
-				released.follow(live, create);
-			else
-				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, live, create);
-		}
-		// What the sweep can drop: a library body nothing reaches, and a function made for one that nothing live asks for. A body the program no longer declares is not one: the prune drops it as it is no
-		// module's.
-		var declared:Null<Map<String, Bool>> = null;
-		function declares(name:String):Bool {
-			var map = declared;
-			if (map == null) {
-				map = [for (decl in build.semanticAssembly.functions) decl.name => true];
-				declared = map;
-			}
-			return map.exists(name);
-		}
-		function dropped(name:String):Bool {
-			if (marked.exists(name))
-				return false;
-			var current:Null<String> = name, seen = 0, specialized = false;
-			while (current != null && seen++ < 64) {
-				var holder = holders.get(current), fn = holder == null ? null : holder.units.typed(current);
-				if (holder == null || fn == null) {
-					// A generic function has no body of its own, only its specializations: one belongs to a library when its
-					// generic function is a library's.
-					var module = specialized ? owners.get(current) : null,
-						state = module == null ? null : modules.get(module);
-					return state != null && state.packageCode && declares(current);
-				}
-				var origin = fn.origin;
-				if (origin == null)
-					return holder.packageCode && owners.get(current) == holder.name && declares(current);
-				specialized = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization;
-				current = origin;
-			}
-			return false;
-		}
-		var byModule:Map<String, Array<String>> = [];
-		for (name => holder in holders)
-			if (dropped(name)) {
-				var module = holder.name, list = byModule.get(module);
-				if (list == null) {
-					list = [];
-					byModule.set(module, list);
-				}
-				list.push(name);
-			}
-		for (list in byModule)
-			list.sort(Reflect.compare);
-		return byModule;
-	}
-
 	/**
 	 * Bumps the type version of the modules typing touched, and drops each module's cached functions that no longer belong to it. A
 	 * module whose prune can find only what its last one found takes that one as it is (`keepsPrune`), so a build prunes the modules
@@ -274,14 +57,13 @@ class FrontendPrunePhase {
 			modules = context.state.modules,
 			names = build.names,
 			owners = build.semanticAssembly.owners;
-		sweepUnreachedBodies(build);
 		for (module in build.touchedModules.keys()) {
 			var state = modules.get(module);
 			if (state != null)
 				state.typeVersion++;
 		}
 		build.allocationBeforeModulePrune = AllocationMeter.sample();
-		// Which shared helpers and specializations stay: those of the program's units.
+		// Which shared helpers, specializations, and library bodies stay: those of the program's units.
 		var reached = programUnits(build);
 		var count = ++context.state.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, reached) : null;
@@ -317,7 +99,10 @@ class FrontendPrunePhase {
 			typedByName: build.typedByName,
 			currentSpecializedOwners: build.currentSpecializedOwners,
 			setUp: reads == null ? null : reads.programUnits,
-			reachMayDrop: build.semanticAssembly.wholeReach != null,
+			wholeReach: build.semanticAssembly.wholeReach,
+			checkedReach: build.semanticAssembly.checkedReach,
+			classes: build.semanticAssembly.canonicalProgram.classes,
+			typedClasses: build.typed().classes,
 			checkReuse: build.context.options.checkReuse
 		});
 	}
@@ -357,6 +142,12 @@ class FrontendPrunePhase {
 		if (record == null || record.prunedIn != count - 1 || record.parseVersion != state.parseVersion
 			|| record.unitsVersion != state.units.version || state.units.anyPending())
 			return false;
+		if (state.packageCode && build.semanticAssembly.wholeReach != null)
+			for (name => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn != null && fn.origin == null && !reached.has(name))
+					return false;
+			}
 		var kept = record.kept;
 		if (kept != null) {
 			var typedByName = build.typedByName,
@@ -468,6 +259,16 @@ class FrontendPrunePhase {
 		if (removed.length > 0) {
 			state = build.context.state.writableState(name, build.rollbackModules);
 			removeCachedFunctions(build.context.state, state, removed);
+			if (state.packageCode) {
+				var selected = build.semanticAssembly.selected;
+				for (cached in removed)
+					if (!selected.exists(cached) || typedByName.exists(cached))
+						state.units.setTypedBody(cached, false);
+				if (!build.touchedModules.exists(name)) {
+					build.touchedModules.set(name, true);
+					state.typeVersion++;
+				}
+			}
 		}
 		if (count < 0)
 			return;
@@ -573,6 +374,12 @@ class FrontendPrunePhase {
 		return holder != null && ModuleStructures.declared(holder, origin, owners);
 	}
 
+	/** Whether `origin` (or its enclosing unit for a lambda) is reached by `ProgramUnits`. */
+	static function originReached(origin:String, reached:ProgramUnits.ProgramUnitsMark):Bool {
+		var root = LambdaName.is(origin) ? LambdaName.outermost(origin) : origin;
+		return reached.has(root);
+	}
+
 	/**
 	 * What the prune of one module finds, given `owners` (which it gives the generated functions it keeps) and the functions of the
 	 * program's declarations it owns: the cached functions that neither this typing nor a retained owner still accounts for, and the
@@ -589,9 +396,11 @@ class FrontendPrunePhase {
 		var selected = build.semanticAssembly.selected;
 		// A declaration typed again that gave no function of its own name keeps none from an earlier build: one made generic is
 		// typed per call, as specializations named after their type arguments, so a fresh build has no function of its name.
+		// In library code (`state.packageCode`), a body stays only while `ProgramUnits` reaches it.
 		if (ownedFunctions != null)
 			for (functionName in ownedFunctions)
-				if (!selected.exists(functionName) || typedByName.exists(functionName))
+				if ((!selected.exists(functionName) || typedByName.exists(functionName))
+					&& (!state.packageCode || readSpecializations.has(functionName)))
 					valid.set(functionName, true);
 		// A helper typed again this build is the copy of its subject's module now: a copy another module held before is stale.
 		if (state.units.anySharedHelpers())
@@ -609,9 +418,10 @@ class FrontendPrunePhase {
 			for (lambdaName in lambdaNames.keys())
 				// Syntax names do not include capture hashes. If the owner was retyped, only the closures actually
 				// produced by that typing can survive; a formerly capture-free closure may now have another name.
-				if (!LambdaName.is(lambdaName)
+				if ((!LambdaName.is(lambdaName)
 					|| !typedByName.exists(LambdaName.outermost(lambdaName))
 					|| typedByName.exists(lambdaName))
+					&& (!state.packageCode || originReached(lambdaName, readSpecializations)))
 					valid.set(lambdaName, true);
 		}
 		// An unchanged caller can retain a call to a generated specialization.
@@ -640,9 +450,11 @@ class FrontendPrunePhase {
 			// unit of its own, invalidated by what it read, whatever retyped its generic function. A generic function's specialization
 			// also needs a caller that stays.
 			var specialization = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization;
-			if (origin != null && originDeclared(build, origin, owners)
+			if (origin != null && !ModuleFunctionEdges.shared(fn) && originDeclared(build, origin, owners)
 				&& (specialization || !invalidated.exists(origin))
 				&& (!specialization || fn.physicalOwner != null || readSpecializations.has(cached))
+				&& (!state.packageCode || specialization || readSpecializations.has(cached)
+					|| originReached(origin, readSpecializations))
 				&& !supersededOwner
 				&& !invalidated.exists(cached) && !supersededByRetyping) {
 				valid.set(cached, true);
@@ -695,11 +507,12 @@ class FrontendPrunePhase {
 		}
 		if (build.lowerToIr)
 			for (pending in state.units.pendingNames())
-				valid.set(pending, true);
+				if (!state.packageCode || originReached(pending, readSpecializations))
+					valid.set(pending, true);
 		// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the helpers
 		// it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.
 		for (constructor in state.canonicalConstructors)
-			if (owners.get(constructor) == name)
+			if (owners.get(constructor) == name && (!state.packageCode || readSpecializations.has(constructor)))
 				valid.set(constructor, true);
 		// A specialization cannot survive the removal of its physical owner. Its nested generated
 		// functions belong to that same retired body, even when its generic source method is unchanged.
