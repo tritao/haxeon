@@ -1,0 +1,220 @@
+package compiler.modules;
+
+import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
+import compiler.modules.CompilationUnitArtifact.NamedBlob;
+import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
+import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.query.WideDigest;
+import haxe.io.Path;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * Content-addressed on-disk cache for compilation unit artifacts (ADR 0005 §3).
+ *
+ * Artifacts are stored at `<cacheRoot>/<unitName>/<cacheKey>.hxcu` using atomic temp-file writes
+ * and verified on read (magic, version, checksum, unit name, cache key, and interface digest).
+ * Corrupt, truncated, stale, or version-mismatched files return `null` cleanly without throwing.
+ */
+@:nullSafety(Strict)
+class CompilationUnitCache {
+	public static inline final FILE_EXTENSION = ".hxcu";
+
+	static inline final KEY_DOMAIN = "HXCU-CACHE-KEY-V1";
+	static inline final INTERFACE_DOMAIN = "HXCU-INTERFACE-DIGEST-V1";
+
+	static var tempCounter = 0;
+
+	public final cacheRoot:String;
+
+	public function new(cacheRoot:String) {
+		this.cacheRoot = cacheRoot;
+	}
+
+	/**
+	 * Computes the deterministic 128-bit digest of a unit's interface section alone (ADR 0005 §2.1, §3).
+	 * Implementation payloads and link tables are excluded so implementation-only edits keep dependents'
+	 * cache keys valid.
+	 */
+	public static function computeInterfaceDigest(unitInterface:CompilationUnitInterface):UnitDigest {
+		var digest = new WideDigest();
+		digest.string(INTERFACE_DOMAIN);
+
+		var modules = CompilationUnitArtifact.sortModules(unitInterface.modules);
+		digest.int(modules.length);
+		for (mod in modules) {
+			digest.string(mod.moduleName);
+			feedDigest(digest, mod.outlineDigest);
+
+			var decls = CompilationUnitArtifact.sortNamedDigests(mod.declarationDigests);
+			digest.int(decls.length);
+			for (decl in decls) {
+				digest.string(decl.name);
+				feedDigest(digest, decl.digest);
+			}
+
+			var sigs = CompilationUnitArtifact.sortSignatures(mod.signatures);
+			digest.int(sigs.length);
+			for (sig in sigs) {
+				digest.string(sig.name);
+				digest.string(sig.signature);
+			}
+
+			digest.bytes(mod.outlineBytes);
+		}
+
+		feedNamedBlobs(digest, unitInterface.genericDefinitions);
+		feedNamedBlobs(digest, unitInterface.inlineBodies);
+		feedNamedBlobs(digest, unitInterface.passSummaries);
+
+		digest.finish();
+		return UnitDigest.ofWideDigest(digest);
+	}
+
+	/**
+	 * Computes the content-addressed cache key for a compilation unit (ADR 0005 §3) from:
+	 * - the unit's name and source digest;
+	 * - the compiler version;
+	 * - the target profile and options keys;
+	 * - the **interface** digests of the units it depends on (never their implementation digests).
+	 */
+	public static function computeKey(unitName:String, compilerVersion:String, targetProfileKey:String,
+			optionsKey:String, sourceDigest:UnitDigest,
+			dependencyInterfaces:Array<UnitDependencyInterface>):UnitDigest {
+		var digest = new WideDigest();
+		digest.string(KEY_DOMAIN);
+		digest.string(unitName);
+		digest.string(compilerVersion);
+		digest.string(targetProfileKey);
+		digest.string(optionsKey);
+		feedDigest(digest, sourceDigest);
+
+		var deps = CompilationUnitArtifact.sortDependencyInterfaces(dependencyInterfaces);
+		digest.int(deps.length);
+		for (dep in deps) {
+			digest.string(dep.unitName);
+			feedDigest(digest, dep.interfaceDigest);
+		}
+
+		digest.finish();
+		return UnitDigest.ofWideDigest(digest);
+	}
+
+	/** Returns the on-disk path `<cacheRoot>/<unitName>/<cacheKey>.hxcu` for a unit artifact. */
+	public function artifactPath(unitName:String, cacheKey:UnitDigest):String
+		return Path.join([cacheRoot, sanitizeUnitName(unitName), cacheKey.toHex() + FILE_EXTENSION]);
+
+	/** Returns true when a file currently exists at the content-addressed location for `(unitName, cacheKey)`. */
+	public function exists(unitName:String, cacheKey:UnitDigest):Bool {
+		var path = artifactPath(unitName, cacheKey);
+		return FileSystem.exists(path) && !FileSystem.isDirectory(path);
+	}
+
+	/**
+	 * Encodes and atomically stores `artifact` under `<cacheRoot>/<unitName>/<cacheKey>.hxcu`
+	 * via a sibling temporary file and rename. Returns the final artifact path.
+	 */
+	public function store(artifact:CompilationUnitArtifact):String {
+		var finalPath = artifactPath(artifact.header.unitName, artifact.header.cacheKey);
+		var dir = Path.directory(finalPath);
+		ensureDirectory(dir);
+
+		var encoded = CompilationUnitCodec.encode(artifact);
+		tempCounter++;
+		var tempPath = finalPath + '.tmp.$tempCounter.${Std.random(1000000000)}';
+		try {
+			File.saveBytes(tempPath, encoded);
+			try {
+				FileSystem.rename(tempPath, finalPath);
+			} catch (_:Dynamic) {
+				// On platforms where rename does not overwrite an existing destination (e.g. Windows),
+				// replace explicitly and retry once.
+				if (FileSystem.exists(finalPath) && !FileSystem.isDirectory(finalPath))
+					FileSystem.deleteFile(finalPath);
+				FileSystem.rename(tempPath, finalPath);
+			}
+			return finalPath;
+		} catch (error:Dynamic) {
+			try {
+				if (FileSystem.exists(tempPath))
+					FileSystem.deleteFile(tempPath);
+			} catch (_:Dynamic) {}
+			throw error;
+		}
+	}
+
+	/**
+	 * Loads and verifies the artifact for `(unitName, expectedKey)`.
+	 * Returns `null` cleanly when the artifact is missing, unreadable, truncated, corrupt,
+	 * version-mismatched, or fails unit-name / cache-key / interface-digest verification.
+	 */
+	public function load(unitName:String, expectedKey:UnitDigest):Null<CompilationUnitArtifact> {
+		var path = artifactPath(unitName, expectedKey);
+		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+			return null;
+		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Dynamic) null;
+		if (bytes == null)
+			return null;
+		var artifact = CompilationUnitCodec.tryDecode(bytes);
+		if (artifact == null)
+			return null;
+		if (artifact.header.unitName != unitName)
+			return null;
+		if (!artifact.header.cacheKey.equals(expectedKey))
+			return null;
+		if (!artifact.header.interfaceDigest.equals(computeInterfaceDigest(artifact.unitInterface)))
+			return null;
+		return artifact;
+	}
+
+	/** Removes the cached artifact at `(unitName, cacheKey)` if present. Returns true if a file was deleted. */
+	public function remove(unitName:String, cacheKey:UnitDigest):Bool {
+		var path = artifactPath(unitName, cacheKey);
+		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+			return false;
+		return try {
+			FileSystem.deleteFile(path);
+			true;
+		} catch (_:Dynamic) false;
+	}
+
+	static function feedDigest(digest:WideDigest, value:UnitDigest):Void
+		digest.digest(value.first, value.second, value.third, value.fourth);
+
+	static function feedNamedBlobs(digest:WideDigest, blobs:Array<NamedBlob>):Void {
+		var sorted = CompilationUnitArtifact.sortNamedBlobs(blobs);
+		digest.int(sorted.length);
+		for (blob in sorted) {
+			digest.string(blob.name);
+			digest.bytes(blob.bytes);
+		}
+	}
+
+	static function sanitizeUnitName(unitName:String):String {
+		if (unitName == "" || unitName == "." || unitName == "..")
+			return "_unit";
+		var buf = new StringBuf();
+		for (i in 0...unitName.length) {
+			var code = StringTools.fastCodeAt(unitName, i);
+			var safe = (code >= 48 && code <= 57) // 0-9
+				|| (code >= 65 && code <= 90) // A-Z
+				|| (code >= 97 && code <= 122) // a-z
+				|| code == 45 // -
+				|| code == 46 // .
+				|| code == 95; // _
+			buf.addChar(safe ? code : 95);
+		}
+		var result = buf.toString();
+		return result == "." || result == ".." ? "_unit" : result;
+	}
+
+	static function ensureDirectory(dir:String):Void {
+		if (dir == "" || FileSystem.exists(dir))
+			return;
+		var parent = Path.directory(dir);
+		if (parent != "" && parent != dir && !FileSystem.exists(parent))
+			ensureDirectory(parent);
+		if (!FileSystem.exists(dir))
+			FileSystem.createDirectory(dir);
+	}
+}

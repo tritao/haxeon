@@ -1,0 +1,308 @@
+import compiler.core.InternalError;
+import compiler.modules.CompilationUnitArtifact;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitImplementation;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitTables;
+import compiler.modules.CompilationUnitArtifact.ExportedModuleInterface;
+import compiler.modules.CompilationUnitArtifact.RootKind;
+import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
+import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.modules.CompilationUnitCache;
+import compiler.modules.CompilationUnitCodec;
+import haxe.io.Bytes;
+import haxe.io.Path;
+import portable.io.FileTree;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * Round-trip, determinism, interface-digest stability, and cache resilience tests for
+ * persistent compilation unit artifacts (ADR 0005 Migration Step 1).
+ */
+@:nullSafety(Strict)
+class CompilationUnitArtifactMain {
+	static function main():Void {
+		testDigestHexRoundTrip();
+		testFullRoundTrip();
+		testByteForByteDeterminism();
+		testInterfaceDigestStability();
+		testCacheStoreLoadAndResilience();
+		trace("ok: compilation unit artifact tests passed");
+	}
+
+	static function assert(condition:Bool, message:String):Void {
+		if (!condition)
+			throw new InternalError("CompilationUnitArtifactMain failed: " + message);
+	}
+
+	static function testDigestHexRoundTrip():Void {
+		var sample = UnitDigest.ofString("haxeon-unit-digest-sample");
+		var hex = sample.toHex();
+		assert(hex.length == 32, 'expected 32 hex chars, got ${hex.length}');
+		var parsed = UnitDigest.fromHex(hex);
+		assert(parsed != null && parsed.equals(sample), "UnitDigest hex round-trip mismatch");
+		assert(UnitDigest.fromHex("too-short") == null, "invalid short hex must return null");
+		assert(UnitDigest.fromHex("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz") == null, "non-hex chars must return null");
+	}
+
+	static function testFullRoundTrip():Void {
+		var artifact = buildSampleArtifact(false);
+		var encoded = CompilationUnitCodec.encode(artifact);
+		assert(encoded.length > CompilationUnitCodec.PROLOGUE_SIZE, "encoded artifact must be non-empty");
+		assert(encoded.getInt32(0) == CompilationUnitArtifact.MAGIC, "encoded magic must be HXCU");
+		assert(encoded.getInt32(4) == CompilationUnitArtifact.FORMAT_VERSION, "encoded version mismatch");
+
+		var decoded = CompilationUnitCodec.decode(encoded);
+		assert(decoded.equals(artifact), "decoded artifact must equal original across all sections");
+
+		var headerOnly = CompilationUnitCodec.decodeHeader(encoded);
+		assert(headerOnly != null && headerOnly.equals(artifact.header), "decodeHeader must match original header");
+
+		var ifaceOnly = CompilationUnitCodec.decodeInterface(encoded);
+		assert(ifaceOnly != null && ifaceOnly.equals(artifact.unitInterface),
+			"decodeInterface must match original interface");
+	}
+
+	static function testByteForByteDeterminism():Void {
+		var forward = buildSampleArtifact(false);
+		var reversed = buildSampleArtifact(true);
+
+		var bytesForward = CompilationUnitCodec.encode(forward);
+		var bytesReversed = CompilationUnitCodec.encode(reversed);
+
+		assert(CompilationUnitArtifact.sameBytes(bytesForward, bytesReversed),
+			"encoding must be byte-for-byte identical regardless of input insertion order");
+		assert(forward.header.interfaceDigest.equals(reversed.header.interfaceDigest),
+			"interfaceDigest must be identical regardless of input order");
+		assert(forward.header.cacheKey.equals(reversed.header.cacheKey),
+			"cacheKey must be identical regardless of input order");
+	}
+
+	static function testInterfaceDigestStability():Void {
+		// Base dependency unit ("std") with v1 implementation.
+		var stdV1 = buildStdUnit("return a + b;", "fn add(Int, Int):Int");
+
+		// Implementation-only edit in "std": IR/lowered bytes and tables change, exported interface stays identical.
+		var stdV2ImplOnly = buildStdUnit("return (a + b) | 0; // optimized", "fn add(Int, Int):Int");
+
+		assert(stdV1.header.interfaceDigest.equals(stdV2ImplOnly.header.interfaceDigest),
+			"implementation-only change must NOT change interfaceDigest");
+		assert(!stdV1.implementation.equals(stdV2ImplOnly.implementation),
+			"sanity check: v1 and v2 implementations should differ");
+
+		// Dependent unit ("app") depends on "std" via its interface digest only.
+		var appSource = UnitDigest.ofString("app-source-v1");
+		var appKeyWithV1 = CompilationUnitCache.computeKey("app", "0.1.0", "hl-64", "O2", appSource,
+			[{unitName: "std", interfaceDigest: stdV1.header.interfaceDigest}]);
+		var appKeyWithV2 = CompilationUnitCache.computeKey("app", "0.1.0", "hl-64", "O2", appSource,
+			[{unitName: "std", interfaceDigest: stdV2ImplOnly.header.interfaceDigest}]);
+
+		assert(appKeyWithV1.equals(appKeyWithV2),
+			"implementation-only change in dependency must NOT invalidate dependent cache key");
+
+		// Exported interface edit in "std": signature changes.
+		var stdV3InterfaceChange = buildStdUnit("return a + b;", "fn add(Float, Float):Float");
+		assert(!stdV1.header.interfaceDigest.equals(stdV3InterfaceChange.header.interfaceDigest),
+			"exported interface change MUST change interfaceDigest");
+
+		var appKeyWithV3 = CompilationUnitCache.computeKey("app", "0.1.0", "hl-64", "O2", appSource,
+			[{unitName: "std", interfaceDigest: stdV3InterfaceChange.header.interfaceDigest}]);
+		assert(!appKeyWithV1.equals(appKeyWithV3),
+			"exported interface change in dependency MUST invalidate dependent cache key");
+	}
+
+	static function testCacheStoreLoadAndResilience():Void {
+		var tmpRoot = Path.join([
+			Sys.getEnv("TMPDIR") ?? "/tmp",
+			'haxeon-cua-test-${Std.int(Sys.time() * 1000)}-${Std.random(1000000)}'
+		]);
+		var cache = new CompilationUnitCache(tmpRoot);
+		try {
+			var artifact = buildSampleArtifact(false);
+			var key = artifact.header.cacheKey;
+			var unitName = artifact.header.unitName;
+
+			// Missing entry returns null cleanly.
+			assert(cache.load(unitName, key) == null, "missing artifact must return null");
+			assert(!cache.exists(unitName, key), "missing artifact must not report exists");
+
+			// Atomic store and reload.
+			var storedPath = cache.store(artifact);
+			assert(FileSystem.exists(storedPath), "stored artifact file must exist");
+			assert(cache.exists(unitName, key), "stored artifact must report exists");
+			assert(StringTools.endsWith(storedPath, CompilationUnitCache.FILE_EXTENSION),
+				"stored artifact path must end with .hxcu");
+
+			// Verify no leftover temp files in unit directory.
+			var unitDir = Path.directory(storedPath);
+			for (entry in FileSystem.readDirectory(unitDir))
+				assert(entry.indexOf(".tmp.") < 0, 'unexpected leftover temp file: $entry');
+
+			var reloaded = cache.load(unitName, key);
+			assert(reloaded != null && reloaded.equals(artifact), "reloaded artifact must equal stored artifact");
+
+			// Wrong expected key returns null.
+			var wrongKey = UnitDigest.ofString("different-key");
+			assert(cache.load(unitName, wrongKey) == null, "wrong key lookup must return null");
+
+			// 1. Corrupt byte in body -> checksum mismatch -> returns null cleanly.
+			var originalBytes = File.getBytes(storedPath);
+			var corrupted = Bytes.alloc(originalBytes.length);
+			corrupted.blit(0, originalBytes, 0, originalBytes.length);
+			var flipPos = originalBytes.length - 1;
+			corrupted.set(flipPos, corrupted.get(flipPos) ^ 0x5A);
+			File.saveBytes(storedPath, corrupted);
+			assert(cache.load(unitName, key) == null, "corrupted artifact must return null");
+
+			// 2. Truncated file -> returns null cleanly.
+			File.saveBytes(storedPath, originalBytes.sub(0, 12));
+			assert(cache.load(unitName, key) == null, "truncated artifact must return null");
+
+			// 3. Version mismatch -> returns null cleanly.
+			var wrongVersion = Bytes.alloc(originalBytes.length);
+			wrongVersion.blit(0, originalBytes, 0, originalBytes.length);
+			wrongVersion.setInt32(4, CompilationUnitArtifact.FORMAT_VERSION + 99);
+			File.saveBytes(storedPath, wrongVersion);
+			assert(cache.load(unitName, key) == null, "version-mismatched artifact must return null");
+
+			// 4. Bad magic -> returns null cleanly.
+			var wrongMagic = Bytes.alloc(originalBytes.length);
+			wrongMagic.blit(0, originalBytes, 0, originalBytes.length);
+			wrongMagic.setInt32(0, 0x12345678);
+			File.saveBytes(storedPath, wrongMagic);
+			assert(cache.load(unitName, key) == null, "bad-magic artifact must return null");
+
+			// 5. Tampered header interfaceDigest (re-encoded with valid checksum, wrong interfaceDigest) -> returns null.
+			var badHeader = new CompilationUnitHeader(artifact.header.unitName, artifact.header.compilerVersion,
+				artifact.header.targetProfileKey, artifact.header.optionsKey, artifact.header.sourceDigest,
+				artifact.header.dependencyInterfaces, UnitDigest.ofString("forged-interface-digest"),
+				artifact.header.cacheKey);
+			var tampered = new CompilationUnitArtifact(badHeader, artifact.unitInterface, artifact.implementation,
+				artifact.tables);
+			File.saveBytes(storedPath, CompilationUnitCodec.encode(tampered));
+			assert(cache.load(unitName, key) == null, "artifact with mismatched interfaceDigest must return null");
+
+			// 6. Overwriting with valid artifact restores clean load.
+			cache.store(artifact);
+			var restoredAgain = cache.load(unitName, key);
+			assert(restoredAgain != null && restoredAgain.equals(artifact),
+				"atomic overwrite with valid artifact must succeed");
+
+			assert(cache.remove(unitName, key), "remove must delete existing artifact");
+			assert(!cache.exists(unitName, key), "removed artifact must no longer exist");
+		} catch (error:Dynamic) {
+			if (FileSystem.exists(tmpRoot))
+				FileTree.remove(tmpRoot);
+			throw error;
+		}
+		if (FileSystem.exists(tmpRoot))
+			FileTree.remove(tmpRoot);
+	}
+
+	static function buildStdUnit(implBody:String, addSignature:String):CompilationUnitArtifact {
+		var mod:ExportedModuleInterface = {
+			moduleName: "std.Math",
+			outlineDigest: UnitDigest.ofString("std.Math.outline"),
+			declarationDigests: [{name: "std.Math.add", digest: UnitDigest.ofString(addSignature)}],
+			signatures: [{name: "std.Math.add", signature: addSignature}],
+			outlineBytes: Bytes.ofString("outline:std.Math")
+		};
+		var iface = new CompilationUnitInterface([mod], [{name: "std.Array<T>", bytes: Bytes.ofString("generic:Array")}],
+			[{name: "std.Math.abs", bytes: Bytes.ofString("inline:abs")}],
+			[{name: "purity", bytes: Bytes.ofString("pure:std.Math.add")}]);
+		var impl = new CompilationUnitImplementation([{name: "std.Math.add", bytes: Bytes.ofString(implBody)}],
+			[{name: "std.Math.add#hl", bytes: Bytes.ofString("hl:" + implBody)}]);
+		var tables = new CompilationUnitTables([{typeName: "std.Math", operation: "eq"}],
+			[{kind: RootKind.StaticInitializer, symbol: "std.Math.__init__"}],
+			[{name: "hl_math_sin", library: "std", symbol: "sin"}], ["std.Runtime"]);
+		return CompilationUnitArtifact.create("std", "0.1.0", "hl-64", "O2", UnitDigest.ofString("std-src:" + implBody),
+			[], iface, impl, tables);
+	}
+
+	static function buildSampleArtifact(reverseOrder:Bool):CompilationUnitArtifact {
+		var deps:Array<UnitDependencyInterface> = [
+			{unitName: "nativekit", interfaceDigest: UnitDigest.ofString("dep:nativekit")},
+			{unitName: "std", interfaceDigest: UnitDigest.ofString("dep:std")}
+		];
+		var modA:ExportedModuleInterface = {
+			moduleName: "cadkit.Geometry",
+			outlineDigest: UnitDigest.ofString("outline:Geometry"),
+			declarationDigests: [
+				{name: "cadkit.Geometry.Point", digest: UnitDigest.ofString("decl:Point")},
+				{name: "cadkit.Geometry.Vec3", digest: UnitDigest.ofString("decl:Vec3")}
+			],
+			signatures: [
+				{name: "cadkit.Geometry.dot", signature: "(Vec3, Vec3) -> Float"},
+				{name: "cadkit.Geometry.len", signature: "(Vec3) -> Float"}
+			],
+			outlineBytes: Bytes.ofString("outline-bytes-geometry")
+		};
+		var modB:ExportedModuleInterface = {
+			moduleName: "cadkit.Mesh",
+			outlineDigest: UnitDigest.ofString("outline:Mesh"),
+			declarationDigests: [{name: "cadkit.Mesh.Tri", digest: UnitDigest.ofString("decl:Tri")}],
+			signatures: [{name: "cadkit.Mesh.area", signature: "(Tri) -> Float"}],
+			outlineBytes: Bytes.ofString("outline-bytes-mesh")
+		};
+		var modules = [modA, modB];
+		var generics = [
+			{name: "cadkit.Buffer<T>", bytes: Bytes.ofString("gen-buffer")},
+			{name: "cadkit.Grid<T>", bytes: Bytes.ofString("gen-grid")}
+		];
+		var inlines = [
+			{name: "cadkit.Geometry.dot", bytes: Bytes.ofString("inline-dot")},
+			{name: "cadkit.Geometry.len", bytes: Bytes.ofString("inline-len")}
+		];
+		var summaries = [
+			{name: "escape", bytes: Bytes.ofString("summary-escape")},
+			{name: "purity", bytes: Bytes.ofString("summary-purity")}
+		];
+		var irPayloads = [
+			{name: "cadkit.Geometry.dot", bytes: Bytes.ofString("ir-dot-payload")},
+			{name: "cadkit.Mesh.area", bytes: Bytes.ofString("ir-area-payload")}
+		];
+		var loweredPayloads = [
+			{name: "cadkit.Geometry.dot", bytes: Bytes.ofString("hl-dot-payload")},
+			{name: "cadkit.Mesh.area", bytes: Bytes.ofString("hl-area-payload")}
+		];
+		var providers = [
+			{typeName: "cadkit.Geometry.Vec3", operation: "eq"},
+			{typeName: "cadkit.Geometry.Vec3", operation: "hash"},
+			{typeName: "cadkit.Mesh.Tri", operation: "toString"}
+		];
+		var roots = [
+			{kind: RootKind.Keep, symbol: "cadkit.Mesh.Tri"},
+			{kind: RootKind.Expose, symbol: "cadkit.Geometry.dot"},
+			{kind: RootKind.StaticInitializer, symbol: "cadkit.Mesh.__init__"},
+			{kind: RootKind.NativeCallback, symbol: "cadkit.Geometry.onMesh"}
+		];
+		var natives = [
+			{name: "nk_mesh_build", library: "nativekit", symbol: "nk_mesh_build"},
+			{name: "nk_vec_norm", library: "nativekit", symbol: "nk_vec_norm"}
+		];
+		var runtimeModules = ["haxe.io.Bytes", "sys.FileSystem"];
+
+		if (reverseOrder) {
+			deps.reverse();
+			modA.declarationDigests.reverse();
+			modA.signatures.reverse();
+			modules.reverse();
+			generics.reverse();
+			inlines.reverse();
+			summaries.reverse();
+			irPayloads.reverse();
+			loweredPayloads.reverse();
+			providers.reverse();
+			roots.reverse();
+			natives.reverse();
+			runtimeModules.reverse();
+		}
+
+		return CompilationUnitArtifact.create("cadkit", "0.1.0-dev", "hl-64-linux", "release=1;inline=1",
+			UnitDigest.ofString("cadkit-source-tree"), deps,
+			new CompilationUnitInterface(modules, generics, inlines, summaries),
+			new CompilationUnitImplementation(irPayloads, loweredPayloads),
+			new CompilationUnitTables(providers, roots, natives, runtimeModules));
+	}
+}

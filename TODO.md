@@ -160,8 +160,11 @@ Design debt and levers left once the peak work lands:
   directly on `IrType` constructors (mechanical 221-file change; `IrBody`
   passes already get lock-free `SymbolId`s via `IrTypeIds.symbolId`).
 - **Cached compilation units** (ADR 0005): class-body typing, memoized IR
-  passes, HL lowering/relocation, and `DigestStore` are parallelized; persistent
-  compilation-unit caching remains.
+  passes, HL lowering/relocation, and `DigestStore` are parallelized; Migration
+  Step 1 (`CompilationUnitArtifact`, deterministic `CompilationUnitCodec`,
+  content-addressed `CompilationUnitCache`, and round-trip/determinism tests)
+  is landed. Left: Migration Steps 2–5 (wiring `stdlib` and library packages
+  into unit-artifact build/link).
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
@@ -204,7 +207,10 @@ Design debt and levers left once the peak work lands:
        `$optional-reflect-native:` wrapper handling so heuristic `fieldInits`
        stacks with declared non-nullability: `fields=7,549/13,260`,
        `globals=1,637/1,691`, `returns=6,514`, `args=6,137`, `-207.2 KB` on the
-       self-hosted `.hl`).
+       self-hosted `.hl`), plus `Array<T>` element non-nullability
+       (`IrBody.NON_NULL_ELEMENT` on strict `ArrayGet` rows → `IrNonNullFacts`,
+       cutting self-compile HL `NullCheck`s from `43,108` to `36,094`, -16.3%,
+       -13,770 HL instructions, -34.5 KB).
      - Left: Stage 4 (post-ADR 0006) toggle retirement below. Keep
        `IrNonNullFacts` for `Null<T>` flow narrowing.
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** `Loose`
@@ -327,13 +333,13 @@ machine; re-measure on a quiet one before acting on a ratio.
   tools) can hit it: never put NUL in a map key there.
 - **Reads by name through `Dynamic` and erased generic owners** in
   `benchmarks/structure-access`: `IrSccp` `CONST_STRING` / `__string_equal`
-  folding, `StringMethods.hasField`, `HlLower` constant-name `__reflect_field`
-  → `ODynGet`, and inline `ArrayHeader.elementType == Dyn` `OGetArray` for
-  `__array_get_any` cut `dynamic` from `74.54 ns` to `30.61 ns` (vs `27.78 ns`
-  stock, 2.44× faster) and `erased owner` from `13.26 ns` to `9.25 ns` (vs
-  `6.65 ns` stock); plain class and structure reads remain `1.41 / 0.81 ns` vs
-  `1.29 / 6.63 ns` stock. Remaining ~2.8 ns on `dynamic` is boxing `Dyn` then
-  `SafeCast` to `I32` (vs fused typed `ODynGet` into `I32`).
+  folding + 1-input `Phi` simplification, `StringMethods.hasField`, `HlLower`
+  constant-name `__reflect_field` → typed fused `ODynGet` (`I32`/`F64`/`Bool`),
+  and inline `ArrayHeader.elementType == Dyn` `OGetArray` for `__array_get_any`
+  cut `dynamic` from `74.54 ns` to `14.61 ns` (vs `27.78 ns` stock — 1.90×
+  faster than stock, 5.10× faster than before) and `erased owner` from
+  `13.26 ns` to `9.29 ns` (vs `6.65 ns` stock); plain class and structure reads
+  remain `1.41 / 0.79 ns` vs `1.29 / 6.63 ns` stock.
 - **`IrClassTypeTests.CLASS_ID` / `__object_class_id` stays a call**, separate
   from the unguarded `IrOpcode.ClassId`: it takes any `Dyn` value and returns
   `-1` for null, primitives and closures.
