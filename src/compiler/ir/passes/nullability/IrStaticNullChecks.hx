@@ -59,6 +59,18 @@ class IrStaticNullChecks extends IrFunctionPass {
 	var reached:Map<String, Bool> = [];
 	var cacheHit:Null<IrStaticNullChecksCache> = null;
 	var pendingCache:Null<IrStaticNullChecksCache> = null;
+	var currentRunNumber = 0;
+	var currentRunSince = 0;
+	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		currentRunNumber = run.number;
+		currentRunSince = run.since;
+		currentRunChanged = run.changed;
+		prepare(functions, summaries, names);
+		currentRunChanged = null;
+	}
 
 	/** A run over functions with the objects `declarations` indexes; in a session with `stageMemos`. */
 	public function new(declarations:Null<IrProgramIndex>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
@@ -128,7 +140,10 @@ class IrStaticNullChecks extends IrFunctionPass {
 			&& cache.functionsIn.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
 			var ok = true, dirty:Null<Array<Int>> = null;
-			for (i in 0...functions.length) {
+			var fastChanged = currentRunSince != 0 && cache.preparedRun == currentRunSince ? currentRunChanged : null;
+			var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+			for (pos in 0...scanCount) {
+				var i = fastChanged != null ? fastChanged[pos] : pos;
 				var fn = functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()) {
@@ -162,6 +177,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 						cache.functionsIn[idx] = functions[idx];
 						cache.summariesIn[idx] = summaries[idx];
 					}
+				cache.preparedRun = currentRunNumber;
 				reached = cache.reached;
 				cacheHit = cache;
 				return;
@@ -177,6 +193,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 		if (memos != null && !memos.checks) {
 			pendingCache = {
 				rollbacks: memos.database.rollbacks,
+				preparedRun: currentRunNumber,
 				objectsIn: objects.copy(),
 				functionsIn: functions.copy(),
 				summariesIn: summaries.copy(),

@@ -130,6 +130,18 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The unbox/box/view request state when `prepare` reused `enumDynamicDispatchCache`. */
 	var preparedFromCache = false;
 	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache> = null;
+	var currentRunNumber = 0;
+	var currentRunSince = 0;
+	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, index:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		currentRunNumber = run.number;
+		currentRunSince = run.since;
+		currentRunChanged = run.changed;
+		prepare(functions, summaries, index);
+		currentRunChanged = null;
+	}
 	var reflectiveHelperSet:Map<String, Bool> = [];
 
 	/** The box and view helpers, in the order of `requested`. */
@@ -335,7 +347,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			var hasReflectiveTargets = !compiler.core.Maps.isEmpty(helperTargets),
 				ok = true,
 				dirty:Null<Array<Int>> = null;
-			for (i in 0...functions.length) {
+			var fastChanged = currentRunSince != 0 && cached.preparedRun == currentRunSince ? currentRunChanged : null;
+			var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+			for (pos in 0...scanCount) {
+				var i = fastChanged != null ? fastChanged[pos] : pos;
 				var fn = functions[i], prev = cached.functionsIn[i];
 				if (fn != prev) {
 					if (dirty != null && dirty.length >= 64) {
@@ -369,6 +384,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 						cached.functionsIn[idx] = functions[idx];
 						cached.summariesIn[idx] = summaries[idx];
 					}
+				cached.preparedRun = currentRunNumber;
 				requests = cached.requests;
 				var restoredRequested:Array<EnumDynamicRequest> = [];
 				for (id in cached.requestedIds) {
@@ -517,6 +533,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		if (memos != null && !memos.checks && summaries.length == functions.length) {
 			var entry:compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache = {
 				rollbacks: memos.database.rollbacks,
+				preparedRun: currentRunNumber,
 				unreached: unreached == null ? null : unreached.copy(),
 				hasReflection: program != null,
 				usedReflection: usedReflection,

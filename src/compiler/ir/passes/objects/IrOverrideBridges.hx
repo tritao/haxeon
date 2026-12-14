@@ -48,6 +48,9 @@ class IrOverrideBridges extends IrFunctionPass {
 
 	var byName:Map<String, IrObject> = [];
 	var index:Null<IrFunctionIndex> = null;
+	var currentRunNumber = 0;
+	var currentRunSince = 0;
+	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
 	var bridges:Array<IrFunction> = [];
 	var rewrittenByName:Map<String, IrObject> = [];
 	var adapters:Map<String, IrFunction> = [];
@@ -99,6 +102,15 @@ class IrOverrideBridges extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		currentRunNumber = run.number;
+		currentRunSince = run.since;
+		currentRunChanged = run.changed;
+		prepare(functions, summaries, names);
+		currentRunChanged = null;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var memos = stageMemos,
 			cache = memos != null && !memos.checks ? memos.overrideBridgesCache : null;
@@ -107,7 +119,10 @@ class IrOverrideBridges extends IrFunctionPass {
 			&& cache.functionsIn.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
 			var ok = true, dirty:Null<Array<Int>> = null;
-			for (i in 0...functions.length) {
+			var fastChanged = currentRunSince != 0 && cache.preparedRun == currentRunSince ? currentRunChanged : null;
+			var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+			for (pos in 0...scanCount) {
+				var i = fastChanged != null ? fastChanged[pos] : pos;
 				var fn = functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
@@ -124,6 +139,7 @@ class IrOverrideBridges extends IrFunctionPass {
 				if (dirty != null)
 					for (idx in dirty)
 						cache.functionsIn[idx] = functions[idx];
+				cache.preparedRun = currentRunNumber;
 				index = names;
 				byName = cache.byName;
 				bridges = cache.bridges;
@@ -174,6 +190,7 @@ class IrOverrideBridges extends IrFunctionPass {
 					methodNames.set(entry.functionName.name, true);
 			memos.overrideBridgesCache = {
 				rollbacks: memos.database.rollbacks,
+				preparedRun: currentRunNumber,
 				objectsIn: inputObjects,
 				functionsIn: functions.copy(),
 				methodNames: methodNames,

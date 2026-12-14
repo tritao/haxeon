@@ -1036,6 +1036,18 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	var cachedRewrittenGenerated:Null<Array<IrFunction>> = null;
 	var cachedWrapperRequired:Null<Array<String>> = null;
 	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumTagLoweringCache> = null;
+	var currentRunNumber = 0;
+	var currentRunSince = 0;
+	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, index:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		currentRunNumber = run.number;
+		currentRunSince = run.since;
+		currentRunChanged = run.changed;
+		prepare(functions, summaries, index);
+		currentRunChanged = null;
+	}
 	var prepareSummaries:Array<Int> = [];
 	var prepareFunctions:Array<IrFunction> = [];
 	var prepareObjectsIn:Array<IrObject> = [];
@@ -1246,7 +1258,10 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			&& IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
 			&& IrDeclarationEquality.sameObjects(cached.objectsIn, program.objects)) {
 			var ok = true, dirty:Null<Array<Int>> = null;
-			for (i in 0...functions.length) {
+			var fastChanged = currentRunSince != 0 && cached.preparedRun == currentRunSince ? currentRunChanged : null;
+			var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+			for (pos in 0...scanCount) {
+				var i = fastChanged != null ? fastChanged[pos] : pos;
 				var fn = functions[i], prev = cached.functionsIn[i];
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
@@ -1265,6 +1280,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				if (dirty != null)
 					for (idx in dirty)
 						cached.functionsIn[idx] = functions[idx];
+				cached.preparedRun = currentRunNumber;
 				preparedFromCache = true;
 				prepareCacheEntry = cached;
 				names = cached.names;
@@ -1705,6 +1721,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			if (!preparedFromCache) {
 				entry = {
 					rollbacks: memos.database.rollbacks,
+					preparedRun: currentRunNumber,
 					objectsIn: prepareObjectsIn,
 					staticsIn: prepareStaticsIn,
 					interfacesIn: prepareInterfacesIn,

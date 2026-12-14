@@ -330,7 +330,11 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				&& IrWalkTables.sameObjectList(cache.declarationsIn, declarations)
 				&& sameCandidateNames(cache.candidates, candidates)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
-				for (i in 0...functions.length) {
+				var run = stageRun;
+				var fastChanged = run != null && run.since != 0 && cache.preparedRun == run.since ? run.changed : null;
+				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+				for (pos in 0...scanCount) {
+					var i = fastChanged != null ? fastChanged[pos] : pos;
 					var fn = functions[i], prev = cache.functionsIn[i];
 					if (fn != prev) {
 						if (fn.symbol.functionKey() != prev.symbol.functionKey()
@@ -349,6 +353,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					if (dirty != null)
 						for (idx in dirty)
 							cache.functionsIn[idx] = functions[idx];
+					cache.preparedRun = run == null ? 0 : run.number;
 					cacheHit = cache;
 					return;
 				}
@@ -358,6 +363,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				savedCandidates.set(name, true);
 			pendingCache = {
 				rollbacks: known.database.rollbacks,
+				preparedRun: stageRun == null ? 0 : stageRun.number,
 				declarationsIn: declarations.copy(),
 				functionsIn: functions.copy(),
 				candidates: savedCandidates

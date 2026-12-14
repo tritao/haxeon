@@ -493,21 +493,22 @@ typer's drain order) and 5 (live pruning).
     - the output copy (`copyFrom`, one pass over the list, 0.7%) of each
       stage that rewrote the changed function;
     - per-pass whole-program steps, 0.1 to 0.5% each:
+      `IrEnumDynamicDispatch.prepare`, `IrOverrideBridges.prepare`,
+      `IrEnumTagLowering.prepare`, `IrStaticNullChecks.prepare`, and
+      `IrOptionalScalarFlow.prepare` now take `prepareRun`'s changed
+      positions to skip full-program cache scans on warm edits. Remaining:
       `IrScalarArguments.finish` (its clones, published each build),
       `IrNullableScalarFlow.finish` (a copy of the list),
-      `IrEnumDynamicDispatch.prepare`/`finish`, `IrEnumTagLoweringPass`,
-      `IrPreInlineFinalize`, `IrTagEscapesPass`, the implementors
-      devirtualization builds, and the walk tables' `holds`.
+      `IrEnumDynamicDispatch.finish`, `IrPreInlineFinalize`,
+      `IrTagEscapesPass`, the implementors devirtualization builds, and
+      the walk tables' `holds`.
   - **Typing and semantic assembly**, about 19M and 15M of the difference.
   - The first edit after a cold build also rebuilds `DeclarationFacts`'s
     read filters once. That build is not in the median.
-- **Identity tables over `Bytes` never find a key on HashLink.** `Bytes` is
-  HashLink `bytes`, not an object. `runtime.IdentityHash.of` takes it as
-  `Dynamic`, so each lookup hashes a new box: `ObjectMap<Bytes, V>` always
-  misses. `HlValidationMarks` was the only user. It now keys by source hash
-  and compares the content by reference. Either the identity hash should
-  hash the bytes pointer, or an `ObjectMap` over a non-object key should be
-  a compile error.
+- **Identity tables over `Bytes` never find a key on HashLink (done, `3d46b1be8`).**
+  `__identity_hash` in `native/runtime/collector.c` now unwraps non-object
+  HashLink boxes (`HBYTES`, `HTYPE`, `HABSTRACT`, `HREF`) and hashes the
+  pointer they hold, verified by `tests/programs/object-map-identity-table.hx`.
 - **The body edit outside IR assembly:** IR generation, the ABI description,
   generated helpers and the encode. Purity inference is per function already:
   each node keeps the facts its walk read, so a body edit walks the edited

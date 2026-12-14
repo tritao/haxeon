@@ -1541,6 +1541,7 @@ typedef IrTagEscapesCache = {
 
 typedef IrEnumTagLoweringCache = {
 	final rollbacks:Int;
+	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final staticsIn:Array<compiler.ir.Ir.IrStaticField>;
 	final interfacesIn:Array<compiler.ir.Ir.IrInterface>;
@@ -1674,6 +1675,7 @@ typedef IrEnumDynamicDispatchInputCache = {
 
 typedef IrEnumDynamicDispatchCache = {
 	final rollbacks:Int;
+	var preparedRun:Int;
 	final unreached:Null<Map<String, Bool>>;
 	final hasReflection:Bool;
 	final usedReflection:Bool;
@@ -1787,6 +1789,7 @@ typedef IrValueDynamicDispatchCache = {
 
 typedef IrOverrideBridgesCache = {
 	final rollbacks:Int;
+	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final methodNames:Map<String, Bool>;
@@ -1798,6 +1801,7 @@ typedef IrOverrideBridgesCache = {
 
 typedef IrStaticNullChecksCache = {
 	final rollbacks:Int;
+	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
@@ -1875,6 +1879,7 @@ typedef IrValueConstructorJoinsCache = {
 
 typedef IrOptionalScalarFlowCache = {
 	final rollbacks:Int;
+	var preparedRun:Int;
 	final declarationsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final candidates:Map<String, Bool>;
