@@ -3,6 +3,7 @@
 
 #include "ui_renderer_internal.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -460,8 +461,10 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
         // ui_fill_fs selects the distance-field branch on paint_params.y > 0. For an unrounded
         // rectangle (radius == 0), FLT_MIN enters that branch without affecting half_extent - radius
         // or the signed distance in float32, preserving exact subpixel AA on fractional edges.
-        const float shader_radius = operation.rounded_rect_radius > 0.0f
-                                        ? operation.rounded_rect_radius
+        const float clamped_radius =
+            std::min(operation.rounded_rect_radius, std::min(half_width, half_height));
+        const float shader_radius = clamped_radius > 0.0f
+                                        ? clamped_radius
                                         : std::numeric_limits<float>::min();
         quad.params = {1.0f / operation.fringe, shader_radius, half_width, half_height};
         quad.clip = kNoClip;

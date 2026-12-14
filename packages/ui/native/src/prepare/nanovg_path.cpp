@@ -114,7 +114,10 @@ void PreparedPath::set_rounded_rect(const std::array<float, 4> &bounds, float ra
     operation.kind = PreparedPathKind::Fill;
     operation.paint = paint;
     operation.fringe = fringe;
-    operation.rounded_rect_radius = std::max(0.0f, radius);
+    operation.rounded_rect_radius = std::clamp(
+        radius, 0.0f,
+        0.5f * std::min(std::max(0.0f, bounds[2] - bounds[0]),
+                        std::max(0.0f, bounds[3] - bounds[1])));
     operation.analytical_rect = true;
     std::copy(bounds.begin(), bounds.end(), operation.bounds);
 }

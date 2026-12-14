@@ -284,13 +284,11 @@ class WireCodecGenerator {
 				reads.read(WireShape, name.name);
 			case TInstance(NominalKind.Class, name, _):
 				reads.read(WireShape, name.name);
-				if (includeInitializers) {
-					var declaration = session.classDecls.headerById(name.symbol);
-					if (declaration != null)
-						for (field in declaration.fields)
-							if (!field.isStatic && field.initializer != null)
-								session.readUnit(compiler.semantic.InitializerUnit.of(name.name, field.name));
-				}
+				var declaration = session.classDecls.headerById(name.symbol);
+				if (declaration != null)
+					for (field in declaration.fields)
+						if (!field.isStatic && field.initializer != null && (includeInitializers || field.type == null))
+							session.readUnit(compiler.semantic.InitializerUnit.of(name.name, field.name));
 			case TInstance(NominalKind.Enum, name, _):
 				reads.read(WireShape, name.name);
 			case TMap(TInstance(NominalKind.Enum, name, _), _):
