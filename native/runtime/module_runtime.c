@@ -3,6 +3,11 @@
 /* Room for the module's frames that a re-raised exception names, as text. */
 #define MODULE_FRAMES_TEXT 8192
 
+static bool is_prefix( const uchar *text, const uchar *prefix ) {
+	while( *prefix ) if( *text++ != *prefix++ ) return false;
+	return true;
+}
+
 /*
  * Names `count` frames of the module's exception, one "\n  at <symbol>" line each, into `out` (a NUL-terminated host string
  * of `size` units). The frames end with the host's own below the call into the module; the stack the host raises from shows
@@ -19,11 +24,17 @@ static void module_frames_text( void **frames, int count, uchar *out, int size )
 		count--;
 		host_count--;
 	}
+	bool leading = true;
 	for( int i = 0; i < count; i++ ) {
 		uchar symbol[512];
 		int symbol_length = 512;
 		uchar *text = hl_setup.resolve_symbol(frames[i], symbol, &symbol_length);
 		if( text == NULL ) continue;
+		// The frames that took them, at the top of an exception's own: its constructors and the runtime's raise.
+		if( leading && (is_prefix(text, USTR("haxe.CallStack.")) || is_prefix(text, USTR("std.Exception.new"))
+			|| is_prefix(text, USTR("std.RuntimeError.raise"))) )
+			continue;
+		leading = false;
 		int needed = 6 + (int)ustrlen(text);
 		if( length + needed + 1 > size ) break;
 		memcpy(out + length, USTR("\n  at "), 6 * sizeof(uchar));
@@ -33,23 +44,35 @@ static void module_frames_text( void **frames, int count, uchar *out, int size )
 	}
 }
 
+/* The field `name` of object `value` when it has one of kind `kind`, or NULL. */
+static void *object_field( vdynamic *value, const char *name, hl_type_kind kind ) {
+	hl_field_lookup *field = NULL;
+	int hash = hl_hash_utf8(name);
+	if( value == NULL || value->t->kind != HOBJ ) return NULL;
+	for( hl_runtime_obj *rt = hl_get_obj_rt(value->t); rt != NULL && field == NULL; rt = rt->parent )
+		field = hl_lookup_find(rt->lookup, rt->nlookup, hash);
+	// A field index of zero or less is a method's.
+	if( field == NULL || field->field_index <= 0 || field->t->kind != kind ) return NULL;
+	return *(void**)((char*)value + field->field_index);
+}
+
 /*
  * The frames `std.Exception` took when `exception` was made (its `stackFrames`: a count, then the addresses), or none when
  * it is no such object. An exception kept and thrown again later (an app loop that stores a failure and rethrows it when it
- * stops) carries where it went wrong there; the thread's stack has only the last throw.
+ * stops) carries where it went wrong there; the thread's stack has only the last throw. A `ValueException` wraps a thrown
+ * value its catch did not take for an exception (an error the host's runtime made, of the host's own classes), and took
+ * the frames of the throw it was caught from, which may be a rethrow: the value it wraps (`native`) is followed to the
+ * exception made where the failure happened.
  */
 static void exception_frames( vdynamic *exception, void ***frames, int *count ) {
-	hl_field_lookup *field;
-	hl_runtime_obj *rt;
 	*frames = NULL;
 	*count = 0;
-	if( exception == NULL || exception->t->kind != HOBJ ) return;
-	int hash = hl_hash_utf8("stackFrames");
-	field = NULL;
-	for( rt = hl_get_obj_rt(exception->t); rt != NULL && field == NULL; rt = rt->parent )
-		field = hl_lookup_find(rt->lookup, rt->nlookup, hash);
-	if( field == NULL || field->field_index <= 0 || field->t->kind != HBYTES ) return;
-	void **block = *(void***)((char*)exception + field->field_index);
+	for( int depth = 0; depth < 8; depth++ ) {
+		vdynamic *inner = (vdynamic*)object_field(exception, "native", HDYN);
+		if( inner == NULL || inner == exception || object_field(inner, "stackFrames", HBYTES) == NULL ) break;
+		exception = inner;
+	}
+	void **block = (void**)object_field(exception, "stackFrames", HBYTES);
 	if( block == NULL || (int_val)block[0] <= 0 ) return;
 	*count = (int)(int_val)block[0];
 	if( *count > HL_EXC_MAX_STACK ) *count = HL_EXC_MAX_STACK;

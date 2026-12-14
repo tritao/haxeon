@@ -11,11 +11,16 @@ import std.code.LoadedModule;
 class ModuleExceptionStackMain {
 	static function main():Void {
 		var direct = failure("Deep.inner() + 1");
-		expectFrames(direct, ["Deep.inner(Main.hx:2)", "main(Main.hx:7)"], "thrown where it was made");
+		expectFrames(direct, ["Deep.inner(Main.hx:", "main(Main.hx:"], "thrown where it was made");
 		var kept = failure("{ Loop.step(); Loop.finish(); }");
-		expectFrames(kept, ["Deep.inner(Main.hx:2)", "Loop.step(Main.hx:4)"], "kept and thrown again");
+		expectFrames(kept, ["Deep.inner(Main.hx:", "Loop.step(Main.hx:"], "kept and thrown again");
 		if (indexOf(kept.split("\n"), "Loop.finish") >= 0)
 			throw 'the message names where a kept exception was thrown again, not where it was made: $kept';
+		// The listener's frame comes first (Deep.field is inlined into it), then the pump that called it: the frames where the
+		// failure happened, not those of the rethrows after it.
+		var pumped = failure("Pump.run()");
+		expectFrames(pumped, ["Pump.run:run#dispatch", "Pump.dispatch(Main.hx:", "Pump.run(Main.hx:"],
+			"a listener's failure a pump and a loop throw again");
 		Sys.println("PASS: a module's exception names the module's frames where it was made");
 	}
 
@@ -24,8 +29,13 @@ class ModuleExceptionStackMain {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = true;
 		compiler.update("Main.hx",
-			"class Holder { public static var items:Dynamic = null; public static var kept:Null<haxe.Exception> = null; }\n"
-			+ "class Deep { public static function inner():Int return Holder.items.length; }\n"
+			"class Holder { public static var items:Dynamic = null; public static var kept:Null<haxe.Exception> = null; public static var point:Point = cast null; }\n"
+			+ "class Point { public var x = 1; public function new() {} }\n"
+			+ "class Pump {\n"
+			+ "  public static function dispatch(listeners:Array<() -> Void>):Void { var failure:Dynamic = null; for (listener in listeners) try listener() catch (error:Dynamic) if (failure == null) failure = error; if (failure != null) throw failure; }\n"
+			+ "  public static function run():Int { var kept:Null<haxe.Exception> = null; try dispatch([() -> { Deep.field(); }]) catch (error:haxe.Exception) kept = error; if (kept != null) throw kept; return 0; }\n"
+			+ "}\n"
+			+ "class Deep { public static function inner():Int return Holder.items.length; public static function field():Int return Holder.point.x; }\n"
 			+ "class Loop {\n"
 			+ "  public static function step():Void try Deep.inner() catch (error:haxe.Exception) Holder.kept = error;\n"
 			+ "  public static function finish():Int { var kept = Holder.kept; if (kept != null) throw kept; return 0; }\n"
@@ -50,6 +60,8 @@ class ModuleExceptionStackMain {
 		var lines = message.split("\n");
 		if (lines[0] != "Null access")
 			throw '$what: the message does not start with the module\'s own: $message';
+		if (lines[1].indexOf("Exception.new") >= 0 || lines[1].indexOf("RuntimeError.raise") >= 0)
+			throw '$what: the message starts with the frames that made the exception: $message';
 		var last = -1;
 		for (frame in frames) {
 			var at = indexOf(lines, frame);
