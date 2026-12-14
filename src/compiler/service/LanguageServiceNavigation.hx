@@ -18,7 +18,6 @@ import compiler.service.LanguageService.SymbolLocation;
 import compiler.service.LanguageService.TypeHierarchyItem;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
-import compiler.syntax.Parser;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
@@ -336,28 +335,13 @@ class LanguageServiceNavigation {
 		return {location: location, detail: detail};
 	}
 
-	static function parsedAstFor(service:LanguageService, state:ModuleState):Null<compiler.syntax.Ast.AstProgram> {
-		var ast = LanguageService.effectiveAst(state);
-		if (ast != null)
-			return ast;
-		try {
-			var conditional = ConditionalCompilation.process(state.source, service.editorDefines),
-				tokens = new Lexer(state.source, conditional.text).tokenizeTable();
-			return try new Parser(tokens).parseProgram() catch (_:CompileError) new Parser(tokens)
-				.parseProgramRecovering()
-				.program;
-		} catch (_:CompileError) {
-			return null;
-		}
-	}
-
 	static function findAstImportDeclaration(service:LanguageService, state:ModuleState, declaration:String,
 			ownerType:Null<String>, allowTopLevel:Bool, allowMembers:Bool):Null<{
 				span:SourceSpan,
 				detail:String,
 				symbolName:String
 			}> {
-		var ast = parsedAstFor(service, state);
+		var ast = service.parsedAst(state);
 		if (ast == null)
 			return null;
 		if (allowTopLevel) {

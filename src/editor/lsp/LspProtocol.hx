@@ -188,7 +188,7 @@ class LspProtocol {
 	public function handleParsed(request:Dynamic):Array<String> {
 		if (request == null)
 			return [error(null, -32600, "Invalid Request")];
-		var method:String = Reflect.field(request, "method"),
+		var method:Null<String> = Reflect.field(request, "method"),
 			id:Dynamic = Reflect.field(request, "id");
 		if (method == null)
 			return id != null

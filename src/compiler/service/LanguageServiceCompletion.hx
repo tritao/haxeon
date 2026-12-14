@@ -326,9 +326,9 @@ class LanguageServiceCompletion {
 		var state = service.compiler.readModule(module);
 		if (state == null)
 			return;
-		// A module no build has parsed is parsed here for its declarations only; the builtin modules use no conditionals.
-		var ast = LanguageService.effectiveAst(state)
-			?? new compiler.syntax.Parser(new compiler.syntax.Lexer(state.source).tokenize()).parseProgram();
+		var ast = service.parsedAst(state);
+		if (ast == null)
+			return;
 		for (declaration in ast.classes)
 			if (LanguageService.sourceName(declaration.name) == LanguageService.sourceName(module))
 				for (method in declaration.methods)

@@ -1473,6 +1473,25 @@ class LanguageService {
 	static function effectiveAst(state:ModuleState):Null<compiler.syntax.Ast.AstProgram>
 		return state.ast != null ? state.ast : state.recoveredAst != null ? state.recoveredAst : state.lastGoodAst;
 
+	/**
+	 * `state`'s declarations where no analysis gave it an AST (a module only read, never built): its source parsed as a build
+	 * would, conditional compilation included, repaired where it does not parse; null when it does not lex.
+	 */
+	function parsedAst(state:ModuleState):Null<compiler.syntax.Ast.AstProgram> {
+		var ast = effectiveAst(state);
+		if (ast != null)
+			return ast;
+		try {
+			var conditional = ConditionalCompilation.process(state.source, editorDefines),
+				tokens = new Lexer(state.source, conditional.text).tokenizeTable();
+			return try new Parser(tokens).parseProgram() catch (_:CompileError) new Parser(tokens)
+				.parseProgramRecovering()
+				.program;
+		} catch (_:CompileError) {
+			return null;
+		}
+	}
+
 	static function effectiveTokens(state:ModuleState):TokenTable
 		return state.ast != null ? state.tokens : state.recoveredAst != null
 			? state.recoveredTokens : state.lastGoodTokens;

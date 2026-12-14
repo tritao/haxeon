@@ -44,7 +44,7 @@ class LanguageServiceProtocol {
 		} catch (_:Dynamic)
 			return failure(null, DiagnosticCode.EDITOR_REQUEST, "Invalid JSON request");
 		var id:Dynamic = Reflect.field(request, "id"),
-			method:String = Reflect.field(request, "method");
+			method:Null<String> = Reflect.field(request, "method");
 		if (method == null)
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, "Request method is required");
 		if (method == "cancel") {
