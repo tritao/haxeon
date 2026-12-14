@@ -47,8 +47,11 @@ class LanguageServiceDocumentFeatures {
 				});
 			if (diagnostic.importCandidates.length == 0)
 				continue;
-			var file = diagnostic.span.file,
-				tokens = try ImportOrder.tokens(file.path, file.text) catch (_:CompileError) null;
+			var file = diagnostic.span.file;
+			var tokens:Null<Array<compiler.syntax.Token>> = null;
+			try
+				tokens = ImportOrder.tokens(file.path, file.text)
+			catch (_:CompileError) {}
 			if (tokens != null)
 				for (candidate in diagnostic.importCandidates) {
 					var insertion = ImportOrder.insertion(file.text, tokens, candidate);

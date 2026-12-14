@@ -73,8 +73,9 @@ class LanguageServiceCompletion {
 						addMember(symbol.name.substring(separator + 1), "enumCase", symbol.name, prefix, result, seen);
 				}
 			if (semanticContext == null || semanticContext.receiver == null) {
-				var owner = LanguageService.memberQualifier(state.source, position, true);
-				if (owner != null) {
+				var qualified = LanguageService.memberQualifier(state.source, position, true);
+				if (qualified != null) {
+					var owner:String = qualified;
 					for (entry in ast.imports)
 						if ((entry.alias ?? LanguageService.sourceName(entry.path)) == owner) {
 							owner = entry.path;
