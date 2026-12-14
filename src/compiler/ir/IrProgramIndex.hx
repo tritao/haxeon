@@ -457,6 +457,23 @@ class IrProgramIndex {
 		return null;
 	}
 
+	/** `SymbolId` variant of `isObjectSubtype` walking `objectBaseIds()` without `StringMap` hashing. */
+	public function isObjectSubtypeById(actual:SymbolId, expected:SymbolId):Bool {
+		if (actual == expected)
+			return true;
+		var bases = objectBaseIds();
+		var current = actual;
+		while (!current.isNone()) {
+			if (current == expected)
+				return true;
+			var next = bases.get(current);
+			if (next == null)
+				break;
+			current = next;
+		}
+		return false;
+	}
+
 	public function isObjectSubtype(actual:String, expected:String):Bool {
 		syncObjects();
 		var current:Null<String> = actual;

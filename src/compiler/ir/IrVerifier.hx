@@ -1748,7 +1748,8 @@ class IrVerifier {
 				if (size != 1 && size != 2 && size != 4 && size != 8)
 					throw new InternalError('Unsupported IR memory load size $size');
 			case IrOpcode.SpanGet:
-				expectSpan(body.valueType(body.operand(row, 0)), objects);
+				var spanReceiver = body.operand(row, 0);
+				expectSpan(body.valueType(spanReceiver), body.valueSymbolId(spanReceiver), objects);
 				expect(body, body.operand(row, 1), I32);
 				var size = body.aux(row) >> 1;
 				var fits = switch outType {
@@ -1771,8 +1772,8 @@ class IrVerifier {
 				expect(body, out, Bool);
 			case IrOpcode.ConstNull:
 				switch outType {
-					case Obj(name):
-						var object = objects.get(name);
+					case Obj(_):
+						var object = objects.getById(body.valueSymbolId(out));
 						if (object != null && object.inlineEnum != null)
 							throw new InternalError("IR inline enum null must use a tag-zero packet");
 					default:
@@ -1961,9 +1962,11 @@ class IrVerifier {
 				}
 			case IrOpcode.MethodCall:
 				var methodName = body.symbol(row).name,
-					objectType = body.valueType(body.operand(row, 0)),
+					receiver = body.operand(row, 0),
+					objectType = body.valueType(receiver),
 					count = body.operandCount(row) - 1,
-					signature = methodSignature(objectType, methodName, signatures, objects, interfaces);
+					signature = methodSignature(objectType, body.valueSymbolId(receiver), methodName, signatures,
+						objects, interfaces);
 				if (signature == null || signature.arguments.length != count + 1)
 					throw new InternalError('Unknown or mismatched IR method "$methodName"');
 				if (!compatible(objectType, signature.arguments[0], objects, interfaces))
@@ -2013,11 +2016,12 @@ class IrVerifier {
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
 				// The field as the shape's record declares it: the type every object the value may hold is read or written as.
 				var fieldName = IrStructureAccess.fieldName(body, row),
-					shape = switch body.valueType(body.operand(row, 0)) {
+					structReceiver = body.operand(row, 0),
+					shape = switch body.valueType(structReceiver) {
 						case Structure(name): name;
 						default: throw new InternalError('A structure field "$fieldName" accessed on a value that is not a structure');
 					},
-						record = objects.get(shape),
+						record = objects.getById(body.valueSymbolId(structReceiver)),
 						field = record == null ? null : findField(record, fieldName, objects),
 						accessed = opcode == IrOpcode.StructureGet ? outType : body.valueType(body.operand(row, 1));
 				if (field == null || !sameType(accessed, IrTypeTools.valueType(field.type)))
@@ -2158,9 +2162,10 @@ class IrVerifier {
 				if (count != 2 || !sameType(out, Bool))
 					throw new InternalError("Invalid reference identity signature");
 				for (index in 0...count) {
-					var type = argumentType(index);
+					var operand = body.operand(row, index),
+						type = body.valueType(operand);
 					var valid = switch type {
-						case Obj(name): var object = objects.get(name);
+						case Obj(_): var object = objects.getById(body.valueSymbolId(operand));
 							object != null && !object.isValue;
 						// Managed references retain identity at erased boundaries; the operation never creates a box.
 						case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_),
@@ -2269,12 +2274,12 @@ class IrVerifier {
 	 * Requires that `type` is an object whose first fields, its root class's, are a base pointer and a length: the runtime
 	 * reads a span by their offsets (HashLink's `vspan`), and the typer makes span reads only of `runtime.memory.Span`.
 	 */
-	static function expectSpan(type:IrType, objects:IrVerifyTable<IrObject>):Void {
+	static function expectSpan(type:IrType, symbol:SymbolId, objects:IrVerifyTable<IrObject>):Void {
 		var name = switch type {
 			case Obj(name): name;
 			default: throw new InternalError('IR span read of a value of type $type, which is no object');
 		};
-		var root = objects.get(name);
+		var root = objects.getById(symbol);
 		while (root != null && root.base != null)
 			root = objects.get(root.base);
 		if (root == null)
@@ -2351,7 +2356,7 @@ class IrVerifier {
 		return base == null ? null : findMethodFunction(base, name, objects);
 	}
 
-	static function methodSignature(type:IrType, name:String,
+	static function methodSignature(type:IrType, receiverSymbol:SymbolId, name:String,
 			signatures:IrVerifyTable<IrSignature>,
 			objects:IrVerifyTable<IrObject>,
 			interfaces:IrVerifyTable<IrInterface>):Null<{
@@ -2360,13 +2365,15 @@ class IrVerifier {
 				kind:IrFunctionKind
 			}> {
 		return switch type {
-			case Obj(_):
-				var object = requireObjectType(type, objects),
-					functionName = findMethodFunction(object, name, objects);
+			case Obj(objectName):
+				var object = objects.getById(receiverSymbol);
+				if (object == null)
+					throw new InternalError('Unknown IR object "$objectName"');
+				var functionName = findMethodFunction(object, name, objects);
 				if (functionName == null || !signatures.exists(functionName)) null;
 				else signatures.get(functionName);
 			case Virtual(interfaceName):
-				var interfaceDecl = interfaces.get(interfaceName);
+				var interfaceDecl = interfaces.getById(receiverSymbol);
 				if (interfaceDecl == null) null;
 				else {
 					var method = findInterfaceMethod(interfaceDecl, name, interfaces);

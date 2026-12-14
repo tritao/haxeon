@@ -78,7 +78,7 @@ class IrTypeIds {
 	}
 
 	/**
-	 * The interned `SymbolId` of the named type with id `id` (`Obj`, `Enum`, `EnumTag`, `Virtual`, `Abstract`),
+	 * The interned `SymbolId` of the named type with id `id` (`Obj`, `Enum`, `EnumTag`, `Virtual`, `Abstract`, `Structure`),
 	 * or `SymbolId.NONE` for unnamed types. Lock-free single array load.
 	 */
 	public static inline function symbolId(id:Int):SymbolId
@@ -158,7 +158,7 @@ class IrTypeIds {
 			case _: type;
 		}
 		var sym = switch own {
-			case Obj(name) | Enum(name) | EnumTag(name) | Virtual(name) | Abstract(name):
+			case Obj(name) | Enum(name) | EnumTag(name) | Virtual(name) | Abstract(name) | Structure(name):
 				SymbolTable.intern(name);
 			case _:
 				SymbolId.NONE;

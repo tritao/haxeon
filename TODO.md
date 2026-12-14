@@ -119,8 +119,10 @@ Design debt and levers left once the peak work lands:
   `IrIntrinsic`, `IrCallRequest` (including optional-field place methods, enum tag adapters,
   inline enum boundaries, Dynamic enum dispatchers), and `FLAG_*` bits once on interning.
   Remaining small follow-ups:
-  - Measure merging `IrTargetLowering` (~0.4% instructions on the HL self-compile) into
-    the first layer-6 rewrite that already copies those bodies.
+  - `IrTargetLowering` (~0.4% instructions on the HL self-compile) already fuses into
+    the cold-run per-function window (`IrStageList.runColdFused`) with `optional-field-places`
+    and `constant-branches`, so keeping it separate preserves `IrVerifier.verifyTargetFree`
+    without extra pass overhead.
   - Inline-enum eligibility memo check still runs each warm build (escape-adapter
     derivation and word-native scanning are now cached on `IrInlineEnumSetup`).
   - Optional-field place resolution still runs before the storage stage because passes
@@ -130,11 +132,15 @@ Design debt and levers left once the peak work lands:
   `IrSymbol` unification (`SymbolTable`), `IrBuilder` symbol caching, binding
   ids (declaration numbers, `TypedLocal`), walk/prune results and entry-prune
   initializer trims (`SymbolMap<Bool>`), `IrObjectTable.ofIndex` across all
-  `IrProgramIndex`-backed IR passes, `DeclarationFacts` owner-`SymbolId`
-  member lookups, and hot typer `DeclarationTable` / `MemberAccess` callers
-  (`ExpressionTyper`, `StatementTyper`, `ConversionResolver`, `StaticExtensions`,
-  `NullSafety`, `TypingContext.lexicalOwnerSymbol`) are done. Left: class tables
-  until `IrType` carries ids.
+  `IrProgramIndex`-backed IR passes, `IrTypeIds.symbolId` (covering `Obj`,
+  `Enum`, `EnumTag`, `Virtual`, `Abstract`, and `Structure`) with `SymbolId`
+  lookups in `IrVerifier` and `IrProgramIndex.isObjectSubtypeById`,
+  `DeclarationFacts` owner-`SymbolId` member lookups, and hot typer
+  `DeclarationTable` / `MemberAccess` callers (`ExpressionTyper`,
+  `StatementTyper`, `ConversionResolver`, `StaticExtensions`, `NullSafety`,
+  `TypingContext.lexicalOwnerSymbol`) are done. Left: carrying `SymbolId`
+  directly on `IrType` constructors (mechanical 221-file change; `IrBody`
+  passes already get lock-free `SymbolId`s via `IrTypeIds.symbolId`).
 - **Cached compilation units** (ADR 0005): class-body typing, memoized IR
   passes, HL lowering/relocation, and `DigestStore` are parallelized; persistent
   compilation-unit caching remains.
