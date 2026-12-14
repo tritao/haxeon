@@ -149,24 +149,37 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		return false;
 	}
 
-	/** The physical field declarations; field order remains deterministic. */
+	/** The physical field declarations; field order remains deterministic, preserving unchanged `IrObject` instances. */
 	public function physicalObjects(declarations:Array<IrObject>):Array<IrObject> {
-		return [for (object in declarations) {
-			var fields:Array<IrObjectField> = [];
-			for (field in object.fields) {
-				var plan = planFor(object.name, field.name);
-				if (plan == null)
-					fields.push(field);
-				else
-					for (slot in plan.slots)
-						fields.push({
-							name: IrInlineValueLayout.slotName(field.name, slot.path, slot.isPresence),
-							type: slot.declared,
-							nativeLayout: null
-						});
+		var anyChanged = false;
+		var result = [for (object in declarations) {
+			var changed = false;
+			for (field in object.fields)
+				if (planFor(object.name, field.name) != null) {
+					changed = true;
+					break;
+				}
+			if (!changed)
+				object;
+			else {
+				anyChanged = true;
+				var fields:Array<IrObjectField> = [];
+				for (field in object.fields) {
+					var plan = planFor(object.name, field.name);
+					if (plan == null)
+						fields.push(field);
+					else
+						for (slot in plan.slots)
+							fields.push({
+								name: IrInlineValueLayout.slotName(field.name, slot.path, slot.isPresence),
+								type: slot.declared,
+								nativeLayout: null
+							});
+				}
+				IrObjectTools.withFields(object, fields);
 			}
-			IrObjectTools.withFields(object, fields);
 		}];
+		return anyChanged ? result : declarations;
 	}
 
 	/**
