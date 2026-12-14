@@ -1,5 +1,8 @@
 package std.code;
 
+#if wasm
+#error "std.code loads and patches HashLink modules: it is not available on Wasm"
+#end
 import std.bytes.Bytes;
 
 /** Where a plugin slot is in its lifecycle. */

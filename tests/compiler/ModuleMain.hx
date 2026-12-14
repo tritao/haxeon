@@ -14,6 +14,12 @@ import compiler.types.Type.CompilerType;
 import sys.io.File;
 
 class ModuleMain {
+	static function liveCompiler():Compiler {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
+		return compiler;
+	}
+
 	/** The state of `compiler`'s module `name`, which the test expects to be there. */
 	static function moduleOf(compiler:Compiler, name:String):ModuleState {
 		var state = compiler.modules.get(name);
@@ -23,7 +29,7 @@ class ModuleMain {
 	}
 
 	static function main():Void {
-		var output = Sys.args()[0], compiler = new Compiler("stdlib");
+		var output = Sys.args()[0], compiler = liveCompiler();
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { return a + b; }");
 		compiler.update("Main.hx",
 			"function main():Int { print(\"native registration works\\n\"); return Math.add(20, 22); }");
@@ -168,7 +174,7 @@ class ModuleMain {
 			throw "Serialized compiler identity did not survive restart";
 		File.saveBytes(output, compacted.artifact.hashLink().hashLinkBytes().flatten());
 
-		var missing = new Compiler("stdlib");
+		var missing = liveCompiler();
 		missing.update("Main.hx", "function main():Int { return Missing.value(); }");
 		try {
 			missing.compile("Main");
@@ -179,7 +185,7 @@ class ModuleMain {
 			if (moduleOf(missing, "Main").diagnostics.length != 1)
 				throw "module did not retain its diagnostic";
 		}
-		var functionValueCompiler = new Compiler("stdlib");
+		var functionValueCompiler = liveCompiler();
 		functionValueCompiler.update("Main.hx",
 			"function twice(value:Int):Int { return value * 2; } function main():Int { var f = twice; return f(21); }");
 		var functionValueFirst = functionValueCompiler.compile("Main"),
@@ -197,7 +203,7 @@ class ModuleMain {
 			throw 'Function-value signature edit did not retype callee and caller: ${functionValueSignature.retyped}';
 		if (functionValueFirst.ir.functions.length == 0 || functionValueMain == null)
 			throw "Function-value incremental setup did not compile";
-		var semanticInvalidation = new Compiler("stdlib");
+		var semanticInvalidation = liveCompiler();
 		semanticInvalidation.update("Main.hx",
 			"typedef Value = Int; function use(value:Value):Value { return value; } function idle():Int { return 1; } function main():Int { return use(42); }");
 		semanticInvalidation.compile("Main");
@@ -208,7 +214,7 @@ class ModuleMain {
 			|| semanticEdit.retyped.indexOf("Main.use") < 0
 			|| semanticEdit.retyped.indexOf("main") < 0)
 			throw 'Semantic alias edit invalidated ${semanticEdit.retyped}';
-		var lambdaCompiler = new Compiler("stdlib");
+		var lambdaCompiler = liveCompiler();
 		lambdaCompiler.update("Main.hx", "function main():Int { var f = () -> { return 42; }; return f(); }");
 		// A lambda is named by where it is written (LambdaName); the test only needs the one lambda in main.
 		function lambdaIn(indices:Map<String, Int>):Null<String> {
@@ -228,7 +234,7 @@ class ModuleMain {
 		var lambdaBody = lambdaCompiler.compile("Main");
 		if (lambdaIn(lambdaBody.artifact.hashLink().functionIndices) != lambdaName || lambdaBody.retyped.length != 2)
 			throw "Lambda body edit did not preserve or regenerate its generated function";
-		var capturedCompiler = new Compiler("stdlib");
+		var capturedCompiler = liveCompiler();
 		capturedCompiler.update("Main.hx",
 			"function main():Int { var offset = 21; var f = (value:Int) -> { return value + offset; }; return f(21); }");
 		var capturedFirst = capturedCompiler.compile("Main"),
@@ -241,7 +247,7 @@ class ModuleMain {
 		var capturedUnchanged = capturedCompiler.compile("Main");
 		if (capturedUnchanged.changedFunctions.length != 0)
 			throw "Unchanged captured lambda build reported changes";
-		var methodCompiler = new Compiler("stdlib");
+		var methodCompiler = liveCompiler();
 		methodCompiler.update("Main.hx",
 			"class Editor { public function new() {} public function get():Int { return 20; } } function main():Int { var editor = new Editor(); return editor.get() + 22; }");
 		methodCompiler.compile("Main");
@@ -253,7 +259,7 @@ class ModuleMain {
 		if (HlSectionPatch.decode(methodBuild.artifact.hashLink().patchBytes).content.replaced.length == 0)
 			throw "Dynamic method HLP patch was empty";
 		// A section names the functions it calls by key; keep the inliner out of this check, so the call stays.
-		var callManyCompiler = new Compiler("stdlib");
+		var callManyCompiler = liveCompiler();
 		callManyCompiler.options = new CompileOptions({inlining: false});
 		callManyCompiler.update("Main.hx",
 			"function sum(a:Int, b:Int, c:Int):Int { return a + b + c; } function main():Int { return sum(10, 20, 12); }");
@@ -266,7 +272,7 @@ class ModuleMain {
 		if ([for (section in callManyPatch.replaced) section.path].join(",") != "Main,$shared"
 			|| callManyPatch.renames.length != 0)
 			throw 'A body edit of an OCallN caller replaced other sections than its own and its file\'s: ${[for (section in callManyPatch.replaced) section.path]}';
-		var validationCompiler = new Compiler("stdlib");
+		var validationCompiler = liveCompiler();
 		validationCompiler.registerNative("clock", "std", "sys_time", [], TFloat);
 		validationCompiler.update("Main.hx", "function main():Int { return 42; }");
 		validationCompiler.compile("Main");
@@ -284,14 +290,14 @@ class ModuleMain {
 		if (!validationCompiler.validate("Main.hx", previousSource, "Main").valid)
 			throw "Validation lost native configuration after publication";
 		// A file loaded under an explicit module name is validated under that name, not the one its path gives.
-		var namedValidation = new Compiler("stdlib");
+		var namedValidation = liveCompiler();
 		namedValidation.update("tools/Run.hx", "function main():Int { return 1; }", "Run");
 		namedValidation.compile("Run");
 		if (!namedValidation.validate("tools/Run.hx", "function main():Int { return 2; }", "Run").valid
 			|| namedValidation.validate("tools/Run.hx", "function main():Int { return \"bad\"; }", "Run").valid
 			|| moduleOf(namedValidation, "Run").source.text != "function main():Int { return 1; }")
 			throw "Validation lost the explicit module name of the edited file, or changed its live source";
-		var failedCompact = new Compiler("stdlib");
+		var failedCompact = liveCompiler();
 		failedCompact.update("Main.hx", "function main():Int { return 40; }");
 		var beforeCompactFailure = failedCompact.compile("Main");
 		failedCompact.update("Main.hx", "function main():Int { return \"bad\"; }");
@@ -303,7 +309,7 @@ class ModuleMain {
 		if (afterCompactFailure.revision != beforeCompactFailure.revision + 1
 			|| afterCompactFailure.artifact.hashLink().patchBytes == null)
 			throw "Failed compaction discarded the published backend baseline";
-		var publicationCompiler = new Compiler("stdlib");
+		var publicationCompiler = liveCompiler();
 		publicationCompiler.enablePublicationTracking();
 		publicationCompiler.update("Main.hx", "function main():Int { return 40; }");
 		var publicationInitial = publicationCompiler.compile("Main");
@@ -382,7 +388,7 @@ class ModuleMain {
 			throw "Retry after runtime rejection disagreed with the rejected candidate";
 		publicationCompiler.acknowledgePublication(retriedPublication.revision);
 		// A rejected build leaves nothing of its own behind: not its types, nor the generic specializations it named.
-		var specializationCompiler = new Compiler("stdlib");
+		var specializationCompiler = liveCompiler();
 		specializationCompiler.enablePublicationTracking();
 		specializationCompiler.update("Main.hx",
 			"function first<T>(values:Array<T>):T { return values[0]; } function main():Int { return first([40]); }");
@@ -406,7 +412,7 @@ class ModuleMain {
 			throw "Rejecting a build kept its types or generic specializations";
 		if (specializationFacts.unitRecord(mainUnit) != acknowledgedMain)
 			throw "Rejecting a build kept what its units read";
-		var structuralCompiler = new Compiler("stdlib");
+		var structuralCompiler = liveCompiler();
 		structuralCompiler.update("Main.hx",
 			"class Editor { public var value:Int; public function new():Void { this.value = 42; } } function main():Int { var editor = new Editor(); return editor.value; }");
 		structuralCompiler.compile("Main");

@@ -8,6 +8,7 @@ import std.code.Patch;
 class ArrayWritePatchMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		var program =
 			(value:Int) -> "class Slots { public static function run():Int { var slots = [0, 0, 0]; slots[1] = "
 			+ value
@@ -30,6 +31,7 @@ class ArrayWritePatchMain {
 		live.dispose();
 		// The runtime fast paths also introduce Ref/Unref/Setref/RefOffset instructions and Ref types in patches.
 		var fastCompiler = new Compiler("stdlib");
+		fastCompiler.livePatching = true;
 		var fastProgram =
 			(value:Int) -> 'import haxe.io.Bytes; function main():Int {var a=[0,0,0];a.resize(0);var b=Bytes.alloc(1);a.push($value);b.set(0,a[0]);return b.get(0);}';
 		fastCompiler.update("Main.hx", fastProgram(9));

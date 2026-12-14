@@ -4,7 +4,7 @@ package portable;
 class CurrentThread {
 	/** Names it for debuggers, crash dumps and profiler captures. */
 	public static function setName(name:String):Void {
-		#if haxeon
+		#if (haxeon && !wasm)
 		std.thread.Thread.nameCurrent(name);
 		#elseif (hl && target.threaded)
 		sys.thread.Thread.current().setName(name);
@@ -16,7 +16,7 @@ class CurrentThread {
 	 * say it, and runs the thread as any other.
 	 */
 	public static function setInteractive():Void {
-		#if haxeon
+		#if (haxeon && !wasm)
 		std.thread.Thread.setCurrentUrgency(std.thread.Thread.ThreadUrgency.Interactive);
 		#end
 	}
@@ -26,7 +26,7 @@ class CurrentThread {
 	 * where the stack is shallow. A program stock Haxe built cannot, and returns false.
 	 */
 	public static function recoverStackOverflow():Bool {
-		#if haxeon
+		#if (haxeon && !wasm)
 		return std.thread.Thread.recoverStackOverflow();
 		#else
 		return false;

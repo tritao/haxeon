@@ -2,8 +2,8 @@
 # Every module of the standard library and of each first-party package type-checks, not only what a test, an example or the
 # site reaches: `haxeon doc` types a library's own modules without an entry, as the site's API build does. Widgets nothing else
 # compiled once stayed broken on main until that build ran. The standard library's `std` package type-checks under strict null
-# safety, as packages do by default (`haxeon doc --standard-library` states that rule; Haxe's compatibility modules beside it
-# are not checked). Modules type-check for the host: most packages bind NativeKit,
+# safety on both host and wasm32, as packages do by default (`haxeon doc --standard-library` states that rule; Haxe's
+# compatibility modules beside it are not checked). Packages type-check for the host: most packages bind NativeKit,
 # which has no Wasm build of its own. Each example with a web page (a web/ directory) also type-checks for wasm32, as the
 # site builds it: code that only desktop has (std.process) otherwise breaks only the site's build. The pre-push hook runs it
 # too (scripts/hooks/pre-push).
@@ -28,6 +28,7 @@ check() {
 }
 
 check standard-library --standard-library
+check standard-library-wasm32 --standard-library --target wasm32
 for manifest in "$haxeon_root"/packages/*/haxeon.json "$haxeon_root"/packages/*/haxeon.toml; do
 	[[ -f $manifest ]] || continue
 	package=$(dirname "$manifest")
@@ -50,5 +51,5 @@ for page in "$haxeon_root"/packages/*/examples/*/web; do
 	fi
 done
 
-[[ $status == 0 ]] && echo "PASS: every module of the standard library (std under strict null safety) and of $((checked - 1)) packages type-checks, and $web web examples for wasm32"
+[[ $status == 0 ]] && echo "PASS: every module of the standard library (std under strict null safety, host + wasm32) and of $((checked - 2)) packages type-checks, and $web web examples for wasm32"
 exit "$status"

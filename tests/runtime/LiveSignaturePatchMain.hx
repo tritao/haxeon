@@ -62,6 +62,7 @@ class LiveSignaturePatchMain {
 
 	static function run(inlining:Bool):Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("Main.hx", program(1));
 		var first = compiler.compile("Main");
@@ -108,6 +109,7 @@ class LiveSignaturePatchMain {
 
 		// A method's prototype entry names its slot, so a method signature change still reloads, and says why.
 		var methods = new Compiler("stdlib");
+		methods.livePatching = true;
 		methods.update("Main.hx", program(1));
 		methods.compile("Main");
 		methods.update("Main.hx", StringTools.replace(StringTools.replace(program(1), "sum():Int return a + y;",

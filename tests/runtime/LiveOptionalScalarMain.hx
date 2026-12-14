@@ -14,6 +14,7 @@ class LiveOptionalScalarMain {
 	static function main():Void {
 		for (inlining in [false, true]) {
 			var compiler = new Compiler("stdlib");
+			compiler.livePatching = true;
 			compiler.options = new CompileOptions({inlining: inlining});
 			compiler.update("Main.hx", source(1));
 			var first = compiler.compile("Main"),

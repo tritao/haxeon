@@ -1,5 +1,8 @@
 package std.ffi;
 
+#if wasm
+#error "std.ffi calls C functions of shared libraries: it is not available on Wasm"
+#end
 import std.bytes.Bytes;
 import std.ffi.FfiNatives;
 import std.ffi.FfiNatives.FunctionHandle;

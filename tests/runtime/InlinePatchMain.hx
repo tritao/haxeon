@@ -8,6 +8,7 @@ import std.code.Patch;
 class InlinePatchMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		var program = (body:String,
 			extra:String) -> "class Counter { public static var value:Int = 40; public static function bump():Int { "
 			+ body

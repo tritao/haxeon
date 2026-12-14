@@ -18,6 +18,7 @@ class AddedFunctionPatchMain {
 			+ ";\n"
 			+ "}\n";
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.update("Main.hx", program("", ""));
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),

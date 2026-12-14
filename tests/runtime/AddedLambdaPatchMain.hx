@@ -34,6 +34,7 @@ class AddedLambdaPatchMain {
 			+ "  return kept.run() * 100 + new Panel().run();\n"
 			+ "}\n";
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.update("Main.hx", program("", "x * scale"));
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),

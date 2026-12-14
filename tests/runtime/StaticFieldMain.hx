@@ -6,6 +6,7 @@ import std.code.Patch;
 class StaticFieldMain {
 	static function main():Void {
 		var compiler = new Compiler(TestStdlib.root());
+		compiler.livePatching = true;
 		compiler.update("Main.hx",
 			"class Counter { public static var value:Int = 40; public static function bump():Int { value++; return value; } } function main():Int { return Counter.bump(); }");
 		var first = compiler.compile("Main"),

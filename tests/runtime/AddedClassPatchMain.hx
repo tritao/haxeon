@@ -33,6 +33,7 @@ class AddedClassPatchMain {
 			+ "  return total(panel) * 1000 + (stored == null ? 0 : stored(10)) * 10 + f(1)" + extra + ";\n"
 			+ "}\n";
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.update("Main.hx", program("", "keys.length", "(x:Int) -> x + offset", ""));
 		var build = compiler.compile("Main"),
 			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),

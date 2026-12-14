@@ -153,9 +153,7 @@ Design debt and levers left once the peak work lands:
      `struct` init handling, per-package `CompilerInputs.ownPaths` scoping,
      strict null safety on all `packages/*` and `stdlib/std/*` (205 host /
      160 wasm32 modules clean; `haxeon doc --standard-library` checks `std`
-     strictly, so `test-package-modules.sh` guards all 205 on host in-tree;
-     left: a wasm32 guard, which needs the doc build to skip host-only
-     modules), `compiler.ir` `@:nullSafety(Strict)` (except
+     strictly on both host and wasm32 in `test-package-modules.sh`), `compiler.ir` `@:nullSafety(Strict)` (except
      `IrBodyColumns`), module-level function checking, and flipping
      `PackageManifest`'s default `nullSafety` from `Off` to `Strict` (keeping
      `off` / `warn` as explicit opt-outs and legacy Haxelib/program manifests
@@ -198,9 +196,10 @@ Design debt and levers left once the peak work lands:
 - **Decompose remaining large compiler files.** `IrGenerator.hx` (~1,275 lines)
   and `BodyTyper.hx` (~4,300 lines) are the main remaining decomposition candidates
   (directory layout cleanup is done: zero file-less roots remain in `src/`).
-- **Does a plain `Compiler` build live by default?** The Compiler API with
-  default options builds live (field migrations and all); decide whether that
-  is the intended default.
+- **Plain `Compiler` builds non-live by default (done).** `Compiler.livePatching`
+  now defaults to `false` (matching `CompilerRequest.live`); resuming from
+  `identityState` enables it automatically, and live-patching callers opt in
+  explicitly.
 
 ### Generated code optimizations
 

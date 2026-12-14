@@ -307,11 +307,12 @@ class Compiler {
 
 	/**
 	 * Whether backend assembly keeps its append-only history between compiles. Live sessions need it: patches
-	 * address the running module by stable slots, symbol indices and function ids. When false, every compile
-	 * assembles from a fresh assembler, so the module is a function of the source alone and never carries dead
-	 * functions, strings or ids from earlier revisions. Frontend caches stay incremental either way.
+	 * address the running module by stable slots, symbol indices and function ids. Defaults to false so plain
+	 * compiles assemble from a fresh assembler and produce a module that is a function of the source alone (never
+	 * carrying dead functions, strings or ids from earlier revisions); resuming from `identityState` enables it
+	 * automatically. Frontend caches stay incremental either way.
 	 */
-	public var livePatching = true;
+	public var livePatching = false;
 
 	/**
 	 * A session that only analyses (the language server's): its typings make no IR objects for classes, structures and
@@ -431,6 +432,7 @@ class Compiler {
 				state.compiledOnce = true;
 				rehydrateAssembler = assembler;
 			}
+			livePatching = true;
 		}
 		if (stored != null) {
 			if (stored.shifted)

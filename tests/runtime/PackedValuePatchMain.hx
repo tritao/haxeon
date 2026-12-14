@@ -20,6 +20,7 @@ class PackedValuePatchMain {
 
 	static function check(inlining:Bool):Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.configure('packed-patch-' + inlining, 'packed-patch',
 			BackendTargets.defines('hl'));
 		compiler.options = new CompileOptions({inlining: inlining});

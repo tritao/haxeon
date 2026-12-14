@@ -55,6 +55,7 @@ class DirectCallPatchMain {
 			"Main.callCatch" => ("boom" + v).length * 100 + v
 		];
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		// Small callees would otherwise be inlined, leaving no call to look at.
 		compiler.options = new CompileOptions({inlining: false});
 		compiler.update("Main.hx", program(1, false));

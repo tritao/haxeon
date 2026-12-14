@@ -16,6 +16,7 @@ class TypedInterfacePatchMain {
 		+ (extra ? "+value(new Added())" : "") + "; }\n" + "function main():Int return Store.run();\n";
 	static function exercise():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.update("Main.hx", source(false, 0));
 		var first = compiler.compile("Main"),
 			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),

@@ -10,6 +10,7 @@ import std.code.Patch;
 class StableLambdaPatchMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		var program = (firstPrefix:String, secondPrefix:String, factor:Int) -> "class Ui {\n"
 			+ "  public static function first():Int {\n"
 			+ firstPrefix

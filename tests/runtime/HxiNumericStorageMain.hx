@@ -6,6 +6,7 @@ import sys.io.File;
 class HxiNumericStorageMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.addFfiInterface("numeric-storage.hxi",
 			'
 interface NumericStorage @target("x86_64-linux-gnu") @library("unused_numeric_storage") {

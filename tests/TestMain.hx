@@ -1272,6 +1272,7 @@ class TestMain {
 			!= identityDeclaration.descriptor.id)
 			throw "Compiler identity state did not preserve nominal type IDs";
 		var abiCompiler = new Compiler("stdlib");
+		abiCompiler.livePatching = true;
 		abiCompiler.update("Main.hx", "class Box { public var value:Int; } function main():Int { return 42; }");
 		abiCompiler.compile("Main");
 		var abiState = abiCompiler.exportIdentityState();
@@ -2098,6 +2099,7 @@ class TestMain {
 		expectCompileError("abstract Loop<T>(Loop<T>) {} function main():Int return 0;",
 			'Cyclic abstract representation involving "Loop"');
 		var modularAbstract = new Compiler("stdlib");
+		modularAbstract.livePatching = true;
 		var modularAbstractDeclaration =
 			"abstract Identity<T>(T) from T to T { public function new(value:T) { this = value; } public static function wrap(value:T):Identity<T> return value; public function unwrap():T return this; }",
 			modularAbstractMain =
@@ -2338,6 +2340,7 @@ class TestMain {
 		expectCompileError("interface Source<T> { function get():T; } class TextSource implements Source<String> { public function new() {} public function get():String return \"no\"; } function consume(value:Source<Int>):Int return 42; function main():Int return consume(new TextSource());",
 			'Type mismatch for argument 1 to "Main.consume": expected Source<Int>, got TextSource');
 		var genericReloadCompiler = new Compiler("stdlib");
+		genericReloadCompiler.livePatching = true;
 		genericReloadCompiler.update("Main.hx",
 			"class Box<T> { public function new() {} } function main():Int { var value:Box<Int> = new Box<Int>(); return 42; }");
 		genericReloadCompiler.compile("Main");
@@ -2575,6 +2578,7 @@ class TestMain {
 			&& fn.name.indexOf("[layout]") >= 0) fn].length == 0)
 			throw "Nested generic representation did not select the layout policy";
 		var incrementalGeneric = new Compiler("stdlib");
+		incrementalGeneric.livePatching = true;
 		incrementalGeneric.update("Main.hx",
 			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity("text"); return 42; }');
 		var firstGenericBuild = incrementalGeneric.compile("Main"),
@@ -2766,6 +2770,7 @@ class TestMain {
 		if (HlWriter.encode(objectCode).flatten().length == 0)
 			throw "HashLink object type did not serialize";
 		var incrementalClass = new Compiler("stdlib");
+		incrementalClass.livePatching = true;
 		incrementalClass.update("Main.hx",
 			"class Arith { public static function add(a:Int, b:Int):Int { return a + b; } } function main():Int { return Arith.add(20, 22); }");
 		var incrementalResult = incrementalClass.compile("Main");

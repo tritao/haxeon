@@ -157,6 +157,7 @@ class LambdaRenumberPatchMain {
 		mainId:Int
 	} {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
 		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),

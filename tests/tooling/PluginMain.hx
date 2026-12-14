@@ -20,6 +20,7 @@ class PluginMain {
 
 	static function main():Void {
 		var output = Sys.args()[0], compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.setExportedFunctions(hostFunctions);
 		compiler.enablePublicationTracking();
 		loadFixture(compiler, "pragtical/api/Plugin.hx");

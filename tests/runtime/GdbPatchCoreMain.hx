@@ -6,6 +6,7 @@ import std.code.Patch;
 class GdbPatchCoreMain {
 	static function main():Void {
 		var compiler = new Compiler(TestStdlib.root());
+		compiler.livePatching = true;
 		compiler.update("PatchCrash.hx",
 			'@:hlNative("patch_core") extern class PatchCrash { static function fault(address:Int):Void; }');
 		compiler.update("CrashPoint.hx", "function run():Int { PatchCrash.fault(0); return 42; }");

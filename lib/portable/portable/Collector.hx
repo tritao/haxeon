@@ -35,7 +35,7 @@ class Collector {
 
 	/** Sets the fewest bytes allocated between two collections (`std.memory.Collector.setMinimumTriggerBytes`). */
 	public static function setMinimumTriggerBytes(bytes:Float):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.setMinimumTriggerBytes(haxe.Int64.fromFloat(bytes));
 		#elseif hl
 		Natives.setMinTrigger(bytes);
@@ -44,7 +44,7 @@ class Collector {
 
 	/** Sets the trigger as a multiple of what the last collection found alive (`std.memory.Collector.setLiveTriggerRatio`). */
 	public static function setLiveTriggerRatio(ratio:Float):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.setLiveTriggerRatio(ratio);
 		#elseif hl
 		Natives.setLiveRatio(ratio);
@@ -53,7 +53,7 @@ class Collector {
 
 	/** Sets the fraction of the heap that may be allocated between collections (`std.memory.Collector.setTriggerFraction`). */
 	public static function setTriggerFraction(fraction:Float):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.setTriggerFraction(fraction);
 		#elseif hl
 		Natives.setMarkThreshold(fraction);
@@ -62,7 +62,7 @@ class Collector {
 
 	/** Enables or disables sparse-page evacuation during full collections (`std.memory.Collector.setEvacuation`). */
 	public static function setEvacuation(enabled:Bool):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.setEvacuation(enabled);
 		#elseif hl
 		Natives.setEvacuation(enabled);
@@ -71,7 +71,7 @@ class Collector {
 
 	/** Sets the maximum fraction of live bytes copied per evacuating collection (`std.memory.Collector.setEvacuationBudget`). */
 	public static function setEvacuationBudget(fraction:Float):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.setEvacuationBudget(fraction);
 		#elseif hl
 		Natives.setEvacuationBudget(fraction);
@@ -80,7 +80,7 @@ class Collector {
 
 	/** Sets the minimum reclaimable sparse-page fraction required to trigger evacuation (`std.memory.Collector.setEvacuationSparsity`). */
 	public static function setEvacuationSparsity(fraction:Float):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.setEvacuationSparsity(fraction);
 		#elseif hl
 		Natives.setEvacuationSparsity(fraction);
@@ -92,7 +92,7 @@ class Collector {
 	 * it is never on.
 	 */
 	public static function setConcurrentMark(enabled:Bool):Bool {
-		#if haxeon
+		#if (haxeon && hl)
 		return std.memory.Collector.setConcurrentMark(enabled);
 		#elseif hl
 		return Natives.setConcurrentMark(enabled);
@@ -106,7 +106,7 @@ class Collector {
 	 * marking on unless `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` pins it.
 	 */
 	public static function setMode(mode:CollectorMode):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.setMode(mode);
 		#elseif hl
 		switch mode {
@@ -174,7 +174,7 @@ class Collector {
 
 	/** Bytes allocated since the process started. */
 	public static function allocatedBytes():Float {
-		#if haxeon
+		#if (haxeon && hl)
 		return std.memory.Collector.allocatedBytes().toFloat();
 		#elseif hl
 		return hl.Gc.stats().totalAllocated;
@@ -185,7 +185,7 @@ class Collector {
 
 	/** Allocations made since the process started. */
 	public static function allocations():Float {
-		#if haxeon
+		#if (haxeon && hl)
 		return std.memory.Collector.allocations().toFloat();
 		#elseif hl
 		return hl.Gc.stats().allocationCount;
@@ -196,7 +196,7 @@ class Collector {
 
 	/** Bytes the heap holds in pages now. */
 	public static function heapBytes():Float {
-		#if haxeon
+		#if (haxeon && hl)
 		return std.memory.Collector.heapBytes().toFloat();
 		#elseif hl
 		return hl.Gc.stats().currentMemory;
@@ -218,7 +218,7 @@ class Collector {
 
 	/** Seconds spent marking, in total. */
 	public static function markingSeconds():Float {
-		#if haxeon
+		#if (haxeon && hl)
 		return std.memory.Collector.markingSeconds();
 		#elseif hl
 		return Natives.markMicros() / 1e6;
@@ -229,7 +229,7 @@ class Collector {
 
 	/** Counts every allocation by type from now on; `stackEveryBytes` > 0 also samples call stacks that often. */
 	public static function startCensus(stackEveryBytes:Int):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.startCensus(stackEveryBytes);
 		#elseif hl
 		Natives.censusStart(stackEveryBytes);
@@ -238,7 +238,7 @@ class Collector {
 
 	/** Stops counting allocations into the census. */
 	public static function stopCensus():Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.stopCensus();
 		#elseif hl
 		Natives.censusStop();
@@ -247,7 +247,7 @@ class Collector {
 
 	/** Writes the census as JSON to the file at `path`. */
 	public static function writeCensus(path:String):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.writeCensus(path);
 		#elseif hl
 		@:privateAccess Natives.censusDump(path.toUtf8());
@@ -256,14 +256,14 @@ class Collector {
 
 	/** Collects, then prints what is alive to stderr as `census LABEL ...` lines. Stock Haxe's build has no census to print. */
 	public static function printLiveCensus(label:String):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.printLiveCensus(label);
 		#end
 	}
 
 	/** Writes a dump of the whole heap to the file at `path`, for HashLink's memory tools. */
 	public static function writeHeapDump(path:String):Void {
-		#if haxeon
+		#if (haxeon && hl)
 		std.memory.Collector.writeHeapDump(path);
 		#elseif hl
 		hl.Gc.dumpMemory(path);

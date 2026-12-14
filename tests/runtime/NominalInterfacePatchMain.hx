@@ -6,6 +6,7 @@ import std.code.Patch;
 class NominalInterfacePatchMain {
 	static function configuredCompiler():Compiler {
 		var result = new Compiler("stdlib");
+		result.livePatching = true;
 		// The test calls these as a host does, by name.
 		result.setExportedFunctions(["Main.make", "Main.probe", "Main.reject"]);
 		return result;

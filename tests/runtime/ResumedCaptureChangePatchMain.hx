@@ -39,6 +39,7 @@ class ResumedCaptureChangePatchMain {
 
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.enablePublicationTracking();
 		compiler.update("Main.hx", capturing("return x + firstStyle.value;"));
 		var build = compiler.compile("Main");

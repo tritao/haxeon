@@ -8,6 +8,7 @@ import std.code.Patch;
 class NativeClosurePatchMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.update("StdMath.hx",
 			'@:hlNative("std") extern class StdMath { static function math_sqrt(value:Float):Float; }');
 		var program =

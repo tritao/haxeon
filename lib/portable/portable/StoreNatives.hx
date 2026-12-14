@@ -72,7 +72,7 @@ class StoreNatives {
 
 	/** Tries to take the exclusive lock of `path` without waiting; returns its release, or null when another process holds it. */
 	public static function tryLock(path:String):Null<Void->Void> {
-		#if haxeon
+		#if (haxeon && !wasm)
 		return switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
 			case Ok(lock) if (lock != null): () -> lock.release();
 			case _: null;

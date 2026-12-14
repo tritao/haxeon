@@ -7,6 +7,7 @@ import std.code.Patch;
 class TryExitPatchMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		var program = (early:Int,
 			late:Int) -> "class Gate { public static var open:Bool = true; public static function pick():Int { try { if (open) return "
 			+ early

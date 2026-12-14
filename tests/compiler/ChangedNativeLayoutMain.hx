@@ -8,6 +8,7 @@ import compiler.Compiler;
 class ChangedNativeLayoutMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		var program = (result:String) -> 'extern class Counts {\n'
 			+ '\t@:hlNative("haxeon_runtime", "__collector_collections") public static function collections():$result;\n'
 			+ '}\n'

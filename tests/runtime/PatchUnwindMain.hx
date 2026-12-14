@@ -10,6 +10,7 @@ import std.code.Patch;
 class PatchUnwindMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		var program = (message:String) -> "import haxe.CallStack;\n"
 			+ "@:noReturn function fail():Void { throw '"
 			+ message

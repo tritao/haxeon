@@ -26,6 +26,12 @@ import sys.io.File;
 class HotReloadMain {
 	static final stdlib = TestStdlib.root();
 
+	static function liveCompiler():Compiler {
+		var compiler = new Compiler(stdlib);
+		compiler.livePatching = true;
+		return compiler;
+	}
+
 	static function main():Void {
 		testPatchContract();
 		testDecodedIrLifetime();
@@ -44,7 +50,7 @@ class HotReloadMain {
 		testPhysicalModuleReclamation();
 		testFailedInitializerRetirement();
 		testCompilerRestart();
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		compiler.update("Value.hx", "function value():Int { return 42; }");
 		compiler.update("Probe.hx", "function read():Int { return Value.value(); }");
 		compiler.update("Worker.hx",
@@ -288,7 +294,7 @@ class HotReloadMain {
 		if (loaded.callInt(valueIndex) != 49)
 			throw "stale patch damaged the live generation";
 
-		var foreign = new Compiler(stdlib);
+		var foreign = liveCompiler();
 		foreign.update("Value.hx", "function value():Int { return 47; }");
 		foreign.update("Probe.hx", "function read():Int { return Value.value(); }");
 		foreign.update("Main.hx", "function main():Int { return Probe.read(); }");
@@ -345,7 +351,7 @@ class HotReloadMain {
 	}
 
 	static function testRetainedObject():Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		// The test calls `fail` as a host does, by name: nothing in the program reaches it.
 		compiler.setExportedFunctions(["Main.fail"]);
 		compiler.update("Main.hx",
@@ -382,7 +388,7 @@ class HotReloadMain {
 	}
 
 	static function testRetainedPatchedClosure():Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		// The test calls `make` as a host does, by name: nothing in the program reaches it.
 		compiler.setExportedFunctions(["Main.make"]);
 		compiler.update("Main.hx",
@@ -424,10 +430,10 @@ class HotReloadMain {
 	}
 
 	static function testJitSupportModuleRetirement():Void {
-		var owner = new Compiler(stdlib);
+		var owner = liveCompiler();
 		owner.update("Main.hx", "function main():Int { return 41; }");
 		var ownerResult = owner.compile("Main");
-		var survivor = new Compiler(stdlib);
+		var survivor = liveCompiler();
 		survivor.update("Main.hx", "function main():Int { return 42; }");
 		var survivorResult = survivor.compile("Main");
 		var tmp = Sys.getEnv("TMPDIR"),
@@ -461,12 +467,12 @@ class HotReloadMain {
 		#end
 		if (!FileSystem.exists(test))
 			return;
-		var initial = new Compiler(stdlib);
+		var initial = liveCompiler();
 		initial.update("Main.hx",
 			'var kept:String = ""; function main():Int { kept = Std.string(1.5); var parts = "ab".split(""); return kept.length + parts.length + 6; }');
 		var initialResult = initial.compile("Main");
 
-		var reloaded = new Compiler(stdlib);
+		var reloaded = liveCompiler();
 		reloaded.update("Main.hx",
 			'var kept:String = ""; function main():Int { kept = Std.string(2.5); var parts = "cd".split(""); return kept.length + parts.length + 16; }');
 		var reloadedResult = reloaded.compile("Main");
@@ -478,7 +484,7 @@ class HotReloadMain {
 		if (patchBytes == null)
 			throw "expected body patch for isolated reload test";
 
-		var failing = new Compiler(stdlib);
+		var failing = liveCompiler();
 		failing.update("Main.hx",
 			'function main():Int { var s = Std.string(4.5); throw s; }');
 		var failingResult = failing.compile("Main");
@@ -513,7 +519,7 @@ class HotReloadMain {
 	}
 
 	static function testPhysicalModuleReclamation():Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		compiler.update("Main.hx", "function main():Int { return 42; }");
 		var result = compiler.compile("Main"),
 			bytes = result.artifact.hashLink().hashLinkBytes().flatten(),
@@ -581,7 +587,7 @@ class HotReloadMain {
 			used =
 				"class Spare { public function new() {} public function read():Int { return 40; } public function more():Int { return 2; } } "
 				+ "function main():Int { var s = new Spare(); return s.read() + s.more(); }";
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		compiler.update("Main.hx", unused);
 		var first = compiler.compile("Main");
 		var loaded = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
@@ -619,7 +625,7 @@ class HotReloadMain {
 			+ "class Keep { public static var shape:Null<Shape> = null; }\n";
 		function program(body:String):String
 			return shapes + "function main():Int { " + body + " }";
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		// The test runs in out/.
 		compiler.update("Main.hx",
 			program("if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area();"));
@@ -723,7 +729,7 @@ class HotReloadMain {
 			}
 		];
 		for (fixture in fixtures) {
-			var compiler = new Compiler(stdlib);
+			var compiler = liveCompiler();
 			compiler.update("Main.hx", fixture.before);
 			var initial = compiler.compile("Main");
 			var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
@@ -743,7 +749,7 @@ class HotReloadMain {
 	}
 
 	static function testCompilerRestart():Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		compiler.enablePublicationTracking();
 		compiler.update("Main.hx",
 			"function helper():Int { return 1; } function main():Int { return 40 + helper() - 1; }");
@@ -780,7 +786,7 @@ class HotReloadMain {
 	}
 
 	static function testBackendStateLifetime():Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		compiler.update("Main.hx",
 			"function add(a:Int, b:Int):Int { return a + b; } function main():Int { return add(20, 22); }");
 		var program = compiler.compile("Main").ir,
@@ -812,7 +818,7 @@ class HotReloadMain {
 			throw "An assembler baseline of another version was accepted";
 		var uninterruptedAssembler = assembler.copy(),
 			restoredAssembler = HlAssemblerStateCodec.decode(assemblerBytes),
-			editedCompiler = new Compiler(stdlib);
+			editedCompiler = liveCompiler();
 		editedCompiler.update("Main.hx",
 			"function add(a:Int, b:Int):Int { return a + b; } function main():Int { return add(21, 22); }");
 		var edited = editedCompiler.compile("Main").ir;
@@ -833,7 +839,7 @@ class HotReloadMain {
 		return [for (fn in module.functions) HlWriter.encodeFunction(fn).toHex()].join(",");
 
 	static function probeCompiler(after:String):Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		compiler.update("Main.hx", "function main():Int { return 42; }");
 		if (compiler.compile("Main").ir.functions.length == 0)
 			throw 'Compiler failed after restored $after lifetime stress';
@@ -841,7 +847,7 @@ class HotReloadMain {
 
 	static function testDecodedIrLifetime():Void {
 		for (iteration in 0...100) {
-			var compiler = new Compiler(stdlib);
+			var compiler = liveCompiler();
 			compiler.update("Main.hx",
 				'function add(a:Int, b:Int):Int { return a + b; } function main():Int { return add($iteration, 1); }');
 			var program = compiler.compile("Main").ir, decoded = [];
@@ -849,7 +855,7 @@ class HotReloadMain {
 				decoded.push(IrBodyCodec.decode(IrBodyCodec.encode(fn)));
 			compiler.ir.IrVerifier.verifyIn(program, decoded);
 		}
-		var probe = new Compiler(stdlib);
+		var probe = liveCompiler();
 		probe.update("Main.hx", "function main():Int { return 42; }");
 		if (probe.compile("Main").ir.functions.length == 0)
 			throw "Compiler failed after decoded IR lifetime stress";
@@ -860,7 +866,7 @@ class HotReloadMain {
 	 * stays what the load gave it while each patch appends a function type.
 	 */
 	static function testNonMovingTypeArena():Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		function source(arity:Int):String {
 			var parameters = [for (index in 0...arity) 'a$index:Int'].join(", "),
 				arguments = [for (index in 0...arity) '$index'].join(", ");
@@ -895,7 +901,7 @@ class HotReloadMain {
 
 	/** Patches that add Int, Float and String constants extend the running module's tables, edit after edit. */
 	static function testAppendedFloatAndStringSymbols():Void {
-		var compiler = new Compiler(stdlib);
+		var compiler = liveCompiler();
 		function source(step:Int):String
 			return 'function main():Int { var f:Float = ${step}.25; var s = "symbol-$step"; return (f > $step ? $step : 0) + s.length + ${1000 + step}; }';
 		compiler.update("Main.hx", source(0));

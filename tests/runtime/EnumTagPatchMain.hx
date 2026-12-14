@@ -27,6 +27,7 @@ class EnumTagPatchMain {
 
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.livePatching = true;
 		compiler.update("Main.hx", source(41));
 		var first = compiler.compile("Main");
 		var symbols = new HlSymbolTable();
