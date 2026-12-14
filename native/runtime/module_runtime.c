@@ -4,25 +4,25 @@
 #define MODULE_FRAMES_TEXT 8192
 
 /*
- * Names the frames the module's exception was thrown through, one "\n  at <symbol>" line each, into `out` (a NUL-terminated
- * host string of `size` units). The thread's exception stack ends with the host's own frames below the call into the module;
- * the stack the host raises from shows those again, so they are left out: the frames are compared from the bottom of both.
+ * Names `count` frames of the module's exception, one "\n  at <symbol>" line each, into `out` (a NUL-terminated host string
+ * of `size` units). The frames end with the host's own below the call into the module; the stack the host raises from shows
+ * those again, so they are left out: the frames are compared from the bottom of both.
  * Named now, while the module that owns the code is held, never later: its code may retire before the host reports.
  */
-static void module_frames_text( hl_thread_info *thread, uchar *out, int size ) {
+static void module_frames_text( void **frames, int count, uchar *out, int size ) {
 	void *host[HL_EXC_MAX_STACK];
-	int count = thread->exc_stack_count, host_count, length = 0;
+	int host_count, length = 0;
 	out[0] = 0;
 	if( hl_setup.resolve_symbol == NULL || count <= 0 ) return;
 	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, HL_EXC_MAX_STACK);
-	while( count > 0 && host_count > 0 && thread->exc_stack_trace[count - 1] == host[host_count - 1] ) {
+	while( count > 0 && host_count > 0 && frames[count - 1] == host[host_count - 1] ) {
 		count--;
 		host_count--;
 	}
 	for( int i = 0; i < count; i++ ) {
 		uchar symbol[512];
 		int symbol_length = 512;
-		uchar *text = hl_setup.resolve_symbol(thread->exc_stack_trace[i], symbol, &symbol_length);
+		uchar *text = hl_setup.resolve_symbol(frames[i], symbol, &symbol_length);
 		if( text == NULL ) continue;
 		int needed = 6 + (int)ustrlen(text);
 		if( length + needed + 1 > size ) break;
@@ -33,6 +33,29 @@ static void module_frames_text( hl_thread_info *thread, uchar *out, int size ) {
 	}
 }
 
+/*
+ * The frames `std.Exception` took when `exception` was made (its `stackFrames`: a count, then the addresses), or none when
+ * it is no such object. An exception kept and thrown again later (an app loop that stores a failure and rethrows it when it
+ * stops) carries where it went wrong there; the thread's stack has only the last throw.
+ */
+static void exception_frames( vdynamic *exception, void ***frames, int *count ) {
+	hl_field_lookup *field;
+	hl_runtime_obj *rt;
+	*frames = NULL;
+	*count = 0;
+	if( exception == NULL || exception->t->kind != HOBJ ) return;
+	int hash = hl_hash_utf8("stackFrames");
+	field = NULL;
+	for( rt = hl_get_obj_rt(exception->t); rt != NULL && field == NULL; rt = rt->parent )
+		field = hl_lookup_find(rt->lookup, rt->nlookup, hash);
+	if( field == NULL || field->field_index <= 0 || field->t->kind != HBYTES ) return;
+	void **block = *(void***)((char*)exception + field->field_index);
+	if( block == NULL || (int_val)block[0] <= 0 ) return;
+	*count = (int)(int_val)block[0];
+	if( *count > HL_EXC_MAX_STACK ) *count = HL_EXC_MAX_STACK;
+	*frames = block + 1;
+}
+
 static HL_NO_RETURN( void realtime_raise_module_exception( vdynamic *exception ) );
 static void realtime_raise_module_exception( vdynamic *exception ) {
 	/* Format the exception into a plain host UTF-16 string while it is still intact,
@@ -41,7 +64,15 @@ static void realtime_raise_module_exception( vdynamic *exception ) {
 	   The module's frames are named first: formatting can throw, and a throw captures the stack again. */
 	uchar *volatile formatted = NULL;
 	uchar frames[MODULE_FRAMES_TEXT];
-	module_frames_text(hl_get_thread(), frames, MODULE_FRAMES_TEXT);
+	void **taken = NULL;
+	int taken_count = 0;
+	exception_frames(exception, &taken, &taken_count);
+	if( taken == NULL ) {
+		hl_thread_info *current = hl_get_thread();
+		taken = current->exc_stack_trace;
+		taken_count = current->exc_stack_count;
+	}
+	module_frames_text(taken, taken_count, frames, MODULE_FRAMES_TEXT);
 	if( exception != NULL ) {
 		hl_trap_ctx trap;
 		vdynamic *format_exc = NULL;
