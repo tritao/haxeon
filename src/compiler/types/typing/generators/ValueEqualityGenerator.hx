@@ -20,7 +20,6 @@ import compiler.types.typing.DeclaredConformance;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.HelperRequests;
 import compiler.types.typing.DiffIntrinsics;
-import compiler.types.typing.AnonymousTypeRegistry;
 
 /** Fieldwise declared equality, including nested value helpers. */
 @:nullSafety(Strict)
@@ -109,7 +108,8 @@ class ValueEqualityGenerator {
 		}
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated equality helper "$name"')];
+		return [for (name in names) generated.get(name)
+			?? throw new InternalError('Missing generated equality helper "$name"')];
 	}
 
 	static function collect(session:TypingSession, type:CompilerType, root:EqualityRequest,
@@ -193,7 +193,6 @@ class ValueEqualityGenerator {
 					rightValue = new TypedExpression(TCast(right), representation, span);
 				statements.push(TReturn(compareValue(session, leftValue, rightValue, span, compare), span));
 			case TKeyPath(_, _, _):
-				new AnonymousTypeRegistry(session).register(type);
 				statements.push(TReturn(compare(new TypedExpression(TField(left, "$key"), TString, span),
 					new TypedExpression(TField(right, "$key"), TString, span), span), span));
 			case TNullable(element) if (DeclaredConformance.has(session, element, StdlibNames.EQUATABLE)
@@ -236,7 +235,6 @@ class ValueEqualityGenerator {
 				], span));
 				statements.push(TReturn(new TypedExpression(TBoolLiteral(true), TBool, span), span));
 			case TAnonymous(_, fields) if (DeclaredConformance.supportsEquality(session, type)):
-				new AnonymousTypeRegistry(session).register(type);
 				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
 					span),
 					leftAbsent = new TypedExpression(TEqual(left, nil), TBool, span),

@@ -1840,7 +1840,7 @@ class SemanticAssembly {
 			facts: {
 				pure: purity.pure,
 				noReturn: purity.noReturn,
-				inference: stayLazy ? null : purity.currentInference
+				inference: purity.currentTables
 			},
 			aliasSetupMs: aliasesPreparedAt - startedAt,
 			canonicalizationMs: canonicalizedAt - aliasesPreparedAt,

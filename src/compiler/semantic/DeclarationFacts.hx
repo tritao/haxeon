@@ -942,6 +942,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var count = input.int();
 		if (count < 0 || count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
+		// The first segment establishes the fact IDs. Later segments reuse most of them.
+		if (names.length == 0) {
+			aspects.reserve(count);
+			names.reserve(count);
+			printChangedAt.reserve(count);
+			kindChangedAt.reserve(count);
+			dependencies.reserve(count);
+			stateChangedAt.reserve(count);
+		}
 		var result:Array<Int> = [];
 		result.resize(count);
 		for (i in 0...count)

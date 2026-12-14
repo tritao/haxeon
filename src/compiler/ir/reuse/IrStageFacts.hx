@@ -575,14 +575,24 @@ class IrStageFacts extends QueryKindBase {
 		var count = input.int();
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
-		if (keys.length + count > verifiedAt.length) {
-			var target = keys.length + count;
-			QueryRead.extend(verifiedAt, target);
-			QueryRead.extend(changes, target);
+		// Each segment repeats the key table. rawId grows these columns for new IDs
+		// beyond the segment's count when earlier segments hold additional facts.
+		if (count > verifiedAt.length) {
+			QueryRead.extend(verifiedAt, count);
+			QueryRead.extend(changes, count);
 		}
 		var result:Array<Int> = [];
 		result.resize(count);
 		if (keys.length == 0 && free.length == 0) {
+			// Restoring the first segment appends one row per live key. Reserve the upper bound
+			// without creating entries for holes or charging later segments for existing keys.
+			spaceOf.reserve(count);
+			kinds.reserve(count);
+			keys.reserve(count);
+			values.reserve(count);
+			computedIn.reserve(count);
+			readerHead.reserve(count);
+			versionValued.reserve(count);
 			for (space in loadedSpaces)
 				spaceIndexed[space] = false;
 			for (i in 0...count) {
@@ -613,7 +623,10 @@ class IrStageFacts extends QueryKindBase {
 					var spaceIdx = input.int(), kind = input.int(), key = input.text();
 					if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
 						throw new compiler.core.InternalError("invalid fact key in query store");
-					result[i] = rawId(loadedSpaces[spaceIdx], kind, key);
+					// Unchanged slots need no index. Holes and reused slots can change the mapping.
+					var space = loadedSpaces[spaceIdx];
+					result[i] = i < keys.length && spaceOf[i] == space && kinds[i] == kind && keys[i] == key
+						? i : rawId(space, kind, key);
 				}
 			}
 		}

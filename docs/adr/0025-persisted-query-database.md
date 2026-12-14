@@ -930,6 +930,12 @@ file only once no process maps it. On the self-compile's restart the load went f
 stored beside it (format 8): the inliner's memo load fell from about 0.2 s to near nothing, and a restart decodes only the
 forms it splices into callers it rebuilds.
 
+**Opcode queries on restart (format 59).** A shared body's compact header ends with the three 32-bit words of
+`IrBody`'s opcode set. Both writers copy the same conservative set. A clear bit rules out the opcode, so
+`IrFunction.mayContain` can answer a pass's eligibility check without decompressing the body. A set bit still leaves
+the pass to check its memo and facts as usual. Once any reference has decoded the shared body, subsequent queries
+use its in-memory set. The cost is 12 bytes per distinct stored body. The standalone IR body format is unchanged.
+
 Lowered HashLink code is not read lazily: a restarted build writes every function's section, so every lowered function is
 read in the same build and laziness would only move the cost. It pays once a restart reuses written sections from the store.
 Function headers are likewise read by the IR program's assembly for every function. Left: integrity checked on the header and

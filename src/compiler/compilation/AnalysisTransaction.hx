@@ -430,7 +430,7 @@ class AnalysisTransaction {
 			typingSession.bindNominalDeclarations();
 			for (name in snapshot.purity.noReturn.keys())
 				typingSession.noReturnFunctions.set(name, true);
-			typingSession.usePureFunctions(snapshot.purity.pure, () -> snapshot.purity.currentInference(), false);
+			typingSession.usePureFunctions(snapshot.purity.pure, () -> snapshot.purity.currentTables(), false);
 			// Seed only unannotated signatures and unannotated fields from the warm session.
 			var inferredByKey:Map<String, compiler.types.DeclarationTypes.InferredSignature> = [];
 			for (modState in snapshot.modules) {

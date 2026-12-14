@@ -355,8 +355,10 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		loadedSlotOf = [];
 		if (count > 0) {
 			loadedSlotOf.resize(count);
-			if (given + count > keys.length)
-				grow(given + count);
+			// A delta lists the whole key table again. Reserve for that table once and let
+			// rawSlotFor grow the columns if earlier segments retained other keys too.
+			if (count > keys.length)
+				grow(count);
 			var hintFn = names != null ? names.maxKeyHint : null;
 			var hint = hintFn != null ? hintFn() : count;
 			var targetSlots = hint > count ? hint : count;
@@ -373,7 +375,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 						var key = loadedSlotOf[i];
 						if (key < 0)
 							loadedSlotOf[i] = -1;
-						else if (noFree && key < slots.length && slots[key] == 0) {
+						else if (noFree && given < keys.length && key < slots.length && slots[key] == 0) {
 							var slot = given++;
 							keys[slot] = key;
 							slots[key] = slot + 1;
@@ -390,7 +392,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 					var key = identity.read(input);
 					if (key < 0)
 						loadedSlotOf[i] = -1;
-					else if (noFree && key < slots.length && slots[key] == 0) {
+					else if (noFree && given < keys.length && key < slots.length && slots[key] == 0) {
 						var slot = given++;
 						keys[slot] = key;
 						slots[key] = slot + 1;

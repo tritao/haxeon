@@ -16,6 +16,7 @@ work=$(mktemp -d "$haxeon_suite_out/store-restart.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)}
 mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
+compiler_entry=cli.CompilerExecutable
 roots=(src lib/portable stdlib)
 (cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
 
@@ -24,7 +25,7 @@ build() {
 	local run=$1
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
-		--entry=cli.CompilerExecutable "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
+		"--entry=$compiler_entry" "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
 		"--query-store=$store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources with a query store failed" >&2
@@ -77,16 +78,19 @@ fi
 # Without the reuse checks a settled restart parses 0 modules and decodes 0 stored bodies (ADR 0025 decision 9, C1/F5.2),
 # and a restarted 1-file body edit lazily parses only the edited module and its direct callees (ADR 0025, F5.3c).
 still_decoding=()
-mkdir -p "$work/overlay/tools"
-cp "$haxeon_root/src/cli/CompilerExecutable.hx" "$work/overlay/tools/CompilerExecutable.hx"
-awk -v repl="$work/overlay/tools/CompilerExecutable.hx" '$0 == "src/cli/CompilerExecutable.hx" { print repl; next } { print }' \
+# Keep the overlay at the module path the entry point resolves to.
+entry_path=${compiler_entry//.//}.hx
+overlay_entry="$work/overlay/$entry_path"
+mkdir -p "$(dirname "$overlay_entry")"
+cp "$haxeon_root/src/$entry_path" "$overlay_entry"
+awk -v original="src/$entry_path" -v repl="$overlay_entry" '$0 == original { print repl; next } { print }' \
 	"$work/sources.txt" > "$work/plain-sources.txt"
 plain_roots=("$work/overlay" "${roots[@]}")
 build_plain() {
 	local run=$1
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
-		--entry=cli.CompilerExecutable "${plain_roots[@]/#/--root=}" "--sources-file=$work/plain-sources.txt" \
+		"--entry=$compiler_entry" "${plain_roots[@]/#/--root=}" "--sources-file=$work/plain-sources.txt" \
 		--verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources failed" >&2
@@ -125,8 +129,8 @@ for entry in ${readers//,/}; do
 done
 # Restarted 1-file body edit regression gate (ADR 0025, F5.3c): must stay lazy, retype 1 function, and match cold output.
 awk '{ if (!done && sub(/var arguments = Sys\.args\(\);/, "var arguments = Sys.args(); var _restartEditCheck = arguments.length;")) done = 1; print }' \
-	"$work/overlay/tools/CompilerExecutable.hx" > "$work/overlay/tools/CompilerExecutable.hx.tmp"
-mv "$work/overlay/tools/CompilerExecutable.hx.tmp" "$work/overlay/tools/CompilerExecutable.hx"
+	"$overlay_entry" > "$overlay_entry.tmp"
+mv "$overlay_entry.tmp" "$overlay_entry"
 build_plain plain-edit-restart "--query-store=$store"
 build_plain plain-edit-cold
 edit_retyped=$(grep -o 'retyped functions: [0-9]*' "$work/plain-edit-restart.log" | grep -o '[0-9]*$' || true)

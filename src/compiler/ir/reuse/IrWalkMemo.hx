@@ -8,6 +8,12 @@ import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
 
+/** Whether the walk looks up operations by provider row in addition to its recorded function reads. */
+enum abstract IrProviderDependency(Int) {
+	var ReadsProviders = 0;
+	var IgnoresProviders = 1;
+}
+
 /**
  * A whole-program walk or step at one place in the pipeline as a kind of the session's database (docs/design/QUERY_ENGINE.md,
  * Whole-program steps): what it reads, settled once per build (`settle`), and the memo of its result, whose reads are keys of the
@@ -22,7 +28,7 @@ import compiler.query.QueryKind.QueryRead;
  * A function that joins or leaves the walk's functions (one the prune made live or dead) changes key 0, unless the walk declares
  * which summaries are inert (`inertWhen`): a summary that gives the walk nothing, so that the walk finds the same with the function
  * as without it. Then a function that joins or leaves with an inert summary, that is reached only (neither kept nor exposed), serves
- * no provider row and that no class's method names (walks look those up by name) changes only its own keys, while the functions
+ * no provider row the walk observes and that no class's method names (walks look those up by name) changes only its own keys, while the functions
  * both lists hold stay in the same order; a flip of liveness then costs only the walks the function gives something to
  * (docs/design/REACHABILITY_WALK.md, "Liveness per function"). With `--check-reuse` a memo held across such a change is walked again
  * and its result compared with the one held.
@@ -107,6 +113,10 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/** Which summaries give the walk nothing (`inertWhen`); null for a walk every function that joins or leaves changes. */
 	var inert:Null<S->Bool> = null;
+	var providers:IrProviderDependency = ReadsProviders;
+
+	/** Inert arrivals become dependencies of the held result after checking its previous reads. */
+	final joinedReads:Array<Int> = [];
 
 	/** Whether functions joined or left with inert summaries since the memo was last verified (`--check-reuse` walks it again). */
 	var joinedInert = false;
@@ -175,14 +185,21 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/**
 	 * Declares the summaries that give the walk nothing: with or without a function whose summary `inert` accepts, the walk finds the
 	 * same, reading nothing else of it but its signature where it records that (`signature`). Such a function joins or leaves the
-	 * walk's functions without changing key 0 (`settle`).
+	 * walk's functions without changing key 0 (`settle`). Only steps that never look up providers can ignore
+	 * the provider row of an otherwise inert function.
 	 */
-	public function inertWhen(@:escaping inert:S->Bool):IrWalkMemo<S, R> {
+	public function inertWhen(@:escaping inert:S->Bool,
+			providers:IrProviderDependency = ReadsProviders):IrWalkMemo<S, R> {
 		this.inert = inert;
+		this.providers = providers;
 		return this;
 	}
 
 	override function supportsLazyLoad():Bool
+		return true;
+
+	/** Each section writes the entire walk or an explicit absence. Its function table still spans all segments. */
+	override function replacesEarlierSegments():Bool
 		return true;
 
 	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
@@ -387,7 +404,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/**
 	 * Takes the functions that joined or left the walk's `functions` since it was settled, each with a summary `inert` accepts, as
-	 * changing only their own keys; false, and nothing taken, when one does not, when one is kept, exposed, serves a provider row or
+	 * changing only their own keys; false, and nothing taken, when one does not, when one is kept, exposed, serves an observed provider row or
 	 * is named by a method, when the walk read the signature of one that left, or when the functions in both lists changed order.
 	 * The read of the summary of one that left is dropped: without it the walk finds what it found with it.
 	 */
@@ -441,7 +458,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				return false;
 		}
 		inline function quiet(fn:IrFunction):Bool
-			return fn.retention == Reachable && fn.provides.match(None) && !methods.exists(fn.name);
+			return fn.retention == Reachable && (providers == IgnoresProviders || fn.provides.match(None))
+				&& !methods.exists(fn.name);
 		var signatureReads:Null<Map<Int, Bool>> = null, leavers:Array<Int> = [];
 		for (key in before)
 			if (inNow[key] == 0) {
@@ -470,6 +488,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			summaries[key] = summary;
 			if (!inert(summary))
 				return false;
+			joinedReads.push(2 * key + 1);
 			changes[2 * key + 1] = revision;
 			changes[2 * key + 2] = revision;
 		}
@@ -523,6 +542,11 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			heldAcrossJoins = known;
 			return null;
 		}
+		// An arrival was absent when the walk recorded its reads. Its summary must stay inert
+		// on subsequent edits, including after saving this result and restarting.
+		for (key in joinedReads)
+			reads.push(key);
+		joinedReads.truncate(0);
 		joinedInert = false;
 		verified = database.revision;
 		reader = null;
@@ -551,6 +575,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		ensureLoaded();
 		checking = database.checkReuse;
 		walks++;
+		joinedReads.truncate(0);
 		joinedInert = false;
 		reads.truncate(0);
 		reads.push(0);
@@ -800,6 +825,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		summaries = [];
 		maxChangedRevision = 0;
 		readMarks = [];
+		joinedReads.truncate(0);
 		presenceReads.truncate(0);
 		presenceMarks = [];
 		result = null;

@@ -1,16 +1,23 @@
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.analysis.IrTypeAwareWalk;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrFunctionKind;
 import compiler.ir.IrProviders;
 import compiler.ir.IrTypeIds;
+import compiler.ir.analysis.IrTypeAwareWalk;
+import compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary;
+import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
 
 /** The type-aware reachability walk on small IR graphs (docs/design/REACHABILITY_WALK.md). */
 class TypeAwareWalkMain {
 	static function main():Void {
+		storedSummaries();
+		storedWalkSnapshots();
+		providerMembership();
 		dynamicSite();
 		interfaceCall();
 		typedOperation();
@@ -46,6 +53,98 @@ class TypeAwareWalkMain {
 		else
 			builder.returnValue(builder.constNull(result));
 		return builder.finish(name, result, kind);
+	}
+
+	/** Stored summaries can share empty columns while repeated scans reuse only their own storage. */
+	static function storedSummaries():Void {
+		var table = new IrFunctionTable(), builder = new IrBuilder(), leaf = empty("leaf", Ordinary);
+		builder.call("leaf", [], Void);
+		builder.returnValue(builder.constVoid());
+		var caller = builder.finish("caller", Void, Ordinary), scratch = IrWalkSummary.scratch();
+		var writer = @:privateAccess new QueryStoreWriter();
+		var section = writer.beginSection();
+		IrWalkSummary.write(IrWalkSummary.of(leaf, scratch), table, writer);
+		IrWalkSummary.write(IrWalkSummary.of(caller, scratch), table, writer);
+		writer.endSection(section);
+		var bytes = @:privateAccess writer.finish([1]).bytes();
+		var reader = @:privateAccess QueryStoreReader.open(bytes);
+		if (reader == null)
+			throw "walk summaries failed to open";
+		reader.sectionLength();
+		var first = IrWalkSummary.readStored(table, reader), second = IrWalkSummary.readStored(table, reader);
+		expect(first.staticClosures == second.staticClosures, "empty stored columns should share storage");
+		expect(IrWalkSummary.same(first, IrWalkSummary.of(leaf, scratch)), "a leaf must have no calls");
+		expect(IrWalkSummary.same(second, IrWalkSummary.of(caller, scratch)), "the caller must retain its call");
+		expect(first.calls.length == 0 && second.calls.length == 1, "scratch changes must leave stored calls intact");
+	}
+
+	static function storedWalkSnapshots():Void {
+		var program = new IrProgram("main"), decoded = 0;
+		function register(db:compiler.query.QueryDatabase) {
+			var table = db.registerTable(new IrFunctionTable());
+			return db.register(new compiler.ir.reuse.IrWalkMemo<Int, Int>("snapshot", (a, b) -> a == b).persistAs(table,
+				(value, _, output) -> output.int(value), (_, input) -> input.int(),
+				(value, _, output) -> output.int(value), (_, input) -> {
+					decoded++;
+					return input.int();
+				}));
+		}
+		var db = new compiler.query.QueryDatabase(), walk = register(db);
+		function save(value:Int) {
+			db.newRevision(false);
+			walk.kept(db, program, [], [], [], null);
+			walk.begin(db);
+			walk.end(db, value);
+			return db.save("walk", value == 1).bytes();
+		}
+		var base = save(1), next = save(2);
+		db.newRevision(false);
+		walk.clear();
+		var cleared = db.save("walk", false).bytes();
+		function restore(segments:Array<haxe.io.Bytes>):Null<Int> {
+			var reader = new compiler.query.QueryDatabase(), restored = register(reader);
+			expect(reader.load("walk", segments), "walk segments should load");
+			reader.newRevision(false);
+			return restored.kept(reader, program, [], [], [], null);
+		}
+		expect(restore([base, next]) == 2 && decoded == 1, "only the latest walk result should be decoded");
+		decoded = 0;
+		expect(restore([base, next, cleared]) == null && decoded == 0, "a cleared walk must supersede earlier results");
+	}
+
+	/** Membership alone matters to provider lookups. A summary-only step must still notice a later non-inert edit. */
+	static function providerMembership():Void {
+		var program = new IrProgram("main"),
+			main = empty("main", Ordinary),
+			kind = Provider(Enum("Color"), ProviderOperation.BoxDynamic),
+			provider = empty("box", kind, [Enum("Color")], Dyn),
+			changed = empty("box", kind, [Enum("Color")], Dyn);
+		for (readsProviders in [true, false]) {
+			var db = new compiler.query.QueryDatabase();
+			var walk = db.register(new compiler.ir.reuse.IrWalkMemo<Bool, String>("membership", (a, b) -> a == b));
+			if (readsProviders)
+				walk.inertWhen(value -> !value);
+			else
+				walk.inertWhen(value -> !value, IgnoresProviders);
+			function settle(functions:Array<IrFunction>):Null<String> {
+				db.newRevision(false);
+				program.functions = functions;
+				return walk.kept(db, program, functions, [], [], fn -> fn == changed);
+			}
+			settle([main, provider]);
+			walk.begin(db);
+			walk.summary(main);
+			walk.summary(provider);
+			walk.end(db, "held");
+			var removed = settle([main]);
+			if (readsProviders) {
+				expect(removed == null, "provider removal must invalidate walks that consult providers");
+				continue;
+			}
+			expect(removed == "held", "an unobserved provider may leave");
+			expect(settle([main, provider]) == "held", "an unobserved provider may return");
+			expect(settle([main, changed]) == null, "a returning provider's summary must remain a dependency");
+		}
 	}
 
 	/** A dynamic equality site reaches the equality helper of a created enum and not the one of an enum nothing creates. */

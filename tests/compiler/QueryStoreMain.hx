@@ -1,4 +1,5 @@
 import compiler.core.InternalError;
+import compiler.driver.QueryStoreFiles;
 import compiler.query.ComputedQueryKind;
 import compiler.query.Digest;
 import compiler.query.QueryDatabase;
@@ -9,7 +10,6 @@ import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.QueryStore.QueryValueCodec;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.WideDigest;
-import compiler.driver.QueryStoreFiles;
 
 /** A boxed value: identity tells a value kept by early cutoff from an equal one computed again. */
 private class Total {
@@ -398,6 +398,23 @@ class QueryStoreMain {
 		var cBefore = c.database.computations;
 		expect(c.totalAt(0) == 6 && c.totalAt(1) == 8, "totals from two segments");
 		expect(c.database.computations == cBefore, "two segments with nothing changed compute nothing");
+		expect(c.total.capacity() == b.total.capacity(), "a repeated slot table must not double the memo columns");
+
+		// A later segment can reuse a slot for a different key. Loading the union needs
+		// room for both even though each segment lists only one slot.
+		var reuse = new Process(0, 0, false);
+		reuse.build([1, 2, 3]);
+		reuse.totalAt(1);
+		var original = reuse.database.save(IDENTITY, true).bytes();
+		reuse.build([1, 2, 3]);
+		@:privateAccess reuse.total.drop(reuse.total.slotOf(1));
+		reuse.totalAt(0);
+		var replacement = reuse.database.save(IDENTITY, false).bytes();
+		var union = new Process(0, 0, false);
+		expect(union.database.load(IDENTITY, [original, replacement]), "reused slot segments load");
+		union.build([1, 2, 3]);
+		expect(union.totalAt(0) == 3 && union.totalAt(1) == 5 && union.callsOf("total") == 0,
+			"a reused slot keeps both loaded keys distinct");
 		var d = new Process(0, 0, false);
 		expect(!d.database.load(IDENTITY, [delta, base]), "segments out of order load nothing");
 		expect(!d.database.load("compiler 2, configuration 1", [base]), "a store of another compiler loads nothing");
