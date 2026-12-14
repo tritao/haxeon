@@ -75,7 +75,7 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 class IrPipeline {
 	/** From the generated functions to the finished program (`IrProgramAssembler.assemble`). */
 	public static final assembly:IrAssemblyStageList = new IrAssemblyStageList("assembly", [
-		new IrAssemblyStage("encode-bodies", encodeBodies),
+		new IrAssemblyStage("encode-bodies", encodeBodies).keepsPlaces(),
 		// Before every other pass: generated IR is the same for every target, and the passes read what this target makes of it.
 		IrFunctionStages.stage(IrTargetLowering.STAGE, targetLowering),
 		// The passes up to the optional field storage read its slots and helpers.
@@ -83,11 +83,11 @@ class IrPipeline {
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
-		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure),
-		new IrAssemblyStage("dispatch-walk", dispatchWalk).when(walking),
-		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput),
+		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure).keepsPlaces(),
+		new IrAssemblyStage("dispatch-walk", dispatchWalk).when(walking).keepsPlaces(),
+		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).keepsPlaces(),
 		IrFunctionStages.stage(IrEnumDynamicDispatch.STAGE, enumDynamicDispatch),
-		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability),
+		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability).keepsPlaces(),
 		IrFunctionStages.stage(IrValueDynamicDispatch.STAGE, valueDynamicDispatch),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects),
 		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
@@ -95,22 +95,23 @@ class IrPipeline {
 			addBoxObjects).fusesAcrossDone().checksPrune(),
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls),
 		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch),
-		new IrAssemblyStage("class-ids", classIds),
+		new IrAssemblyStage("class-ids", classIds).keepsPlaces(),
 		IrFunctionStages.stage("interface-calls", interfaceCalls),
 		new IrAssemblyStage("interface-dispatch", interfaceDispatch),
 		IrFunctionStages.stage(IrStructureAccess.STAGE, structureAccess),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).checksPrune(),
 		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
-		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
+		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums).keepsPlaces(),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).memoized().checksPrune(),
 		IrFunctionStages.stage("optional-scalar-flow", optionalScalarFlow,
 			optionalScalarObjects).checksPrune(),
 		IrFunctionStages.stage(IrStaticNullChecks.STAGE, staticNullChecks).checksPrune(),
-		new IrAssemblyStage("reflectable-objects", reflectableObjects),
-		new IrAssemblyStage(IrObjectReflection.STAGE, objectReflection),
-		new IrAssemblyStage("reflection-casts", reflectionCasts),
+		new IrAssemblyStage("reflectable-objects", reflectableObjects).keepsPlaces(),
+		new IrAssemblyStage(IrObjectReflection.STAGE, objectReflection).keepsPlaces(),
+		// It rewrites the reflection helpers, which the object reflection added from `generatedStart` on.
+		new IrAssemblyStage("reflection-casts", reflectionCasts).keepsPlaces(generatedStart),
 		IrFunctionStages.stage(IrOptionalFieldStorage.STAGE, optionalFieldStorage,
 			physicalFields).when(hasOptionalFields),
 		IrFunctionStages.stage("nullable-scalar-fields", nullFields).checksPrune(REFLECTION),
@@ -132,7 +133,7 @@ class IrPipeline {
 		IrFunctionStages.programStage(IrValueConstructorJoins.STAGE, valueConstructorJoins),
 		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(usesScalarArguments),
 		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(usesScalarClosures),
-		new IrStage("scalar-replacement-objects", scalarReplacementObjects),
+		new IrStage("scalar-replacement-objects", scalarReplacementObjects).keepsPlaces(),
 		IrFunctionStages.programStage(IrValueScalarReplacement.STAGE, valueScalarReplacement),
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
@@ -144,7 +145,7 @@ class IrPipeline {
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage),
 		IrFunctionStages.programStage(compiler.ir.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
-		new IrStage("verifier-check", verifierCheck).when(checksVerification)
+		new IrStage("verifier-check", verifierCheck).when(checksVerification).keepsPlaces()
 	]);
 
 	/** The enums each function names, read at the enum specializations (`IrEnumRuntimeSpecializations.mentionsAt`). */
@@ -1046,6 +1047,10 @@ class IrPipeline {
 		for (fn in functions)
 			fn.freeze(builder);
 	}
+
+	/** Where the object reflection's helpers start, which `reflection-casts` rewrites. */
+	static function generatedStart(assembly:IrAssembly):Int
+		return assembly.generatedStart;
 
 	/**
 	 * Reflection helpers are generated after the ordinary cast pass. Check their dynamic stores too, so a bad reflected value throws

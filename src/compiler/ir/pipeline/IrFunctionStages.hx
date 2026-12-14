@@ -12,19 +12,47 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStageQueries;
 import compiler.ir.reuse.IrWalkTables;
 
-/** Changes between two runs of the preceding pass in a single stage list. */
+/**
+ * Where a stage list's functions come from, for the next per-function run: the run that produced them (`producer`), a per-function
+ * run whose `finish` keeps the places of its functions (`IrFunctionPass.keepsPlaces`) or the start of the assembly
+ * (`IrStageMemos.startBuild`), and, when it knows them, the positions that changed since its run of last build (`previous`). A
+ * consumer whose last input was that run's output (`IrStageRunState.received`) then compares those positions alone and what was
+ * appended from `prefix` on: the others hold the same function as its last input. A stage between the two either keeps the places of
+ * the functions it is given (`IrStageHooks.placesKept`), which keeps all this, or clears it.
+ */
 class IrStageChanges {
-	public var previous:Null<Array<Int>> = null;
+	/** The producer's run (`IrStageRun.number`) of last build whose output `current` is told against; 0 when none. */
+	public var previous = 0;
+
+	/** The run whose output the functions are, which a consumer records as received; 0 when none. */
+	public var producer = 0;
+
+	/** The positions before `prefix` that changed since the producer's `previous` run, in order; null when not known. */
 	public var current:Null<Array<Int>> = null;
+
 	/** The producer's input length. Its finish may have appended helpers after this prefix. */
 	public var prefix = 0;
 
 	public function new() {}
 
 	public function clear():Void {
-		previous = null;
+		previous = 0;
+		producer = 0;
 		current = null;
 	}
+
+	/** The functions are the output of run `producer`, which changed `current` since its run `previous`. */
+	public function produced(producer:Int, previous:Int, current:Null<Array<Int>>, prefix:Int):Void {
+		this.producer = producer;
+		this.previous = previous;
+		this.current = current;
+		this.prefix = prefix;
+	}
+
+	/** After a stage that may have changed the functions from `place` on: those are compared. */
+	public function keepBefore(place:Int):Void
+		if (place < prefix)
+			prefix = place;
 }
 
 /**
@@ -440,10 +468,21 @@ class IrFunctionStages {
 		inline function finishMemoized(baseline:Array<IrFunction>):Array<IrFunction> {
 			if (shared)
 				memos.columnsTaken = false;
-			var result = pass.finish(baseline), first = result == baseline ? count : 0;
+			var result = pass.finish(baseline),
+				keeps = pass.keepsPlaces(),
+				first = result == baseline || keeps ? count : 0;
 			// What `finish` added (the helpers the rewrites asked for) is last build's when made the same. What the rewrites made is told
 			// apart by identity, not by place: `finish` may drop functions, which moves the rest.
-			// When finish returns the same array, only an appended suffix can differ from the baseline.
+			// When finish returns the same array, or a new one from a pass that keeps the places, only an appended suffix can differ
+			// from the baseline. Checking reuse, such a pass must hand the baseline on before it.
+			if (checks && keeps && result != baseline) {
+				if (result.length < count)
+					throw new InternalError('--check-reuse: stage $name keeps the places of its functions, but its finish dropped some');
+				for (index in 0...count)
+					if (result[index] != baseline[index])
+						throw new InternalError('--check-reuse: stage $name keeps the places of its functions, but its finish replaced '
+							+ baseline[index].name);
+			}
 			if (first < result.length && IrFunction.versionsGiven() > since) {
 				var added:Null<IrStageQueries> = null;
 				for (index in first...result.length) {
@@ -471,12 +510,13 @@ class IrFunctionStages {
 			preparedNames:Null<IrFunctionIndex> = null,
 			anyMarkedFast = false;
 		// A different predecessor, skipped run or plain run must never inherit the old positions.
-		var candidates = changes != null && changes.previous != null && changes.previous == runState.received
+		var candidates = changes != null && changes.previous != 0 && changes.previous == runState.received
 			? changes.current : null;
 		var scanFrom = changes != null && candidates != null ? changes.prefix : 0;
-		var received = changes == null ? null : changes.current, previousOutput = runState.sent;
-		runState.sent = null;
-		runState.received = null;
+		var received = changes == null || part != null ? 0 : changes.producer, previousOutput = runState.sent;
+		runState.sent = 0;
+		runState.received = 0;
+		runState.toldChanges = candidates != null;
 		if (changes != null)
 			changes.clear();
 		if (!checks && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
@@ -488,11 +528,15 @@ class IrFunctionStages {
 				maxDirty = 16;
 			var canFast = true;
 			// Filter rewrites that settled back to their previous output. Always compare any
-			// appended helpers, or the whole list when the input's provenance is unknown.
+			// appended helpers, or the whole list when the input's provenance is unknown. A stage after the producer may have
+			// lowered the prefix (`IrStageChanges.keepBefore`): the scan then compares the changed positions from there on.
 			if (candidates != null)
-				for (index in candidates)
+				for (index in candidates) {
+					if (index >= scanFrom)
+						break;
 					if (functions[index] != prevInput[index])
 						dirty.push(index);
+				}
 			for (index in scanFrom...count)
 				if (functions[index] != prevInput[index]) {
 					if (dirty.length >= maxDirty) {
@@ -632,11 +676,9 @@ class IrFunctionStages {
 					runState.lastRollbacks = database.rollbacks;
 					var result = finishMemoized(output ?? functions);
 					runState.received = received;
-					if (changes != null && pass.appendsOnly() && result.length >= count) {
-						changes.prefix = count;
-						runState.sent = dirty;
-						changes.previous = previousOutput;
-						changes.current = dirty;
+					if (changes != null && pass.keepsPlaces() && result.length >= count) {
+						changes.produced(runNumber, previousOutput, dirty, count);
+						runState.sent = runNumber;
 					}
 					return result;
 				}
@@ -973,7 +1015,14 @@ class IrFunctionStages {
 				runState.lastRollbacks = database.rollbacks;
 			}
 		}
-		return finishMemoized(output ?? functions);
+		var result = finishMemoized(output ?? functions);
+		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
+		runState.received = received;
+		if (changes != null && part == null && pass.keepsPlaces() && result.length >= count) {
+			changes.produced(runNumber, 0, null, count);
+			runState.sent = runNumber;
+		}
+		return result;
 	}
 
 	/**

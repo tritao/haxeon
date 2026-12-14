@@ -200,12 +200,17 @@ class IrStageMemos {
 	/** Last build's settled input function list for skipping unchanged `inputs.put` calls in `startBuild`. */
 	var prevStartFunctions:Null<Array<IrFunction>> = null;
 
+	/** The run number `startBuild` named its functions by last build (`IrStageChanges.producer`). */
+	var startSent = 0;
+
 	/**
 	 * Starts an assembly run on `functions`, its input: each is put into the session's kind of the input functions, which keeps last
 	 * build's object for one made again the same, so the stages find the object they made their memos from. `functions` is changed
-	 * in place.
+	 * in place. A stage list's `changes` tell its first stage that they are this start's and, when it compared them with last
+	 * build's, which positions changed.
 	 */
-	public function startBuild(functions:Array<IrFunction>, checks:Bool):Void {
+	public function startBuild(functions:Array<IrFunction>, checks:Bool,
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
 		build++;
 		rewrites = 0;
 		columnsTaken = false;
@@ -236,9 +241,17 @@ class IrStageMemos {
 							functions[index] = kept;
 						prev[index] = kept;
 					}
+				var start = nextRun();
+				if (changes != null)
+					changes.produced(start, startSent, dirty ?? [], count);
+				startSent = start;
 				return;
 			}
 		}
+		// Not compared, the functions are still named, so the next build tells its changes against them.
+		startSent = checks ? 0 : nextRun();
+		if (changes != null)
+			changes.produced(startSent, 0, null, count);
 		for (index in 0...count) {
 			var fn = functions[index], kept = inputs.put(database, fn.symbol.id, fn);
 			if (kept != fn)
@@ -297,15 +310,16 @@ class IrStageMemos {
 	 * After `name`, a stage that keeps no memo of its own: each function in `functions` made since `since`
 	 * (`IrFunction.versionsGiven`), such as the entry point every build makes, becomes what the stage made of its name last build
 	 * when that is the same, so the stages after it find the object they made their memos from, after a restart too. What is kept
-	 * is frozen, as the stages after edit copies. `functions` is changed in place.
+	 * is frozen, as the stages after edit copies. `functions` is changed in place, from `from` on: a stage that keeps the places of
+	 * the functions before it (`IrStageHooks.placesKept`) made none there.
 	 */
 	public function settle(name:String, functions:Array<IrFunction>, since:Int,
-			builder:Null<compiler.ir.IrBodyBuilder>):Void {
+			builder:Null<compiler.ir.IrBodyBuilder>, from = 0):Void {
 		// A stage that made no function has nothing to settle.
 		if (IrFunction.versionsGiven() == since)
 			return;
 		var settled = sharedStage(SETTLED, true);
-		for (index in 0...functions.length) {
+		for (index in from...functions.length) {
 			var fn = functions[index];
 			if (fn.version > since)
 				functions[index] = settled.settle(database, name, fn, builder);
@@ -494,6 +508,7 @@ class IrStageMemos {
 		declarationTables.clear();
 		indexTables.clear();
 		prevStartFunctions = null;
+		startSent = 0;
 		inlineEnumSetup = null;
 		enumRuntimeSpecCaches.clear();
 		valueDynamicDispatchCache = null;
@@ -959,9 +974,14 @@ class IrStageQueries {
  */
 @:nullSafety(Strict)
 class IrStageRunState {
-	/** Each fast run makes a fresh list. Its identity ties a consumer's saved input to that exact producer run. */
-	public var received:Null<Array<Int>> = null;
-	public var sent:Null<Array<Int>> = null;
+	/** The run (`IrStageChanges.producer`) whose output the last run's input was; 0 when not known. */
+	public var received = 0;
+
+	/** The last run's number when it named its output to the next stage (`IrStageChanges.producer`); else 0. */
+	public var sent = 0;
+
+	/** Whether the last run was told what changed before it (`IrStageChanges`), so it compared those positions alone. */
+	public var toldChanges = false;
 
 	/** Filled on the first warm lookup and discarded whenever the stage cannot prove stable input names. */
 	public var positions:Null<Array<Int>> = null;
@@ -983,8 +1003,9 @@ class IrStageRunState {
 	public function new() {}
 
 	public function reset():Void {
-		received = null;
-		sent = null;
+		received = 0;
+		sent = 0;
+		toldChanges = false;
 		positions = null;
 		lastInput = null;
 		lastBaseline = null;

@@ -217,6 +217,16 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			| (fn.retention != Reachable ? EXPOSED : 0);
 	}
 
+	/** The run `prepareRun` was told of, while it prepares: the choice's walk then settles the positions that changed alone. */
+	var stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		stageRun = run;
+		prepare(functions, summaries, names);
+		stageRun = null;
+	}
+
 	/** The candidate closure types: what each function does with closures (by its summary), decided against the program. */
 	override public function prepare(inputs:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
@@ -224,7 +234,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		if (memos != null) {
 			var walk = CHOICE.of(memos),
 				chosen = walk.kept(memos.database, program, inputs, [program.entryPoint], [],
-					fn -> IrClosureUses.of(fn, scratch, useCounts, memos));
+					fn -> IrClosureUses.of(fn, scratch, useCounts, memos), stageRun);
 			if (chosen != null) {
 				keptChoice = true;
 				for (type in chosen)
@@ -520,6 +530,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		return true;
 	}
+
+	override public function keepsPlaces():Bool
+		return true;
 
 	/** The program with the candidates' types mapped, the adapters made and the rewritten functions. */
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {

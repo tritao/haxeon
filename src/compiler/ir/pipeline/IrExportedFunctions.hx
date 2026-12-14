@@ -37,6 +37,9 @@ class IrExportedFunctions extends IrFunctionPass {
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}
 
+	override public function keepsPlaces():Bool
+		return true;
+
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;
 }

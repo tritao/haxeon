@@ -128,6 +128,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** The functions in program order, for the candidates' scalar forms (`finish`). */
 	var originals:Array<IrFunction> = [];
 
+	/** The candidates in program order, for their scalar forms (`finish`): a few of `originals`, each with `NULLABLE_OBJECTS`. */
+	final ordered:Array<IrFunction> = [];
+
 	/** The choice of the candidates, by name: a step kept with the store while the candidate functions and tables hold. */
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
@@ -264,6 +267,16 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return summary;
 	}
 
+	/** The run `prepareRun` was told of, while it prepares: the choice's walk then settles the positions that changed alone. */
+	var stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		stageRun = run;
+		prepare(functions, summaries, names);
+		stageRun = null;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		originals = functions;
 		var known = stageMemos,
@@ -272,15 +285,17 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			kept:Null<Map<String, Bool>> = null;
 		if (known != null && tables != null) {
 			var step = CHOICE.of(known);
-			kept = step.kept(known.database, tables, functions, [], [], candidateRead);
+			kept = step.kept(known.database, tables, functions, [], [], candidateRead, stageRun);
 			memo = step;
 		}
 		if (kept != null) {
 			choiceKept = true;
 			for (index in 0...functions.length) {
 				var fn = functions[index];
-				if (summaries[index] & NULLABLE_OBJECTS != 0 && kept.exists(fn.name))
+				if (summaries[index] & NULLABLE_OBJECTS != 0 && kept.exists(fn.name)) {
 					candidates.set(fn.name, fn);
+					ordered.push(fn);
+				}
 			}
 			if (known != null && known.checks) {
 				var now:Map<String, IrFunction> = [];
@@ -292,6 +307,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			if (memo != null && known != null)
 				memo.begin(known.database);
 			chooseCandidates(functions, summaries, candidates, memo);
+			// A candidate is chosen among the functions with nullable objects alone.
+			for (index in 0...functions.length)
+				if (summaries[index] & NULLABLE_OBJECTS != 0 && candidates.exists(functions[index].name))
+					ordered.push(functions[index]);
 			if (memo != null && known != null) {
 				var saved:Map<String, Bool> = [];
 				for (name in candidates.keys())
@@ -503,9 +522,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
 		var made:Array<IrFunction> = [];
-		for (fn in originals)
-			if (candidates.exists(fn.name))
-				made.push(derive(PREFIX + fn.name, versions.get(fn.name) ?? 0, () -> scalarForm(fn, true)));
+		for (fn in ordered)
+			made.push(derive(PREFIX + fn.name, versions.get(fn.name) ?? 0, () -> scalarForm(fn, true)));
 		var checked = [for (name => typeName in receiverChecks) {
 			name: name, typeName: typeName
 		}];

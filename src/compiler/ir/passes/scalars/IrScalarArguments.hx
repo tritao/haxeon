@@ -278,6 +278,16 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		resolutionTable();
 	}
 
+	/** The run `prepareRun` was told of, while it prepares: the choice's walk then settles the positions that changed alone. */
+	var stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		stageRun = run;
+		prepare(functions, summaries, names);
+		stageRun = null;
+	}
+
 	/**
 	 * The candidates, chosen over the whole program from the functions the summaries name: those that may take the scalar ABI
 	 * (`SIGNATURE`) and those that take closures (`CLOSES`). In a session the choice is the session's step `CHOICE`, kept while the
@@ -295,7 +305,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		var memo = CHOICE.of(known),
 			kept = memo.kept(known.database, program, functions, [argumentsOnly ? "arguments only" : ""], [],
-				choiceRead);
+				choiceRead, stageRun);
 		if (kept != null) {
 			choiceKept = true;
 			candidateOrder = kept.candidates;

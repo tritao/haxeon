@@ -242,6 +242,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			methods.push(name);
 		}
 
+	override public function keepsPlaces():Bool
+		return true;
+
 	/**
 	 * The rewritten functions, then for each plan in key order its accessors and place getters and setters, then the value methods
 	 * specialized to a field path, in the order they were asked for.

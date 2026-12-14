@@ -419,7 +419,7 @@ typer's drain order) and 5 (live pruning).
   which says why this stays). Per function, load/store forwarding's field
   dataflow is the inliner's largest part.
 - **What a body edit still does over the whole program.** perf-guard's
-  generated body edit costs about 154K instructions per unit
+  generated body edit costs about 148K instructions per unit
   (`generated_body_edit_per_unit_instructions`). The module validator
   hashed every source snapshot each build: its marks were an identity table
   over `Bytes`, which never found a key (see "Identity tables over `Bytes`"
@@ -458,19 +458,46 @@ typer's drain order) and 5 (live pruning).
     stage takes the fast path with one changed function, and each run
     still costs 0.1 to 3 ms. The verifier was the largest. It now gets
     the changed positions (`IrStageRun`) and updates its kept program from
-    those alone (`IrVerifyFunctions.planChanged`). Left:
-    - the driver compares every input position with the last run's when
-      the stage before gave no change list. `IrStageChanges` is cleared
-      by every stage that is not a per-function run (most of the assembly
-      list's), and those may rewrite the list in place, so carrying it
-      across them needs each such stage to report what it changed;
-    - the output copy (`copyFrom`, one pass over the list) of each stage
-      that rewrote the changed function;
-    - per-pass whole-program steps: `IrScalarArguments.prepare`/`finish`,
-      `IrOptionalScalarFlow`, `IrNullableScalarFlow`,
-      `IrEnumDynamicDispatch.prepare`, `IrPostInlineCleanup`, and the
-      implementors devirtualization builds. Each can take
-      `prepareRun`'s changed positions as the verifier does.
+    those alone (`IrVerifyFunctions.planChanged`).
+  - **Change lists across the stage lists: done.** The driver compared
+    every input position with the last run's whenever the stage before
+    gave no change list, about 16 times a body edit. The list now names
+    the run that produced the functions (`IrStageChanges.producer`, a run
+    number every run records as received, fast or not), so the first warm
+    build after a cold one is told too. The start of the assembly is a
+    producer (`IrStageMemos.startBuild`), so is every pass whose `finish`
+    keeps the places of its functions (`IrFunctionPass.keepsPlaces`, wider
+    than `appendsOnly`, which also promises the tables), and the changes
+    cross the stages that declare they keep those places
+    (`IrStageHooks.placesKept`: encode-bodies, the walks, class ids, the
+    object reflection, `reflection-casts` before `generatedStart`, ...)
+    and a per-function stage's `done`. `--check-reuse` compares the places
+    after each. The scalar choices (`IrScalarArguments`,
+    `IrScalarClosures`, `IrOptionalScalarFlow`, `IrNullableScalarFlow`)
+    settle their walk from the changed positions (`IrWalkMemo.settle`
+    given the `IrStageRun`), a `finish` that keeps the places is not
+    compared before its appended suffix, and the optional scalar flow's
+    `finish` walks its candidates, not every function. The slope went
+    from 154,962 to about 148K instructions a unit (147,752 and 147,951
+    in two runs), the 1,200-unit body edit from 236.2M to 227.8M, the
+    300-unit one from 96.7M to 94.7M and the frozen self-compile's from
+    299.0M to 291M-294M. Left, about 3% of the 1,200-unit edit (perf on
+    the compile thread):
+    - the scans after the stages that give no change list: the prune,
+      the typed and interface dispatch entries (placed among the
+      functions), the passes whose `finish` drops functions
+      (`IrEnumDynamicDispatch`, `IrTagEscapesPass`) or rewrites the program
+      (`IrEnumTagLoweringPass`'s adapters),
+      the inline enum lowering, the runtime surface, the value array
+      rewrite and the inliner. Each would have to report what it changed;
+    - the output copy (`copyFrom`, one pass over the list, 0.7%) of each
+      stage that rewrote the changed function;
+    - per-pass whole-program steps, 0.1 to 0.5% each:
+      `IrScalarArguments.finish` (its clones, published each build),
+      `IrNullableScalarFlow.finish` (a copy of the list),
+      `IrEnumDynamicDispatch.prepare`/`finish`, `IrEnumTagLoweringPass`,
+      `IrPreInlineFinalize`, `IrTagEscapesPass`, the implementors
+      devirtualization builds, and the walk tables' `holds`.
   - **Typing and semantic assembly**, about 19M and 15M of the difference.
   - The first edit after a cold build also rebuilds `DeclarationFacts`'s
     read filters once. That build is not in the median.

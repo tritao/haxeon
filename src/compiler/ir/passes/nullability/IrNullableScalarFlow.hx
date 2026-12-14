@@ -15,7 +15,6 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
-import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -235,6 +234,16 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		return 0;
 	}
 
+	/** The run `prepareRun` was told of, while it prepares: the choice's walk then settles the positions that changed alone. */
+	var stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		stageRun = run;
+		prepare(functions, summaries, names);
+		stageRun = null;
+	}
+
 	/**
 	 * The candidates, from the functions whose summaries say they may be one: those every caller can pass split, read from their
 	 * bodies. In a session the choice is the step `CHOICE`, kept while those functions are the same.
@@ -248,7 +257,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		if (known != null) {
 			var step = CHOICE.of(known);
 			// The choice reads nothing of the program but the functions that may be candidates, so a changed one is chosen again.
-			kept = step.kept(known.database, program, functions, [], [], candidateRead);
+			kept = step.kept(known.database, program, functions, [], [], candidateRead, stageRun);
 			memo = step;
 		}
 		var made = new IrBodyNullableScalars(scratch, candidates, shapes, helpers, this);
@@ -467,6 +476,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			case EQUAL: EQUAL_PREFIX + IrTypeIdentity.text(type);
 			default: PREFIX + IrTypeIdentity.text(type);
 		};
+
+	override public function keepsPlaces():Bool
+		return true;
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		var memos = stageMemos,

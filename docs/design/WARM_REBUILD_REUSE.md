@@ -68,7 +68,10 @@ makes from the same sources, and its work is proportional to the edit.
   which positions changed since the stage's last run (`IrFunctionPass.prepareRun`, `IrStageRun`), so when the kept program
   holds that run's functions, the verifier compares only the functions that changed (`IrVerifyFunctions.planChanged`), not
   every function. `--check-reuse` takes no fast path, but the driver still computes the changed positions, and the
-  verifier compares the program it updated from them with one prepared afresh.
+  verifier compares the program it updated from them with one prepared afresh. The whole-program choices of the scalar
+  arguments, scalar closures and the nullable and optional scalar flows settle their walk's reads the same way
+  (`IrWalkMemo.settle` given the `IrStageRun`): told the positions since the run they last settled, they compare those
+  alone, and `--check-reuse` compares every other position with the one they hold.
 - **Module validation (HashLink):** the validator checks a lowered function once (`HlFunction.validated`). It checks a
   source snapshot once while its hash holds the same content object (`HlValidationMarks`, by hash: HashLink bytes are no
   object, so an identity table over them never finds a key). `--check-reuse` hashes every snapshot again. A function keeps
@@ -273,8 +276,10 @@ found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`).
   has the go/no-go measurement.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
 - **Whole-program work a body edit still repeats:** walking every function's snapshot anchors (`attachSourceSnapshots`,
-  lock-free reads now), the stage driver's comparison of each input with the last run's when the stage before gave no
-  change list (`IrStageChanges` does not cross a stage that is not a per-function run), and most passes' `prepare`/`finish`.
+  lock-free reads now), the stage driver's comparison of each input with the last run's after a stage that gives no change list
+  (`IrStageChanges`: the prune, the dispatch entries placed among the functions, the passes whose `finish` drops functions or rewrites the program,
+  the inline enum lowering, the runtime surface, the inliner), the output copy of each stage that rewrote the changed function,
+  and most passes' `prepare`/`finish`.
   The program index's static field, native and C native tables are not kept: a body edit does not ask for them. TODO.md
   ("What a body edit still does over the whole program") has the measured breakdown.
 

@@ -44,6 +44,12 @@ class IrStage extends IrStageHooks {
 		return this;
 	}
 
+	/** The stage leaves each function it is given in its place (`IrStageHooks.placesKept`). */
+	public function keepsPlaces():IrStage {
+		placesKept = true;
+		return this;
+	}
+
 	public function when(@:escaping predicate:(IrProgram, IrPipelineContext) -> Bool):IrStage {
 		enabled = predicate;
 		return this;
@@ -72,6 +78,14 @@ class IrStageHooks {
 
 	/** The early prune: after this stage, run or not, the pipeline watches what it removed until the list ends (`IrEntryPrune.watch`). */
 	public var prunePoint(default, null) = false;
+
+	/**
+	 * The stage leaves each function it is given in its place, the same object: it may read them, freeze them and add functions
+	 * after them, never replace, drop or reorder one. What changed before it then still describes the functions after it
+	 * (`IrStageChanges`), so the next per-function run compares only those and what the stage added; any other stage that is not a
+	 * per-function run clears them. `--check-reuse` compares the places after each such stage.
+	 */
+	public var placesKept(default, null) = false;
 
 	function new(name:String)
 		this.name = name;
@@ -138,6 +152,18 @@ class IrStageHooks {
 		if (compiler.core.PeakProbe.on())
 			compiler.core.PeakProbe.mark("pass-" + name);
 	}
+
+	/** `--check-reuse`: stage `name`, which keeps the places of the functions it is given (`placesKept`), left `given` in `now`. */
+	public static function checkPlaces(name:String, given:Array<IrFunction>, now:Array<IrFunction>):Void {
+		if (now.length < given.length)
+			throw new compiler.core
+				.InternalError('--check-reuse: stage $name keeps the places of its functions but dropped some');
+		for (index in 0...given.length)
+			if (now[index] != given[index])
+				throw new compiler.core
+					.InternalError('--check-reuse: stage $name keeps the places of its functions but replaced '
+					+ given[index].name + ' at $index');
+	}
 }
 
 /** A stage of the program under assembly. */
@@ -173,6 +199,28 @@ class IrAssemblyStage extends IrStageHooks {
 		return this;
 	}
 
+	/**
+	 * Where the functions whose places the stage keeps (`IrStageHooks.placesKept`) end, read before it runs: the length of its input
+	 * unless `keepsPlaces` names a place of the assembly's, before which the stage keeps them and from which it may rewrite them.
+	 */
+	var placesEnd:Null<IrAssembly->Int> = null;
+
+	/** The stage leaves each function it is given in its place (`IrStageHooks.placesKept`), or each before `end` when given. */
+	public function keepsPlaces(?end:IrAssembly->Int):IrAssemblyStage {
+		placesKept = true;
+		placesEnd = end;
+		return this;
+	}
+
+	/** The end of the places the stage keeps in `assembly`, read before it runs (`keepsPlaces`). */
+	public function keptPlaces(assembly:IrAssembly):Int {
+		var end = placesEnd, count = assembly.functions.length;
+		if (end == null)
+			return count;
+		var place = end(assembly);
+		return place < count ? place : count;
+	}
+
 	public function when(@:escaping predicate:(IrAssembly, IrPipelineContext) -> Bool):IrAssemblyStage {
 		enabled = predicate;
 		return this;
@@ -201,12 +249,13 @@ class IrAssemblyStage extends IrStageHooks {
 	 * Runs the stage; in a session, what a stage without memos of its own made is last build's when made the same
 	 * (`IrStageMemos.settle`).
 	 */
-	public function runSettled(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	public function runSettled(assembly:IrAssembly, context:IrPipelineContext, kept = 0):IrAssembly {
 		var memos = context.stageMemos;
 		if (memos == null || memoizes)
 			return run(assembly, context);
+		// A stage that keeps the places before `kept` made nothing there.
 		var since = IrFunction.versionsGiven(), result = run(assembly, context);
-		memos.settle(name, result.functions, since, context.passScratch.bodyBuilder);
+		memos.settle(name, result.functions, since, context.passScratch.bodyBuilder, kept);
 		return result;
 	}
 }
@@ -236,15 +285,30 @@ class IrStageList {
 					var meter:compiler.core.IrPassMeter = context.meter,
 						input = IrStageHooks.censusStart(program.functions),
 						before = meter.start();
+					changes.clear();
 					program = stage.run(program, context);
 					meter.stop(stage.name, before);
 					IrStageHooks.census(stage.name, input, program.functions, meter);
 				} else {
 					var make = stage.makePass;
-					if (make != null && stage.donePass == null)
-						program.functions = IrFunctionStages.run(stage.name, make(program, context), program.functions,
-							context.stageMemos, context.passScratch.bodyBuilder, null, changes);
-					else {
+					if (make != null) {
+						var pass = make(program, context),
+							functions = IrFunctionStages.run(stage.name, pass, program.functions, context.stageMemos,
+								context.passScratch.bodyBuilder, null, changes);
+						program.functions = functions;
+						var done = stage.donePass;
+						if (done != null) {
+							program = done(program, pass);
+							// A program `done` made has functions of its own, not the ones the changes describe.
+							if (program.functions != functions)
+								changes.clear();
+						}
+					} else if (stage.placesKept) {
+						var given = context.options.checkReuse ? program.functions.copy() : null;
+						program = stage.run(program, context);
+						if (given != null)
+							IrStageHooks.checkPlaces(stage.name, given, program.functions);
+					} else {
 						changes.clear();
 						program = stage.run(program, context);
 					}
@@ -371,11 +435,11 @@ class IrAssemblyStageList {
 	}
 
 	public function run(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		var watches = false, memos = context.stageMemos;
+		var watches = false, memos = context.stageMemos, changes = new IrStageChanges();
 		// A session reuses what the stages made of each function (`IrStageMemos`).
 		if (memos != null) {
 			var meter = context.meter, before = meter == null ? null : meter.start();
-			memos.startBuild(assembly.functions, context.options.checkReuse);
+			memos.startBuild(assembly.functions, context.options.checkReuse, changes);
 			if (meter != null && before != null)
 				meter.stop(INPUT, before);
 			IrStageHooks.mark(INPUT);
@@ -486,7 +550,6 @@ class IrAssemblyStageList {
 					index += 1 + followerStages.length;
 				}
 			} else {
-				var changes = new IrStageChanges();
 				for (stage in stages) {
 					var enabled = stage.enabled;
 					if (memos != null)
@@ -497,16 +560,32 @@ class IrAssemblyStageList {
 							var meter:compiler.core.IrPassMeter = context.meter,
 								input = IrStageHooks.censusStart(assembly.functions),
 								before = meter.start();
+							changes.clear();
 							assembly = stage.runSettled(assembly, context);
 							meter.stop(stage.name, before);
 							IrStageHooks.census(stage.name, input, assembly.functions, meter);
 						} else {
 							var make = stage.makePass;
-							if (memos != null && make != null && stage.donePass == null)
-								assembly.functions = IrFunctionStages.run(stage.name, make(assembly, context),
-									assembly.functions,
-									memos, context.passScratch.bodyBuilder, null, changes);
-							else {
+							if (memos != null && make != null) {
+								var pass = make(assembly, context),
+									functions = IrFunctionStages.run(stage.name, pass, assembly.functions, memos,
+										context.passScratch.bodyBuilder, null, changes);
+								assembly.functions = functions;
+								var done = stage.donePass;
+								if (done != null) {
+									done(assembly, pass);
+									// `done` reads the pass into the tables: a list it replaced is not the one the changes describe.
+									if (assembly.functions != functions)
+										changes.clear();
+								}
+							} else if (stage.placesKept) {
+								var kept = stage.keptPlaces(assembly),
+									given = context.options.checkReuse ? assembly.functions.slice(0, kept) : null;
+								assembly = stage.runSettled(assembly, context, kept);
+								changes.keepBefore(kept);
+								if (given != null)
+									IrStageHooks.checkPlaces(stage.name, given, assembly.functions);
+							} else {
 								changes.clear();
 								assembly = stage.runSettled(assembly, context);
 							}

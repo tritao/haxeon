@@ -62,6 +62,23 @@ class ReachabilityWarmEditMain {
 			"optional-scalar-flow-choice" => cast compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE.of(memos)
 		];
 
+	/** The per-function stages a stage that keeps the places of its functions, or the start of the assembly, comes before. */
+	static final toldStages = [
+		compiler.ir.passes.IrTargetLowering.STAGE,
+		compiler.ir.passes.enums.IrEnumDynamicDispatch.STAGE,
+		"typed-interface-calls"
+	];
+
+	/** The choices of the scalar passes, which settle by a stage run's changed positions (`IrWalkMemo.settle`). */
+	static function choiceWalks(memos:compiler.ir.reuse
+		.IrStageMemos):Map<String, compiler.ir.reuse.IrWalkMemo<Dynamic, Dynamic>>
+		return [
+			"scalar-argument-choice" => cast compiler.ir.passes.scalars.IrScalarArguments.CHOICE.of(memos),
+			"scalar-closure-choice" => cast compiler.ir.passes.scalars.IrScalarClosures.CHOICE.of(memos),
+			"nullable-scalar-choice" => cast compiler.ir.passes.nullability.IrNullableScalarFlow.CHOICE.of(memos),
+			"optional-scalar-flow-choice" => cast compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE.of(memos)
+		];
+
 	static function main():Void {
 		var failures:Array<String> = [];
 		edit(failures, "a reached body that calls another reached function", files -> files.set("Used.hx",
@@ -105,7 +122,9 @@ class ReachabilityWarmEditMain {
 					fullPrepares = verifier.fullPrepares,
 					keptPrepares = verifier.keptPrepares,
 					changedPrepares = verifier.changedPrepares,
-					comparedPrepares = verifier.comparedPrepares;
+					comparedPrepares = verifier.comparedPrepares,
+					choices = choiceWalks(memos),
+					byChanges = [for (name => choice in choices) name => choice.settledByChanges];
 				for (name => count in walks)
 					if (count == 0)
 						throw '$name did not run, so the edit tells nothing of it';
@@ -154,6 +173,18 @@ class ReachabilityWarmEditMain {
 						// checking reuse compares with the program prepared afresh.
 						if (joined == 0 && left == 0 && changedOnly != 1)
 							throw 'the verifier compared every function to update its prepared program, not the changed ones';
+						// So do the choices of the scalar passes, which checking reuse compares with every position.
+						if (joined == 0 && left == 0)
+							for (name => choice in choices)
+								if (choice.settledByChanges - (byChanges.get(name) ?? 0) != 1)
+									throw '$name compared every function to settle its reads, not the changed ones';
+						// Each stage that keeps the places of its functions hands the changes on, so the next per-function stage
+						// compares the changed positions alone: from the start of the assembly, after the walks, after a stage
+						// that reads its pass into the tables (`done`). Checking reuse takes no such shortcut.
+						if (!check && joined == 0 && left == 0)
+							for (name in toldStages)
+								if (!memos.stage(name).runState(null).toldChanges)
+									throw 'stage $name compared every function with its last input, not the changed ones';
 					case Prepared:
 						if (kept != 0 || full != 1)
 							throw 'the verifier kept its prepared program $kept times and prepared it $full times';

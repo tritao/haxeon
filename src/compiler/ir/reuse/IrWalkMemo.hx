@@ -44,6 +44,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** The last settled function list in `order`, when all keys are distinct, for O(1) per-index identity skipping. */
 	var lastFunctions:Null<Array<IrFunction>> = null;
 
+	/** The stage run (`IrStageRun.number`) whose functions `lastFunctions` holds, when a stage's `prepareRun` settled it; else 0. */
+	var settledRun = 0;
+
+	/** How many times `settle` compared the positions a stage run said changed alone (`IrStageRun.changed`). */
+	public var settledByChanges(default, null) = 0;
+
 	var functions:Array<Null<IrFunction>> = [];
 	var summaries:Array<Null<S>> = [];
 
@@ -187,10 +193,11 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/**
 	 * Brings each key up to date with `program`, the walk's `functions` in order, what its caller gives it as names and type ids, and,
-	 * with `read`, the functions' summaries.
+	 * with `read`, the functions' summaries. A stage's `run` (`IrFunctionPass.prepareRun`) whose `since` is the run the memo last
+	 * settled tells which positions changed: those alone are compared.
 	 */
 	public function settle(database:QueryDatabase, program:IrProgram, functions:Array<IrFunction>, given:Array<String>,
-			givenTypes:Array<Int>, read:Null<IrFunction->S>):Void {
+			givenTypes:Array<Int>, read:Null<IrFunction->S>, ?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
 		ensureLoaded();
 		// A memo verified in this revision is told apart from what changes now by a revision of its own.
 		var revision = verified == database.revision ? database.advance() : database.revision,
@@ -220,59 +227,75 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			membership = count != order.length;
 		if (membership && !joins)
 			whole = true;
-		var prev = lastFunctions;
+		var prev = lastFunctions,
+			changed = run != null && run.since != 0 && run.since == settledRun ? run.changed : null;
+		// Whichever way it settles, a list it keeps (`lastFunctions`) is this run's functions.
+		settledRun = run == null ? 0 : run.number;
 		if (!whole && prev != null && prev.length == count) {
 			var prevList:Array<IrFunction> = prev;
-			for (index in 0...count) {
+			inline function settleAt(index:Int):Void {
 				var fn = functions[index];
-				if (fn == prevList[index])
-					continue;
-				var key = fn.symbol.functionKey();
-				if (!whole && order[index] != key)
-					whole = true;
-				if (key >= kept.length) {
-					var named = compiler.ir.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
-					if (key >= length)
-						length = key + 1;
-					kept.resize(length);
-					QueryRead.extend(readMarks, length);
-					QueryRead.extend(changes, 2 * length + 1);
-				}
-				if (read != null && key >= summaries.length)
-					summaries.resize(kept.length);
-				var last = kept[key];
-				if (last == fn)
-					continue;
-				if (last == null || !IrWalkTables.sameRole(fn, last))
-					whole = true;
-				else if (!IrWalkTables.sameSignature(fn, last)) {
-					changes[2 * key + 2] = revision;
-					if (revision > maxChangedRevision)
-						maxChangedRevision = revision;
-				}
-				if (read != null) {
-					var before = summaries[key];
-					if (before == null && lookupSummary != null && last != null)
-						before = lookupSummary(last);
-					if (before == null) {
-						changes[2 * key + 1] = revision;
-						if (revision > maxChangedRevision)
-							maxChangedRevision = revision;
-					} else {
-						var now = read(fn);
-						summaries[key] = now;
-						if (!same(before, now)) {
-							changes[2 * key + 1] = revision;
+				if (fn != prevList[index]) {
+					var key = fn.symbol.functionKey();
+					if (!whole && order[index] != key)
+						whole = true;
+					if (key >= kept.length) {
+						var named = compiler.ir.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+						if (key >= length)
+							length = key + 1;
+						kept.resize(length);
+						QueryRead.extend(readMarks, length);
+						QueryRead.extend(changes, 2 * length + 1);
+					}
+					if (read != null && key >= summaries.length)
+						summaries.resize(kept.length);
+					var last = kept[key];
+					if (last != fn) {
+						if (last == null || !IrWalkTables.sameRole(fn, last))
+							whole = true;
+						else if (!IrWalkTables.sameSignature(fn, last)) {
+							changes[2 * key + 2] = revision;
 							if (revision > maxChangedRevision)
 								maxChangedRevision = revision;
 						}
+						if (read != null) {
+							var before = summaries[key];
+							if (before == null && lookupSummary != null && last != null)
+								before = lookupSummary(last);
+							if (before == null) {
+								changes[2 * key + 1] = revision;
+								if (revision > maxChangedRevision)
+									maxChangedRevision = revision;
+							} else {
+								var now = read(fn);
+								summaries[key] = now;
+								if (!same(before, now)) {
+									changes[2 * key + 1] = revision;
+									if (revision > maxChangedRevision)
+										maxChangedRevision = revision;
+								}
+							}
+						}
+						kept[key] = fn;
+						if (!whole)
+							prevList[index] = fn;
+						changedIn = revision;
 					}
 				}
-				kept[key] = fn;
-				if (!whole)
-					prevList[index] = fn;
-				changedIn = revision;
 			}
+			if (changed != null) {
+				settledByChanges++;
+				for (index in changed)
+					settleAt(index);
+				// Checking reuse, every other position must hold the function it held (a walk that settles whole replaces the list).
+				if (database.checkReuse && !whole)
+					for (index in 0...count)
+						if (functions[index] != prevList[index])
+							throw new InternalError('--check-reuse: the walk $kindName settled by the changed positions, '
+								+ 'but ${functions[index].name} at $index changed too');
+			} else
+				for (index in 0...count)
+					settleAt(index);
 		} else {
 			for (index in 0...count) {
 				var fn = functions[index], key = fn.symbol.functionKey();
@@ -485,8 +508,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * else null, and the caller walks between `begin` and `end`.
 	 */
 	public function kept(database:QueryDatabase, program:IrProgram, functions:Array<IrFunction>, given:Array<String>,
-			givenTypes:Array<Int>, read:Null<IrFunction->S>):Null<R> {
-		settle(database, program, functions, given, givenTypes, read);
+			givenTypes:Array<Int>, read:Null<IrFunction->S>,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Null<R> {
+		settle(database, program, functions, given, givenTypes, read, run);
 		var known = result;
 		if (known == null)
 			return null;
@@ -752,6 +776,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				summaries[key] = loadedSummaries[index];
 		}
 		lastFunctions = distinct ? cast loadedList : null;
+		settledRun = 0;
 		maxChangedRevision = 0;
 		storedTables = digest;
 		this.given = given;
@@ -770,6 +795,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		givenTypes = [];
 		order = [];
 		lastFunctions = null;
+		settledRun = 0;
 		functions = [];
 		summaries = [];
 		maxChangedRevision = 0;

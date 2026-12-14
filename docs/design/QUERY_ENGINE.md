@@ -589,11 +589,18 @@ list and the target list: one driver, so the stages past the encode point moved 
   of the function's name, with the version of the function its memo was made from, the stage's summary of it and the helpers its
   rewrite asked for, as columns beside it. A held function costs `current` and `value`, with an Int compare before them and the
   replay of its requests when it asked for any; a function computed again is `begin`, the rewrite, `end`.
-- **Changed positions.** Adjacent per-function passes can share a sorted list of changed indices on warm builds
-  (`IrStageChanges`). Each fast run creates a fresh list. A consumer can use it only if the producer's previous list is the
-  same object the consumer recorded with its saved input. Otherwise the consumer compares the whole input. This shortcut
-  requires an append-only producer and covers just the functions it visited. The consumer always compares appended helpers
-  and still checks function keys, opcode eligibility and dependency facts. These lists live only in the session.
+- **Changed positions.** A stage list tells each per-function run where its functions come from (`IrStageChanges`): the run that
+  produced them and, when that run knows them, the sorted positions that changed since its run of last build. Producers are the
+  start of the assembly (`IrStageMemos.startBuild`, which compares the generated functions with last build's) and every run whose
+  `finish` keeps the places of the functions it is given (`IrFunctionPass.keepsPlaces`; a pass that only appends does). Each run,
+  fast or not, records which run produced its input (`IrStageRunState.received`); a consumer uses the positions only when the
+  producer's run of last build is that one, and compares the whole input otherwise. The changes cross a stage that is not a
+  per-function run when it declares that it keeps the places of the functions it is given (`IrStageHooks.placesKept`: it reads,
+  freezes and appends, never replaces), and a per-function stage's `done`, which reads its pass into the tables. Any other stage
+  clears them. The consumer always compares what was appended from the producer's input length on, or from where a stage that
+  keeps only a prefix (`reflection-casts`) may have rewritten, and still checks function keys, opcode eligibility and dependency
+  facts. `--check-reuse` compares the places after each stage that says it keeps them, and after the `finish` of each pass that
+  does. These records live only in the session.
 - **Facts.** What a rewrite reads besides its function is one kind of the database, `IrStageFacts`: a fact is a stage's space, a
   kind and a key, interned to a dense id once per reader and run; its value is computed by the stage's pass at most once per run
   (`IrFactSource.fact`), and changes when the value does. A rewrite reads it through `IrFactReader.read`, a read of the memo being

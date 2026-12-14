@@ -84,6 +84,14 @@ class IrFunctionPass extends IrFactSource {
 		return false;
 
 	/**
+	 * Whether `finish(functions)` hands each function it is given on in its place, the same object, adding functions only after them;
+	 * unlike `appendsOnly`, it may change the program's tables. A session's run then tells the next stage the positions it changed
+	 * (`IrStageChanges`), and `--check-reuse` checks the places after each `finish`.
+	 */
+	public function keepsPlaces():Bool
+		return appendsOnly();
+
+	/**
 	 * Whether every fact this pass computes is guaranteed unchanged from the previous run when `functions` has the same
 	 * keys in the same order, `summariesChanged` is whether any function's `summarize()` result changed, and
 	 * `signaturesChanged` is whether any function's declaration (role or signature) changed.
