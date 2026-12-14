@@ -285,9 +285,10 @@ class TreeView implements View {
 
 	/**
 		Gives the row keyboard focus when the tree next builds it. The owner may re-key the tree's whole subtree in the
-		same frame (a context switch), which drops focus from the old row nodes; the new ones take it.
+		same frame (a context switch), which drops focus from the old row nodes; the new ones take it. Null cancels the
+		focus a row asked for, as when the user chose another row before it was built.
 	**/
-	public function focusItem(nodeKey:String):Void {
+	public function focusItem(nodeKey:Null<String>):Void {
 		pendingFocusKey = nodeKey;
 		pendingFocusUntil = PlatformClock.now() + 2.0;
 		bumpSelectionRevision();
