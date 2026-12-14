@@ -157,7 +157,8 @@ class ProcessRunner {
 				var process = new sys.io.Process(command, arguments);
 				process.stdout.readAll();
 				process.stderr.readAll();
-				status = process.exitCode();
+				var exitCode = process.exitCode();
+				status = exitCode == null ? 1 : exitCode;
 				process.close();
 			}
 		} catch (error:haxe.Exception) {

@@ -50,7 +50,10 @@ class HlStatCommand {
 		function value(option:String):String {
 			if (arguments.length == 0 || StringTools.startsWith(arguments[0], "-"))
 				throw new UsageError('$option requires a value');
-			return arguments.shift();
+			var next = arguments.shift();
+			if (next == null)
+				throw new UsageError('$option requires a value');
+			return next;
 		}
 		function count(option:String):Int {
 			var text = value(option), parsed = Std.parseInt(text);
@@ -60,6 +63,8 @@ class HlStatCommand {
 		}
 		while (arguments.length > 0) {
 			var argument = arguments.shift();
+			if (argument == null)
+				break;
 			switch argument {
 				case "--ops":
 					var parsed = arguments.length == 0 ? null : Std.parseInt(arguments[0]);

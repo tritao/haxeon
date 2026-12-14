@@ -67,7 +67,8 @@ class CompilerExecutable {
 			if (digest == null)
 				Sys.exit(Sys.command(HashLinkPath.executable(home),
 					[Path.join([HashLinkPath.directory(home), CLI_BYTECODE])].concat(arguments)));
-			AotCompiler.rememberVerified(home, sources.compilerSource, digest);
+			else
+				AotCompiler.rememberVerified(home, sources.compilerSource, digest);
 		}
 		HaxeonCli.run(arguments);
 	}
