@@ -14,6 +14,7 @@ import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 
 /** Lowers a project FFI recipe into a deterministic header-import action. */
+@:nullSafety(Strict)
 class FfiProvider {
 	public static function action(resolvedPackage:ResolvedPackage, ffi:ResolvedFfiImport, context:LoweringContext,
 			actionId:ActionId,

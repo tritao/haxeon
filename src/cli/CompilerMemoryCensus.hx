@@ -16,6 +16,7 @@ import sys.io.File;
  * given the owners released before it. This leaves the worker unusable: it has dropped the caches and the modules a build needs, so
  * a diagnostic run is one build followed by the census, and the worker is then discarded.
  */
+@:nullSafety(Strict)
 class CompilerMemoryCensus {
 	@:processWide("a diagnostic run is one build and one census per process")
 	static var done = false;
@@ -36,9 +37,10 @@ class CompilerMemoryCensus {
 		done = true;
 		FileSystem.createDirectory(directory);
 		@:privateAccess {
-			var compiler:Null<Compiler> = session.compiler;
-			if (compiler == null)
+			var activeCompiler:Null<Compiler> = session.compiler;
+			if (activeCompiler == null)
 				return;
+			var compiler:Compiler = activeCompiler;
 			var steps:Array<{name:String, release:() -> Void}> = [{name: "baseline", release: () -> {}
 			},
 				{name: "cached compile result",

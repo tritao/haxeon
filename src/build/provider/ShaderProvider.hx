@@ -11,6 +11,7 @@ import project.ShaderInputs;
 import sys.FileSystem;
 import sys.io.File;
 
+@:nullSafety(Strict)
 class ShaderProvider {
 	static inline final ACTION_PREFIX = "compile-shaders:";
 

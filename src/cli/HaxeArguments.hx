@@ -1,7 +1,5 @@
 package cli;
 
-import compiler.NullSafetyRule;
-import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.io.Path;
@@ -45,7 +43,7 @@ typedef HaxeCompilation = {
 	final noInline:Bool;
 
 	/** `--macro nullSafety(...)`, in order: the only macro Haxeon runs, as the rules it states. */
-	final nullSafety:Array<NullSafetyRule>;
+	final nullSafety:Array<compiler.NullSafetyRule>;
 
 	final verbose:Bool;
 	final times:Bool;
@@ -71,6 +69,7 @@ private typedef Located = {
  * compilations and `--each` gives the arguments before it to every one. Everything Haxeon does not build (another target,
  * macros, `--interp`, ...) is one usage error that lists each.
  */
+@:nullSafety(Strict)
 class HaxeArguments {
 	/** Haxe's flags that take a value, by their long name: an unsupported one is skipped with its value. */
 	static final VALUED = [
@@ -163,7 +162,10 @@ class HaxeArguments {
 			result:Array<Array<Located>> = [],
 			files = 0;
 		while (pending.length > 0) {
-			var argument:Located = pending.shift(), flag = longName(argument.value);
+			var argument = pending.shift();
+			if (argument == null)
+				continue;
+			var flag = longName(argument.value);
 			if (flag == "--next") {
 				if (accumulated.length > 0)
 					result.push(located(each.concat(accumulated), current));
@@ -172,9 +174,10 @@ class HaxeArguments {
 				each = accumulated;
 				accumulated = [];
 			} else if (flag == "--cwd") {
-				if (pending.length == 0)
+				var directoryArgument = pending.shift();
+				if (directoryArgument == null)
 					throw new UsageError('Haxe option "${argument.value}" requires a directory');
-				var directoryArgument:Located = pending.shift(), target = resolve(current, directoryArgument.value);
+				var target = resolve(current, directoryArgument.value);
 				if (!FileSystem.exists(target) || !FileSystem.isDirectory(target))
 					throw new UsageError('Invalid directory: $target');
 				current = target;
@@ -219,7 +222,7 @@ class HaxeArguments {
 			noOutput = false,
 			debug = false,
 			noInline = false,
-			nullSafety:Array<NullSafetyRule> = [],
+			nullSafety:Array<compiler.NullSafetyRule> = [],
 			verbose = false,
 			times = false,
 			commands:Array<String> = [],
@@ -234,22 +237,23 @@ class HaxeArguments {
 			}
 			switch flag {
 				case "--class-path":
-					classPaths.push(resolve(argument.directory, value));
+					classPaths.push(resolve(argument.directory, requireValue(argument.value, value)));
 				case "--main":
 					main = value;
 				case "--define":
-					defines.push(value);
+					defines.push(requireValue(argument.value, value));
 				case "--library":
-					var library:String = value, colon = library.indexOf(":");
+					var library = requireValue(argument.value, value), colon = library.indexOf(":");
 					if (colon > 0 && colon < library.length - 1)
-						libraries.push({name: value.substr(0, colon), version: value.substr(colon + 1)});
+						libraries.push({name: library.substr(0, colon), version: library.substr(colon + 1)});
 					else
-						unsupported.push('${argument.value} $value: give the version (-lib $value:VERSION), or declare the dependency in haxeon.toml; Haxeon does not read haxelib\'s global repository');
+						unsupported.push('${argument.value} $library: give the version (-lib $library:VERSION), or declare the dependency in haxeon.toml; Haxeon does not read haxelib\'s global repository');
 				case "--hl":
-					if (Path.extension(value) == "c")
-						unsupported.push('${argument.value} $value: HashLink/C output is not supported yet; write a .hl file');
+					var hlPath = requireValue(argument.value, value);
+					if (Path.extension(hlPath) == "c")
+						unsupported.push('${argument.value} $hlPath: HashLink/C output is not supported yet; write a .hl file');
 					else
-						hl = resolve(argument.directory, value);
+						hl = resolve(argument.directory, hlPath);
 				case "--dce":
 					switch value {
 						case "std", "full":
@@ -260,7 +264,7 @@ class HaxeArguments {
 							throw new UsageError('Invalid DCE mode "$value". Valid: std, full, no');
 					}
 				case "--cmd":
-					commands.push(value);
+					commands.push(requireValue(argument.value, value));
 				case "--debug":
 					debug = true;
 				case "--no-output":
@@ -275,11 +279,12 @@ class HaxeArguments {
 					unsupported.push(argument.value + (value == null ? "" : " " + value)
 						+ ": Haxeon has no interpreter; build with --hl FILE and run it with hl, or use 'haxeon run'");
 				case "--macro":
-					var rule = nullSafetyMacro(value);
+					var macroCall = requireValue(argument.value, value);
+					var rule = nullSafetyMacro(macroCall);
 					if (rule != null)
 						nullSafety.push(rule);
 					else
-						unsupported.push('${argument.value} $value: macros are not supported, but for nullSafety("path", Mode, recursive)');
+						unsupported.push('${argument.value} $macroCall: macros are not supported, but for nullSafety("path", Mode, recursive)');
 				case _ if (TARGETS.indexOf(flag) >= 0):
 					unsupported.push('${argument.value} $value: Haxeon generates HashLink (--hl FILE) only');
 				case _ if (StringTools.startsWith(flag, "-")):
@@ -319,7 +324,7 @@ class HaxeArguments {
 	 * The rule of Haxe's `nullSafety(path, mode = Loose, recursive = true)` macro (`haxe.macro.Compiler.nullSafety`), as `--macro`
 	 * gives it, or null for any other macro. The mode is one of Haxe's `NullSafetyMode` constructors, bare or qualified.
 	 */
-	public static function nullSafetyMacro(call:String):Null<NullSafetyRule> {
+	public static function nullSafetyMacro(call:String):Null<compiler.NullSafetyRule> {
 		var pattern =
 			~/^\s*(?:haxe\.macro\.Compiler\.)?nullSafety\s*\(\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*(?:,\s*(?:(?:haxe\.macro\.Compiler\.)?NullSafetyMode\.)?([A-Za-z]+)\s*(?:,\s*(true|false)\s*)?)?\)\s*;?\s*$/;
 		if (!pattern.match(call))
@@ -327,7 +332,7 @@ class HaxeArguments {
 		// A group that took no part reads as null on some targets and as "" on others.
 		var doubleQuoted = pattern.matched(1),
 			path = doubleQuoted != null && doubleQuoted != "" ? doubleQuoted : pattern.matched(2),
-			mode:Null<NullSafetyMode> = switch pattern.matched(3) {
+			mode:Null<compiler.NullSafetyRule.NullSafetyMode> = switch pattern.matched(3) {
 				case null, "", "Loose": Loose;
 				case "Off": Off;
 				case "Strict": Strict;
@@ -338,7 +343,13 @@ class HaxeArguments {
 			path = "";
 		if (mode == null || (path != "" && !~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(path)))
 			return null;
-		return new NullSafetyRule(path, mode, pattern.matched(4) != "false");
+		return new compiler.NullSafetyRule(path, mode, pattern.matched(4) != "false");
+	}
+
+	static function requireValue(option:String, value:Null<String>):String {
+		if (value == null)
+			throw new UsageError('Haxe option "$option" requires a value');
+		return value;
 	}
 
 	/** The file of module `dotPath` in the first class path that has it, or null. */

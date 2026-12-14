@@ -11,6 +11,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** C/C++ header to raw-HXI importer: `haxeon ffi import`. */
+@:nullSafety(Strict)
 class FfiImportMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));

@@ -51,6 +51,7 @@ import cli.dev.ToolArtifacts.ToolRequest;
  *       Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and the
  *       bindings themselves): the host is reached through std or lib/portable (HostBindings).
  */
+@:nullSafety(Strict)
 class DevCommand {
 	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from. */
 	public static function run(arguments:Array<String>, sdk:String):Int {
@@ -104,6 +105,8 @@ class DevCommand {
 		var classPaths:Array<String> = [], defines:Array<String> = [];
 		while (arguments.length > 0) {
 			var argument = arguments.shift();
+			if (argument == null)
+				continue;
 			switch argument {
 				case "--cp" | "--define":
 					if (arguments.length == 0)
@@ -155,10 +158,11 @@ class DevCommand {
 		}
 		if (mode == null || SuiteManifest.MODES.indexOf(mode) < 0)
 			return usage(2);
+		var selectedMode:String = mode;
 		if (list)
-			return SuiteRunner.list(home, mode);
+			return SuiteRunner.list(home, selectedMode);
 		return SuiteRunner.run(home, {
-			mode: mode,
+			mode: selectedMode,
 			jobs: jobs == null || jobs < 1 ? (gate ? 4 : 16) : jobs,
 			gate: gate,
 			only: only

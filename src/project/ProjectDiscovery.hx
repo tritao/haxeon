@@ -7,6 +7,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** How a project's package graph is resolved for a command, a build or the editor. */
+@:nullSafety(Strict)
 class ProjectDiscovery {
 	/** Resolves path and workspace dependencies only, which are already on disk. */
 	public static function discover(manifestPath:String):ResolvedProject

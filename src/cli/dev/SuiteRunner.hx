@@ -42,6 +42,7 @@ private typedef SuiteResult = {
  * 0 only when every suite that ran passed. Each suite has a log in the run directory, and summary.txt there has one line per suite,
  * in the format gate reports quote.
  */
+@:nullSafety(Strict)
 class SuiteRunner {
 	static inline final POOL_LIMIT = 6;
 	static inline final KEPT_RUNS = 5;
@@ -119,10 +120,11 @@ class SuiteRunner {
 			index = 0;
 		while (index < suites.length) {
 			var suite = suites[index];
-			if (suite.lane != null) {
-				if (!startedLanes.exists(suite.lane)) {
-					startedLanes.set(suite.lane, true);
-					lanes.push(startLane(suites.filter(member -> member.lane == suite.lane)));
+			var lane = suite.lane;
+			if (lane != null) {
+				if (!startedLanes.exists(lane)) {
+					startedLanes.set(lane, true);
+					lanes.push(startLane(suites.filter(member -> member.lane == lane)));
 				}
 				index++;
 			} else if (suite.pool != null) {
@@ -237,7 +239,8 @@ class SuiteRunner {
 		for (_ in 0...workers)
 			done.wait();
 		for (result in results)
-			printLog(result);
+			if (result != null)
+				printLog(result);
 	}
 
 	/** Runs a suite to its end; `stream` copies its output to the console as it comes, else the caller prints the log later. */
@@ -302,12 +305,13 @@ class SuiteRunner {
 
 	/** Runs `command` with bash from the repository root, stdout and stderr together into `log` (and the console when streaming). */
 	function runScript(command:String, log:String, stream:Bool):Int {
-		if (bash == null) {
+		var bashExecutable = bash;
+		if (bashExecutable == null) {
 			File.saveContent(log, "No bash: on Windows the suites need Git Bash's bash.exe on the PATH\n");
 			return 127;
 		}
 		launchMutex.acquire();
-		var process = try new Process(bash, ["-c", 'exec 2>&1\n$command']) catch (error:Dynamic) {
+		var process = try new Process(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:Dynamic) {
 			launchMutex.release();
 			File.saveContent(log, 'Could not start bash: $error\n');
 			return 127;
@@ -477,8 +481,9 @@ class SuiteRunner {
 			windows = systemRoot == null || systemRoot == "" ? null : comparable(systemRoot);
 		for (entry in pathEntries()) {
 			var directory = comparable(entry);
-			if ((windows != null && StringTools.startsWith(directory, windows))
-				|| StringTools.endsWith(directory, "/microsoft/windowsapps/"))
+			if (StringTools.endsWith(directory, "/microsoft/windowsapps/"))
+				continue;
+			if (windows != null && StringTools.startsWith(directory, windows))
 				continue;
 			var candidate = Path.addTrailingSlash(entry) + "bash.exe";
 			if (FileSystem.exists(candidate))

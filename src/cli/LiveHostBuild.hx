@@ -24,6 +24,7 @@ import sys.io.File;
  * ships both beside its VM (`AotCompiler.shipped`, which `haxeon dev package` builds with `build`), as it has no sources to
  * build them from; a checkout builds the one it needs.
  */
+@:nullSafety(Strict)
 class LiveHostBuild {
 	/** The name of a flavor's host beside the VM. */
 	public static function name(instrument:Bool):String

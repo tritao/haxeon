@@ -7,6 +7,7 @@ import build.shader.ShaderSchema.ShaderImage;
 import compiler.core.UsageError;
 import haxe.Json;
 
+@:nullSafety(Strict)
 class ShaderModule {
 	static final targets = [
 		"glsl410" => "Glsl410",
@@ -31,7 +32,10 @@ class ShaderModule {
 	static final images = ["2d" => "TwoD", "array" => "Array", "cube" => "Cube", "cube_array" => "CubeArray"];
 
 	public static function generate(module:String, target:String, entries:Array<Program>):String {
-		var parts = module.split("."), name = parts.pop(), first:Array<Attribute> = null;
+		var parts = module.split("."),
+			popped = parts.pop(),
+			name = popped == null ? "" : popped,
+			first:Null<Array<Attribute>> = null;
 		var definitions = [], declarations = [], programs:Map<String, Array<{variant:String, program:Program}>> = [];
 		var blocks:Map<String, String> = [];
 		for (program in entries) {
@@ -80,17 +84,19 @@ class ShaderModule {
 		names.sort(Reflect.compare);
 		for (key in names) {
 			var field = camel(key),
-				entries = programs.get(key),
+				programEntries = programs.get(key),
 				variantType = name + (names.length == 1 ? "" : pascal(key)) + "Variant";
-			if (entries.length == 1) {
-				declarations.push('public static final $field = ${descriptor(entries[0].program, target)};');
+			if (programEntries == null)
+				continue;
+			if (programEntries.length == 1) {
+				declarations.push('public static final $field = ${descriptor(programEntries[0].program, target)};');
 				if (names.length == 1)
 					declarations.push('public static function create(renderer:Renderer):Result<Shader, GpuError> return Shader.create(renderer, $field);');
 				continue;
 			}
-			var labels = [for (entry in entries) pascal(entry.variant)];
+			var labels = [for (entry in programEntries) pascal(entry.variant)];
 			definitions.push('enum $variantType { ${labels.join("; ")}; }');
-			for (index => entry in entries)
+			for (index => entry in programEntries)
 				declarations.push('private static final $field${labels[index]} = ${descriptor(entry.program, target)};');
 			var cases = [for (label in labels) 'case $label: $field$label;'];
 			declarations.push('public static function $field(variant:$variantType):ShaderProgram return switch variant { ${cases.join(" ")} };');

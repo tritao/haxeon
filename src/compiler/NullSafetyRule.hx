@@ -4,6 +4,7 @@ package compiler;
  * How strictly the null-safety checker treats `Null<T>`, as Haxe's `@:nullSafety(Mode)` names it (docs/reference/LANGUAGE_SUPPORT.md,
  * "Null safety"). `Warn` is no Haxe mode: it checks as `Strict` and reports what it finds as warnings, to migrate code to it.
  */
+@:nullSafety(Strict)
 enum abstract NullSafetyMode(String) to String {
 	var Off = "off";
 
@@ -40,6 +41,7 @@ enum abstract NullSafetyMode(String) to String {
  * as Haxe's global metadata does. The rules are compile options (`CompileOptions.nullSafety`): a project's setting becomes one
  * per package or top-level source entry, made by the build (`project.CompilerInputs`).
  */
+@:nullSafety(Strict)
 class NullSafetyRule {
 	public final path:String;
 	public final mode:NullSafetyMode;
@@ -109,6 +111,6 @@ class NullSafetyRule {
 		if (index >= name.length)
 			return false;
 		var code = name.charCodeAt(index);
-		return code >= "a".code && code <= "z".code;
+		return code != null && code >= "a".code && code <= "z".code;
 	}
 }

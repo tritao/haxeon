@@ -19,6 +19,7 @@ enum ArtifactKind {
 }
 
 /** A logical output and its artifact-level requirements. */
+@:nullSafety(Strict)
 class Artifact {
 	public final id:ArtifactId;
 	public final dependencies:Array<ArtifactId>;
@@ -30,8 +31,8 @@ class Artifact {
 		this.dependencies.sort((a, b) -> Reflect.compare(a.key(), b.key()));
 		this.details = new Map();
 		if (details != null)
-			for (key in details.keys())
-				this.details.set(key, details.get(key));
+			for (key => value in details)
+				this.details.set(key, value);
 	}
 
 	public static function kindName(kind:ArtifactKind):String

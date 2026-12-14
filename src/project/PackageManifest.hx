@@ -11,6 +11,7 @@ import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
 import sys.FileSystem;
 
+@:nullSafety(Strict)
 class NativeManifest {
 	public final sources:Array<String>;
 	public final includeDirs:Array<String>;
@@ -31,6 +32,7 @@ class NativeManifest {
 	}
 }
 
+@:nullSafety(Strict)
 class NativeCMakeManifest {
 	public final source:String;
 	public final target:String;
@@ -58,6 +60,7 @@ typedef FfiInterfaceEntry = {
 	final platforms:Array<String>;
 }
 
+@:nullSafety(Strict)
 class FfiManifest {
 	public final imports:Array<String>;
 	public final interfaces:Array<FfiInterfaceEntry>;
@@ -83,6 +86,7 @@ class FfiManifest {
  * package, that are left out, such as tests and the parts of vendored code that do not build; `vendor` names directories
  * outside the package, relative to it, that are copied into it under the given path, as `{ nativekit = "../../vendor/nativekit" }`.
  */
+@:nullSafety(Strict)
 class PublishManifest {
 	public final enabled:Bool;
 	public final exclude:Array<String>;
@@ -99,6 +103,7 @@ class PublishManifest {
  * What makes a project an app: its `[app]` section. An app builds through its runner projects, one per platform it names;
  * a project without the section is a program (docs/design/PROJECT_BUILDS.md).
  */
+@:nullSafety(Strict)
 class AppManifest {
 	/** The platforms an app can name, each with a runner project of its own (docs/design/PROJECT_BUILDS.md). */
 	public static final PLATFORMS = ["linux", "windows", "macos", "android", "web", "ios"];
@@ -131,6 +136,7 @@ class AppManifest {
  * Haxe patterns name functions (`Math`, `haxe.ds.*`); native patterns are globs over source paths relative to the
  * project (`**` crosses directories). Boundary hooks time calls into code the build does not compile.
  */
+@:nullSafety(Strict)
 class InstrumentManifest {
 	public final haxeInclude:Array<String>;
 	public final haxeExclude:Array<String>;
@@ -174,6 +180,7 @@ class InstrumentManifest {
  * Parsed package metadata, from a project's haxeon.toml or haxeon.json: one schema, the TOML file's tables being the JSON file's
  * objects (docs/reference/MANIFEST.md). Paths remain package-relative until acquisition.
  */
+@:nullSafety(Strict)
 class PackageManifest {
 	public final version:Int;
 	public final packageName:String;
@@ -669,11 +676,14 @@ class PackageManifest {
 		if (parts.length < 2)
 			return false;
 		for (part in parts) {
-			if (part.length == 0 || !isAsciiLetter(part.charCodeAt(0)) && part.charCodeAt(0) != 95)
+			if (part.length == 0)
+				return false;
+			var first = part.charCodeAt(0);
+			if (first == null || (!isAsciiLetter(first) && first != 95))
 				return false;
 			for (index in 1...part.length) {
 				var code = part.charCodeAt(index);
-				if (!isAsciiLetter(code) && (code < 48 || code > 57) && code != 95)
+				if (code == null || (!isAsciiLetter(code) && (code < 48 || code > 57) && code != 95))
 					return false;
 			}
 		}

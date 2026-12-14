@@ -3,6 +3,7 @@ package build;
 import haxe.io.Path;
 
 /** The VM's directory: the bin of Haxeon's SDK (docs/design/SDK_LAYOUT.md). */
+@:nullSafety(Strict)
 class HashLinkPath {
 	public static function directory(home:String):String
 		return Path.join([home, "bin"]);

@@ -4,6 +4,7 @@ import haxe.io.Path;
 import sys.FileSystem;
 
 /** Directory creation shared by the executor, whose worker threads may create the same path at once. */
+@:nullSafety(Strict)
 class Directories {
 	/**
 	 * Create `path` and its missing parents. Another thread or process may create a directory

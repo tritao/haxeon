@@ -5,6 +5,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Finds project-local C headers that can affect one source action. */
+@:nullSafety(Strict)
 class NativeDependencyScanner {
 	public static function dependencies(source:String, includeDirs:Array<String>):Array<String> {
 		var found:Map<String, Bool> = [],

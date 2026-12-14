@@ -9,6 +9,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Immutable release metadata used by the registry source adapter. */
+@:nullSafety(Strict)
 class RegistryVersion {
 	public final version:String;
 
@@ -41,8 +42,10 @@ typedef RegistryPackage = {
 }
 
 /** A registry release that is not in the index: a range nothing matches, or a locked version an upgrade removed. */
+@:nullSafety(Strict)
 class MissingRelease extends InternalError {}
 
+@:nullSafety(Strict)
 class RegistryIndex {
 	public final packages:Map<String, Array<RegistryVersion>>;
 
@@ -70,11 +73,13 @@ class RegistryIndex {
 	public function liveDirectories():Map<String, RegistryPackage> {
 		var directories:Map<String, RegistryPackage> = [];
 		for (name => candidates in packages)
-			for (candidate in candidates)
-				if (candidate.path != null)
-					directories.set(FileSystem.exists(candidate.path)
-						? Path.normalize(FileSystem.fullPath(candidate.path)) : candidate.path,
+			for (candidate in candidates) {
+				var path = candidate.path;
+				if (path != null)
+					directories.set(FileSystem.exists(path)
+						? Path.normalize(FileSystem.fullPath(path)) : path,
 						{name: name, version: candidate.version});
+			}
 		return directories;
 	}
 

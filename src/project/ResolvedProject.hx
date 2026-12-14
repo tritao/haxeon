@@ -2,6 +2,7 @@ package project;
 
 import haxe.io.Path;
 
+@:nullSafety(Strict)
 class ResolvedProject {
 	public final root:String;
 	public final manifestPath:String;

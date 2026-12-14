@@ -76,6 +76,7 @@ typedef TypedLintReport = {
  * The read-only rules of a project's files are read from a compile server's session instead (`findInSession`) when the command
  * line reaches one: the warm compiler `haxeon check` keeps for the project, whose modules and bodies are not typed again.
  */
+@:nullSafety(Strict)
 class TypedLint {
 	/** The language service the files are typed through (`service`), made on first use: a session's lint has its compiler. */
 	var languageService:Null<LanguageService> = null;
@@ -399,7 +400,10 @@ class TypedLint {
 				configPath = null;
 			} else {
 				workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
-				module = ModulePath.fromFile(workspace.refresh(path, service(), false));
+				var refreshed = workspace.refresh(path, service(), false);
+				if (refreshed == null)
+					continue;
+				module = ModulePath.fromFile(refreshed);
 				var configuration = workspace.configurationFor(path);
 				scope = configuration == null ? "default" : configuration.id;
 				configPath = path;
@@ -417,6 +421,8 @@ class TypedLint {
 		var typedAll = true;
 		for (scope in order) {
 			var modules = groups.get(scope);
+			if (modules == null || modules.length == 0)
+				continue;
 			var sample = first.get(scope);
 			if (sample == null)
 				service().configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
@@ -458,8 +464,10 @@ class TypedLint {
 	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
 	function analyze(path:String):Bool {
 		workspace.includeDocument(path, File.getContent(path), service(), _ -> false);
-		var compilerPath = workspace.refresh(path, service(), false),
-			configuration = workspace.configurationFor(path),
+		var compilerPath = workspace.refresh(path, service(), false);
+		if (compilerPath == null)
+			return false;
+		var configuration = workspace.configurationFor(path),
 			scope = configuration == null ? "default" : configuration.id,
 			module = ModulePath.fromFile(compilerPath);
 		configureFor(path);

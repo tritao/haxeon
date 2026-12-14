@@ -21,6 +21,7 @@ import sys.io.File;
  * launch. A first line `#!/usr/bin/env haxeon` makes the file executable where the shell reads such lines. A script's cache is
  * removed after 30 days without a run.
  */
+@:nullSafety(Strict)
 class ScriptRun {
 	/** Whether `argument` names a script: a file whose name ends in `.hx`. */
 	public static function isScript(argument:String):Bool

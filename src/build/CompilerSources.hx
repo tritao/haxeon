@@ -9,6 +9,7 @@ import sys.FileSystem;
  * it (`lib/portable`). Every place that builds or fingerprints the compiler asks here, so the class path is written once.
  * `common.hxml` lists the same two directories for commands typed or scripted from the repository root.
  */
+@:nullSafety(Strict)
 class CompilerSources {
 	/** `source` (a `src` directory) followed by the portable package next to it, when there is one. */
 	public static function roots(source:String):Array<String> {

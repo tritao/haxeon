@@ -20,6 +20,7 @@ import sys.FileSystem;
  * Packages publish their runtime libraries into the project's own `host/native/<package>` directory afterwards, so
  * everything that loads libraries from a project's build directory keeps working.
  */
+@:nullSafety(Strict)
 class NativeCache {
 	/** `file(REAL_PATH)` needs CMake 3.19. */
 	static final minimumCMake = [3, 19];
@@ -68,11 +69,12 @@ class NativeCache {
 		if (known != null)
 			return known;
 		var real = normalized;
-		if (exists && scriptHome != null) {
+		var home = scriptHome;
+		if (exists && home != null) {
 			var output = HostCommand.text("cmake", [
 				"-DP=" + normalized,
 				"-P",
-				Path.join([build.HaxeonSdk.cmakeDirectory(scriptHome), "haxeon-real-path.cmake"])
+				Path.join([build.HaxeonSdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
 			]);
 			if (output != null && output != "")
 				real = Path.normalize(output);
@@ -86,7 +88,8 @@ class NativeCache {
 	 * are known already, missing, or contain a `;` or `|` are left to `canonical`.
 	 */
 	public static function resolveAll(paths:Array<String>):Void {
-		if (scriptHome == null)
+		var home = scriptHome;
+		if (home == null)
 			return;
 		var pending:Array<String> = [], seen = new Map<String, Bool>();
 		for (path in paths) {
@@ -104,7 +107,7 @@ class NativeCache {
 		var output = HostCommand.text("cmake", [
 			"-DPATHS=" + pending.join(";"),
 			"-P",
-			Path.join([build.HaxeonSdk.cmakeDirectory(scriptHome), "haxeon-real-path.cmake"])
+			Path.join([build.HaxeonSdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
 		]);
 		if (output == null)
 			return;

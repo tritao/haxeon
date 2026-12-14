@@ -5,6 +5,7 @@ import haxe.Json;
 import sys.FileSystem;
 import sys.io.File;
 
+@:nullSafety(Strict)
 class PackageLockEntry {
 	public final id:PackageId;
 	public final source:PackageSource;
@@ -37,6 +38,7 @@ class PackageLockEntry {
 }
 
 /** Deterministic exact package graph stored in haxeon.lock. */
+@:nullSafety(Strict)
 class PackageLockfile {
 	public static inline var VERSION = 1;
 

@@ -35,6 +35,7 @@ typedef WatchChange = {
 }
 
 /** Host edit loop for a resolved Haxeon project. A failed build keeps the live process. */
+@:nullSafety(Strict)
 class WatchRun {
 	public static function run(initial:ResolvedProject, runtime:String, output:String, arguments:Array<String>,
 			liveHost:Null<String>, entry:String,
@@ -83,7 +84,7 @@ class WatchRun {
 				}
 				// The app waits on its diagnostics port until the recorder resumes it, so a recorder that failed would leave it held.
 				var recorderStatus = profile == null ? null : profile.recorderFailure();
-				if (recorderStatus != null) {
+				if (profile != null && recorderStatus != null) {
 					Sys.stderr()
 						.writeString('haxeon: the profiler stopped while the app was running (status $recorderStatus); stopping the app. See ${profile.recorderLog()}\n');
 					kill(process);
@@ -644,7 +645,8 @@ class WatchRun {
 			return false;
 		if (earlier.length < 3)
 			return true;
-		return earlier[2] == (later.length < 3 ? digestOrNull(path) : later[2]);
+		var laterDigest:Null<String> = later.length < 3 ? digestOrNull(path) : later[2];
+		return earlier[2] == laterDigest;
 	}
 
 	public static function same(a:Map<String, String>, b:Map<String, String>):Bool {

@@ -15,6 +15,7 @@ import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.ProjectWorkspace;
 import haxe.Json;
 
+@:nullSafety(Strict)
 private class LspRequestError extends haxe.Exception {
 	public final code:Int;
 
@@ -45,6 +46,7 @@ private typedef MultiConfigAnalysis = {
 }
 
 /** Minimal standard LSP adapter over the compiler-owned language service. */
+@:nullSafety(Strict)
 class LspProtocol {
 	static final SEMANTIC_TOKEN_TYPES = [
 		"namespace",
@@ -748,8 +750,9 @@ class LspProtocol {
 		function restoreConfiguration():Void {
 			if (activeConfigurationId == savedConfigurationId)
 				return;
-			if (savedConfiguration != null)
-				configure(savedConfiguration);
+			var saved = savedConfiguration;
+			if (saved != null)
+				configure(saved);
 			else {
 				activeConfigurationId = null;
 				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
@@ -1944,8 +1947,11 @@ class LspProtocol {
 		var id = context + ":" + document.version + ":" + semanticTokenSequence++;
 		semanticTokenSnapshots.set(id, {uri: uri, context: context, data: data.copy()});
 		semanticTokenOrder.push(id);
-		while (semanticTokenOrder.length > 64)
-			semanticTokenSnapshots.remove(semanticTokenOrder.shift());
+		while (semanticTokenOrder.length > 64) {
+			var oldest = semanticTokenOrder.shift();
+			if (oldest != null)
+				semanticTokenSnapshots.remove(oldest);
+		}
 		semanticTokenMutex.release();
 		return id;
 	}

@@ -6,6 +6,7 @@ package build;
  * them only if the build fails. Either way each line also reaches `OutputCapture`'s listener, which is how `haxeon run
  * --watch` streams a rebuild's output into its events file.
  */
+@:nullSafety(Strict)
 class BuildOutput {
 	static var captured:Null<Array<String>> = null;
 	#if (target.threaded && !eval)

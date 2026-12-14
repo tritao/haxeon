@@ -20,6 +20,7 @@ private typedef CachedManifest = {
 }
 
 /** Shared cache for complete, validated process-action outputs. */
+@:nullSafety(Strict)
 class ArtifactCache {
 	final cacheRoot:String;
 

@@ -1,6 +1,7 @@
 package cli;
 
 /** The static functions of an app's entry class the live host (`LiveHost`) calls, by name. */
+@:nullSafety(Strict)
 class LiveEntryPoints {
 	/**
 	 * The ones every app it hosts declares: `start(arguments:String):Void` once, `tick():Int` until it returns 0, `close():Int`

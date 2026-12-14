@@ -75,6 +75,7 @@ typedef Program = {
 }
 
 /** The boundary between the NativeKit reflection document and typed shader generation. */
+@:nullSafety(Strict)
 class ShaderSchema {
 	public static function read(path:String, target:String):Array<Program> {
 		var root:Dynamic = Json.parse(File.getContent(path));
@@ -149,10 +150,11 @@ class ShaderSchema {
 		var sampler = integer(data, "sampler_slot"), binding = samplerBindings.get(sampler);
 		if (binding == null)
 			throw new UsageError("Missing shader table sampler in " + program);
+		var samplerBinding:Int = binding;
 		return {
 			image: integer(data, "image_slot"),
 			sampler: sampler,
-			samplerBinding: binding,
+			samplerBinding: samplerBinding,
 			name: string(data, "name")
 		};
 	}

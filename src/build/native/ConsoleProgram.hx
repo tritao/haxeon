@@ -14,6 +14,7 @@ import haxe.io.Path;
  * runner builds its native packages again in its own CMake graph, since the runner must also build without `haxeon`; a
  * console program has no runner, so its packages are the ones this build already built, and are only copied.
  */
+@:nullSafety(Strict)
 class ConsoleProgram {
 	/** The CMake tree the program is built in; `bin/` inside it holds what ships. */
 	public static function directory(buildDirectory:String, target:Target):String

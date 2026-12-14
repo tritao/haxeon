@@ -62,6 +62,7 @@ enum NullSafetyUse {
  * findings are errors (`E1005`), or warnings (`W1003`) for a package whose setting is `warn`; the errors are kept until the
  * typing ends, so one body reports all of its own.
  */
+@:nullSafety(Strict)
 class NullSafety {
 	public static final ERROR = DiagnosticCode.NAME_OR_MEMBER;
 	public static final WARNING = DiagnosticCode.NULL_SAFETY_WARNING;
@@ -160,21 +161,26 @@ class NullSafety {
 					return null;
 				}
 			};
-		var abstractDecl = session.declarations.abstractDeclaration(owner);
-		if (abstractDecl != null)
-			return abstractDecl.isExtern == true
-				? null : {metadata: abstractDecl.metadata == null ? [] : abstractDecl.metadata,
+		final abstractDecl = session.declarations.abstractDeclaration(owner);
+		if (abstractDecl != null) {
+			if (abstractDecl.isExtern == true)
+				return null;
+			final methods = abstractDecl.methods;
+			final fields = abstractDecl.fields;
+			return {
+				metadata: abstractDecl.metadata == null ? [] : abstractDecl.metadata,
 				span: abstractDecl.span,
 				member: name -> {
-					for (method in abstractDecl.methods)
+					for (method in methods)
 						if (method.name == name)
 							return method.metadata == null ? [] : method.metadata;
-					for (field in abstractDecl.fields)
+					for (field in fields)
 						if (field.name == name)
 							return field.metadata;
 					return null;
 				}
 			};
+		}
 		return null;
 	}
 
@@ -237,10 +243,15 @@ class NullSafety {
 		if (entry.arguments.length == 0)
 			return Loose;
 		var mode = entry.arguments.length == 1 ? switch entry.arguments[0] {
-			case Variable("Off", _): Off;
-			case Variable("Loose", _): Loose;
-			case Variable("Strict", _): Strict;
-			case Variable("StrictThreaded", _): StrictThreaded;
+			case Variable(name, _):
+				var dot = name.lastIndexOf(".");
+				switch (dot >= 0 ? name.substr(dot + 1) : name) {
+					case "Off": Off;
+					case "Loose": Loose;
+					case "Strict": Strict;
+					case "StrictThreaded": StrictThreaded;
+					default: null;
+				}
 			default: null;
 		} : null;
 		if (mode == null) {
@@ -830,6 +841,7 @@ private typedef CheckedDeclaration = {
 }
 
 /** Haxe's `safety_mode` over the modes a body's rules and metadata state, in order (`NullSafety.resolve`). */
+@:nullSafety(Strict)
 private class ModeFold {
 	var off = false;
 	var mode:Null<NullSafetyMode> = null;

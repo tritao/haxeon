@@ -9,6 +9,7 @@ interface ExecutionBackend {
 	function name():String;
 }
 
+@:nullSafety(Strict)
 class ExecutionBackendFactory {
 	public static function create(environment:build.BuildEnvironment, jobs:Int, ?print:String->Void,
 			?session:build.BuildSession, ?verbosity:compiler.driver.Verbosity,

@@ -4,6 +4,7 @@ import build.execution.ProcessRunner;
 import haxe.io.Path;
 
 /** The user's Haxeon cache, `~/.haxeon/cache` (under `USERPROFILE` on Windows): what every project and SDK of the user shares. */
+@:nullSafety(Strict)
 class UserCache {
 	/**
 	 * The cache's directory `name`, or the directory the environment variable `variable` names when it is set. Without a user home it is under

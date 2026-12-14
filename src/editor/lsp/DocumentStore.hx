@@ -5,6 +5,7 @@ import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 
 /** One open LSP document with monotonically versioned text and position conversion. */
+@:nullSafety(Strict)
 class LspDocument {
 	public final uri:String;
 	public final path:String;
@@ -18,7 +19,7 @@ class LspDocument {
 		this.path = path;
 		this.version = version;
 		this.source = source;
-		rebuildLines();
+		this.snapshot = new SourceFile(path, source, false, path);
 	}
 
 	public function replace(version:Int, source:String):Bool {
@@ -111,6 +112,7 @@ class LspDocument {
 }
 
 /** Owns open-document identity independently of compiler module state. */
+@:nullSafety(Strict)
 class DocumentStore {
 	final byUri:Map<String, LspDocument> = [];
 	final uriByPath:Map<String, String> = [];

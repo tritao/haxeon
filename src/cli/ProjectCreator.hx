@@ -38,6 +38,7 @@ private typedef RenderedFile = {
  * `<platform>/` for customization, and `--update-runner` updates ejected runners in place while preserving user edits
  * (docs/design/PROJECT_BUILDS.md).
  */
+@:nullSafety(Strict)
 class ProjectCreator {
 	public static final TEMPLATES = ["app", "console", "package", "native-package"];
 
@@ -313,7 +314,7 @@ class ProjectCreator {
 		var tempPath = Path.join([projectRoot, ".haxeon-runner-diff.tmp"]);
 		try {
 			File.saveBytes(tempPath, templateBytes);
-			ProcessRunner.run("git", ["diff", "--no-index", "--", currentPath, tempPath], projectRoot, null, true);
+			ProcessRunner.run("git", ["diff", "--no-index", "--", currentPath, tempPath], projectRoot, new Map(), true);
 		} catch (_:Dynamic) {
 			Sys.println('    (differs from the current SDK template; install git to display a unified diff)');
 		}

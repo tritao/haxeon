@@ -2,6 +2,7 @@ package editor;
 
 import compiler.core.InternalError;
 
+@:nullSafety(Strict)
 private class ProfilerViewNode {
 	public final id:String;
 	public final parentId:Null<String>;
@@ -27,6 +28,7 @@ private class ProfilerViewNode {
 }
 
 /** Incrementally turns cumulative profiler snapshots into editor call-tree and flame-graph state. */
+@:nullSafety(Strict)
 class ProfilerViewModel {
 	final nodes = new Map<String, ProfilerViewNode>();
 	final roots:Array<String> = [];
@@ -114,11 +116,22 @@ class ProfilerViewModel {
 				leaf.selfSamples += increment;
 		}
 		var flame = sortedNodes(),
-			changedValues = [for (id in changed.keys()) nodeValue(nodes.get(id))];
+			changedValues:Array<Dynamic> = [];
+		for (id in changed.keys()) {
+			var n = nodes.get(id);
+			if (n != null)
+				changedValues.push(nodeValue(n));
+		}
 		changedValues.sort(compareNodes);
+		var callTree:Array<Dynamic> = [];
+		for (id in roots) {
+			var n = nodes.get(id);
+			if (n != null)
+				callTree.push(treeValue(n));
+		}
 		return {
 			state: {
-				callTree: [for (id in roots) treeValue(nodes.get(id))],
+				callTree: callTree,
 				flameGraph: flame,
 				health: health(snapshot),
 				revisionMarkers: dynamicArray(snapshot, "metadataChanges")
@@ -138,8 +151,15 @@ class ProfilerViewModel {
 		return result;
 	}
 
-	function treeValue(node:ProfilerViewNode):Dynamic
-		return {node: nodeValue(node), children: [for (id in node.children) treeValue(nodes.get(id))]};
+	function treeValue(node:ProfilerViewNode):Dynamic {
+		var children:Array<Dynamic> = [];
+		for (id in node.children) {
+			var child = nodes.get(id);
+			if (child != null)
+				children.push(treeValue(child));
+		}
+		return {node: nodeValue(node), children: children};
+	}
 
 	static function nodeValue(node:ProfilerViewNode):Dynamic {
 		var revisions = [for (revision in node.revisions.keys()) revision];

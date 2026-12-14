@@ -8,6 +8,7 @@ enum ActionKind {
 }
 
 /** A concrete, executable node in the lowered build graph. */
+@:nullSafety(Strict)
 class ExecutionAction {
 	public final id:ActionId;
 	public final dependencies:Array<ActionId>;
@@ -102,6 +103,7 @@ class ExecutionAction {
  * The scheduling flags of an `ExecutionAction`, set by name: `new ActionFlags().delegated().underSharedLock()`. Each setter
  * documents the field of `ExecutionAction` it sets.
  */
+@:nullSafety(Strict)
 class ActionFlags {
 	public var fingerprintDependencies(default, null) = true;
 	public var alwaysRun(default, null) = false;

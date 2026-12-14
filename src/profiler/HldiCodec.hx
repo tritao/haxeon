@@ -14,6 +14,7 @@ import profiler.HldiTypes.HldiSourceLine;
 import profiler.HldiTypes.HldiStats;
 import profiler.HldiTypes.HldiSymbol;
 
+@:nullSafety(Strict)
 class HldiReader {
 	public final bytes:Bytes;
 	public var position(default, null):Int = 0;
@@ -70,6 +71,7 @@ class HldiReader {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiCodec {
 	public static function metadata(bytes:Bytes):HldiMetadata {
 		var input = new HldiReader(bytes), schema = input.u32();
@@ -139,6 +141,7 @@ class HldiCodec {
 }
 
 /** Converts record ticks to seconds by interpolating between the clock pairs the runtime pushes. */
+@:nullSafety(Strict)
 class HldiClock {
 	final pairTicks:Array<Int64> = [];
 	final pairNanos:Array<Int64> = [];
@@ -203,6 +206,7 @@ class HldiClock {
 }
 
 /** Decodes the frames HLDI v2 pushes and the per-thread records inside its data frames. */
+@:nullSafety(Strict)
 class HldiFrames {
 	public static inline final PUSH_METADATA = 4;
 	public static inline final PUSH_SESSION = 16;

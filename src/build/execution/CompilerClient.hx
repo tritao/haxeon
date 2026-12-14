@@ -32,6 +32,7 @@ typedef CheckSessionLink = {
  * A typed lint the compile server of a project's check runs in the session that check keeps, in place of the check
  * (`CompilerClient.lint`): `haxeon lint` builds the project as `haxeon check` does with one of these (`LoweringContext.lint`).
  */
+@:nullSafety(Strict)
 class ServedLint {
 	public final request:LintRequest;
 
@@ -55,6 +56,7 @@ class ServedLint {
  * Starts/reuses a private project worker. Unsupported hosts retain the one-shot compiler. Workers of every
  * build root share one per-user session directory, so the resident limits bound the whole machine.
  */
+@:nullSafety(Strict)
 class CompilerClient {
 	static inline final BINARY_SAMPLE_BYTES = 65536;
 
@@ -258,7 +260,7 @@ class CompilerClient {
 							// without a session retires before it returns.
 							var retiredVersion = version, retiredKey = key;
 							if (session != null) {
-								var activeSession = session;
+								var activeSession:build.BuildSession = session;
 								activeSession.whenIdle("retire-compiler-workers",
 									() -> retireWhenIdle(activeSession, directory, retiredVersion, retiredKey));
 							} else
@@ -399,9 +401,11 @@ class CompilerClient {
 				throw new InternalError("Could not start compiler worker");
 		} else {
 			var libraryVariable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
-				libraryPath = build.HashLinkPath.libraryPath(home)
-					.concat([ProcessRunner.environmentValue(libraryVariable)])
-					.filter(value -> value != null && value.length > 0)
+				existingLibraryPath = ProcessRunner.environmentValue(libraryVariable),
+				libraryEntries = build.HashLinkPath.libraryPath(home),
+				libraryPath = (existingLibraryPath != null && existingLibraryPath.length > 0
+					? libraryEntries.concat([existingLibraryPath]) : libraryEntries)
+					.filter(value -> value.length > 0)
 					.join(":"),
 				launch = program.concat([statePath]).map(SysTools.quoteUnixArg).join(" ");
 			// The shell redirects its own three streams first, so neither the worker nor the subshell that
@@ -470,7 +474,7 @@ class CompilerClient {
 
 	/** The state a worker published, or null when there is none a client can reach. */
 	static function readState(statePath:String):Null<CompilerServerState> {
-		var text = try File.getContent(statePath) catch (_:Dynamic) null;
+		var text:Null<String> = try File.getContent(statePath) catch (_:Dynamic) null;
 		return text == null ? null : CompilerServerProtocol.decodeState(text);
 	}
 
@@ -531,7 +535,10 @@ class CompilerClient {
 			switch std.fs.FileLock.tryAcquire(path) {
 				case Ok(null):
 				case Ok(lock):
-					return () -> lock.release();
+					if (lock != null) {
+						var acquired:std.fs.FileLock = lock;
+						return () -> acquired.release();
+					}
 				case Err(error):
 					throw new InternalError('Could not lock ${path.toString()}: ${error.describe()}');
 			}
@@ -599,8 +606,9 @@ class CompilerClient {
 				status = 0;
 			} else if (selfHosted != null) {
 				// As the CLI is built: the checkout's compiler on the VM, with no stock Haxe.
+				var compilerArtifact:String = selfHosted;
 				status = ProcessRunner.run(build.HashLinkPath.executable(home),
-					[selfHosted].concat(build.CompilerSources.selfHostedArguments(sources, mainClass, built,
+					[compilerArtifact].concat(build.CompilerSources.selfHostedArguments(sources, mainClass, built,
 					Path.join([temporary, "sources.txt"]))),
 					build.CompilerSources.checkout(sources), runtimeLibraryEnvironment(home));
 			} else {
@@ -943,10 +951,11 @@ class CompilerClient {
 		does not parse, and a batch file is read in the OEM code page, which cannot spell every path.
 	**/
 	static function startWindowsWorker(home:String, launchArguments:Array<String>, logPath:String):Int {
-		var path = build.HashLinkPath.libraryPath(home)
-			.concat([ProcessRunner.environmentValue("PATH")])
-			.filter(value -> value != null && value.length > 0)
-			.join(";");
+		var existingPath = ProcessRunner.environmentValue("PATH"),
+			pathEntries = build.HashLinkPath.libraryPath(home),
+			path = (existingPath != null && existingPath.length > 0 ? pathEntries.concat([existingPath]) : pathEntries)
+				.filter(value -> value.length > 0)
+				.join(";");
 		var keys = ["PATH", "HAXEON_WORKER_LOG"],
 			values = [path, logPath],
 			launch:Array<String> = [];
@@ -1030,11 +1039,10 @@ class CompilerClient {
 		if (local != null && local.length > 0)
 			return Path.join([local, "haxeon", "compiler"]);
 		var cache = ProcessRunner.environmentValue("XDG_CACHE_HOME");
-		if (cache == null || cache.length == 0)
-			cache = Path.join([
-				ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME"),
-				".cache"
-			]);
+		if (cache == null || cache.length == 0) {
+			var homeDirectory = ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
+			cache = Path.join([homeDirectory == null ? "" : homeDirectory, ".cache"]);
+		}
 		return Path.join([cache, "haxeon", "compiler"]);
 	}
 

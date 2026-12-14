@@ -16,6 +16,7 @@ private typedef CommandGroup = {
 }
 
 /** The CLI's help: the global overview, grouped by task, and each command's own (`haxeon help build`, `haxeon build --help`). */
+@:nullSafety(Strict)
 class CliHelp {
 	static final BUILD_OPTIONS = [
 		"  --project PATH               The manifest to build, or its directory (default: this directory's haxeon.toml or haxeon.json)",
@@ -44,11 +45,12 @@ class CliHelp {
 	public static final FFI_PROJECT_USAGE =
 		"Usage: haxeon ffi project [--profile=portable-abi64|portable-abi32] [--projection=FILE.hxmap]... [--module=NAME] [--calls] <interface.hxi>...";
 	public static final HEAP_INSPECT_USAGE = "Usage: haxeon heap inspect BYTECODE DUMP [--report PATH] | --capture DIR";
+	static final PACKAGE_CHECK_USAGE = "Usage: haxeon package check [--project PATH]";
 
 	static final WORKSPACE_COMMANDS = ["plan", "build", "test"];
 
 	static final SUBCOMMAND_HELP = [
-		"package check" => "Usage: haxeon package check [--project PATH]",
+		"package check" => PACKAGE_CHECK_USAGE,
 		"heap inspect" => HEAP_INSPECT_USAGE,
 		"heap allocations" => AllocationReport.USAGE,
 		"ffi import" => FFI_IMPORT_USAGE,
@@ -333,7 +335,7 @@ class CliHelp {
 				{
 					name: "package",
 					summary: "Validate the resolved package graph",
-					details: [SUBCOMMAND_HELP.get("package check")]
+					details: [PACKAGE_CHECK_USAGE]
 				}
 			]
 		},
@@ -443,8 +445,11 @@ class CliHelp {
 				default: null;
 			}
 		if (words.length == 2) {
-			if (words[0] == "workspace" && WORKSPACE_COMMANDS.indexOf(words[1]) >= 0)
-				return StringTools.replace(command("workspace"), WORKSPACE_COMMANDS.join("|"), words[1]);
+			if (words[0] == "workspace" && WORKSPACE_COMMANDS.indexOf(words[1]) >= 0) {
+				var workspaceHelp = command("workspace");
+				return workspaceHelp == null ? null : StringTools.replace(workspaceHelp,
+					WORKSPACE_COMMANDS.join("|"), words[1]);
+			}
 			return SUBCOMMAND_HELP.get(name);
 		}
 		for (group in GROUPS)

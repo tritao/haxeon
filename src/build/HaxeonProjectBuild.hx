@@ -90,6 +90,7 @@ typedef ProjectBuildOptions = {
  * Project-facing structured build path shared by CLI build and run, for the host, Wasm and Android. An Android build compiles
  * the module Gradle packages and the project's native libraries (docs/design/ANDROID_BUILD.md).
  */
+@:nullSafety(Strict)
 class HaxeonProjectBuild {
 	/**
 	 * The project's build directory. The instrumented flavor builds into its own (`build-instrument` beside `build`), so
@@ -237,7 +238,7 @@ class HaxeonProjectBuild {
 			throw new InternalError("Build plan has no compiler action");
 		while (pending.length > 0) {
 			var id = pending.pop();
-			if (needed.exists(id.key()))
+			if (id == null || needed.exists(id.key()))
 				continue;
 			needed.set(id.key(), true);
 			var action = plan.action(id);

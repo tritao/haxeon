@@ -36,6 +36,7 @@ typedef CompileOptionsInit = {
  * (`--no-inline`, `--check-reuse`, ...; see `CompilerArguments`), and nothing reads them from the environment or keeps them
  * in a static, so one compile server serves any mix of them and a cached result names the options it was made with.
  */
+@:nullSafety(Strict)
 class CompileOptions {
 	/** Inline small functions into their callers (`IrInliner`). */
 	public final inlining:Bool;
@@ -189,24 +190,30 @@ class CompileOptions {
 		wasmLegacyExceptions = init != null && init.wasmLegacyExceptions == true;
 		wasmHostStacks = init != null && init.wasmHostStacks == true;
 		reverseTypingOrder = init != null && init.reverseTypingOrder == true;
-		parseThreads = init == null || init.parseThreads == null || init.parseThreads < 1 ? 1 : init.parseThreads;
+		final rawParseThreads = init == null ? null : init.parseThreads;
+		parseThreads = rawParseThreads == null || rawParseThreads < 1 ? 1 : rawParseThreads;
 		keepSession = init == null || init.keepSession != false;
 		keepIr = keepSession || init != null && init.keepIr == true;
 		checkIrBody = init != null && init.checkIrBody == true;
-		verifyIr = checkIrBody || init == null || init.verifyIr != false;
-		phaseCollections = init == null || init.phaseCollections == null ? !keepSession : init.phaseCollections;
+		verifyIr = checkIrBody || (init == null || init.verifyIr != false);
+		final rawPhaseCollections = init == null ? null : init.phaseCollections;
+		phaseCollections = rawPhaseCollections == null ? !keepSession : rawPhaseCollections;
 		irCensus = init != null && init.irCensus == true;
 		inlineAllocation = init != null && init.inlineAllocation == true;
 		requireDocumentation = init != null && init.requireDocumentation == true;
 		lambdaTrailingValues = init != null && init.lambdaTrailingValues == true;
-		nullSafety = init == null || init.nullSafety == null ? [] : init.nullSafety;
-		warnings = init == null || init.warnings == null ? [] : init.warnings;
-		escapingClosures = init == null || init.escapingClosures == null ? [] : init.escapingClosures;
+		final rawNullSafety = init == null ? null : init.nullSafety;
+		nullSafety = rawNullSafety == null ? [] : rawNullSafety;
+		final rawWarnings = init == null ? null : init.warnings;
+		warnings = rawWarnings == null ? [] : rawWarnings;
+		final rawEscapingClosures = init == null ? null : init.escapingClosures;
+		escapingClosures = rawEscapingClosures == null ? [] : rawEscapingClosures;
 		escapingRoots = [
 			for (directory in escapingClosures)
 				if (directory != "") haxe.io.Path.addTrailingSlash(SourcePackages.absolute(directory))
 		];
-		sourcePackages = init == null || init.sourcePackages == null ? [] : init.sourcePackages;
+		final rawSourcePackages = init == null ? null : init.sourcePackages;
+		sourcePackages = rawSourcePackages == null ? [] : rawSourcePackages;
 	}
 
 	/** These options with `inlining` set, the others kept. */
@@ -492,13 +499,18 @@ class CompileOptions {
 					throw new compiler.core
 						.UsageError('Compiler option "$PACKAGE_FRIEND" takes OWNER=FRIEND, not "$value"');
 				var owner = value.substr(0, separator);
-				if (!friends.exists(owner))
-					friends.set(owner, []);
-				friends.get(owner).push(value.substr(separator + 1));
+				var list = friends.get(owner);
+				if (list == null) {
+					list = [];
+					friends.set(owner, list);
+				}
+				list.push(value.substr(separator + 1));
 			}
 		return [
-			for (entry in packages)
-				friends.exists(entry.name) ? new SourcePackage(entry.name, entry.root, friends.get(entry.name)) : entry
+			for (entry in packages) {
+				final entryFriends = friends.get(entry.name);
+				entryFriends != null ? new SourcePackage(entry.name, entry.root, entryFriends) : entry;
+			}
 		];
 	}
 

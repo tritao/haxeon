@@ -15,6 +15,7 @@ import sys.thread.Thread;
 #end
 
 /** Dependency-aware executor with a deterministic wavefront scheduler. */
+@:nullSafety(Strict)
 class Executor implements ExecutionBackend {
 	final environment:BuildEnvironment;
 	final workerCount:Int;
@@ -47,7 +48,7 @@ class Executor implements ExecutionBackend {
 		this.verbosity = verbosity == null ? Verbosity.Normal : verbosity;
 		this.sharedDigests = sharedDigests;
 		this.environment = environment;
-		this.workerCount = workerCount < 1 ? 1 : workerCount;
+		this.workerCount = workerCount == null || workerCount < 1 ? 1 : workerCount;
 		this.print = print == null ? build.BuildOutput.line : print;
 		this.artifactCache = new ArtifactCache();
 	}
@@ -113,7 +114,7 @@ class Executor implements ExecutionBackend {
 				waveResults = new Map<String, ActionResult>();
 			for (action in wave)
 				announce(action);
-			var processActions:Array<{action:ExecutionAction, fingerprint:String}> = [],
+			var processActions:Array<{action:ExecutionAction, fingerprint:Null<String>}> = [],
 				processTasks:Array<{
 					command:String,
 					arguments:Array<String>,
@@ -124,7 +125,7 @@ class Executor implements ExecutionBackend {
 				var dependencyFingerprints =
 					[for (dependency in action.dependencies) fingerprints.get(dependency.key())];
 				var fingerprint = fingerprintFor(action, dependencyFingerprints);
-				if (isUpToDate(action, fingerprint, dependencyFingerprints)) {
+				if (fingerprint != null && isUpToDate(action, fingerprint, dependencyFingerprints)) {
 					waveResults.set(action.id.key(), new ActionResult(action.id, 0, true, false, fingerprint));
 					continue;
 				}
@@ -171,7 +172,9 @@ class Executor implements ExecutionBackend {
 								[for (dependency in item.action.dependencies) fingerprints.get(dependency.key())],
 								item.fingerprint);
 						if (status == 0 && isCacheable(item.action)) {
-							ActionFingerprint.save(environment.buildRoot, item.action, item.fingerprint);
+							var savedFingerprint = item.fingerprint;
+							if (savedFingerprint != null)
+								ActionFingerprint.save(environment.buildRoot, item.action, savedFingerprint);
 							if (ArtifactCache.isShareable(item.action))
 								artifactCache.publish(item.action,
 									ActionFingerprint.globalKey(item.action, environment.target.toString(),
@@ -194,8 +197,9 @@ class Executor implements ExecutionBackend {
 				completed.set(action.id.key(), result);
 				results.push(result);
 				pending.remove(action.id.key());
-				if (result.fingerprint != null)
-					fingerprints.set(action.id.key(), result.fingerprint);
+				var actionFingerprint = result.fingerprint;
+				if (actionFingerprint != null)
+					fingerprints.set(action.id.key(), actionFingerprint);
 				finishedLine(action, result);
 			}
 		}
@@ -285,8 +289,11 @@ class Executor implements ExecutionBackend {
 			});
 			mutex.acquire();
 			while (slotRequests.length > 0 && slotted < workerCount) {
-				slotted++;
-				slotRequests.shift().release();
+				var nextRequest = slotRequests.shift();
+				if (nextRequest != null) {
+					slotted++;
+					nextRequest.release();
+				}
 			}
 			mutex.release();
 			for (action in ready) {
@@ -317,8 +324,9 @@ class Executor implements ExecutionBackend {
 					// Runs `wait` without this action's slot and job token, then takes a slot again, before the scheduler starts
 					// anything new.
 					function outsideSlot(wait:Void->Int):Int {
-						if (holdsToken)
-							server.release();
+						var activeServer = server;
+						if (holdsToken && activeServer != null)
+							activeServer.release();
 						holdsToken = false;
 						mutex.acquire();
 						slotted--;
@@ -331,7 +339,7 @@ class Executor implements ExecutionBackend {
 						mutex.release();
 						signal.release();
 						granted.wait();
-						holdsToken = server != null && server.acquire();
+						holdsToken = activeServer != null && activeServer.acquire();
 						return status;
 					}
 					var actionStarted = Sys.time() * 1000.0;
@@ -339,7 +347,7 @@ class Executor implements ExecutionBackend {
 						outsideSlot) catch (error:Dynamic) new ActionResult(currentAction.id, 1, false, false, null,
 						Std.string(error));
 					result.elapsedMs = Sys.time() * 1000.0 - actionStarted;
-					if (holdsToken)
+					if (holdsToken && server != null)
 						server.release();
 					mutex.acquire();
 					finished.push({action: currentAction, result: result});
@@ -368,8 +376,9 @@ class Executor implements ExecutionBackend {
 					runningCompilers--;
 				completed.set(item.action.id.key(), result);
 				results.push(result);
-				if (result.fingerprint != null)
-					fingerprints.set(item.action.id.key(), result.fingerprint);
+				var actionFingerprint = result.fingerprint;
+				if (actionFingerprint != null)
+					fingerprints.set(item.action.id.key(), actionFingerprint);
 				finishedLine(item.action, result);
 			}
 		}
@@ -383,8 +392,8 @@ class Executor implements ExecutionBackend {
 			return variables;
 		var result = new Map<String, String>();
 		if (variables != null)
-			for (key in variables.keys())
-				result.set(key, variables.get(key));
+			for (key => value in variables)
+				result.set(key, value);
 		result.set("MAKEFLAGS", server.makeFlags);
 		return result;
 	}
@@ -426,8 +435,8 @@ class Executor implements ExecutionBackend {
 	static function withVariable(variables:Null<Map<String, String>>, name:String, value:String):Map<String, String> {
 		var result = new Map<String, String>();
 		if (variables != null)
-			for (key in variables.keys())
-				result.set(key, variables.get(key));
+			for (key => value in variables)
+				result.set(key, value);
 		result.set(name, value);
 		return result;
 	}
@@ -444,8 +453,8 @@ class Executor implements ExecutionBackend {
 			return variables;
 		var result = new Map<String, String>();
 		if (variables != null)
-			for (key in variables.keys())
-				result.set(key, variables.get(key));
+			for (key => value in variables)
+				result.set(key, value);
 		result.set("HAXEON_BUILD_STARTED_MS", startedMs);
 		return result;
 	}
@@ -535,7 +544,8 @@ class Executor implements ExecutionBackend {
 			|| !ActionFingerprint.outputsExist(action));
 		var fingerprint = skipPreFingerprint ? null : (preparedFingerprint == null ? fingerprintFor(action,
 			dependencyFingerprints) : preparedFingerprint);
-		if (!skipPreFingerprint && !freshnessChecked && isUpToDate(action, fingerprint, dependencyFingerprints))
+		if (!skipPreFingerprint && !freshnessChecked && fingerprint != null
+			&& isUpToDate(action, fingerprint, dependencyFingerprints))
 			return new ActionResult(action.id, 0, true, false, fingerprint);
 		try {
 			ensureOutputDirectories(action);
@@ -554,7 +564,8 @@ class Executor implements ExecutionBackend {
 				if (isCompiler(action))
 					fingerprint = ActionFingerprint.compute(action, environment.buildRoot,
 						environment.target.toString(), dependencyFingerprints, digests, true);
-				ActionFingerprint.save(environment.buildRoot, action, fingerprint);
+				if (fingerprint != null)
+					ActionFingerprint.save(environment.buildRoot, action, fingerprint);
 				if (ArtifactCache.isShareable(action))
 					artifactCache.publish(action, ActionFingerprint.globalKey(action, environment.target.toString(),
 						dependencyFingerprints, digests));

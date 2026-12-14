@@ -10,6 +10,7 @@ import sys.FileSystem;
  * Resolves a Git ref to a commit and checks it out into a source root. Offline, it neither resolves a ref nor clones: the
  * commit must be named (as the lockfile names it) and its checkout already in the cache.
  */
+@:nullSafety(Strict)
 class GitSourceAcquirer implements SourceAcquirer {
 	final sourceRoot:String;
 	final offline:Bool;
@@ -91,7 +92,8 @@ class GitSourceAcquirer implements SourceAcquirer {
 			return false;
 		for (index in 0...value.length) {
 			var code = value.charCodeAt(index);
-			if (!((code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)))
+			if (code == null
+				|| !((code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)))
 				return false;
 		}
 		return true;

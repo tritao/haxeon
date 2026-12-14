@@ -3,6 +3,7 @@
  * `haxeon lint --only RULE FILE...` runs this tool with the rule and the files (`cli.TypedLint`), and `haxeon lint --fix` with
  * `function-lambda` and the files whose lambdas only their types show an arrow writes the same.
  */
+@:nullSafety(Strict)
 class LintMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
@@ -11,8 +12,11 @@ class LintMain {
 	public static function run(arguments:Array<String>):Int {
 		var stdlib = "stdlib";
 		arguments = arguments.copy();
-		if (arguments.length > 0 && StringTools.startsWith(arguments[0], "--stdlib="))
-			stdlib = arguments.shift().substr("--stdlib=".length);
+		if (arguments.length > 0 && StringTools.startsWith(arguments[0], "--stdlib=")) {
+			var first = arguments.shift();
+			if (first != null)
+				stdlib = first.substr("--stdlib=".length);
+		}
 		var fix = arguments.length > 0 && arguments[0] == "--fix";
 		if (fix)
 			arguments.shift();

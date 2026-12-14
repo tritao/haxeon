@@ -13,6 +13,7 @@ import sys.io.Process;
  * the pool if Haxeon dies. Tokens are moved by short `dd` and `printf` processes rather than by reading
  * the FIFO in-process, because a HashLink thread blocked in a raw read cannot be paused for GC.
  */
+@:nullSafety(Strict)
 class JobServer {
 	public final path:String;
 	public final tokens:Int;
@@ -66,9 +67,10 @@ class JobServer {
 		ProcessRunner.run("sh", ["-c", 'printf + > "$$0"', path], "", new Map(), false);
 
 	public function stop():Void {
-		if (holder != null) {
-			holder.kill();
-			holder.close();
+		var current = holder;
+		if (current != null) {
+			current.kill();
+			current.close();
 			holder = null;
 		}
 		try

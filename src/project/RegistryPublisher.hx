@@ -17,6 +17,7 @@ import sys.io.File;
  * what builds: the package's files (those Git tracks, submodules included, when it is in a repository), its `publish.vendor`
  * directories copied in, less its `publish.exclude`; and its manifest as `publishedManifest` writes it.
  */
+@:nullSafety(Strict)
 class RegistryPublisher {
 	/**
 	 * Publishes the package of `manifestPath` into `registryDirectory` as `name` at `version`. `registryPackages` are the packages its
@@ -125,7 +126,10 @@ class RegistryPublisher {
 		var vendored = [for (path in publish.vendor.keys()) path];
 		vendored.sort(Reflect.compare);
 		for (path in vendored) {
-			var directory = Path.normalize(Path.join([root, publish.vendor.get(path)]));
+			var vendorPath = publish.vendor.get(path);
+			if (vendorPath == null)
+				throw new InternalError('$root publish.vendor.$path is missing');
+			var directory = Path.normalize(Path.join([root, vendorPath]));
 			if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
 				throw new InternalError('$root publish.vendor.$path is not a directory: $directory');
 			add(directory, Path.normalize(path));

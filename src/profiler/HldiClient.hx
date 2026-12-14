@@ -16,6 +16,7 @@ import sys.net.Socket;
 	While a session runs the runtime pushes frames between the responses to requests. A request that waits for its
 	response queues the pushed frames it reads on the way; `nextFrame` hands them out in order.
 **/
+@:nullSafety(Strict)
 class HldiClient {
 	public static inline final CAP_PROFILER = 1;
 	public static inline final CAP_SYMBOLS = 2;
@@ -37,7 +38,7 @@ class HldiClient {
 	static inline final FLAG_PUSH = 4;
 	static inline final MAX_REPLY = 64 * 1024 * 1024;
 
-	public final hello:HldiHello;
+	public var hello(default, null):HldiHello;
 
 	var socket:Socket;
 	var nextRequestId = 1;
@@ -47,6 +48,7 @@ class HldiClient {
 	public function new(host:String, port:Int, timeoutSeconds:Float = 5.0, ?token:String) {
 		if (port <= 0 || port > 65535)
 			throw new InternalError('Invalid HLDI port $port');
+		hello = new HldiHello(0, 0, 0, 0);
 		socket = new Socket();
 		socket.setTimeout(timeoutSeconds);
 		socket.connect(new Host(host), port);

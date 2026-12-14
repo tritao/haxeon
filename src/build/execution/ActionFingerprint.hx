@@ -16,6 +16,7 @@ private enum WalkToken {
 	FileDigest(path:String);
 }
 
+@:nullSafety(Strict)
 private class FingerprintFields {
 	final buffer:StringBuf = new StringBuf();
 
@@ -36,6 +37,7 @@ private class FingerprintFields {
 }
 
 /** Conservative project-local fingerprints for process actions. */
+@:nullSafety(Strict)
 class ActionFingerprint {
 	public static function compute(action:ExecutionAction, buildRoot:String, target:String,
 			dependencies:Array<Null<String>>,
@@ -459,8 +461,11 @@ class ActionFingerprint {
 			fields.add('argument:${portableArgument(argument, action)}');
 		var keys = [for (key in environment.keys()) key];
 		keys.sort(Reflect.compare);
-		for (key in keys)
-			fields.add('environment:$key=${portableArgument(environment.get(key), action)}');
+		for (key in keys) {
+			var value = environment.get(key);
+			if (value != null)
+				fields.add('environment:$key=${portableArgument(value, action)}');
+		}
 	}
 
 	static function ignoredDirectoryEntry(name:String, path:String, buildRoot:String):Bool {

@@ -9,6 +9,7 @@ import sys.io.File;
 import sys.io.Process;
 
 /** Runs the vendored HashLink heap analyzer on a bytecode/dump pair. */
+@:nullSafety(Strict)
 class HeapInspector {
 	public static function run(arguments:Array<String>):Int {
 		if (arguments.length == 0 || arguments.shift() != "inspect")
@@ -18,6 +19,8 @@ class HeapInspector {
 			capture:Null<String> = null;
 		while (arguments.length > 0) {
 			var argument = arguments.shift();
+			if (argument == null)
+				continue;
 			switch argument {
 				case "--report":
 					if (arguments.length == 0)
@@ -74,8 +77,9 @@ class HeapInspector {
 				throw new InternalError('Heap inspection input is missing: $file');
 		var reportPath = report == null
 			? Path.join([Path.directory(dump), "heap-report.txt"]) : FileSystem.fullPath(report);
+		var tmpDir = Sys.getEnv("TMPDIR");
 		var scratch = Path.join([
-			Sys.getEnv("TMPDIR") == null ? "/tmp" : Sys.getEnv("TMPDIR"),
+			tmpDir == null ? "/tmp" : tmpDir,
 			"haxeon-hlmem-" + Std.random(0x7fffffff)
 		]);
 		FileSystem.createDirectory(scratch);

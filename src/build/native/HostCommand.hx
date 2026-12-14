@@ -4,6 +4,7 @@ import build.execution.ProcessRunner;
 import haxe.io.Bytes;
 
 /** Runs a short host command, such as a tool's version query, and reads what it printed. */
+@:nullSafety(Strict)
 class HostCommand {
 	/** Default wall-clock cap for short host probes so a hung tool never stalls a build indefinitely. */
 	static inline final DEFAULT_TIMEOUT_SECONDS:Float = 30.0;

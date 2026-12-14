@@ -19,14 +19,16 @@ import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 
 /** Delegates an existing CMake project as one coarse native provider. */
+@:nullSafety(Strict)
 class NativeCMakeProvider {
 	public static function lowerPackage(resolvedPackage:ResolvedPackage, artifacts:Array<Artifact>,
 			context:LoweringContext):{
 				actions:Array<ExecutionAction>,
 				artifactActions:Map<String, Array<ActionId>>
 			} {
-		var native = resolvedPackage.manifest.native;
-		if (native == null || native.cmake == null)
+		var native = resolvedPackage.manifest.native,
+			cmake = native == null ? null : native.cmake;
+		if (cmake == null)
 			throw new InternalError('Package "${resolvedPackage.name}" has no native.cmake provider');
 		if (!context.sharedNative && context.nativeCache != null)
 			resolveRealPaths(context);
@@ -48,25 +50,32 @@ class NativeCMakeProvider {
 			dependencies = cmakeDependencies(resolvedPackage, context),
 			dependencyTrees = [for (dependency in dependencies) tree(dependency, context)],
 			libraryPrefix = context.environment.target.os == TargetOs.Windows ? "" : "lib",
-			legacyOutput = shared
-				? (native.cmake.library == null ? Path.join([sharedRoot, "out", native.cmake.target]) : Path.join([
-					sharedRoot,
+			cmakeLibrary = cmake.library,
+			legacyOutput = if (shared) {
+				var root = sharedRoot ?? throw new InternalError('Shared CMake package "${resolvedPackage.name}" has no root');
+				cmakeLibrary == null ? Path.join([root, "out", cmake.target]) : Path.join([
+					root,
 					"out",
-					libraryPrefix + native.cmake.library + context.environment.toolchain.sharedLibrarySuffix
-				])) : cached ? (native.cmake.library == null ? Path.join([
-					sharedRoot,
+					libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
+				]);
+			} else if (cached) {
+				var root = sharedRoot ?? throw new InternalError('Cached CMake package "${resolvedPackage.name}" has no root');
+				cmakeLibrary == null ? Path.join([
+					root,
 					"out",
 					resolvedPackage.name + ".hdll"
 				]) : Path.join([
-					sharedRoot,
+					root,
 					"out",
-					libraryPrefix + native.cmake.library + context.environment.toolchain.sharedLibrarySuffix
-				])) : (native.cmake.library == null ? layout.haxeonNativeLibraryPath(resolvedPackage.name)
-				: layout.cmakeSharedLibraryPath(resolvedPackage.name,
-				native.cmake.library)),
+					libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
+				]);
+			} else {
+				cmakeLibrary == null ? layout.haxeonNativeLibraryPath(resolvedPackage.name)
+					: layout.cmakeSharedLibraryPath(resolvedPackage.name, cmakeLibrary);
+			},
 			outputDirectory = Path.directory(legacyOutput),
-			outputs = native.cmake.libraries.length == 0 ? [legacyOutput] : [
-				for (name in native.cmake.libraries)
+			outputs = cmake.libraries.length == 0 ? [legacyOutput] : [
+				for (name in cmake.libraries)
 					Path.join([
 						outputDirectory,
 						(context.environment.target.os == TargetOs.Windows ? "" : "lib") + name
@@ -105,9 +114,10 @@ class NativeCMakeProvider {
 		// A shared tree is checked under its lock, in the configure step (haxeon-locked.cmake).
 		if (!cached)
 			discardCacheOfOtherSource(buildDirectory, source);
-		var toolchainSettings = toolchainArguments(windowsNinja, ccache),
+		var nativeCache = context.nativeCache,
+			toolchainSettings = toolchainArguments(windowsNinja, ccache),
 			entries = initialCacheEntries(context),
-			probe = entries == null ? null : NativeCache.toolchainProbe(context.nativeCache, layout,
+			probe = entries == null || nativeCache == null ? null : NativeCache.toolchainProbe(nativeCache, layout,
 				context.environment,
 				entries, ninjaProgram),
 			probeId = probe == null ? null : new ActionId('native-cmake-toolchain:${probe.key}');
@@ -118,7 +128,7 @@ class NativeCMakeProvider {
 			configureArguments.push("-C");
 			configureArguments.push(probe.initialCache);
 		}
-		if (native.cmake.libraries.length > 0) {
+		if (cmake.libraries.length > 0) {
 			configureArguments.push("-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + outputDirectory);
 			configureArguments.push("-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + outputDirectory);
 		}
@@ -186,12 +196,12 @@ class NativeCMakeProvider {
 				for (dependency in dependencyTrees)
 					buildAction(dependency.identity, context)
 			]), [source], outputs,
-				'Build CMake target ${native.cmake.target} -> ${outputs.join(", ")}',
+				'Build CMake target ${cmake.target} -> ${outputs.join(", ")}',
 				locked("cmake", [
 					"--build",
 					buildDirectory,
 					"--target",
-					native.cmake.target,
+					cmake.target,
 					"--config",
 					configuration
 				], [
@@ -202,7 +212,7 @@ class NativeCMakeProvider {
 		],
 			artifactActions:Map<String, Array<ActionId>> = [];
 		// Every package of the project lowers the same probe; the plan keeps one (ActionMerge).
-		if (probe != null)
+		if (probe != null && probeId != null && entries != null)
 			actions.unshift(ExecutionAction.create(probeId, [], [], [probe.marker],
 				'Detect the native toolchain for shared CMake trees (${probe.key})', Process("cmake", [
 					"-DLOCK=" + probe.root + ".lock",
@@ -332,7 +342,8 @@ class NativeCMakeProvider {
 		var native = resolvedPackage.manifest.native;
 		if (native == null || native.cmake == null)
 			return null;
-		return Path.join([tree(resolvedPackage, context).root, "out"]);
+		var root = tree(resolvedPackage, context).root;
+		return root == null ? null : Path.join([root, "out"]);
 	}
 
 	/**
@@ -363,15 +374,18 @@ class NativeCMakeProvider {
 				root = context.layout.sharedCMakeRoot(identity);
 			return {identity: identity, source: source, root: root, buildDirectory: Path.join([root, buildTree])};
 		}
-		if (cached) {
-			var dependencies = [
-				for (dependency in cmakeDependencies(resolvedPackage, context))
-					tree(dependency, context).root
-			],
-				windowsNinja = ninjaAvailable(context.environment.target, context.compilerHome)
+		var nativeCache = context.nativeCache;
+		if (!context.sharedNative && nativeCache != null) {
+			var dependencies:Array<String> = [];
+			for (dependency in cmakeDependencies(resolvedPackage, context)) {
+				var dependencyRoot = tree(dependency, context).root;
+				if (dependencyRoot != null)
+					dependencies.push(dependencyRoot);
+			}
+			var windowsNinja = ninjaAvailable(context.environment.target, context.compilerHome)
 					&& context.environment.target.os == TargetOs.Windows,
 				ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), windowsNinja),
-				root = NativeCache.treeRoot(context.nativeCache, context.layout, context.environment, resolvedPackage,
+				root = NativeCache.treeRoot(nativeCache, context.layout, context.environment, resolvedPackage,
 					source,
 					cmake.target, dependencies, initialCacheEntries(context), ccache);
 			return {
@@ -514,10 +528,11 @@ class NativeCMakeProvider {
 		var project = context.project;
 		if (project == null)
 			throw new InternalError('Package "${resolvedPackage.name}" is lowered without its project');
+		var packages = project.packages;
 		var found:Map<String, ResolvedPackage> = [], seen:Map<String, Bool> = [];
 		function visit(names:Array<String>) {
 			for (name in names) {
-				var dependency = project.packages.get(name);
+				var dependency = packages.get(name);
 				if (dependency == null || seen.exists(name))
 					continue;
 				seen.set(name, true);
@@ -530,7 +545,13 @@ class NativeCMakeProvider {
 		visit(resolvedPackage.dependencies);
 		var names = [for (name in found.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) found.get(name)];
+		var result:Array<ResolvedPackage> = [];
+		for (name in names) {
+			var dependency = found.get(name);
+			if (dependency != null)
+				result.push(dependency);
+		}
+		return result;
 	}
 
 	/**

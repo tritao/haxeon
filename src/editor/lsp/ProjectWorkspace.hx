@@ -24,6 +24,7 @@ import project.ShaderInputs;
 import sys.FileSystem;
 import sys.io.File;
 
+@:nullSafety(Strict)
 class HaxeProjectConfiguration {
 	public final id:String;
 	public final scopeId:String;
@@ -116,6 +117,7 @@ class HaxeProjectConfiguration {
 }
 
 /** Disk-backed project sources kept below open-document overlays. */
+@:nullSafety(Strict)
 class ProjectWorkspace {
 	public final configurations:Array<HaxeProjectConfiguration> = [];
 	public final errors:Array<String> = [];
@@ -817,8 +819,10 @@ class ProjectWorkspace {
 		}
 		var pending = [root], loaded = 0, presumeOutputs = presumedOutputRoots.exists(Paths.key(normalize(root)));
 		while (pending.length > 0 && loaded < 10000) {
-			var directory = pending.pop(),
-				names = FileSystem.readDirectory(directory);
+			var directory = pending.pop();
+			if (directory == null)
+				break;
+			var names = FileSystem.readDirectory(directory);
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = normalize(Path.join([directory, name])),
@@ -948,6 +952,7 @@ class ProjectWorkspace {
 	ancestor of the anchor whose resolved form contains the path names it. A path outside every ancestor keeps
 	its resolved form.
 **/
+@:nullSafety(Strict)
 private class LinkSpelling {
 	final ancestors:Array<{spelled:String, resolved:String, resolvedKey:String}> = [];
 

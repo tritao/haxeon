@@ -29,6 +29,7 @@ typedef ProfileControls = {
 	One profiled run of a program: the program waits on a diagnostics port, `hlprof-live` records its samples, spans and
 	counters as an HLPC capture, and the finished capture is also exported as a Perfetto trace next to it.
 **/
+@:nullSafety(Strict)
 class ProfileCapture {
 	public final capture:String;
 	public final port:Int;

@@ -16,9 +16,17 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Cross-platform entry point for Haxeon's build and bootstrap workflow. */
+@:nullSafety(Strict)
 class HaxeonBuild {
-	static var environment:BuildEnvironment;
+	static var environment:Null<BuildEnvironment> = null;
 	static var processActionNumber = 0;
+
+	static function currentEnvironment():BuildEnvironment {
+		var current = environment;
+		if (current == null)
+			throw new haxe.Exception("Build environment is not initialized");
+		return current;
+	}
 
 	public static function main():Void {
 		environment = BuildEnvironment.fromCurrentDirectory("out");
@@ -39,7 +47,7 @@ class HaxeonBuild {
 	}
 
 	static function native(arguments:Array<String>):Int
-		return buildNative(environment, arguments.length == 0 ? null : arguments[0]);
+		return buildNative(currentEnvironment(), arguments.length == 0 ? null : arguments[0]);
 
 	/**
 	 * The CMake build of the VM, `preset` or the host's default, with the programs it runs unless `vmOnly`. The VM is
@@ -57,7 +65,7 @@ class HaxeonBuild {
 
 	static function bootstrap(selfOnly:Bool):Int {
 		// The VM alone: the CLI is built with the checked-in compiler, which may be the one too old for the sources.
-		var nativeStatus = buildNative(environment, null, true);
+		var nativeStatus = buildNative(currentEnvironment(), null, true);
 		if (nativeStatus != 0)
 			return nativeStatus;
 		configureRuntimeLibraryPath();
@@ -241,7 +249,7 @@ class HaxeonBuild {
 			var action = new ExecutionAction(new ActionId('build-command-$processActionNumber'), [], [], [],
 				'$command ${arguments.join(" ")}',
 				Process(command, arguments, root(), new Map())),
-				result = new Executor(environment, 1).execute(new ExecutionPlan([action]));
+				result = new Executor(currentEnvironment(), 1).execute(new ExecutionPlan([action]));
 			return result.exitCode;
 		} catch (_:Dynamic) {
 			return 127;
@@ -249,7 +257,7 @@ class HaxeonBuild {
 	}
 
 	static function root():String
-		return environment.projectRoot;
+		return currentEnvironment().projectRoot;
 
 	static function usage(status:Int = 0):Int {
 		Sys.println("Usage: haxe common.hxml --run build.HaxeonBuild <command>");

@@ -21,6 +21,7 @@ import project.ShaderInputs;
 import sys.io.File;
 
 /** One project-level request to the persistent Haxeon compiler service. */
+@:nullSafety(Strict)
 class CompilerProvider {
 	public static function action(project:ResolvedProject, context:LoweringContext, actionId:ActionId,
 			dependencies:Array<ActionId>,
@@ -63,11 +64,12 @@ class CompilerProvider {
 		// Linux release programs can use the collector's thread-local allocation buffers.
 		if (aheadOfTime && !live && !context.developmentMetadata && context.environment.target.os == TargetOs.Linux)
 			arguments.push(CompileOptions.INLINE_ALLOCATION);
-		if (context.webHost != null) {
+		var webHost = context.webHost;
+		if (webHost != null) {
 			arguments.push("--export=haxeon.platform.BrowserHost.tick");
 			arguments.push("--export=haxeon.platform.BrowserHost.wakeDelay");
 			arguments.push("--export=haxeon.platform.BrowserHost.frameCount");
-			var contract = haxe.io.Path.join([context.webHost, "haxeon_memory_contract.json"]);
+			var contract = haxe.io.Path.join([webHost, "haxeon_memory_contract.json"]);
 			arguments.push("--wasm-import-memory");
 			if (target == "wasm-gc")
 				arguments.push("--wasm-legacy-exceptions");
@@ -244,9 +246,10 @@ class CompilerProvider {
 			Directories.ensure(haxe.io.Path.directory(sourceManifest));
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 			// The bootstrap compiler runs without a worker, so it has no session to lint in.
-			if (lint != null)
+			var activeLint = lint;
+			if (activeLint != null)
 				return context.selfHosted ? 0 : CompilerClient.lint(command, compilerDigest, reported,
-					context.environment.buildRoot, project.root, output, target, lint);
+					context.environment.buildRoot, project.root, output, target, activeLint);
 			return context.selfHosted ? ProcessRunner.run(command, argumentsWithLauncher, directory,
 				environment) : CompilerClient.compile(command, compilerDigest, reported,
 				context.environment.buildRoot, project.root, output, target, context.session,

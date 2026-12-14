@@ -19,6 +19,7 @@ private typedef LspDispatchTask = {
 }
 
 /** Ordered compiler lane with immediate cancellation and debounced diagnostics. */
+@:nullSafety(Strict)
 class LspDispatcher {
 	final protocol:LspProtocol;
 	final emit:String->Void;
@@ -360,8 +361,11 @@ class LspDispatcher {
 		};
 		while (true) {
 			if (interactive.length > 0) {
-				task = interactive.shift();
-				break;
+				var next = interactive.shift();
+				if (next != null) {
+					task = next;
+					break;
+				}
 			}
 			var diagnosticIndex = -1;
 			for (index in 0...background.length)
@@ -385,8 +389,11 @@ class LspDispatcher {
 					priority = index;
 					break;
 				}
-			task = priority < 0 ? background.shift() : background.splice(priority, 1)[0];
-			break;
+			var nextBg = priority < 0 ? background.shift() : background.splice(priority, 1)[0];
+			if (nextBg != null) {
+				task = nextBg;
+				break;
+			}
 		}
 		available.broadcast();
 		available.release();

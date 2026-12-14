@@ -3,6 +3,7 @@ package build;
 import build.Artifact.ArtifactKind;
 
 /** Stable logical identity; it intentionally contains no filesystem path. */
+@:nullSafety(Strict)
 class ArtifactId {
 	public final packageId:String;
 	public final kind:ArtifactKind;
@@ -13,7 +14,7 @@ class ArtifactId {
 		this.packageId = packageId;
 		this.kind = kind;
 		this.target = target;
-		this.variant = variant;
+		this.variant = variant == null ? "" : variant;
 	}
 
 	public function key():String

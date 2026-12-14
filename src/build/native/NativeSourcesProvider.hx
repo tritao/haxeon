@@ -11,6 +11,7 @@ import haxe.io.Path;
 import project.ResolvedPackage;
 
 /** Lowers C sources to object files and only the native library artifacts in the plan. */
+@:nullSafety(Strict)
 class NativeSourcesProvider {
 	public static function lowerPackage(resolvedPackage:ResolvedPackage, artifacts:Array<Artifact>,
 			context:LoweringContext):{
@@ -30,8 +31,10 @@ class NativeSourcesProvider {
 		for (artifact in artifacts)
 			if (artifact.id.packageId == library.packageName && artifact.id.kind == ArtifactKind.NativeObject) {
 				var sourceRelative = artifact.details.get("source"),
-					ffiName = artifact.details.get("ffi"),
-					source = ffiName == null ? Path.join([resolvedPackage.root, sourceRelative])
+					ffiName = artifact.details.get("ffi");
+				if (sourceRelative == null)
+					throw new InternalError('Native object ${artifact.id} is missing source detail');
+				var source = ffiName == null ? Path.join([resolvedPackage.root, sourceRelative])
 						: layout.ffiThunkSourcePath(library.packageName, ffiName),
 					output = layout.objectPath(library.packageName, sourceRelative),
 					id = new ActionId('native-compile:${artifact.id.key()}'),

@@ -28,6 +28,7 @@ typedef GeneratedFfiInputs = {
  * arguments (`build.provider.CompilerProvider`, for every target, Android's included) and the language server configures its
  * compiler with it (`editor.lsp.ProjectWorkspace`).
  */
+@:nullSafety(Strict)
 class CompilerInputs {
 	/** The compiler's target name (`--target`): `wasm32` for a Wasm build target, otherwise `hl`. */
 	public final target:String;

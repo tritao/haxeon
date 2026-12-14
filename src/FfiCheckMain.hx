@@ -8,6 +8,7 @@ import sys.io.File;
  * `haxeon ffi check`: validates HXI interfaces and reports each function outside the direct-call rule
  * (`HxiValidator.directCallBreaches`). The rule is a report: the status is 0 whatever it finds.
  */
+@:nullSafety(Strict)
 class FfiCheckMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));

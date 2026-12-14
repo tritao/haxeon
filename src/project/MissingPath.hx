@@ -9,6 +9,7 @@ import sys.io.File;
  * initialized (as in a fresh worktree) holds the path's directory empty. Package manifests name files in vendored submodules (Audio
  * Lab's native inputs are in vendor/nativekit), and a missing CMake input sends a reader down the wrong trail.
  */
+@:nullSafety(Strict)
 class MissingPath {
 	public static function describe(what:String, path:String):String {
 		var message = '$what does not exist: $path', submodule = uninitializedSubmodule(path);

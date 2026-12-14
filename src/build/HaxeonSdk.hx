@@ -17,6 +17,7 @@ import sys.io.File;
  * This class is the one place that knows the layout: every path below an SDK, or below the checkout it was built from, is
  * found through it.
  */
+@:nullSafety(Strict)
 class HaxeonSdk {
 	/** The manifest at an SDK's root. */
 	public static inline final MANIFEST = "haxeon-sdk.toml";

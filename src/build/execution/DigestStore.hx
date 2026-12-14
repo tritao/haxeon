@@ -27,6 +27,7 @@ import sys.thread.Mutex;
  * they are older than `RETAIN_SECONDS`, and keeps at most `MAX_ENTRIES`, the newest first: test runs make projects in the temporary
  * directory by the thousand, and their files are gone long before they age out.
  */
+@:nullSafety(Strict)
 class DigestStore {
 	static inline final HEADER = "haxeon-content-digests 1";
 
@@ -219,7 +220,7 @@ class DigestStore {
 			return current;
 		var result = new Map<String, DigestEntry>();
 		entries = result;
-		var text = try File.getContent(path) catch (_:Dynamic) null;
+		var text:Null<String> = try File.getContent(path) catch (_:Dynamic) null;
 		if (text == null || !StringTools.startsWith(text, HEADER + "\n"))
 			return result;
 		// One line at a time, scanning tabs in place: the file holds tens of thousands of entries.

@@ -19,6 +19,7 @@ import sys.io.File;
  * fail today or need what CI does not have. A listed file that something runs, or that does not exist, is an error too, so the list
  * cannot go stale.
  */
+@:nullSafety(Strict)
 class TestRegistration {
 	static final SCRIPT_EXTENSIONS = ["sh", "py", "ps1", "hxml"];
 
@@ -98,7 +99,7 @@ class TestRegistration {
 		var pending = ["scripts"].concat([for (name in directories(home, "packages")) 'packages/$name/tools']);
 		while (pending.length > 0) {
 			var directory = pending.pop();
-			if (!FileSystem.exists(Path.join([home, directory])))
+			if (directory == null || !FileSystem.exists(Path.join([home, directory])))
 				continue;
 			result = result.concat(files(home, directory));
 			for (name in directories(home, directory))

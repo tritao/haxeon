@@ -14,6 +14,7 @@ import sys.io.File;
  * ones, which a checkout's haxeon registry resolves from the package's own directory (docs/design/SDK_LAYOUT.md). A registry's
  * directory is in the content-addressed source cache, except the `haxeon` registry's packages that the SDK's registry has.
  */
+@:nullSafety(Strict)
 class RegistrySourceAcquirer implements SourceAcquirer {
 	final cacheRoot:String;
 	final sdkRegistry:Null<String>;
@@ -26,10 +27,11 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 
 	/** The directory of `registry` that holds `name`: the SDK's for the haxeon registry when its index has the package. */
 	public function directory(registry:String, name:String):String {
-		if (registry == PackageSourceCodec.DEFAULT_REGISTRY && sdkRegistry != null) {
-			var index = RegistryIndex.load(sdkRegistry);
+		var sdk = sdkRegistry;
+		if (registry == PackageSourceCodec.DEFAULT_REGISTRY && sdk != null) {
+			var index = RegistryIndex.load(sdk);
 			if (index != null && index.packages.exists(name))
-				return sdkRegistry;
+				return sdk;
 		}
 		return Path.join([cacheRoot, TextDigest.sha256(registry)]);
 	}
@@ -54,15 +56,18 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 				if (live != null)
 					return acquireLive(registry, name, range, live, index);
 				var release = index.resolve(name, range),
-					destination = Path.join([registryDirectory, name, release.version]);
+					checksum = release.checksum;
+				if (checksum == null)
+					throw new InternalError('Registry release "$name@${release.version}" is missing a checksum');
+				var destination = Path.join([registryDirectory, name, release.version]);
 				if (!FileSystem.exists(destination))
-					publishArchive(registryDirectory, name, release.version, release.checksum, destination, packageId);
+					publishArchive(registryDirectory, name, release.version, checksum, destination, packageId);
 				else if (!FileSystem.isDirectory(destination))
 					throw new InternalError('Registry cache entry for "$packageId" is not a directory: $destination');
-				validateChecksum(destination, release.checksum, packageId);
+				validateChecksum(destination, checksum, packageId);
 				new AcquiredSource(FileSystem.fullPath(destination),
 					PackageSource.Registry(registry, name, release.version), release.version,
-					release.checksum, release.compatibility);
+					checksum, release.compatibility);
 			case _:
 				throw new InternalError('Package "$packageId" source ${PackageSourceTools.describe(source)} is not supported by the registry acquirer');
 		};
@@ -77,13 +82,16 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		var exact = RegistryIndex.isExactVersion(range);
 		if (!exact && !PackageCompatibility.satisfiesVersionRange(range, live.version))
 			throw new MissingRelease('Registry has no release of "$name" matching "$range" (this Haxeon\'s is ${live.version})');
-		var manifestPath = PackageManifest.find(live.path);
+		var livePath = live.path;
+		if (livePath == null)
+			throw new InternalError('Live registry package "$name" is missing its path');
+		var manifestPath = PackageManifest.find(livePath);
 		if (manifestPath == null)
-			throw new InternalError('Registry package "$name" has no ${PackageManifest.TOML_NAME} or ${PackageManifest.JSON_NAME} in ${live.path}');
+			throw new InternalError('Registry package "$name" has no ${PackageManifest.TOML_NAME} or ${PackageManifest.JSON_NAME} in $livePath');
 		var version = exact ? range : live.version,
 			manifest = PackageManifest.parse(manifestPath,
 				RegistryPublisher.publishedManifest(manifestPath, name, live.version, index.liveDirectories()));
-		return new AcquiredSource(live.path, PackageSource.Registry(registry, name, version), version, null,
+		return new AcquiredSource(livePath, PackageSource.Registry(registry, name, version), version, null,
 			live.compatibility, manifest, true);
 	}
 

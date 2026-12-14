@@ -16,6 +16,7 @@ import compiler.core.InternalError;
 import project.ResolvedProject;
 
 /** Pure entry points for producing the first logical build graphs. */
+@:nullSafety(Strict)
 class BuildPlanner {
 	public static function nativeRuntime(environment:BuildEnvironment, ?variant:String):BuildPlan {
 		var id = new ArtifactId("haxeon", NativeRuntime, environment.target,
@@ -111,14 +112,15 @@ class BuildPlanner {
 				var sharedId = new ArtifactId(resolvedPackage.name, NativeSharedLibrary, target);
 				nativeShared.set(resolvedPackage.name, sharedId);
 				var sharedDetails:Map<String, String> = ["library" => resolvedPackage.name];
-				if (resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.cmake != null) {
-					sharedDetails.set("cmake.source", resolvedPackage.manifest.native.cmake.source);
-					sharedDetails.set("cmake.target", resolvedPackage.manifest.native.cmake.target);
-					if (resolvedPackage.manifest.native.cmake.library != null)
-						sharedDetails.set("cmake.library", resolvedPackage.manifest.native.cmake.library);
-					if (resolvedPackage.manifest.native.cmake.libraries.length > 0)
-						sharedDetails.set("cmake.libraries",
-							haxe.Json.stringify(resolvedPackage.manifest.native.cmake.libraries));
+				var cmake = resolvedPackage.manifest.native != null ? resolvedPackage.manifest.native.cmake : null;
+				if (cmake != null) {
+					sharedDetails.set("cmake.source", cmake.source);
+					sharedDetails.set("cmake.target", cmake.target);
+					var library = cmake.library;
+					if (library != null)
+						sharedDetails.set("cmake.library", library);
+					if (cmake.libraries.length > 0)
+						sharedDetails.set("cmake.libraries", haxe.Json.stringify(cmake.libraries));
 				}
 				artifacts.push(new Artifact(sharedId, objects, sharedDetails));
 			}

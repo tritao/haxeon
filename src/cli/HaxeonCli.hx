@@ -22,8 +22,6 @@ import build.native.ConsoleProgram;
 import build.native.HostCommand;
 import build.native.NativeCMakeProvider;
 import build.native.ToolchainCheck;
-import compiler.NullSafetyRule;
-import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
@@ -192,6 +190,7 @@ private typedef CommandCapture = {
 }
 
 /** Project-facing build and launch commands for Haxeon applications. */
+@:nullSafety(Strict)
 class HaxeonCli {
 	/** The directory the user started the CLI from: a launched program runs in its project's directory and learns this one from `HAXEON_INVOKED_FROM`. */
 	static var invokedFrom = "";
@@ -222,6 +221,8 @@ class HaxeonCli {
 		}
 
 		var command = arguments.shift();
+		if (command == null)
+			throw new InternalError("Missing command");
 		var help = requestedHelp(command, arguments);
 		if (help != null) {
 			Sys.println(help);
@@ -407,7 +408,7 @@ class HaxeonCli {
 			manifestPath = projectManifest(options.projectPath);
 		if (!FileSystem.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath');
-		var name = options.name == null ? inferPackageName(options.git) : options.name;
+		var name = options.name != null ? options.name : (options.git == null ? null : inferPackageName(options.git));
 		if (name == null || name.length == 0)
 			throw new UsageError('Git dependencies require a package name (pass it as the final argument or with --name)');
 		var source:Dynamic, added:String;
@@ -650,7 +651,7 @@ class HaxeonCli {
 		if (arguments.length != 1 || arguments[0] != "android")
 			throw new UsageError("Usage: haxeon setup android");
 		var java = javaExecutable();
-		if (ProcessRunner.run(java, ["-version"], Sys.getCwd(), null, false) != 0)
+		if (ProcessRunner.run(java, ["-version"], Sys.getCwd(), new Map(), false) != 0)
 			throw new UsageError('Installing the Android toolchain requires a JDK ("$java" failed; install a JDK and set JAVA_HOME or put java on PATH)');
 		var home = haxeonHome(),
 			script = Path.join([home, "cmake", "haxeon-android-toolchain.cmake"]);
@@ -661,7 +662,7 @@ class HaxeonCli {
 		}
 		if (!FileSystem.exists(script))
 			throw new InternalError('Android toolchain installer script is missing at $script');
-		return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), null, true);
+		return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), new Map(), true);
 	}
 
 	static function platforms(arguments:Array<String>):Int {
@@ -976,7 +977,7 @@ class HaxeonCli {
 		var directory = ProgramProject.directory("standard-library", null, "doc");
 		return new ProgramProject(directory,
 			PackageManifest.program("standard-library", null, [], [directory], true, [], null, [],
-			[new NullSafetyRule("std", NullSafetyMode.Strict)], true));
+			[new compiler.NullSafetyRule("std", compiler.NullSafetyRule.NullSafetyMode.Strict)], true));
 	}
 
 	/**
@@ -994,8 +995,9 @@ class HaxeonCli {
 		// A checkout whose compiler built ahead of time is stale says so once, unless the build prints no progress.
 		AotCompiler.announceStale = !options.quiet && !options.plan && options.verbosity.atLeast(Verbosity.Minimal);
 		function resolveProject():ResolvedProject {
-			var resolved = program != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-				program.manifest) : discoverProject(projectConfigPath, requestedTarget);
+			var currentProgram = program;
+			var resolved = currentProgram != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
+				currentProgram.manifest) : discoverProject(projectConfigPath, requestedTarget);
 			// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
 			if (options.noInline || options.debugPort != null)
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
@@ -1210,11 +1212,12 @@ class HaxeonCli {
 				libraryPath = consoleRelease ? null : runtimeLibraryPath(home, nativeDirectories);
 			if (libraryPath != null)
 				environment.set(libraryPath.name, libraryPath.value);
-			if (options.launchPlan != null) {
+			var launchPlan = options.launchPlan;
+			if (launchPlan != null) {
 				var planEnvironment:Dynamic = {};
 				for (key => value in environment)
 					Reflect.setField(planEnvironment, key, value);
-				File.saveContent(resolvePath(options.launchPlan, invokedFrom), Json.stringify({
+				File.saveContent(resolvePath(launchPlan, invokedFrom), Json.stringify({
 					command: hashlink,
 					arguments: arguments,
 					cwd: cwd,
@@ -1238,39 +1241,43 @@ class HaxeonCli {
 					Sys.putEnv("HAXEON_LIVE_STRICT", "1");
 				if (live) {
 					// Under the build PATH, like the rebuilds below, so the host build reaches the same compiler worker.
-					var swapPath = buildPath != null && runPath != null;
-					if (swapPath)
+					if (buildPath != null && runPath != null) {
 						Sys.putEnv("PATH", buildPath);
-					try
-						liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style)
-					catch (error:haxe.Exception) {
-						if (swapPath)
+						try
+							liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style)
+						catch (error:haxe.Exception) {
 							Sys.putEnv("PATH", runPath);
-						throw error;
-					}
-					if (swapPath)
+							throw error;
+						}
 						Sys.putEnv("PATH", runPath);
+					} else
+						liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style);
 				}
 				// Each launch is profiled into its own capture, from launch to exit or relaunch.
 				if (options.profileOutput != null && Path.extension(options.profileOutput) == "hlpc")
 					throw new UsageError('With --watch, --profile-output names the directory that holds one capture per launch, not an .hlpc file');
+				var entry = project.manifest.entry;
+				if (entry == null)
+					throw new InternalError("Built project has no entry");
 				var profiling:Null<WatchProfiling> = options.profile ? {
 					profiler: profilerTool(home),
 					root: options.profileOutput == null ? Path.join([Path.directory(output), "profile"])
 						: resolvePath(options.profileOutput, project.root),
-					processName: project.manifest.entry,
+					processName: entry,
 					sources: options.profileSources
 				} : null;
 				// The resolved project is reused while edits only change Haxe file contents. The lockfile is not watched, so its stamp
 				// is checked here.
 				var cachedProject = project,
-					cachedLock = lockfileStamp(projectConfigPath);
+					cachedLock:Null<String> = lockfileStamp(projectConfigPath);
 				return WatchRun.run(project, hashlink, output, options.runtimeArguments, liveHost,
-					project.manifest.entry, profiling,
+					entry, profiling,
 					(change:WatchChange) -> {
-						var windows = Sys.systemName() == "Windows" && buildPath != null;
-						if (windows)
-							Sys.putEnv("PATH", buildPath);
+						var savedBuildPath = buildPath,
+							savedRunPath = runPath,
+							windows = Sys.systemName() == "Windows" && savedBuildPath != null && savedRunPath != null;
+						if (windows && savedBuildPath != null)
+							Sys.putEnv("PATH", savedBuildPath);
 						try {
 							// A project resolved again is kept even if its build fails: the next, content-only edit must not fall back to the
 							// project from before the structural change.
@@ -1298,12 +1305,12 @@ class HaxeonCli {
 							if (app != null && status == 0 && !change.compilerOnly)
 								status = AppRunner.build(candidate, home, AppRunner.hostPlatform(), output, false,
 									options.quiet);
-							if (windows)
-								Sys.putEnv("PATH", runPath);
+							if (windows && savedRunPath != null)
+								Sys.putEnv("PATH", savedRunPath);
 							return status == 0 ? candidate : null;
 						} catch (error:Dynamic) {
-							if (windows)
-								Sys.putEnv("PATH", runPath);
+							if (windows && savedRunPath != null)
+								Sys.putEnv("PATH", savedRunPath);
 							Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
 							// The watch loop reports the failure from what the build printed.
 							OutputCapture.record("haxeon: " + Std.string(error) + "\n");
@@ -1312,13 +1319,16 @@ class HaxeonCli {
 					}, options.verbosity, session, runner != null, instrument, options.gcConcurrentMark);
 			}
 			if (options.profile) {
+				var entry = project.manifest.entry;
+				if (entry == null)
+					throw new InternalError("Built project has no entry");
 				var capture = options.profileOutput == null ? ProfileCapture.nextCapture(Path.join([
 					Path.directory(output),
 					"profile"
 				])) : resolvePath(options.profileOutput,
 					project.root);
 				return runProfiled(home, output, options.runtimeArguments, project.root, capture,
-					project.manifest.entry, options.profileSources, options.gcConcurrentMark);
+					entry, options.profileSources, options.gcConcurrentMark);
 			}
 			if (!options.quiet && options.verbosity.atLeast(Verbosity.Normal))
 				Sys.println('Launching ${runner != null ? runner : output}');
@@ -1419,6 +1429,8 @@ class HaxeonCli {
 		releaseQuietOutput(options, buildStatus != 0);
 		if (buildStatus != 0 || options.plan || options.compilerOnly)
 			return buildStatus;
+		if (app == null || runner == null || applicationId == null)
+			throw new UsageError("Packaging for Android requires an app with an Android runner");
 		var fragment = AppRunner.writeFragment(project, app, home, "android", module),
 			gradleInputs = writeGradleInputs(project, app, home, module, Path.directory(fragment),
 				options.gradleInputs);
@@ -1498,7 +1510,7 @@ class HaxeonCli {
 		if (manifest == null)
 			return null;
 		var started = Sys.time() * 1000.0,
-			project = try discoverProject(manifest) catch (_:Dynamic) null;
+			project:Null<ResolvedProject> = try discoverProject(manifest) catch (_:Dynamic) null;
 		if (project == null || project.manifest.entry == null)
 			return null;
 		var target = Target.parse(project.manifest.target);
@@ -2015,7 +2027,7 @@ class HaxeonCli {
 			jobs:Null<Int> = null,
 			selfHosted = Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile = false,
-			profileSources:Array<String> = null,
+			profileSources:Null<Array<String>> = null,
 			profileOutput:Null<String> = null,
 			profileStart = "launch",
 			profileDuration = 0,

@@ -13,6 +13,7 @@ import sys.thread.Thread;
 #end
 
 /** The only build-layer boundary that starts external processes. */
+@:nullSafety(Strict)
 class ProcessRunner {
 	static var waveCounter = 0;
 	static final emptyBytes = Bytes.alloc(0);
@@ -82,7 +83,7 @@ class ProcessRunner {
 		#if (target.threaded && !eval)
 		var oldEnvironment = new Map<String, Null<String>>(),
 			previousDirectory:Null<String> = null,
-			process:Process = null;
+			launched:Null<Process> = null;
 		launchMutex.acquire();
 		try {
 			// Read under the lock: another launch may have the process in its own working directory, and recording
@@ -97,11 +98,11 @@ class ProcessRunner {
 					Sys.setCwd(cwd);
 			}
 			if (environment != null)
-				for (key in environment.keys()) {
+				for (key => value in environment) {
 					oldEnvironment.set(key, copyOf(Sys.getEnv(key)));
-					Sys.putEnv(key, environment.get(key));
+					Sys.putEnv(key, value);
 				}
-			process = new Process(command, arguments);
+			launched = new Process(command, arguments);
 		} catch (error:Dynamic) {
 			restore(previousDirectory, oldEnvironment);
 			launchMutex.release();
@@ -109,6 +110,9 @@ class ProcessRunner {
 		}
 		restore(previousDirectory, oldEnvironment);
 		launchMutex.release();
+		if (launched == null)
+			throw new InternalError('Could not start $command');
+		var process:Process = launched;
 
 		// A quiet build keeps what its processes print with its other lines, which it shows only if the build fails.
 		var keep = forwardOutput && build.BuildOutput.capturing(),
@@ -143,9 +147,9 @@ class ProcessRunner {
 				&& Path.normalize(FileSystem.fullPath(cwd)) != Path.normalize(FileSystem.fullPath(previousDirectory)))
 				Sys.setCwd(cwd);
 			if (environment != null)
-				for (key in environment.keys()) {
+				for (key => value in environment) {
 					oldEnvironment.set(key, copyOf(Sys.getEnv(key)));
-					Sys.putEnv(key, environment.get(key));
+					Sys.putEnv(key, value);
 				}
 			if (forwardOutput) {
 				status = Sys.command(command, arguments);
@@ -514,10 +518,11 @@ class ProcessRunner {
 		if (previousDirectory == null || previousDirectory == "")
 			return;
 		try {
-			var currentPath = try FileSystem.fullPath(Sys.getCwd()) catch (_:Dynamic) null;
-			var previousPath = try FileSystem.fullPath(previousDirectory) catch (_:Dynamic) null;
-			if (currentPath == null || previousPath == null
-				|| Path.normalize(currentPath) != Path.normalize(previousPath))
+			var currentPath:Null<String> = try FileSystem.fullPath(Sys.getCwd()) catch (_:Dynamic) null;
+			var previousPath:Null<String> = try FileSystem.fullPath(previousDirectory) catch (_:Dynamic) null;
+			if (currentPath == null || previousPath == null)
+				Sys.setCwd(previousDirectory);
+			else if (Path.normalize(currentPath) != Path.normalize(previousPath))
 				Sys.setCwd(previousDirectory);
 		} catch (_:Dynamic) {}
 	}

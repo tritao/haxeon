@@ -35,6 +35,7 @@ typedef ToolRequest = {
  * the second rename is dropped; scripts that start many children resolve their tools first. The newest builds of each main are kept,
  * and older ones are removed only once they are an hour old, so a run that resolved a path keeps finding it.
  */
+@:nullSafety(Strict)
 class ToolArtifacts {
 	/** Bump when the key's layout or the build command changes. */
 	static inline final FORMAT = 3;

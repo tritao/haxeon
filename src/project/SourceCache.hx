@@ -3,6 +3,7 @@ package project;
 import haxe.io.Path;
 
 /** Locations for immutable dependency sources, intentionally separate from build outputs. */
+@:nullSafety(Strict)
 class SourceCache {
 	public static function root():String
 		return build.UserCache.directory("sources", "HAXEON_SOURCE_CACHE");

@@ -6,6 +6,7 @@ import haxe.io.Path;
 import sys.FileSystem;
 
 /** The project's user-authored shader directories and the generated module root. */
+@:nullSafety(Strict)
 class ShaderInputs {
 	public static function roots(project:ResolvedProject):Array<String> {
 		var roots = [];

@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import project.ResolvedProject;
 
 /** Validates native provider capabilities before any compiler or linker runs. */
+@:nullSafety(Strict)
 class NativeTargetSupport {
 	public static function validate(project:ResolvedProject, target:Target, nativesFromHost:Bool = false):Void {
 		for (resolvedPackage in project.packages.packages) {

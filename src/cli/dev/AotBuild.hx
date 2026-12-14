@@ -26,6 +26,7 @@ import sys.io.File;
  * CMake's build stay in `out/aot`, so a rebuild after an edit compiles only the C files that changed, and a rebuild with the
  * sources unchanged reuses the C (its stamp is `haxeon-aot.c.sources`) and only checks CMake's build.
  */
+@:nullSafety(Strict)
 class AotBuild {
 	public static function run(arguments:Array<String>, home:String):Int {
 		var toolchain:Null<String> = null, publish = true;
@@ -49,6 +50,8 @@ class AotBuild {
 			suffix = Sys.systemName() == "Windows" ? ".exe" : "",
 			sourcesFile = Path.join([directory, "sources.txt"]),
 			compilerSource = AotCompiler.sources(sdk);
+		if (compilerSource == null)
+			throw new InternalError('No compiler sources for SDK at $sdk');
 		FileSystem.createDirectory(directory);
 		var roots = ["src", "lib/portable", "stdlib"], sources = [];
 		for (root in roots)
@@ -168,8 +171,8 @@ class AotBuild {
 			'-DHaxeon_DIR=${build.HaxeonSdk.cmakeDirectory(sdk)}',
 			'-DC_SOURCES=$output.c',
 			'-DOUTPUT=$output'
-		].concat(toolchain == null ? [] : ['-DCMAKE_C_COMPILER=$toolchain']), home, null);
-		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, null) : status;
+		].concat(toolchain == null ? [] : ['-DCMAKE_C_COMPILER=$toolchain']), home, new Map());
+		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, new Map()) : status;
 	}
 
 	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `build.Target` spells it). */

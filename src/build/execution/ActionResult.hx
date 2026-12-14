@@ -1,5 +1,6 @@
 package build.execution;
 
+@:nullSafety(Strict)
 class ActionResult {
 	public final id:ActionId;
 	public final exitCode:Int;
@@ -24,6 +25,7 @@ class ActionResult {
 		return !blocked && exitCode == 0;
 }
 
+@:nullSafety(Strict)
 class ExecutionResult {
 	public final actions:Array<ActionResult>;
 	public final exitCode:Int;

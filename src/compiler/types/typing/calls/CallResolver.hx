@@ -939,14 +939,12 @@ class CallResolver {
 				while (receiver == null && prefixLength >= 1) {
 					var prefix = cut == lastDot ? qualifier : name.substring(0, cut);
 					if (session.declarations.isPlaceholderAlias(prefix)) {
-						receiverName = prefix;
 						receiver = new TypedExpression(TNullLiteral, TDynamic,
 							BodyTyper.referencePrefixSpan(prefix, span));
 						firstMember = prefixLength;
 					} else {
 						var referenced = typeReference(prefix);
 						if (referenced != null) {
-							receiverName = prefix;
 							receiver = TypeValues.classReference(referenced, span);
 							firstMember = prefixLength;
 						}

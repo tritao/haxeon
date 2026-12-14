@@ -23,6 +23,7 @@ typedef CensusFile = {
  * the innermost frame of the program's own code: not the standard library, the runtime or a generated helper, which are the
  * allocator and the container that did the work. A site's bytes are its samples times `every`.
  */
+@:nullSafety(Strict)
 class AllocationReport {
 	public static final USAGE = "Usage: haxeon heap allocations FILE [--top N]";
 
@@ -47,9 +48,12 @@ class AllocationReport {
 		var path:Null<String> = null, top = 15;
 		while (arguments.length > 0) {
 			var argument = arguments.shift();
+			if (argument == null)
+				continue;
 			switch argument {
 				case "--top":
-					var value = arguments.length == 0 ? null : Std.parseInt(arguments.shift());
+					var raw = arguments.shift();
+					var value = raw == null ? null : Std.parseInt(raw);
 					if (value == null || value <= 0)
 						throw new InternalError("--top requires a positive count");
 					top = value;

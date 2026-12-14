@@ -17,6 +17,7 @@ import sys.io.Process;
  * comments do not count, and every branch of a file's conditional compilation does, read once for each combination of
  * the defines the file tests.
  */
+@:nullSafety(Strict)
 class HostBindings {
 	/** The places a binding may be, by path prefix, and why. */
 	static final EXEMPT = [
@@ -99,7 +100,13 @@ class HostBindings {
 		}
 		var offsets = [for (offset in found.keys()) offset];
 		offsets.sort(Reflect.compare);
-		return [for (offset in offsets) found.get(offset)];
+		var messages:Array<String> = [];
+		for (offset in offsets) {
+			var message = found.get(offset);
+			if (message != null)
+				messages.push(message);
+		}
+		return messages;
 	}
 
 	static function isUpper(name:String):Bool {

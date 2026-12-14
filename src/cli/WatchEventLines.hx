@@ -11,6 +11,7 @@ package cli;
 
 	Without threads (the interpreter) each line is appended as it comes, as before.
 **/
+@:nullSafety(Strict)
 class WatchEventLines {
 	public static inline final FLUSH_SECONDS = 0.1;
 
@@ -74,8 +75,9 @@ class WatchEventLines {
 		var text = pending.toString(), done = closed;
 		pending = new StringBuf();
 		state.release();
-		if (text.length > 0)
-			WatchEvents.append(path, text);
+		var target = path;
+		if (text.length > 0 && target != null)
+			WatchEvents.append(target, text);
 		writing.release();
 		return done;
 	}

@@ -986,8 +986,8 @@ final class TypedBody {
 	 */
 	public function walk(onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void, walkLambdaCaptures:Bool = true):Void {
 		// The child callbacks are bound once per walk, so visiting a node allocates nothing.
-		var walkExpr:TypedExprId->Void = null;
-		var walkStmts:Int->Int->Void = null;
+		var walkExpr:TypedExprId->Void = _ -> {};
+		var walkStmts:Int->Int->Void = (_, _) -> {};
 		walkExpr = id -> {
 			onExpr(id);
 			forEachExprChild(id, walkExpr, walkStmts, walkLambdaCaptures);

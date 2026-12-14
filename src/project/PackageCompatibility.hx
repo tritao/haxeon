@@ -4,6 +4,7 @@ import build.Target;
 import compiler.core.InternalError;
 
 /** Resolution-time compatibility requirements carried by a package manifest. */
+@:nullSafety(Strict)
 class PackageCompatibility {
 	public static inline final CURRENT_HAXEON = "0.3.0";
 	public static inline final CURRENT_RUNTIME_ABI = "2";

@@ -11,6 +11,7 @@ enum abstract BuildProfile(String) from String to String {
 	var Release = "release";
 }
 
+@:nullSafety(Strict)
 class ToolchainInfo {
 	public final cCompiler:String;
 	public final cxxCompiler:String;
@@ -115,6 +116,7 @@ class ToolchainInfo {
 }
 
 /** Immutable facts captured once at the boundary of a build. */
+@:nullSafety(Strict)
 class BuildEnvironment {
 	public final projectRoot:String;
 	public final buildRoot:String;
@@ -140,6 +142,7 @@ class BuildEnvironment {
 	public static function fromCurrentDirectory(?buildDirectory:String = "out",
 			profile:BuildProfile = BuildProfile.Debug):BuildEnvironment {
 		var root = FileSystem.fullPath(Sys.getCwd());
-		return new BuildEnvironment(root, Path.join([root, buildDirectory]), profile);
+		var directory = buildDirectory == null ? "out" : buildDirectory;
+		return new BuildEnvironment(root, Path.join([root, directory]), profile);
 	}
 }

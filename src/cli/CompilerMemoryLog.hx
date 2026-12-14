@@ -12,6 +12,7 @@ import sys.io.File;
  * numbered by HAXEON_COMPILER_HEAP_DUMP_ON (comma-separated, counted from 1 in the worker; every build without it), to <file>.<number>.
  * A live session builds one output again and again, so builds are told apart by their number, not by their output's name.
  */
+@:nullSafety(Strict)
 class CompilerMemoryLog {
 	/** The builds this worker has recorded. */
 	@:processWide("numbers the worker's builds for the opt-in heap dumps, so it counts across compiles on purpose")

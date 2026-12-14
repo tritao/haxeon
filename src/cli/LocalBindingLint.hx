@@ -58,6 +58,7 @@ typedef ShadowedLocal = {
  *
  * Bodies are parsed with no defines: the code `#if` leaves out is not walked. A file that does not parse is not judged.
  */
+@:nullSafety(Strict)
 class LocalBindingLint extends BindingWalker {
 	final source:SourceFile;
 	final inactive:Array<Int>;
@@ -154,6 +155,8 @@ class LocalBindingLint extends BindingWalker {
 		var found:Array<FinalCandidate> = [];
 		for (keyword in keywordOrder) {
 			var locals = statementsAt.get(keyword), names:Array<String> = [], qualifies = true;
+			if (locals == null)
+				continue;
 			for (local in locals) {
 				if (!local.initialized || writes.exists(local.declaration)
 					|| mentionedInactive(local.name)) {

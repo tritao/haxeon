@@ -1,6 +1,7 @@
 package project;
 
 /** A manifest edge: identity is named by the consumer, source selects acquisition. */
+@:nullSafety(Strict)
 class PackageDependency {
 	public final id:PackageId;
 	public final source:PackageSource;

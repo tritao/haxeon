@@ -22,6 +22,7 @@ import sys.FileSystem;
  * code actions, pull diagnostics): the modules a check parses keep no tokens to build them from. A configuration whose package
  * requires its documentation is analysed in the editor too, as the missing-documentation diagnostics read a semantic program.
  */
+@:nullSafety(Strict)
 class CheckSessions {
 	/** Whether the language server analyses in check sessions at all (`haxeon lsp --no-server` turns it off). */
 	final enabled:Bool;

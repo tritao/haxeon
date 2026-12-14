@@ -41,6 +41,7 @@ import sys.thread.Thread;
  * keeps its worker by sending keepalive pings (see `CompilerClient.keepWorkersAlive`), so a long pause in a live session
  * does not cost the next edit a cold compile, and a session that ends or dies stops pinging and frees the worker.
  */
+@:nullSafety(Strict)
 class CompilerServer {
 	/** Ends this process once `owner` is gone, checked every second from a thread of its own, whatever the server does. */
 	static function exitWithOwner(owner:Int):Void {
@@ -470,6 +471,7 @@ class CompilerServer {
 			session.confirmPublishedOutput(request.output);
 			return {retyped: retyped, afterReply: null};
 		}
+		var runFinish:Void->Void = finish;
 		// The requester's patch is published and applied without these files: they are written after it has its answer. A
 		// failure leaves the marker absent, so no host reloads a module the published description does not describe, and the
 		// next build, finding no intact output, writes them all again.
@@ -477,7 +479,7 @@ class CompilerServer {
 			afterReply: () -> {
 				var started = Sys.time();
 				try {
-					finish();
+					runFinish();
 					promote();
 					session.confirmPublishedOutput(request.output);
 					Sys.println('wrote the full module after the reply: ${Math.round((Sys.time() - started) * 1000)} ms');

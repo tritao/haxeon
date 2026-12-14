@@ -14,6 +14,7 @@ import sys.thread.Mutex;
 import sys.thread.Thread;
 
 /** Thread-safe editor-facing owner for one remote HLDI profiling session. */
+@:nullSafety(Strict)
 class ProfilerService {
 	final mutex = new Mutex();
 	final wake = new Lock();

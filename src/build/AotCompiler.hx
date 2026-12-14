@@ -25,6 +25,7 @@ import sys.io.File;
  * as its compiler cannot change: there the digest to match is the one its marker records (`HaxeonSdk.COMPILER_SOURCES`),
  * written when the release was made.
  */
+@:nullSafety(Strict)
 class AotCompiler {
 	public static inline final NAME = "haxeon-aot";
 
@@ -164,8 +165,11 @@ class AotCompiler {
 			paths.push(null);
 			listTree(roots[index], "", lines, paths);
 		}
-		var filePaths = [for (path in paths) if (path != null) path],
-			resolved = digests.resolveAll(filePaths),
+		var filePaths:Array<String> = [];
+		for (path in paths)
+			if (path != null)
+				filePaths.push(path);
+		var resolved = digests.resolveAll(filePaths),
 			fileIndex = 0;
 		var text = new StringBuf();
 		text.add('format $FORMAT\n');
@@ -202,6 +206,7 @@ class AotCompiler {
  * everything that asks which compiler it runs (the compile action's identity, `AotCompiler.programOf`), so the trees are
  * walked once per build.
  */
+@:nullSafety(Strict)
 class SourcesDigest {
 	public final home:String;
 

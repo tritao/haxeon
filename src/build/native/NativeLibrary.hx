@@ -1,5 +1,6 @@
 package build.native;
 
+@:nullSafety(Strict)
 class NativeLibrary {
 	public final packageName:String;
 	public final sources:Array<String>;

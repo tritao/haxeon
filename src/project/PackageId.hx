@@ -3,6 +3,7 @@ package project;
 import compiler.core.InternalError;
 
 /** Stable package identity, independent of where its source was acquired. */
+@:nullSafety(Strict)
 class PackageId {
 	public final name:String;
 

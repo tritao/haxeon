@@ -24,6 +24,7 @@ typedef StdlibStoreBuildOptions = {
  * the SDK's compiler for each requested `(target, build-mode)` pair. Cold project builds using this SDK auto-detect
  * `<sdk>/build-cache` via `CompilerClient.withQueryStore` and restore unchanged stdlib modules from it.
  */
+@:nullSafety(Strict)
 class StdlibStoreBuild {
 	/** All backend targets supported for stdlib base cache prebuilding. */
 	public static final ALL_TARGETS = ["hl", "hlc", "wasm32", "wasm-gc"];

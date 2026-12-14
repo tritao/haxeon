@@ -10,6 +10,7 @@ import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
+@:nullSafety(Strict)
 class ShaderBuild {
 	public static function run(args:Array<String>, home:String):Int {
 		if (args.length != 6)
@@ -36,7 +37,10 @@ class ShaderBuild {
 			if (FileSystem.exists(bytecode))
 				identity.push(digest(bytecode));
 			for (name in names) {
-				var source = sources.get(name), path = Path.join([output, name.split(".").join("/") + ".hx"]);
+				var source = sources.get(name);
+				if (source == null)
+					continue;
+				var path = Path.join([output, name.split(".").join("/") + ".hx"]);
 				var emitted = generate(driver, compiler, source, name, path, targetFor(source, target),
 					Reflect.field(variants, name),
 					identity, project, style, Path.join([output, ".shader-cache"]));

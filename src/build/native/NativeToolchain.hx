@@ -5,6 +5,7 @@ import build.Target.TargetAbi;
 import build.Target.TargetOs;
 
 /** Small host-only command selector for compiling and linking native C. */
+@:nullSafety(Strict)
 class NativeToolchain {
 	final environment:BuildEnvironment;
 	final compilerHome:Null<String>;
@@ -69,11 +70,15 @@ class NativeToolchain {
 		return matches(instrument.nativeInclude) && !matches(instrument.nativeExclude);
 	}
 
-	public function instrumentHooks():String
+	public function instrumentHooks():String {
+		var home = compilerHome;
+		if (home == null)
+			throw new compiler.core.InternalError("Native instrumentation requires compilerHome");
 		return haxe.io.Path.join([
-			build.HashLinkPath.libraryDirectory(compilerHome),
+			build.HashLinkPath.libraryDirectory(home),
 			environment.target.os == TargetOs.Linux ? "libhlprof_hooks.a" : "hlprof_penter.lib"
 		]);
+	}
 
 	/** `*` within a path component, `**` across components, `?` one character (as in cmake/haxeon-instrument.cmake). */
 	static function globRegex(pattern:String):EReg {

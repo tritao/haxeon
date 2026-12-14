@@ -19,6 +19,7 @@ import sys.io.File;
  * (`build/generated/PLATFORM/haxeon.cmake`), and the runner's CMake build, which makes the app's executable from the SDK's VM,
  * the compiled module and every native package in one graph.
  */
+@:nullSafety(Strict)
 class AppRunner {
 	/** The runner template version written by `haxeon create` and checked by `haxeon build`. */
 	public static inline final RUNNER_VERSION = 1;
@@ -131,11 +132,11 @@ class AppRunner {
 			].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
 				.concat(msvc ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : [])
 				.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
-				project.root, null, !quiet);
+				project.root, new Map(), !quiet);
 			if (status != 0)
 				return status;
 		}
-		return ProcessRunner.run("cmake", ["--build", binary], project.root, null, !quiet);
+		return ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet);
 	}
 
 	public static function writeFragment(project:ResolvedProject, app:AppManifest, home:String, platform:String,
@@ -211,7 +212,7 @@ class AppRunner {
 			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
 		].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
 			.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
-			project.root, null, !quiet);
+			project.root, new Map(), !quiet);
 		if (status != 0)
 			throw new UsageError('Configuring the web app\'s native host with Emscripten failed (status $status)');
 	}
@@ -231,7 +232,7 @@ class AppRunner {
 			binary = webNativeDirectory(project);
 		if (host != null && builtByRunner(project, host)) {
 			writeIfChanged(webExports(project), haxe.Json.stringify(hostExports(project, module)) + "\n");
-			if (ProcessRunner.run("cmake", ["--build", binary], project.root, null, !quiet) != 0)
+			if (ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet) != 0)
 				throw new UsageError('Building the web app\'s native host in $binary failed');
 		} else
 			writeFragment(project, app, home, platform, module);
@@ -413,7 +414,7 @@ class AppRunner {
 			source,
 			destination
 		],
-			project.root, null) != 0)
+			project.root, new Map()) != 0)
 			throw new UsageError('Could not copy $source into the web bundle at $destination');
 
 	static function buildDirectory(project:ResolvedProject, platform:String):String

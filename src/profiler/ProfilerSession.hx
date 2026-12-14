@@ -21,6 +21,7 @@ enum abstract ProfilerSessionState(String) from String to String {
 	var Closed = "closed";
 }
 
+@:nullSafety(Strict)
 class ProfileAggregate {
 	public final key:String;
 	public final stableKey:String;
@@ -42,6 +43,7 @@ class ProfileAggregate {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileStack {
 	public final key:String;
 	public final frames:Array<String>;
@@ -56,6 +58,7 @@ class ProfileStack {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileStackFrame {
 	public final key:String;
 	public final stableKey:String;
@@ -79,6 +82,7 @@ class ProfileStackFrame {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileEvent {
 	public final timestamp:Float;
 	public final threadId:Int;
@@ -93,6 +97,7 @@ class ProfileEvent {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileMetadataChange {
 	public final timestamp:Float;
 	public final moduleId:String;
@@ -107,6 +112,7 @@ class ProfileMetadataChange {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileGcStats {
 	public final timestamp:Float;
 	public final allocated:String;
@@ -126,6 +132,7 @@ class ProfileGcStats {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileLeaf {
 	public final timestamp:Float;
 	public final threadId:Int;
@@ -152,6 +159,7 @@ class ProfileLeaf {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileTimelineSample {
 	public final sequence:Int;
 	public final timestamp:Float;
@@ -166,6 +174,7 @@ class ProfileTimelineSample {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfileAllocationSample {
 	public final sequence:Int;
 	public final timestamp:Float;
@@ -190,6 +199,7 @@ class ProfileAllocationSample {
 	}
 }
 
+@:nullSafety(Strict)
 class ProfilerSnapshot {
 	public final state:ProfilerSessionState;
 	public final samples:Int;
@@ -255,6 +265,7 @@ class ProfilerSnapshot {
 }
 
 /** Owns profiler lifecycle, incremental decoding, symbolization and aggregation. */
+@:nullSafety(Strict)
 class ProfilerSession {
 	public static inline final EVENT_MODULE_REVISION = 0x484C0001;
 	public static inline final EVENT_THREAD_NAME = 0x484C0002;
@@ -457,14 +468,15 @@ class ProfilerSession {
 		capturePath = path;
 		if (state != Running)
 			return;
-		capture = new HlpcCapture(path, client.hello.processId, sampleRate, sources);
+		var activeCapture = new HlpcCapture(path, client.hello.processId, sampleRate, sources);
+		capture = activeCapture;
 		if (sessionFrame != null)
-			capture.frame(sessionFrame);
-		capture.metadata(client.metadataBytes());
+			activeCapture.frame(sessionFrame);
+		activeCapture.metadata(client.metadataBytes());
 		if (clockFrame != null)
-			capture.frame(clockFrame);
+			activeCapture.frame(clockFrame);
 		if (threadsFrame != null)
-			capture.frame(threadsFrame);
+			activeCapture.frame(threadsFrame);
 	}
 
 	/** Closes the capture. It is complete only if its session ended while it was recording. */
@@ -504,10 +516,11 @@ class ProfilerSession {
 
 	/** Applies one pushed frame and returns the records it held. */
 	function handle(frame:HldiFrame):Int {
-		if (capture != null) {
-			capture.frame(frame);
+		var activeCapture = capture;
+		if (activeCapture != null) {
+			activeCapture.frame(frame);
 			if (frame.type == HldiFrames.PUSH_END) {
-				capture.close(true);
+				activeCapture.close(true);
 				capture = null;
 				capturePath = null;
 			}

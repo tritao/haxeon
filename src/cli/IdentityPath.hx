@@ -8,6 +8,7 @@ import sys.io.File;
  * project (to a scratch output, with a define that forces a compile) with `HAXEON_IDENTITY_GRAPH` set, so the compiler writes the
  * import graph its identities were made from, then prints the shortest import path and the size of FROM's identity closure.
  */
+@:nullSafety(Strict)
 class IdentityPath {
 	static final valueOptions = ["--project", "--target", "--build-mode", "--define", "--device", "--jobs"];
 
@@ -65,11 +66,13 @@ class IdentityPath {
 		var cursor = 0;
 		while (cursor < queue.length) {
 			var current = queue[cursor++];
-			for (next in imports.get(current))
-				if (!parent.exists(next) && imports.exists(next)) {
-					parent.set(next, current);
-					queue.push(next);
-				}
+			var nextList = imports.get(current);
+			if (nextList != null)
+				for (next in nextList)
+					if (!parent.exists(next) && imports.exists(next)) {
+						parent.set(next, current);
+						queue.push(next);
+					}
 		}
 		var lines = ['The identity of $from covers ${queue.length} modules (itself included).'];
 		if (!imports.exists(to))
@@ -81,7 +84,14 @@ class IdentityPath {
 			for (edge in pathTo(parent, to))
 				lines.push("  " + edge);
 			// Every way in: the modules reachable from FROM that import TO directly, each with the edge that reaches it first.
-			var importers = [for (name in queue) if (name != to && imports.get(name).indexOf(to) >= 0) name];
+			var importers:Array<String> = [];
+			for (name in queue) {
+				if (name == to)
+					continue;
+				var deps = imports.get(name);
+				if (deps != null && deps.indexOf(to) >= 0)
+					importers.push(name);
+			}
 			importers.sort(Reflect.compare);
 			lines.push('Reachable modules that import $to directly (${importers.length}):');
 			for (importer in importers)
@@ -94,9 +104,12 @@ class IdentityPath {
 	/** The edges "A -> B" of the path from the root to `to`, in order. */
 	static function pathTo(parent:Map<String, String>, to:String):Array<String> {
 		var edges = [], step = to;
-		while (parent.get(step) != "") {
-			edges.unshift(parent.get(step) + " -> " + step);
-			step = parent.get(step);
+		while (true) {
+			var previous = parent.get(step);
+			if (previous == null || previous == "")
+				break;
+			edges.unshift(previous + " -> " + step);
+			step = previous;
 		}
 		return edges;
 	}

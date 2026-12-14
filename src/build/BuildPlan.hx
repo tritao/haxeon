@@ -3,6 +3,7 @@ package build;
 import compiler.core.InternalError;
 
 /** Semantic artifact graph. No command lines or filesystem probes live here. */
+@:nullSafety(Strict)
 class BuildPlan {
 	public final requested:Array<ArtifactId>;
 	public final artifacts:Array<Artifact>;

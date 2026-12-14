@@ -44,6 +44,7 @@ typedef ReleasePackageOptions = {
  * The compiler built ahead of time is in the install when `haxeon dev aot` built it from these sources; a stale one is an error,
  * as the release would never run it. The compiler's sources stay behind: every stamp must hold the digest the manifest records.
  */
+@:nullSafety(Strict)
 class ReleasePackage {
 	/** Files that publishing by rename leaves beside a program a process still ran (cmake/haxeon-replace.cmake, haxeon-publish.cmake). */
 	static final PUBLISHING_LEFTOVER = ~/\.(new|old|replaced)-[0-9a-z]+$/;
@@ -101,8 +102,10 @@ class ReleasePackage {
 
 		var sdk = HaxeonSdk.ofCheckout(home),
 			compilerSource = AotCompiler.sources(sdk),
-			native = AotCompiler.executable(sdk),
-			digest = AotCompiler.sourcesDigest(sdk, compilerSource);
+			native = AotCompiler.executable(sdk);
+		if (compilerSource == null)
+			throw new InternalError('No compiler sources for SDK at $sdk');
+		var digest = AotCompiler.sourcesDigest(sdk, compilerSource);
 		if (!FileSystem.exists(HashLinkPath.executable(sdk))
 			|| !FileSystem.exists(HashLinkPath.executable(sdk, "haxeon")))
 			throw new InternalError('Missing ${HashLinkPath.executable(sdk, "haxeon")}: build the native runtime first (haxeon dev native)');
@@ -229,7 +232,10 @@ class ReleasePackage {
 			var live = index.live(name);
 			if (live == null)
 				throw new InternalError('The checkout\'s haxeon registry has "$name" without a package directory');
-			var manifest = PackageManifest.find(live.path);
+			var livePath = live.path;
+			if (livePath == null)
+				throw new InternalError('The checkout\'s haxeon registry has "$name" without a package directory');
+			var manifest = PackageManifest.find(livePath);
 			if (manifest == null)
 				throw new InternalError('The checkout\'s haxeon registry has "$name" without a package directory');
 			RegistryPublisher.publish(manifest, registry, name, live.version, packages);

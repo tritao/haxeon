@@ -6,6 +6,7 @@ import build.Target.TargetArch;
 import build.Target.TargetOs;
 
 /** Converts logical package outputs to paths below one build root. */
+@:nullSafety(Strict)
 class TargetLayout {
 	final environment:BuildEnvironment;
 

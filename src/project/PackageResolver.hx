@@ -11,6 +11,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** Resolves a package graph independently of the source acquisition mechanism. */
+@:nullSafety(Strict)
 class PackageResolver {
 	final sourceAcquirer:SourceAcquirer;
 
@@ -32,9 +33,9 @@ class PackageResolver {
 			Path.withoutDirectory(manifestPath)
 		]) : canonicalExistingFile(manifestPath, 'Project file not found: $manifestPath'),
 			projectRoot = Path.directory(absoluteManifest),
-			rootManifest = program != null ? program : PackageManifest.parse(absoluteManifest,
+			rootManifest:PackageManifest = program != null ? program : PackageManifest.parse(absoluteManifest,
 				File.getContent(absoluteManifest)),
-			requestedTarget = target == null ? Target.parse(rootManifest.target) : target,
+			requestedTarget:Target = target == null ? Target.parse(rootManifest.target) : target,
 			visited = new Map<String, ResolvedPackage>(),
 			active = new Map<String, Bool>(),
 			nameToRoot = new Map<String, String>(),
@@ -105,34 +106,37 @@ class PackageResolver {
 				ffiInterfaces:Array<String> = [],
 				ffiProjections:Array<String> = [],
 				ffiImports:Array<ResolvedFfiImport> = [];
-			if (manifest.native != null) {
-				nativeSources = resolveFiles(resolvedRoot, manifest.native.sources, manifest.packageName,
+			var native = manifest.native;
+			if (native != null) {
+				nativeSources = resolveFiles(resolvedRoot, native.sources, manifest.packageName,
 					"native source");
 				includeDirs = [
-					for (includeDir in manifest.native.includeDirs)
+					for (includeDir in native.includeDirs)
 						resolveDirectory(resolvedRoot, includeDir, "native include directory", manifest.packageName)
 				];
-				if (manifest.native.cmake != null) {
-					resolveDirectory(resolvedRoot, manifest.native.cmake.source, "native CMake source directory",
+				var cmake = native.cmake;
+				if (cmake != null) {
+					resolveDirectory(resolvedRoot, cmake.source, "native CMake source directory",
 						manifest.packageName);
 					nativeCMakeInputs = [
-						for (input in manifest.native.cmake.inputs)
+						for (input in cmake.inputs)
 							resolveInput(resolvedRoot, input, "native CMake input", manifest.packageName)
 					];
 				}
 			}
-			if (manifest.ffi != null) {
-				ffiInterfaces = resolveFiles(resolvedRoot, manifest.ffi.interfacesFor(platform), manifest.packageName,
+			var ffi = manifest.ffi;
+			if (ffi != null) {
+				ffiInterfaces = resolveFiles(resolvedRoot, ffi.interfacesFor(platform), manifest.packageName,
 					"FFI interface");
-				for (ffiPath in manifest.ffi.imports) {
+				for (ffiPath in ffi.imports) {
 					var ffiManifestPath = resolveFiles(resolvedRoot, [ffiPath], manifest.packageName,
 						"FFI manifest")[0];
 					ffiImports.push(FfiImportManifest.resolve(ffiManifestPath, resolvedRoot));
 				}
 				ffiProjections = projectionsFor(manifest.packageName,
-					resolveFiles(resolvedRoot, manifest.ffi.projections, manifest.packageName, "FFI projection"),
+					resolveFiles(resolvedRoot, ffi.projections, manifest.packageName, "FFI projection"),
 					ffiInterfaces,
-					resolveFiles(resolvedRoot, [for (entry in manifest.ffi.interfaces) entry.path],
+					resolveFiles(resolvedRoot, [for (entry in ffi.interfaces) entry.path],
 					manifest.packageName,
 					"FFI interface"),
 					[for (ffiImport in ffiImports) ffiImport.interfaceName()]);
@@ -146,8 +150,9 @@ class PackageResolver {
 				var dependency = manifest.dependencies.get(dependencyName);
 				if (dependency == null)
 					throw new InternalError('Package "${manifest.packageName}" dependency "$dependencyName" is missing source metadata');
-				var lockEntry = locked ? lockfile.get(dependency.id.name) : null,
-					prior = lockfile != null ? lockfile.get(dependency.id.name) : null,
+				var currentLockfile = lockfile,
+					lockEntry = locked && currentLockfile != null ? currentLockfile.get(dependency.id.name) : null,
+					prior = currentLockfile != null ? currentLockfile.get(dependency.id.name) : null,
 					workspaceMember = workspaceMembers.get(dependency.id.name);
 				if (locked && lockEntry == null)
 					throw new InternalError('haxeon.lock has no entry for dependency "${dependency.id.name}"');
@@ -185,7 +190,8 @@ class PackageResolver {
 						&& !PackageCompatibility.satisfiesVersionRange(range, prior.resolvedRevision))
 						prior = null;
 					// A registry entry whose version left the range is picked again, as one an upgrade removed is below.
-					if (lockedVersion != null && !PackageCompatibility.satisfiesVersionRange(range, lockedVersion)) {
+					if (range != null && lockedVersion != null
+						&& !PackageCompatibility.satisfiesVersionRange(range, lockedVersion)) {
 						if (strict)
 							throw new InternalError('haxeon.lock has "${dependency.id.name}" at a version outside "$range"');
 						lockEntry = null;
@@ -236,7 +242,7 @@ class PackageResolver {
 					PackageSource.Workspace(member.path));
 		}
 		var resolvedLockfile = new PackageLockfile(lockEntries);
-		if (locked)
+		if (locked && lockfile != null)
 			lockfile.validateGraph(resolvedLockfile, repicked);
 		// Keep a single lock graph across platforms, but give each build only the packages it uses.
 		var all = new ResolvedPackageGraph(ordered), included:Map<String, Bool> = [];
@@ -248,12 +254,20 @@ class PackageResolver {
 			var compatibility = compatibilities.get(resolved.name);
 			if (compatibility != null)
 				compatibility.validate(resolved.name, requestedTarget);
-			for (name in resolved.dependencies)
-				include(all.get(name));
+			for (name in resolved.dependencies) {
+				var dependency = all.get(name);
+				if (dependency == null)
+					throw new InternalError('Resolved package "$name" is missing from package graph');
+				include(dependency);
+			}
 		}
 		include(rootPackage);
-		for (name in workspaceNames)
-			include(all.get(name));
+		for (name in workspaceNames) {
+			var member = all.get(name);
+			if (member == null)
+				throw new InternalError('Resolved workspace package "$name" is missing from package graph');
+			include(member);
+		}
 		return new ResolvedProject(projectRoot, absoluteManifest, rootPackage.manifest, rootPackage,
 			new ResolvedPackageGraph([for (resolved in ordered) if (included.exists(resolved.name)) resolved]),
 			resolvedLockfile);

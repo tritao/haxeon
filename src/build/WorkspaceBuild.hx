@@ -14,6 +14,7 @@ import haxe.io.Path;
 import project.ResolvedProject;
 
 /** A member project's share of the merged plan. */
+@:nullSafety(Strict)
 class LoweredWorkspaceProject {
 	public final name:String;
 	public final project:ResolvedProject;
@@ -44,6 +45,7 @@ class LoweredWorkspaceProject {
 	}
 }
 
+@:nullSafety(Strict)
 class LoweredWorkspace {
 	public final environment:BuildEnvironment;
 	public final plan:ExecutionPlan;
@@ -71,6 +73,7 @@ class LoweredWorkspace {
  * with the same identity are one node: identical work requested by many projects runs once, and a node
  * that differs between projects is a conflict rather than a silent overwrite.
  */
+@:nullSafety(Strict)
 class WorkspaceBuild {
 	public static function lower(workspace:WorkspaceManifest, projects:Array<WorkspaceProject>,
 			resolve:String->ResolvedProject, home:String,
@@ -104,9 +107,12 @@ class WorkspaceBuild {
 					order.push(key);
 					requestedBy.set(key, [member.name]);
 				} else {
+					var requesters = requestedBy.get(key);
+					if (requesters == null)
+						throw new InternalError('Missing requester list for action $key');
 					merged.set(key,
-						ActionMerge.combine(existing, action, requestedBy.get(key).join(", "), member.name));
-					requestedBy.get(key).push(member.name);
+						ActionMerge.combine(existing, action, requesters.join(", "), member.name));
+					requesters.push(member.name);
 				}
 				ids.push(action.id);
 				raw++;
@@ -114,7 +120,13 @@ class WorkspaceBuild {
 			lowered.push(new LoweredWorkspaceProject(member.name, project, output, ids, member.cacheTests,
 				member.testInputs, member.shards));
 		}
-		return new LoweredWorkspace(environment, new ExecutionPlan([for (key in order) merged.get(key)]), lowered, raw,
+		var actions:Array<ExecutionAction> = [];
+		for (key in order) {
+			var action = merged.get(key);
+			if (action != null)
+				actions.push(action);
+		}
+		return new LoweredWorkspace(environment, new ExecutionPlan(actions), lowered, raw,
 			requestedBy);
 	}
 

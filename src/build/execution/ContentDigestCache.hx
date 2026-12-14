@@ -52,6 +52,7 @@ private typedef StattedPath = {
  * Behind every cache is a `DigestStore`, which keeps the digests of settled files (by the same rule) across processes: a file
  * this cache has not hashed yet is looked up there before it is read.
  */
+@:nullSafety(Strict)
 class ContentDigestCache {
 	final entries:Map<String, DigestEntry> = [];
 	final persistent:Bool;
@@ -300,13 +301,14 @@ class ContentDigestCache {
 				var digest = missDigests[i];
 				if (digest == null)
 					continue;
+				var resolvedDigest:String = digest;
 				var miss = misses[i];
 				hashes++;
-				entries.set(miss.key, {signature: miss.signature, digest: digest, hashedAt: miss.hashedAt});
-				store.recordLocked(recordEntries, miss.key, miss.signature, miss.modified, miss.changed, digest,
+				entries.set(miss.key, {signature: miss.signature, digest: resolvedDigest, hashedAt: miss.hashedAt});
+				store.recordLocked(recordEntries, miss.key, miss.signature, miss.modified, miss.changed, resolvedDigest,
 					miss.hashedAt, racyMarginSeconds);
 				for (index in miss.indices)
-					resolved[index] = digest;
+					resolved[index] = resolvedDigest;
 			}
 		} catch (error:Dynamic) {
 			if (recordEntries != null)

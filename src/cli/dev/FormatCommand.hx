@@ -16,6 +16,7 @@ import sys.io.Process;
  * (scripts/hooks/pre-push) checks. `--check` exits 1 when a file is not formatted, imports something it never uses or has its
  * imports out of order, and 2 when a file cannot be formatted.
  */
+@:nullSafety(Strict)
 class FormatCommand {
 	public static function run(arguments:Array<String>, home:String):Int {
 		var check = false, changed = false, range:Null<String> = null, index = 0;

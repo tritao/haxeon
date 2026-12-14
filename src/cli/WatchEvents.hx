@@ -25,6 +25,7 @@ import sys.io.File;
 	append of whole lines, so the watcher and the live host can both write it. A build's `output-line` events are
 	appended in batches (`WatchEventLines`); every other event is its own append.
 **/
+@:nullSafety(Strict)
 class WatchEvents {
 	public static inline final ENVIRONMENT = "HAXEON_WATCH_EVENTS";
 	public static inline final MAX_BYTES = 4 * 1024 * 1024;

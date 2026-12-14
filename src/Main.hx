@@ -6,6 +6,7 @@ import haxe.io.Path;
 import sys.io.File;
 
 /** Command-line compiler entry point for producing a complete HashLink module. */
+@:nullSafety(Strict)
 class Main {
 	static function main():Void
 		compileRequest(Sys.args());

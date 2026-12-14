@@ -18,6 +18,7 @@ import compiler.core.InternalError;
 import project.ShaderInputs;
 
 /** Orchestrates provider lowering without owning provider-specific commands. */
+@:nullSafety(Strict)
 class PlanLowerer {
 	public static function lower(plan:BuildPlan, context:LoweringContext):ExecutionPlan {
 		var actions:Array<ExecutionAction> = [],
@@ -42,7 +43,7 @@ class PlanLowerer {
 						name = artifact.details.get("name"),
 						imports = resolvedPackage == null
 							? [] : [for (ffi in resolvedPackage.ffiImports) if (ffi.config.name == name) ffi];
-					if (resolvedPackage == null || imports.length != 1)
+					if (resolvedPackage == null || name == null || imports.length != 1)
 						throw new InternalError("No resolved FFI import " + name + " for package "
 							+ artifact.id.packageId);
 					var output = context.layout.ffiInterfacePath(resolvedPackage.name, name),
@@ -63,8 +64,8 @@ class PlanLowerer {
 							? NativeSourcesProvider.lowerPackage(resolvedPackage, packageArtifacts,
 							context) : NativeCMakeProvider.lowerPackage(resolvedPackage, packageArtifacts, context);
 					actions = actions.concat(lowered.actions);
-					for (key in lowered.artifactActions.keys())
-						artifactActions.set(key, lowered.artifactActions.get(key));
+					for (key => value in lowered.artifactActions)
+						artifactActions.set(key, value);
 					nativePackages.set(resolvedPackage.name, true);
 				}
 			var prune:Null<ExecutionAction> = null;

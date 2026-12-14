@@ -3,6 +3,7 @@ package profiler;
 import haxe.Int64;
 import haxe.io.Bytes;
 
+@:nullSafety(Strict)
 class HldiHello {
 	public final version:Int;
 	public final capabilities:Int;
@@ -17,6 +18,7 @@ class HldiHello {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiStatus {
 	public final active:Bool;
 	public final sources:Int;
@@ -36,6 +38,7 @@ class HldiStatus {
 }
 
 /** A frame the runtime pushed (flag bit 2). */
+@:nullSafety(Strict)
 class HldiFrame {
 	public final type:Int;
 	public final flags:Int;
@@ -48,6 +51,7 @@ class HldiFrame {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiSessionInfo {
 	public final version:Int;
 	public final sources:Int;
@@ -64,6 +68,7 @@ class HldiSessionInfo {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiClockPair {
 	public final ticks:Int64;
 	public final monotonicNs:Int64;
@@ -76,6 +81,7 @@ class HldiClockPair {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiDataFrame {
 	public final threadId:Int;
 	public final flags:Int;
@@ -92,6 +98,7 @@ class HldiDataFrame {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiStats {
 	public final chunksInUse:Int;
 	public final chunkCount:Int;
@@ -111,6 +118,7 @@ class HldiStats {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiSourceLine {
 	public final offset:Int;
 	public final endOffset:Int;
@@ -129,6 +137,7 @@ class HldiSourceLine {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiSymbol {
 	public final moduleId:Int64;
 	public final revision:Int;
@@ -167,6 +176,7 @@ class HldiSymbol {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiMetadata {
 	public final schema:Int;
 	public final symbols:Array<HldiSymbol>;
@@ -179,6 +189,7 @@ class HldiMetadata {
 	}
 }
 
+@:nullSafety(Strict)
 class HldiRecord {
 	public final kind:Int;
 	public final flags:Int;
