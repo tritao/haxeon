@@ -374,11 +374,43 @@ typer's drain order) and 5 (live pruning).
   global or function relinks the functions after it" in WARM_REBUILD_REUSE.md,
   which says why this stays). Per function, load/store forwarding's field
   dataflow is the inliner's largest part.
-- **What a kept build still does per function:** `HlLoweringView.holds`
-  checks every kept function's facts (about 1% of a body edit), and the
-  metadata tables are interned afresh and compared with the kept ones
-  (`HlLinkRecord.fits`). A change to a String constant's literal also asks
-  every String constant again.
+- **What a body edit still does over the whole program.** perf-guard's
+  generated body edit costs about 205K instructions per unit
+  (`generated_body_edit_per_unit_instructions`). The module validator
+  hashed every source snapshot each build: its marks were an identity table
+  over `Bytes`, which never found a key (see "Identity tables over `Bytes`"
+  below). The snapshots also walked every debug location of every function.
+  Fixing both took the slope from 298K to 205K a unit. A profile of the
+  edit at 1,200 against 300 units (perf record on the compile thread,
+  median builds) puts the rest, about 181M instructions, here:
+  - **Program index tables, about 18%** (`IrProgramIndex`: objects by name
+    and by id, implementors, `adopt`'s checks). They are built again four or
+    five times a build: a stage that hands on a new objects array gets a
+    fresh index. About 34 stdlib objects (iterators, `Input`/`Output`,
+    `TypeDescriptor`, `RuntimeError`, ...) are made again between two
+    stages of one build and on every build, so no index can be kept by its
+    elements. The fix has two parts. A stage that makes an object equal to
+    last build's should hand on last build's. Then an index can be kept
+    while its arrays hold the same elements.
+  - **Placing the build's anchors afresh, about 5%** (`SourceAnchors.find`,
+    from `attachSourceSnapshots`). Each build has a new `SourceAnchors`, so
+    each anchor a function names is placed again under a lock. A
+    `SourceAnchors` that starts from the last build's, with the anchors of
+    the changed files reset, would place only those.
+  - **The stage driver and the stages' `prepare`/`finish`.**
+    `IrFunctionStages.runMemoized`'s scans and output copies run once per
+    stage. Devirtualization builds its implementors (counted in the index
+    above); there are also `IrScalarArguments` and `IrVerifyStage.prepare`.
+  - **Typing and semantic assembly**, about 19M and 15M of the difference.
+  - The first edit after a cold build also rebuilds `DeclarationFacts`'s
+    read filters once. That build is not in the median.
+- **Identity tables over `Bytes` never find a key on HashLink.** `Bytes` is
+  HashLink `bytes`, not an object. `runtime.IdentityHash.of` takes it as
+  `Dynamic`, so each lookup hashes a new box: `ObjectMap<Bytes, V>` always
+  misses. `HlValidationMarks` was the only user. It now keys by source hash
+  and compares the content by reference. Either the identity hash should
+  hash the bytes pointer, or an `ObjectMap` over a non-object key should be
+  a compile error.
 - **The body edit outside IR assembly:** IR generation, the ABI description,
   generated helpers and the encode. Purity inference is per function already:
   each node keeps the facts its walk read, so a body edit walks the edited

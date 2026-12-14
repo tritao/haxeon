@@ -598,33 +598,24 @@ class HashLinkBackendSession implements BackendSession {
 		if (plan != null && plan.dirtyCount == 0)
 			return;
 		var referenced:Map<Int, Bool> = [], sources = code.sources;
+		// A function keeps the anchors of its source text (`HlFunction.snapshotAnchors`), so a function kept from the last build
+		// adds its few anchors, not a walk of its locations.
+		inline function reference(fn:compiler.backend.hl.HlFunction):Void
+			for (anchor in fn.snapshotAnchors()) {
+				var hash = sources.hash(anchor);
+				if (hash != 0)
+					referenced.set(hash, true);
+			}
 		if (plan != null) {
 			for (id in 0...plan.manifest.sections.length)
 				if (!plan.dirtySections[id])
 					for (hash in plan.manifest.sections[id].files)
 						referenced.set(hash, true);
-			for (position in plan.dirtyPositions) {
-				var previous = -1;
-				for (location in code.functions[position].debugLocations)
-					if (location.anchor != previous && !location.generatedText) {
-						previous = location.anchor;
-						var hash = sources.hash(previous);
-						if (hash != 0)
-							referenced.set(hash, true);
-					}
-			}
-		} else {
-			for (fn in code.functions) {
-				var previous = -1;
-				for (location in fn.debugLocations)
-					if (location.anchor != previous && !location.generatedText) {
-						previous = location.anchor;
-						var hash = sources.hash(previous);
-						if (hash != 0)
-							referenced.set(hash, true);
-					}
-			}
-		}
+			for (position in plan.dirtyPositions)
+				reference(code.functions[position]);
+		} else
+			for (fn in code.functions)
+				reference(fn);
 		var byHash:Map<Int, Bytes> = [];
 		for (state in context.state.modules) {
 			var source = state.source, hash = source.contentHash();
@@ -684,10 +675,14 @@ class HashLinkBackendSession implements BackendSession {
 
 	/** Keep the reachability map and the ownership check off the assembly stack once pruning is done. */
 	static function preparePlain(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
-			queries:Null<HlFunctionQueries>):{program:IrProgram, regenerated:Array<String>} {
+			queries:Null<HlFunctionQueries>):{
+				program:IrProgram,
+				regenerated:Array<String>
+			} {
 		var plain = HlPlainBuild.reachable(ir, context.options.checkReuse, queries),
 			reachable = plain.reachable,
-			names = [for (name in regenerated) if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(name))) name];
+			names =
+				[for (name in regenerated) if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(name))) name];
 		if (!context.options.keepIr && !context.options.checkReuse) {
 			var sole = compiler.ir.IrFunction.soleBodies(ir.functions);
 			for (fn in ir.functions)

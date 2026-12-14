@@ -37,6 +37,40 @@ class HlValidationMarksMain {
 			caught = Std.string(error).indexOf("does not match its model") >= 0;
 		expect(caught, "a snapshot section that differs from its model must be reported when checking");
 		Sys.println("PASS: the snapshot section is checked against its model when checking");
+
+		// Marks keep a checked snapshot by its hash and content object: the same object is not hashed again, another one is, and a
+		// compile that checks its reuse hashes it again. The content is changed in place, so only a hash would notice.
+		var text = haxe.io.Bytes.ofString("class B {}"),
+			kept = HlLower.lower(Frontend.compile("function main():Int return 1;")),
+			keptMarks = new HlValidationMarks();
+		kept.sourceSnapshots = [{sourceHash: hashOf(text), content: text}];
+		kept.debugSections.push(HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
+			() -> HlWriter.encodeSourceSnapshots(kept.sourceSnapshots)));
+		HlValidator.validate(kept, keptMarks);
+		text.set(0, "k".code);
+		HlValidator.validate(kept, keptMarks);
+		expect(invalidSnapshot(() -> HlValidator.validate(kept, keptMarks, true)),
+			"a compile that checks its reuse must hash a marked snapshot again");
+		var other = haxe.io.Bytes.ofString("klass B {}");
+		kept.sourceSnapshots = [{sourceHash: hashOf(haxe.io.Bytes.ofString("class B {}")), content: other}];
+		expect(invalidSnapshot(() -> HlValidator.validate(kept, keptMarks)),
+			"another content object under a marked hash must be hashed");
+		Sys.println("PASS: a marked snapshot is hashed again only for another content object or when checking");
+	}
+
+	static function hashOf(bytes:haxe.io.Bytes):Int {
+		var hash:Int = cast 0x811C9DC5;
+		for (index in 0...bytes.length)
+			hash = (hash ^ bytes.get(index)) * 16777619;
+		return hash;
+	}
+
+	static function invalidSnapshot(validate:Void->Void):Bool {
+		try
+			validate()
+		catch (error:Dynamic)
+			return Std.string(error).indexOf("Invalid source snapshot") >= 0;
+		return false;
 	}
 
 	static function expect(condition:Bool, message:String):Void {

@@ -202,20 +202,18 @@ class HlValidator {
 				throw new InternalError('Duplicate HLB debug section $key');
 			debugSections.set(key, true);
 		}
-		var snapshotHashes:Map<Int, Bool> = [];
+		var validated:Map<Int, haxe.io.Bytes> = [];
 		for (snapshot in code.sourceSnapshots) {
 			if (snapshot.sourceHash == 0
-				|| snapshotHashes.exists(snapshot.sourceHash)
+				|| validated.exists(snapshot.sourceHash)
 				|| (knownSnapshots == null || !knownSnapshots.exists(snapshot.sourceHash))
-				&& (cache == null || !cache.isSnapshotValidated(snapshot.content, snapshot.sourceHash))
+				&& (cache == null || checkReuse || !cache.isSnapshotValidated(snapshot.content, snapshot.sourceHash))
 				&& hashBytes(snapshot.content) != snapshot.sourceHash)
 				throw new InternalError("Invalid source snapshot");
-			if (cache != null)
-				cache.markSnapshotValidated(snapshot.content, snapshot.sourceHash);
-			snapshotHashes.set(snapshot.sourceHash, true);
+			validated.set(snapshot.sourceHash, snapshot.content);
 		}
 		if (cache != null)
-			cache.retainSnapshots([for (snapshot in code.sourceSnapshots) snapshot.content]);
+			cache.retainSnapshots(validated);
 		if (code.sourceSnapshots.length > 0) {
 			// Both sides come from the same model in the same process, so comparing the encodings repeats the encoding of every source
 			// snapshot twice per build for nothing; it is a consistency check, kept for a compile that checks its reuse.

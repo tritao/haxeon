@@ -658,7 +658,8 @@ class Parser {
 					isPublic = kindOf(advance()) == TokenKind.Public;
 			}
 			var memberVisibility = writtenVisibility(isInternalMember, isPublic, memberStart);
-			if (values != null && rawEnum && isRawEnumCase(memberStart, isStatic || isInline || isFinal || isPublic != null
+			if (values != null && rawEnum
+				&& isRawEnumCase(memberStart, isStatic || isInline || isFinal || isPublic != null
 				|| isInternalMember || isExternMember || isDynamic)) {
 				var value = parseRawEnumCase(underlying, nextImplicitInt, methodMetadata);
 				nextImplicitInt = switch value.value {

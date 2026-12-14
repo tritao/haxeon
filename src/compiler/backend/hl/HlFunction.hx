@@ -149,6 +149,38 @@ class HlFunction {
 		distinctAnchors = anchored;
 		return anchored;
 	}
+
+	var textAnchors:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	/** `this`, which holds `source`'s debug locations, with the anchors `source` already worked out from them. */
+	public function sharingAnchors(source:HlFunction):HlFunction {
+		if (debugLocations == source.debugLocations) {
+			distinctAnchors = source.distinctAnchors;
+			textAnchors = source.textAnchors;
+		}
+		return this;
+	}
+
+	/**
+	 * The anchors of the debug locations whose text is the source's, not the compiler's (`HlDebugLocation.generatedText`), each
+	 * once: the files whose snapshots the function's locations need. Kept with the function, so a build that keeps it does not
+	 * walk its locations again.
+	 */
+	public function snapshotAnchors():haxe.ds.ReadOnlyArray<Int> {
+		var known = textAnchors;
+		if (known != null)
+			return known;
+		var result:Array<Int> = [], previous = -1;
+		for (location in debugLocations)
+			if (location.anchor != previous && !location.generatedText) {
+				previous = location.anchor;
+				if (result.indexOf(previous) < 0)
+					result.push(previous);
+			}
+		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0)[] else result;
+		textAnchors = anchored;
+		return anchored;
+	}
 }
 
 /** Symbolic HashLink instruction used before labels become relative offsets. */

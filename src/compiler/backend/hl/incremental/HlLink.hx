@@ -90,7 +90,7 @@ class HlLink {
 			{
 				name: index(remap, HlRequestKeys.STRINGS, assignment.name, "debug name"), position: assignment.position,
 				scopeEnd: assignment.scopeEnd
-			}]);
+			}]).sharingAnchors(fn);
 
 	static function describe(request:HlSymbolRequest):String
 		return switch request {

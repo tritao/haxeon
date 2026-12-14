@@ -46,6 +46,11 @@ makes from the same sources, and its work is proportional to the edit.
   lowers the function again. A live build keeps its append-only tables and trusts every lowered function it is not told to regenerate.
 - **Verification:** a function stays verified while it and what the verifier read about the rest of the program
   (`IrVerifyStage`, facts of the session's database) are unchanged.
+- **Module validation (HashLink):** the validator checks a lowered function once (`HlFunction.validated`). It checks a
+  source snapshot once while its hash holds the same content object (`HlValidationMarks`, by hash: HashLink bytes are no
+  object, so an identity table over them never finds a key). `--check-reuse` hashes every snapshot again. A function keeps
+  the anchors of its source text (`HlFunction.snapshotAnchors`), and a relocated copy shares them, so the snapshots a module
+  needs take a few anchors per function, not a walk of every debug location.
 - **Positions:** an IR location counts from its anchor (`SourceAnchor`, `SourceLocation`), the member declaration it lies in
   (a method, a field, an enum constructor) or else the whole file: its offsets and lines are distances from the anchor's start,
   its columns the file's, and it names no file hash. So lines moved above a declaration change no function, and code the
@@ -179,7 +184,7 @@ removed from it and one renamed are changes to the program, taken as an edit is.
   the method list; a method can leave only once its slot is derived after pruning.
 - **A new constant, global or function relinks the functions after it.** The tables and the function layout are dense
   and ordered by first use, so one entry early in lowering order shifts the indices of later functions, which are
-  relinked and encoded again, and the build asks every request of fresh tables (`HlLinkRecord` keeps the tables only
+  relinked and encoded again, and the build asks every request of fresh tables (`HlLoweredTables` are extended only
   when nothing moves). This is the cost of output equal to a cold build: an index a cold build gives depends on
   everything before it, so no stable assignment for kept functions can match it, and the shifted functions' code does
   change. What can shrink is the cost per shifted function: patching the cached encoding at its index operands (a
@@ -194,6 +199,8 @@ removed from it and one renamed are changes to the program, taken as an edit is.
 - **The inliner does not memoize functions in call cycles** whose inlining depends on the walk order; they are inlined
   again on every build.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
+- **Whole-program work a body edit still repeats:** the program index's tables, placing every anchor, and the stage
+  driver's per-stage scans. TODO.md ("What a body edit still does over the whole program") has the measured breakdown.
 
 ## Decided against
 
