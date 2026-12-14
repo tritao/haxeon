@@ -198,6 +198,10 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	override function supportsLazyLoad():Bool
 		return true;
 
+	/** Each section writes the entire walk or an explicit absence. Its function table still spans all segments. */
+	override function replacesEarlierSegments():Bool
+		return true;
+
 	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
 		return table;
 

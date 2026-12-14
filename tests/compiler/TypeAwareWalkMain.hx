@@ -16,6 +16,7 @@ import compiler.query.QueryStore.QueryStoreWriter;
 class TypeAwareWalkMain {
 	static function main():Void {
 		storedSummaries();
+		storedWalkSnapshots();
 		providerMembership();
 		dynamicSite();
 		interfaceCall();
@@ -75,6 +76,40 @@ class TypeAwareWalkMain {
 		expect(IrWalkSummary.same(first, IrWalkSummary.of(leaf, scratch)), "a leaf must have no calls");
 		expect(IrWalkSummary.same(second, IrWalkSummary.of(caller, scratch)), "the caller must retain its call");
 		expect(first.calls.length == 0 && second.calls.length == 1, "scratch changes must leave stored calls intact");
+	}
+
+	static function storedWalkSnapshots():Void {
+		var program = new IrProgram("main"), decoded = 0;
+		function register(db:compiler.query.QueryDatabase) {
+			var table = db.registerTable(new IrFunctionTable());
+			return db.register(new compiler.ir.reuse.IrWalkMemo<Int, Int>("snapshot", (a, b) -> a == b).persistAs(table,
+				(value, _, output) -> output.int(value), (_, input) -> input.int(),
+				(value, _, output) -> output.int(value), (_, input) -> {
+					decoded++;
+					return input.int();
+				}));
+		}
+		var db = new compiler.query.QueryDatabase(), walk = register(db);
+		function save(value:Int) {
+			db.newRevision(false);
+			walk.kept(db, program, [], [], [], null);
+			walk.begin(db);
+			walk.end(db, value);
+			return db.save("walk", value == 1).bytes();
+		}
+		var base = save(1), next = save(2);
+		db.newRevision(false);
+		walk.clear();
+		var cleared = db.save("walk", false).bytes();
+		function restore(segments:Array<haxe.io.Bytes>):Null<Int> {
+			var reader = new compiler.query.QueryDatabase(), restored = register(reader);
+			expect(reader.load("walk", segments), "walk segments should load");
+			reader.newRevision(false);
+			return restored.kept(reader, program, [], [], [], null);
+		}
+		expect(restore([base, next]) == 2 && decoded == 1, "only the latest walk result should be decoded");
+		decoded = 0;
+		expect(restore([base, next, cleared]) == null && decoded == 0, "a cleared walk must supersede earlier results");
 	}
 
 	/** Membership alone matters to provider lookups. A summary-only step must still notice a later non-inert edit. */

@@ -160,6 +160,14 @@ class QueryKindBase {
 	function supportsLazyLoad():Bool
 		return false;
 
+	/**
+	 * True only for lazy kinds whose section replaces all earlier state, including when empty.
+	 * Loading the latest section must not depend on loading the kind's earlier keys or memos.
+	 */
+	@:allow(compiler.query)
+	function replacesEarlierSegments():Bool
+		return false;
+
 	/** The last object table this kind needs loaded before `loadMemos` runs, or null for none (`needsAllTables` when true). */
 	@:allow(compiler.query)
 	function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>

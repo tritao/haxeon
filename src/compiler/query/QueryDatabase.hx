@@ -476,6 +476,11 @@ class QueryDatabase {
 		if (reqTables > 0)
 			ensureTablesLoaded(reqTables);
 		var multi = loadedSegments.length > 1;
+		var latest = -1;
+		if (multi && kind.replacesEarlierSegments())
+			for (seg in loadedSegments)
+				if (seg.sectionStarts[kind.index] >= 0)
+					latest = seg.index;
 		for (seg in loadedSegments) {
 			var start = seg.sectionStarts[kind.index];
 			if (start < 0)
@@ -484,6 +489,9 @@ class QueryDatabase {
 			var secLen = seg.sectionLengths[kind.index];
 			if (secLen > 0)
 				input.verifyRangeParallel(start, secLen);
+			// Keep checksum verification, but avoid decoding a snapshot that will be discarded.
+			if (seg.index < latest)
+				continue;
 			if (!seg.keysLoaded[kind.index]) {
 				input.seek(start);
 				kind.loadKeys(input);
