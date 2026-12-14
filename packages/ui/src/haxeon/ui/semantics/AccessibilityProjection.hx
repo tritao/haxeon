@@ -178,7 +178,11 @@ internal class AccessibilityProjection {
 		// A placer can hide what it places, and its subtree with it: such a placement is a change like a semantic one.
 		if (marks & LayoutNode.PlacementChanged != 0) {
 			placementsNoted = true;
-			if (focusedValue != Outside && node.id == focusedValue) focusedTouched = true;
+			if (focusedValue != Outside && node.id == focusedValue) {
+				var kept = records.get(node.id);
+				// A focused scrollbar thumb moves on every drag frame; let its placement coalesce with the scroll window.
+				if (kept == null || kept.role != AccessibilityRole.Slider) focusedTouched = true;
+			}
 			if (node.placer != null) deepIds.add(node.id);
 			else placedIds.add(node.id);
 		}

@@ -314,7 +314,6 @@ var HaxeonWasmHost = (() => {
     let active = true;
     let ticking = false;
     let woken = false;
-    let queued = false;
     let frame = null;
     let timer = null;
     if (frameStats) Object.assign(frameStats, {ticks: 0, submissions: 0, presentations: 0});
@@ -325,13 +324,14 @@ var HaxeonWasmHost = (() => {
         woken = true;
         return;
       }
-      if (queued) return;
-      if (frame !== null) cancelAnimationFrame(frame);
-      if (timer !== null) clearTimeout(timer);
-      frame = timer = null;
-      queued = true;
-      // Input and native frame callbacks can enqueue work before the browser paints.
-      queueMicrotask(advance);
+      if (frame !== null) return;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      // Coalesce input and native callbacks to the next animation frame so
+      // high-rate pointer/wheel events render at most once per display vsync.
+      frame = requestAnimationFrame(advance);
     }
 
     function stop() {
@@ -341,7 +341,6 @@ var HaxeonWasmHost = (() => {
 
     function advance() {
       frame = timer = null;
-      queued = false;
       ticking = true;
       woken = false;
       try {
