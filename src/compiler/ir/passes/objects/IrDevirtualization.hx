@@ -13,12 +13,12 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrProgramIndex.IrImplementors;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrReceiverCheck;
-import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -97,6 +97,7 @@ class IrDevirtualization extends IrFunctionPass {
 	var objectsCache:Null<IrObjectTable> = null;
 	var interfacesCache:Null<Map<String, IrInterface>> = null;
 	var resolutionCache:Null<IrMethodResolution> = null;
+	var preparedImplementors:Null<IrImplementors> = null;
 	final scratch:IrPassScratch;
 	final memos:Null<IrStageMemos>;
 	final parallelTransform:Bool;
@@ -150,7 +151,7 @@ class IrDevirtualization extends IrFunctionPass {
 		objectsMap();
 		interfacesMap();
 		resolutionTable();
-		programIndex.implementorsOf("");
+		preparedImplementors = programIndex.implementors();
 	}
 
 	override public function parallel():Bool
@@ -575,7 +576,7 @@ class IrDevirtualization extends IrFunctionPass {
 				className:String,
 				targetName:String
 			}> {
-		var implementors = programIndex.implementorsOf(interfaceName);
+		var implementors = (preparedImplementors ?? programIndex.implementors()).get(interfaceName);
 		if (implementors.length == 0)
 			return null;
 		var methodRes = resolutionTable();

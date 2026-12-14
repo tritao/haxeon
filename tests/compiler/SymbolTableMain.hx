@@ -269,6 +269,19 @@ class SymbolTableMain {
 		var adoptedIndex = IrProgramIndex.of(adoptedProgram).adopt(index);
 		assert(adoptedIndex.objectById(subSym) == subObj, "adopted index must resolve subObj by SymbolId");
 
+		// Devirtualization prepares this table once before workers query distinct missing interfaces.
+		var implementors = index.implementors(), empty = implementors.get("Missing");
+		assert(empty.length == 0 && adoptedIndex.implementors() == implementors,
+			"adopted indexes must share the prepared implementors");
+		Parallel.forEach(2048, 8, i -> {
+			var absent = implementors.get('Missing$i'), present = implementors.get("SymIdxIface");
+			if (absent != empty || absent.length != 0)
+				throw "missing interfaces must share the empty result";
+			if (present.length != 2 || present[0] != baseObj || present[1] != subObj)
+				throw "parallel lookups must preserve direct and inherited implementors in order";
+		});
+		Parallel.releaseWorkers();
+
 		// Invalidation when program.objects grows
 		var extraSym = SymbolTable.intern("SymIdxExtra");
 		var extraObj:IrObject = {
@@ -280,6 +293,8 @@ class SymbolTableMain {
 			methods: []
 		};
 		program.objects.push(extraObj);
+		assert(index.implementorsOf("SymIdxIface").length == 3 && implementors.get("SymIdxIface").length == 2,
+			"growing the program must rebuild the lookup without changing the previous table");
 		assert(index.objectById(extraSym) == extraObj, "objectById must rebuild when program.objects grows");
 		assert(index.inheritanceDepthId(extraSym) == 2, "inheritanceDepthId must rebuild when program.objects grows");
 	}

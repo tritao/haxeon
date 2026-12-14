@@ -252,7 +252,7 @@ class WasmScalarAbi {
 				if (seen.exists(key))
 					continue;
 				seen.set(key, true);
-				var possible:Array<IrObject> = switch receiver {
+				var possible:haxe.ds.ReadOnlyArray<IrObject> = switch receiver {
 					case Obj(name): index.subtypesOf(name);
 					case Virtual(name): index.implementorsOf(name);
 					default: [];

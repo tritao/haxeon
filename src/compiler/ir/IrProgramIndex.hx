@@ -549,8 +549,28 @@ class IrProgramIndex {
 	}
 
 	/** Classes implementing `interfaceName` directly or through a base, in declaration order. */
-	public function implementorsOf(interfaceName:String):Array<IrObject>
-		return syncClasses().implementorsOf(interfaceName);
+	public function implementorsOf(interfaceName:String):haxe.ds.ReadOnlyArray<IrObject>
+		return implementors().get(interfaceName);
+
+	/** Prepare the complete lookup before handing it to parallel workers. */
+	public function implementors():IrImplementors
+		return syncClasses().implementors();
+}
+
+/** Published after construction. A miss must never resize a map other workers are reading. */
+@:nullSafety(Strict)
+class IrImplementors {
+	static final EMPTY:haxe.ds.ReadOnlyArray<IrObject> = [];
+	final byInterface:Map<String, Array<IrObject>>;
+
+	@:allow(compiler.ir.IrClassTables)
+	function new(byInterface:Map<String, Array<IrObject>>)
+		this.byInterface = byInterface;
+
+	public function get(interfaceName:String):haxe.ds.ReadOnlyArray<IrObject> {
+		var found = byInterface.get(interfaceName);
+		return found == null ? EMPTY : found;
+	}
 }
 
 /**
@@ -575,9 +595,9 @@ class IrClassTables {
 
 	/**
 	 * For each interface, the classes implementing it, in declaration order; filled for every interface in one pass on the
-	 * first `implementorsOf`. A class is listed under what its name's first class implements, as `implementsInterface` has it.
+	 * first `implementors`. A class is listed under what its name's first class implements, as `implementsInterface` has it.
 	 */
-	var implementors:Null<Map<String, Array<IrObject>>> = null;
+	var implementorTable:Null<IrImplementors> = null;
 
 	/** Which function a method call reaches over these objects (`IrMethodResolution.of`). */
 	public var methodResolution:Null<compiler.ir.analysis.IrMethodResolution> = null;
@@ -696,10 +716,10 @@ class IrClassTables {
 		return map;
 	}
 
-	public function implementorsOf(interfaceName:String):Array<IrObject> {
-		var byInterface = implementors;
-		if (byInterface == null) {
-			byInterface = [];
+	public function implementors():IrImplementors {
+		var table = implementorTable;
+		if (table == null) {
+			var byInterface:Map<String, Array<IrObject>> = [];
 			// Each class is added under every interface its name implements: through its bases, and the interfaces those extend.
 			var objectMap = objectsByName(),
 				interfaceMap = interfacesByName(),
@@ -746,14 +766,9 @@ class IrClassTables {
 						classes.push(object);
 					}
 			}
-			implementors = byInterface;
+			implementorTable = table = new IrImplementors(byInterface);
 		}
-		var result = byInterface.get(interfaceName);
-		if (result == null) {
-			result = [];
-			byInterface.set(interfaceName, result);
-		}
-		return result;
+		return table;
 	}
 
 	/** `name` and every interface it extends, directly or not, as `IrProgramIndex.interfaceExtends` follows them. */
