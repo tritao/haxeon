@@ -40,6 +40,8 @@ class StoredModulesRestartMain {
 		resolversAfterRestart();
 		staticInitializerAfterRestart();
 		genericCallAfterOriginEdit();
+		genericOwnerAfterRestart();
+		genericEnumAfterRestart();
 		sharedHelperAfterEntryEdit();
 		enumMethodAfterRestart();
 		for (program in PROGRAMS)
@@ -128,6 +130,46 @@ class StoredModulesRestartMain {
 		var pick = "class Lib { public static function pick<T>(a:T,b:T):T return a; }";
 		checkGeneratedTarget(["Lib.hx" => pick, "Main.hx" => "function main():Int return Lib.pick(1,2);"], "Lib.hx",
 			StringTools.replace(pick, "return a", "return b"));
+	}
+
+	/** An edited generic owner invalidates its specialization without discarding unrelated modules. */
+	static function genericOwnerAfterRestart():Void {
+		var box = "class Box<T> { public var item:T; public function new(item:T) this.item = item; "
+			+ "public function offset():Int return 1; }";
+		var sources = [
+			"Box.hx" => box,
+			"Other.hx" => "class Other { public static function answer():Int return 40; }",
+			"Payload.hx" => "struct Payload { public var n:Int; public function new(n:Int) this.n = n; }",
+			"Main.hx" => "function main():Int return Other.answer() + new Box<Payload>(new Payload(3)).offset();"
+		];
+		var first = compiler(sources);
+		first.compile("Main");
+		var whole = save(first, true);
+		sources.set("Box.hx", StringTools.replace(box, "return 1", "return 2"));
+		for (check in [false, true]) {
+			var restarted = loaded([whole], check);
+			update(restarted, sources);
+			var result = restarted.compile("Main");
+			expect(restoredModules(result) > 0, "an edited generic owner discarded all stored modules");
+			expect(!result.retyped.contains("Other.answer"), "an edited generic owner retyped an unrelated function");
+			expect(run(result) == 42, "a restarted specialization must use the changed body");
+			matchesFresh(restarted, result, sources, "generic owner edit after restart");
+			var again = loaded([whole, save(restarted, false)], check);
+			update(again, sources);
+			var unchanged = again.compile("Main");
+			expect(unchanged.metrics.retypedFunctions == 0 && sameBytes(result, unchanged),
+				"the next restart must retain the updated specialization");
+		}
+	}
+
+	/** Reordering a generic enum changes the tag of the case used by an unchanged caller. */
+	static function genericEnumAfterRestart():Void {
+		var sources = [
+			"Choice.hx" => "enum Choice<T> { Stop; Take(value:T); }",
+			"Main.hx" => "function main():Int { var c:Choice<Int> = Take(42); "
+				+ "return switch c { case Take(n): n; case Stop: 0; }; }"
+		];
+		checkGeneratedTarget(sources, "Choice.hx", "enum Choice<T> { Take(value:T); Stop; }");
 	}
 
 	/** The entry module holds the hash helper used by a different module's specialized map. */

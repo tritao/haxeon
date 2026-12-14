@@ -790,6 +790,12 @@ Restoring is lazy. A build restores a module the first time it reads it, after `
 - every file a stored span names is the current file;
 - every unit that had a record still has one and has its IR.
 
+The session-wide generated declarations serve as history for retention. When an edit changes a file they name,
+`ModuleRecordReader.forPreviousDeclarations` bounds their old spans to the current file and marks the sources as
+changed. The restart must recompute declaration prints and check dependencies before reusing work. Unchanged
+modules can still restore their own records under the four conditions above. A missing file still rejects the
+shared record. This exception applies only to the previous generated declarations.
+
 A span in an older snapshot of a file the session holds is written in the current text, clamped, because live warm edits
 leave such spans in carried key path caches. An adapter kept unchanged is owned through its carried class's method, which
 fixed a latent "no source module owns" error in live sessions too.

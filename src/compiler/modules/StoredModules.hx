@@ -44,8 +44,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	var capturedDeclarations:Null<StoredDeclarations> = null;
 	var facts:Null<compiler.semantic.DeclarationFacts> = null;
 
-	/** True when `restore` populated `SessionState`'s purity and build metadata from the loaded store. */
-	var restoredSessionMeta = false;
+	/** True when the generated declarations were restored and every source they name still matches. */
+	var restoredSourcesMatch = false;
 
 	/** By module, what the store holds of it: the digest of its record, and the state it was written from. */
 	var written:Map<String, WrittenRecord<ModuleState>> = [];
@@ -251,7 +251,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * modules already have current declaration prints in `DeclarationFacts` (ADR 0025, F5.3).
 	 */
 	public function sameRestoredUniverse(state:SessionState, entryModule:String, universeDigest:String):Bool
-		return restoredSessionMeta && restorable && state.lastBuildEntryModule == entryModule
+		return restoredSourcesMatch && restorable && state.lastBuildEntryModule == entryModule
 			&& state.lastBuildAliasUniverseDigest != "" && state.lastBuildAliasUniverseDigest == universeDigest;
 
 	/**
@@ -342,7 +342,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				restorable = input.flag();
 				if (restorable)
 					try {
-						var restored = StoredModuleCodec.readDeclarations(new ModuleRecordReader(input, fileOf));
+						var reader = ModuleRecordReader.forPreviousDeclarations(input, fileOf);
+						var restored = StoredModuleCodec.readDeclarations(reader);
 						state.typedDeclarations = restored.declarations;
 						state.updatingPurity().restoreFromStore(restored.pure, restored.noReturn,
 							restored.annotatedPure, restored.purityTables);
@@ -355,7 +356,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						state.lastBuildTypeDescriptors = restored.typeDescriptors;
 						state.lastBuildAnonymousTypes = restored.anonymousTypes;
 						state.lifetimeGroups = restored.lifetimeGroups;
-						restoredSessionMeta = true;
+						// Keep history for retention, but check declarations again if any origin changed.
+						restoredSourcesMatch = reader.sourcesMatch;
 					} catch (_:StaleRecord) {
 						restorable = false;
 					}

@@ -307,6 +307,21 @@ class ModuleRecordReader {
 	final files:Array<SourceFile> = [];
 	final fileOf:String->Null<SourceFile>;
 
+	var previousDeclarations = false;
+	public var sourcesMatch(default, null) = true;
+
+	/**
+	 * Only the previous build's generated declarations may outlive edits to their source.
+	 * Module units, diagnostics and per-module declarations still require an exact file.
+	 */
+	@:allow(compiler.modules.StoredModules)
+	static function forPreviousDeclarations(input:QueryStoreReader,
+			@:escaping fileOf:String->Null<SourceFile>):ModuleRecordReader {
+		var reader = new ModuleRecordReader(input, fileOf);
+		reader.previousDeclarations = true;
+		return reader;
+	}
+
 	public function new(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>) {
 		this.input = input;
 		this.fileOf = fileOf;
@@ -353,9 +368,15 @@ class ModuleRecordReader {
 			second = input.scalar(),
 			length = input.count(),
 			found = fileOf(path);
-		if (found == null || found.contentHash() != hash || found.secondContentHash() != second
-			|| found.bytes.length != length)
+		if (found == null)
 			throw new StaleRecord(path);
+		if (found.contentHash() != hash || found.secondContentHash() != second || found.bytes.length != length) {
+			if (!previousDeclarations)
+				throw new StaleRecord(path);
+			// As for a generated declaration carried by a live session, span() bounds its
+			// previous range to the current file. It cannot certify current declarations.
+			sourcesMatch = false;
+		}
 		files.push(found);
 		return found;
 	}
