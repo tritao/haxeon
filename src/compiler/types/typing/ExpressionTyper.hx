@@ -93,31 +93,16 @@ class ExpressionTyper {
 
 	/**
 	 * The one expression dispatcher: each expression of a body, parsed or built by the typer (`BodyTyper.typeExpressionId`
-	 * encodes built syntax first), goes to its focused typing rule or semantic resolver. A Loose null-safety body keeps the
-	 * scope of what it types, whose facts the checker reads where the value is used (`NullSafety.isNullable`).
+	 * encodes built syntax first), goes to its focused typing rule or semantic resolver.
 	 */
 	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExprId {
-		if (!session.hasBody() || session.currentContext.nullSafetyMode != Loose)
-			return typeColumnarExpressionInId(body, id, scope, expectedType, inferDynamicLambdaResult);
-		var context = session.currentContext, outer = context.flowScope;
-		context.flowScope = scope;
-		var result = typeColumnarExpressionInId(body, id, scope, expectedType, inferDynamicLambdaResult);
-		context.flowScope = outer;
-		return result;
-	}
+			inferDynamicLambdaResult:Bool = false):TypedExprId
+		return typeColumnarExpressionInId(body, id, scope, expectedType, inferDynamicLambdaResult);
 
 	/** `name` read as a value, as `typeColumnarExpressionId` types a variable written in the body. */
 	public function typeVariableId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
-			scope:Scope):TypedExprId {
-		if (!session.hasBody() || session.currentContext.nullSafetyMode != Loose)
-			return bodyTyper.typeVariableExpressionId(name, span, reference, scope, null);
-		var context = session.currentContext, outer = context.flowScope;
-		context.flowScope = scope;
-		var result = bodyTyper.typeVariableExpressionId(name, span, reference, scope, null);
-		context.flowScope = outer;
-		return result;
-	}
+			scope:Scope):TypedExprId
+		return bodyTyper.typeVariableExpressionId(name, span, reference, scope, null);
 
 	function typeColumnarExpressionInId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExprId {

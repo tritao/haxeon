@@ -40,11 +40,10 @@ class NullSafetySettingMain {
 			"TOML strict-threaded");
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "warn"\n') == NullSafetyMode.Warn, "TOML warn");
 		expect(mode("app/haxeon.toml", toml) == NullSafetyMode.Strict, "an absent setting defaults to strict");
-		expect(mode("app/haxeon.json", json + ',"nullSafety":"loose"}') == NullSafetyMode.Loose, "JSON loose");
 		expect(mode("app/haxeon.json", json + ',"nullSafety":"off"}') == NullSafetyMode.Off, "JSON off");
-		for (bad in ['"strict-all"', '"yes"', 'true'])
+		for (bad in ['"loose"', '"strict-all"', '"yes"', 'true'])
 			expect(failure(() -> mode("app/haxeon.json", json + ',"nullSafety":$bad}'))
-				.indexOf('"nullSafety" must be one of "strict", "strict-threaded", "loose", "off", "warn"') >= 0,
+				.indexOf('"nullSafety" must be one of "strict", "strict-threaded", "off", "warn"') >= 0,
 				'a manifest refuses nullSafety $bad, naming the valid values');
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json", json + ',"inline":false,"nullSafety":"warn"}');
 		expect(migrated.indexOf('nullSafety = "warn"') >= 0
@@ -131,8 +130,8 @@ class NullSafetySettingMain {
 		expect(rule("haxe.macro.Compiler.nullSafety('pkg.sub', StrictThreaded, false)")
 			== "strict-threaded:pkg.sub:shallow",
 			"the qualified call, single quotes, not recursive");
-		expect(rule("nullSafety('pkg')") == "loose:pkg", "the mode defaults to Loose, recursive");
-		expect(rule('nullSafety("")') == "loose", "the empty path is everything");
+		expect(rule("nullSafety('pkg')") == "strict:pkg", "the mode defaults to Strict, recursive");
+		expect(rule('nullSafety("")') == "strict", "the empty path is everything");
 		expect(rule("nullSafety('app.Main', NullSafetyMode.Off, true)") == "off:app.Main", "a qualified mode");
 		expect(rule("nullSafety('app', haxe.macro.Compiler.NullSafetyMode.Strict)") == "strict:app",
 			"a fully qualified mode");
@@ -150,7 +149,7 @@ class NullSafetySettingMain {
 				"-cp", "src", "-main", "Main", "--hl", "out.hl", "--macro", 'nullSafety("app", Strict)', "--macro",
 				"haxe.macro.Compiler.nullSafety('lib.sub', Loose, false)"
 			], directory)[0];
-		expect([for (rule in compilation.nullSafety) rule.argument()].join(" ") == "strict:app loose:lib.sub:shallow",
+		expect([for (rule in compilation.nullSafety) rule.argument()].join(" ") == "strict:app strict:lib.sub:shallow",
 			"a compilation carries its rules in order");
 		expect(HaxeArguments.parse(["-main", "Main"], directory)[0].nullSafety.length == 0,
 			"a command line is off by default");

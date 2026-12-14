@@ -8,9 +8,6 @@ package compiler;
 enum abstract NullSafetyMode(String) to String {
 	var Off = "off";
 
-	/** Narrowing a field survives calls, as in Haxe. */
-	var Loose = "loose";
-
 	/** A call forgets what was proved about fields, and a closure sees no narrowing of the locals it captures. */
 	var Strict = "strict";
 
@@ -23,7 +20,6 @@ enum abstract NullSafetyMode(String) to String {
 	public static function parse(text:String):Null<NullSafetyMode>
 		return switch text {
 			case "off": Off;
-			case "loose": Loose;
 			case "strict": Strict;
 			case "strict-threaded": StrictThreaded;
 			case "warn": Warn;
@@ -31,7 +27,7 @@ enum abstract NullSafetyMode(String) to String {
 		};
 
 	/** The spellings `parse` reads. */
-	public static final NAMES = ["off", "loose", "strict", "strict-threaded", "warn"];
+	public static final NAMES = ["off", "strict", "strict-threaded", "warn"];
 }
 
 /**

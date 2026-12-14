@@ -694,7 +694,7 @@ class PackageManifest {
 		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
 	/** The modes a manifest's `nullSafety` names. */
-	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "loose", "off", "warn"];
+	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off", "warn"];
 
 	static function parseNullSafety(raw:Dynamic, path:String):NullSafetyMode {
 		var value:Dynamic = Reflect.field(raw, "nullSafety");

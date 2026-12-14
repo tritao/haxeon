@@ -597,10 +597,10 @@ class ProjectWorkspace {
 			throw new InternalError('Cyclic HXML reference: $file');
 		visiting.set(file, true);
 		var base = Path.directory(file),
-			classPaths = [],
-			entries = [],
-			defines = [],
-			libraries = [],
+			classPaths:Array<String> = [],
+			entries:Array<String> = [],
+			defines:Array<String> = [],
+			libraries:Array<String> = [],
 			words:Array<String> = [];
 		for (line in File.getContent(file).split("\n")) {
 			var clean = StringTools.trim(line), comment = clean.indexOf("#");
@@ -778,9 +778,9 @@ class ProjectWorkspace {
 			.FfiConfiguration(compiler.ffi.hxi.HxiInterfaceOrder.dependenciesFirst([for (path in interfacePaths)
 			{
 				path: path,
-				text: interfaces.get(path)
+				text: interfaces.get(path) ?? ""
 			}]), [for (path in projectionPaths) {
-				path: path, text: projections.get(path)
+				path: path, text: projections.get(path) ?? ""
 			}]);
 		var defines = inputs.defines.concat(compiler.backend.BackendTargets.defines(inputs.target)),
 			sourcePackages = recordGlobalState ? inputs.sourcePackages

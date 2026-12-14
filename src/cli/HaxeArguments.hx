@@ -333,9 +333,8 @@ class HaxeArguments {
 		var doubleQuoted = pattern.matched(1),
 			path = doubleQuoted != null && doubleQuoted != "" ? doubleQuoted : pattern.matched(2),
 			mode:Null<compiler.NullSafetyRule.NullSafetyMode> = switch pattern.matched(3) {
-				case null, "", "Loose": Loose;
+				case null, "", "Loose", "Strict": Strict;
 				case "Off": Off;
-				case "Strict": Strict;
 				case "StrictThreaded": StrictThreaded;
 				case _: null;
 			};

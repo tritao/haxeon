@@ -238,17 +238,16 @@ class NullSafety {
 		return StringTools.endsWith(file, ".hx") ? file.substr(0, file.length - 3) : file;
 	}
 
-	/** The mode `@:nullSafety(...)` states; with no argument it is Loose, as in Haxe. An argument Haxe does not take is an error. */
+	/** The mode `@:nullSafety(...)` states; bare `@:nullSafety` and legacy `@:nullSafety(Loose)` map to Strict. */
 	function metadataMode(entry:AstMetadata):NullSafetyMode {
 		if (entry.arguments.length == 0)
-			return Loose;
+			return Strict;
 		var mode = entry.arguments.length == 1 ? switch entry.arguments[0] {
 			case Variable(name, _):
 				var dot = name.lastIndexOf(".");
 				switch (dot >= 0 ? name.substr(dot + 1) : name) {
 					case "Off": Off;
-					case "Loose": Loose;
-					case "Strict": Strict;
+					case "Loose", "Strict": Strict;
 					case "StrictThreaded": StrictThreaded;
 					default: null;
 				}
@@ -337,14 +336,12 @@ class NullSafety {
 	public function isNullable(value:TypedExpression):Bool {
 		var context = session.currentContext;
 		return switch value.type {
-			case TNull: true;
-			case TNullable(_):
-				!(context.nullSafetyMode == Loose && provedAcrossCalls(value));
+			case TNull, TNullable(_): true;
 			default:
 				switch value.expression {
 					case TNullLiteral: true;
-					// A closure Strict checks may run after its captured local changed, so it trusts no narrowing of one.
-					case TCaptured(_) if (context.nullSafetyClosure && context.nullSafetyMode != Loose):
+					// A closure may run after its captured local changed, so Strict trusts no narrowing of one.
+					case TCaptured(_) if (context.nullSafetyClosure):
 						var stored = value.storageType;
 						stored != null && stored.match(TNullable(_));
 					// StrictThreaded narrows no field but a final one: another thread may write it.
@@ -352,19 +349,6 @@ class NullSafety {
 						field.type.match(TNullable(_)) && isMutableField(field);
 					default: false;
 				}
-		};
-	}
-
-	/** Whether `value`, a field path's read, was narrowed before a call the typer let forget it (`FlowFacts.resolveAcrossCalls`). */
-	function provedAcrossCalls(value:TypedExpression):Bool {
-		var scope = session.currentContext.flowScope;
-		if (scope == null)
-			return false;
-		return switch value.expression {
-			case TField(_, _), TStaticField(_, _):
-				var proved = scope.resolveAccessAcrossCalls(value);
-				proved != null && !acceptsNull(proved);
-			default: false;
 		};
 	}
 
@@ -577,13 +561,11 @@ class NullSafety {
 	public function isNullableId(b:TypedBodyBuilder, id:TypedExprId):Bool {
 		var context = session.currentContext;
 		return switch b.exprTypeAt(id) {
-			case TNull: true;
-			case TNullable(_):
-				!(context.nullSafetyMode == Loose && provedAcrossCallsId(b, id));
+			case TNull, TNullable(_): true;
 			default:
 				switch b.exprKindAt(id) {
 					case KNullLiteral: true;
-					case KCaptured if (context.nullSafetyClosure && context.nullSafetyMode != Loose):
+					case KCaptured if (context.nullSafetyClosure):
 						var stored = b.exprStorageTypeAt(id);
 						stored != null && stored.match(TNullable(_));
 					case KCast if (context.nullSafetyMode == StrictThreaded):
@@ -591,18 +573,6 @@ class NullSafety {
 						b.exprTypeAt(fieldId).match(TNullable(_)) && isMutableFieldId(b, fieldId);
 					default: false;
 				}
-		};
-	}
-
-	function provedAcrossCallsId(b:TypedBodyBuilder, id:TypedExprId):Bool {
-		var scope = session.currentContext.flowScope;
-		if (scope == null)
-			return false;
-		return switch b.exprKindAt(id) {
-			case KField | KStaticField:
-				var proved = scope.resolveAccessAcrossCallsId(b, id);
-				proved != null && !acceptsNull(proved);
-			default: false;
 		};
 	}
 
@@ -639,7 +609,7 @@ class NullSafety {
 	 * declares a stored instance field with no natural default (ADR 0030).
 	 */
 	public function checkCreateEmptyInstance(className:String, span:SourceSpan):Void {
-		if (!active() || session.currentContext.nullSafetyMode == Loose)
+		if (!active())
 			return;
 		var current:Null<compiler.types.DeclarationIndex.DeclarationId> =
 			compiler.types.DeclarationIndex.DeclarationId.of(className), depth = 0;
@@ -855,15 +825,11 @@ private class ModeFold {
 		warnsOnly = true;
 	}
 
-	/** Off anywhere wins, Strict and StrictThreaded override, and Loose applies only when nothing came before. */
+	/** Off anywhere wins; Strict and StrictThreaded override Warn. */
 	public function add(entry:NullSafetyMode):Void
 		switch entry {
 			case Off:
 				off = true;
-			case Loose:
-				if (mode == null)
-					mode = Loose;
-				warnsOnly = false;
 			case Warn:
 				mode = Strict;
 			case Strict, StrictThreaded:

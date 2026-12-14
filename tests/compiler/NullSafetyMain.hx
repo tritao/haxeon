@@ -31,7 +31,8 @@ class NullSafetyMain {
 		];
 		// A closure Strict checks may run later, so it trusts no narrowing of a local it captures.
 		var closure = "50:23 Cannot pass nullable value to not-nullable argument \"s\" of function \"arg\".";
-		expectFindings("the probe, Loose", mode(probe, "Loose"), common);
+		// Legacy `@:nullSafety(Loose)` upgrades to Strict (ADR 0041 Stage 4).
+		expectFindings("the probe, Loose (upgraded to Strict)", mode(probe, "Loose"), common.concat([closure]));
 		expectFindings("the probe, Strict", mode(probe, "Strict"), common.concat([closure]));
 		// StrictThreaded narrows no field that is not final: `if (o.c != null) arg(o.c)` is reported.
 		expectFindings("the probe, StrictThreaded", mode(probe, "StrictThreaded"),
@@ -41,8 +42,9 @@ class NullSafetyMain {
 			]));
 
 		var narrowing = File.getContent(FIXTURES + "Narrowing.hx");
-		// Loose trusts a field's narrowing across a call, as Haxe's does; Strict does not; StrictThreaded narrows no field at all.
-		expectFindings("field narrowing, Loose", mode(narrowing, "Loose"), []);
+		// Legacy `@:nullSafety(Loose)` upgrades to Strict: a call forgets field narrowing; StrictThreaded narrows no mutable field at all.
+		expectFindings("field narrowing, Loose (upgraded to Strict)", mode(narrowing, "Loose"),
+			["9:10 Cannot access \"length\" of a nullable value."]);
 		expectFindings("field narrowing, Strict", mode(narrowing, "Strict"),
 			["9:10 Cannot access \"length\" of a nullable value."]);
 		expectFindings("field narrowing, StrictThreaded", mode(narrowing, "StrictThreaded"),

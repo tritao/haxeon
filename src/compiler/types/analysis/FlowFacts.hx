@@ -32,12 +32,6 @@ private class FactTables {
 	/** The keys whose refinement an invalidation removed from these tables, made with the first; for explaining a lost check. */
 	public var cleared:Null<Map<FlowPlace, Bool>> = null;
 
-	/**
-	 * The refinements a call or a store to a same-named field removed from these tables, with their types, made with the first:
-	 * Loose null safety still trusts them, as Haxe's does (`resolveAcrossCalls`).
-	 */
-	public var callCleared:Null<Map<FlowPlace, CompilerType>> = null;
-
 	public function new() {}
 
 	public function assignments():Map<FlowPlace, Null<CompilerType>> {
@@ -192,7 +186,6 @@ class FlowFacts {
 		var invalidated = facts.invalidated;
 		if (invalidated != null)
 			invalidated.remove(place);
-		forgetCallCleared(facts, place);
 		if (stable) {
 			facts.refinedTypes.remove(place);
 			facts.stable().set(place, type);
@@ -210,7 +203,6 @@ class FlowFacts {
 		var facts = own();
 		forgetRefined(facts, place);
 		forgetStable(facts, place);
-		forgetCallCleared(facts, place);
 		facts.invalidatedKeys().set(place, true);
 	}
 
@@ -347,11 +339,6 @@ class FlowFacts {
 			for (place in stableTypes.keys())
 				if (place.isUnder(prefix))
 					forgetStable(facts, place);
-		var callCleared = facts.callCleared;
-		if (callCleared != null)
-			for (place in [for (key in callCleared.keys()) key])
-				if (place.isUnder(prefix))
-					callCleared.remove(place);
 		facts.invalidatedPrefixes = FactTables.added(facts.invalidatedPrefixes, prefix);
 	}
 
@@ -368,7 +355,7 @@ class FlowFacts {
 		if (!Maps.isEmpty(facts.refinedTypes))
 			for (place in facts.refinedTypes.keys())
 				if (FlowRegions.contains(region, place))
-					forgetRefinedByCall(facts, place);
+					forgetRefined(facts, place);
 		// Every unknown call forgets the same region again; once recorded, it is recorded.
 		var namespaces = facts.invalidatedNamespaces;
 		if (namespaces == null || !containsRegion(namespaces, region))
@@ -396,11 +383,6 @@ class FlowFacts {
 			for (place in stableTypes.keys())
 				if (FlowRegions.contains(region, place))
 					forgetStable(facts, place);
-		var callCleared = facts.callCleared;
-		if (callCleared != null)
-			for (place in [for (key in callCleared.keys()) key])
-				if (FlowRegions.contains(region, place))
-					callCleared.remove(place);
 		facts.erasedNamespaces = FactTables.added(facts.erasedNamespaces, region);
 	}
 
@@ -418,11 +400,6 @@ class FlowFacts {
 			for (place in stableTypes.keys())
 				if (place.mentions(local))
 					forgetStable(facts, place);
-		var callCleared = facts.callCleared;
-		if (callCleared != null)
-			for (place in [for (key in callCleared.keys()) key])
-				if (place.mentions(local))
-					callCleared.remove(place);
 		facts.erasedMentions = FactTables.added(facts.erasedMentions, local);
 	}
 
@@ -482,48 +459,8 @@ class FlowFacts {
 		if (!Maps.isEmpty(facts.refinedTypes))
 			for (place in facts.refinedTypes.keys())
 				if (place.readsField(field))
-					forgetRefinedByCall(facts, place);
+					forgetRefined(facts, place);
 		facts.invalidatedFields = FactTables.added(facts.invalidatedFields, field);
-	}
-
-	/** Removes a refinement a call may have falsified, keeping its type for `resolveAcrossCalls`. */
-	static function forgetRefinedByCall(facts:FactTables, place:FlowPlace):Void {
-		var type = facts.refinedTypes.get(place);
-		if (type == null)
-			return;
-		var callCleared = facts.callCleared;
-		if (callCleared == null)
-			callCleared = facts.callCleared = [];
-		callCleared.set(place, type);
-		forgetRefined(facts, place);
-	}
-
-	static function forgetCallCleared(facts:FactTables, place:FlowPlace):Void {
-		var callCleared = facts.callCleared;
-		if (callCleared != null)
-			callCleared.remove(place);
-	}
-
-	/**
-	 * What `place` resolves to when calls and stores to other objects' fields of its name are taken to change nothing, as Haxe's
-	 * Loose null safety takes them: the refinement a call cleared still holds, until an assignment to the place itself.
-	 */
-	public function resolveAcrossCalls(place:FlowPlace):Null<CompilerType> {
-		var facts = tables;
-		if (facts != null) {
-			if (facts.refinedTypes.exists(place))
-				return facts.refinedTypes.get(place);
-			var stableTypes = facts.stableRefinedTypes;
-			if (stableTypes != null && stableTypes.exists(place))
-				return stableTypes.get(place);
-			var callCleared = facts.callCleared;
-			if (callCleared != null && callCleared.exists(place))
-				return callCleared.get(place);
-			if (forgets(facts, place))
-				return null;
-		}
-		var outer = parent;
-		return outer == null ? null : outer.resolveAcrossCalls(place);
 	}
 
 	/** Removes a refinement an assignment or call may have falsified, remembering that it was there. */

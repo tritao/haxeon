@@ -189,11 +189,14 @@ Design debt and levers left once the peak work lands:
        self-hosted `.hl`).
      - Left: Stage 4 (post-ADR 0006) toggle retirement below. Keep
        `IrNonNullFacts` for `Null<T>` flow narrowing.
-  4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once
-     all Haxeon code is converted (post-ADR 0006), make sound non-nullability
-     unconditional in the Haxeon type system: remove `@:nullSafety(...)`
-     annotations, the `"nullSafety"` manifest setting, and `Loose` mode,
-     keeping only a single legacy-compat mode for Haxelib packages with
+  4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** `Loose`
+     mode (along with `FlowFacts.callCleared` / `resolveAcrossCalls`) is now
+     retired (legacy `@:nullSafety` / `@:nullSafety(Loose)` / `--macro nullSafety`
+     upgrades to `Strict`), and redundant `"nullSafety": "strict"` entries are
+     removed from all `packages/*/haxeon.json` manifests. Left (post-ADR 0006,
+     once stock-Haxe Stage 1 bootstrap is dropped): remove `@:nullSafety(Strict)`
+     annotations from `src/` and retire `"nullSafety"` / `warn` from manifests,
+     keeping only the single legacy-compat `off` mode for Haxelib packages with
      boundary null checks.
 - **Decompose remaining large compiler files.** `IrGenerator.hx` (~1,275 lines)
   and `BodyTyper.hx` (~4,300 lines) are the main remaining decomposition candidates
@@ -304,11 +307,15 @@ machine; re-measure on a quiet one before acting on a ratio.
   so `"a\0x"` and `"a\0y"` are one key in stock Haxe's `StringMap`. Haxeon
   rejects NUL in a String, so only code built by stock Haxe (the compiler,
   tools) can hit it: never put NUL in a map key there.
-- **Reads by name through `Dynamic` and erased generic owners are slower than
-  stock** (`78 ns` vs `28 ns` and `14 ns` vs `7 ns` in
-  `benchmarks/structure-access`; plain class and structure reads are now faster
-  than stock at `0.79–0.81 ns` vs `1.17 / 6.61 ns`). The by-name read is every
-  dispatcher's last arm.
+- **Reads by name through `Dynamic` and erased generic owners** in
+  `benchmarks/structure-access`: `IrSccp` `CONST_STRING` / `__string_equal`
+  folding, `StringMethods.hasField`, `HlLower` constant-name `__reflect_field`
+  → `ODynGet`, and inline `ArrayHeader.elementType == Dyn` `OGetArray` for
+  `__array_get_any` cut `dynamic` from `74.54 ns` to `30.61 ns` (vs `27.78 ns`
+  stock, 2.44× faster) and `erased owner` from `13.26 ns` to `9.25 ns` (vs
+  `6.65 ns` stock); plain class and structure reads remain `1.41 / 0.81 ns` vs
+  `1.29 / 6.63 ns` stock. Remaining ~2.8 ns on `dynamic` is boxing `Dyn` then
+  `SafeCast` to `I32` (vs fused typed `ODynGet` into `I32`).
 - **`IrClassTypeTests.CLASS_ID` / `__object_class_id` stays a call**, separate
   from the unguarded `IrOpcode.ClassId`: it takes any `Dyn` value and returns
   `-1` for null, primitives and closures.

@@ -840,12 +840,6 @@ class Scope {
 		return place == null ? null : facts.resolve(place);
 	}
 
-	/** What `access` (a field path) resolves to when calls are taken to change no field (`FlowFacts.resolveAcrossCalls`). */
-	public function resolveAccessAcrossCalls(access:TypedExpression):Null<CompilerType> {
-		var place = FlowAnalysis.accessPlace(access, places, false);
-		return place == null ? null : facts.resolveAcrossCalls(place);
-	}
-
 	/** Whether the place `access` reads had a null check or other refinement here that an assignment or call cleared. */
 	public function accessWasCleared(access:TypedExpression):Bool {
 		var place = FlowAnalysis.accessPlace(access, places, false);
@@ -857,11 +851,6 @@ class Scope {
 			return null;
 		var place = FlowAnalysis.accessPlaceId(b, id, places, false);
 		return place == null ? null : facts.resolve(place);
-	}
-
-	public function resolveAccessAcrossCallsId(b:TypedBodyBuilder, id:TypedExprId):Null<CompilerType> {
-		var place = FlowAnalysis.accessPlaceId(b, id, places, false);
-		return place == null ? null : facts.resolveAcrossCalls(place);
 	}
 
 	public function accessWasClearedId(b:TypedBodyBuilder, id:TypedExprId):Bool {
