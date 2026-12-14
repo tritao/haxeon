@@ -30,7 +30,7 @@ class ValuePlaceRules {
 		checkPlaceId(session, builder, receiverId, span);
 	}
 
-	static function rejectObservableMutationId(session:TypingSession, builder:TypedBodyBuilder, receiverId:TypedExprId,
+	public static function rejectObservableMutationId(session:TypingSession, builder:TypedBodyBuilder, receiverId:TypedExprId,
 			span:SourceSpan):Void {
 		switch builder.exprKindAt(receiverId) {
 			case KField:

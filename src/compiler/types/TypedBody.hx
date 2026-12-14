@@ -2703,6 +2703,35 @@ final class TypedBodyBuilder {
 	public inline function emitFunctionRef(name:String, type:CompilerType, span:SourceSpan):TypedExprId
 		return emitExprDirect(KFunctionRef, type, span, internString(name), 0, 0);
 
+	public inline function emitMethodRef(objId:TypedExprId, name:String, type:CompilerType, span:SourceSpan,
+			dynCode:Int = 0):TypedExprId
+		return emitExprDirect(KMethodRef, type, span, objId, internString(name), dynCode);
+
+	/** Attaches extra metadata (map key source, storage type, semantic reference, or parameter source) to the most recently emitted expression `id`. */
+	public function attachExprExtra(id:TypedExprId, mapKeyId:TypedExprId = -1, storage:Null<CompilerType> = null,
+			semRef:Null<String> = null, paramSrc:Null<TypedParameterSource> = null):Void {
+		if (mapKeyId == TypedExprId.NONE && storage == null && semRef == null && paramSrc == null)
+			return;
+		var storageId = storage == null ? -1 : internType(storage);
+		var semRefId = semRef == null ? -1 : internString(semRef);
+		var stable = (exprKind[id] & TypedBody.STABLE_FLOW_BIT) != 0;
+		var extraTable = extras;
+		var idTable = extraExprIds;
+		var resolvedExtras:Array<TypedBodyExtra>;
+		var resolvedIds:Array<Int>;
+		if (extraTable == null || idTable == null) {
+			resolvedExtras = [];
+			resolvedIds = [];
+			extras = resolvedExtras;
+			extraExprIds = resolvedIds;
+		} else {
+			resolvedExtras = extraTable;
+			resolvedIds = idTable;
+		}
+		resolvedIds.push(id);
+		resolvedExtras.push(new TypedBodyExtra(stable, mapKeyId, storageId, semRefId, paramSrc));
+	}
+
 	public inline function emitField(objId:TypedExprId, name:String, type:CompilerType, span:SourceSpan,
 			stable:Bool = false):TypedExprId
 		return emitExprDirect(KField, type, span, objId, internString(name), 0, stable);
@@ -2828,15 +2857,16 @@ final class TypedBodyBuilder {
 		exprInts[id * TypedBody.EXPR_STRIDE] = internType(type);
 
 	public inline function emitCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan,
-			nonNull:Bool = false):TypedExprId
-		return emitExprDirect(KCast, type, span, valId, nonNull ? 1 : 0, 0);
+			nonNull:Bool = false, stable:Bool = false):TypedExprId
+		return emitExprDirect(KCast, type, span, valId, nonNull ? 1 : 0, 0, stable);
 
 	public inline function emitAbiCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan,
 			stable:Bool = false):TypedExprId
 		return emitExprDirect(KAbiCast, type, span, valId, 0, 0, stable);
 
-	public inline function emitNullableWrapId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
-		return emitExprDirect(KNullableWrap, type, span, valId, 0, 0);
+	public inline function emitNullableWrapId(valId:TypedExprId, type:CompilerType, span:SourceSpan,
+			stable:Bool = false):TypedExprId
+		return emitExprDirect(KNullableWrap, type, span, valId, 0, 0, stable);
 
 	public inline function emitToDynamicId(valId:TypedExprId, span:SourceSpan, ?type:CompilerType):TypedExprId
 		return emitExprDirect(KToDynamic, type == null ? TDynamic : type, span, valId, 0, 0);

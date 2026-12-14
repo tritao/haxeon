@@ -1780,6 +1780,51 @@ class TypeRepresentation {
 			});
 	}
 
+	/** Columnar version of `memberFieldBoundary`. */
+	public function memberFieldBoundaryId(b:TypedBodyBuilder, valueId:TypedExprId,
+			representation:TypeRepresentationResult, receiver:CompilerType, name:String):TypedExprId {
+		var madeId = boundaryCastId(b, valueId, representation.semantic);
+		if (madeId == valueId)
+			return madeId;
+		var owner = fieldOwner(receiver, name);
+		if (owner == null)
+			return madeId;
+		var declaration = session.classDecls.required(owner);
+		for (field in declaration.fields)
+			if (field.name == name && !field.isStatic)
+				return attachMemberSourceId(b, madeId, session.declarations.types.fieldType(owner, field,
+					ownParameters(owner, declaration.typeParameters)), receiver, owner);
+		return madeId;
+	}
+
+	/** Columnar version of `memberResultBoundary`. */
+	public function memberResultBoundaryId(b:TypedBodyBuilder, callId:TypedExprId,
+			representation:TypeRepresentationResult, receiver:CompilerType, owner:String,
+			method:AstFunction):TypedExprId {
+		var madeId = boundaryCastId(b, callId, representation.semantic);
+		if (madeId == callId)
+			return madeId;
+		var declaration = session.classDecls.get(owner);
+		if (declaration == null)
+			return madeId;
+		return attachMemberSourceId(b, madeId, session.declarations.types.resultType(method,
+			ownParameters(owner, declaration.typeParameters)), receiver, owner);
+	}
+
+	function attachMemberSourceId(b:TypedBodyBuilder, madeId:TypedExprId, declared:CompilerType,
+			receiver:CompilerType, owner:String):TypedExprId {
+		if (!mentionsTypeParameter(declared))
+			return madeId;
+		var declaration = session.classDecls.get(owner);
+		b.attachExprExtra(madeId, TypedExprId.NONE, null, null, {
+			source: declared,
+			target: b.exprTypeAt(madeId),
+			substitutions: nominalSubstitutions(projectNominal(receiver, owner)),
+			proven: declaration != null && GenericSpecializationPolicy.isGeneric(declaration)
+		});
+		return madeId;
+	}
+
 	/** Each of `parameters` of `owner` as itself. */
 	static function ownParameters(owner:String, parameters:Array<String>):Map<String, CompilerType>
 		return [for (parameter in parameters) parameter => CompilerTypes.typeParameter(DeclarationId.of(owner),

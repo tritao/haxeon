@@ -337,14 +337,13 @@ class ExpressionTyper {
 			case TArray(elem):
 				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
 				if (b.exprTypeAt(idxId).match(TInt)) {
-					// An element a check refined (`values[0] != null`) reads as the refined type, as `typeIndexOnTyped` reads it.
+					// An element a check refined (`values[0] != null`) reads as the refined type, as `typeIndexOnTypedId` reads it.
 					var accessId = b.emitIndexIds(arrId, idxId, elem, span),
 						refined = scope.resolveAccessId(b, accessId);
 					return refined == null || TypeRelations.equals(refined, elem) ? accessId : b.emitCastId(accessId,
 						refined, span);
 				}
-				return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), b.decodeExpr(idxId),
-					new compiler.syntax.AstExprRef(body, offsetExprId), span, scope));
+				return typeIndexOnTypedId(arrId, idxId, body, offsetExprId, span, scope);
 			case TMap(key, value):
 				DeclaredConformance.requireMapRuntime(session, key, value, span);
 				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
@@ -356,8 +355,7 @@ class ExpressionTyper {
 				return b.emitMapGetIds(arrId, typedKeyId, resType, span);
 			default:
 		}
-		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, new compiler.syntax.AstExprRef(body,
-			offsetExprId), span, scope));
+		return typeIndexOnTypedId(arrId, TypedExprId.NONE, body, offsetExprId, span, scope);
 	}
 
 	function typeColumnarRangeId(body:AstBody, id:AstExprId, scope:Scope):TypedExprId {
@@ -478,57 +476,61 @@ class ExpressionTyper {
 			expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id), span = body.exprSpanAt(id);
-		if (expectedType != null)
-			switch expectedType {
-				case TArray(_) if (countSrc == 0):
-					return b.emitArrayLiteralIds(0, 0, expectedType, span);
-				case TArray(elem) if (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(elem)):
-					var mark = b.markExprs();
-					for (i in 0...countSrc) {
-						var rawId = typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope, elem);
-						var vId = bodyTyper.coerceId(rawId, elem, "array element", DiagnosticCode.TYPE_CONSTRAINT,
-							ArrayItem);
-						b.pushExpr(vId);
-					}
-					var count = b.exprStack.length - mark;
-					var start = b.commitExprs(mark);
-					return b.emitArrayLiteralIds(start, count, expectedType, span);
-				default:
-			}
-				else if (countSrc > 0) {
-				var mark = b.markExprs();
-				var elementType:Null<CompilerType> = null;
-				for (i in 0...countSrc) {
-					var elemExpected = (elementType != null && elementType.match(TNull)) ? null : elementType;
-					var vId = typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope, elemExpected);
-					var vt = b.exprTypeAt(vId);
-					var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
-					if (joined == null) {
-						b.exprStack.truncate(mark);
-						fail(DiagnosticCode.TYPE_CONSTRAINT,
-							"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
-							b.exprSpanAt(vId));
-					}
-					elementType = joined;
-					b.pushExpr(vId);
+		var expectedMap = mapExpectation(expectedType);
+		if (countSrc == 0 && expectedMap != null) {
+			DeclaredConformance.requireMapRuntime(session, expectedMap.key, expectedMap.value, span);
+			return b.emitMapLiteralIds(0, 0, CompilerTypes.map(expectedMap.key, expectedMap.value), span);
+		}
+		// In a Dynamic context the literal is an Array<Dynamic>, its elements typed as Dynamic, as Haxe types it: on HashLink
+		// `var a:Dynamic = [1, 2]` holds Dynamic elements, so `a[4] = 5` leaves nulls and `a[0] = "x"` stores a String.
+		var dynamicContext = isDynamicExpectation(expectedType);
+		var expectedElement = dynamicContext ? null : arrayElementExpectation(expectedType);
+		if (countSrc == 0 && expectedElement == null) {
+			// Its element type is a type variable, which the first use that fixes it fills (`Monomorphs`).
+			if (!dynamicContext)
+				expectedElement = session.monomorphs.create("the element type of this empty array", span);
+			if (!dynamicContext && expectedElement == null)
+				fail(DiagnosticCode.TYPE_CONSTRAINT, "Empty array literal requires an expected element type", span);
+			if (expectedElement == null)
+				expectedElement = TDynamic;
+		}
+		var elementType:Null<CompilerType> = dynamicContext ? TDynamic : expectedElement;
+		var mark = b.markExprs();
+		for (i in 0...countSrc) {
+			var elemExpected = (elementType != null && elementType.match(TNull)) ? null : elementType;
+			var vId = typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope, elemExpected);
+			if (expectedElement == null && !dynamicContext) {
+				var vt = b.exprTypeAt(vId);
+				var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
+				if (joined == null) {
+					b.exprStack.truncate(mark);
+					fail(DiagnosticCode.TYPE_CONSTRAINT,
+						"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
+						b.exprSpanAt(vId));
 				}
-				if (elementType != null) {
-					if (elementType.match(TNull)) {
-						var variable = session.monomorphs.create("the element type of this array of nulls", span);
-						if (variable != null)
-							elementType = TNullable(variable);
-					}
-					for (i in mark...b.exprStack.length) {
-						var rawId = b.exprStack[i];
-						b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element",
-							DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
-					}
-					var count = b.exprStack.length - mark;
-					var start = b.commitExprs(mark);
-					return b.emitArrayLiteralIds(start, count, CompilerTypes.array(elementType), span);
-				}
+				elementType = joined;
 			}
-		return b.encodeExpr(typeArrayLiteral(body.decodeExpressions(startSrc, countSrc), span, scope, expectedType));
+			b.pushExpr(vId);
+		}
+		if (elementType == null) {
+			b.exprStack.truncate(mark);
+			throw new InternalError("Array element type was not resolved");
+		}
+		// Elements that are all null (`[null]`) are a `Null<?>` whose `?` the first use that fixes it fills, as Haxe types them.
+		if (elementType.match(TNull) && !dynamicContext) {
+			var variable = session.monomorphs.create("the element type of this array of nulls", span);
+			if (variable != null)
+				elementType = TNullable(variable);
+		}
+		// Decide storage before coercing any element: a later Float or nullable value can widen it.
+		for (i in mark...b.exprStack.length) {
+			var rawId = b.exprStack[i];
+			b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element", DiagnosticCode.TYPE_CONSTRAINT,
+				ArrayItem);
+		}
+		var count = b.exprStack.length - mark;
+		var start = b.commitExprs(mark);
+		return b.emitArrayLiteralIds(start, count, CompilerTypes.array(elementType), span);
 	}
 
 	function typeColumnarObjectLiteralId(body:AstBody, id:AstExprId, scope:Scope,
@@ -2186,60 +2188,6 @@ class ExpressionTyper {
 			default: false;
 		};
 
-	public function typeArrayLiteral(values:Array<AstExpression>, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
-		var expectedMap = mapExpectation(expectedType);
-		if (values.length == 0 && expectedMap != null) {
-			DeclaredConformance.requireMapRuntime(session, expectedMap.key, expectedMap.value, span);
-			return new TypedExpression(TMapLiteral([]), CompilerTypes.map(expectedMap.key, expectedMap.value), span);
-		}
-		// In a Dynamic context the literal is an Array<Dynamic>, its elements typed as Dynamic, as Haxe types it: on HashLink
-		// `var a:Dynamic = [1, 2]` holds Dynamic elements, so `a[4] = 5` leaves nulls and `a[0] = "x"` stores a String.
-		var dynamicContext = isDynamicExpectation(expectedType);
-		var expectedElement = dynamicContext ? null : arrayElementExpectation(expectedType);
-		if (values.length == 0 && expectedElement == null) {
-			// Its element type is a type variable, which the first use that fixes it fills (`Monomorphs`).
-			if (!dynamicContext)
-				expectedElement = session.monomorphs.create("the element type of this empty array", span);
-			if (!dynamicContext && expectedElement == null)
-				fail(DiagnosticCode.TYPE_CONSTRAINT, "Empty array literal requires an expected element type", span);
-			if (expectedElement == null)
-				expectedElement = TDynamic;
-		}
-		var typedValues:Array<TypedExpression> = [],
-			elementType = dynamicContext ? TDynamic : expectedElement;
-		for (value in values) {
-			var typedValue = bodyTyper.typeExpression(value, scope, (switch (elementType) {
-				case TNull: true;
-				default: false;
-			}) ? null : elementType);
-			if (expectedElement == null && !dynamicContext) {
-				var joined = elementType == null ? typedValue.type : commonConditionalType(elementType,
-					typedValue.type);
-				if (joined == null)
-					fail(DiagnosticCode.TYPE_CONSTRAINT,
-						"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
-						typedValue.span);
-				elementType = joined;
-			}
-			typedValues.push(typedValue);
-		}
-		if (elementType == null)
-			throw new InternalError("Array element type was not resolved");
-		// Elements that are all null (`[null]`) are a `Null<?>` whose `?` the first use that fixes it fills, as Haxe types them.
-		if (elementType.match(TNull) && !dynamicContext) {
-			var variable = session.monomorphs.create("the element type of this array of nulls", span);
-			if (variable != null)
-				elementType = TNullable(variable);
-		}
-		// Decide storage before coercing any element: a later Float or nullable value can widen it.
-		typedValues = [
-			for (value in typedValues)
-				bodyTyper.coerce(value, elementType, "array element", DiagnosticCode.TYPE_CONSTRAINT, ArrayItem)
-		];
-		return new TypedExpression(TArrayLiteral(typedValues), CompilerTypes.array(elementType), span);
-	}
-
 	/** `0...held.length`, the indices of the array a comprehension over `index => element` holds. */
 	/** Whether the capture `field` of the lambda `scope` is in is kept in a cell, so it can be written. */
 	public static function isCellCapture(scope:Scope, field:String):Bool {
@@ -2654,56 +2602,61 @@ class ExpressionTyper {
 		], result), result.type, span);
 	}
 
-	function typeIndexOnTyped(declaredArray:TypedExpression, pretypedIndex:Null<TypedExpression>,
-			offset:compiler.syntax.AstExprRef, span:SourceSpan, scope:Scope):TypedExpression {
-		var typedArray = BodyTyper.unwrapNullable(declaredArray);
-		session.nullSafety.checkArrayAccess(declaredArray, span);
-		var accessed = pretypedIndex == null ? bodyTyper.abstractIndexCall(typedArray, offset, null, span, scope)
-			: null;
-		if (accessed != null)
-			return accessed;
-		var typedIndex = pretypedIndex != null ? pretypedIndex : bodyTyper.typeWritten(offset, scope);
-		var forwardedArray = AbstractForwarding.arrayStorage(session, typedArray.type, null);
+	function typeIndexOnTypedId(declaredArrayId:TypedExprId, pretypedIndexId:TypedExprId, body:AstBody,
+			offsetExprId:AstExprId, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var typedArrayId = BodyTyper.unwrapNullableId(b, declaredArrayId);
+		session.nullSafety.checkArrayAccessId(b, declaredArrayId, span);
+		var accessedId = pretypedIndexId == TypedExprId.NONE ? bodyTyper.abstractIndexCallId(typedArrayId,
+			new compiler.syntax.AstExprRef(body, offsetExprId), null, span, scope) : TypedExprId.NONE;
+		if (accessedId != TypedExprId.NONE)
+			return accessedId;
+		var typedIndexId = pretypedIndexId != TypedExprId.NONE ? pretypedIndexId
+			: typeColumnarExpressionId(body, offsetExprId, scope);
+		var forwardedArray = AbstractForwarding.arrayStorage(session, b.exprTypeAt(typedArrayId), null);
 		if (forwardedArray != null)
-			typedArray = session.representation.boundaryCast(typedArray, forwardedArray);
-		var forwardedMap = AbstractForwarding.mapStorage(session, typedArray.type, null);
+			typedArrayId = session.representation.boundaryCastId(b, typedArrayId, forwardedArray);
+		var forwardedMap = AbstractForwarding.mapStorage(session, b.exprTypeAt(typedArrayId), null);
 		if (forwardedMap != null)
-			typedArray = session.representation.boundaryCast(typedArray, forwardedMap);
-		return switch typedArray.type {
+			typedArrayId = session.representation.boundaryCastId(b, typedArrayId, forwardedMap);
+		return switch b.exprTypeAt(typedArrayId) {
 			case TDynamic:
 				// `dynamicValue[i]`: read when the program runs, as Haxe/HL reads the array the value holds.
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
-				new TypedExpression(TCall(StdlibNames.DYNAMIC_OPS_INDEX, [
-					typedArray,
-					bodyTyper.dynamicIndex(typedIndex)
-				]),
-					TDynamic, span);
+				var dynIdxId = bodyTyper.dynamicIndexId(typedIndexId);
+				var mark = b.markExprs();
+				b.pushExpr(typedArrayId);
+				b.pushExpr(dynIdxId);
+				var argStart = b.commitExprs(mark);
+				b.emitCallIds(StdlibNames.DYNAMIC_OPS_INDEX, argStart, 2, TDynamic, span);
 			case TMap(key, value):
 				DeclaredConformance.requireMapRuntime(session, key, value, span);
-				var typedKey = bodyTyper.coerce(typedIndex, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
-					ParameterOf("get", "k")),
-					entry = FlowAnalysis.mapEntryPlace(typedArray, typedKey, scope.places, false),
+				var typedKeyId = bodyTyper.coerceId(typedIndexId, key, "map key",
+					DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("get", "k")),
+					entry = FlowAnalysis.mapEntryPlaceId(b, typedArrayId, typedKeyId, scope.places, false),
 					refined = entry == null ? null : scope.resolveExpression(entry);
-				new TypedExpression(TMapGet(typedArray, typedKey),
+				b.emitMapGetIds(typedArrayId, typedKeyId,
 					refined == null ? BuiltinMethodCalls.nullableMapValue(value) : refined, span);
-			default: typedIndex = plain(typedIndex, Index(span));
-				if ((switch typedIndex.type {
+			default:
+				typedIndexId = ConversionResolver.plainValueId(typedIndexId, bodyTyper, Index(span));
+				var idxType = b.exprTypeAt(typedIndexId);
+				if ((switch idxType {
 					// A Dynamic index (an untyped `cast`) unifies with Int, as in Haxe.
 					case TNever | TDynamic: true;
-					case TAbstract(_, _, _): session.relations.isAssignable(typedIndex.type, TInt);
+					case TAbstract(_, _, _): session.relations.isAssignable(idxType, TInt);
 					default: false;
-				})) typedIndex = bodyTyper.coerce(typedIndex, TInt, "array index", DiagnosticCode.INDEX_OR_ITERATION);
-				if ((switch (typedIndex.type) {
+				})) typedIndexId = bodyTyper.coerceId(typedIndexId, TInt, "array index",
+					DiagnosticCode.INDEX_OR_ITERATION);
+				if ((switch (b.exprTypeAt(typedIndexId)) {
 					case TInt: false;
 					default: true;
 				})) fail(DiagnosticCode.INDEX_OR_ITERATION, "Array index must be Int",
-					typedIndex.span);
-				var element = bodyTyper.arrayElementType(typedArray.type,
-					span);
-				var access = new TypedExpression(TIndex(typedArray, typedIndex), element, span),
-					refined = scope.resolveAccess(access);
-				refined == null || TypeRelations.equals(refined,
-					element) ? access : new TypedExpression(TCast(access), refined, span);
+					b.exprSpanAt(typedIndexId));
+				var element = bodyTyper.arrayElementType(b.exprTypeAt(typedArrayId), span);
+				var accessId = b.emitIndexIds(typedArrayId, typedIndexId, element, span),
+					refined = scope.resolveAccessId(b, accessId);
+				refined == null || TypeRelations.equals(refined, element) ? accessId : b.emitCastId(accessId,
+					refined, span);
 		};
 	}
 

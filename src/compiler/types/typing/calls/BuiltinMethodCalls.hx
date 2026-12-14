@@ -24,6 +24,7 @@ import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
@@ -511,20 +512,47 @@ class BuiltinMethodCalls {
 	}
 
 	/**
-	 * `text.substring(start, end)` of typed operands, as through `std.builtin.StringMethods.substring`: `end` converts to its
+	 * `text.substring(start, end)` of columnar operands, as through `std.builtin.StringMethods.substring`: `end` converts to its
 	 * optional parameter, so one null at run time means the end of the text.
 	 */
-	public function stringSubstring(text:TypedExpression, start:TypedExpression, end:TypedExpression, span:SourceSpan,
-			scope:Scope):TypedExpression {
-		var optionalEnd = bodyTyper.coerceArgument(end, CompilerTypes.nullable(TInt), "String.substring", 2);
-		return substring({
-			receiver: text,
-			arguments: [start, optionalEnd],
-			written: AstExprList.empty(),
-			span: span,
-			scope: scope
-		});
+	public function stringSubstringId(textId:TypedExprId, startId:TypedExprId, endId:TypedExprId, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var optionalEndId = bodyTyper.coerceArgumentId(endId, CompilerTypes.nullable(TInt), "String.substring", 2);
+		if (isOmittedId(b, optionalEndId))
+			return b.emitExprDirect(KStringSubstring, TString, span, textId, startId, TypedExprId.NONE);
+		if (b.exprKindAt(optionalEndId) == KNullableWrap)
+			return b.emitExprDirect(KStringSubstring, TString, span, textId, startId, b.exprArg0At(optionalEndId));
+		var context = session.currentContext.name,
+			id = session.counters.nextBuiltinTemporary(context);
+		var stmtMark = b.markStmts();
+		inline function bind(valueId:TypedExprId, position:String):TypedExprId {
+			var local = new TypedLocal('$' + 'builtin-$position:$context:$id');
+			b.pushStmt(b.emitVarId(local, valueId, span));
+			return b.emitLocal(local, b.exprTypeAt(valueId), span);
+		}
+		var recvLocalId = bind(textId, "receiver");
+		var startLocalId = bind(startId, "argument0");
+		var endLocalId = bind(optionalEndId, "argument1");
+		var endType = b.exprTypeAt(endLocalId);
+		var isNullId = b.emitBinary(KEqual, endLocalId,
+			b.emitNullableWrapId(b.emitNullLiteral(TNull, span), endType, span), TBool, span);
+		var whenAbsentId = b.emitExprDirect(KStringSubstring, TString, span, recvLocalId, startLocalId,
+			TypedExprId.NONE);
+		var whenPresentId = b.emitExprDirect(KStringSubstring, TString, span, recvLocalId, startLocalId,
+			b.emitCastId(endLocalId, ConversionResolver.nonNullable(endType), span));
+		var resultId = b.emitConditional(isNullId, whenAbsentId, whenPresentId, TString, span);
+		var stmtCount = b.stmtStack.length - stmtMark;
+		var stmtStart = b.commitStmts(stmtMark);
+		return b.emitBlockExpr(stmtStart, stmtCount, resultId, TString, span);
 	}
+
+	static function isOmittedId(b:TypedBodyBuilder, id:TypedExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KNullLiteral: true;
+			case KNullableWrap: isOmittedId(b, b.exprArg0At(id));
+			default: false;
+		};
 
 	function substring(call:BuiltinCall):TypedExpression
 		return withOptional(call, 1, false,

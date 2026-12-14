@@ -98,10 +98,7 @@ interface BodyTyping {
 	function settleMonomorphsBody(frame:MonomorphFrame, body:compiler.types.TypedBody):compiler.types.TypedBody;
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;
 	function functionResultType(fn:AstFunction, span:SourceSpan):CompilerType;
-	function dynamicIndex(index:TypedExpression):TypedExpression;
 	function dynamicIndexId(indexId:compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId;
-	function abstractIndexCall(receiver:TypedExpression, index:compiler.syntax.AstExprRef,
-			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):Null<TypedExpression>;
 	function abstractIndexCallId(receiverId:compiler.types.TypedBody.TypedExprId, index:compiler.syntax.AstExprRef,
 			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;

@@ -2785,14 +2785,9 @@ class BodyTyper implements BodyTyping {
 		if (binding != null && type != null) {
 			var called = binding.localFunction;
 			var captured = scope.isCaptured(binding);
-			if ((called == null || (called.isInline != true && called.generic == null))
-				&& binding.keyPathConstant == null
-				&& !type.match(TNull)
-				&& scope.mapKeySourceOf(binding) == null
-				&& !captured
-				&& context.storage.cell(binding.local) == null
-				&& !(resolvedName == "this" && !asAbstract && owner != null
-				&& session.declarations.abstracts.exists(owner))) {
+			if ((called == null || called.generic == null || rawGeneric) && scope.mapKeySourceOf(binding) == null) {
+				if (called != null && called.isInline == true)
+					fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Cannot create closure on inline closure", prefixSpan);
 				if (!scope.privateMapUseIsKnownFor(binding, prefixSpan))
 					fail(DiagnosticCode.INTERNAL_ANALYSIS,
 						'Internal compiler error: "$resolvedName" was analysed as a map nothing else can reach, but this use was not seen by that analysis',
@@ -2800,7 +2795,31 @@ class BodyTyper implements BodyTyping {
 				if (!scope.isAssignedBinding(binding))
 					fail(DiagnosticCode.DEFINITE_ASSIGNMENT, 'Local "$resolvedName" may be used before assignment',
 						prefixSpan);
-				return b.emitLocal(resolvedName == "this" ? TypedLocal.RECEIVER : binding.local, type, prefixSpan);
+				var pathConstant = binding.keyPathConstant;
+				if (pathConstant != null)
+					return b.emitCallIds(pathConstant, 0, 0, type, prefixSpan);
+				if (type.match(TNull)) {
+					var declared = scope.declaredTypeOf(binding);
+					if (declared != null && declared.match(TNullable(_)))
+						return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), declared, prefixSpan);
+				}
+				var storageType = captured || context.storage.cell(binding.local) != null
+					? scope.declaredTypeOf(binding) : null;
+				var valueId = captured
+					? b.emitCaptured(resolvedName, type, prefixSpan)
+					: b.emitLocal(resolvedName == "this" ? TypedLocal.RECEIVER : binding.local, type, prefixSpan);
+				if (storageType != null)
+					b.attachExprExtra(valueId, TypedExprId.NONE, storageType);
+				if (resolvedName == "this" && !asAbstract && owner != null) {
+					var abstractDecl = session.declarations.abstracts.get(owner);
+					if (abstractDecl != null && abstractDecl.isRawEnum != true)
+						switch type {
+							case TAbstract(_, _, representation):
+								valueId = session.representation.boundaryCastId(b, valueId, representation);
+							default:
+						}
+				}
+				return valueId;
 			}
 		}
 		// Fast path 0: Own-class `this.field` and own-class static field reads (bare identifier inside a class).
@@ -2854,20 +2873,48 @@ class BodyTyper implements BodyTyping {
 		}
 		if (binding == null && bound == null && expectedType == null) {
 			var staticName = session.staticReference(resolvedName);
-			if (staticName.indexOf(".") >= 0 && !session.hasSignature(staticName)
-				&& !session.externals.exists(staticName)) {
+			var isQualified = staticName.indexOf(".") >= 0;
+			var shadowedByOwn = false;
+			if (!isQualified) {
+				if (owner != null) {
+					var nonNullOwner:String = owner;
+					if (findStaticFieldNullable(nonNullOwner, staticName) != null)
+						shadowedByOwn = true;
+				}
+				if (!shadowedByOwn && thisType != null) {
+					var nonNullThis:CompilerType = thisType;
+					if (findFieldType(nonNullThis, staticName) != null
+						|| enumConstantOwner(nonNullThis, staticName) != null)
+						shadowedByOwn = true;
+				}
+				if (!shadowedByOwn
+					&& (lexicalMethod(staticName) != null || uniqueEnumLiteral(staticName, prefixSpan) != null))
+					shadowedByOwn = true;
+			}
+			if (!shadowedByOwn && !session.hasSignature(staticName) && !session.externals.exists(staticName)) {
 				var abstractName = session.enumAbstractName(staticName);
 				if (abstractName != null) {
 					if (receiver)
 						return b.emitClassRef(abstractName, CompilerTypes.classValue(DeclarationId.of(abstractName)),
 							prefixSpan);
-				} else if (session.hasClass(staticName)
-					&& (receiver || RuntimeTypes.coreType(staticName) == null)) {
+				} else if (!receiver && RuntimeTypes.coreType(staticName) != null) {
+					// Core runtime types as values (`Int`, `Float`, `Bool`, `String`) fall through to `RuntimeTypes.coreValue`.
+				} else if (session.hasClass(staticName) || PlatformAbi.isType(staticName)) {
 					return b.emitClassRef(staticName, CompilerTypes.classValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				} else if (session.hasEnum(staticName)) {
 					return b.emitClassRef(staticName, CompilerTypes.enumValue(DeclarationId.of(staticName)),
 						prefixSpan);
+				} else if (session.hasInterface(staticName) && staticName != StdlibNames.ENUM_VALUE) {
+					return b.emitClassRef(staticName,
+						TypeValues.classType(CompilerTypes.bareInstance(NominalKind.Interface,
+							DeclarationId.of(staticName))),
+						prefixSpan);
+				} else if (staticName == "String") {
+					return b.emitClassRef("String", TypeValues.classType(TString), prefixSpan);
+				} else if (receiver && session.hasClass(TypeStatics.storageName(staticName))) {
+					var storage = TypeStatics.storageName(staticName);
+					return b.emitClassRef(storage, CompilerTypes.classValue(DeclarationId.of(storage)), prefixSpan);
 				}
 			}
 		}
@@ -3515,8 +3562,226 @@ class BodyTyper implements BodyTyping {
 					}
 			default:
 		}
-		return b.encodeExpr(memberOrExtension(b.decodeExpr(objId), name, span, scope));
+		var caught:Null<CompileError> = null;
+		try {
+			var direct = typedMemberWithFlowId(objId, name, span, scope);
+			if (direct != TypedExprId.NONE)
+				return direct;
+		} catch (error:CompileError) {
+			caught = error;
+		}
+		var decoded = b.decodeExpr(objId);
+		var result:TypedExpression;
+		if (caught == null)
+			result = memberOrExtension(decoded, name, span, scope);
+		else {
+			var bound = callResolver.functionValues.boundBuiltinMethod(decoded, name, span, scope)
+				?? callResolver.functionValues.boundStaticExtension(decoded, name, span, scope);
+			if (bound == null)
+				throw caught;
+			result = bound;
+		}
+		return b.encodeExpr(result);
 	}
+
+	/** Columnar version of `typedMemberWithFlow`; returns `TypedExprId.NONE` when a rare tree-only path is needed. */
+	function typedMemberWithFlowId(objId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = activeBuilder;
+		objId = memberReceiverId(objId, name, span, scope);
+		var objType = b.exprTypeAt(objId);
+		var isOwnStatic = b.exprKindAt(objId) == KClassRef
+			&& MemberAccess.classField(session, b.stringAt(b.exprArg0At(objId)), name, true) != null;
+		if (!isOwnStatic && AbstractProperties.find(session, objType, name) != null)
+			return TypedExprId.NONE;
+		if (name == "rawValue")
+			return TypedExprId.NONE;
+		if (enumConstantOwner(objType, name) != null)
+			return TypedExprId.NONE;
+		var memberId = typedMemberId(objId, name, span);
+		if (memberId == TypedExprId.NONE)
+			return TypedExprId.NONE;
+		return refinedFieldValueId(b, memberId, scope.resolveAccessId(b, memberId));
+	}
+
+	/** Columnar version of `typedMember`; returns `TypedExprId.NONE` for rare tree-only cases. */
+	function typedMemberId(objId:TypedExprId, name:String, span:SourceSpan):TypedExprId {
+		var b = activeBuilder;
+		var objType = b.exprTypeAt(objId);
+		switch objType {
+			case TTypeParameter(_, _):
+				return TypedExprId.NONE;
+			default:
+		}
+		if (b.exprKindAt(objId) == KClassRef) {
+			var className = b.stringAt(b.exprArg0At(objId));
+			if (DynamicMethods.declaration(session, className, name, true) != null)
+				return TypedExprId.NONE;
+		} else {
+			switch objType {
+				case TInstance(NominalKind.Class, className, _):
+					if (DynamicMethods.declarationById(session, className, name, false) != null)
+						return TypedExprId.NONE;
+				default:
+			}
+		}
+		if (sameType(objType, TDynamic)) {
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
+			var chkMark = b.markExprs();
+			b.pushExpr(objId);
+			var chkStart = b.commitExprs(chkMark);
+			var checkedId = b.emitCallIds("$receiver.checked", chkStart, 1, TDynamic, b.exprSpanAt(objId));
+			var nameId = b.emitStringLiteral(name, TString, span);
+			var mark = b.markExprs();
+			b.pushExpr(checkedId);
+			b.pushExpr(nameId);
+			var argStart = b.commitExprs(mark);
+			return b.emitCallIds(StdlibNames.DYNAMIC_ACCESS_FIELD, argStart, 2, TDynamic, span);
+		}
+		switch objType {
+			case TNullable(_):
+				fail(DiagnosticCode.NAME_OR_MEMBER, 'Field "$name" requires an object', span);
+			default:
+		}
+		if (name == "ref") {
+			var pointee = rawPointerPointeeType(objType);
+			if (pointee != null) {
+				if (flatRawPointerPointee(objType) == null && !ExpressionTyper.deferredLayout(pointee))
+					fail(DiagnosticCode.NATIVE_OR_CATCH,
+						'RawPtr.ref requires a Flat struct pointee; "$pointee" has no writable Flat field layout',
+						span);
+				var mark = b.markExprs();
+				b.pushExpr(objId);
+				var argStart = b.commitExprs(mark);
+				return b.emitCallIds("$rawptr.ref.flat", argStart, 1, pointee, span);
+			}
+		}
+		if (b.exprKindAt(objId) == KClassRef) {
+			var className = b.stringAt(b.exprArg0At(objId));
+			if (session.enumAbstractDecls.exists(className))
+				return TypedExprId.NONE;
+			var staticField = findStaticField(className, name, span);
+			MemberAccess.field(session, staticField.owner, name, true, span);
+			var ownerDecl = session.classDecls.get(staticField.owner);
+			if (ownerDecl != null)
+				for (f in ownerDecl.fields)
+					if (f.isStatic && f.name == name) {
+						if (f.readAccess != null || f.isInline)
+							return TypedExprId.NONE;
+						break;
+					}
+			return b.emitStaticField(staticField.owner, name, staticField.type, span);
+		}
+		if (name == "length" && isArray(objType))
+			return b.emitArrayLength(objId, span);
+		var forwardedArray = AbstractForwarding.arrayStorage(session, objType, name);
+		if (name == "length" && forwardedArray != null)
+			return b.emitArrayLength(session.representation.boundaryCastId(b, objId, forwardedArray), span);
+		var forwardedClass = AbstractForwarding.classStorage(session, objType, name);
+		if (forwardedClass != null)
+			return typedMemberId(session.representation.boundaryCastId(b, objId, forwardedClass), name, span);
+		if (name == "length" && sameType(objType, TString))
+			return b.emitStringLength(objId, span);
+		if (name == "code" && b.exprKindAt(objId) == KStringLiteral) {
+			var value = b.stringAt(b.exprArg0At(objId));
+			if (value.length == 1) {
+				var code = value.charCodeAt(0);
+				if (code == null)
+					throw new InternalError("Expected character code for single-character string");
+				return b.emitIntLiteral(code, TInt, span);
+			}
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "String literal .code requires exactly one character", span);
+		}
+		var platformField = PlatformAbi.field(objType, name);
+		if (platformField != null) {
+			var module = PlatformAbi.sourceModule(platformField.get);
+			if (module != null)
+				session.runtimeDependencyTracker.record(session.currentContext.name, module);
+			var mark = b.markExprs();
+			b.pushExpr(objId);
+			var argStart = b.commitExprs(mark);
+			return b.emitCallIds(platformField.get, argStart, 1, platformField.type, span);
+		}
+		var representation = session.representation;
+		if (representation.dependsOnRepresentation(objType))
+			return TypedExprId.NONE;
+		var nominalOwnerId:Null<DeclarationId> = switch objType {
+			case TInstance(Class, className, _): className;
+			default: null;
+		};
+		var property = ClassProperties.instanceField(session, objType, name);
+		if (property != null) {
+			MemberAccess.requireField(session, property.declaration, property.field, span);
+			ClassProperties.requireInstanceAccessFor(session, property, name, true, span);
+		}
+		var interfaceProperty = InterfaceProperties.find(session, objType, name);
+		var getter = interfaceProperty != null ? InterfaceProperties.accessor(session, interfaceProperty, true,
+			span) : ClassProperties.instanceAccessorId(session, objType, name, true, b, objId, span);
+		if (getter != null) {
+			var method = session.signatures.required(getter);
+			var methodInfo = session.methodInfoOf(getter),
+				owner = methodInfo == null ? requiredString(parentPath(getter)) : methodInfo.owner;
+			var methodResult = representation.resolveMethodResult(objType, owner, method),
+				callId = b.emitMethodCallIds(objId, getter, 0, 0, methodResult.physical, span);
+			return representation.memberResultBoundaryId(b, callId, methodResult, objType, owner, method);
+		}
+		var ownerId:Null<DeclarationId> = switch objType {
+			case TInstance(Class, className, _), TInstance(Interface, className, _): className;
+			default: null;
+		};
+		if (ownerId != null) {
+			var resolvedMethodInfo = MemberAccess.methodInfoById(session, ownerId, name);
+			if (resolvedMethodInfo != null && !resolvedMethodInfo.isStatic) {
+				var methodKey = resolvedMethodInfo.qualifiedName,
+					method = resolvedMethodInfo.signature;
+				MemberAccess.methodDeclared(session, resolvedMethodInfo.owner, name, method, span);
+				if (IntrinsicMembers.isMember(methodKey, method))
+					fail(DiagnosticCode.VALUE_CONVERSION,
+						'"$methodKey" is expanded by the compiler at each call and has no function value; call it in a lambda',
+						span);
+				if (session.relations.isValueClass(objType)
+					&& !session.isPureCall(methodKey)
+					&& !session.isReadOnlyReceiver(methodKey))
+					ValuePlaceRules.rejectObservableMutationId(session, b, objId, span);
+				if (isGeneric(method))
+					fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Generic instance method values are not supported yet",
+						span);
+				var substitutions = representation.nominalSubstitutions(projectNominal(objType,
+					resolvedMethodInfo.owner)),
+					arguments = session.declarations.types.argumentTypes(method, substitutions),
+					result = session.declarations.types.resultType(method, substitutions);
+				if (DefaultArguments.hasDispatchEntry(method.arguments, arguments, session.relations))
+					return b.emitMethodRef(objId, DefaultArguments.dispatchName(methodKey),
+						dispatchFunctionType(method, arguments, result), span);
+				return b.emitMethodRef(objId, methodKey,
+					CompilerTypes.fn(arguments, result, ArgumentFlags.ofArguments(method.arguments)), span);
+			}
+		}
+		if (nominalOwnerId != null && property == null)
+			MemberAccess.fieldById(session, nominalOwnerId, name, false, span);
+		var stableFlowValue = isStableFlowReceiverId(b, objId) && isFinalInstanceField(objType, name);
+		var fieldRepresentation = representation.resolveField(objType, name, span);
+		var fieldId = b.emitField(objId, name, fieldRepresentation.physical, span, stableFlowValue);
+		return representation.memberFieldBoundaryId(b, fieldId, fieldRepresentation, objType, name);
+	}
+
+	function refinedFieldValueId(b:TypedBodyBuilder, fieldId:TypedExprId,
+			refined:Null<CompilerType>):TypedExprId {
+		var fieldType = b.exprTypeAt(fieldId),
+			fieldSpan = b.exprSpanAt(fieldId),
+			stable = b.exprStableFlowAt(fieldId);
+		if (refined != null && refined.match(TNull) && fieldType.match(TNullable(_)))
+			return b.emitNullableWrapId(b.emitNullLiteral(TNull, fieldSpan), fieldType, fieldSpan, stable);
+		return refined == null || sameType(fieldType, refined) ? fieldId : b.emitCastId(fieldId, refined, fieldSpan,
+			false, stable);
+	}
+
+	static function isStableFlowReceiverId(b:TypedBodyBuilder, id:TypedExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KLocal | KCaptured: true;
+			case KCast | KAbiCast | KParameterConversion: isStableFlowReceiverId(b, b.exprArg0At(id));
+			case KField if (b.exprStableFlowAt(id)): true;
+			default: false;
+		};
 
 	/**
 	 * The member `name` of the value `receiver`, read as a value. The value's own members come first; where it has none of the
@@ -3656,11 +3921,57 @@ class BodyTyper implements BodyTyping {
 		if (session.nullSafety.active())
 			objectId = unwrapNullableId(b, objectId);
 		switch b.exprTypeAt(objectId) {
-			case TNullable(_): explainNullableReceiver(b.decodeExpr(objectId), name, span, scope);
+			case TNullable(_): explainNullableReceiverId(b, objectId, name, span, scope);
 			default:
 		}
 		return objectId;
 	}
+
+	function explainNullableReceiverId(b:TypedBodyBuilder, objectId:TypedExprId, name:String, span:SourceSpan,
+			scope:Scope):Void {
+		var unwrappedId = b.exprKindAt(objectId) == KCast ? b.exprArg0At(objectId) : objectId;
+		var reason = switch b.exprKindAt(unwrappedId) {
+			case KLocal | KCaptured:
+				var binding = scope.typedBindingId(b, unwrappedId);
+				if (binding != null && session.closureWritableBindings(scope).indexOf(binding) >= 0) {
+					var local = writtenNameId(b, unwrappedId);
+					'"$local" is assigned by a closure, so a call that may run an escaped closure clears its null check';
+				} else
+					null;
+			case KField:
+				var described = describeAccessId(b, unwrappedId);
+				if (described != null && !scope.accessWasClearedId(b, unwrappedId))
+					fail(DiagnosticCode.NAME_OR_MEMBER,
+						'Field "$name" requires an object: "$described" may be null. Check it first ("if (value != null) ...").',
+						span);
+				described == null ? null
+					: 'the null check on "$described" no longer holds after an assignment or call that may have changed it';
+			default:
+				null;
+		};
+		if (reason != null)
+			fail(DiagnosticCode.NAME_OR_MEMBER,
+				'Field "$name" requires an object: $reason. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.',
+				span);
+	}
+
+	static function writtenNameId(b:TypedBodyBuilder, id:TypedExprId):String
+		return switch b.exprKindAt(id) {
+			case KLocal:
+				var local = b.localAt(b.exprArg0At(id));
+				local.sourceName ?? local.text;
+			case KCaptured: b.stringAt(b.exprArg0At(id));
+			default: throw new compiler.core.InternalError("Not a local or a capture");
+		};
+
+	static function describeAccessId(b:TypedBodyBuilder, id:TypedExprId):Null<String>
+		return switch b.exprKindAt(id) {
+			case KLocal | KCaptured: writtenNameId(b, id);
+			case KField:
+				var parent = describeAccessId(b, b.exprArg0At(id));
+				parent == null ? null : parent + "." + b.stringAt(b.exprArg1At(id));
+			default: null;
+		};
 
 	/** Columnar version of `writeReceiver`. */
 	public function writeReceiverId(objectId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId
@@ -4238,8 +4549,7 @@ class BodyTyper implements BodyTyping {
 							: compiler.types.TypedBody.TypedExprId.NONE;
 						// An end that is not an Int, as one null at run time, converts as the declaration's optional one does.
 						if (argCount == 2 && !b.exprTypeAt(endId).match(TInt))
-							return b.encodeExpr(callResolver.builtinMethods.stringSubstring(b.decodeExpr(objId),
-								b.decodeExpr(startId), b.decodeExpr(endId), span, scope));
+							return callResolver.builtinMethods.stringSubstringId(objId, startId, endId, span, scope);
 						return b.emitExprDirect(KStringSubstring, TString, span, objId, startId, endId);
 					default:
 				}
@@ -5523,38 +5833,14 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/** The index of a `Dynamic` value, which must be an Int as Haxe requires (`d["key"]` is an error there too). */
-	public function dynamicIndex(index:TypedExpression):TypedExpression
-		return coerce(ConversionResolver.plainValue(index, this), TInt, "array index",
-			DiagnosticCode.INDEX_OR_ITERATION);
-
-	/** Columnar version of `dynamicIndex`. */
 	public function dynamicIndexId(indexId:TypedExprId):TypedExprId
 		return coerceId(ConversionResolver.plainValueId(indexId, this), TInt, "array index",
 			DiagnosticCode.INDEX_OR_ITERATION);
 
 	/**
 	 * `receiver[index]` read, or with `store` `receiver[index] = value` stored, through the method its abstract declares
-	 * `@:arrayAccess` (`arguments` are the index and, for a store, the value); null when it declares none.
+	 * `@:arrayAccess` (`arguments` are the index and, for a store, the value); returns `TypedExprId.NONE` when it declares none.
 	 */
-	public function abstractIndexCall(receiver:TypedExpression, index:compiler.syntax.AstExprRef,
-			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
-		var store = stored != null;
-		var method = AbstractForwarding.accessMethod(session, receiver.type, store);
-		if (method == null && store && AbstractForwarding.accessMethod(session, receiver.type, false) != null)
-			fail(DiagnosticCode.ARRAY_REQUIRED,
-				'"${compiler.semantic.SemanticSignature.display(receiver.type)}" is indexed for reads only: a store needs an @:arrayAccess method taking the index and the value',
-				span);
-		if (method == null)
-			return null;
-		var call = callResolver.abstracts.typeAbstractMethodCall(receiver, method,
-			compiler.syntax.AstExprList.ofSyntax(stored == null ? [index.syntax()] : [index.syntax(), stored.syntax()]),
-			span, scope);
-		if (call == null)
-			throw new InternalError('@:arrayAccess method $method was not resolved');
-		return call;
-	}
-
-	/** Columnar version of `abstractIndexCall`; returns `TypedExprId.NONE` when no `@:arrayAccess` method applies. */
 	public function abstractIndexCallId(receiverId:TypedExprId, index:compiler.syntax.AstExprRef,
 			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = activeBuilder,

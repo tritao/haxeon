@@ -536,11 +536,6 @@ class NullSafety {
 		if (active() && isNullable(callee))
 			report("Cannot call a nullable value.", callee.span);
 
-	/** An array access on `array`, at `span`. */
-	public function checkArrayAccess(array:TypedExpression, span:SourceSpan):Void
-		if (active() && isNullable(array))
-			report("Cannot perform array access on nullable value.", span);
-
 	/** A `for` over `iterable`. */
 	public function checkIterable(iterable:TypedExpression):Void
 		if (active() && isNullable(iterable))
