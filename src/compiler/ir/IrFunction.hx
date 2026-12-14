@@ -258,6 +258,12 @@ enum IrFunctionKind {
 	ValueLaneRuntime(role:IrValueLaneRole);
 }
 
+/** A stored function can answer opcode queries before decoding its frozen body. */
+interface IrBodySource {
+	function body():IrBody;
+	function mayContain(opcode:IrOpcode):Bool;
+}
+
 /**
  * Verified SSA function: its body (`IrBody`, docs/design/IR_CORE_COLUMNS.md), with its name, arguments and result read out.
  *
@@ -280,7 +286,7 @@ class IrFunction {
 
 	var knownBody:Null<IrBody>;
 
-	var storedBody:Null<() -> IrBody>;
+	var storedBody:Null<IrBodySource>;
 
 	inline function get_body():IrBody {
 		var known = knownBody;
@@ -288,10 +294,10 @@ class IrFunction {
 	}
 
 	function decodeStored():IrBody {
-		var decode = storedBody;
-		if (decode == null)
+		var source = storedBody;
+		if (source == null)
 			throw new InternalError('IR function $name has no body');
-		var decoded = decode();
+		var decoded = source.body();
 		knownBody = decoded;
 		storedBody = null;
 		return decoded;
@@ -362,7 +368,7 @@ class IrFunction {
 
 	function new(name:String, arguments:Array<IrValue>, result:IrType, inlineHint:Bool, retention:IrRetention,
 			kind:IrFunctionKind, nonNullMask:Int,
-			body:Null<IrBody>, stored:Null<() -> IrBody>) {
+			body:Null<IrBody>, stored:Null<IrBodySource>) {
 		this.name = name;
 		this.arguments = arguments;
 		this.result = result;
@@ -390,12 +396,12 @@ class IrFunction {
 
 	/**
 	 * A function a query store holds, made from its body's header (what `ofBody` reads of a body) without decoding the body:
-	 * `decode` gives the frozen body at the first read of `body`, with this name, signature and kind.
+	 * `source` gives the frozen body at the first read of `body`, with this name, signature and kind.
 	 */
 	public static function ofStored(name:String, arguments:Array<IrValue>, result:IrType, inlineHint:Bool,
 			retention:IrRetention,
-			kind:IrFunctionKind, @:escaping decode:() -> IrBody, nonNullMask:Int = 0):IrFunction
-		return new IrFunction(name, arguments, result, inlineHint, retention, kind, nonNullMask, null, decode);
+			kind:IrFunctionKind, source:IrBodySource, nonNullMask:Int = 0):IrFunction
+		return new IrFunction(name, arguments, result, inlineHint, retention, kind, nonNullMask, null, source);
 
 	/**
 	 * The bodies only one of `functions` holds: what a backend that consumes them may edit in place (`IrBody.claim`) and let go once
@@ -419,8 +425,10 @@ class IrFunction {
 	 * Whether a row of this function may have `opcode`: false only when none of its body's rows has it. A pass that looks only at
 	 * rows of some opcodes skips a function that cannot hold them unread.
 	 */
-	public inline function mayContain(opcode:IrOpcode):Bool
-		return body.mayContain(opcode);
+	public inline function mayContain(opcode:IrOpcode):Bool {
+		var source = storedBody;
+		return source == null ? body.mayContain(opcode) : source.mayContain(opcode);
+	}
 
 	/** This function's body, marked read for the stage census. */
 	public function encodedBody():IrBody {

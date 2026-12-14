@@ -1,5 +1,6 @@
 import compiler.Compiler;
 import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
@@ -39,6 +40,7 @@ class IrStoreRestartMain {
 		expect(run(built) == 23, "the first build runs");
 		var names = [for (fn in built.ir.functions) fn.name];
 		var whole = first.state.queries.save(IDENTITY, true).bytes();
+		checkOpcodeHeaders(first, whole, names);
 		// A rebuild of the same code in the session makes nothing in the stages: the file's text changes, its code does not, and what
 		// every build makes again (the entry point, the initializers) is last build's when made the same.
 		first.update("Pair.hx", SOURCES.get("Pair.hx") + "\n");
@@ -136,6 +138,24 @@ class IrStoreRestartMain {
 		// A store of another identity is not loaded.
 		expect(!new Compiler("stdlib", null, null, new StoredQueries("another configuration", [whole])).storeLoaded,
 			"a store of another identity loads");
+	}
+
+	/** A stage can reject functions by opcode without materializing any of the stored bodies. */
+	static function checkOpcodeHeaders(first:Compiler, whole:haxe.io.Bytes, names:Array<String>):Void {
+		var stored = storedFunctions(loaded([whole]), names), checked = 0;
+		for (name => fn in stored) {
+			if (fn.bodyDecoded())
+				continue;
+			var original = first.state.irGeneration.kept(IrSymbol.of(name).id);
+			if (original == null)
+				throw 'missing original IR for $name';
+			for (opcode in 0...IrOpcode.COUNT)
+				if (fn.mayContain(opcode) != original.mayContain(opcode))
+					throw 'stored opcode summary differs for $name at opcode $opcode';
+			expect(!fn.bodyDecoded(), 'querying opcodes decoded $name');
+			checked++;
+		}
+		expect(checked > 0, "the store holds undecoded bodies to query");
 	}
 
 	static function compiler(sources:Map<String, String>):Compiler {

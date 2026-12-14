@@ -106,6 +106,15 @@ class IrBodyCodec {
 	/** Minimum body size in bytes to attempt per-body LZ4 compression in `writeSharedCompressed`. */
 	static inline final COMPRESS_THRESHOLD = 128;
 
+	/** Three opcode words follow each compact header, after its arguments. */
+	public static inline final OPCODE_SET_BYTES = 12;
+
+	static function appendOpcodeSet(headers:Array<Int>, body:IrBody):Void {
+		headers.push(body.opcodeSet0);
+		headers.push(body.opcodeSet1);
+		headers.push(body.opcodeSet2);
+	}
+
 	static inline final PARALLEL_MIN_BODIES = 64;
 	static inline final PARALLEL_BATCH_SIZE = 4096;
 
@@ -176,6 +185,7 @@ class IrBodyCodec {
 				headers.push(codec.string(body.valueName(id)));
 				headers.push(codec.type(body.valueTypeId(id)));
 			}
+			appendOpcodeSet(headers, body);
 		}
 		output.laidOut(headers.length * 4, (target, base) -> {
 			for (index in 0...headers.length)
@@ -288,6 +298,7 @@ class IrBodyCodec {
 					headers.push(identities.knownString(body.valueName(id)));
 					headers.push(identities.knownType(body.valueTypeId(id)));
 				}
+				appendOpcodeSet(headers, body);
 			}
 			// Step 4 (parallel workers): encode + LZ4-compress only the bodies that had unseen identities in Step 2.
 			var retryCount = retryIndices.length;
@@ -339,10 +350,10 @@ class IrBodyCodec {
 
 	/**
 	 * The function described by the compact header at byte offset `headerOffset` in `headers` (written by
-	 * `writeSharedCompressed`), without decoding or decompressing the body: `decode` gives the body at the first read of it.
+	 * `writeSharedCompressed`), without decoding or decompressing the body: `source` supplies the opcode set and the body.
 	 */
 	public static function decodeSharedHeader(headers:Bytes, headerOffset:Int, identities:IrIdentityReader,
-			@:escaping decode:() -> IrBody):IrFunction {
+			source:compiler.ir.IrFunction.IrBodySource):IrFunction {
 		var name = identities.text(headers.getInt32(headerOffset));
 		var result = IrTypeIds.type(identities.type(headers.getInt32(headerOffset + 4)));
 		var inlineHint = IrBodyReader.flag(headers.getInt32(headerOffset + 8));
@@ -383,7 +394,7 @@ class IrBodyCodec {
 			}
 			arguments = cast argSlots;
 		}
-		return IrFunction.ofStored(name, arguments, result, inlineHint, retention, kind, decode, nonNullMask);
+		return IrFunction.ofStored(name, arguments, result, inlineHint, retention, kind, source, nonNullMask);
 	}
 
 	/** The function these bytes (from `encode`) are, its body frozen. */
@@ -1652,7 +1663,7 @@ private class IrBodyReader {
 			new compiler.ir.Ir.IrValue(id, text(valueNames[id]), IrTypeIds.type(type(valueTypes[id])));
 		}];
 		return IrFunction.ofStored(text(meta[0]), arguments, IrTypeIds.type(type(meta[1])), flag(meta[2]), meta[3],
-			new IrKindReader(identities, column(IrBodyCodec.KIND)).read(), decode, meta[4]);
+			new IrKindReader(identities, column(IrBodyCodec.KIND)).read(), new RawBodySource(decode), meta[4]);
 	}
 
 	public function read():IrBody {
@@ -2222,3 +2233,22 @@ private class SharedCompressWorker {
 	}
 }
 #end
+
+/** A standalone body has no separate opcode summary. Decode it on the first query. */
+private class RawBodySource implements compiler.ir.IrFunction.IrBodySource {
+	final decode:() -> IrBody;
+	var known:Null<IrBody>;
+
+	public function new(@:escaping decode:() -> IrBody)
+		this.decode = decode;
+
+	public function body():IrBody {
+		var body = known;
+		if (body == null)
+			known = body = decode();
+		return body;
+	}
+
+	public function mayContain(opcode:IrOpcode):Bool
+		return body().mayContain(opcode);
+}
