@@ -416,9 +416,12 @@ class IrFunctionStages {
 			stage.visits.readersOf(slot, facts);
 		}
 		function copyFrom(source:Array<IrFunction>):Array<IrFunction> {
-			if (!shared)
+			// Only a run on the chain's functions writes a buffer (`IrStageMemos.runChain`): a run on a selection of them would write the
+			// one the program holds.
+			if (!shared || functions != memos.runChain)
 				return source.copy();
 			var buffer = functions == memos.runOutputsA ? memos.runOutputsB : memos.runOutputsA;
+			memos.runChain = buffer;
 			var existing = buffer.length;
 			if (existing >= count) {
 				if (existing > count)

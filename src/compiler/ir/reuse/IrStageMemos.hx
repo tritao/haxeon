@@ -68,12 +68,34 @@ class IrStageMemos {
 	public final runSlots:Array<Int> = [];
 
 	public final runSummaries:Array<Int> = [];
+
+	/**
+	 * The two arrays the runs of a stage list write their output into in turn, instead of a copy of the program's functions per
+	 * stage: a run whose input is the chain's functions (`runChain`) writes the one its input is not.
+	 */
 	public final runOutputsA:Array<IrFunction> = [];
+
 	public final runOutputsB:Array<IrFunction> = [];
+
+	/**
+	 * The functions the stage list under way holds as its program's (`chainRuns`), then the output a run on them gave: the only
+	 * input whose run may write a buffer. A run on any other array, such as a stage's selection of the program's functions, copies:
+	 * the buffer it would write may be the program's functions, which the stage still holds.
+	 */
+	public var runChain:Null<Array<IrFunction>> = null;
+
 	public var columnsTaken = false;
+
+	/**
+	 * Called by a stage list before each stage with its program's functions, the one holder of a run's output in the list: what a run
+	 * on them gives the next stage may be a buffer. Any other array a stage passes to a run is not the chain's.
+	 */
+	public inline function chainRuns(functions:Array<IrFunction>):Void
+		runChain = functions;
 
 	/** Empties the reusable stage-output buffers at the end of a pipeline run so no `IrFunction` stays reachable. */
 	public function releaseRunBuffers():Void {
+		runChain = null;
 		runOutputsA.truncate(0);
 		runOutputsB.truncate(0);
 	}

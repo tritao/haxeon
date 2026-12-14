@@ -225,9 +225,11 @@ class IrStageList {
 	public function run(program:IrProgram, context:IrPipelineContext):IrProgram {
 		if (context.stageMemos == null && context.meter == null)
 			return runColdFused(program, context);
-		var changes = new IrStageChanges();
+		var changes = new IrStageChanges(), memos = context.stageMemos;
 		for (stage in stages) {
 			var enabled = stage.enabled;
+			if (memos != null)
+				memos.chainRuns(program.functions);
 			if (enabled == null || enabled(program, context)) {
 				var reader = IrStageHooks.reading(context, stage.name);
 				if (context.meter != null) {
@@ -487,6 +489,8 @@ class IrAssemblyStageList {
 				var changes = new IrStageChanges();
 				for (stage in stages) {
 					var enabled = stage.enabled;
+					if (memos != null)
+						memos.chainRuns(assembly.functions);
 					if (enabled == null || enabled(assembly, context)) {
 						var reader = IrStageHooks.reading(context, stage.name);
 						if (context.meter != null) {
@@ -499,7 +503,8 @@ class IrAssemblyStageList {
 						} else {
 							var make = stage.makePass;
 							if (memos != null && make != null && stage.donePass == null)
-								assembly.functions = IrFunctionStages.run(stage.name, make(assembly, context), assembly.functions,
+								assembly.functions = IrFunctionStages.run(stage.name, make(assembly, context),
+									assembly.functions,
 									memos, context.passScratch.bodyBuilder, null, changes);
 							else {
 								changes.clear();

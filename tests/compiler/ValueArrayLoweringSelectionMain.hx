@@ -4,6 +4,11 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPassScratch;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
+import compiler.ir.pipeline.IrFunctionPass;
+import compiler.ir.pipeline.IrFunctionStages;
+import compiler.ir.pipeline.IrPipelineContext;
+import compiler.ir.pipeline.IrStage;
+import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
@@ -28,6 +33,7 @@ class ValueArrayLoweringSelectionMain {
 	static inline final FUNCTIONS = 512;
 
 	static function main():Void {
+		selectionKeepsTheProgram();
 		var unrelatedVisits = transformed(8, FUNCTIONS) - transformed(8,
 			0) - (transformed(1, FUNCTIONS) - transformed(1, 0));
 		if (unrelatedVisits != 0)
@@ -55,17 +61,56 @@ class ValueArrayLoweringSelectionMain {
 	 * the program with `shapes` element shapes and `functions` unrelated functions: every function a stage visits in a new session.
 	 */
 	static function transformed(shapes:Int, functions:Int):Int {
-		var database = new QueryDatabase(),
-			memos = new IrStageMemos(database,
-				database.register(new ComputedQueryKind<IrFunction>("ir-generation",
-				compiler.ir.codec.IrFunctionStateEquality.same)),
-				database.registerTable(new compiler.ir.codec.IrFunctionTable()),
-				compiler.ir.pipeline.IrPipeline.memoDeclarations()),
-			program = build(shapes, functions, false);
+		var memos = session(), program = build(shapes, functions, false);
 		memos.startBuild(program.functions, false);
-		database.newRevision(false);
+		memos.database.newRevision(false);
 		IrValueArrayProgramRewrite.rewriteAll(program, 64, HashLink, new IrPassScratch(), memos);
 		return memos.rewrites;
+	}
+
+	static function session():IrStageMemos {
+		var database = new QueryDatabase();
+		return new IrStageMemos(database,
+			database.register(new ComputedQueryKind<IrFunction>("ir-generation",
+			compiler.ir.codec.IrFunctionStateEquality.same)),
+			database.registerTable(new compiler.ir.codec.IrFunctionTable()),
+			compiler.ir.pipeline.IrPipeline.memoDeclarations());
+	}
+
+	/**
+	 * In a stage list the program's functions may be the session's run buffer the stage before wrote (`IrStageMemos.runChain`). A
+	 * shape's rewrite runs its stage on its selection of them, which changes a function: that run must not write the buffer the
+	 * program holds. It did, and left the program with the selection's length, so putting the rewritten function back at its
+	 * position failed (the frozen self-compile's first session build).
+	 */
+	static function selectionKeepsTheProgram():Void {
+		var memos = session(),
+			program = build(1, 64, false),
+			user = new IrBuilder(),
+			values = user.argument("values", Array(Obj("Record0")));
+		user.returnValue(user.fieldGet(user.arrayGet(values, user.constInt(0), Obj("Record0")), "x", I32));
+		var original = user.finish("user", I32, Ordinary);
+		program.functions.push(original);
+		var count = program.functions.length,
+			context = new IrPipelineContext(compiler.ir.pipeline.TargetProfile.hashLink, HashLink);
+		context.stageMemos = memos;
+		// The first stage runs as one of the pipeline's, whose memos a session declares.
+		var before = Lambda.find(compiler.ir.pipeline.IrPipeline.target.stages, stage -> stage.memoizes);
+		if (before == null)
+			throw "The target pipeline has no memoized stage";
+		var list = new IrStageList("selection", [IrFunctionStages.programStage(before.name, (_, _) -> new TouchMain()),
+			new IrStage("value-arrays", (program, context) -> {
+				IrValueArrayProgramRewrite.rewriteAll(program, 64, HashLink, context.passScratch, context.stageMemos);
+				program;
+			})]);
+		memos.startBuild(program.functions, false);
+		memos.database.newRevision(false);
+		program = list.run(program, context);
+		if (program.functions.length < count)
+			throw 'The value array rewrite left ${program.functions.length} of the program\'s $count functions';
+		if (Lambda.find(program.functions, fn -> fn.name == "user") == original)
+			throw 'The value array rewrite did not change the function reading an array of Record0';
+		compiler.ir.IrVerifier.verify(program);
 	}
 
 	static function measure(shapes:Int, functions:Int, unusedArrayMetadata:Bool):Float {
@@ -107,4 +152,28 @@ class ValueArrayLoweringSelectionMain {
 		}
 		return program;
 	}
+}
+
+/** Rewrites `main` into a copy of itself, so a run in a session writes its output to a buffer (`IrStageMemos.runChain`). */
+private class TouchMain extends IrFunctionPass {
+	public function new() {}
+
+	override public function hasSummary():Bool
+		return false;
+
+	override public function hasPrepare():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
+	override public function summarize(fn:IrFunction):Int
+		return 0;
+
+	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction
+		return fn.name == "main"
+			? IrFunction.ofOwnedBody(fn.encodedBody().forEditing(new compiler.ir.IrBodyBuilder())) : fn;
+
+	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
+		return functions;
 }
