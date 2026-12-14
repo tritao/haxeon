@@ -527,7 +527,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			for (fn in orderedCandidates) {
 				var inputVersion = inputs.get(fn.name) ?? 0;
 				result.push(IrFunctionStages.derived(STAGE,
-					specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, inputVersion, memos,
+					specializationOf(fn.name), this, inputVersion, memos,
 					builder, reader -> {
 						flow.reader = reader;
 						var made = rewritten(flow, fn, builder, true);
@@ -628,17 +628,14 @@ class IrNullableScalarFlow extends IrFunctionPass {
 
 	/**
 	 * The specialization of `name`: `SPLIT_PREFIX` and `name` whole, so specializations of different functions never share a
-	 * name, as a function and its private scalar ABI version (`IrScalarArguments.PREFIX`) both may have one. It takes that ABI's
-	 * prefix too when `name` has it or when it returns its result through a result area (`area`), which only that ABI may take.
+	 * name, as a function and its private scalar ABI version both may have one.
 	 */
-	public static function specializationName(name:String, area:Bool):String
-		return (area || StringTools.startsWith(name, IrScalarArguments.PREFIX) ? IrScalarArguments.PREFIX : "")
-			+ SPLIT_PREFIX
-			+ name;
+	public static function specializationName(name:String):String
+		return SPLIT_PREFIX + name;
 
-	/** The name of the specialization of candidate `name` whose shape is `shape`. */
-	function specializationOf(name:String, shape:Int):String
-		return specializationName(name, results == ResultArea && splitsResult(shape));
+	/** The name of the specialization of candidate `name`. */
+	function specializationOf(name:String):String
+		return specializationName(name);
 
 	static inline final RESULT_OBJECT_PREFIX = "$nullable-scalar:result:";
 
@@ -1319,14 +1316,15 @@ class IrBodyNullableScalars {
 			if (!isCandidate(value))
 				builder.copyBinding(body, index, substituted(value));
 		}
+		var areaResult = pass.results == ResultArea && IrNullableScalarFlow.splitsResult(own);
 		var kind = clone ? (switch body.kind {
 			// The restored call of a scalar closure is itself in the scalar call ABI, as a scalar-arguments copy is; a fresh-arguments
-			// specialization is kept out of the ABI as one.
+			// specialization is kept out of the ABI as one, and a result-area return also takes the scalar call ABI.
 			case ScalarArguments(_, _), FreshArguments(_),
 				ScalarClosure(_, RestoredCall): NullableScalarArguments(true);
-			default: NullableScalarArguments(false);
+			default: NullableScalarArguments(areaResult);
 		}) : body.kind;
-		return builder.finishAs(clone ? pass.specializationOf(body.name, own) : body.name, kind,
+		return builder.finishAs(clone ? pass.specializationOf(body.name) : body.name, kind,
 			IrNullableScalarFlow.splitsResult(own) ? body.typeId(splitResultType(body)) : body.result, body.inlineHint,
 			clone ? IrRetention.Reachable : body.retention);
 	}
@@ -1455,7 +1453,7 @@ class IrBodyNullableScalars {
 			} else
 				builder.operandId(substituted(argument));
 		}
-		var name = IrSymbol.of(pass.specializationOf(called.name, shape)).id;
+		var name = IrSymbol.of(pass.specializationOf(called.name)).id;
 		if (!split) {
 			builder.row(IrOpcode.Call, out, name, where);
 			return next;

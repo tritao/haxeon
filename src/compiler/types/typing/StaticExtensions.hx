@@ -90,7 +90,7 @@ class StaticExtensions {
 		// a typedef names, so it applies to every value of that type.
 		var names = aliasesOf(type);
 		switch type {
-			case TInstance(_, name, _), TAbstract(name, _, _): addTypeName(name.name, names);
+			case TInstance(_, name, _), TAbstract(name, _, _): addTypeById(name, names);
 			case TNullable(element): return typeNames(element);
 			// A value of a type parameter takes its bounds' extensions, in the order they are written, as Haxe does.
 			case TTypeParameter(_, _):
@@ -115,6 +115,25 @@ class StaticExtensions {
 				found.push(alias);
 		}
 		return found;
+	}
+
+	function addTypeById(id:compiler.types.DeclarationIndex.DeclarationId, names:Array<String>):Void {
+		var name = id.name;
+		if (names.indexOf(name) >= 0)
+			return;
+		names.push(name);
+		var classDecl = session.classDecls.getById(id.symbol);
+		if (classDecl != null) {
+			if (classDecl.base != null)
+				addSupertype(classDecl.base, names);
+			for (implemented in classDecl.interfaces)
+				addSupertype(implemented, names);
+			return;
+		}
+		var interfaceDecl = session.interfaceDecls.getById(id.symbol);
+		if (interfaceDecl != null)
+			for (base in interfaceDecl.bases)
+				addSupertype(base, names);
 	}
 
 	function addTypeName(name:String, names:Array<String>):Void {

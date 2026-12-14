@@ -39,7 +39,7 @@ class InlineEnumCarrierBoundaryMain {
 			var b = new IrBuilder();
 			b.returnValue(b.constNull(IrValueLaneReference.type()));
 			p.functions = [
-				b.finish(p.entryPoint, IrValueLaneReference.type(), Ordinary)
+				b.finish(p.entryPoint, IrValueLaneReference.type(), ScalarArguments("bad", GeneratedHelper))
 			];
 		}, "A value lane reference cannot be returned");
 		for (name in ["nativeEscape", IrScalarArguments.PREFIX + "fakeNative"])
@@ -68,7 +68,7 @@ class InlineEnumCarrierBoundaryMain {
 			b.returnValue(b.constInt(42));
 			p.functions = [
 				b.finish("main", I32, Ordinary),
-				callee.finish(name, Void, Ordinary)
+				callee.finish(name, Void, ScalarArguments("typed", GeneratedHelper))
 			];
 		}, "Wrong IR argument type");
 		for (array in [false, true])

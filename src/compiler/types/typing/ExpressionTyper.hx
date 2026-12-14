@@ -1488,11 +1488,12 @@ class ExpressionTyper {
 		if (deferredLayout(resolved))
 			return new TypedExpression(TParameterOperation(LayoutQuery(TypeInfo, resolved, null), []), typeInfoType(),
 				span);
-		var name = descriptorRecordName(resolved);
-		if (name == null)
+		var recordId = descriptorRecordId(resolved);
+		if (recordId == null)
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'typeInfo requires a struct or legacy C value record, got "${SemanticSignature.display(resolved)}"',
 				span);
+		var name = recordId.name;
 		var descriptor = buildNativeTypeDescriptor(resolved);
 		if (descriptor == null)
 			fail(DiagnosticCode.NATIVE_OR_CATCH, 'Value "$name" has no source declaration for typeInfo', span);
@@ -1831,10 +1832,10 @@ class ExpressionTyper {
 		};
 
 	function buildNativeTypeDescriptor(resolved:CompilerType):Null<NativeTypeDescriptorData> {
-		var name = descriptorRecordName(resolved);
-		if (name == null)
+		var id = descriptorRecordId(resolved);
+		if (id == null)
 			return null;
-		var declaration = session.classDecls.get(name);
+		var name = id.name, declaration = session.classDecls.getById(id.symbol);
 		if (declaration == null)
 			return null;
 		var root = descriptorNode(name, resolved, null, [for (metadata in declaration.metadata) metadata.name],
@@ -1882,14 +1883,16 @@ class ExpressionTyper {
 	function descriptorNode(fieldName:String, type:CompilerType, offset:Null<Int>, annotations:Array<String>,
 			annotationValues:Array<NativeTypeAnnotationData>, visiting:Array<String>,
 			defaultValue:Null<NativeTypeDescriptorDefault> = null):NativeTypeDescriptorField {
-		var name = descriptorRecordName(type),
+		var id = descriptorRecordId(type),
+			name = id == null ? null : id.name,
 			recursive = name != null && visiting.indexOf(name) >= 0,
 			facts = StructProperties.evaluate(session.declarations, type),
 			layout = facts.flat ? descriptorLayout(type) : null,
 			// A generic struct is no native layout: described by its type and arguments, not its fields.
-			generic = name != null && session.classDecls.get(name) != null
-				&& session.classDecls.get(name).typeParameters.length > 0,
-			nested = recursive || name == null || generic ? [] : descriptorFields(name, visiting),
+			declaration = id == null ? null : session.classDecls.getById(id.symbol),
+			generic = declaration != null && declaration.typeParameters.length > 0,
+			nested = recursive || name == null || declaration == null || generic ? [] : descriptorFields(name,
+				declaration, visiting),
 			arguments = descriptorArguments(type, visiting);
 		return {
 			name: fieldName,
@@ -1908,10 +1911,8 @@ class ExpressionTyper {
 		};
 	}
 
-	function descriptorFields(name:String, visiting:Array<String>):Array<NativeTypeDescriptorField> {
-		var declaration = session.classDecls.get(name);
-		if (declaration == null)
-			return [];
+	function descriptorFields(name:String, declaration:AstClass,
+			visiting:Array<String>):Array<NativeTypeDescriptorField> {
 		var layout = session.nativeLayoutsByName.get(name),
 			offsets:Map<String, Int> = [];
 		if (layout != null)
@@ -2067,9 +2068,9 @@ class ExpressionTyper {
 	}
 
 	function descriptorLayout(type:CompilerType):Null<{size:Int, alignment:Int}> {
-		var recordName = descriptorRecordName(type);
-		if (recordName != null) {
-			var record = session.nativeLayoutsByName.get(recordName);
+		var recordId = descriptorRecordId(type);
+		if (recordId != null) {
+			var record = session.nativeLayoutsByName.get(recordId.name);
 			return record == null ? null : {size: record.size, alignment: record.alignment};
 		}
 		var nativeType:compiler.ffi.hxi.HxiModel.HxiType;
@@ -2082,13 +2083,13 @@ class ExpressionTyper {
 		return layout == null ? null : {size: layout.size, alignment: layout.align};
 	}
 
-	function descriptorRecordName(type:CompilerType):Null<String>
+	function descriptorRecordId(type:CompilerType):Null<DeclarationId>
 		return switch type {
-			case TInstance(NominalKind.NativeValue, name, _): name.name;
+			case TInstance(NominalKind.NativeValue, name, _): name;
 			case TInstance(NominalKind.Class, name,
-				_) if (isStructDeclaration(session.classDecls.getById(name.symbol))): name.name;
-			case TNullable(element): descriptorRecordName(element);
-			case TAbstract(_, _, representation): descriptorRecordName(representation);
+				_) if (isStructDeclaration(session.classDecls.getById(name.symbol))): name;
+			case TNullable(element): descriptorRecordId(element);
+			case TAbstract(_, _, representation): descriptorRecordId(representation);
 			case _: null;
 		};
 
@@ -2899,7 +2900,7 @@ class ExpressionTyper {
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, "Switch expression requires a default branch", span);
 		}
 		if (BodyTyper.isEnum(typedSubject.type) && typedDefault == null && !seenCases.exists("$catchall")) {
-			var resolvedEnumName = Std.string(BodyTyper.enumName(typedSubject.type)),
+			var resolvedEnumId = BodyTyper.enumId(typedSubject.type),
 				missing:Array<String> = [],
 				coverageCases:Array<TypedSwitchCoverageCase> =
 					[for (switchCase in typedCases) for (arm in switchCase.arms)
@@ -2910,8 +2911,9 @@ class ExpressionTyper {
 						guard: arm.guard,
 						predicates: arm.predicates
 					}];
-			if (session.hasEnum(resolvedEnumName)) {
-				var enumDecl = session.enumDecls.get(resolvedEnumName);
+			if (resolvedEnumId != null && session.enumDecls.existsById(resolvedEnumId.symbol)) {
+				var resolvedEnumName = resolvedEnumId.name,
+					enumDecl = session.enumDecls.getById(resolvedEnumId.symbol);
 				for (index in 0...enumDecl.cases.length)
 					if (!seenCases.exists('enum:$resolvedEnumName:$index')
 						&& !bodyTyper.enumCaseCovered(typedSubject.type, index, coverageCases))
@@ -3091,7 +3093,8 @@ class ExpressionTyper {
 				throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 					'"try" without "catch" takes a Result, got ${MissingMember.haxeType(held.type)}', span));
 		};
-		var resultType = propagatedResult(error, span), declaration = session.enumDecls.get(StdlibNames.RESULT);
+		var resultType = propagatedResult(error, span),
+			declaration = session.enumDecls.getById(DeclarationId.RESULT.symbol);
 		if (declaration == null)
 			fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot resolve enum "${StdlibNames.displayName(StdlibNames.RESULT)}"',
 				span);

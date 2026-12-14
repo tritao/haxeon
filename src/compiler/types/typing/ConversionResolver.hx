@@ -1165,17 +1165,18 @@ class ConversionResolver {
 	public function enumSpecializationConversion(value:TypedExpression, target:CompilerType,
 			span:SourceSpan):Null<TypedExpression> {
 		var sourceType = Monomorphs.follow(value.type), targetType = Monomorphs.follow(target);
-		var name = switch [sourceType, targetType] {
+		var enumId = switch [sourceType, targetType] {
 			case [TInstance(NominalKind.Enum, from, fromArguments), TInstance(NominalKind.Enum, to, toArguments)]
 				if (from == to && fromArguments.length > 0 && toArguments.length > 0):
-				from.name;
+				from;
 			default: null;
 		};
-		if (name == null || EnumRuntimeType.name(sourceType) == EnumRuntimeType.name(targetType))
+		if (enumId == null || EnumRuntimeType.name(sourceType) == EnumRuntimeType.name(targetType))
 			return null;
-		var declaration = session.enumDecls.get(name);
+		var declaration = session.enumDecls.getById(enumId.symbol);
 		if (declaration == null)
 			return null;
+		var name = enumId.name;
 		// A recursive enum's payload holds the enum again, which would rebuild without end at compile time.
 		if (session.enumRepresentations.isRecursive(name))
 			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,

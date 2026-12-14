@@ -38,7 +38,7 @@ class ScalarClosureCarrierMain {
 		b.returnValue(b.callClosure(fn, [b.constNull(carrier)], I32));
 		var p = new IrProgram("main");
 		p.functions = [
-			callee.finish(name, I32, Ordinary),
+			callee.finish(name, I32, ScalarArguments("callback", GeneratedHelper)),
 			b.finish("main", I32, Ordinary)
 		];
 		compiler.ir.IrVerifier.verify(p);
@@ -71,7 +71,7 @@ class ScalarClosureCarrierMain {
 			b.toDyn(b.staticClosure(name, signature));
 			b.returnValue(b.constInt(42));
 			p.functions = [
-				c.finish(name, I32, Ordinary),
+				c.finish(name, I32, ScalarArguments("callback", GeneratedHelper)),
 				b.finish("main", I32, Ordinary)
 			];
 		}, "requires a logical Dynamic adapter");
@@ -91,7 +91,7 @@ class ScalarClosureCarrierMain {
 				value = b.constNull(carrier);
 			b.returnValue(b.callClosure(fn, [value, value], I32));
 			p.functions = [
-				c.finish(name, I32, Ordinary),
+				c.finish(name, I32, ScalarArguments("callback", GeneratedHelper)),
 				b.finish("main", I32, Ordinary)
 			];
 		}, "Wrong IR closure argument type");
@@ -125,7 +125,7 @@ class ScalarClosureCarrierMain {
 			reference = call.argument("reference", carrier),
 			restored = call.call(IrValueLaneReference.UNPACK, [reference], Obj(owner.name));
 		call.returnValue(call.add(tag, call.fieldGet(restored, "number", I32)));
-		p.functions = [call.finish(name, I32, Ordinary)];
+		p.functions = [call.finish(name, I32, ScalarArguments("carrier-callback", GeneratedHelper))];
 		var prepare = new IrBuilder(), value = prepare.newObject(owner.name);
 		prepare.fieldSet(value, "number", prepare.constInt(40));
 		prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet, [value], IrSymbol.of("owner").id,

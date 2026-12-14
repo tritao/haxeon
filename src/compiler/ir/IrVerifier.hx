@@ -592,8 +592,10 @@ class IrVerifier {
 				field == null ? null : field.type;
 			}, (key:String) -> globals.exists(key)),
 				new IrVerifyTable<Bool>(IrVerifyProgram.SCALAR_FUNCTIONS,
-				(key:String) -> StringTools.startsWith(key, IrScalarArguments.PREFIX)
-				&& held.index.find(key) != null ? true : null,
+				(key:String) -> {
+					var target = held.index.find(key);
+					target != null && IrFunction.isScalarAbiKind(target.kind) ? true : null;
+				},
 				(key:String) -> false),
 				new IrVerifyTable<Bool>(IrVerifyProgram.CARRIER_SLOTS, (key:String) -> carrierSlots.get(key),
 				(key:String) -> carrierSlots.exists(key)),
@@ -1304,10 +1306,10 @@ class IrVerifier {
 			throw new InternalError("A value lane reference cannot be returned");
 		for (arg in fn.arguments)
 			if (IrHlFrameStorage.isArea(arg.type)
-				&& !StringTools.startsWith(fn.name, IrScalarArguments.PREFIX))
+				&& !IrFunction.isScalarAbiKind(fn.kind))
 				throw new InternalError("A result area cannot cross an ordinary function boundary");
 			else if (IrValueLaneReference.isCarrier(arg.type)
-				&& !StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)
+				&& !IrFunction.isScalarAbiKind(fn.kind)
 				&& !(carrierSlots.exists(fn.name) && carrierSlots.get(fn.name) == true))
 				throw new InternalError("A value lane reference cannot cross an ordinary function boundary");
 		var scratch = verifyScratch(),
@@ -2448,7 +2450,7 @@ class IrVerifier {
 	public static inline final ABI_COPY = 1024;
 
 	public static function functionFlags(fn:IrFunction):Int {
-		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
+		var flags = IrFunction.isScalarAbiKind(fn.kind) ? SCALAR_FUNCTION : 0;
 		return flags | switch fn.kind {
 			case ClosureCast(_): CLOSURE_CAST;
 			case EnumTagAdapter(_, _), ValueArraySlot(_, _, _): LANE_CHECKED;

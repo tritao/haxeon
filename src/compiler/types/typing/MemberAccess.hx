@@ -458,7 +458,8 @@ class MemberAccess {
 		if (caller != null) {
 			if (caller == owner)
 				return true;
-			var declaration = session.classDecls.get(caller);
+			var callerSymbol = session.currentContext.lexicalOwnerSymbol();
+			var declaration = session.classDecls.getById(callerSymbol);
 			var current = declaration == null || declaration.base == null ? null : baseName(declaration.base);
 			if (current != null) {
 				var seen:Null<Map<String, Bool>> = null;
@@ -484,7 +485,7 @@ class MemberAccess {
 		return caller != null
 			&& (grants(ownerMetadata, "allow", caller, functionName)
 			|| memberMetadata != null && grants(memberMetadata, "allow", caller, functionName)
-			|| hasAccess(session, caller, owner, member))
+			|| hasAccess(session, caller, session.currentContext.lexicalOwnerSymbol(), owner, member))
 			|| moduleFunctionHasAccess(session, functionName, owner, member);
 	}
 
@@ -501,8 +502,9 @@ class MemberAccess {
 		return declaration.metadata != null && grants(declaration.metadata, "access", owner, owner + "." + member);
 	}
 
-	static function hasAccess(session:TypingSession, caller:String, owner:String, member:String):Bool {
-		var declaration = session.classDecls.get(caller);
+	static function hasAccess(session:TypingSession, caller:String, callerSymbol:SymbolId, owner:String,
+			member:String):Bool {
+		var declaration = session.classDecls.getById(callerSymbol);
 		if (declaration == null)
 			return false;
 		if (grants(declaration.metadata, "access", owner, owner + "." + member))

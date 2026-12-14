@@ -450,6 +450,16 @@ class IrFunction {
 	}
 
 	/**
+	 * Whether `kind` is a private scalar call ABI function (taking flattened scalar arguments, value-lane carriers, or a
+	 * HashLink result area): `ScalarArguments`, `ScalarClosure(_, RestoredCall)`, or `NullableScalarArguments(true)`.
+	 */
+	public static function isScalarAbiKind(kind:IrFunctionKind):Bool
+		return switch kind {
+			case ScalarArguments(_, _), ScalarClosure(_, RestoredCall), NullableScalarArguments(true): true;
+			default: false;
+		};
+
+	/**
 	 * What a function of `kind` stands for through every copy in another ABI it is of (`ScalarArguments`, `OptionalScalar`): the
 	 * kind of the function first copied, or `kind` itself when it is no copy.
 	 */

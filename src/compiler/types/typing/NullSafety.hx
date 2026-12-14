@@ -630,27 +630,27 @@ class NullSafety {
 	public function checkCreateEmptyInstance(className:String, span:SourceSpan):Void {
 		if (!active() || session.currentContext.nullSafetyMode == Loose)
 			return;
-		var current:Null<String> = className, depth = 0;
+		var current:Null<compiler.types.DeclarationIndex.DeclarationId> =
+			compiler.types.DeclarationIndex.DeclarationId.of(className), depth = 0;
 		while (current != null && depth++ < 64) {
-			var declaration = session.classDecls.get(current);
+			var declaration = session.classDecls.getById(current.symbol);
 			if (declaration == null)
 				break;
-			var ownerType:CompilerType = TInstance(NominalKind.Class,
-				compiler.types.DeclarationIndex.DeclarationId.of(current), []);
+			var ownerType:CompilerType = TInstance(NominalKind.Class, current, []);
 			for (field in declaration.fields) {
 				if (field.isStatic || field.isInline || !NullSafetyInitialization.isStored(field)
 					|| turnsOff(field.metadata))
 					continue;
 				var fieldType = session.representation.resolveField(ownerType, field.name, span).semantic;
 				if (!hasNaturalDefault(fieldType)) {
-					report('Cannot use Type.createEmptyInstance on "$className": field "${current}.${field.name}" is not nullable and has no natural default.',
+					report('Cannot use Type.createEmptyInstance on "$className": field "${current.name}.${field.name}" is not nullable and has no natural default.',
 						span);
 					return;
 				}
 			}
 			current = declaration.base == null ? null : switch session.declarations.resolve(declaration.base,
 				declaration.span) {
-					case TInstance(NominalKind.Class, baseName, _): baseName.name;
+					case TInstance(NominalKind.Class, baseId, _): baseId;
 					default: null;
 				};
 		}

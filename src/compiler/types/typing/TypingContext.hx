@@ -26,6 +26,7 @@ class TypingContext {
 	/** Source function whose body is being typed; generated bodies keep their declaration identity. */
 	public final sourceFunctionName:String;
 	public final owner:Null<String>;
+	var cachedOwnerSymbol:compiler.core.Symbol.SymbolId = compiler.core.Symbol.SymbolId.NONE;
 	public var name(get, never):String;
 	public var lexicalOwner(get, never):Null<String>;
 	public final typeSubstitutions:Map<String, CompilerType>;
@@ -247,6 +248,17 @@ class TypingContext {
 
 	inline function get_lexicalOwner():Null<String>
 		return owner;
+
+	/** The `SymbolId` of `lexicalOwner`, interned once per context when first requested. */
+	public function lexicalOwnerSymbol():compiler.core.Symbol.SymbolId {
+		var cached = cachedOwnerSymbol;
+		if (cached != compiler.core.Symbol.SymbolId.NONE)
+			return cached;
+		var current = owner;
+		if (current == null)
+			return compiler.core.Symbol.SymbolId.NONE;
+		return cachedOwnerSymbol = compiler.core.Symbol.SymbolTable.intern(current);
+	}
 
 	public function new(name:String, ?typeSubstitutions:Map<String, CompilerType>, ?lexicalOwner:String,
 			?sourceFunctionName:String) {

@@ -1782,7 +1782,7 @@ class StatementTyper {
 				hasDefault = true;
 		}
 		if (BodyTyper.isEnum(typedExpression.type) && !hasDefault && !seenCases.exists("$catchall")) {
-			var enumName = Std.string(BodyTyper.enumName(typedExpression.type));
+			var enumId = BodyTyper.enumId(typedExpression.type);
 			var missing:Array<String> = [],
 				coverageCases:Array<TypedSwitchCoverageCase> =
 					[for (switchCase in typedCases) for (arm in switchCase.arms)
@@ -1793,8 +1793,9 @@ class StatementTyper {
 						guard: arm.guard,
 						predicates: arm.predicates
 					}];
-			if (session.hasEnum(enumName)) {
-				var enumDecl = session.enumDecls.get(enumName);
+			if (enumId != null && session.enumDecls.existsById(enumId.symbol)) {
+				var enumName = enumId.name,
+					enumDecl = session.enumDecls.getById(enumId.symbol);
 				for (index in 0...enumDecl.cases.length)
 					if (!seenCases.exists('enum:$enumName:$index')
 						&& !bodyTyper.enumCaseCovered(typedExpression.type, index, coverageCases))

@@ -133,7 +133,25 @@ class IrInlineEnumLowering {
 		if (result.functions.length > extraStart)
 			made = made.concat(result.functions.slice(extraStart));
 		// Lane-array reflection bridges use the logical enum adapter even when this source has no escape.
-		var escapes = IrInlineEnumEscapes.functions(result.enums, table, setup.planner, lowered.derive);
+		// Cached on `setup` so warm builds that reuse `setup` skip re-deriving escape adapters and their word natives.
+		var cachedEscapes = setup.escapes, cachedEscapeNatives = setup.escapeWordNatives;
+		var escapes:Array<IrFunction>, escapeNatives:Array<String>;
+		if (cachedEscapes != null && cachedEscapeNatives != null) {
+			escapes = cachedEscapes;
+			escapeNatives = cachedEscapeNatives;
+		} else {
+			escapes = IrInlineEnumEscapes.functions(result.enums, table, setup.planner, lowered.derive);
+			var seenNatives:Map<String, Bool> = [];
+			escapeNatives = [];
+			for (fn in escapes)
+				for (name in lowered.nativesOf(fn))
+					if (!seenNatives.exists(name)) {
+						seenNatives.set(name, true);
+						escapeNatives.push(name);
+					}
+			setup.escapes = escapes;
+			setup.escapeWordNatives = escapeNatives;
+		}
 		if (escapes.length > 0) {
 			if (result.functions == program.functions)
 				result.functions = result.functions.copy();
@@ -141,9 +159,11 @@ class IrInlineEnumLowering {
 				result.functions.push(fn);
 		}
 		// The word access natives the functions call: the lowered functions' as their rewrite asked for them, the rest read here.
-		for (fn in made.concat(escapes))
+		for (fn in made)
 			for (name in lowered.nativesOf(fn))
 				lowered.called.set(name, true);
+		for (name in escapeNatives)
+			lowered.called.set(name, true);
 		var existing = [for (native in result.natives) native.name => true];
 		for (native in IrInlineEnumWordAccess.natives())
 			if (lowered.called.exists(native.name) && !existing.exists(native.name))
@@ -690,6 +710,12 @@ class IrInlineEnumSetup {
 
 	/** By selected enum, the text of its layout (`layoutText`). */
 	final layoutTexts:Map<String, String> = [];
+
+	/** Escape adapter functions derived for this setup's enums, cached across warm builds reusing this setup. */
+	public var escapes:Null<Array<IrFunction>> = null;
+
+	/** Word-access native names referenced by `escapes`, cached alongside `escapes`. */
+	public var escapeWordNatives:Null<Array<String>> = null;
 
 	/**
 	 * The setup of `program`'s declarations for the enums `allowed` selects, laid out by `decisionLayout`'s decisions; in a session

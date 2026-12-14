@@ -121,9 +121,8 @@ Design debt and levers left once the peak work lands:
   Remaining small follow-ups:
   - Measure merging `IrTargetLowering` (~0.4% instructions on the HL self-compile) into
     the first layer-6 rewrite that already copies those bodies.
-  - Inline-enum eligibility memo check and escape-adapter derivation still run each warm build.
-  - A few checks still use the `$scalar-arguments:` name prefix (`IrVerifier` `SCALAR_FUNCTION`
-    flag, result-area/carrier boundary checks, and nullable-split naming).
+  - Inline-enum eligibility memo check still runs each warm build (escape-adapter
+    derivation and word-native scanning are now cached on `IrInlineEnumSetup`).
   - Optional-field place resolution still runs before the storage stage because passes
     between them read the slots/helpers.
 - **Finish integer identities** (ADR 0003 M3,
@@ -131,9 +130,11 @@ Design debt and levers left once the peak work lands:
   `IrSymbol` unification (`SymbolTable`), `IrBuilder` symbol caching, binding
   ids (declaration numbers, `TypedLocal`), walk/prune results and entry-prune
   initializer trims (`SymbolMap<Bool>`), `IrObjectTable.ofIndex` across all
-  `IrProgramIndex`-backed IR passes, and `DeclarationFacts` owner-`SymbolId`
-  member lookups are done. Left: class tables until `IrType` carries ids, and
-  remaining string-keyed typer callers on `DeclarationId`.
+  `IrProgramIndex`-backed IR passes, `DeclarationFacts` owner-`SymbolId`
+  member lookups, and hot typer `DeclarationTable` / `MemberAccess` callers
+  (`ExpressionTyper`, `StatementTyper`, `ConversionResolver`, `StaticExtensions`,
+  `NullSafety`, `TypingContext.lexicalOwnerSymbol`) are done. Left: class tables
+  until `IrType` carries ids.
 - **Cached compilation units** (ADR 0005): class-body typing, memoized IR
   passes, HL lowering/relocation, and `DigestStore` are parallelized; persistent
   compilation-unit caching remains.
