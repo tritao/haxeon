@@ -194,12 +194,13 @@ private class IrPositionTable {
 	static final chunkLock = new Mutex();
 
 	/**
-	 * The fields of the interned positions, `FIELDS` per id, in chunks: the outer array is made at its full length and a chunk
+	 * The fields of the interned positions, `FIELDS` per id, in packed integer columns.
+	 * Each chunk gets one exact-size block with no array storage header. The outer array is made at its full length and a chunk
 	 * never moves once made, so `field`, which every read of a row's position goes through, needs no lock. An id reaches a
 	 * reader only after `intern` stored it.
 	 */
 	@:processWide("interned positions, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
+	static final chunks:Array<Null<IrColumn>> = [for (_ in 0...1 << 14) null];
 
 	@:processWide("next chunk index to allocate, written under chunkLock")
 	static var nextChunk = 0;
@@ -210,13 +211,10 @@ private class IrPositionTable {
 			new IrPositionShard(emptySlots(INITIAL_SHARD_SLOTS))
 	];
 
-	static function emptySlots(size:Int):Array<Int> {
-		var made:Array<Int> = [];
-		made.resize(size);
-		for (index in 0...size)
-			made[index] = -1;
-		return made;
-	}
+	// These tables never grow in place. A range comprehension allocates the exact
+	// length, while resizing an empty array reserves spare capacity for appends.
+	static function emptySlots(size:Int):Array<Int>
+		return [for (_ in 0...size) -1];
 
 	static inline function field(id:Int, index:Int):Int {
 		var chunk = chunks[id >> CHUNK_BITS];
@@ -280,7 +278,7 @@ private class IrPositionTable {
 				shard.lock.release();
 				throw new InternalError('More than ${chunks.length * CHUNK_SIZE} IR positions');
 			}
-			var made:Array<Int> = [];
+			var made = new IrColumn();
 			made.resize(CHUNK_SIZE * FIELDS);
 			chunks[chunkIndex] = made;
 			nextChunk = chunkIndex + 1;
@@ -334,7 +332,7 @@ private class IrPositionShard {
 	public final lock = new Mutex();
 	public var slots:Array<Int>;
 	public var count = 0;
-	public var chunk:Null<Array<Int>> = null;
+	public var chunk:Null<IrColumn> = null;
 	public var chunkBase = 0;
 	public var chunkNext = 0;
 

@@ -14,10 +14,11 @@ class IrTypeMap<V> {
 	var nameHashes:Map<String, Int> = [];
 	var count = 0;
 
-	public function new() {keys = [];
-	values = [];
-	hashes = [];
-	allocate(16);
+	public function new() {
+		keys = [];
+		values = [];
+		hashes = [];
+		allocate(16);
 	}
 
 	public var size(get, never):Int;
@@ -95,17 +96,9 @@ class IrTypeMap<V> {
 	}
 
 	function allocate(capacity:Int):Void {
-		keys = [];
-		values = [];
-		hashes = [];
-		keys.resize(capacity);
-		values.resize(capacity);
-		hashes.resize(capacity);
-		for (slot in 0...capacity) {
-			keys[slot] = null;
-			values[slot] = null;
-			hashes[slot] = 0;
-		}
+		keys = [for (_ in 0...capacity) null];
+		values = [for (_ in 0...capacity) null];
+		hashes = [for (_ in 0...capacity) 0];
 	}
 
 	/** A hash of the type's structure, consistent with `IrTypeIdentity.same`. */
