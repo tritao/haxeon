@@ -126,7 +126,10 @@ SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 # which names its declarations (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change
 # that couples the two.
 PROGRAM_DIRECTORIES = ["src", "lib"]
+# The checkout's compiler entry, and the frozen input's: the input names its entry as it was at input_revision, so a rename in the
+# checkout moves INPUT_ENTRY (and BODY_EDIT's path) only with the input (--repin).
 ENTRY = "compiler.driver.HaxeonCompiler"
+INPUT_ENTRY = "compiler.tools.HaxeonCompiler"
 SERVER_ENTRY = "cli.CompilerServer"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
 # length of the paths it reads and writes, so under the output directory, whose path is the checkout's, two checkouts would
@@ -290,7 +293,7 @@ def program_roots(tree):
 def frozen_request(tree):
     """The request for the frozen input at `tree` (a copy of it): the compiler's program as one package, in release mode, the
     mode its baselines are taken in."""
-    return cli_request(tree, "compiler", ENTRY, program_roots(tree),
+    return cli_request(tree, "compiler", INPUT_ENTRY, program_roots(tree),
                        measured_stdlib(), "release", verbosity=REPORTS)
 
 
@@ -443,7 +446,7 @@ def measure_live(hl, compiler, tree, log_path):
 
 # The edits the incremental part makes to its copy of the sources: each `old` occurs exactly once in its file. When the code they
 # anchor on changes, pick another anchor of the same kind and update the incremental baseline.
-BODY_EDIT = ("src/compiler/driver/HaxeonCompiler.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
+BODY_EDIT = ("src/compiler/tools/HaxeonCompiler.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
 SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:haxe.Exception) {",
                   "?previous:haxe.Exception, ?guardEdit:Int) {")
 # The body edit is made and taken back this many times, before the signature edit: the session's live bytes settle within the
@@ -1775,7 +1778,7 @@ def check_inputs(out):
                                                         ENTRY]).strip()
     checks = [
         ("compiler", f"the compiler's sources at {revision[:12]}",
-         [hashlink(), tool, "--no-output", f"--entry={ENTRY}"] + [f"--root={root}" for root in roots]
+         [hashlink(), tool, "--no-output", f"--entry={INPUT_ENTRY}"] + [f"--root={root}" for root in roots]
          + [f"--sources-file={sources}"]),
         ("ui", f"the UI library at {ui_revision[:12]}",
          [os.path.join(ROOT, "scripts", "haxeon"), "check", "--project", os.path.join(ui_tree, "packages", "ui"),
