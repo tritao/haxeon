@@ -46,6 +46,15 @@ struct Color implements Hashable implements Diffable {
 	public static function fromBytes(red:Int, green:Int, blue:Int, alpha:Int = 255):Color
 		return new Color(red / 255.0, green / 255.0, blue / 255.0, alpha / 255.0);
 
+	/** Packs this color into a 32-bit RGBA integer `(r << 24) | (g << 16) | (b << 8) | a`. */
+	public function toRgbaInt():Int {
+		var r = (red * 255.0 + 0.5).toInt();
+		var g = (green * 255.0 + 0.5).toInt();
+		var b = (blue * 255.0 + 0.5).toInt();
+		var a = (alpha * 255.0 + 0.5).toInt();
+		return ((r & 0xff) << 24) | ((g & 0xff) << 16) | ((b & 0xff) << 8) | (a & 0xff);
+	}
+
 	@:allow(haxeon.ui.Paint)
 	@:allow(haxeon.ui.SolidPaint)
 	@:allow(haxeon.ui.GradientStop)

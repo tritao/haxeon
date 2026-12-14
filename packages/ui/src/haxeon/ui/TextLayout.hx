@@ -19,6 +19,10 @@ class TextLayout extends NativeKitUIResource {
 	// Canonical grapheme geometry is stable until shaping changes. Bound the cache
 	// for standalone long-line layouts as well as editor paragraph chunks.
 	static inline var maximumCachedGraphemes = 8192;
+	// Single-threaded FFI scratch buffers reused across calls so color range updates allocate nothing in steady state.
+	static final colorRangePool:Array<nkui_text_color_range> = [];
+	static final colorRangeScratch:Array<nkui_text_color_range> = [];
+	static final colorScratch:nkui_color = new nkui_color();
 	var graphemeGeometry:Null<Map<Int, TextRangeRect>> = null;
 	var cachedGraphemes = 0;
 
@@ -66,7 +70,8 @@ class TextLayout extends NativeKitUIResource {
 
 	/** Sets the color used when this retained layout is drawn. */
 	public function setColor(value:Color):Void {
-		UiResult.check(NativeKitUI.nkui_text_layout_set_color(nativeHandle(), value.nativeValue()),
+		writeColor(colorScratch, value);
+		UiResult.check(NativeKitUI.nkui_text_layout_set_color(nativeHandle(), colorScratch),
 			"textLayout.setColor");
 	}
 
@@ -77,16 +82,80 @@ class TextLayout extends NativeKitUIResource {
 	public function setColorRanges(ranges:Array<TextColorRange>):Void {
 		if (ranges == null)
 			throw "Text color ranges cannot be null";
-		var nativeRanges:Array<nkui_text_color_range> = [];
+		colorRangeScratch.truncate(0);
 		var previousEnd = 0;
-		for (range in ranges) {
-			if (range == null || range.start < previousEnd)
+		for (index in 0...ranges.length) {
+			var range = ranges[index];
+			if (range == null || range.start < previousEnd) {
+				colorRangeScratch.truncate(0);
 				throw "Text color ranges must be sorted and disjoint";
-			nativeRanges.push(range.nativeValue());
+			}
+			if (index == colorRangePool.length)
+				colorRangePool.push(new nkui_text_color_range());
+			var nativeRange = colorRangePool[index];
+			nativeRange.set_start(range.start);
+			nativeRange.set_end(range.end);
+			writeColor(colorScratch, range.color);
+			nativeRange.set_color(colorScratch);
+			colorRangeScratch.push(nativeRange);
 			previousEnd = range.end;
 		}
-		UiResult.check(NativeKitUI.nkui_text_layout_set_color_ranges(nativeHandle(), nativeRanges),
-			"textLayout.setColorRanges");
+		var status = NativeKitUI.nkui_text_layout_set_color_ranges(nativeHandle(), colorRangeScratch);
+		colorRangeScratch.truncate(0);
+		UiResult.check(status, "textLayout.setColorRanges");
+	}
+
+	/** Replaces sorted, disjoint foreground ranges from a flat buffer of `(start, end, rgba32)` triplets.
+	 * Each color is packed as `(r << 24) | (g << 16) | (b << 8) | a` (see `Color.toRgbaInt`).
+	 * An empty array clears overrides. Updating text/layout also clears them.
+	 */
+	public function setColorRangesPacked(packed:Array<Int>):Void {
+		if (packed == null)
+			throw "Text color ranges cannot be null";
+		if (packed.length % 3 != 0)
+			throw "Packed text color ranges must contain (start, end, rgba32) triplets";
+		colorRangeScratch.truncate(0);
+		var previousEnd = 0;
+		var rangeIndex = 0;
+		var offset = 0;
+		var length = packed.length;
+		while (offset < length) {
+			var start = packed[offset];
+			var end = packed[offset + 1];
+			var rgba32 = packed[offset + 2];
+			if (start < previousEnd || end <= start) {
+				colorRangeScratch.truncate(0);
+				throw "Text color ranges must be sorted and disjoint";
+			}
+			if (rangeIndex == colorRangePool.length)
+				colorRangePool.push(new nkui_text_color_range());
+			var nativeRange = colorRangePool[rangeIndex];
+			nativeRange.set_start(start);
+			nativeRange.set_end(end);
+			writePackedColor(colorScratch, rgba32);
+			nativeRange.set_color(colorScratch);
+			colorRangeScratch.push(nativeRange);
+			previousEnd = end;
+			rangeIndex++;
+			offset += 3;
+		}
+		var status = NativeKitUI.nkui_text_layout_set_color_ranges(nativeHandle(), colorRangeScratch);
+		colorRangeScratch.truncate(0);
+		UiResult.check(status, "textLayout.setColorRangesPacked");
+	}
+
+	static inline function writeColor(target:nkui_color, value:Color):Void {
+		target.set_red(value.red);
+		target.set_green(value.green);
+		target.set_blue(value.blue);
+		target.set_alpha(value.alpha);
+	}
+
+	static inline function writePackedColor(target:nkui_color, rgba32:Int):Void {
+		target.set_red(((rgba32 >>> 24) & 0xff) / 255.0);
+		target.set_green(((rgba32 >>> 16) & 0xff) / 255.0);
+		target.set_blue(((rgba32 >>> 8) & 0xff) / 255.0);
+		target.set_alpha((rgba32 & 0xff) / 255.0);
 	}
 
 	/** Physical x positions per codepoint boundary for a single-row terminal grid.
@@ -131,22 +200,32 @@ class TextLayout extends NativeKitUIResource {
 	@:allow(haxeon.ui.LayoutSession)
 	static function nativeTextStyle(style:TextStyle):nkui_text_style {
 		var result = new nkui_text_style();
+		writeTextStyle(result, style);
+		return result;
+	}
+
+	@:allow(haxeon.ui.LayoutSession)
+	static function writeTextStyle(result:nkui_text_style, style:TextStyle):Void {
 		result.set_family(style.font);
 		result.set_font_size(style.fontSize);
 		result.set_letter_spacing(style.letterSpacing);
-		return result;
 	}
 
 	@:allow(haxeon.ui.LayoutSession)
 	static function nativeParagraphStyle(style:ParagraphStyle):nkui_paragraph_style {
 		var result = new nkui_paragraph_style();
+		writeParagraphStyle(result, style);
+		return result;
+	}
+
+	@:allow(haxeon.ui.LayoutSession)
+	static function writeParagraphStyle(result:nkui_paragraph_style, style:ParagraphStyle):Void {
 		result.set_line_height(style.lineHeight == null ? 0.0 : style.lineHeight);
 		if (style.tabWidth < 0) throw "Tab width cannot be negative";
 		result.set_tab_width(style.tabWidth);
 		result.set_wrap(style.wrap);
 		result.set_alignment(style.alignment);
 		result.set_direction(style.direction);
-		return result;
 	}
 
 	/** The area the laid-out text covers. */
