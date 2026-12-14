@@ -201,7 +201,7 @@ class CompilerSessionMain {
 		expect(beforeLazy.compare(File.getBytes(output)) != 0,
 			"lazily loaded imports must be refreshed by module identity");
 		compareFresh(29);
-		// Removing a lazy import and its last reference together must start a fresh session.
+		// Removing a lazy import and its last reference together leaves the module out of the program in the same session.
 		FileSystem.deleteFile(lazy);
 		File.saveContent(main, "class Main { public static function main():Int { return Value.get(); } }");
 		File.saveContent(value,
@@ -211,7 +211,7 @@ class CompilerSessionMain {
 			if (message == "reusing compiler session")
 				reusedMissing = true;
 		}, session);
-		expect(!reusedMissing, "a missing lazy import must invalidate the session");
+		expect(reusedMissing, "a deleted lazy import must leave the program without starting the session over");
 		compareFresh(3);
 		File.saveContent(value, "class Value { public static function get():Int { return missing; } }");
 		var failed = false;

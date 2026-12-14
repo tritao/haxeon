@@ -450,6 +450,7 @@ class TestCatalog {
 		"StoredBuildResultMain",
 		"QueryStoreDamageMain",
 		"CompilerSessionMain",
+		"SourceManifestChangeMain",
 		"AndroidBaselineMain",
 		"CompilerInputsMain",
 		"CompilerKeepAliveMain",

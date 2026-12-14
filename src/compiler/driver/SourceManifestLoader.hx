@@ -2,8 +2,8 @@ package compiler.driver;
 
 import compiler.Compiler;
 import compiler.core.InternalError;
-import compiler.modules.ModulePath;
 import compiler.driver.CompilerRequest.PackageSourceRoot;
+import compiler.modules.ModulePath;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -23,12 +23,16 @@ typedef SourcePlace = {
 
 /**
  * Where a session's loads placed the manifest's files (`SourcePlace`), by the path the request names each file by, and back from
- * the path its module sees: the next load of the same roots places only the files new to it.
+ * the path its module sees: the next load of the same roots places only the files new to it, and removes the modules of the
+ * files the manifest no longer names.
  */
 @:nullSafety(Strict)
 class SourcePlaces {
 	final byFile:Map<String, SourcePlace> = [];
 	final files:Map<String, String> = [];
+
+	/** The files the last load placed, which a load that does not name one again removes (`leftSince`). */
+	var loaded:Map<String, Bool> = [];
 
 	public function new() {}
 
@@ -38,6 +42,33 @@ class SourcePlaces {
 	public function add(file:String, place:SourcePlace):Void {
 		byFile.set(file, place);
 		files.set(place.path, file);
+	}
+
+	/**
+	 * Takes `current`, the files a load placed, as the manifest, and returns the modules of the files the last load placed that
+	 * this one did not, sorted: they left the program, unless another file of this load gives the module (a file moved
+	 * between roots that keeps its module's name).
+	 */
+	public function leftSince(current:Map<String, Bool>):Array<String> {
+		var kept:Map<String, Bool> = [], left:Array<String> = [];
+		for (file in current.keys()) {
+			var place = byFile.get(file);
+			if (place != null)
+				kept.set(place.module, true);
+		}
+		for (file in loaded.keys()) {
+			var place = byFile.get(file);
+			if (current.exists(file) || place == null)
+				continue;
+			byFile.remove(file);
+			if (files.get(place.path) == file)
+				files.remove(place.path);
+			if (!kept.exists(place.module))
+				left.push(place.module);
+		}
+		loaded = current;
+		left.sort(Reflect.compare);
+		return left;
 	}
 
 	/** The manifest's file, as the request names it, whose module sees it as `path` (`SourceFile.path`); null for none. */
@@ -62,6 +93,7 @@ class SourceManifestLoader {
 			dependencies = resolve(dependencyRoots == null ? [] : dependencyRoots),
 			current = "";
 		ordered.sort(Reflect.compare);
+		var placed:Map<String, Bool> = [];
 		// One handler for the whole manifest: entering a try costs an allocation.
 		try {
 			for (path in ordered) {
@@ -69,6 +101,7 @@ class SourceManifestLoader {
 				var source = readSource == null ? File.getContent(path) : readSource(path);
 				if (source == null)
 					continue;
+				placed.set(path, true);
 				var place = places == null ? null : places.get(path);
 				if (place == null) {
 					var physical = canonicalPath(path),
@@ -87,6 +120,11 @@ class SourceManifestLoader {
 		} catch (error:Dynamic) {
 			throw new InternalError("Could not load compiler source " + current + ": " + Std.string(error));
 		}
+		// The manifest is the program's list of files, not the session's identity: a file it no longer names leaves the program
+		// as though the session had never loaded it.
+		if (places != null)
+			for (name in places.leftSince(placed))
+				compiler.removeModule(name);
 	}
 
 	/**

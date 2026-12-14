@@ -14,9 +14,10 @@ import sys.io.File;
 
 /**
  * The root result of the last build a query store's session wrote its output from (ADR 0025, F3 d, `build-result`): what it
- * read (every module file the session held, and the embedded texts their parses read), what it wrote (the files at its output,
- * by digest) and the warnings its modules gave, before the request's rules level them. The rest of what a build reads (options,
- * target, defines, roots, interfaces) is the store's identity. A later process answers a build of the same entry and output
+ * read (the manifest of source files it named, every module file the session held, and the embedded texts their parses read),
+ * what it wrote (the files at its output, by digest) and the warnings its modules gave, before the request's rules level them.
+ * The rest of what a build reads (options, target, defines, roots, interfaces) is the store's identity, which leaves the
+ * manifest out: a store outlives a file added or removed, but a result answers only a build of the same files. A later process answers a build of the same entry and output
  * with it before it loads the store, writing and typing nothing, while every one of those still holds (`answer`).
  */
 class BuildResults extends compiler.query.QueryKind.QueryKindBase {
@@ -33,10 +34,11 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/**
-	 * Records the build of `entry` that wrote the files at `output`: the modules `state` holds, the warnings of those it built as
-	 * the sources give them (a suppression is the source's, the levels are the request's).
+	 * Records the build of `entry` that wrote the files at `output` from the source files `manifest` names: the modules `state`
+	 * holds, the warnings of those it built as the sources give them (a suppression is the source's, the levels are the request's).
 	 */
-	public function record(state:SessionState, entry:String, moduleNames:Array<String>, output:String):Void {
+	public function record(state:SessionState, entry:String, manifest:Array<String>, moduleNames:Array<String>,
+			output:String):Void {
 		var built = [for (name in moduleNames) name => true], modules:Array<BuiltModule> = [];
 		var names = [for (name in state.modules.keys()) name];
 		names.sort(Reflect.compare);
@@ -59,6 +61,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		}
 		recorded = {
 			entry: entry,
+			manifest: manifestText(manifest),
 			output: output,
 			modules: modules,
 			outputs: [for (path in filesAt(output)) {path: path, digest: fileDigest(path)}]
@@ -66,12 +69,12 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/**
-	 * The result the store in `segments` (paths, newest first), a store of `identity`, keeps of building `entry` to `output`, when
-	 * it is the last build's and every module file, embedded text and output file that build read or wrote is as it was; null
-	 * otherwise. Reads the newest segment that holds a result, not the store; a segment that cannot be read answers nothing, and
-	 * the load after it discards the store.
+	 * The result the store in `segments` (paths, newest first), a store of `identity`, keeps of building `entry` to `output` from
+	 * the files `manifest` names, when it is the last build's and every module file, embedded text and output file that build read
+	 * or wrote is as it was; null otherwise. Reads the newest segment that holds a result, not the store; a segment that cannot be
+	 * read answers nothing, and the load after it discards the store.
 	 */
-	public static function answer(identity:String, segments:Array<String>, entry:String,
+	public static function answer(identity:String, segments:Array<String>, entry:String, manifest:Array<String>,
 			output:String):Null<StoredBuild> {
 		try {
 			for (path in segments) {
@@ -83,14 +86,14 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 				if (input == null)
 					return null;
 				if (input.flag())
-					return read(input, entry, output);
+					return read(input, entry, manifestText(manifest), output);
 			}
 		} catch (_:compiler.query.QueryStore.StoreUnreadable) {}
 		return null;
 	}
 
-	static function read(input:QueryStoreReader, entry:String, output:String):Null<StoredBuild> {
-		if (input.text() != entry || input.text() != output)
+	static function read(input:QueryStoreReader, entry:String, manifest:String, output:String):Null<StoredBuild> {
+		if (input.text() != entry || input.text() != manifest || input.text() != output)
 			return null;
 		var files:Map<String, SourceFile> = [], warned:Array<String> = [];
 		for (_ in 0...input.count()) {
@@ -144,6 +147,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		if (result == null || (since != 0 && result == written))
 			return;
 		output.text(result.entry);
+		output.text(result.manifest);
 		output.text(result.output);
 		output.count(result.modules.length);
 		for (module in result.modules) {
@@ -182,6 +186,13 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	override function loadKeys(input:QueryStoreReader):Void {}
 
 	override function loadMemos(input:QueryStoreReader, load:compiler.query.QueryStore.QueryStoreLoad):Void {}
+
+	/** The manifest as a result compares it: its files in order, whatever order the request gave them in (`SourceManifestLoader`). */
+	static function manifestText(manifest:Array<String>):String {
+		var ordered = manifest.copy();
+		ordered.sort(Reflect.compare);
+		return ordered.join("\n");
+	}
 
 	/** The files a build leaves at `output`: the output itself and those named after it (`<output>.<suffix>`). */
 	static function filesAt(output:String):Array<String> {
@@ -223,6 +234,7 @@ private typedef BuiltModule = {
 
 private typedef BuildRecord = {
 	final entry:String;
+	final manifest:String;
 	final output:String;
 	final modules:Array<BuiltModule>;
 	final outputs:Array<{path:String, digest:Array<Int>}>;

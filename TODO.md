@@ -351,8 +351,6 @@ typer's drain order) and 5 (live pruning).
     2.5 to 3.0 GB. Measure resident memory against the census, not alone.
   - A retired version keeps its line table and declarations, about 8 KB a
     file: a session that starts over leaves about 7 MB for the self-compile.
-  - Adding or removing a source file starts the session over (the request's
-    `paths` are part of its identity), a cold build of the whole program.
   - A failed build leaves what it wrote to the stage memos (36 MB on the
     self-compile) until the next build rolls the database back.
 - **Signature edits.** perf-guard's signature edit retypes about 1,350

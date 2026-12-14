@@ -58,7 +58,10 @@ class CompilerSession {
 	 */
 	var sourceReads:Map<String, SourceRead> = [];
 
-	/** Where the manifest's files were placed (`SourceManifestLoader.load`), for the same roots: the configuration names them. */
+	/**
+	 * Where the manifest's files were placed (`SourceManifestLoader.load`), for the same roots: the configuration names them. The
+	 * manifest itself is not the configuration: a file added to it or gone from it changes the program as an edit does.
+	 */
 	public var sourcePlaces(default, null) = new SourceManifestLoader.SourcePlaces();
 
 	/** The inputs report's rows, kept for the next build's report (`InputsReport`). */
@@ -253,24 +256,23 @@ class CompilerSession {
 		var snapshot:Map<String, String> = [];
 		var existing = compiler;
 		if (existing != null) {
-			// A lazily loaded module has an absolute path. Its read already checks that the file
-			// exists. Only a missing file requires a new session to resolve imports again.
-			var path = "";
-			try {
-				for (state in existing.modules) {
-					path = state.source.path;
-					if (Path.isAbsolute(path))
+			// A lazily loaded module has an absolute path. One whose file is gone leaves the program, as the manifest's files do
+			// (`SourceManifestLoader.load`): what imported it resolves its names again and finds what a new session would.
+			var gone:Array<String> = [];
+			for (name => state in existing.modules) {
+				var path = state.source.path;
+				if (Path.isAbsolute(path)) {
+					if (!FileSystem.exists(path))
+						gone.push(name);
+					else
 						snapshot.set(path, read(path));
 				}
-			} catch (error:Dynamic) {
-				if (FileSystem.exists(path))
-					throw error;
-				reset();
-				snapshot = [];
 			}
-			if (compiler != null)
-				for (source in request.paths)
-					snapshot.set(source, read(source));
+			gone.sort(Reflect.compare);
+			for (name in gone)
+				existing.removeModule(name);
+			for (source in request.paths)
+				snapshot.set(source, read(source));
 		}
 		function readSource(path:String):Null<String> {
 			var text = snapshot.get(path);
@@ -347,9 +349,14 @@ class CompilerSession {
 		active.setExportedFunctions(request.exports);
 		// `requestSources` only deduplicates reads inside `prepare`; drop it immediately, and on a one-shot build
 		// drop `sourceReads` too so UTF-16 source text is not pinned on the driver's stack through compilation.
-		requestSources = [];
+		// `prepare` reads every file the session holds, so a file it did not read left the program (renamed, removed from the
+		// manifest, deleted) and its text goes.
 		if (!request.options.keepSession)
 			sourceReads = [];
+		else
+			for (key in [for (key in sourceReads.keys()) if (!requestSources.exists(key)) key])
+				sourceReads.remove(key);
+		requestSources = [];
 		return active;
 	}
 
@@ -720,7 +727,7 @@ class CompilerSession {
 		var identity = identityOf(request, interfaces, projections),
 			store = storeDirectory(request.queryStore, identity);
 		return store == null ? null : BuildResults.answer(storeIdentity(identity), QueryStoreFiles.newestFirst(store),
-			request.entry, FileSystem.absolutePath(request.output));
+			request.entry, request.paths, FileSystem.absolutePath(request.output));
 	}
 
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
@@ -772,8 +779,7 @@ class CompilerSession {
 			entry: request.entry,
 			roots: request.roots,
 			packageRoots: request.packageRoots,
-			dependencyRoots: request.dependencyRoots,
-			paths: request.paths
+			dependencyRoots: request.dependencyRoots
 		});
 
 	function baseStorePrefix(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
@@ -784,7 +790,7 @@ class CompilerSession {
 	public function recordBuild(request:CompilerRequest, result:compiler.Compiler.CompileResult):Void {
 		var current = compiler;
 		if (request.queryStore.match(ReadWrite(_)) && current != null && answerable(request))
-			current.state.buildResults.record(current.state, request.entry, result.moduleNames,
+			current.state.buildResults.record(current.state, request.entry, request.paths, result.moduleNames,
 				FileSystem.absolutePath(request.output));
 	}
 

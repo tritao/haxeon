@@ -117,6 +117,28 @@ and no edge between declarations is kept by hand.
   are the checks. A failed build may move a print, never a unit's record; prints only move forward, so the units typed
   before it are typed again.
 
+## Files added, removed and renamed
+
+A session is a session of its configuration: target, build mode, defines, options, FFI interfaces, entry, roots and
+package roots (`CompilerSession.identityOf`). The request's list of files is not part of it: a file added to the list, one
+removed from it and one renamed are changes to the program, taken as an edit is.
+
+- **Added:** the manifest loader places the file and adds its module (`Compiler.update`), which enters the module set's
+  changes (`SessionState.moduleSetChanges`): the modules whose name resolution read its name (looked for and not found, a
+  package listed) resolve again (`FrontendGraphPhase.resolveAgainAfterModuleSetChanges`), and its declarations enter the
+  facts as new.
+- **Removed:** a file the last load placed and this one does not leaves the program (`SourcePlaces.leftSince`,
+  `Compiler.removeModule`), unless a file of this load gives the same module (a file moved between roots). So does a module
+  read from a root whose file is gone (`CompilerSession.prepare`). Its prints leave the facts as removed declarations do
+  (`SemanticAssembly.moduleSetFacts`), what read them is typed again, and its source text is released once the build that
+  drops it commits. A file left on disk under a root is found there by name, as a new session finds it.
+- **Renamed:** a removal and an addition in one build.
+- **A failed build** after such a change runs on a candidate state, so the session keeps the change pending and the next
+  build takes it again.
+- **The query store** is the configuration's too, so one store serves every set of files: a new session loads it, restores
+  the modules whose files are unchanged and types the rest. Its stored result (`BuildResults`) records the files the build
+  named and answers only a build of the same files.
+
 ## Rules
 
 - A shared generated artifact's attributes are a function of its subject, never of the code that asked for it.
@@ -129,6 +151,9 @@ and no edge between declarations is kept by hand.
 - `--check-reuse` computes every reused result again and compares, naming what differs.
 - `tests/compiler/WarmRebuildReuseMain.hx`: a warm build after each kind of edit equals a fresh build, and a build with no
   edit reuses everything.
+- `tests/tooling/SourceManifestChangeMain.hx`: a session stays warm when a file is added, removed, renamed, moved between
+  roots or deleted under a root, and after a build such a change fails, and each build equals a new session's under
+  `--check-reuse`; a query store outlives a change to the files and answers only the same files from its stored result.
 - The checked suite builds every program a third time (`Main --warm-edit`): it appends a function nothing reaches, then a
   kept one, then moves both inside the file, rebuilding in one session each time; every rebuild must equal a fresh build.
 - The program-case runner builds every program as a live build and as a plain build (`Main --plain`), since only plain

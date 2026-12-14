@@ -710,8 +710,14 @@ class Compiler {
 	}
 
 	/** Remove a source module and invalidate graph/cached compilation state. */
-	public function remove(path:String):Bool {
-		var name = ModulePath.fromFile(path);
+	public function remove(path:String):Bool
+		return removeModule(ModulePath.fromFile(path));
+
+	/**
+	 * Removes the module `name`, whose file left the program: what read it resolves its names again and is typed again, as a
+	 * build without the file would type it (`SessionState.moduleSetChanges`, `SessionState.removedModules`).
+	 */
+	public function removeModule(name:String):Bool {
 		if (!modules.exists(name))
 			return false;
 		state.removedModules.set(name, modules.get(name));
