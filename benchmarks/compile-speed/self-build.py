@@ -15,9 +15,18 @@ BIN = ROOT / "out/sdk/bin"
 VM = BIN / "hl"
 PROF = BIN / "hlprof-live"
 BOOT = ROOT / "bootstrap/compiler.hl"
-ARGS = ["--target=hl", "--entry=compiler.driver.HaxeonCompiler", "--root=src",
-        "--root=lib/portable", "--root=stdlib", "src/compiler/driver/HaxeonCompiler.hx"]
 ARMS = ("before", "after")
+
+
+def compiler_args(source):
+    # The driver moved from compiler.tools to compiler.driver. Bootstrap each
+    # revision at its own entry point, then measure both on the baseline tree.
+    for package in ("driver", "tools"):
+        entry = f"src/compiler/{package}/HaxeonCompiler.hx"
+        if (source / entry).is_file():
+            return ["--target=hl", f"--entry=compiler.{package}.HaxeonCompiler",
+                    "--root=src", "--root=lib/portable", "--root=stdlib", entry]
+    raise FileNotFoundError(f"No Haxeon compiler entry point under {source}")
 
 
 def pauses(path):
@@ -120,12 +129,13 @@ def compare(base, runs, temp, out):
     smoke.write_text('class Smoke { static function main() { Sys.println([for (i in 0...4) i * i].join(",")); } }')
     commands = {}
     product = temp / "product.hl"
+    workload = compiler_args(base)
     for arm, source in zip(ARMS, (base, ROOT)):
         meta[arm] = sp.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
         compiler = temp / f"{arm}.hl"
         print("Bootstrapping", arm, meta[arm])
-        sp.run([VM, BOOT, f"--output={compiler}", *ARGS], cwd=source, check=True)
-        commands[arm] = [compiler, "--verbosity=detailed", f"--output={product}", *ARGS]
+        sp.run([VM, BOOT, f"--output={compiler}", *compiler_args(source)], cwd=source, check=True)
+        commands[arm] = [compiler, "--verbosity=detailed", f"--output={product}", *workload]
 
     for i in range(-1, runs):
         for arm in (ARMS if i <= 0 or i % 2 == 0 else reversed(ARMS)):
