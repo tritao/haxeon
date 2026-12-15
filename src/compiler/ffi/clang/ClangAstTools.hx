@@ -16,13 +16,38 @@ class ClangAstTools {
 	public static function beginImport():Void
 		sourceFiles.clear();
 
+	/**
+	 * Field `name` of the JSON node `value`, null when `value` is null or lacks it. A Dynamic result: give it a type with one of
+	 * the typed readers below, never by assigning it to a non-nullable local, which rejects null at run time.
+	 */
 	public static function field(value:Dynamic, name:String):Dynamic
 		return value == null ? null : Reflect.field(value, name);
 
-	public static function children(node:Dynamic):Array<Dynamic> {
-		var value:Null<Array<Dynamic>> = field(node, "inner");
-		return value == null ? [] : value;
+	/** Field `name` of `value` when it is a string, else null. */
+	public static function stringField(value:Dynamic, name:String):Null<String> {
+		var result:Dynamic = field(value, name);
+		return (result is String) ? result : null;
 	}
+
+	/** Field `name` of `value` when it is an array, else null. */
+	public static function arrayField(value:Dynamic, name:String):Null<Array<Dynamic>> {
+		var result:Dynamic = field(value, name);
+		return (result is Array) ? result : null;
+	}
+
+	/** Whether field `name` of `value` is `true`: a missing field or any other value is false. */
+	public static function boolField(value:Dynamic, name:String):Bool
+		return field(value, name) == true;
+
+	/** Field `name` of `value` when it is an integer, else null. */
+	public static function intField(value:Dynamic, name:String):Null<Int> {
+		var result:Dynamic = field(value, name);
+		return (result is Int) ? result : null;
+	}
+
+	/** The child nodes of `node` (its `inner`), empty when it has none. */
+	public static function children(node:Dynamic):Array<Dynamic>
+		return arrayField(node, "inner") ?? [];
 
 	public static function updateFile(node:Dynamic, currentFile:String):String {
 		var path = resolvedPath(locationPath(node));
@@ -32,27 +57,15 @@ class ClangAstTools {
 		return currentFile;
 	}
 
+	/** The file of `node`'s location: its expansion's, its own, its spelling's, then its range's beginning's. */
 	public static function locationPath(node:Dynamic):Null<String> {
-		var location:Dynamic = field(node, "loc"),
-			range:Dynamic = field(node, "range"),
-			begin:Dynamic = field(range, "begin"),
-			expansion:Dynamic = field(begin, "expansionLoc"),
-			path:Null<String> = field(expansion, "file");
-		if (path != null)
-			return path;
-		path = field(location, "file");
-		if (path != null)
-			return path;
-		var spelling:Dynamic = field(begin, "spellingLoc");
-		path = field(spelling, "file");
-		return path == null ? field(begin, "file") : path;
+		var begin:Dynamic = field(field(node, "range"), "begin");
+		return stringField(field(begin, "expansionLoc"), "file") ?? stringField(field(node, "loc"), "file")
+			?? stringField(field(begin, "spellingLoc"), "file") ?? stringField(begin, "file");
 	}
 
 	public static function sourceSpan(node:Dynamic, fallback:String):SourceSpan {
-		var file:Null<String> = field(node, "_hxiFile");
-		if (file == null)
-			file = fallback;
-		var source = sourceFile(file),
+		var source = sourceFile(stringField(node, "_hxiFile") ?? fallback),
 			range:Dynamic = field(node, "range"),
 			begin:Dynamic = field(range, "begin"),
 			end:Dynamic = field(range, "end"),
@@ -80,11 +93,10 @@ class ClangAstTools {
 
 	/** What gives a record, field or typedef other than its natural C layout, which HXI computes, or null for nothing. */
 	public static function layoutOverride(node:Dynamic):Null<String> {
-		if (field(node, "isBitfield") == true)
+		if (boolField(node, "isBitfield"))
 			return "a bit-field";
 		for (child in children(node)) {
-			var kind:Null<String> = field(child, "kind");
-			switch kind {
+			switch stringField(child, "kind") {
 				case "PackedAttr": return "packed";
 				case "AlignedAttr": return "an explicit alignment";
 				case "MaxFieldAlignmentAttr": return "#pragma pack";
@@ -96,15 +108,11 @@ class ClangAstTools {
 
 	/** Returns whether Clang attached the requested source annotation to a declaration. */
 	public static function hasAnnotation(node:Dynamic, expected:String, ?fallbackFile:String):Bool {
-		var file:Null<String> = field(node, "_hxiFile");
-		if (file == null)
-			file = locationPath(node);
-		if (file == null)
-			file = fallbackFile;
+		var file:Null<String> = stringField(node, "_hxiFile") ?? locationPath(node) ?? fallbackFile;
 		if (file == null || !FileSystem.exists(file))
 			return false;
 		for (child in children(node)) {
-			if (field(child, "kind") != "AnnotateAttr")
+			if (stringField(child, "kind") != "AnnotateAttr")
 				continue;
 			var range:Dynamic = field(child, "range"),
 				begin:Dynamic = field(range, "begin"),
@@ -170,21 +178,14 @@ class ClangAstTools {
 	}
 
 	static function spellingLocationPath(node:Dynamic):Null<String> {
-		var location:Dynamic = field(node, "loc"),
-			range:Dynamic = field(node, "range"),
-			begin:Dynamic = field(range, "begin"),
-			spelling:Dynamic = field(begin, "spellingLoc"),
-			path:Null<String> = field(spelling, "file");
-		if (path != null)
-			return path;
-		spelling = field(location, "spellingLoc");
-		path = field(spelling, "file");
-		return path == null ? field(location, "file") : path;
+		var location:Dynamic = field(node, "loc");
+		return stringField(field(field(field(node, "range"), "begin"), "spellingLoc"), "file")
+			?? stringField(field(location, "spellingLoc"), "file") ?? stringField(location, "file");
 	}
 
 	public static function declarationLocation(node:Dynamic):String {
 		var location:Dynamic = field(node, "loc"),
-			file:Null<String> = field(node, "_hxiFile"),
+			file = stringField(node, "_hxiFile"),
 			line:Dynamic = field(location, "line"),
 			column:Dynamic = field(location, "col");
 		// Clang's line and column are JSON numbers: convert explicitly, since a conditional typed by
@@ -210,8 +211,7 @@ class ClangAstTools {
 			tokenLength:Dynamic = field(end, "tokLen");
 		if (start == null || finish == null)
 			return "";
-		var sourcePath:Null<String> = field(begin, "file"),
-			source = File.getContent(sourcePath == null ? defaultFile : sourcePath);
+		var source = File.getContent(stringField(begin, "file") ?? defaultFile);
 		return source.substring(start, finish + (tokenLength == null ? 1 : tokenLength));
 	}
 }

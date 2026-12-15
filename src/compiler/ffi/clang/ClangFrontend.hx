@@ -168,8 +168,8 @@ class ClangFrontend {
 		if (node == null)
 			return;
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:Null<String> = ClangAstTools.field(node, "kind"),
-			name:Null<String> = ClangAstTools.field(node, "name"),
+		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
+			name:Null<String> = ClangAstTools.stringField(node, "name"),
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
@@ -186,10 +186,10 @@ class ClangFrontend {
 				definitionData:Dynamic = ClangAstTools.field(node, "definitionData");
 			if (name != null
 				&& name.length != 0
-				&& ClangAstTools.field(node, "isImplicit") != true
-				&& ClangAstTools.field(node, "completeDefinition") == true
+				&& !ClangAstTools.boolField(node, "isImplicit")
+				&& ClangAstTools.boolField(node, "completeDefinition")
 				&& user
-				&& ClangAstTools.field(definitionData, "isAbstract") != true) {
+				&& !ClangAstTools.boolField(definitionData, "isAbstract")) {
 				var qualified = qualify(name, namespaces, owner);
 				if (validQualifiedName(qualified) && !seen.exists(qualified)) {
 					seen.set(qualified, true);
@@ -197,20 +197,20 @@ class ClangFrontend {
 					var probeMethods:Array<VtableProbeMethod> = [],
 						access = "private";
 					for (child in ClangAstTools.children(node)) {
-						var childKind:Null<String> = ClangAstTools.field(child, "kind");
+						var childKind:Null<String> = ClangAstTools.stringField(child, "kind");
 						if (childKind == "AccessSpecDecl") {
-							access = ClangAstTools.field(child, "access");
+							access = ClangAstTools.stringField(child, "access") ?? access;
 							continue;
 						}
 						if (access == "public" && childKind == "CXXMethodDecl"
-							&& ClangAstTools.field(child, "virtual") == true) {
-							var methodName:Null<String> = ClangAstTools.field(child, "name"),
+							&& ClangAstTools.boolField(child, "virtual")) {
+							var methodName:Null<String> = ClangAstTools.stringField(child, "name"),
 								argumentCount = 0;
 							for (parameter in ClangAstTools.children(child))
-								if (ClangAstTools.field(parameter, "kind") == "ParmVarDecl")
+								if (ClangAstTools.stringField(parameter, "kind") == "ParmVarDecl")
 									argumentCount++;
 							if (methodName != null && !StringTools.startsWith(methodName, "operator"))
-								probeMethods.push({name: methodName, argumentCount: argumentCount});
+								probeMethods.push({name: (methodName: String), argumentCount: argumentCount});
 						}
 					}
 					methods.set(qualified, probeMethods);
@@ -218,7 +218,7 @@ class ClangFrontend {
 				qualifiedOwner = qualified;
 			}
 			for (child in ClangAstTools.children(node))
-				if (ClangAstTools.field(child, "kind") == "CXXRecordDecl")
+				if (ClangAstTools.stringField(child, "kind") == "CXXRecordDecl")
 					collectConstructibleCxxRecords(child, namespaces, qualifiedOwner, currentFile, roots, names, seen,
 						methods);
 			return;
@@ -233,8 +233,8 @@ class ClangFrontend {
 		if (node == null)
 			return;
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:Null<String> = ClangAstTools.field(node, "kind"),
-			name:Null<String> = ClangAstTools.field(node, "name"),
+		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
+			name:Null<String> = ClangAstTools.stringField(node, "name"),
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
@@ -250,8 +250,8 @@ class ClangFrontend {
 				user = includedFrom == null && ClangAstTools.isUserDeclaration(node, roots, currentFile);
 			if (name != null
 				&& name.length != 0
-				&& ClangAstTools.field(node, "isImplicit") != true
-				&& ClangAstTools.field(node, "completeDefinition") == true
+				&& !ClangAstTools.boolField(node, "isImplicit")
+				&& ClangAstTools.boolField(node, "completeDefinition")
 				&& user) {
 				var qualified = qualify(name, namespaces, owner);
 				if (validQualifiedName(qualified) && !seen.exists(qualified)) {
@@ -261,7 +261,7 @@ class ClangFrontend {
 				qualifiedOwner = qualified;
 			}
 			for (child in ClangAstTools.children(node))
-				if (ClangAstTools.field(child, "kind") == "CXXRecordDecl")
+				if (ClangAstTools.stringField(child, "kind") == "CXXRecordDecl")
 					collectCxxRecords(child, namespaces, qualifiedOwner, currentFile, roots, names, seen);
 			return;
 		}

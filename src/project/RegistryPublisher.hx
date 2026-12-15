@@ -72,7 +72,7 @@ class RegistryPublisher {
 			packageData = {};
 			Reflect.setField(raw, "package", packageData);
 		}
-		var packageName:String = Reflect.field(packageData, "name");
+		var packageName:Null<String> = Reflect.field(packageData, "name");
 		Reflect.setField(packageData, "name", name);
 		Reflect.setField(packageData, "version", version);
 		Reflect.deleteField(raw, "publish");

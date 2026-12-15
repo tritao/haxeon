@@ -1085,7 +1085,8 @@ class BodyTyper implements BodyTyping {
 	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression {
 		if (!ConversionResolver.isNullValue(value))
 			conversionResolver.recordStructureOpenings(value.type, target);
-		return conversionResolver.adaptFunction(value, target, span);
+		// A type parameter's cast is made after the body was typed, outside the strictness of the code that wrote it.
+		return conversionResolver.adaptFunction(value, target, span, false);
 	}
 
 	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bind` makes it (`GenericElaboration`). */
@@ -2908,7 +2909,7 @@ class BodyTyper implements BodyTyping {
 				} else if (session.hasInterface(staticName) && staticName != StdlibNames.ENUM_VALUE) {
 					return b.emitClassRef(staticName,
 						TypeValues.classType(CompilerTypes.bareInstance(NominalKind.Interface,
-							DeclarationId.of(staticName))),
+						DeclarationId.of(staticName))),
 						prefixSpan);
 				} else if (staticName == "String") {
 					return b.emitClassRef("String", TypeValues.classType(TString), prefixSpan);
@@ -4692,10 +4693,12 @@ class BodyTyper implements BodyTyping {
 						if (method.isExtern != true
 							&& (method.typeParameters == null || method.typeParameters.length == 0)
 							&& method.arguments.length == argCount && !hasRestParam(method)
-							&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
+							&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol,
+							name,
 							methodInfo.isStatic) == null) {
 							var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-							var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
+							var resType = session.declarations.types.resultType(method,
+								TypingContext.EMPTY_SUBSTITUTIONS);
 							if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
 								var recvId = methodInfo.isStatic || receiverType == null
 									? compiler.types.TypedBody.TypedExprId.NONE : b.emitLocal(TypedLocal.RECEIVER,

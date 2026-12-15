@@ -196,7 +196,9 @@ class RegistryIndex {
 		var names = Reflect.fields(rawPackages);
 		names.sort(Reflect.compare);
 		for (packageName in names) {
-			var versions:Array<Dynamic> = cast Reflect.field(rawPackages, packageName).versions;
+			var versions:Null<Array<Dynamic>> = Reflect.field(Reflect.field(rawPackages, packageName), "versions");
+			if (versions == null)
+				continue;
 			versions.sort((left, right) -> compareVersions(cast Reflect.field(left, "version"),
 				cast Reflect.field(right, "version")));
 		}

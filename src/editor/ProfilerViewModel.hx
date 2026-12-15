@@ -53,8 +53,11 @@ class ProfilerViewModel {
 		lastSamples = samples;
 		var changed = new Map<String, Bool>();
 		for (stack in dynamicArray(snapshot, "stacks")) {
-			var key:String = Reflect.field(stack, "key"),
-				total:Int = fieldInt(stack, "samples"),
+			var key = stringField(stack, "key");
+			// A stack without a key cannot be told from the others across snapshots.
+			if (key == null)
+				continue;
+			var total:Int = fieldInt(stack, "samples"),
 				previous = stackSamples.get(key);
 			if (previous == null)
 				previous = 0;
@@ -76,11 +79,13 @@ class ProfilerViewModel {
 			}
 			var parent:Null<String> = null,
 				depth = 0,
-				path = "",
-				frames:Array<Dynamic> = Reflect.field(stack, "frameDetails");
-			for (frame in frames) {
-				var stableKey:String = Reflect.field(frame, "stableKey"),
-					name:String = Reflect.field(frame, "name"),
+				path = "";
+			for (frame in dynamicArray(stack, "frameDetails")) {
+				var stableKey = stringField(frame, "stableKey");
+				// The path is built from the keys; a frame without one ends it, its callers keeping the samples.
+				if (stableKey == null)
+					break;
+				var name = stringField(frame, "name") ?? stableKey,
 					revision:Int = fieldInt(frame, "revision");
 				path = path == "" ? stableKey : path + ">" + stableKey;
 				var node = nodes.get(path);
@@ -101,8 +106,9 @@ class ProfilerViewModel {
 					var count = node.threadSamples.get(thread.id);
 					node.threadSamples.set(thread.id, (count == null ? 0 : count) + thread.samples);
 				}
-				if (Reflect.field(frame, "file") != null && revision >= node.locationRevision) {
-					node.file = Reflect.field(frame, "file");
+				var file = stringField(frame, "file");
+				if (file != null && revision >= node.locationRevision) {
+					node.file = file;
 					node.line = Reflect.field(frame, "line");
 					node.locationRevision = revision;
 				}
@@ -210,6 +216,11 @@ class ProfilerViewModel {
 	static function dynamicArray(value:Dynamic, field:String):Array<Dynamic> {
 		var result:Dynamic = Reflect.field(value, field);
 		return result == null ? [] : cast result;
+	}
+
+	static function stringField(value:Dynamic, field:String):Null<String> {
+		var result:Dynamic = Reflect.field(value, field);
+		return (result is String) ? result : null;
 	}
 
 	static function fieldInt(value:Dynamic, field:String):Int {

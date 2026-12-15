@@ -89,8 +89,8 @@ class ClangInvocation {
 			throw new InternalError('Compilation database "$path" must contain an array');
 		var headerPath = FileSystem.fullPath(header), selected:Dynamic = null;
 		for (entry in entries) {
-			var file:Null<String> = Reflect.field(entry, "file"),
-				directory:Null<String> = Reflect.field(entry, "directory");
+			var file:Null<String> = ClangAstTools.stringField(entry, "file"),
+				directory:Null<String> = ClangAstTools.stringField(entry, "directory");
 			if (file == null)
 				continue;
 			var candidate = isAbsolute(file) || directory == null ? file : Path.join([directory, file]),
@@ -104,10 +104,10 @@ class ClangInvocation {
 		}
 		if (selected == null)
 			throw new InternalError('Compilation database "$path" contains no commands');
-		var directory:Null<String> = Reflect.field(selected, "directory"),
+		var directory:Null<String> = ClangAstTools.stringField(selected, "directory"),
 			arguments:Null<Array<String>> = Reflect.field(selected, "arguments");
 		if (arguments == null) {
-			var command:Null<String> = Reflect.field(selected, "command");
+			var command:Null<String> = ClangAstTools.stringField(selected, "command");
 			if (command == null)
 				throw new InternalError('Compilation database entry in "$path" has neither arguments nor command');
 			arguments = splitCommand(command);
@@ -144,7 +144,7 @@ class ClangInvocation {
 			index++;
 		}
 		if (directory != null)
-			result = ["-working-directory", directory].concat(result);
+			result = ["-working-directory", (directory:String)].concat(result);
 		return result;
 	}
 

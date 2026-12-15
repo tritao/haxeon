@@ -489,12 +489,10 @@ class TypeRepresentation {
 		var parameters = declaration != null ? declaration.typeParameters : [];
 		if (contract != null)
 			parameters = contract.typeParameters;
-		var arguments:Array<CompilerType> = [
-			for (parameter in parameters) {
-				var resolved = substitutions != null ? substitutions.get(parameter) : null;
-				resolved != null ? resolved : TDynamic;
-			}
-		];
+		var arguments:Array<CompilerType> = [for (parameter in parameters) {
+			var resolved = substitutions != null ? substitutions.get(parameter) : null;
+			resolved != null ? resolved : TDynamic;
+		}];
 		return CompilerTypes.instance(contract != null ? NominalKind.Interface : NominalKind.Class,
 			DeclarationId.of(owner), arguments);
 	}
@@ -1608,7 +1606,7 @@ class TypeRepresentation {
 				value.stableFlowValue);
 		rejectMapStorageChange(value, target, owner);
 		if (ConversionResolver.functionSignaturesDiffer(value.type, target))
-			return requiredConversions().adaptFunction(value, target, value.span);
+			return requiredConversions().adaptFunction(value, target, value.span, false);
 		var rebuilt = requiredConversions().enumSpecializationConversion(value, target, value.span);
 		if (rebuilt != null)
 			return rebuilt;

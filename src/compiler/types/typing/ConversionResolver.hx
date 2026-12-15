@@ -275,7 +275,8 @@ class ConversionResolver {
 				b.exprStableFlowAt(valueId));
 		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
 			return b.emitCastId(valueId, expected, b.exprSpanAt(valueId), requiresNonNullDynamicCast(expected));
-		if (IterationProtocol.name(expected) != null && !actual.match(TNull) && !TypeRelations.equals(actual, expected)) {
+		if (IterationProtocol.name(expected) != null && !actual.match(TNull)
+			&& !TypeRelations.equals(actual, expected)) {
 			if (!session.relations.isAssignable(actual, expected))
 				fail(code,
 					'Type mismatch for ${subject(context, position)}: iteration requires compatible iterator(), hasNext():Bool and next() methods',
@@ -324,7 +325,7 @@ class ConversionResolver {
 		switch [actual, expected] {
 			case [TNullable(element), TNullable(target)]
 				if (target.match(TAbstract(_, _, _))
-					&& session.relations.conversion(element, target).match(AbstractCast)):
+				&& session.relations.conversion(element, target).match(AbstractCast)):
 				var span = b.exprSpanAt(valueId),
 					id = new TypedLocal('$'
 						+ 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}');
@@ -433,6 +434,16 @@ class ConversionResolver {
 	function requiresNonNullDynamicCast(expected:CompilerType):Bool
 		return session.nullSafety.isStrictContext() && !session.nullSafety.hasNaturalDefault(expected);
 
+	/**
+	 * `value`, a Dynamic, cast to `expected`; in strict code the cast rejects null where `expected` does not take it (ADR 0041,
+	 * boundary 3), as `convertId` marks its casts. The IR trusts declared non-null arguments, fields and returns, so an unmarked
+	 * cast would let null reach a dereference whose check was dropped.
+	 */
+	function dynamicCast(value:TypedExpression, expected:CompilerType, span:SourceSpan,
+			checkNonNull = true):TypedExpression
+		return new TypedExpression(TCast(value), expected, span, false, null, null, null, null,
+			checkNonNull && requiresNonNullDynamicCast(expected));
+
 	public function adaptFunctionId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
 			span:SourceSpan, checkNonNull:Bool = true):TypedExprId {
 		var actual = b.exprTypeAt(valueId);
@@ -505,7 +516,7 @@ class ConversionResolver {
 			callArguments = [
 				for (index in 0...arguments.length)
 					adaptFunctionValue(new TypedExpression(TLocal(arguments[index].local),
-						arguments[index].type, span), sourceArguments[index], span)
+					arguments[index].type, span), sourceArguments[index], span)
 			],
 			call = new TypedExpression(TClosureCall(callable, callArguments), sourceResult, span),
 			statements:Array<TypedStatement> = [];
@@ -604,8 +615,8 @@ class ConversionResolver {
 			var constructed = b.emitEnumConstructIds(name, caseIndex, argsStart, argIds.length, targetType, span);
 			rebuilt = rebuilt == TypedExprId.NONE ? constructed
 				: b.emitConditional(b.emitBinary(KEqual,
-					b.emitEnumIndexId(b.emitLocal(localName, sourceType, span), span),
-					b.emitIntLiteral(caseIndex, TInt, span), TBool, span), constructed, rebuilt, targetType, span);
+				b.emitEnumIndexId(b.emitLocal(localName, sourceType, span), span),
+				b.emitIntLiteral(caseIndex, TInt, span), TBool, span), constructed, rebuilt, targetType, span);
 		}
 		if (rebuilt == TypedExprId.NONE)
 			return TypedExprId.NONE;
@@ -781,7 +792,7 @@ class ConversionResolver {
 			case TDynamic: true;
 			default: false;
 		}) && anonymousTarget(expected) != null)
-			return new TypedExpression(TCast(value), expected, value.span);
+			return dynamicCast(value, expected, value.span);
 		if (IterationProtocol.name(expected) != null && (switch (value.type) {
 			case TNull: false;
 			default: true;
@@ -897,7 +908,7 @@ class ConversionResolver {
 			case IntegerWidening:
 				new TypedExpression(TCast(value), expected, value.span);
 			case FromDynamic:
-				new TypedExpression(TCast(value), expected, value.span);
+				dynamicCast(value, expected, value.span);
 			case ReferenceCast:
 				adaptFunction(value, expected, value.span);
 			case AbstractCast:
@@ -1357,14 +1368,15 @@ class ConversionResolver {
 		};
 	}
 
-	public function adaptFunction(value:TypedExpression, expected:CompilerType, span:SourceSpan):TypedExpression {
+	public function adaptFunction(value:TypedExpression, expected:CompilerType, span:SourceSpan,
+			checkNonNull:Bool = true):TypedExpression {
 		var converted = (switch (value.type) {
 			case TDynamic: true;
 			default: false;
 		})
-			&& anonymousTarget(expected) != null ? new TypedExpression(TCast(value), expected,
-			span) : functionAdapter(value,
-			expected, span);
+			&& anonymousTarget(expected) != null ? dynamicCast(value, expected, span,
+			checkNonNull) : functionAdapter(value,
+			expected, span, checkNonNull);
 		return switch [value.type, expected] {
 			case [TArray(element), TArray(TDynamic)]:
 				var enumType = EnumDynamicBox.enumType(element);
@@ -1383,12 +1395,14 @@ class ConversionResolver {
 			TFunction(target.arguments, target.result, []));
 	}
 
-	function functionAdapter(value:TypedExpression, expected:CompilerType, span:SourceSpan):TypedExpression {
+	function functionAdapter(value:TypedExpression, expected:CompilerType, span:SourceSpan,
+			checkNonNull:Bool = true):TypedExpression {
 		var sourceSignature = expectedFunctionType(value.type),
 			targetSignature = expectedFunctionType(expected);
 		if (sourceSignature == null || targetSignature == null) {
 			var rebuilt = enumSpecializationConversion(value, expected, span);
-			return rebuilt != null ? rebuilt : new TypedExpression(TCast(value), expected, span);
+			return rebuilt != null ? rebuilt : value.type.match(TDynamic) ? dynamicCast(value, expected, span,
+				checkNonNull) : new TypedExpression(TCast(value), expected, span);
 		}
 		if (isNullable(value.type) && functionSignaturesDiffer(value.type, expected)) {
 			// Evaluate the callable once and retain null as null rather than creating
@@ -1399,7 +1413,7 @@ class ConversionResolver {
 				local = new TypedExpression(TLocal(localName), value.type, span),
 				sourceType = TFunction(sourceSignature.arguments, sourceSignature.result, []),
 				nonNull = new TypedExpression(TCast(local), sourceType, span),
-				adapted = functionAdapter(nonNull, expected, span),
+				adapted = functionAdapter(nonNull, expected, span, false),
 				nullValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
 					value.type, span),
 				condition = new TypedExpression(TEqual(local, nullValue), TBool, span),
@@ -1478,7 +1492,7 @@ class ConversionResolver {
 		if (TypeRelations.equals(value.type, target))
 			return value;
 		if (functionSignaturesDiffer(value.type, target))
-			return functionAdapter(value, target, span);
+			return functionAdapter(value, target, span, false);
 		// A null passed to or returned by the adapted function reads as the number's default, as on Haxe's HashLink target,
 		// without W1001: no expression here takes the `??` it suggests.
 		if (session.relations.conversion(value.type, target).match(UnwrapNullableDefault))

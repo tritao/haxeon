@@ -1,4 +1,5 @@
 import compiler.ffi.clang.CHeaderImporter;
+import compiler.ffi.clang.ClangAstTools;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiProjection;
@@ -52,6 +53,37 @@ class CHeaderImporterMain {
 			"record layout parser should keep only a record's own fields, not those of nested records");
 		expect(CHeaderImporter.isUserDeclaration({loc: {}}, ["D:/project/include"], "D:\\project\\include\\fixture.h"),
 			"C header declaration filtering should normalize Windows path separators");
+		// The typed readers of Clang's JSON give null, or false, for a missing field or one of another type.
+		var node:Dynamic = {
+			kind: "FunctionDecl",
+			inner: [{kind: "ParmVarDecl"}],
+			isImplicit: true,
+			offset: 12,
+			name: 3
+		};
+		expect(ClangAstTools.stringField(node, "kind") == "FunctionDecl"
+			&& ClangAstTools.stringField(node, "name") == null
+			&& ClangAstTools.stringField(node, "missing") == null && ClangAstTools.stringField(null, "kind") == null,
+			"stringField should read only strings");
+		var inner = ClangAstTools.arrayField(node, "inner");
+		expect(inner != null && inner.length == 1 && ClangAstTools.arrayField(node, "kind") == null
+			&& ClangAstTools.arrayField(null, "inner") == null, "arrayField should read only arrays");
+		expect(ClangAstTools.boolField(node, "isImplicit") && !ClangAstTools.boolField(node, "kind")
+			&& !ClangAstTools.boolField(node, "missing") && !ClangAstTools.boolField(null, "isImplicit"),
+			"boolField should be true only for true");
+		expect(ClangAstTools.intField(node, "offset") == 12 && ClangAstTools.intField(node, "kind") == null
+			&& ClangAstTools.intField(null, "offset") == null, "intField should read only integers");
+		expect(ClangAstTools.children(node).length == 1 && ClangAstTools.children({}).length == 0
+			&& ClangAstTools.children(null).length == 0, "children should be empty for a node without inner");
+		expect(ClangAstTools.locationPath({range: {begin: {spellingLoc: {file: "a.h"}}}, loc: {file: "b.h"}}) == "b.h"
+			&& ClangAstTools.locationPath({range: {begin: {expansionLoc: {file: "c.h"}}}, loc: {file: "b.h"}}) == "c.h"
+			&& ClangAstTools.locationPath({}) == null,
+			"locationPath should prefer expansion, then location, then spelling");
+		var unnamed = HxiWriter.write(CHeaderImporter.importHeader("tests/ffi/import_unnamed_parameter.h",
+			"x86_64-linux-gnu", ["tests/ffi"]),
+			generatedHeader("tests/ffi/import_unnamed_parameter.h", "x86_64-linux-gnu"));
+		expect(unnamed.indexOf("sample_unnamed_add(arg0: i32, right: i32) -> i32") >= 0,
+			'an unnamed C parameter should be named by its position: $unnamed');
 		var conflictingGroups = false;
 		try CHeaderImporter.importHeader("tests/ffi/import_conflicting_enum.h", "x86_64-linux-gnu", ["tests/ffi"])
 		catch (error:Dynamic) {

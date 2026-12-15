@@ -901,6 +901,7 @@ inline-constant-folding	42
 devirt-monomorphic-interface	42
 dynamic-array-structure-cast	42
 dynamic-non-null-cast	0
+dynamic-null-check-boundary	0
 enum-expected-generic	42
 legacy-to-strict-boundary	0
 readonly-empty-value-and-enum-arrays	42

@@ -81,29 +81,30 @@ class CHeaderImporter {
 		var excluded = [];
 		if (excludedHeaders != null)
 			for (excludedHeader in excludedHeaders)
-				excluded.push(pathKey(FileSystem.fullPath(excludedHeader)));
+				excluded.push(ClangAstTools.pathKey(FileSystem.fullPath(excludedHeader)));
 		for (include in includes)
 			roots.push(FileSystem.fullPath(include));
 		collect(frontend.ast, declarations, roots, FileSystem.fullPath(header), excluded);
 		for (declaration in declarations) {
-			if (field(declaration, "kind") != "EnumDecl")
+			if (ClangAstTools.stringField(declaration, "kind") != "EnumDecl")
 				continue;
-			var enumName:Null<String> = field(declaration, "_hxiEnumName"),
-				isFlags:Bool = field(declaration, "_hxiFlags") == true;
+			var enumName:Null<String> = ClangAstTools.stringField(declaration, "_hxiEnumName"),
+				isFlags:Bool = ClangAstTools.boolField(declaration, "_hxiFlags");
 			if (enumName == null)
 				continue;
 			var alias:Dynamic = enumAlias(enumName, declarations),
-				representation = alias == null ? null : mapType(field(field(alias, "type"), "qualType"));
+				aliasType:Null<String> = ClangAstTools.stringField(ClangAstTools.field(alias, "type"), "qualType"),
+				representation = aliasType == null ? null : mapType(aliasType);
 			if (alias == null)
-				throw new InternalError('${declarationLocation(declaration)}: annotated enum "$enumName" has no matching typedef');
+				throw new InternalError('${ClangAstTools.declarationLocation(declaration)}: annotated enum "$enumName" has no matching typedef');
 			if (isFlags) {
 				if (representation != "u8" && representation != "u16" && representation != "u32"
 					&& representation != "u64")
-					throw new InternalError('${declarationLocation(declaration)}: annotated flags "$enumName" must use an unsigned 8-, 16-, 32-, or 64-bit fixed-width integer typedef');
+					throw new InternalError('${ClangAstTools.declarationLocation(declaration)}: annotated flags "$enumName" must use an unsigned 8-, 16-, 32-, or 64-bit fixed-width integer typedef');
 			} else if (representation != "i8" && representation != "u8" && representation != "i16"
 				&& representation != "u16" && representation != "i32"
 				&& representation != "u32")
-				throw new InternalError('${declarationLocation(declaration)}: annotated enum "$enumName" must use an 8-, 16-, or 32-bit fixed-width integer typedef');
+				throw new InternalError('${ClangAstTools.declarationLocation(declaration)}: annotated enum "$enumName" must use an 8-, 16-, or 32-bit fixed-width integer typedef');
 			Reflect.setField(declaration, "_hxiEnumRepresentation", representation);
 			Reflect.setField(declaration, "_hxiDocumentationNode", alias);
 			Reflect.setField(alias, "_hxiEnumAlias", true);
@@ -113,14 +114,15 @@ class CHeaderImporter {
 			handleRecords:Map<String, Dynamic> = [],
 			handleDestroySymbols:Map<String, String> = [];
 		for (declaration in declarations) {
-			var kind:Null<String> = field(declaration, "kind"),
-				name:Null<String> = field(declaration, "name");
-			if ((kind == "TypedefDecl" || kind == "RecordDecl") && name != null && hasAnnotation(declaration, "hxi:handle")) {
+			var kind:Null<String> = ClangAstTools.stringField(declaration, "kind"),
+				name:Null<String> = ClangAstTools.stringField(declaration, "name");
+			if ((kind == "TypedefDecl" || kind == "RecordDecl") && name != null
+				&& hasAnnotation(declaration, "hxi:handle")) {
 				handleNames.set(name, true);
 				if (hasAnnotation(declaration, "hxi:handle_destroy")) {
 					var destroySymbol = annotationMacroArgument(declaration, "hxi:handle_destroy");
 					if (destroySymbol == null)
-						throw new InternalError('${declarationLocation(declaration)}: could not resolve the HXI handle destroy symbol');
+						throw new InternalError('${ClangAstTools.declarationLocation(declaration)}: could not resolve the HXI handle destroy symbol');
 					handleDestroySymbols.set(name, destroySymbol);
 				}
 			}
@@ -174,7 +176,7 @@ class CHeaderImporter {
 	static function requireNaturalLayout(node:Dynamic, what:String):Void {
 		var reason = ClangAstTools.layoutOverride(node);
 		if (reason != null)
-			throw new InternalError('${declarationLocation(node)}: $what uses $reason; HXI records have the natural C layout');
+			throw new InternalError('${ClangAstTools.declarationLocation(node)}: $what uses $reason; HXI records have the natural C layout');
 	}
 
 	/**
@@ -219,12 +221,12 @@ class CHeaderImporter {
 			excluded:Array<String>):String {
 		if (node == null)
 			return currentFile;
-		var locationFile:Null<String> = locationPath(node);
+		var locationFile:Null<String> = ClangAstTools.locationPath(node);
 		if (locationFile != null)
 			currentFile = FileSystem.fullPath(locationFile);
 		Reflect.setField(node, "_hxiFile", currentFile);
-		var kind:Null<String> = field(node, "kind"),
-			name:Null<String> = field(node, "name"),
+		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
+			name:Null<String> = ClangAstTools.stringField(node, "name"),
 			annotatedEnumName:Null<String> = kind == "EnumDecl" ? enumAnnotation(node) : null,
 			annotatedFlagsName:Null<String> = kind == "EnumDecl" ? flagsAnnotation(node) : null;
 		if (annotatedEnumName != null)
@@ -240,9 +242,9 @@ class CHeaderImporter {
 			&& (kind == "TypedefDecl" || kind == "RecordDecl" || kind == "FunctionDecl" || kind == "EnumDecl"
 			|| kind == "EnumConstantDecl"));
 		if (userDeclaration && isUserDeclaration(node, roots, currentFile)
-			&& excluded.indexOf(pathKey(currentFile)) < 0)
+			&& excluded.indexOf(ClangAstTools.pathKey(currentFile)) < 0)
 			output.push(node);
-		var inner:Null<Array<Dynamic>> = field(node, "inner");
+		var inner:Null<Array<Dynamic>> = ClangAstTools.arrayField(node, "inner");
 		if (inner != null
 			&& !(kind == "EnumDecl" && (name != null || annotatedEnumName != null || annotatedFlagsName != null)))
 			for (child in inner)
@@ -254,46 +256,52 @@ class CHeaderImporter {
 			handleRecords:Map<String, Dynamic>,
 			handleDestroySymbols:Map<String, String>,
 			documentation:Map<String, HxiDocumentation>):Null<HxiDeclaration> {
-		var kind:Null<String> = field(node, "kind"),
-			name:Null<String> = field(node, "name"),
-			type:Dynamic = field(node, "type");
+		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
+			name:Null<String> = ClangAstTools.stringField(node, "name"),
+			type:Dynamic = ClangAstTools.field(node, "type");
 		switch kind {
 			case "EnumDecl":
-				var enumName:Null<String> = field(node, "_hxiEnumName"),
-					annotatedRepresentation:Null<String> = field(node, "_hxiEnumRepresentation"),
-					fixed:Dynamic = field(node, "fixedUnderlyingType"),
+				var enumName:Null<String> = ClangAstTools.stringField(node, "_hxiEnumName"),
+					annotatedRepresentation:Null<String> = ClangAstTools.stringField(node, "_hxiEnumRepresentation"),
+					fixed:Null<String> = ClangAstTools.stringField(ClangAstTools.field(node, "fixedUnderlyingType"),
+						"qualType"),
 					representation = annotatedRepresentation == null
-						? (fixed == null ? "c_int" : mapType(field(fixed, "qualType"))) : annotatedRepresentation,
+						? (fixed == null ? "c_int" : mapType(fixed)) : annotatedRepresentation,
 					values = [
-						for (child in children(node))
-							if (field(child, "kind") == "EnumConstantDecl") child
+						for (child in ClangAstTools.children(node))
+							if (ClangAstTools.stringField(child, "kind") == "EnumConstantDecl") child
 					];
 				if (enumName == null)
 					enumName = name;
 				if (enumName == null)
 					return null;
-				var documentationNode:Dynamic = field(node, "_hxiDocumentationNode");
+				var documentationNode:Dynamic = ClangAstTools.field(node, "_hxiDocumentationNode");
 				addDocumentation(documentation, enumName, documentationNode == null ? node : documentationNode);
 				var entries:Array<compiler.ffi.hxi.HxiModel.HxiEnumValue> = [],
 					nextValue = Int64.parseString("0"),
 					previousEnd:Null<Int> = null;
 				for (entry in values) {
-					var entryName:Null<String> = field(entry, "name"),
+					var entryName:Null<String> = ClangAstTools.stringField(entry, "name"),
 						rawValue = constantValue(entry);
 					if (entryName == null)
 						continue;
 					if (rawValue == null)
 						rawValue = Int64.toStr(nextValue);
-					var projectedValue = projectedIntegerValue(entry, rawValue, field(node, "_hxiFlags") == true);
-					if (field(entry, "_hxiFile") == null)
-						Reflect.setField(entry, "_hxiFile", field(node, "_hxiFile"));
+					var projectedValue = projectedIntegerValue(entry, rawValue,
+						ClangAstTools.boolField(node, "_hxiFlags"));
+					if (ClangAstTools.field(entry, "_hxiFile") == null)
+						Reflect.setField(entry, "_hxiFile", ClangAstTools.field(node, "_hxiFile"));
 					addDocumentation(documentation, '$enumName.$entryName', entry, previousEnd);
 					previousEnd = endOffset(entry);
-					entries.push({name: entryName, value: parseProjectedInt64(projectedValue),
-						span: sourceSpan(entry)});
+					entries.push({
+						name: (entryName: String),
+						value: parseProjectedInt64(projectedValue),
+						span: sourceSpan(entry)
+					});
 					nextValue = Int64.add(parseProjectedInt64(projectedValue), Int64.parseString("1"));
 				}
-				return Enumeration(enumName, typeFromProjection(representation), field(node, "_hxiFlags") == true,
+				return Enumeration(enumName, typeFromProjection(representation),
+					ClangAstTools.boolField(node, "_hxiFlags"),
 					entries, sourceSpan(node));
 			case "EnumConstantDecl":
 				if (name == null)
@@ -304,19 +312,19 @@ class CHeaderImporter {
 				addDocumentation(documentation, name, node);
 				return Constant(name, value, sourceSpan(node));
 			case "TypedefDecl":
-				var qualified:Null<String> = field(type, "qualType");
+				var qualified:Null<String> = ClangAstTools.stringField(type, "qualType");
 				if (name == null || qualified == null)
 					return null;
 				var callback = functionPointer(qualified);
 				if (hasAnnotation(node, "hxi:opaque")) {
 					if (!StringTools.startsWith(qualified, "struct ") || layouts.exists(qualified.substring(7)))
-						throw new InternalError('${declarationLocation(node)}: hxi:opaque requires an incomplete struct typedef');
+						throw new InternalError('${ClangAstTools.declarationLocation(node)}: hxi:opaque requires an incomplete struct typedef');
 					addDocumentation(documentation, name, node);
 					return Opaque(name, sourceSpan(node));
 				}
 				if (hasAnnotation(node, "hxi:bool32")) {
 					if (mapType(qualified) != "u32")
-						throw new InternalError('${declarationLocation(node)}: ABI bool typedef "$name" must use uint32_t storage');
+						throw new InternalError('${ClangAstTools.declarationLocation(node)}: ABI bool typedef "$name" must use uint32_t storage');
 					addDocumentation(documentation, name, node);
 					return Alias(name, Primitive("bool32"), sourceSpan(node));
 				}
@@ -342,7 +350,7 @@ class CHeaderImporter {
 					return Callback(name, parameters, typeFromProjection(mapType(callback.result)),
 						callback.callConvention, sourceSpan(node));
 				}
-				if (field(node, "_hxiEnumAlias") == true)
+				if (ClangAstTools.boolField(node, "_hxiEnumAlias"))
 					return null;
 				if (!StringTools.startsWith(qualified, "struct ") && !StringTools.startsWith(qualified, "enum ")) {
 					requireNaturalLayout(node, 'typedef "$name"');
@@ -354,7 +362,8 @@ class CHeaderImporter {
 				if (name == null || handleNames.exists(name))
 					return null;
 				var fields:Array<Dynamic> =
-					[for (child in children(node)) if (field(child, "kind") == "FieldDecl") child];
+					[for (child in ClangAstTools.children(node)) if (ClangAstTools.stringField(child, "kind")
+					== "FieldDecl") child];
 				if (fields.length == 0)
 					return null;
 				requireNaturalLayout(node, 'struct "$name"');
@@ -362,14 +371,14 @@ class CHeaderImporter {
 				addDocumentation(documentation, name, node);
 				var previousFieldEnd:Null<Int> = null;
 				for (entry in fields) {
-					var fieldName:Null<String> = field(entry, "name"),
-						fieldType:Dynamic = field(entry, "type"),
-						qualifiedType:Null<String> = field(fieldType, "qualType");
+					var fieldName:Null<String> = ClangAstTools.stringField(entry, "name"),
+						fieldType:Dynamic = ClangAstTools.field(entry, "type"),
+						qualifiedType:Null<String> = ClangAstTools.stringField(fieldType, "qualType");
 					if (fieldName == null || qualifiedType == null)
 						continue;
 					requireNaturalLayout(entry, 'field "$name.$fieldName"');
 					if (StringTools.endsWith(qualifiedType, "[]"))
-						throw new InternalError('${declarationLocation(entry)}: unsupported flexible array field "$fieldName"');
+						throw new InternalError('${ClangAstTools.declarationLocation(entry)}: unsupported flexible array field "$fieldName"');
 					addDocumentation(documentation, '$name.$fieldName', entry, previousFieldEnd);
 					previousFieldEnd = endOffset(entry);
 					var typeName = fieldTypeProjection(entry, qualifiedType),
@@ -384,7 +393,7 @@ class CHeaderImporter {
 					if (structSize)
 						metadata.set("struct_size", []);
 					modelFields.push({
-						name: fieldName,
+						name: (fieldName: String),
 						type: typeFromProjection(typeName),
 						ownership: borrowed ? Borrowed : Unspecified,
 						handleDisposition: Unspecified,
@@ -398,11 +407,12 @@ class CHeaderImporter {
 			case "FunctionDecl":
 				if (name == null)
 					return null;
-				if (field(node, "variadic") == true)
-					throw new InternalError('${declarationLocation(node)}: unsupported variadic function "$name"');
-				var parameters = [for (child in children(node)) if (field(child, "kind") == "ParmVarDecl") child],
-					rawSignature:String = withoutMacroQualifier(field(type, "qualType"),
-						field(type, "desugaredQualType")),
+				if (ClangAstTools.boolField(node, "variadic"))
+					throw new InternalError('${ClangAstTools.declarationLocation(node)}: unsupported variadic function "$name"');
+				var parameters = [for (child in ClangAstTools.children(node)) if (ClangAstTools.stringField(child,
+					"kind") == "ParmVarDecl") child],
+					rawSignature = withoutMacroQualifier(ClangAstTools.stringField(type, "qualType") ?? "",
+						ClangAstTools.stringField(type, "desugaredQualType")),
 					callConvention = callingConvention(rawSignature),
 					signature = stripCallingConvention(rawSignature),
 					result = StringTools.trim(signature.substring(0, signature.indexOf("("))),
@@ -411,7 +421,8 @@ class CHeaderImporter {
 					owned = hasAnnotation(node, "hxi:owned");
 				addDocumentation(documentation, name, node);
 				var modelParameters:Array<HxiParameter> =
-					queriedArraysNullable([for (parameter in parameters) parameterModel(parameter)]),
+					queriedArraysNullable([for (index in 0...parameters.length) parameterModel(parameters[index],
+					index)]),
 					resultMetadata:Map<String, Array<String>> = [],
 					ownership:HxiOwnership = Unspecified,
 					handleDisposition:HxiHandleDisposition = Unspecified;
@@ -429,7 +440,7 @@ class CHeaderImporter {
 				if (hasAnnotation(node, "hxi:returns_span")) {
 					span = annotationMacroArgument(node, "hxi:returns_span");
 					if (span == null)
-						throw new InternalError('${declarationLocation(node)}: span result of "$name" needs its element-count function');
+						throw new InternalError('${ClangAstTools.declarationLocation(node)}: span result of "$name" needs its element-count function');
 					ownership = Borrowed;
 					resultMetadata.set("span", ['"$span"']);
 				}
@@ -474,10 +485,11 @@ class CHeaderImporter {
 			}];
 	}
 
-	static function parameterModel(parameter:Dynamic):HxiParameter {
+	/** The model of `parameter`, the `index`th; an unnamed one is called `arg<index>`, as the C++ importer calls it. */
+	static function parameterModel(parameter:Dynamic, index:Int):HxiParameter {
 		var direction = parameterDirection(parameter),
-			type:Dynamic = field(parameter, "type"),
-			rawQualified:Null<String> = field(type, "qualType"),
+			type:Dynamic = ClangAstTools.field(parameter, "type"),
+			rawQualified:Null<String> = ClangAstTools.stringField(type, "qualType"),
 			qualified:String = rawQualified == null ? "" : rawQualified,
 			retained = hasAnnotation(parameter, "hxi:retained"),
 			owned = hasAnnotation(parameter, "hxi:owned"),
@@ -504,7 +516,7 @@ class CHeaderImporter {
 				case OutBuffer(_): true;
 				case _: false;
 			}) {
-				var desugared:Null<String> = field(type, "desugaredQualType");
+				var desugared:Null<String> = ClangAstTools.stringField(type, "desugaredQualType");
 				if (desugared != null)
 					qualified = desugared;
 			}
@@ -513,7 +525,7 @@ class CHeaderImporter {
 			var attributedArray = false;
 			switch direction.direction {
 				case OutArray(_):
-					var desugared:Null<String> = field(type, "desugaredQualType");
+					var desugared:Null<String> = ClangAstTools.stringField(type, "desugaredQualType");
 					if (desugared != null && desugared != qualified) {
 						qualified = desugared;
 						attributedArray = true;
@@ -528,7 +540,7 @@ class CHeaderImporter {
 				projected = 'nullable<$projected>';
 		}
 		return {
-			name: field(parameter, "name"),
+			name: ClangAstTools.stringField(parameter, "name") ?? 'arg$index',
 			type: typeFromProjection(projected),
 			direction: direction.direction,
 			ownership: borrowed ? Borrowed : Unspecified,
@@ -543,21 +555,21 @@ class CHeaderImporter {
 		direction:HxiParameterDirection,
 		metadata:Map<String, Array<String>>
 	} {
-		var file:Null<String> = field(parameter, "_hxiFile"),
+		var file:Null<String> = ClangAstTools.stringField(parameter, "_hxiFile"),
 			metadata:Map<String, Array<String>> = [];
 		if (file == null || !FileSystem.exists(file))
 			return {direction: In, metadata: metadata};
 		var capacity = initialCapacity(parameter, file);
 		if (capacity != null)
 			metadata.set("initial_capacity", [capacity]);
-		for (child in children(parameter)) {
-			if (field(child, "kind") != "AnnotateAttr")
+		for (child in ClangAstTools.children(parameter)) {
+			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
-			var range:Dynamic = field(child, "range"),
-				begin:Dynamic = field(range, "begin"),
-				end:Dynamic = field(range, "end"),
-				spellingBegin:Dynamic = field(begin, "spellingLoc"),
-				spellingEnd:Dynamic = field(end, "spellingLoc");
+			var range:Dynamic = ClangAstTools.field(child, "range"),
+				begin:Dynamic = ClangAstTools.field(range, "begin"),
+				end:Dynamic = ClangAstTools.field(range, "end"),
+				spellingBegin:Dynamic = ClangAstTools.field(begin, "spellingLoc"),
+				spellingEnd:Dynamic = ClangAstTools.field(end, "spellingLoc");
 			if (spellingBegin == null)
 				spellingBegin = begin;
 			if (spellingEnd == null)
@@ -567,14 +579,14 @@ class CHeaderImporter {
 			if (annotation.indexOf("hxi:out_array") >= 0) {
 				argument = expansionArgument(parameter, child);
 				if (argument == null)
-					throw new InternalError('${declarationLocation(parameter)}: could not resolve output-array count parameter');
+					throw new InternalError('${ClangAstTools.declarationLocation(parameter)}: could not resolve output-array count parameter');
 				metadata.set("out_array", ['"$argument"']);
 				return {direction: OutArray(argument), metadata: metadata};
 			}
 			if (annotation.indexOf("hxi:in_array") >= 0) {
 				argument = expansionArgument(parameter, child);
 				if (argument == null)
-					throw new InternalError('${declarationLocation(parameter)}: could not resolve input-array count parameter');
+					throw new InternalError('${ClangAstTools.declarationLocation(parameter)}: could not resolve input-array count parameter');
 				metadata.set("in_array", ['"$argument"']);
 				return {direction: InArray(argument), metadata: metadata};
 			}
@@ -583,9 +595,9 @@ class CHeaderImporter {
 				if (direct.match(annotation))
 					argument = direct.matched(1);
 				else {
-					var expansion:Dynamic = field(begin, "expansionLoc"),
-						offset:Dynamic = field(expansion, "offset"),
-						expansionFile:Null<String> = field(expansion, "file");
+					var expansion:Dynamic = ClangAstTools.field(begin, "expansionLoc"),
+						offset:Dynamic = ClangAstTools.field(expansion, "offset"),
+						expansionFile:Null<String> = ClangAstTools.stringField(expansion, "file");
 					if (offset != null) {
 						var invocation = byteSlice(File.getBytes(expansionFile == null ? file : expansionFile), offset,
 							offset + 256),
@@ -595,7 +607,7 @@ class CHeaderImporter {
 					}
 				}
 				if (argument == null)
-					throw new InternalError('${declarationLocation(parameter)}: could not resolve output-buffer size parameter');
+					throw new InternalError('${ClangAstTools.declarationLocation(parameter)}: could not resolve output-buffer size parameter');
 				metadata.set("out_buffer", ['"$argument"']);
 				return {direction: OutBuffer(argument), metadata: metadata};
 			}
@@ -613,14 +625,14 @@ class CHeaderImporter {
 
 	/** The `hxi:initial_capacity=N` annotation on a queried output parameter, if any. */
 	static function initialCapacity(parameter:Dynamic, file:String):Null<String> {
-		for (child in children(parameter)) {
-			if (field(child, "kind") != "AnnotateAttr")
+		for (child in ClangAstTools.children(parameter)) {
+			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
-			var range:Dynamic = field(child, "range"),
-				begin:Dynamic = field(range, "begin"),
-				end:Dynamic = field(range, "end"),
-				spellingBegin:Dynamic = field(begin, "spellingLoc"),
-				spellingEnd:Dynamic = field(end, "spellingLoc");
+			var range:Dynamic = ClangAstTools.field(child, "range"),
+				begin:Dynamic = ClangAstTools.field(range, "begin"),
+				end:Dynamic = ClangAstTools.field(range, "end"),
+				spellingBegin:Dynamic = ClangAstTools.field(begin, "spellingLoc"),
+				spellingEnd:Dynamic = ClangAstTools.field(end, "spellingLoc");
 			var annotation = sourceRange(file, spellingBegin == null ? begin : spellingBegin,
 				spellingEnd == null ? end : spellingEnd),
 				pattern = ~/hxi:initial_capacity=([0-9]+)/;
@@ -630,15 +642,15 @@ class CHeaderImporter {
 				return pattern.matched(1);
 			var argument = expansionArgument(parameter, child, "[0-9]+");
 			if (argument == null)
-				throw new InternalError('${declarationLocation(parameter)}: could not resolve the initial capacity; it must be a decimal literal');
+				throw new InternalError('${ClangAstTools.declarationLocation(parameter)}: could not resolve the initial capacity; it must be a decimal literal');
 			return argument;
 		}
 		return null;
 	}
 
 	static function fieldLengthField(entry:Dynamic):Null<String> {
-		for (child in children(entry)) {
-			if (field(child, "kind") != "AnnotateAttr")
+		for (child in ClangAstTools.children(entry)) {
+			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
 			var annotation = annotationSource(entry, child);
 			if (annotation.indexOf("hxi:length_field") < 0)
@@ -648,7 +660,7 @@ class CHeaderImporter {
 				return direct.matched(1);
 			var argument = expansionArgument(entry, child);
 			if (argument == null)
-				throw new InternalError('${declarationLocation(entry)}: could not resolve borrowed-buffer length field');
+				throw new InternalError('${ClangAstTools.declarationLocation(entry)}: could not resolve borrowed-buffer length field');
 			return argument;
 		}
 		return null;
@@ -712,19 +724,19 @@ class CHeaderImporter {
 	}
 
 	static function sourceSpan(node:Dynamic):SourceSpan {
-		var path:Null<String> = field(node, "_hxiFile");
+		var path:Null<String> = ClangAstTools.stringField(node, "_hxiFile");
 		if (path == null)
 			path = "<header>";
 		var source = sourceFile(path),
-			range:Dynamic = field(node, "range"),
-			begin:Dynamic = field(range, "begin"),
-			end:Dynamic = field(range, "end"),
-			location:Dynamic = field(node, "loc"),
-			start:Dynamic = field(begin, "offset");
+			range:Dynamic = ClangAstTools.field(node, "range"),
+			begin:Dynamic = ClangAstTools.field(range, "begin"),
+			end:Dynamic = ClangAstTools.field(range, "end"),
+			location:Dynamic = ClangAstTools.field(node, "loc"),
+			start:Dynamic = ClangAstTools.field(begin, "offset");
 		if (start == null)
-			start = field(location, "offset");
-		var finish:Dynamic = field(end, "offset"),
-			tokenLength:Dynamic = field(end, "tokLen");
+			start = ClangAstTools.field(location, "offset");
+		var finish:Dynamic = ClangAstTools.field(end, "offset"),
+			tokenLength:Dynamic = ClangAstTools.field(end, "tokLen");
 		if (start == null)
 			start = 0;
 		if (finish == null)
@@ -767,25 +779,27 @@ class CHeaderImporter {
 			record = records.get(recordName);
 		if (layout == null || layout.size != 4 || layout.align != 4 || record == null)
 			throw new InternalError('Handle "$name" must have a 4-byte, 4-byte-aligned record representation');
-		var fields:Array<Dynamic> = [for (child in children(record)) if (field(child, "kind") == "FieldDecl") child];
-		if (fields.length != 1 || field(fields[0], "name") != "id"
-			|| mapType(field(field(fields[0], "type"), "qualType")) != "u32")
+		var fields:Array<Dynamic> = [for (child in ClangAstTools.children(record)) if (ClangAstTools.stringField(child,
+			"kind") == "FieldDecl") child];
+		var id:Dynamic = fields.length == 1 ? fields[0] : null,
+			idType:Null<String> = ClangAstTools.stringField(ClangAstTools.field(id, "type"), "qualType");
+		if (idType == null || mapType(idType) != "u32" || ClangAstTools.stringField(id, "name") != "id")
 			throw new InternalError('Handle "$name" must contain one uint32_t field named id');
 	}
 
 	static function documentationText(node:Dynamic, ?notBefore:Int):Null<String> {
 		var comment:Dynamic = null;
-		for (child in children(node))
-			if (field(child, "kind") == "FullComment") {
+		for (child in ClangAstTools.children(node))
+			if (ClangAstTools.stringField(child, "kind") == "FullComment") {
 				comment = child;
 				break;
 			}
 		if (comment == null)
 			return null;
-		var file:Null<String> = field(node, "_hxiFile"),
-			range:Dynamic = field(comment, "range"),
-			begin:Dynamic = field(range, "begin"),
-			offset:Dynamic = field(begin, "offset");
+		var file:Null<String> = ClangAstTools.stringField(node, "_hxiFile"),
+			range:Dynamic = ClangAstTools.field(comment, "range"),
+			begin:Dynamic = ClangAstTools.field(range, "begin"),
+			offset:Dynamic = ClangAstTools.field(begin, "offset");
 		if (file == null || offset == null || !FileSystem.exists(file))
 			return null;
 		var source = sourceCache.get(file);
@@ -808,14 +822,14 @@ class CHeaderImporter {
 
 	/** A range's last byte offset; a declaration that ends in a macro reports it as its expansion location. */
 	static function endOffset(node:Dynamic):Null<Int> {
-		var range:Dynamic = field(node, "range");
-		var end:Dynamic = range == null ? null : field(range, "end");
+		var range:Dynamic = ClangAstTools.field(node, "range");
+		var end:Dynamic = range == null ? null : ClangAstTools.field(range, "end");
 		if (end == null)
 			return null;
-		var offset:Dynamic = field(end, "offset");
+		var offset:Dynamic = ClangAstTools.field(end, "offset");
 		if (offset == null) {
-			var expansion:Dynamic = field(end, "expansionLoc");
-			offset = expansion == null ? null : field(expansion, "offset");
+			var expansion:Dynamic = ClangAstTools.field(end, "expansionLoc");
+			offset = expansion == null ? null : ClangAstTools.field(expansion, "offset");
 		}
 		return offset == null ? null : Std.int(offset);
 	}
@@ -855,8 +869,8 @@ class CHeaderImporter {
 	}
 
 	static function fieldTypeProjection(entry:Dynamic, qualifiedType:String):String {
-		for (child in children(entry)) {
-			if (field(child, "kind") != "AnnotateAttr")
+		for (child in ClangAstTools.children(entry)) {
+			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
 			var annotation = annotationSource(entry, child);
 			if (annotation.indexOf("hxi:nullable_utf8") >= 0)
@@ -868,17 +882,17 @@ class CHeaderImporter {
 	}
 
 	static function hasAnnotation(node:Dynamic, expected:String):Bool {
-		var file:Null<String> = field(node, "_hxiFile");
+		var file:Null<String> = ClangAstTools.stringField(node, "_hxiFile");
 		if (file == null || !FileSystem.exists(file))
 			return false;
-		for (child in children(node)) {
-			if (field(child, "kind") != "AnnotateAttr")
+		for (child in ClangAstTools.children(node)) {
+			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
-			var range:Dynamic = field(child, "range"),
-				begin:Dynamic = field(range, "begin"),
-				end:Dynamic = field(range, "end"),
-				spellingBegin:Dynamic = field(begin, "spellingLoc"),
-				spellingEnd:Dynamic = field(end, "spellingLoc");
+			var range:Dynamic = ClangAstTools.field(child, "range"),
+				begin:Dynamic = ClangAstTools.field(range, "begin"),
+				end:Dynamic = ClangAstTools.field(range, "end"),
+				spellingBegin:Dynamic = ClangAstTools.field(begin, "spellingLoc"),
+				spellingEnd:Dynamic = ClangAstTools.field(end, "spellingLoc");
 			if (spellingBegin == null)
 				spellingBegin = begin;
 			if (spellingEnd == null)
@@ -890,8 +904,9 @@ class CHeaderImporter {
 	}
 
 	static function annotationMacroArgument(node:Dynamic, expected:String):Null<String> {
-		for (child in children(node)) {
-			if (field(child, "kind") != "AnnotateAttr" || annotationSource(node, child).indexOf(expected) < 0)
+		for (child in ClangAstTools.children(node)) {
+			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr"
+				|| annotationSource(node, child).indexOf(expected) < 0)
 				continue;
 			return expansionArgument(node, child);
 		}
@@ -899,12 +914,12 @@ class CHeaderImporter {
 	}
 
 	static function annotationSource(node:Dynamic, annotation:Dynamic):String {
-		var range:Dynamic = field(annotation, "range"),
-			begin:Dynamic = field(range, "begin"),
-			end:Dynamic = field(range, "end"),
-			spellingBegin:Dynamic = field(begin, "spellingLoc"),
-			spellingEnd:Dynamic = field(end, "spellingLoc"),
-			file:Null<String> = field(node, "_hxiFile");
+		var range:Dynamic = ClangAstTools.field(annotation, "range"),
+			begin:Dynamic = ClangAstTools.field(range, "begin"),
+			end:Dynamic = ClangAstTools.field(range, "end"),
+			spellingBegin:Dynamic = ClangAstTools.field(begin, "spellingLoc"),
+			spellingEnd:Dynamic = ClangAstTools.field(end, "spellingLoc"),
+			file = ClangAstTools.stringField(node, "_hxiFile");
 		if (file == null)
 			return "";
 		return sourceRange(file, spellingBegin == null ? begin : spellingBegin,
@@ -912,15 +927,15 @@ class CHeaderImporter {
 	}
 
 	static function expansionArgument(node:Dynamic, annotation:Dynamic, ?argumentPattern:String):Null<String> {
-		var range:Dynamic = field(annotation, "range"),
-			begin:Dynamic = field(range, "begin"),
-			expansion:Dynamic = field(begin, "expansionLoc"),
-			offset:Dynamic = field(expansion, "offset"),
-			file:Null<String> = field(expansion, "file");
+		var range:Dynamic = ClangAstTools.field(annotation, "range"),
+			begin:Dynamic = ClangAstTools.field(range, "begin"),
+			expansion:Dynamic = ClangAstTools.field(begin, "expansionLoc"),
+			offset:Dynamic = ClangAstTools.field(expansion, "offset"),
+			file = ClangAstTools.stringField(expansion, "file");
 		if (offset == null)
 			return null;
 		if (file == null)
-			file = field(node, "_hxiFile");
+			file = ClangAstTools.stringField(node, "_hxiFile");
 		if (file == null)
 			return null;
 		// Clang reports byte offsets; slice the raw bytes so non-ASCII text earlier in the header cannot shift them.
@@ -932,32 +947,14 @@ class CHeaderImporter {
 	}
 
 	static function sourceRange(defaultFile:String, begin:Dynamic, end:Dynamic):String {
-		var start:Dynamic = field(begin, "offset"),
-			finish:Dynamic = field(end, "offset"),
-			tokenLength:Dynamic = field(end, "tokLen");
+		var start:Dynamic = ClangAstTools.field(begin, "offset"),
+			finish:Dynamic = ClangAstTools.field(end, "offset"),
+			tokenLength:Dynamic = ClangAstTools.field(end, "tokLen");
 		if (start == null || finish == null)
 			return "";
-		var sourceFile:Null<String> = field(begin, "file"),
+		var sourceFile:Null<String> = ClangAstTools.stringField(begin, "file"),
 			source = File.getBytes(sourceFile == null ? defaultFile : sourceFile);
 		return byteSlice(source, start, finish + (tokenLength == null ? 1 : tokenLength));
-	}
-
-	static function locationPath(node:Dynamic):Null<String> {
-		var location:Dynamic = field(node, "loc"),
-			range:Dynamic = field(node, "range"),
-			begin:Dynamic = field(range, "begin"),
-			expansion:Dynamic = field(begin, "expansionLoc"),
-			path:Null<String> = field(expansion, "file");
-		if (path != null)
-			return path;
-		path = field(location, "file");
-		if (path != null)
-			return path;
-		var spelling:Dynamic = field(begin, "spellingLoc");
-		path = field(spelling, "file");
-		if (path != null)
-			return path;
-		return field(begin, "file");
 	}
 
 	static function functionPointer(type:String):Null<{arguments:Array<String>, result:String, callConvention:String}> {
@@ -1062,16 +1059,11 @@ class CHeaderImporter {
 		return ClangRecordLayouts.parse(text);
 	}
 
-	static function children(node:Dynamic):Array<Dynamic> {
-		var value:Null<Array<Dynamic>> = field(node, "inner");
-		return value == null ? [] : value;
-	}
-
 	static function constantValue(node:Dynamic):Null<String> {
-		var value:Null<String> = field(node, "value");
+		var value:Null<String> = ClangAstTools.stringField(node, "value");
 		if (value != null)
 			return value;
-		for (child in children(node)) {
+		for (child in ClangAstTools.children(node)) {
 			value = constantValue(child);
 			if (value != null)
 				return value;
@@ -1090,12 +1082,12 @@ class CHeaderImporter {
 		if (allowUnsigned64 && StringTools.startsWith(value, "-")) {
 			var parsedNegative = parseProjectedInt64(value);
 			if (Int64.compare(parsedNegative, parseProjectedInt64("-9223372036854775808")) < 0)
-				throw new InternalError('${declarationLocation(node)}: flag constant "$value" does not fit a 64-bit Haxe Int64');
+				throw new InternalError('${ClangAstTools.declarationLocation(node)}: flag constant "$value" does not fit a 64-bit Haxe Int64');
 			return Int64.toStr(parsedNegative);
 		}
 		if (allowUnsigned64 && compareDecimal(value, "9223372036854775807") > 0) {
 			if (compareDecimal(value, "18446744073709551615") > 0)
-				throw new InternalError('${declarationLocation(node)}: flag constant "$value" does not fit a 64-bit unsigned integer');
+				throw new InternalError('${ClangAstTools.declarationLocation(node)}: flag constant "$value" does not fit a 64-bit unsigned integer');
 			value = "-" + subtractDecimal("18446744073709551616", value);
 			return Int64.toStr(parseProjectedInt64(value));
 		}
@@ -1103,7 +1095,7 @@ class CHeaderImporter {
 			minimum = Int64.parseString("-2147483648"),
 			maximum = Int64.parseString(allowUnsigned64 ? "9223372036854775807" : "4294967295");
 		if (Int64.compare(parsed, minimum) < 0 || Int64.compare(parsed, maximum) > 0)
-			throw new InternalError('${declarationLocation(node)}: untyped constant "$value" does not fit a ${allowUnsigned64 ? "64-bit" : "32-bit"} Haxe Int');
+			throw new InternalError('${ClangAstTools.declarationLocation(node)}: untyped constant "$value" does not fit a ${allowUnsigned64 ? "64-bit" : "32-bit"} Haxe Int');
 		if (!allowUnsigned64 && Int64.compare(parsed, Int64.parseString("2147483647")) > 0)
 			parsed = Int64.sub(parsed, Int64.parseString("4294967296"));
 		return Int64.toStr(parsed);
@@ -1152,8 +1144,8 @@ class CHeaderImporter {
 		return integerAnnotation(node, "hxi:flags:", "flags");
 
 	static function integerAnnotation(node:Dynamic, marker:String, kind:String):Null<String> {
-		for (child in children(node)) {
-			if (field(child, "kind") != "AnnotateAttr")
+		for (child in ClangAstTools.children(node)) {
+			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
 				continue;
 			var source = annotationSource(node, child);
 			if (source.indexOf(marker) < 0)
@@ -1164,48 +1156,33 @@ class CHeaderImporter {
 			var argument = expansionArgument(node, child);
 			if (argument != null)
 				return argument;
-			throw new InternalError('${declarationLocation(node)}: could not resolve annotated $kind type');
+			throw new InternalError('${ClangAstTools.declarationLocation(node)}: could not resolve annotated $kind type');
 		}
 		return null;
 	}
 
 	static function enumAlias(name:String, declarations:Array<Dynamic>):Dynamic {
 		for (declaration in declarations)
-			if (field(declaration, "kind") == "TypedefDecl" && field(declaration, "name") == name)
+			if (ClangAstTools.stringField(declaration, "kind") == "TypedefDecl"
+				&& ClangAstTools.stringField(declaration, "name") == name)
 				return declaration;
 		return null;
 	}
 
-	static function field(value:Dynamic, name:String):Dynamic
-		return value == null ? null : Reflect.field(value, name);
-
 	static function key(value:Dynamic):String
-		return Std.string(field(value, "kind")) + ":"
-			+ Std.string(field(value, "name") == null ? field(value, "_hxiEnumName") : field(value, "name"));
+		return Std.string(ClangAstTools.field(value, "kind")) + ":"
+			+ Std.string(ClangAstTools.stringField(value, "name") == null ? ClangAstTools.field(value,
+			"_hxiEnumName") : ClangAstTools.field(value, "name"));
 
 	static function isUserDeclaration(node:Dynamic, roots:Array<String>, currentFile:String):Bool {
-		var location:Dynamic = field(node, "loc");
+		var location:Dynamic = ClangAstTools.field(node, "loc");
 		if (location == null)
 			return false;
-		currentFile = pathKey(currentFile);
+		currentFile = ClangAstTools.pathKey(currentFile);
 		for (root in roots)
-			if (currentFile == pathKey(root) || StringTools.startsWith(currentFile, pathKey(root) + "/"))
+			if (currentFile == ClangAstTools.pathKey(root)
+				|| StringTools.startsWith(currentFile, ClangAstTools.pathKey(root) + "/"))
 				return true;
 		return false;
-	}
-
-	static function pathKey(path:String):String
-		return StringTools.replace(path, "\\", "/");
-
-	static function declarationLocation(node:Dynamic):String {
-		var location:Dynamic = field(node, "loc"),
-			file:Null<String> = field(node, "_hxiFile"),
-			line:Dynamic = field(location, "line"),
-			column:Dynamic = field(location, "col");
-		if (file == null)
-			file = "<header>";
-		// Clang's line and column are JSON numbers: convert explicitly, since a conditional typed by
-		// its "?" branch would cast them to String, which fails on HashLink.
-		return '$file:${line == null ? "?" : Std.string(line)}:${column == null ? "?" : Std.string(column)}';
 	}
 }
