@@ -43,7 +43,7 @@ class HlModuleRoundTripMain {
 			default: continue;
 		}];
 		expect(counterIds.join(",") == "7", "Counter's object type carries its class id");
-		var bytes = HlWriter.encode(code).flatten(), module = HlModuleReader.read(bytes);
+		var encoded = HlWriter.encode(code), bytes = encoded.flatten(), module = HlModuleReader.read(bytes);
 		expect(module.strings.join("\n") == code.strings.join("\n"), "the string table reads back");
 		expect(module.ints.join(",") == code.ints.join(","), "the integer table reads back");
 		expect(module.floats.join(",") == code.floats.join(","), "the float table reads back");
@@ -89,6 +89,16 @@ class HlModuleRoundTripMain {
 			"class Main { static function main() { var m = new Map<String, Int>(); m['x'] = 1; try { trace(m['x'] + Std.random(2)); } catch (e:Dynamic) {} } }");
 		var haxe = Path.join([Sys.getCwd(), ".tools", "haxe", Sys.systemName() == "Windows" ? "haxe.exe" : "haxe"]),
 			output = Path.join([work, "main.hl"]);
+		FileSystem.createDirectory(output);
+		var failed = false;
+		try HlWriter.saveSegments(encoded, output) catch (_:Dynamic) failed = true;
+		expect(failed && FileSystem.isDirectory(output) && FileSystem.readDirectory(work).length == 2,
+			"a failed publication leaves the directory intact and removes its temporary file");
+		FileSystem.deleteDirectory(output);
+		File.saveContent(output, "previous module");
+		HlWriter.saveSegments(encoded, output);
+		expect(File.getBytes(output).compare(bytes) == 0,
+			"streaming replaces an existing module with its exact encoding");
 		var status = Sys.command(haxe, ["-cp", work, "-main", "Main", "-hl", output]);
 		expect(status == 0, "stock Haxe builds the probe");
 		var stock = HlModuleReader.read(File.getBytes(output));

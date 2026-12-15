@@ -3,6 +3,11 @@ import haxe.io.BytesOutput;
 import portable.io.ByteSink;
 import portable.io.SegmentedBytes;
 
+private class ShortOutput extends BytesOutput {
+	override public function writeBytes(bytes:Bytes, pos:Int, len:Int):Int
+		return super.writeBytes(bytes, pos, len > 37 ? 37 : len);
+}
+
 /** ByteSink writes the bytes a BytesOutput would, copies what it is given unless told it may share it, and finishes into segments. */
 class ByteSinkMain {
 	static function main():Void {
@@ -43,7 +48,7 @@ class ByteSinkMain {
 		expect(result.length == expected.length && sink.length == expected.length, "length counts everything written");
 		expect(result.flatten().compare(expected) == 0, "the same bytes as BytesOutput");
 		expect(result.equals(SegmentedBytes.ofBytes(expected)), "equal to the same bytes in one segment");
-		var out = new BytesOutput();
+		var out = new ShortOutput();
 		result.writeTo(out);
 		expect(out.getBytes().compare(expected) == 0, "writeTo streams the same bytes");
 

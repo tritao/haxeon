@@ -91,24 +91,20 @@ class HlWriter {
 
 	/** Writes a module to `path` through a temporary file beside it, so a reader never sees half a module. */
 	public static function saveSegments(module:SegmentedBytes, path:String):Void {
-		// The self-hosted build's standard library has no streaming file output yet.
-		#if haxeon
-		File.saveBytes(path, module.flatten());
-		#else
-		var temporary = path + ".tmp",
-			destination = File.write(temporary, true);
+		var temporary = path + ".tmp." + Std.string(Std.random(0x3fffffff)),
+			destination = File.write(temporary, true),
+			open = true;
 		try {
 			module.writeTo(destination);
-		} catch (error:haxe.Exception) {
+			open = false;
 			destination.close();
-			sys.FileSystem.deleteFile(temporary);
+			sys.FileSystem.rename(temporary, path);
+		} catch (error:Dynamic) {
+			if (open)
+				try destination.close() catch (_:Dynamic) {}
+			try sys.FileSystem.deleteFile(temporary) catch (_:Dynamic) {}
 			throw error;
 		}
-		destination.close();
-		if (sys.FileSystem.exists(path))
-			sys.FileSystem.deleteFile(path);
-		sys.FileSystem.rename(temporary, path);
-		#end
 	}
 
 	/** Public because index encoding is part of the HLB format contract. */
