@@ -676,6 +676,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		checkDefaults(defaults);
 		var mergedUnits = classUnits.concat(functionUnits).concat(abstractUnits);
 		session.mergeUnits(mergedUnits);
+		bodyTyper.genericInstantiation.rebuildMoved();
 		classUnits.truncate(0);
 		functionUnits.truncate(0);
 		abstractUnits.truncate(0);

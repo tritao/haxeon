@@ -8,7 +8,7 @@ using compiler.compilation.BackendArtifact;
 /**
  * A generic function specialization's request holds the inputs its producer reads besides the caller's typing stack
  * (docs/design/INCREMENTAL_COMPILATION_PLAN.md, phase 1). With request checks on, every caller of one emitted name must give
- * the same inputs, whatever their order and whichever worker typed them, and a disagreement fails the compile. With checks on,
+ * the same inputs, whatever their order and whichever worker typed them, and a disagreement fails the compile. In either mode,
  * the producer types each supported body from its request replayed against the current declarations, without the caller,
  * and the emitted module is the one an unchecked build emits.
  */
@@ -39,6 +39,7 @@ class GenericSpecializationRequestMain {
 
 	static function main():Void {
 		registryChecks();
+		movedRequests();
 		// Both callers share each key; the order they are typed in does not change any request.
 		var forward = build([FIRST, SECOND], true), reversed = build([SECOND, FIRST], true);
 		for (name => spelled in forward)
@@ -50,6 +51,43 @@ class GenericSpecializationRequestMain {
 		if (unchecked.get(EMITTED) != forward.get(EMITTED))
 			throw "replaying requests changed the emitted module";
 		Sys.println("PASS: generic specialization requests agree across callers and workers");
+	}
+
+	/** Exercise both elaboration and concrete iteration without typing either caller a second time. */
+	static function movedRequests():Void {
+		function setup(library:String):Compiler {
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.addSourceRoot("stdlib");
+			compiler.update("Library.hx", library);
+			compiler.update("Holder.hx", HOLDER);
+			compiler.update("Main.hx", [
+				"class Main {",
+				FIRST,
+				SECOND,
+				"	static function main():Int return first() + second();",
+				"}"
+			].join("\n"));
+			return compiler;
+		}
+		var warm = setup(LIBRARY);
+		@:privateAccess warm.state.genericSpecializations.beginRequestCheck();
+		warm.compile("Main");
+		for (source in ["\n" + LIBRARY, LIBRARY]) {
+			warm.update("Library.hx", source);
+			var built = warm.compile("Main");
+			for (caller in ["Main.first", "Main.second"])
+				if (built.retyped.contains(caller))
+					throw 'moving Library retyped $caller: ${built.retyped}';
+			var registry = @:privateAccess warm.state.genericSpecializations;
+			for (name in @:privateAccess registry.names)
+				if (StringTools.startsWith(name, "$generic:Library.") && registry.replayed(name) != true)
+					throw 'missing independent replay of $name';
+			var fresh = setup(source).compile("Main");
+			if (built.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw "moved requests produced different bytes from a fresh build";
+		}
 	}
 
 	/** The key of the emitted module's bytes in what `build` returns. */

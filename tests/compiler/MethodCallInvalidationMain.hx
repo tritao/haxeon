@@ -88,8 +88,8 @@ class MethodCallInvalidationMain {
 			update(extra, "f(value)");
 			var edit = compiler.compile("Main", null, false);
 			var typed = [for (name in callers) if (edit.retyped.contains(name + ".run")) name];
-			if (typed.length != 1)
-				throw 'moving a shared method should request it once: ${edit.retyped}';
+			if (typed.length != 0)
+				throw 'moving a shared method retyped unchanged callers: ${edit.retyped}';
 		}
 		update("\n", "f(this.value)");
 		var changed = compiler.compile("Main", null, false);

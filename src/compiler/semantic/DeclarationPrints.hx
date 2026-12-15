@@ -745,9 +745,10 @@ class DeclarationPrints {
 		printOrWalk(id, fn.span, positions,
 			compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0,
 			() -> canonical.body(fn.body, positions));
-		// Code generation needs source positions. Representation analysis only inspects syntax.
-		if ((tag & OWNER_BODY) != 0)
-			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, OWNER_BODY,
+		// Position-only moves also matter for generic methods on non-generic owners. Only owner
+		// representation inputs carry OWNER_BODY, which triggers global owner analysis.
+		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets)
+			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, tag,
 				() -> canonical.body(fn.body, PositionsCount.Ignored));
 	}
 

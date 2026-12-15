@@ -1,5 +1,7 @@
 package compiler.semantic;
 
+import compiler.semantic.GenericSpecializationRegistry.GenericSpecializationRequest;
+
 /** What of a declaration, or of the program, a fact is (`DeclarationFacts`). */
 enum abstract FactAspect(Int) to Int {
 	/** A function's signature: its arguments with their defaults, its result, its type parameters, flags and metadata. */
@@ -60,7 +62,7 @@ enum abstract FactAspect(Int) to Int {
 	/** The members that can affect how an ordinary generic class represents its parameters. */
 	var GenericMembers = 15;
 
-	/** The syntax a generic representation decision inspects, independent of debug positions. */
+	/** Position-independent syntax for generic representation decisions and specialization moves. */
 	var OwnerBody = 16;
 
 	/**
@@ -91,12 +93,16 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	 */
 	public final standalone:Bool;
 
+	/** Warm-only producer input. Restored records ask an ordinary caller to supply it again. */
+	public final request:Null<GenericSpecializationRequest>;
+
 	public function new(revision:Int, reads:Array<Int>, module:String, ?specializations:Array<Int>,
-			standalone:Bool = false) {
+			standalone:Bool = false, ?request:GenericSpecializationRequest) {
 		super(revision, reads);
 		this.module = module;
 		this.specializations = specializations;
 		this.standalone = standalone;
+		this.request = request;
 	}
 
 	/**
@@ -789,29 +795,30 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return true;
 	}
 
-	/** Specializations are emitted on demand. Retype the first unchanged caller of each
-	 * moved specialization to request it again. Validate every read before accepting
-	 * another caller, including when a caller requests several specializations. */
-	public function reuseCaller(id:Int, record:UnitReads, requested:Map<Int, Bool>):Bool {
+	/** A retained caller can demand a moved body directly. Without a usable request the first
+	 * caller still supplies it. Do not schedule work until every changed read is accounted for. */
+	public function reuseCaller(id:Int, record:UnitReads, requested:Map<Int, Bool>,
+			registry:GenericSpecializationRegistry):Bool {
 		var asked = record.specializations;
 		if (asked == null)
 			return false;
-		var covered = true;
-		for (read in record.reads) {
-			if (latestChange(read) <= record.revision)
-				continue;
-			if (!asked.contains(read) || !movedSpecialization(read, record.revision))
+		for (read in record.reads)
+			if (latestChange(read) > record.revision
+				&& (!asked.contains(read) || !movedSpecialization(read, record.revision)))
 				return false;
-			if (!requested.exists(read))
-				covered = false;
-		}
-		if (!covered) {
-			for (read in asked)
-				if (latestChange(read) > record.revision)
-					requested.set(read, true);
+		var covered = true;
+		for (read in asked)
+			if (latestChange(read) > record.revision && !requested.exists(read)) {
+				requested.set(read, true);
+				var request = unitRecord(read)?.request;
+				if (request == null)
+					covered = false;
+				else
+					registry.scheduleMoved(request);
+			}
+		if (!covered)
 			return false;
-		}
-		write(id, new UnitReads(revision, record.reads, record.module, asked, record.standalone));
+		write(id, new UnitReads(revision, record.reads, record.module, asked, record.standalone, record.request));
 		return true;
 	}
 

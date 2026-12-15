@@ -16,10 +16,8 @@ typedef GenericSpecialization = {
 }
 
 /**
- * The inputs generic function specialization types a body from, without its caller: the producer
- * (`GenericInstantiation.typeSpecializationBody`) reads them alone, and with request checks on resolves
- * the declaration from `origin` and the iteration substitutions. Key-path constants are set before the
- * body is typed. Transient: the registry compares canonical spellings within one build; none is stored.
+ * Inputs for a generic function body. A warm session can retain closed requests for ordinary methods.
+ * A restarted session has only the emitted names and obtains new requests by typing callers.
  */
 typedef GenericSpecializationRequest = {
 	final name:String;
@@ -37,6 +35,59 @@ typedef GenericSpecializationRequest = {
 @:nullSafety(Strict)
 class GenericSpecializationRegistry {
 	var names:Map<String, String> = [];
+
+	// Only closed types can cross typing sessions. A monomorph can retain its inference context and
+	// an anonymous type can contain a recursive field graph. Key paths also need their definitions.
+	final produced:Map<String, GenericSpecializationRequest> = [];
+	final pending:Map<String, GenericSpecializationRequest> = [];
+
+	static function closed(type:CompilerType):Bool {
+		return switch type {
+			case TAnonymous(_, _) | TMonomorph(_) | TTypeParameter(_, _) | TKeyPath(_, _, _): false;
+			case TInstance(_, _, arguments): allClosed(arguments);
+			case TAbstract(_, arguments, representation): allClosed(arguments) && closed(representation);
+			case TFunction(arguments, result, _): allClosed(arguments) && closed(result);
+			case TNullable(element) | TArray(element) | TIterator(element): closed(element);
+			case TMap(key, value): closed(key) && closed(value);
+			default: true;
+		};
+	}
+
+	static function allClosed(types:Array<CompilerType>):Bool {
+		for (type in types)
+			if (!closed(type))
+				return false;
+		return true;
+	}
+
+	public function remember(request:GenericSpecializationRequest, supported:Bool):Void {
+		produced.remove(request.name);
+		if (!supported || request.constants.iterator().hasNext() || !allClosed(request.representations)
+			|| (request.receiver != null && !closed(request.receiver)))
+			return;
+		for (type in request.substitutions)
+			if (!closed(type))
+				return;
+		produced.set(request.name, request);
+	}
+
+	/** Transfer this build's input to the unit record that owns its lifetime and rollback. */
+	public function takeProduced(name:String):Null<GenericSpecializationRequest> {
+		var request = produced.get(name);
+		if (request != null)
+			produced.remove(name);
+		return request;
+	}
+
+	public function scheduleMoved(request:GenericSpecializationRequest):Void
+		pending.set(request.name, request);
+
+	public function takeMoved():Array<GenericSpecializationRequest> {
+		var result = [for (request in pending) request];
+		pending.clear();
+		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		return result;
+	}
 
 	/** Opt-in comparison of requests made during one typing run. */
 	public var checkRequests(get, never):Bool;
@@ -71,6 +122,8 @@ class GenericSpecializationRegistry {
 		for (key => name in other.names)
 			if (!names.exists(key))
 				names.set(key, name);
+		for (name => request in other.produced)
+			produced.set(name, request);
 		var observed = other.requests;
 		if (checkRequests && observed != null)
 			for (name => spelled in observed)

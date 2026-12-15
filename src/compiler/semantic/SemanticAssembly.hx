@@ -1234,7 +1234,7 @@ class SemanticAssembly {
 				}
 				if (facts.aspect(changed) == FactAspect.Unit && state.revision == state.lastGoodRevision
 					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit)
-					&& facts.reuseCaller(id, record, requested))
+					&& facts.reuseCaller(id, record, requested, context.state.genericSpecializations))
 					return;
 				changedUnits.push(id);
 				var reason = readReason(unit, facts.aspect(changed), facts.name(changed));

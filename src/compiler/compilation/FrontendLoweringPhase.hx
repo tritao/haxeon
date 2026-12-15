@@ -683,7 +683,8 @@ class FrontendLoweringPhase {
 			facts.recordUnit(id,
 				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, facts.withoutCoveredFields(read),
 				module, specializations,
-				reads.standalone.exists(unit)));
+				reads.standalone.exists(unit), compiler.semantic.GeneratedNames.isSpecialization(unit)
+				? context.state.genericSpecializations.takeProduced(unit) : null));
 		}
 	}
 

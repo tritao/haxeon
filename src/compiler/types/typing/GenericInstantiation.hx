@@ -185,7 +185,6 @@ class GenericInstantiation {
 				for (index in 0...genericCall.arguments.length) if (!call.constantIndices.exists(index))
 					genericCall.arguments[index]
 			];
-		session.keyPaths.setConstants(specialization.name, call.constants);
 		var representationReceiver:Null<CompilerType> = null;
 		if (receiver != null)
 			representationReceiver = session.declarations.abstracts.exists(requiredString(owner))
@@ -351,31 +350,38 @@ class GenericInstantiation {
 			}
 	}
 
-	/**
-	 * Types the body of the specialization `request` names once, as a shared unit of its own, unless it was typed already: the unit
-	 * is merged where its first user in declaration order used it (`TypingSession.useSharedUnit`). With `unused`, no user has asked
-	 * for it yet, so it is typed into an output of its own wherever typing is. The body is typed from `request` alone, whose
-	 * key-path constants are already set (`KeyPathTyping`); `requested` is the declaration as its first requester resolved it.
-	 * With request checks on, a supported request instead rebuilds its declaration from the current ones
-	 * (`requestedDeclaration`), as a replay without a caller would; one that disagrees with `requested` fails the compile, and
-	 * an unsupported one keeps `requested`.
-	 */
-	function typeSpecializationBody(request:GenericSpecializationRequest, requested:AstFunction, unused:Bool):Void {
+	/** Demand from retained callers has no new call expression to supply the declaration. */
+	public function rebuildMoved():Void {
+		for (request in session.genericSpecializations.takeMoved()) {
+			session.genericSpecializations.recordRequest(request);
+			if (!session.emittedGenericBodies.exists(request.name))
+				typeSpecializationBody(request, null, true);
+			session.useSharedUnit(request.name);
+		}
+	}
+
+	/** Reserve the name before typing dependencies so recursive requests share one output. */
+	function typeSpecializationBody(request:GenericSpecializationRequest, requested:Null<AstFunction>,
+			unused:Bool):Void {
 		var name = request.name;
 		if (session.emittedGenericBodies.exists(name))
 			return;
 		session.emittedGenericBodies.set(name, true);
-		var fn = requested;
-		if (session.genericSpecializations.checkRequests) {
-			var replayed = requestedDeclaration(request);
-			if (replayed != null) {
-				var difference = declarationDifference(replayed, requested);
-				if (difference != null)
+		var replayed = requestedDeclaration(request);
+		if (replayed != null && requested != null) {
+			var difference = declarationDifference(replayed, requested);
+			if (difference != null) {
+				if (session.genericSpecializations.checkRequests)
 					throw new InternalError('Generic specialization "$name" replays a different declaration: $difference');
-				fn = replayed;
+				replayed = null;
 			}
-			session.genericSpecializations.recordReplay(name, replayed != null);
 		}
+		var fn = replayed ?? requested;
+		if (fn == null)
+			throw new InternalError('Missing declaration for moved specialization "$name"');
+		session.genericSpecializations.recordReplay(name, replayed != null);
+		session.genericSpecializations.remember(request, replayed != null);
+		session.keyPaths.setConstants(name, request.constants);
 		var owner = request.owner,
 			isStatic = request.isStatic,
 			receiver = request.receiver,
@@ -396,21 +402,22 @@ class GenericInstantiation {
 		var owner = request.owner;
 		if (owner == null)
 			return null;
-		// The program's facts as they are, without reading or demanding a declaration: the requester resolved these already.
+		// The original lookup belongs to the caller. A retained caller already validated it.
 		var info = session.env.methodInfo.get(request.origin);
 		if (info == null || info.isConstructor || info.owner != owner || info.signature.name != request.functionName
 			|| session.declarations.abstracts.loadedEntries().exists(owner))
 			return null;
-		var fn = info.signature, arguments = fn.arguments.copy(), iterated = false;
+		var fn = info.signature, arguments = fn.arguments;
 		for (parameter in request.substitutions.keys())
 			if (StringTools.startsWith(parameter, ITERATION_ARGUMENT)) {
 				var index = Std.parseInt(parameter.substr(ITERATION_ARGUMENT.length));
 				if (index == null || index < 0 || index >= arguments.length)
 					return null;
+				if (arguments == fn.arguments)
+					arguments = fn.arguments.copy();
 				arguments[index] = iterationArgument(fn.arguments[index], index);
-				iterated = true;
 			}
-		return iterated ? AstFunctions.withArguments(fn, arguments) : fn;
+		return arguments == fn.arguments ? fn : AstFunctions.withArguments(fn, arguments);
 	}
 
 	/** How the replayed declaration `replayed` differs from `requested`, null when they type the same body. */
@@ -531,7 +538,6 @@ class GenericInstantiation {
 			representation = session.representation.genericFunction(fn, [], underlying),
 			specialization = session.genericSpecializations.request(baseName, [], representation.policies),
 			constants:Map<String, String> = [];
-		session.keyPaths.setConstants(specialization.name, constants);
 		var receiver = instanceMember ? abstractReceiverType(owner, representation.substitutions) : null;
 		var request:GenericSpecializationRequest = {
 			name: specialization.name,

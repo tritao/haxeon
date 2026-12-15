@@ -7,6 +7,18 @@ Date: 2026-12-15
 Proposed. See the [incremental compilation plan](../design/INCREMENTAL_COMPILATION_PLAN.md)
 for rollout and deletion criteria. References below describe the prototype at `d8de3a453`.
 
+## Implementation status
+
+Warm builds can now replay a position-only move for ordinary methods with closed representation
+types, including calls specialized for concrete iteration. The request travels with the unit's
+recorded reads, so rollback and removal follow the same lifetime. After selected bodies merge,
+the typer processes requests from retained callers in emitted-name order. A body already requested
+by newly typed code is shared.
+
+The store still omits requests. A restarted session recovers them by typing a caller. The same
+fallback covers key-path constants, open or structural types, and unsupported declarations.
+The general demand traversal and narrower call-contract checks remain open.
+
 ## Context
 
 The first caller that requests a generic specialization supplies the typing context needed to build it.
