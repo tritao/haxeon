@@ -105,12 +105,16 @@ if(EMSCRIPTEN)
         "Embed IBMPlexSans-Regular.ttf into the Emscripten web host"
         ON)
     target_sources(nativekit_ui PRIVATE src/platform/wasm/browser_pointer_events.cpp)
-    target_compile_options(nativekit_ui PRIVATE $<$<CONFIG:Release>:-Os>)
-    target_compile_options(nkui_image_decode PRIVATE $<$<CONFIG:Release>:-Os>)
+    target_compile_options(nativekit_ui PRIVATE
+        $<$<CONFIG:Release>:-Oz>)
+    target_compile_options(nkui_image_decode PRIVATE
+        $<$<CONFIG:Release>:-Oz>
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
     if(NKUI_EMBED_DEFAULT_FONT)
         set(NKUI_DEFAULT_FONT "${NKUI_PACKAGE_DIR}/assets/fonts/IBMPlexSans-Regular.ttf")
         set(NKUI_DEFAULT_FONT_LICENSE "${NKUI_PACKAGE_DIR}/assets/fonts/IBM-Plex-OFL.txt")
         target_compile_definitions(nativekit_ui PRIVATE NKUI_EMBED_DEFAULT_FONT=1)
+        target_compile_definitions(nkui_image_decode PRIVATE NKUI_EMBED_DEFAULT_FONT=1)
         target_link_options(nativekit_ui INTERFACE
             "--embed-file=${NKUI_DEFAULT_FONT}@/ui/fonts/IBMPlexSans-Regular.ttf"
             "--embed-file=${NKUI_DEFAULT_FONT_LICENSE}@/ui/fonts/IBM-Plex-OFL.txt")

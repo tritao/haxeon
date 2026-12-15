@@ -96,7 +96,23 @@ if((NK_LIBRARY_TYPE STREQUAL "SHARED" AND NOT EMSCRIPTEN) OR EMSCRIPTEN)
         HB_NO_META
         HB_NO_OT_SHAPE_FRACTIONS)
     if(EMSCRIPTEN)
-        target_compile_definitions(harfbuzz PRIVATE HB_NO_MT)
+        target_compile_definitions(harfbuzz PRIVATE
+            HB_NO_MT
+            HB_NO_VAR
+            HB_NO_VERTICAL
+            HB_NO_NAME
+            HB_NO_MMAP
+            HB_NO_GETENV
+            HB_NO_ATEXIT
+            HB_NO_ERRNO
+            HB_NO_SETLOCALE
+            HB_DISABLE_DEPRECATED
+            HB_NO_HINTING
+            HB_NO_LAYOUT_COLLECT_GLYPHS
+            HB_NO_LAYOUT_RARELY_USED
+            HB_NO_LAYOUT_UNUSED
+            HB_NO_UCD_UNASSIGNED
+            HB_OPTIMIZE_SIZE_MORE)
     endif()
     # CoreText's glyph-name callbacks in the pinned HarfBuzz need OT glyph names on Apple.
     if(NOT APPLE)
@@ -110,7 +126,11 @@ if((NK_LIBRARY_TYPE STREQUAL "SHARED" AND NOT EMSCRIPTEN) OR EMSCRIPTEN)
 endif()
 if(NKUI_ENABLE_HARFBUZZ_SIZE_OPTIMIZATION AND
    CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
-    target_compile_options(harfbuzz PRIVATE $<$<CONFIG:Release>:-Os>)
+    if(EMSCRIPTEN)
+        target_compile_options(harfbuzz PRIVATE $<$<CONFIG:Release>:-Oz>)
+    else()
+        target_compile_options(harfbuzz PRIVATE $<$<CONFIG:Release>:-Os>)
+    endif()
 endif()
 # The pinned CoreText backend uses an int format for unsigned diagnostic values;
 # keep this third-party warning out of AppleClang builds.
@@ -203,6 +223,6 @@ foreach(target IN LISTS NKUI_SKRIBIDI_TARGETS)
         POSITION_INDEPENDENT_CODE YES
         C_VISIBILITY_PRESET hidden)
     if(EMSCRIPTEN)
-        target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-Os>)
+        target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-Oz>)
     endif()
 endforeach()

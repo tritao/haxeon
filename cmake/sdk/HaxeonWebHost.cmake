@@ -83,12 +83,13 @@ function(haxeon_add_web_host target)
   set_target_properties(${target} PROPERTIES OUTPUT_NAME host RUNTIME_OUTPUT_DIRECTORY "${_directory}")
   target_compile_definitions(${target} PRIVATE HAXEON_WEB_HOST_LIMIT=${_host_limit}
     HAXEON_WEB_MEMORY_SIZE=${HAXEON_WEB_MEMORY_SIZE})
+  target_compile_options(${target} PRIVATE "$<$<CONFIG:Release>:-Oz>")
   target_link_libraries(${target} PRIVATE ${_libraries} NativeKit::wasm_host_allocator)
   set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${HOST_EXPORTS}")
   # The memory is fixed: the program's part starts where the host's heap ends. The program's callbacks into native code are added
   # to the function table at run time (haxeon-host.js, callback_create).
   target_link_options(${target} PRIVATE
-    "$<$<CONFIG:Release>:-Os>"
+    "$<$<CONFIG:Release>:-Oz>"
     "-sINITIAL_MEMORY=${HAXEON_WEB_MEMORY_SIZE}"
     "-sALLOW_MEMORY_GROWTH=0"
     "-sEXPORTED_FUNCTIONS=@${HOST_EXPORTS}"

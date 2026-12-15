@@ -18,3 +18,6 @@ target_compile_definitions(nkui_nanovg_core
 set_target_properties(nkui_nanovg_core PROPERTIES
     POSITION_INDEPENDENT_CODE YES
     C_VISIBILITY_PRESET hidden)
+if(EMSCRIPTEN)
+    target_compile_options(nkui_nanovg_core PRIVATE $<$<CONFIG:Release>:-Oz>)
+endif()

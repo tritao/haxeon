@@ -2,6 +2,14 @@
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
+#if defined(__EMSCRIPTEN__)
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_GIF
+#if !defined(NKUI_EMBED_DEFAULT_FONT)
+#define STBI_NO_STDIO
+#endif
+#endif
 #include "stb_image.h"
 
 #include <limits>
@@ -14,6 +22,10 @@ class StbImageDecoder final : public ImageDecoder {
   public:
     bool decode_file(const char *path, DecodedImage &out_image) const override {
         out_image = {};
+#if defined(STBI_NO_STDIO)
+        (void)path;
+        return false;
+#else
         if (!path || !*path)
             return false;
 
@@ -22,6 +34,7 @@ class StbImageDecoder final : public ImageDecoder {
         int channels = 0;
         stbi_uc *decoded = stbi_load(path, &width, &height, &channels, 4);
         return take(decoded, width, height, out_image);
+#endif
     }
 
     bool decode_memory(const uint8_t *data, size_t size, DecodedImage &out_image) const override {
