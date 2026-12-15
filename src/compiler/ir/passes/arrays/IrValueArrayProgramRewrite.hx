@@ -1,6 +1,9 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
@@ -24,14 +27,14 @@ import compiler.ir.reuse.IrWalkTables;
 import compiler.ir.IrVerifier;
 import compiler.ir.IrVerifier.IrValueArrayLanes;
 
-/** What a function's body says about value arrays: the element keys its types name, and whether it has dynamic views. */
+/** What a function's body says about value arrays: the element indices its types name, and whether it has dynamic views. */
 @:nullSafety(Strict)
 private class ValueArraySummary {
 	public final source:IrFunction;
-	public final elements:Null<Map<String, Bool>>;
+	public final elements:Null<Map<Int, Bool>>;
 	public final dynamicViews:Bool;
 
-	public function new(source:IrFunction, elements:Null<Map<String, Bool>>, dynamicViews:Bool) {
+	public function new(source:IrFunction, elements:Null<Map<Int, Bool>>, dynamicViews:Bool) {
 		this.source = source;
 		this.elements = elements;
 		this.dynamicViews = dynamicViews;
@@ -47,18 +50,18 @@ private class ValueArraySummary {
 @:nullSafety(Strict)
 private class ValueArrayFunctionIndex {
 	/** The keys of a type that names none, shared by every such type. */
-	final none:Array<String> = [];
+	final none:Array<Int> = [];
 
 	final builder:IrBodyBuilder;
 	/** By function symbol, the function's summary, kept while its `source` is the function. */
-	var summaries = new compiler.core.Symbol.SymbolMap<ValueArraySummary>();
-	var dynamicDone = new compiler.core.Symbol.SymbolMap<IrFunction>();
+	var summaries = new SymbolMap<ValueArraySummary>();
+	var dynamicDone = new SymbolMap<IrFunction>();
 
 	/**
-	 * By element key, the positions in the program's functions of the functions whose types name an array of that element, in
+	 * By element index, the positions in the program's functions of the functions whose types name an array of that element, in
 	 * the order they were placed; a position may be listed twice, and one whose function no longer names the element stays.
 	 */
-	final positions:Map<String, Array<Int>> = [];
+	final positions:Array<Array<Int>>;
 
 	/** The positions of functions that may have dynamic views left: their types name `Array<Dynamic>`. */
 	var dynamicPositions:Array<Int> = [];
@@ -66,28 +69,29 @@ private class ValueArrayFunctionIndex {
 	/** How many of the program's functions are placed; `select` places the ones after by their summaries. */
 	var placedCount = 0;
 
-	/** By type id, the element keys a type names, once computed. */
-	final typeKeys:Array<Null<Array<String>>> = [];
+	/** By type id, the element indices a type names, once computed. */
+	final typeKeys:Array<Null<Array<Int>>> = [];
 
-	final objectKeys:Map<String, String> = [];
-	final optionalKeys:Map<String, String> = [];
-	final enumKeys:Map<String, String> = [];
-	final tagKeys:Map<String, String> = [];
+	final objectKeys = new SymbolMap<Int>();
+	final optionalKeys = new SymbolMap<Int>();
+	final enumKeys = new SymbolMap<Int>();
+	final tagKeys = new SymbolMap<Int>();
 	final arrayDynTypeId = IrTypeIds.id(Array(Dyn));
 	final dynTypeId = IrTypeIds.id(Dyn);
 
 	public function new(elements:Array<IrType>, builder:IrBodyBuilder) {
 		this.builder = builder;
-		for (element in elements)
-			switch element {
+		this.positions = [for (_ in 0...elements.length) []];
+		for (index in 0...elements.length)
+			switch elements[index] {
 				case Obj(name):
-					objectKeys.set(name, "value:" + name);
+					objectKeys.set(SymbolTable.intern(name), index);
 				case Nullable(Obj(name)):
-					optionalKeys.set(name, "nullable:" + name);
+					optionalKeys.set(SymbolTable.intern(name), index);
 				case Enum(name):
-					enumKeys.set(name, "enum:" + name);
+					enumKeys.set(SymbolTable.intern(name), index);
 				case EnumTag(name):
-					tagKeys.set(name, "enum-tag:" + name);
+					tagKeys.set(SymbolTable.intern(name), index);
 				default:
 			}
 	}
@@ -96,13 +100,21 @@ private class ValueArrayFunctionIndex {
 	public inline function bodyOf(fn:IrFunction):IrBody
 		return fn.encodedBody();
 
-	function key(type:IrType):Null<String>
+	function key(type:IrType):Int
 		return switch type {
-			case Obj(name): objectKeys.get(name);
-			case Nullable(Obj(name)): optionalKeys.get(name);
-			case Enum(name): enumKeys.get(name);
-			case EnumTag(name): tagKeys.get(name);
-			default: null;
+			case Obj(name):
+				var id = SymbolTable.known(name);
+				id.isNone() ? -1 : (objectKeys.get(id) ?? -1);
+			case Nullable(Obj(name)):
+				var id = SymbolTable.known(name);
+				id.isNone() ? -1 : (optionalKeys.get(id) ?? -1);
+			case Enum(name):
+				var id = SymbolTable.known(name);
+				id.isNone() ? -1 : (enumKeys.get(id) ?? -1);
+			case EnumTag(name):
+				var id = SymbolTable.known(name);
+				id.isNone() ? -1 : (tagKeys.get(id) ?? -1);
+			default: -1;
 		};
 
 	/** Pre-populates summaries for `functions` in parallel on cold builds so per-element rewrites only look them up. */
@@ -126,13 +138,13 @@ private class ValueArrayFunctionIndex {
 		}
 	}
 
-	function readKeysOf(id:Int):Array<String> {
+	function readKeysOf(id:Int):Array<Int> {
 		var known = id < typeKeys.length ? typeKeys[id] : null;
 		return known != null ? known : computeKeysOf(id);
 	}
 
 	function computeSummaryReadOnly(fn:IrFunction):ValueArraySummary {
-		var body = bodyOf(fn), elements:Null<Map<String, Bool>> = null, dynamicViews = false;
+		var body = bodyOf(fn), elements:Null<Map<Int, Bool>> = null, dynamicViews = false;
 		var arrayDyn = arrayDynTypeId, dyn = dynTypeId;
 		inline function visit(id:Int):Void {
 			var keys = readKeysOf(id);
@@ -140,8 +152,8 @@ private class ValueArrayFunctionIndex {
 				var map = elements;
 				if (map == null)
 					elements = map = [];
-				for (name in keys)
-					map.set(name, true);
+				for (elem in keys)
+					map.set(elem, true);
 			}
 		}
 		for (index in 0...body.argumentCount())
@@ -163,17 +175,17 @@ private class ValueArrayFunctionIndex {
 		return new ValueArraySummary(fn, elements, dynamicViews);
 	}
 
-	function computeKeysOf(id:Int):Array<String> {
-		var found:Null<Array<String>> = null;
+	function computeKeysOf(id:Int):Array<Int> {
+		var found:Null<Array<Int>> = null;
 		function visit(type:IrType):Void
 			switch type {
 				case Array(element), Iterator(element):
-					var name = key(element);
-					if (name != null) {
-						var names = found;
-						if (names == null)
-							found = names = [];
-						names.push(name);
+					var elem = key(element);
+					if (elem >= 0) {
+						var list = found;
+						if (list == null)
+							found = list = [];
+						list.push(elem);
 					}
 					visit(element);
 				case Nullable(element):
@@ -188,8 +200,8 @@ private class ValueArrayFunctionIndex {
 		return found == null ? none : found;
 	}
 
-	/** The element keys of the arrays and iterators type `id` names, at any depth. */
-	function keysOf(id:Int):Array<String> {
+	/** The element indices of the arrays and iterators type `id` names, at any depth. */
+	function keysOf(id:Int):Array<Int> {
 		var known = id < typeKeys.length ? typeKeys[id] : null;
 		if (known != null)
 			return known;
@@ -201,7 +213,7 @@ private class ValueArrayFunctionIndex {
 	}
 
 	function computeSummary(fn:IrFunction):ValueArraySummary {
-		var body = bodyOf(fn), elements:Null<Map<String, Bool>> = null, dynamicViews = false;
+		var body = bodyOf(fn), elements:Null<Map<Int, Bool>> = null, dynamicViews = false;
 		var arrayDyn = arrayDynTypeId, dyn = dynTypeId;
 		inline function visit(id:Int):Void {
 			var keys = keysOf(id);
@@ -209,8 +221,8 @@ private class ValueArrayFunctionIndex {
 				var map = elements;
 				if (map == null)
 					elements = map = [];
-				for (name in keys)
-					map.set(name, true);
+				for (elem in keys)
+					map.set(elem, true);
 			}
 		}
 		for (index in 0...body.argumentCount())
@@ -251,8 +263,8 @@ private class ValueArrayFunctionIndex {
 		if (id == arrayDynTypeId
 			&& (dynamicPositions.length == 0 || dynamicPositions[dynamicPositions.length - 1] != position))
 			dynamicPositions.push(position);
-		for (name in keysOf(id))
-			list(name, position);
+		for (elem in keysOf(id))
+			list(elem, position);
 	}
 
 	/** Places every function of `functions` by the array types `named` says it names (`placeType`). */
@@ -268,16 +280,14 @@ private class ValueArrayFunctionIndex {
 	public function placeFunction(position:Int, fn:IrFunction):Void {
 		var known = summary(fn), elements = known.elements;
 		if (elements != null)
-			for (name in elements.keys())
-				list(name, position);
+			for (elem in elements.keys())
+				list(elem, position);
 		if (known.dynamicViews)
 			dynamicPositions.push(position);
 	}
 
-	function list(name:String, position:Int):Void {
-		var listed = positions.get(name);
-		if (listed == null)
-			positions.set(name, listed = []);
+	function list(elem:Int, position:Int):Void {
+		var listed = positions[elem];
 		if (listed.length == 0 || listed[listed.length - 1] != position)
 			listed.push(position);
 	}
@@ -291,9 +301,8 @@ private class ValueArrayFunctionIndex {
 		for (position in placedCount...functions.length)
 			placeFunction(position, functions[position]);
 		placedCount = functions.length;
-		var name = key(element),
-			listed = name == null ? null : positions.get(name),
-			selected:Array<Int> = listed == null ? [] : listed.copy();
+		var elem = key(element),
+			selected:Array<Int> = elem < 0 ? [] : positions[elem].copy();
 		for (position in dynamicPositions) {
 			var fn = functions[position];
 			if (dynamicDone.get(fn.symbol.symbolId()) != fn)
@@ -310,11 +319,11 @@ private class ValueArrayFunctionIndex {
 	}
 
 	public function has(fn:IrFunction, element:IrType):Bool {
-		var name = key(element);
-		if (name == null)
+		var elem = key(element);
+		if (elem < 0)
 			return false;
 		var elements = summary(fn).elements;
-		return elements != null && elements.exists(name);
+		return elements != null && elements.exists(elem);
 	}
 
 	public function needsDynamic(fn:IrFunction):Bool
@@ -376,13 +385,17 @@ class IrValueArrayProgramRewrite {
 			default: false;
 		};
 
-	static function isSensitiveArrayType(type:IrType, values:Map<String, Bool>, inlineEnums:Map<String, Bool>):Bool
+	static function isSensitiveArrayType(type:IrType, values:SymbolMap<Bool>, inlineEnums:SymbolMap<Bool>):Bool
 		return switch type {
 			case Array(element), Iterator(element):
 				(switch element {
 					case EnumTag(_): true;
-					case Enum(name): inlineEnums.exists(name);
-					case Obj(name), Nullable(Obj(name)): values.exists(name);
+					case Enum(name):
+						var id = SymbolTable.known(name);
+						!id.isNone() && inlineEnums.exists(id);
+					case Obj(name), Nullable(Obj(name)):
+						var id = SymbolTable.known(name);
+						!id.isNone() && values.exists(id);
 					default: false;
 				}) || isSensitiveArrayType(element, values, inlineEnums);
 			case Nullable(inner):
@@ -393,8 +406,8 @@ class IrValueArrayProgramRewrite {
 			default: false;
 		};
 
-	static function hasAnyTrackedArrayOrFactoryOrDynamic(fn:IrFunction, values:Map<String, Bool>,
-			inlineEnums:Map<String, Bool>, includeFactory:Bool = true):Bool {
+	static function hasAnyTrackedArrayOrFactoryOrDynamic(fn:IrFunction, values:SymbolMap<Bool>,
+			inlineEnums:SymbolMap<Bool>, includeFactory:Bool = true):Bool {
 		var body = fn.encodedBody(),
 			arrayDyn = IrTypeIds.id(Array(Dyn)),
 			dyn = IrTypeIds.id(Dyn);
@@ -426,6 +439,20 @@ class IrValueArrayProgramRewrite {
 			}
 		}
 		return false;
+	}
+
+	static function mapToSymbol<V>(source:Map<String, V>):SymbolMap<V> {
+		var result = new SymbolMap<V>();
+		for (name => value in source)
+			result.set(SymbolTable.intern(name), value);
+		return result;
+	}
+
+	static function symbolToMap<V>(source:SymbolMap<V>):Map<String, V> {
+		var result:Map<String, V> = [];
+		for (id => value in source)
+			result.set(id.name(), value);
+		return result;
 	}
 
 	static function hasNativeNamed(natives:Array<IrNative>, name:String):Bool {
@@ -468,18 +495,30 @@ class IrValueArrayProgramRewrite {
 				kept:compiler.ir.reuse.IrStageMemos.IrValueArrayRewriteCache = cache;
 			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
 			var candidates = told != null && toldPrevious == cache.received ? told : null,
-				scanFrom = candidates != null ? toldPrefix : 0;
+				scanFrom = candidates != null ? toldPrefix : 0,
+				trackedValuesIds:Null<SymbolMap<Bool>> = null,
+				trackedInlineEnumsIds:Null<SymbolMap<Bool>> = null;
 			function holds(i:Int):Bool {
 				var fn = functions[i], prev = prevIn[i];
 				if (fn == prev)
 					return true;
 				if (dirty.length >= 64)
 					return false;
+				var tv = trackedValuesIds;
+				if (tv == null) {
+					tv = mapToSymbol(kept.trackedValues);
+					trackedValuesIds = tv;
+				}
+				var ti = trackedInlineEnumsIds;
+				if (ti == null) {
+					ti = mapToSymbol(kept.trackedInlineEnums);
+					trackedInlineEnumsIds = ti;
+				}
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
 					|| kept.sensitiveNames.exists(fn.name)
 					|| !IrWalkTables.sameDeclaration(fn, prev)
-					|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, kept.trackedValues, kept.trackedInlineEnums, false)
-					|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, kept.trackedValues, kept.trackedInlineEnums, false))
+					|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, tv, ti, false)
+					|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, tv, ti, false))
 					return false;
 				var out = fn, body = fn.encodedBody();
 				if (IrArrayFactory.requests(body, factoryId)) {
@@ -559,28 +598,40 @@ class IrValueArrayProgramRewrite {
 			cacheOriginNames:Null<Array<String>> = canCache ? [] : null,
 			cacheDerivedSlots:Null<Array<Int>> = canCache ? [] : null,
 			cacheSpaceNames:Null<Array<String>> = canCache ? [] : null;
-		var values:Map<String, Bool> = [for (object in program.objects) if (object.isValue) object.name => true],
-			inlineEnums:Map<String, Bool> =
-				[for (entry in program.enums) if (entry.inlineStorage != null) entry.name => true],
-			elements:Map<String, IrType> = [];
-		var seenTags:Map<String, Bool> = [],
-			seenEnums:Map<String, Bool> = [],
-			seenValues:Map<String, Bool> = [],
-			seenOptionalValues:Map<String, Bool> = [];
-		function register(element:IrType, seen:Map<String, Bool>, name:String):Void {
-			if (seen.exists(name))
+		var values = new SymbolMap<Bool>(),
+			inlineEnums = new SymbolMap<Bool>(),
+			elements = new SymbolMap<IrType>();
+		for (object in program.objects)
+			if (object.isValue)
+				values.set(SymbolTable.intern(object.name), true);
+		for (entry in program.enums)
+			if (entry.inlineStorage != null)
+				inlineEnums.set(SymbolTable.intern(entry.name), true);
+		var seenTags = new SymbolMap<Bool>(),
+			seenEnums = new SymbolMap<Bool>(),
+			seenValues = new SymbolMap<Bool>(),
+			seenOptionalValues = new SymbolMap<Bool>();
+		function register(element:IrType, seen:SymbolMap<Bool>, id:SymbolId):Void {
+			if (seen.exists(id))
 				return;
-			seen.set(name, true);
-			elements.set(haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element)), element);
+			seen.set(id, true);
+			elements.set(SymbolTable.intern(haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element))),
+				element);
 		}
 		function visit(type:IrType):Void
 			switch type {
 				case Array(element):
 					switch element {
-						case EnumTag(name): register(element, seenTags, name);
-						case Enum(name) if (inlineEnums.exists(name)): register(element, seenEnums, name);
-						case Obj(name), Nullable(Obj(name)) if (holdsValueObjects(element, values.exists)):
-							register(element, element.match(Nullable(_)) ? seenOptionalValues : seenValues, name);
+						case EnumTag(name):
+							register(element, seenTags, SymbolTable.intern(name));
+						case Enum(name):
+							var id = SymbolTable.known(name);
+							if (!id.isNone() && inlineEnums.exists(id))
+								register(element, seenEnums, id);
+						case Obj(name), Nullable(Obj(name)):
+							var id = SymbolTable.known(name);
+							if (!id.isNone() && values.exists(id))
+								register(element, element.match(Nullable(_)) ? seenOptionalValues : seenValues, id);
 						default:
 					}
 					visit(element);
@@ -615,8 +666,8 @@ class IrValueArrayProgramRewrite {
 		// SSA arguments and definitions cover every operand type, including phi edge uses; each type is visited once.
 		for (id in arrayTypes(program.functions, stageMemos))
 			visit(IrTypeIds.type(id));
-		var keyed = [for (key => element in elements) {
-			key: key, element: element
+		var keyed = [for (id => element in elements) {
+			key: id.name(), element: element
 		}];
 		keyed.sort((a, b) -> Reflect.compare(a.key, b.key));
 		if (keyed.length > 0) {
@@ -694,13 +745,13 @@ class IrValueArrayProgramRewrite {
 		if (canCache && stageMemos != null && cacheObjects != null && cacheEnums != null && cacheInterfaces != null
 			&& cacheStatics != null && cacheNatives != null && cacheFunctionsIn != null && afterElements != null
 			&& cacheDerivedSlots != null && cacheSpaceNames != null) {
-			var sensitiveNames:Map<String, Bool> = [];
+			var sensitiveIds = new SymbolMap<Bool>();
 			for (i in 0...cacheFunctionsIn.length)
 				if (afterElements[i] != cacheFunctionsIn[i])
-					sensitiveNames.set(cacheFunctionsIn[i].name, true);
+					sensitiveIds.set(cacheFunctionsIn[i].symbol.symbolId(), true);
 			if (cacheOriginNames != null)
 				for (name in cacheOriginNames)
-					sensitiveNames.set(name, true);
+					sensitiveIds.set(SymbolTable.intern(name), true);
 			cacheSpaceNames.push(IrArrayFactory.IrArrayFactoryPass.STAGE);
 			var hasTypedRuntime = hasNativeNamed(program.natives, "__array_alloc_typed_ref")
 				&& hasNativeNamed(program.natives, "__array_check_cast");
@@ -733,9 +784,9 @@ class IrValueArrayProgramRewrite {
 				staticsIn: cacheStatics,
 				nativesIn: cacheNatives,
 				functionsIn: cacheFunctionsIn,
-				sensitiveNames: sensitiveNames,
-				trackedValues: values,
-				trackedInlineEnums: inlineEnums,
+				sensitiveNames: symbolToMap(sensitiveIds),
+				trackedValues: symbolToMap(values),
+				trackedInlineEnums: symbolToMap(inlineEnums),
 				hasTypedRuntime: hasTypedRuntime,
 				lanes: lanes,
 				functionsOut: program.functions.copy(),
@@ -906,39 +957,44 @@ class IrValueArrayProgramRewrite {
 			beforeFunctions = program.functions.length;
 		switch element {
 			case EnumTag(name):
-				if ((shared.tagAdaptersPresent.get(name) ?? 0) != 3
-					|| !shared.nativeNames.exists("__std_is_exact_type")) {
+				var tagId = SymbolTable.intern(name),
+					exactTypeId = SymbolTable.intern("__std_is_exact_type");
+				if ((shared.tagAdaptersPresent.get(tagId) ?? 0) != 3
+					|| !shared.nativeNames.exists(exactTypeId)) {
 					var beforeFunctions = program.functions.length,
 						beforeNatives = program.natives.length;
 					IrEnumTagStorage.request(program, name);
 					for (i in beforeFunctions...program.functions.length)
 						shared.noteFunction(program.functions[i]);
 					for (i in beforeNatives...program.natives.length)
-						shared.nativeNames.set(program.natives[i].name, true);
+						shared.nativeNames.set(SymbolTable.intern(program.natives[i].name), true);
 				}
 			default:
 		}
-		var declarations = IrProgramIndex.of(program).objectsByName(),
-			tagUnboxes:compiler.core.Symbol.SymbolMap<IrType> = switch element {
+		var programIndex = IrProgramIndex.of(program),
+			declarationsById = programIndex.objectsById(),
+			tagUnboxes:SymbolMap<IrType> = switch element {
 				case EnumTag(_): shared.tagUnboxes;
-				default: new compiler.core.Symbol.SymbolMap();
+				default: new SymbolMap();
 			},
-				objects:IrObjectTable = cachedObjects != null && program.objects.length == beforeObjects
-				? cachedObjects : IrObjectTable.of(declarations),
-				factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),
-				elements = new IrValueArrayElements(element, factory.helpers, factory.bridge),
-				methods = new IrValueArrayPlaceMethods(objects, element, factory.helpers),
-				builder = scratch.bodyBuilder,
-				uses = scratch.firstInts,
-				rewritten:Null<Array<IrFunction>> = null;
+			objects:IrObjectTable = cachedObjects != null && program.objects.length == beforeObjects
+				? cachedObjects : IrObjectTable.ofIndex(programIndex),
+			factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),
+			elements = new IrValueArrayElements(element, factory.helpers, factory.bridge),
+			methods = new IrValueArrayPlaceMethods(objects, element, factory.helpers),
+			builder = scratch.bodyBuilder,
+			uses = scratch.firstInts,
+			rewritten:Null<Array<IrFunction>> = null;
 		// The conversions a checked removal's result may go through, which give the element's storage.
-		var dynamicCasts = new compiler.core.Symbol.SymbolMap<Bool>();
+		var dynamicCasts = new SymbolMap<Bool>();
 		for (id => type in shared.dynamicCasts)
 			if (IrVerifier.sameType(type, elements.storage))
 				dynamicCasts.set(id, true);
 		var optional:Null<IrValueArrayOptionalComponents> = switch element {
-			case Nullable(Obj(name)) if (declarations.exists(IrOptionalScalarFlow.wrapperName(name))):
-				new IrValueArrayOptionalComponents(objects, element, factory.helpers);
+			case Nullable(Obj(name)):
+				var wrapperId = SymbolTable.known(IrOptionalScalarFlow.wrapperName(name));
+				!wrapperId.isNone() && declarationsById.exists(wrapperId)
+					? new IrValueArrayOptionalComponents(objects, element, factory.helpers) : null;
 			default: null;
 		};
 		// Each function is rewritten for the element on its own (`ValueArrayElementPass`): one the element's rewrite does not touch
@@ -1098,11 +1154,13 @@ class IrValueArrayProgramRewrite {
 		factory.helpers.emit((name, build) -> deriveHelper(name, null, build));
 		for (fn in generated)
 			program.functions.push(fn);
-		for (native in factory.natives().concat(factory.helpers.natives()).concat(elements.natives()))
-			if (!shared.nativeNames.exists(native.name)) {
-				shared.nativeNames.set(native.name, true);
+		for (native in factory.natives().concat(factory.helpers.natives()).concat(elements.natives())) {
+			var nativeId = SymbolTable.intern(native.name);
+			if (!shared.nativeNames.exists(nativeId)) {
+				shared.nativeNames.set(nativeId, true);
 				program.natives.push(native);
 			}
+		}
 		// Only what this element's rewrite changed or added can call the helpers it generated.
 		var lowered = [for (position in changed) if (position < beforeFunctions) position].concat([
 			for (position in beforeFunctions...program.functions.length) position
@@ -1125,10 +1183,10 @@ class IrValueArrayProgramRewrite {
 	}
 
 	/** Dynamic views can be introduced after initial assembly; their Wasm dispatch also needs all concrete storage operations. */
-	static function ensureDynamicNatives(program:IrProgram, nativeNames:Map<String, Bool>):Void {
+	static function ensureDynamicNatives(program:IrProgram, nativeNames:SymbolMap<Bool>):Void {
 		IrProgramAssembler.ensureArrayRuntime(program, false, false, false);
 		for (native in program.natives)
-			nativeNames.set(native.name, true);
+			nativeNames.set(SymbolTable.intern(native.name), true);
 		var dynamicNatives:Array<IrNative> = [
 			{
 				name: "__array_get_any",
@@ -1229,11 +1287,13 @@ class IrValueArrayProgramRewrite {
 				result: Void
 			}
 		];
-		for (native in dynamicNatives)
-			if (!nativeNames.exists(native.name)) {
-				nativeNames.set(native.name, true);
+		for (native in dynamicNatives) {
+			var nativeId = SymbolTable.intern(native.name);
+			if (!nativeNames.exists(nativeId)) {
+				nativeNames.set(nativeId, true);
 				program.natives.push(native);
 			}
+		}
 	}
 
 	/** A checked concrete view must install the lane representation on the shared dynamic header. */
@@ -1501,12 +1561,12 @@ class IrValueArrayRequests {
 private class ValueArrayProgramState {
 	public var nextSlotNamespace = 0;
 	/** The enum tag unbox adapters, by symbol, with the type each declares. */
-	public final tagUnboxes = new compiler.core.Symbol.SymbolMap<IrType>();
+	public final tagUnboxes = new SymbolMap<IrType>();
 
 	/** The checked casts and interface unboxes, by symbol, with the type each converts a Dynamic to (`IrValueArrayElementRewrite.castsTo`). */
-	public final dynamicCasts = new compiler.core.Symbol.SymbolMap<IrType>();
-	public final tagAdaptersPresent:Map<String, Int> = [];
-	public final nativeNames:Map<String, Bool> = [];
+	public final dynamicCasts = new SymbolMap<IrType>();
+	public final tagAdaptersPresent = new SymbolMap<Int>();
+	public final nativeNames = new SymbolMap<Bool>();
 
 	function new() {}
 
@@ -1515,7 +1575,7 @@ private class ValueArrayProgramState {
 		for (fn in program.functions)
 			state.noteFunction(fn);
 		for (native in program.natives)
-			state.nativeNames.set(native.name, true);
+			state.nativeNames.set(SymbolTable.intern(native.name), true);
 		return state;
 	}
 
@@ -1532,7 +1592,8 @@ private class ValueArrayProgramState {
 					tagUnboxes.set(fn.symbol.symbolId(), type);
 				switch type {
 					case EnumTag(name):
-						tagAdaptersPresent.set(name, (tagAdaptersPresent.get(name) ?? 0) | (isBox ? 1 : 2));
+						var id = SymbolTable.intern(name);
+						tagAdaptersPresent.set(id, (tagAdaptersPresent.get(id) ?? 0) | (isBox ? 1 : 2));
 					default:
 				}
 			default:

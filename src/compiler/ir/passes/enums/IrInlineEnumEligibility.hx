@@ -332,12 +332,12 @@ class IrInlineEnumEligibility {
 		var rooted = [for (reason in escapeOrder) if (escapeRoots.get(reason) != null) reason],
 			reachedEach = escapeReach().collectEach(ESCAPES, [for (reason in rooted) escapeRoots.get(reason) ?? []],
 				supportsCallableEscape, stageMemos),
-			reached:Map<String, Bool> = [];
+			reached = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (index in 0...rooted.length)
-			for (name in reachedEach[index].keys())
-				if (!reached.exists(name)) {
-					reached.set(name, true);
-					block(name, rooted[index]);
+			for (id in reachedEach[index].keys())
+				if (!reached.exists(id)) {
+					reached.set(id, true);
+					block(id.name(), rooted[index]);
 				}
 		// Registered layouts are a conservative reflection fallback. Report a traced escape first.
 		if (IrObjectReflection.usedByProgram(program)) {
@@ -352,7 +352,7 @@ class IrInlineEnumEligibility {
 					reflected.set(object.name, true);
 			}
 			var unsupported = reflectedUnsupportedEnums(reflected);
-			for (name in unsupported.keys()) block(name, "registered reflection layout");
+			for (id in unsupported.keys()) block(id.name(), "registered reflection layout");
 		}
 		for (name in names)
 			if (!reasons.exists(name))
@@ -636,7 +636,7 @@ class IrInlineEnumEligibility {
 			default: false;
 		};
 
-	function reflectedUnsupportedEnums(reflected:Map<String, Bool>):Map<String, Bool> {
+	function reflectedUnsupportedEnums(reflected:Map<String, Bool>):compiler.core.Symbol.SymbolMap<Bool> {
 		var roots = [for (name in reflected.keys()) IrTypeIds.id(Obj(name))];
 		return escapeReach().collectWalked(REFLECTED, roots, supportsCallableEscape, stageMemos);
 	}

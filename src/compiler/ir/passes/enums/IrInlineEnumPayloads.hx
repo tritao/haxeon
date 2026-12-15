@@ -360,8 +360,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			}
 		}
 		if (roots.length > 0)
-			for (name in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
-				eligible.remove(name);
+			for (id in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
+				eligible.remove(id.name());
 		return eligible;
 	}
 

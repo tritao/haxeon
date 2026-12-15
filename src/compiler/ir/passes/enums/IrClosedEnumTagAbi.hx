@@ -459,8 +459,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 					|| object.boxedValue != null)
 					escape(Obj(object.name));
 		}
-		for (name in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
-			closed.remove(name);
+		for (id in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
+			closed.remove(id.name());
 		return closed;
 	}
 

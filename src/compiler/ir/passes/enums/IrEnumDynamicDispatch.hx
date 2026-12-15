@@ -1,6 +1,9 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -22,6 +25,7 @@ import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /** An enum type a Dynamic operation needs helpers for, by its key. */
 private typedef EnumDynamicRequest = {
+	final keyId:SymbolId;
 	final id:String;
 	final type:IrType;
 }
@@ -98,35 +102,50 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	final reflectionProgram:Null<IrProgram>;
 	final reflectableObjects:Null<Array<String>>;
 	final unreached:Null<Map<String, Bool>>;
+	final unreachedIds:Null<SymbolMap<Bool>>;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
-	var requests:Map<String, IrType> = [];
-	var equalities:Map<String, String> = [];
-	var reflectiveEqualities:Map<String, String> = [];
+	var requests = new SymbolMap<IrType>();
+	var equalities = new SymbolMap<String>();
+	var reflectiveEqualities = new SymbolMap<String>();
 	/** The program's functions by name, and the helper names the stage took besides: the names a helper may not take. */
 	var functionNames:Null<IrFunctionIndex> = null;
 
-	var taken:Map<String, Bool> = [];
+	var taken = new SymbolMap<Bool>();
 	/** The requests in the order of their keys. */
 	var requested:Array<EnumDynamicRequest> = [];
-	var boxNames:Map<String, String> = [];
-	var viewNames:Map<String, String> = [];
-	var unboxNames:Map<String, String> = [];
-	final unboxes:Map<String, IrType> = [];
-	final typeTests:Map<String, {type:IrType, exact:Bool}> = [];
+	var boxNames = new SymbolMap<String>();
+	var viewNames = new SymbolMap<String>();
+	var unboxNames = new SymbolMap<String>();
+	final unboxes = new SymbolMap<IrType>();
+	final typeTests = new SymbolMap<{type:IrType, exact:Bool}>();
 	var needsEqual = false;
 	var needsReflect = false;
 
 	/** The reflective equality helpers no root reaches, which the stage drops. */
-	var dropped:Map<String, Bool> = [];
+	var dropped = new SymbolMap<Bool>();
 
 	/**
 	 * What the helpers of each enum type are named by (`helperName`), by the type's key: worked out from the type alone, so a
 	 * session keeps it across builds (`IrStageMemos.typeEncodings`).
 	 */
-	var encodings:Map<String, String> = [];
+	var encodings = new SymbolMap<String>();
 
 	/** All claimed box/view/unbox helper names, for O(1) membership checks in `occupiedBy`. */
-	final claimedHelpers:Map<String, Bool> = [];
+	final claimedHelpers = new SymbolMap<Bool>();
+
+	static function mapToSymbol<V>(source:Map<String, V>):SymbolMap<V> {
+		var result = new SymbolMap<V>();
+		for (name => value in source)
+			result.set(SymbolTable.intern(name), value);
+		return result;
+	}
+
+	static function symbolToMap<V>(source:SymbolMap<V>):Map<String, V> {
+		var result:Map<String, V> = [];
+		for (id => value in source)
+			result.set(id.name(), value);
+		return result;
+	}
 	/** The unbox/box/view request state when `prepare` reused `enumDynamicDispatchCache`. */
 	var preparedFromCache = false;
 	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache> = null;
@@ -163,8 +182,6 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		finishRunChanged = null;
 		return result;
 	}
-	var reflectiveHelperSet:Map<String, Bool> = [];
-
 	/** The box and view helpers, in the order of `requested`. */
 	var made:Array<IrFunction> = [];
 
@@ -190,9 +207,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	static function encoded(type:IrType):String
 		return haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(type));
 
-	/** The content name of a helper of `prefix` for `type`, whose key is `id`. */
-	function helperName(prefix:String, type:IrType, ?id:String, cache = true):String {
-		var typeKey = id == null ? key(type) : id, known = encodings.get(typeKey);
+	/** The content name of a helper of `prefix` for `type`, whose key is `keyId`. */
+	function helperName(prefix:String, type:IrType, ?keyId:SymbolId, cache = true):String {
+		var typeKey = keyId == null ? SymbolTable.intern(key(type)) : keyId, known = encodings.get(typeKey);
 		if (known == null) {
 			var session = stageMemos,
 				made = session == null ? encoded(type) : session.typeEncoding(type, encoded);
@@ -215,6 +232,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		this.reflectionProgram = reflectionProgram;
 		this.reflectableObjects = reflectableObjects;
 		this.unreached = unreached;
+		this.unreachedIds = unreached == null ? null : mapToSymbol(unreached);
 		this.stageMemos = stageMemos;
 	}
 
@@ -224,8 +242,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			reflectableObjects, unreached), functions);
 
 	inline function reached(fn:IrFunction):Bool {
-		var skipped = unreached;
-		return skipped == null || !skipped.exists(fn.name);
+		var skipped = unreachedIds;
+		return skipped == null || !skipped.exists(fn.symbol.symbolId());
 	}
 
 	override public function skipsEmptySummary():Bool
@@ -324,8 +342,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return found;
 	}
 
-	function register(type:IrType):String {
-		var id = key(type);
+	function register(type:IrType):SymbolId {
+		var id = SymbolTable.intern(key(type));
 		requests.set(id, type);
 		return id;
 	}
@@ -406,33 +424,33 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 						cached.summariesIn[idx] = summaries[idx];
 					}
 				cached.preparedRun = currentRunNumber;
-				requests = cached.requests;
+				requests = mapToSymbol(cached.requests);
 				var restoredRequested:Array<EnumDynamicRequest> = [];
 				for (id in cached.requestedIds) {
-					var t = requests.get(id);
+					var keyId = SymbolTable.intern(id),
+						t = requests.get(keyId);
 					if (t != null) {
 						var found:IrType = t;
-						restoredRequested.push({id: id, type: found});
+						restoredRequested.push({keyId: keyId, id: id, type: found});
 					}
 				}
 				requested = restoredRequested;
-				equalities = cached.equalities;
-				reflectiveEqualities = cached.reflectiveEqualities;
-				reflectiveHelperSet = helperTargets;
-				boxNames = cached.boxNames.copy();
-				viewNames = cached.viewNames.copy();
-				unboxNames = cached.unboxNames.copy();
+				equalities = mapToSymbol(cached.equalities);
+				reflectiveEqualities = mapToSymbol(cached.reflectiveEqualities);
+				boxNames = mapToSymbol(cached.boxNames);
+				viewNames = mapToSymbol(cached.viewNames);
+				unboxNames = mapToSymbol(cached.unboxNames);
 				for (name in boxNames)
-					claimedHelpers.set(name, true);
+					claimedHelpers.set(SymbolTable.intern(name), true);
 				for (name in viewNames)
-					claimedHelpers.set(name, true);
+					claimedHelpers.set(SymbolTable.intern(name), true);
 				for (name in unboxNames)
-					claimedHelpers.set(name, true);
-				taken = cached.taken.copy();
+					claimedHelpers.set(SymbolTable.intern(name), true);
+				taken = mapToSymbol(cached.taken);
 				needsEqual = cached.needsEqual;
 				needsReflect = cached.needsReflect;
-				dropped = cached.dropped;
-				encodings = cached.encodings.copy();
+				dropped = mapToSymbol(cached.dropped);
+				encodings = mapToSymbol(cached.encodings);
 				made = cached.made;
 				for (helper in made)
 					memos.namedHelpers.holdSlot(memos.namedHelpers.slotOf(helper.name));
@@ -441,16 +459,17 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				return;
 			}
 		}
-		var boxes:Map<String, Bool> = [],
-			views:Map<String, Bool> = [],
-			sensitiveNames:Map<String, Bool> = [];
+		var boxes = new SymbolMap<Bool>(),
+			views = new SymbolMap<Bool>(),
+			sensitiveNames = new SymbolMap<Bool>();
 		for (position in 0...functions.length) {
 			var fn = functions[position], flags = summaries[position];
 			switch fn.kind {
 				case EnumEquality(reflective):
-					sensitiveNames.set(fn.name, true);
+					sensitiveNames.set(fn.symbol.symbolId(), true);
 					if (fn.arguments.length == 2 && isEnum(fn.arguments[0].type))
-						(reflective ? reflectiveEqualities : equalities).set(key(fn.arguments[0].type), fn.name);
+						(reflective ? reflectiveEqualities : equalities).set(SymbolTable.intern(key(fn.arguments[0].type)),
+							fn.name);
 				default:
 			}
 			if (flags & PREPARE_BITS == 0 || !reached(fn))
@@ -493,7 +512,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			for (fn in functions) switch fn.kind {
 				case EnumEquality(_) if (fn.arguments.length == 2):
 					switch fn.arguments[0].type {
-						case Enum(name) if (observed.exists(name)): register(fn.arguments[0].type);
+						case Enum(name):
+							var enumId = SymbolTable.known(name);
+							if (!enumId.isNone() && observed.exists(enumId)) register(fn.arguments[0].type);
 						default:
 					}
 				default:
@@ -507,34 +528,34 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		dropped = droppedReflectiveHelpers(functions, reflectiveRoots, stageMemos, program);
 		for (fn in functions) switch fn.kind {
 			case EnumEquality(true) if (fn.arguments.length == 2 && isEnum(fn.arguments[0].type) && reached(fn)
-				&& !dropped.exists(fn.name)): register(fn.arguments[0].type);
+				&& !dropped.exists(fn.symbol.symbolId())): register(fn.arguments[0].type);
 			default:
 		}
-		requested = [for (id => type in requests) {
-			id: id, type: type
+		requested = [for (keyId => type in requests) {
+			keyId: keyId, id: keyId.name(), type: type
 		}];
 		requested.sort((a, b) -> Reflect.compare(a.id, b.id));
 		// Named by the enum type, not by its place among the requests: an enum that starts or stops being requested renames no
 		// other helper, so the callers of the others keep their code. The box and view helpers keep the names their callers call.
 		var named = [for (request in requested) {
-			var id = request.id,
+			var keyId = request.keyId,
 				type = request.type,
-				box = reserve(helperName(BOX_PREFIX, type, id)),
-				view = reserve(helperName(VIEW_PREFIX, type, id)),
-				unboxName = claim(helperName(UNBOX_PREFIX, type, id));
-			boxNames.set(id, box);
-			viewNames.set(id, view);
-			unboxNames.set(id, unboxName);
-			claimedHelpers.set(box, true);
-			claimedHelpers.set(view, true);
-			claimedHelpers.set(unboxName, true);
+				box = reserve(helperName(BOX_PREFIX, type, keyId)),
+				view = reserve(helperName(VIEW_PREFIX, type, keyId)),
+				unboxName = claim(helperName(UNBOX_PREFIX, type, keyId));
+			boxNames.set(keyId, box);
+			viewNames.set(keyId, view);
+			unboxNames.set(keyId, unboxName);
+			claimedHelpers.set(SymbolTable.intern(box), true);
+			claimedHelpers.set(SymbolTable.intern(view), true);
+			claimedHelpers.set(SymbolTable.intern(unboxName), true);
 			{
 				request:request, box:box, view:view
 			};
 		}];
 		for (helpers in named) {
-			var id = helpers.request.id;
-			if (boxes.exists(id)) {
+			var keyId = helpers.request.keyId;
+			if (boxes.exists(keyId)) {
 				var name = helpers.box, type = helpers.request.type;
 				made.push(namedHelper(name, () -> {
 					var builder = new IrBuilder(), value = builder.argument("value", type);
@@ -542,7 +563,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					builder.finish(name, Dyn, EnumDynamicBox(type, false));
 				}));
 			}
-			if (views.exists(id)) {
+			if (views.exists(keyId)) {
 				var name = helpers.view, type = helpers.request.type;
 				made.push(namedHelper(name, () -> {
 					var builder = new IrBuilder(), array = builder.argument("array", Array(Dyn));
@@ -568,19 +589,19 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					|| program.reachedNatives == null ? null : program.reachedNatives.copy(),
 				functionsIn: functions.copy(),
 				summariesIn: summaries.copy(),
-				sensitiveNames: sensitiveNames,
-				requests: requests,
+				sensitiveNames: symbolToMap(sensitiveNames),
+				requests: symbolToMap(requests),
 				requestedIds: [for (r in requested) r.id],
-				equalities: equalities,
-				reflectiveEqualities: reflectiveEqualities,
-				boxNames: boxNames.copy(),
-				viewNames: viewNames.copy(),
-				unboxNames: unboxNames.copy(),
-				taken: taken.copy(),
+				equalities: symbolToMap(equalities),
+				reflectiveEqualities: symbolToMap(reflectiveEqualities),
+				boxNames: symbolToMap(boxNames),
+				viewNames: symbolToMap(viewNames),
+				unboxNames: symbolToMap(unboxNames),
+				taken: symbolToMap(taken),
 				needsEqual: needsEqual,
 				needsReflect: needsReflect,
-				dropped: dropped,
-				encodings: encodings.copy(),
+				dropped: symbolToMap(dropped),
+				encodings: symbolToMap(encodings),
 				made: made.copy(),
 				finishBaselineIn: null,
 				finishedRun: 0,
@@ -608,8 +629,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int
 		return switch kind {
 			case UNREACHED:
-				var skipped = unreached, notReached = skipped != null && skipped.exists(key);
-				notReached || dropped.exists(key) ? 1 : 0;
+				var id = SymbolTable.known(key);
+				if (id.isNone()) 0 else {
+					var skipped = unreachedIds, notReached = skipped != null && skipped.exists(id);
+					notReached || dropped.exists(id) ? 1 : 0;
+				}
 			case REGISTERED:
 				requested.length > 0 ? 1 : 0;
 			default:
@@ -618,15 +642,16 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	/** Whether a function of the program, not the helper itself, has the helper's content name `name`. */
 	function occupiedBy(name:String):Bool {
-		if (claimedHelpers.exists(name))
+		var id = SymbolTable.known(name);
+		if (!id.isNone() && claimedHelpers.exists(id))
 			return false;
 		return occupied(name);
 	}
 
 	/** The unbox helper of `type`: the registered one, else its content name. */
 	function unboxNameOf(type:IrType):String {
-		var id = key(type), name = unboxNames.get(id);
-		return name != null ? name : helperName(UNBOX_PREFIX, type, id, stageMemos != null);
+		var keyId = SymbolTable.intern(key(type)), name = unboxNames.get(keyId);
+		return name != null ? name : helperName(UNBOX_PREFIX, type, keyId, stageMemos != null);
 	}
 
 	override public function parallel():Bool
@@ -718,29 +743,30 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
 		if (kind == UNBOX) {
-			var id = key(type), helper = unboxNames.get(id);
+			var keyId = SymbolTable.intern(key(type)), helper = unboxNames.get(keyId);
 			if (helper == null) {
-				helper = helperName(UNBOX_PREFIX, type, id);
+				helper = helperName(UNBOX_PREFIX, type, keyId);
 				if (occupied(helper))
 					throw new InternalError('A function of the program has the name of the enum unbox helper "$helper"');
-				taken.set(helper, true);
-				unboxNames.set(id, helper);
-				claimedHelpers.set(helper, true);
+				var helperId = SymbolTable.intern(helper);
+				taken.set(helperId, true);
+				unboxNames.set(keyId, helper);
+				claimedHelpers.set(helperId, true);
 			}
-			unboxes.set(helper, type);
+			unboxes.set(SymbolTable.intern(helper), type);
 		} else {
 			var exact = kind == TEST_EXACT;
-			typeTests.set(typeTestName(type, exact), {type: type, exact: exact});
+			typeTests.set(SymbolTable.intern(typeTestName(type, exact)), {type: type, exact: exact});
 		}
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var usedUnboxes = [for (name => type in unboxes) {
-			name: name, type: type
+		var usedUnboxes = [for (id => type in unboxes) {
+			name: id.name(), type: type
 		}];
 		usedUnboxes.sort((a, b) -> Reflect.compare(a.name, b.name));
-		var tests = [for (name => test in typeTests) {
-			name: name, test: test
+		var tests = [for (id => test in typeTests) {
+			name: id.name(), test: test
 		}];
 		tests.sort((a, b) -> Reflect.compare(a.name, b.name));
 		var session = stageMemos,
@@ -810,10 +836,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		var rewritten:Array<IrFunction> = [];
 		if (outIndexOfIn != null)
 			outIndexOfIn.resize(functions.length);
-		var hasDropped = !compiler.core.Maps.isEmpty(dropped);
+		var hasDropped = !dropped.isEmpty();
 		for (i in 0...functions.length) {
 			var fn = functions[i];
-			if (hasDropped && dropped.exists(fn.name)) {
+			if (hasDropped && dropped.exists(fn.symbol.symbolId())) {
 				if (outIndexOfIn != null)
 					outIndexOfIn[i] = -1;
 			} else {
@@ -827,14 +853,16 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		for (used in usedUnboxes)
 			rewritten.push(namedHelper(used.name, () -> unbox(used.name, used.type)));
 		// The type tests and the dispatchers are made of the requested types: in a session, last build's while those print the same.
-		var inputs:Map<String, String> = [],
+		var inputs = new SymbolMap<String>(),
 			derived = session == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, session, builder);
 		if (derived != null)
-			derived.print = (_, name) -> inputs.get(name) ?? "";
+			derived.print = (_, name) -> {
+				var id = SymbolTable.known(name);
+				id.isNone() ? "" : inputs.get(id) ?? "";
+			};
 		var derivedStart = rewritten.length;
-		var enumDecls:Null<Map<String, IrEnum>> = reflectionProgram == null ? null : [
-			for (entry in reflectionProgram.enums) entry.name => entry
-		];
+		var enumDecls:Null<SymbolMap<IrEnum>> = reflectionProgram == null ? null : compiler.ir.IrProgramIndex.of(reflectionProgram)
+			.enumsById();
 		for (entry in tests) {
 			var candidates = testCandidates(entry.test.type, requested, enumDecls);
 			rewritten.push(derivedHelper(derived, inputs, entry.name, [for (type in candidates) key(type)].join("\n"),
@@ -881,15 +909,21 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	 * (`IrTypeAwareWalk.referenced`, the session's walk `DROPPED` with `program`, the tables of the functions).
 	 */
 	static function droppedReflectiveHelpers(functions:Array<IrFunction>, roots:Array<String>,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>, program:Null<IrProgram>):Map<String, Bool> {
-		var helpers = new compiler.core.Symbol.SymbolMap<IrFunction>();
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>, program:Null<IrProgram>):SymbolMap<Bool> {
+		var helpers = new SymbolMap<IrFunction>();
 		for (fn in functions) switch fn.kind {
 			case EnumEquality(true): helpers.set(fn.symbol.symbolId(), fn);
 			default:
 		}
 		var live = compiler.ir.analysis.IrTypeAwareWalk.referenced(DROPPED, program, functions, helpers, roots, true,
 			stageMemos);
-		return [for (fn in helpers) if (!live.exists(fn.symbol.symbolId())) fn.name => true];
+		var result = new SymbolMap<Bool>();
+		for (fn in helpers) {
+			var id = fn.symbol.symbolId();
+			if (!live.exists(id))
+				result.set(id, true);
+		}
+		return result;
 	}
 
 	static function isEnum(type:IrType):Bool return switch type {
@@ -898,15 +932,18 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	};
 	/** Whether a function of the program or a helper the stage named has `name`. */
 	function occupied(name:String):Bool {
+		var id = SymbolTable.known(name);
+		if (!id.isNone() && taken.exists(id))
+			return true;
 		var index = functionNames;
-		return taken.exists(name) || index != null && index.exists(name);
+		return index != null && index.exists(name);
 	}
 
 	/** `name`, a helper's name its callers call, taken for it: a function of the program that has it is an internal error. */
 	function reserve(name:String):String {
 		if (occupied(name))
 			throw new InternalError('A function of the program has the name of the enum Dynamic helper "$name"');
-		taken.set(name, true);
+		taken.set(SymbolTable.intern(name), true);
 		return name;
 	}
 
@@ -914,7 +951,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	function claim(base:String):String {
 		var name = base, suffix = 0;
 		while (occupied(name)) name = base + "_" + suffix++;
-		taken.set(name, true);
+		taken.set(SymbolTable.intern(name), true);
 		return name;
 	}
 	function typeTestName(type:IrType, exact:Bool):String
@@ -943,27 +980,28 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	 * The helper `name` that `make` makes of what `input` prints; with `derived`, a session's, last build's while `input` is the
 	 * same (`IrDerivedHelpers`).
 	 */
-	static function derivedHelper(derived:Null<compiler.ir.pipeline.IrDerivedHelpers>, inputs:Map<String, String>,
+	static function derivedHelper(derived:Null<compiler.ir.pipeline.IrDerivedHelpers>, inputs:SymbolMap<String>,
 			name:String, input:String, make:() -> IrFunction):IrFunction {
 		if (derived == null)
 			return make();
-		inputs.set(name, input);
+		inputs.set(SymbolTable.intern(name), input);
 		return derived.make(name, reader -> {
 			reader.read(HELPER_INPUT, name);
 			return make();
 		});
 	}
 
-	static function enumDeclarationOf(name:String, enums:Null<Map<String, IrEnum>>):String {
+	static function enumDeclarationOf(name:String, enums:Null<SymbolMap<IrEnum>>):String {
 		if (enums == null)
 			return name;
-		var entry = enums.get(name);
+		var id = SymbolTable.known(name);
+		var entry = id.isNone() ? null : enums.get(id);
 		return entry == null || entry.declaration == null ? name : entry.declaration;
 	}
 
 	/** The requested types a type test of `type` tries first: `type` itself, and each of its family when it declares one. */
 	static function testCandidates(type:IrType, requested:Array<EnumDynamicRequest>,
-			enums:Null<Map<String, IrEnum>>):Array<IrType> {
+			enums:Null<SymbolMap<IrEnum>>):Array<IrType> {
 		var targetName = switch type {
 			case Enum(value): value;
 			default: "";
@@ -980,8 +1018,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	/** What a dispatcher is made of: each requested type, in order, with the equality helper it calls. */
-	static function dispatcherInput(requested:Array<EnumDynamicRequest>, equalities:Map<String, String>):String
-		return [for (request in requested) key(request.type) + "=" + (equalities.get(request.id) ?? "")].join("\n");
+	static function dispatcherInput(requested:Array<EnumDynamicRequest>, equalities:SymbolMap<String>):String
+		return [for (request in requested) key(request.type) + "=" + (equalities.get(request.keyId) ?? "")].join("\n");
 
 	static function typeTest(name:String, type:IrType, exact:Bool, candidates:Array<IrType>):IrFunction {
 		var builder = new IrBuilder(), input = builder.argument("value", Dyn);
@@ -1004,7 +1042,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	/** Enums have equality but no declared ordering. Never order their boxed addresses. */
 	static function dispatcher(name:String, reflective:Bool, requested:Array<EnumDynamicRequest>,
-			equalities:Map<String, String>):IrFunction {
+			equalities:SymbolMap<String>):IrFunction {
 		var builder = new IrBuilder(), left = builder.argument("left", Dyn), right = builder.argument("right", Dyn);
 		for (request in requested) {
 			var type = request.type,
@@ -1012,7 +1050,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				next = builder.createBlock(),
 				same = builder.createBlock(),
 				different = builder.createBlock(),
-				equality = equalities.get(request.id);
+				equality = equalities.get(request.keyId);
 			builder.branch(builder.call("__std_is_exact_type", [left, builder.typeValue(type)], Bool), matched, next);
 			builder.select(matched);
 			builder.branch(builder.call("__std_is_exact_type", [right, builder.typeValue(type)], Bool), same,
