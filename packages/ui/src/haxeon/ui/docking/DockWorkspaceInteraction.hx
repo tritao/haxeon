@@ -179,7 +179,7 @@ internal class DockDropTarget {
 	}
 
 	public function contains(x:Float, y:Float):Bool
-		return node.resolved != null && node.containsGlobalPoint(new Point(x, y));
+		return node.hasResolvedGeometry() && node.containsGlobalPoint(new Point(x, y));
 
 	public function zoneAt(x:Float, y:Float):Null<DockDropZone> {
 		if (!contains(x, y))
@@ -223,7 +223,7 @@ internal class DockTabDropTarget {
 	}
 
 	public function contains(x:Float, y:Float):Bool
-		return node.resolved != null && node.containsGlobalPoint(new Point(x, y));
+		return node.hasResolvedGeometry() && node.containsGlobalPoint(new Point(x, y));
 
 	public function zoneAt(x:Float, y:Float):Null<DockDropZone> {
 		if (!contains(x, y))

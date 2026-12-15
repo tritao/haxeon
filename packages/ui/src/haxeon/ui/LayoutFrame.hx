@@ -4,7 +4,7 @@ import nativekit.ffi.NativeKitUI;
 
 /** Per-submission viewport and timing for a LayoutSession. */
 class LayoutFrame {
-	var nativeFrame:nkui_layout_frame_input;
+	var nativeFrame:Null<nkui_layout_frame_input> = null;
 
 	/** The viewport's width, in logical pixels. */
 	public var width:Float;
@@ -22,7 +22,6 @@ class LayoutFrame {
 		this.width = width;
 		this.height = height;
 		deltaSeconds = 0.0;
-		nativeFrame = new nkui_layout_frame_input();
 	}
 
 	/** Sets the viewport's size, and returns the frame. */
@@ -36,9 +35,14 @@ class LayoutFrame {
 
 	@:allow(haxeon.ui.LayoutSession)
 	private function nativeValue():nkui_layout_frame_input {
-		nativeFrame.set_width(width);
-		nativeFrame.set_height(height);
-		nativeFrame.set_delta_seconds(deltaSeconds);
-		return nativeFrame;
+		var frame = nativeFrame;
+		if (frame == null) {
+			frame = new nkui_layout_frame_input();
+			nativeFrame = frame;
+		}
+		frame.set_width(width);
+		frame.set_height(height);
+		frame.set_delta_seconds(deltaSeconds);
+		return frame;
 	}
 }

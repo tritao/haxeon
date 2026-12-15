@@ -1419,18 +1419,6 @@ class UiContext implements Disposable {
 			&& !buildContext.rootDependenciesDirty();
 	}
 
-	static function sameGeometry(left:ResolvedLayoutItem, right:ResolvedLayoutItem):Bool {
-		// Everything but the id, which names the node rather than where it is. The rectangles and the transform are compared by
-		// the generated equality of their structural classes.
-		return left == right || left.flags == right.flags && left.x == right.x && left.y == right.y && left.width
-			== right.width && left.height == right.height && left.baseline == right.baseline
-			&& left.shownText == right.shownText
-			&& haxeon.Equality.equals(left.clipBounds,
-			right.clipBounds) && haxeon.Equality.equals(left.contentBounds,
-			right.contentBounds) && haxeon.Equality.equals(left.transform,
-			right.transform);
-	}
-
 	/** Whether input or state changed something the next frame must show. */
 	public function isDirty():Bool return dirtyFlags != UiDirtyFlag.None;
 
@@ -1514,7 +1502,7 @@ class UiContext implements Disposable {
 			if (inspectionHighlight <= 0 || currentRoot == null) return;
 			var inspected = currentRoot.find(new WidgetId(inspectionHighlight));
 			if (inspected == null || !inspected.isDrawn()) return;
-			var bounds = (cast inspected.resolved:ResolvedLayoutItem).clippedViewportBounds();
+			var bounds = inspected.clippedViewportBounds();
 			var x = bounds.x - geometry.x, y = bounds.y - geometry.y;
 			var color = haxeon.ui.Color.fromBytes(80, 180, 255, 220);
 			canvas.fillRectIfPositive(new Rect(x, y, bounds.width, 2), color);
@@ -1648,7 +1636,7 @@ class UiContext implements Disposable {
 		frameDecorations.truncate(0);
 		for (node in decorationOrder) {
 			if (!node.isDrawn()) continue;
-			var bounds = (cast node.resolved:ResolvedLayoutItem).clippedViewportBounds();
+			var bounds = node.clippedViewportBounds();
 			var left = bounds.x.max(0.0);
 			var top = bounds.y.max(0.0);
 			var right = buildContext.viewportWidth.min(bounds.x + bounds.width);

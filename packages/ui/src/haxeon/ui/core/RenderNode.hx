@@ -268,6 +268,16 @@ class RenderNode {
 		return value;
 	}
 
+	/** Whether the node currently has resolved layout geometry, checked without materializing `ResolvedLayoutItem`. */
+	public function hasResolvedGeometry():Bool {
+		if (resolvedPinned)
+			return pinnedResolved != null;
+		var box = layoutBox;
+		if (box == null)
+			return replacedGeometry != null;
+		return box.solver != null;
+	}
+
 	/** Whether the last solve laid it out: it is in that solve's tree. */
 	public function isLaidOut():Bool {
 		var box = layoutBox;
@@ -854,7 +864,8 @@ class RenderNode {
 		prior.focusable = focusable;
 		prior.focusTrap = focusTrap;
 		prior.tabIndex = tabIndex;
-		prior.resolved = resolved;
+		prior.resolvedPinned = false;
+		prior.pinnedResolved = null;
 		prior.parent = parent;
 		return prior;
 	}
@@ -875,7 +886,11 @@ class RenderNode {
 	public function localBounds():Rect return requireResolved().localBounds();
 
 	/** The node's bounds in viewport coordinates. Throws before layout. */
-	public function globalBounds():Rect return requireResolved().viewportBounds();
+	public function globalBounds():Rect {
+		if (!hasResolvedGeometry())
+			throw "Render node has no resolved geometry; submit the UI first";
+		return viewportBounds();
+	}
 
 	/**
 	 * Whether `point`, in viewport coordinates, falls on the node, its clipping and shape included. Throws before
