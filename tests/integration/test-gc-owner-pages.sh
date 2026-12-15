@@ -14,7 +14,7 @@ for mode in 0 1; do
 	HL_GC_ALLOC_FAST=$mode run "$(haxeon_native_test gc_owner_pages)"
 	HL_GC_ALLOC_FAST=$mode run "$(haxeon_native_test gc_mark_completion)"
 done
-# A partial word at the end of a registered stack is not a root.
+# Neither a partial word at the stack boundary nor a zero-extended 32-bit integer should pin a block.
 run "$(haxeon_native_test gc_stack_boundary)"
 # A block is found from a root at its start or inside it, across size classes and at the heap's edges.
 run "$(haxeon_native_test gc_block_sizes)"
