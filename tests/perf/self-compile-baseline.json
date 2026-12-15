@@ -3,7 +3,7 @@
 	"input_revision": "810a13ef9a3b776ea360395a462b6f13bb7bc4d3",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 2393635672,
+			"value": 2254334352,
 			"tolerance": 0.02,
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
@@ -14,12 +14,12 @@
 			"raise_reason": "A one-shot compile collects within a phase after 384 MB allocated rather than 1 GB (ProcessMemory): one collection more for about a third less peak RSS"
 		},
 		"live_bytes_tables": {
-			"value": 131701146,
+			"value": 114504499,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"live_bytes_ir": {
-			"value": 149526938,
+			"value": 139984896,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
@@ -35,10 +35,10 @@
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
 		},
 		"main_thread_instructions": {
-			"value": 73755806457,
+			"value": 83595653469,
 			"tolerance": 0.03,
 			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed.",
-			"raise_reason": "new IR optimization passes (IrDevirtualization, IrBCE, IrLicm, IrGvn, IrDeadPureValues) and ADR 0040 closed-structure lowering (+4.2%)"
+			"raise_reason": "HashMap replacing native maps.c, IrSccp, ADR 0041 non-null IR, exact live intervals, IrFreshArgumentClones, and UTF-8 strings"
 		}
 	}
 }
