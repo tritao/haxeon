@@ -140,6 +140,11 @@ and no edge between declarations is kept by hand.
   representation dependencies. A field lookup records the name on each class it searches, including misses,
   so adding a shadowing field invalidates inherited reads. Method calls track the selected signature.
   Operations that enumerate members still depend on the full member list.
+  Generic representation analysis reads method syntax without positions. A specialization still reads
+  the position-sensitive body for debug mappings and generated names. When only those positions change,
+  the first unchanged caller requests the specialization again. Other callers can reuse their typed code
+  once all their changed reads are covered by those requests. Any other changed input keeps the usual
+  invalidation path.
 - **Revisions.** Every build has a revision. A fact keeps the revision its print last changed at; a unit keeps the
   revision it was typed at and the facts it read. A unit is current while no fact it read, or that one of those goes
   through, changed after it was typed, with the latest change of each fact found once per build (facts that go through each

@@ -59,6 +59,9 @@ enum abstract FactAspect(Int) to Int {
 
 	/** The members that can affect how an ordinary generic class represents its parameters. */
 	var GenericMembers = 15;
+
+	/** The syntax a generic representation decision inspects, independent of debug positions. */
+	var OwnerBody = 16;
 }
 
 /**
@@ -173,7 +176,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	inline function get_buildRevision():Int
 		return database.buildRevision;
 
-	public static inline final ASPECT_COUNT = (FactAspect.GenericMembers:Int) + 1;
+	public static inline final ASPECT_COUNT = (FactAspect.OwnerBody:Int) + 1;
 
 	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT)[]];
 
@@ -289,7 +292,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	static function declares(aspect:FactAspect):Bool
 		return switch aspect {
-			case Body | Snapshot | Purity | NoReturn | Unit: false;
+			case Body | OwnerBody | Snapshot | Purity | NoReturn | Unit: false;
 			case _: true;
 		};
 
@@ -755,6 +758,55 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			else if (through < 0 && latestChange(fact) > record.revision)
 				through = fact;
 		return through;
+	}
+
+	/** A shared function whose only changed input is its origin's source positions needs
+	 * regenerating once. Its callers still use the same signature and representation. */
+	function movedSpecialization(id:Int, since:Int):Bool {
+		if (aspects[id] != (FactAspect.Unit:Int) || printChangedAt[id] > since)
+			return false;
+		var name = names[id];
+		if (!GeneratedNames.isSpecialization(name) || GeneratedNames.inOwnerSpecialization(name))
+			return false;
+		var record = unitRecord(id), origin = GeneratedNames.specializedFunction(name);
+		if (record == null)
+			return false;
+		var syntax = existing(FactAspect.OwnerBody, origin);
+		if (syntax < 0 || printChangedAt[syntax] == 0 || printChangedAt[syntax] > since)
+			return false;
+		var body = existing(FactAspect.Body, origin);
+		if (body < 0 || printChangedAt[body] <= since)
+			return false;
+		for (read in record.reads)
+			if (read != body && latestChange(read) > since)
+				return false;
+		return true;
+	}
+
+	/** Specializations are emitted on demand. Retype the first unchanged caller of each
+	 * moved specialization to request it again. Validate every read before accepting
+	 * another caller, including when a caller requests several specializations. */
+	public function reuseCaller(id:Int, record:UnitReads, requested:Map<Int, Bool>):Bool {
+		var asked = record.specializations;
+		if (asked == null)
+			return false;
+		var covered = true;
+		for (read in record.reads) {
+			if (latestChange(read) <= record.revision)
+				continue;
+			if (!asked.contains(read) || !movedSpecialization(read, record.revision))
+				return false;
+			if (!requested.exists(read))
+				covered = false;
+		}
+		if (!covered) {
+			for (read in asked)
+				if (latestChange(read) > record.revision)
+					requested.set(read, true);
+			return false;
+		}
+		write(id, new UnitReads(revision, record.reads, record.module, asked, record.standalone));
+		return true;
 	}
 
 	override function changedSince(since:Int):Bool {

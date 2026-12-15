@@ -214,6 +214,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			recorder.read(FactAspect.Body, name);
 	}
 
+	/** Representation analysis uses a generic owner's method syntax without copying code. */
+	public function readOwnerBody(name:String):Void {
+		var recorder = reads();
+		if (recorder != null)
+			recorder.read(FactAspect.OwnerBody, name);
+	}
+
 	/** The program's static extensions (`StaticExtensions`), from the program bound last. */
 	public var staticExtensions(get, never):compiler.semantic.StaticExtensionTable;
 

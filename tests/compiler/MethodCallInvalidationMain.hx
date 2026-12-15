@@ -72,7 +72,34 @@ class MethodCallInvalidationMain {
 			throw "generic parameter usage changed without rechecking main";
 	}
 
+	static function checkMovedGenericMethod():Void {
+		var compiler = new Compiler("stdlib");
+		function update(extra:String, expression:String):Void
+			compiler.update("Box.hx", "class Box<T> { public var value:T; " + extra
+				+ "public function new(v:T) { value = v; } public function map<U>(f:T->U):Box<U> return new Box("
+				+ expression + "); }");
+		update("", "f(value)");
+		var callers = ["First", "Second", "Third"];
+		for (name in callers)
+			compiler.update(name + ".hx", "function run():Int return new Box(21).map(v -> v * 2).value;");
+		compiler.update("Main.hx", "function main():Int return First.run() + Second.run() + Third.run();");
+		compiler.compile("Main", null, false);
+		for (extra in ["public var unused:Int = 0;\n", ""]) {
+			update(extra, "f(value)");
+			var edit = compiler.compile("Main", null, false);
+			var typed = [for (name in callers) if (edit.retyped.contains(name + ".run")) name];
+			if (typed.length != 1)
+				throw 'moving a shared method should request it once: ${edit.retyped}';
+		}
+		update("\n", "f(this.value)");
+		var changed = compiler.compile("Main", null, false);
+		for (name in callers)
+			if (!changed.retyped.contains(name + ".run"))
+				throw 'a changed method body skipped $name: ${changed.retyped}';
+	}
+
 	static function main():Void {
+		checkMovedGenericMethod();
 		checkGenericFields();
 		checkMemberReads();
 		check("local",

@@ -1213,7 +1213,7 @@ class SemanticAssembly {
 						candidates.push(id);
 				candidates.sort((left, right) -> left - right);
 			}
-			var changedUnits:Array<Int> = [];
+			var changedUnits:Array<Int> = [], requested:Map<Int, Bool> = [];
 			if (context.options.checkReuse && candidates != null)
 				checkUnitsReading(facts, candidates, inBuild);
 			function check(id:Int):Void {
@@ -1232,6 +1232,10 @@ class SemanticAssembly {
 					facts.removeUnit(id);
 					return;
 				}
+				if (facts.aspect(changed) == FactAspect.Unit && state.revision == state.lastGoodRevision
+					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit)
+					&& facts.reuseCaller(id, record, requested))
+					return;
 				changedUnits.push(id);
 				var reason = readReason(unit, facts.aspect(changed), facts.name(changed));
 				invalidate(invalid, invalidationReasons, unit, reason.kind, facts.name(changed), null, reason.via);
@@ -2377,6 +2381,7 @@ class SemanticAssembly {
 		via:Null<String>} return switch aspect {
 			case Body if (name == unit): {kind: BodyChanged, via: null};
 			case Signature if (name == unit): {kind: SignatureChanged, via: null};
+			case OwnerBody: {kind: GenericOrigin, via: "owner-body"};
 			case Body: {kind: GenericOrigin, via: "body"};
 			case Signature: {kind: DependencySignature, via: null};
 			case Unit: {kind: DependencySignature, via: "unit"};

@@ -1211,7 +1211,7 @@ class TypeRepresentation {
 				continue;
 			var fullName = owner.name + "." + method.name;
 			session.readSignature(fullName);
-			session.readBody(fullName);
+			session.readOwnerBody(fullName);
 			if (new ParameterStructureUsage(parameter, paramFields).usesMethod(method))
 				return true;
 		}
@@ -1396,7 +1396,7 @@ class TypeRepresentation {
 	function readMethods(methods:Array<String>):Void
 		for (method in methods) {
 			session.readSignature(method);
-			session.readBody(method);
+			session.readOwnerBody(method);
 		}
 
 	function ownerWalksToGenericEnum(owner:AstClass, parameter:String, walk:EnumUseWalk):Bool {

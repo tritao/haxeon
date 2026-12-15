@@ -412,7 +412,7 @@ class DeclarationPrints {
 		if (slot != FACT)
 			return;
 		var aspect = facts.aspect(id);
-		if (aspect == FactAspect.Body || aspect == FactAspect.Snapshot) {
+		if (aspect == FactAspect.Body || aspect == FactAspect.OwnerBody || aspect == FactAspect.Snapshot) {
 			facts.changed(id);
 			if ((tag & SIGNATURE_SOURCE) != 0)
 				facts.signatureSourceChanged();
@@ -669,7 +669,8 @@ class DeclarationPrints {
 		for (field in decl.fields) {
 			var initializer = field.initializer;
 			if (initializer != null)
-				printOrWalk(facts.id(FactAspect.Initializer, name + "." + field.name), field.span, false, 0,
+				printOrWalk(facts.id(FactAspect.Initializer, name + "." + field.name), field.span, PositionsCount.Lines,
+					0,
 					() -> canonical.expression(initializer, PositionsCount.Lines));
 		}
 	}
@@ -717,23 +718,25 @@ class DeclarationPrints {
 
 	/** Records the print of `fn`'s body, fact `id`, with the tag bits `tag` beside what the body itself gives. */
 	function body(id:Int, fn:AstFunction, tag:Int):Void {
-		var generic = fn.typeParameters != null && fn.typeParameters.length > 0;
-		printOrWalk(id, fn.span, generic,
-			tag | (compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0),
-			() -> canonical.body(fn.body, generic ? PositionsCount.Offsets : PositionsCount.Lines));
+		var positions = fn.typeParameters != null
+			&& fn.typeParameters.length > 0 ? PositionsCount.Offsets : PositionsCount.Lines;
+		printOrWalk(id, fn.span, positions,
+			compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0,
+			() -> canonical.body(fn.body, positions));
+		// Code generation needs source positions. Representation analysis only inspects syntax.
+		if ((tag & OWNER_BODY) != 0)
+			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, OWNER_BODY,
+				() -> canonical.body(fn.body, PositionsCount.Ignored));
 	}
 
-	/**
-	 * Records the print of a body or an initializer, fact `id`: the one it had when its text is as it was at the same line (and
-	 * offset, for `generic`) in the same scope, since its canonical form is then the same, and otherwise the digest of the form
-	 * `walk` feeds. Records the text's own print too, for the next build.
-	 */
-	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, generic:Bool, tag:Int, walk:() -> Void):Void {
+	/** Reuse the canonical print when text, scope and the positions observed by this reader are unchanged. */
+	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, positions:PositionsCount, tag:Int,
+			walk:() -> Void):Void {
 		var file = span.file;
 		if (file.text.length > 0) {
 			digest.string(file.path);
-			digest.int(file.lineAt(span.start));
-			digest.int(generic ? span.start : -1);
+			digest.int(positions == PositionsCount.Ignored ? -1 : file.lineAt(span.start));
+			digest.int(positions == PositionsCount.Offsets ? span.start : -1);
 			digest.byteRange(file.bytes, span.start, span.end);
 			entry(id, TEXT, 0);
 			var text = sameScope ? before.find(id * 4 + TEXT) : -1,
