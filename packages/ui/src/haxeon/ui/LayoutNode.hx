@@ -20,6 +20,8 @@ class LayoutNode {
 	 */
 	@:allow(haxeon.ui.layout)
 	@:allow(haxeon.ui.LayoutTransaction)
+	@:allow(haxeon.ui.core)
+	@:allow(haxeon.ui.semantics)
 	var storedStyle:NodeStyle;
 
 	/** The text a text node shows. */

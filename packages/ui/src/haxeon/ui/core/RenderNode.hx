@@ -396,7 +396,7 @@ class RenderNode {
 	 */
 	public function snapshotForCompare(?reuse:RenderNode):RenderNode {
 		var prior:RenderNode = reuse != null && reuse.layout != layout ? reuse : new RenderNode(id, layout.visualKind);
-		prior.layout.style = layout.style;
+		prior.layout.style = layout.storedStyle;
 		prior.layout.visualKind = layout.visualKind;
 		prior.computedStyle = computedStyle;
 		prior.states = states;

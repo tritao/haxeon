@@ -106,6 +106,33 @@ class Semantics {
 		orientation = AccessibilityOrientation.Unspecified;
 	}
 
+	/** Returns a shallow copy of this semantics record with `label` replaced by `nextLabel`. */
+	public function copyWithLabel(nextLabel:Null<String>):Semantics {
+		var copy = new Semantics(role, nextLabel, storedValue, documentLength);
+		copy.valueSource = valueSource;
+		copy.valueRevision = valueRevision;
+		copy.states = states;
+		copy.actions = actions;
+		copy.storedNumericValue = storedNumericValue;
+		copy.numericMinimum = numericMinimum;
+		copy.storedNumericMaximum = storedNumericMaximum;
+		copy.rangeSource = rangeSource;
+		copy.textStart = textStart;
+		copy.selectionStart = selectionStart;
+		copy.selectionEnd = selectionEnd;
+		copy.setSize = setSize;
+		copy.positionInSet = positionInSet;
+		copy.rowCount = rowCount;
+		copy.columnCount = columnCount;
+		copy.rowIndex = rowIndex;
+		copy.columnIndex = columnIndex;
+		copy.rowSpan = rowSpan;
+		copy.columnSpan = columnSpan;
+		copy.hierarchyLevel = hierarchyLevel;
+		copy.orientation = orientation;
+		return copy;
+	}
+
 	function set_value(next:Null<String>):Null<String> {
 		storedValue = next;
 		valueSource = null;

@@ -45,12 +45,22 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable i
 		pending = false;
 	}
 
+	/** Whether the bound node's current state drifted from the last applied value (e.g. after a child scope refresh). */
+	function needsReapply():Bool return false;
+
 	/** Brings its node up to date if what it read changed and the node is in the tree under `root`. */
 	public function flush(root:RenderNode):Void {
+		if (disposed) return;
+		var isDirty = dirty;
+		if (!isDirty && !needsReapply()) {
+			pending = false;
+			return;
+		}
 		var node = boundNode();
-		if (disposed || node == null || !context.attachedToRoot(node, root)) return;
+		if (node == null || !context.attachedToRoot(node, root)) return;
 		try {
-			if (dirty) evaluate(true);
+			if (isDirty) evaluate(true);
+			else apply(true);
 			pending = false;
 		} catch (error:Dynamic) {
 			markFailed();
@@ -113,7 +123,7 @@ internal class StyleBinding extends NodeBinding {
 	public function bind(next:RenderNode, @:escaping nextWrite:BoundStyle->Void):Void {
 		node = next;
 		write = nextWrite;
-		base = next.layout.style;
+		base = next.layout.storedStyle;
 		evaluate(false);
 	}
 
@@ -128,7 +138,7 @@ internal class StyleBinding extends NodeBinding {
 		if (bound == null) return;
 		// A component's root carries its callers' modifiers over what its body gave it: the binding restyles under them.
 		var owner = bound.scopeOwner();
-		if (target.value == (owner == null ? bound.layout.style : owner.bodyStyle(bound))) return;
+		if (target.value == (owner == null ? bound.layout.storedStyle : owner.bodyStyle(bound))) return;
 		if (edit) context.recordPrior(bound);
 		if (owner == null) bound.layout.style = target.value;
 		else owner.restyleBody(bound, target.value);
@@ -144,6 +154,71 @@ internal class StyleBinding extends NodeBinding {
 	override public function dispose():Void {
 		node = null;
 		write = null;
+		super.dispose();
+	}
+}
+
+/** The accessibility label of one node, from what `read` reads (`BuildContext.bindSemanticsLabel`). */
+internal class SemanticsLabelBinding extends NodeBinding {
+	var node:Null<RenderNode> = null;
+	var read:Null<Void->String> = null;
+	var computed:String = "";
+
+	public function new(context:BuildContext) {
+		super(context);
+		context.registerBinding(this);
+	}
+
+	public function bind(next:RenderNode, @:escaping nextRead:Void->String):Void {
+		node = next;
+		read = nextRead;
+		evaluate(false);
+	}
+
+	function compute():Void {
+		var run = read;
+		var next = run == null ? "" : run();
+		computed = next == null ? "" : next;
+	}
+
+	function liveNode():Null<RenderNode> {
+		var bound = node;
+		if (bound == null) return null;
+		var owner = bound.scopeOwner();
+		return owner != null ? owner.currentRoot(bound) : bound;
+	}
+
+	function apply(edit:Bool):Void {
+		var bound = liveNode();
+		if (bound == null) return;
+		var current = bound.semantics;
+		if (current != null && current.label == computed) return;
+		if (edit) context.recordPrior(bound);
+		var next = current == null
+			? new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Group)
+			: current.copyWithLabel(computed);
+		if (current == null) next.label = computed;
+		bound.semantics = next;
+		if (edit) context.touch(bound);
+	}
+
+	override function needsReapply():Bool {
+		var bound = liveNode();
+		if (bound == null) return false;
+		var current = bound.semantics;
+		return current == null || current.label != computed;
+	}
+
+	function boundNode():Null<RenderNode> return liveNode();
+
+	override public function releaseBuild():Void {
+		node = null;
+		read = null;
+	}
+
+	override public function dispose():Void {
+		node = null;
+		read = null;
 		super.dispose();
 	}
 }

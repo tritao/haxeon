@@ -19,6 +19,8 @@ import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
 class VirtualList implements View {
@@ -48,7 +50,8 @@ class VirtualList implements View {
 
 	/** The index after the last item built in the last frame. */
 	public var materializedLast(default, null):Int;
-	final itemBuilder:Int->View;
+	final itemBuilder:Null<Int->View>;
+	final slotBuilder:Null<Signal<Int>->View>;
 	final itemMetadata:Null<ListViewItemMetadata>;
 	final keyForIndex:Null<Int->String>;
 	final fallbackViewportHeight:Float;
@@ -72,7 +75,29 @@ class VirtualList implements View {
 	// Active recycled slot IDs in window order when `virtualization.recycleRows` is enabled.
 	var recycledSlots:Array<Int> = [];
 	var freeSlotIds:Array<Int> = [];
+	final slotKeys:Array<Key> = [];
+	final slotStates:Array<Signal<Int>> = [];
+	final slotNodes:Array<Null<RenderNode>> = [];
 	var nextSlotId:Int = 0;
+
+	/**
+	 * A fixed-height virtual list whose pooled row slots stay mounted and update in place through a reactive
+	 * `Signal<Int>` carrying each slot's current item index.
+	 */
+	public static function fromSlots(key:String,
+			itemCount:Int,
+			itemHeight:Float,
+			@:escaping slotBuilder:Signal<Int>->View,
+			?viewportStyle:LayoutStyle,
+			?controller:ScrollController,
+			viewportHeight:Float = 300.0,
+			?virtualization:VirtualizationPolicy,
+			?itemMetadata:ListViewItemMetadata):VirtualList {
+		var policy = virtualization == null ? new VirtualizationPolicy(1, 1, true)
+			: new VirtualizationPolicy(virtualization.leadingOverscan, virtualization.trailingOverscan, true);
+		return new VirtualList(key, itemCount, itemHeight, null, viewportStyle, null, controller, viewportHeight,
+			policy, itemMetadata, slotBuilder);
+	}
 
 	/**
 	 * A list of `itemCount` items of `itemHeight`, `itemBuilder` building each visible one; for items of varying
@@ -81,21 +106,24 @@ class VirtualList implements View {
 	public function new(key:String,
 			itemCount:Int,
 			itemHeight:Float,
-			@:escaping itemBuilder:Int->View,
+			@:escaping itemBuilder:Null<Int->View>,
 			?viewportStyle:LayoutStyle,
 			?keyForIndex:Int->String,
 			?controller:ScrollController,
 			viewportHeight:Float = 300.0,
 			?virtualization:VirtualizationPolicy,
-			?itemMetadata:ListViewItemMetadata) {
+			?itemMetadata:ListViewItemMetadata,
+			?slotBuilder:Signal<Int>->View) {
 		if (key == null || key.isEmpty()
-			|| itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight) || itemBuilder == null || viewportHeight <= 0.0
+			|| itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight)
+			|| (itemBuilder == null && slotBuilder == null) || viewportHeight <= 0.0
 			|| !finite(viewportHeight))
 			throw "VirtualList requires a stable key, valid dimensions, and an item builder";
 		this.key = key;
 		this.itemCount = itemCount;
 		this.itemHeight = itemHeight;
 		this.itemBuilder = itemBuilder;
+		this.slotBuilder = slotBuilder;
 		this.itemMetadata = itemMetadata;
 		this.keyForIndex = keyForIndex;
 		this.suppliedController = controller != null;
@@ -186,13 +214,24 @@ class VirtualList implements View {
 			new Spacer("before-spacer", GrowAxis, LayoutAxis.fixed(beforeHeight))));
 		var keyResolver = keyForIndex;
 		if (keyResolver != null) windowRowKeys.truncate(0);
-		if (virtualization.recycleRows) {
+		if (slotBuilder != null) {
+			var builder = slotBuilder;
+			for (slotId in recycledSlots) freeSlotIds.push(slotId);
+			recycledSlots.truncate(0);
+			for (i in 0...slotNodes.length) slotNodes[i] = null;
+			for (index in first...last) {
+				var slotId = allocSlot();
+				recycledSlots.push(slotId);
+				rowViews.push(new KeyedView(slotKey(slotId).rawValue,
+					new VirtualBoundSlot(this, slotId, index, slotState(slotId, index), builder)));
+			}
+		} else if (virtualization.recycleRows) {
 			for (slotId in recycledSlots) freeSlotIds.push(slotId);
 			recycledSlots.truncate(0);
 			for (index in first...last) {
 				var slotId = allocSlot();
 				recycledSlots.push(slotId);
-				rowViews.push(new KeyedView('slot:$slotId', new VirtualRecycledRow(this, slotId, index)));
+				rowViews.push(new KeyedView(slotKey(slotId).rawValue, new VirtualRecycledRow(this, slotId, index)));
 			}
 		} else {
 			for (index in first...last) {
@@ -234,6 +273,13 @@ class VirtualList implements View {
 		}
 		var built = new Column("virtual-content", rowViews, contentStyle).build(context);
 		windowNode = @:privateAccess built.node();
+		if (slotBuilder != null && windowNode != null) {
+			for (i in 0...recycledSlots.length) {
+				var slotId = recycledSlots[i];
+				while (slotNodes.length <= slotId) slotNodes.push(null);
+				slotNodes[slotId] = windowNode.children[i + 1];
+			}
+		}
 		windowContext = context;
 		windowStyleRevision = context.styleRevision;
 		windowBeforeHeight = beforeHeight;
@@ -277,7 +323,7 @@ class VirtualList implements View {
 		if (keyResolver != null) nextRowKeys.truncate(0);
 
 		if (previousWindow.length > 0) previousWindow.truncate(0);
-		if (virtualization.recycleRows) {
+		if (virtualization.recycleRows || slotBuilder != null) {
 			patchRecycledWindow(context, column, first, last, previousFirst, previousLast, overlapFirst, overlapLast);
 		} else if (overlapFirst >= overlapLast) {
 			while (column.children.length > 2) column.children[column.children.length - 2].detach();
@@ -351,7 +397,46 @@ class VirtualList implements View {
 
 	inline function allocSlot():Int {
 		var popped = freeSlotIds.pop();
-		return popped != null ? popped : nextSlotId++;
+		var id = popped != null ? popped : nextSlotId++;
+		while (slotKeys.length <= id) slotKeys.push(new Key('slot:${slotKeys.length}'));
+		return id;
+	}
+
+	inline function slotKey(slotId:Int):Key return slotKeys[slotId];
+
+	inline function slotState(slotId:Int, index:Int):Signal<Int> {
+		while (slotStates.length <= slotId) slotStates.push(new Signal(index));
+		var st = slotStates[slotId];
+		ReactiveRuntime.withoutTracking(() -> {
+			if (st.value != index) st.value = index;
+			return 0;
+		});
+		return st;
+	}
+
+	function mountSlot(context:BuildContext, slotId:Int, index:Int):RenderNode {
+		var builder = slotBuilder;
+		if (builder != null) {
+			var st = slotState(slotId, index);
+			var existing = slotId < slotNodes.length ? slotNodes[slotId] : null;
+			if (existing != null) {
+				var sem = existing.semantics;
+				if (sem != null && sem.positionInSet != index + 1) {
+					var nextSem = sem.copyWithLabel(sem.label);
+					nextSem.positionInSet = index + 1;
+					existing.semantics = nextSem;
+					context.touch(existing);
+				}
+				return existing;
+			}
+			var rowRoot = context.buildKeyed(slotKey(slotId), new VirtualBoundSlot(this, slotId, index, st, builder));
+			var node = @:privateAccess rowRoot.node();
+			while (slotNodes.length <= slotId) slotNodes.push(null);
+			slotNodes[slotId] = node;
+			return node;
+		}
+		var rowRoot = context.buildKeyed(slotKey(slotId), new VirtualRecycledRow(this, slotId, index));
+		return @:privateAccess rowRoot.node();
 	}
 
 	function patchRecycledWindow(context:BuildContext, column:RenderNode, first:Int, last:Int,
@@ -361,15 +446,16 @@ class VirtualList implements View {
 			while (recycledSlots.length > needed) {
 				column.children[column.children.length - 2].detach();
 				var released = recycledSlots.pop();
-				if (released != null) freeSlotIds.push(released);
+				if (released != null) {
+					freeSlotIds.push(released);
+					if (released < slotNodes.length) slotNodes[released] = null;
+				}
 			}
 			for (offset in 0...needed) {
 				var index = first + offset;
 				if (offset < recycledSlots.length) {
 					var slotId = recycledSlots[offset];
-					var rowRoot = context.buildKeyed(new Key('slot:$slotId'),
-						new VirtualRecycledRow(this, slotId, index));
-					var nextNode = @:privateAccess rowRoot.node();
+					var nextNode = mountSlot(context, slotId, index);
 					if (column.children[offset + 1] != nextNode) {
 						column.children[offset + 1].detach();
 						column.insertChild(offset + 1, nextNode);
@@ -377,9 +463,7 @@ class VirtualList implements View {
 				} else {
 					var slotId = allocSlot();
 					recycledSlots.push(slotId);
-					var rowRoot = context.buildKeyed(new Key('slot:$slotId'),
-						new VirtualRecycledRow(this, slotId, index));
-					column.insertChild(column.children.length - 1, @:privateAccess rowRoot.node());
+					column.insertChild(column.children.length - 1, mountSlot(context, slotId, index));
 				}
 			}
 			return;
@@ -402,16 +486,17 @@ class VirtualList implements View {
 		for (index in first...overlapFirst) {
 			var slotId = allocSlot();
 			recycledSlots.insert(leadSlot - 1, slotId);
-			var rowRoot = context.buildKeyed(new Key('slot:$slotId'),
-				new VirtualRecycledRow(this, slotId, index));
-			column.insertChild(leadSlot++, @:privateAccess rowRoot.node());
+			column.insertChild(leadSlot++, mountSlot(context, slotId, index));
 		}
 		for (index in overlapLast...last) {
 			var slotId = allocSlot();
 			recycledSlots.push(slotId);
-			var rowRoot = context.buildKeyed(new Key('slot:$slotId'),
-				new VirtualRecycledRow(this, slotId, index));
-			column.insertChild(column.children.length - 1, @:privateAccess rowRoot.node());
+			column.insertChild(column.children.length - 1, mountSlot(context, slotId, index));
+		}
+		// Any slot still on the free list stayed detached this frame and its scope will unmount.
+		if (slotBuilder != null) {
+			for (slotId in freeSlotIds)
+				if (slotId < slotNodes.length) slotNodes[slotId] = null;
 		}
 	}
 
@@ -466,7 +551,9 @@ private class VirtualCollectionRow implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var child = @:privateAccess list.itemBuilder(index);
+		var builder = @:privateAccess list.itemBuilder;
+		if (builder == null) throw 'VirtualList item builder is missing for index $index';
+		var child = builder(index);
 		if (child == null) throw 'VirtualList item builder returned null for index $index';
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
@@ -508,7 +595,9 @@ private class VirtualRecycledRow implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var child = @:privateAccess list.itemBuilder(index);
+		var builder = @:privateAccess list.itemBuilder;
+		if (builder == null) throw 'VirtualList item builder is missing for index $index';
+		var child = builder(index);
 		if (child == null) throw 'VirtualList item builder returned null for index $index';
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
@@ -522,6 +611,47 @@ private class VirtualRecycledRow implements View {
 			node.enabled = metadata.enabledAt(index);
 			if (!node.enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
 		}
+		node.semantics = semantics;
+		node.add(context.buildKeyed(ContentKey, child));
+		return node;
+	}
+}
+
+/** A retained row slot whose structure builds once and updates in place via `slotIndex`. */
+private class VirtualBoundSlot implements View {
+	static final ContentKey:Key = new Key("content");
+	final list:VirtualList;
+	final slotId:Int;
+	final initialIndex:Int;
+	final slotIndex:Signal<Int>;
+	final builder:Signal<Int>->View;
+
+	public function new(list:VirtualList, slotId:Int, initialIndex:Int, slotIndex:Signal<Int>,
+			@:escaping builder:Signal<Int>->View) {
+		this.list = list;
+		this.slotId = slotId;
+		this.initialIndex = initialIndex;
+		this.slotIndex = slotIndex;
+		this.builder = builder;
+	}
+
+	public function scopeKey():Null<String> return 'slot:$slotId';
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is VirtualBoundSlot)) return false;
+		var other:VirtualBoundSlot = cast previous;
+		return other.list == list && other.slotId == slotId;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var child = builder(slotIndex);
+		if (child == null) throw 'VirtualList slot builder returned null for slot $slotId';
+		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
+			@:privateAccess list.rowNodeStyle);
+		var semantics = new Semantics(AccessibilityRole.CollectionItem) {
+			setSize = list.itemCount,
+			positionInSet = initialIndex + 1
+		};
 		node.semantics = semantics;
 		node.add(context.buildKeyed(ContentKey, child));
 		return node;

@@ -22,6 +22,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.LiveTextBinding.LiveTextNode;
 import haxeon.ui.core.NodeBinding;
 import haxeon.ui.core.NodeBinding.BoundStyle;
+import haxeon.ui.core.NodeBinding.SemanticsLabelBinding;
 import haxeon.ui.core.NodeBinding.StyleBinding;
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.TextStyleOverride;
@@ -614,10 +615,12 @@ class BuildContext implements Disposable {
 	/** Every request for binding or component work, also those a frame already asked the host for. */
 	internal var bindingRequests(default, null):Int = 0;
 
+	internal var settlingStructure:Bool = false;
+
 	/** Asks the host for a frame because bound state changed outside any build, as a `BoundText` does. */
 	public function requestBindingFrame():Void {
 		bindingRequests++;
-		if (bindingFrameRequested) return;
+		if (settlingStructure || bindingFrameRequested) return;
 		bindingFrameRequested = true;
 		bindingRequestRevision++;
 		if (onBindingFrameRequested != null) onBindingFrameRequested();
@@ -660,7 +663,8 @@ class BuildContext implements Disposable {
 	}
 
 	@:allow(haxeon.ui.core.RenderScope) @:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core
-		.LiveTextBinding) @:allow(haxeon.ui.core.StyleBinding) function attachedToRoot(node:RenderNode,
+		.LiveTextBinding) @:allow(haxeon.ui.core.StyleBinding) @:allow(haxeon.ui.core
+		.SemanticsLabelBinding) function attachedToRoot(node:RenderNode,
 			submittedRoot:Null<RenderNode>):Bool {
 		if (node == null || submittedRoot == null) return false;
 		while (node.parent != null) node = node.parent;
@@ -668,14 +672,14 @@ class BuildContext implements Disposable {
 	}
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) function registerBinding(binding:NodeBinding):Void {
+		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function registerBinding(binding:NodeBinding):Void {
 		var list = bindings;
 		if (list == null) bindings = list = [];
 		list.push(binding);
 	}
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) function unregisterBinding(binding:NodeBinding):Void {
+		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function unregisterBinding(binding:NodeBinding):Void {
 		if (bindings != null) bindings.remove(binding);
 	}
 
@@ -756,7 +760,7 @@ class BuildContext implements Disposable {
 	 * they build them again, a scope at a time. Repeated calls before that frame keep the first state.
 	 */
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) function recordPrior(node:RenderNode):Void {
+		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function recordPrior(node:RenderNode):Void {
 		if (inGeometryCallbacks)
 			throw "A geometry callback changed a render node; change it while building, or in afterBuild";
 		if (retainedEdits.indexOf(node) >= 0) return;
@@ -811,7 +815,7 @@ class BuildContext implements Disposable {
 	var touchEpoch:Int = 0;
 
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core.RenderNode) @:allow(haxeon.ui.widgets.collections
+		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui.core.RenderNode) @:allow(haxeon.ui.widgets.collections
 		.VirtualList) function touch(node:RenderNode):Void {
 		if (node.touchedEpoch == touchEpoch) return;
 		node.touchedEpoch = touchEpoch;
@@ -1659,6 +1663,15 @@ class BuildContext implements Disposable {
 			() -> new StyleBinding(this),
 			binding -> binding.dispose());
 		state.value.bind(node, write);
+	}
+
+	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
+	public function bindSemanticsLabel(node:RenderNode, @:escaping read:Void->String):Void {
+		if (node == null || read == null) throw "A semantics label binding needs a node and a getter";
+		var state:State<SemanticsLabelBinding> = resourceState(id("label-binding:" + node.id.value),
+			() -> new SemanticsLabelBinding(this),
+			binding -> binding.dispose());
+		state.value.bind(node, read);
 	}
 
 	/** Lazily creates resource-backed state and releases it when its widget unmounts. */

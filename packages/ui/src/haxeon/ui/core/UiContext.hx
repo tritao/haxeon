@@ -696,7 +696,12 @@ class UiContext implements Disposable {
 		if (!patchOnly) buildContext.captureRootDependencies();
 		if (next == null
 			|| (!patchOnly && next.parent != null)) throw "A view must produce one unparented render tree root";
-		next = settleStructure(next, patchOnly);
+		buildContext.settlingStructure = true;
+		try next = settleStructure(next, patchOnly) catch (error:Dynamic) {
+			buildContext.settlingStructure = false;
+			throw error;
+		}
+		buildContext.settlingStructure = false;
 		buildContext.flushBindings(next);
 		if (inspectionEnabled) appendInspectionOverlay(next, frame);
 		diagnosticStage = 5;

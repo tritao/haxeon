@@ -383,9 +383,26 @@ internal class StateRuleIndex {
 			selected = StyleState.empty();
 			return StyleState.empty();
 		}
-		if (entry != null && !entry.complex && anyType == 0) {
-			selected = StyleState.fromRaw(entry.allMask);
-			return StyleState.fromRaw(ownsBackground ? entry.nonBgMask : entry.allMask);
+		if (entry != null && !entry.hasGeneralComplex && anyType == 0) {
+			var all = entry.plainAllMask;
+			var eff = ownsBackground ? entry.plainNonBgMask : all;
+			if (classes.length > 0 && entry.classAllMask != null) {
+				var classAll = entry.classAllMask;
+				var classNonBg = entry.classNonBgMask;
+				for (cls in classes) {
+					var ca = classAll.get(cls);
+					if (ca != null) {
+						all |= ca;
+						if (!ownsBackground) eff |= ca;
+					}
+					if (ownsBackground && classNonBg != null) {
+						var cn = classNonBg.get(cls);
+						if (cn != null) eff |= cn;
+					}
+				}
+			}
+			selected = StyleState.fromRaw(all);
+			return StyleState.fromRaw(eff);
 		}
 		selected = StyleState.empty();
 		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, tags, ownsBackground)
@@ -405,11 +422,27 @@ internal class StateRuleIndex {
 					entry = new StateTypeEntry();
 					types.set(type, entry);
 				}
-				entry.allMask |= mask;
-				if (!rule.backgroundOnly()) entry.nonBgMask |= mask;
-				if (selector.keyValue != null || selector.idValue != null
-					|| selector.classNames.length != 0 || selector.tagNames.length != 0)
-					entry.complex = true;
+				var bgOnly = rule.backgroundOnly();
+				if (selector.keyValue == null && selector.idValue == null && selector.tagNames.length == 0) {
+					if (selector.classNames.length == 0) {
+						entry.plainAllMask |= mask;
+						if (!bgOnly) entry.plainNonBgMask |= mask;
+					} else if (selector.classNames.length == 1) {
+						var cls = selector.classNames[0];
+						if (entry.classAllMask == null) entry.classAllMask = new Map();
+						var prevAll = entry.classAllMask.get(cls);
+						entry.classAllMask.set(cls, (prevAll == null ? 0 : prevAll) | mask);
+						if (!bgOnly) {
+							if (entry.classNonBgMask == null) entry.classNonBgMask = new Map();
+							var prevNonBg = entry.classNonBgMask.get(cls);
+							entry.classNonBgMask.set(cls, (prevNonBg == null ? 0 : prevNonBg) | mask);
+						}
+					} else {
+						entry.hasGeneralComplex = true;
+					}
+				} else {
+					entry.hasGeneralComplex = true;
+				}
 			}
 		}
 	}
@@ -442,9 +475,11 @@ internal class StateRuleIndex {
 }
 
 private class StateTypeEntry {
-	public var allMask:Int = 0;
-	public var nonBgMask:Int = 0;
-	public var complex:Bool = false;
+	public var plainAllMask:Int = 0;
+	public var plainNonBgMask:Int = 0;
+	public var classAllMask:Null<Map<String, Int>> = null;
+	public var classNonBgMask:Null<Map<String, Int>> = null;
+	public var hasGeneralComplex:Bool = false;
 
 	public function new() {}
 }
