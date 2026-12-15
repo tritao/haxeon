@@ -13,6 +13,8 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrCNativeArgumentMode;
 import compiler.ir.Ir.IrType;
@@ -29,7 +31,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 	final scratchTop:Int;
 	final scratchAllocator:Int;
 	final nativePointerReleaseIndices:Array<Int>;
-	final nativePointerReleaseBySymbol:Map<String, Int>;
+	final nativePointerReleaseBySymbol:SymbolMap<Int>;
 
 	/** `__haxeon_gc_relocate_roots`, on the module-level interop; -1 without a scratch bridge. */
 	var rootRelocator = -1;
@@ -37,7 +39,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 	/** `__haxeon_gc_restore_root_tokens`, created with rootRelocator. */
 	var rootTokenRestorer = -1;
 
-	public function new(gc:WasmGcContext, scratchTop:Int, scratchAllocator:Int, pointerReleases:Map<String, Int>,
+	public function new(gc:WasmGcContext, scratchTop:Int, scratchAllocator:Int, pointerReleases:SymbolMap<Int>,
 			?functionContext:WasmGcFunctionContext,
 			?moduleInterop:WasmGcInterop) {
 		this.gc = gc;
@@ -53,14 +55,14 @@ class WasmGcInterop implements WasmInteropRepresentation {
 		} else {
 			this.scratchTop = -1;
 			this.scratchAllocator = -1;
-			this.nativePointerReleaseBySymbol = [];
+			this.nativePointerReleaseBySymbol = new SymbolMap();
 			this.nativePointerReleaseIndices = [];
 		}
 		this.moduleInterop = moduleInterop == null ? this : moduleInterop;
 	}
 
 	public function forFunctionContext(context:WasmGcFunctionContext):WasmGcInterop
-		return new WasmGcInterop(gc, -1, -1, [], context, moduleInterop);
+		return new WasmGcInterop(gc, -1, -1, new SymbolMap(), context, moduleInterop);
 
 	function allocateLocal(type:WasmValueType):Int
 		return functionState().allocateLocal(type);
@@ -286,7 +288,8 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			var releaseSymbol = functionState().functionStringConstants.get(arguments[5].id);
 			if (releaseSymbol == null)
 				throw new InternalError("Wasm GC owned pointer slot release symbol must be a literal");
-			var releaseFunction = moduleInterop.nativePointerReleaseBySymbol.get(releaseSymbol);
+			var releaseId = SymbolTable.known(releaseSymbol),
+				releaseFunction = releaseId.isNone() ? null : moduleInterop.nativePointerReleaseBySymbol.get(releaseId);
 			if (releaseFunction == null)
 				throw new InternalError('Wasm GC owned pointer slot has no imported release function "' + releaseSymbol
 					+ '"');
@@ -1037,7 +1040,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			nextLocal = 2;
 		rootRelocator = index;
 		gc.functions.set(name, index);
-		var lowering = new WasmGcInterop(gc, scratchTop, scratchAllocator, [],
+		var lowering = new WasmGcInterop(gc, scratchTop, scratchAllocator, new SymbolMap(),
 			new WasmGcFunctionContext(gc, null, null, valueType -> {
 				locals.push({type: valueType});
 				return nextLocal++;
@@ -1049,7 +1052,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			restoreNext = 2;
 		rootTokenRestorer = module.addFunction(new WasmFunction(restoreName, type));
 		gc.functions.set(restoreName, rootTokenRestorer);
-		var restoring = new WasmGcInterop(gc, scratchTop, scratchAllocator, [],
+		var restoring = new WasmGcInterop(gc, scratchTop, scratchAllocator, new SymbolMap(),
 			new WasmGcFunctionContext(gc, null, null, valueType -> {
 				restoreLocals.push({type: valueType});
 				return restoreNext++;

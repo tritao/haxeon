@@ -45,7 +45,7 @@ class WasmGcTargetIr {
 	public final preferredEntry:String;
 	public final reachable:compiler.core.Symbol.SymbolMap<Bool>;
 	public final usedNatives:Map<String, Bool>;
-	public final usedCNatives:Map<String, Bool>;
+	public final usedCNatives:compiler.core.Symbol.SymbolMap<Bool>;
 
 	public function new(source:IrProgram, options:BackendOptions) {
 		this.source = source;

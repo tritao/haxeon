@@ -149,9 +149,10 @@ class WasmModuleSupport {
 	}
 
 	public static function addCNativeImports(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
-			used:Map<String, Bool>):Void {
+			used:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		for (native in program.cNatives) {
-			if (!used.exists(native.name) || native.library == WasmCryptoRuntime.LIBRARY)
+			var id = compiler.core.Symbol.SymbolTable.known(native.name);
+			if (id.isNone() || !used.exists(id) || native.library == WasmCryptoRuntime.LIBRARY)
 				continue;
 			var type:WasmFunctionType = WasmCAbi.of(native)
 				.importType([for (argument in native.arguments) requireValueType(argument)],
@@ -197,19 +198,20 @@ class WasmModuleSupport {
 		return result;
 	}
 
-	public static function reachableCNatives(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
-		var result:Map<String, Bool> = [];
+	public static function reachableCNatives(program:IrProgram,
+			reachable:compiler.core.Symbol.SymbolMap<Bool>):compiler.core.Symbol.SymbolMap<Bool> {
+		var result = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {
 						case IrOpcode.CNativeCall:
-							result.set(body.symbol(row).name, true);
+							result.set(body.symbol(row).symbolId(), true);
 						case IrOpcode.Call:
 							var host = hostCNative(program, body.symbol(row).name);
 							if (host != null)
-								result.set(host.name, true);
+								result.set(compiler.core.Symbol.SymbolTable.intern(host.name), true);
 						default:
 					}
 			}
@@ -358,8 +360,8 @@ class WasmModuleSupport {
 		}) ? [] : [requireValueType(type)];
 
 	public static function collectClosureTypes(module:WasmModule, program:IrProgram,
-			?abi:WasmScalarAbi):Map<String, WasmClosureTypes> {
-		var result:Map<String, WasmClosureTypes> = [];
+			?abi:WasmScalarAbi):Map<Int, WasmClosureTypes> {
+		var result:Map<Int, WasmClosureTypes> = [];
 		for (fn in program.functions) {
 			var body = fn.encodedBody();
 			for (row in body.rows())
@@ -371,7 +373,7 @@ class WasmModuleSupport {
 								var type = closureFunctionType(closureType, arguments, resultType, abi);
 								// Any closure may be an instance closure: a cast adapts closures as instance closures
 								// (WasmLinearClosureAdapters).
-								var key = compiler.ir.IrTypeIdentity.text(closureType);
+								var key = compiler.ir.IrTypeIds.id(closureType);
 								if (!result.exists(key)) result.set(key, {
 									staticType: module.typeIndex(type),
 									instanceType: module.typeIndex({
@@ -403,7 +405,7 @@ class WasmModuleSupport {
 									.concat(closureSignature.parameters),
 								results: closureSignature.results
 							});
-						var key = compiler.ir.IrTypeIdentity.text(outputType),
+						var key = compiler.ir.IrTypeIds.id(outputType),
 							existing = result.get(key);
 						if (existing == null)
 							result.set(key, {staticType: staticType, instanceType: instanceType});

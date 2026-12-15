@@ -59,7 +59,7 @@ class WasmLinearModuleBuilder {
 	final preferredEntry:String;
 	final reachable:compiler.core.Symbol.SymbolMap<Bool>;
 	var stringifiableEnums:Map<String, Bool> = [];
-	final usedCNatives:Map<String, Bool>;
+	final usedCNatives:compiler.core.Symbol.SymbolMap<Bool>;
 	final usedNatives:Map<String, Bool>;
 	final layout:WasmLayout;
 	var strings:Map<String, Int> = [];
@@ -83,7 +83,7 @@ class WasmLinearModuleBuilder {
 	var staticDataAddresses:Map<String, Int> = [];
 	var staticClosureDescriptors:Map<String, Int> = [];
 	var staticClosureRecords:Map<String, {name:String, bytes:haxe.io.Bytes}> = [];
-	var closureTypes:Map<String, WasmClosureTypes> = [];
+	var closureTypes:Map<Int, WasmClosureTypes> = [];
 	var representation:Null<WasmRepresentationSet>;
 	var tableSlots:Map<String, Int> = [];
 	var exceptionTag:Null<Int>;
@@ -482,6 +482,12 @@ class WasmLinearModuleBuilder {
 	function lowerFunctions():haxe.io.Bytes {
 		var context = requiredLinear();
 		var rep = requiredRepresentation();
+		var functionsById = new compiler.core.Symbol.SymbolMap<Int>(),
+			globalsById = new compiler.core.Symbol.SymbolMap<Int>();
+		for (name => index in functions)
+			functionsById.set(compiler.core.Symbol.SymbolTable.intern(name), index);
+		for (name => index in globals)
+			globalsById.set(compiler.core.Symbol.SymbolTable.intern(name), index);
 		var metadata = WasmGcRoots.encodeAndVisit(program, (fn, rootPoints) -> {
 			if (!reachable.exists(fn.symbol.symbolId())
 				|| (fn.name == "__entry" && preferredEntry != "__entry")
@@ -502,19 +508,19 @@ class WasmLinearModuleBuilder {
 					beforeGlobals = module.globals.length,
 					beforeData = module.data.length;
 				module.setFunction(functionIndex,
-					WasmFunctionLower.lower(module, fn, functions, fnType, layout, allocator,
+					WasmFunctionLower.lower(module, fn, functionsById, fnType, layout, allocator,
 					rootTop, rootFrameTop, rootLimit,
-					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
+					globalsById, strings, closureTypes, tableSlots, exceptionTag, rootPoints, program,
 					rep, staticDataAddresses,
 					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
 				deferredCompaction.set(functionIndex, true);
 				cache.noteLowered(fn, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals, beforeData);
 			} else {
 				module.setFunction(functionIndex,
-					WasmFunctionLower.lower(module, fn, functions, module.functionType(functionIndex), layout,
+					WasmFunctionLower.lower(module, fn, functionsById, module.functionType(functionIndex), layout,
 					allocator,
 					rootTop, rootFrameTop, rootLimit,
-					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
+					globalsById, strings, closureTypes, tableSlots, exceptionTag, rootPoints, program,
 					rep, staticDataAddresses,
 					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
 				deferredCompaction.set(functionIndex, true);

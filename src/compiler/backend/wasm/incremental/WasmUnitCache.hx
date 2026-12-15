@@ -60,7 +60,7 @@ class WasmUnitCache {
 	public function new(store:StoredBackendUnits, format:String, options:BackendOptions, program:IrProgram,
 			module:WasmModule, functions:Map<String, Int>, globals:Map<String, Int>, strings:Map<String, Int>,
 			methods:Map<String, String>, tableSlots:Map<String, Int>, staticDataAddresses:Map<String, Int>,
-			closureTypes:Map<String, WasmClosureTypes>, extraInts:Array<Int>, ?extraStrings:Map<String, String>) {
+			closureTypes:Map<Int, WasmClosureTypes>, extraInts:Array<Int>, ?extraStrings:Map<String, String>) {
 		this.store = store;
 		this.format = format;
 		this.checkReuse = options.checkReuse == true;
@@ -228,17 +228,17 @@ class WasmUnitCache {
 		}
 	}
 
-	static function digestClosureTypes(map:Map<String, WasmClosureTypes>, d:WideDigest):Void {
-		var keys = [for (key in map.keys()) key];
-		keys.sort(Reflect.compare);
-		d.int(keys.length);
-		for (key in keys) {
-			var entry = map.get(key);
-			if (entry == null)
-				continue;
-			d.string(key);
-			d.int(entry.staticType);
-			d.int(entry.instanceType ?? -1);
+	static function digestClosureTypes(map:Map<Int, WasmClosureTypes>, d:WideDigest):Void {
+		var entries = [
+			for (id => entry in map)
+				{key: compiler.ir.IrTypeIdentity.text(compiler.ir.IrTypeIds.type(id)), entry: entry}
+		];
+		entries.sort((a, b) -> Reflect.compare(a.key, b.key));
+		d.int(entries.length);
+		for (item in entries) {
+			d.string(item.key);
+			d.int(item.entry.staticType);
+			d.int(item.entry.instanceType ?? -1);
 		}
 	}
 

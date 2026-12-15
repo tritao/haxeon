@@ -7,6 +7,9 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrBody;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
@@ -71,14 +74,12 @@ private enum StructureWork {
 @:nullSafety(Strict)
 private class StructuredEmission {
 	public final structurer:WasmStructurer;
-	public final functions:Map<String, Int>;
+	public final functions:SymbolMap<Int>;
 	public final values:Map<Int, Int>;
 	public final layout:WasmLayout;
 	public final allocator:Int;
-	public final globals:Map<String, Int>;
-	public final strings:Map<String, Int>;
-	public final methods:Map<String, String>;
-	public final closureTypes:Map<String, WasmClosureTypes>;
+	public final globals:SymbolMap<Int>;
+	public final closureTypes:Map<Int, WasmClosureTypes>;
 	public final frames:Array<StructureFrame> = [];
 	public final phiBlocks:Map<Int, Bool> = [];
 
@@ -89,22 +90,18 @@ private class StructuredEmission {
 	public var handlerPayload:Null<WasmValueType> = null;
 
 	public function new(structurer:WasmStructurer,
-			functions:Map<String, Int>,
+			functions:SymbolMap<Int>,
 			values:Map<Int, Int>,
 			layout:WasmLayout,
 			allocator:Int,
-			globals:Map<String, Int>,
-			strings:Map<String, Int>,
-			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>) {
+			globals:SymbolMap<Int>,
+			closureTypes:Map<Int, WasmClosureTypes>) {
 		this.structurer = structurer;
 		this.functions = functions;
 		this.values = values;
 		this.layout = layout;
 		this.allocator = allocator;
 		this.globals = globals;
-		this.strings = strings;
-		this.methods = methods;
 		this.closureTypes = closureTypes;
 	}
 
@@ -178,17 +175,16 @@ class WasmFunctionLower {
 
 	public static function lower(module:WasmModule,
 			fn:IrFunction,
-			functions:Map<String, Int>,
+			functions:SymbolMap<Int>,
 			type:WasmFunctionType,
 			layout:WasmLayout,
 			allocator:Int,
 			rootTop:Int,
 			rootFrameTop:Int,
 			rootLimit:Int,
-			globals:Map<String, Int>,
+			globals:SymbolMap<Int>,
 			strings:Map<String, Int>,
-			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>,
+			closureTypes:Map<Int, WasmClosureTypes>,
 			tableSlots:Map<String, Int>,
 			exceptionTag:Null<Int>,
 			rootPoints:Array<WasmSafepoint>,
@@ -203,6 +199,7 @@ class WasmFunctionLower {
 			fn,
 			program,
 			representation,
+			strings,
 			tableSlots,
 			staticDataAddresses,
 			exceptionTag,
@@ -219,22 +216,18 @@ class WasmFunctionLower {
 			rootFrameTop,
 			rootLimit,
 			globals,
-			strings,
-			methods,
 			closureTypes);
 	}
 
-	function lowerFunction(functions:Map<String, Int>,
+	function lowerFunction(functions:SymbolMap<Int>,
 			type:WasmFunctionType,
 			layout:WasmLayout,
 			allocator:Int,
 			rootTop:Int,
 			rootFrameTop:Int,
 			rootLimit:Int,
-			globals:Map<String, Int>,
-			strings:Map<String, Int>,
-			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>):WasmFunction {
+			globals:SymbolMap<Int>,
+			closureTypes:Map<Int, WasmClosureTypes>):WasmFunction {
 		var fn = context.irFunction,
 			graph = new IrBodyGraph().reset(ir, true),
 			placement = context.placement,
@@ -306,8 +299,6 @@ class WasmFunctionLower {
 			layout,
 			allocator,
 			globals,
-			strings,
-			methods,
 			closureTypes);
 		var rootState = context.gcRootState;
 		if (rootState != null) {
@@ -339,14 +330,12 @@ class WasmFunctionLower {
 	}
 
 	function lowerStructured(structurer:WasmStructurer,
-			functions:Map<String, Int>,
+			functions:SymbolMap<Int>,
 			values:Map<Int, Int>,
 			layout:WasmLayout,
 			allocator:Int,
-			globals:Map<String, Int>,
-			strings:Map<String, Int>,
-			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>):Array<WasmInstruction> {
+			globals:SymbolMap<Int>,
+			closureTypes:Map<Int, WasmClosureTypes>):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [],
 			state = new StructuredEmission(structurer,
 				functions,
@@ -354,8 +343,6 @@ class WasmFunctionLower {
 				layout,
 				allocator,
 				globals,
-				strings,
-				methods,
 				closureTypes);
 		// Only edges into a block with phis copy anything.
 		for (block in 0...ir.blockCount()) {
@@ -568,7 +555,7 @@ class WasmFunctionLower {
 						]);
 					var start = covered.length;
 					lowerInstruction(covered, block, row, state.values, state.functions, state.layout, state.allocator,
-						state.globals, state.strings, state.methods, state.closureTypes, nonNull.has(row));
+						state.globals, state.closureTypes, nonNull.has(row));
 					if (neutral && containsCall(covered.slice(start)))
 						emitPendingCallBranch(covered);
 			}
@@ -773,13 +760,11 @@ class WasmFunctionLower {
 			blockId:Int,
 			row:Int,
 			values:Map<Int, Int>,
-			functions:Map<String, Int>,
+			functions:SymbolMap<Int>,
 			layout:WasmLayout,
 			allocator:Int,
-			globals:Map<String, Int>,
-			strings:Map<String, Int>,
-			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>,
+			globals:SymbolMap<Int>,
+			closureTypes:Map<Int, WasmClosureTypes>,
 			?knownNonNull:Bool = false):Void {
 		var scalar = context.representation.model.scalarLocal(ir, row, values);
 		if (scalar != null) {
@@ -944,13 +929,15 @@ class WasmFunctionLower {
 				var closureCastName = output.type.match(Function(_, _))
 					? context.representation.model.closureCastName(output.type) : null;
 				if (emitIfHandled(body, represented)) {} else if (closureCastName != null) {
-					if (!functions.exists(closureCastName))
+					var castId = SymbolTable.known(closureCastName),
+						castIndex = castId.isNone() ? null : functions.get(castId);
+					if (castIndex == null)
 						throw new InternalError('Missing reachable Wasm32 closure cast helper for ${Std.string(output.type)}');
 					// A closure created with another representation is adapted (WasmLinearClosureAdapters).
 					emit(body,
 						[
 							LocalGet(requiredLocal(values, value.id)),
-							Call(WasmModuleSupport.requiredFunctionIndex(functions, closureCastName)),
+							Call(castIndex),
 							LocalSet(requiredLocal(values, output.id))
 						]);
 				} else switch output.type {
@@ -1048,23 +1035,25 @@ class WasmFunctionLower {
 					throw new InternalError('Wasm exception lowering has no active exception state');
 				emit(body, [LocalGet(exceptionState.exception), LocalSet(requiredLocal(values, output.id))]);
 			case IrOpcode.GlobalGet:
-				var output = ir.value(ir.output(row)), name = ir.symbol(row).name;
-				var global = globals.get(name);
-				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
+				var output = ir.value(ir.output(row)), sym = ir.symbol(row);
+				var global = globals.get(sym.symbolId());
+				if (global == null) throw new InternalError('Wasm global "${sym.name}" is not declared');
 				emit(body, [GlobalGet(global), LocalSet(requiredLocal(values, output.id))]);
 			case IrOpcode.TypeDescriptor:
 				var output = ir.value(ir.output(row)), declaration = ir.symbol(row).name;
-				var name = compiler.ir.passes.objects.IrTypeDescriptors.global(declaration), global = globals.get(name);
+				var name = compiler.ir.passes.objects.IrTypeDescriptors.global(declaration),
+					globalId = SymbolTable.known(name),
+					global = globalId.isNone() ? null : globals.get(globalId);
 				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
 				emit(body, [GlobalGet(global), LocalSet(requiredLocal(values, output.id))]);
 			case IrOpcode.GlobalSet:
-				var name = ir.symbol(row).name, value = ir.value(ir.operand(row, 0));
-				var global = globals.get(name);
-				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
+				var sym = ir.symbol(row), value = ir.value(ir.operand(row, 0));
+				var global = globals.get(sym.symbolId());
+				if (global == null) throw new InternalError('Wasm global "${sym.name}" is not declared');
 				emit(body, [LocalGet(requiredLocal(values, value.id)), GlobalSet(global)]);
 			case IrOpcode.StaticClosure:
 				var output = ir.value(ir.output(row)), name = ir.symbol(row);
-				var functionIndex = functions.get(name.name);
+				var functionIndex = functions.get(name.symbolId());
 				if (functionIndex == null) throw new InternalError('Wasm closure target "$name" is not emitted');
 				var tableSlot = context.tableSlots.get(name.name);
 				if (tableSlot == null) throw new InternalError('Wasm closure target "$name" has no stable table slot');
@@ -1082,7 +1071,7 @@ class WasmFunctionLower {
 				var output = ir.value(ir.output(row)),
 					closure = ir.value(ir.operand(row, 0)),
 					arguments = ir.operandValues(row, 1);
-				var typeInfo = closureTypes.get(compiler.ir.IrTypeIdentity.text(closure.type));
+				var typeInfo = closureTypes.get(IrTypeIds.id(closure.type));
 				if (typeInfo == null)
 					throw new InternalError('Wasm closure type ${Std.string(closure.type)} has no indirect signature');
 				var model = context.representation.model;
@@ -1161,7 +1150,7 @@ class WasmFunctionLower {
 				}
 			case IrOpcode.InstanceClosure:
 				var output = ir.value(ir.output(row)), name = ir.symbol(row), receiver = ir.value(ir.operand(row, 0));
-				var functionIndex = functions.get(name.name);
+				var functionIndex = functions.get(name.symbolId());
 				if (functionIndex == null)
 					throw new InternalError('Wasm instance closure target "$name" is not emitted');
 				var tableSlot = context.tableSlots.get(name.name);
@@ -1246,7 +1235,12 @@ class WasmFunctionLower {
 						if (emitIfHandled(body, represented)) {} else if (targets.length == 0) {
 							var functionName = findMethod(context.program,
 								objectName, methodName),
-								functionIndex = functionName == null ? null : functions.get(functionName);
+								functionIndex:Null<Int> = null;
+							if (functionName != null) {
+								var functionId = SymbolTable.known(functionName);
+								if (!functionId.isNone())
+									functionIndex = functions.get(functionId);
+							}
 							if (functionIndex == null) {
 								// Dispatch reaches the methods of constructed classes only (IrReachability): no class that could receive
 								// this call has an instance, so like an interface method without an implementation it traps.
@@ -1294,9 +1288,9 @@ class WasmFunctionLower {
 			case IrOpcode.ConstString:
 				var output = ir.value(ir.output(row)), value = ir.string(row);
 				var represented = context.representation.values.constantString(value,
-					requiredLocal(values, output.id), strings);
+					requiredLocal(values, output.id), context.strings);
 				if (emitIfHandled(body, represented)) {} else {
-					var pointer = strings.get(value);
+					var pointer = context.strings.get(value);
 					if (pointer == null)
 						throw new InternalError('Wasm string literal was not placed in a data segment');
 					emit(body, [I32Const(pointer), LocalSet(requiredLocal(values, output.id))]);
@@ -1322,8 +1316,14 @@ class WasmFunctionLower {
 					[for (argument in arguments) requiredLocal(values, argument.id)]);
 				if (emitIfHandled(body, represented)) {} else {
 					var enumLayout = layout.enumType(typeName);
-					var cache:Null<Int> = arguments.length == 0 ? WasmModuleSupport.requiredGlobal(globals,
-						WasmModuleSupport.enumCaseKey(typeName, constructor)) : null;
+					var cache:Null<Int> = null;
+					if (arguments.length == 0) {
+						var cacheKey = WasmModuleSupport.enumCaseKey(typeName, constructor),
+							cacheId = SymbolTable.known(cacheKey);
+						cache = cacheId.isNone() ? null : globals.get(cacheId);
+						if (cache == null)
+							throw new InternalError('Missing Wasm global "$cacheKey"');
+					}
 					if (cache != null) {
 						emit(body, [GlobalGet(cache), LocalTee(requiredLocal(values, output.id)), I32Eqz, If(null)]);
 					}
@@ -1909,7 +1909,7 @@ class WasmFunctionLower {
 					return;
 				}
 				if (model.hasScalarCall(name.name)) {
-					var index = functions.get(name.name);
+					var index = functions.get(name.symbolId());
 					if (index == null) throw new InternalError('Missing scalar Wasm function "$name"');
 					emit(body, model.scalarCall(name.name, output, arguments, (switch (output.type) {
 						case Void:
@@ -2045,12 +2045,13 @@ class WasmFunctionLower {
 	}
 
 	function lowerCNativeCall(body:Array<WasmInstruction>, output:IrValue, name:String, arguments:Array<IrValue>,
-			values:Map<Int, Int>, functions:Map<String, Int>):Void {
+			values:Map<Int, Int>, functions:SymbolMap<Int>):Void {
 		var native:Null<IrCNative> = null;
 		for (candidate in context.program.cNatives) if (candidate.name == name) native = candidate;
 		if (native == null)
 			throw new InternalError('Wasm C native call "$name" has no declared import contract');
-		var importIndex = functions.get(name);
+		var importId = SymbolTable.known(name),
+			importIndex = importId.isNone() ? null : functions.get(importId);
 		if (importIndex == null)
 			throw new InternalError('Wasm C native call "$name" has no declared import contract');
 		var pointerLengthImportIndex = -1, pointerReleaseImportIndex = -1;
@@ -2071,14 +2072,16 @@ class WasmFunctionLower {
 				for (candidate in context.program.cNatives) if (candidate.symbol
 					== native.pointerLength) lengthNative = candidate;
 				if (lengthNative != null) {
-					var importedLength = functions.get(lengthNative.name);
+					var lengthId = SymbolTable.known(lengthNative.name),
+						importedLength = lengthId.isNone() ? null : functions.get(lengthId);
 					if (importedLength != null) pointerLengthImportIndex = importedLength;
 				}
 			}
 			if (native.pointerOwnership == "owned" && native.pointerRelease
 				!= null) for (candidate in context.program.cNatives) if (candidate.symbol
 				== native.pointerRelease) {
-				var importedRelease = functions.get(candidate.name);
+				var releaseId = SymbolTable.known(candidate.name),
+					importedRelease = releaseId.isNone() ? null : functions.get(releaseId);
 				if (importedRelease != null) pointerReleaseImportIndex = importedRelease;
 			}
 		}
@@ -2425,7 +2428,7 @@ class WasmFunctionLower {
 	static function classVirtualTargets(program:IrProgram,
 			staticType:String,
 			methodName:String,
-			functions:Map<String, Int>):Array<{
+			functions:SymbolMap<Int>):Array<{
 				typeName:String,
 				functionIndex:Int,
 				argumentTypes:Array<IrType>,
@@ -2436,7 +2439,9 @@ class WasmFunctionLower {
 		for (object in index.subtypesOf(staticType)) {
 			var functionName = index.findMethod(object.name, methodName);
 			if (functionName != null) {
-				var functionIndex = functions.get(functionName), targetFunction = index.func(functionName);
+				var functionId = SymbolTable.known(functionName),
+					functionIndex = functionId.isNone() ? null : functions.get(functionId),
+					targetFunction = index.func(functionName);
 				if (functionIndex != null) {
 					if (targetFunction == null)
 						throw new InternalError('Wasm class target "$functionName" has no Haxe function signature');

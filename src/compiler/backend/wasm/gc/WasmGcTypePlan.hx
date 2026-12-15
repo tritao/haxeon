@@ -2,6 +2,7 @@ package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrOpcode;
@@ -54,25 +55,25 @@ class WasmGcTypePlan {
 	/** Recursive scalar leaves for value locals, signatures and inline holder fields. */
 	public final values:WasmValueLayout;
 	public final typeGroups:Array<WasmTypeGroup> = [];
-	public final objectTypeIndices:Map<String, Int> = [];
-	public final objectFieldIndices:Map<String, Map<String, Int>> = [];
-	public final enumTypeIndices:Map<String, Int> = [];
+	public final objectTypeIndices:SymbolMap<Int> = new SymbolMap();
+	public final objectFieldIndices:SymbolMap<SymbolMap<Int>> = new SymbolMap();
+	public final enumTypeIndices:SymbolMap<Int> = new SymbolMap();
 	/** Boxed enum kind, independent of the concrete declaration and payload. */
 	public var enumRootTypeIndex(default, null):Int = -1;
-	public final enumConstructorTypeIndices:Map<String, Array<Int>> = [];
-	public final arrayTypes:Map<String, WasmGcArrayTypePlan> = [];
-	public final iteratorTypeIndices:Map<String, Int> = [];
-	public final functionTypeIndices:Map<String, Int> = [];
-	public final boxedPrimitiveTypeIndices:Map<String, Int> = [];
-	final leafValueObjects:Map<String, Bool> = [];
+	public final enumConstructorTypeIndices:SymbolMap<Array<Int>> = new SymbolMap();
+	public final arrayTypes:Map<Int, WasmGcArrayTypePlan> = [];
+	public final iteratorTypeIndices:Map<Int, Int> = [];
+	public final functionTypeIndices:SymbolMap<Int> = new SymbolMap();
+	public final boxedPrimitiveTypeIndices:Map<Int, Int> = [];
+	final leafValueObjects:SymbolMap<Bool> = new SymbolMap();
 
-	final implementorCache:Map<String, Array<Int>> = [];
-	final closureSignatureIds:Map<String, Int> = [];
+	final implementorCache:SymbolMap<Array<Int>> = new SymbolMap();
+	final closureSignatureIds:Map<Int, Int> = [];
 	var nextClosureSignatureId:Int = 0;
 
 	/** Closure cast targets distinguish source types even when their Wasm signatures coincide. */
 	public function closureSignatureId(type:IrType):Int {
-		var key = IrTypeIdentity.text(type), existing = closureSignatureIds.get(key);
+		var key = IrTypeIds.id(type), existing = closureSignatureIds.get(key);
 		if (existing != null)
 			return existing;
 		var result = nextClosureSignatureId++;
@@ -140,22 +141,22 @@ class WasmGcTypePlan {
 
 	final objectDeclarations:SymbolMap<IrObject> = new SymbolMap();
 	/** Records still used as views into a containing byte payload. */
-	final bytePayloadObjects:Map<String, Bool> = [];
+	final bytePayloadObjects:SymbolMap<Bool> = new SymbolMap();
 	final enumDeclarations:SymbolMap<IrEnum> = new SymbolMap();
 	final orderedObjects:Array<IrObject> = [];
-	final flattenedObjectFields:Map<String, Array<IrObjectField>> = [];
-	final physicalObjectFields:Map<String, Array<IrObjectField>> = [];
+	final flattenedObjectFields:SymbolMap<Array<IrObjectField>> = new SymbolMap();
+	final physicalObjectFields:SymbolMap<Array<IrObjectField>> = new SymbolMap();
 	public final inlineValueFields:Bool;
 	final arrayElements:Array<IrType> = [];
 	final iteratorElements:Array<IrType> = [];
 	final collectedValueTypes:Array<IrType> = [];
 	final functionSignatures:Array<WasmGcFunctionSignature> = [];
-	final seenArrayElements:Map<String, Bool> = [];
-	final seenIteratorElements:Map<String, Bool> = [];
-	final seenValueTypes:Map<String, Bool> = [];
-	final seenFunctionSignatures:Map<String, Bool> = [];
+	final seenArrayElements:Map<Int, Bool> = [];
+	final seenIteratorElements:Map<Int, Bool> = [];
+	final seenValueTypes:Map<Int, Bool> = [];
+	final seenFunctionSignatures:SymbolMap<Bool> = new SymbolMap();
 	final subtypes:Array<WasmSubtype> = [];
-	final plannedFunctionTypes:Map<String, WasmFunctionType> = [];
+	final plannedFunctionTypes:SymbolMap<WasmFunctionType> = new SymbolMap();
 
 	public function new(program:IrProgram, inlineValueFields = false,
 			?scalarSignatures:Map<String, WasmScalarSignature>,
@@ -166,8 +167,8 @@ class WasmGcTypePlan {
 		this.scalarClosures = scalarClosures == null ? [] : scalarClosures;
 		this.scalarVirtuals = scalarVirtuals == null ? [] : scalarVirtuals;
 		this.inlineValueFields = inlineValueFields;
-		for (object in program.objects) if (object.isValue) leafValueObjects.set(object.name, true);
-		for (object in program.objects) if (object.base != null) leafValueObjects.remove(object.base);
+		for (object in program.objects) if (object.isValue) leafValueObjects.set(SymbolTable.intern(object.name), true);
+		for (object in program.objects) if (object.base != null) leafValueObjects.remove(SymbolTable.intern(object.base));
 		values = new WasmValueLayout(program);
 		indexDeclarations();
 		planBytePayloads();
@@ -198,12 +199,22 @@ class WasmGcTypePlan {
 	}
 
 	public function objectType(name:String):Int
-		return requireIndex(objectTypeIndices, name, 'Unknown Wasm GC object type "$name"');
+		return requireSymbolIndex(objectTypeIndices, SymbolTable.known(name), 'Unknown Wasm GC object type "$name"');
 
-	public function isLeafValueObject(name:String):Bool return leafValueObjects.exists(name);
+	public function hasObjectType(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && objectTypeIndices.exists(id);
+	}
 
-	public function usesBytePayload(name:String):Bool
-		return bytePayloadObjects.exists(name);
+	public function isLeafValueObject(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && leafValueObjects.exists(id);
+	}
+
+	public function usesBytePayload(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && bytePayloadObjects.exists(id);
+	}
 
 	function planBytePayloads():Void {
 		if (inlineValueFields) return;
@@ -216,10 +227,11 @@ class WasmGcTypePlan {
 		}
 		while (pending.length > 0) {
 			var name = pending.pop();
-			if (name == null || bytePayloadObjects.exists(name)) continue;
-			bytePayloadObjects.set(name, true);
-			var nameId = SymbolTable.known(name);
-			var object = nameId.isNone() ? null : objectDeclarations.get(nameId);
+			if (name == null) continue;
+			var nameId = SymbolTable.intern(name);
+			if (bytePayloadObjects.exists(nameId)) continue;
+			bytePayloadObjects.set(nameId, true);
+			var object = objectDeclarations.get(nameId);
 			if (object == null) throw new InternalError('Missing Wasm GC record "$name"');
 			for (field in object.fields) if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
 				switch IrTypeTools.valueType(field.type) {
@@ -230,15 +242,18 @@ class WasmGcTypePlan {
 	}
 
 	public function objectFieldIndex(objectName:String, fieldName:String):Int {
-		var fields = objectFieldIndices.get(objectName);
-		var index = fields == null ? null : fields.get(fieldName);
+		var objId = SymbolTable.known(objectName),
+			fieldId = SymbolTable.known(fieldName),
+			fields = objId.isNone() ? null : objectFieldIndices.get(objId),
+			index = fields == null || fieldId.isNone() ? null : fields.get(fieldId);
 		if (index == null)
 			throw new InternalError('Unknown field "$objectName.$fieldName" in Wasm GC type plan');
 		return index;
 	}
 
 	public function objectField(objectName:String, fieldName:String):IrObjectField {
-		var fields = physicalObjectFields.get(objectName);
+		var objId = SymbolTable.known(objectName),
+			fields = objId.isNone() ? null : physicalObjectFields.get(objId);
 		if (fields != null)
 			for (field in fields)
 				if (field.name == fieldName)
@@ -247,35 +262,45 @@ class WasmGcTypePlan {
 	}
 
 	public function physicalFields(objectName:String):Array<IrObjectField> {
-		var fields = physicalObjectFields.get(objectName);
+		var objId = SymbolTable.known(objectName),
+			fields = objId.isNone() ? null : physicalObjectFields.get(objId);
 		if (fields == null) throw new InternalError('Unknown Wasm GC object "$objectName"');
 		return fields;
 	}
 
 	public function hasPhysicalField(objectName:String, fieldName:String):Bool {
-		var fields = objectFieldIndices.get(objectName);
-		return fields != null && fields.exists(fieldName);
+		var objId = SymbolTable.known(objectName),
+			fieldId = SymbolTable.known(fieldName),
+			fields = objId.isNone() ? null : objectFieldIndices.get(objId);
+		return fields != null && !fieldId.isNone() && fields.exists(fieldId);
 	}
 
 	/** Returns class type indices that can satisfy a Haxe virtual interface cast. */
 	/** Classes implementing an interface, cached: every interface type test over Dynamic values asks for them. */
 	public function interfaceImplementors(interfaceName:String):Array<Int> {
-		var cached = implementorCache.get(interfaceName);
+		var id = SymbolTable.intern(interfaceName),
+			cached = implementorCache.get(id);
 		if (cached != null)
 			return cached;
 		var result:Array<Int> = [];
 		for (object in orderedObjects)
 			if (objectImplementsInterface(object.name, interfaceName))
 				result.push(objectType(object.name));
-		implementorCache.set(interfaceName, result);
+		implementorCache.set(id, result);
 		return result;
 	}
 
 	public function enumType(name:String):Int
-		return requireIndex(enumTypeIndices, name, 'Unknown Wasm GC enum type "$name"');
+		return requireSymbolIndex(enumTypeIndices, SymbolTable.known(name), 'Unknown Wasm GC enum type "$name"');
+
+	public function hasEnumType(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && enumTypeIndices.exists(id);
+	}
 
 	public function enumConstructorType(name:String, constructor:Int):Int {
-		var constructors = enumConstructorTypeIndices.get(name);
+		var id = SymbolTable.known(name),
+			constructors = id.isNone() ? null : enumConstructorTypeIndices.get(id);
 		if (constructors == null || constructor < 0 || constructor >= constructors.length)
 			throw new InternalError('Unknown constructor $constructor in Wasm GC enum "$name"');
 		return constructors[constructor];
@@ -318,7 +343,7 @@ class WasmGcTypePlan {
 		return 2;
 
 	public function iteratorType(element:IrType):Int
-		return requireIndex(iteratorTypeIndices, typeKey(element), 'Unknown Wasm GC iterator type');
+		return requireIntIndex(iteratorTypeIndices, canonicalTypeId(element), 'Unknown Wasm GC iterator type');
 
 	public static inline function iteratorArrayFieldIndex():Int
 		return 0;
@@ -328,8 +353,8 @@ class WasmGcTypePlan {
 
 	public function functionTypeIndex(arguments:Array<IrType>, result:IrType):Int {
 		var type = wasmFunctionType(arguments, result),
-			key = wasmFunctionTypeKey(type);
-		return requireIndex(functionTypeIndices, key, "Wasm GC function signature was not reserved by the type plan");
+			key = SymbolTable.known(wasmFunctionTypeKey(type));
+		return requireSymbolIndex(functionTypeIndices, key, "Wasm GC function signature was not reserved by the type plan");
 	}
 
 	public function wasmFunctionType(arguments:Array<IrType>, result:IrType):WasmFunctionType {
@@ -429,22 +454,45 @@ class WasmGcTypePlan {
 		};
 
 	public function boxedPrimitiveType(type:IrType):Int {
-		var key = switch type {
-			case I32: "i32";
-			case Bool: "bool";
-			case RawPtr: "raw-ptr";
-			case Abstract("native_callback"): "native-callback";
-			case I64: "i64";
-			case F64: "f64";
-			case TypeRef: "type-ref";
-			case I8 | U8 | I16 | U16 | U32 | U64 | F32: widthBoxKey(type);
-			default: throw new InternalError('No Wasm GC primitive box exists for $type');
-		};
-		return requireIndex(boxedPrimitiveTypeIndices, key, 'Missing Wasm GC box type "$key"');
+		switch type {
+			case I32, Bool, RawPtr, Abstract("native_callback"), I64, F64, TypeRef,
+				I8, U8, I16, U16, U32, U64, F32:
+			default:
+				throw new InternalError('No Wasm GC primitive box exists for $type');
+		}
+		return requireIntIndex(boxedPrimitiveTypeIndices, IrTypeIds.id(type), 'Missing Wasm GC box type "$type"');
 	}
 
-	static function widthBoxKey(width:IrType):String
-		return 'box-' + typeKey(width);
+	static function needsCanonicalization(type:IrType):Bool {
+		return switch type {
+			case SharedRef | Nullable(_) | Structure(_): true;
+			case Array(element) | Iterator(element): needsCanonicalization(element);
+			case Function(arguments, result):
+				if (needsCanonicalization(result))
+					return true;
+				for (arg in arguments)
+					if (needsCanonicalization(arg))
+						return true;
+				false;
+			default: false;
+		};
+	}
+
+	static function canonicalType(type:IrType):IrType {
+		if (!needsCanonicalization(type))
+			return type;
+		return switch type {
+			case SharedRef | Nullable(_) | Structure(_): Dyn;
+			case Array(element): Array(canonicalType(element));
+			case Iterator(element): Iterator(canonicalType(element));
+			case Function(arguments, result):
+				Function([for (arg in arguments) canonicalType(arg)], canonicalType(result));
+			default: type;
+		};
+	}
+
+	static inline function canonicalTypeId(type:IrType):Int
+		return IrTypeIds.id(canonicalType(type));
 
 	public static function typeKey(type:IrType):String {
 		return switch type {
@@ -493,15 +541,16 @@ class WasmGcTypePlan {
 			var id = SymbolTable.intern(enumDecl.name);
 			if (enumDeclarations.exists(id))
 				throw new InternalError('Duplicate Wasm GC enum declaration "${enumDecl.name}"');
-			var caseNames:Map<String, Bool> = [];
+			var caseNames = new SymbolMap<Bool>();
 			for (constructor in enumDecl.cases) {
-				if (caseNames.exists(constructor.name))
+				var caseId = SymbolTable.intern(constructor.name);
+				if (caseNames.exists(caseId))
 					throw new InternalError('Duplicate constructor "${constructor.name}" in Wasm GC enum "${enumDecl.name}"');
-				caseNames.set(constructor.name, true);
+				caseNames.set(caseId, true);
 			}
 			enumDeclarations.set(id, enumDecl);
 		}
-		var states:Map<String, Int> = [];
+		var states = new SymbolMap<Int>();
 		for (object in program.objects)
 			visitObject(object, states);
 	}
@@ -520,13 +569,14 @@ class WasmGcTypePlan {
 	function interfaceExtends(actual:String, expected:String):Bool
 		return IrProgramIndex.of(program).interfaceExtends(actual, expected);
 
-	function visitObject(object:IrObject, states:Map<String, Int>):Void {
-		var state = states.get(object.name);
+	function visitObject(object:IrObject, states:SymbolMap<Int>):Void {
+		var objId = SymbolTable.intern(object.name),
+			state = states.get(objId);
 		if (state == 2)
 			return;
 		if (state == 1)
 			throw new InternalError('Cyclic Wasm GC object inheritance at "${object.name}"');
-		states.set(object.name, 1);
+		states.set(objId, 1);
 		if (object.base != null) {
 			var baseId = SymbolTable.known(object.base);
 			var base = baseId.isNone() ? null : objectDeclarations.get(baseId);
@@ -534,7 +584,7 @@ class WasmGcTypePlan {
 				throw new InternalError('Unknown Wasm GC base object "${object.base}" for "${object.name}"');
 			visitObject(base, states);
 		}
-		states.set(object.name, 2);
+		states.set(objId, 2);
 		orderedObjects.push(object);
 	}
 
@@ -598,7 +648,7 @@ class WasmGcTypePlan {
 			case Void: false;
 			default: true;
 		})) {
-			var key = typeKey(type);
+			var key = canonicalTypeId(type);
 			if (!seenValueTypes.exists(key)) {
 				seenValueTypes.set(key, true);
 				collectedValueTypes.push(type);
@@ -627,7 +677,7 @@ class WasmGcTypePlan {
 	}
 
 	function recordArrayElement(element:IrType):Void {
-		var key = typeKey(element);
+		var key = canonicalTypeId(element);
 		if (!seenArrayElements.exists(key)) {
 			seenArrayElements.set(key, true);
 			arrayElements.push(element);
@@ -635,7 +685,7 @@ class WasmGcTypePlan {
 	}
 
 	function recordIteratorElement(element:IrType):Void {
-		var key = typeKey(element);
+		var key = canonicalTypeId(element);
 		if (!seenIteratorElements.exists(key)) {
 			seenIteratorElements.set(key, true);
 			iteratorElements.push(element);
@@ -643,7 +693,7 @@ class WasmGcTypePlan {
 	}
 
 	function addFunctionSignature(arguments:Array<IrType>, result:IrType):Void {
-		var key = irFunctionSignatureKey(arguments, result);
+		var key = SymbolTable.intern(irFunctionSignatureKey(arguments, result));
 		if (!seenFunctionSignatures.exists(key)) {
 			seenFunctionSignatures.set(key, true);
 			functionSignatures.push({arguments: arguments.copy(), result: result});
@@ -654,34 +704,38 @@ class WasmGcTypePlan {
 		if (orderedObjects.length > 0)
 			objectRootTypeIndex = reserveType();
 		for (object in orderedObjects)
-			objectTypeIndices.set(object.name, reserveType());
+			objectTypeIndices.set(SymbolTable.intern(object.name), reserveType());
 		if (program.enums.length > 0) enumRootTypeIndex = reserveType();
 		for (enumDecl in program.enums) {
-			enumTypeIndices.set(enumDecl.name, reserveType());
+			var enumId = SymbolTable.intern(enumDecl.name);
+			enumTypeIndices.set(enumId, reserveType());
 			var constructorTypes:Array<Int> = [];
 			for (_ in enumDecl.cases)
 				constructorTypes.push(reserveType());
-			enumConstructorTypeIndices.set(enumDecl.name, constructorTypes);
+			enumConstructorTypeIndices.set(enumId, constructorTypes);
 		}
 		for (object in orderedObjects) {
+			var objId = SymbolTable.intern(object.name);
 			var inherited:Array<IrObjectField>;
 			if (object.base == null) {
 				inherited = [];
 			} else {
-				var baseFields = flattenedObjectFields.get(object.base);
+				var baseFields = flattenedObjectFields.get(SymbolTable.known(object.base));
 				if (baseFields == null)
 					throw new InternalError('Missing flattened fields for base "${object.base}"');
 				inherited = baseFields.copy();
 			}
 			inherited = inherited.concat(object.fields);
-			flattenedObjectFields.set(object.name, inherited);
+			flattenedObjectFields.set(objId, inherited);
 			var physical = inlineValueFields ? values.fields(inherited) : inherited;
-			physicalObjectFields.set(object.name, physical);
-			var fieldIndices:Map<String, Int> = [];
-			for (index in 0...physical.length)
-				if (!fieldIndices.exists(physical[index].name))
-					fieldIndices.set(physical[index].name, index + OBJECT_HEADER_FIELDS);
-			objectFieldIndices.set(object.name, fieldIndices);
+			physicalObjectFields.set(objId, physical);
+			var fieldIndices = new SymbolMap<Int>();
+			for (index in 0...physical.length) {
+				var fieldId = SymbolTable.intern(physical[index].name);
+				if (!fieldIndices.exists(fieldId))
+					fieldIndices.set(fieldId, index + OBJECT_HEADER_FIELDS);
+			}
+			objectFieldIndices.set(objId, fieldIndices);
 		}
 	}
 
@@ -703,15 +757,15 @@ class WasmGcTypePlan {
 		managedBytesTypeIndex = reserveType();
 		nativePointerTypeIndex = reserveType();
 		closureTypeIndex = reserveType();
-		boxedPrimitiveTypeIndices.set("i32", reserveType());
-		boxedPrimitiveTypeIndices.set("raw-ptr", reserveType());
-		boxedPrimitiveTypeIndices.set("native-callback", reserveType());
-		boxedPrimitiveTypeIndices.set("bool", reserveType());
-		boxedPrimitiveTypeIndices.set("i64", reserveType());
-		boxedPrimitiveTypeIndices.set("f64", reserveType());
-		boxedPrimitiveTypeIndices.set("type-ref", reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(I32), reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(RawPtr), reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(Abstract("native_callback")), reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(Bool), reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(I64), reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(F64), reserveType());
+		boxedPrimitiveTypeIndices.set(IrTypeIds.id(TypeRef), reserveType());
 		for (width in WasmNumberBoxes.WIDTHS)
-			boxedPrimitiveTypeIndices.set(widthBoxKey(width), reserveType());
+			boxedPrimitiveTypeIndices.set(IrTypeIds.id(width), reserveType());
 		for (native in program.natives)
 			if (RuntimeType.walkOperation(native.symbol) != null) {
 				walkDropsTypeIndex = reserveType();
@@ -723,7 +777,7 @@ class WasmGcTypePlan {
 	function reserveGenericTypes():Void {
 		var wrapperTypeIndex = arrayElements.length == 0 ? -1 : reserveType();
 		for (element in arrayElements) {
-			var key = typeKey(element);
+			var key = canonicalTypeId(element);
 			arrayTypes.set(key, {storageTypeIndex: reserveType(), wrapperTypeIndex: wrapperTypeIndex});
 		}
 		var needsValueArrays = false;
@@ -737,13 +791,13 @@ class WasmGcTypePlan {
 			valueArrayForwardLaneTypeIndex = reserveType();
 		}
 		for (element in iteratorElements)
-			iteratorTypeIndices.set(typeKey(element), reserveType());
+			iteratorTypeIndices.set(canonicalTypeId(element), reserveType());
 	}
 
 	function reserveFunctionTypes():Void {
 		for (signature in functionSignatures) {
 			var type = wasmFunctionType(signature.arguments, signature.result),
-				key = wasmFunctionTypeKey(type);
+				key = SymbolTable.intern(wasmFunctionTypeKey(type));
 			if (!functionTypeIndices.exists(key)) {
 				functionTypeIndices.set(key, reserveType());
 				plannedFunctionTypes.set(key, type);
@@ -757,10 +811,11 @@ class WasmGcTypePlan {
 
 	function defineNamedTypes():Void {
 		for (object in orderedObjects) {
-			var fields = physicalObjectFields.get(object.name);
+			var objId = SymbolTable.known(object.name),
+				fields = objId.isNone() ? null : physicalObjectFields.get(objId);
 			if (fields == null)
 				throw new InternalError('Missing flattened fields for Wasm GC object "${object.name}"');
-			var baseIndex = object.base == null ? null : objectTypeIndices.get(object.base),
+			var baseIndex = object.base == null ? null : objectTypeIndices.get(SymbolTable.known(object.base)),
 				supertypes:Array<Int> = [baseIndex == null ? objectRootTypeIndex : baseIndex],
 				wasmFields = objectHeaderFields();
 			if (usesBytePayload(object.name))
@@ -781,7 +836,7 @@ class WasmGcTypePlan {
 			var base = enumType(enumDecl.name),
 				baseFields:Array<WasmFieldType> = [{type: Value(I32), mutable: false}];
 			setType(base, false, [enumRootTypeIndex], Struct(baseFields));
-			var constructorTypes = enumConstructorTypeIndices.get(enumDecl.name);
+			var constructorTypes = enumConstructorTypeIndices.get(SymbolTable.known(enumDecl.name));
 			if (constructorTypes == null)
 				throw new InternalError('Missing Wasm GC enum constructor types for "${enumDecl.name}"');
 			for (index in 0...enumDecl.cases.length) {
@@ -827,20 +882,21 @@ class WasmGcTypePlan {
 			{type: Value(Ref({nullable: true, heap: Any})), mutable: true},
 			{type: Value(I32), mutable: false}
 		]));
-		var boxedEntries:Array<{key:String, type:WasmValueType}> = [
-			{key: "i32", type: I32},
-			{key: "raw-ptr", type: I32},
-			{key: "native-callback", type: I32},
-			{key: "bool", type: I32},
-			{key: "i64", type: I64},
-			{key: "f64", type: F64},
-			{key: "type-ref", type: I32}
+		var boxedEntries:Array<{irType:IrType, type:WasmValueType, finalType:Bool}> = [
+			{irType: I32, type: I32, finalType: false},
+			{irType: RawPtr, type: I32, finalType: true},
+			{irType: Abstract("native_callback"), type: I32, finalType: true},
+			{irType: Bool, type: I32, finalType: true},
+			{irType: I64, type: I64, finalType: false},
+			{irType: F64, type: F64, finalType: false},
+			{irType: TypeRef, type: I32, finalType: true}
 		];
 		// The Int, Int64 and Float boxes are open: a sized number's box is a subtype of its family's (WasmNumberBoxes), so
 		// a reader of the family reads it, and a type test tells the width.
 		for (entry in boxedEntries)
-			setType(requireIndex(boxedPrimitiveTypeIndices, entry.key, 'Missing boxed primitive type "${entry.key}"'),
-				entry.key != "i32" && entry.key != "i64" && entry.key != "f64", [],
+			setType(requireIntIndex(boxedPrimitiveTypeIndices, IrTypeIds.id(entry.irType),
+				'Missing boxed primitive type "${entry.irType}"'),
+				entry.finalType, [],
 				Struct([{
 					type: Value(entry.type),
 					mutable: false
@@ -952,14 +1008,14 @@ class WasmGcTypePlan {
 		for (key in plannedFunctionTypes.keys()) {
 			var fnType = plannedFunctionTypes.get(key);
 			if (fnType == null)
-				throw new InternalError('Missing Wasm GC function type "$key"');
-			setType(requireIndex(functionTypeIndices, key, 'Missing Wasm GC function type "$key"'), true, [],
-				Func(fnType));
+				throw new InternalError('Missing Wasm GC function type "${key.name()}"');
+			setType(requireSymbolIndex(functionTypeIndices, key, 'Missing Wasm GC function type "${key.name()}"'),
+				true, [], Func(fnType));
 		}
 	}
 
 	function arrayPlan(element:IrType):WasmGcArrayTypePlan {
-		var key = typeKey(element), plan = arrayTypes.get(key);
+		var key = canonicalTypeId(element), plan = arrayTypes.get(key);
 		if (plan == null)
 			throw new InternalError('Array element type $element was not present when the Wasm GC type plan was built');
 		return plan;
@@ -978,7 +1034,14 @@ class WasmGcTypePlan {
 	static function nullableType(index:Int):WasmRefType
 		return {nullable: true, heap: Type(index)};
 
-	static function requireIndex(values:Map<String, Int>, key:String, message:String):Int {
+	static function requireSymbolIndex(values:SymbolMap<Int>, key:SymbolId, message:String):Int {
+		var index = key.isNone() ? null : values.get(key);
+		if (index == null)
+			throw new InternalError(message);
+		return index;
+	}
+
+	static function requireIntIndex(values:Map<Int, Int>, key:Int, message:String):Int {
 		var index = values.get(key);
 		if (index == null)
 			throw new InternalError(message);

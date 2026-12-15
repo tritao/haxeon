@@ -713,7 +713,7 @@ class WasmGcStrings {
 		}
 		var classes = [
 			for (object in program.objects)
-				if (!object.isValue && plan.objectTypeIndices.exists(object.name)) object.name
+				if (!object.isValue && plan.hasObjectType(object.name)) object.name
 		];
 		classes.sort((left, right) -> depth(right) - depth(left));
 		// Appended in place: the chain has an arm per class, so rebuilding the array each time is quadratic.

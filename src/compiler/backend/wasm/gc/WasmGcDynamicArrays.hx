@@ -561,10 +561,10 @@ class WasmGcDynamicArrays {
 		push(handled(representation.constantString("Object", result, [])));
 		// Later matches win, so derived classes are tested after their bases.
 		for (object in objectsBaseFirst())
-			if (plan.objectTypeIndices.exists(object))
+			if (plan.hasObjectType(object))
 				when([RefTest({nullable: false, heap: Type(plan.objectType(object))})], object);
 		for (enumDecl in program.enums)
-			if (plan.enumTypeIndices.exists(enumDecl.name))
+			if (plan.hasEnumType(enumDecl.name))
 				when([RefTest({nullable: false, heap: Type(plan.enumType(enumDecl.name))})], enumDecl.name);
 		if (elements.length != 0)
 			when([RefTest({nullable: false, heap: Type(wrapper())})], "Array");

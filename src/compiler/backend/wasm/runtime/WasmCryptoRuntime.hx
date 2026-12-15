@@ -12,10 +12,12 @@ class WasmCryptoRuntime {
 
 	/** Links the kernels `program` uses from the runtime in the standard library at `standardLibrary` (`BackendOptions`). */
 	public static function link(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
-			used:Map<String, Bool>, standardLibrary:Null<String>, ?fuelChargeFunction:Int):Void {
+			used:compiler.core.Symbol.SymbolMap<Bool>, standardLibrary:Null<String>, ?fuelChargeFunction:Int):Void {
 		var needed = [
-			for (native in program.cNatives)
-				if (native.library == LIBRARY && used.exists(native.name)) native
+			for (native in program.cNatives) {
+				var id = compiler.core.Symbol.SymbolTable.known(native.name);
+				if (native.library == LIBRARY && !id.isNone() && used.exists(id)) native;
+			}
 		];
 		if (needed.length == 0)
 			return;

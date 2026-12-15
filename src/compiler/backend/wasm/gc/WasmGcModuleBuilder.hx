@@ -1,7 +1,11 @@
 package compiler.backend.wasm.gc;
 
+import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrReachability;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContractCodec;
@@ -76,7 +80,7 @@ class WasmGcModuleBuilder {
 		var requiresScratchMemory = false,
 			requiresLinearMemory = false;
 		for (native in program.cNatives)
-			if (usedCNatives.exists(native.name)) {
+			if (hasSymbol(usedCNatives, native.name)) {
 				if ((switch (native.result) {
 					case Bytes: true;
 					default: false;
@@ -246,10 +250,10 @@ class WasmGcModuleBuilder {
 			defineGcStdString(module, functions, plan, gcRepresentation, gcContext);
 		}
 		// The generated query consumes a static-closure marker solely to identify its target. Resolve it after scalar ABI rewriting.
-		var receiverQueries:Map<String, Bool> = [];
+		var receiverQueries = new SymbolMap<Bool>();
 		for (native in program.natives)
 			if (native.symbol == compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY)
-				receiverQueries.set(native.name, true);
+				receiverQueries.set(SymbolTable.intern(native.name), true);
 		for (fn in program.functions) {
 			var body = fn.encodedBody(), markers:Map<Int, String> = [];
 			for (row in body.rows())
@@ -257,9 +261,10 @@ class WasmGcModuleBuilder {
 					markers.set(body.output(row), body.symbol(row).name);
 			for (row in body.rows())
 				if (body.opcode(row) == IrOpcode.Call) {
-					var name = body.symbol(row).name;
-					if (!receiverQueries.exists(name))
+					var sym = body.symbol(row);
+					if (!receiverQueries.exists(sym.symbolId()))
 						continue;
+					var name = sym.name;
 					var target = body.operandCount(row) == 2 ? markers.get(body.operand(row, 1)) : null;
 					if (target == null)
 						throw new InternalError('Missing static closure marker for $name');
@@ -303,6 +308,12 @@ class WasmGcModuleBuilder {
 				plan.objectRootTypeIndex,
 				plan.staticDataTypeIndex
 			], gcContext.closureProbeQueryTargets);
+		var functionsById = new SymbolMap<Int>(),
+			globalsById = new SymbolMap<Int>();
+		for (name => index in gcContext.functions)
+			functionsById.set(SymbolTable.intern(name), index);
+		for (name => index in gcContext.globals)
+			globalsById.set(SymbolTable.intern(name), index);
 		var deferredCompaction:Map<Int, Bool> = [];
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index], body = lowered.bodies[index];
@@ -324,9 +335,9 @@ class WasmGcModuleBuilder {
 						beforeData = module.data.length,
 						beforeStrings = gcContext.stringLiteralTouches;
 					module.setFunction(functionIndex,
-						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, (cast null : WasmLayout),
-						-1, 0, 0, 0, gcContext.globals, [],
-						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
+						WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null : WasmLayout),
+						-1, 0, 0, 0, globalsById, [],
+						closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
 					if (gcContext.stringLiteralTouches == beforeStrings)
@@ -334,9 +345,9 @@ class WasmGcModuleBuilder {
 							beforeData);
 				} else {
 					module.setFunction(functionIndex,
-						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
-						(cast null : WasmLayout), -1, 0, 0, 0, gcContext.globals, [],
-						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
+						WasmFunctionLower.lower(module, body, functionsById, module.functionType(functionIndex),
+						(cast null : WasmLayout), -1, 0, 0, 0, globalsById, [],
+						closureTypes, tableSlots, exceptionTag, [], program, representation,
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
 				}
@@ -477,8 +488,8 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC lowering does not support runtime native "${native.name}" yet');
 			}
 		for (native in program.cNatives)
-			if (usedCNatives.exists(native.name)) {
-				if (directCNatives.exists(native.name) && isGcPointerRelease(program, native))
+			if (hasSymbol(usedCNatives, native.name)) {
+				if (hasSymbol(directCNatives, native.name) && isGcPointerRelease(program, native))
 					throw new InternalError('Wasm GC native release function "${native.name}" is callable only by owned pointer or byte-result cleanup');
 				if (isGcPointerRelease(program, native))
 					validateGcPointerReleaseImport(native);
@@ -503,12 +514,12 @@ class WasmGcModuleBuilder {
 					}
 				}
 			}
-		var declaredFunctions:Map<String, Bool> = [];
+		var declaredFunctions = new SymbolMap<Bool>();
 		for (fn in program.functions)
-			declaredFunctions.set(fn.name, true);
-		var declaredCNatives:Map<String, Bool> = [];
+			declaredFunctions.set(fn.symbol.symbolId(), true);
+		var declaredCNatives = new SymbolMap<Bool>();
 		for (native in program.cNatives)
-			declaredCNatives.set(native.name, true);
+			declaredCNatives.set(SymbolTable.intern(native.name), true);
 		var bodyGraph = new IrBodyGraph();
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()) || (fn.name == "__entry" && preferredEntry != "__entry"))
@@ -538,8 +549,8 @@ class WasmGcModuleBuilder {
 		};
 
 	/** Whether the Wasm GC lowering handles row `row` of `body`. */
-	static function supportedRow(program:IrProgram, body:IrBody, row:Int, declaredFunctions:Map<String, Bool>,
-			declaredCNatives:Map<String, Bool>):Bool
+	static function supportedRow(program:IrProgram, body:IrBody, row:Int, declaredFunctions:SymbolMap<Bool>,
+			declaredCNatives:SymbolMap<Bool>):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Phi | IrOpcode.ConstVoid | IrOpcode.ConstInt | IrOpcode.ConstInt64 | IrOpcode.ConstFloat
 				| IrOpcode.ConstBool
@@ -564,17 +575,17 @@ class WasmGcModuleBuilder {
 				| IrOpcode.ExactTypeTest:
 				true;
 			case IrOpcode.Call:
-				var name = body.symbol(row).name;
-				isGcIntrinsic(body.symbol(row).intrinsic()) || declaredFunctions.exists(name)
-					|| isSupportedGcNative(program, name);
+				var sym = body.symbol(row);
+				isGcIntrinsic(sym.intrinsic()) || declaredFunctions.exists(sym.symbolId())
+					|| isSupportedGcNative(program, sym.name);
 			case IrOpcode.CNativeCall:
-				declaredCNatives.exists(body.symbol(row).name);
+				declaredCNatives.exists(body.symbol(row).symbolId());
 			case IrOpcode.StaticClosure:
-				var name = body.symbol(row).name;
-				declaredFunctions.exists(name) || isSupportedGcNative(program, name);
+				var sym = body.symbol(row);
+				declaredFunctions.exists(sym.symbolId()) || isSupportedGcNative(program, sym.name);
 			case IrOpcode.InstanceClosure:
 				var receiver = body.valueType(body.operand(row, 0));
-				declaredFunctions.exists(body.symbol(row).name)
+				declaredFunctions.exists(body.symbol(row).symbolId())
 					&& (isObjectReference(receiver) || isVirtualReference(receiver) || receiver.match(Dyn));
 			case IrOpcode.CallClosure:
 				isFunctionType(body.valueType(body.operand(row, 0)));
@@ -828,17 +839,17 @@ class WasmGcModuleBuilder {
 					WasmFmod.body())));
 		// Inline runtime calls also need real functions when their addresses escape.
 		// Keep aliases under their declared names while lowering their ABI symbols.
-		var addressed:Map<String, Bool> = [];
+		var addressed = new SymbolMap<Bool>();
 		for (fn in program.functions) {
 			var body = fn.encodedBody();
 			for (row in body.rows())
 				if (body.opcode(row) == IrOpcode.StaticClosure)
-					addressed.set(body.symbol(row).name, true);
+					addressed.set(body.symbol(row).symbolId(), true);
 		}
 		for (native in program.natives)
 			if (used.exists(native.name)
 				&& !functions.exists(native.name)
-				&& (addressed.exists(native.name)
+				&& (hasSymbol(addressed, native.name)
 				|| isOutlinedStringNative(native.symbol)
 				|| native.name == "__math_ceil"
 				|| native.name == "__math_floor"
@@ -1200,9 +1211,9 @@ class WasmGcModuleBuilder {
 		};
 
 	static function addGcCNativeImports(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
-			used:Map<String, Bool>):Void {
+			used:SymbolMap<Bool>):Void {
 		for (native in program.cNatives) {
-			if (!used.exists(native.name) || native.library == WasmCryptoRuntime.LIBRARY)
+			if (!hasSymbol(used, native.name) || native.library == WasmCryptoRuntime.LIBRARY)
 				continue;
 			var parameters:Array<WasmValueType> = [];
 			if (isGcPointerRelease(program, native))
@@ -1296,24 +1307,24 @@ class WasmGcModuleBuilder {
 
 	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
 	static function reachableGcCNatives(program:IrProgram,
-			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
+			reachable:SymbolMap<Bool>):SymbolMap<Bool> {
 		var result = WasmModuleSupport.reachableCNatives(program, reachable);
 		for (native in program.cNatives)
-			if (result.exists(native.name)) {
+			if (hasSymbol(result, native.name)) {
 				if ((switch (native.result) {
 					case ManagedBytes: true;
 					default: false;
 				}) && native.pointerLength != null) {
-					result.set(requiredCNativeBySymbol(program, native.pointerLength).name, true);
+					result.set(SymbolTable.intern(requiredCNativeBySymbol(program, native.pointerLength).name), true);
 					if (native.pointerOwnership == "owned" && native.pointerRelease != null)
-						result.set(requiredCNativeBySymbol(program, native.pointerRelease).name, true);
+						result.set(SymbolTable.intern(requiredCNativeBySymbol(program, native.pointerRelease).name), true);
 				} else if (WasmModuleSupport.isGcNativePointerType(native.result)
 					&& native.pointerOwnership == "owned"
 					&& native.pointerRelease != null)
-					result.set(requiredCNativeBySymbol(program, native.pointerRelease).name, true);
+					result.set(SymbolTable.intern(requiredCNativeBySymbol(program, native.pointerRelease).name), true);
 			}
 		for (symbol in gcPointerReleaseSymbols(program, reachable).keys())
-			result.set(requiredCNativeBySymbol(program, symbol).name, true);
+			result.set(SymbolTable.intern(requiredCNativeBySymbol(program, symbol.name()).name), true);
 		return result;
 	}
 
@@ -1337,8 +1348,8 @@ class WasmGcModuleBuilder {
 	}
 
 	static function collectGcClosureTypes(module:WasmModule, plan:WasmGcTypePlan,
-			program:IrProgram):Map<String, WasmClosureTypes> {
-		var result:Map<String, WasmClosureTypes> = [];
+			program:IrProgram):Map<Int, WasmClosureTypes> {
+		var result:Map<Int, WasmClosureTypes> = [];
 		for (fn in program.functions) {
 			var body = fn.encodedBody();
 			for (row in body.rows())
@@ -1357,9 +1368,9 @@ class WasmGcModuleBuilder {
 	}
 
 	static function recordGcClosureType(module:WasmModule, plan:WasmGcTypePlan,
-			closureTypes:Map<String, WasmClosureTypes>, closureType:IrType,
+			closureTypes:Map<Int, WasmClosureTypes>, closureType:IrType,
 			includeInstance:Bool):Void {
-		var key = compiler.ir.IrTypeIdentity.text(closureType),
+		var key = IrTypeIds.id(closureType),
 			closureSignature = plan.closureFunctionType(closureType),
 			staticType = module.typeIndex(closureSignature),
 			existing = closureTypes.get(key);
@@ -1381,16 +1392,16 @@ class WasmGcModuleBuilder {
 
 	static function addGcClosureThunks(module:WasmModule, plan:WasmGcTypePlan, functions:Map<String, Int>,
 			program:IrProgram,
-			reachable:compiler.core.Symbol.SymbolMap<Bool>):Void {
-		var targets:Map<String, Bool> = [];
+			reachable:SymbolMap<Bool>):Void {
+		var targets = new SymbolMap<Bool>();
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					if (body.opcode(row) == IrOpcode.InstanceClosure)
-						targets.set(body.symbol(row).name, true);
+						targets.set(body.symbol(row).symbolId(), true);
 			}
-		var names = [for (name in targets.keys()) name];
+		var names = [for (id in targets.keys()) id.name()];
 		names.sort(Reflect.compare);
 		for (targetName in names) {
 			var target = findFunction(program, targetName);
@@ -1437,12 +1448,12 @@ class WasmGcModuleBuilder {
 		return "__haxeon_gc_closure_thunk_" + target;
 
 	static function gcPointerReleaseSymbols(program:IrProgram,
-			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
-		var result:Map<String, Bool> = [],
+			reachable:SymbolMap<Bool>):SymbolMap<Bool> {
+		var result = new SymbolMap<Bool>(),
 			usedCNatives = WasmModuleSupport.reachableCNatives(program, reachable);
 		for (native in program.cNatives) {
 			var release = native.pointerRelease;
-			if (usedCNatives.exists(native.name)
+			if (hasSymbol(usedCNatives, native.name)
 				&& native.pointerOwnership == "owned"
 				&& release != null
 				&& ((WasmModuleSupport.isGcNativePointerType(native.result) && native.pointerLength == null)
@@ -1450,7 +1461,7 @@ class WasmGcModuleBuilder {
 					case ManagedBytes: true;
 					default: false;
 				}) && native.pointerLength != null)))
-					result.set(release, true);
+					result.set(SymbolTable.intern(release), true);
 		}
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {
@@ -1464,7 +1475,7 @@ class WasmGcModuleBuilder {
 						// The release symbol is the sixth argument, a constant string.
 						var release = strings.get(body.operand(row, 5));
 						if (release != null && release != "")
-							result.set(release, true);
+							result.set(SymbolTable.intern(release), true);
 					}
 			}
 		return result;
@@ -1477,18 +1488,23 @@ class WasmGcModuleBuilder {
 		return name;
 	}
 
-	static function gcPointerReleaseFunctionIndices(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
-			functions:Map<String, Int>):Map<String, Int> {
-		var result:Map<String, Int> = [],
-			symbols = [for (symbol in gcPointerReleaseSymbols(program, reachable).keys()) symbol];
+	static function gcPointerReleaseFunctionIndices(program:IrProgram, reachable:SymbolMap<Bool>,
+			functions:Map<String, Int>):SymbolMap<Int> {
+		var result = new SymbolMap<Int>(),
+			symbols = [for (id in gcPointerReleaseSymbols(program, reachable).keys()) id.name()];
 		symbols.sort(Reflect.compare);
 		for (symbol in symbols) {
 			var release = requiredCNativeBySymbol(program, symbol),
 				functionIndex = functions.get(release.name);
 			if (functionIndex == null)
 				throw new InternalError('Wasm GC has no imported release function "$symbol"');
-			result.set(symbol, functionIndex);
+			result.set(SymbolTable.intern(symbol), functionIndex);
 		}
 		return result;
+	}
+
+	static inline function hasSymbol(set:SymbolMap<Bool>, name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && set.exists(id);
 	}
 }

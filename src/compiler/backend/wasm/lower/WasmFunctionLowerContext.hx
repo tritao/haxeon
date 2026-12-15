@@ -38,6 +38,7 @@ class WasmFunctionLowerContext {
 	public final body:IrBody;
 	public final program:IrProgram;
 	public final representation:WasmRepresentationSet;
+	public final strings:Map<String, Int>;
 	public final tableSlots:Map<String, Int>;
 	public final staticDataAddresses:Map<String, Int>;
 	public final exceptionTag:Null<Int>;
@@ -59,6 +60,7 @@ class WasmFunctionLowerContext {
 	public var exceptionDepth:Int = 0;
 
 	public function new(module:WasmModule, fn:IrFunction, program:IrProgram, moduleRepresentation:WasmRepresentationSet,
+			strings:Map<String, Int>,
 			tableSlots:Map<String, Int>,
 			staticDataAddresses:Map<String, Int>, exceptionTag:Null<Int>, rootPoints:Array<WasmSafepoint>,
 			?runtimeNeutral:Bool = false,
@@ -67,6 +69,7 @@ class WasmFunctionLowerContext {
 		this.irFunction = fn;
 		body = fn.encodedBody();
 		this.program = program;
+		this.strings = strings;
 		this.tableSlots = tableSlots;
 		this.staticDataAddresses = staticDataAddresses;
 		this.exceptionTag = exceptionTag;
