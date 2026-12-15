@@ -27,6 +27,13 @@ class SpecializationMembersMain {
 			]
 		},
 		{
+			name: "bound method",
+			body: "var b = new Box<Int>(3); var apply = b.extra; return apply();",
+			exit: 7,
+			present: ["Box[layout]<Int>.extra"],
+			absent: ["Box[layout]<Int>.chained", "Box[layout]<Int>.helper"]
+		},
+		{
 			name: "call",
 			body: "var b = new Box<Int>(3); var m = new Map<Int, Int>(); m.set(1, b.used()); return b.chained();",
 			exit: 5,

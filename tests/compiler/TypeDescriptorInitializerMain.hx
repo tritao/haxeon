@@ -1,5 +1,7 @@
 import compiler.Frontend;
 import compiler.core.Source.SourceFile;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept;
 import compiler.ir.pipeline.IrProgramDeclarations;
@@ -78,10 +80,14 @@ class TypeDescriptorInitializerMain {
 		var descriptors:Array<compiler.types.TypeDescriptorContents> = [];
 		natives = [{name: "isInstance", library: "test", symbol: IrTypeDescriptors.IS_INSTANCE,
 			arguments: [Dyn, Dyn, Bool], result: Bool}];
-		facts.genericClasses = ["First" => true, "Second" => true];
+		var first = SymbolTable.intern("First"), second = SymbolTable.intern("Second");
+		facts.genericClassIds.set(first, true);
+		facts.genericClassIds.set(second, true);
 		facts.genericOwnerAliases = ["A" => "First", "B" => "Second"];
 		kept.keepIsInstance(natives, descriptors, declarations, profile, facts, null);
-		facts.genericClasses = ["Second" => true, "First" => true];
+		facts.genericClassIds = new SymbolMap();
+		facts.genericClassIds.set(second, true);
+		facts.genericClassIds.set(first, true);
 		facts.genericOwnerAliases = ["B" => "Second", "A" => "First"];
 		if (!kept.isInstanceHolds(natives, descriptors, declarations, profile, facts))
 			throw "Reordering generic facts invalidated instance tests";

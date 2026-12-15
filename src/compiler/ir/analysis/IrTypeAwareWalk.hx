@@ -729,7 +729,7 @@ private class IrTypeAwareWalkState {
 				for (method in object.methods)
 					reach(method.functionName, false);
 			var base = bases.get(current);
-			current = base != null ? base : SymbolId.NONE;
+			current = base != null ? base : compiler.core.Symbol.SymbolId.NONE;
 		}
 	}
 
