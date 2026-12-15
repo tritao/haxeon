@@ -123,6 +123,9 @@ internal class AccessibilityProjection {
 	/** The ids a region walk found, against which the ids it no longer holds are told apart. */
 	final found:IdSet = new IdSet(64);
 
+	/** Reusable scratch set for sibling diffing and subtree removal. */
+	final scratchIds:IdSet = new IdSet(64);
+
 	/** Depths by id, for one ordering of the changed records. */
 	final depths:IntIndex = new IntIndex(128);
 
@@ -915,8 +918,9 @@ internal class AccessibilityProjection {
 		if (!same) {
 			var current = [for (index in start...siblings.length) scratch[siblings[index]].id];
 			if (previous != null) {
-				var present:Map<Int, Bool> = [for (id in current) id => true];
-				for (id in previous) if (!present.exists(id)) dropped.push(id);
+				scratchIds.clear();
+				for (id in current) scratchIds.add(id);
+				for (id in previous) if (!scratchIds.has(id)) dropped.push(id);
 			}
 			childrenOf.set(parentId, current);
 		}
@@ -959,11 +963,16 @@ internal class AccessibilityProjection {
 	function removeAll(gone:Array<Int>):Void {
 		if (gone.length == 0) return;
 		// An id can be found going twice, by a walk and by the comparison: it is removed once.
-		var going:Map<Int, Bool> = [for (id in gone) id => true];
-		gone = [for (id in going.keys()) id];
-		for (id in gone) {
+		scratchIds.clear();
+		var unique:Array<Int> = [];
+		for (id in gone)
+			if (!scratchIds.has(id)) {
+				scratchIds.add(id);
+				unique.push(id);
+			}
+		for (id in unique) {
 			var record = records.get(id);
-			if (record == null || going.exists(record.parentId)) continue;
+			if (record == null || scratchIds.has(record.parentId)) continue;
 			removed.push(id);
 			// A root leaves its parent's children; the rest go with their parents.
 			var list = childrenOf.get(record.parentId);
@@ -975,7 +984,7 @@ internal class AccessibilityProjection {
 				}
 			}
 		}
-		for (id in gone) if (records.exists(id)) forget(id);
+		for (id in unique) if (records.exists(id)) forget(id);
 	}
 
 	function forget(id:Int):Void {

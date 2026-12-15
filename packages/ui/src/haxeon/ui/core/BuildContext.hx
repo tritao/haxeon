@@ -2,6 +2,7 @@ package haxeon.ui.core;
 
 import haxeon.platform.Surface;
 import haxeon.ui.FontCollection;
+import haxeon.ui.IntIndex;
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.AnimationScheduler;
@@ -137,7 +138,7 @@ class BuildContext implements Disposable {
 	var submittedInstances:Null<IntNodeMap<RenderNode>>;
 
 	final renderScopes:Array<RenderScope> = [];
-	final renderScopeIndex:Map<Int, Int> = new Map();
+	final renderScopeIndex:IntIndex = new IntIndex(64);
 	final disposedScopeQueue:Array<RenderScope> = [];
 	final frameMountedScopes:Array<RenderScope> = [];
 	final mountedScopeRoots:IntNodeMap<RenderNode> = new IntNodeMap(128);
@@ -1115,9 +1116,8 @@ class BuildContext implements Disposable {
 
 	function removeRenderScope(owner:RenderScope):Void {
 		var id = owner.resourceId.rawValue;
-		var index = renderScopeIndex.get(id);
-		if (index == null) return;
-		var slot:Int = index;
+		var slot = renderScopeIndex.get(id);
+		if (slot < 0) return;
 		renderScopeIndex.remove(id);
 		var lastIndex = renderScopes.length - 1;
 		if (slot != lastIndex) {
@@ -1130,7 +1130,7 @@ class BuildContext implements Disposable {
 
 	@:allow(haxeon.ui.core.RenderScope) function forgetScope(owner:RenderScope):Void {
 		if (mountedScopes.get(owner.identityId) == owner) mountedScopes.remove(owner.identityId);
-		if (renderScopeIndex.exists(owner.resourceId.rawValue)) disposedScopeQueue.push(owner);
+		if (renderScopeIndex.get(owner.resourceId.rawValue) >= 0) disposedScopeQueue.push(owner);
 	}
 
 	/** The instance mounted for a root `mountComponent` returned: an equal description keeps the earlier one. */

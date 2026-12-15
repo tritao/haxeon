@@ -5,6 +5,7 @@ import std.reactive.Signal;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Transform2D;
@@ -43,8 +44,8 @@ internal class StyleResolver {
 	 * and when it is full the old one is dropped and the young one becomes old. An entry used since the last turn is in
 	 * the young generation, so only entries unused for a whole generation are dropped.
 	 */
-	var youngCache:Map<Int, Array<StyleResolverCacheEntry>>;
-	var oldCache:Map<Int, Array<StyleResolverCacheEntry>>;
+	var youngCache:IntNodeMap<Array<StyleResolverCacheEntry>>;
+	var oldCache:IntNodeMap<Array<StyleResolverCacheEntry>>;
 	var youngCacheCount:Int;
 	var oldCacheCount:Int;
 	var cacheHitCount:Int;
@@ -119,8 +120,8 @@ internal class StyleResolver {
 		animatedValues = new Map();
 		targets = new Map();
 		activeAnimations = new Map();
-		youngCache = new Map();
-		oldCache = new Map();
+		youngCache = new IntNodeMap(256);
+		oldCache = new IntNodeMap(256);
 		youngCacheCount = 0;
 		oldCacheCount = 0;
 		cacheHitCount = 0;
@@ -186,12 +187,12 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity ? entry.target.sameSelector(target)
-						: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
+					: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
 					&& entry.states == target.states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (local == null || local.assigned == 0 ? !entry.hasLocal
-						: entry.hasLocal && local.assigned == entry.local.assigned
-							&& sameLayoutStyle(local, entry.local))) {
+					: entry.hasLocal && local.assigned == entry.local.assigned
+					&& sameLayoutStyle(local, entry.local))) {
 					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
 						cacheHitCount++;
 						return entry.style;
@@ -211,12 +212,12 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity ? entry.target.sameSelector(target)
-							: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
+						: matchesUnkeyed(entry.target, target.widgetType, target.classes, target.tags))
 						&& entry.states == target.states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (local == null || local.assigned == 0 ? !entry.hasLocal
-							: entry.hasLocal && local.assigned == entry.local.assigned
-								&& sameLayoutStyle(local, entry.local))) {
+						: entry.hasLocal && local.assigned == entry.local.assigned
+						&& sameLayoutStyle(local, entry.local))) {
 						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
 						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
 						oldCacheCount--;
@@ -259,14 +260,14 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity
-						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-							identity.tags)
-						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+					identity.tags)
+					: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (local == null || local.assigned == 0 ? !entry.hasLocal
-						: entry.hasLocal && local.assigned == entry.local.assigned
-							&& sameLayoutStyle(local, entry.local))) {
+					: entry.hasLocal && local.assigned == entry.local.assigned
+					&& sameLayoutStyle(local, entry.local))) {
 					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
 						cacheHitCount++;
 						return entry.style;
@@ -288,14 +289,14 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity
-							? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-								identity.tags)
-							: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+						identity.tags)
+						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (local == null || local.assigned == 0 ? !entry.hasLocal
-							: entry.hasLocal && local.assigned == entry.local.assigned
-								&& sameLayoutStyle(local, entry.local))) {
+						: entry.hasLocal && local.assigned == entry.local.assigned
+						&& sameLayoutStyle(local, entry.local))) {
 						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
 						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
 						oldCacheCount--;
@@ -341,14 +342,14 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity
-						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-							identity.tags)
-						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+					identity.tags)
+					: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (!hasLocal ? !entry.hasLocal
-						: entry.hasLocal && local.assigned == entry.local.assigned
-							&& sameLayoutStyle(local, entry.local))) {
+					: entry.hasLocal && local.assigned == entry.local.assigned
+					&& sameLayoutStyle(local, entry.local))) {
 					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
 						cacheHitCount++;
 						return entry.style;
@@ -370,14 +371,14 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity
-							? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
-								identity.tags)
-							: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
+						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes,
+						identity.tags)
+						: matchesUnkeyed(entry.target, identity.type, identity.classes, identity.tags))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (!hasLocal ? !entry.hasLocal
-							: entry.hasLocal && local.assigned == entry.local.assigned
-								&& sameLayoutStyle(local, entry.local))) {
+						: entry.hasLocal && local.assigned == entry.local.assigned
+						&& sameLayoutStyle(local, entry.local))) {
 						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
 						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
 						oldCacheCount--;
@@ -446,7 +447,7 @@ internal class StyleResolver {
 		youngCacheCount++;
 	}
 
-	static function removeEntry(cache:Map<Int, Array<StyleResolverCacheEntry>>, fingerprint:Int,
+	static function removeEntry(cache:IntNodeMap<Array<StyleResolverCacheEntry>>, fingerprint:Int,
 			bucket:Null<Array<StyleResolverCacheEntry>>, index:Int):Void {
 		if (bucket == null) return;
 		var last = bucket.length - 1;
@@ -500,7 +501,7 @@ internal class StyleResolver {
 			tags:Array<String>):Bool
 		return target.widgetType == type
 			&& ((target.classes == classes && target.tags == tags)
-				|| target.matchesUnkeyedIdentity(type, classes, tags));
+			|| target.matchesUnkeyedIdentity(type, classes, tags));
 
 	/** Starts the cache over when the sheets differ from those its styles were resolved against. */
 	inline function keepCacheFor(theme:Null<StyleSheet>, application:Null<StyleSheet>,
@@ -525,7 +526,7 @@ internal class StyleResolver {
 		clearCache();
 		hasTransitions = scheduler != null
 			&& ((theme != null && theme.transitions.length != 0)
-				|| (application != null && application.transitions.length != 0));
+			|| (application != null && application.transitions.length != 0));
 		hasIdentityRules = (theme != null && theme.hasIdentityRules())
 			|| (application != null && application.hasIdentityRules());
 		cachedThemeIdentity = themeIdentity;
@@ -545,40 +546,61 @@ internal class StyleResolver {
 		if ((fields & LocalGroup1) != 0) {
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0) hash = mix(hash, Hashing.hash(local.width));
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0) hash = mix(hash, Hashing.hash(local.height));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.direction)) != 0) hash = mix(hash, Hashing.hash(local.direction));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0) hash = mix(hash, Hashing.hash(local.childAlignX));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0) hash = mix(hash, Hashing.hash(local.childAlignY));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0) hash = mix(hash, Hashing.hash(local.childDistribution));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.direction)) != 0) hash = mix(hash,
+				Hashing.hash(local.direction));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0) hash = mix(hash,
+				Hashing.hash(local.childAlignX));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0) hash = mix(hash,
+				Hashing.hash(local.childAlignY));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0) hash = mix(hash,
+				Hashing.hash(local.childDistribution));
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0) hash = mix(hash, Hashing.hash(local.padding));
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0) hash = mix(hash, Hashing.hash(local.childGap));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0) hash = mix(hash, Hashing.hash(local.background));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0) hash = mix(hash,
+				Hashing.hash(local.background));
 		}
 		if ((fields & LocalGroup2) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) hash = mix(hash, Hashing.hash(local.radiusTopLeft));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0) hash = mix(hash, Hashing.hash(local.radiusTopRight));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0) hash = mix(hash, Hashing.hash(local.radiusBottomLeft));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0) hash = mix(hash, Hashing.hash(local.radiusBottomRight));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) hash = mix(hash, local.clipHorizontal ? 1 : 0);
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0) hash = mix(hash, local.clipVertical ? 1 : 0);
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) hash = mix(hash,
+				Hashing.hash(local.radiusTopLeft));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0) hash = mix(hash,
+				Hashing.hash(local.radiusTopRight));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0) hash = mix(hash,
+				Hashing.hash(local.radiusBottomLeft));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0) hash = mix(hash,
+				Hashing.hash(local.radiusBottomRight));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) hash = mix(hash,
+				local.clipHorizontal ? 1 : 0);
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0) hash = mix(hash,
+				local.clipVertical ? 1 : 0);
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.visible)) != 0) hash = mix(hash, local.visible ? 1 : 0);
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0) hash = mix(hash, local.clipToParent ? 1 : 0);
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0) hash = mix(hash,
+				local.clipToParent ? 1 : 0);
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0) hash = mix(hash, local.overlay ? 1 : 0);
 		}
 		if ((fields & LocalGroup3) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0) hash = mix(hash, Hashing.hash(local.aspectRatio));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0) hash = mix(hash, Hashing.hash(local.positioning));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0) hash = mix(hash,
+				Hashing.hash(local.aspectRatio));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0) hash = mix(hash,
+				Hashing.hash(local.positioning));
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0) hash = mix(hash, Hashing.hash(local.wrapMode));
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0) hash = mix(hash, Hashing.hash(local.rowGap));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash, Hashing.hash(local.columnGap));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0) hash = mix(hash, Hashing.hash(local.alignSelf));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0) hash = mix(hash, Hashing.hash(local.positionX));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0) hash = mix(hash, Hashing.hash(local.positionY));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash,
+				Hashing.hash(local.columnGap));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0) hash = mix(hash,
+				Hashing.hash(local.alignSelf));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0) hash = mix(hash,
+				Hashing.hash(local.positionX));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0) hash = mix(hash,
+				Hashing.hash(local.positionY));
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0) hash = mix(hash, local.zIndex);
 		}
 		if ((fields & LocalGroup4) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) hash = mix(hash, Hashing.hash(local.transform));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0) hash = mix(hash, Hashing.hash(local.transformOriginX));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0) hash = mix(hash, Hashing.hash(local.transformOriginY));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) hash = mix(hash,
+				Hashing.hash(local.transform));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0) hash = mix(hash,
+				Hashing.hash(local.transformOriginX));
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0) hash = mix(hash,
+				Hashing.hash(local.transformOriginY));
 		}
 		return hash;
 	}
@@ -617,39 +639,60 @@ internal class StyleResolver {
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0 && !sameAxis(a.width, b.width)) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0 && !sameAxis(a.height, b.height)) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.direction)) != 0 && a.direction != b.direction) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0 && a.childAlignX != b.childAlignX) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0 && a.childAlignY != b.childAlignY) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0 && a.childDistribution != b.childDistribution) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0 && !sameInsets(a.padding, b.padding)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0 && !sameExactly(a.childGap, b.childGap)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0 && !sameColor(a.background, b.background)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0
+				&& a.childAlignX != b.childAlignX) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0
+				&& a.childAlignY != b.childAlignY) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0
+				&& a.childDistribution != b.childDistribution) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0
+				&& !sameInsets(a.padding, b.padding)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0
+				&& !sameExactly(a.childGap, b.childGap)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0
+				&& !sameColor(a.background, b.background)) return false;
 		}
 		if ((fields & LocalGroup2) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0 && !sameExactly(a.radiusTopLeft, b.radiusTopLeft)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0 && !sameExactly(a.radiusTopRight, b.radiusTopRight)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0 && !sameExactly(a.radiusBottomLeft, b.radiusBottomLeft)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0 && !sameExactly(a.radiusBottomRight, b.radiusBottomRight)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0 && a.clipHorizontal != b.clipHorizontal) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0 && a.clipVertical != b.clipVertical) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0
+				&& !sameExactly(a.radiusTopLeft, b.radiusTopLeft)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0
+				&& !sameExactly(a.radiusTopRight, b.radiusTopRight)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0
+				&& !sameExactly(a.radiusBottomLeft, b.radiusBottomLeft)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0
+				&& !sameExactly(a.radiusBottomRight, b.radiusBottomRight)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0
+				&& a.clipHorizontal != b.clipHorizontal) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0
+				&& a.clipVertical != b.clipVertical) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.visible)) != 0 && a.visible != b.visible) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0 && a.clipToParent != b.clipToParent) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0
+				&& a.clipToParent != b.clipToParent) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0 && a.overlay != b.overlay) return false;
 		}
 		if ((fields & LocalGroup3) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0 && !sameExactly(a.aspectRatio, b.aspectRatio)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0 && a.positioning != b.positioning) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0
+				&& !sameExactly(a.aspectRatio, b.aspectRatio)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0
+				&& a.positioning != b.positioning) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0 && a.wrapMode != b.wrapMode) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0 && !sameExactly(a.rowGap, b.rowGap)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0 && !sameExactly(a.columnGap, b.columnGap)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0
+				&& !sameExactly(a.columnGap, b.columnGap)) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0 && a.alignSelf != b.alignSelf) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0 && !sameExactly(a.positionX, b.positionX)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0 && !sameExactly(a.positionY, b.positionY)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0
+				&& !sameExactly(a.positionX, b.positionX)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0
+				&& !sameExactly(a.positionY, b.positionY)) return false;
 			if ((fields & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0 && a.zIndex != b.zIndex) return false;
 		}
 		if ((fields & LocalGroup4) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0 && !sameTransform(a.transform, b.transform)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0 && !sameExactly(a.transformOriginX, b.transformOriginX)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0 && !sameExactly(a.transformOriginY, b.transformOriginY)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0
+				&& !sameTransform(a.transform, b.transform)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0
+				&& !sameExactly(a.transformOriginX, b.transformOriginX)) return false;
+			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0
+				&& !sameExactly(a.transformOriginY, b.transformOriginY)) return false;
 		}
 		return true;
 	}

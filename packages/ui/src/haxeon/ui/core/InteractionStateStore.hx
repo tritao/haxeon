@@ -1,5 +1,6 @@
 package haxeon.ui.core;
 
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.style.StyleState;
 import std.reactive.ObservableSource;
 import std.reactive.ReactiveRuntime;
@@ -17,7 +18,7 @@ class InteractionStateStore implements Disposable {
 	/** The states routing sets: input on the widget, not authored by it. */
 	public static final Routed:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused;
 
-	final values:Map<Int, InteractionEntry> = new Map();
+	final values:IntNodeMap<InteractionEntry> = new IntNodeMap(64);
 	var count:Int = 0;
 	/** How many entries there were after the last prune: reads add entries for widgets with no state. */
 	var prunedCount:Int = 0;
@@ -114,7 +115,7 @@ class InteractionStateStore implements Disposable {
 	/** Drops the entries nothing reads and no state is set on. */
 	function prune():Void {
 		var unused:Array<Int> = [];
-		for (entry in values) if (entry.after.isEmpty() && !entry.hasReaders()) unused.push(entry.id);
+		values.forEachValue(entry -> if (entry.after.isEmpty() && !entry.hasReaders()) unused.push(entry.id));
 		for (id in unused) values.remove(id);
 		count -= unused.length;
 		prunedCount = count;

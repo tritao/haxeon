@@ -54,6 +54,33 @@ internal class IntIndex {
 		used++;
 	}
 
+	/** Removes `key` if present and returns whether an entry was removed. */
+	public function remove(key:Int):Bool {
+		var slot = (key ^ (key >>> 15)) & mask;
+		while (stamps[slot] == generation) {
+			if (keys[slot] == key) {
+				used--;
+				var hole = slot;
+				var next = (hole + 1) & mask;
+				while (stamps[next] == generation) {
+					var home = (keys[next] ^ (keys[next] >>> 15)) & mask;
+					var distNext = (next - home) & mask;
+					var distHole = (next - hole) & mask;
+					if (distNext >= distHole) {
+						keys[hole] = keys[next];
+						values[hole] = values[next];
+						hole = next;
+					}
+					next = (next + 1) & mask;
+				}
+				stamps[hole] = 0;
+				return true;
+			}
+			slot = (slot + 1) & mask;
+		}
+		return false;
+	}
+
 	public function clear():Void {
 		generation++;
 		used = 0;
