@@ -1184,8 +1184,8 @@ def live_apps(work):
                             (os.path.join("src", "Main.hx"), "static function options():UiHostOptions",
                              "static function options(?width:Int):UiHostOptions"), ("xvfb-run", "-a"),
                             (os.path.join("..", os.path.basename(frozen), "packages", "ui", "src", "haxeon", "ui", "theme",
-                                          "Theme.hx"), "tokens.accent = light ? rgba(0.12,",
-                             "tokens.accent = light ? rgba(0.13,")))
+                                          "Theme.hx"), "accent = light ? rgba(0.12,",
+                             "accent = light ? rgba(0.13,")))
     else:
         print("perf-guard: live ui: skipped (no xvfb-run)")
     return apps
