@@ -56,6 +56,9 @@ class CanonicalDigest {
 	public function statements(statements:Array<AstStatement>, positions:PositionsCount):Void
 		with(positions, null).array(statements, astStatement);
 
+	public function representationType(type:AstType):Void
+		with(PositionsCount.Ignored, null).astType(type);
+
 	public function body(body:AstBody, positions:PositionsCount):Void {
 		with(positions, null);
 		columnarBlock(body, body.rootStart, body.rootCount);

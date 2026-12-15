@@ -12,6 +12,22 @@ import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast;
 
+/** Visit exactly the type occurrences inspected when choosing a generic enum representation. */
+@:nullSafety(Strict)
+private class RepresentationTypes extends compiler.types.analysis.GenericEnumUsage {
+	final canonical:CanonicalDigest;
+
+	public function new(canonical:CanonicalDigest) {
+		super();
+		this.canonical = canonical;
+	}
+
+	override function mentions(type:AstType):Bool {
+		canonical.representationType(type);
+		return false;
+	}
+}
+
 /** A module's canonical declarations, as `SemanticAssembly` keeps them (`ModuleState.canonical*`). */
 typedef CanonicalContribution = {
 	final aliases:Array<AstTypeAlias>;
@@ -745,11 +761,31 @@ class DeclarationPrints {
 		printOrWalk(id, fn.span, positions,
 			compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0,
 			() -> canonical.body(fn.body, positions));
-		// Position-only moves also matter for generic methods on non-generic owners. Only owner
-		// representation inputs carry OWNER_BODY, which triggers global owner analysis.
+		// Generic methods on ordinary owners also need a contract. Only OWNER_BODY triggers owner analysis.
 		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets)
 			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, tag,
-				() -> canonical.body(fn.body, PositionsCount.Ignored));
+				() -> representationInputs(fn));
+	}
+
+	/** The signature is a separate read. For explicit generic methods the remaining call decisions
+	 * observe written types, parameter writes and mutable iteration aliases. Compare parameters by
+	 * ordinal because binding identities themselves include source positions. */
+	function representationInputs(fn:AstFunction):Void {
+		if (fn.typeParameters == null || fn.typeParameters.length == 0
+			|| compiler.syntax.AstFunctions.leavesSignatureToInference(fn)) {
+			canonical.body(fn.body, PositionsCount.Ignored);
+			return;
+		}
+		var resolution = compiler.types.analysis.BodyResolution.ofBody(fn.arguments, fn.body);
+		var writes = resolution.writes();
+		var mutable = compiler.types.analysis.MutableIterationAliases.ofFunction(fn, resolution);
+		digest.int(fn.arguments.length);
+		for (argument in fn.arguments) {
+			var id = compiler.types.analysis.BindingWalker.parameterIdentity(argument);
+			digest.bool(writes.exists(id));
+			digest.bool(mutable.exists(id));
+		}
+		new RepresentationTypes(canonical).uses(fn);
 	}
 
 	/** Reuse the canonical print when text, scope and the positions observed by this reader are unchanged. */

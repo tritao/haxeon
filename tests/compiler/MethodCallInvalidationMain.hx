@@ -94,8 +94,12 @@ class MethodCallInvalidationMain {
 		update("\n", "f(this.value)");
 		var changed = compiler.compile("Main", null, false);
 		for (name in callers)
-			if (!changed.retyped.contains(name + ".run"))
-				throw 'a changed method body skipped $name: ${changed.retyped}';
+			if (changed.retyped.contains(name + ".run"))
+				throw 'a compatible method body retyped $name: ${changed.retyped}';
+		for (name in changed.retyped)
+			if (StringTools.startsWith(name, "$generic:Box.map["))
+				return;
+		throw 'changed method was not rebuilt: ${changed.retyped}';
 	}
 
 	static function main():Void {

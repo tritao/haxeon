@@ -62,7 +62,7 @@ enum abstract FactAspect(Int) to Int {
 	/** The members that can affect how an ordinary generic class represents its parameters. */
 	var GenericMembers = 15;
 
-	/** Position-independent syntax for generic representation decisions and specialization moves. */
+	/** Body inputs to generic representation and call decisions, independent of source positions. */
 	var OwnerBody = 16;
 
 	/**
@@ -778,56 +778,53 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return through;
 	}
 
-	/** A shared function whose only changed input is its origin's source positions needs
-	 * regenerating once. Its callers still use the same signature and representation. */
-	function movedSpecialization(id:Int, since:Int, missing:Map<Int, UnitReads>):Bool {
+	/** A specialization can be rebuilt independently if only the implementation changed.
+	 * Require a closed request and the original signature and body reads, even after restart. */
+	function rebuildRequest(id:Int, since:Int, missing:Map<Int, UnitReads>):Null<GenericSpecializationRequest> {
 		if (aspects[id] != (FactAspect.Unit:Int))
-			return false;
+			return null;
 		var name = names[id];
 		if (!GeneratedNames.isSpecialization(name) || GeneratedNames.inOwnerSpecialization(name))
-			return false;
+			return null;
 		var lost = missing.get(id);
 		if (lost == null ? printChangedAt[id] > since : lost.revision > since)
-			return false;
+			return null;
 		var record = lost ?? unitRecord(id);
-		if (record == null)
-			return false;
-		var origin = record.request?.origin ?? GeneratedNames.specializedFunction(name);
-		var syntax = existing(FactAspect.OwnerBody, origin);
-		if (syntax < 0 || printChangedAt[syntax] == 0 || printChangedAt[syntax] > since)
-			return false;
-		var body = existing(FactAspect.Body, origin);
-		if (body < 0 || printChangedAt[body] <= since)
-			return false;
+		if (record == null || record.request == null)
+			return null;
+		var origin = record.request.origin;
+		var contract = existing(FactAspect.OwnerBody, origin);
+		if (contract < 0 || printChangedAt[contract] == 0 || printChangedAt[contract] > since)
+			return null;
+		var body = existing(FactAspect.Body, origin), signature = existing(FactAspect.Signature, origin);
+		if (body < 0 || printChangedAt[body] <= since || signature < 0
+			|| !record.reads.contains(body) || !record.reads.contains(signature))
+			return null;
 		for (read in record.reads)
 			if (read != body && latestChange(read) > since)
-				return false;
-		return true;
+				return null;
+		return record.request;
 	}
 
-	/** A retained caller can demand a moved body directly. Without a usable request the first
-	 * caller still supplies it. Do not schedule work until every changed read is accounted for. */
-	public function reuseCaller(id:Int, record:UnitReads, requested:Map<Int, Bool>,
-			registry:GenericSpecializationRegistry, missing:Map<Int, UnitReads>):Bool {
+	/** Schedule demand only after every changed read is accounted for. A direct body read,
+	 * including one alongside a specialization read, still forces the reader to be checked. */
+	public function reuseCaller(id:Int, record:UnitReads, registry:GenericSpecializationRegistry,
+			missing:Map<Int, UnitReads>):Bool {
 		var asked = record.specializations;
 		if (asked == null)
 			return false;
+		var pending:Array<GenericSpecializationRequest> = [];
 		for (read in record.reads)
-			if (latestChange(read) > record.revision
-				&& (!asked.contains(read) || !movedSpecialization(read, record.revision, missing)))
-				return false;
-		var covered = true;
-		for (read in asked)
-			if (latestChange(read) > record.revision && !requested.exists(read)) {
-				requested.set(read, true);
-				var request = (missing.get(read) ?? unitRecord(read))?.request;
+			if (latestChange(read) > record.revision) {
+				if (!asked.contains(read))
+					return false;
+				var request = rebuildRequest(read, record.revision, missing);
 				if (request == null)
-					covered = false;
-				else
-					registry.scheduleMoved(request);
+					return false;
+				pending.push(request);
 			}
-		if (!covered)
-			return false;
+		for (request in pending)
+			registry.scheduleRebuild(request);
 		write(id, new UnitReads(revision, record.reads, record.module, asked, record.standalone, record.request));
 		return true;
 	}

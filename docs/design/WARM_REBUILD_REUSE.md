@@ -140,14 +140,15 @@ and no edge between declarations is kept by hand.
   representation dependencies. A field lookup records the name on each class it searches, including misses,
   so adding a shadowing field invalidates inherited reads. Method calls track the selected signature.
   Operations that enumerate members still depend on the full member list.
-  Generic representation analysis reads method syntax without positions. A specialization still reads
-  the position-sensitive body for debug mappings and generated names. When only those positions change,
-  a retained caller can schedule a rebuild from the specialization’s own request. The request belongs
+  For explicitly typed generic methods the call check compares the signature, types mentioned in the body,
+  writes to parameters and iteration aliases. Inferred signatures keep the entire position-independent body.
+  A specialization still reads the position-sensitive body for debug mappings and generated names. When
+  only the implementation changes, a retained caller can schedule a rebuild from the saved request. It belongs
   to its unit record. Removing or rolling back the record also removes or restores the request.
   The typer resolves the current declaration and shares one output across retained and newly typed callers.
   The query store preserves supported requests across restarts. A source edit before the first build
   can invalidate the saved code while leaving the request usable after its reads have been checked.
-  The first unchanged caller supplies any missing request.
+  A missing request forces normal caller invalidation.
   All changed reads must qualify for this exception. See [ADR 0042](../adr/0042-results-are-owned-by-stable-identity.md).
 - **Revisions.** Every build has a revision. A fact keeps the revision its print last changed at; a unit keeps the
   revision it was typed at and the facts it read. A unit is current while no fact it read, or that one of those goes
@@ -174,8 +175,8 @@ and no edge between declarations is kept by hand.
   set-up) records nothing.
 - **Coarse rule, as reads.** An inferred declaration's signature names its own unit, so a reader is typed again when
   anything the declaration read changed (`LAZY_DECLARATION_TYPING.md`, "Coarse rule first"). A caller of a generic
-  function reads the specialization's unit. Except for the position-only moves above, a change to the generic
-  body or anything the specialization read causes the caller to type and request the specialization again. A generated helper (an equality, hash, enum method or interface
+  function reads the specialization's unit. A change to the call inputs above or to another dependency
+  of the specialization causes the caller to type and request the specialization again. A generated helper (an equality, hash, enum method or interface
   adapter, a `Flags` or raw-value enum member, a copy from `Dynamic` to a structure) is a unit as well, recording what
   making it read, and the code asking for it reads its unit (`TypingSession.requestHelper`): a helper is made only from
   requests, so an edit to a declaration it is made from (an enum constructor added under a `Type.enumEq`) types its requesters

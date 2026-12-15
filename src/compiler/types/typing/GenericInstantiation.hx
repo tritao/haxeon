@@ -351,8 +351,8 @@ class GenericInstantiation {
 	}
 
 	/** Demand from retained callers has no new call expression to supply the declaration. */
-	public function rebuildMoved():Void {
-		for (request in session.genericSpecializations.takeMoved()) {
+	public function rebuildRequested():Void {
+		for (request in session.genericSpecializations.takeRebuilds()) {
 			session.genericSpecializations.recordRequest(request);
 			if (!session.emittedGenericBodies.exists(request.name))
 				typeSpecializationBody(request, null, true);
@@ -378,7 +378,7 @@ class GenericInstantiation {
 		}
 		var fn = replayed ?? requested;
 		if (fn == null)
-			throw new InternalError('Missing declaration for moved specialization "$name"');
+			throw new InternalError('Missing declaration for requested specialization "$name"');
 		session.genericSpecializations.recordReplay(name, replayed != null);
 		session.genericSpecializations.remember(request, replayed != null);
 		session.keyPaths.setConstants(name, request.constants);

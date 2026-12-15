@@ -79,10 +79,10 @@ class GenericSpecializationRegistry {
 		return request;
 	}
 
-	public function scheduleMoved(request:GenericSpecializationRequest):Void
+	public function scheduleRebuild(request:GenericSpecializationRequest):Void
 		pending.set(request.name, request);
 
-	public function takeMoved():Array<GenericSpecializationRequest> {
+	public function takeRebuilds():Array<GenericSpecializationRequest> {
 		var result = [for (request in pending) request];
 		pending.clear();
 		result.sort((a, b) -> Reflect.compare(a.name, b.name));

@@ -1214,7 +1214,7 @@ class SemanticAssembly {
 						candidates.push(id);
 				candidates.sort((left, right) -> left - right);
 			}
-			var changedUnits:Array<Int> = [], requested:Map<Int, Bool> = [];
+			var changedUnits:Array<Int> = [];
 			if (context.options.checkReuse && candidates != null)
 				checkUnitsReading(facts, candidates, inBuild);
 			function check(id:Int):Void {
@@ -1235,7 +1235,7 @@ class SemanticAssembly {
 				}
 				if (facts.aspect(changed) == FactAspect.Unit && state.revision == state.lastGoodRevision
 					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit)
-					&& facts.reuseCaller(id, record, requested, context.state.genericSpecializations, missing))
+					&& facts.reuseCaller(id, record, context.state.genericSpecializations, missing))
 					return;
 				changedUnits.push(id);
 				var reason = readReason(unit, facts.aspect(changed), facts.name(changed));

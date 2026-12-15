@@ -9,7 +9,7 @@ for rollout and deletion criteria. References below describe the prototype at `d
 
 ## Implementation status
 
-Warm and restarted builds can replay a position-only move for ordinary methods with closed representation
+Warm and restarted builds can replay compatible implementation edits for ordinary methods with closed representation
 types, including calls specialized for concrete iteration. The request travels with the unit's
 recorded reads, so rollback and removal follow the same lifetime. After selected bodies merge,
 the typer processes requests from retained callers in emitted-name order. A body already requested
@@ -21,14 +21,21 @@ that the request still generates the recorded name. Older stores require a cold 
 
 If the source changed before reopening the store, the old body may already be gone when its
 callers are checked. The assembly pass keeps the saved request and reads through that check.
-Replaying still requires the same position-only change as a warm build. Unsupported declarations,
+Replay uses the same checks as a warm build. Unsupported declarations,
 key-path constants, open types and structural types still use the caller fallback.
 
 `RetentionDemand` now follows retained units’ requests and generated type references for both
 the indexed and full-scan paths. The index tracks the module object and its unit table version.
 With `--check-reuse`, a separate scan reads the IR and unit records again and computes the
-reachable sets independently. Narrower call-contract checks and general scheduling of stale
-specializations beyond position-only moves remain open.
+reachable sets independently. The call check uses the origin signature and the position-independent
+`OwnerBody` print. For explicit generic methods the latter covers written types, parameter writes
+and iteration aliases. Inferred signatures retain the complete position-independent body. Any other
+changed producer or caller input requires rechecking the caller. This is conservative when a changed
+input would produce the same physical representation.
+
+`GenericCallContractMain` compares emitted code with fresh builds, exercises inlining in both modes,
+and checks that a changed dependency survives restart. The registry coalesces requests by emitted name.
+No caller is selected to supply missing context. Unsupported calls use normal invalidation.
 
 ## Context
 
