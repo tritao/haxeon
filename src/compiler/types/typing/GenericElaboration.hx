@@ -108,8 +108,7 @@ class GenericElaboration extends TypedTypeMap {
 		if (map == null)
 			return decision;
 		var context = map(decision.context);
-		return context == decision.context ? decision : new ParameterDecision(decision.types, context, decision.shape,
-			decision.make);
+		return context == decision.context ? decision : decision.inContext(context);
 	}
 
 	static function withKind(item:TypedExpression, kind:compiler.types.TypedAst.TypedExpressionKind):TypedExpression

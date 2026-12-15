@@ -62,8 +62,8 @@ class EnumAbstractValues {
 	public static function typedId(typer:BodyTyper, b:TypedBodyBuilder, declaration:AstAbstract,
 			value:AstEnumAbstractValue, span:SourceSpan):TypedExprId {
 		typer.recordEnumAbstractValue(declaration.name);
-		var expression = InlineConstantEvaluator.locatedAt(raw(typer, declaration, value), span),
-			rawId = b.encodeExpr(expression);
+		var expression = raw(typer, declaration, value),
+			rawId = InlineConstantEvaluator.emitLocatedId(b, expression, span);
 		return typer.session.constants.enumAbstractConstantOwner == declaration.name
 			? rawId : b.emitAbiCastId(rawId, TAbstract(DeclarationId.of(declaration.name), [], expression.type), span);
 	}

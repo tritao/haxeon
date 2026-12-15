@@ -198,21 +198,30 @@ class TypeReflection {
 			},
 				scope = new Scope(),
 				arguments:Array<TypedArgument> = [],
-				value:TypedExpression;
+				b = new compiler.types.TypedBody.TypedBodyBuilder();
 		// Its syntax is the typer's own, which reads no source local: its names are the class's.
 		session.currentContext.resolution = compiler.types.analysis.BodyResolution.empty();
+		b.begin();
+		var valueId:compiler.types.TypedBody.TypedExprId;
 		if (empty) {
 			var parameters = session.classDecls.required(declaration).typeParameters;
 			ConversionResolver.recordTypeParameterInstantiations(session, declaration, parameters,
 				[for (parameter in parameters) parameter => TDynamic]);
-			value = new TypedExpression(TNew(declaration, [], false), type, span);
+			valueId = b.emitNewIds(declaration, false, 0, 0, type, span);
 		} else {
 			var given = session.temporary("$class-create:arguments"),
 				givenType = TArray(TDynamic),
 				binding = scope.define(given.name, givenType, span, true, null, false, null, given);
 			arguments.push({local: binding.local, type: givenType});
-			value = typer.typeExpression(construction(session, declaration, given, span), scope, TDynamic);
+			valueId = typer.withBuilder(b,
+				() -> typer.typeExpressionId(construction(session, declaration, given, span), scope, TDynamic));
 		}
+		var coercedId = typer.withBuilder(b,
+			() -> typer.coerceId(valueId, TDynamic, "created object", DiagnosticCode.ASSIGNMENT_OR_BINDING)),
+			rootMark = b.markStmts();
+		b.pushStmt(b.emitReturnId(coercedId, span));
+		var rootCount = b.stmtStack.length - rootMark,
+			finished = b.finishForSession(b.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
 		return {
 			name: session.helperNames.named(empty ? CREATE_EMPTY_PREFIX : CREATE_PREFIX, type),
 			role: ProviderFunction(type, empty ? ReflectConstructEmpty : ReflectConstruct),
@@ -224,9 +233,8 @@ class TypeReflection {
 			isConstructor: false,
 			arguments: arguments,
 			result: TDynamic,
-			statements: [
-				TReturn(typer.coerce(value, TDynamic, "created object", DiagnosticCode.ASSIGNMENT_OR_BINDING), span)
-			],
+			statements: finished.statements,
+			body: finished.body,
 			cells: [],
 			cellCaptures: [],
 			span: span

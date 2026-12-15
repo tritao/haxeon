@@ -1,6 +1,6 @@
 package compiler.types.typing;
 
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.typing.LocalGenericFunction.LocalLambdaParts;
 
 /**
  * Numbering of the names a body generates, kept per body so a name depends on its position in its own function. A counter
@@ -12,7 +12,7 @@ class BodyCounters {
 	// Each table is made with its first entry: most bodies generate no names.
 
 	/** Typed lambdas by position and captured bindings: the copies of a switch arm with several patterns capture different locals. */
-	var lambdaCache:Null<Map<String, TypedExpression>> = null;
+	var lambdaCache:Null<Map<String, LocalLambdaParts>> = null;
 
 	/** How many variants (see `lambdaCache`) each lambda position has been typed as. */
 	var lambdaVariants:Null<Map<String, Int>> = null;
@@ -30,12 +30,12 @@ class BodyCounters {
 		return lambdaCache == null && lambdaVariants == null && functionAdapters == null && builtinTemporaries == null;
 
 	/** The lambda typed at `key`, if any. */
-	public function cachedLambda(key:String):Null<TypedExpression> {
+	public function cachedLambda(key:String):Null<LocalLambdaParts> {
 		var cache = lambdaCache;
 		return cache == null ? null : cache.get(key);
 	}
 
-	public function cacheLambda(key:String, lambda:TypedExpression):Void {
+	public function cacheLambda(key:String, lambda:LocalLambdaParts):Void {
 		var cache = lambdaCache;
 		if (cache == null)
 			lambdaCache = cache = [];
@@ -46,7 +46,7 @@ class BodyCounters {
 	public function mapLambda(key:String, map:compiler.types.TypedTypeMap):Void {
 		var cached = cachedLambda(key);
 		if (cached != null)
-			cacheLambda(key, map.expression(cached));
+			cacheLambda(key, map.mapLambdaParts(cached));
 	}
 
 	/**
@@ -71,7 +71,7 @@ class BodyCounters {
 		var lambdas = lambdaCache;
 		if (lambdas != null)
 			for (key => lambda in lambdas)
-				target.cacheLambda(copy.name(key), copy.expression(lambda));
+				target.cacheLambda(copy.name(key), copy.mapLambdaParts(lambda));
 		target.lambdaVariants = raise(renamed(lambdaVariants, copy), target.lambdaVariants);
 		target.functionAdapters = raise(renamed(functionAdapters, copy), target.functionAdapters);
 		target.builtinTemporaries = raise(renamed(builtinTemporaries, copy), target.builtinTemporaries);

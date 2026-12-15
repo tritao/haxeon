@@ -12,12 +12,19 @@ import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.DecisionShape;
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.calls.DefaultArguments;
+
+typedef LocalLambdaParts = {
+	name:String,
+	environment:Null<String>,
+	captures:Array<TypedCapture>,
+	type:CompilerType,
+	span:SourceSpan
+}
 
 /** A lexical generic signature and the closure variants owned by its declaration. */
 @:nullSafety(Strict)
@@ -32,98 +39,127 @@ class LocalGenericFunction {
 	public final physical:CompilerType;
 	final physicalResult:CompilerType;
 	final variants:Map<String, Int> = [];
-	final initializers:Array<TypedStatement> = [];
+	final variantLambdas:Array<Null<LocalLambdaParts>> = [];
 	var familyBinding:Null<TypedLocal> = null;
 
-	/** Whether the family's variants are pushed (`initialize`): none can be added. */
+	/** Whether the family's variants are pushed (`initializeId`): none can be added. */
 	var closed = false;
-	var compileVariant:Null<(Map<String, CompilerType>, CompilerType, String) -> TypedExpression> = null;
+	var compileVariant:Null<(Map<String, CompilerType>, CompilerType, String) -> LocalLambdaParts> = null;
 
 	/**
-	 * The statements declaring the family `binding` of the closure variants, first `closure`, the generic one; `compileVariant` types
-	 * the variant for a set of type arguments. Its variants are pushed when the declaring body's frame is settled: a use typed
-	 * before then, or settled with it, can still ask for one (`value`). A variant asked for after that is not made; the generic one
-	 * stands for it.
+	 * Emits the statements declaring the family `binding` of the closure variants into `b`, first `closure`, the generic one;
+	 * `compileVariant` types the variant for a set of type arguments. Its variants are pushed when the declaring body's frame is
+	 * settled: a use typed before then, or settled with it, can still ask for one (`valueId`).
 	 */
-	public function initialize(session:TypingSession, binding:TypedLocal, closure:TypedExpression,
-			@:escaping compileVariant:(Map<String, CompilerType>, CompilerType,
-		String) -> TypedExpression):Array<TypedStatement> {
+	public function initializeId(session:TypingSession, b:TypedBodyBuilder, binding:TypedLocal,
+			closure:LocalLambdaParts,
+			@:escaping compileVariant:(Map<String, CompilerType>, CompilerType, String) -> LocalLambdaParts):Void {
 		this.familyBinding = binding;
 		this.compileVariant = compileVariant;
-		var span = signature.span, family = new TypedExpression(TLocal(binding), TArray(TDynamic), span);
-		initializers.push(push(family, closure));
-		var pushes = session.monomorphs.settledValue(TInt, span, () -> {
+		var span = signature.span;
+		variantLambdas.push(closure);
+		var pushesId = session.monomorphs.settledValueId(b, TInt, span, () -> {
 			closed = true;
-			return new TypedExpression(TBlockExpression(initializers, new TypedExpression(TIntLiteral(0), TInt, span)),
-				TInt, span);
+			var snapshot = variantLambdas.copy();
+			return tb -> {
+				var mark = tb.markStmts();
+				for (parts in snapshot) {
+					if (parts == null)
+						tb.pushStmt(tb.emitExpressionStmtId(tb.emitIntLiteral(0, TInt, span), span));
+					else {
+						var famId = tb.emitLocal(binding, TArray(TDynamic), span),
+							lamId = tb.emitLambda(parts.name, parts.environment, parts.captures, parts.type,
+								parts.span),
+							pushId = tb.emitExprDirect(KArrayPush, TInt, span, famId,
+								tb.emitToDynamicId(lamId, span), 0);
+						tb.pushStmt(tb.emitExpressionStmtId(pushId, span));
+					}
+				}
+				return tb.emitBlockSince(mark, tb.emitIntLiteral(0, TInt, span), TInt, span);
+			};
 		});
-		return [
-			TVar(binding, new TypedExpression(TArrayLiteral([]), TArray(TDynamic), span), span),
-			TExpression(pushes, span)
-		];
-	}
-
-	function push(family:TypedExpression, closure:TypedExpression):TypedStatement {
-		var span = family.span;
-		return TExpression(new TypedExpression(TArrayPush(family,
-			new TypedExpression(TToDynamic(closure), TDynamic, span)), TInt, span), span);
+		b.pushStmt(b.emitVarId(binding, b.emitArrayLiteralIds(0, 0, TArray(TDynamic), span), span));
+		b.pushStmt(b.emitExpressionStmtId(pushesId, span));
 	}
 
 	/** Select the closure after inference fixes its ABI, including types fixed by later statements. */
 	public function valueId(session:TypingSession, b:TypedBodyBuilder, familyId:TypedExprId,
 			substitutions:Map<String, CompilerType>, type:CompilerType):TypedExprId {
-		if (compileVariant == null)
-			return session.representation.boundaryCastId(b, calleeId(session, b, familyId, substitutions), type);
-		return b.encodeExpr(value(session, b.decodeExpr(familyId), substitutions, type));
-	}
-
-	function calleeId(session:TypingSession, b:TypedBodyBuilder, familyId:TypedExprId,
-			substitutions:Map<String, CompilerType>):TypedExprId {
-		var span = b.exprSpanAt(familyId);
-		return b.emitAbiCastId(b.emitIndexIds(familyId, b.emitIntLiteral(0, TInt, span), TDynamic, span), physical,
-			span);
-	}
-
-	/** Select the closure after inference fixes its ABI, including types fixed by later statements. */
-	public function value(session:TypingSession, family:TypedExpression, substitutions:Map<String, CompilerType>,
-			type:CompilerType):TypedExpression {
-		if (compileVariant == null)
-			return session.representation.boundaryCast(callee(session, family, substitutions), type);
+		if (compileVariant == null) {
+			var span = b.exprSpanAt(familyId);
+			return session.representation.boundaryCastId(b,
+				b.emitAbiCastId(b.emitIndexIds(familyId, b.emitIntLiteral(0, TInt, span), TDynamic, span), physical,
+					span),
+				type);
+		}
+		var familySpan = b.exprSpanAt(familyId),
+			familyType = b.exprTypeAt(familyId),
+			emitFamily:TypedBodyBuilder->TypedExprId = switch b.exprKindAt(familyId) {
+				case KLocal:
+					var loc = b.localAt(b.exprArg0At(familyId)),
+						stable = b.exprStableFlowAt(familyId);
+					tb -> tb.emitLocal(loc, familyType, familySpan, stable);
+				case KCaptured:
+					var capName = b.stringAt(b.exprArg0At(familyId)),
+						stable = b.exprStableFlowAt(familyId),
+						storage = b.exprStorageTypeAt(familyId);
+					tb -> {
+						var id = tb.emitCaptured(capName, familyType, familySpan, stable);
+						if (storage != null)
+							tb.attachExprExtra(id, TypedExprId.NONE, storage);
+						id;
+					};
+				default:
+					throw new InternalError("Expected local or captured family for local generic function");
+			};
 		var context = session.currentContext;
-		return session.monomorphs.knownValue(type, family.span,
-			known -> session.withLexicalContext(context, () -> selected(session, family, substitutions, known)));
+		return session.monomorphs.knownValueId(b, type, familySpan,
+			known -> session.withLexicalContext(context,
+				() -> selectedEmitter(session, emitFamily, familySpan, substitutions, known)));
 	}
 
 	/**
-	 * The closure of the family for `substitutions`, as `type`. Where the type arguments name the enclosing body's type parameters,
-	 * the variant is the elaboration pass's to select, for each type they stand for.
+	 * Resolves the closure of the family for `substitutions`, as `type`, returning an emitter for `TypedBodyBuilder`.
+	 * Where the type arguments name the enclosing body's type parameters, the variant is the elaboration pass's to select.
 	 */
-	function selected(session:TypingSession, family:TypedExpression, substitutions:Map<String, CompilerType>,
-			type:CompilerType):TypedExpression {
+	function selectedEmitter(session:TypingSession, @:escaping emitFamily:TypedBodyBuilder->TypedExprId,
+			span:SourceSpan, substitutions:Map<String, CompilerType>,
+			type:CompilerType):TypedBodyBuilder->TypedExprId {
 		var actuals = [
 			for (parameter in parameters)
 				session.monomorphs.closeReached(requiredType(substitutions, parameter))
 		];
-		if (!Lambda.exists(actuals, TypeRepresentation.mentionsTypeParameter))
-			return session.representation.boundaryCast(callee(session, family, substitutions), type);
-		return session.represent([type].concat(actuals), [family], Converts, type, family.span, (types, values) -> {
-			var represented = substitutions.copy();
-			for (index in 0...parameters.length)
-				represented.set(parameters[index], types[index + 1]);
-			return session.representation.boundaryCast(callee(session, values[0], represented), types[0]);
-		});
+		if (!Lambda.exists(actuals, TypeRepresentation.mentionsTypeParameter)) {
+			var resolved = resolveCallee(session, substitutions);
+			return tb -> session.representation.boundaryCastId(tb,
+				tb.emitAbiCastId(tb.emitIndexIds(emitFamily(tb), tb.emitIntLiteral(resolved.index, TInt, span),
+					TDynamic, span), resolved.type, span),
+				type);
+		}
+		return tb -> session.representId(tb, [type].concat(actuals), [emitFamily(tb)], Converts, type, span,
+			(eb, types, valueIds) -> {
+				var represented = substitutions.copy();
+				for (index in 0...parameters.length)
+					represented.set(parameters[index], types[index + 1]);
+				var resolved = resolveCallee(session, represented),
+					vSpan = eb.exprSpanAt(valueIds[0]);
+				return session.representation.boundaryCastId(eb,
+					eb.emitAbiCastId(eb.emitIndexIds(valueIds[0], eb.emitIntLiteral(resolved.index, TInt, vSpan),
+						TDynamic, vSpan), resolved.type, vSpan),
+					types[0]);
+			});
 	}
 
-	function callee(session:TypingSession, family:TypedExpression,
-			substitutions:Map<String, CompilerType>):TypedExpression {
+	function resolveCallee(session:TypingSession,
+			substitutions:Map<String, CompilerType>):{index:Int, type:CompilerType} {
 		var type = physical, index = 0;
 		var concrete = substitutions.copy();
 		var actuals = [
 			for (parameter in parameters)
 				session.monomorphs.closeReached(requiredType(concrete, parameter))
 		];
-		for (index in 0...parameters.length)
-			concrete.set(parameters[index], actuals[index]);
+		for (i in 0...parameters.length)
+			concrete.set(parameters[i], actuals[i]);
 		var compile = compileVariant, binding = familyBinding;
 		var known = compile != null && binding != null;
 		for (actual in actuals)
@@ -138,20 +174,16 @@ class LocalGenericFunction {
 					// The family's variants are pushed: the generic closure stands for this one.
 					type = physical;
 				else if (existing == null) {
-					index = initializers.length;
+					index = variantLambdas.length;
 					variants.set(key, index);
 					// Reserve the slot before typing the body so recursive calls find the same variant.
-					initializers.push(TExpression(new TypedExpression(TIntLiteral(0), TInt, signature.span),
-						signature.span));
-					var local = new TypedExpression(TLocal(binding), TArray(TDynamic), signature.span);
-					initializers[index] = push(local, compile(concrete, type, key));
+					variantLambdas.push(null);
+					variantLambdas[index] = compile(concrete, type, key);
 				} else
 					index = existing;
 			}
 		}
-		var span = family.span;
-		return new TypedExpression(TAbiCast(new TypedExpression(TIndex(family,
-			new TypedExpression(TIntLiteral(index), TInt, span)), TDynamic, span)), type, span);
+		return {index: index, type: type};
 	}
 
 	static function variantKey(actuals:Array<CompilerType>):String

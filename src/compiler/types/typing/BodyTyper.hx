@@ -71,7 +71,11 @@ import compiler.types.typing.calls.BuiltinMethodCalls;
 import compiler.types.typing.enums.EnumAbstractValues;
 import compiler.types.typing.switches.ExtractorPatterns;
 import compiler.types.typing.generators.FlagsGenerator;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayElementId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayPatternId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchCasePattern;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchPattern;
 import compiler.types.typing.calls.DefaultArguments;
 import compiler.types.typing.calls.RestArguments;
 import compiler.types.typing.calls.VoidArguments;
@@ -170,6 +174,35 @@ class BodyTyper implements BodyTyping {
 		b.abort();
 	}
 
+	public function withBuilder(b:compiler.types.TypedBody.TypedBodyBuilder,
+			run:Void->compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
+		var index = builderDepth;
+		builderDepth++;
+		var previous:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
+		if (index >= builderPool.length)
+			builderPool.push(b);
+		else {
+			previous = builderPool[index];
+			builderPool[index] = b;
+		}
+		try {
+			var id = run();
+			if (previous != null)
+				builderPool[index] = previous;
+			else
+				builderPool.pop();
+			builderDepth--;
+			return id;
+		} catch (error:haxe.Exception) {
+			if (previous != null)
+				builderPool[index] = previous;
+			else
+				builderPool.pop();
+			builderDepth--;
+			throw error;
+		}
+	}
+
 	/**
 	 * What `build` emits, decoded: a tree path's way into a columnar one. `build` emits into the active builder, or outside a
 	 * body into one of its own, as `typeColumnarExpression` types.
@@ -216,8 +249,9 @@ class BodyTyper implements BodyTyping {
 		var conversion = new ConversionResolver(session,
 			(receiverId, method, span) -> callResolver.abstracts.typeAbstractAccessorCallId(receiverId, method, [],
 			span, context.scope ?? new Scope()),
-			(receiver, method) -> callResolver.builtinMethods.typeCollectionProtocolMethod(receiver, method,
+			(b, receiverId, method) -> callResolver.builtinMethods.typeCollectionProtocolMethodId(receiverId, method,
 			context.scope ?? new Scope()),
+			(b, run) -> withBuilder(b, run),
 			build -> decodedId(build));
 		this._conversionResolver = conversion;
 		session.representation.useConversions(conversion);
@@ -1097,23 +1131,14 @@ class BodyTyper implements BodyTyping {
 		return output;
 	}
 
-	/** `value` crossing to `target`, of substituted types, as `TypeRepresentation.boundaryCast` makes it (`GenericElaboration`). */
+	/** `value` crossing to `target`, of substituted types, as `TypeRepresentation.boundaryCastId` makes it (`GenericElaboration`). */
 	public function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression
-		return session.representation.boundaryCast(value, target);
+		return decodedId(b -> session.representation.boundaryCastId(b, b.encodeExpr(value), target));
 
-	/**
-	 * `value` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). The function
-	 * made is in its body's context, so the cast of a value the code wrote as a Dynamic (`fromDynamic`) rejects null in strict code
-	 * as the same cast outside a generic body does (`ExpressionTyper.finishCastId`). A value of a type parameter is not one, even
-	 * where its representation is Dynamic: the parameter may stand for a nullable type.
-	 */
+	/** `value` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). */
 	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan,
-			fromDynamic:Bool):TypedExpression {
-		var castsNull = ConversionResolver.isNullValue(value);
-		if (!castsNull)
-			conversionResolver.recordStructureOpenings(value.type, target);
-		return conversionResolver.adaptFunction(value, target, span, fromDynamic && !castsNull);
-	}
+			fromDynamic:Bool):TypedExpression
+		return decodedId(b -> elaborateCastId(b.encodeExpr(value), target, span, fromDynamic));
 
 	public function elaborateCastId(valueId:compiler.types.TypedBody.TypedExprId, target:CompilerType, span:SourceSpan,
 			fromDynamic:Bool):compiler.types.TypedBody.TypedExprId {
@@ -1124,36 +1149,40 @@ class BodyTyper implements BodyTyping {
 		return conversionResolver.adaptFunctionId(b, valueId, target, span, fromDynamic && !castsNull);
 	}
 
-	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bind` makes it (`GenericElaboration`). */
+	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bindId` makes it (`GenericElaboration`). */
 	public function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression
-		return ValueCopy.bind(session, value, target);
+		return decodedId(b -> ValueCopy.bindId(session, b, b.encodeExpr(value), target));
 
 	/** `operation` on `arguments`, of substituted types, with the helper the types ask for (`GenericElaboration`). */
 	public function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation,
 			arguments:Array<TypedExpression>,
 			span:SourceSpan):TypedExpression
-		return switch operation {
-			case Equality(name): callResolver.builtinFunctions.equalityCall(name, arguments[0], arguments[1], span);
-			case ArraySearch(name): callResolver.builtinMethods.arraySearch(name, arguments[0], arguments[1], span,
-				true);
-			case Hash: callResolver.builtinFunctions.hashCall(arguments[0], span);
-			case Compare: callResolver.builtinFunctions.compareCall(arguments[0], arguments[1], span);
-			case ToString: StringConversion.convertValue(session, arguments[0], this);
-			case RawPointer(name): callResolver.rawMemory.rawPointerOperation(name, arguments, span);
-			case SpanElement: callResolver.rawMemory.spanElementOperation(arguments, span);
-			case EnumReflection(name): callResolver.enums.enumValueOperation(name, arguments[0], arguments.slice(1),
-				new Scope(), span);
-			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);
-			case BytesStruct(name, type): callResolver.bytesStructs.operation(name, type, arguments, span);
-			case NullComparison: expressionTyper.nullComparison(arguments[0], arguments[1], span);
-			case GenericCall(_),
-				Represented(_): throw new InternalError("The elaboration pass makes this operation itself");
-		};
+		return decodedId(b -> {
+			var argIds = [for (argument in arguments) b.encodeExpr(argument)];
+			return switch operation {
+				case Equality(name): callResolver.builtinFunctions.equalityCallId(name, argIds[0], argIds[1], span);
+				case ArraySearch(name): callResolver.builtinMethods.arraySearchId(name, argIds[0], argIds[1], span,
+					true);
+				case Hash: callResolver.builtinFunctions.hashCallId(argIds[0], span);
+				case Compare: callResolver.builtinFunctions.compareCallId(argIds[0], argIds[1], span);
+				case ToString: StringConversion.convertValueId(session, argIds[0], this);
+				case RawPointer(name): callResolver.rawMemory.rawPointerOperationId(name, argIds, span);
+				case SpanElement: callResolver.rawMemory.spanElementOperationId(argIds, span);
+				case EnumReflection(name): callResolver.enums.enumValueOperationId(name, argIds[0], argIds.slice(1),
+					new Scope(), span);
+				case LayoutQuery(kind, type, field): expressionTyper.layoutQueryId(kind, type, field, span);
+				case BytesStruct(name, type): callResolver.bytesStructs.operationId(name, type, argIds, span);
+				case NullComparison: expressionTyper.nullComparisonId(argIds[0], argIds[1], span);
+				case GenericCall(_),
+					Represented(_): throw new InternalError("The elaboration pass makes this operation itself");
+			};
+		});
 
 	/** What `decision` makes of `values` where `map` substitutes the body's type parameters (`GenericElaboration`). */
 	public function elaborateDecision(decision:compiler.types.TypedAst.ParameterDecision,
 			values:Array<TypedExpression>, @:escaping map:CompilerType->CompilerType):TypedExpression
-		return session.elaborateDecision(decision, values, map);
+		return decision.makeId != null ? decodedId(b -> session.elaborateDecisionId(b, decision,
+			[for (v in values) b.encodeExpr(v)], map)) : session.elaborateDecision(decision, values, map);
 
 	/** The name the provisional `provisional` stands for where `map` substitutes the body's type parameters (`GenericElaboration`). */
 	public function elaborateName(provisional:String, map:CompilerType->CompilerType):String
@@ -1170,7 +1199,8 @@ class BodyTyper implements BodyTyping {
 		var context = session.currentContext, previous = context.localTypeRepresentation;
 		context.localTypeRepresentation = represent;
 		try {
-			var made = genericInstantiation.makeCall(call, arguments, span, represent);
+			var made = decodedId(b -> genericInstantiation.makeCallId(call,
+				[for (a in arguments) b.encodeExpr(a)], span, represent));
 			context.localTypeRepresentation = previous;
 			return made;
 		} catch (error:haxe.Exception) {
@@ -2055,7 +2085,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	function typeSwitchArrayPattern(value:AstExpression, expected:CompilerType,
-			scope:Scope):Null<TypedSwitchArrayPattern> {
+			scope:Scope):Null<SwitchArrayPatternId> {
 		return switch [value, expected] {
 			case [ArrayLiteral(values, _), TArray(element)]: typeArrayPatternElements(values,
 				[for (_ in values) element],
@@ -2066,8 +2096,9 @@ class BodyTyper implements BodyTyping {
 
 	/** The element patterns of an array or tuple pattern, the one at each index typed as `elementTypes` gives. */
 	function typeArrayPatternElements(values:Array<AstExpression>, elementTypes:Array<CompilerType>,
-			scope:Scope):TypedSwitchArrayPattern {
-		var elements:Array<TypedSwitchArrayElement> = [];
+			scope:Scope):SwitchArrayPatternId {
+		var b = activeBuilder,
+			elements:Array<SwitchArrayElementId> = [];
 		for (index in 0...values.length) {
 			var pattern = values[index], elementType = elementTypes[index];
 			var capture = switchCapture(pattern, elementType, scope),
@@ -2077,26 +2108,25 @@ class BodyTyper implements BodyTyping {
 					? null : switchSubjectBinding(elementPattern, elementType, scope),
 				isCatchAll = isWildcard || capture == null && subjectBinding != null,
 				enumPattern = isCatchAll ? null : typeEnumPattern(elementPattern, elementType, scope),
-				typedValue:Null<TypedExpression> = null,
+				typedValueId:TypedExprId = TypedExprId.NONE,
 				constructorIndex = -1,
 				bindings:Array<TypedSwitchBinding> = [],
 				predicates:Array<TypedSwitchPredicate> = [];
 			if (enumPattern != null) {
-				typedValue = enumPattern.value;
+				typedValueId = enumPattern.valueId;
 				constructorIndex = enumPattern.index;
 				bindings = enumPattern.bindings;
 				predicates = enumPattern.predicates;
 			} else if (!isCatchAll) {
-				typedValue = requireCaseConstant(coerce(typePatternValue(elementPattern, scope, elementType),
-					elementType,
-					"array switch pattern", DiagnosticCode.PATTERN_OR_DEFER));
-				var literal = enumLiteral(typedValue);
+				typedValueId = requireCaseConstantId(b, coerceId(typePatternValueId(elementPattern, scope, elementType),
+					elementType, "array switch pattern", DiagnosticCode.PATTERN_OR_DEFER));
+				var literal = enumLiteralId(b, typedValueId);
 				if (literal != null)
 					constructorIndex = literal.index;
 			}
 			elements.push({
 				type: elementType,
-				value: typedValue,
+				valueId: typedValueId,
 				subjectBinding: subjectBinding,
 				isCatchAll: isCatchAll,
 				constructorIndex: constructorIndex,
@@ -2113,7 +2143,7 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function switchTuplePattern(value:AstExpression, elementTypes:Array<CompilerType>, caseSpan:SourceSpan,
 			scope:Scope):SwitchCasePattern {
-		var arrayPattern:Null<TypedSwitchArrayPattern> = null;
+		var arrayPattern:Null<SwitchArrayPatternId> = null;
 		switch value {
 			case Variable("_", _):
 			case ArrayLiteral(values, span):
@@ -2138,12 +2168,12 @@ class BodyTyper implements BodyTyping {
 		};
 	}
 
-	public function switchArrayPatternKey(pattern:TypedSwitchArrayPattern):Null<String> {
+	public function switchArrayPatternKeyId(b:TypedBodyBuilder, pattern:SwitchArrayPatternId):Null<String> {
 		var keys:Array<String> = [];
 		for (element in pattern.elements) {
-			if (element.isCatchAll || element.value == null)
+			if (element.isCatchAll || element.valueId == TypedExprId.NONE)
 				return null;
-			var key = switchCaseKey(element.value, element.predicates);
+			var key = switchCaseKeyId(b, element.valueId, element.predicates);
 			if (key == null)
 				return null;
 			keys.push(key);
@@ -2151,27 +2181,24 @@ class BodyTyper implements BodyTyping {
 		return 'array:${keys.join(",")}';
 	}
 
-	function typeEnumPattern(value:AstExpression, expected:CompilerType, scope:Scope):Null<{
-		value:TypedExpression,
-		enumName:String,
-		index:Int,
-		bindings:Array<TypedSwitchBinding>,
-		predicates:Array<TypedSwitchPredicate>
-	}> {
+	function typeEnumPattern(value:AstExpression, expected:CompilerType, scope:Scope):Null<SwitchPattern> {
+		var b = activeBuilder;
 		return switch value {
 			case Variable(name, span, reference):
 				var info = patternConstructor(name, span, reference, expected, scope);
 				if (info == null || info.params.length != 0)
 					return null;
 				var instanceType = enumInstance(expected) ?? CompilerTypes.bareInstance(NominalKind.Enum,
-					DeclarationId.of(info.enumName));
+					DeclarationId.of(info.enumName)),
+					valueId = b.emitEnumLiteral(info.enumName, info.index, instanceType, span);
+				if (info.aliasName != null)
+					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					value:new TypedExpression(TEnumLiteral(info.enumName, info.index), instanceType, span, false, null,
-						null, info.aliasName),
-						enumName:info.enumName,
-						index:info.index,
-						bindings:[],
-						predicates:[]
+					valueId: valueId,
+					enumName: info.enumName,
+					index: info.index,
+					bindings: [],
+					predicates: []
 				};
 			case Call(name, written, span, reference):
 				var info = patternConstructor(name, span, reference, expected, scope);
@@ -2188,13 +2215,15 @@ class BodyTyper implements BodyTyping {
 						bindings,
 						predicates, scope);
 				}
+				var valueId = b.emitEnumLiteral(info.enumName, info.index, instanceType, span);
+				if (info.aliasName != null)
+					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					value:new TypedExpression(TEnumLiteral(info.enumName, info.index), instanceType, span, false, null,
-						null, info.aliasName),
-						enumName:info.enumName,
-						index:info.index,
-						bindings:bindings,
-						predicates:predicates
+					valueId: valueId,
+					enumName: info.enumName,
+					index: info.index,
+					bindings: bindings,
+					predicates: predicates
 				};
 			default: null;
 		};
@@ -2489,6 +2518,22 @@ class BodyTyper implements BodyTyping {
 		return capture;
 	}
 
+	public function typePatternValueId(value:AstExpression, scope:Scope, expected:CompilerType):TypedExprId {
+		try
+			return typeExpressionId(value, scope, expected)
+		catch (error:CompileError) {
+			switch value {
+				case Variable(name, span,
+					reference) if (name.indexOf(".") < 0 && AstPredicates.patternCaptureName(name, reference) == null
+					&& error.diagnostic.message == 'Unknown variable "$name"'):
+					fail(error.diagnostic.code,
+						'Unknown identifier : $name, pattern variables must be lower-case or with `var ` prefix', span);
+				default:
+			}
+			throw error;
+		}
+	}
+
 	public function typePatternValue(value:AstExpression, scope:Scope, expected:CompilerType):TypedExpression {
 		try
 			return typeExpression(value, scope, expected)
@@ -2503,6 +2548,14 @@ class BodyTyper implements BodyTyping {
 			}
 			throw error;
 		}
+	}
+
+	public function requireCaseConstantId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId {
+		if (constantPatternKeyId(b, id) == null)
+			fail(DiagnosticCode.PATTERN_OR_DEFER,
+				'A case value is a constant, an enum constructor or null; compare any other value in a guard ("case v if (v == value)")',
+				b.exprSpanAt(id));
+		return id;
 	}
 
 	/**
@@ -2665,11 +2718,47 @@ class BodyTyper implements BodyTyping {
 			default: null;
 		};
 
+	public function switchCaseKeyId(b:TypedBodyBuilder, id:TypedExprId,
+			predicates:Array<TypedSwitchPredicate>):Null<String>
+		return switch b.exprKindAt(id) {
+			case KIntLiteral: 'int:${b.exprArg0At(id)}';
+			case KStringLiteral: 'string:${b.stringAt(b.exprArg0At(id))}';
+			case KBoolLiteral: 'bool:${b.exprArg0At(id) != 0}';
+			case KEnumLiteral: enumPatternKey(b.stringAt(b.exprArg0At(id)), b.exprArg1At(id), predicates);
+			case KNullLiteral: "null";
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion:
+				switchCaseKeyId(b, b.exprArg0At(id), predicates);
+			default: null;
+		};
+
 	public static function enumLiteral(value:TypedExpression):Null<{name:String, index:Int}>
 		return switch value.expression {
 			case TEnumLiteral(name, index): {name: name, index: index};
 			case TNullableWrap(inner), TCast(inner), TAbiCast(inner),
 				TParameterConversion(inner, _): enumLiteral(inner);
+			default: null;
+		};
+
+	public static function enumLiteralId(b:TypedBodyBuilder, id:TypedExprId):Null<{name:String, index:Int}>
+		return switch b.exprKindAt(id) {
+			case KEnumLiteral: {name: b.stringAt(b.exprArg0At(id)), index: b.exprArg1At(id)};
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion: enumLiteralId(b, b.exprArg0At(id));
+			default: null;
+		};
+
+	function constantPatternKeyId(b:TypedBodyBuilder, id:TypedExprId):Null<String>
+		return switch b.exprKindAt(id) {
+			case KIntLiteral: 'int:${b.exprArg0At(id)}';
+			case KInt64Literal: 'int64:${b.exprArg0At(id)}:${b.exprArg1At(id)}';
+			case KFloatLiteral: 'float:${b.floatAt(b.exprArg0At(id))}';
+			case KIntToFloat:
+				var inner = b.exprArg0At(id);
+				b.exprKindAt(inner) == KIntLiteral ? 'float:${b.exprArg0At(inner)}' : null;
+			case KBoolLiteral: 'bool:${b.exprArg0At(id) != 0}';
+			case KStringLiteral: 'string:${b.stringAt(b.exprArg0At(id))}';
+			case KEnumLiteral: 'enum:${b.stringAt(b.exprArg0At(id))}:${b.exprArg1At(id)}';
+			case KNullLiteral: "null";
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion: constantPatternKeyId(b, b.exprArg0At(id));
 			default: null;
 		};
 
@@ -2735,13 +2824,14 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function typeColumnarExpression(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExpression
-		return expressionTyper.typedValue(decodedId(_ -> expressionTyper.typeColumnarExpressionId(body, id, scope,
+		return decodedId(_ -> expressionTyper.typedValueId(expressionTyper.typeColumnarExpressionId(body, id, scope,
 			expectedType, inferDynamicLambdaResult)));
 
 	/** `name` read as a value, as the dispatcher reads a variable written in the body. */
 	public function typeVariable(name:String, span:SourceSpan, reference:Null<AstReference>,
 			scope:Scope):TypedExpression
-		return expressionTyper.typedValue(decodedId(_ -> expressionTyper.typeVariableId(name, span, reference, scope)));
+		return decodedId(_ -> expressionTyper.typedValueId(expressionTyper.typeVariableId(name, span, reference,
+			scope)));
 
 	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
@@ -2836,8 +2926,7 @@ class BodyTyper implements BodyTyping {
 			}
 			// A local or capture in a cell reads as its declared type, which is what the cell holds.
 			var captured = scope.isCaptured(binding),
-				mapKeySource = scope.mapKeySourceOf(binding),
-				mapKeyId = mapKeySource == null ? TypedExprId.NONE : b.encodeExpr(mapKeySource),
+				mapKeyId = scope.mapKeySourceOf(binding),
 				storageType = captured || context.storage.cell(binding.local) != null
 					? scope.declaredTypeOf(binding) : null,
 				valueId = captured
@@ -2915,10 +3004,10 @@ class BodyTyper implements BodyTyping {
 		if (owner != null && resolvedStatic.indexOf(".") < 0) {
 			var ownStatic = findStaticFieldNullable(owner, resolvedStatic);
 			if (ownStatic != null) {
-				var inlineValue = inlineStaticFieldExpression(ownStatic.owner, resolvedStatic, prefixSpan);
-				return inlineValue == null
+				var inlineId = inlineStaticFieldExpressionId(b, ownStatic.owner, resolvedStatic, prefixSpan);
+				return inlineId == TypedExprId.NONE
 					? staticFieldValueId(ownStatic.owner, resolvedStatic, ownStatic.type, prefixSpan, scope)
-					: b.encodeExpr(inlineValue);
+					: inlineId;
 			}
 			if (thisType != null
 				&& (findFieldType(thisType, resolvedStatic) != null
@@ -3015,10 +3104,10 @@ class BodyTyper implements BodyTyping {
 		if (owner != null)
 			staticField = findStaticFieldNullable(owner, resolvedStatic);
 		if (staticField != null) {
-			var inlineValue = inlineStaticFieldExpression(staticField.owner, resolvedStatic, prefixSpan);
-			return inlineValue == null
+			var inlineId = inlineStaticFieldExpressionId(b, staticField.owner, resolvedStatic, prefixSpan);
+			return inlineId == TypedExprId.NONE
 				? staticFieldValueId(staticField.owner, resolvedStatic, staticField.type, prefixSpan, scope)
-				: b.encodeExpr(inlineValue);
+				: inlineId;
 		}
 		var dot = resolvedStatic.indexOf(".");
 		if (dot <= 0) {
@@ -3575,9 +3664,9 @@ class BodyTyper implements BodyTyping {
 				span, null);
 			if (propertyId != TypedExprId.NONE)
 				return propertyId;
-			var inlineValue = inlineStaticFieldExpression(staticField.owner, name, span);
-			return inlineValue == null ? b.emitStaticField(staticField.owner, name, staticField.type, span)
-				: b.encodeExpr(inlineValue);
+			var inlineId = inlineStaticFieldExpressionId(b, staticField.owner, name, span);
+			return inlineId == TypedExprId.NONE ? b.emitStaticField(staticField.owner, name, staticField.type, span)
+				: inlineId;
 		}
 		if (name == "length" && isArray(objType))
 			return b.emitArrayLength(objId, span);
@@ -3818,8 +3907,9 @@ class BodyTyper implements BodyTyping {
 		};
 	}
 
-	/** Resolve an inline static field to its memoized compile-time value. */
-	function inlineStaticFieldExpression(owner:String, name:String, span:SourceSpan):Null<TypedExpression> {
+	/** Resolve an inline static field to its memoized compile-time value directly into `b`. */
+	function inlineStaticFieldExpressionId(b:TypedBodyBuilder, owner:String, name:String,
+			span:SourceSpan):TypedExprId {
 		var resolved = resolveInlineConstant(owner, name, span);
 		if (resolved != null) {
 			recordInlineConstantDependency(owner + "." + name);
@@ -3827,9 +3917,8 @@ class BodyTyper implements BodyTyping {
 				recordInlineConstantDependency(target);
 		}
 		if (resolved == null)
-			return null;
-		var value = InlineConstantEvaluator.locatedAt(resolved.value, span);
-		return new TypedExpression(value.expression, value.type, span, false, null, null, owner + "." + name);
+			return TypedExprId.NONE;
+		return InlineConstantEvaluator.emitLocatedId(b, resolved.value, span, owner + "." + name);
 	}
 
 	/**
@@ -5342,7 +5431,7 @@ class BodyTyper implements BodyTyping {
 			return false;
 		var rows:Array<Array<CoverageNode>> = [];
 		for (switchCase in cases) {
-			if (switchCase.guard != null)
+			if (switchCase.guarded)
 				continue;
 			if (switchCase.isCatchAll || switchCase.constructorIndex == constructorIndex
 				&& switchCase.predicates.length == 0)
@@ -5556,7 +5645,44 @@ class BodyTyper implements BodyTyping {
 				constructorIndex: arm.constructorIndex,
 				subjectBinding: arm.subjectBinding,
 				isCatchAll: arm.isCatchAll,
-				guard: arm.guard,
+				guarded: arm.guard != null,
+				predicates: arm.predicates
+			}];
+		for (index in 0...enumDecl.cases.length)
+			if (!enumCaseCovered(type, index, coverageCases))
+				return false;
+		return true;
+	}
+
+	public function exhaustiveSwitchArmsId(b:TypedBodyBuilder, type:CompilerType,
+			cases:Array<{arms:Array<SwitchArmId>}>):Bool {
+		switch type {
+			case TBool | TNullable(TBool):
+				var seen:Map<String, Bool> = [];
+				for (switchCase in cases)
+					for (arm in switchCase.arms)
+						if (arm.guardId == TypedExprId.NONE) {
+							if (arm.isCatchAll)
+								return true;
+							var key = switchCaseKeyId(b, arm.valueId, []);
+							if (key != null)
+								seen.set(key, true);
+						}
+				return seen.exists("bool:true") && seen.exists("bool:false");
+			default:
+		}
+		var resolvedEnumId = enumId(type);
+		if (resolvedEnumId == null)
+			return false;
+		var enumDecl = session.enumDecls.getById(resolvedEnumId.symbol);
+		if (enumDecl == null)
+			return false;
+		var coverageCases:Array<TypedSwitchCoverageCase> = [for (switchCase in cases) for (arm in switchCase.arms)
+			{
+				constructorIndex: arm.constructorIndex,
+				subjectBinding: arm.subjectBinding,
+				isCatchAll: arm.isCatchAll,
+				guarded: arm.guardId != TypedExprId.NONE,
 				predicates: arm.predicates
 			}];
 		for (index in 0...enumDecl.cases.length)

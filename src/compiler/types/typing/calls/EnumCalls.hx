@@ -131,15 +131,6 @@ class EnumCalls {
 		return enumValueOperationId(name, valueId, typed, scope, span);
 	}
 
-	/** `typeEnumValueFunction` with the call's other arguments typed: where the value's type is known, as elaboration knows it. */
-	public function enumValueOperation(name:String, value:TypedExpression, others:Array<TypedExpression>, scope:Scope,
-			span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(b -> {
-			var valueId = b.encodeExpr(value);
-			var otherIds = [for (other in others) b.encodeExpr(other)];
-			enumValueOperationId(name, valueId, otherIds, scope, span);
-		});
-
 	public function enumValueOperationId(name:String, valueId:TypedExprId, others:Array<TypedExprId>, scope:Scope,
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,

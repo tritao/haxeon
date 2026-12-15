@@ -376,7 +376,7 @@ class Scope {
 	var assigned:Null<ScopeAssigned> = null;
 
 	var captured:Null<ScopeCaptures> = null;
-	var mapKeySources:Null<Map<TypedLocal, TypedExpression>> = null;
+	var mapKeySources:Null<Map<TypedLocal, compiler.types.TypedBody.TypedExprId>> = null;
 
 	function ownDefinitions():ScopeDefinitions {
 		var current = definitions;
@@ -541,8 +541,8 @@ class Scope {
 	public function markAssignedBinding(value:LocalBinding):Void
 		ownAssigned().set(value.local, true);
 
-	public function setMapKeySourceOf(value:LocalBinding, source:Null<TypedExpression>):Void {
-		if (source == null) {
+	public function setMapKeySourceOf(value:LocalBinding, source:compiler.types.TypedBody.TypedExprId):Void {
+		if (source == compiler.types.TypedBody.TypedExprId.NONE) {
 			var sources = mapKeySources;
 			if (sources != null)
 				sources.remove(value.local);
@@ -582,15 +582,18 @@ class Scope {
 	}
 
 	/** The map key source recorded for `value` in this scope or an enclosing one. */
-	public function mapKeySourceOf(value:LocalBinding):Null<TypedExpression> {
+	public function mapKeySourceOf(value:LocalBinding):compiler.types.TypedBody.TypedExprId {
 		var scope:Null<Scope> = this;
 		while (scope != null) {
 			var sources = scope.mapKeySources;
-			if (sources != null && sources.exists(value.local))
-				return sources.get(value.local);
+			if (sources != null) {
+				var found = sources.get(value.local);
+				if (found != null)
+					return found;
+			}
 			scope = scope.parent;
 		}
-		return null;
+		return compiler.types.TypedBody.TypedExprId.NONE;
 	}
 
 	/** Whether the use of `value` at `span` is one `MapPrivacy` saw, when `value` is a map it found private. */

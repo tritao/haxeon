@@ -126,24 +126,14 @@ class KeyPathOperations {
 					new AnonymousTypeRegistry(session).register(recvType);
 					// A root of a type parameter is written back where what it stands for is a struct.
 					session.namesParameter(root)
-						? b.encodeExpr(session.represent([root, value],
-							[b.decodeExpr(receiverId), b.decodeExpr(targetId), b.decodeExpr(assignedId)],
-							SetsPath, TVoid, span,
-							(types, made) -> writeThroughTree(session, made[0], made[1], made[2], types[0], types[1],
-								span)))
+						? session.representId(b, [root, value], [receiverId, targetId, assignedId], SetsPath, TVoid,
+							span,
+							(tb, types, ids) -> writeThroughId(session, tb, ids[0], ids[1], ids[2], types[0], types[1],
+								span))
 						: writeThroughId(session, b, receiverId, targetId, assignedId, root, value, span);
 				}
 			default: TypedExprId.NONE;
 		};
-	}
-
-	static function writeThroughTree(session:TypingSession, receiver:TypedExpression, target:TypedExpression,
-			assigned:TypedExpression, root:CompilerType, value:CompilerType, span:SourceSpan):TypedExpression {
-		var tb = new TypedBodyBuilder();
-		tb.begin();
-		var id = writeThroughId(session, tb, tb.encodeExpr(receiver), tb.encodeExpr(target), tb.encodeExpr(assigned),
-			root, value, span);
-		return tb.decodeExpr(id);
 	}
 
 	/**

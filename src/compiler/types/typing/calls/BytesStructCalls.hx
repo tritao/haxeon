@@ -115,11 +115,6 @@ class BytesStructCalls {
 		};
 	}
 
-	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
-	public function operation(name:String, type:CompilerType, arguments:Array<TypedExpression>,
-			span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(b -> operationId(name, type, [for (a in arguments) b.encodeExpr(a)], span));
-
 	function writtenType(name:String, fallback:Null<CompilerType>, span:SourceSpan):CompilerType {
 		var written = writtenTypeOrNull(name, span);
 		if (written != null)

@@ -70,20 +70,12 @@ class BuiltinFunctionCalls {
 		return b.emitCallIds(helper, b.commitExprIds([leftId, rightId]), 2, TInt, span);
 	}
 
-	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
-	public function compareCall(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(b -> compareCallId(b.encodeExpr(left), b.encodeExpr(right), span));
-
 	/** `Hashing.hash` of `valueId`, with the helper its type asks for. */
 	public function hashCallId(valueId:TypedExprId, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			helper = HashGenerator.requestName(session, b.exprTypeAt(valueId), span);
 		return b.emitCallIds(helper, b.commitExprIds([valueId]), 1, TInt, span);
 	}
-
-	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
-	public function hashCall(value:TypedExpression, span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(b -> hashCallId(b.encodeExpr(value), span));
 
 	/**
 	 * `leftId` compared with `rightId`, already converted to `leftId`'s type, by the equality intrinsic `name` (`Equality.equals`,
@@ -161,11 +153,6 @@ class BuiltinFunctionCalls {
 		}
 		return b.emitBinary(KEqual, leftId, rightId, TBool, span);
 	}
-
-	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
-	public function equalityCall(name:String, left:TypedExpression, right:TypedExpression,
-			span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(b -> equalityCallId(name, b.encodeExpr(left), b.encodeExpr(right), span));
 
 	public function typeRuntimeDataCallId(name:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExprId {

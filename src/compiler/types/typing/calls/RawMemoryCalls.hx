@@ -292,11 +292,6 @@ class RawMemoryCalls {
 		};
 	}
 
-	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
-	public function rawPointerOperation(name:String, arguments:Array<TypedExpression>,
-			span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(b -> rawPointerOperationId(name, [for (a in arguments) b.encodeExpr(a)], span));
-
 	/** The element type of `type`, a `runtime.memory.Span` or a subclass of one, or null for another type. */
 	/** Whether `type` is a span, a subclass of one, or a nullable one: what `@:scoped` may mark (ADR 0029). */
 	public function isSpan(type:CompilerType):Bool
@@ -344,10 +339,6 @@ class RawMemoryCalls {
 			b.emitBoolLiteral(layout.signed, TBool, span)
 		]), 4, element, span);
 	}
-
-	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
-	public function spanElementOperation(arguments:Array<TypedExpression>, span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(b -> spanElementOperationId([for (a in arguments) b.encodeExpr(a)], span));
 
 	/** The call a span element read expands to: the span, the index, the element's size and whether it is signed. */
 	public static inline final SPAN_ELEMENT = "$span.element";

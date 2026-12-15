@@ -19,6 +19,8 @@ import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.analysis.Scope;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayPatternId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchCasePattern;
 
 /**
@@ -103,6 +105,8 @@ interface BodyTyping {
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function arrayElementType(type:CompilerType, span:SourceSpan):CompilerType;
 	function exhaustiveSwitch(type:CompilerType, cases:Array<TypedSwitchCase>):Bool;
+	function exhaustiveSwitchArmsId(b:compiler.types.TypedBody.TypedBodyBuilder, type:CompilerType,
+			cases:Array<{arms:Array<SwitchArmId>}>):Bool;
 
 	// Expression forms BodyTyper owns.
 	function typeVariableExpression(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
@@ -188,8 +192,10 @@ interface BodyTyping {
 	function bindCell(binding:compiler.types.analysis.Scope.LocalBinding, type:CompilerType):Void;
 
 	// Switch rules, shared by statement switches and switch expressions.
-	function typePatternValue(value:AstExpression, scope:Scope, expected:CompilerType):TypedExpression;
-	function requireCaseConstant(value:TypedExpression):TypedExpression;
+	function typePatternValueId(value:AstExpression, scope:Scope,
+			expected:CompilerType):compiler.types.TypedBody.TypedExprId;
+	function requireCaseConstantId(b:compiler.types.TypedBody.TypedBodyBuilder,
+			id:compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId;
 	function switchCasePattern(value:AstExpression, expected:CompilerType, scope:Scope):SwitchCasePattern;
 	function rejectMatchPatternVariable(span:SourceSpan):Void;
 	function enterStructureSwitch(span:SourceSpan, columns:Array<String>):Void;
@@ -201,8 +207,11 @@ interface BodyTyping {
 	/** The type constant cases compare as (the subject's, or the value type of a nullable one), or null when none apply. */
 	function switchConstantType(subject:CompilerType):Null<CompilerType>;
 
-	function switchArrayPatternKey(pattern:TypedSwitchArrayPattern):Null<String>;
+	function switchArrayPatternKeyId(b:compiler.types.TypedBody.TypedBodyBuilder,
+			pattern:SwitchArrayPatternId):Null<String>;
 	function switchCaseKey(value:TypedExpression, predicates:Array<TypedSwitchPredicate>):Null<String>;
+	function switchCaseKeyId(b:compiler.types.TypedBody.TypedBodyBuilder, id:compiler.types.TypedBody.TypedExprId,
+			predicates:Array<TypedSwitchPredicate>):Null<String>;
 
 	/** While a case's pattern is typed, the names it binds, in order (`SwitchCaseTyper`); null otherwise. */
 	var patternNames:Null<Array<{

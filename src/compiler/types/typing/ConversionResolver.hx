@@ -36,17 +36,21 @@ class ConversionResolver {
 	/** Calls the abstract instance method named on a value of the abstract: a `@:to` function's call (`CallResolver`). */
 	final abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId;
 
-	final collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression;
+	final collectionMethodCallId:(b:TypedBodyBuilder, receiverId:TypedExprId, method:String) -> TypedExprId;
+
+	final withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId;
 
 	public final decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression;
 
 	public function new(session:TypingSession,
 			@:escaping abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId,
-			@:escaping collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression,
+			@:escaping collectionMethodCallId:(b:TypedBodyBuilder, receiverId:TypedExprId, method:String) -> TypedExprId,
+			@:escaping withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId,
 			@:escaping decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression) {
 		this.session = session;
 		this.abstractMethodCallId = abstractMethodCallId;
-		this.collectionMethodCall = collectionMethodCall;
+		this.collectionMethodCallId = collectionMethodCallId;
+		this.withBuilder = withBuilder;
 		this.decodedId = decodedId;
 	}
 
@@ -599,7 +603,6 @@ class ConversionResolver {
 			context = session.currentContext.name;
 		var id = session.counters.nextFunctionAdapter(context);
 		var localName = new TypedLocal("$iteration-source:" + context + ":" + id);
-		var localExpr = new TypedExpression(TLocal(localName), actual, span);
 		var boundId = ValueCopy.bindId(session, b, valueId, actual);
 		var stmtMark = b.markStmts();
 		b.pushStmt(b.emitVarId(localName, boundId, span));
@@ -615,20 +618,29 @@ class ConversionResolver {
 					local: localName,
 					type: actual,
 					storageType: actual,
-					source: CaptureExpression(localExpr)
+					source: CaptureLocal(localName)
 				}
 			];
-			var captured = new TypedExpression(TCaptured("source"), actual, span, false, null, actual);
 			var result = switch field.type {
 				case TFunction([], result, _): result;
 				default: throw new InternalError("Expected protocol method");
 			};
-			var call = switch (captured.type) {
-				case TArray(_), TMap(_, _) if (field.name == "keyValueIterator"):
-					collectionMethodCall(captured, field.name);
-				default: IterationProtocol.call(session, captured, field.name);
-			};
-			var converted = coerce(call, result, "iteration method result");
+			var fb = new TypedBodyBuilder();
+			fb.begin();
+			var capturedId = fb.emitCaptured("source", actual, span);
+			fb.attachExprExtra(capturedId, TypedExprId.NONE, actual);
+			var convertedId = withBuilder(fb, () -> {
+				var callId = switch actual {
+					case TArray(_), TMap(_, _) if (field.name == "keyValueIterator"):
+						collectionMethodCallId(fb, capturedId, field.name);
+					default: IterationProtocol.callId(session, fb, capturedId, field.name);
+				};
+				return coerceId(fb, callId, result, "iteration method result");
+			});
+			var rootMark = fb.markStmts();
+			fb.pushStmt(fb.emitReturnId(convertedId, span));
+			var rootCount = fb.stmtStack.length - rootMark,
+				finished = fb.finishForSession(fb.commitStmts(rootMark), rootCount, session.keepsCheckedBodies);
 			session.closureConversion.addEnvironment(environment, captures);
 			session.closureConversion.addFunction({
 				name: functionName, role: IterationFunction,
@@ -639,7 +651,8 @@ class ConversionResolver {
 				isConstructor: false,
 				arguments: [],
 				result: result,
-				statements: [TReturn(converted, span)],
+				statements: finished.statements,
+				body: finished.body,
 				cells: [],
 				cellCaptures: [],
 				span: span
@@ -1046,10 +1059,6 @@ class ConversionResolver {
 			default: null;
 		};
 
-	public function adaptFunction(value:TypedExpression, expected:CompilerType, span:SourceSpan,
-			checkNonNull:Bool = true):TypedExpression
-		return decodedId(b -> adaptFunctionId(b, b.encodeExpr(value), expected, span, checkNonNull));
-
 	/** A callable's argument/result ABI needs an adapter even when both values are references. */
 	public static function functionSignaturesDiffer(actual:CompilerType, expected:CompilerType):Bool {
 		var source = expectedFunctionType(actual),
@@ -1058,34 +1067,6 @@ class ConversionResolver {
 			&& target != null
 			&& !TypeRelations.equals(TFunction(source.arguments, source.result, []),
 			TFunction(target.arguments, target.result, []));
-	}
-
-	/**
-	 * `value`, one instantiation of a generic enum, as another of the same enum, or null when the two are not that.
-	 * Two instantiations' specializations store their payloads as different types (`Result<Dynamic, E>` where erased
-	 * generic code made the value, `Result<Result<A, R>, E>` where its caller knows the arguments), so no cast turns
-	 * one into the other: each case is rebuilt, its payload read from the source's storage, converted to the target's
-	 * field type, and stored as the target stores it.
-	 */
-	public function enumSpecializationConversion(value:TypedExpression, target:CompilerType,
-			span:SourceSpan):Null<TypedExpression> {
-		var sourceType = Monomorphs.follow(value.type), targetType = Monomorphs.follow(target);
-		var enumId = switch [sourceType, targetType] {
-			case [TInstance(NominalKind.Enum, from, fromArguments), TInstance(NominalKind.Enum, to, toArguments)]
-				if (from == to && fromArguments.length > 0 && toArguments.length > 0):
-				from;
-			default: null;
-		};
-		if (enumId == null || EnumRuntimeType.name(sourceType) == EnumRuntimeType.name(targetType))
-			return null;
-		var result:Null<TypedExpression> = null;
-		decodedId(b -> {
-			var id = enumSpecializationConversionId(b, b.encodeExpr(value), target, span);
-			if (id != TypedExprId.NONE)
-				result = b.decodeExpr(id);
-			return id != TypedExprId.NONE ? id : b.emitNullLiteral(TNull, span);
-		});
-		return result;
 	}
 
 	static function expectedFunctionType(type:Null<CompilerType>):Null<{

@@ -7,7 +7,8 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.MonomorphCell;
 import compiler.types.TypeRelations;
-import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.ClosureConversion.ClosureConversionMark;
 
@@ -122,8 +123,8 @@ class MonomorphFrameContents {
 class FrameSettlement {
 	public final names:Map<String, String> = [];
 
-	/** The values of the provisional locals, by the local: each is one object, which only the typed code it stands in holds. */
-	public final values:Map<TypedLocal, TypedExpression> = [];
+	/** The values of the provisional locals, by the local: emitted into a builder when settling rewrites the body. */
+	public final values:Map<TypedLocal, TypedBodyBuilder->TypedExprId> = [];
 
 	public function new() {}
 }
@@ -308,30 +309,29 @@ class MonomorphFrames {
 	/**
 	 * The value `value` makes for `type`, whose code depends on what `type` ends as: made now when `type` mentions no empty type
 	 * variable, otherwise a provisional local of type `type`, which settling the frame that fills them replaces with `value` of the
-	 * filled type in every body typed in that frame (`settleUses`, `TypedTypeMap`). A typed body is encoded as it is typed, so code
-	 * that depends on a later statement cannot be added to it in place.
+	 * filled type in every body typed in that frame (`settleUses`, `TypedTypeMap`).
 	 */
-	public function knownValue(type:CompilerType, span:SourceSpan,
-			@:escaping value:CompilerType->TypedExpression):TypedExpression {
+	public function knownValueId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan,
+			@:escaping value:CompilerType->(TypedBodyBuilder->TypedExprId)):TypedExprId {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
-			return value(type);
+			return value(type)(b);
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
 		afterKnown(type, known -> settling.values.set(local, value(known)));
-		return new TypedExpression(TLocal(local), type, span);
+		return b.emitLocal(local, type, span);
 	}
 
 	/**
 	 * The value `value` makes, of type `type`, once the innermost body's frame is settled, after what its uses and checks do: for
 	 * code that they can still add to (the variants of a local generic function, which a later use can ask for). It is a provisional
-	 * local until then, replaced as `knownValue`'s is; where no body is being typed it is made now.
+	 * local until then, replaced as `knownValueId`'s is; where no body is being typed it is made now.
 	 */
-	public function settledValue(type:CompilerType, span:SourceSpan,
-			@:escaping value:Void->TypedExpression):TypedExpression {
+	public function settledValueId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan,
+			@:escaping value:Void->(TypedBodyBuilder->TypedExprId)):TypedExprId {
 		if (frames.length == 0)
-			return value();
+			return value()(b);
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
 		frames[frames.length - 1].adding().settledValues.push(() -> settling.values.set(local, value()));
-		return new TypedExpression(TLocal(local), type, span);
+		return b.emitLocal(local, type, span);
 	}
 
 	/**

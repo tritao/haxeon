@@ -131,7 +131,7 @@ class StringConversion {
 		return b.emitBlockExpr(wStart, 1, cond, TString, span);
 	}
 
-	static function convertValueId(session:TypingSession, valueId:TypedExprId, bodyTyper:BodyTyping):TypedExprId {
+	public static function convertValueId(session:TypingSession, valueId:TypedExprId, bodyTyper:BodyTyping):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var vt = b.exprTypeAt(valueId);
 		var span = b.exprSpanAt(valueId);
@@ -144,7 +144,7 @@ class StringConversion {
 				case KLocal | KCaptured | KField | KStaticField | KCall | KMethodCall | KClosureCall | KIndex | KMapGet
 					| KArrayLength | KStringLength | KPostfixLocal | KCollectionCall:
 				default:
-					var constant = InlineConstantEvaluator.text(b.decodeExpr(valueId));
+					var constant = InlineConstantEvaluator.textId(b, valueId);
 					if (constant != null)
 						return b.emitStringLiteral(constant, TString, span);
 			}
@@ -242,9 +242,4 @@ class StringConversion {
 				return enumAbstractNameOfId(session, b, valueId, span);
 		}
 	}
-
-	/** `value`, whose type mentions no type parameter, as a String (tree entry for `BodyTyper.elaborateOperation`). */
-	public static function convertValue(session:TypingSession, value:TypedExpression,
-			bodyTyper:BodyTyping):TypedExpression
-		return bodyTyper.decodedId(b -> convertValueId(session, b.encodeExpr(value), bodyTyper));
 }

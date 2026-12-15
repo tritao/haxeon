@@ -3,12 +3,14 @@ package compiler.types.typing.switches;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.TypedAst.TypedSwitchStep;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypingSession;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 
 /** One pattern position, as the null check reads it. */
 private enum NullPattern {
@@ -48,22 +50,21 @@ class SwitchNullCoverage {
 	 * "Null access", what Haxe's root switch does with a null its arms leave (a closed enum abstract's implicit default throws
 	 * for an undeclared value instead). Null when the subject is not nullable or an unguarded `case null` is among `seenCases`.
 	 */
-	public static function nullAccessArm(subject:TypedExpression, seenCases:Map<String, Bool>,
-			span:SourceSpan):Null<TypedSwitchArm> {
+	public static function nullAccessArmId(b:TypedBodyBuilder, subjectType:CompilerType, seenCases:Map<String, Bool>,
+			span:SourceSpan):Null<SwitchArmId> {
 		if (seenCases.exists("null"))
 			return null;
-		switch subject.type {
+		switch subjectType {
 			case TNullable(_):
 			default:
 				return null;
 		}
 		return {
-			value: new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), subject.type,
-				span),
+			valueId: b.emitNullableWrapId(b.emitNullLiteral(TNull, span), subjectType, span),
 			subjectBinding: null,
 			arrayPattern: null,
 			isCatchAll: false,
-			guard: null,
+			guardId: TypedExprId.NONE,
 			enumName: null,
 			constructorIndex: -1,
 			bindings: [],
@@ -72,54 +73,67 @@ class SwitchNullCoverage {
 		};
 	}
 
-	/** The `throw "Null access"` of `nullAccessArm`. */
+	/** The `throw "Null access"` of `nullAccessArmId`. */
 	public static function nullAccessId(b:compiler.types.TypedBody.TypedBodyBuilder,
 			span:SourceSpan):compiler.types.TypedBody.TypedExprId
 		return b.emitStringLiteral("Null access", TString, span);
 
 	/** A tuple no arm matches because one of its positions is a null nothing matches (`[B(_), null]`), or null. */
 	public static function tupleWitness(session:TypingSession, bodyTyper:BodyTyping, types:Array<CompilerType>,
-			arms:Array<TypedSwitchArm>):Null<Array<String>> {
+			arms:Array<SwitchArmId>):Null<Array<String>> {
 		var rows:Array<NullRow> = [];
 		for (arm in arms) {
 			var pattern = arm.arrayPattern;
 			if (arm.isCatchAll || pattern == null)
-				rows.push({patterns: [for (_ in types) Any], guarded: arm.guard != null});
+				rows.push({patterns: [for (_ in types) Any], guarded: arm.guardId != TypedExprId.NONE});
 			else
 				rows.push({patterns: [for (index in 0...types.length) {
 					var element = pattern.elements[index];
-					element.isCatchAll ? Any : position(session, bodyTyper, types[index], element.constructorIndex,
-						element.value, element.predicates);
+					element.isCatchAll ? Any : positionId(session, bodyTyper, types[index], element.constructorIndex,
+						element.valueId, element.predicates);
 				}],
-					guarded: arm.guard != null});
+					guarded: arm.guardId != TypedExprId.NONE});
 		}
 		return missing(session, bodyTyper, rows, types.length, true);
 	}
 
 	/** A value no arm of a switch over `type` matches because a null below the subject is matched by nothing (`C(null)`). */
 	public static function witness(session:TypingSession, bodyTyper:BodyTyping, type:CompilerType,
-			arms:Array<TypedSwitchArm>):Null<String> {
+			arms:Array<SwitchArmId>):Null<String> {
 		var rows:Array<NullRow> = [for (arm in arms)
 			{
 				patterns: [
-					arm.isCatchAll ? Any : position(session, bodyTyper, type, arm.constructorIndex, arm.value,
+					arm.isCatchAll ? Any : positionId(session, bodyTyper, type, arm.constructorIndex, arm.valueId,
 						arm.predicates)
-				], guarded: arm.guard != null
+				], guarded: arm.guardId != TypedExprId.NONE
 			}];
 		var witness = missing(session, bodyTyper, rows, 1, true);
 		return witness == null ? null : witness[0];
 	}
 
 	/** The pattern at one position: a constructor with the argument patterns its predicates spell, or a constant. */
-	static function position(session:TypingSession, bodyTyper:BodyTyping, type:CompilerType, constructorIndex:Int,
-			value:Null<TypedExpression>, predicates:Array<TypedSwitchPredicate>):NullPattern {
+	static function positionId(session:TypingSession, bodyTyper:BodyTyping, type:CompilerType, constructorIndex:Int,
+			valueId:TypedExprId, predicates:Array<TypedSwitchPredicate>):NullPattern {
 		if (constructorIndex >= 0)
 			return constructor(session, bodyTyper, type, constructorIndex, [for (predicate in predicates)
 				{
 					path: [predicate.index].concat(enumFieldPath(predicate.path)),
 					predicate: predicate
 				}]);
-		return value == null ? Any : constant(bodyTyper, type, value);
+		return valueId == TypedExprId.NONE ? Any : constantId(bodyTyper, type, valueId);
+	}
+
+	static function constantId(bodyTyper:BodyTyping, type:CompilerType, valueId:TypedExprId):NullPattern {
+		var key = valueKeyId(bodyTyper, valueId);
+		if (key == null)
+			return Any;
+		if (key == "null")
+			return Null(type);
+		var name:Null<String> = null;
+		for (declared in bodyTyper.closedEnumAbstractValues(type) ?? [])
+			if (declared.key == key)
+				name = declared.name;
+		return Value(key, name ?? displayId(bodyTyper.activeBuilder, valueId, key), type, []);
 	}
 
 	static function constant(bodyTyper:BodyTyping, type:CompilerType, value:TypedExpression):NullPattern {
@@ -331,6 +345,26 @@ class SwitchNullCoverage {
 			case TNullable(TBool): true;
 			case TNullable(inner): BodyTyper.isEnum(inner) || bodyTyper.closedEnumAbstractValues(inner) != null;
 			default: false;
+		};
+
+	static function valueKeyId(bodyTyper:BodyTyping, valueId:TypedExprId):Null<String> {
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprKindAt(valueId) {
+			case KBoolLiteral: 'bool:${b.exprArg0At(valueId) != 0}';
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion:
+				valueKeyId(bodyTyper, b.exprArg0At(valueId));
+			default: bodyTyper.switchCaseKeyId(b, valueId, []);
+		};
+	}
+
+	static function displayId(b:TypedBodyBuilder, valueId:TypedExprId, key:String):String
+		return switch b.exprKindAt(valueId) {
+			case KBoolLiteral: '${b.exprArg0At(valueId) != 0}';
+			case KIntLiteral: '${b.exprArg0At(valueId)}';
+			case KStringLiteral: '"${b.stringAt(b.exprArg0At(valueId))}"';
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion:
+				displayId(b, b.exprArg0At(valueId), key);
+			default: key;
 		};
 
 	static function valueKey(bodyTyper:BodyTyping, value:TypedExpression):Null<String>

@@ -3,14 +3,15 @@ package compiler.types.typing.switches;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
 import compiler.types.Type.CompilerType;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedSwitchArm;
-import compiler.types.TypedAst.TypedSwitchArrayElement;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypingSession;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArrayElementId;
 
 /** One value of a finite element type: an enum constructor, `true`, `false`, or a closed enum abstract value. */
 private typedef ElementValue = {
@@ -56,24 +57,26 @@ class TupleSwitch {
 		};
 
 	/** The one-element tuple of a switch's subject (`wholeValueCases`). */
-	public static function wholeValue(subject:TypedExpression):TypedExpression
-		return new TypedExpression(TTuple([subject]), TVoid, subject.span);
+	public static function wholeValueId(b:TypedBodyBuilder, subjectId:TypedExprId):TypedExprId
+		return b.emitTupleIds([subjectId], b.exprSpanAt(subjectId));
 
 	/** A case of a switch matched as `wholeValue`: the pattern of that one element. */
 	public static function wholeValuePattern(value:AstExpression):AstExpression
 		return ArrayLiteral([value], compiler.syntax.Parser.expressionSpan(value));
 
 	/** The tuple subject: each element typed on its own, in source order, as Haxe evaluates them. */
-	public static function typeSubject(bodyTyper:BodyTyping, values:Array<AstExpression>, span:SourceSpan,
-			scope:Scope):TypedExpression
-		return new TypedExpression(TTuple([for (value in values) bodyTyper.typeExpression(value, scope)]), TVoid, span);
+	public static function typeSubjectId(bodyTyper:BodyTyping, values:Array<AstExpression>, span:SourceSpan,
+			scope:Scope):TypedExprId
+		return bodyTyper.activeBuilder.emitTupleIds([for (value in values) bodyTyper.typeExpressionId(value, scope)],
+			span);
 
-	/** The element types of a tuple subject, or null when `subject` is an ordinary value. */
-	public static function elementTypes(subject:TypedExpression):Null<Array<CompilerType>>
-		return switch subject.expression {
-			case TTuple(values): [for (value in values) value.type];
-			default: null;
-		};
+	/** The element types of a tuple subject, or null when `subjectId` is an ordinary value. */
+	public static function elementTypesId(b:TypedBodyBuilder, subjectId:TypedExprId):Null<Array<CompilerType>> {
+		if (b.exprKindAt(subjectId) != KTuple)
+			return null;
+		var start = b.exprArg0At(subjectId), count = b.exprArg1At(subjectId);
+		return [for (i in 0...count) b.exprTypeAt(b.poolAt(start + i))];
+	}
 
 	/**
 	 * A tuple no unguarded arm matches, spelled as a pattern (`[Mov, _]`), or null when the arms cover every tuple.
@@ -85,10 +88,10 @@ class TupleSwitch {
 	 * switch's unreachable fallback, which throws.
 	 */
 	public static function unmatched(session:TypingSession, bodyTyper:BodyTyping, types:Array<CompilerType>,
-			arms:Array<TypedSwitchArm>, statement:Bool = false):Null<Array<String>> {
-		var rows:Array<Array<TypedSwitchArrayElement>> = [];
+			arms:Array<SwitchArmId>, statement:Bool = false):Null<Array<String>> {
+		var rows:Array<Array<SwitchArrayElementId>> = [];
 		for (arm in arms)
-			if (arm.guard == null) {
+			if (arm.guardId == TypedExprId.NONE) {
 				var pattern = arm.arrayPattern;
 				if (arm.isCatchAll || pattern == null)
 					return null;
@@ -142,7 +145,7 @@ class TupleSwitch {
 	}
 
 	static function missing(session:TypingSession, bodyTyper:BodyTyping, types:Array<CompilerType>,
-			rows:Array<Array<TypedSwitchArrayElement>>, column:Int, statement:Bool):Null<Array<String>> {
+			rows:Array<Array<SwitchArrayElementId>>, column:Int, statement:Bool):Null<Array<String>> {
 		if (column == types.length)
 			return rows.length > 0 ? null : [];
 		var type = types[column],
@@ -191,14 +194,14 @@ class TupleSwitch {
 	 * covered. Null when a case's pattern there is no constant, for which the column is checked as a value's.
 	 */
 	static function statementColumn(session:TypingSession, bodyTyper:BodyTyping, types:Array<CompilerType>,
-			rows:Array<Array<TypedSwitchArrayElement>>, column:Int):Null<{witness:Null<Array<String>>}> {
+			rows:Array<Array<SwitchArrayElementId>>, column:Int):Null<{witness:Null<Array<String>>}> {
 		var keys:Array<String> = [];
 		for (row in rows) {
 			var element = row[column];
 			if (element.isCatchAll)
 				continue;
-			var key = element.value == null
-				|| element.predicates.length > 0 ? null : valueKey(bodyTyper, element.value);
+			var key = element.valueId == TypedExprId.NONE
+				|| element.predicates.length > 0 ? null : valueKeyId(bodyTyper, element.valueId);
 			if (key == null)
 				return null;
 			if (keys.indexOf(key) < 0)
@@ -207,8 +210,9 @@ class TupleSwitch {
 		for (key in keys) {
 			var matching = [];
 			for (row in rows) {
-				var element = row[column], elementValue = element.value;
-				if (element.isCatchAll || (elementValue != null && valueKey(bodyTyper, elementValue) == key))
+				var element = row[column], elementValueId = element.valueId;
+				if (element.isCatchAll
+					|| (elementValueId != TypedExprId.NONE && valueKeyId(bodyTyper, elementValueId) == key))
 					matching.push(row);
 			}
 			var rest = missing(session, bodyTyper, types, matching, column + 1, false);
@@ -246,34 +250,36 @@ class TupleSwitch {
 	static function boolValue(value:Bool):ElementValue
 		return {name: value ? "true" : "false", constructorIndex: -1, key: 'bool:$value'};
 
-	static function matches(bodyTyper:BodyTyping, element:TypedSwitchArrayElement, value:ElementValue):Bool {
+	static function matches(bodyTyper:BodyTyping, element:SwitchArrayElementId, value:ElementValue):Bool {
 		if (value.constructorIndex >= 0)
 			return element.constructorIndex == value.constructorIndex;
-		var pattern = element.value;
-		return pattern != null && valueKey(bodyTyper, pattern) == value.key;
+		var patternId = element.valueId;
+		return patternId != TypedExprId.NONE && valueKeyId(bodyTyper, patternId) == value.key;
 	}
 
-	static function valueKey(bodyTyper:BodyTyping, value:TypedExpression):Null<String>
-		return switch value.expression {
-			case TBoolLiteral(literal): 'bool:$literal';
-			case TNullableWrap(inner), TCast(inner), TAbiCast(inner),
-				TParameterConversion(inner, _): valueKey(bodyTyper, inner);
-			default: bodyTyper.switchCaseKey(value, []);
+	static function valueKeyId(bodyTyper:BodyTyping, valueId:TypedExprId):Null<String> {
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprKindAt(valueId) {
+			case KBoolLiteral: 'bool:${b.exprArg0At(valueId) != 0}';
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion:
+				valueKeyId(bodyTyper, b.exprArg0At(valueId));
+			default: bodyTyper.switchCaseKeyId(b, valueId, []);
 		};
+	}
 
-	static function laterCatchAll(row:Array<TypedSwitchArrayElement>, column:Int):Bool {
+	static function laterCatchAll(row:Array<SwitchArrayElementId>, column:Int):Bool {
 		for (index in column + 1...row.length)
 			if (!row[index].isCatchAll)
 				return false;
 		return true;
 	}
 
-	static function coverageCase(element:TypedSwitchArrayElement):TypedSwitchCoverageCase
+	static function coverageCase(element:SwitchArrayElementId):TypedSwitchCoverageCase
 		return {
 			constructorIndex: element.constructorIndex,
 			subjectBinding: element.subjectBinding,
 			isCatchAll: element.isCatchAll,
-			guard: null,
+			guarded: false,
 			predicates: element.predicates
 		};
 }

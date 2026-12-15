@@ -1803,6 +1803,17 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * on) for each representation of the body's type parameters: `make` makes it in this body's context as typing it there with
 	 * those types stood for would (`elaborateDecision`). Until then the analyses read it as `shape` gives (`DecisionShape`).
 	 */
+	public function representId(b:compiler.types.TypedBody.TypedBodyBuilder, types:Array<CompilerType>,
+			valueIds:Array<compiler.types.TypedBody.TypedExprId>, shape:compiler.types.TypedAst.DecisionShape,
+			type:CompilerType, span:compiler.core.Source.SourceSpan,
+			@:escaping makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
+		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody
+		.TypedExprId {
+		var decision = compiler.types.TypedAst.ParameterDecision.ofId(types, currentContext, shape, makeId),
+			viewId = compiler.types.TypedAst.ParameterDecision.viewId(b, shape, valueIds, type, span);
+		return b.emitParameterOperationIds(Represented(decision), b.commitExprIds([viewId]), 1, type, span);
+	}
+
 	public function represent(types:Array<CompilerType>, values:Array<compiler.types.TypedAst.TypedExpression>,
 			shape:compiler.types.TypedAst.DecisionShape, type:CompilerType, span:compiler.core.Source.SourceSpan,
 			@:escaping make:(Array<CompilerType>,
@@ -1811,6 +1822,26 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var decision = new compiler.types.TypedAst.ParameterDecision(types, currentContext, shape, make);
 		return new compiler.types.TypedAst.TypedExpression(TParameterOperation(Represented(decision),
 			[compiler.types.TypedAst.ParameterDecision.view(shape, values, type, span)]), type, span);
+	}
+
+	/** Columnar version of `elaborateDecision`. */
+	public function elaborateDecisionId(b:compiler.types.TypedBody.TypedBodyBuilder,
+			decision:compiler.types.TypedAst.ParameterDecision,
+			valueIds:Array<compiler.types.TypedBody.TypedExprId>,
+			@:escaping map:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId {
+		var makeId = decision.makeId;
+		if (makeId == null)
+			throw new InternalError("Expected columnar ParameterDecision");
+		var context = decision.context, previous = context.localTypeRepresentation;
+		context.localTypeRepresentation = map;
+		try {
+			var made = withLexicalContext(context, () -> makeId(b, decision.types, valueIds));
+			context.localTypeRepresentation = previous;
+			return made;
+		} catch (error:haxe.Exception) {
+			context.localTypeRepresentation = previous;
+			throw error;
+		}
 	}
 
 	/**

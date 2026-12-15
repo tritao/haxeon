@@ -16,35 +16,6 @@ import compiler.types.TypedBody.TypedExprId;
  */
 @:nullSafety(Strict)
 class ValueCopy {
-	/**
-	 * `value` as bound to a location of `type`: wrapped in a copy unless it is fresh. A location of a value class, or of a
-	 * nullable one, holds its own copy; for a type parameter, or a nullable one, whether it does depends on what the parameter
-	 * stands for, so the binding is recorded and the elaboration pass makes it for each representation (`GenericElaboration`).
-	 */
-	public static function bind(session:TypingSession, value:TypedExpression, type:CompilerType):TypedExpression {
-		if (isFresh(value))
-			return value;
-		var nullable = type.match(TNullable(_)),
-			stored = switch type {
-				case TNullable(element): element;
-				default: type;
-			};
-		if (stored.match(TTypeParameter(_, _)))
-			return new TypedExpression(TParameterConversion(value, Bind), type, value.span, value.stableFlowValue);
-		var layout = layoutOf(session, stored, null);
-		return layout == null ? value : new TypedExpression(TCopy(value, layout), nullable ? type : value.type,
-			value.span);
-	}
-
-	/** Results of these are new, unshared instances. */
-	static function isFresh(value:TypedExpression):Bool
-		return switch value.expression {
-			case TNew(_, _, _), TCall(_, _), TCNativeCall(_, _), TMethodCall(_, _, _), TClosureCall(_, _),
-				TSuperCall(_, _), TObjectLiteral(_, _, _),
-				TArrayPop(_), TCopy(_, _): true;
-			default: false;
-		};
-
 	public static function bindId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId,
 			type:CompilerType):TypedExprId {
 		if (isFreshId(b, valueId))

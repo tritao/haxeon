@@ -20,6 +20,7 @@ import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.Monomorphs;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.core.StdlibNames;
@@ -224,67 +225,6 @@ class GenericInstantiation {
 	 * which is requested and typed: `represent` gives the types the calling body stands for, where its own type parameters are
 	 * not themselves (`GenericElaboration`).
 	 */
-	public function makeCall(call:compiler.types.TypedAst.ParameterGenericCall, arguments:Array<TypedExpression>,
-			span:SourceSpan, represent:Null<CompilerType->CompilerType>):TypedExpression {
-		var fn = call.fn,
-			owner = call.owner,
-			receiver = call.hasReceiver ? arguments[0] : null,
-			semanticArguments = call.hasReceiver ? arguments.slice(1) : arguments,
-			abstractDeclaration = receiver == null || owner == null ? null : session.declarations.abstracts.get(owner),
-			ownerLayout = receiver == null
-				|| owner == null ? null : session.representation.ownerLayout(receiver.type, owner),
-			genericCall = session.representation.resolveGenericCall(fn, call.substitutions, semanticArguments,
-				(callee, calleeSubstitutions) -> bodyTyper.argumentTypesOf(callee, calleeSubstitutions), represent,
-				abstractDeclaration == null ? null : abstractDeclaration.underlying, ownerLayout),
-			genericRepresentation = genericCall.representation,
-			representationSubstitutions = genericRepresentation.substitutions,
-			specializationPolicies = genericRepresentation.policies.concat(call.constantPolicies),
-			representationResult = genericCall.result.physical,
-			// The collections are named as the calling body represents them, as its type arguments are (`resolveGenericCall`):
-			// an elaborated `Map<K, V>.toString` passes `Iterator<K>` for `Iterator<String>`.
-			representationArguments = genericCall.typeArguments.concat(represent == null ? call.concrete : [
-				for (collection in call.concrete) represent(collection)
-			]),
-			specialization = session.genericSpecializations.request(call.baseName, representationArguments,
-				specializationPolicies),
-			result = genericCall.result.semantic,
-			typed = [
-				for (index in 0...genericCall.arguments.length) if (!call.constantIndices.exists(index))
-					genericCall.arguments[index]
-			];
-		var representationReceiver:Null<CompilerType> = null;
-		if (receiver != null)
-			representationReceiver = session.declarations.abstracts.exists(requiredString(owner))
-				? abstractReceiverType(requiredString(owner),
-				representationSubstitutions) : ownerLayout ?? receiver.type;
-		session.useSharedUnit(specialization.name);
-		// Record every use. Only the producer and the optional consistency check need a request object.
-		if (session.genericSpecializations.checkRequests || !session.emittedGenericBodies.exists(specialization.name)) {
-			var request:GenericSpecializationRequest = {
-				name: specialization.name,
-				origin: call.baseName,
-				representations: representationArguments,
-				policies: specializationPolicies,
-				owner: owner,
-				functionName: fn.name,
-				isStatic: receiver == null ? call.isStatic : true,
-				receiver: representationReceiver,
-				substitutions: representationSubstitutions,
-				constants: call.constants
-			};
-			session.genericSpecializations.recordRequest(request);
-			typeSpecializationBody(request, fn, false);
-		}
-		if (receiver != null) {
-			var receiverType = representationReceiver;
-			if (receiverType == null)
-				throw new InternalError("Generic receiver representation was not resolved");
-			typed.unshift(session.representation.boundaryCast(receiver, receiverType));
-		}
-		var made = new TypedExpression(TCall(specialization.name, typed), representationResult, span);
-		return session.representation.boundaryCast(made, result);
-	}
-
 	/**
 	 * Completes a generic call's type arguments: `substitutions` holds those known already (a receiver's, an expected
 	 * result's) and receives the ones `arguments` give, which are then closed and checked against their constraints. The

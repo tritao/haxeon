@@ -17,7 +17,7 @@ class TypedTypeMap {
 	final names:Null<Map<String, String>>;
 
 	/** The values written as provisional locals before what they are made of was known, by the local. */
-	final values:Null<Map<TypedLocal, TypedExpression>>;
+	final values:Null<Map<TypedLocal, TypedBody.TypedBodyBuilder->TypedBody.TypedExprId>>;
 
 	/** `settlement` is what settling a frame decided for code typed before it settled (`MonomorphFrames.settleUses`). */
 	public function new(@:escaping map:CompilerType->CompilerType,
@@ -251,6 +251,18 @@ class TypedTypeMap {
 		return renamed;
 	}
 
+	public function mapLambdaParts(parts:compiler.types.typing.LocalGenericFunction.LocalLambdaParts):compiler.types
+		.typing.LocalGenericFunction.LocalLambdaParts {
+		var env = parts.environment;
+		return {
+			name: name(parts.name),
+			environment: env == null ? null : name(env),
+			captures: [for (item in parts.captures) capture(item)],
+			type: map(parts.type),
+			span: parts.span
+		};
+	}
+
 	public function capture(item:TypedCapture):TypedCapture
 		return {field: item.field,
 			local: local(item.local),
@@ -316,8 +328,13 @@ class TypedTypeMap {
 			switch item.expression {
 				case TLocal(local):
 					var value = written.get(local);
-					if (value != null)
-						return expression(value);
+					if (value != null) {
+						var tb = new TypedBody.TypedBodyBuilder();
+						tb.begin();
+						var built = tb.decodeExpr(value(tb));
+						tb.abort();
+						return expression(built);
+					}
 				default:
 			}
 		var type = map(item.type), expression = switch [item.expression, type] {

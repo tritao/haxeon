@@ -57,17 +57,16 @@ class BuiltinMethodCalls {
 		this.bodyTyper = bodyTyper;
 	}
 
-	/** `receiver.name()` of an array's or a map's protocol method, for a conversion (`ConversionResolver`). */
-	public function typeCollectionProtocolMethod(receiver:TypedExpression, name:String, scope:Scope):TypedExpression
-		return switch receiver.type {
-			case TArray(_):
-				bodyTyper.decodedId(b -> typeArrayMethodId(b.encodeExpr(receiver), name, AstExprList.empty(),
-					receiver.span, scope));
-			case TMap(_, _):
-				bodyTyper.decodedId(b -> typeMapMethodId(b.encodeExpr(receiver), name, AstExprList.empty(),
-					receiver.span, scope));
+	/** `receiverId.name()` of an array's or a map's protocol method, for a conversion (`ConversionResolver`). */
+	public function typeCollectionProtocolMethodId(receiverId:TypedExprId, name:String, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			span = b.exprSpanAt(receiverId);
+		return switch b.exprTypeAt(receiverId) {
+			case TArray(_): typeArrayMethodId(receiverId, name, AstExprList.empty(), span, scope);
+			case TMap(_, _): typeMapMethodId(receiverId, name, AstExprList.empty(), span, scope);
 			default: throw new InternalError("Expected a collection receiver");
 		};
+	}
 
 	/**
 	 * `receiver.substr(position, length)` over the `substring` primitive. A negative position counts from the end of
@@ -124,25 +123,15 @@ class BuiltinMethodCalls {
 		};
 
 	/**
-	 * `Array.indexOf`, `contains` or `remove` (`name`) of `value`, of the element type, in `receiver`; with `request`, the
+	 * `Array.indexOf`, `contains` or `remove` (`name`) of `valueId`, of the element type, in `receiverId`; with `request`, the
 	 * element's equality helper is requested here. The elaboration pass makes it for a type parameter's element.
 	 */
-	public function arraySearch(name:String, receiver:TypedExpression, value:TypedExpression, span:SourceSpan,
-			request:Bool):TypedExpression {
-		var element = searchedElement(receiver.type);
-		if (request)
-			requestArrayValueEquality(element, span);
-		if (name == "remove")
-			return new TypedExpression(TCollectionCall(receiver, "remove", [value]), TBool, span);
-		var index = new TypedExpression(TCollectionCall(receiver, indexOperation(element), [value]), TInt, span);
-		return name == "indexOf" ? index : new TypedExpression(TLessEqual(new TypedExpression(TIntLiteral(0), TInt,
-			span), index), TBool, span);
-	}
-
-	/** `arraySearch` of columnar operands, its equality helper already requested. */
-	function arraySearchId(name:String, receiverId:TypedExprId, valueId:TypedExprId, span:SourceSpan):TypedExprId {
+	public function arraySearchId(name:String, receiverId:TypedExprId, valueId:TypedExprId, span:SourceSpan,
+			request:Bool = false):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			element = searchedElement(b.exprTypeAt(receiverId));
+		if (request)
+			requestArrayValueEquality(element, span);
 		if (name == "remove")
 			return collectionCallId(receiverId, "remove", [valueId], TBool, span);
 		var indexId = collectionCallId(receiverId, indexOperation(element), [valueId], TInt, span);

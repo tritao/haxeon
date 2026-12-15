@@ -233,11 +233,12 @@ class EnumEqualityGenerator {
 				givenBinding = scope.define(given.name, givenType, span, true, null, false, null, given);
 		// Its syntax is the typer's own, which reads no source local: its names are the enum's.
 		session.currentContext.resolution = compiler.types.analysis.BodyResolution.empty();
-		var value = typer.coerce(typer.typeExpression(EnumCreation.creator(session, declaration, index, given, span),
-			scope, TDynamic), TDynamic, "created enum value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		b.begin();
+		var valueId = typer.withBuilder(b,
+			() -> typer.coerceId(typer.typeExpressionId(EnumCreation.creator(session, declaration, index, given, span),
+				scope, TDynamic), TDynamic, "created enum value", DiagnosticCode.ASSIGNMENT_OR_BINDING));
 		var rootMark = b.markStmts();
-		b.pushStmt(b.emitReturnId(b.encodeExpr(value), span));
+		b.pushStmt(b.emitReturnId(valueId, span));
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
 			finished = b.finishForSession(rootStart, rootCount, session.keepsCheckedBodies);

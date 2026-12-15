@@ -235,18 +235,57 @@ final class ParameterDecision {
 	public final context:compiler.types.typing.TypingContext;
 	public final shape:DecisionShape;
 	public final make:(Array<CompilerType>, Array<TypedExpression>) -> TypedExpression;
+	public final makeId:Null<(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
+		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId>;
 
 	public function new(types:Array<CompilerType>, context:compiler.types.typing.TypingContext, shape:DecisionShape,
-			@:escaping make:(Array<CompilerType>, Array<TypedExpression>) -> TypedExpression) {
+			@:escaping make:(Array<CompilerType>, Array<TypedExpression>) -> TypedExpression,
+			?makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
+		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId) {
 		this.types = types;
 		this.context = context;
 		this.shape = shape;
 		this.make = make;
+		this.makeId = makeId;
 	}
+
+	public static function ofId(types:Array<CompilerType>, context:compiler.types.typing.TypingContext,
+			shape:DecisionShape,
+			@:escaping makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
+		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId):ParameterDecision
+		return new ParameterDecision(types, context, shape, (ts, values) -> {
+			var tb = new compiler.types.TypedBody.TypedBodyBuilder();
+			tb.begin();
+			var ids = [for (v in values) tb.encodeExpr(v)];
+			var id = makeId(tb, ts, ids);
+			var res = tb.decodeExpr(id);
+			tb.abort();
+			return res;
+		}, makeId);
 
 	/** The decision with each of its types passed through `map`. */
 	public function mapTypes(map:CompilerType->CompilerType):ParameterDecision
-		return new ParameterDecision([for (type in types) map(type)], context, shape, make);
+		return new ParameterDecision([for (type in types) map(type)], context, shape, make, makeId);
+
+	/** The decision in `newContext`, keeping its types, shape, and builder. */
+	public function inContext(newContext:compiler.types.typing.TypingContext):ParameterDecision
+		return new ParameterDecision(types, newContext, shape, make, makeId);
+
+	/** Columnar view of `valueIds` as `shape` reads them, of type `type` (`DecisionShape`). */
+	public static function viewId(b:compiler.types.TypedBody.TypedBodyBuilder, shape:DecisionShape,
+			valueIds:Array<compiler.types.TypedBody.TypedExprId>, type:CompilerType,
+			span:SourceSpan):compiler.types.TypedBody.TypedExprId
+		return switch shape {
+			case Converts: valueIds[0];
+			case Reads(name, stable): b.emitField(valueIds[0], name, type, span, stable);
+			case Calls(name):
+				var args = valueIds.slice(1);
+				b.emitMethodCallIds(valueIds[0], name, b.commitExprIds(args), args.length, type, span);
+			case SetsPath:
+				var setterId = b.emitField(valueIds[0], "$set", TDynamic, span),
+					args = valueIds.slice(1);
+				b.emitClosureCallIds(setterId, b.commitExprIds(args), args.length, type, span);
+		};
 
 	/** The view of `values` as `shape` reads them, of type `type` (`DecisionShape`). */
 	public static function view(shape:DecisionShape, values:Array<TypedExpression>, type:CompilerType,
@@ -641,7 +680,7 @@ typedef TypedSwitchCoverageCase = {
 	final constructorIndex:Int;
 	final subjectBinding:Null<TypedLocal>;
 	final isCatchAll:Bool;
-	final guard:Null<TypedExpression>;
+	final guarded:Bool;
 	final predicates:Array<TypedSwitchPredicate>;
 }
 

@@ -76,20 +76,6 @@ class ClosureTyper {
 			default: false;
 		};
 
-	/**
-	 * Types the lambda with `arguments` whose statements are the block of `body` at `[start, start + count)`, `identity`
-	 * being its parser name (`LambdaName`).
-	 */
-	public function typeLambda(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int, identity:String,
-			span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>, inferDynamicLambdaResult:Bool,
-			outerContext:TypingContext, ?generic:LocalGenericFunction,
-			?variantSubstitutions:Map<String, CompilerType>):TypedExpression {
-		var parts = typeLambdaParts(arguments, body, start, count, identity, span, scope, expectedType,
-			inferDynamicLambdaResult, outerContext, generic, variantSubstitutions);
-		return new TypedExpression(TLambda(parts.name, parts.environment, parts.captures), parts.type, parts.span);
-	}
-
 	/** Columnar version of `typeLambda`: emits `KLambda` directly onto `bodyTyper.activeBuilder`. */
 	public function typeLambdaId(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int, identity:String,
 			span:SourceSpan, scope:Scope,
@@ -102,7 +88,7 @@ class ClosureTyper {
 			parts.span);
 	}
 
-	function typeLambdaParts(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int, identity:String,
+	public function typeLambdaParts(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int, identity:String,
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, inferDynamicLambdaResult:Bool,
 			outerContext:TypingContext, ?generic:LocalGenericFunction,
@@ -536,34 +522,34 @@ class ClosureTyper {
 			generic.finish(inferredResult, elaboration);
 			session.closureConversion.mapTypesSince(elaborationMark, elaboration);
 			session.elaborateParameterUses(usesMark, elaboration.type);
-			var elaborated = elaboration.expression(new TypedExpression(TLambda(lambdaName, environment, captures),
-				lambdaType, span));
-			switch elaborated.expression {
-				case TLambda(elName, elEnv, elCaptures):
-					resultName = elName;
-					resultEnvironment = elEnv;
-					resultCaptures = elCaptures;
-				default:
-					throw new InternalError("An elaborated lambda is not a lambda");
-			}
+			var elaborated = elaboration.mapLambdaParts({
+				name: lambdaName,
+				environment: environment,
+				captures: captures,
+				type: lambdaType,
+				span: span
+			});
+			resultName = elaborated.name;
+			resultEnvironment = elaborated.environment;
+			resultCaptures = elaborated.captures;
 			resultType = elaborated.type;
 			resultSpan = elaborated.span;
 		}
 		session.leaveBody(lambdaContext);
 		if (session.inBody())
 			session.currentContext.lambdaKeeps().set(lambdaName, keptCaptures);
-		if (generic == null && variantSubstitutions == null) {
-			session.counters.cacheLambda(variantKey,
-				new TypedExpression(TLambda(resultName, resultEnvironment, resultCaptures), resultType, resultSpan));
-			session.monomorphs.recordLambda(variantKey);
-		}
-		return {
+		var resultParts:compiler.types.typing.LocalGenericFunction.LocalLambdaParts = {
 			name: resultName,
 			environment: resultEnvironment,
 			captures: resultCaptures,
 			type: resultType,
 			span: resultSpan
 		};
+		if (generic == null && variantSubstitutions == null) {
+			session.counters.cacheLambda(variantKey, resultParts);
+			session.monomorphs.recordLambda(variantKey);
+		}
+		return resultParts;
 	}
 
 	/**
@@ -571,32 +557,23 @@ class ClosureTyper {
 	 * a capture that reads a local of the enclosing function reads this typing's local (`current`), not the one of the typing
 	 * that made the lambda, as a body can be typed more than once.
 	 */
-	static function reusedLambdaParts(cached:TypedExpression, current:Array<TypedCapture>):{
-		name:String,
-		environment:Null<String>,
-		captures:Array<TypedCapture>,
-		type:CompilerType,
-		span:SourceSpan
-	} {
+	static function reusedLambdaParts(cached:compiler.types.typing.LocalGenericFunction.LocalLambdaParts,
+			current:Array<TypedCapture>):compiler.types.typing.LocalGenericFunction.LocalLambdaParts {
 		var sources:Map<String, TypedCaptureSource> = [for (capture in current) capture.field => capture.source];
-		return switch cached.expression {
-			case TLambda(name, environment, captures):
-				{
-					name: name,
-					environment: environment,
-					captures: [for (capture in captures) {field: capture.field,
-						local: capture.local,
-						type: capture.type,
-						storageType: capture.storageType,
-						source: switch capture.source {
-							case CaptureLocal(_), CaptureCellLocal(_, _): sources.get(capture.field) ?? capture.source;
-							default: capture.source;
-						}
-					}],
-					type: cached.type,
-					span: cached.span
-				};
-			default: throw new InternalError("A cached lambda is not a lambda");
+		return {
+			name: cached.name,
+			environment: cached.environment,
+			captures: [for (capture in cached.captures) {field: capture.field,
+				local: capture.local,
+				type: capture.type,
+				storageType: capture.storageType,
+				source: switch capture.source {
+					case CaptureLocal(_), CaptureCellLocal(_, _): sources.get(capture.field) ?? capture.source;
+					default: capture.source;
+				}
+			}],
+			type: cached.type,
+			span: cached.span
 		};
 	}
 

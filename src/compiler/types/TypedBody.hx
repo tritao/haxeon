@@ -2616,6 +2616,12 @@ final class TypedBodyBuilder {
 		return new TypedBodySwitchCase(armsStart, arms.length, stmtsStart, stmtsCount);
 	}
 
+	public function makeSwitchCaseIds(arms:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchArmId>,
+			stmtsStart:Int, stmtsCount:Int):TypedBodySwitchCase {
+		var armsStart = encodeSwitchArmIds(arms);
+		return new TypedBodySwitchCase(armsStart, arms.length, stmtsStart, stmtsCount);
+	}
+
 	public function makeValueSwitchCase(valueId:TypedExprId, stmtsStart:Int, stmtsCount:Int,
 			span:SourceSpan):TypedBodySwitchCase {
 		var armTable = switchArms;
@@ -3167,8 +3173,19 @@ final class TypedBodyBuilder {
 		return emitExprDirect(KParameterOperation, type, span, opId, argsStart, argsCount);
 	}
 
+	public function emitTupleIds(elements:Array<TypedExprId>, span:SourceSpan):TypedExprId {
+		var start = commitExprIds(elements);
+		return emitExprDirect(KTuple, TVoid, span, start, elements.length, 0);
+	}
+
 	public function emitSwitchExprCase(arms:Array<TypedSwitchArm>, resultId:TypedExprId):TypedBodySwitchExprCase {
 		var armsStart = encodeSwitchArms(arms);
+		return new TypedBodySwitchExprCase(armsStart, arms.length, resultId);
+	}
+
+	public function emitSwitchExprCaseIds(arms:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchArmId>,
+			resultId:TypedExprId):TypedBodySwitchExprCase {
+		var armsStart = encodeSwitchArmIds(arms);
 		return new TypedBodySwitchExprCase(armsStart, arms.length, resultId);
 	}
 
@@ -3295,6 +3312,33 @@ final class TypedBodyBuilder {
 			case TExpression(expr, span):
 				emitExpressionStmt(expr, span);
 		};
+	}
+
+	function encodeSwitchArmIds(arms:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchArmId>):Int {
+		var built:Array<TypedBodySwitchArm> = [];
+		for (arm in arms) {
+			var subjBinding = arm.subjectBinding == null ? -1 : internLocal(arm.subjectBinding);
+			var arrPat:Null<Array<TypedBodySwitchArrayElement>> = null;
+			if (arm.arrayPattern != null) {
+				arrPat = [];
+				for (el in arm.arrayPattern.elements) {
+					arrPat.push(new TypedBodySwitchArrayElement(internType(el.type), el.valueId,
+						el.subjectBinding == null ? -1 : internLocal(el.subjectBinding), el.isCatchAll,
+						el.constructorIndex, el.bindings, encodeSwitchPredicates(el.predicates)));
+				}
+			}
+			var enumNameId = arm.enumName == null ? -1 : internString(arm.enumName);
+			built.push(new TypedBodySwitchArm(arm.valueId, subjBinding, arrPat, arm.isCatchAll, arm.guardId,
+				enumNameId, arm.constructorIndex, arm.bindings, encodeSwitchPredicates(arm.predicates),
+				internFile(arm.span.file), arm.span.start, arm.span.end));
+		}
+		var armTable = switchArms;
+		if (armTable == null)
+			switchArms = armTable = [];
+		var start = armTable.length;
+		for (item in built)
+			armTable.push(item);
+		return start;
 	}
 
 	function encodeSwitchArms(arms:Array<TypedSwitchArm>):Int {

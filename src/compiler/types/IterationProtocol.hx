@@ -256,67 +256,6 @@ class IterationProtocol {
 		};
 	}
 
-	/** A typed call, preserving normal class dispatch and generic method ABIs. */
-	public static function call(session:TypingSession, receiver:TypedExpression, name:String):TypedExpression {
-		var span = receiver.span,
-			found = method(session.declarations, receiver.type, name);
-		if (found == null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.INDEX_OR_ITERATION, 'Iteration requires "$name()"',
-				span));
-		var result = switch found.type {
-			case TFunction([], result, _): result;
-			default: throw new CompileError(new Diagnostic(DiagnosticCode.INDEX_OR_ITERATION,
-				'Iteration requires a zero-argument "$name()"',
-				span));
-		};
-		var expression:TypedExpression;
-		switch receiver.type {
-			case TArray(_), TMap(_, _) if (name == "iterator"):
-				var values = switch receiver.type {
-					case TMap(_, element): new TypedExpression(TCollectionCall(receiver, "values", []), TArray(element),
-						span);
-					default: receiver;
-				};
-				var dynamicValues = new TypedExpression(TToDynamic(values), TDynamic, span);
-				expression = new TypedExpression(TCall("__iterator_new", [dynamicValues]), result, span);
-			case TIterator(_):
-				expression = new TypedExpression(TCall(name == "next" ? "__iterator_next" : "__iterator_has_next",
-					[receiver]), result, span);
-			case _ if (found.owner == null):
-				var representation = session.representation;
-				expression = representation.throughOwner(receiver.type, [receiver], result, Calls(name), span,
-					(ownerType, values) -> {
-						var stored = representation.resolveField(ownerType, name, span).physical,
-							physicalResult = switch stored {
-								case TFunction([], result, _): result;
-								default: throw new InternalError("Expected callable iteration field");
-							};
-						var field = new TypedExpression(TField(values[0], name), stored, span);
-						representation.boundaryCast(new TypedExpression(TClosureCall(field, []), physicalResult, span),
-							result);
-					});
-			default:
-				var owner = found.owner;
-				if (owner == null)
-					throw new InternalError('Missing iteration method owner for "$name"');
-				var signature = session.signatures.get(owner + "." + name);
-				if (signature == null)
-					throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
-						'Missing iteration method signature "$name"', span));
-				// A loop calls the iterable's methods as source would, and reaches a private one only where source could (Haxe
-				// reports a private `iterator()` at the iterated expression).
-				compiler.types.typing.MemberAccess.method(session, owner, name, span);
-				var ownerName:String = owner;
-				var representation = session.representation;
-				expression = representation.throughOwner(receiver.type, [receiver], result, Calls(ownerName + "." + name),
-					span,
-					(ownerType, values) -> representation.boundaryCast(new TypedExpression(TMethodCall(values[0],
-					ownerName + "." + name, []), representation.resolveMethodResult(ownerType, ownerName, signature).physical,
-					span), result));
-		}
-		return expression;
-	}
-
 	/** Columnar version of `call`. */
 	public static function callId(session:TypingSession, b:TypedBodyBuilder, receiverId:TypedExprId,
 			name:String):TypedExprId {
@@ -350,18 +289,17 @@ class IterationProtocol {
 				b.emitCallIds(name == "next" ? "__iterator_next" : "__iterator_has_next", start, 1, result, span);
 			case _ if (found.owner == null):
 				var representation = session.representation;
-				if (representation.dependsOnRepresentation(receiverType))
-					b.encodeExpr(call(session, b.decodeExpr(receiverId), name));
-				else {
-					var stored = representation.resolveField(receiverType, name, span).physical,
-						physicalResult = switch stored {
-							case TFunction([], r, _): r;
-							default: throw new InternalError("Expected callable iteration field");
-						};
-					var fieldId = b.emitField(receiverId, name, stored, span);
-					var closureCallId = b.emitExprDirect(KClosureCall, physicalResult, span, fieldId, 0, 0);
-					representation.boundaryCastId(b, closureCallId, result);
-				}
+				representation.throughOwnerId(b, receiverType, [receiverId], result, Calls(name), span,
+					(tb, ownerType, values) -> {
+						var stored = representation.resolveField(ownerType, name, span).physical,
+							physicalResult = switch stored {
+								case TFunction([], r, _): r;
+								default: throw new InternalError("Expected callable iteration field");
+							};
+						var fieldId = tb.emitField(values[0], name, stored, span);
+						var closureCallId = tb.emitExprDirect(KClosureCall, physicalResult, span, fieldId, 0, 0);
+						representation.boundaryCastId(tb, closureCallId, result);
+					});
 			default:
 				var owner = found.owner;
 				if (owner == null)
@@ -373,13 +311,12 @@ class IterationProtocol {
 				compiler.types.typing.MemberAccess.method(session, owner, name, span);
 				var ownerName:String = owner;
 				var representation = session.representation;
-				if (representation.dependsOnRepresentation(receiverType))
-					b.encodeExpr(call(session, b.decodeExpr(receiverId), name));
-				else {
-					var methodCallId = b.emitMethodCallIds(receiverId, ownerName + "." + name, 0, 0,
-						representation.resolveMethodResult(receiverType, ownerName, signature).physical, span);
-					representation.boundaryCastId(b, methodCallId, result);
-				}
+				representation.throughOwnerId(b, receiverType, [receiverId], result, Calls(ownerName + "." + name),
+					span, (tb, ownerType, values) -> {
+						var methodCallId = tb.emitMethodCallIds(values[0], ownerName + "." + name, 0, 0,
+							representation.resolveMethodResult(ownerType, ownerName, signature).physical, span);
+						representation.boundaryCastId(tb, methodCallId, result);
+					});
 		};
 	}
 

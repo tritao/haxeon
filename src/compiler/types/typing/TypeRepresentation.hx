@@ -332,31 +332,6 @@ class TypeRepresentation {
 			argument:AstArgument):TypeRepresentationResult
 		return dispatchArgument(argument, methodSubstitutions(receiver, owner));
 
-	/** Adapt semantic call arguments to the physical method signature, of the body or of the dispatch entry. */
-	public function adaptMethodArguments(receiver:CompilerType, owner:String, method:AstFunction,
-			arguments:Array<TypedExpression>, dispatch:Bool = false):Array<TypedExpression> {
-		if (arguments.length == 0)
-			return arguments;
-		if (isOwnNonGeneric(receiver, owner)) {
-			var physical = session.declarations.types.argumentTypes(method,
-				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
-			return [for (index in 0...arguments.length) {
-				var target = dispatch
-					&& DefaultArguments.valueDefault(method.arguments[index], physical[index], session.relations)
-					? CompilerTypes.nullable(physical[index]) : physical[index];
-				boundaryCast(arguments[index], target, receiver);
-			}];
-		}
-		var targets = methodArgumentTargets(receiver, owner, method, dispatch);
-		// Each argument is passed as the owner specialization the body's representation makes of `receiver`.
-		if (dependsOnRepresentation(receiver))
-			return [for (index in 0...arguments.length)
-				throughOwner(receiver, [arguments[index]], targets[index], Converts, arguments[index].span,
-				(ownerType, values) -> boundaryCast(values[0], methodArgumentTargets(ownerType, owner, method,
-				dispatch)[index], ownerType))];
-		return [for (index in 0...arguments.length) boundaryCast(arguments[index], targets[index], receiver)];
-	}
-
 	/** Columnar adaptation of a single method argument when `!dependsOnRepresentation(receiver)`. */
 	public function adaptSingleMethodArgumentId(b:TypedBodyBuilder, receiver:CompilerType, owner:String,
 			method:AstFunction, argumentId:TypedExprId, dispatch:Bool = false):TypedExprId {
@@ -850,27 +825,14 @@ class TypeRepresentation {
 	 * for (`dependsOnRepresentation`), by the elaboration pass for each representation (`TypingSession.represent`), read as
 	 * `shape` until then.
 	 */
-	public function throughOwner(owner:CompilerType, arguments:Array<TypedExpression>, type:CompilerType,
-			shape:compiler.types.TypedAst.DecisionShape, span:SourceSpan,
-			@:escaping make:(CompilerType, Array<TypedExpression>) -> TypedExpression):TypedExpression
-		return dependsOnRepresentation(owner) ? session.represent([owner], arguments, shape, type, span,
-			(types, values) -> make(types[0], values)) : make(owner, arguments);
-
 	/** Columnar version of `throughOwner`. */
 	public function throughOwnerId(b:TypedBodyBuilder, owner:CompilerType, argumentIds:Array<TypedExprId>,
 			type:CompilerType, shape:compiler.types.TypedAst.DecisionShape, span:SourceSpan,
 			@:escaping makeId:(TypedBodyBuilder, CompilerType, Array<TypedExprId>) -> TypedExprId):TypedExprId {
 		if (!dependsOnRepresentation(owner))
 			return makeId(b, owner, argumentIds);
-		var decoded = [for (id in argumentIds) b.decodeExpr(id)];
-		return b.encodeExpr(session.represent([owner], decoded, shape, type, span, (types, values) -> {
-			var resolver = conversions;
-			return resolver != null ? resolver.decodedId(tb -> makeId(tb, types[0],
-				[for (v in values) tb.encodeExpr(v)])) : {
-				var tb = new TypedBodyBuilder();
-				tb.decodeExpr(makeId(tb, types[0], [for (v in values) tb.encodeExpr(v)]));
-			};
-		}));
+		return session.representId(b, [owner], argumentIds, shape, type, span,
+			(tb, types, ids) -> makeId(tb, types[0], ids));
 	}
 
 	/** Columnar version of `storedField`: `valueId` as field `name` of an `owner` stores it (`resolveField`). */
@@ -1514,46 +1476,6 @@ class TypeRepresentation {
 	 * is, as its body takes it (`ownerLayout`): the body is typed and named for the owner's parameters as that gives them, before
 	 * its own. `localRepresentation` gives the types the calling body stands for, where the elaboration pass makes the call.
 	 */
-	public function resolveGenericCall(fn:AstFunction, semanticSubstitutions:Map<String, CompilerType>,
-			arguments:Array<TypedExpression>,
-			argumentTypesOf:GenericArgumentTypesResolver, localRepresentation:Null<CompilerType->CompilerType>,
-			?receiver:AstType, ?owner:CompilerType):GenericCallRepresentationResult {
-		// A generic call the elaboration pass makes uses the types its body is represented with (`localRepresentation`).
-		var physicalSubstitutions = localRepresentation == null ? copyMap(semanticSubstitutions)
-			: [for (parameter => type in semanticSubstitutions) parameter => localRepresentation(type)],
-			ownerParameters:Array<String> = [],
-			ownerArguments:Array<CompilerType> = [];
-		switch owner {
-			case TInstance(Class, name, values):
-				ownerParameters = session.classDecls.requiredHeader(name.name).typeParameters;
-				ownerArguments = localRepresentation == null
-					? values : [for (value in values) localRepresentation(value)];
-				for (index in 0...ownerParameters.length)
-					physicalSubstitutions.set(ownerParameters[index], ownerArguments[index]);
-			default:
-		}
-		var own = genericFunction(fn, physicalSubstitutions, receiver),
-			representation:GenericRepresentationResult = {
-				substitutions: own.substitutions,
-				policies: [for (_ in ownerParameters) "owner"].concat(own.policies)
-			},
-			argumentTypes = argumentTypesOf(fn, representation.substitutions),
-			result:TypeRepresentationResult = {
-				semantic: session.declarations.types.resultType(fn, semanticSubstitutions),
-				physical: session.declarations.types.resultType(fn, representation.substitutions)
-			};
-		return {
-			representation: representation,
-			argumentTypes: argumentTypes,
-			arguments: adaptArguments(arguments, argumentTypes),
-			result: result,
-			typeArguments: ownerArguments.concat([
-				for (parameter in functionTypeParameters(fn))
-					requiredMapValue(representation.substitutions, parameter)
-			])
-		};
-	}
-
 	/** Columnar version of `resolveGenericCall`. */
 	public function resolveGenericCallId(b:TypedBodyBuilder, fn:AstFunction,
 			semanticSubstitutions:Map<String, CompilerType>, argumentIds:Array<TypedExprId>,
@@ -1645,23 +1567,6 @@ class TypeRepresentation {
 	}
 
 	/** Apply the ABI cast required to cross from a physical to semantic type. */
-	public function boundaryCast(value:TypedExpression, target:CompilerType, ?owner:CompilerType):TypedExpression {
-		if (TypeRelations.equals(value.type, target))
-			return value;
-		// Between a type parameter and its physical type, the cast is the representation's: the elaboration pass makes it.
-		if (mentionsTypeParameter(value.type) || mentionsTypeParameter(target))
-			return new TypedExpression(TParameterConversion(value, Boundary), target, value.span,
-				value.stableFlowValue);
-		rejectMapStorageChange(value, target, owner);
-		if (ConversionResolver.functionSignaturesDiffer(value.type, target))
-			return requiredConversions().adaptFunction(value, target, value.span, false);
-		var rebuilt = requiredConversions().enumSpecializationConversion(value, target, value.span);
-		if (rebuilt != null)
-			return rebuilt;
-		return new TypedExpression(TAbiCast(value), target, value.span, value.stableFlowValue);
-	}
-
-	/** Columnar version of `boundaryCast`. */
 	public function boundaryCastId(b:TypedBodyBuilder, valueId:TypedExprId, target:CompilerType,
 			?owner:CompilerType):TypedExprId {
 		var actual = b.exprTypeAt(valueId);
@@ -1916,14 +1821,6 @@ class TypeRepresentation {
 			case TInstance(Class, _, arguments), TInstance(Interface, _, arguments): arguments.length > 0;
 			default: false;
 		};
-
-	function adaptArguments(arguments:Array<TypedExpression>, expected:Array<CompilerType>,
-			?owner:CompilerType):Array<TypedExpression> {
-		return [
-			for (index in 0...arguments.length)
-				boundaryCast(arguments[index], expected[index], owner)
-		];
-	}
 
 	function enumInstance(type:Null<CompilerType>):Null<CompilerType>
 		return switch type {

@@ -2,6 +2,8 @@ package compiler.types;
 
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 private enum InlineConstantValue {
 	Integer(value:Int);
@@ -38,6 +40,16 @@ class InlineConstantEvaluator {
 		return value == null ? expression : literal(value, span, expression.type);
 	}
 
+	/** Columnar version of `locatedAt`, emitting directly into `b` with an optional semantic reference. */
+	public static function emitLocatedId(b:TypedBodyBuilder, expression:TypedExpression,
+			span:compiler.core.Source.SourceSpan, ?semanticReference:String):TypedExprId {
+		var value = evaluateValue(expression),
+			id = value == null ? b.encodeExpr(expression) : emitLiteralId(b, value, span, expression.type);
+		if (semanticReference != null)
+			b.attachExprExtra(id, TypedExprId.NONE, null, semanticReference);
+		return id;
+	}
+
 	/**
 	 * The text of `expression` when it is a constant Int or Bool, as the runtime prints it; null otherwise. A sized integer
 	 * (unsigned ones print differently), a Float (each target formats its digits its own way) or a nullable value stays a
@@ -50,6 +62,120 @@ class InlineConstantEvaluator {
 			case InlineConstantValue.Integer(number): Std.string(number);
 			case InlineConstantValue.Boolean(flag): flag ? "true" : "false";
 			default: null;
+		};
+	}
+
+	/** Columnar version of `text`. */
+	public static function textId(b:TypedBodyBuilder, id:TypedExprId):Null<String> {
+		if (!b.exprTypeAt(id).match(TInt | TBool))
+			return null;
+		return switch evaluateValueId(b, id) {
+			case InlineConstantValue.Integer(number): Std.string(number);
+			case InlineConstantValue.Boolean(flag): flag ? "true" : "false";
+			default: null;
+		};
+	}
+
+	static function evaluateValueId(b:TypedBodyBuilder, id:TypedExprId):Null<InlineConstantValue> {
+		var value = evaluateOperationId(b, id);
+		if (value == null || !b.exprTypeAt(id).match(TNativeScalar("f32")))
+			return value;
+		var rounded = switch value {
+			case InlineConstantValue.Floating(number): NativeTypeDescriptor.float32DefaultValue(number);
+			case InlineConstantValue.Integer(number): NativeTypeDescriptor.float32DefaultValue(number);
+			default: null;
+		};
+		return rounded == null ? null : InlineConstantValue.Floating(rounded);
+	}
+
+	static function evaluateOperationId(b:TypedBodyBuilder, id:TypedExprId):Null<InlineConstantValue> {
+		return switch b.exprKindAt(id) {
+			case KIntLiteral: InlineConstantValue.Integer(b.exprArg0At(id));
+			case KInt64Literal: InlineConstantValue.Long(b.exprArg0At(id), b.exprArg1At(id));
+			case KFloatLiteral: InlineConstantValue.Floating(b.floatAt(b.exprArg0At(id)));
+			case KStringLiteral: InlineConstantValue.Text(b.stringAt(b.exprArg0At(id)));
+			case KBoolLiteral: InlineConstantValue.Boolean(b.exprArg0At(id) != 0);
+			case KNullLiteral: InlineConstantValue.NullValue;
+			case KEnumLiteral: InlineConstantValue.Constructor(b.stringAt(b.exprArg0At(id)), b.exprArg1At(id));
+			case KEnumConstruct if (b.exprAuxAt(id) < 0 || b.poolAt(b.exprAuxAt(id) + 1) == 0):
+				InlineConstantValue.Constructor(b.stringAt(b.exprArg0At(id)), b.exprArg1At(id));
+			case KIntToFloat:
+				switch evaluateValueId(b, b.exprArg0At(id)) {
+					case InlineConstantValue.Integer(number): InlineConstantValue.Floating(number);
+					case InlineConstantValue.Floating(number): InlineConstantValue.Floating(number);
+					default: null;
+				}
+			case KIntToInt64:
+				switch evaluateValueId(b, b.exprArg0At(id)) {
+					case InlineConstantValue.Integer(number): InlineConstantValue.Long(number < 0 ? -1 : 0, number);
+					case other: other;
+				}
+			case KFloatToInt:
+				switch evaluateValueId(b, b.exprArg0At(id)) {
+					case InlineConstantValue.Floating(number): InlineConstantValue.Integer(Std.int(number));
+					case InlineConstantValue.Integer(number): InlineConstantValue.Integer(number);
+					default: null;
+				}
+			case KNullableWrap, KCast, KAbiCast, KParameterConversion: evaluateValueId(b, b.exprArg0At(id));
+			case KAdd: add(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)));
+			case KSub: numericBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 1);
+			case KMul: numericBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 2);
+			case KDiv: numericBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 3);
+			case KMod: numericBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 4);
+			case KBitAnd: integerBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 0);
+			case KBitXor: integerBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 1);
+			case KBitOr: integerBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 2);
+			case KShiftLeft:
+				integerBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 3);
+			case KShiftRight:
+				integerBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 4);
+			case KUnsignedShiftRight:
+				integerBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 5);
+			case KNegate: negate(evaluateValueId(b, b.exprArg0At(id)));
+			case KLess: compare(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 0);
+			case KLessEqual: compare(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 1);
+			case KEqual: compare(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), 2);
+			case KNot:
+				switch evaluateValueId(b, b.exprArg0At(id)) {
+					case InlineConstantValue.Boolean(flag): InlineConstantValue.Boolean(!flag);
+					default: null;
+				}
+			case KAnd: booleanBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), true);
+			case KOr: booleanBinary(evaluateValueId(b, b.exprArg0At(id)), evaluateValueId(b, b.exprArg1At(id)), false);
+			case KConditional:
+				switch evaluateValueId(b, b.exprArg0At(id)) {
+					case InlineConstantValue.Boolean(flag):
+						evaluateValueId(b, flag ? b.exprArg1At(id) : b.exprAuxAt(id));
+					default: null;
+				}
+			default: null;
+		};
+	}
+
+	static function emitLiteralId(b:TypedBodyBuilder, value:InlineConstantValue, span:compiler.core.Source.SourceSpan,
+			type:CompilerType):TypedExprId {
+		switch type {
+			case TAbstract(_, _, representation):
+				return b.emitAbiCastId(emitLiteralId(b, value, span, representation), type, span);
+			case TNullable(element):
+				var innerId = switch value {
+					case NullValue: b.emitNullLiteral(TNull, span);
+					default: emitLiteralId(b, value, span, element);
+				};
+				return b.emitNullableWrapId(innerId, type, span);
+			default:
+		}
+		return switch value {
+			case InlineConstantValue.Integer(number):
+				b.emitIntLiteral(number, TypeRelations.integerKind(type) != null ? type : TInt, span);
+			case InlineConstantValue.Long(high, low):
+				b.emitInt64Literal(high, low, type.match(TNativeScalar("u64")) ? type : TInt64, span);
+			case InlineConstantValue.Floating(number):
+				b.emitFloatLiteral(number, type.match(TNativeScalar("f32")) ? type : TFloat, span);
+			case InlineConstantValue.Text(text): b.emitStringLiteral(text, TString, span);
+			case InlineConstantValue.Boolean(flag): b.emitBoolLiteral(flag, TBool, span);
+			case InlineConstantValue.NullValue: b.emitNullLiteral(TNull, span);
+			case InlineConstantValue.Constructor(name, index): b.emitEnumLiteral(name, index, type, span);
 		};
 	}
 

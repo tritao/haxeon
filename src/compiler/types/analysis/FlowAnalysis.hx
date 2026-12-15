@@ -324,39 +324,21 @@ class FlowAnalysis {
 			default: null;
 		};
 
-	public static function mapKeySource(expression:TypedExpression, scope:Scope):Null<TypedExpression> {
-		return switch expression.expression {
-			case TLocal(_), TCaptured(_):
-				var binding = scope.typedBinding(expression),
-					source = binding == null ? null : scope.mapKeySourceOf(binding);
-				source == null ? expression.mapKeySource : source;
-			case TCast(value), TAbiCast(value), TToDynamic(value), TParameterConversion(value, _),
-				TParameterOperation(Represented(_), [value]): mapKeySource(value, scope);
-			default: expression.mapKeySource;
-		};
-	}
-
-	/** Columnar version of `mapKeySource`: returns the builder `TypedExprId` if present, or a scope-held `TypedExpression`. */
-	public static function mapKeySourceId(b:TypedBodyBuilder, id:TypedExprId,
-			scope:Scope):Null<{id:TypedExprId, expr:Null<TypedExpression>}> {
+	/** Returns the builder `TypedExprId` of the map whose keys `id` iterates, or `TypedExprId.NONE`. */
+	public static function mapKeySourceId(b:TypedBodyBuilder, id:TypedExprId, scope:Scope):TypedExprId {
 		return switch b.exprKindAt(id) {
 			case KLocal | KCaptured:
 				var binding = scope.typedBindingId(b, id),
-					source = binding == null ? null : scope.mapKeySourceOf(binding);
-				if (source != null)
-					{id: TypedExprId.NONE, expr: source};
-				else {
-					var mks = b.exprMapKeySourceAt(id);
-					mks == TypedExprId.NONE ? null : {id: mks, expr: null};
-				}
+					source = binding == null ? TypedExprId.NONE : scope.mapKeySourceOf(binding);
+				source != TypedExprId.NONE ? source : b.exprMapKeySourceAt(id);
 			case KCast | KAbiCast | KToDynamic | KParameterConversion:
 				mapKeySourceId(b, b.exprArg0At(id), scope);
 			case KParameterOperation:
-				var res = mapKeySource(b.decodeExpr(id), scope);
-				res == null ? null : {id: TypedExprId.NONE, expr: res};
-			default:
-				var mks = b.exprMapKeySourceAt(id);
-				mks == TypedExprId.NONE ? null : {id: mks, expr: null};
+				var op = b.exprParamOpAt(id);
+				op != null && op.match(Represented(_)) && b.exprAuxAt(id) == 1
+					? mapKeySourceId(b, b.poolAt(b.exprArg1At(id)), scope)
+					: b.exprMapKeySourceAt(id);
+			default: b.exprMapKeySourceAt(id);
 		};
 	}
 

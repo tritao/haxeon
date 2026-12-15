@@ -49,7 +49,7 @@ import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedExpressionKind;
-import compiler.types.TypedAst.TypedSwitchArm;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.TypedAst.TypedSwitchExpressionCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
 import compiler.types.Type.CompilerType;
@@ -1106,17 +1106,7 @@ class ExpressionTyper {
 		return b.emitBlockExpr(start, count, resultId, finalType, span);
 	}
 
-	/** `result`, an expression's typed value, as its use reads it. */
-	public function typedValue(result:TypedExpression):TypedExpression {
-		// A value whose type mentions a type variable a use has since filled reads as that type (`map.get(key) * 2`).
-		if (session.monomorphs.active() && compiler.types.Monomorphs.contains(result.type))
-			result = new TypedExpression(result.expression, compiler.types.Monomorphs.resolve(result.type),
-				result.span, result.stableFlowValue, result.mapKeySource, result.storageType, result.semanticReference);
-		session.enumRepresentations.discover(result.type);
-		return result;
-	}
-
-	function typedValueId(id:TypedExprId):TypedExprId {
+	public function typedValueId(id:TypedExprId):TypedExprId {
 		var b = bodyTyper.activeBuilder, type = b.exprTypeAt(id);
 		if (session.monomorphs.active() && compiler.types.Monomorphs.contains(type)) {
 			type = compiler.types.Monomorphs.resolve(type);
@@ -1139,11 +1129,7 @@ class ExpressionTyper {
 	}
 
 	/** `sizeof`, `alignof`, `offsetof` or `typeInfo` (`kind`) of `resolved`, which is no type parameter. */
-	public function layoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, resolved:CompilerType,
-			field:Null<String>, span:SourceSpan):TypedExpression
-		return bodyTyper.decodedId(_ -> layoutQueryId(kind, resolved, field, span));
-
-	function layoutQueryId(kind:compiler.syntax.Ast.NativeLayoutQueryKind, resolved:CompilerType,
+	public function layoutQueryId(kind:compiler.syntax.Ast.NativeLayoutQueryKind, resolved:CompilerType,
 			field:Null<String>, span:SourceSpan):TypedExprId {
 		if (kind == TypeInfo)
 			return typeNativeTypeInfoId(resolved, span, new Scope());
@@ -2337,12 +2323,8 @@ class ExpressionTyper {
 			}
 		var mapId = valueName == null ? BuiltinMethodCalls.mapKeyIteratorSourceId(b, originalIterableId)
 			: TypedExprId.NONE;
-		if (mapId == TypedExprId.NONE && valueName == null) {
-			var found = FlowAnalysis.mapKeySourceId(b, originalIterableId, scope);
-			if (found != null)
-				mapId = found.id != TypedExprId.NONE ? found.id
-					: (found.expr == null ? TypedExprId.NONE : b.encodeExpr(found.expr));
-		}
+		if (mapId == TypedExprId.NONE && valueName == null)
+			mapId = FlowAnalysis.mapKeySourceId(b, originalIterableId, scope);
 		if (valueName == null
 			&& !AstScan.mayRemoveMapEntries([for (expression in bodyExpressions) Expression(expression, span)],
 			keyName)) {
@@ -2690,25 +2672,26 @@ class ExpressionTyper {
 			};
 		var tupleElements = body.exprKindAt(subjectId) == KArrayLiteral
 			? TupleSwitch.subjectElements(body.decodeExpression(subjectId)) : null,
-			typedSubject = tupleElements == null ? bodyTyper.typeColumnarExpression(body, subjectId,
-				scope) : TupleSwitch.typeSubject(bodyTyper, tupleElements, span, scope),
-			tupleTypes = TupleSwitch.elementTypes(typedSubject),
-			constantType = bodyTyper.switchConstantType(typedSubject.type);
+			typedSubjectId = tupleElements == null ? bodyTyper.typeColumnarExpressionId(body, subjectId,
+				scope) : TupleSwitch.typeSubjectId(bodyTyper, tupleElements, span, scope),
+			typedSubjectType = b.exprTypeAt(typedSubjectId),
+			tupleTypes = TupleSwitch.elementTypesId(b, typedSubjectId),
+			constantType = bodyTyper.switchConstantType(typedSubjectType);
 		var wholeValue = false;
-		if (tupleTypes == null && constantType == null && !isArraySwitchable(typedSubject.type)
-			&& !BodyTyper.isEnum(typedSubject.type)) {
+		if (tupleTypes == null && constantType == null && !isArraySwitchable(typedSubjectType)
+			&& !BodyTyper.isEnum(typedSubjectType)) {
 			if (!TupleSwitch.wholeValueCases(allPatterns))
 				fail(DiagnosticCode.PATTERN_OR_DEFER, "Switch requires an Int, String, Bool, array, or enum value",
-					typedSubject.span);
-			typedSubject = TupleSwitch.wholeValue(typedSubject);
+					b.exprSpanAt(typedSubjectId));
+			typedSubjectId = TupleSwitch.wholeValueId(b, typedSubjectId);
+			typedSubjectType = b.exprTypeAt(typedSubjectId);
 			wholeValue = true;
-			tupleTypes = TupleSwitch.elementTypes(typedSubject);
+			tupleTypes = TupleSwitch.elementTypesId(b, typedSubjectId);
 			patterns = [
 				for (casePatterns in patterns)[for (pattern in casePatterns) TupleSwitch.wholeValuePattern(pattern)]
 			];
 		}
-		var typedSubjectId = b.encodeExpr(typedSubject);
-		var typedCases:Array<{arms:Array<TypedSwitchArm>, resultId:TypedExprId}> = [],
+		var typedCases:Array<{arms:Array<SwitchArmId>, resultId:TypedExprId}> = [],
 			deferredCaseResults:Map<Int, {id:AstExprId, scope:Scope}> = [],
 			deferredDefault:Null<{id:AstExprId, scope:Scope}> = null,
 			seenCases:Map<String, Bool> = [],
@@ -2731,14 +2714,13 @@ class ExpressionTyper {
 		for (rowIndex in 0...rows.length) {
 			var row = rows[rowIndex], caseSpan = body.extraSpanAt(row.span);
 			var caseScope = new Scope(scope),
-				matches = caseTyper.typePatterns(patterns[rowIndex], caseSpan, typedSubject, tupleTypes,
+				matches = caseTyper.typePatterns(patterns[rowIndex], caseSpan, typedSubjectId, tupleTypes,
 					constantType, scope, caseScope, row.guardExpr != AstExprId.NONE, seenCases);
-			var typedGuard:Null<TypedExpression> = null;
+			var typedGuardId:TypedExprId = TypedExprId.NONE;
 			if (row.guardExpr != AstExprId.NONE) {
-				var guardId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, row.guardExpr, caseScope),
+				typedGuardId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, row.guardExpr, caseScope),
 					TBool, "switch guard", DiagnosticCode.TYPE_CONSTRAINT, Condition("if"));
-				caseScope = FlowAnalysis.narrowedScopeId(caseScope, b, guardId, true, session.isPureCall);
-				typedGuard = b.decodeExpr(guardId);
+				caseScope = FlowAnalysis.narrowedScopeId(caseScope, b, typedGuardId, true, session.isPureCall);
 			}
 			var caseIndex = typedCases.length,
 				typedResultId:TypedExprId;
@@ -2757,7 +2739,7 @@ class ExpressionTyper {
 				resultType = joined;
 			}
 			typedCases.push({
-				arms: [for (match in matches) SwitchCaseTyper.arm(match, typedGuard)],
+				arms: [for (match in matches) SwitchCaseTyper.arm(match, typedGuardId)],
 				resultId: typedResultId
 			});
 		}
@@ -2786,9 +2768,9 @@ class ExpressionTyper {
 			typedDefaultId = bodyTyper.typeColumnarExpressionId(body, deferredDefault.id, deferredDefault.scope,
 				resolvedResultType);
 		if (typedDefaultId == TypedExprId.NONE && !seenCases.exists("$catchall")) {
-			typedDefaultId = exhaustiveEnumAbstractDefaultId(typedSubject.type, seenCases, span);
-			var nullArm = typedDefaultId == TypedExprId.NONE ? null : SwitchNullCoverage.nullAccessArm(typedSubject,
-				seenCases, span);
+			typedDefaultId = exhaustiveEnumAbstractDefaultId(typedSubjectType, seenCases, span);
+			var nullArm = typedDefaultId == TypedExprId.NONE ? null : SwitchNullCoverage.nullAccessArmId(b,
+				typedSubjectType, seenCases, span);
 			if (nullArm != null) {
 				typedCases.push({
 					arms: [nullArm],
@@ -2811,16 +2793,16 @@ class ExpressionTyper {
 					TupleSwitch.missingCases(unmatched, bodyTyper.structureSwitchColumns(span), wholeValue),
 					span);
 		} else if (typedDefaultId == TypedExprId.NONE && !seenCases.exists("$catchall")) {
-			if (isBoolSwitch(typedSubject.type)) {
+			if (isBoolSwitch(typedSubjectType)) {
 				var missing = [for (value in ["true", "false"]) if (!seenCases.exists('bool:$value')) value];
 				if (missing.length > 0)
 					fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Bool switch is missing cases: ${missing.join(", ")}',
 						span);
-			} else if (!BodyTyper.isEnum(typedSubject.type))
+			} else if (!BodyTyper.isEnum(typedSubjectType))
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, "Switch expression requires a default branch", span);
 		}
-		if (BodyTyper.isEnum(typedSubject.type) && typedDefaultId == TypedExprId.NONE && !seenCases.exists("$catchall")) {
-			var resolvedEnumId = BodyTyper.enumId(typedSubject.type),
+		if (BodyTyper.isEnum(typedSubjectType) && typedDefaultId == TypedExprId.NONE && !seenCases.exists("$catchall")) {
+			var resolvedEnumId = BodyTyper.enumId(typedSubjectType),
 				missing:Array<String> = [],
 				coverageCases:Array<TypedSwitchCoverageCase> =
 					[for (switchCase in typedCases) for (arm in switchCase.arms)
@@ -2828,7 +2810,7 @@ class ExpressionTyper {
 						constructorIndex: arm.constructorIndex,
 						subjectBinding: arm.subjectBinding,
 						isCatchAll: arm.isCatchAll,
-						guard: arm.guard,
+						guarded: arm.guardId != TypedExprId.NONE,
 						predicates: arm.predicates
 					}];
 			if (resolvedEnumId != null && session.enumDecls.existsById(resolvedEnumId.symbol)) {
@@ -2836,11 +2818,11 @@ class ExpressionTyper {
 					enumDecl = session.enumDecls.getById(resolvedEnumId.symbol);
 				for (index in 0...enumDecl.cases.length)
 					if (!seenCases.exists('enum:$resolvedEnumName:$index')
-						&& !bodyTyper.enumCaseCovered(typedSubject.type, index, coverageCases))
+						&& !bodyTyper.enumCaseCovered(typedSubjectType, index, coverageCases))
 						missing.push(enumDecl.cases[index].name);
 			}
 			if (missing.length == 0) {
-				var nullWitness = SwitchNullCoverage.witness(session, bodyTyper, typedSubject.type,
+				var nullWitness = SwitchNullCoverage.witness(session, bodyTyper, typedSubjectType,
 					[for (typedCase in typedCases) for (arm in typedCase.arms) arm]);
 				if (nullWitness != null)
 					missing.push(nullWitness);
@@ -2856,7 +2838,7 @@ class ExpressionTyper {
 			pathTypes.push(b.exprTypeAt(typedDefaultId));
 		}
 		scope.join(continuingPaths(paths, pathTypes));
-		var builtCases = [for (switchCase in typedCases) b.emitSwitchExprCase(switchCase.arms, switchCase.resultId)];
+		var builtCases = [for (switchCase in typedCases) b.emitSwitchExprCaseIds(switchCase.arms, switchCase.resultId)];
 		return b.emitSwitchExprId(typedSubjectId, builtCases, typedDefaultId, resolvedResultType, span);
 	}
 
@@ -4121,18 +4103,9 @@ class ExpressionTyper {
 			default: DeclaredConformance.usesEquality(session, type);
 		};
 
-	/** `left == right`, one of them null, as the elaboration pass makes it for a type parameter's value at its representation. */
-	public function nullComparison(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		var b = bodyTyper.pushBuilder();
-		try {
-			var result = b.decodeExpr(compareOperandsId(b.encodeExpr(left), b.encodeExpr(right), 2, span, false));
-			bodyTyper.abortBuilder();
-			return result;
-		} catch (error:haxe.Exception) {
-			bodyTyper.abortBuilder();
-			throw error;
-		}
-	}
+	/** `leftId == rightId`, one of them null, as the elaboration pass makes it for a type parameter's value at its representation. */
+	public function nullComparisonId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId
+		return compareOperandsId(leftId, rightId, 2, span, false);
 
 	static function isTypeParameter(type:CompilerType):Bool
 		return switch compiler.types.Monomorphs.follow(type) {
