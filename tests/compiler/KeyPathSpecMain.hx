@@ -3,7 +3,7 @@ import compiler.core.Diagnostic.CompileError;
 /** Negative capability and construction cases from the key-path specification. */
 class KeyPathSpecMain {
 	static function main():Void {
-		var node = 'class Node { public var value:Int=1; public final fixed:Int=2; '
+		var node = 'class Node { public function new() {} public var value:Int=1; public final fixed:Int=2; '
 			+ 'public var writeOnly(never,default):Int; public var computed(default,set):Int=0; '
 			+ 'function set_computed(v:Int):Int return v; } ';
 		reject(node, 'var p=\\Node;', 'requires at least one stored field', 'E1009');
@@ -33,7 +33,7 @@ class KeyPathSpecMain {
 		var point = 'struct Point { public var x:Int=0; } ';
 		reject(point + 'class Store { public static final point:Point=new Point(); } ',
 			'(\\Point.x).set(Store.point,1);', 'cannot be assigned', 'E1026');
-		var holder = point + 'class Holder { public var point:Point; public var optional:Null<Point>; } ';
+		var holder = point + 'class Holder { public function new() {} public var point:Point; public var optional:Null<Point>; } ';
 		reject(holder, 'var p:KeyPath<Holder,Point>=\\Holder.point; var q=p.then(\\Point.x); q.set(new Holder(),1);',
 			'read-only KeyPath', 'E1009');
 		reject(holder, '(\\Holder.optional).then(\\Point.x);', 'matching intermediate types', 'E1009');
@@ -44,7 +44,7 @@ class KeyPathSpecMain {
 		reject(diffable, 'var bit=haxeon.Diff.bit(DiffNode,"value");', 'expects', 'E1008');
 		reject(diffable, 'var bit=haxeon.Diff.bit(\\DiffNode.point.x);', 'known direct-field key path', 'E1009');
 		var tracked = point
-			+ 'class Model implements Observable { public var point:Point; } ';
+			+ 'class Model implements Observable { public function new() {} public var point:Point; } ';
 		reject(tracked, '(\\Model.point.x).set(new Model(),1);', 'Cannot mutate a struct inside Observable', 'E1027');
 		reject(tracked, '(\\Point.x).set(new Model().point,1);', 'Cannot mutate a struct inside Observable', 'E1027');
 		reject(tracked

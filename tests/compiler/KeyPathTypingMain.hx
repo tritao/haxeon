@@ -5,7 +5,7 @@ import compiler.semantic.SemanticSignature;
 /** Formation checks run before descriptor generation or target lowering. */
 class KeyPathTypingMain {
 	static function main():Void {
-		var node = 'class Node { public var width:Int = 1; public final height:Int = 2; '
+		var node = 'class Node { public function new() {} public var width:Int = 1; public final height:Int = 2; '
 			+ 'private var hidden:Int = 0; public static var count:Int = 0; '
 			+ 'public function size():Int return width; public var computed(get,never):Int; '
 			+ 'function get_computed():Int return width; } ';
@@ -36,7 +36,7 @@ class KeyPathTypingMain {
 		if (new compiler.ir.inspect.IrInterpreter(writes).run('main') != 42)
 			throw 'Escaped class read or escaped struct write did not preserve its root';
 		var composition = compiler.Frontend
-			.compile('class Child { public var x:Int=21; } class Root { public var child:Child=new Child(); } '
+			.compile('class Child { public function new() {} public var x:Int=21; } class Root { public function new() {} public var child:Child=new Child(); } '
 			+ 'function compose(p:WritableKeyPath<Root,Child>,q:WritableKeyPath<Child,Int>):WritableKeyPath<Root,Int> return p.then(q); '
 			+ 'function main():Int { var r=new Root(); var p=compose(\\Root.child,\\Child.x); '
 			+ 'p.set(r,42); if(p != \\Root.child.x) return 1; '
@@ -45,13 +45,13 @@ class KeyPathTypingMain {
 		if (new compiler.ir.inspect.IrInterpreter(composition).run('main') != 42)
 			throw 'Escaped composition or identity failed';
 		var granted = compiler.Frontend.compile('struct Point { public var x:Int=0; } '
-			+ 'class Root { public var point(default,null):Point=new Point(); '
+			+ 'class Root { public function new() {} public var point(default,null):Point=new Point(); '
 			+ 'public static function run():Int return update(\\Root.point,\\Point.x,new Root()); } '
 			+ 'function update<R,V>(p:WritableKeyPath<R,V>,q:WritableKeyPath<V,Int>,r:R):Int { var path=p.then(q); path.set(r,42); return path.get(r); } '
 			+ 'function main():Int return Root.run();');
 		if (new compiler.ir.inspect.IrInterpreter(granted).run('main') != 42)
 			throw 'Composition lost the granted setter capability';
-		var friend = compiler.Frontend.compile('@:allow(Friend) class Item { public var value(default,null):Int=0; } '
+		var friend = compiler.Frontend.compile('@:allow(Friend) class Item { public function new() {} public var value(default,null):Int=0; } '
 			+ 'class Friend { public static function run():Int { var item=new Item(); (\\Item.value).set(item,42); return item.value; } } '
 			+ 'function main():Int return Friend.run();');
 		if (new compiler.ir.inspect.IrInterpreter(friend).run('main') != 42)
@@ -66,7 +66,7 @@ class KeyPathTypingMain {
 			'nullable intermediate');
 		expectError('struct Point { public var x:Int=0; } class Model { public final point:Point; } ',
 			'(\\Model.point.x).set(new Model(),1)', 'not writable');
-		expectError('struct Point { public var x:Int=0; } class Model implements Observable { public var point:Point; } ',
+		expectError('struct Point { public var x:Int=0; } class Model implements Observable { public function new() {} public var point:Point; } ',
 			'(\\Model.point.x).set(new Model(),1)', 'Cannot mutate a struct inside Observable');
 		expectError('struct Point { public var x:Int=0; } class Model implements Observable { public var point:Point; } '
 			+ 'function compose(p:WritableKeyPath<Model,Point>):WritableKeyPath<Model,Int> return p.then(\\Point.x); ',
