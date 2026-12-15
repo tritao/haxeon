@@ -373,9 +373,11 @@ class GenericInstantiation {
 				replayed = null;
 			}
 		}
-		var fn = replayed ?? requested;
-		if (fn == null)
+		var found = replayed ?? requested;
+		if (found == null)
 			throw new InternalError('Missing declaration for requested specialization "$name"');
+		// Non-null by its type, not by narrowing: an older compiler building this one narrows no captured local.
+		var fn:AstFunction = found;
 		session.genericSpecializations.recordReplay(name, replayed != null);
 		session.genericSpecializations.remember(request, replayed != null);
 		session.keyPaths.setConstants(name, request.constants);
