@@ -76,14 +76,14 @@ class HighlightedText implements View {
 		var ranges = matches(value, query);
 		var fonts = context.fonts;
 		if (ranges.length == 0 || fonts == null) return node;
-		var text = node.layout.textStyle, paragraph = node.layout.paragraphStyle;
-		var foreground = node.layout.textColor, accent = context.theme.tokens.accent;
+		var text = node.textStyle, paragraph = node.paragraphStyle;
+		var foreground = node.textColor, accent = context.theme.tokens.accent;
 		var resource = context.resourceState(context.id("highlight-layout"),
 			() -> new SearchTextLayout(fonts), layout -> layout.dispose()).value;
 		resource.update(value, text, paragraph, foreground,
 			Color.rgba(accent.red, accent.green, accent.blue, 0.20), ranges, query);
-		node.layout.visualKind = LayoutVisualKind.Custom;
-		node.layout.intrinsicContent = resource.content;
+		node.visualKind = LayoutVisualKind.Custom;
+		node.intrinsicContent = resource.content;
 		return node;
 	}
 }

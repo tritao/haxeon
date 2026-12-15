@@ -164,12 +164,12 @@ class UiInspector {
 		var effectDescriptions = describeEffects(effects);
 		var backdropEffectDescriptions = describeEffects(backdropEffects);
 		output.push(new UiNodeSnapshot(node.id.value, parentId, depth,
-			node.layout.visualKind, bounds, clip, content,
+			node.visualKind, bounds, clip, content,
 			geometry != null && geometry.visible, node.enabled, node.focusable,
 			focused != null && focused.equals(node.id),
 			(node.states).contains(StyleState.Hovered) || hovered != null && hovered.equals(node.id),
 			(node.states).contains(StyleState.Pressed) || pressed != null && pressed.equals(node.id),
-			node.layout.style.zIndex,
+			node.style.zIndex,
 			role, semantics == null ? haxeon.ui.semantics.Semantics.AccessibilityState.empty() : semantics.states,
 			semantics == null ? null : semantics.label,
 			semantics == null ? null : semantics.value,

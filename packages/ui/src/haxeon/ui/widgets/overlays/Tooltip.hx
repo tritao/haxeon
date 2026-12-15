@@ -183,14 +183,14 @@ class Tooltip implements View {
 				return result;
 			});
 			var tooltipNode = root.children[1];
-			var tooltipNodeStyle = tooltipNode.layout.style;
+			var tooltipNodeStyle = tooltipNode.style;
 			tooltipNodeStyle.visible = visible;
-			tooltipNode.layout.style = tooltipNodeStyle;
+			tooltipNode.style = tooltipNodeStyle;
 			// At its offset from the anchor, kept inside the viewport and no wider than it allows.
-			var tooltipNodeStyle = tooltipNode.layout.style;
+			var tooltipNodeStyle = tooltipNode.style;
 			tooltipNodeStyle.width = LayoutAxis.fit(0, (context.viewportWidth - 2 * EDGE).max(1));
-			tooltipNode.layout.style = tooltipNodeStyle;
-			tooltipNode.layout.anchor = new LayoutAnchor(AnchorTarget.Node(root.id.value), margin: EDGE);
+			tooltipNode.style = tooltipNodeStyle;
+			tooltipNode.anchor = new LayoutAnchor(AnchorTarget.Node(root.id.value), margin: EDGE);
 			tooltipNode.hitTestBehavior = HitTestBehavior.None;
 			root.hitTestSelf = false;
 			return root;
@@ -271,7 +271,7 @@ class Tooltip implements View {
 			// Below its header (from the header's middle with startAtAnchorMiddle), above it, or beside it centred and on
 			// the other side when it does not fit; kept inside the rail.
 			var beside = placement == Right;
-			tip.layout.anchor = new LayoutAnchor(AnchorTarget.Node(header.id.value),
+			tip.anchor = new LayoutAnchor(AnchorTarget.Node(header.id.value),
 				side: beside ? AnchorSide.After : placement == Above ? AnchorSide.Above : AnchorSide.Below,
 				gap: beside ? 8.0 : 4.0, align: beside || startAtAnchorMiddle ? 0.5 : 0.0, boxAlign: beside ? 0.5 : 0.0,
 				flip: beside, within: rail == null ? AnchorBounds.Viewport : AnchorBounds.Area(rail), margin: EDGE);

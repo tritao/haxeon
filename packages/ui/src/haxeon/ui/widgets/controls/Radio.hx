@@ -124,16 +124,16 @@ class Radio implements View {
 		node.add(indicator);
 
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
-		text.layout.text = label;
+		text.text = label;
 		text.applyTextStyle(context.resolveTextRole(TextRole.Label)
 			.withTextColor(context.theme.textRoleColor(TextRole.Label,
 			enabled)));
 		var fontSource = computed.source(StyleProperty.FontSize);
 		var letterSource = computed.source(StyleProperty.LetterSpacing);
-		if (fontSource != null && fontSource.layer != "framework") text.layout.textStyle =
-			text.layout.textStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
-		if (letterSource != null && letterSource.layer != "framework") text.layout.textStyle =
-			text.layout.textStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+		if (fontSource != null && fontSource.layer != "framework") text.textStyle =
+			text.textStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
+		if (letterSource != null && letterSource.layer != "framework") text.textStyle =
+			text.textStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
 		node.add(text);
 		if (enabled && hasSelectHandler) {
 			var latest = context.latestOf(this);

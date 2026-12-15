@@ -480,7 +480,7 @@ class TextField implements View {
 		}
 		if (renderWhitespace != "off") {
 			// The painter retains the value independently of the rebuilt node.
-			var fieldBackground = node.layout.style.background;
+			var fieldBackground = node.style.background;
 			var whitespaceStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -527,10 +527,10 @@ class TextField implements View {
 		var textNode = context.createNode(context.rootId("text"),
 			useTextNode ? LayoutVisualKind.Text : LayoutVisualKind.Custom,
 			textNodeStyle);
-		if (showsPlaceholder && placeholder != null) textNode.layout.text = placeholder;
-		else if (useTextNode) textNode.layout.text = editor.layoutText();
+		if (showsPlaceholder && placeholder != null) textNode.text = placeholder;
+		else if (useTextNode) textNode.text = editor.layoutText();
 		else
-			textNode.layout.intrinsicContent = editor.renderContent;
+			textNode.intrinsicContent = editor.renderContent;
 		// The text node owns this style; it can also serve as the working copy for computed font overrides.
 		var textNodeTextStyle = editor.textStyle;
 		var fontSource = computed.source(StyleProperty.FontSize);
@@ -565,7 +565,7 @@ class TextField implements View {
 			var measureNode = context.createNode(context.rootId("editor-measure"), LayoutVisualKind.Custom,
 				measureStyle);
 			measureNode.hitTestSelf = false;
-			measureNode.layout.intrinsicContent = editor.renderMeasurement;
+			measureNode.intrinsicContent = editor.renderMeasurement;
 			editorContent.add(measureNode);
 		}
 		if (editor.focused) {

@@ -431,7 +431,7 @@ class UiContext implements Disposable {
 		var live = root;
 		if (live == null || submitted.view == null || frame == null) return null;
 		submittingView = submitted.view;
-		session.verifyTree(live.layout);
+		session.verifyTree(live);
 		var liveDump = comparableDump();
 		var savedForRoot = submitted.forRoot;
 		var delta = frame.deltaSeconds;
@@ -745,14 +745,14 @@ class UiContext implements Disposable {
 		var nativeLayoutReused = !verifying && !styleInvalidation.nativeLayoutRequired
 			&& buildContext.layoutRequestRevision == submitted.layoutRequestRevision
 			&& submitted.frameWidth == frame.width && submitted.frameHeight == frame.height
-			&& next.layout.isLaidOut();
+			&& next.isLaidOut();
 		var nativeLayoutStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var resolvedGeometryChangedNodes = 0;
 		if (!nativeLayoutReused) {
 			session.verifyLayout = verifyLayout || verifyRetentionEvery > 0;
 			session.measureCost = layoutCost;
 			// A fresh build for verification lays everything out, as a reference must.
-			session.solve(next.layout, frame, !verifying);
+			session.solve(next, frame, !verifying);
 			unpublished = true;
 			frameLayoutSolves++;
 			frameNodesLaidOut += session.lastNodesLaidOut;
@@ -807,8 +807,8 @@ class UiContext implements Disposable {
 		if (unpublished) {
 			session.verifyTransactions = verifyRetentionEvery > 0;
 			// Accessibility follows what the marks hold, which the publish clears.
-			if (projection != null) projection.noteMarks(next.layout);
-			session.publish(next.layout, frame, !verifying);
+			if (projection != null) projection.noteMarks(next);
+			session.publish(next, frame, !verifying);
 			unpublished = false;
 		}
 		syncWindowDecorations();

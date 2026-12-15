@@ -31,7 +31,7 @@ class TrackedScope implements View {
 		var result = describe(context, reserved);
 		if (result == null) throw "A re-running scope returned no view";
 		var root = result.build(context).node();
-		if (style != null) root.layout.style = root.layout.style.overriddenBy(style);
+		if (style != null) root.style = root.style.overriddenBy(style);
 		return root;
 	}
 	function describe(context:BuildContext, reserved:Null<haxeon.ui.core.WidgetId>):View {

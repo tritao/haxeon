@@ -250,7 +250,7 @@ class Button implements View {
 				paragraph.tabWidth)).build(context);
 		}
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
-		text.layout.text = label;
+		text.text = label;
 		text.applyTextStyle(labelStyle);
 		return text;
 	}

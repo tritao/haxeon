@@ -236,7 +236,7 @@ class Popup implements View {
 			var content = context.withStyleParent(panelComputed,
 				() -> context.withScope(new Key("content"), () -> child.build(context)));
 			// Below the anchor, above it when there is more room there, and kept inside the layer.
-			if (anchor != null) panel.layout.anchor = new LayoutAnchor(AnchorTarget.Area(anchor),
+			if (anchor != null) panel.anchor = new LayoutAnchor(AnchorTarget.Area(anchor),
 				side: AnchorSide.Below,
 				flip: true, flipCross: flipHorizontally, within: AnchorBounds.Node(root.id.value),
 				margin: viewportMargin.max(0.0));

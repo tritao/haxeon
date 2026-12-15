@@ -814,7 +814,7 @@ internal class AccessibilityProjection {
 	/** The record of `node` with these values: `kept` when it would make that again. */
 	function makeRecord(node:RenderNode, parent:Int, key:Int, world:Rect, originX:Float, originY:Float, enabled:Bool,
 			surfaceLocal:Bool, semantics:Semantics, kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
-		var style = node.layout.storedStyle;
+		var style = node.storedStyle;
 		var clips = (style.clipHorizontal ? ClipsChildrenHorizontally : 0)
 			| (style.clipVertical ? ClipsChildrenVertically : 0);
 		var states = semantics.states;
@@ -850,16 +850,16 @@ internal class AccessibilityProjection {
 	/** The semantics `node` is projected with: its own, a scroll area's or group's for a scroll or clip, or none. */
 	static function semanticsOf(node:RenderNode):Null<Semantics> {
 		if (node.semantics != null) return cast node.semantics;
-		var style = node.layout.storedStyle;
-		if (!style.clipHorizontal && !style.clipVertical && node.layout.scroll == null) return null;
+		var style = node.storedStyle;
+		if (!style.clipHorizontal && !style.clipVertical && node.scroll == null) return null;
 		for (child in node.children)
-			if (child.layout.scroll != null) return scrollAreaSemantics;
+			if (child.scroll != null) return scrollAreaSemantics;
 		return groupSemantics;
 	}
 
 	/** Whether `node` gives what is below it surface-local bounds: a transform other than a translation, or an escape. */
 	static function escapes(node:RenderNode):Bool {
-		var style = node.layout.storedStyle;
+		var style = node.storedStyle;
 		var transform = style.transform;
 		return transform.a != 1.0 || transform.b != 0.0 || transform.c != 0.0 || transform.d != 1.0
 			|| (style.positioning == LayoutPositioning.Absolute && !style.clipToParent);

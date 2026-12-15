@@ -608,10 +608,10 @@ class TreeView implements View {
 		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
 			contentFollowsOffset: true);
 		var root = context.createNode(treeId, LayoutVisualKind.Box);
-		var rootStyle = root.layout.style;
+		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
-		root.layout.style = rootStyle;
+		root.style = rootStyle;
 		var semantics = new Semantics(AccessibilityRole.Tree) {
 			setSize = visibleCount,
 			orientation = AccessibilityOrientation.Vertical,

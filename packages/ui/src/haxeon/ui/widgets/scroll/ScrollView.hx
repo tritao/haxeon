@@ -120,12 +120,12 @@ class ScrollView implements View {
 			var semantics = new Semantics(AccessibilityRole.ScrollArea, label);
 			semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
 			viewport.semantics = semantics;
-			var viewportStyle = viewport.layout.style;
+			var viewportStyle = viewport.style;
 			viewportStyle.clipHorizontal = viewportStyle.clipHorizontal || axis == ScrollAxis.Horizontal
 				|| axis == ScrollAxis.Both;
 			viewportStyle.clipVertical = viewportStyle.clipVertical || axis == ScrollAxis.Vertical
 				|| axis == ScrollAxis.Both;
-			viewport.layout.style = viewportStyle;
+			viewport.style = viewportStyle;
 			if (!suppliedController) {
 				var stored:State<ScrollController> = context.resourceState(viewport.id,
 					() -> controller, _ -> {});
@@ -202,7 +202,7 @@ class ScrollView implements View {
 				horizontalVisibility.value.setAvailable(horizontal && controller.maxScrollX > 0
 					&& controller.viewportWidth > 0);
 			}
-			translatedContent.layout.scroll = new ContentScroll(controller, contentExtentProvider, settled);
+			translatedContent.scroll = new ContentScroll(controller, contentExtentProvider, settled);
 			var lastOffsetX = controller.offsetX, lastOffsetY = controller.offsetY;
 			binding.value.attach(controller, context.animations, visibility.value, horizontalVisibility.value, _ -> {
 				// A scroll from input or an animation moves the window: tell the owner. An offset set while a view is
@@ -381,7 +381,7 @@ class ScrollView implements View {
 
 		var track = context.createNode(context.rootId(name + "-scrollbar-track"), LayoutVisualKind.Box, trackStyle);
 		// Layout places the track and the thumb from the controller, once the viewport and its content are laid out.
-		track.layout.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
+		track.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
 			ScrollbarInset);
 		track.setStyleIdentity(new StyleIdentity("scrollbar-track", owner, owner, null, [
 			"scrollbar",
@@ -390,7 +390,7 @@ class ScrollView implements View {
 		var thumbStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
 		var thumbId = context.id(name + "-scrollbar-thumb");
 		var thumb = context.createNode(thumbId, LayoutVisualKind.Box, thumbStyle);
-		thumb.layout.placer = new ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth + ThumbPadding,
+		thumb.placer = new ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth + ThumbPadding,
 			ScrollbarInset);
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;

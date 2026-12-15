@@ -795,7 +795,7 @@ class RenderNode {
 	 * across frames to find changes to the submitted tree that nobody announced (UiContext.verifyRetentionEvery).
 	 */
 	public function fingerprint():Int {
-		return fingerprintText(layout.text, semantics == null ? null : semantics.label);
+		return fingerprintText(text, semantics == null ? null : semantics.label);
 	}
 
 	/** Inputs before a leaf's explicitly owned live updates; other inputs remain fully checked. */
@@ -803,9 +803,9 @@ class RenderNode {
 
 	function fingerprintText(text:Null<String>, label:Null<String>):Int {
 		var hash = fingerprintHash.reset();
-		hash.addInt(haxeon.Diff.fingerprint(layout.style)).addInt(layout.visualKind.rawValue).addString(text)
-			.addInt(layout.measureVersion).addBool(hitTestSelf).addBool(focusable).addBool(enabled).addString(label);
-		var color = layout.textColor;
+		hash.addInt(haxeon.Diff.fingerprint(style)).addInt(visualKind.rawValue).addString(text)
+			.addInt(measureVersion).addBool(hitTestSelf).addBool(focusable).addBool(enabled).addString(label);
+		var color = textColor;
 		if (color != null) hash.addInt(haxeon.Hashing.hash(color));
 		hash.addInt(children.length);
 		return hash.a ^ (hash.b * 31);
@@ -897,9 +897,9 @@ class RenderNode {
 		.TextField) function applyTextComponents(text:TextStyle,
 			paragraph:ParagraphStyle,
 			color:Color):RenderNode {
-		layout.textColor = color;
-		layout.textStyle = text;
-		layout.paragraphStyle = paragraph;
+		textColor = color;
+		textStyle = text;
+		paragraphStyle = paragraph;
 		return this;
 	}
 
@@ -1017,7 +1017,7 @@ class RenderNode {
 	 * change for reasons other than size or computed style.
 	 */
 	public function onPaint(@:escaping handler:Canvas->ResolvedLayoutItem->Void, ?cacheKey:String):RenderNode {
-		if (layout.visualKind != LayoutVisualKind.Custom) throw "Custom paint handlers require a Custom render node";
+		if (visualKind != LayoutVisualKind.Custom) throw "Custom paint handlers require a Custom render node";
 		if (handler == null) throw "Render paint handlers cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render paint cache keys cannot be empty";
 		var handlersList = paintHandlers;
@@ -1040,7 +1040,7 @@ class RenderNode {
 	 * decoration that are not represented by computed style or geometry.
 	 */
 	public function addDecoration(decoration:Decoration, ?cacheKey:String):RenderNode {
-		if (layout.visualKind != LayoutVisualKind.Custom) throw "Render decorations require a Custom render node";
+		if (visualKind != LayoutVisualKind.Custom) throw "Render decorations require a Custom render node";
 		if (decoration == null) throw "Render decorations cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render decoration cache keys cannot be empty";
 		var decoList = decorations;
@@ -1063,10 +1063,10 @@ class RenderNode {
 
 	/** Normalize styled boxes before comparing or submitting native layout. */
 	@:allow(haxeon.ui.core.TreeDiff) function syncPaintKind():Void {
-		if (!hasPaintHandler() || layout.visualKind == LayoutVisualKind.Custom) return;
-		if (layout.visualKind
+		if (!hasPaintHandler() || visualKind == LayoutVisualKind.Custom) return;
+		if (visualKind
 			!= LayoutVisualKind.Box) throw "Custom decorations require a Box or Custom render node (" + styleKey + ")";
-		layout.visualKind = LayoutVisualKind.Custom;
+		visualKind = LayoutVisualKind.Custom;
 	}
 
 	function set_hitTestSelf(value:Bool):Bool {
@@ -1429,17 +1429,17 @@ class RenderNode {
 
 		// Text and external intrinsic content are not represented by computed
 		// style, so classify them explicitly as both content and geometry.
-		if (layout.visualKind != previous.layout.visualKind || layout.text != previous.layout.text
-			|| layout.truncation != previous.layout.truncation
-			|| layout.measureVersion
-			!= previous.layout.measureVersion || layout.intrinsicContent != previous.layout.intrinsicContent) {
+		if (visualKind != previous.visualKind || text != previous.text
+			|| truncation != previous.truncation
+			|| measureVersion
+			!= previous.measureVersion || intrinsicContent != previous.intrinsicContent) {
 			contentChanged = true;
 			geometryChanged = true;
 			invalidationFlags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint;
 		}
 
 		// Placement is a layout input that computed style does not hold either.
-		if (layout.anchor != previous.layout.anchor) {
+		if (anchor != previous.anchor) {
 			geometryChanged = true;
 			invalidationFlags |= UiDirtyFlag.NeedsLayout;
 		}
@@ -1484,21 +1484,19 @@ class RenderNode {
 
 	/** Classifies concrete LayoutNode mutations that bypass computed styles. */
 	function layoutInputDiffFlags(previous:RenderNode):UiDirtyFlag {
-		var before = previous.layout;
-		var after = layout;
 		var flags = UiDirtyFlag.empty();
-		var beforeStyle = before.style;
-		var afterStyle = layout.style;
+		var beforeStyle = previous.style;
+		var afterStyle = style;
 		// Generated from LayoutStyle's fields (haxeon.Diff); styleFieldsClassified checks each is in a group below.
 		var changed = haxeon.Diff.mask(beforeStyle, afterStyle);
 		if ((changed & StyleLayoutFields) != 0) flags |= UiDirtyFlag.NeedsLayout;
-		if ((changed & StylePaintFields) != 0 || !haxeon.Equality.equals(before.textColor,
-			after.textColor)) flags |= UiDirtyFlag.NeedsPaint;
+		if ((changed & StylePaintFields) != 0 || !haxeon.Equality.equals(previous.textColor,
+			textColor)) flags |= UiDirtyFlag.NeedsPaint;
 		if ((changed & StyleHitFields) != 0) flags |= UiDirtyFlag.NeedsHitGeometry;
 		if ((changed & StyleTransformFields) != 0) flags |= UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
-		if (!haxeon.Equality.equals(before.peekTextStyle(), after.peekTextStyle())
-			|| !haxeon.Equality.equals(before.peekParagraphStyle(),
-			after.peekParagraphStyle())) flags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsPaint
+		if (!haxeon.Equality.equals(previous.peekTextStyle(), peekTextStyle())
+			|| !haxeon.Equality.equals(previous.peekParagraphStyle(),
+			peekParagraphStyle())) flags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsPaint
 			| UiDirtyFlag.NeedsLayout;
 		return flags;
 	}

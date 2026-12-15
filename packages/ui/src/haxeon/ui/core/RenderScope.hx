@@ -193,7 +193,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** The style the body gave `node`: under the callers' modifiers when it is this scope's root. */
 	@:allow(haxeon.ui.core.StyleBinding) function bodyStyle(node:RenderNode):haxeon.ui.NodeStyle {
-		return node == root ? boundary.style : node.layout.storedStyle;
+		return node == root ? boundary.style : node.storedStyle;
 	}
 
 	/**
@@ -203,14 +203,14 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	 */
 	@:allow(haxeon.ui.core.StyleBinding) function restyleBody(node:RenderNode, style:haxeon.ui.NodeStyle):Void {
 		if (node != root) {
-			node.layout.style = style;
+			node.style = style;
 			return;
 		}
 		removeSharedModifiers(this, node);
-		node.layout.style = style;
+		node.style = style;
 		var scope:Null<RenderScope> = this;
 		while (scope != null && scope.root == node) {
-			scope.boundary.style = node.layout.storedStyle;
+			scope.boundary.style = node.storedStyle;
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
 			scope = scope.parentScope;
 		}

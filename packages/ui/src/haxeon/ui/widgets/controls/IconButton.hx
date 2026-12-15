@@ -87,7 +87,7 @@ class IconButton implements View {
 			};
 			node.onActivate(activate);
 		}
-		var foreground = context.theme.buttonLabelColor(enabled, node.layout.style.background);
+		var foreground = context.theme.buttonLabelColor(enabled, node.style.background);
 		node.add(new Icon("glyph", icon, 16.0, foreground).build(context));
 		return node;
 	}

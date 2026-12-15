@@ -191,10 +191,10 @@ class ListView implements View {
 		var scroll = new ScrollView("viewport", new ListWindow(this, generation), viewportStyle, ScrollAxis.Vertical,
 			controller, onScroll:);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
-		var rootStyle = root.layout.style;
+		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
-		root.layout.style = rootStyle;
+		root.style = rootStyle;
 		var semantics = new Semantics(AccessibilityRole.Collection) {
 			setSize = cachedCount,
 			orientation = AccessibilityOrientation.Vertical,

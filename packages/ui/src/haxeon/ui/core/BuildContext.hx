@@ -546,7 +546,7 @@ class BuildContext implements Disposable {
 		var owner = rootOwner(id);
 		var node = owner != null ? new ScopeRootNode(id, kind, null, owner)
 			: new RenderNode(id, kind);
-		node.layout.setInitialStyle(style);
+		node.setInitialStyle(style);
 		created(node, owner);
 		return node;
 	}

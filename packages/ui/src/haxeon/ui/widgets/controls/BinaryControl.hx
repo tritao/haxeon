@@ -177,16 +177,16 @@ class BinaryControl implements View implements Observable {
 		}
 		node.add(indicator);
 		var labelNode = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
-		labelNode.layout.text = label;
+		labelNode.text = label;
 		labelNode.applyTextStyle(context.resolveTextRole(TextRole.Label)
 			.withTextColor(context.theme.textRoleColor(TextRole.Label,
 			enabled)));
 		var fontSource = computed.source(StyleProperty.FontSize);
 		var letterSource = computed.source(StyleProperty.LetterSpacing);
-		if (fontSource != null && fontSource.layer != "framework") labelNode.layout.textStyle =
-			labelNode.layout.textStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
-		if (letterSource != null && letterSource.layer != "framework") labelNode.layout.textStyle =
-			labelNode.layout.textStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+		if (fontSource != null && fontSource.layer != "framework") labelNode.textStyle =
+			labelNode.textStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
+		if (letterSource != null && letterSource.layer != "framework") labelNode.textStyle =
+			labelNode.textStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
 		node.add(labelNode);
 
 		var latest = context.latestOf(this);

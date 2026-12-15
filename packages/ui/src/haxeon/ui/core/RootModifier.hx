@@ -127,7 +127,7 @@ class RootModifier {
 	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core
 		.RenderScope) function apply(root:RenderNode):AppliedModifier {
 		var applied = new AppliedModifier(this, root);
-		var style = root.layout.style;
+		var style = root.style;
 		if (width != null) style.width = width;
 		if (height != null) style.height = height;
 		if (positioning != null) style.positioning = positioning;
@@ -136,7 +136,7 @@ class RootModifier {
 		if (zIndex != null) style.zIndex = zIndex;
 		if (visible != null) style.visible = visible;
 		if (clipToParent != null) style.clipToParent = clipToParent;
-		root.layout.style = style;
+		root.style = style;
 		if (semantics != null) root.semantics = semantics;
 		if (enabled != null) root.enabled = enabled;
 		if (focusable != null) root.focusable = focusable;
@@ -184,7 +184,7 @@ class AppliedModifier {
 	@:allow(haxeon.ui.core.RootModifier) function new(modifier:RootModifier, root:RenderNode) {
 		this.modifier = modifier;
 		this.root = root;
-		var style = root.layout.style;
+		var style = root.style;
 		width = style.width;
 		height = style.height;
 		positioning = style.positioning;
@@ -207,7 +207,7 @@ class AppliedModifier {
 
 	/** Restores what the root's body built: the replaced values, without the listeners and children the modifier added. */
 	@:allow(haxeon.ui.core.RenderScope) function remove():Void {
-		var style = root.layout.style;
+		var style = root.style;
 		if (modifier.width != null) style.width = width;
 		if (modifier.height != null) style.height = height;
 		if (modifier.positioning != null) style.positioning = positioning;
@@ -216,7 +216,7 @@ class AppliedModifier {
 		if (modifier.zIndex != null) style.zIndex = zIndex;
 		if (modifier.visible != null) style.visible = visible;
 		if (modifier.clipToParent != null) style.clipToParent = clipToParent;
-		root.layout.style = style;
+		root.style = style;
 		if (modifier.semantics != null) root.semantics = semantics;
 		if (modifier.enabled != null) root.enabled = enabled;
 		if (modifier.focusable != null) root.focusable = focusable;

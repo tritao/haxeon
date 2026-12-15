@@ -134,9 +134,9 @@ class ComboBox<T> implements View {
 				if (isOpen) context.afterBuild(() -> openState.update(false));
 				isOpen = false;
 			}
-			var rootStyle = root.layout.style;
+			var rootStyle = root.style;
 			rootStyle.zIndex = isOpen ? 10 : 0;
-			root.layout.style = rootStyle;
+			root.style = rootStyle;
 			var initialActive = filteredIndices.length == 0 ? -1 : filteredIndices[0];
 			if (selectedIndex >= 0 && contains(filteredIndices, selectedIndex)) initialActive = selectedIndex;
 			var activeState:State<Int> = context.state(context.id("active"), initialActive);

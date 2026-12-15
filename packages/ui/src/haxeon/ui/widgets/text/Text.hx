@@ -52,7 +52,7 @@ class Text implements View {
 		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), color);
 		var node = createNode(context, id, computed.toNodeStyle());
 		context.applyStyledFlags(node, identity, computed);
-		node.layout.text = value;
+		node.text = value;
 		var baseText:TextStyle;
 		var baseParagraph:ParagraphStyle;
 		var baseColor:Color;

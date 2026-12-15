@@ -123,9 +123,9 @@ class SplitView implements View {
 			var leadingPane = context.createNode(context.rootId("leading-pane"),
 				LayoutVisualKind.Box,
 				paneStyle(horizontal, resizableSide == SplitSide.Leading, paneExtent));
-			var leadingPaneStyle = leadingPane.layout.style;
+			var leadingPaneStyle = leadingPane.style;
 			leadingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Leading;
-			leadingPane.layout.style = leadingPaneStyle;
+			leadingPane.style = leadingPaneStyle;
 			var leadingNode = context.withScope(new Key("leading"), () -> {
 				return leading.build(context);
 			});
@@ -141,10 +141,10 @@ class SplitView implements View {
 					dividerComputed.toNodeStyle());
 				context.applyStyled(divider, dividerIdentity, dividerComputed);
 				if (dividerHairline) {
-					var color = divider.layout.style.background;
-					var dividerStyle = divider.layout.style;
+					var color = divider.style.background;
+					var dividerStyle = divider.style;
 					dividerStyle.background = Color.rgba(0, 0, 0, 0);
-					divider.layout.style = dividerStyle;
+					divider.style = dividerStyle;
 					var lineStyle = new LayoutStyle {
 						width = horizontal ? LayoutAxis.fixed(dividerExtent) : LayoutAxis.stretch(),
 						height = horizontal ? LayoutAxis.stretch() : LayoutAxis.fixed(dividerExtent)
@@ -180,17 +180,17 @@ class SplitView implements View {
 					var visualStyle = new LayoutStyle {
 						width = horizontal ? LayoutAxis.fixed(dividerVisualExtent) : LayoutAxis.grow(),
 						height = horizontal ? LayoutAxis.grow() : LayoutAxis.fixed(dividerVisualExtent),
-						background = divider.layout.style.background
+						background = divider.style.background
 					};
-					var dividerStyle = divider.layout.style;
+					var dividerStyle = divider.style;
 					dividerStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
 					dividerStyle.childAlignX = LayoutAlignmentX.Center;
 					dividerStyle.childAlignY = LayoutAlignmentY.Center;
-					divider.layout.style = dividerStyle;
+					divider.style = dividerStyle;
 					// Main-axis centering uses distribution; alignment centers the cross axis.
-					var dividerStyle = divider.layout.style;
+					var dividerStyle = divider.style;
 					dividerStyle.childDistribution = LayoutDistribution.Center;
-					divider.layout.style = dividerStyle;
+					divider.style = dividerStyle;
 					var visual = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Box,
 						visualStyle);
 					visual.hitTestSelf = false;
@@ -218,13 +218,13 @@ class SplitView implements View {
 					var anchor = context.createNode(context.rootId("divider-anchor"), LayoutVisualKind.Box,
 						anchorStyle);
 					anchor.hitTestSelf = false;
-					var dividerStyle = divider.layout.style;
+					var dividerStyle = divider.style;
 					dividerStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 					dividerStyle.positionX = horizontal ? -dividerExtent / 2 : 0;
 					dividerStyle.positionY = horizontal ? 0 : -dividerExtent / 2;
 					dividerStyle.zIndex = 1;
 					dividerStyle.clipToParent = false;
-					divider.layout.style = dividerStyle;
+					divider.style = dividerStyle;
 					anchor.add(divider);
 					root.add(anchor);
 				} else root.add(divider);
@@ -233,9 +233,9 @@ class SplitView implements View {
 			var trailingPane = context.createNode(context.rootId("trailing-pane"),
 				LayoutVisualKind.Box,
 				paneStyle(horizontal, resizableSide == SplitSide.Trailing, paneExtent));
-			var trailingPaneStyle = trailingPane.layout.style;
+			var trailingPaneStyle = trailingPane.style;
 			trailingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Trailing;
-			trailingPane.layout.style = trailingPaneStyle;
+			trailingPane.style = trailingPaneStyle;
 			var trailingNode = context.withScope(new Key("trailing"), () -> {
 				return trailing.build(context);
 			});
@@ -391,9 +391,10 @@ private class SplitDragState {
 	public var startPointer:Float;
 	public var startExtent:Float;
 
-	public function new() {dragging = false;
-	startPointer = 0.0;
-	startExtent = 0.0;
+	public function new() {
+		dragging = false;
+		startPointer = 0.0;
+		startExtent = 0.0;
 	}
 }
 

@@ -35,7 +35,7 @@ abstract ViewRoot(RenderNode) {
 	/** The root's background, for a parent that matches it around the root. */
 	public var background(get, never):haxeon.ui.Color;
 
-	inline function get_background():haxeon.ui.Color return this.layout.style.background;
+	inline function get_background():haxeon.ui.Color return this.style.background;
 
 	/** Calls `visit` with the root and each node below it, in tree order, to read them. */
 	public function walk(visit:NodeInfo->Void):Void this.walk(node -> visit(new NodeInfo(node)));

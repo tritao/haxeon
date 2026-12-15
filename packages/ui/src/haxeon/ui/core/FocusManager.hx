@@ -90,7 +90,7 @@ class FocusManager {
 		var best:Null<RenderNode> = null;
 		traps.forEach((id, node) -> {
 			if (nodes == null || nodes.get(id) != node || !node.isDrawn() || !inTree(node)) return;
-			if (best == null || best.layout.precedes(node.layout)) best = node;
+			if (best == null || best.precedes(node)) best = node;
 		});
 		return best;
 	}

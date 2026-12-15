@@ -111,10 +111,10 @@ class Dialog implements View {
 						var node = context.createResolvedNode(headingId, LayoutVisualKind.Text,
 							headingComputed.toNodeStyle());
 						context.applyStyled(node, headingIdentity, headingComputed);
-						node.layout.text = title;
-						node.layout.textColor = headingComputed.getColor(haxeon.ui.style.StyleProperty.TextColor);
-						node.layout.textStyle =
-							node.layout.textStyle.withFontSize(headingComputed.getNumber(haxeon.ui.style.StyleProperty
+						node.text = title;
+						node.textColor = headingComputed.getColor(haxeon.ui.style.StyleProperty.TextColor);
+						node.textStyle =
+							node.textStyle.withFontSize(headingComputed.getNumber(haxeon.ui.style.StyleProperty
 							.FontSize))
 							.withLetterSpacing(headingComputed.getNumber(haxeon.ui.style.StyleProperty.LetterSpacing));
 						node.semantics = new Semantics(AccessibilityRole.Heading, title);

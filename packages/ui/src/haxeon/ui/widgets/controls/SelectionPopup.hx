@@ -124,7 +124,7 @@ internal class SelectionPopup implements View {
 		}
 		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Custom, dropdownComputed.toNodeStyle());
 		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);
-		dropdown.layout.anchor = new LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
+		dropdown.anchor = new LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
 			flip: true,
 			margin: edge, matchAnchor: true, limitToRoom: true);
 		dropdown.onPaint((canvas, geometry) -> {

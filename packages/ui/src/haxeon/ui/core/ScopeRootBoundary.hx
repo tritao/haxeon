@@ -34,7 +34,7 @@ import haxeon.ui.style.ComputedStyle;
 	var decorations:Int = 0;
 
 	public function new(root:RenderNode) {
-		style = root.layout.storedStyle;
+		style = root.storedStyle;
 		children = [];
 		hitTestBehavior = HitTestBehavior.Auto;
 		reset(root);
@@ -42,7 +42,7 @@ import haxeon.ui.style.ComputedStyle;
 
 	/** Records what a new body built on `root`, reusing this boundary's storage. */
 	public function reset(root:RenderNode):Void {
-		style = root.layout.storedStyle;
+		style = root.storedStyle;
 		children.truncate(0);
 		for (child in root.children) children.push(child);
 		semantics = root.semantics;
@@ -77,7 +77,7 @@ import haxeon.ui.style.ComputedStyle;
 
 	/** What a caller changed on `root` since its body built it, or null when nothing did. */
 	public function callerChanges(root:RenderNode):Null<String> {
-		var styleBits = haxeon.Diff.mask(style, root.layout.storedStyle);
+		var styleBits = haxeon.Diff.mask(style, root.storedStyle);
 		if (styleBits != 0) return "layout style (fields " + styleBits + ")";
 		if (root.cursor != cursor || root.tabIndex != tabIndex || root.commandScope != commandScope
 			|| root.windowDecoration != windowDecoration || root.windowDecorationCursor != windowDecorationCursor

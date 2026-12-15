@@ -153,10 +153,10 @@ class VirtualList implements View {
 		var scroll = new ScrollView("viewport", new VirtualListWindow(this), viewportStyle,
 			ScrollAxis.Vertical, controller);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
-		var rootStyle = root.layout.style;
+		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
-		root.layout.style = rootStyle;
+		root.style = rootStyle;
 		var semantics = new Semantics(AccessibilityRole.Collection) {
 			setSize = itemCount,
 			orientation = AccessibilityOrientation.Vertical
@@ -290,17 +290,17 @@ class VirtualList implements View {
 
 		if (beforeHeight != windowBeforeHeight) {
 			var beforeSpacer = column.children[0];
-			var beforeStyle = beforeSpacer.layout.style;
+			var beforeStyle = beforeSpacer.style;
 			beforeStyle.height = LayoutAxis.fixed(beforeHeight);
-			beforeSpacer.layout.style = beforeStyle;
+			beforeSpacer.style = beforeStyle;
 			context.touch(beforeSpacer);
 			windowBeforeHeight = beforeHeight;
 		}
 		if (afterHeight != windowAfterHeight) {
 			var afterSpacer = column.children[column.children.length - 1];
-			var afterStyle = afterSpacer.layout.style;
+			var afterStyle = afterSpacer.style;
 			afterStyle.height = LayoutAxis.fixed(afterHeight);
-			afterSpacer.layout.style = afterStyle;
+			afterSpacer.style = afterStyle;
 			context.touch(afterSpacer);
 			windowAfterHeight = afterHeight;
 		}

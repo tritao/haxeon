@@ -127,7 +127,7 @@ class TreeDiff {
 			if (kept != node) {
 				frame.replace(id, kept);
 				// A node built again in the place of another takes its place in layout, which compares the two for its marks.
-				node.layout.adopt(kept.layout);
+				node.adopt(kept);
 				currentIndex.set(id, node);
 			}
 		} else {
@@ -160,12 +160,12 @@ class TreeDiff {
 			if (node.builtBy == null) node.builtBy = frame.context;
 		}
 		node.syncPaintKind();
-		var content = node.layout.intrinsicContent;
+		var content = node.intrinsicContent;
 		if (frame != null && !frame.preserveRevisions && content != null) {
 			var version = content.getVersion();
-			if (version != node.layout.measureVersion) {
-				if (prior != null && prior.layout == node.layout) prior = frame.context.comparisonPrior(prior);
-				node.layout.measureVersion = version;
+			if (version != node.measureVersion) {
+				if (prior != null && prior == node) prior = frame.context.comparisonPrior(prior);
+				node.measureVersion = version;
 			}
 		}
 		if (prior == null) {
@@ -189,7 +189,7 @@ class TreeDiff {
 			return false;
 		}
 		if (!result.treeChanged) {
-			if (prior.layout.visualKind != node.layout.visualKind) {
+			if (prior.visualKind != node.visualKind) {
 				result.treeChanged = true;
 			} else if (frame != null) {
 				if (kept == null || !frame.sameParentAndChildren(kept, node)) result.treeChanged = true;
@@ -306,12 +306,12 @@ internal class TreeDiffFrame {
 			out:Array<RenderNode>):Void {
 		out.truncate(0);
 		if (kept.size() == 0) return;
-		kept.forEach((id, node) -> if (index.get(id) == node && node.layout.isLaidOut()) out.push(node));
+		kept.forEach((id, node) -> if (index.get(id) == node && node.isLaidOut()) out.push(node));
 		if (out.length > 1) out.sort(compareTreeOrder);
 	}
 
 	static function compareTreeOrder(a:RenderNode, b:RenderNode):Int
-		return a.layout.precedes(b.layout) ? -1 : b.layout.precedes(a.layout) ? 1 : 0;
+		return a.precedes(b) ? -1 : b.precedes(a) ? 1 : 0;
 
 	/** The node submitted with `id`: the one the last comparison replaced, or the one still indexed. */
 	internal function submittedNode(id:Int, currentIndex:IntNodeMap<RenderNode>):Null<RenderNode> {
@@ -404,8 +404,8 @@ internal class TreeDiffFrame {
 		if (contentIds.size() == 0) return;
 		contentIds.forEach((id, _) -> {
 			var node = currentIndex.get(id);
-			var content = node == null ? null : node.layout.intrinsicContent;
-			if (node != null && content != null && content.getVersion() != node.layout.measureVersion) mark(node, root);
+			var content = node == null ? null : node.intrinsicContent;
+			if (node != null && content != null && content.getVersion() != node.measureVersion) mark(node, root);
 		});
 	}
 
@@ -478,13 +478,13 @@ internal class TreeDiffFrame {
 		for (node in visited) {
 			var id = node.id.value;
 			var isNew = recordTopology(node);
-			if (node.layout.intrinsicContent != null) contentIds.set(id, node);
+			if (node.intrinsicContent != null) contentIds.set(id, node);
 			else if (!isNew && hasContent) contentIds.remove(id);
 			if (node.windowDecoration != null) decorations.set(id, node);
 			else if (!isNew && hasDeco) decorations.remove(id);
 			if (node.resolvedHandlerCount() > 0) geometryNodes.set(id, node);
 			else if (!isNew && hasGeo) geometryNodes.remove(id);
-			if (node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
+			if (node.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
 				|| node.cachePolicy != CachePolicy.None) paintNodes.set(id, node);
 			else if (!isNew && hasPaint) paintNodes.remove(id);
 			if (node.focusTrap) trapNodes.set(id, node);
@@ -507,14 +507,14 @@ internal class TreeDiffFrame {
 			if (found.length >= 5) return;
 			var id = node.id.value;
 			var parent = node.parent == null ? 0 : node.parent.id.value;
-			var content = node.layout.intrinsicContent;
+			var content = node.intrinsicContent;
 			if (currentIndex.get(id) != node) found.push('node $id is not indexed as itself');
 			else if (!hasTopology(node) || topologyParent(node) != parent || !sameChildren(node, node))
 				found.push('node $id has another parent or other children recorded');
 			else if ((content != null) != contentIds.exists(id)) found.push('node $id has content kept wrongly');
 			else if ((node.windowDecoration != null) != (decorations.get(id) == node))
 				found.push('node $id has a window decoration kept wrongly');
-			else if (content != null && !wasVisited(node) && content.getVersion() != node.layout.measureVersion)
+			else if (content != null && !wasVisited(node) && content.getVersion() != node.measureVersion)
 				found.push('node $id has content whose version moved unseen');
 		});
 		var indexed = currentIndex.size();
