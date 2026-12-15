@@ -374,10 +374,10 @@ class FrontendPrunePhase {
 		return holder != null && ModuleStructures.declared(holder, origin, owners);
 	}
 
-	/** Whether `origin` (or its enclosing unit for a lambda) is reached by `ProgramUnits`. */
+	/** A dispatch entry belongs to the method that supplies its defaults, just as a lambda belongs to its enclosing unit. */
 	static function originReached(origin:String, reached:ProgramUnits.ProgramUnitsMark):Bool {
-		var root = LambdaName.is(origin) ? LambdaName.outermost(origin) : origin;
-		return reached.has(root);
+		var target = compiler.types.typing.calls.DefaultArguments.dispatchTarget(origin) ?? origin;
+		return reached.has(LambdaName.outermost(target));
 	}
 
 	/**
@@ -454,7 +454,7 @@ class FrontendPrunePhase {
 				&& (specialization || !invalidated.exists(origin))
 				&& (!specialization || fn.physicalOwner != null || readSpecializations.has(cached))
 				&& (!state.packageCode || specialization || readSpecializations.has(cached)
-					|| originReached(origin, readSpecializations))
+				|| originReached(origin, readSpecializations))
 				&& !supersededOwner
 				&& !invalidated.exists(cached) && !supersededByRetyping) {
 				valid.set(cached, true);

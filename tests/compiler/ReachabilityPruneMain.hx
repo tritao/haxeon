@@ -13,9 +13,24 @@ class ReachabilityPruneMain {
 		+ "function unusedFree():Int return 5; "
 		+ "function main():Int { var live = new Live(); var f:Dynamic = Reflect.field(live, \"hidden\"); return f == null ? 1 : f(); }";
 
+	// A method with a value default needs its dispatch entry even when a library is pruned to the units the program reaches.
+	static function libraryDispatch():Void {
+		var session = new Compiler("stdlib");
+		session.livePatching = false;
+		session.options = new compiler.CompileOptions({checkReuse: true, verifyIr: true, inlining: false});
+		session.update("Main.hx", "class Main { static function main():Int return new Library().answer(); }");
+		for (value in [41, 42]) {
+			session.update("Library.hx", "class Library { public function new() {} "
+				+ 'public function answer(value:Int = $value):Int return value; }', null, null, true);
+			var result = session.compile("Main", null, false);
+			expect(GeneratedProgramRunner.exitCode(result) == value,
+				"a library method dispatches with its current default");
+		}
+	}
+
 	static function main():Void {
+		libraryDispatch();
 		var compiler = new Compiler("stdlib");
-		// A plain build prunes; a live one (the default of a `Compiler`) keeps every function.
 		compiler.livePatching = false;
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
@@ -40,7 +55,8 @@ class ReachabilityPruneMain {
 		once.options = new compiler.CompileOptions({keepSession: false});
 		once.update("Main.hx", source);
 		var artifact = once.compile("Main", null, false).artifact.hashLink(),
-			module = artifact.module, layout = module.relocations;
+			module = artifact.module,
+			layout = module.relocations;
 		expect(layout != null && layout.lowered == null, "one-shot sections need no per-function request records");
 		if (layout != null) {
 			var remap = new compiler.backend.hl.incremental.HlSymbolRequest.HlRemap();
@@ -51,6 +67,7 @@ class ReachabilityPruneMain {
 		expect(artifact.hashLinkBytes().equals(result.artifact.hashLink().hashLinkBytes()),
 			"one-shot and session builds write identical sections");
 		var liveCompiler = new Compiler("stdlib");
+		liveCompiler.livePatching = true;
 		liveCompiler.update("Main.hx", source);
 		var live = liveCompiler.compile("Main", null, false),
 			liveNames:Map<String, Bool> = [for (fn in live.ir.functions) fn.name => true];
