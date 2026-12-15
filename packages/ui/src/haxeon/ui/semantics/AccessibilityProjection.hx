@@ -1,5 +1,7 @@
 package haxeon.ui.semantics;
 
+import haxeon.ui.IntIndex;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.OrderKeys;
@@ -65,7 +67,7 @@ internal class AccessibilityProjection {
 	public final records:Map<Int, AccessibilitySnapshotNode> = new Map();
 
 	/** Each projected node's projected children in order, the top level's under `Top`; none for a leaf. */
-	final childrenOf:Map<Int, Array<Int>> = new Map();
+	final childrenOf:IntNodeMap<Array<Int>> = new IntNodeMap(128);
 
 	/** The records given surface-local bounds, which a placement anywhere above them can move. */
 	final surfaceLocalIds:IdSet = new IdSet(64);
@@ -107,10 +109,10 @@ internal class AccessibilityProjection {
 	var stamp:Int = 0;
 
 	/** The nodes this update projected, with its stamp. */
-	final seenAt:Map<Int, Int> = new Map();
+	final seenAt:IntIndex = new IntIndex(128);
 
 	/** The regions this update walked, with its stamp. */
-	final derivedAt:Map<Int, Int> = new Map();
+	final derivedAt:IntIndex = new IntIndex(128);
 
 	/** The ids of the update's new and changed records. */
 	final changedIds:IdSet = new IdSet(64);
@@ -122,7 +124,7 @@ internal class AccessibilityProjection {
 	final found:IdSet = new IdSet(64);
 
 	/** Depths by id, for one ordering of the changed records. */
-	final depths:Map<Int, Int> = new Map();
+	final depths:IntIndex = new IntIndex(128);
 
 	final byDepth:(AccessibilitySnapshotNode, AccessibilitySnapshotNode) -> Int;
 
@@ -384,7 +386,9 @@ internal class AccessibilityProjection {
 		for (id in childrenOf.keys())
 			if (!full.childrenOf.exists(id)) return "accessibility node " + id
 				+ " keeps children a full projection has not";
-		for (id => children in full.childrenOf) {
+		for (id in full.childrenOf.keys()) {
+			var children = full.childrenOf.get(id);
+			if (children == null) continue;
 			var kept = childrenOf.get(id);
 			if (kept == null || kept.join(",") != children.join(","))
 				return "accessibility node " + id + "'s children are " + (kept == null ? "none" : kept.join(","))
@@ -581,8 +585,8 @@ internal class AccessibilityProjection {
 		commit();
 		if (ownerNode != null && ownerNode.semantics == null && !childrenOf.exists(ownerId)) {
 			dropped.push(ownerId);
-			seenAt.remove(ownerId);
-			derivedAt.remove(ownerOf(ownerNode));
+			seenAt.set(ownerId, 0);
+			derivedAt.set(ownerOf(ownerNode), 0);
 			rederive(ownerOf(ownerNode));
 		}
 	}
@@ -684,8 +688,8 @@ internal class AccessibilityProjection {
 			var owner = nodesById.get(ownerId);
 			if (owner != null && owner.semantics == null && !childrenOf.exists(ownerId)) {
 				dropped.push(ownerId);
-				seenAt.remove(ownerId);
-				derivedAt.remove(ownerOf(owner));
+				seenAt.set(ownerId, 0);
+				derivedAt.set(ownerOf(owner), 0);
 				rederive(ownerOf(owner));
 			}
 		}
@@ -737,7 +741,7 @@ internal class AccessibilityProjection {
 		if (synthesized && scratch.length == at + 1) {
 			scratch.pop();
 			siblings.pop();
-			seenAt.remove(id);
+			seenAt.set(id, 0);
 		}
 	}
 
@@ -1000,7 +1004,7 @@ internal class AccessibilityProjection {
 
 	function depthOf(id:Int):Int {
 		var known = depths.get(id);
-		if (known != null) return known;
+		if (known >= 0) return known;
 		var record = records.get(id);
 		var depth = record == null || record.parentId == Top ? 0 : depthOf(record.parentId) + 1;
 		depths.set(id, depth);

@@ -97,6 +97,13 @@ internal class IntNodeMap<T> {
 		return out;
 	}
 
+	public inline function forEachValue(visit:T->Void):Void {
+		for (i in 0...values.length) {
+			var v = values[i];
+			if (v != null) visit(v);
+		}
+	}
+
 	function grow():Void {
 		var oldKeys = slotKeys, oldValues = values;
 		var nextSize = (mask + 1) * 2;

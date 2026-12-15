@@ -1162,10 +1162,55 @@ internal class LayoutSolver {
 		// The kept children in its stacking context keep their keys, which must still follow the child order (kept
 		// siblings swapped have their keys out of order); the others are stacked after the solve, where the list puts them.
 		var keptKey = box.paintKey, floats = 0, lastFlow = 0;
+		var sameChildren = signature > 0 && !everything && ownsNodes && wasAttached && box.laidOut
+			&& (marks & LayoutNode.ChildrenChanged == 0) && previous.length == signature;
+		if (sameChildren) {
+			var nodeChildren = node.children;
+			for (i in 0...signature) {
+				var child = nodeChildren[i];
+				if (previous[i].node != child || child.replaced != null) {
+					sameChildren = false;
+					break;
+				}
+			}
+		}
 		if (signature == 0) {
 			if (previous.length > 0) {
 				for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
 				previous.truncate(0);
+			}
+		} else if (sameChildren) {
+			// Child list is unchanged: update in place without allocating or swapping `spareChildren`.
+			signature = box.childSignature;
+			var nodeChildren = node.children;
+			for (i in 0...nodeChildren.length) {
+				var child = nodeChildren[i];
+				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
+				var childBox = previous[i];
+				if (child.marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow) != 0
+					|| childBox.changeStamp == solveStamp)
+					childBox = visit(child, box);
+				childBox.attachStamp = solveStamp;
+				if (childBox.absolute) floats = (floats * 31 + child.id) * 31 + lastFlow;
+				else lastFlow = child.id;
+				if (!stackingChanged) {
+					if (!childBox.stacked) {
+						addedBoxes.push(childBox);
+						addedIndices.push(i);
+					} else if (!childBox.absolute) {
+						if (childBox.paintKey <= keptKey) {
+							unstackSubtree(childBox);
+							if (!stackingChanged) {
+								addedBoxes.push(childBox);
+								addedIndices.push(i);
+							}
+						} else {
+							keptKey = childBox.paintKey;
+						}
+					}
+				}
+				size += childBox.size;
+				if (isDirty(childBox)) below = true;
 			}
 		} else {
 			// Only a nonempty previous list needs a second buffer to identify children that left.

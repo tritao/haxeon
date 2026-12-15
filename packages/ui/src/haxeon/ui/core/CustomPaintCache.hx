@@ -3,6 +3,7 @@ package haxeon.ui.core;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.Canvas;
 import haxeon.ui.DisplayList;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
@@ -10,7 +11,7 @@ import haxeon.ui.core.RenderNode;
 
 /** The retained display lists of custom painters, by node id, and their bindings in the layout session. */
 internal class CustomPaintCache {
-	final entries:Map<Int, PaintEntry> = new Map();
+	final entries:IntNodeMap<PaintEntry> = new IntNodeMap(64);
 	// The keys of `entries`, which a frame walks without the key array a map's iteration makes.
 	final entryIds:Array<Int> = [];
 	final stale:Array<Int> = [];
@@ -173,16 +174,16 @@ internal class CustomPaintCache {
 
 	/** Paints every node again instead of reusing its list by key: the painters may be new code. */
 	public function forgetKeys():Void {
-		for (entry in entries) {
+		entries.forEachValue(entry -> {
 			entry.key = null;
 			entry.compositeKey = null;
-		}
+		});
 	}
 
 	/** Unbinds and releases every list. */
 	public function dispose(session:LayoutSession):Void {
 		session.clearCustomPaints();
-		for (entry in entries) entry.release();
+		entries.forEachValue(entry -> entry.release());
 		entries.clear();
 		entryIds.truncate(0);
 	}
