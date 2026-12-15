@@ -31,6 +31,14 @@ class IrTypeTools {
 			default: type;
 		};
 
+	/** A closed anonymous record keeps typed array storage (ADR 0040). An open structure
+	 * can view those records without changing the array's element type or its write checks. */
+	public static function isRecordStorage(element:IrType):Bool
+		return switch element {
+			case Obj(name): compiler.semantic.SemanticSignature.isAnonymousName(name);
+			default: false;
+		};
+
 	/** Whether values of `type` are held as a Dynamic is: `Dyn`, a nullable or a shared reference. */
 	public static function isDynamic(type:IrType):Bool
 		return switch type {

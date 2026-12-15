@@ -568,9 +568,9 @@ it the only one, by giving its leaves two more kinds, and to re-slice the repres
   register has exactly the field's type, which is what caught sized integer fields on the in-place path. `Dynamic` to a structure is a retype
   (decision 2): no check and no copy, so identity holds and a missing field reads as its type's default. The typer's copying conversion
   (`DynamicStructureGenerator`) and the exact-object type test it needed are deleted. At run time a structure is `Dyn`
-  (`IrTypeTools.runtimeType`), as it is `dyn` on HashLink: arrays of structures have dynamic storage and Wasm runtime type ids, so an
-  `Array<S>` view takes dynamic storage (a JSON array, an array of another shape) and rejects other exact storage, ADR 0034's checked
-  views unchanged.
+  (`IrTypeTools.runtimeType`), as it is `dyn` on HashLink. An open `Array<S>` view accepts dynamic storage (such as a JSON
+  array) and closed anonymous records of other shapes. It keeps the original array and its element checks on writes.
+  Other exact storage, including an empty `Array<Int>`, fails the cast under ADR 0034.
 
   As built, the guard is one exact-record test, not a field entry over the classes that have the field: until slice 4 a structure value
   holds its own record, or an object retyped from `Dynamic` (a dynamic object, another shape's record, an object kept across a reload),

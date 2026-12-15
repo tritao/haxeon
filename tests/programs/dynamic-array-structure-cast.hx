@@ -43,6 +43,18 @@ class Main {
 		if (narrowed.indexOf(first) != 0 || narrowed.indexOf(other) != -1 || narrowed.remove(other)
 			|| !narrowed.remove(first) || wider.length != 1 || wider[0].y != 2) Sys.exit(1);
 
+		// Check storage at the cast even when there are no elements to inspect.
+		var numbers:Array<Int> = [];
+		var erased:Dynamic = numbers;
+		var rejected = false;
+		try {
+			var invalid:Array<HasX> = cast erased;
+			if (invalid.length == 0) Sys.exit(2);
+		} catch (_:Dynamic) {
+			rejected = true;
+		}
+		if (!rejected) Sys.exit(3);
+
 		// 10 + 22 + 12 + 12 + 8 - 22 = 42
 		Sys.exit(a + b + c + d + e - 22);
 	}

@@ -785,6 +785,14 @@ class WasmGcDynamicArrays {
 		push([LocalGet(array), LocalSet(result), LocalGet(array), RefIsNull, I32Eqz, If(null)]);
 		var current = elementType(array);
 		push([LocalGet(current), LocalGet(target), I32Eq, I32Eqz, If(null)]);
+		// A checked Dynamic target denotes an open structure, which may view closed records.
+		var records = elements.filter(IrTypeTools.isRecordStorage);
+		if (records.length > 0) {
+			push([LocalGet(target), I32Const(typeId(Dyn)), I32Eq, If(null)]);
+			for (record in records)
+				push([LocalGet(current), I32Const(typeId(record)), I32Eq, If(null), LocalGet(array), Return, End]);
+			body.push(End);
+		}
 		push([LocalGet(current), I32Const(typeId(Dyn)), I32Eq, If(null)]);
 		retype(array, target);
 		body.push(Else);

@@ -1,6 +1,5 @@
 package compiler.ir.inspect;
 
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrArrayNatives;
@@ -10,14 +9,15 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrText;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrScalarWordBits;
-import compiler.ir.IrText;
-import compiler.ir.IrVerifier;
 import compiler.runtime.RuntimeType;
 
 /** Reference executor for the semantic SSA IR, independent of any target ABI. */
@@ -836,9 +836,9 @@ class IrInterpreter {
 		if (!(input is InterpArray))
 			throw "Cannot cast to Array";
 		var array:InterpArray = cast input;
-		// An Array<Dynamic> view, or one of shared references, checks nothing, as on every backend; an array of structures,
-		// dynamic at run time too, needs dynamic storage.
+		// Open structures can view dynamic storage or records of a different shape.
 		if (element.match(Dyn | SharedRef)
+			|| element.match(Structure(_)) && IrTypeTools.isRecordStorage(array.elementType)
 			|| IrVerifier.sameType(IrTypeTools.runtimeType(element), IrTypeTools.runtimeType(array.elementType)))
 			return array;
 		// The runtimes' message: the storage's element type, then the view's.

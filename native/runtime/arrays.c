@@ -449,12 +449,23 @@ HL_PRIM hl_type *HL_NAME(__array_type_of)( hl_type *element ) {
 }
 DEFINE_PRIM(_TYPE,__array_type_of,_TYPE);
 
-/* Concrete array views require exact storage; dynamic storage is retyped on the first view. Array<Dynamic> views are not
- * checked at all, so a dynamic target here is an array of structures, which needs dynamic storage. */
+/* SemanticSignature.isAnonymousName identifies closed record storage (ADR 0040). A structure
+ * view reads fields by name and writes through the original array's element checks. */
+static bool realtime_array_record_storage(hl_type *type) {
+	if (type->kind != HOBJ || type->obj == NULL || type->obj->name == NULL) return false;
+	const uchar *name = type->obj->name;
+	for (const uchar *p = USTR("$anon:"); *p; ++p)
+		if (*name++ != *p) return false;
+	return true;
+}
+
+/* Array<Dynamic> views are unchecked. A dynamic target here is an open structure view. */
 HL_PRIM varray *HL_NAME(__array_check_cast)( varray *array, hl_type *elementType ) {
 	if (elementType == NULL)
 		hl_error("Invalid array element type");
 	if (array == NULL || realtime_array_same_storage(array->at, elementType))
+		return array;
+	if (elementType->kind == HDYN && realtime_array_record_storage(array->at))
 		return array;
 	if (array->at->kind == HDYN) {
 		realtime_array_retype(array, elementType);

@@ -38,7 +38,7 @@ function main():Int {
 	if (!wrongElementType || strings.length != 2)
 		return 6;
 
-	// Exact storage of one element type is never viewed as another: an array of structures has dynamic storage (ADR 0034).
+	// A structure view accepts dynamic and record storage, but never a string array (ADR 0034).
 	var stringsAsItems = false;
 	try {
 		var unsafe:Array<Item> = cast stringsAsDynamic;

@@ -121,6 +121,7 @@ duplicate-import-occurrences
 dynamic-argument
 dynamic-arithmetic
 dynamic-array-references
+dynamic-array-structure-cast
 dynamic-array-views
 dynamic-equality
 dynamic-equality-semantics

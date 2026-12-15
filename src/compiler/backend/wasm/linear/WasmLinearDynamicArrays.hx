@@ -8,6 +8,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrArrayNatives;
 import compiler.ir.IrFunction.IrValueLaneRole;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
@@ -985,6 +986,18 @@ class WasmLinearDynamicArrays {
 			builder.localGet(array);
 			builder.return_();
 		});
+		// A checked Dynamic target denotes an open structure, which may view closed records.
+		var records = elementTypes.filter(IrTypeTools.isRecordStorage);
+		if (records.length > 0) {
+			isOneOf(builder, target, [Dyn]);
+			builder.if_(builder -> {
+				isOneOf(builder, elementType, records);
+				builder.if_(builder -> {
+					builder.localGet(array);
+					builder.return_();
+				});
+			});
+		}
 		isOneOf(builder, elementType, [Dyn]);
 		builder.if_(builder -> {
 			builder.localGet(array);

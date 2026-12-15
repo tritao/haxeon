@@ -15,13 +15,13 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.IrVerifier;
 
 /**
  * The target lowering (ADR 0003 layer 6): what a target makes of the operations the generator names the same way for every
@@ -262,8 +262,13 @@ class IrTargetLowering extends IrFunctionPass {
 	 */
 	static function checksArrayCast(body:IrBody, row:Int):Bool {
 		var source = body.operand(row, 0);
-		if (!IrTypeTools.isDynamic(body.valueType(source)) || typedElement(body.valueType(body.output(row))) == null)
+		if (!IrTypeTools.isDynamic(body.valueType(source)))
 			return false;
+		// Structure arrays use dynamic storage, but a cast to one must still reject incompatible typed storage.
+		switch body.valueType(body.output(row)) {
+			case Array(element) if (!IrTypeTools.isDynamic(element)):
+			default: return false;
+		}
 		var box = body.definingRow(source);
 		if (box < 0 || body.opcode(box) != IrOpcode.ToDyn)
 			return true;
