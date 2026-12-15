@@ -52,7 +52,7 @@ option(NKUI_ENABLE_BUDOUX
     OFF)
 option(NKUI_WEB_CANVAS_TEXT
     "Use the browser Canvas 2D text backend instead of Skribidi/HarfBuzz on Emscripten"
-    OFF)
+    ON)
 
 if(EMSCRIPTEN AND NKUI_WEB_CANVAS_TEXT)
     set(NKUI_USE_WEB_CANVAS_TEXT TRUE)

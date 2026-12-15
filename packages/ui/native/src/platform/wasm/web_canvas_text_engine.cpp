@@ -34,8 +34,66 @@ EM_JS(void, nkui_canvas_register_font,
           try {
               var face = new FontFace(family, copy.buffer);
               document.fonts.add(face);
-              face.load().catch(function() {});
+              face.load().then(function() {
+                  Module._nkuiFontEpoch = ((Module._nkuiFontEpoch || 0) + 1) | 0;
+                  if (typeof Module["haxeonWake"] === "function") Module["haxeonWake"]();
+              }).catch(function() {});
           } catch (e) {}
+      });
+
+EM_JS(uint32_t, nkui_canvas_font_epoch, (), {
+    return (Module._nkuiFontEpoch || 0) >>> 0;
+});
+
+EM_JS(int, nkui_canvas_grapheme_step,
+      (const char *utf8_ptr, int utf8_len, int cp_offset, int dir), {
+          if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return -1;
+          var state = Module._nkuiText || (Module._nkuiText = {});
+          if (!state.td) state.td = new TextDecoder("utf-8");
+          if (!state.graphemeSeg) state.graphemeSeg = new Intl.Segmenter(undefined, {granularity: "grapheme"});
+          var text = state.td.decode(HEAPU8.subarray(utf8_ptr, utf8_ptr + utf8_len));
+          var cp = 0;
+          var prev = 0;
+          for (var seg of state.graphemeSeg.segment(text)) {
+              var len = 0;
+              for (var _ of seg.segment) ++len;
+              var next = cp + len;
+              if (dir > 0) {
+                  if (cp_offset < next) return next;
+              } else if (dir < 0) {
+                  if (cp_offset <= next) return cp_offset > cp ? cp : prev;
+              } else {
+                  if (cp_offset < next) return cp;
+              }
+              prev = cp;
+              cp = next;
+          }
+          if (dir < 0) return prev;
+          return cp;
+      });
+
+EM_JS(int, nkui_canvas_word_range,
+      (const char *utf8_ptr, int utf8_len, int cp_offset, int *out_start, int *out_end), {
+          if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return 0;
+          var state = Module._nkuiText || (Module._nkuiText = {});
+          if (!state.td) state.td = new TextDecoder("utf-8");
+          if (!state.wordSeg) state.wordSeg = new Intl.Segmenter(undefined, {granularity: "word"});
+          var text = state.td.decode(HEAPU8.subarray(utf8_ptr, utf8_ptr + utf8_len));
+          var cp = 0;
+          for (var seg of state.wordSeg.segment(text)) {
+              var len = 0;
+              for (var _ of seg.segment) ++len;
+              var next = cp + len;
+              if (cp_offset < next) {
+                  HEAP32[out_start >> 2] = cp;
+                  HEAP32[out_end >> 2] = next;
+                  return 1;
+              }
+              cp = next;
+          }
+          HEAP32[out_start >> 2] = cp;
+          HEAP32[out_end >> 2] = cp;
+          return 1;
       });
 
 EM_JS(void, nkui_canvas_measure_run,
@@ -329,7 +387,9 @@ bool FontCollection::add_system_fallbacks() {
     return true;
 }
 
-uint64_t FontCollection::generation() const { return state_ ? state_->generation : 0; }
+uint64_t FontCollection::generation() const {
+    return state_ ? state_->generation + static_cast<uint64_t>(nkui_canvas_font_epoch()) : 0;
+}
 uint32_t FontCollection::font_load_count() const { return state_ ? state_->load_count : 0; }
 
 namespace {
@@ -463,6 +523,7 @@ struct TextEngine::State {
     uint32_t layout_builds = 0;
     uint32_t scale_gen = 1;
     int32_t last_scale_key = 0;
+    uint32_t observed_font_epoch = 0;
     TextEngineStats stats{};
 
     std::unordered_map<TextLayoutId, std::unique_ptr<RetainedLayout>> layouts;
@@ -480,10 +541,28 @@ struct TextEngine::State {
     State(std::shared_ptr<FontCollection> fonts, TextLayoutMutability mut)
         : font_collection(fonts ? std::move(fonts) : std::make_shared<FontCollection>()),
           mutability(mut),
+          observed_font_epoch(nkui_canvas_font_epoch()),
           scratch_alpha(kRunScratchBytes, 0) {}
+
+    void sync_font_epoch() {
+        const uint32_t epoch = nkui_canvas_font_epoch();
+        if (epoch == observed_font_epoch) return;
+        observed_font_epoch = epoch;
+        measure_cache.clear();
+        run_cache.clear();
+        for (auto &page : pages) {
+            ++page.generation;
+            std::fill(page.pixels.begin(), page.pixels.end(), 0);
+            page.reset_packer();
+            page.dirty = false;
+            page.mark_dirty(0, 0, kAtlasSize, kAtlasSize);
+        }
+        ++atlas_generation_key;
+    }
 
     CachedMeasure measure(const std::string &font_css, float letter_spacing, const char *utf8_ptr,
                           std::size_t utf8_len) {
+        sync_font_epoch();
         std::string key;
         key.reserve(font_css.size() + utf8_len + 12);
         key.append(font_css);
@@ -505,6 +584,7 @@ struct TextEngine::State {
     const CachedRun *rasterize_or_get(const std::string &font_css, float letter_spacing,
                                       const char *utf8_ptr, std::size_t utf8_len,
                                       TextRasterScale scale) {
+        sync_font_epoch();
         if (utf8_len == 0) return nullptr;
         if (last_scale_key != scale.key) {
             last_scale_key = scale.key;
@@ -1313,15 +1393,36 @@ TextPosition TextEngine::word_end(TextPosition position) const {
 }
 
 int32_t TextEngine::next_grapheme(int32_t offset) const {
-    return std::min(text_count(), std::max(0, offset) + 1);
+    const auto *layout = state_ ? state_->active_layout() : nullptr;
+    if (!layout) return 0;
+    const int32_t n = layout->text.count();
+    const int32_t clamped = std::clamp(offset, 0, n);
+    if (clamped >= n) return n;
+    const int next = nkui_canvas_grapheme_step(layout->text.utf8.data(),
+                                               static_cast<int>(layout->text.utf8.size()), clamped, 1);
+    return next >= 0 ? std::clamp(next, 0, n) : std::min(n, clamped + 1);
 }
 
 int32_t TextEngine::previous_grapheme(int32_t offset) const {
-    return std::max(0, std::min(text_count(), offset) - 1);
+    const auto *layout = state_ ? state_->active_layout() : nullptr;
+    if (!layout) return 0;
+    const int32_t n = layout->text.count();
+    const int32_t clamped = std::clamp(offset, 0, n);
+    if (clamped <= 0) return 0;
+    const int prev = nkui_canvas_grapheme_step(layout->text.utf8.data(),
+                                               static_cast<int>(layout->text.utf8.size()), clamped, -1);
+    return prev >= 0 ? std::clamp(prev, 0, n) : std::max(0, clamped - 1);
 }
 
 int32_t TextEngine::align_grapheme(int32_t offset) const {
-    return std::clamp(offset, 0, text_count());
+    const auto *layout = state_ ? state_->active_layout() : nullptr;
+    if (!layout) return 0;
+    const int32_t n = layout->text.count();
+    const int32_t clamped = std::clamp(offset, 0, n);
+    if (clamped <= 0 || clamped >= n) return clamped;
+    const int aligned = nkui_canvas_grapheme_step(layout->text.utf8.data(),
+                                                  static_cast<int>(layout->text.utf8.size()), clamped, 0);
+    return aligned >= 0 ? std::clamp(aligned, 0, n) : clamped;
 }
 
 TextRange TextEngine::word_range_at(int32_t offset) const {
@@ -1329,7 +1430,13 @@ TextRange TextEngine::word_range_at(int32_t offset) const {
     if (!layout) return {0, 0};
     const int32_t n = layout->text.count();
     if (n == 0) return {0, 0};
-    int32_t p = std::clamp(offset, 0, n - 1);
+    const int32_t p = std::clamp(offset, 0, n - 1);
+    if (!state_->code_word_boundaries) {
+        int s = 0, e = 0;
+        if (nkui_canvas_word_range(layout->text.utf8.data(),
+                                   static_cast<int>(layout->text.utf8.size()), p, &s, &e))
+            return {std::clamp(s, 0, n), std::clamp(e, 0, n)};
+    }
     const bool word = is_word_cp(layout->text.codepoints[static_cast<std::size_t>(p)]);
     int32_t s = p, e = p + 1;
     while (s > 0 && is_word_cp(layout->text.codepoints[static_cast<std::size_t>(s - 1)]) == word) --s;
