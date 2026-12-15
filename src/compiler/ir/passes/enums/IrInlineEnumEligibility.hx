@@ -1,21 +1,20 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.Maps;
-import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.IrOpcode;
 import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
+import compiler.ir.IrVerifier;
+import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.passes.objects.IrObjectReflection;
-import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
-import compiler.ir.IrVerifier;
 import compiler.semantic.SemanticSignature;
 
 private typedef EnumUseNode = {
@@ -130,7 +129,8 @@ class IrInlineEnumEligibility {
 	 * decided again and compared.
 	 */
 	public function new(program:IrProgram, planner:IrInlineEnumLayout, ?reflectableObjects:Array<String>,
-			?builder:IrBodyBuilder, ?stageMemos:compiler.ir.reuse.IrStageMemos) {
+			?builder:IrBodyBuilder, ?stageMemos:compiler.ir.reuse.IrStageMemos,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun) {
 		this.program = program;
 		this.planner = planner;
 		this.stageMemos = stageMemos;
@@ -151,7 +151,7 @@ class IrInlineEnumEligibility {
 		var uses = USES.of(stageMemos),
 			memo = STEP.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, program.functions, givenOf(program, reflectableObjects), [],
-				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn.encodedBody())));
+				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn.encodedBody())), run);
 		if (kept != null) {
 			take(kept);
 			if (stageMemos.checks

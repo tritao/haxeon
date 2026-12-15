@@ -79,7 +79,23 @@ class ReachabilityWarmEditMain {
 			"optional-scalar-flow-choice" => cast compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE.of(memos)
 		];
 
+	static function checkOutputChanges():Void {
+		var changes = new compiler.ir.pipeline.IrFunctionStages.IrStageChanges();
+		changes.produced(8, 7, [1, 4], 5);
+		var run = changes.outputRun(7), positions = run.changed;
+		if (run.since != 7 || run.number != 8 || positions == null || positions.join(",") != "1,4,5,6")
+			throw "appended helpers missing from stage changes";
+		changes.keepBefore(3);
+		var shortened = changes.outputRun(5).changed;
+		if (shortened == null || shortened.join(",") != "1,3,4")
+			throw "stage changes must cover the entire unknown suffix once";
+		changes.forget();
+		if (changes.outputRun(5).since != 0)
+			throw "forgotten stage changes must require a full comparison";
+	}
+
 	static function main():Void {
+		checkOutputChanges();
 		var failures:Array<String> = [];
 		edit(failures, "a reached body that calls another reached function", files -> files.set("Used.hx",
 			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;")), Walked, [],
@@ -123,6 +139,8 @@ class ReachabilityWarmEditMain {
 					keptPrepares = verifier.keptPrepares,
 					changedPrepares = verifier.changedPrepares,
 					comparedPrepares = verifier.comparedPrepares,
+					eligibility = compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(memos),
+					eligibilityChanges = eligibility.settledByChanges,
 					choices = choiceWalks(memos),
 					byChanges = [for (name => choice in choices) name => choice.settledByChanges];
 				for (name => count in walks)
@@ -178,6 +196,10 @@ class ReachabilityWarmEditMain {
 							for (name => choice in choices)
 								if (choice.settledByChanges - (byChanges.get(name) ?? 0) != 1)
 									throw '$name compared every function to settle its reads, not the changed ones';
+						// Eligibility consumes the tag stage's output. Check mode rebuilds that output without a delta.
+						if (!check && joined == 0 && left == 0
+							&& eligibility.settledByChanges != eligibilityChanges + 1)
+							throw "inline enum eligibility did not use the tag stage's changed positions";
 						// Each stage that keeps the places of its functions hands the changes on, so the next per-function stage
 						// compares the changed positions alone: from the start of the assembly, after the walks, after a stage
 						// that reads its pass into the tables (`done`). Checking reuse takes no such shortcut.

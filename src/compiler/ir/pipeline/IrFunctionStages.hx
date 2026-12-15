@@ -49,6 +49,25 @@ class IrStageChanges {
 		this.prefix = prefix;
 	}
 
+	/** A walk over the current output can use the producer's changes too. Its run must cover
+	 * the whole list, including any helpers appended beyond the unchanged prefix. */
+	public function outputRun(length:Int):IrStageRun {
+		var places = current;
+		if (previous == 0 || places == null)
+			return new IrStageRun(producer, 0, null);
+		if (prefix >= length && (places.length == 0 || places[places.length - 1] < length))
+			return new IrStageRun(producer, previous, places);
+		var all:Array<Int> = [];
+		for (place in places) {
+			if (place >= prefix || place >= length)
+				break;
+			all.push(place);
+		}
+		for (place in prefix...length)
+			all.push(place);
+		return new IrStageRun(producer, previous, all);
+	}
+
 	/** After a stage that may have changed the functions from `place` on: those are compared. */
 	public function keepBefore(place:Int):Void
 		if (place < prefix)
@@ -688,7 +707,8 @@ class IrFunctionStages {
 					var reader:Null<IrFactReader> = null,
 						borrowPrev = prevBaseline != null && shared && functions == memos.runChain
 							&& (pass.finishAppends() || (pass.keepsPlaces() && !pass.makesRequests())),
-						output:Null<Array<IrFunction>> = prevBaseline == null ? null : (borrowPrev ? prevBaseline : copyFrom(prevBaseline)),
+						output:Null<Array<IrFunction>> = prevBaseline == null
+							? null : (borrowPrev ? prevBaseline : copyFrom(prevBaseline)),
 						hasRequests = stage.hasRequests;
 					inline function processDirty(index:Int):Bool {
 						var fn = functions[index], slot = prevSlots[index];

@@ -87,7 +87,8 @@ class IrInlineEnumLowering {
 			? kept.decisionLayout
 			: new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsById());
-		var eligibility = new IrInlineEnumEligibility(program, decisionLayout, reflectableObjects, builder, stageMemos);
+		var eligibility = new IrInlineEnumEligibility(program, decisionLayout, reflectableObjects, builder, stageMemos,
+			changes == null ? null : changes.outputRun(program.functions.length));
 		if (stageMemos != null && kept == null)
 			stageMemos.inlineEnumSetup.write(0, null);
 		if (Maps.isEmpty(eligibility.allowed))
