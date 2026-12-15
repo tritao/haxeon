@@ -50,7 +50,23 @@ function nested():Float {
 	return sum;
 }
 
+// Both paths through the loop carry the same choice from an earlier join. The sum
+// changes on both paths. Reading the choice after the loop also visits its back edge.
+function carriedChoice(left:Bool, count:Int):Int {
+	var choice = left ? 7 : 11;
+	var sum = 0;
+	for (i in 0...count) {
+		if ((i & 1) == 0)
+			sum += i;
+		else
+			sum -= i;
+	}
+	return choice + sum;
+}
+
 function main():Int {
+	if (carriedChoice(true, 0) != 7 || carriedChoice(false, 4) != 9 || carriedChoice(true, 5) != 9)
+		return 6;
 	if (conditional(8) != 1.5)
 		return 1;
 	if (oldValue(8) != 92)
