@@ -2,8 +2,13 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.compilation.FrontendCompilation.AssemblyOrder;
 import compiler.compilation.ModuleFunctionEdges;
+import compiler.core.Source.SourceFile;
+import compiler.ir.IrBuilder;
+import compiler.ir.IrFunction;
 import compiler.modules.ModuleReachability;
+import compiler.modules.ModuleState;
 import compiler.types.typing.HelperRequests;
 
 /**
@@ -33,7 +38,39 @@ class SharedHelperOwnershipMain {
 	static function requester(name:String, body:String):String
 		return 'import haxeon.Hashing;\nclass $name { public static function check(x:Key, y:Key):Bool return $body; }';
 
+	/** A move can leave two copies of one helper. Only the current owner decides its body. */
+	static function assemblyOrder():Void {
+		function body(name:String, value:Int):IrFunction {
+			var builder = new IrBuilder();
+			builder.returnValue(builder.constInt(value));
+			return builder.finish(name, I32, Ordinary);
+		}
+		var left = new ModuleState("Left", new SourceFile("Left.hx", "")),
+			right = new ModuleState("Right", new SourceFile("Right.hx", "")),
+			modules = ["Left" => left, "Right" => right],
+			order = new AssemblyOrder(),
+			old = body("helper", 1),
+			current = body("helper", 2),
+			other = body("other", 3);
+		order.keep([old, other]);
+		left.units.setIr(old.name, old);
+		right.units.setIr(current.name, current);
+		left.units.setIr(other.name, other);
+		for (paths in [["Left", "Right"], ["Right", "Left"]]) {
+			var sorted = order.arranged(modules, paths, _ -> current);
+			if (sorted == null || sorted.length != 2 || sorted[0] != current || sorted[1] != other)
+				throw "assembly order lost the current owner's helper";
+		}
+		left.units.setIr(other.name, null);
+		if (order.arranged(modules, ["Left", "Right"], _ -> current) != null)
+			throw "a duplicate hid a missing function";
+		left.units.setIr("added", body("added", 4));
+		if (order.arranged(modules, ["Left", "Right"], _ -> current) != null)
+			throw "assembly reused the order after a function was renamed";
+	}
+
 	static function main():Void {
+		assemblyOrder();
 		var temp = Sys.getEnv("TMPDIR");
 		if (temp == null || temp == "")
 			temp = "out";

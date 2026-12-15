@@ -1,17 +1,17 @@
 package compiler.backend.hl;
 
 import compiler.backend.hl.lower.HlLoweringDecisions;
-import compiler.ir.analysis.IrLoopForest;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
+import compiler.ir.analysis.IrLoopForest;
 
 /**
  * On HashLink the lowering writes a fast path in place of a call to some runtime functions (an array push, a byte read or write; see
@@ -94,19 +94,20 @@ class IrSharedRuntimeCalls {
 			builder = new IrBodyBuilder(),
 			rows:Array<Int> = [],
 			targets:Array<Int> = [];
-		result.functions = [];
-		for (fn in program.functions) {
+		// The copy already owns its function list. Only replace callers whose bodies changed.
+		for (index in 0...program.functions.length) {
+			var fn = program.functions[index];
 			var kept = queries == null ? null : queries.sharedCalls.of(fn);
 			if (kept != null && !checks) {
 				for (call in kept.calls)
 					helper(call.name, call.signature);
-				result.functions.push(kept.result ?? fn);
+				if (kept.result != null)
+					result.functions[index] = kept.result;
 				continue;
 			}
 			// Only ordinary callers enter sharedCalls, so a cache hit already rules out a helper.
 			if (isHelper(fn.name)) {
 				present.set(fn.name, true);
-				result.functions.push(fn);
 				continue;
 			}
 			// Frozen: a rewritten function shares its columns (`IrBody.withAuxes`), unless its body is the caller's alone to edit.
@@ -146,7 +147,8 @@ class IrSharedRuntimeCalls {
 				for (index in 0...rows.length)
 					claimed.setAux(rows[index], targets[index]);
 				// Another object, as a shared copy would be: what was worked out from the function before names its old calls.
-				result.functions.push(rows.length == 0 ? fn : IrFunction.ofOwnedBody(claimed));
+				if (rows.length != 0)
+					result.functions[index] = IrFunction.ofOwnedBody(claimed);
 				continue;
 			}
 			var made = rows.length == 0
@@ -159,7 +161,8 @@ class IrSharedRuntimeCalls {
 				made = kept;
 			} else if (queries != null)
 				made = queries.sharedCalls.keep(fn, made);
-			result.functions.push(made.result ?? fn);
+			if (made.result != null)
+				result.functions[index] = made.result;
 		}
 		var added:Array<IrFunction> = [];
 		for (request in pending) {

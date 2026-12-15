@@ -613,14 +613,14 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		if (names.length == 0)
 			return rewritten;
 		names.sort(Reflect.compare);
-		rewritten = rewritten.copy();
+		var clones:Array<IrFunction> = [];
 		for (name in names) {
 			var id = compiler.core.Symbol.SymbolTable.known(name);
 			var fn = id.isNone() ? null : published.get(id);
 			if (fn != null)
-				rewritten.push(fn);
+				clones.push(fn);
 		}
-		return rewritten;
+		return rewritten.concat(clones);
 	}
 
 	static inline function cloneName(mask:Int, callee:String):String

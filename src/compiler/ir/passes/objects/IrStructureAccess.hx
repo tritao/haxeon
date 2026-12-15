@@ -3,7 +3,6 @@ package compiler.ir.passes.objects;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.StdlibNames;
-import compiler.ir.analysis.IrExactValues;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -13,10 +12,11 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrRuntimeFailure;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
-import compiler.ir.IrRuntimeFailure;
+import compiler.ir.analysis.IrExactValues;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -405,7 +405,7 @@ class IrStructureAccess extends IrFunctionPass {
 			madeAny = false;
 			return functions;
 		}
-		var result = functions.copy(), made:Array<{name:String, write:Bool, type:IrType}> = [];
+		var made:Array<{name:String, write:Bool, type:IrType}> = [];
 		// The backend's run gets a program the readers stage made the helpers of, unless it was given IR no pipeline ran on.
 		var present:Null<Map<String, Bool>> = demotesAll
 			&& helpers.keys().hasNext() ? [for (fn in functions) fn.name => true] : null;
@@ -415,15 +415,16 @@ class IrStructureAccess extends IrFunctionPass {
 				made.push({name: name, write: write, type: type});
 		}
 		made.sort((a, b) -> Reflect.compare(a.name, b.name));
+		var added:Array<IrFunction> = [];
 		for (helper in made)
-			result.push(IrFunctionStages.derived(STAGE, helper.name, this, IrFunctionStages.FROM_NAME, stageMemos,
+			added.push(IrFunctionStages.derived(STAGE, helper.name, this, IrFunctionStages.FROM_NAME, stageMemos,
 				builder, _ -> {
 					var made = byNameHelper(helper.name, helper.write, helper.type);
 					made.encodedBody();
 					made;
 				}));
 		madeAny = made.length > 0;
-		return result;
+		return madeAny ? functions.concat(added) : functions;
 	}
 
 	/** A helper's key in `helpers` and `asked`: the field type's id and whether it writes. */

@@ -140,11 +140,7 @@ class IrProgramAssembler {
 			?canonicalObjects:Array<IrObject>, ?options:compiler.CompileOptions,
 			?meter:compiler.core.IrPassMeter, ?stageMemos:compiler.ir.reuse.IrStageMemos,
 			?classIds:compiler.ir.Ir.IrClassIdState):IrProgram {
-		var allFunctions:Array<IrFunction> = [];
-		for (initializer in staticInitializers)
-			allFunctions.push(initializer);
-		for (fn in functions)
-			allFunctions.push(fn);
+		var observableHelpers:Array<IrFunction> = [];
 		if (!generator.facts.observableFieldBitsById.isEmpty())
 			for (object in objects) {
 				var count = generator.facts.observableClassFieldCount(object.name);
@@ -153,9 +149,19 @@ class IrProgramAssembler {
 				var builder = new IrBuilder();
 				builder.argument("this", Obj(object.name));
 				builder.returnValue(builder.constInt(count));
-				allFunctions.push(builder.finish(object.name + ".$haxeonObservableFieldCount", I32, Ordinary));
+				observableHelpers.push(builder.finish(object.name + ".$haxeonObservableFieldCount", I32, Ordinary));
 			}
-		for (helper in IrNullableScalarFlow.fieldHelpers(objects, stageMemos))
+		var fieldHelpers = IrNullableScalarFlow.fieldHelpers(objects, stageMemos);
+		var allFunctions:Array<IrFunction> = [];
+		allFunctions.reserve(staticInitializers.length + functions.length + observableHelpers.length
+			+ fieldHelpers.length);
+		for (initializer in staticInitializers)
+			allFunctions.push(initializer);
+		for (fn in functions)
+			allFunctions.push(fn);
+		for (helper in observableHelpers)
+			allFunctions.push(helper);
+		for (helper in fieldHelpers)
 			allFunctions.push(helper);
 		// Wasm returns a split nullable scalar result as a pair value (`IrNullableScalarFlow.ValuePair`), a value without a native
 		// layout: its own canonical layout.

@@ -697,25 +697,23 @@ class FrontendIrAssemblyPhase {
 			modules = context.state.modules,
 			names = build.names,
 			order = context.state.assemblyOrder;
-		var held:Array<IrFunction> = [];
-		for (moduleName in names) {
-			var state = modules.get(moduleName);
-			if (state != null)
-				for (_ => unit in state.units.all) {
-					var fn = unit.ir;
-					if (fn == null)
-						continue;
-					held.push(fn);
-				}
-		}
-		var arranged = order.arranged(held, name -> ownedFunction(build, name));
+		var arranged = order.arranged(modules, names, name -> ownedFunction(build, name));
 		if (arranged != null) {
 			build.cachedNames = order.names;
 			build.cached = arranged;
 			dropUnusedKeyPathFields(build.typed(), arranged);
 			return;
 		}
-		var cachedNames = [for (fn in held) fn.name];
+		var cachedNames:Array<String> = [];
+		for (moduleName in names) {
+			var state = modules.get(moduleName);
+			if (state != null)
+				for (_ => unit in state.units.all) {
+					var fn = unit.ir;
+					if (fn != null)
+						cachedNames.push(fn.name);
+				}
+		}
 		cachedNames.sort(Reflect.compare);
 		cachedNames = FrontendCompilation.uniqueSorted(cachedNames);
 		build.cachedNames = cachedNames;

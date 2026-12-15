@@ -281,10 +281,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 					for (slot in derivedSlots)
 						derivedKind.hold(db, slot);
 				}
-				var result = functions.copy();
-				for (h in madeHelpers)
-					result.push(h);
-				return result;
+				return madeHelpers.length == 0 ? functions : functions.concat(madeHelpers);
 			}
 		}
 		var names = [for (name in helpers.keys()) name];
@@ -298,7 +295,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			}
 			return functions;
 		}
-		var result = functions.copy(), made:Array<IrFunction> = [];
+		var made:Array<IrFunction> = [];
 		for (helperName in names) {
 			var helper = helpers.get(helperName);
 			if (helper != null) {
@@ -308,7 +305,6 @@ class IrStaticNullChecks extends IrFunctionPass {
 						made.encodedBody();
 						made;
 					});
-				result.push(fn);
 				made.push(fn);
 			}
 		}
@@ -326,7 +322,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			target.finishMadeHelpers = made;
 			target.finishDerivedSlots = slots;
 		}
-		return result;
+		return functions.concat(made);
 	}
 
 	static function sameHelperKeys<T>(map:Map<String, T>, expected:Array<String>):Bool {

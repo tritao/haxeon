@@ -364,43 +364,40 @@ class AssemblyOrder {
 	/** By symbol id, the name's place in `names` plus one; 0 for a name it does not have. */
 	final places:Array<Int> = [];
 
-	/** By symbol id, the last `arranged` that met the name. */
-	final met:Array<Int> = [];
-
-	/** By place, the index in its `functions` of the function `arranged` gives the name, or -1 for the one `owned` gives. */
-	final chosen:Array<Int> = [];
-
-	var round = 0;
-
 	public function new() {}
 
 	/**
-	 * `functions` in the kept order, one per name, when they have its names; else null. A name two modules hold (a generated
-	 * function another module held before) is the function `owned` gives it.
+	 * Place each cached function directly in the last assembly's order. A missing or new name requires a new sort.
+	 * When two modules hold a generated function, only its current owner's copy belongs in the assembly.
 	 */
-	public function arranged(functions:Array<IrFunction>, owned:String->IrFunction):Null<Array<IrFunction>> {
-		if (functions.length < names.length)
+	public function arranged(modules:Map<String, ModuleState>, moduleNames:Array<String>,
+			owned:String->IrFunction):Null<Array<IrFunction>> {
+		if (names.length == 0)
 			return null;
-		var mark = ++round, distinct = 0;
-		chosen.resize(names.length);
-		for (index in 0...functions.length) {
-			var id = functions[index].symbol.id, place = id < places.length ? places[id] : 0;
-			if (place == 0)
-				return null;
-			if (met[id] == mark)
-				chosen[place - 1] = -1;
-			else {
-				met[id] = mark;
-				chosen[place - 1] = index;
-				distinct++;
+		var result:Array<Null<IrFunction>> = [], distinct = 0;
+		result.resize(names.length);
+		for (moduleName in moduleNames) {
+			var state = modules.get(moduleName);
+			if (state == null)
+				continue;
+			for (_ => unit in state.units.all) {
+				var fn = unit.ir;
+				if (fn == null)
+					continue;
+				var id = fn.symbol.id, place = id < places.length ? places[id] : 0;
+				if (place == 0)
+					return null;
+				var slot = place - 1;
+				if (result[slot] == null) {
+					result[slot] = fn;
+					distinct++;
+				} else
+					result[slot] = owned(names[slot]);
 			}
 		}
 		if (distinct != names.length)
 			return null;
-		return [for (place in 0...names.length) {
-			var index = chosen[place];
-			index < 0 ? owned(names[place]) : functions[index];
-		}];
+		return cast result;
 	}
 
 	/** Keeps the order of `functions`, which are in name order, each name once. */
@@ -411,10 +408,8 @@ class AssemblyOrder {
 		ids = [for (fn in functions) fn.symbol.id];
 		for (index in 0...ids.length) {
 			var id = ids[index];
-			while (places.length <= id) {
+			while (places.length <= id)
 				places.push(0);
-				met.push(0);
-			}
 			places[id] = index + 1;
 		}
 	}
