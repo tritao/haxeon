@@ -1643,7 +1643,7 @@ class UiContext implements Disposable {
 		if (decorationWindow == null || !supportsWindowDecorations()) return;
 		// The comparison keeps the decorated nodes; regions go in tree order, as the window resolves overlaps by it.
 		decorationOrder.truncate(0);
-		for (node in comparisonFrame.decorations) decorationOrder.push(node);
+		comparisonFrame.decorations.forEachValue(node -> decorationOrder.push(node));
 		if (decorationOrder.length > 1) decorationOrder.sort(treeOrder);
 		frameDecorations.truncate(0);
 		for (node in decorationOrder) {

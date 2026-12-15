@@ -59,7 +59,7 @@ class TreeDiff {
 
 	/** Classifies `current` against `previous`, visiting both whole: for a comparison outside a frame. */
 	internal static function compare(previous:Null<RenderNode>, current:Null<RenderNode>):TreeDiff {
-		var previousIndex = new Map<Int, RenderNode>();
+		var previousIndex = new IntNodeMap<RenderNode>(64);
 		if (previous != null) previous.walk(node -> previousIndex.set(node.id.value, node));
 		var result = new TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0,
 			previous == null && current != null, false);
@@ -69,7 +69,7 @@ class TreeDiff {
 		return finish(result);
 	}
 
-	static function compareNode(node:RenderNode, previousIndex:Map<Int, RenderNode>, result:TreeDiff):Int {
+	static function compareNode(node:RenderNode, previousIndex:IntNodeMap<RenderNode>, result:TreeDiff):Int {
 		var matched = compareOne(node, previousIndex.get(node.id.value), null, result) ? 1 : 0;
 		for (child in node.children) matched += compareNode(child, previousIndex, result);
 		return matched;
@@ -85,7 +85,7 @@ class TreeDiff {
 	 * tree leave the index and the frame's topology.
 	 */
 	internal static function compareFrame(current:RenderNode, currentIndex:IntNodeMap<RenderNode>,
-			priors:Map<Int, RenderNode>, frame:TreeDiffFrame, whole:Bool):TreeDiff {
+			priors:IntNodeMap<RenderNode>, frame:TreeDiffFrame, whole:Bool):TreeDiff {
 		var result = new TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0, false, false);
 		frame.beginVisit();
 		var hasPriors = priors.size() > 0;
@@ -93,10 +93,10 @@ class TreeDiff {
 		else {
 			for (node in frame.context.touchedNodes()) frame.mark(node, current);
 			if (hasPriors) {
-				for (id => _ in priors) {
+				priors.forEach((id, _) -> {
 					var live = currentIndex.get(id);
 					if (live != null) frame.mark(live, current);
-				}
+				});
 			}
 			frame.markChangedContent(currentIndex, current);
 			if (frame.marked(current)) visitTouched(current, false, priors, hasPriors, currentIndex, frame, result);
@@ -115,7 +115,7 @@ class TreeDiff {
 		return result;
 	}
 
-	static function visitTouched(node:RenderNode, whole:Bool, priors:Map<Int, RenderNode>, hasPriors:Bool,
+	static function visitTouched(node:RenderNode, whole:Bool, priors:IntNodeMap<RenderNode>, hasPriors:Bool,
 			currentIndex:IntNodeMap<RenderNode>, frame:TreeDiffFrame, result:TreeDiff):Void {
 		var id = node.id.value;
 		var kept = currentIndex.get(id);
@@ -252,14 +252,14 @@ internal class TreeDiffFrame {
 	/** Subset of `visited` that already existed in `currentIndex` before this comparison. */
 	final visitedExisting:Array<RenderNode> = [];
 	/** The nodes carrying intrinsic content, whose version is read each frame. */
-	final contentIds:Map<Int, Bool> = new Map();
+	final contentIds:IntNodeMap<RenderNode> = new IntNodeMap(32);
 	/** The nodes marking window decoration regions. */
-	public final decorations:Map<Int, RenderNode> = new Map();
+	public final decorations:IntNodeMap<RenderNode> = new IntNodeMap(16);
 	/** The nodes with geometry callbacks, and those painted by Haxe (custom content, or cached), kept like decorations. */
-	public final geometryNodes:Map<Int, RenderNode> = new Map();
-	public final paintNodes:Map<Int, RenderNode> = new Map();
+	public final geometryNodes:IntNodeMap<RenderNode> = new IntNodeMap(32);
+	public final paintNodes:IntNodeMap<RenderNode> = new IntNodeMap(32);
 	/** The nodes that trap focus, which the focus manager reads instead of searching the tree. */
-	public final trapNodes:Map<Int, RenderNode> = new Map();
+	public final trapNodes:IntNodeMap<RenderNode> = new IntNodeMap(16);
 	/** This comparison's marks: the nodes on a path to something touched, and the nodes visited. */
 	static var markCounter:Int = 0;
 	var markStamp:Int = 0;
@@ -267,7 +267,7 @@ internal class TreeDiffFrame {
 	/** The ids the last comparison took out of the tree, subtrees included; a node moved elsewhere is not one. */
 	public final removed:Array<Int> = [];
 	/** The submitted nodes this comparison found replaced by another node of their ID. */
-	final replaced:Map<Int, RenderNode> = new Map();
+	final replaced:IntNodeMap<RenderNode> = new IntNodeMap(32);
 
 	internal function new(context:BuildContext) {
 		this.context = context;
@@ -301,11 +301,11 @@ internal class TreeDiffFrame {
 	}
 
 	/** Puts the nodes of `kept` still mounted in `index` into `out`, in tree order. */
-	internal function mountedInTreeOrder(kept:Map<Int, RenderNode>, index:IntNodeMap<RenderNode>,
+	internal function mountedInTreeOrder(kept:IntNodeMap<RenderNode>, index:IntNodeMap<RenderNode>,
 			out:Array<RenderNode>):Void {
 		out.truncate(0);
 		if (kept.size() == 0) return;
-		for (id => node in kept) if (index.get(id) == node && node.layout.isLaidOut()) out.push(node);
+		kept.forEach((id, node) -> if (index.get(id) == node && node.layout.isLaidOut()) out.push(node));
 		if (out.length > 1) out.sort(compareTreeOrder);
 	}
 
@@ -350,11 +350,11 @@ internal class TreeDiffFrame {
 	/** Marks the content nodes whose content's version moved since they were compared. */
 	internal function markChangedContent(currentIndex:IntNodeMap<RenderNode>, root:RenderNode):Void {
 		if (contentIds.size() == 0) return;
-		for (id => _ in contentIds) {
+		contentIds.forEach((id, _) -> {
 			var node = currentIndex.get(id);
 			var content = node == null ? null : node.layout.intrinsicContent;
 			if (node != null && content != null && content.getVersion() != node.layout.measureVersion) mark(node, root);
-		}
+		});
 	}
 
 	/**
@@ -424,7 +424,7 @@ internal class TreeDiffFrame {
 		for (node in visited) {
 			var id = node.id.value;
 			var isNew = topology.set(node);
-			if (node.layout.intrinsicContent != null) contentIds.set(id, true);
+			if (node.layout.intrinsicContent != null) contentIds.set(id, node);
 			else if (!isNew && hasContent) contentIds.remove(id);
 			if (node.windowDecoration != null) decorations.set(id, node);
 			else if (!isNew && hasDeco) decorations.remove(id);

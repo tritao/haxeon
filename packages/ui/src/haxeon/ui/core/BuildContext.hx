@@ -131,7 +131,7 @@ class BuildContext implements Disposable {
 	/** While set, retained caches build their subtree afresh instead of reusing it; UiContext.verifyRetention sets it. */
 	public var bypassRetention:Bool = false;
 
-	final patchPriors:Map<Int, RenderNode> = new Map();
+	final patchPriors:IntNodeMap<RenderNode> = new IntNodeMap(32);
 
 	/** Borrowed for this submission; cached instances with equal IDs are not previous-frame nodes. */
 	var submittedInstances:Null<IntNodeMap<RenderNode>>;
@@ -806,7 +806,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The nodes component reruns and announced edits replaced this frame, by ID, so the frame comparison can see what changed. */
-	public function patchedPriors():Map<Int, RenderNode> return patchPriors;
+	public function patchedPriors():IntNodeMap<RenderNode> return patchPriors;
 
 	/**
 	 * The nodes this frame touched besides the priors: those whose children changed, and live text a binding set. With
@@ -1363,7 +1363,7 @@ class BuildContext implements Disposable {
 	 * avoiding an O(all mounted scopes) parent-pointer walk when only a small part of the tree changed.
 	 */
 	internal function settleDetachedScopes(mounted:IntNodeMap<RenderNode>, removed:Array<Int>,
-			replaced:Map<Int, RenderNode>):Void {
+			replaced:IntNodeMap<RenderNode>):Void {
 		var candidates = detachedScopeScratch;
 		candidates.truncate(0);
 		if (removed.length > 0 && mountedScopeRoots.size() > 0) {
@@ -1376,12 +1376,12 @@ class BuildContext implements Disposable {
 			}
 		}
 		if (replaced.size() > 0) {
-			for (id => oldNode in replaced) {
+			replaced.forEach((id, oldNode) -> {
 				if (mounted.get(id) != oldNode) {
 					if (mountedScopeRoots.get(id) == oldNode) mountedScopeRoots.remove(id);
 					if (oldNode.scopeOwner() != null) collectDetachedFromNode(oldNode, candidates);
 				}
-			}
+			});
 		}
 		if (frameMountedScopes.length > 0) {
 			for (owner in frameMountedScopes) {

@@ -41,10 +41,10 @@ class FocusManager {
 	 * the tree for them. `traps` holds the mounted nodes that trap focus.
 	 */
 	internal function rebuild(root:Null<RenderNode>, ?nodesById:IntNodeMap<RenderNode>,
-			?traps:Map<Int, RenderNode>):Void {
+			?traps:IntNodeMap<RenderNode>):Void {
 		// A tree taken without its index (a tool, a test) is indexed here.
 		if (nodesById == null || traps == null) {
-			var index = new IntNodeMap<RenderNode>(64), found = new Map<Int, RenderNode>();
+			var index = new IntNodeMap<RenderNode>(64), found = new IntNodeMap<RenderNode>(16);
 			if (root != null) root.walk(node -> {
 				index.set(node.id.value, node);
 				if (node.focusTrap) found.set(node.id.value, node);
@@ -85,13 +85,13 @@ class FocusManager {
 	}
 
 	/** The trap that holds focus: of the mounted, drawn traps, the last in tree order, as a nested one is inside its own. */
-	function topTrap(traps:Map<Int, RenderNode>):Null<RenderNode> {
+	function topTrap(traps:IntNodeMap<RenderNode>):Null<RenderNode> {
 		var nodes = nodesById;
 		var best:Null<RenderNode> = null;
-		for (id => node in traps) {
-			if (nodes == null || nodes.get(id) != node || !node.isDrawn() || !inTree(node)) continue;
+		traps.forEach((id, node) -> {
+			if (nodes == null || nodes.get(id) != node || !node.isDrawn() || !inTree(node)) return;
 			if (best == null || best.layout.precedes(node.layout)) best = node;
-		}
+		});
 		return best;
 	}
 
