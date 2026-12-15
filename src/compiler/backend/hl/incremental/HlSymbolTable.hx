@@ -1,6 +1,9 @@
 package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
@@ -74,16 +77,16 @@ class HlSymbolTable {
 	public var classIds:Map<String, Int> = [];
 
 	/** The strings and the globals only ever grow, so forked tables share them (`HlStringEntries`, `HlGlobalEntries`). */
-	var stringEntries = new HlStringEntries([], []);
+	var stringEntries = new HlStringEntries([], new SymbolMap());
 
-	var globalEntries = new HlGlobalEntries([], [], []);
+	var globalEntries = new HlGlobalEntries([], new SymbolMap(), []);
 
 	/** How many of `globalEntries.stringConstants` this table has, the literals among its `globalCount` globals. */
 	public var stringConstantCount(default, null) = 0;
 
 	var intIndices:Map<Int, Int> = [];
-	var floatIndices:Map<String, Int> = [];
-	var typeIndices:Map<String, Int> = [];
+	var floatIndices = new SymbolMap<Int>();
+	var typeIndices = new SymbolMap<Int>();
 
 	/**
 	 * `typeIndices` by type id (`IrTypeIds`), or -1, so interning a type it already has is an array read. It only learns facts
@@ -91,11 +94,11 @@ class HlSymbolTable {
 	 * them (`fork`, `writable`), and a server's next build keeps it; `renameTypes` drops it with the keys it rewrites.
 	 */
 	var typeIndex:Array<Int> = [];
-	var objectIndices:Map<String, Int> = [];
-	var objectMethodIndices:Map<String, Map<String, Int>> = [];
-	var pendingTypes:Map<String, Bool> = [];
+	var objectIndices = new SymbolMap<Int>();
+	var objectMethodIndices = new SymbolMap<SymbolMap<Int>>();
+	var pendingTypes = new SymbolMap<Bool>();
 	/** Counts are needed only while reserved boxed descriptors are still being assembled. */
-	final pendingEnumCaseCounts:Map<String, Int> = [];
+	final pendingEnumCaseCounts = new SymbolMap<Int>();
 
 	/**
 	 * The groups of tables this table shares with a fork (`fork`): a group is copied before its first change, so changing one
@@ -324,17 +327,17 @@ class HlSymbolTable {
 		}
 		if (copied & FLOATS != 0) {
 			floats = floats.copy();
-			floatIndices = [for (key => value in floatIndices) key => value];
+			floatIndices = floatIndices.copy();
 		}
 		if (copied & TYPES != 0) {
 			types = types.copy();
-			typeIndices = [for (key => value in typeIndices) key => value];
+			typeIndices = typeIndices.copy();
 			typeIndex = typeIndex.copy();
-			pendingTypes = [for (key => value in pendingTypes) key => value];
+			pendingTypes = pendingTypes.copy();
 		}
 		if (copied & OBJECTS != 0) {
-			objectIndices = [for (key => value in objectIndices) key => value];
-			var objectMethods:Map<String, Map<String, Int>> = [];
+			objectIndices = objectIndices.copy();
+			var objectMethods = new SymbolMap<SymbolMap<Int>>();
 			copyNestedMap(objectMethodIndices, objectMethods);
 			objectMethodIndices = objectMethods;
 		}
@@ -379,13 +382,19 @@ class HlSymbolTable {
 
 	/** The index of string `value`, or null when this table does not have it. */
 	inline function stringIndex(value:String):Null<Int> {
-		var index = stringEntries.indices.get(value);
+		var id = SymbolTable.known(value);
+		if (value.length > 0 && id.isNone())
+			return null;
+		var index = stringEntries.indices.get(id);
 		return index != null && index < stringCount ? index : null;
 	}
 
 	/** The index of the global named `name`, or null when this table does not have it. */
 	inline function globalIndex(name:String):Null<Int> {
-		var index = globalEntries.indices.get(name);
+		var id = SymbolTable.known(name);
+		if (id.isNone())
+			return null;
+		var index = globalEntries.indices.get(id);
 		return index != null && index < globalCount ? index : null;
 	}
 
@@ -397,7 +406,7 @@ class HlSymbolTable {
 			types: types.copy(),
 			globals: globalEntries.types.slice(0, globalCount),
 			typeIndices: orderedMap(typeIndices),
-			globalIndices: orderedMap(namedGlobals()),
+			globalIndices: orderedGlobalMap(),
 			objectIndices: orderedMap(objectIndices),
 			objectMethodIndices: orderedNestedMap(objectMethodIndices)
 		};
@@ -414,17 +423,19 @@ class HlSymbolTable {
 		var strings = result.stringEntries;
 		for (value in state.strings)
 			strings.values.push(value);
-		for (index in 0...state.strings.length)
-			if (strings.indices.exists(state.strings[index]))
+		for (index in 0...state.strings.length) {
+			var strId = SymbolTable.intern(state.strings[index]);
+			if (strings.indices.exists(strId))
 				throw new InternalError("Duplicate persisted string symbol");
 			else
-				strings.indices.set(state.strings[index], index);
+				strings.indices.set(strId, index);
+		}
 		result.stringCount = state.strings.length;
 		for (value in state.floats)
 			result.floats.push(value);
 		for (index in 0...state.floats.length) {
 			// The key `internFloat` looks constants up by: a decoded table must find the floats it already holds.
-			var key = floatKey(state.floats[index]);
+			var key = SymbolTable.intern(floatKey(state.floats[index]));
 			if (result.floatIndices.exists(key))
 				throw new InternalError("Duplicate persisted float symbol");
 			else
@@ -446,45 +457,56 @@ class HlSymbolTable {
 		return result;
 	}
 
-	static function orderedMap(values:Map<String, Int>):Array<HlNamedIndex> {
-		var result:Array<HlNamedIndex> = [for (name => index in values) {
-			name: name, index: index
+	function orderedGlobalMap():Array<HlNamedIndex> {
+		var result:Array<HlNamedIndex> = [
+			for (sym => index in globalEntries.indices)
+				if (index < globalCount) {name: sym.name(), index: index}
+		];
+		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		return result;
+	}
+
+	static function orderedMap(values:SymbolMap<Int>):Array<HlNamedIndex> {
+		var result:Array<HlNamedIndex> = [for (sym => index in values) {
+			name: sym.name(), index: index
 		}];
 		result.sort((a, b) -> Reflect.compare(a.name, b.name));
 		return result;
 	}
 
-	static function orderedNestedMap(values:Map<String, Map<String, Int>>):Array<HlNamedSlots> {
-		var result:Array<HlNamedSlots> = [for (name => slots in values) {
-			name: name, slots: orderedMap(slots)
+	static function orderedNestedMap(values:SymbolMap<SymbolMap<Int>>):Array<HlNamedSlots> {
+		var result:Array<HlNamedSlots> = [for (sym => slots in values) {
+			name: sym.name(), slots: orderedMap(slots)
 		}];
 		result.sort((a, b) -> Reflect.compare(a.name, b.name));
 		return result;
 	}
 
-	static function loadMap(entries:Array<HlNamedIndex>, target:Map<String, Int>, kind:String):Void
+	static function loadMap(entries:Array<HlNamedIndex>, target:SymbolMap<Int>, kind:String):Void
 		for (entry in entries) {
-			if (entry.name.length == 0 || entry.index < 0 || target.exists(entry.name))
+			var id = SymbolTable.intern(entry.name);
+			if (entry.name.length == 0 || entry.index < 0 || target.exists(id))
 				throw new InternalError('Invalid persisted $kind index');
-			target.set(entry.name, entry.index);
+			target.set(id, entry.index);
 		}
 
-	static function loadNestedMap(entries:Array<HlNamedSlots>, target:Map<String, Map<String, Int>>, kind:String):Void
+	static function loadNestedMap(entries:Array<HlNamedSlots>, target:SymbolMap<SymbolMap<Int>>, kind:String):Void
 		for (entry in entries) {
-			if (entry.name.length == 0 || target.exists(entry.name))
+			var id = SymbolTable.intern(entry.name);
+			if (entry.name.length == 0 || target.exists(id))
 				throw new InternalError('Invalid persisted $kind owner');
-			var slots:Map<String, Int> = [];
+			var slots = new SymbolMap<Int>();
 			loadMap(entry.slots, slots, kind);
-			target.set(entry.name, slots);
+			target.set(id, slots);
 		}
 
-	static function copyMap(source:Map<String, Int>, target:Map<String, Int>):Void
+	static function copyMap(source:SymbolMap<Int>, target:SymbolMap<Int>):Void
 		for (key => value in source)
 			target.set(key, value);
 
-	static function copyNestedMap(source:Map<String, Map<String, Int>>, target:Map<String, Map<String, Int>>):Void
+	static function copyNestedMap(source:SymbolMap<SymbolMap<Int>>, target:SymbolMap<SymbolMap<Int>>):Void
 		for (name => values in source) {
-			var copied:Map<String, Int> = [];
+			var copied = new SymbolMap<Int>();
 			copyMap(values, copied);
 			target.set(name, copied);
 		}
@@ -507,7 +529,7 @@ class HlSymbolTable {
 		appendableStrings();
 		var index = stringCount;
 		stringEntries.values.push(value);
-		stringEntries.indices.set(value, index);
+		stringEntries.indices.set(SymbolTable.intern(value), index);
 		stringCount = index + 1;
 		return index;
 	}
@@ -518,7 +540,7 @@ class HlSymbolTable {
 	 * string key merged distinct constants when the compiler itself ran on HashLink.
 	 */
 	public function internFloat(value:Float):Int {
-		var key = floatKey(value);
+		var key = SymbolTable.intern(floatKey(value));
 		var existing = floatIndices.get(key);
 		if (existing != null)
 			return existing;
@@ -533,8 +555,10 @@ class HlSymbolTable {
 	public inline function findInt(value:Int):Null<Int>
 		return intIndices.get(value);
 
-	public inline function findFloatKey(key:String):Null<Int>
-		return floatIndices.get(key);
+	public inline function findFloatKey(key:String):Null<Int> {
+		var id = SymbolTable.known(key);
+		return id.isNone() ? null : floatIndices.get(id);
+	}
 
 	public inline function findString(value:String):Null<Int>
 		return stringIndex(value);
@@ -542,8 +566,10 @@ class HlSymbolTable {
 	public inline function findGlobal(name:String):Null<Int>
 		return globalIndex(name);
 
-	public inline function findTypeKey(key:String):Null<Int>
-		return typeIndices.get(key);
+	public inline function findTypeKey(key:String):Null<Int> {
+		var id = SymbolTable.known(key);
+		return id.isNone() ? null : typeIndices.get(id);
+	}
 
 	public inline function findTypeIdCached(id:Int):Int
 		return id < typeIndex.length ? typeIndex[id] : -1;
@@ -553,7 +579,8 @@ class HlSymbolTable {
 		for (id in 0...17) {
 			var known = id < typeIndex.length ? typeIndex[id] : -1;
 			if (known < 0) {
-				var found = typeIndices.get(typeKey(IrTypeIds.type(id)));
+				var keyId = SymbolTable.known(typeKey(IrTypeIds.type(id)));
+				var found = keyId.isNone() ? null : typeIndices.get(keyId);
 				if (found != null) {
 					while (typeIndex.length <= id)
 						typeIndex.push(-1);
@@ -562,7 +589,8 @@ class HlSymbolTable {
 			}
 		}
 		for (object in objects) {
-			var found = typeIndices.get('obj:${object.name}');
+			var keyId = SymbolTable.known('obj:${object.name}');
+			var found = keyId.isNone() ? null : typeIndices.get(keyId);
 			if (found != null) {
 				var id = IrTypeIds.id(IrType.Obj(object.name));
 				while (typeIndex.length <= id)
@@ -571,7 +599,8 @@ class HlSymbolTable {
 			}
 		}
 		for (enumDecl in enums) {
-			var found = typeIndices.get('enum:${enumDecl.name}');
+			var keyId = SymbolTable.known('enum:${enumDecl.name}');
+			var found = keyId.isNone() ? null : typeIndices.get(keyId);
 			if (found != null) {
 				var id = IrTypeIds.id(IrType.Enum(enumDecl.name));
 				while (typeIndex.length <= id)
@@ -605,7 +634,7 @@ class HlSymbolTable {
 
 	/** `internReference` of the type with id `id`; `key` is its `typeKey` when the caller has it already (`HlRequestAnswers`). */
 	public function internReferenceId(id:Int, ?key:String):Int {
-		var reference = "ref:" + (key ?? typeKey(IrTypeIds.type(id)));
+		var reference = SymbolTable.intern("ref:" + (key ?? typeKey(IrTypeIds.type(id))));
 		var existing = typeIndices.get(reference);
 		if (existing != null)
 			return existing;
@@ -618,7 +647,7 @@ class HlSymbolTable {
 
 	/** Release-only tags with no boxed use have exactly the ordinary I32 runtime type. */
 	public function internScalarEnumTag(name:String):Void {
-		var key = typeKey(EnumTag(name));
+		var key = SymbolTable.intern(typeKey(EnumTag(name)));
 		if (typeIndices.exists(key)) return;
 		writable(TYPES);
 		typeIndices.set(key, internType(I32));
@@ -640,19 +669,22 @@ class HlSymbolTable {
 	}
 
 	function internTypeByKey(type:IrType, key:String):Int {
-		var existing = typeIndices.get(key);
+		var keyId = SymbolTable.intern(key);
+		var existing = typeIndices.get(keyId);
 		if (existing != null)
 			return existing;
 		writable(TYPES);
 		switch type {
 			case EnumTag(name):
-				var boxed = typeIndices.get('enum:$name');
+				var boxedKey = SymbolTable.known('enum:$name');
+				var boxed = boxedKey.isNone() ? null : typeIndices.get(boxedKey);
 				if (boxed == null)
 					throw new InternalError('Enum tag "$name" must be registered before use');
 				var caseCount:Int = switch types[boxed] {
 					case HlTypeDef.Enum(_, _, constructors): constructors.length;
 					default:
-						var pendingCount = pendingEnumCaseCounts.get(name);
+						var nameId = SymbolTable.known(name);
+						var pendingCount = nameId.isNone() ? null : pendingEnumCaseCounts.get(nameId);
 						if (pendingCount == null)
 							throw new InternalError('Missing enum tag declaration "$name"');
 						var count:Int = pendingCount;
@@ -661,17 +693,17 @@ class HlSymbolTable {
 				var cacheGlobals = [for (i in 0...caseCount) internEnumConstant(name, i)];
 				var index = types.length;
 				types.push(HlTypeDef.EnumTag(boxed, cacheGlobals));
-				typeIndices.set(key, index);
+				typeIndices.set(keyId, index);
 				return index;
 			case Function(arguments, result):
-				return internFunctionByKey(arguments, result, key);
+				return internFunctionByKey(arguments, result, keyId);
 			case Enum(name):
 				throw new InternalError('Enum type "$name" must be registered before use');
 			case Virtual(_), Structure(_), SharedRef:
 				// An interface or structure value is its object (docs/design/INTERFACE_VALUES.md, STRUCTURE_VALUES.md), and a
 				// shared reference the reference itself; the interface's own type is what type tests name (`interfaceType`).
 				var dynamicIndex = internType(Dyn);
-				typeIndices.set(key, dynamicIndex);
+				typeIndices.set(keyId, dynamicIndex);
 				return dynamicIndex;
 			case Nullable(element):
 				// Nullable value objects retain their payload type in IR, but still use the previous Dyn ABI.
@@ -679,7 +711,7 @@ class HlSymbolTable {
 				switch element {
 					case Obj(_) | Virtual(_) | Structure(_):
 						var dynamicIndex = internType(Dyn);
-						typeIndices.set(key, dynamicIndex);
+						typeIndices.set(keyId, dynamicIndex);
 						return dynamicIndex;
 					default:
 				}
@@ -687,13 +719,13 @@ class HlSymbolTable {
 				var parameter = internType(element);
 				var nullIndex = types.length;
 				types.push(HlTypeDef.Parameterized(HlType.Null, parameter));
-				typeIndices.set(key, nullIndex);
+				typeIndices.set(keyId, nullIndex);
 				return nullIndex;
 			default:
 		}
 		switch type {
 			case Bytes:
-				return internStringObject(key);
+				return internStringObject(keyId);
 			default:
 		}
 		var index = types.length;
@@ -732,7 +764,7 @@ class HlSymbolTable {
 					case Enum(name): throw new InternalError('Enum type "$name" must be registered before use');
 				});
 		});
-		typeIndices.set(key, index);
+		typeIndices.set(keyId, index);
 		return index;
 	}
 
@@ -747,7 +779,7 @@ class HlSymbolTable {
 		return id == null ? -1 : id;
 	}
 
-	function internStringObject(key:String):Int {
+	function internStringObject(keyId:SymbolId):Int {
 		var fields:Array<HlObjectField> = [
 			{name: internString("bytes"), type: internType(RawPtr)},
 			{name: internString("length"), type: internType(I32)},
@@ -756,7 +788,7 @@ class HlSymbolTable {
 		],
 			index = types.length;
 		types.push(HlTypeDef.Object(internString("String"), -1, 0, fields, [], [], classId("String"), []));
-		typeIndices.set(key, index);
+		typeIndices.set(keyId, index);
 		return index;
 	}
 
@@ -766,7 +798,8 @@ class HlSymbolTable {
 	 */
 	public function internRuntimeHeader(kind:HlRuntimeHeader):Int {
 		var key = RUNTIME_HEADER_PREFIX + Std.string(kind);
-		var existing = typeIndices.get(key);
+		var keyId = SymbolTable.intern(key);
+		var existing = typeIndices.get(keyId);
 		if (existing != null)
 			return existing;
 		writable(TYPES);
@@ -789,7 +822,7 @@ class HlSymbolTable {
 		},
 			index = types.length;
 		types.push(HlTypeDef.Object(internString(key), -1, 0, fields, [], [], -1, []));
-		typeIndices.set(key, index);
+		typeIndices.set(keyId, index);
 		return index;
 	}
 
@@ -809,10 +842,11 @@ class HlSymbolTable {
 		return haxe.io.Bytes.ofString(value).length;
 
 	public function internEnum(enumDecl:IrEnum):Int {
-		var key = 'enum:${enumDecl.name}';
+		var key = SymbolTable.intern('enum:${enumDecl.name}');
+		var nameId = SymbolTable.intern(enumDecl.name);
 		var existing = typeIndices.get(key);
 		if (existing != null && !pendingTypes.exists(key)) {
-			pendingEnumCaseCounts.remove(enumDecl.name);
+			pendingEnumCaseCounts.remove(nameId);
 			return existing;
 		}
 		ensureWritable();
@@ -829,7 +863,7 @@ class HlSymbolTable {
 			types.push(Enum(internString(enumDecl.name), 0, constructors));
 			typeIndices.set(key, index);
 		}
-		pendingEnumCaseCounts.remove(enumDecl.name);
+		pendingEnumCaseCounts.remove(nameId);
 		return index;
 	}
 
@@ -840,7 +874,7 @@ class HlSymbolTable {
 	 * makes another type. Its bases are interned first (`HlLower`).
 	 */
 	public function internInterface(interfaceDecl:IrInterface):Int {
-		var name = interfaceDecl.name, key = 'virt:$name';
+		var name = interfaceDecl.name, key = SymbolTable.intern('virt:$name');
 		var existing = typeIndices.get(key);
 		if (existing != null && !pendingTypes.exists(key))
 			return existing;
@@ -873,10 +907,11 @@ class HlSymbolTable {
 	 * that already exist (see `assignReservedField`). `interfaces`: those the class implements that its base does not, which its type
 	 * lists for a reflective type test (`HlTypeDef.Object`).
 	 */
-	public function internObject(object:IrObject, functionIndices:Map<String, Int>, ?valueObjects:Map<String, Bool>,
+	public function internObject(object:IrObject, functionIndices:Map<String, Int>, ?valueObjects:SymbolMap<Bool>,
 			?interfaces:Array<String>,
 			reserve:Int = 0, ?typedEntries:Array<compiler.ir.Ir.IrObjectMethod>):Int {
-		var existingObject = objectIndices.get(object.name);
+		var objectId = SymbolTable.intern(object.name);
+		var existingObject = objectIndices.get(objectId);
 		if (existingObject != null)
 			return existingObject;
 		ensureWritable();
@@ -889,7 +924,8 @@ class HlSymbolTable {
 		var implemented:Array<Int> = [];
 		if (interfaces != null)
 			for (name in interfaces) {
-				var virtualType = typeIndices.get('virt:$name');
+				var virtKey = SymbolTable.known('virt:$name');
+				var virtualType = virtKey.isNone() ? null : typeIndices.get(virtKey);
 				if (virtualType == null)
 					throw new InternalError('Interface "$name" must be registered before "${object.name}"');
 				implemented.push(virtualType);
@@ -899,18 +935,19 @@ class HlSymbolTable {
 			for (_ in 0...reserve)
 				fields.push({name: unnamed, type: reserved});
 		}
-		var key = 'obj:${object.name}',
+		var key = SymbolTable.intern('obj:${object.name}'),
 			index:Int = typeIndices.get(key) ?? types.length,
 			global = globalCount + 1;
-		var base = -1, slots:Map<String, Int> = [], nextSlot = 0;
+		var base = -1, slots = new SymbolMap<Int>(), nextSlot = 0;
 		if (object.base != null) {
 			var baseName = Std.string(object.base);
-			var baseKey = 'obj:$baseName';
-			var baseIndex = typeIndices.get(baseKey);
+			var baseKey = SymbolTable.known('obj:$baseName');
+			var baseIndex = baseKey.isNone() ? null : typeIndices.get(baseKey);
 			if (baseIndex == null)
 				throw new InternalError('Object base "$baseName" must be registered before "${object.name}"');
 			base = baseIndex;
-			var baseMethods = objectMethodIndices.get(baseName);
+			var baseId = SymbolTable.known(baseName);
+			var baseMethods = baseId.isNone() ? null : objectMethodIndices.get(baseId);
 			if (baseMethods != null)
 				for (name => slot in baseMethods) {
 					slots.set(name, slot);
@@ -920,13 +957,14 @@ class HlSymbolTable {
 		}
 		var methods:Array<HlObjectMethod> = [];
 		for (method in object.methods) {
-			var existingSlot = slots.get(method.name);
+			var methodId = SymbolTable.intern(method.name);
+			var existingSlot = slots.get(methodId);
 			var slot:Int;
 			if (existingSlot != null)
 				slot = existingSlot;
 			else {
 				slot = nextSlot++;
-				slots.set(method.name, slot);
+				slots.set(methodId, slot);
 			}
 			var functionIndex = functionIndices.get(method.functionName.name);
 			if (functionIndex == null)
@@ -955,8 +993,8 @@ class HlSymbolTable {
 			types.push(definition);
 			typeIndices.set(key, index);
 		}
-		objectIndices.set(object.name, index);
-		objectMethodIndices.set(object.name, slots);
+		objectIndices.set(objectId, index);
+		objectMethodIndices.set(objectId, slots);
 		appendGlobal(index);
 		return index;
 	}
@@ -979,7 +1017,8 @@ class HlSymbolTable {
 		if (rewrite.isEmpty())
 			return [];
 		var renamed:Array<{from:String, to:String}> = [];
-		for (name => index in objectIndices) {
+		for (sym => index in objectIndices) {
+			var name = sym.name();
 			var next = rewrite.apply(name);
 			if (next == name)
 				continue;
@@ -993,16 +1032,22 @@ class HlSymbolTable {
 		}
 		renamed.sort((left, right) -> Reflect.compare(left.from, right.from));
 		ensureWritable();
-		typeIndices = rewrite.keys(typeIndices);
+		var nextTypeIndices = new SymbolMap<Int>();
+		for (key => index in typeIndices)
+			nextTypeIndices.set(SymbolTable.intern(rewrite.apply(key.name())), index);
+		typeIndices = nextTypeIndices;
 		typeIndex = [];
-		objectIndices = rewrite.keys(objectIndices);
-		var methods:Map<String, Map<String, Int>> = [];
-		for (name => slots in objectMethodIndices)
-			methods.set(rewrite.apply(name), slots);
+		var nextObjectIndices = new SymbolMap<Int>();
+		for (sym => index in objectIndices)
+			nextObjectIndices.set(SymbolTable.intern(rewrite.apply(sym.name())), index);
+		objectIndices = nextObjectIndices;
+		var methods = new SymbolMap<SymbolMap<Int>>();
+		for (sym => slots in objectMethodIndices)
+			methods.set(SymbolTable.intern(rewrite.apply(sym.name())), slots);
 		objectMethodIndices = methods;
-		var pending:Map<String, Bool> = [];
+		var pending = new SymbolMap<Bool>();
 		for (key => value in pendingTypes)
-			pending.set(rewrite.apply(key), value);
+			pending.set(SymbolTable.intern(rewrite.apply(key.name())), value);
 		pendingTypes = pending;
 		return renamed;
 	}
@@ -1016,24 +1061,31 @@ class HlSymbolTable {
 	 */
 	public function renamedTypeKeys():Map<Int, String> {
 		var keys:Map<Int, String> = [];
-		for (name => index in objectIndices)
+		for (sym => index in objectIndices) {
+			var name = sym.name();
 			switch types[index] {
 				case Object(defined, _, _, _, _, _, _, _) | Structure(defined, _, _, _, _) if (string(defined) != name):
 					keys.set(index, name);
 				default:
 			}
+		}
 		return keys;
 	}
 
 	/** The published definition of object `name`, or null when no published type has that name. */
 	public function objectDefinition(name:String):Null<{index:Int, definition:HlTypeDef}> {
-		var index = objectIndices.get(name);
+		var id = SymbolTable.known(name);
+		if (id.isNone())
+			return null;
+		var index = objectIndices.get(id);
 		return index == null ? null : {index: index, definition: types[index]};
 	}
 
 	/** Slot indices of the methods `name` dispatches through its prototype, its own and inherited, or null for an unknown object. */
-	public function objectMethodSlots(name:String):Null<Map<String, Int>>
-		return objectMethodIndices.get(name);
+	public function objectMethodSlots(name:String):Null<SymbolMap<Int>> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : objectMethodIndices.get(id);
+	}
 
 	/** Whether `field` is a reserved slot no field has taken yet. */
 	public function isReservedField(field:HlObjectField):Bool
@@ -1101,11 +1153,11 @@ class HlSymbolTable {
 			default: 0;
 		};
 
-	public function internObjectFieldType(type:IrType, valueObjects:Null<Map<String, Bool>>,
+	public function internObjectFieldType(type:IrType, valueObjects:Null<SymbolMap<Bool>>,
 			nativeLayout:Null<compiler.ir.Ir.IrScalarStorage>):Int {
 		return switch type {
-			case Obj(name) if (valueObjects != null && valueObjects.exists(name)):
-				var parameter = internType(type), key = 'packed:obj:$name';
+			case Obj(name) if (valueObjects != null && {var objId = SymbolTable.known(name); !objId.isNone() && valueObjects.exists(objId);}):
+				var parameter = internType(type), key = SymbolTable.intern('packed:obj:$name');
 				var existing = typeIndices.get(key);
 				if (existing != null) existing;
 				else {
@@ -1189,7 +1241,7 @@ class HlSymbolTable {
 	}
 
 	function internStorageType(key:String, type:HlTypeDef):Int {
-		var typeKey = 'native-storage:$key';
+		var typeKey = SymbolTable.intern('native-storage:$key');
 		var existing = typeIndices.get(typeKey);
 		if (existing != null)
 			return existing;
@@ -1200,20 +1252,24 @@ class HlSymbolTable {
 		return index;
 	}
 
-	public function hasType(key:String):Bool
-		return typeIndices.exists(key);
+	public function hasType(key:String):Bool {
+		var id = SymbolTable.known(key);
+		return !id.isNone() && typeIndices.exists(id);
+	}
 
 	/** Whether interface `name`'s type is interned (`internInterface`). */
 	public function hasInterface(name:String):Bool {
-		var key = 'virt:$name';
-		return typeIndices.exists(key) && !pendingTypes.exists(key);
+		var key = SymbolTable.known('virt:$name');
+		return !key.isNone() && typeIndices.exists(key) && !pendingTypes.exists(key);
 	}
 
-	public function hasObjectMethods(name:String):Bool
-		return objectMethodIndices.exists(name);
+	public function hasObjectMethods(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && objectMethodIndices.exists(id);
+	}
 
 	public function reserveEnum(declaration:IrEnum):Int {
-		pendingEnumCaseCounts.set(declaration.name, declaration.cases.length);
+		pendingEnumCaseCounts.set(SymbolTable.intern(declaration.name), declaration.cases.length);
 		return reserveType('enum:${declaration.name}');
 	}
 
@@ -1225,7 +1281,8 @@ class HlSymbolTable {
 	 * it. A value of the interface is not of this type: it is its object, a Dyn.
 	 */
 	public function interfaceType(name:String):Int {
-		var index = typeIndices.get('virt:$name');
+		var key = SymbolTable.known('virt:$name');
+		var index = key.isNone() ? null : typeIndices.get(key);
 		if (index == null)
 			throw new InternalError('Interface "$name" must be registered before use');
 		return index;
@@ -1235,14 +1292,15 @@ class HlSymbolTable {
 		return reserveType('obj:$name');
 
 	function reserveType(key:String):Int {
-		var existing = typeIndices.get(key);
+		var keyId = SymbolTable.intern(key);
+		var existing = typeIndices.get(keyId);
 		if (existing != null)
 			return existing;
 		writable(TYPES);
 		var index = types.length;
 		types.push(HlTypeDef.Simple(HlType.Void));
-		typeIndices.set(key, index);
-		pendingTypes.set(key, true);
+		typeIndices.set(keyId, index);
+		pendingTypes.set(keyId, true);
 		return index;
 	}
 
@@ -1257,7 +1315,7 @@ class HlSymbolTable {
 			default: type;
 		};
 		var index = appendGlobal(internType(storage));
-		globalEntries.indices.set(name, index);
+		globalEntries.indices.set(SymbolTable.intern(name), index);
 		if (StringTools.startsWith(name, STRING_CONSTANT_PREFIX)) {
 			globalEntries.stringConstants.push({global: index, value: name.substr(STRING_CONSTANT_PREFIX.length)});
 			stringConstantCount++;
@@ -1289,9 +1347,9 @@ class HlSymbolTable {
 	/** The name of each global by index (`HlCode.globalNames`): null for a class value, which its object type names. */
 	public function globalNames():Array<Null<String>> {
 		var names:Array<Null<String>> = [for (_ in 0...globalCount) null];
-		for (name => index in globalEntries.indices)
+		for (sym => index in globalEntries.indices)
 			if (index < globalCount)
-				names[index] = name;
+				names[index] = sym.name();
 		return names;
 	}
 
@@ -1311,14 +1369,14 @@ class HlSymbolTable {
 	/** Visit the named globals added by this build's functions. */
 	public function eachNewGlobal(fromIndex:Int, visit:String->Void):Void {
 		if (globalCount > fromIndex)
-			for (name => index in globalEntries.indices)
+			for (sym => index in globalEntries.indices)
 				if (index >= fromIndex && index < globalCount)
-					visit(name);
+					visit(sym.name());
 	}
 
 	/** Every named global (the static fields), by name: what a refused patch names a stored closure's holder by. */
 	public function namedGlobals():Map<String, Int>
-		return [for (name => index in globalEntries.indices) if (index < globalCount) name => index];
+		return [for (sym => index in globalEntries.indices) if (index < globalCount) sym.name() => index];
 
 	/** The literal globals, in index order, with the literal each one holds; read at once, as later globals can extend it. */
 	public function stringConstantGlobals():Array<{global:Int, value:String}> {
@@ -1330,11 +1388,13 @@ class HlSymbolTable {
 	public function sameStringConstants(other:HlSymbolTable):Bool
 		return globalEntries == other.globalEntries && stringConstantCount == other.stringConstantCount;
 
-	static function collectStringConstants(globalIndices:Map<String, Int>):Array<{global:Int, value:String}> {
+	static function collectStringConstants(globalIndices:SymbolMap<Int>):Array<{global:Int, value:String}> {
 		var result:Array<{global:Int, value:String}> = [];
-		for (name => index in globalIndices)
+		for (sym => index in globalIndices) {
+			var name = sym.name();
 			if (StringTools.startsWith(name, STRING_CONSTANT_PREFIX))
 				result.push({global: index, value: name.substr(STRING_CONSTANT_PREFIX.length)});
+		}
 		result.sort((left, right) -> left.global < right.global ? -1 : left.global > right.global ? 1 : 0);
 		return result;
 	}
@@ -1347,10 +1407,12 @@ class HlSymbolTable {
 	}
 
 	public function requireObjectMethodIndex(objectName:String, methodName:String):Int {
-		var methods = objectMethodIndices.get(objectName);
+		var objId = SymbolTable.known(objectName);
+		var methods = objId.isNone() ? null : objectMethodIndices.get(objId);
 		if (methods == null)
 			throw new InternalError('Unknown IR method "$objectName.$methodName"');
-		var index = methods.get(methodName);
+		var methodId = SymbolTable.known(methodName);
+		var index = methodId.isNone() ? null : methods.get(methodId);
 		if (index == null)
 			throw new InternalError('Unknown IR method "$objectName.$methodName"');
 		return index;
@@ -1359,12 +1421,12 @@ class HlSymbolTable {
 	public function internFunction(arguments:Array<IrType>, result:IrType):Int
 		return internType(Function(arguments, result));
 
-	function internFunctionByKey(arguments:Array<IrType>, result:IrType, key:String):Int {
+	function internFunctionByKey(arguments:Array<IrType>, result:IrType, keyId:SymbolId):Int {
 		var args = [for (a in arguments) internType(a)],
 			ret = internDeclaredType(result, false),
 			index = types.length;
 		types.push(Function(args, ret));
-		typeIndices.set(key, index);
+		typeIndices.set(keyId, index);
 		return index;
 	}
 
@@ -1410,20 +1472,24 @@ class HlSymbolTable {
 @:nullSafety(Strict)
 private class HlStringEntries {
 	public final values:Array<String>;
-	public final indices:Map<String, Int>;
+	public final indices:SymbolMap<Int>;
 
 	/** A copy of a prefix of `values`, given to the modules of tables that long (`HlSymbolTable.stringTable`). */
 	public var table:Array<String> = [];
 
-	public function new(values:Array<String>, indices:Map<String, Int>) {
+	public function new(values:Array<String>, indices:SymbolMap<Int>) {
 		this.values = values;
 		this.indices = indices;
 	}
 
 	/** The first `count` strings, apart from the rest. */
-	public function prefix(count:Int):HlStringEntries
-		return new HlStringEntries(values.slice(0, count),
-			[for (value => index in indices) if (index < count) value => index]);
+	public function prefix(count:Int):HlStringEntries {
+		var next = new SymbolMap<Int>();
+		for (value => index in indices)
+			if (index < count)
+				next.set(value, index);
+		return new HlStringEntries(values.slice(0, count), next);
+	}
 }
 
 /** The globals of forked tables, shared as `HlStringEntries` shares their strings: each table sees its `globalCount`. */
@@ -1433,7 +1499,7 @@ private class HlGlobalEntries {
 	public final types:Array<Int>;
 
 	/** The named globals by name: the static fields and the constants. */
-	public final indices:Map<String, Int>;
+	public final indices:SymbolMap<Int>;
 
 	/** The literal globals in index order, so a build reads only these and a patch only the ones past the published globals. */
 	public final stringConstants:Array<{global:Int, value:String}>;
@@ -1441,15 +1507,18 @@ private class HlGlobalEntries {
 	/** A copy of a prefix of `types`, as `HlStringEntries.table`. */
 	public var table:Array<Int> = [];
 
-	public function new(types:Array<Int>, indices:Map<String, Int>, stringConstants:Array<{global:Int, value:String}>) {
+	public function new(types:Array<Int>, indices:SymbolMap<Int>, stringConstants:Array<{global:Int, value:String}>) {
 		this.types = types;
 		this.indices = indices;
 		this.stringConstants = stringConstants;
 	}
 
 	/** The first `count` globals, with the first `constants` literals among them, apart from the rest. */
-	public function prefix(count:Int, constants:Int):HlGlobalEntries
-		return new HlGlobalEntries(types.slice(0, count),
-			[for (name => index in indices) if (index < count) name => index],
-			stringConstants.slice(0, constants));
+	public function prefix(count:Int, constants:Int):HlGlobalEntries {
+		var next = new SymbolMap<Int>();
+		for (name => index in indices)
+			if (index < count)
+				next.set(name, index);
+		return new HlGlobalEntries(types.slice(0, count), next, stringConstants.slice(0, constants));
+	}
 }

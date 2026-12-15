@@ -212,7 +212,7 @@ class HlLoweredDeclarations {
 	public final enumTypes:Map<String, Int>;
 	public final interfaceBases:Map<String, Array<String>>;
 	public final objectsByName:compiler.core.Symbol.SymbolMap<IrObject>;
-	public final nativeVisible:Map<String, Bool>;
+	public final nativeVisible:compiler.core.Symbol.SymbolMap<Bool>;
 	public final natives:Array<HlNative>;
 	public final runtimeNatives:Array<IrNative>;
 	public final runtimeNativesByName:Map<String, IrNative>;
@@ -239,7 +239,7 @@ class HlLoweredDeclarations {
 			typedEntries:Map<String, Array<IrObjectMethod>>,
 			objectTypes:Map<String, Int>,
 			enumTypes:Map<String, Int>, interfaceBases:Map<String, Array<String>>,
-			objectsByName:compiler.core.Symbol.SymbolMap<IrObject>, nativeVisible:Map<String, Bool>,
+			objectsByName:compiler.core.Symbol.SymbolMap<IrObject>, nativeVisible:compiler.core.Symbol.SymbolMap<Bool>,
 			natives:Array<HlNative>) {
 		enums = program.enums.copy();
 		this.runtimeEnums = runtimeEnums.copy();

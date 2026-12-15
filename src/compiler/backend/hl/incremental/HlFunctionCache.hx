@@ -148,41 +148,44 @@ class HlFunctionCache {
 	 * Renames functions, all at once: each key of `names` that the cache knows takes the value as its name, keeping its slot,
 	 * code and signature. A name nothing is renamed away from must not be taken.
 	 */
-	public function rename(names:Map<String, String>):Void {
-		var moved:Array<{from:String, to:String}> = [];
-		for (from => to in names)
+	public function rename(names:SymbolMap<String>):Void {
+		var moved:Array<{fromId:compiler.core.Symbol.SymbolId, from:String, to:String}> = [];
+		for (fromId => to in names) {
+			var from = fromId.name();
 			if (from != to && userSlots.exists(from))
-				moved.push({from: from, to: to});
+				moved.push({fromId: fromId, from: from, to: to});
+		}
 		if (moved.length == 0)
 			return;
 		ownSlots();
 		ownFunctions();
-		var sources:Map<String, Bool> = [for (entry in moved) entry.from => true];
+		var sources = new SymbolMap<Bool>();
 		for (entry in moved)
-			if (!sources.exists(entry.to) && userSlots.exists(entry.to))
+			sources.set(entry.fromId, true);
+		for (entry in moved) {
+			var toId = SymbolTable.known(entry.to);
+			if ((toId.isNone() || !sources.exists(toId)) && userSlots.exists(entry.to))
 				throw new InternalError('Cannot rename function ${entry.from} to ${entry.to}, which exists');
-		var slotsOf:Map<String, Int> = [],
+		}
+		var slotsOf = new SymbolMap<Int>(),
 			bodies = new SymbolMap<IrFunction>();
 		for (entry in moved) {
 			var slot = userSlots.get(entry.from);
 			if (slot != null)
-				slotsOf.set(entry.from, slot);
-			var fromId = SymbolTable.known(entry.from);
-			var body = fromId.isNone() ? null : functions.get(fromId);
+				slotsOf.set(entry.fromId, slot);
+			var body = functions.get(entry.fromId);
 			if (body != null)
-				bodies.set(fromId, body);
+				bodies.set(entry.fromId, body);
 			userSlots.remove(entry.from);
-			if (!fromId.isNone())
-				functions.remove(fromId);
+			functions.remove(entry.fromId);
 		}
 		for (entry in moved) {
-			var slot = slotsOf.get(entry.from);
+			var slot = slotsOf.get(entry.fromId);
 			if (slot != null) {
 				userSlots.set(entry.to, slot);
 				slots[slot] = entry.to;
 			}
-			var fromId = SymbolTable.known(entry.from);
-			var body = fromId.isNone() ? null : bodies.get(fromId);
+			var body = bodies.get(entry.fromId);
 			if (body != null)
 				functions.set(SymbolTable.intern(entry.to), body.copyAs(entry.to));
 		}

@@ -109,6 +109,9 @@ class HlRemap {
 
 	public static function methodSlotAnswer(symbols:HlSymbolTable, typeName:String, name:String):Int {
 		var slots = symbols.objectMethodSlots(typeName);
-		return slots == null ? 0 : slots.exists(name) ? 1 : 2;
+		if (slots == null)
+			return 0;
+		var nameId = compiler.core.Symbol.SymbolTable.known(name);
+		return !nameId.isNone() && slots.exists(nameId) ? 1 : 2;
 	}
 }

@@ -328,7 +328,7 @@ class HlLower {
 	final fieldSlots:SymbolMap<Map<Int, {index:Int, owner:String}>> = new SymbolMap();
 
 	/** Objects a native signature reaches, which keep the layout the natives were built against (see `reservedSlots`). */
-	var nativeVisible:Map<String, Bool> = [];
+	var nativeVisible = new SymbolMap<Bool>();
 
 	final regenerated = new SymbolMap<Bool>();
 	final developmentMetadata:Bool;
@@ -1951,10 +1951,10 @@ class HlLower {
 			symbols.reserveObject(object.name);
 		if (fieldReserve > 0)
 			nativeVisible = nativeVisibleObjects(program.objects, [runtimeNatives, cCallNatives]);
-		var valueObjects:Map<String, Bool> = [];
+		var valueObjects = new SymbolMap<Bool>();
 		for (object in program.objects)
 			if (object.isValue)
-				valueObjects.set(object.name, true);
+				valueObjects.set(SymbolTable.intern(object.name), true);
 		var enumById = new SymbolMap<Int>();
 		for (enumDecl in runtimeEnums) {
 			var idx = symbols.internEnum(enumDecl);
@@ -5156,7 +5156,7 @@ class HlLower {
 			|| object.isValue
 			|| object.nativeLayout != null
 			|| StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)
-			|| nativeVisible.exists(object.name))
+			|| {var id = SymbolTable.known(object.name); !id.isNone() && nativeVisible.exists(id);})
 			return 0;
 		for (field in object.fields)
 			if (field.nativeLayout != null)
@@ -5170,9 +5170,9 @@ class HlLower {
 	 * (`append_type` in module.c), so reserved slots there would not match the library's declared signature.
 	 */
 	public static function nativeVisibleObjects(objects:Array<IrObject>,
-			natives:Array<Array<IrNative>>):Map<String, Bool> {
+			natives:Array<Array<IrNative>>):SymbolMap<Bool> {
 		var byId = new SymbolMap<IrObject>(),
-			visible:Map<String, Bool> = [],
+			visible = new SymbolMap<Bool>(),
 			pending:Array<IrType> = [];
 		for (object in objects)
 			byId.set(SymbolTable.intern(object.name), object);
@@ -5188,16 +5188,16 @@ class HlLower {
 				case Obj(name):
 					var id = SymbolTable.known(name);
 					var object = id.isNone() ? null : byId.get(id);
-					while (object != null && !visible.exists(object.name)) {
-						visible.set(object.name, true);
+					while (object != null && !visible.exists(id)) {
+						visible.set(id, true);
 						for (field in object.fields)
 							pending.push(field.type);
 						var base = object.base;
 						if (base == null)
 							object = null;
 						else {
-							var baseId = SymbolTable.known(base);
-							object = baseId.isNone() ? null : byId.get(baseId);
+							id = SymbolTable.known(base);
+							object = id.isNone() ? null : byId.get(id);
 						}
 					}
 				case Nullable(element):
@@ -5270,7 +5270,8 @@ class HlLower {
 		if (keys != null)
 			requestKeys.recordMethodSlotKnown(typeName, name, HlRemap.methodSlotAnswer(symbols, typeName, name), keys,
 				recordedAnswers);
-		if (slots == null || slots.exists(name))
+		var nameId = SymbolTable.known(name);
+		if (slots == null || (!nameId.isNone() && slots.exists(nameId)))
 			return null;
 		var owner:Null<String> = typeName;
 		while (owner != null) {

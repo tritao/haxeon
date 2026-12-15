@@ -1,7 +1,6 @@
 package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
-import compiler.core.Maps;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.SourceAnchor.SourceAnchors;
@@ -189,13 +188,13 @@ class HlModuleAssembler {
 	 * but instances made while it was gone never ran its initializer, and the others hold a stale value. So the field counts
 	 * as one the running module lacks (`publishedField`), and its initializer runs on every instance again.
 	 */
-	var retiredFields:Map<String, Bool> = [];
+	var retiredFields = new SymbolMap<Bool>();
 
 	/**
 	 * The functions of the program the last build assembled, so the next one knows which it drops (see `dropGuards`); null
 	 * when unknown, after a restore, when every function no build has is treated as dropped.
 	 */
-	var programNames:Null<Map<String, Bool>> = null;
+	var programNames:Null<SymbolMap<Bool>> = null;
 
 	/**
 	 * The functions whose code in the module is a declaration stub (`IrProgram.stubbedFunctions`): a method no build reached
@@ -296,7 +295,7 @@ class HlModuleAssembler {
 		result.loweredTables = loweredTables;
 		result.queries = queries;
 		result.irVerified = irVerified;
-		result.retiredFields = [for (name in retiredFields.keys()) name => true];
+		result.retiredFields = retiredFields.copy();
 		result.renamed = renamed.copy();
 		result.programNames = programNames;
 		result.plannedObjects = plannedObjects;
@@ -324,15 +323,19 @@ class HlModuleAssembler {
 	 * Whether object `objectName` has a field `fieldName` in the module this assembler published. False for an object it
 	 * has not published: the object is new, and nothing needs its fields initialized.
 	 */
-	public function publishedField(objectName:String, fieldName:String):Bool
-		return initialized
-			&& symbols.objectFieldIndex(objectName, fieldName) != null
-			&& !retiredFields.exists(objectName + "." + fieldName);
+	public function publishedField(objectName:String, fieldName:String):Bool {
+		if (!initialized || symbols.objectFieldIndex(objectName, fieldName) == null)
+			return false;
+		var retiredId = SymbolTable.known(objectName + "." + fieldName);
+		return retiredId.isNone() || !retiredFields.exists(retiredId);
+	}
 
 	public function publishedObject(objectName:String):Bool
 		return initialized && symbols.objectDefinition(objectName) != null;
 
-	public function exportState():HlAssemblerState
+	public function exportState():HlAssemblerState {
+		var retiredList = [for (sym in retiredFields.keys()) sym.name()];
+		retiredList.sort(Reflect.compare);
 		return {
 			initialized: initialized,
 			revision: revision,
@@ -345,9 +348,10 @@ class HlModuleAssembler {
 			cache: HlFunctionCacheStateCodec.encode(cache.exportState()),
 			runtimeNatives: runtimeNatives.copy(),
 			dispatchNatives: dispatchNatives == null ? null : dispatchNatives.copy(),
-			retiredFields: [for (name in retiredFields.keys()) name],
+			retiredFields: retiredList,
 			sections: [for (path => digest in sectionDigests) {path: path, digest: digest}]
 		};
+	}
 
 	public static function fromState(state:HlAssemblerState):HlModuleAssembler {
 		var result = new HlModuleAssembler();
@@ -361,7 +365,7 @@ class HlModuleAssembler {
 		result.dispatchNatives = state.dispatchNatives == null ? null : state.dispatchNatives.copy();
 		if (state.retiredFields != null)
 			for (name in state.retiredFields)
-				result.retiredFields.set(name, true);
+				result.retiredFields.set(SymbolTable.intern(name), true);
 		for (section in state.sections)
 			result.sectionDigests.set(section.path, section.digest);
 		if (state.revision < 0
@@ -408,21 +412,27 @@ class HlModuleAssembler {
 	 */
 	public function renameLambdas(steps:Array<NameRewrite>):Void
 		for (step in steps) {
-			var names:Map<String, String> = [], renames:Array<{from:String, to:String}> = [];
-			for (name in cache.slots)
-				names.set(name, step.apply(name));
-			for (from => to in names)
-				if (from != to) {
-					renamed.set(to, true);
-					renames.push({from: from, to: to});
+			var names = new SymbolMap<String>(), renames:Array<{from:String, to:String}> = [];
+			for (name in cache.slots) {
+				var next = step.apply(name);
+				names.set(SymbolTable.intern(name), next);
+				if (name != next) {
+					renamed.set(SymbolTable.intern(next), true);
+					renames.push({from: name, to: next});
 				}
+			}
 			cache.rename(names);
 			renameLowered(names);
 			recordRenames(renames.concat(symbols.renameTypes(step)));
 			plannedObjects = new SymbolMap();
 			liveChain++;
-			if (programNames != null)
-				programNames = step.keys(programNames);
+			var prevProgramNames = programNames;
+			if (prevProgramNames != null) {
+				var nextProgramNames = new SymbolMap<Bool>();
+				for (sym in prevProgramNames.keys())
+					nextProgramNames.set(SymbolTable.intern(step.apply(sym.name())), true);
+				programNames = nextProgramNames;
+			}
 		}
 
 	/**
@@ -430,11 +440,12 @@ class HlModuleAssembler {
 	 * patch, which applies its renames all at once to the running module's names, renames each once.
 	 */
 	function recordRenames(renames:Array<{from:String, to:String}>):Void {
-		var earlier = pendingRenames, composed = [for (rename in earlier) rename], byTarget:Map<String, Int> = [];
+		var earlier = pendingRenames, composed = [for (rename in earlier) rename], byTarget = new SymbolMap<Int>();
 		for (index in 0...earlier.length)
-			byTarget.set(earlier[index].to, index);
+			byTarget.set(SymbolTable.intern(earlier[index].to), index);
 		for (rename in renames) {
-			var index = byTarget.get(rename.from);
+			var fromId = SymbolTable.known(rename.from);
+			var index = fromId.isNone() ? null : byTarget.get(fromId);
 			if (index == null)
 				composed.push(rename);
 			else
@@ -448,31 +459,34 @@ class HlModuleAssembler {
 	 * or makes closures of their slots, was lowered against the old names: the next assembly lowers it again, from the IR the
 	 * names have now, without patching it into the running module, which keeps its functions in their slots.
 	 */
-	var renamed:Map<String, Bool> = [];
+	var renamed = new SymbolMap<Bool>();
 
 	/** The functions to lower again after a rename (`renamed`): the renamed ones and those whose code reaches their slots. */
-	function afterRenames(present:Map<String, Bool>):Array<String> {
-		if (Maps.isEmpty(renamed))
+	function afterRenames(present:SymbolMap<Bool>):Array<String> {
+		if (renamed.isEmpty())
 			return [];
 		var slots:Map<Int, Bool> = [], result:Array<String> = [];
-		for (name in renamed.keys()) {
-			var lowered = published.entries.get(name);
+		for (sym in renamed.keys()) {
+			var lowered = published.entries.get(sym.name());
 			if (lowered != null)
 				slots.set(lowered.fn.functionIndex, true);
 		}
-		for (name => entry in published.entries)
-			if (present.exists(name) && !RetiredName.is(name)
-				&& (renamed.exists(name) || referencesAny(entry.fn, slots)))
+		for (name => entry in published.entries) {
+			var nameId = SymbolTable.known(name);
+			if (!nameId.isNone() && present.exists(nameId) && !RetiredName.is(name)
+				&& (renamed.exists(nameId) || referencesAny(entry.fn, slots)))
 				result.push(name);
+		}
 		result.sort(Reflect.compare);
-		renamed = [];
+		renamed = new SymbolMap();
 		return result;
 	}
 
-	function renameLowered(names:Map<String, String>):Void {
+	function renameLowered(names:SymbolMap<String>):Void {
 		var renamed:Map<String, HlLoweredFunction> = [];
 		for (name => entry in published.entries) {
-			var next = names.get(name);
+			var nameId = SymbolTable.known(name);
+			var next = nameId.isNone() ? null : names.get(nameId);
 			renamed.set(next == null ? name : next, next == null ? entry : entry.renamed(next));
 		}
 		published.entries = renamed;
@@ -488,7 +502,8 @@ class HlModuleAssembler {
 	 * (`PatchPlanner.plan`). Returns the moved names.
 	 */
 	function moveChangedSignatures(program:IrProgram, tag:String, dispatched:() -> Map<String, Bool>):SignatureMoves {
-		var renames:Map<String, String> = [], moved:Array<String> = [], prototypes:Null<Map<String, Bool>> = null;
+		var renames = new SymbolMap<String>(), moved:Array<String> = [], movedPairs:Array<{from:String, to:String}> = [],
+			prototypes:Null<Map<String, Bool>> = null;
 		for (fn in program.functions) {
 			// The function the cache holds has its own signature.
 			var held = cache.functions.get(fn.symbol.symbolId());
@@ -503,8 +518,10 @@ class HlModuleAssembler {
 				prototypes = dispatched();
 			if (!PatchPlanner.movesOnSignatureChange(fn.name, prototypes))
 				continue;
-			renames.set(fn.name, RetiredName.movedFunction(fn.name, tag));
+			var target = RetiredName.movedFunction(fn.name, tag);
+			renames.set(fn.symbol.symbolId(), target);
 			moved.push(fn.name);
+			movedPairs.push({from: fn.name, to: target});
 		}
 		var adapted:Array<String> = [],
 			guards:Array<{name:String, description:String}> = [];
@@ -512,14 +529,7 @@ class HlModuleAssembler {
 			return {moved: moved, adapted: adapted, guards: guards};
 		cache.rename(renames);
 		renameLowered(renames);
-		recordRenames([for (name in moved) {
-			var target = renames.get(name);
-			if (target == null)
-				throw new InternalError('Missing rename target for $name');
-			{
-				from:name, to:target
-			};
-		}]);
+		recordRenames(movedPairs);
 		// The old slot, and the slots earlier moves left, keep closures the running program made. Each takes an adapter that
 		// calls the function's new code with the old arguments (`signatureAdapter`), so they all reach the latest code in one
 		// step. A slot no adapter can bridge keeps its old code, and the patch applies only when no stored closure is left to
@@ -529,11 +539,13 @@ class HlModuleAssembler {
 			byId.set(fn.symbol.symbolId(), fn);
 		for (name in cache.slots) {
 			var from = RetiredName.movedFrom(name);
-			if (from == null || !renames.exists(from))
+			if (from == null)
+				continue;
+			var fromId = SymbolTable.known(from);
+			if (fromId.isNone() || !renames.exists(fromId))
 				continue;
 			var old = cache.functionOf(name),
-				fromId = SymbolTable.known(from),
-				target = fromId.isNone() ? null : byId.get(fromId);
+				target = byId.get(fromId);
 			var adapter = old == null
 				|| target == null ? null : signatureAdapter(name, old, target, program.parameterDefaults(from));
 			if (adapter != null) {
@@ -553,13 +565,14 @@ class HlModuleAssembler {
 	 */
 	static function signatureAdapter(name:String, old:IrFunction, target:IrFunction,
 			defaults:Null<Map<String, IrDefault>>):Null<IrFunction> {
-		var builder = new IrBuilder(), given:Map<String, IrValue> = [];
+		var builder = new IrBuilder(), given = new SymbolMap<IrValue>();
 		for (argument in old.arguments)
-			given.set(parameterName(argument), builder.argument(argument.name, argument.type));
+			given.set(SymbolTable.intern(parameterName(argument)), builder.argument(argument.name, argument.type));
 		var passed:Array<IrValue> = [];
 		for (parameter in target.arguments) {
 			var name = parameterName(parameter),
-				value = given.get(name),
+				paramId = SymbolTable.known(name),
+				value = paramId.isNone() ? null : given.get(paramId),
 				literal = defaults == null ? null : defaults.get(name);
 			var converted = value != null ? widen(builder, value, parameter.type) : literal == null
 				? null : defaultValue(builder, literal, parameter.type);
@@ -619,22 +632,22 @@ class HlModuleAssembler {
 	 * now serves, functions moved for a changed signature (`moveChangedSignatures` guards those), and functions still `declared`
 	 * that the build only does not reach, whose slots keep their code, are left out.
 	 */
-	function dropGuards(present:Map<String, Bool>, skip:Map<String, Bool>, declared:Map<String, Bool>,
+	function dropGuards(present:SymbolMap<Bool>, skip:SymbolMap<Bool>, declared:SymbolMap<Bool>,
 			sources:SourceAnchors):Array<{
 				name:String,
 				description:String
 			}> {
 		var guards:Array<{name:String, description:String}> = [];
 		for (name in cache.slots) {
-			if (present.exists(name)
-				|| skip.exists(name)
-				|| declared.exists(name)
+			var nameId = SymbolTable.known(name);
+			if ((!nameId.isNone() && (present.exists(nameId) || skip.exists(nameId) || declared.exists(nameId)))
 				|| RetiredName.movedFrom(name) != null
 				|| name == "__init"
 				|| StringTools.endsWith(name, "." + IrProgramAssembler.LIVE_INITIALIZER))
 				continue;
 			// After a restore nothing says what the last program had, so every function no build has counts as dropped.
-			if (programNames != null && !programNames.exists(name))
+			var prevProgramNames = programNames;
+			if (prevProgramNames != null && (nameId.isNone() || !prevProgramNames.exists(nameId)))
 				continue;
 			guards.push({name: name, description: describeDropped(name, cache.functionOf(name), sources)});
 		}
@@ -672,7 +685,7 @@ class HlModuleAssembler {
 	 * the code left in the old slot. Removed callers keep their cached code and its old slot, whose adapter preserves
 	 * the call for any closures that are still alive; their stale IR cannot be lowered against the new signature.
 	 */
-	function callersOfMoved(moved:Array<String>, tag:String, present:Map<String, Bool>):Array<String> {
+	function callersOfMoved(moved:Array<String>, tag:String, present:SymbolMap<Bool>):Array<String> {
 		var oldSlots:Map<Int, Bool> = [];
 		for (name in moved) {
 			var lowered = published.entries.get(RetiredName.movedFunction(name, tag));
@@ -680,9 +693,11 @@ class HlModuleAssembler {
 				oldSlots.set(lowered.fn.functionIndex, true);
 		}
 		var callers:Array<String> = [];
-		for (name => entry in published.entries)
-			if (present.exists(name) && !RetiredName.is(name) && referencesAny(entry.fn, oldSlots))
+		for (name => entry in published.entries) {
+			var nameId = SymbolTable.known(name);
+			if (!nameId.isNone() && present.exists(nameId) && !RetiredName.is(name) && referencesAny(entry.fn, oldSlots))
 				callers.push(name);
+		}
 		callers.sort(Reflect.compare);
 		return callers;
 	}
@@ -717,7 +732,7 @@ class HlModuleAssembler {
 		publishedStrings = 0;
 		publishedTypes = 0;
 		publishedGlobals = 0;
-		retiredFields = [];
+		retiredFields = new SymbolMap();
 	}
 
 	/**
@@ -771,14 +786,14 @@ class HlModuleAssembler {
 	 * such as the initializer of fields an earlier patch added. `slots` is the build's function layout, which places the
 	 * migrations.
 	 */
-	function planObjects(program:IrProgram, functions:Map<String, Bool>, slots:Map<String, Int>):ObjectPlan {
+	function planObjects(program:IrProgram, functions:SymbolMap<Bool>, slots:Map<String, Int>):ObjectPlan {
 		var reasons:Array<AbiChange> = [],
 			layout:HlObjectLayout = {fields: [], migrations: []},
 			planned = new SymbolMap<IrObject>(),
 			prepared = false,
 			byId = new SymbolMap<IrObject>(),
-			valueObjects:Map<String, Bool> = [],
-			nativeVisible:Map<String, Bool> = [];
+			valueObjects = new SymbolMap<Bool>(),
+			nativeVisible = new SymbolMap<Bool>();
 		for (object in program.objects) {
 			var published = symbols.objectDefinition(object.name);
 			if (published == null
@@ -794,9 +809,13 @@ class HlModuleAssembler {
 					case Object(_, _, _, _, methods, _, _, _):
 						if (!prepared) {
 							byId = new SymbolMap<IrObject>();
-							for (entry in program.objects)
-								byId.set(SymbolTable.intern(entry.name), entry);
-							valueObjects = [for (object in program.objects) if (object.isValue) object.name => true];
+							valueObjects = new SymbolMap<Bool>();
+							for (entry in program.objects) {
+								var entryId = SymbolTable.intern(entry.name);
+								byId.set(entryId, entry);
+								if (entry.isValue)
+									valueObjects.set(entryId, true);
+							}
 							// Runtime natives only reach standard library objects, so the program's own natives name the user's.
 							nativeVisible = HlLower.nativeVisibleObjects(program.objects, [program.natives]);
 							reserveProgramTypes(program);
@@ -814,7 +833,8 @@ class HlModuleAssembler {
 						continue;
 				}
 			var initializer = object.name + "." + IrProgramAssembler.LIVE_INITIALIZER;
-			if (functions.exists(initializer) && slots.exists(initializer))
+			var initializerId = SymbolTable.known(initializer);
+			if (!initializerId.isNone() && functions.exists(initializerId) && slots.exists(initializer))
 				layout.migrations.push({type: published.index, className: object.name, initializer: initializer});
 		}
 		plannedObjects = planned;
@@ -840,24 +860,26 @@ class HlModuleAssembler {
 	 * Gives the fields `object` adds a reserved slot of its published type `type`, and records which of its published fields
 	 * the program no longer has (`retiredFields`). A field it has again keeps its slot and is no longer retired.
 	 */
-	function planObjectFields(object:IrObject, type:Int, valueObjects:Map<String, Bool>,
-			nativeVisible:Map<String, Bool>, layout:HlObjectLayout,
+	function planObjectFields(object:IrObject, type:Int, valueObjects:SymbolMap<Bool>,
+			nativeVisible:SymbolMap<Bool>, layout:HlObjectLayout,
 			reasons:Array<AbiChange>):Void {
-		var native = object.nativeLayout != null || nativeVisible.exists(object.name),
+		var objectId = SymbolTable.intern(object.name),
+			native = object.nativeLayout != null || nativeVisible.exists(objectId),
 			exhausted = false,
-			present:Map<String, Bool> = [];
+			present = new SymbolMap<Bool>();
 		for (field in object.fields) {
-			present.set(field.name, true);
+			present.set(SymbolTable.intern(field.name), true);
 			if (field.nativeLayout != null || compiler.ir.IrTypeTools.isIntegerStorage(field.type))
 				native = true;
 		}
 		for (field in ownFields(type))
 			if (!symbols.isReservedField(field)) {
 				var name = symbols.string(field.name);
-				if (present.exists(name))
-					retiredFields.remove(object.name + "." + name);
+				var fieldId = SymbolTable.known(name);
+				if (!fieldId.isNone() && present.exists(fieldId))
+					retiredFields.remove(SymbolTable.intern(object.name + "." + name));
 				else
-					retiredFields.set(object.name + "." + name, true);
+					retiredFields.set(SymbolTable.intern(object.name + "." + name), true);
 			}
 		for (field in object.fields) {
 			var fieldType = symbols.internObjectFieldType(field.type, valueObjects,
@@ -906,8 +928,9 @@ class HlModuleAssembler {
 		for (method in object.methods) {
 			if (published.indexOf(method.name) >= 0)
 				continue;
+			var methodId = SymbolTable.known(method.name);
 			var dispatched = runtimeMethods.indexOf(method.name) >= 0 || inherited != null
-				&& inherited.exists(method.name);
+				&& !methodId.isNone() && inherited.exists(methodId);
 			if (!dispatched)
 				for (other in objects)
 					if (other != object && extendsObject(byId, other, object.name))
@@ -922,7 +945,8 @@ class HlModuleAssembler {
 			for (method in object.methods)
 				if (method.name == name)
 					kept = true;
-			if (!kept && inherited != null && inherited.exists(name))
+			var nameId = SymbolTable.known(name);
+			if (!kept && inherited != null && !nameId.isNone() && inherited.exists(nameId))
 				reasons.push(ObjectMethodDispatchChanged(object.name + "." + name));
 		}
 	}
@@ -984,7 +1008,7 @@ class HlModuleAssembler {
 				continue;
 			if (stubs.exists(fn.symbol.symbolId()))
 				result.push(fn.name);
-			else if (programNames == null || !programNames.exists(fn.name)) {
+			else if (programNames == null || !programNames.exists(fn.symbol.symbolId())) {
 				var held = cache.functions.get(fn.symbol.symbolId());
 				if (held == null || held != fn && !compiler.ir.codec.IrFunctionStateEquality.same(held, fn))
 					result.push(fn.name);
@@ -1049,16 +1073,29 @@ class HlModuleAssembler {
 			program = program.copy();
 			program.functions = [for (fn in program.functions) if (!withheld.exists(fn.symbol.symbolId())) fn];
 		}
-		var present:Null<Map<String, Bool>> = plain ? null : [for (fn in program.functions) fn.name => true];
+		var present:Null<SymbolMap<Bool>> = null;
+		if (!plain) {
+			var presentMap = new SymbolMap<Bool>();
+			for (fn in program.functions)
+				presentMap.set(fn.symbol.symbolId(), true);
+			present = presentMap;
+		}
 		// The cache holds each function as this rewrite left it, so a resumed function is compared in that form.
 		regenerated = resumed == null ? regenerated.copy() : changedSinceResumed(regenerated, program, resumed);
 		if (live && present != null) {
 			// A function the build does not reach keeps its slot and its code: it is not lowered again, whatever was regenerated.
-			regenerated = [for (name in regenerated) if (present.exists(name)) name];
-			var listedRegenerated:Map<String, Bool> = [for (name in regenerated) name => true];
-			for (name in enteringReach(program))
-				if (!listedRegenerated.exists(name))
+			regenerated = [
+				for (name in regenerated)
+					if ({var id = SymbolTable.known(name); !id.isNone() && present.exists(id);}) name
+			];
+			var listedRegenerated = new SymbolMap<Bool>();
+			for (name in regenerated)
+				listedRegenerated.set(SymbolTable.intern(name), true);
+			for (name in enteringReach(program)) {
+				var nameId = SymbolTable.known(name);
+				if (nameId.isNone() || !listedRegenerated.exists(nameId))
 					regenerated.push(name);
+			}
 		}
 		for (name in shared.helpers)
 			if ((plain || !cache.userSlots.exists(name)) && regenerated.indexOf(name) < 0)
@@ -1069,12 +1106,16 @@ class HlModuleAssembler {
 			var moves = moveChangedSignatures(program, tag,
 				dispatched != null ? dispatched : () -> PatchPlanner.dispatchedFunctions(null,
 				compiler.abi.RuntimeAbi.describe(program)));
-			var listed:Map<String, Bool> = [for (name in regenerated) name => true];
-			function regenerate(name:String):Void
-				if (!listed.exists(name)) {
-					listed.set(name, true);
+			var listed = new SymbolMap<Bool>();
+			for (name in regenerated)
+				listed.set(SymbolTable.intern(name), true);
+			function regenerate(name:String):Void {
+				var nameId = SymbolTable.intern(name);
+				if (!listed.exists(nameId)) {
+					listed.set(nameId, true);
 					regenerated.push(name);
 				}
+			}
 			regenerated = regenerated.copy();
 			for (name in moves.moved)
 				regenerate(name);
@@ -1084,13 +1125,13 @@ class HlModuleAssembler {
 			if (moves.moved.length > 0)
 				for (name in callersOfMoved(moves.moved, tag, present))
 					regenerate(name);
-			var declared:Map<String, Bool> = [
-				for (id in program.prunedFunctions.keys()) compiler.core.Symbol.SymbolTable.nameOf(id) => true
-			];
+			var declared = program.prunedFunctions.copy();
 			for (fn in retained)
-				declared.set(fn.name, true);
-			guards = moves.guards.concat(dropGuards(present, [for (name in moves.adapted) name => true], declared,
-				sources));
+				declared.set(fn.symbol.symbolId(), true);
+			var adaptedSet = new SymbolMap<Bool>();
+			for (name in moves.adapted)
+				adaptedSet.set(SymbolTable.intern(name), true);
+			guards = moves.guards.concat(dropGuards(present, adaptedSet, declared, sources));
 		}
 		// Once this patch applies, no closure the running module holds reaches a guard: the runtime refuses the patch while one
 		// does, and the new code calls none. So a guard keeps its slot, stable ID, signature and the code the module has in the
@@ -1124,12 +1165,12 @@ class HlModuleAssembler {
 				cache.update(retained);
 				noteStubs(retained, program.stubbedFunctions);
 				for (fn in retained)
-					presentMap.set(fn.name, true);
+					presentMap.set(fn.symbol.symbolId(), true);
 				retained = [];
 			}
 			cache.dropRetired(name -> {
 				var p = present;
-				RetiredName.is(name) || p != null && !p.exists(name);
+				RetiredName.is(name) || p != null && {var id = SymbolTable.known(name); id.isNone() || !p.exists(id);};
 			});
 			ordered.functions = cache.ordered();
 		}
@@ -1178,8 +1219,13 @@ class HlModuleAssembler {
 		// module, never reuse opcodes or patch a live module with the old natives.
 		if (reuseLowered && (runtimeNatives.length != previousNatives.length || changedNatives.length > 0)) {
 			reload = true;
-			var known = [for (native in previousNatives) native.name => true],
-				added = [for (native in runtimeNatives) if (!known.exists(native.name)) native.name];
+			var known = new SymbolMap<Bool>();
+			for (native in previousNatives)
+				known.set(SymbolTable.intern(native.name), true);
+			var added = [
+				for (native in runtimeNatives)
+					if ({var id = SymbolTable.known(native.name); id.isNone() || !known.exists(id);}) native.name
+			];
 			if (added.length > 0)
 				layoutReasons.push('runtime natives added: ' + added.join(", "));
 			if (changedNatives.length > 0)
@@ -1271,16 +1317,23 @@ class HlModuleAssembler {
 		}
 		var relowered = regenerated.copy();
 		if (present != null && pendingRenames.length > 0) {
-			var listedForLowering = [for (name in regenerated) name => true];
-			for (name in afterRenames(present))
-				if (!listedForLowering.exists(name))
+			var listedForLowering = new SymbolMap<Bool>();
+			for (name in regenerated)
+				listedForLowering.set(SymbolTable.intern(name), true);
+			for (name in afterRenames(present)) {
+				var nameId = SymbolTable.known(name);
+				if (nameId.isNone() || !listedForLowering.exists(nameId))
 					relowered.push(name);
+			}
 		}
 		var isRetired:(String) -> Bool = if (present == null) {
 			(_:String) -> false;
 		} else {
-			var presentNonNull:Map<String, Bool> = present;
-			name -> RetiredName.is(name) || !presentNonNull.exists(name);
+			var presentNonNull:SymbolMap<Bool> = present;
+			name -> {
+				var id = SymbolTable.known(name);
+				RetiredName.is(name) || id.isNone() || !presentNonNull.exists(id);
+			};
 		};
 		var lowered = HlLower.lowerStableMeasured(ordered, symbols, layout, relowered, runtimeNatives, fieldReserve,
 			developmentMetadata,
