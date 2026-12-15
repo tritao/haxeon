@@ -200,9 +200,23 @@ class GenericInstantiation {
 			representationReceiver = session.declarations.abstracts.exists(requiredString(owner))
 				? abstractReceiverType(requiredString(owner),
 				representationSubstitutions) : ownerLayout ?? receiver.type;
+		var isStatic = receiver == null ? call.isStatic : true;
+		if (session.genericSpecializations.checkRequests)
+			session.genericSpecializations.recordRequest({
+				name: specialization.name,
+				origin: call.baseName,
+				representations: representationArguments,
+				policies: specializationPolicies,
+				owner: owner,
+				functionName: fn.name,
+				isStatic: isStatic,
+				receiver: representationReceiver,
+				substitutions: representationSubstitutions,
+				constants: call.constants
+			});
 		session.useSharedUnit(specialization.name);
-		typeSpecializationBody(specialization.name, fn, owner, receiver == null ? call.isStatic : true,
-			representationReceiver, representationSubstitutions, specializationPolicies, false);
+		typeSpecializationBody(specialization.name, fn, owner, isStatic, representationReceiver,
+			representationSubstitutions, specializationPolicies, false);
 		if (receiver != null) {
 			var receiverType = representationReceiver;
 			if (receiverType == null)
@@ -446,9 +460,22 @@ class GenericInstantiation {
 			specialization = session.genericSpecializations.request(baseName, [], representation.policies),
 			constants:Map<String, String> = [];
 		session.keyPaths.setConstants(specialization.name, constants);
-		typeSpecializationBody(specialization.name, fn, owner, true,
-			instanceMember ? abstractReceiverType(owner, representation.substitutions) : null,
-			representation.substitutions, representation.policies, true);
+		var receiver = instanceMember ? abstractReceiverType(owner, representation.substitutions) : null;
+		if (session.genericSpecializations.checkRequests)
+			session.genericSpecializations.recordRequest({
+				name: specialization.name,
+				origin: baseName,
+				representations: [],
+				policies: representation.policies,
+				owner: owner,
+				functionName: fn.name,
+				isStatic: true,
+				receiver: receiver,
+				substitutions: representation.substitutions,
+				constants: constants
+			});
+		typeSpecializationBody(specialization.name, fn, owner, true, receiver, representation.substitutions,
+			representation.policies, true);
 		session.recordMemberBody(baseName, specialization.name);
 	}
 

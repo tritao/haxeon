@@ -15,9 +15,37 @@ typedef GenericSpecialization = {
 	final isNew:Bool;
 }
 
+/**
+ * Transient diagnostic inputs to generic function specialization. The registry compares
+ * their canonical spellings within one build. Replay will also require resolving the
+ * current declaration, applying iteration substitutions and restoring key-path constants.
+ */
+typedef GenericSpecializationRequest = {
+	final name:String;
+	final origin:String;
+	final representations:Array<CompilerType>;
+	final policies:Array<String>;
+	final owner:Null<String>;
+	final functionName:String;
+	final isStatic:Bool;
+	final receiver:Null<CompilerType>;
+	final substitutions:Map<String, CompilerType>;
+	final constants:Map<String, String>;
+}
+
 @:nullSafety(Strict)
 class GenericSpecializationRegistry {
 	var names:Map<String, String> = [];
+
+	/** Opt-in comparison of requests made during one typing run. */
+	public var checkRequests(get, never):Bool;
+	var requests:Null<Map<String, String>>;
+
+	inline function get_checkRequests():Bool
+		return requests != null;
+
+	public function beginRequestCheck():Void
+		requests = [];
 
 	public function new(?state:Bytes) {
 		if (state != null)
@@ -27,14 +55,69 @@ class GenericSpecializationRegistry {
 	public function copy():GenericSpecializationRegistry {
 		var result = new GenericSpecializationRegistry();
 		result.names = names.copy();
+		// Workers merge their own observations. A candidate build starts with no prior observations.
+		if (checkRequests)
+			result.beginRequestCheck();
 		return result;
 	}
 
 	/** Merges all entries from `other` into this registry (entries are deterministic by key). */
-	public function mergeFrom(other:GenericSpecializationRegistry):Void
+	public function mergeFrom(other:GenericSpecializationRegistry):Void {
 		for (key => name in other.names)
 			if (!names.exists(key))
 				names.set(key, name);
+		var observed = other.requests;
+		if (checkRequests && observed != null)
+			for (name => spelled in observed)
+				checkSpelled(name, spelled);
+	}
+
+	/**
+	 * Records `request` while `checkRequests`, and fails when another request of its emitted name gave different inputs: the
+	 * name would then stand for whichever body its first caller typed.
+	 */
+	public function recordRequest(request:GenericSpecializationRequest):Void
+		if (checkRequests)
+			checkSpelled(request.name, spellRequest(request));
+
+	/** The canonical spelling of the first recorded request of `name` (`spellRequest`), null when none is or none is kept. */
+	public function recordedRequest(name:String):Null<String>
+		return requests?.get(name);
+
+	function checkSpelled(name:String, spelled:String):Void {
+		var observed = requests;
+		if (observed == null)
+			return;
+		var prior = observed.get(name);
+		if (prior == null)
+			observed.set(name, spelled);
+		else if (prior != spelled)
+			throw new InternalError('Generic specialization "$name" requested with different inputs: $prior; $spelled');
+	}
+
+	/** `request` spelled canonically: its types by `SemanticSignature.type`, its maps in key order. */
+	static function spellRequest(request:GenericSpecializationRequest):String {
+		function part(value:String):String
+			return value.length + ":" + value;
+		function sorted<T>(map:Map<String, T>, spell:T->String):String {
+			var entries = [for (key => value in map) part(key) + part(spell(value))];
+			entries.sort(Reflect.compare);
+			return entries.join(",");
+		}
+		var receiver = request.receiver;
+		var fields = [
+			request.origin,
+			[for (type in request.representations) part(SemanticSignature.type(type))].join(""),
+			[for (policy in request.policies) part(policy)].join(""),
+			request.owner ?? "",
+			request.functionName,
+			request.isStatic ? "static" : "instance",
+			receiver == null ? "" : SemanticSignature.type(receiver),
+			sorted(request.substitutions, type -> SemanticSignature.type(type)),
+			sorted(request.constants, name -> name)
+		];
+		return [for (field in fields) part(field)].join("");
+	}
 
 	public function exportState():Bytes {
 		var keys = [for (key in names.keys()) key];

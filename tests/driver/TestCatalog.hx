@@ -103,6 +103,7 @@ class TestCatalog {
 		"LazyFunctionTypingMain",
 		"OpenLiteralStructureMain",
 		"GenericElaborationMain",
+		"GenericSpecializationRequestMain",
 		"GenericReferenceSharingMain",
 		"BytesStructMain",
 		"MemberBoundarySourceMain",
