@@ -19,9 +19,6 @@ class FlowAnalysis {
 		return result;
 	}
 
-	public static function refineAfterGuard(scope:Scope, condition:TypedExpression, isPureCall:String->Bool):Void
-		applyConditionNarrowing(scope, condition, false, isPureCall);
-
 	static function applyConditionNarrowing(scope:Scope, condition:TypedExpression, truthy:Bool,
 			isPureCall:String->Bool):Void {
 		switch condition.expression {

@@ -566,33 +566,4 @@ class ControlFlow {
 		visitStatements(statements);
 		return found;
 	}
-
-	/**
-	 * Whether `expression` holds a `break` or `continue`, as a statement or an expression, outside any lambda: one of a loop
-	 * nested in it counts too, so a caller that needs certainty only learns that the expression may jump.
-	 */
-	public static function containsLoopJump(expression:TypedExpression):Bool {
-		var found = false;
-		var statements:Array<TypedStatement>->Void = _ -> {};
-		function visit(child:TypedExpression):Void {
-			if (found)
-				return;
-			switch child.expression {
-				case TBreakExpression, TContinueExpression: found = true;
-				case kind: TypedChildren.ofExpression(kind, visit, statements);
-			}
-		}
-		statements = function(list:Array<TypedStatement>):Void {
-			for (statement in list) {
-				if (found)
-					return;
-				switch statement {
-					case TBreak(_), TContinue(_): found = true;
-					case _: TypedChildren.ofStatement(statement, visit, statements);
-				}
-			}
-		};
-		visit(expression);
-		return found;
-	}
 }

@@ -324,26 +324,6 @@ class TypeRepresentation {
 		};
 	}
 
-	/**
-	 * Resolve all method parameters through the receiver's nominal projection, as the method's body takes them, or as its
-	 * dispatch entry does (`dispatch`, `DefaultArguments`), which virtual and interface calls reach.
-	 */
-	public function resolveMethodArguments(receiver:CompilerType, owner:String, method:AstFunction,
-			dispatch:Bool = false):Array<TypeRepresentationResult> {
-		// Through the declaration types: an unannotated argument's type is its function body's.
-		var substitutions = methodSubstitutions(receiver, owner),
-			semantic = session.declarations.types.argumentTypes(method, substitutions.semantic),
-			physical = substitutions.physical == substitutions.semantic
-				? semantic : session.declarations.types.argumentTypes(method,
-				substitutions.physical),
-			result:Array<TypeRepresentationResult> = [];
-		for (index in 0...method.arguments.length) {
-			var resolved:TypeRepresentationResult = {semantic: semantic[index], physical: physical[index]};
-			result.push(dispatch ? dispatchResult(method.arguments[index], resolved) : resolved);
-		}
-		return result;
-	}
-
 	/** Resolve one method parameter through the receiver's nominal projection, as the dispatch entry takes it. */
 	public function resolveMethodArgument(receiver:CompilerType, owner:String,
 			argument:AstArgument):TypeRepresentationResult

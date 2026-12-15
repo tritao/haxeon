@@ -591,11 +591,6 @@ class NullSafety {
 		if (active() && isNullable(value))
 			report("Cannot throw nullable value.", span);
 
-	/** `left + right` at `span` where one is a String: a concatenation takes one nullable operand, as Haxe's does, but not two. */
-	public function checkConcatenation(left:TypedExpression, right:TypedExpression, span:SourceSpan):Void
-		if (active() && left.type.match(TNullable(_) | TNull) && right.type.match(TNullable(_) | TNull))
-			report("Cannot concatenate two nullable values.", span);
-
 	// --- Columnar TypedBodyBuilder / TypedExprId equivalents
 
 	public function isNullableId(b:TypedBodyBuilder, id:TypedExprId):Bool {
