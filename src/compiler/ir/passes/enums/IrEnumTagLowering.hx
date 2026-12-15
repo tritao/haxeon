@@ -738,7 +738,7 @@ class IrTagEscapeSignatures {
 				for (entry in object.fields)
 					if (entry.name == field)
 						return IrTypeTools.valueType(entry.type);
-				currentId = object.base == null ? SymbolId.NONE : SymbolTable.known(object.base);
+				currentId = object.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
 			}
 			return null;
 		}
@@ -749,7 +749,8 @@ class IrTagEscapeSignatures {
 		if (cache.exists(fieldId))
 			return cache.get(fieldId);
 		var object = objects.get(ownerId),
-			parentId = object == null || object.base == null ? SymbolId.NONE : SymbolTable.known(object.base);
+			parentId = object == null
+				|| object.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
 		while (!parentId.isNone()) {
 			var inherited = fieldIndex(parentId);
 			if (inherited != null && inherited.exists(fieldId)) {
@@ -758,7 +759,8 @@ class IrTagEscapeSignatures {
 				return found;
 			}
 			var parent = objects.get(parentId);
-			parentId = parent == null || parent.base == null ? SymbolId.NONE : SymbolTable.known(parent.base);
+			parentId = parent == null
+				|| parent.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(parent.base);
 		}
 		cache.set(fieldId, null);
 		return null;
@@ -845,7 +847,7 @@ class IrTagEscapeSignatures {
 						var arguments = signatureId(entry.functionName.symbolId());
 						return arguments == null ? null : arguments.slice(1);
 					}
-				currentId = object.base == null ? SymbolId.NONE : SymbolTable.known(object.base);
+				currentId = object.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
 			}
 			return null;
 		}
@@ -868,7 +870,8 @@ class IrTagEscapeSignatures {
 				break;
 			}
 			var object = objects.get(currentId);
-			currentId = object == null || object.base == null ? SymbolId.NONE : SymbolTable.known(object.base);
+			currentId = object == null
+				|| object.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
 		}
 		cache.set(methodId, result);
 		return result;

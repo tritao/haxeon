@@ -429,7 +429,7 @@ class IrObjectInit {
 	public var called:Null<String> = null;
 
 	/** Interned `SymbolId` of `called`, or `SymbolId.NONE` when `called == null`. */
-	public var calledId:SymbolId = SymbolId.NONE;
+	public var calledId:SymbolId = compiler.core.Symbol.SymbolId.NONE;
 
 	/** Whether nothing but its own initialization sees the receiver (for a constructor: in the whole function). */
 	public var contained = false;
@@ -1025,8 +1025,9 @@ class IrNonNullFields {
 			if (hasAnyOwner || hasWrittenPairs) {
 				var dot = field.name.lastIndexOf(".");
 				var shortName = dot >= 0 ? field.name.substr(dot + 1) : field.name;
-				var shortId = hasAnyOwner ? SymbolTable.known(shortName) : SymbolId.NONE;
-				var wildId = hasWrittenPairs && dot >= 0 ? SymbolTable.known(field.name.substr(0, dot) + ".*") : SymbolId.NONE;
+				var shortId = hasAnyOwner ? SymbolTable.known(shortName) : compiler.core.Symbol.SymbolId.NONE;
+				var wildId = hasWrittenPairs && dot >= 0
+					? SymbolTable.known(field.name.substr(0, dot) + ".*") : compiler.core.Symbol.SymbolId.NONE;
 				if ((!shortId.isNone() && anyOwner.exists(shortId))
 					|| (hasWrittenPairs && writtenPairs.exists(fieldId))
 					|| (!wildId.isNone() && writtenPairs.exists(wildId)))

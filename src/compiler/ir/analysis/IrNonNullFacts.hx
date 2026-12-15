@@ -161,9 +161,9 @@ class IrNonNullFacts {
 
 	/** The `SymbolId` of the class `body`'s first argument names, or `SymbolId.NONE` for any other first argument. */
 	public static inline function receiverClassId(body:IrBody):SymbolId
-		return body.argumentCount() == 0 ? SymbolId.NONE : switch body.valueType(body.argument(0)) {
+		return body.argumentCount() == 0 ? compiler.core.Symbol.SymbolId.NONE : switch body.valueType(body.argument(0)) {
 			case Obj(_): body.valueSymbolId(body.argument(0));
-			default: SymbolId.NONE;
+			default: compiler.core.Symbol.SymbolId.NONE;
 		};
 
 	/** The receiver `row` dereferences or checks, or a value that does not exist. */
