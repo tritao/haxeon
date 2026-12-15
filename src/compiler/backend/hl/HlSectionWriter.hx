@@ -985,7 +985,7 @@ class HlSectionWriter {
 							filePaths: filePathsOf(ownedFunctions[id]),
 							snapshotHashes: snapshots[id].length == 0
 								? noFiles : [for (s in snapshots[id]) s.sourceHash],
-							sharedGlobals: collected == null ? noFilePaths : collected.sharedGlobals
+							lazyGlobals: collected == null ? noFilePaths : collected.lazyGlobals
 						};
 					}
 				nextManifest = new compiler.backend.hl.persistence.HlSectionManifest(format(), hasDebug, spans,
@@ -1004,7 +1004,7 @@ class HlSectionWriter {
 								filePaths:filePathsOf(ownedFunctions[id]),
 								snapshotHashes:snapshots[id].length == 0
 								? noFiles : [for (s in snapshots[id]) s.sourceHash],
-								sharedGlobals:collected == null ? noFilePaths : collected.sharedGlobals
+								lazyGlobals:collected == null ? noFilePaths : collected.lazyGlobals
 						};
 					}];
 				nextManifest = new compiler.backend.hl.persistence.HlSectionManifest(format(), hasDebug, spans,
@@ -1307,6 +1307,8 @@ private class SectionEncoder {
 
 	/** The section being written. */
 	var section = 0;
+	var lazyUses:Array<String> = [];
+	final lastGlobalUse:Array<Int>;
 
 	/** By function index of a native: its position in the section's natives. */
 	final nativeSlots:Array<Int> = [];
@@ -1331,6 +1333,7 @@ private class SectionEncoder {
 	public function new(writer:HlSectionWriter) {
 		this.writer = writer;
 		code = writer.code;
+		lastGlobalUse = [for (_ in 0...code.globals.length) -1];
 		relocations = writer.relocations;
 		HlSectionWriter.fill(local.ints, code.ints.length);
 		HlSectionWriter.fill(local.floats, code.floats.length);
@@ -1445,27 +1448,10 @@ private class SectionEncoder {
 				? keptCollected.imports : tables.functionImports.copy(),
 			nativeOrder = sameNativeOrder && keptCollected != null ? keptCollected.nativeOrder
 				: tables.nativeOrder.copy();
-		var sharedId = writer.sectionIds.get(SymbolTable.intern(HlSectionWriter.SHARED_SECTION));
-		var lazyShared:Array<String> = [];
-		if (sharedId != null && id == sharedId) {
-			for (global in ownedGlobals) {
-				var key = writer.globalKey(global);
-				if (compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(key) != null)
-					lazyShared.push(key);
-			}
-		} else if (sharedId != null) {
-			for (global in tables.globalImports)
-				if (writer.globalHomes[global] == sharedId) {
-					var key = writer.globalKey(global);
-					if (compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(key) != null)
-						lazyShared.push(key);
-				}
-		}
-		if (lazyShared.length > 1)
-			lazyShared.sort(Reflect.compare);
-		var sharedGlobals = keptCollected != null
-			&& HlSectionWriter.sameStrings(lazyShared, keptCollected.sharedGlobals)
-			? keptCollected.sharedGlobals : (lazyShared.length == 0 ? writer.noFilePaths : lazyShared);
+		if (lazyUses.length > 1)
+			lazyUses.sort(Reflect.compare);
+		var lazyGlobals = keptCollected != null && HlSectionWriter.sameStrings(lazyUses, keptCollected.lazyGlobals)
+			? keptCollected.lazyGlobals : (lazyUses.length == 0 ? writer.noFilePaths : lazyUses);
 		var entry = HlSectionEntry.of(own, named, fingerprint, {
 			chain: relocations.chain,
 			ownedTypes: ownedTypes,
@@ -1478,7 +1464,7 @@ private class SectionEncoder {
 			importTypes: [for (functionIndex in tables.functionImports)
 				writer.functionType(writer.functionPositions[functionIndex])],
 			nativeOrder: nativeOrder,
-			sharedGlobals: sharedGlobals
+			lazyGlobals: lazyGlobals
 		}, laidOut ? writer.filesOf(owned) : writer.noFiles, bytes, same ? kept : null);
 		return {
 			entry: entry,
@@ -1561,6 +1547,13 @@ private class SectionEncoder {
 	}
 
 	function useGlobal(index:Int):Void {
+		// Local definitions are already named before collection. Record demand before that early return.
+		if (lastGlobalUse[index] != section) {
+			lastGlobalUse[index] = section;
+			var name = index < code.globalNames.length ? code.globalNames[index] : null;
+			if (name != null && compiler.backend.hl.lower.HlLoweringDecisions.lazyGlobalType(name) != null)
+				lazyUses.push(name);
+		}
 		if (local.globals[index] != -1)
 			return;
 		var constant = writer.constantOfGlobal[index];
@@ -1727,6 +1720,7 @@ private class SectionEncoder {
 	function collect(id:Int, owned:Array<Int>, ownedGlobals:Array<Int>, ownedTypes:Array<Int>):Void {
 		forget();
 		section = id;
+		lazyUses = [];
 		tables.reset();
 		for (position in owned) {
 			local.functions[relocations.functionIndices[position]] = NAMED;
@@ -2519,7 +2513,8 @@ class HlSectionCache {
 	static function following(previous:Null<HlSectionCache>, format:String, modules:Map<String, Int>,
 			declarations:DeclarationOwners):HlSectionCache {
 		var alike = previous != null && previous.format == format,
-			entries:SymbolMap<HlSectionEntry> = previous != null && alike ? previous.entries : new SymbolMap<HlSectionEntry>(),
+			entries:SymbolMap<HlSectionEntry> = previous != null
+				&& alike ? previous.entries : new SymbolMap<HlSectionEntry>(),
 			layout = previous != null && alike ? previous.layout : null,
 			validation = previous == null ? new HlValidationMarks() : previous.validation;
 		if (previous != null && previous.declares(modules, declarations)) {
@@ -2850,7 +2845,7 @@ private typedef HlCollected = {
 	final imports:Array<Int>;
 	final importTypes:Array<Int>;
 	final nativeOrder:Array<String>;
-	final sharedGlobals:Array<String>;
+	final lazyGlobals:Array<String>;
 }
 
 /**

@@ -980,19 +980,19 @@ class HlLower {
 			if (keptDeclarations != null && extended == null)
 				throw new InternalError('--check-reuse: the declarations read the same as the last build\'s, but their tables differ');
 		}
-		// Direction A of lazy `$shared` globals: after `lowerDeclarations` / `shareFrom` settle metadata indices,
-		// re-intern lazy `$shared` globals imported by clean skipped sections so a dirty `$shared` never drops them.
-		if (activePlan != null && activePlan.dirtyCount > 0) {
-			var storedSections = activePlan.manifest.sections;
-			for (id in 0...storedSections.length) {
-				var sec = storedSections[id];
-				if (!activePlan.dirtySections[id] && sec.path != compiler.backend.hl.HlSectionWriter.SHARED_SECTION)
-					for (globalName in sec.sharedGlobals) {
-						var lazyType = HlLoweringDecisions.lazySharedGlobalType(globalName);
-						if (lazyType != null)
-							symbols.internGlobal(globalName, lazyType);
+		// A skipped section still demands its globals, even when their declaring section is being rebuilt.
+		var previousUses:Map<String, Bool> = [];
+		if (activePlan != null) {
+			var sections = activePlan.manifest.sections;
+			for (id in 0...sections.length)
+				for (name in sections[id].lazyGlobals) {
+					previousUses.set(name, true);
+					if (!activePlan.dirtySections[id]) {
+						var type = HlLoweringDecisions.lazyGlobalType(name);
+						if (type != null)
+							symbols.internGlobal(name, type);
 					}
-			}
+				}
 		}
 		var globalsBeforeLowering = symbols.globalCount;
 		var metadataDoneAt = Sys.time() * 1000.0;
@@ -1122,7 +1122,9 @@ class HlLower {
 								memos.lowered.begin(memos.database, slot);
 							view.beginFunction();
 						}
-						var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
+						var own = fn.encodedBody(),
+							source = loweringBody(fn),
+							lowered = lowerFunction(source, fn.symbol.symbolId());
 						var sole = consumed;
 						if (sole != null && sole.get(own) == true) {
 							this.body = null;
@@ -1180,46 +1182,40 @@ class HlLower {
 					}
 				}
 			}
-		// Direction B of lazy `$shared` globals: if dirty sections introduced a brand-new lazy `$shared` global
-		// while `$shared` itself was clean (or absent from the stored manifest), promote `$shared` to dirty and lower
-		// its functions in-place (or abandon `manifestPlan` if the stored manifest had no `$shared` section at all).
-		if (activePlan != null && activePlan.dirtyCount > 0 && symbols.globalCount > globalsBeforeLowering) {
-			var sharedId = -1;
-			for (id in 0...activePlan.manifest.sections.length)
-				if (activePlan.manifest.sections[id].path == compiler.backend.hl.HlSectionWriter.SHARED_SECTION) {
-					sharedId = id;
-					break;
-				}
-			if (sharedId < 0) {
-				if (symbols.hasNewGlobal(globalsBeforeLowering,
-					name -> HlLoweringDecisions.lazySharedGlobalType(name) != null)) {
+		// Adding the first use or losing the last use changes the owner's exports even if its source is unchanged.
+		if (activePlan != null && mInputs != null) {
+			var changedHomes:Map<String, Bool> = [];
+			var owners = mInputs.declarations, modules = mInputs.modules;
+			function markOwner(name:String):Void {
+				changedHomes.set(compiler.backend.hl.HlSectionWriter.homeOf(name, owners, modules), true);
+			}
+			for (name in previousUses.keys())
+				if (!symbols.hasGlobal(name))
+					markOwner(name);
+			symbols.eachNewGlobal(globalsBeforeLowering, name -> {
+				if (!previousUses.exists(name) && HlLoweringDecisions.lazyGlobalType(name) != null)
+					markOwner(name);
+			});
+			if (changedHomes.iterator().hasNext()) {
+				var sections = activePlan.manifest.sections;
+				for (id in 0...sections.length)
+					if (changedHomes.remove(sections[id].path) && !activePlan.dirtySections[id]) {
+						activePlan.dirtySections[id] = true;
+						for (position in sections[id].ownedFunctions)
+							activePlan.dirtyPositions.push(position);
+					}
+				// A new home cannot be represented by the stored section layout.
+				if (changedHomes.iterator().hasNext()) {
 					manifestPlan = null;
 					activePlan = null;
-					for (position in 0...program.functions.length)
-						if (code.functions[position] == SKIPPED_FUNCTION)
-							if (lowerSkippedManifestFunctionInPlace(position, program.functions[position], memos,
-								current, serial, extendedSerial, changed, relocated, relocatedTypes, relocatedMoves))
-								retyped = true;
 				}
-			} else if (!activePlan.dirtySections[sharedId]) {
-				var prevShared = activePlan.manifest.sections[sharedId].sharedGlobals;
-				var needsSharedReencode = symbols.hasNewGlobal(globalsBeforeLowering, name -> {
-					if (HlLoweringDecisions.lazySharedGlobalType(name) == null)
-						return false;
-					for (known in prevShared)
-						if (known == name)
-							return false;
-					return true;
-				});
-				if (needsSharedReencode) {
-					activePlan.dirtySections[sharedId] = true;
-					for (position in activePlan.manifest.sections[sharedId].ownedFunctions) {
-						activePlan.dirtyPositions.push(position);
-						if (lowerSkippedManifestFunctionInPlace(position, program.functions[position], memos, current,
-							serial, extendedSerial, changed, relocated, relocatedTypes, relocatedMoves))
+				for (position in 0...program.functions.length)
+					if (code.functions[position] == SKIPPED_FUNCTION
+						&& (activePlan == null
+						|| activePlan.dirtySections[activePlan.manifest.functionHomes[position]]))
+						if (lowerSkippedManifestFunctionInPlace(position, program.functions[position], memos,
+							current, serial, extendedSerial, changed, relocated, relocatedTypes, relocatedMoves))
 							retyped = true;
-					}
-				}
 			}
 		}
 		if (skippedKept.length > 0) {
@@ -1406,7 +1402,9 @@ class HlLower {
 				throw new InternalError("Parallel lowering worker missing symbol overlay");
 			workerOverlay.beginFunction();
 			try {
-				var own = fn.encodedBody(), source = worker.loweringBody(fn), lowered = worker.lowerFunction(source, fn.symbol.symbolId());
+				var own = fn.encodedBody(),
+					source = worker.loweringBody(fn),
+					lowered = worker.lowerFunction(source, fn.symbol.symbolId());
 				var soleMap = sole;
 				if (soleMap != null && soleMap.get(own) == true) {
 					worker.body = null;
@@ -1838,7 +1836,9 @@ class HlLower {
 			requestKeys.startFunction();
 			memos.lowered.begin(memos.database, slot);
 			view.beginFunction();
-			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
+			var own = fn.encodedBody(),
+				source = loweringBody(fn),
+				lowered = lowerFunction(source, fn.symbol.symbolId());
 			var sole = consumed;
 			if (sole != null && sole.get(own) == true) {
 				this.body = null;
@@ -1886,7 +1886,9 @@ class HlLower {
 			if (memos != null)
 				memos.lowered.begin(memos.database, slot);
 			view.beginFunction();
-			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
+			var own = fn.encodedBody(),
+				source = loweringBody(fn),
+				lowered = lowerFunction(source, fn.symbol.symbolId());
 			var sole = consumed;
 			if (sole != null && sole.get(own) == true) {
 				this.body = null;
@@ -2314,7 +2316,9 @@ class HlLower {
 					memos.lowered.begin(memos.database, slot);
 				view.beginFunction();
 			}
-			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
+			var own = fn.encodedBody(),
+				source = loweringBody(fn),
+				lowered = lowerFunction(source, fn.symbol.symbolId());
 			var sole = consumed;
 			if (sole != null && sole.get(own) == true) {
 				this.body = null;

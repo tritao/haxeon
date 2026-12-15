@@ -285,6 +285,14 @@ class HlLoweringDecisions {
 		return null;
 	}
 
+	/** Globals created on demand by lowering, including enum constants owned by the enum's declaring section. */
+	public static function lazyGlobalType(name:String):Null<IrType> {
+		var prefix = compiler.backend.hl.incremental.HlSymbolTable.ENUM_CONSTANT_PREFIX;
+		if (StringTools.startsWith(name, prefix))
+			return IrType.Enum(name.substring(prefix.length, name.lastIndexOf(":")));
+		return lazySharedGlobalType(name);
+	}
+
 	/** The runtime's type of a value array header, which a forwarding header does not have (`value_arrays.c`). */
 	public static inline final VALUE_ARRAY_HEADER_TYPE = "__value_array_header_type";
 

@@ -57,6 +57,7 @@ class StoredModulesRestartMain {
 		unkeptFlatStructEmbeddingKeptFlatStructAfterRestart();
 		packageCodeStaticClosureEditAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
+		manifestTracksEnumConstantUses();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
@@ -664,6 +665,35 @@ class StoredModulesRestartMain {
 		checked.update("Main.hx", mainSrc);
 		var checkedBuilt = checked.compile("Main");
 		expect(run(checkedBuilt) == 42, "packageCode static closure --check-reuse warm-restart returns 42");
+	}
+
+	static function manifestTracksEnumConstantUses():Void {
+		// A runtime choice stored in an array keeps the enum boxed and its constant global observable.
+		var choice = "enum Choice { First; Second; Other(value:String, flag:Bool); Nested(next:Choice); } "
+			+ "class Owner { @:noInline public static function value():Int return 1; }";
+		var main =
+			"import Choice.Owner; function main():Int return Owner.value() + Caller.read(Caller.pick(Sys.args().length)[0]);";
+		function sources(owner:String, value:String):Map<String, String>
+			return [
+				"Choice.hx" => owner,
+				"Main.hx" => main,
+				"Caller.hx"
+					=> "class Caller { @:noInline public static function pick(n:Int):Array<Choice> return [n > 0 ? Choice.Other(\"arg\", true) : Choice."
+					+ value + "]; "
+					+ "@:noInline public static function read(c:Choice):Int return switch c { case First: 1; case Second: 2; case Other(_, _): 3; case Nested(_): 4; }; }"
+			];
+		var first = compiler(sources(choice, "First"));
+		first.compile("Main");
+		var store = save(first, true);
+		function check(owner:String, value:String, label:String):Void {
+			var restarted = loaded([store], true), next = sources(owner, value);
+			update(restarted, next);
+			var built = restarted.compile("Main");
+			matchesFresh(restarted, built, next, label);
+		}
+		check("// moved\n" + choice, "First", "a clean caller still needs the enum constant");
+		check(choice, "Second", "changing the only use replaces the exported enum constant");
+		check(choice, 'Other("x", true)', "removing the last use drops the exported enum constant");
 	}
 
 	/**

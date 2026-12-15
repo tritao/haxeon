@@ -1,9 +1,9 @@
 package compiler.backend.hl.persistence;
 
 import compiler.backend.hl.HlSectionWriter.HlSectionFingerprint;
-import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
+import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.WideDigest;
@@ -31,12 +31,8 @@ typedef HlManifestSection = {
 	/** Source hashes of snapshots carried by this section (empty unless `spans` is enabled). */
 	final snapshotHashes:Array<Int>;
 
-	/**
-	 * Sorted names of lazy `$shared` globals (`HlLoweringDecisions.lazySharedGlobalType`) imported by this section, or
-	 * exported by `$shared` itself. Re-interned for clean skipped sections on warm `HlSectionManifest` builds so a
-	 * dirty `$shared` never drops a global still imported by a clean section.
-	 */
-	final sharedGlobals:Array<String>;
+	/** Globals demanded by this section, including local uses. Ownership alone does not imply demand. */
+	final lazyGlobals:Array<String>;
 }
 
 /** Structural digests and function sources computed during plain lowering, used to build or update `HlSectionManifest`. */
@@ -144,6 +140,7 @@ class HlSectionManifest {
 			lifetimeGroupOf:String->Null<String>,
 			?nonNullFields:compiler.ir.analysis.IrNonNullFields):HlSectionFingerprint {
 		var d = new WideDigest();
+		d.string("lazy-global-uses-v1"); // Older manifests recorded only shared imports and exports.
 		d.string(settings);
 		d.int(program.enums.length);
 		for (e in program.enums) {
@@ -468,8 +465,8 @@ class HlSectionManifest {
 			output.count(section.snapshotHashes.length);
 			for (hash in section.snapshotHashes)
 				output.scalar(hash);
-			output.count(section.sharedGlobals.length);
-			for (globalName in section.sharedGlobals)
+			output.count(section.lazyGlobals.length);
+			for (globalName in section.lazyGlobals)
 				output.text(globalName);
 		}
 		var modNames = [for (name in manifest.moduleHashes.keys()) name];
@@ -513,8 +510,8 @@ class HlSectionManifest {
 					filePaths:Array<String> = [for (_ in 0...pathCount) input.text()],
 					snapCount = input.count(),
 					snapshotHashes:Array<Int> = [for (_ in 0...snapCount) input.scalar()],
-					sharedGlobalCount = input.count(),
-					sharedGlobals:Array<String> = [for (_ in 0...sharedGlobalCount) input.text()];
+					lazyGlobalCount = input.count(),
+					lazyGlobals:Array<String> = [for (_ in 0...lazyGlobalCount) input.text()];
 			sections.push({
 				path: path,
 				ownedFunctions: ownedFunctions,
@@ -522,7 +519,7 @@ class HlSectionManifest {
 				files: files,
 				filePaths: filePaths,
 				snapshotHashes: snapshotHashes,
-				sharedGlobals: sharedGlobals
+				lazyGlobals: lazyGlobals
 			});
 		}
 		var modCount = input.count(), moduleHashes:Map<String, Int> = [];
