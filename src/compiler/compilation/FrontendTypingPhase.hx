@@ -1716,15 +1716,15 @@ class FrontendTypingPhase {
 		// not at all.
 		var inBuild:Map<String, Bool> = [for (module in modules) module => true];
 		for (id in 0...facts.resultLimit) {
-			var record = facts.unitRecord(id);
-			if (record == null || record.specializations == null || !inBuild.exists(record.module))
+			var record = facts.unitRecord(id), requests = record == null ? null : record.specializations;
+			if (record == null || requests == null || !inBuild.exists(record.module))
 				continue;
 			var unit = facts.name(id),
 				holder = context.state.modules.get(record.module),
 				fn = holder == null ? null : holder.units.typed(unit);
 			if (selected.exists(unit) || invalidated.exists(unit) || !isDemandRoot(unit, fn, owners))
 				continue;
-			for (fact in record.specializations)
+			for (fact in requests)
 				scan.requests.push(fact);
 		}
 		if (cached == null) {
@@ -2212,6 +2212,7 @@ class FrontendTypingPhase {
 				activeCache,
 				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse, usedAgain);
 
+		var excluded:Map<String, Bool> = excludedModules;
 		function members(kind:RetentionGroup, key:String, into:Array<RetentionEntry>):Void {
 			var byMod = switch kind {
 				case Owner: activeCache.membersByOwner.get(key);
@@ -2220,7 +2221,7 @@ class FrontendTypingPhase {
 			};
 			if (byMod != null)
 				for (mod => entries in byMod) {
-					var holder = anySelected && excludedModules.exists(mod) ? session.modules.get(mod) : null;
+					var holder = anySelected && excluded.exists(mod) ? session.modules.get(mod) : null;
 					for (member in entries)
 						if (holder == null || !typedAgainIn(holder, selected, member.name))
 							into.push(member);

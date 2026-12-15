@@ -122,9 +122,9 @@ class CallResolver {
 			expectedType:Null<CompilerType>, platformFirst:Bool = true, contextualGenericArguments:Bool = true,
 			?declaredReceiver:TypedExpression):TypedExpression
 		return bodyTyper.decodedId(b -> {
-			var receiverId = b.encodeExpr(receiver),
-				declaredId = declaredReceiver == null ? TypedExprId.NONE
-					: (declaredReceiver == receiver ? receiverId : b.encodeExpr(declaredReceiver));
+			var receiverId = b.encodeExpr(receiver), declared = declaredReceiver,
+				declaredId = declared == null ? TypedExprId.NONE
+					: (declared == receiver ? receiverId : b.encodeExpr(declared));
 			return typeMethodCallId(receiverId, name, arguments, span, scope, expectedType, platformFirst,
 				contextualGenericArguments, declaredId);
 		});

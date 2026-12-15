@@ -355,7 +355,8 @@ class ProgramFacts {
 			return true;
 		var count = 0;
 		for (key => value in a) {
-			if (b.get(key) != value)
+			var other = b.get(key);
+			if (other == null || other != value)
 				return false;
 			count++;
 		}
