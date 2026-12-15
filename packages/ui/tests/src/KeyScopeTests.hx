@@ -1,3 +1,4 @@
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.Key.KeyScope;
@@ -77,7 +78,7 @@ class KeyScopeTests {
 		check(store.resolveWidgetId(1000, again).value == 1000, "the same path, made again, keeps its ID");
 		// The build context walks its key caches only when something could have gone stale.
 		var context = new BuildContext(new StateStore());
-		var mounted = new Map<Int, RenderNode>();
+		var mounted = new IntNodeMap<RenderNode>(16);
 		context.id("first");
 		context.id("second");
 		check(context.diagnosticKeyCounts().ids == 2 && context.keyCachePrunes == 0,

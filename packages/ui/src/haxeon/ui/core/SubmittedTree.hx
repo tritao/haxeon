@@ -1,5 +1,6 @@
 package haxeon.ui.core;
 
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.semantics.AccessibilityProjection;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.theme.Theme;
@@ -41,7 +42,7 @@ internal class SubmittedTree {
 	public var styleSheet:Null<StyleSheet> = null;
 
 	/** The tree's nodes by widget ID. */
-	public final nodesById:Map<Int, RenderNode> = new Map();
+	public final nodesById:IntNodeMap<RenderNode> = new IntNodeMap(256);
 
 	/** The mounted nodes with geometry callbacks, and those painted by Haxe, in tree order. */
 	public final geometryNodes:Array<RenderNode> = [];

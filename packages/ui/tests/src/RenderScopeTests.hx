@@ -1,4 +1,5 @@
 import haxeon.ui.Insets;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
@@ -17,7 +18,7 @@ import std.test.Expect;
 @:access(haxeon.ui.core.ViewRoot) class RenderScopeMain {
 	static function node(id:Int):RenderNode return new RenderNode(new WidgetId(id));
 	static function publish(context:BuildContext, root:RenderNode):Void {
-		var instances = new Map<Int, RenderNode>();
+		var instances = new IntNodeMap<RenderNode>(16);
 		root.walk(node -> instances.set(node.id.value, node));
 		context.beginLayoutSubmission(instances);
 	}

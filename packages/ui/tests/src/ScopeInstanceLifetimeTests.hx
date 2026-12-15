@@ -1,3 +1,4 @@
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -28,7 +29,7 @@ import std.reactive.Signal;
 	if (!rootA.id.equals(rootB.id)) throw "Alternatives lost their shared widget identity";
 	if (ownerA.disposed || ownerA.resourceId
 		== ownerB.resourceId) throw "A cached native component's lifetime was overwritten by another instance";
-	var mounted:Map<Int, RenderNode> = new Map();
+	var mounted = new IntNodeMap<RenderNode>(16);
 	mounted.set(rootB.id.value, rootB);
 	context.pruneRenderScopes(mounted);
 	store.endFrame();

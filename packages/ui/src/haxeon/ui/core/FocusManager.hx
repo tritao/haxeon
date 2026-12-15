@@ -1,10 +1,12 @@
 package haxeon.ui.core;
 
+import haxeon.ui.IntNodeMap;
+
 /** Haxe-owned focus and keyboard tab traversal policy. */
 class FocusManager {
 	var root:Null<RenderNode>;
 	/** The mounted nodes by ID, the trap focus is held in, and whether `order` and `eligible` are collected. */
-	var nodesById:Null<Map<Int, RenderNode>> = null;
+	var nodesById:Null<IntNodeMap<RenderNode>> = null;
 	var scope:Null<RenderNode> = null;
 
 	/** The focus trap holding focus: the last mounted, drawn one in tree order; null when none does. */
@@ -13,7 +15,7 @@ class FocusManager {
 	function get_trap():Null<RenderNode> return scope;
 	var collected:Bool = false;
 	var order:Array<RenderNode>;
-	var eligible:Map<Int, RenderNode>;
+	var eligible:IntNodeMap<RenderNode>;
 	var activeTrapId:Null<WidgetId>;
 	var focusBeforeTrap:Null<WidgetId>;
 
@@ -23,12 +25,13 @@ class FocusManager {
 	 */
 	public var focusedId(default, null):Null<WidgetId>;
 
-	internal function new() {root = null;
-	order = [];
-	eligible = new Map();
-	activeTrapId = null;
-	focusBeforeTrap = null;
-	focusedId = null;
+	internal function new() {
+		root = null;
+		order = [];
+		eligible = new IntNodeMap(64);
+		activeTrapId = null;
+		focusBeforeTrap = null;
+		focusedId = null;
 	}
 
 	/**
@@ -37,11 +40,11 @@ class FocusManager {
 	 * The tab order and the set of eligible widgets are collected only when asked for (ADR 0011): a frame does not walk
 	 * the tree for them. `traps` holds the mounted nodes that trap focus.
 	 */
-	internal function rebuild(root:Null<RenderNode>, ?nodesById:Map<Int, RenderNode>,
+	internal function rebuild(root:Null<RenderNode>, ?nodesById:IntNodeMap<RenderNode>,
 			?traps:Map<Int, RenderNode>):Void {
 		// A tree taken without its index (a tool, a test) is indexed here.
 		if (nodesById == null || traps == null) {
-			var index = new Map<Int, RenderNode>(), found = new Map<Int, RenderNode>();
+			var index = new IntNodeMap<RenderNode>(64), found = new Map<Int, RenderNode>();
 			if (root != null) root.walk(node -> {
 				index.set(node.id.value, node);
 				if (node.focusTrap) found.set(node.id.value, node);
@@ -145,10 +148,13 @@ class FocusManager {
 			+ ", a search of the tree finds " + (walked == null ? "none" : "" + walked.id.value);
 		ensureCollected();
 		var nodes = nodesById;
-		if (nodes != null) for (id => node in nodes) if (inTree(node) && eligibleNow(node) != eligible.exists(id))
-			return "node " + id + " is " + (eligibleNow(node) ? "" : "not ")
-			+ "eligible for focus, the collected set says otherwise";
-		return null;
+		var diff:Null<String> = null;
+		if (nodes != null) nodes.forEach((id, node) -> {
+			if (diff == null && inTree(node) && eligibleNow(node) != eligible.exists(id))
+				diff = "node " + id + " is " + (eligibleNow(node) ? "" : "not ")
+					+ "eligible for focus, the collected set says otherwise";
+		});
+		return diff;
 	}
 
 	internal static function searchTrap(node:Null<RenderNode>):Null<RenderNode> {
@@ -208,13 +214,19 @@ class FocusManager {
 	public function eligibleTreeItemByLabel(label:String):Null<RenderNode> {
 		ensureCollected();
 		var found:Null<RenderNode> = null;
-		for (node in eligible) {
+		var ambiguous = false;
+		eligible.forEachValue(node -> {
+			if (ambiguous) return;
 			var semantics = node.semantics;
 			if (semantics == null || semantics.role != haxeon.ui.semantics.Semantics.AccessibilityRole.TreeItem
-				|| semantics.label != label) continue;
-			if (found != null) return null;
+				|| semantics.label != label) return;
+			if (found != null) {
+				found = null;
+				ambiguous = true;
+				return;
+			}
 			found = node;
-		}
+		});
 		return found;
 	}
 

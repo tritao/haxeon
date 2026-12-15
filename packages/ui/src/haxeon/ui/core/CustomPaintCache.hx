@@ -31,7 +31,7 @@ internal class CustomPaintCache {
 		Paints or reuses the list of each node in `paintNodes`, binds it in `session`, and drops entries whose node is no
 		longer a current painter in `currentNodes`. `onPaint` gets each painter's time, except for `uninspected`.
 	**/
-	public function update(session:LayoutSession, paintNodes:Array<RenderNode>, currentNodes:Map<Int, RenderNode>,
+	public function update(session:LayoutSession, paintNodes:Array<RenderNode>, currentNodes:IntNodeMap<RenderNode>,
 			onPaint:Null<Int->Float->Void>, uninspected:Null<RenderNode>):Void {
 		painted = 0;
 		skipped = 0;

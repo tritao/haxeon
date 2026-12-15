@@ -134,7 +134,7 @@ class BuildContext implements Disposable {
 	final patchPriors:Map<Int, RenderNode> = new Map();
 
 	/** Borrowed for this submission; cached instances with equal IDs are not previous-frame nodes. */
-	var submittedInstances:Null<Map<Int, RenderNode>>;
+	var submittedInstances:Null<IntNodeMap<RenderNode>>;
 
 	final renderScopes:Array<RenderScope> = [];
 	final renderScopeIndex:Map<Int, Int> = new Map();
@@ -728,11 +728,11 @@ class BuildContext implements Disposable {
 	final retainedEdits:Array<RenderNode> = [];
 
 	var retainedEditEpoch:Int = 0;
-	final retainedEditCaches:Map<Int, RetainedEditCache> = new Map();
+	final retainedEditCaches:IntNodeMap<RetainedEditCache> = new IntNodeMap(32);
 	final retainedEditCacheIds:Array<Int> = [];
 
 	/** Start the lifetime of geometry feedback priors after event edits for this submission have been captured. */
-	public function beginLayoutSubmission(previousInstances:Map<Int, RenderNode>):Void {
+	public function beginLayoutSubmission(previousInstances:IntNodeMap<RenderNode>):Void {
 		if (previousInstances == null) throw "A layout submission requires its previous physical instances";
 		submittedInstances = previousInstances;
 		retainedEditEpoch++;
@@ -795,7 +795,7 @@ class BuildContext implements Disposable {
 	inline function get_hasRetainedEdits():Bool return retainedEdits.length > 0;
 
 	/** Hands the frame comparison the prior state of edited nodes still in the submitted tree, and forgets the rest. */
-	public function takeRetainedEdits(mounted:Map<Int, RenderNode>):Void {
+	public function takeRetainedEdits(mounted:IntNodeMap<RenderNode>):Void {
 		for (index in 0...retainedEdits.length) {
 			var node = retainedEdits[index];
 			if (mounted.get(node.id.value) == node && !patchPriors.exists(node.id.value)) patchPriors.set(node.id.value,
@@ -837,7 +837,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Forgets the edit priors of nodes absent from the committed render tree. */
-	public function pruneRetainedEdits(mounted:Map<Int, RenderNode>):Void {
+	public function pruneRetainedEdits(mounted:IntNodeMap<RenderNode>):Void {
 		var cacheIndex = 0;
 		while (cacheIndex < retainedEditCacheIds.length) {
 			var id = retainedEditCacheIds[cacheIndex];
@@ -859,7 +859,7 @@ class BuildContext implements Disposable {
 	 * beyond the mounted widgets at a constant cost per ID cached; `force` walks now. Scopes that hold no widget are
 	 * made by a build, a few every frame, and wait until `SCOPE_GROWTH_PRUNE` of them have collected.
 	 */
-	public function pruneKeyCaches(mounted:Map<Int, RenderNode>, force:Bool = false):Void {
+	public function pruneKeyCaches(mounted:IntNodeMap<RenderNode>, force:Bool = false):Void {
 		// Entries counted since the last prune of the tree: dropping paths lowers what that is measured from.
 		var ids = rootScope.cachedIds();
 		var scopes = rootScope.cachedEntries() - ids;
@@ -1253,7 +1253,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
-	public function retainRenderScopeState(mounted:Map<Int, RenderNode>):Void {
+	public function retainRenderScopeState(mounted:IntNodeMap<RenderNode>):Void {
 		if (!stateStore.frameActive) return;
 		for (owner in renderScopes) {
 			var ownerRoot = owner.root;
@@ -1362,7 +1362,7 @@ class BuildContext implements Disposable {
 	 * Settles render scopes detached by a patch-only frame using TreeDiff's removed and replaced nodes,
 	 * avoiding an O(all mounted scopes) parent-pointer walk when only a small part of the tree changed.
 	 */
-	internal function settleDetachedScopes(mounted:Map<Int, RenderNode>, removed:Array<Int>,
+	internal function settleDetachedScopes(mounted:IntNodeMap<RenderNode>, removed:Array<Int>,
 			replaced:Map<Int, RenderNode>):Void {
 		var candidates = detachedScopeScratch;
 		candidates.truncate(0);
@@ -1451,7 +1451,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Releases subscriptions when the owning state is no longer retained by mounted or cached bodies. */
-	public function pruneRenderScopes(mounted:Map<Int, RenderNode>):Void {
+	public function pruneRenderScopes(mounted:IntNodeMap<RenderNode>):Void {
 		if (disposedScopeQueue.length > 0) disposedScopeQueue.truncate(0);
 		var index = 0;
 		while (index < renderScopes.length) {
@@ -1724,7 +1724,7 @@ private class RetainedEditCache {
 
 /** The IDs a key-cache prune keeps: those mounted, with state, or held by a retained body. */
 private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
-	var mounted:Null<Map<Int, RenderNode>> = null;
+	var mounted:Null<IntNodeMap<RenderNode>> = null;
 	var states:Null<StateStore> = null;
 	var retained:Null<IdSet> = null;
 
@@ -1737,7 +1737,7 @@ private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
 		retained = null;
 	}
 
-	public function mountedOrHeld(mounted:Map<Int, RenderNode>, states:StateStore):IdSet {
+	public function mountedOrHeld(mounted:IntNodeMap<RenderNode>, states:StateStore):IdSet {
 		this.mounted = mounted;
 		this.states = states;
 		var ids = @:privateAccess states.retainedWidgetIds(mounted);

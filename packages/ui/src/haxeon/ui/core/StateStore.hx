@@ -1,5 +1,7 @@
 package haxeon.ui.core;
 
+import haxeon.ui.IntNodeMap;
+
 import haxeon.ui.core.Key.WidgetPath;
 
 import haxeon.ui.core.RenderScope;
@@ -119,10 +121,10 @@ class StateStore implements Disposable {
 	}
 
 	/** Keep diagnostic paths only for mounted nodes or retained application state. */
-	public function prunePaths(mounted:Map<Int, RenderNode>):Void
+	public function prunePaths(mounted:IntNodeMap<RenderNode>):Void
 		prunePathsWithRetained(mounted, retainedWidgetIds(mounted));
 
-	internal function prunePathsWithRetained(mounted:Map<Int, RenderNode>, retained:IdSet):Void {
+	internal function prunePathsWithRetained(mounted:IntNodeMap<RenderNode>, retained:IdSet):Void {
 		var read = 0, write = 0;
 		while (read < pathIds.length) {
 			var id = pathIds[read++];
@@ -156,20 +158,21 @@ class StateStore implements Disposable {
 	}
 
 	/** Borrowed membership for one key-cache prune, including hidden native bodies. */
-	@:allow(haxeon.ui.core.BuildContext) function retainedWidgetIds(mounted:Map<Int, RenderNode>):IdSet {
+	@:allow(haxeon.ui.core.BuildContext) function retainedWidgetIds(mounted:IntNodeMap<RenderNode>):IdSet {
 		retainedWidgetScratch.clear();
 		for (index in 0...managed.count()) {
 			var id = new ResourceId(managed.at(index));
 			var owner = id.isScope() ? scopes.get(id.scopeId()) : null;
 			if (owner == null || owner.disposed) continue;
 			retainedWidgetScratch.add(owner.identityId);
-			if (owner.root != null && mounted.get(owner.root.id.value) != owner.root) retainBodyWidgetIds(owner.root,
+			var ownerRoot = owner.root;
+			if (ownerRoot != null && mounted.get(ownerRoot.id.value) != ownerRoot) retainBodyWidgetIds(ownerRoot,
 				mounted);
 		}
 		return retainedWidgetScratch;
 	}
 
-	function retainBodyWidgetIds(node:RenderNode, mounted:Map<Int, RenderNode>):Void {
+	function retainBodyWidgetIds(node:RenderNode, mounted:IntNodeMap<RenderNode>):Void {
 		if (!mounted.exists(node.id.value)) retainedWidgetScratch.add(node.id.value);
 		for (child in node.children) retainBodyWidgetIds(child, mounted);
 	}

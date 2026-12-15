@@ -103,7 +103,7 @@ internal class AccessibilityProjection {
 	var semanticRoot:Null<RenderNode> = null;
 	var focusedValue:Int = Outside;
 	var focused:Null<WidgetId> = null;
-	var nodesById:Map<Int, RenderNode> = new Map();
+	var nodesById:IntNodeMap<RenderNode> = new IntNodeMap(16);
 
 	/** The update being made, which `seenAt` and `derivedAt` compare against. */
 	var stamp:Int = 0;
@@ -212,7 +212,7 @@ internal class AccessibilityProjection {
 
 	/** Whether this incremental update only affects off-focus, non-live-region nodes and can safely coalesce across scroll frames. */
 	public function canDefer(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
-			nodesById:Map<Int, RenderNode>):Bool {
+			nodesById:IntNodeMap<RenderNode>):Bool {
 		if (everything || liveRegionDirty || focusedTouched) return false;
 		var nextSemanticRoot = trap != null ? trap : root;
 		if (idOf(root) != idOf(this.root) || idOf(nextSemanticRoot) != idOf(this.semanticRoot)) return false;
@@ -235,7 +235,7 @@ internal class AccessibilityProjection {
 	 * focus, and leaves in `changed` and `removed` what NativeKit has to be told.
 	 */
 	public function update(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
-			nodesById:Map<Int, RenderNode>):Void {
+			nodesById:IntNodeMap<RenderNode>):Void {
 		if (deferredFullResync) {
 			everything = true;
 			deferredFullResync = false;
@@ -403,7 +403,7 @@ internal class AccessibilityProjection {
 	 * (`accessibility_bounds` in core/accessibility_tree.hpp) is applied here, then the viewport's clip, which the window
 	 * applies on the platform side.
 	 */
-	public function differenceFromLayout(nodesById:Map<Int, RenderNode>, viewportWidth:Float,
+	public function differenceFromLayout(nodesById:IntNodeMap<RenderNode>, viewportWidth:Float,
 			viewportHeight:Float):Null<String> {
 		for (id => record in records) {
 			var node = nodesById.get(id);

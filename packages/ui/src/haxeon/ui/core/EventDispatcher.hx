@@ -1,5 +1,7 @@
 package haxeon.ui.core;
 
+import haxeon.ui.IntNodeMap;
+
 import haxeon.ui.core.RenderNode.CursorShape as UiCursorShape;
 import haxeon.ui.style.StyleState;
 import nativekit.ffi.NativeKit;
@@ -12,7 +14,7 @@ import haxeon.ui.core.UiEvent;
  * Focus, blur and focus-lost capture root to target, then dispatch once at the target without bubbling. */
 class EventDispatcher {
 	var root:Null<RenderNode>;
-	var nodesById:Null<Map<Int, RenderNode>>;
+	var nodesById:Null<IntNodeMap<RenderNode>>;
 	final focus:FocusManager;
 	final interactionStates:InteractionStateStore;
 	var commandRegistry:Null<CommandRegistry>;
@@ -97,7 +99,7 @@ class EventDispatcher {
 		hitTestProvider = null;
 	}
 
-	internal function setRoot(root:Null<RenderNode>, ?nodesById:Map<Int, RenderNode>):Void {
+	internal function setRoot(root:Null<RenderNode>, ?nodesById:IntNodeMap<RenderNode>):Void {
 		this.root = root;
 		this.nodesById = nodesById;
 		if (capturedIds.size() > 0) {

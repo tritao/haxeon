@@ -4,7 +4,7 @@ package haxeon.ui;
  * Open-addressed map from `Int` keys to non-null reference values without per-entry bucket allocations.
  * Uses linear probing with backward-shift deletion so long-lived tables never accumulate tombstones.
  */
-internal class IntNodeMap<T> {
+public class IntNodeMap<T> {
 	var slotKeys:Array<Int>;
 	var values:Array<Null<T>>;
 	var mask:Int;
@@ -101,6 +101,13 @@ internal class IntNodeMap<T> {
 		for (i in 0...values.length) {
 			var v = values[i];
 			if (v != null) visit(v);
+		}
+	}
+
+	public inline function forEach(visit:(Int, T) -> Void):Void {
+		for (i in 0...values.length) {
+			var v = values[i];
+			if (v != null) visit(slotKeys[i], v);
 		}
 	}
 

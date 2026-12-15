@@ -1,3 +1,4 @@
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -10,7 +11,7 @@ import std.test.Expect;
 @:access(haxeon.ui.core.BuildContext) @:access(haxeon.ui.core.ViewRoot) @:access(haxeon.ui.core.Key.KeyScope)
 class RetainedWidgetIdMain {
 	static var context:BuildContext;
-	static var mounted:Map<Int, RenderNode>;
+	static var mounted:IntNodeMap<RenderNode>;
 	static var childId:WidgetId;
 	static var childScope:haxeon.ui.core.Key.KeyScope;
 	static var abandonedScope:haxeon.ui.core.Key.KeyScope;
@@ -30,7 +31,7 @@ class RetainedWidgetIdMain {
 		context.beginFrame();
 		context.retainStateIds(ids);
 		context.stateStore.endFrame();
-		mounted = new Map();
+		mounted = new IntNodeMap(16);
 		context.pruneKeyCaches(mounted, true);
 		if (childScope.cachedWidgetId("child") != childId) throw "Pruning dropped a child ID of a retained native body";
 		if (abandonedScope.cachedWidgetId("abandoned") != null) throw "Pruning retained an abandoned ID";

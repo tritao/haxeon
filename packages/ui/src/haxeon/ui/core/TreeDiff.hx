@@ -84,7 +84,7 @@ class TreeDiff {
 	 * moved under its parent with its subtree. A node none of them reaches is as it was submitted. Nodes that left the
 	 * tree leave the index and the frame's topology.
 	 */
-	internal static function compareFrame(current:RenderNode, currentIndex:Map<Int, RenderNode>,
+	internal static function compareFrame(current:RenderNode, currentIndex:IntNodeMap<RenderNode>,
 			priors:Map<Int, RenderNode>, frame:TreeDiffFrame, whole:Bool):TreeDiff {
 		var result = new TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0, false, false);
 		frame.beginVisit();
@@ -116,7 +116,7 @@ class TreeDiff {
 	}
 
 	static function visitTouched(node:RenderNode, whole:Bool, priors:Map<Int, RenderNode>, hasPriors:Bool,
-			currentIndex:Map<Int, RenderNode>, frame:TreeDiffFrame, result:TreeDiff):Void {
+			currentIndex:IntNodeMap<RenderNode>, frame:TreeDiffFrame, result:TreeDiff):Void {
 		var id = node.id.value;
 		var kept = currentIndex.get(id);
 		var prior = hasPriors ? priors.get(id) : null;
@@ -301,7 +301,7 @@ internal class TreeDiffFrame {
 	}
 
 	/** Puts the nodes of `kept` still mounted in `index` into `out`, in tree order. */
-	internal function mountedInTreeOrder(kept:Map<Int, RenderNode>, index:Map<Int, RenderNode>,
+	internal function mountedInTreeOrder(kept:Map<Int, RenderNode>, index:IntNodeMap<RenderNode>,
 			out:Array<RenderNode>):Void {
 		out.truncate(0);
 		if (kept.size() == 0) return;
@@ -313,14 +313,14 @@ internal class TreeDiffFrame {
 		return a.layout.precedes(b.layout) ? -1 : b.layout.precedes(a.layout) ? 1 : 0;
 
 	/** The node submitted with `id`: the one the last comparison replaced, or the one still indexed. */
-	internal function submittedNode(id:Int, currentIndex:Map<Int, RenderNode>):Null<RenderNode> {
+	internal function submittedNode(id:Int, currentIndex:IntNodeMap<RenderNode>):Null<RenderNode> {
 		var node = replaced.get(id);
 		return node != null ? node : currentIndex.get(id);
 	}
 
 	/** Takes out of `currentIndex` every node this whole comparison did not meet. Returns whether any left. */
-	internal function unmountUnvisited(currentIndex:Map<Int, RenderNode>):Bool {
-		for (id => node in currentIndex) if (!wasVisited(node)) removed.push(id);
+	internal function unmountUnvisited(currentIndex:IntNodeMap<RenderNode>):Bool {
+		currentIndex.forEach((id, node) -> if (!wasVisited(node)) removed.push(id));
 		for (id in removed) currentIndex.remove(id);
 		return removed.length > 0;
 	}
@@ -348,7 +348,7 @@ internal class TreeDiffFrame {
 	}
 
 	/** Marks the content nodes whose content's version moved since they were compared. */
-	internal function markChangedContent(currentIndex:Map<Int, RenderNode>, root:RenderNode):Void {
+	internal function markChangedContent(currentIndex:IntNodeMap<RenderNode>, root:RenderNode):Void {
 		if (contentIds.size() == 0) return;
 		for (id => _ in contentIds) {
 			var node = currentIndex.get(id);
@@ -361,7 +361,7 @@ internal class TreeDiffFrame {
 	 * Takes out of `currentIndex` the nodes that left the tree: those a visited node had as children and no longer
 	 * has, with their subtrees, unless the comparison met them elsewhere. Returns whether any left.
 	 */
-	internal function unmountRemoved(currentIndex:Map<Int, RenderNode>):Bool {
+	internal function unmountRemoved(currentIndex:IntNodeMap<RenderNode>):Bool {
 		for (node in visitedExisting) {
 			var before = topology.childrenOf(node.id.value);
 			if (before == null || sameChildIds(before, node.children)) continue;
@@ -382,7 +382,7 @@ internal class TreeDiffFrame {
 
 	final childIds:IntIndex = new IntIndex();
 
-	function unmount(id:Int, currentIndex:Map<Int, RenderNode>):Void {
+	function unmount(id:Int, currentIndex:IntNodeMap<RenderNode>):Void {
 		if (wasVisitedId(id)) return;
 		currentIndex.remove(id);
 		removed.push(id);
@@ -449,7 +449,7 @@ internal class TreeDiffFrame {
 	 * its parent and children, nothing else indexed, every content node known and, unless visited, at its content's
 	 * version. Returns the first differences found.
 	 */
-	internal function differencesFromTree(root:RenderNode, currentIndex:Map<Int, RenderNode>):Array<String> {
+	internal function differencesFromTree(root:RenderNode, currentIndex:IntNodeMap<RenderNode>):Array<String> {
 		var found:Array<String> = [];
 		var count = 0;
 		root.walk(node -> {
@@ -467,8 +467,7 @@ internal class TreeDiffFrame {
 			else if (content != null && !wasVisited(node) && content.getVersion() != node.layout.measureVersion)
 				found.push('node $id has content whose version moved unseen');
 		});
-		var indexed = 0;
-		for (_ in currentIndex) indexed++;
+		var indexed = currentIndex.size();
 		if (found.length == 0 && indexed != count) found.push('$indexed nodes are indexed for $count in the tree');
 		return found;
 	}

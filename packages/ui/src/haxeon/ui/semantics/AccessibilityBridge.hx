@@ -1,6 +1,7 @@
 package haxeon.ui.semantics;
 
 import haxeon.platform.Surface;
+import haxeon.ui.IntNodeMap;
 import haxeon.ui.Rect;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.WidgetId;
@@ -46,7 +47,8 @@ internal class AccessibilityBridge implements Disposable {
 	/** Builds a stable, parent-first snapshot for the current resolved tree. */
 	public static function project(root:Null<RenderNode>, focused:Null<WidgetId>):Array<AccessibilitySnapshotNode> {
 		var projection = new AccessibilityProjection();
-		projection.update(root, focused, @:privateAccess haxeon.ui.core.FocusManager.searchTrap(root), new Map());
+		projection.update(root, focused, @:privateAccess haxeon.ui.core.FocusManager.searchTrap(root),
+			new IntNodeMap(16));
 		var snapshot:Array<AccessibilitySnapshotNode> = [];
 		projection.parentFirst(true, snapshot);
 		return snapshot;
