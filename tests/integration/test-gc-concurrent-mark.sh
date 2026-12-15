@@ -5,7 +5,7 @@
 # marking with the world stopped, and compiled ahead of time. A store whose barrier misses what it overwrote is reported
 # as a miss, or frees a node the program then finds lost or corrupt; with the barrier dropped the verifier and the
 # program must notice. The same program turns concurrent marking on and off while it runs (Collector.setConcurrentMark),
-# its code then compiled without the barrier concurrent marking from the start takes.
+# exercising code compiled before the first concurrent mark.
 # The natives of tests/fixtures/gc-native-threads run under the verifier too. Last, the longest
 # stop-the-world pause of a concurrent run must be shorter than the default collector's on the same program.
 set -euo pipefail
@@ -70,9 +70,11 @@ check "nodes moved by four threads, explicit collections stopping the world" gc-
 check "nodes moved by four threads, compiled ahead of time" aot "$nodes"
 check "nodes moved by four threads, concurrent marking turned on and off at run time" gc-concurrent-mark "$nodes" \
 	HL_GC_CONCURRENT_MARK=0 GC_CM_TOGGLE=1
+check "enum payloads moved into fresh boxes after enabling marking" gc-concurrent-mark '^verified replacement boxes' \
+	HL_GC_CONCURRENT_MARK=0 GC_CM_REBOX=1 HL_GC_CONCURRENT_THREADS=1
 check "natives storing into old containers from four threads" gc-native-threads '^natives checked '
-# Without the barrier the verifier reports misses, and the program loses nodes or finds them corrupt: the barrier code
-# compiled with concurrent marking on emits, and the one code compiled before it was turned on at run time takes.
+# Without the barrier the verifier reports misses, and the program loses nodes or finds them corrupt: exercise both
+# startup and runtime activation.
 dropped() {
 	local what=$1 status=0
 	shift

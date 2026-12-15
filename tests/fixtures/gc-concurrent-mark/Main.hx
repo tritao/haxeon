@@ -236,7 +236,33 @@ class Worker {
 }
 
 class Main {
+	// Only the old box holds the node at the snapshot. Its replacement was allocated during
+	// marking and will not be scanned. Dynamic keeps the enum boxed even in optimized builds.
+	static function replaceBoxes():Void {
+		var holders = [for (id in 0...65536) {
+			var holder = new Holder();
+			holder.anon = Pair(0, new Node(id));
+			holder;
+		}];
+		if (!Collector.setConcurrentMark(true))
+			throw "concurrent marking did not turn on";
+		for (_ in 0...24)
+			for (holder in holders)
+				switch (cast holder.anon:Box) {
+					case Pair(tag, node): holder.anon = Pair(tag + 1, node);
+					case _: throw "lost box";
+				}
+		for (id in 0...holders.length)
+			switch (cast holders[id].anon:Box) {
+				case Pair(24, node) if (node.id == id): node.verify();
+				case _: throw 'corrupt box $id';
+			}
+		Sys.println("verified replacement boxes");
+	}
+
 	static function main():Void {
+		if (Sys.getEnv("GC_CM_REBOX") == "1")
+			return replaceBoxes();
 		var args = Sys.args();
 		var rounds = args.length > 0 ? Std.parseInt(args[0]) ?? 20 : 20;
 		var moves = args.length > 1 ? Std.parseInt(args[1]) ?? 20000 : 20000;

@@ -1067,12 +1067,11 @@ Implemented in the fork (`src/gc_concurrent.c`), off by default; the default col
   `HL_GC_FREE_VERIFY`, evacuation and line pages keep it off.
 - **On at run time**: `std.memory.Collector.setConcurrentMark` (`portable.Collector`, `HAXEON_GC_CONCURRENT_MARK` in
   `ProcessMemory`) turns it on after startup by collecting once with the world stopped, so every block allocated
-  before has its page bit as if it had been on from the start; off, it drops a mark under way. The JIT's barrier is
-  chosen once, before any code is compiled: code compiled without concurrent marking calls `hl_gc_write_barrier` after
-  its pointer stores, which during a mark shades the values stored, and the remark's rescan of roots and stacks keeps
-  the mark complete with it. Turning it on later keeps that barrier for all code, as mixing it with the
-  snapshot barrier could hide a block moved between the two kinds of code; `gc_write.h`'s helpers shade both the old
-  and the new values, so natives and AOT code suit either.
+  before has its page bit as if it had been on from the start. Turning it off drops a mark in progress.
+  Whenever the process supports concurrent marking, the JIT emits the snapshot barrier even for code compiled
+  before activation. It shades the overwritten pointer during a mark. This keeps a reference alive when code
+  moves it from an unscanned object into the payload of a freshly allocated enum. The new enum is already
+  marked, so the collector skips its fields. The runtime flag gates the barrier call between marks.
 - **Verifier**: `HL_GC_CONCURRENT_VERIFY=1` marks from scratch at each remark and reports `GC-CM-MISS` for a block it
   reaches that the concurrent mark did not (`=2`: fatal); `HL_GC_CONCURRENT_TEST_DROP=1` drops the barrier to show
   the verifier and the program catch it. `HL_GC_CONCURRENT_LOG` writes a line per cycle and per remark.
