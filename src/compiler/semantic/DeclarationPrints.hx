@@ -412,7 +412,8 @@ class DeclarationPrints {
 		if (slot != FACT)
 			return;
 		var aspect = facts.aspect(id);
-		if (aspect == FactAspect.Body || aspect == FactAspect.OwnerBody || aspect == FactAspect.Snapshot) {
+		if (aspect == FactAspect.Body || aspect == FactAspect.OwnerBody || aspect == FactAspect.Snapshot
+			|| aspect == FactAspect.Location) {
 			facts.changed(id);
 			if ((tag & SIGNATURE_SOURCE) != 0)
 				facts.signatureSourceChanged();
@@ -477,6 +478,7 @@ class DeclarationPrints {
 			sameEntry(wireId, FACT, 0);
 			facts.setDependencies(wireId, through);
 			kindEntry(alias.name, ALIASES, true);
+			location(alias.name, alias.span);
 		}
 		for (decl in after.enums)
 			enumPrints(decl);
@@ -503,6 +505,7 @@ class DeclarationPrints {
 			sameEntry(wireId, FACT, 0);
 			facts.setDependencies(wireId, kindsOf([decl.underlying]));
 			kindEntry(decl.name, ABSTRACTS, true);
+			location(decl.name, decl.span);
 		}
 		for (decl in after.classes)
 			classPrints(decl);
@@ -542,6 +545,23 @@ class DeclarationPrints {
 	}
 
 	/**
+	 * Where declaration `name` is (`FactAspect.Location`): its file, its offset and line, and its text, which places its members.
+	 * Text after it, or in another declaration, leaves it.
+	 */
+	function location(name:String, span:compiler.core.Source.SourceSpan):Void {
+		var file = span.file;
+		digest.string(file.path);
+		digest.int(span.start);
+		digest.int(span.end);
+		if (file.text.length > 0) {
+			digest.int(file.lineAt(span.start));
+			digest.int(file.columnAt(span.start));
+			digest.byteRange(file.bytes, span.start, span.end);
+		}
+		entry(facts.id(FactAspect.Location, name), FACT, 0);
+	}
+
+	/**
 	 * An enum's shape (its type parameters, metadata and conformances), its members (its constructors, and its methods with their
 	 * lines) and each constructor alone: its index and parameters, and the shape.
 	 */
@@ -572,6 +592,7 @@ class DeclarationPrints {
 			facts.setDependencies(id, kindsOf([for (parameter in enumCase.params) parameter.type]));
 		}
 		kindEntry(name, ENUMS, false);
+		location(name, decl.span);
 		// An enum's methods are functions of their own, by their qualified names, which the module's functions list leaves out.
 		if (decl.methods != null)
 			for (method in decl.methods)
@@ -666,6 +687,7 @@ class DeclarationPrints {
 		if (genericFields != null)
 			facts.setDependencies(facts.id(FactAspect.GenericMembers, name), memberKinds);
 		kindEntry(name, CLASSES, false);
+		location(name, decl.span);
 		for (field in decl.fields) {
 			var initializer = field.initializer;
 			if (initializer != null)

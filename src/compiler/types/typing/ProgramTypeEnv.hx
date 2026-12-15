@@ -230,8 +230,8 @@ class ProgramTypeEnv {
 
 	/**
 	 * A shared generated implementation belongs to the type, independently of which caller requested it. A helper placed at a
-	 * declaration holds positions in that declaration's file, as a copied default argument does: the unit being typed reads the
-	 * file's text (`FactAspect.Snapshot`), so a helper kept from the last build is made again once that text moves it.
+	 * declaration holds positions in that declaration: the unit being typed reads its place and text (`FactAspect.Location`), so a
+	 * helper kept from the last build is made again once the declaration moves or changes, not when the rest of its file does.
 	 */
 	public function helperSpan(type:CompilerType, fallback:SourceSpan, sessionDeclarations:Null<DeclarationIndex>,
 			sessionClassDecls:DeclarationTable<AstClass>, sessionEnumDecls:DeclarationTable<AstEnum>,
@@ -262,7 +262,7 @@ class ProgramTypeEnv {
 					builtinHelperSpan;
 				else {
 					if (recorder != null && span.generatedReason == null)
-						recorder.read(FactAspect.Snapshot, span.file.path);
+						recorder.read(FactAspect.Location, name.name);
 					span;
 				}
 			// A structural type (an array, a map, an anonymous structure, a function) belongs to no declaration: its helper carries the
@@ -460,13 +460,15 @@ class ProgramTypeEnv {
 		return kept == null || !samePlace(kept.span, span) ? null : kept;
 	}
 
-	/** Whether two spans are the same place of the same parse, or the same compiler-owned place. */
+	/**
+	 * Whether two spans are the same place of the same file, or the same compiler-owned place. A kept helper read where its
+	 * declaration is (`FactAspect.Location`), which held, so a later parse of the file has the same text and line there.
+	 */
 	static function samePlace(left:SourceSpan, right:SourceSpan):Bool {
 		if (left.start != right.start || left.end != right.end)
 			return false;
 		var reason = left.generatedReason;
-		return reason == null ? left.file == right.file : reason == right.generatedReason
-			&& left.file.path == right.file.path;
+		return reason == right.generatedReason && left.file.path == right.file.path;
 	}
 
 	public function isPayloadEnumKey(key:CompilerType, sessionEnumDecls:DeclarationTable<AstEnum>):Bool {

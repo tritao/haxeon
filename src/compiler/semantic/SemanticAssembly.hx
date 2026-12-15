@@ -2397,6 +2397,7 @@ class SemanticAssembly {
 			case WireAliases: {kind: StructuralDependency, via: "wire-aliases"};
 			case Purity | NoReturn: {kind: PurityDependency, via: null};
 			case Snapshot: {kind: SourceRevision, via: "default-argument"};
+			case Location: {kind: SourceRevision, via: "location"};
 		};
 
 	/** `imported` with each type an import names through another name (`ProgramNames.otherNameTargets`) named as its target. */

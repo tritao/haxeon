@@ -62,6 +62,12 @@ enum abstract FactAspect(Int) to Int {
 
 	/** The syntax a generic representation decision inspects, independent of debug positions. */
 	var OwnerBody = 16;
+
+	/**
+	 * A type declaration's place in its file and its text there: what code placed at the declaration holds of positions (a
+	 * generated helper's span and its members' spans), apart from the rest of the file.
+	 */
+	var Location = 17;
 }
 
 /**
@@ -176,7 +182,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	inline function get_buildRevision():Int
 		return database.buildRevision;
 
-	public static inline final ASPECT_COUNT = (FactAspect.OwnerBody:Int) + 1;
+	public static inline final ASPECT_COUNT = (FactAspect.Location:Int) + 1;
 
 	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT)[]];
 
@@ -292,7 +298,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	static function declares(aspect:FactAspect):Bool
 		return switch aspect {
-			case Body | OwnerBody | Snapshot | Purity | NoReturn | Unit: false;
+			case Body | OwnerBody | Snapshot | Location | Purity | NoReturn | Unit: false;
 			case _: true;
 		};
 

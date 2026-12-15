@@ -153,10 +153,21 @@ class WireCodecGenerator {
 	function generateRequested(session:TypingSession, classes:Array<TypedClass>, enums:Array<TypedEnum>,
 			requested:Map<String, WireCodecRequest>,
 			?generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		function addIfAbsent(name:String, make:() -> TypedFunction, result:Array<TypedFunction>):Void {
+		// A codec placed at its type's declaration holds positions in it (its span, its members'), so it reads where the declaration
+		// is (`FactAspect.Location`), not the whole file's text.
+		function addIfAbsent(name:String, span:SourceSpan, make:() -> TypedFunction, result:Array<TypedFunction>,
+				?type:CompilerType):Void {
+			final declared:String = (type == null ? null : declarationName(type)) ?? "";
 			var cache = generated;
 			if (cache != null && cache.exists(name))
 				return;
+			var kept = session.keptHelper(name, span);
+			if (kept != null) {
+				if (cache != null)
+					cache.set(name, kept);
+				result.push(kept);
+				return;
+			}
 			var fn = session.typeHelper(name, () -> {
 				var built = try {
 					make();
@@ -165,8 +176,12 @@ class WireCodecGenerator {
 					throw error;
 				};
 				var reads = session.declarations.reads;
-				if (reads != null && built.span.generatedReason == null)
-					reads.read(Snapshot, built.span.file.path);
+				if (reads != null && built.span.generatedReason == null) {
+					if (declared == "")
+						reads.read(Snapshot, built.span.file.path);
+					else
+						reads.read(Location, declared);
+				}
 				return built;
 			}, true);
 			if (cache != null)
@@ -228,12 +243,13 @@ class WireCodecGenerator {
 				default:
 			}
 			// A codec is its type's: its span and its origin (`generatedFunction`) are the type's, whichever caller was typed first.
-			addIfAbsent(valueEncodeName(type),
-				() -> valueEncoder(session, type, classesByName, enumsByName, codecRequest(type)), result);
+			var span = codecRequest(type).span;
+			addIfAbsent(valueEncodeName(type), span,
+				() -> valueEncoder(session, type, classesByName, enumsByName, codecRequest(type)), result, type);
 			if (root != null) {
 				decodeNeeded.set(key, type);
-				addIfAbsent(rootEncodeName(type), () -> encoder(session, type, codecRequest(type)), result);
-				addIfAbsent(rootDecodeName(type), () -> decoder(session, type, codecRequest(type)), result);
+				addIfAbsent(rootEncodeName(type), span, () -> encoder(session, type, codecRequest(type)), result, type);
+				addIfAbsent(rootDecodeName(type), span, () -> decoder(session, type, codecRequest(type)), result, type);
 			}
 		}
 		var processedDecode:Map<String, Bool> = [];
@@ -248,9 +264,9 @@ class WireCodecGenerator {
 				if (type == null)
 					continue;
 				final resolvedType:CompilerType = type;
-				addIfAbsent(valueDecodeName(resolvedType),
+				addIfAbsent(valueDecodeName(resolvedType), codecRequest(resolvedType).span,
 					() -> valueDecoder(session, resolvedType, classesByName, enumsByName, codecRequest(resolvedType)),
-					result);
+					result, resolvedType);
 			}
 		}
 		// The comparators are shared by every codec, so nothing in which codecs a run happened to request may reach them.
@@ -259,9 +275,9 @@ class WireCodecGenerator {
 			span: syntheticSpan
 		};
 		if (needsIntComparator)
-			addIfAbsent(intCompareName(), () -> intComparator(shared), result);
+			addIfAbsent(intCompareName(), shared.span, () -> intComparator(shared), result);
 		if (needsStringComparator)
-			addIfAbsent(stringCompareName(), () -> stringComparator(shared), result);
+			addIfAbsent(stringCompareName(), shared.span, () -> stringComparator(shared), result);
 		var enumComparatorKeys = [for (key in enumComparatorTypes.keys()) key];
 		enumComparatorKeys.sort(Reflect.compare);
 		for (key in enumComparatorKeys) {
@@ -270,12 +286,12 @@ class WireCodecGenerator {
 				throw new InternalError("Enum comparator requires an enum map key");
 			final resolvedEnumType:CompilerType = enumType;
 			var enumName = switch resolvedEnumType {
-					case TInstance(NominalKind.Enum, name, _): name;
-					default: throw new InternalError("Enum comparator requires an enum map key");
-				};
-			addIfAbsent(enumComparatorName(resolvedEnumType),
+				case TInstance(NominalKind.Enum, name, _): name;
+				default: throw new InternalError("Enum comparator requires an enum map key");
+			};
+			addIfAbsent(enumComparatorName(resolvedEnumType), shared.span,
 				() -> enumComparator(session, resolvedEnumType, requiredEnum(enumsByName, enumName.name, shared.span),
-					shared),
+				shared),
 				result);
 		}
 		b.release();
@@ -322,6 +338,14 @@ class WireCodecGenerator {
 			return declared;
 		return syntheticSpan;
 	}
+
+	/** The declaration `declarationSpan` places a codec for `type` at, or null for a type with none. */
+	static function declarationName(type:CompilerType):Null<String>
+		return switch type {
+			case TInstance(NominalKind.Class | NominalKind.Enum, name, _), TAbstract(name, _, _): name.name;
+			case TNullable(element): declarationName(element);
+			default: null;
+		};
 
 	function declarationSpan(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>):Null<SourceSpan>
@@ -502,6 +526,10 @@ class WireCodecGenerator {
 			default: throw new InternalError("Wire type must be anonymous");
 		};
 		var owner = alias == null ? "record" : alias.name;
+		// The fields are placed at the typedef's members.
+		var reads = session.declarations.reads;
+		if (alias != null && reads != null && reads.recording)
+			reads.read(Location, alias.name);
 		var result:Array<WireField> = [], ids:Map<Int, String> = [];
 		var resolvedByName = [for (field in resolvedFields) field.name => field];
 		var names = alias == null

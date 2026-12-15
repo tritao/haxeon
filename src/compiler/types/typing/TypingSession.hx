@@ -1427,8 +1427,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/**
 	 * A shared generated implementation belongs to the type, independently of which caller requested it. A helper placed at a
-	 * declaration holds positions in that declaration's file, as a copied default argument does: the unit being typed reads the
-	 * file's text (`FactAspect.Snapshot`), so a helper kept from the last build is made again once that text moves it.
+	 * declaration holds positions in that declaration: the unit being typed reads its place and text (`FactAspect.Location`), so a
+	 * helper kept from the last build is made again once the declaration moves or changes, not when the rest of its file does.
 	 */
 	public inline function helperSpan(type:CompilerType, fallback:SourceSpan):SourceSpan
 		return env.helperSpan(type, fallback, declarations, classDecls, enumDecls, reads());

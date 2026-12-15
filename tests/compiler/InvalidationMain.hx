@@ -153,6 +153,21 @@ class InvalidationMain {
 		var commented = wire.compile("messagepack-wire");
 		expect(commented.retyped.length == 0,
 			"a comment-only edit retyped " + commented.retyped + ": " + commented.invalidations);
+		// A codec is placed at its type's declaration and holds its members' positions: text appended after it leaves it, a field
+		// it encodes moving inside the declaration makes it again.
+		var movedField = StringTools.replace(wireSource, "\t@:id(2)\n", "\n\t@:id(2)\n");
+		expect(movedField != wireSource, "the wire fixture no longer has the field the move test shifts");
+		wire.update("messagepack-wire.hx", movedField);
+		var moved = wire.compile("messagepack-wire");
+		for (codec in [
+			"$wire:value-encode:class_WireNumbers",
+			"$wire:value-decode:class_WireNumbers",
+			"$wire:encode:class_WireNumbers",
+			"$wire:decode:class_WireNumbers"
+		])
+			expect(moved.retyped.contains(codec), "moving a wire field kept " + codec + ": " + moved.retyped);
+		expect(!moved.retyped.contains("$wire:value-encode:int64"),
+			"moving a wire field retyped a codec placed at no declaration: " + moved.retyped);
 
 		// The typer counts a generated flags helper as pure. The drift check must count it the same way, or a body that calls one
 		// looks drifted whenever purity is inferred again: on every edit anywhere.
