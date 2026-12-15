@@ -30,8 +30,8 @@ class IrFieldKeys {
 	/** Sentinel owner for a static field (`globalKeyBySymbol`), never a class name. */
 	public static inline final GLOBAL_OWNER = "$global";
 
-	final callOwnerId:SymbolId = SymbolTable.intern(CALL_OWNER);
-	final globalOwnerId:SymbolId = SymbolTable.intern(GLOBAL_OWNER);
+	public final callOwnerId:SymbolId = SymbolTable.intern(CALL_OWNER);
+	public final globalOwnerId:SymbolId = SymbolTable.intern(GLOBAL_OWNER);
 
 	final ids:SymbolMap<Map<Int, Int>> = new SymbolMap();
 
@@ -39,6 +39,11 @@ class IrFieldKeys {
 	public final owners:Array<String> = [];
 
 	public final fields:Array<String> = [];
+
+	/** By key, the interned `SymbolId` of its owner and its field. */
+	public final ownerIds:Array<SymbolId> = [];
+
+	public final fieldIds:Array<SymbolId> = [];
 
 	public function new() {}
 
@@ -67,6 +72,8 @@ class IrFieldKeys {
 		byField.set(fieldId, made);
 		owners.push(owner);
 		fields.push(fieldSym.name);
+		ownerIds.push(ownerId);
+		fieldIds.push(fieldSym.symbolId());
 		return made;
 	}
 
@@ -285,7 +292,7 @@ class IrFieldStores {
 			readKeys(init.sources, keys, input);
 			init.after = input.int();
 			if (input.flag())
-				init.called = input.text();
+				init.setCalled(input.text());
 			init.contained = input.flag();
 			stores.inits = append(stores.inits, init);
 		}
@@ -400,6 +407,9 @@ class IrObjectInit {
 	/** The class made; for a constructor, the class whose constructor it is. */
 	public final type:String;
 
+	/** Interned `SymbolId` of `type`. */
+	public final typeId:SymbolId;
+
 	/** Whether this is a constructor's own initialization of its receiver rather than an object it makes. */
 	public final constructor:Bool;
 
@@ -418,12 +428,22 @@ class IrObjectInit {
 	/** The class whose constructor is called on it, or null. */
 	public var called:Null<String> = null;
 
+	/** Interned `SymbolId` of `called`, or `SymbolId.NONE` when `called == null`. */
+	public var calledId:SymbolId = SymbolId.NONE;
+
 	/** Whether nothing but its own initialization sees the receiver (for a constructor: in the whole function). */
 	public var contained = false;
 
 	public function new(type:String, constructor:Bool) {
 		this.type = type;
+		this.typeId = SymbolTable.intern(type);
 		this.constructor = constructor;
+	}
+
+	/** Sets `called` and its interned `calledId`. */
+	public inline function setCalled(name:String):Void {
+		called = name;
+		calledId = SymbolTable.intern(name);
 	}
 
 	/** Records that field `name` is set to a value non-null as `source` (a key, or `FRESH`) is. */
@@ -474,7 +494,7 @@ class IrObjectInit {
  */
 @:nullSafety(Strict)
 class IrNonNullFields {
-	static final NONE:compiler.core.ReadOnlyMap<String, Bool> = new Map();
+	static final NONE:SymbolMap<Bool> = new SymbolMap();
 
 	/** The value of `resolved` for a key not resolved yet. */
 	static inline final UNRESOLVED = -2;
@@ -490,8 +510,8 @@ class IrNonNullFields {
 	 */
 	final inputs:Null<IrNonNullInputs>;
 
-	/** By object name, its index in `objects`. */
-	var indices:Map<String, Int> = [];
+	/** By object `SymbolId`, its index in `objects`. */
+	var indices:SymbolMap<Int> = new SymbolMap();
 
 	/** By object index, the index of its base, or -1. */
 	var bases:Array<Int> = [];
@@ -505,8 +525,8 @@ class IrNonNullFields {
 	/** By key, the slot of the field it names as declared, -1 when no class declares it, or `UNRESOLVED`. */
 	var resolved:Array<Int> = [];
 
-	/** By class, the fields known non-null on a receiver of that type, as asked for. */
-	var known:Map<String, compiler.core.ReadOnlyMap<String, Bool>> = [];
+	/** By class `SymbolId`, the fields known non-null on a receiver of that type, as asked for. */
+	var known:SymbolMap<SymbolMap<Bool>> = new SymbolMap();
 
 	/** By function index, its first slot in `arguments`, or -1 for a function not only called directly (`directlyCalled`). */
 	var argumentSlots:Array<Int> = [];
@@ -514,26 +534,26 @@ class IrNonNullFields {
 	/** By argument slot, whether the argument may still be never null (the greatest set that holds, once solved). */
 	var arguments:Array<Bool> = [];
 
-	/** By function name, the indices of its arguments never null on entry: only the functions that have one. */
-	var provenArguments:Map<String, Array<Int>> = [];
+	/** By function `SymbolId`, the indices of its arguments never null on entry: only the functions that have one. */
+	var provenArguments:SymbolMap<Array<Int>> = new SymbolMap();
 
 	/** By function index, whether every `Return` of the function returns a non-null reference. */
 	var returns:Array<Bool> = [];
 
-	/** By function name, whether the function is proven to always return a non-null reference. */
-	var provenReturns:Map<String, Bool> = [];
+	/** By function `SymbolId`, whether the function is proven to always return a non-null reference. */
+	var provenReturns:SymbolMap<Bool> = new SymbolMap();
 
-	/** By function name, its index in `functions` (or -1 when not unique), populated during `solve`. */
-	var functionIndices:Map<String, Int> = [];
+	/** By function `SymbolId`, its index in `functions` (or -1 when not unique), populated during `solve`. */
+	var functionIndices:SymbolMap<Int> = new SymbolMap();
 
-	/** By static field name, its index in `program.staticFields`. */
-	var globalIndices:Map<String, Int> = [];
+	/** By static field `SymbolId`, its index in `program.staticFields`. */
+	var globalIndices:SymbolMap<Int> = new SymbolMap();
 
 	/** By static field index, whether the static field is proven non-null. */
 	var globals:Array<Bool> = [];
 
-	/** By static field name, whether the static field is proven non-null. */
-	var provenGlobals:Map<String, Bool> = [];
+	/** By static field `SymbolId`, whether the static field is proven non-null. */
+	var provenGlobals:SymbolMap<Bool> = new SymbolMap();
 
 	/**
 	 * The table for `program`'s final functions and objects, kept on it while they are the same arrays. `stores` keeps the
@@ -553,61 +573,95 @@ class IrNonNullFields {
 
 	/** The argument table is fresh for each solve and shared only together with the entire solution. */
 	public inline function sharesSolution(other:IrNonNullFields):Bool
-		return provenArguments == other.provenArguments;
+		return (cast provenArguments : Map<Int, Array<Int>>) == (cast other.provenArguments : Map<Int, Array<Int>>);
 
-	/** Pre-populates `known` for every object so concurrent reads of `fieldsOf` never mutate it. */
+	/** Pre-populates `known` for every object so concurrent reads of `fieldsOfId` never mutate it. */
 	public function warm():Void
 		for (object in objects)
-			fieldsOf(object.name);
+			fieldsOfId(SymbolTable.intern(object.name));
 
-	/** The fields known non-null on a receiver of class `type`; empty for any other type. */
-	public function fieldsOf(type:String):compiler.core.ReadOnlyMap<String, Bool> {
-		var fields = known.get(type);
+	/** The fields known non-null on a receiver of class `typeId`; empty for any other type. */
+	public function fieldsOfId(typeId:SymbolId):SymbolMap<Bool> {
+		if (typeId.isNone())
+			return NONE;
+		var fields = known.get(typeId);
 		if (fields != null)
 			return fields;
-		var index = indices.get(type);
+		var index = indices.get(typeId);
 		if (index == null)
 			return NONE;
-		var depth = 0, found:Null<Map<String, Bool>> = null;
+		var depth = 0, found:Null<SymbolMap<Bool>> = null;
 		while (index != null && index >= 0 && depth++ < 256) {
 			var object = objects[index], slot = slots[index];
 			for (field in object.fields) {
 				if (candidates[slot++]) {
 					if (found == null)
-						found = [];
-					found.set(field.name, true);
+						found = new SymbolMap();
+					found.set(SymbolTable.intern(field.name), true);
 				}
 			}
 			index = bases[index];
 		}
 		var result = found != null ? found : NONE;
-		known.set(type, result);
+		known.set(typeId, result);
 		return result;
+	}
+
+	/** The fields known non-null on a receiver of class `type`; empty for any other type. */
+	public function fieldsOf(type:String):SymbolMap<Bool> {
+		var typeId = SymbolTable.known(type);
+		return typeId.isNone() ? NONE : fieldsOfId(typeId);
+	}
+
+	/** Whether field `field` of class `type` is proven never null once constructed. */
+	public function hasField(type:String, field:String):Bool {
+		var typeId = SymbolTable.known(type), fieldId = SymbolTable.known(field);
+		return !typeId.isNone() && !fieldId.isNone() && fieldsOfId(typeId).exists(fieldId);
+	}
+
+	/** The indices of the arguments of function `id` never null on entry, ascending; empty for any other function. */
+	public inline function argumentsOfId(id:SymbolId):haxe.ds.ReadOnlyArray<Int> {
+		var proven = id.isNone() ? null : provenArguments.get(id);
+		return proven != null ? proven : NO_ARGUMENTS;
 	}
 
 	/** The indices of the arguments of function `name` never null on entry, ascending; empty for any other function. */
 	public function argumentsOf(name:String):haxe.ds.ReadOnlyArray<Int> {
-		var proven = provenArguments.get(name);
-		return proven != null ? proven : NO_ARGUMENTS;
+		var id = SymbolTable.known(name);
+		return id.isNone() ? NO_ARGUMENTS : argumentsOfId(id);
 	}
 
+	/** Whether function `id` is proven to always return a non-null reference. */
+	public inline function returnsNonNullId(id:SymbolId):Bool
+		return !id.isNone() && provenReturns.exists(id);
+
 	/** Whether function `name` is proven to always return a non-null reference. */
-	public inline function returnsNonNull(name:String):Bool
-		return provenReturns.exists(name);
+	public inline function returnsNonNull(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && provenReturns.exists(id);
+	}
+
+	/** Whether static field `id` is proven non-null. */
+	public inline function isNonNullGlobalId(id:SymbolId):Bool
+		return !id.isNone() && provenGlobals.exists(id);
 
 	/** Whether static field `name` is proven non-null. */
-	public inline function isNonNullGlobal(name:String):Bool
-		return provenGlobals.exists(name);
+	public inline function isNonNullGlobal(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && provenGlobals.exists(id);
+	}
 
 	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/**
-	 * The names of `fieldsOf(type)` in declaration order, the class's own before its bases': what a lowering that read them
-	 * records (`HlLoweringView`), compared with `hasNames` in a later build.
+	 * The names of `fieldsOfId(typeId)` in declaration order, the class's own before its bases': what a lowering that read them
+	 * records (`HlLoweringView`), compared with `hasNamesId` in a later build.
 	 */
-	public function namesOf(type:String):Array<String> {
+	public function namesOfId(typeId:SymbolId):Array<String> {
 		var names:Array<String> = [];
-		var index = indices.get(type), depth = 0;
+		if (typeId.isNone())
+			return names;
+		var index = indices.get(typeId), depth = 0;
 		while (index != null && index >= 0 && depth++ < 256) {
 			var slot = slots[index];
 			for (field in objects[index].fields)
@@ -618,9 +672,17 @@ class IrNonNullFields {
 		return names;
 	}
 
-	/** Whether `namesOf(type)` would be `names`, without making it. */
-	public function hasNames(type:String, names:haxe.ds.ReadOnlyArray<String>):Bool {
-		var index = indices.get(type), depth = 0, position = 0;
+	/** The names of `fieldsOf(type)` in declaration order, the class's own before its bases'. */
+	public function namesOf(type:String):Array<String> {
+		var typeId = SymbolTable.known(type);
+		return typeId.isNone() ? [] : namesOfId(typeId);
+	}
+
+	/** Whether `namesOfId(typeId)` would be `names`, without making it. */
+	public function hasNamesId(typeId:SymbolId, names:haxe.ds.ReadOnlyArray<String>):Bool {
+		if (typeId.isNone())
+			return names.length == 0;
+		var index = indices.get(typeId), depth = 0, position = 0;
 		while (index != null && index >= 0 && depth++ < 256) {
 			var slot = slots[index];
 			for (field in objects[index].fields)
@@ -631,19 +693,24 @@ class IrNonNullFields {
 		return position == names.length;
 	}
 
+	/** Whether `namesOf(type)` would be `names`, without making it. */
+	public function hasNames(type:String, names:haxe.ds.ReadOnlyArray<String>):Bool {
+		var typeId = SymbolTable.known(type);
+		return typeId.isNone() ? names.length == 0 : hasNamesId(typeId, names);
+	}
+
 	function new(program:IrProgram, kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool,
 			last:Null<IrNonNullFields>) {
 		this.functions = program.functions;
 		objects = program.objects;
 		this.keys = keys;
 		var index = compiler.ir.IrProgramIndex.of(program),
-			byName = index.objectsByName(),
-			byId = last == null ? index.objectsById() : null,
+			byId = index.objectsById(),
 			graph = new IrBodyGraph(),
 			scratch = new IrNonNullScratch();
 		// One reader per pass. A warm build usually has a cached contribution for every function but the edits.
 		function contribution(fn:IrFunction):IrFieldStores
-			return read(fn, byName, byId, keys, graph, scratch);
+			return read(fn, byId, keys, graph, scratch);
 		var contributions = [for (fn in functions) kept == null ? contribution(fn) : kept.made(fn, contribution)],
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives,
 				program.staticFields, functions, program.entryPoint),
@@ -700,22 +767,25 @@ class IrNonNullFields {
 
 	/** Works out the fields and the arguments never null from the contributions and the program's declarations. */
 	function solve(program:IrProgram, stores:Array<IrFieldStores>):Void {
-		// The subclasses of each class by its name, which need not be an object of the program.
-		var children:Map<String, Array<Int>> = [], slotCount = 0;
+		// The subclasses of each class by its `SymbolId`, which need not be an object of the program.
+		var children:SymbolMap<Array<Int>> = new SymbolMap(),
+			objectIds:Array<SymbolId> = [for (object in objects) SymbolTable.intern(object.name)],
+			slotCount = 0;
 		for (index in 0...objects.length) {
 			var object = objects[index], base = object.base;
-			indices.set(object.name, index);
+			indices.set(objectIds[index], index);
 			slots.push(slotCount);
 			slotCount += object.fields.length;
 			if (base != null) {
-				var list = children.get(base);
+				var baseId = SymbolTable.intern(base);
+				var list = children.get(baseId);
 				if (list == null)
-					children.set(base, list = []);
+					children.set(baseId, list = []);
 				list.push(index);
 			}
 		}
 		for (object in objects) {
-			var base = object.base, parent = base == null ? null : indices.get(base);
+			var base = object.base, parent = base == null ? null : indices.get(SymbolTable.intern(base));
 			bases.push(parent == null ? -1 : parent);
 		}
 		var declaredNonNull:Array<Bool> = [];
@@ -727,7 +797,7 @@ class IrNonNullFields {
 		}
 		for (_ in 0...keys.count())
 			resolved.push(UNRESOLVED);
-		functionIndices = directlyCalled(program, stores, children);
+		functionIndices = directlyCalled(program, stores, children, objectIds);
 		var declaredNonNullArgs:Array<Bool> = [for (_ in 0...arguments.length) false];
 		for (index in 0...functions.length) {
 			var first = argumentSlots[index];
@@ -742,15 +812,16 @@ class IrNonNullFields {
 					arguments[first + argument] = true;
 				}
 		}
-		var inits = fieldInits(program, stores, children),
-			passes = argumentPasses(stores, functionIndices, children, declaredNonNullArgs);
+		var inits = fieldInits(program, stores, children, objectIds),
+			passes = argumentPasses(stores, functionIndices, children, objectIds, declaredNonNullArgs);
 		// ADR 0041 Stage 3: strict non-nullable reference fields are sealed at every untrusted boundary
 		// (constructors, Type.createEmptyInstance, Reflect, Dynamic/SafeCast, legacy-to-strict), so
 		// their declared non-nullability holds unconditionally and feeds transitively into returns/args/globals.
 		for (slot in 0...slotCount)
 			if (declaredNonNull[slot])
 				candidates[slot] = true;
-		initGlobals(program, stores, inits != null);
+		var globalIds:Array<SymbolId> = [for (sf in program.staticFields) SymbolTable.intern(sf.name)];
+		initGlobals(program, stores, globalIds, inits != null);
 		var declaredNonNullGlobals:Array<Bool> = [];
 		for (index in 0...program.staticFields.length) {
 			var sf = program.staticFields[index];
@@ -761,7 +832,7 @@ class IrNonNullFields {
 		}
 		var declaredNonNullReturns:Array<Bool> = [];
 		for (index in 0...functions.length) {
-			var fn = functions[index], unique = functionIndices.get(fn.name) == index;
+			var fn = functions[index], unique = functionIndices.get(fn.symbol.symbolId()) == index;
 			var declared = fn.hasNonNullReturn() && isReference(fn.result);
 			declaredNonNullReturns.push(declared);
 			returns.push(declared || (unique && isReference(fn.result) && !stores[index].returnNullable));
@@ -784,7 +855,7 @@ class IrNonNullFields {
 				index = 0;
 				var gCopied = IrFieldStores.ints(stores[owner].globalCopied);
 				while (index < gCopied.length) {
-					var gIndex = globalIndices.get(keys.fields[gCopied[index]]);
+					var gIndex = globalIndices.get(keys.fieldIds[gCopied[index]]);
 					if (gIndex != null && globals[gIndex] && !declaredNonNullGlobals[gIndex]
 						&& !holds(gCopied[index + 1], owner)) {
 						globals[gIndex] = false;
@@ -821,10 +892,11 @@ class IrNonNullFields {
 		}
 		for (index in 0...program.staticFields.length)
 			if (globals[index])
-				provenGlobals.set(program.staticFields[index].name, true);
+				provenGlobals.set(globalIds[index], true);
 		for (index in 0...functions.length) {
+			var fnSym = functions[index].symbol.symbolId();
 			if (returns[index])
-				provenReturns.set(functions[index].name, true);
+				provenReturns.set(fnSym, true);
 			var first = argumentSlots[index];
 			if (first < 0)
 				continue;
@@ -836,7 +908,7 @@ class IrNonNullFields {
 					proven.push(argument);
 				}
 			if (proven != null)
-				provenArguments.set(functions[index].name, proven);
+				provenArguments.set(fnSym, proven);
 		}
 		if (Sys.getEnv("HAXEON_IR_NONNULL_STATS") == "1") {
 			var provenFields = 0, totalRefFields = 0;
@@ -870,57 +942,63 @@ class IrNonNullFields {
 	}
 
 	/** Initializes candidate non-null static fields: reference-typed, unconditionally set during boot, and never written null. */
-	function initGlobals(program:IrProgram, stores:Array<IrFieldStores>, allowReflectiveFree:Bool):Void {
+	function initGlobals(program:IrProgram, stores:Array<IrFieldStores>, globalIds:Array<SymbolId>,
+			allowReflectiveFree:Bool):Void {
 		for (index in 0...program.staticFields.length) {
-			globalIndices.set(program.staticFields[index].name, index);
+			globalIndices.set(globalIds[index], index);
 			globals.push(false);
 		}
 		if (!allowReflectiveFree || program.staticFields.length == 0)
 			return;
-		var anyOwner:Map<String, Bool> = [],
-			reflective:Map<String, Bool> = [],
-			dynamicObjects:Map<String, Bool> = [],
+		var starId = SymbolTable.intern("*"),
+			anyOwner:SymbolMap<Bool> = new SymbolMap(),
+			reflective:SymbolMap<Bool> = new SymbolMap(),
+			dynamicObjects:SymbolMap<Bool> = new SymbolMap(),
 			wrappedReflective:Array<String> = [];
 		for (native in program.natives) {
-			if (REFLECTIVE_WRITES.exists(native.symbol)) {
-				reflective.set(native.name, true);
+			if (isReflectiveWrite(native.symbol)) {
+				reflective.set(SymbolTable.intern(native.name), true);
 				if (StringTools.startsWith(native.name,
 					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
 					var wrapped =
 						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
-					reflective.set(wrapped, true);
+					reflective.set(SymbolTable.intern(wrapped), true);
 					wrappedReflective.push(wrapped);
 				}
 			}
 			if (native.symbol == DYNAMIC_OBJECT)
-				dynamicObjects.set(native.name, true);
+				dynamicObjects.set(SymbolTable.intern(native.name), true);
 		}
-		var writtenPairs:Map<String, Bool> = [];
+		var writtenPairs:SymbolMap<Bool> = new SymbolMap();
 		for (ownerIndex in 0...stores.length) {
 			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
 				continue;
 			var list = stores[ownerIndex];
 			for (name in IrFieldStores.texts(list.anyOwner))
-				anyOwner.set(name, true);
+				anyOwner.set(SymbolTable.intern(name), true);
 			var index = 0, calls = IrFieldStores.texts(list.dynamicCalls);
 			while (index < calls.length) {
-				if (reflective.exists(calls[index])) {
+				var calleeId = SymbolTable.known(calls[index]);
+				if (!calleeId.isNone() && reflective.exists(calleeId)) {
 					var owner = calls[index + 1], name = calls[index + 2];
-					if (StringTools.startsWith(owner, "()"))
-						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
+					if (StringTools.startsWith(owner, "()")) {
+						var dynId = SymbolTable.known(owner.substr(2));
+						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
+					}
 					if (owner == "*")
-						anyOwner.set(name, true);
+						anyOwner.set(SymbolTable.intern(name), true);
 					else if (owner != "")
-						writtenPairs.set(owner + "." + name, true);
+						writtenPairs.set(SymbolTable.intern(owner + "." + name), true);
 				}
 				index += 3;
 			}
 		}
-		if (anyOwner.exists("*"))
+		if (anyOwner.exists(starId))
 			return;
 		// Collect static fields unconditionally initialized from `entryPoint` through boot initializer calls.
-		var bootSet:Map<String, Bool> = [], visited:Map<Int, Bool> = [];
-		var entryIdx = functionIndices.get(program.entryPoint);
+		var bootSet:SymbolMap<Bool> = new SymbolMap(), visited:Map<Int, Bool> = [];
+		var entrySym = SymbolTable.known(program.entryPoint),
+			entryIdx = entrySym.isNone() ? null : functionIndices.get(entrySym);
 		if (entryIdx != null && entryIdx >= 0) {
 			var pending = [entryIdx], steps = 0;
 			while (pending.length > 0 && steps++ < functions.length + 1) {
@@ -930,28 +1008,35 @@ class IrNonNullFields {
 				visited.set(current, true);
 				var list = stores[current];
 				for (key in IrFieldStores.ints(list.globalInits))
-					bootSet.set(keys.fields[key], true);
+					bootSet.set(keys.fieldIds[key], true);
 				for (callee in IrFieldStores.texts(list.globalInitCalls)) {
-					var target = functionIndices.get(callee);
+					var calleeSym = SymbolTable.known(callee),
+						target = calleeSym.isNone() ? null : functionIndices.get(calleeSym);
 					if (target != null && target >= 0 && !visited.exists(target))
 						pending.push(target);
 				}
 			}
 		}
+		var hasAnyOwner = !anyOwner.isEmpty(), hasWrittenPairs = !writtenPairs.isEmpty();
 		for (index in 0...program.staticFields.length) {
-			var field = program.staticFields[index];
-			if (!isReference(field.type) || !bootSet.exists(field.name))
+			var field = program.staticFields[index], fieldId = globalIds[index];
+			if (!isReference(field.type) || !bootSet.exists(fieldId))
 				continue;
-			var dot = field.name.lastIndexOf(".");
-			var shortName = dot >= 0 ? field.name.substr(dot + 1) : field.name;
-			if (anyOwner.exists(shortName) || writtenPairs.exists(field.name)
-				|| (dot >= 0 && writtenPairs.exists(field.name.substr(0, dot) + ".*")))
-				continue;
+			if (hasAnyOwner || hasWrittenPairs) {
+				var dot = field.name.lastIndexOf(".");
+				var shortName = dot >= 0 ? field.name.substr(dot + 1) : field.name;
+				var shortId = hasAnyOwner ? SymbolTable.known(shortName) : SymbolId.NONE;
+				var wildId = hasWrittenPairs && dot >= 0 ? SymbolTable.known(field.name.substr(0, dot) + ".*") : SymbolId.NONE;
+				if ((!shortId.isNone() && anyOwner.exists(shortId))
+					|| (hasWrittenPairs && writtenPairs.exists(fieldId))
+					|| (!wildId.isNone() && writtenPairs.exists(wildId)))
+					continue;
+			}
 			globals[index] = true;
 		}
 		for (list in stores)
 			for (key in IrFieldStores.ints(list.globalNullable)) {
-				var index = globalIndices.get(keys.fields[key]);
+				var index = globalIndices.get(keys.fieldIds[key]);
 				if (index != null)
 					globals[index] = false;
 			}
@@ -970,27 +1055,28 @@ class IrNonNullFields {
 	 * which of them every object is given; null when no field can be one, and none is.
 	 */
 	function fieldInits(program:IrProgram, stores:Array<IrFieldStores>,
-			children:Map<String, Array<Int>>):Null<FieldInits> {
+			children:SymbolMap<Array<Int>>, objectIds:Array<SymbolId>):Null<FieldInits> {
 		// Any field name written where its owner cannot be told, and the classes something other than the program makes.
-		var anyOwner:Map<String, Bool> = [],
-			reflective:Map<String, Bool> = [],
-			dynamicObjects:Map<String, Bool> = [],
+		var starId = SymbolTable.intern("*"),
+			anyOwner:SymbolMap<Bool> = new SymbolMap(),
+			reflective:SymbolMap<Bool> = new SymbolMap(),
+			dynamicObjects:SymbolMap<Bool> = new SymbolMap(),
 			wrappedReflective:Array<String> = [];
 		for (native in program.natives) {
-			if (INSTANCE_ALLOCATIONS.exists(native.library + "." + native.symbol))
+			if (isInstanceAllocation(native.library, native.symbol))
 				return null;
-			if (REFLECTIVE_WRITES.exists(native.symbol)) {
-				reflective.set(native.name, true);
+			if (isReflectiveWrite(native.symbol)) {
+				reflective.set(SymbolTable.intern(native.name), true);
 				if (StringTools.startsWith(native.name,
 					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
 					var wrapped =
 						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
-					reflective.set(wrapped, true);
+					reflective.set(SymbolTable.intern(wrapped), true);
 					wrappedReflective.push(wrapped);
 				}
 			}
 			if (native.symbol == DYNAMIC_OBJECT)
-				dynamicObjects.set(native.name, true);
+				dynamicObjects.set(SymbolTable.intern(native.name), true);
 		}
 		// Reflective writes on a receiver of a known class, by class: the names they write, `*` for any.
 		var written:Array<String> = [];
@@ -999,16 +1085,19 @@ class IrNonNullFields {
 				continue;
 			var list = stores[ownerIndex];
 			for (name in IrFieldStores.texts(list.anyOwner))
-				anyOwner.set(name, true);
+				anyOwner.set(SymbolTable.intern(name), true);
 			var index = 0, calls = IrFieldStores.texts(list.dynamicCalls);
 			while (index < calls.length) {
-				if (reflective.exists(calls[index])) {
+				var calleeId = SymbolTable.known(calls[index]);
+				if (!calleeId.isNone() && reflective.exists(calleeId)) {
 					var owner = calls[index + 1], name = calls[index + 2];
 					// A dynamic object a call made is no class's.
-					if (StringTools.startsWith(owner, "()"))
-						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
+					if (StringTools.startsWith(owner, "()")) {
+						var dynId = SymbolTable.known(owner.substr(2));
+						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
+					}
 					if (owner == "*")
-						anyOwner.set(name, true);
+						anyOwner.set(SymbolTable.intern(name), true);
 					else if (owner != "") {
 						written.push(owner);
 						written.push(name);
@@ -1017,14 +1106,17 @@ class IrNonNullFields {
 				index += 3;
 			}
 		}
-		if (anyOwner.exists("*"))
+		if (anyOwner.exists(starId))
 			return null;
 		// The classes something other than the program makes, and their subclasses.
 		var foreign = [for (_ in 0...objects.length) false];
 		function made(type:IrType)
 			switch type {
 				case Obj(name):
-					var start = indices.get(name), direct = children.get(name);
+					var nameId = SymbolTable.known(name);
+					if (nameId.isNone())
+						return;
+					var start = indices.get(nameId), direct = children.get(nameId);
 					if (start != null)
 						foreign[start] = true;
 					var pending = direct == null ? [] : direct.copy();
@@ -1035,7 +1127,7 @@ class IrNonNullFields {
 						if (foreign[next])
 							continue;
 						foreign[next] = true;
-						var list = children.get(objects[next].name);
+						var list = children.get(objectIds[next]);
 						if (list != null)
 							for (child in list)
 								pending.push(child);
@@ -1047,12 +1139,18 @@ class IrNonNullFields {
 		for (native in program.cNatives)
 			made(native.result);
 		// Candidates: the reference fields of classes the program alone makes.
+		var hasAnyOwner = !anyOwner.isEmpty();
 		for (index in 0...objects.length) {
 			var object = objects[index];
 			if (!object.isValue && object.nativeLayout == null && !foreign[index]) {
 				var slot = slots[index];
-				for (field in object.fields)
-					candidates[slot++] = isReference(IrTypeTools.valueType(field.type)) && !anyOwner.exists(field.name);
+				for (field in object.fields) {
+					var blocked = hasAnyOwner && {
+						var fid = SymbolTable.known(field.name);
+						!fid.isNone() && anyOwner.exists(fid);
+					};
+					candidates[slot++] = isReference(IrTypeTools.valueType(field.type)) && !blocked;
+				}
 			}
 		}
 		for (ownerIndex in 0...stores.length) {
@@ -1067,37 +1165,40 @@ class IrNonNullFields {
 		// A reflective write reaches the fields of its receiver's class, its bases and, for an object of a subclass, theirs.
 		var index = 0;
 		while (index < written.length) {
-			var name = written[index + 1], pending = [written[index]], depth = 0;
-			while (pending.length > 0 && depth++ < 100000) {
-				var type = pending.pop();
-				if (type == null)
-					break;
-				var start = indices.get(type), owner = start == null ? -1 : start, hops = 0;
-				while (owner >= 0 && hops++ < 256) {
-					var slot = slots[owner];
-					for (field in objects[owner].fields) {
-						if (name == "*" || field.name == name)
-							candidates[slot] = false;
-						slot++;
+			var name = written[index + 1], startId = SymbolTable.known(written[index]);
+			if (!startId.isNone()) {
+				var pending = [startId], depth = 0;
+				while (pending.length > 0 && depth++ < 100000) {
+					var typeId = pending.pop();
+					if (typeId == null)
+						break;
+					var start = indices.get(typeId), owner = start == null ? -1 : start, hops = 0;
+					while (owner >= 0 && hops++ < 256) {
+						var slot = slots[owner];
+						for (field in objects[owner].fields) {
+							if (name == "*" || field.name == name)
+								candidates[slot] = false;
+							slot++;
+						}
+						owner = bases[owner];
 					}
-					owner = bases[owner];
+					var list = children.get(typeId);
+					if (list != null)
+						for (child in list)
+							pending.push(objectIds[child]);
 				}
-				var list = children.get(type);
-				if (list != null)
-					for (child in list)
-						pending.push(objects[child].name);
 			}
 			index += 2;
 		}
-		// The constructors, by class, for the objects that run one; the objects made, by class.
-		var constructors:Map<String, OwnedInit> = [],
+		// The constructors, by class `SymbolId`, for the objects that run one; the objects made, by class.
+		var constructors:SymbolMap<OwnedInit> = new SymbolMap(),
 			sites:Array<Null<Array<OwnedInit>>> = [for (_ in 0...objects.length) null];
 		for (owner in 0...stores.length)
 			for (init in IrFieldStores.objects(stores[owner].inits))
 				if (init.constructor)
-					constructors.set(init.type, new OwnedInit(init, owner));
+					constructors.set(init.typeId, new OwnedInit(init, owner));
 				else {
-					var type = indices.get(init.type);
+					var type = indices.get(init.typeId);
 					if (type != null) {
 						var known = sites[type];
 						if (known == null)
@@ -1142,52 +1243,60 @@ class IrNonNullFields {
 	 * have, which a call does not tell apart.
 	 */
 	function directlyCalled(program:IrProgram, stores:Array<IrFieldStores>,
-			children:Map<String, Array<Int>>):Map<String, Int> {
-		var functionIndices:Map<String, Int> = [];
+			children:SymbolMap<Array<Int>>, objectIds:Array<SymbolId>):SymbolMap<Int> {
+		var functionIndices:SymbolMap<Int> = new SymbolMap();
 		for (index in 0...functions.length) {
-			var name = functions[index].name;
-			functionIndices.set(name, functionIndices.exists(name) ? -1 : index);
+			var sym = functions[index].symbol.symbolId();
+			functionIndices.set(sym, functionIndices.exists(sym) ? -1 : index);
 		}
 		// What is called otherwise than by a call the program shows: the entry, runtime-called methods, the natives and the
 		// functions the runtime calls for them, the functions a closure is made of, and methods reached dynamically or by reflection.
-		var called:Map<String, Bool> = [program.entryPoint => true];
-		var methods:Map<String, Bool> = [];
+		var called:SymbolMap<Bool> = new SymbolMap();
+		called.set(SymbolTable.intern(program.entryPoint), true);
+		var methods:SymbolMap<Bool> = new SymbolMap();
 		for (object in objects)
 			for (method in object.methods) {
-				var fnName = method.functionName.name;
-				methods.set(fnName, true);
-				if (RUNTIME_METHODS.exists(method.name))
-					called.set(fnName, true);
+				var fnSym = method.functionName.symbolId();
+				methods.set(fnSym, true);
+				if (isRuntimeMethod(method.name))
+					called.set(fnSym, true);
 			}
-		var reflectiveReads:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
+		var reflectiveReads:SymbolMap<Bool> = new SymbolMap(),
+			dynamicObjects:SymbolMap<Bool> = new SymbolMap();
 		for (native in program.natives) {
-			called.set(native.name, true);
+			var nativeId = SymbolTable.intern(native.name);
+			called.set(nativeId, true);
 			var dependencies = native.generatedFunctionDependencies;
 			if (dependencies != null)
 				for (name in dependencies)
-					called.set(name, true);
-			if (REFLECTIVE_READS.exists(native.symbol))
-				reflectiveReads.set(native.name, true);
+					called.set(SymbolTable.intern(name), true);
+			if (isReflectiveRead(native.symbol))
+				reflectiveReads.set(nativeId, true);
 			if (native.symbol == DYNAMIC_OBJECT)
-				dynamicObjects.set(native.name, true);
+				dynamicObjects.set(nativeId, true);
 		}
 		for (native in program.cNatives)
-			called.set(native.name, true);
-		var anyOwnerMethod:Map<String, Bool> = [], readMethods:Array<String> = [];
+			called.set(SymbolTable.intern(native.name), true);
+		var starId = SymbolTable.intern("*"),
+			anyOwnerMethod:SymbolMap<Bool> = new SymbolMap(),
+			readMethods:Array<String> = [];
 		for (list in stores) {
 			for (name in IrFieldStores.texts(list.closures))
-				called.set(name, true);
+				called.set(SymbolTable.intern(name), true);
 			for (name in IrFieldStores.texts(list.dynamicMethods))
-				anyOwnerMethod.set(name, true);
+				anyOwnerMethod.set(SymbolTable.intern(name), true);
 			var index = 0, calls = IrFieldStores.texts(list.dynamicCalls);
 			while (index < calls.length) {
 				var callee = calls[index];
-				if (reflectiveReads.exists(callee) || REFLECTIVE_READS.exists(callee)) {
+				var calleeId = SymbolTable.known(callee);
+				if ((!calleeId.isNone() && reflectiveReads.exists(calleeId)) || isReflectiveRead(callee)) {
 					var owner = calls[index + 1], name = calls[index + 2];
-					if (StringTools.startsWith(owner, "()"))
-						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
+					if (StringTools.startsWith(owner, "()")) {
+						var dynId = SymbolTable.known(owner.substr(2));
+						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
+					}
 					if (owner == "*")
-						anyOwnerMethod.set(name, true);
+						anyOwnerMethod.set(SymbolTable.intern(name), true);
 					else if (owner != "") {
 						readMethods.push(owner);
 						readMethods.push(name);
@@ -1196,43 +1305,50 @@ class IrNonNullFields {
 				index += 3;
 			}
 		}
-		if (anyOwnerMethod.exists("*")) {
-			for (fnName in methods.keys())
-				called.set(fnName, true);
+		if (anyOwnerMethod.exists(starId)) {
+			for (fnSym in methods.keys())
+				called.set(fnSym, true);
 		} else {
-			for (object in objects)
-				for (method in object.methods)
-					if (anyOwnerMethod.exists(method.name))
-						called.set(method.functionName.name, true);
+			if (!anyOwnerMethod.isEmpty())
+				for (object in objects)
+					for (method in object.methods) {
+						var mid = SymbolTable.known(method.name);
+						if (!mid.isNone() && anyOwnerMethod.exists(mid))
+							called.set(method.functionName.symbolId(), true);
+					}
 			// A reflective read on a known class reaches its methods, its bases' and its subclasses'.
 			var index = 0;
 			while (index < readMethods.length) {
-				var name = readMethods[index + 1], pending = [readMethods[index]], depth = 0;
-				while (pending.length > 0 && depth++ < 100000) {
-					var type = pending.pop();
-					if (type == null)
-						break;
-					var start = indices.get(type), owner = start == null ? -1 : start, hops = 0;
-					while (owner >= 0 && hops++ < 256) {
-						for (method in objects[owner].methods)
-							if (name == "*" || method.name == name)
-								called.set(method.functionName.name, true);
-						owner = bases[owner];
+				var name = readMethods[index + 1], startId = SymbolTable.known(readMethods[index]);
+				if (!startId.isNone()) {
+					var pending = [startId], depth = 0;
+					while (pending.length > 0 && depth++ < 100000) {
+						var typeId = pending.pop();
+						if (typeId == null)
+							break;
+						var start = indices.get(typeId), owner = start == null ? -1 : start, hops = 0;
+						while (owner >= 0 && hops++ < 256) {
+							for (method in objects[owner].methods)
+								if (name == "*" || method.name == name)
+									called.set(method.functionName.symbolId(), true);
+							owner = bases[owner];
+						}
+						var list = children.get(typeId);
+						if (list != null)
+							for (child in list)
+								pending.push(objectIds[child]);
 					}
-					var list = children.get(type);
-					if (list != null)
-						for (child in list)
-							pending.push(objects[child].name);
 				}
 				index += 2;
 			}
 		}
 		var count = 0;
 		for (index in 0...functions.length) {
-			var fn = functions[index], first = -1, isMethod = methods.exists(fn.name), start = isMethod ? 1 : 0;
+			var fn = functions[index], fnSym = fn.symbol.symbolId(), first = -1,
+				isMethod = methods.exists(fnSym), start = isMethod ? 1 : 0;
 			var hasDeclaredArgs = (fn.nonNullMask & ~IrBody.NON_NULL_RETURN) != 0;
-			if (isUserFunction(fn) && fn.retention != IrRetention.Expose && functionIndices.get(fn.name) == index
-				&& !called.exists(fn.name) && (fn.retention == IrRetention.Reachable || hasDeclaredArgs))
+			if (isUserFunction(fn) && fn.retention != IrRetention.Expose && functionIndices.get(fnSym) == index
+				&& !called.exists(fnSym) && (fn.retention == IrRetention.Reachable || hasDeclaredArgs))
 				for (argument in start...fn.arguments.length)
 					if (isReference(fn.arguments[argument].type)) {
 						first = count;
@@ -1253,15 +1369,16 @@ class IrNonNullFields {
 	 * What the calls (direct and virtual) pass to a candidate argument, as triples of its slot, the source and the caller's index;
 	 * a call that passes one a value nothing tells non-null drops it at once.
 	 */
-	function argumentPasses(stores:Array<IrFieldStores>, functionIndices:Map<String, Int>,
-			children:Map<String, Array<Int>>, declaredNonNullArgs:Array<Bool>):Array<Int> {
+	function argumentPasses(stores:Array<IrFieldStores>, functionIndices:SymbolMap<Int>,
+			children:SymbolMap<Array<Int>>, objectIds:Array<SymbolId>, declaredNonNullArgs:Array<Bool>):Array<Int> {
 		var passes:Array<Int> = [];
 		var targetCache:Map<Int, Array<Int>> = [];
 		for (owner in 0...stores.length) {
 			var list = stores[owner], at = 0, passed = IrFieldStores.ints(list.passed);
 			for (callee in IrFieldStores.texts(list.callees)) {
 				var count = passed[at++],
-					target = functionIndices.get(callee) ?? -1,
+					calleeSym = SymbolTable.known(callee),
+					target = calleeSym.isNone() ? -1 : (functionIndices.get(calleeSym) ?? -1),
 					first = target < 0 ? -1 : argumentSlots[target],
 					arity = first < 0 ? 0 : functions[target].arguments.length;
 				for (_ in 0...count) {
@@ -1287,8 +1404,8 @@ class IrNonNullFields {
 				at += count * 2;
 				var targets = targetCache.get(calleeKey);
 				if (targets == null) {
-					targets = resolveMethodTargets(keys.owners[calleeKey], keys.fields[calleeKey], children,
-						functionIndices);
+					targets = resolveMethodTargets(keys.ownerIds[calleeKey], keys.fields[calleeKey], children,
+						functionIndices, objectIds);
 					targetCache.set(calleeKey, targets);
 				}
 				for (target in targets) {
@@ -1318,35 +1435,35 @@ class IrNonNullFields {
 	 * Every candidate function index that a `MethodCall` of `methodName` on a receiver of type `Obj(receiverType)` can dispatch
 	 * to: the implementation `receiverType` inherits or declares, plus every overriding implementation on subclasses of it.
 	 */
-	function resolveMethodTargets(receiverType:String, methodName:String, children:Map<String, Array<Int>>,
-			functionIndices:Map<String, Int>):Array<Int> {
+	function resolveMethodTargets(receiverTypeId:SymbolId, methodName:String, children:SymbolMap<Array<Int>>,
+			functionIndices:SymbolMap<Int>, objectIds:Array<SymbolId>):Array<Int> {
 		var targets:Array<Int> = [], seen:Map<Int, Bool> = [];
-		function addTarget(fnName:String):Void {
-			var target = functionIndices.get(fnName) ?? -1;
+		function addTarget(fnSym:SymbolId):Void {
+			var target = functionIndices.get(fnSym) ?? -1;
 			if (target >= 0 && argumentSlots[target] >= 0 && !seen.exists(target)) {
 				seen.set(target, true);
 				targets.push(target);
 			}
 		}
-		var start = indices.get(receiverType);
+		var start = receiverTypeId.isNone() ? null : indices.get(receiverTypeId);
 		if (start == null) {
 			for (object in objects)
 				for (method in object.methods)
 					if (method.name == methodName)
-						addTarget(method.functionName.name);
+						addTarget(method.functionName.symbolId());
 			return targets;
 		}
 		var current:Int = start, depth = 0, found = false;
 		while (!found && current >= 0 && depth++ < 256) {
 			for (method in objects[current].methods)
 				if (method.name == methodName) {
-					addTarget(method.functionName.name);
+					addTarget(method.functionName.symbolId());
 					found = true;
 					break;
 				}
 			current = bases[current];
 		}
-		var direct = children.get(receiverType);
+		var direct = children.get(receiverTypeId);
 		if (direct != null) {
 			var pending = direct.copy(), visited = 0;
 			while (pending.length > 0 && visited++ < 100000) {
@@ -1356,10 +1473,10 @@ class IrNonNullFields {
 				var childObject = objects[child];
 				for (method in childObject.methods)
 					if (method.name == methodName) {
-						addTarget(method.functionName.name);
+						addTarget(method.functionName.symbolId());
 						break;
 					}
-				var next = children.get(childObject.name);
+				var next = children.get(objectIds[child]);
 				if (next != null)
 					for (sub in next)
 						pending.push(sub);
@@ -1373,8 +1490,8 @@ class IrNonNullFields {
 		if (source == IrObjectInit.FRESH)
 			return true;
 		if (source >= 0) {
-			if (keys.owners[source] == IrFieldKeys.GLOBAL_OWNER) {
-				var g = globalIndices.get(keys.fields[source]);
+			if (keys.ownerIds[source] == keys.globalOwnerId) {
+				var g = globalIndices.get(keys.fieldIds[source]);
 				return g != null && globals[g];
 			}
 			var slot = resolve(source);
@@ -1410,14 +1527,14 @@ class IrNonNullFields {
 		var known = resolved[key];
 		if (known != UNRESOLVED)
 			return known;
-		var owner = keys.owners[key];
-		if (owner == IrFieldKeys.CALL_OWNER) {
-			var target = functionIndices.get(keys.fields[key]);
+		var ownerId = keys.ownerIds[key];
+		if (ownerId == keys.callOwnerId) {
+			var target = functionIndices.get(keys.fieldIds[key]);
 			var found = target != null && target >= 0 ? -3 - target : -1;
 			resolved[key] = found;
 			return found;
 		}
-		var field = keys.fields[key], index = indices.get(owner), depth = 0, found = -1;
+		var field = keys.fields[key], index = indices.get(ownerId), depth = 0, found = -1;
 		while (found < 0 && index != null && index >= 0 && depth++ < 256) {
 			var slot = slots[index];
 			for (declared in objects[index].fields) {
@@ -1434,14 +1551,14 @@ class IrNonNullFields {
 	}
 
 	/** Whether `site` sets field `name` to a value non-null as the candidates stand. */
-	function sets(site:OwnedInit, name:String, constructors:Map<String, OwnedInit>, depth:Int):Bool {
+	function sets(site:OwnedInit, name:String, constructors:SymbolMap<OwnedInit>, depth:Int):Bool {
 		var init = site.init;
 		if (setIn(site, 0, init.beforeEnd(), name))
 			return true;
-		var called = init.called;
-		if (called == null || depth > 64)
+		var calledId = init.calledId;
+		if (calledId.isNone() || depth > 64)
 			return false;
-		var constructor = constructors.get(called);
+		var constructor = constructors.get(calledId);
 		if (constructor == null)
 			return false;
 		return sets(constructor, name, constructors, depth + 1)
@@ -1450,13 +1567,13 @@ class IrNonNullFields {
 	}
 
 	/** Whether nothing but `init` and the constructors it calls see the object. */
-	static function contains(init:IrObjectInit, constructors:Map<String, OwnedInit>, depth:Int):Bool {
+	static function contains(init:IrObjectInit, constructors:SymbolMap<OwnedInit>, depth:Int):Bool {
 		if (!init.contained || depth > 64)
 			return false;
-		var called = init.called;
-		if (called == null)
+		var calledId = init.calledId;
+		if (calledId.isNone())
 			return true;
-		var constructor = constructors.get(called);
+		var constructor = constructors.get(calledId);
 		return constructor != null && contains(constructor.init, constructors, depth + 1);
 	}
 
@@ -1469,14 +1586,18 @@ class IrNonNullFields {
 		return false;
 	}
 
-	static function read(fn:IrFunction, objects:Map<String, IrObject>, objectsById:Null<SymbolMap<IrObject>>,
+	static function read(fn:IrFunction, objectsById:SymbolMap<IrObject>,
 			keys:IrFieldKeys, graph:IrBodyGraph, scratch:IrNonNullScratch):IrFieldStores {
 		var made = new IrFieldStores(),
 			body = fn.encodedBody();
 		var receiver = IrValueId.of(-1);
-		var receiverClass = IrNonNullFacts.receiverClass(body);
-		if (receiverClass != null && IrNonNullFacts.isMethodReceiver(body, objects.get(receiverClass)))
-			receiver = body.argument(0);
+		var receiverClassId = IrNonNullFacts.receiverClassId(body);
+		var receiverClass:Null<String> = null;
+		if (!receiverClassId.isNone()) {
+			receiverClass = receiverClassId.name();
+			if (IrNonNullFacts.isMethodReceiver(body, objectsById.get(receiverClassId)))
+				receiver = body.argument(0);
+		}
 		var checkReturns = isReference(fn.result),
 			isBoot = isBootFunction(fn.symbol),
 			trackBoot = isBoot || fn.name == "main",
@@ -1592,11 +1713,11 @@ class IrNonNullFields {
 					made.closures = IrFieldStores.append(made.closures, body.symbol(row).name);
 				case IrOpcode.NewObject:
 					// One made inside a try region counts with nothing set: the handler could see it at any point.
-					var type = body.symbol(row).name,
+					var sym = body.symbol(row),
+						type = sym.name,
 						outVal = body.output(row),
 						outId = body.valueSymbolId(outVal),
-						byId = objectsById,
-						object = byId != null && !outId.isNone() ? byId.get(outId) : objects.get(type);
+						object = objectsById.get(!outId.isNone() ? outId : sym.symbolId());
 					if (object != null && !object.isValue)
 						made.inits = IrFieldStores.append(made.inits, tries ? new IrObjectInit(type, false) : initOf(body, block, row,
 							outVal, type, false, receiver, keys, flowFreshFieldSets));
@@ -1737,38 +1858,32 @@ class IrNonNullFields {
 	 * With one in the program no field qualifies. A native that returns an object it makes is either declared here or has that
 	 * class as its result type; a copy of an object (`__reflect_copy`) needs neither, as it copies one something already saw.
 	 */
-	@:processWide("a constant table of the natives that make an object without its constructor, only ever read")
-	static final INSTANCE_ALLOCATIONS:Map<String, Bool> = ["std.alloc_obj" => true];
+	static inline function isInstanceAllocation(library:String, symbol:String):Bool
+		return library == "std" && symbol == "alloc_obj";
 
 	/** The symbol of the runtime native that makes a dynamic object, which no class's field is. */
 	static inline final DYNAMIC_OBJECT = "__reflect_dynamic_object";
 
-	/** The symbols of the runtime natives that write an object's field by name. */
-	@:processWide("a constant table of the natives that write a field by name, only ever read")
-	static final REFLECTIVE_WRITES:Map<String, Bool> = [
-		"__reflect_set_field" => true,
-		"__reflect_delete_field" => true,
-		"__reflect_object_set_field" => true
-	];
+	/** Whether `symbol` is a runtime native that writes an object's field by name. */
+	static inline function isReflectiveWrite(symbol:String):Bool
+		return switch symbol {
+			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field": true;
+			default: false;
+		};
 
-	/** The symbols of the runtime natives that read or invoke a method by name. */
-	@:processWide("a constant table of the natives that read or invoke a method by name, only ever read")
-	static final REFLECTIVE_READS:Map<String, Bool> = [
-		"__reflect_field" => true,
-		"__reflect_object_field" => true,
-		"__interface_method" => true,
-		"__reflect_call_method" => true
-	];
+	/** Whether `symbol` is a runtime native that reads or invokes a method by name. */
+	static inline function isReflectiveRead(symbol:String):Bool
+		return switch symbol {
+			case "__reflect_field", "__reflect_object_field", "__interface_method", "__reflect_call_method": true;
+			default: false;
+		};
 
-	/** Method names the runtime invokes directly by name without an IR call site. */
-	@:processWide("a constant table of the method names the runtime invokes directly, only ever read")
-	static final RUNTIME_METHODS:Map<String, Bool> = [
-		"__string" => true,
-		"__compare" => true,
-		"__cast" => true,
-		"__get_field" => true,
-		"toString" => true
-	];
+	/** Whether `name` is a method name the runtime invokes directly by name without an IR call site. */
+	static inline function isRuntimeMethod(name:String):Bool
+		return switch name {
+			case "__string", "__compare", "__cast", "__get_field", "toString": true;
+			default: false;
+		};
 
 	/**
 	 * The arguments the call at `row` passes that may be null and are not non-null at a glance (`IrFieldStores.callees`); none
@@ -1890,7 +2005,7 @@ class IrNonNullFields {
 					case IrOpcode.Call if (init.called == null && aliases.indexOf(body.operand(row, 0)) >= 0
 						&& isConstructor(body.symbol(row).name) && !passedAgain(body, row, aliases)):
 						var name = body.symbol(row).name;
-						init.called = name.substr(0, name.length - CONSTRUCTOR.length);
+						init.setCalled(name.substr(0, name.length - CONSTRUCTOR.length));
 						init.after = init.names.length;
 					default:
 						escaped = true;
@@ -1930,7 +2045,7 @@ class IrNonNullFields {
 			entry = body.blockId(0),
 			visited = [for (_ in 0...count) false],
 			escapedOut = [for (_ in 0...count) false],
-			setOut:Array<Null<Map<String, Int>>> = [for (_ in 0...count) null],
+			setOut:Array<Null<SymbolMap<Int>>> = [for (_ in 0...count) null],
 			superOut:Array<Null<String>> = [for (_ in 0...count) null];
 		var changed = true, iterations = 0;
 		while (changed && iterations++ < 32) {
@@ -1938,7 +2053,7 @@ class IrNonNullFields {
 			for (id in graph.order) {
 				var bi = graph.indexOf(id),
 					escaped = false,
-					set:Map<String, Int> = [],
+					set:SymbolMap<Int> = new SymbolMap(),
 					superCalled:Null<String> = null;
 				if (id != entry) {
 					var first = true, preds = graph.predecessorCount(id);
@@ -1960,9 +2075,9 @@ class IrNonNullFields {
 							superCalled = superOut[pi];
 						} else {
 							if (pSet == null)
-								set = [];
+								set = new SymbolMap();
 							else {
-								var keep:Map<String, Int> = [];
+								var keep:SymbolMap<Int> = new SymbolMap();
 								for (k => v in set)
 									if (pSet.get(k) == v)
 										keep.set(k, v);
@@ -1995,10 +2110,10 @@ class IrNonNullFields {
 										&& flowFresh.exists(row) ? IrObjectInit.FRESH : fresh(body,
 										body.operand(row, 1), receiver, keys);
 									if (source != NOT_FRESH)
-										set.set(body.symbol(row).name, source);
+										set.set(body.symbol(row).symbolId(), source);
 								case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))
 									&& (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
-									|| set.exists(body.symbol(row).name))):
+									|| set.exists(body.symbol(row).symbolId()))):
 								case IrOpcode.Upcast:
 								case IrOpcode.Call if (superCalled == null && aliases.exists(body.operand(row, 0))
 									&& isConstructor(body.symbol(row).name) && !passedAgainMap(body, row, aliases)):
@@ -2029,7 +2144,7 @@ class IrNonNullFields {
 			}
 		}
 		var init = new IrObjectInit(type, true);
-		var exitSet:Null<Map<String, Int>> = null,
+		var exitSet:Null<SymbolMap<Int>> = null,
 			allContained = true,
 			hasReturn = false,
 			commonSuper:Null<String> = null,
@@ -2044,7 +2159,7 @@ class IrNonNullFields {
 			var bSet = setOut[bi];
 			if (firstReturn) {
 				firstReturn = false;
-				exitSet = [];
+				exitSet = new SymbolMap();
 				if (bSet != null)
 					for (k => v in bSet)
 						exitSet.set(k, v);
@@ -2052,9 +2167,9 @@ class IrNonNullFields {
 			} else {
 				if (exitSet != null) {
 					if (bSet == null)
-						exitSet = [];
+						exitSet = new SymbolMap();
 					else {
-						var keep:Map<String, Int> = [];
+						var keep:SymbolMap<Int> = new SymbolMap();
 						for (k => v in exitSet)
 							if (bSet.get(k) == v)
 								keep.set(k, v);
@@ -2068,17 +2183,14 @@ class IrNonNullFields {
 		if (hasReturn) {
 			init.contained = allContained;
 			if (commonSuper != null) {
-				init.called = commonSuper;
+				init.setCalled(commonSuper);
 				init.after = 0;
 			}
 			if (exitSet != null) {
-				var names = [for (k in exitSet.keys()) k];
-				names.sort(Reflect.compare);
-				for (name in names) {
-					var source = exitSet.get(name);
-					if (source != null)
-						init.set(name, source);
-				}
+				var pairs = [for (k => v in exitSet) {name: k.name(), source: v}];
+				pairs.sort((a, b) -> Reflect.compare(a.name, b.name));
+				for (pair in pairs)
+					init.set(pair.name, pair.source);
 			}
 		}
 		return init;
@@ -2091,7 +2203,7 @@ class IrNonNullFields {
 		return false;
 	}
 
-	static function sameFieldMap(a:Map<String, Int>, b:Map<String, Int>):Bool {
+	static function sameFieldMap(a:SymbolMap<Int>, b:SymbolMap<Int>):Bool {
 		var countA = 0, countB = 0;
 		for (k => v in a) {
 			countA++;
@@ -2215,13 +2327,13 @@ private class FieldInits {
 	/** By object index, whether something other than the program makes objects of it. */
 	public final foreign:Array<Bool>;
 
-	/** By class, the initialization of its constructor. */
-	public final constructors:Map<String, OwnedInit>;
+	/** By class `SymbolId`, the initialization of its constructor. */
+	public final constructors:SymbolMap<OwnedInit>;
 
 	/** By object index, the initializations of the objects of it the program makes. */
 	public final sites:Array<Null<Array<OwnedInit>>>;
 
-	public function new(foreign:Array<Bool>, constructors:Map<String, OwnedInit>, sites:Array<Null<Array<OwnedInit>>>) {
+	public function new(foreign:Array<Bool>, constructors:SymbolMap<OwnedInit>, sites:Array<Null<Array<OwnedInit>>>) {
 		this.foreign = foreign;
 		this.constructors = constructors;
 		this.sites = sites;

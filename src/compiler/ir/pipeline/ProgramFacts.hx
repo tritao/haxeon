@@ -2,6 +2,7 @@ package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
@@ -18,82 +19,60 @@ import compiler.types.TypedAst.TypedProgram;
  */
 @:nullSafety(Strict)
 class ProgramFacts {
-	public var enumConstructorCounts:Map<String, Int> = [];
-	public var enumEquatableTypes:Map<String, Bool> = [];
+	public var enumConstructorCounts:SymbolMap<Int> = new SymbolMap();
 	public var enumEquatableTypeIds:SymbolMap<Bool> = new SymbolMap();
-	public var enumPayloadTypes:Map<String, Bool> = [];
+	public var enumPayloadTypes:SymbolMap<Bool> = new SymbolMap();
 
 	/**
 	 * For each enum with a payload of type `Void`, whether each payload of each constructor is one: a `Void` payload has no
 	 * storage, so the IR enum leaves it out (`IrProgramAssembler.enumsFrom`) and reading it gives the unit value.
 	 */
-	public var enumVoidPayloads:Map<String, Array<Array<Bool>>> = [];
-	public var valueClasses:Map<String, Bool> = [];
+	public var enumVoidPayloads:SymbolMap<Array<Array<Bool>>> = new SymbolMap();
 	public var valueClassIds:SymbolMap<Bool> = new SymbolMap();
-	public var classBases:Map<String, String> = [];
+	public var classBases:SymbolMap<SymbolId> = new SymbolMap();
 	public var genericOwnerAliases:Map<String, String> = [];
 
-	public var typedInterfaceContracts:Map<String, TypedInterface> = [];
-	public var genericClasses:Map<String, Bool> = [];
+	public var typedInterfaceContracts:SymbolMap<TypedInterface> = new SymbolMap();
 	public var genericClassIds:SymbolMap<Bool> = new SymbolMap();
-	public var genericOwnerOrigins:Map<String, String> = [];
-	public var observableFieldBits:Map<String, Map<String, Int>> = [];
+	public var genericOwnerOrigins:SymbolMap<String> = new SymbolMap();
+	public var observableFieldBitsById:SymbolMap<SymbolMap<Int>> = new SymbolMap();
 	var cachedObservableBitsInput:Null<String> = null;
-	public var equatableTypes:Map<String, Bool> = [];
 	public var equatableTypeIds:SymbolMap<Bool> = new SymbolMap();
-	public var observableClasses:Map<String, Bool> = [];
-	public var observableStateOwners:Map<String, String> = [];
+	public var observableClasses:SymbolMap<Bool> = new SymbolMap();
+	public var observableStateOwners:SymbolMap<String> = new SymbolMap();
+
 	public static function sameGenericOwnerOrigins(left:ProgramFacts, right:ProgramFacts):Bool
-		return left == right || sameTexts(left.genericOwnerOrigins, right.genericOwnerOrigins);
+		return left == right || sameSymbolTexts(left.genericOwnerOrigins, right.genericOwnerOrigins);
 
 	/** Whether two `ProgramFacts` instances declare the exact same observable class field bitmaps. */
-	public static function sameObservableFieldBits(left:ProgramFacts, right:ProgramFacts):Bool {
-		if (left == right)
-			return true;
-		var leftMap = left.observableFieldBits, rightMap = right.observableFieldBits;
-		var leftCount = 0;
-		for (owner => fields in leftMap) {
-			leftCount++;
-			var other = rightMap.get(owner);
-			if (other == null)
-				return false;
-			var fieldCount = 0;
-			for (field => bit in fields) {
-				fieldCount++;
-				if (other.get(field) != bit)
-					return false;
-			}
-			for (_ in other.keys())
-				fieldCount--;
-			if (fieldCount != 0)
-				return false;
-		}
-		for (_ in rightMap.keys())
-			leftCount--;
-		return leftCount == 0;
-	}
+	public static function sameObservableFieldBits(left:ProgramFacts, right:ProgramFacts):Bool
+		return left == right || sameSymbolFieldBits(left.observableFieldBitsById, right.observableFieldBitsById);
 
 	/** Cached sorted observable field bit owners string for `IrPipeline.pruneDependencies`. */
 	public function observableBitsInput(prefix:String):String {
 		var known = cachedObservableBitsInput;
 		if (known != null)
 			return known;
-		var observable = [for (name in observableFieldBits.keys()) name];
+		var observable = [for (id in observableFieldBitsById.keys()) id.name()];
 		observable.sort(Reflect.compare);
 		return cachedObservableBitsInput = prefix + observable.join(" ");
 	}
-	public var observableFieldBitsById:SymbolMap<Map<String, Int>> = new SymbolMap();
 
 	/** The classes added. The facts keep no declaration: a declaration holds its methods' typed bodies, which die with typing. */
-	final addedClasses:Map<String, Bool> = [];
+	final addedClasses:SymbolMap<Bool> = new SymbolMap();
 
 	/**
 	 * The names of each added class's own observable fields (physical, not static, not `@:unobservable`), in declaration
 	 * order, for its subclasses' field bits; a class with none has no entry.
 	 */
-	final ownObservedFields:Map<String, Array<String>> = [];
+	final ownObservedFields:SymbolMap<Array<SymbolId>> = new SymbolMap();
 
-	final interfaceBases:Map<String, Array<String>> = [];
+	final interfaceBases:SymbolMap<Array<SymbolId>> = new SymbolMap();
+
+	static final OBSERVABLE_ID:SymbolId = SymbolTable.intern(StdlibNames.OBSERVABLE);
+	static final EQUATABLE_ID:SymbolId = SymbolTable.intern(StdlibNames.EQUATABLE);
+	static final HASHABLE_ID:SymbolId = SymbolTable.intern(StdlibNames.HASHABLE);
+	static final COMPARABLE_ID:SymbolId = SymbolTable.intern(StdlibNames.COMPARABLE);
 
 	/** The native ABI the program's C types take their widths from (`HxiAbi.forTarget`); "" for none. */
 	public var nativeAbiTarget = "";
@@ -115,11 +94,14 @@ class ProgramFacts {
 			facts.addEnum(enumDecl);
 		for (interfaceDecl in typed.interfaces)
 			facts.addInterface(interfaceDecl);
-		var byName = [for (classDecl in typed.classes) classDecl.name => classDecl];
+		var byId:SymbolMap<TypedClass> = new SymbolMap();
+		for (classDecl in typed.classes)
+			byId.set(SymbolTable.intern(classDecl.name), classDecl);
 		function add(classDecl:TypedClass):Void {
-			if (facts.addedClasses.exists(classDecl.name))
+			var id = SymbolTable.intern(classDecl.name);
+			if (facts.addedClasses.exists(id))
 				return;
-			var base = classDecl.base == null ? null : byName.get(classDecl.base);
+			var base = classDecl.base == null ? null : byId.get(SymbolTable.intern(classDecl.base));
 			if (base != null)
 				add(base);
 			facts.addClass(classDecl);
@@ -244,6 +226,14 @@ class ProgramFacts {
 				out.add(key.length + ":" + key + "=" + render(key) + ",");
 			out.add("}\n");
 		}
+		function symbolSection(label:String, ids:Array<SymbolId>, render:SymbolId->String):Void {
+			var entries = [for (id in ids) {name: id.name(), id: id}];
+			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
+			out.add(label + "{");
+			for (entry in entries)
+				out.add(entry.name.length + ":" + entry.name + "=" + render(entry.id) + ",");
+			out.add("}\n");
+		}
 		function flag(value:Null<Bool>):String {
 			if (value == null)
 				throw new InternalError("Missing Boolean fact while computing pipeline inputs");
@@ -251,35 +241,40 @@ class ProgramFacts {
 		}
 		function text(value:Null<String>):String
 			return value == null ? "-" : value.length + ":" + value;
-		section("enumConstructorCounts", [for (key in enumConstructorCounts.keys()) key],
-			key -> Std.string(enumConstructorCounts.get(key)));
-		section("enumEquatableTypes", [for (key in enumEquatableTypes.keys()) key],
-			key -> flag(enumEquatableTypes.get(key)));
-		section("enumPayloadTypes", [for (key in enumPayloadTypes.keys()) key], key -> flag(enumPayloadTypes.get(key)));
-		section("enumVoidPayloads", [for (key in enumVoidPayloads.keys()) key],
-			key -> voidPayloadsText(enumVoidPayloads.get(key)));
-		section("valueClasses", [for (key in valueClasses.keys()) key], key -> flag(valueClasses.get(key)));
-		section("classBases", [for (key in classBases.keys()) key], key -> text(classBases.get(key)));
+		symbolSection("enumConstructorCounts", [for (id in enumConstructorCounts.keys()) id],
+			id -> Std.string(enumConstructorCounts.get(id)));
+		symbolSection("enumEquatableTypes", [for (id in enumEquatableTypeIds.keys()) id],
+			id -> flag(enumEquatableTypeIds.get(id)));
+		symbolSection("enumPayloadTypes", [for (id in enumPayloadTypes.keys()) id],
+			id -> flag(enumPayloadTypes.get(id)));
+		symbolSection("enumVoidPayloads", [for (id in enumVoidPayloads.keys()) id],
+			id -> voidPayloadsText(enumVoidPayloads.get(id)));
+		symbolSection("valueClasses", [for (id in valueClassIds.keys()) id], id -> flag(valueClassIds.get(id)));
+		symbolSection("classBases", [for (id in classBases.keys()) id], id -> {
+			var base = classBases.get(id);
+			text(base == null ? null : base.name());
+		});
 		section("genericOwnerAliases", [for (key in genericOwnerAliases.keys()) key],
 			key -> text(genericOwnerAliases.get(key)));
-		section("genericClasses", [for (key in genericClasses.keys()) key], key -> flag(genericClasses.get(key)));
-		section("genericOwnerOrigins", [for (key in genericOwnerOrigins.keys()) key],
-			key -> text(genericOwnerOrigins.get(key)));
-		section("equatableTypes", [for (key in equatableTypes.keys()) key], key -> flag(equatableTypes.get(key)));
-		section("observableClasses", [for (key in observableClasses.keys()) key],
-			key -> flag(observableClasses.get(key)));
-		section("observableStateOwners", [for (key in observableStateOwners.keys()) key],
-			key -> text(observableStateOwners.get(key)));
-		section("observableFieldBits", [for (key in observableFieldBits.keys()) key], key -> {
-			var bits = observableFieldBits.get(key);
+		symbolSection("genericClasses", [for (id in genericClassIds.keys()) id], id -> flag(genericClassIds.get(id)));
+		symbolSection("genericOwnerOrigins", [for (id in genericOwnerOrigins.keys()) id],
+			id -> text(genericOwnerOrigins.get(id)));
+		symbolSection("equatableTypes", [for (id in equatableTypeIds.keys()) id],
+			id -> flag(equatableTypeIds.get(id)));
+		symbolSection("observableClasses", [for (id in observableClasses.keys()) id],
+			id -> flag(observableClasses.get(id)));
+		symbolSection("observableStateOwners", [for (id in observableStateOwners.keys()) id],
+			id -> text(observableStateOwners.get(id)));
+		symbolSection("observableFieldBits", [for (id in observableFieldBitsById.keys()) id], id -> {
+			var bits = observableFieldBitsById.get(id);
 			if (bits == null)
-				throw new InternalError('Missing Observable field facts for "$key"');
-			var names = [for (name in bits.keys()) name];
-			names.sort(Reflect.compare);
-			[for (name in names) name + ":" + bits.get(name)].join(";");
+				throw new InternalError('Missing Observable field facts for "${id.name()}"');
+			var entries = [for (fid in bits.keys()) {name: fid.name(), bit: bits.get(fid)}];
+			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
+			[for (entry in entries) entry.name + ":" + entry.bit].join(";");
 		});
-		section("typedInterfaceContracts", [for (key in typedInterfaceContracts.keys()) key],
-			key -> Std.string(typedInterfaceContracts.get(key)));
+		symbolSection("typedInterfaceContracts", [for (id in typedInterfaceContracts.keys()) id],
+			id -> Std.string(typedInterfaceContracts.get(id)));
 		out.add("allStructuresOpen{" + (allStructuresOpen ? "1" : "0") + "}\n");
 		section("openStructures", [for (key in openStructures.keys()) key], key -> flag(openStructures.get(key)));
 		out.add("nativeAbiTarget{" + nativeAbiTarget + "}");
@@ -300,39 +295,39 @@ class ProgramFacts {
 			return "allStructuresOpen";
 		if (!sameFlags(openStructures, other.openStructures))
 			return "openStructures";
-		if (!sameCounts(enumConstructorCounts, other.enumConstructorCounts))
+		if (!sameSymbolCounts(enumConstructorCounts, other.enumConstructorCounts))
 			return "enumConstructorCounts";
-		if (!sameFlags(enumEquatableTypes, other.enumEquatableTypes))
+		if (!sameSymbolFlags(enumEquatableTypeIds, other.enumEquatableTypeIds))
 			return "enumEquatableTypes";
-		if (!sameFlags(enumPayloadTypes, other.enumPayloadTypes))
+		if (!sameSymbolFlags(enumPayloadTypes, other.enumPayloadTypes))
 			return "enumPayloadTypes";
-		if (!sameVoidPayloads(enumVoidPayloads, other.enumVoidPayloads))
+		if (!sameSymbolVoidPayloads(enumVoidPayloads, other.enumVoidPayloads))
 			return "enumVoidPayloads";
-		if (!sameFlags(valueClasses, other.valueClasses))
+		if (!sameSymbolFlags(valueClassIds, other.valueClassIds))
 			return "valueClasses";
-		if (!sameTexts(classBases, other.classBases))
+		if (!sameSymbolIds(classBases, other.classBases))
 			return "classBases";
 		if (!sameTexts(genericOwnerAliases, other.genericOwnerAliases))
 			return "genericOwnerAliases";
-		if (!sameFlags(genericClasses, other.genericClasses))
+		if (!sameSymbolFlags(genericClassIds, other.genericClassIds))
 			return "genericClasses";
-		if (!sameTexts(genericOwnerOrigins, other.genericOwnerOrigins))
+		if (!sameSymbolTexts(genericOwnerOrigins, other.genericOwnerOrigins))
 			return "genericOwnerOrigins";
-		if (!sameFlags(equatableTypes, other.equatableTypes))
+		if (!sameSymbolFlags(equatableTypeIds, other.equatableTypeIds))
 			return "equatableTypes";
-		if (!sameFlags(observableClasses, other.observableClasses))
+		if (!sameSymbolFlags(observableClasses, other.observableClasses))
 			return "observableClasses";
-		if (!sameTexts(observableStateOwners, other.observableStateOwners))
+		if (!sameSymbolTexts(observableStateOwners, other.observableStateOwners))
 			return "observableStateOwners";
-		if (!sameFieldBits(observableFieldBits, other.observableFieldBits))
+		if (!sameSymbolFieldBits(observableFieldBitsById, other.observableFieldBitsById))
 			return "observableFieldBits";
-		if (!sameContracts(typedInterfaceContracts, other.typedInterfaceContracts))
+		if (!sameSymbolContracts(typedInterfaceContracts, other.typedInterfaceContracts))
 			return "typedInterfaceContracts";
 		return null;
 	}
 
-	static function sameCounts(a:Map<String, Int>, b:Map<String, Int>):Bool {
-		if (a == b)
+	static function sameSymbolCounts(a:SymbolMap<Int>, b:SymbolMap<Int>):Bool {
+		if ((cast a : Map<Int, Int>) == (cast b : Map<Int, Int>))
 			return true;
 		var count = 0;
 		for (key => value in a) {
@@ -340,7 +335,84 @@ class ProgramFacts {
 				return false;
 			count++;
 		}
-		return sizeOf(b) == count;
+		return symbolMapSize(b) == count;
+	}
+
+	static function sameSymbolFlags(a:SymbolMap<Bool>, b:SymbolMap<Bool>):Bool {
+		if ((cast a : Map<Int, Bool>) == (cast b : Map<Int, Bool>))
+			return true;
+		var count = 0;
+		for (key => value in a) {
+			if (b.get(key) != value)
+				return false;
+			count++;
+		}
+		return symbolMapSize(b) == count;
+	}
+
+	static function sameSymbolIds(a:SymbolMap<SymbolId>, b:SymbolMap<SymbolId>):Bool {
+		if ((cast a : Map<Int, Int>) == (cast b : Map<Int, Int>))
+			return true;
+		var count = 0;
+		for (key => value in a) {
+			if (b.get(key) != value)
+				return false;
+			count++;
+		}
+		return symbolMapSize(b) == count;
+	}
+
+	static function sameSymbolTexts(a:SymbolMap<String>, b:SymbolMap<String>):Bool {
+		if ((cast a : Map<Int, String>) == (cast b : Map<Int, String>))
+			return true;
+		var count = 0;
+		for (key => value in a) {
+			if (b.get(key) != value)
+				return false;
+			count++;
+		}
+		return symbolMapSize(b) == count;
+	}
+
+	static function sameSymbolVoidPayloads(a:SymbolMap<Array<Array<Bool>>>, b:SymbolMap<Array<Array<Bool>>>):Bool {
+		var count = 0;
+		for (key => value in a) {
+			var other = b.get(key);
+			if (other == null || voidPayloadsText(value) != voidPayloadsText(other))
+				return false;
+			count++;
+		}
+		return symbolMapSize(b) == count;
+	}
+
+	static function sameSymbolFieldBits(a:SymbolMap<SymbolMap<Int>>, b:SymbolMap<SymbolMap<Int>>):Bool {
+		var count = 0;
+		for (key => value in a) {
+			var other = b.get(key);
+			if (other == null || !sameSymbolCounts(value, other))
+				return false;
+			count++;
+		}
+		return symbolMapSize(b) == count;
+	}
+
+	/** A contract is the typed program's, the same object while its module is kept; one made again compares as it renders. */
+	static function sameSymbolContracts(a:SymbolMap<TypedInterface>, b:SymbolMap<TypedInterface>):Bool {
+		var count = 0;
+		for (key => value in a) {
+			var other = b.get(key);
+			if (other == null || other != value && Std.string(other) != Std.string(value))
+				return false;
+			count++;
+		}
+		return symbolMapSize(b) == count;
+	}
+
+	static function symbolMapSize<T>(map:SymbolMap<T>):Int {
+		var count = 0;
+		for (_ in map)
+			count++;
+		return count;
 	}
 
 	static function sameFlags(a:Map<String, Bool>, b:Map<String, Bool>):Bool {
@@ -367,40 +439,6 @@ class ProgramFacts {
 		return sizeOf(b) == count;
 	}
 
-	static function sameVoidPayloads(a:Map<String, Array<Array<Bool>>>, b:Map<String, Array<Array<Bool>>>):Bool {
-		var count = 0;
-		for (key => value in a) {
-			var other = b.get(key);
-			if (other == null || voidPayloadsText(value) != voidPayloadsText(other))
-				return false;
-			count++;
-		}
-		return sizeOf(b) == count;
-	}
-
-	static function sameFieldBits(a:Map<String, Map<String, Int>>, b:Map<String, Map<String, Int>>):Bool {
-		var count = 0;
-		for (key => value in a) {
-			var other = b.get(key);
-			if (other == null || !sameCounts(value, other))
-				return false;
-			count++;
-		}
-		return sizeOf(b) == count;
-	}
-
-	/** A contract is the typed program's, the same object while its module is kept; one made again compares as it renders. */
-	static function sameContracts(a:Map<String, TypedInterface>, b:Map<String, TypedInterface>):Bool {
-		var count = 0;
-		for (key => value in a) {
-			var other = b.get(key);
-			if (other == null || other != value && Std.string(other) != Std.string(value))
-				return false;
-			count++;
-		}
-		return sizeOf(b) == count;
-	}
-
 	static function sizeOf<T>(map:Map<String, T>):Int {
 		var count = 0;
 		for (_ in map)
@@ -410,21 +448,20 @@ class ProgramFacts {
 
 	/** Adds the facts of enum `enumDecl`: its layout, which compiler-generated key adapters and enum lowering read. */
 	public function addEnum(enumDecl:TypedEnum):Void {
-		if (enumConstructorCounts.exists(enumDecl.name))
+		var id = SymbolTable.intern(enumDecl.name);
+		if (enumConstructorCounts.exists(id))
 			throw new InternalError('Enum "${enumDecl.name}" already has its facts');
 		for (constructor in enumDecl.cases)
 			if (constructor.params.length > 0)
-				enumPayloadTypes.set(enumDecl.name, true);
+				enumPayloadTypes.set(id, true);
 		if (Lambda.exists(enumDecl.cases, constructor -> Lambda.exists(constructor.params, isVoid)))
-			enumVoidPayloads.set(enumDecl.name, [
+			enumVoidPayloads.set(id, [
 				for (constructor in enumDecl.cases)
 					[for (param in constructor.params) isVoid(param)]
 			]);
-		if (enumDecl.equatable == true) {
-			enumEquatableTypes.set(enumDecl.name, true);
-			enumEquatableTypeIds.set(SymbolTable.intern(enumDecl.name), true);
-		}
-		enumConstructorCounts.set(enumDecl.name, enumDecl.cases.length);
+		if (enumDecl.equatable == true)
+			enumEquatableTypeIds.set(id, true);
+		enumConstructorCounts.set(id, enumDecl.cases.length);
 	}
 
 	static function isVoid(type:compiler.types.Type.CompilerType):Bool
@@ -442,10 +479,11 @@ class ProgramFacts {
 
 	/** Adds interface `interfaceDecl`: its contract, and the bases a class implementing it reaches through it. */
 	public function addInterface(interfaceDecl:TypedInterface):Void {
-		if (typedInterfaceContracts.exists(interfaceDecl.name))
+		var id = SymbolTable.intern(interfaceDecl.name);
+		if (typedInterfaceContracts.exists(id))
 			throw new InternalError('Interface "${interfaceDecl.name}" already has its facts');
-		interfaceBases.set(interfaceDecl.name, interfaceDecl.bases);
-		typedInterfaceContracts.set(interfaceDecl.name, interfaceDecl);
+		interfaceBases.set(id, [for (base in interfaceDecl.bases) SymbolTable.intern(base)]);
+		typedInterfaceContracts.set(id, interfaceDecl);
 	}
 
 	/**
@@ -454,60 +492,53 @@ class ProgramFacts {
 	 * the program has it, are added first; a base the program does not have adds nothing.
 	 */
 	public function addClass(classDecl:TypedClass):Void {
-		var name = classDecl.name;
-		if (addedClasses.exists(name))
+		var name = classDecl.name, id = SymbolTable.intern(name);
+		if (addedClasses.exists(id))
 			throw new InternalError('Class "$name" already has its facts');
-		addedClasses.set(name, true);
+		addedClasses.set(id, true);
 		var own = [
 			for (field in classDecl.fields)
 				if (!field.isStatic && IrProgramAssembler.hasPhysicalStorage(field)
 				&& !hasUnobservableMetadata(field.metadata))
-				field.name
+				SymbolTable.intern(field.name)
 		];
 		if (own.length > 0)
-			ownObservedFields.set(name, own);
+			ownObservedFields.set(id, own);
 		if (classDecl.specializationOrigin != null)
-			genericOwnerOrigins.set(name, classDecl.specializationOrigin);
-		if (classDecl.genericParameters != null && classDecl.genericParameters.length > 0) {
-			genericClasses.set(name, true);
-			genericClassIds.set(SymbolTable.intern(name), true);
-		}
-		if (classDecl.isValue) {
-			valueClasses.set(name, true);
-			valueClassIds.set(SymbolTable.intern(name), true);
-		}
-		var base = classDecl.base;
-		if (base != null)
-			classBases.set(name, base);
-		var equatableBase = base != null && equatableTypes.exists(base);
+			genericOwnerOrigins.set(id, classDecl.specializationOrigin);
+		if (classDecl.genericParameters != null && classDecl.genericParameters.length > 0)
+			genericClassIds.set(id, true);
+		if (classDecl.isValue)
+			valueClassIds.set(id, true);
+		var base = classDecl.base, baseId = base == null ? SymbolId.NONE : SymbolTable.intern(base);
+		if (!baseId.isNone())
+			classBases.set(id, baseId);
+		var equatableBase = !baseId.isNone() && equatableTypeIds.exists(baseId);
 		if (equatableBase
-			|| Lambda.exists(classDecl.interfaces, interfaceName -> extendsInterface(interfaceName, false, []))) {
-			equatableTypes.set(name, true);
-			equatableTypeIds.set(SymbolTable.intern(name), true);
-		}
-		var observableBase = base != null && observableClasses.exists(base) ? base : null;
-		if (observableBase == null && !Lambda.exists(classDecl.interfaces,
-			interfaceName -> extendsInterface(interfaceName, true, [])))
+			|| Lambda.exists(classDecl.interfaces,
+				interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), false, new SymbolMap())))
+			equatableTypeIds.set(id, true);
+		var observableBase = !baseId.isNone() && observableClasses.exists(baseId) ? baseId : SymbolId.NONE;
+		if (observableBase.isNone() && !Lambda.exists(classDecl.interfaces,
+			interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), true, new SymbolMap())))
 			return;
-		observableClasses.set(name, true);
-		var fields = observedFields(name), byName:Map<String, Int> = [];
+		observableClasses.set(id, true);
+		var fields = observedFields(id), byField:SymbolMap<Int> = new SymbolMap();
 		for (index in 0...fields.length)
-			byName.set(fields[index], index);
-		observableFieldBits.set(name, byName);
-		observableFieldBitsById.set(SymbolTable.intern(name), byName);
-		observableStateOwners.set(name, observableBase == null ? name : observableStateOwners.get(observableBase)
-			?? throw new InternalError('Observable class "$observableBase" has no state owner'));
+			byField.set(fields[index], index);
+		observableFieldBitsById.set(id, byField);
+		observableStateOwners.set(id, observableBase.isNone() ? name : observableStateOwners.get(observableBase)
+			?? throw new InternalError('Observable class "${observableBase.name()}" has no state owner'));
 	}
 
-	/** Whether interface `name` is `Observable` (`observable`) or one of the equality interfaces, or extends one. */
-	function extendsInterface(name:String, observable:Bool, visiting:Map<String, Bool>):Bool {
-		if (observable ? name == StdlibNames.OBSERVABLE : name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE
-			|| name == StdlibNames.COMPARABLE)
+	/** Whether interface `id` is `Observable` (`observable`) or one of the equality interfaces, or extends one. */
+	function extendsInterface(id:SymbolId, observable:Bool, visiting:SymbolMap<Bool>):Bool {
+		if (observable ? id == OBSERVABLE_ID : id == EQUATABLE_ID || id == HASHABLE_ID || id == COMPARABLE_ID)
 			return true;
-		if (visiting.exists(name))
+		if (visiting.exists(id))
 			return false;
-		visiting.set(name, true);
-		var bases = interfaceBases.get(name);
+		visiting.set(id, true);
+		var bases = interfaceBases.get(id);
 		if (bases != null)
 			for (base in bases)
 				if (extendsInterface(base, observable, visiting))
@@ -515,21 +546,60 @@ class ProgramFacts {
 		return false;
 	}
 
-	/** The names of the observable fields of class `name` and its bases, bases' first, in declaration order. */
-	function observedFields(name:String):Array<String> {
-		if (!addedClasses.exists(name))
+	/** The `SymbolId`s of the observable fields of class `id` and its bases, bases' first, in declaration order. */
+	function observedFields(id:SymbolId):Array<SymbolId> {
+		if (!addedClasses.exists(id))
 			return [];
-		var base = classBases.get(name),
+		var base = classBases.get(id),
 			result = base == null ? [] : observedFields(base),
-			own = ownObservedFields.get(name);
+			own = ownObservedFields.get(id);
 		if (own != null)
 			for (field in own)
 				result.push(field);
 		return result;
 	}
 
+	public inline function isValueClass(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && valueClassIds.exists(id);
+	}
+
+	public inline function classBase(name:String):Null<String> {
+		var id = SymbolTable.known(name);
+		if (id.isNone())
+			return null;
+		var base = classBases.get(id);
+		return base == null ? null : base.name();
+	}
+
+	public inline function classBaseId(id:SymbolId):SymbolId {
+		var base = id.isNone() ? null : classBases.get(id);
+		return base == null ? SymbolId.NONE : base;
+	}
+
+	public inline function typedInterfaceContract(name:String):Null<TypedInterface> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : typedInterfaceContracts.get(id);
+	}
+
+	public inline function enumConstructorCount(name:String):Null<Int> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : enumConstructorCounts.get(id);
+	}
+
+	public inline function hasEnumPayload(name:String):Bool {
+		var id = SymbolTable.known(name);
+		return !id.isNone() && enumPayloadTypes.exists(id);
+	}
+
+	public inline function enumVoidPayloadOf(name:String):Null<Array<Array<Bool>>> {
+		var id = SymbolTable.known(name);
+		return id.isNone() ? null : enumVoidPayloads.get(id);
+	}
+
 	public function genericOwnerOrigin(name:String):String {
-		var origin = genericOwnerOrigins.get(name);
+		var id = SymbolTable.known(name);
+		var origin = id.isNone() ? null : genericOwnerOrigins.get(id);
 		return origin == null ? name : origin;
 	}
 
@@ -541,17 +611,26 @@ class ProgramFacts {
 	}
 
 	/** The object field carrying this observable hierarchy's shared dependency source. */
-	public function observableStateOwner(className:String):Null<String>
-		return observableStateOwners.get(className);
+	public function observableStateOwner(className:String):Null<String> {
+		var id = SymbolTable.known(className);
+		return id.isNone() ? null : observableStateOwners.get(id);
+	}
 
 	public function observableNamedFieldBit(className:String, fieldName:String):Null<Int> {
-		var fields = observableFieldBits.get(className);
-		return fields == null ? null : fields.get(fieldName);
+		var id = SymbolTable.known(className);
+		if (id.isNone())
+			return null;
+		var fields = observableFieldBitsById.get(id);
+		if (fields == null)
+			return null;
+		var fid = SymbolTable.known(fieldName);
+		return fid.isNone() ? null : fields.get(fid);
 	}
 
 	/** Field reservation for an object's concrete Observable class. */
 	public function observableClassFieldCount(className:String):Null<Int> {
-		var fields = observableFieldBits.get(className);
+		var id = SymbolTable.known(className);
+		var fields = id.isNone() ? null : observableFieldBitsById.get(id);
 		if (fields == null)
 			return null;
 		var count = 0;

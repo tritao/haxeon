@@ -72,7 +72,7 @@ class IrValueAndArrayLowering {
 			for (candidate in object.fields)
 				if (candidate.name == field)
 					return switch candidate.type {
-						case Nullable(Obj(value)) if (gen.facts.valueClasses.exists(value)): name;
+						case Nullable(Obj(value)) if (gen.facts.isValueClass(value)): name;
 						default: null;
 					};
 			name = object.base;
@@ -82,8 +82,8 @@ class IrValueAndArrayLowering {
 
 	static function isInlineAtomic(gen:IrGenerator, type:IrType):Bool
 		return switch type {
-			case Obj(name): !gen.facts.valueClasses.exists(name);
-			case Nullable(Obj(name)): !gen.facts.valueClasses.exists(name);
+			case Obj(name): !gen.facts.isValueClass(name);
+			case Nullable(Obj(name)): !gen.facts.isValueClass(name);
 			default: true;
 		};
 
@@ -126,7 +126,7 @@ class IrValueAndArrayLowering {
 		var path:Array<String> = [];
 		for (index in 0...pathParts.length + 1) {
 			switch fieldType {
-				case Nullable(Obj(name)) if (gen.facts.valueClasses.exists(name)):
+				case Nullable(Obj(name)) if (gen.facts.isValueClass(name)):
 					if (checkedDepth < 0 || index >= checkedDepth) {
 						var flag = builder.fieldGet(builder.load(ownerLocal, owner.type),
 							IrOptionalFieldPlaces.present(field, path), Bool),

@@ -1618,7 +1618,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					for (caller in list)
 						seeds.push(caller);
 			}
-			var srcId = facts.idIfKnown(space, SOURCE, fn.name);
+			var srcId = facts.idIfKnownBySymbol(space, SOURCE, fn.symbol.symbolId());
 			if (srcId >= 0 && srcId < callersOfSource.length) {
 				var list = callersOfSource[srcId];
 				if (list != null)

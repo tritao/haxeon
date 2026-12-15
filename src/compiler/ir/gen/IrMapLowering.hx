@@ -160,7 +160,7 @@ class IrMapLowering {
 
 	static function isPayloadEnumKey(gen:IrGenerator, type:CompilerType):Bool {
 		var name = mapEnumName(gen, type);
-		return name != null && gen.facts.enumPayloadTypes.exists(name);
+		return name != null && gen.facts.hasEnumPayload(name);
 	}
 
 	static function lowerMapKey(gen:IrGenerator, builder:IrBuilder, key:IrValue, keyType:CompilerType):IrValue
@@ -200,7 +200,7 @@ class IrMapLowering {
 				gen.lowerArrayElement(keyType));
 		var enumName = requireMapEnumName(gen, keyType),
 			runtimeName = IrGenerator.enumRuntimeName(keyType),
-			enumConstructorCount = gen.facts.enumConstructorCounts.get(enumName);
+			enumConstructorCount = gen.facts.enumConstructorCount(enumName);
 		if (enumConstructorCount == null || enumConstructorCount == 0)
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');
 		var sourceKeyType = gen.lowerType(keyType),
@@ -334,7 +334,7 @@ class IrMapLowering {
 
 		var enumName = requireMapEnumName(gen, keyType),
 			runtimeName = IrGenerator.enumRuntimeName(keyType),
-			enumConstructorCount = gen.facts.enumConstructorCounts.get(enumName);
+			enumConstructorCount = gen.facts.enumConstructorCount(enumName);
 		if (enumConstructorCount == null || enumConstructorCount == 0)
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');
 		var sourceKeyType = gen.lowerType(keyType),

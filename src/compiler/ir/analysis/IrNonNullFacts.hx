@@ -1,5 +1,7 @@
 package compiler.ir.analysis;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -28,8 +30,8 @@ class IrNonNullFacts {
 	 * as `analyzeBody` takes them.
 	 */
 	public function new(fn:IrFunction, ?objectNamed:String->Null<IrObject>,
-			?fields:String->compiler.core.ReadOnlyMap<String, Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>,
-			?returns:String->Bool, ?globals:String->Bool) {
+			?fields:SymbolId->SymbolMap<Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>,
+			?returns:SymbolId->Bool, ?globals:SymbolId->Bool) {
 		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
@@ -88,8 +90,8 @@ class IrNonNullFacts {
 	 */
 	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
-			receiver = false, ?fields:String->compiler.core.ReadOnlyMap<String, Bool>,
-			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:String->Bool, ?globals:String->Bool):IrValueMarks {
+			receiver = false, ?fields:SymbolId->SymbolMap<Bool>,
+			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:SymbolId->Bool, ?globals:SymbolId->Bool):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
 		for (block in 0...body.blockCount()) {
@@ -157,6 +159,13 @@ class IrNonNullFacts {
 			default: null;
 		};
 
+	/** The `SymbolId` of the class `body`'s first argument names, or `SymbolId.NONE` for any other first argument. */
+	public static inline function receiverClassId(body:IrBody):SymbolId
+		return body.argumentCount() == 0 ? SymbolId.NONE : switch body.valueType(body.argument(0)) {
+			case Obj(_): body.valueSymbolId(body.argument(0));
+			default: SymbolId.NONE;
+		};
+
 	/** The receiver `row` dereferences or checks, or a value that does not exist. */
 	public static function checkedRow(body:IrBody, row:Int):IrValueId
 		return switch body.opcode(row) {
@@ -196,16 +205,16 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	final testOnTrue:Array<Bool>;
 	final outgoing:Array<Int>;
 	final receiver:Bool;
-	final fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>;
+	final fields:Null<SymbolId->SymbolMap<Bool>>;
 
 	/** The indices of the arguments non-null on entry besides the receiver, or null for none. */
 	final arguments:Null<haxe.ds.ReadOnlyArray<Int>>;
 
 	/** Whether a direct call to a function returns a non-null value, or null when unavailable. */
-	final returns:Null<String->Bool>;
+	final returns:Null<SymbolId->Bool>;
 
 	/** Whether a static field (`GlobalGet`) is proven non-null, or null when unavailable. */
-	final globals:Null<String->Bool>;
+	final globals:Null<SymbolId->Bool>;
 
 	/** Per value id, whether it is read from a field never null once constructed. */
 	final fromFields:Array<Bool>;
@@ -219,8 +228,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
-			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
-			returns:Null<String->Bool>, globals:Null<String->Bool>) {
+			fields:Null<SymbolId->SymbolMap<Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
+			returns:Null<SymbolId->Bool>, globals:Null<SymbolId->Bool>) {
 		this.receiver = receiver;
 		this.fields = fields;
 		this.arguments = arguments;
@@ -309,21 +318,25 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						if (out.exists()
 							&& ((sym.flags & IrSymbol.FLAG_NON_NULL_RETURN) != 0
 							|| (returns != null && !IrTypeIds.isScalarId(body.valueTypeId(out))
-							&& returns(sym.name)))) {
+							&& returns(sym.symbolId())))) {
 							fromFields[out] = true;
 							fresh.push(out);
 						}
 					case IrOpcode.Equal:
 						hasEqual = true;
 					case IrOpcode.FieldGet if (lookup != null):
-						switch body.valueType(body.operand(row, 0)) {
-							case Obj(type) if (lookup(type).exists(body.symbol(row).name)):
-								fromFields[out] = true;
-								fresh.push(out);
+						var objVal = body.operand(row, 0);
+						switch body.valueType(objVal) {
+							case Obj(_):
+								var ownerId = body.valueSymbolId(objVal);
+								if (!ownerId.isNone() && lookup(ownerId).exists(body.symbol(row).symbolId())) {
+									fromFields[out] = true;
+									fresh.push(out);
+								}
 							default:
 						}
 					case IrOpcode.GlobalGet if (globals != null && !IrTypeIds.isScalarId(body.valueTypeId(out))
-						&& globals(body.symbol(row).name)):
+						&& globals(body.symbol(row).symbolId())):
 						fromFields[out] = true;
 						fresh.push(out);
 					case IrOpcode.ArrayGet if (IrBody.nonNullElement(body.aux(row))):

@@ -322,7 +322,7 @@ class IrPipeline {
 				for (fn in functions)
 					present.set(fn.name, true);
 			}
-			return IrObjectReflection.dependencies(objects, facts.observableFieldBits, className, symbol,
+			return IrObjectReflection.dependencies(objects, facts.observableFieldBitsById, className, symbol,
 				name -> present.exists(name));
 		}
 		return {

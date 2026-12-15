@@ -1103,7 +1103,7 @@ class HlLower {
 								memos.lowered.begin(memos.database, slot);
 							view.beginFunction();
 						}
-						var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+						var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
 						var sole = consumed;
 						if (sole != null && sole.get(own) == true) {
 							this.body = null;
@@ -1387,7 +1387,7 @@ class HlLower {
 				throw new InternalError("Parallel lowering worker missing symbol overlay");
 			workerOverlay.beginFunction();
 			try {
-				var own = fn.encodedBody(), source = worker.loweringBody(fn), lowered = worker.lowerFunction(source);
+				var own = fn.encodedBody(), source = worker.loweringBody(fn), lowered = worker.lowerFunction(source, fn.symbol.symbolId());
 				var soleMap = sole;
 				if (soleMap != null && soleMap.get(own) == true) {
 					worker.body = null;
@@ -1562,7 +1562,7 @@ class HlLower {
 				try {
 					var own = fn.encodedBody(),
 						source = worker.loweringBody(fn),
-						lowered = worker.lowerFunction(source);
+						lowered = worker.lowerFunction(source, fn.symbol.symbolId());
 					var soleMap = sole;
 					if (soleMap != null && soleMap.get(own) == true) {
 						worker.body = null;
@@ -1648,9 +1648,9 @@ class HlLower {
 					var fLog = factLogs[missIdx];
 					if (fLog != null) {
 						factLogs[missIdx] = null;
-						var fKinds = fLog.kinds, fNames = fLog.names;
+						var fKinds = fLog.kinds, fSymbols = fLog.symbols;
 						for (i in factStart[missIdx]...factEnd[missIdx])
-							view.recordRead(fKinds[i], fNames[i]);
+							view.recordRead(fKinds[i], fSymbols[i]);
 					}
 					view.endFunction();
 					memos.keepLowered(missSlot, entry);
@@ -1819,7 +1819,7 @@ class HlLower {
 			requestKeys.startFunction();
 			memos.lowered.begin(memos.database, slot);
 			view.beginFunction();
-			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
 			var sole = consumed;
 			if (sole != null && sole.get(own) == true) {
 				this.body = null;
@@ -1867,7 +1867,7 @@ class HlLower {
 			if (memos != null)
 				memos.lowered.begin(memos.database, slot);
 			view.beginFunction();
-			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
 			var sole = consumed;
 			if (sole != null && sole.get(own) == true) {
 				this.body = null;
@@ -2036,7 +2036,7 @@ class HlLower {
 		var before = sizes();
 		var fresh:HlFunction;
 		try
-			fresh = lowerFunction(loweringBody(fn))
+			fresh = lowerFunction(loweringBody(fn), fn.symbol.symbolId())
 		catch (missing:HlMissingEntity) {
 			// Only an object type or field the program no longer holds excuses it: a removed lambda whose code stored closures still run
 			// keeps its old code on purpose, and there is nothing to compare it with. Lowering must have added nothing before it failed.
@@ -2295,7 +2295,7 @@ class HlLower {
 					memos.lowered.begin(memos.database, slot);
 				view.beginFunction();
 			}
-			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source, fn.symbol.symbolId());
 			var sole = consumed;
 			if (sole != null && sole.get(own) == true) {
 				this.body = null;
@@ -2475,7 +2475,7 @@ class HlLower {
 		return current;
 	}
 
-	function lowerFunction(source:IrBody):HlFunction {
+	function lowerFunction(source:IrBody, fnSymbol:SymbolId):HlFunction {
 		this.body = source;
 		loweringRow = -1;
 		var body = source;
@@ -2485,11 +2485,11 @@ class HlLower {
 				nextLabel = body.blockId(block) + 1;
 		// The analyses read the body as it is, so they share its graph.
 		var graph = scratch.graph.reset(body),
-			receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(body),
-			receiver = receiverClass != null
-				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.object(receiverClass)),
+			receiverClassId = compiler.ir.analysis.IrNonNullFacts.receiverClassId(body),
+			receiver = !receiverClassId.isNone()
+				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.objectById(receiverClassId)),
 			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph, scratch.nonNull, receiver,
-				view.nonNull, view.nonNullArguments(body.name), view.nonNullReturn, view.nonNullGlobal),
+				view.nonNullById, view.nonNullArgumentsById(fnSymbol), view.nonNullReturnById, view.nonNullGlobalById),
 			exactTypes = scratch.exactTypes.reset(body, graph);
 		// Tables about values are indexed by value id, which is dense within a function: a register (-1 before its
 		// definition), whether the value is a null constant, and how many operands read it.
@@ -2797,7 +2797,7 @@ class HlLower {
 			scopedAssignments = assignments;
 		}
 		var name = body.name, argumentCount = body.argumentCount(), result = IrTypeIds.type(body.result);
-		var key = view.typedInterfaceKey(name);
+		var key = view.typedInterfaceKeyById(fnSymbol);
 		if (key != null) {
 			var handleType = IrType.Abstract(HlTypedMethodTables.SLOT_TYPE),
 				handle = temporaryRegister(handleType, registerTypes),

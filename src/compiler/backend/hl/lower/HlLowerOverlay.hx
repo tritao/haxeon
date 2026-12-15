@@ -7,6 +7,7 @@ import compiler.backend.hl.incremental.HlSymbolRequest;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.ir.Ir.IrScalarStorage;
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrTypeIds;
 
@@ -44,9 +45,9 @@ class HlWorkerLog {
 @:nullSafety(Strict)
 class HlWorkerFactLog {
 	public final kinds:Array<Int> = [];
-	public final names:Array<String> = [];
+	public final symbols:Array<SymbolId> = [];
 
-	/** Start offset in `kinds` / `names` for the function currently being lowered. */
+	/** Start offset in `kinds` / `symbols` for the function currently being lowered. */
 	public var start(default, null) = 0;
 
 	public function new() {}
@@ -57,9 +58,9 @@ class HlWorkerFactLog {
 	public inline function hasPending():Bool
 		return kinds.length > start;
 
-	public inline function record(kind:Int, name:String):Void {
+	public inline function record(kind:Int, symbol:SymbolId):Void {
 		kinds.push(kind);
-		names.push(name);
+		symbols.push(symbol);
 	}
 }
 

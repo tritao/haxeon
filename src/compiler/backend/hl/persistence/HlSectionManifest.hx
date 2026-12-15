@@ -223,7 +223,7 @@ class HlSectionManifest {
 		// The arguments known non-null, by function: the functions that have one, in program order.
 		if (nonNullFields != null)
 			for (fn in program.functions) {
-				var proven = nonNullFields.argumentsOf(fn.name);
+				var proven = nonNullFields.argumentsOfId(fn.symbol.symbolId());
 				if (proven.length > 0) {
 					d.string(fn.name);
 					d.int(proven.length);

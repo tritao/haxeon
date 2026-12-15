@@ -145,7 +145,7 @@ class IrProgramAssembler {
 			allFunctions.push(initializer);
 		for (fn in functions)
 			allFunctions.push(fn);
-		if (!compiler.core.Maps.isEmpty(generator.facts.observableFieldBits))
+		if (!generator.facts.observableFieldBitsById.isEmpty())
 			for (object in objects) {
 				var count = generator.facts.observableClassFieldCount(object.name);
 				if (count == null)

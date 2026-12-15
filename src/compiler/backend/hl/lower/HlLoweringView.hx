@@ -8,7 +8,7 @@ import compiler.ir.Ir.IrObject;
 /** The tables and settings that determine all HashLink lowering facts for a run. */
 typedef HlLoweringInputs = {
 	final objects:SymbolMap<IrObject>;
-	final typedKeys:Map<String, String>;
+	final typedKeys:SymbolMap<String>;
 	final settings:String;
 	final fields:compiler.ir.analysis.IrNonNullFields;
 }
@@ -73,7 +73,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	public static inline final SPACE = "hl-lowering";
 
 	var objects:SymbolMap<IrObject>;
-	final typedKeys:Map<String, String>;
+	final typedKeys:SymbolMap<String>;
 
 	/** The session's kinds, or null for a lowering that records nothing. */
 	final queries:Null<compiler.backend.hl.incremental.HlFunctionQueries>;
@@ -93,14 +93,14 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** Non-null on parallel relocatable workers: intercepts fact reads into a per-worker log instead of mutating `queries`. */
 	var workerFactLog:Null<HlLowerOverlay.HlWorkerFactLog> = null;
 
-	/** The ids of the facts by kind and key, as `IrStageFacts.id` gave them, so a key is interned once per lowering. */
-	final known:Array<Map<String, Int>> = [[], [], [], [], [], [], []];
+	/** The ids of the facts by kind and `SymbolId`, as `IrStageFacts.id` gave them, so a key is interned once per lowering. */
+	final known:Array<SymbolMap<Int>> = [for (_ in 0...7) new SymbolMap()];
 
 	/**
 	 * A view over `objects` as they are filled in (lowering) or as they stand (a pass asking what lowering would see); with
 	 * `queries`, a run of lowering's facts in the session's database, which the functions lowered from here on read.
 	 */
-	public function new(typedKeys:Map<String, String>, ?objects:SymbolMap<IrObject>,
+	public function new(typedKeys:SymbolMap<String>, ?objects:SymbolMap<IrObject>,
 			?queries:compiler.backend.hl.incremental.HlFunctionQueries, settings = "", checkObjects = false) {
 		this.typedKeys = typedKeys;
 		this.objects = objects == null ? new SymbolMap() : objects;
@@ -126,10 +126,11 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			|| (cast objects : Map<Int, IrObject>) != (cast previous.objects : Map<Int, IrObject>)
 			|| !fields.sharesSolution(previous.fields))
 			return false;
-		if (compiler.core.Maps.size(typedKeys) != compiler.core.Maps.size(previous.typedKeys))
+		if (compiler.core.Maps.size((cast typedKeys : Map<Int, String>))
+			!= compiler.core.Maps.size((cast previous.typedKeys : Map<Int, String>)))
 			return false;
-		for (name => key in typedKeys)
-			if (previous.typedKeys.get(name) != key)
+		for (sym => key in typedKeys)
+			if (previous.typedKeys.get(sym) != key)
 				return false;
 		return true;
 	}
@@ -155,7 +156,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** Starts recording what the function being lowered reads, in the database's frame of its memo. */
 	public function beginFunction():Void {
 		recording = queries != null;
-		read(SETTINGS, "");
+		readById(SETTINGS, SymbolId.NONE);
 	}
 
 	public function endFunction():Void
@@ -171,39 +172,40 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	}
 
 	/** Replays a recorded fact read into `queries` during Phase 3 sequential merge. */
-	public inline function recordRead(kind:Int, name:String):Void
-		record(kind, name);
+	public inline function recordRead(kind:Int, symbol:SymbolId):Void
+		recordById(kind, symbol);
 
-	inline function read(kind:Int, name:String):Void
+	inline function readById(kind:Int, symbol:SymbolId):Void
 		if (recording) {
 			var log = workerFactLog;
 			if (log != null)
-				log.record(kind, name);
+				log.record(kind, symbol);
 			else
-				record(kind, name);
+				recordById(kind, symbol);
 		}
 
-	function record(kind:Int, name:String):Void {
+	function recordById(kind:Int, symbol:SymbolId):Void {
 		var kept = queries;
 		if (kept == null)
 			return;
-		var table = known[kind], id = table.get(name);
+		var table = known[kind], id = table.get(symbol);
 		if (id == null) {
-			id = kept.facts.id(space, kind, name);
-			table.set(name, id);
+			id = kept.facts.idBySymbol(space, kind, symbol);
+			table.set(symbol, id);
 		}
 		kept.facts.read(kept.database, id);
 	}
 
 	public function object(name:String):Null<IrObject> {
-		read(OBJECT, name);
-		var id = SymbolTable.known(name);
+		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
+		if (recording)
+			readById(OBJECT, id);
 		return id.isNone() ? null : objects.get(id);
 	}
 
 	/** Fast `SymbolId` object lookup (zero string hashing). */
-	public inline function objectById(id:SymbolId, name:String):Null<IrObject> {
-		read(OBJECT, name);
+	public inline function objectById(id:SymbolId, ?name:String):Null<IrObject> {
+		readById(OBJECT, id);
 		return id.isNone() ? null : objects.get(id);
 	}
 
@@ -225,34 +227,58 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			fields.warm();
 	}
 
-	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
-	public function nonNull(name:String):compiler.core.ReadOnlyMap<String, Bool> {
-		read(NON_NULL, name);
+	/** The fields of class `id` never null once constructed (`IrNonNullFields.fieldsOfId`). */
+	public function nonNullById(id:SymbolId):SymbolMap<Bool> {
+		readById(NON_NULL, id);
 		var fields = nonNullFields;
-		return fields == null ? NO_FIELDS : fields.fieldsOf(name);
+		return fields == null ? NO_FIELDS : fields.fieldsOfId(id);
 	}
 
-	static final NO_FIELDS:compiler.core.ReadOnlyMap<String, Bool> = new Map();
+	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
+	public function nonNull(name:String):SymbolMap<Bool> {
+		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
+		return nonNullById(id);
+	}
+
+	static final NO_FIELDS:SymbolMap<Bool> = new SymbolMap();
+
+	/** The indices of the arguments of function `id` never null on entry (`IrNonNullFields.argumentsOfId`). */
+	public function nonNullArgumentsById(id:SymbolId):haxe.ds.ReadOnlyArray<Int> {
+		readById(ARGUMENTS, id);
+		var fields = nonNullFields;
+		return fields == null ? NO_ARGUMENTS : fields.argumentsOfId(id);
+	}
 
 	/** The indices of the arguments of function `name` never null on entry (`IrNonNullFields.argumentsOf`). */
 	public function nonNullArguments(name:String):haxe.ds.ReadOnlyArray<Int> {
-		read(ARGUMENTS, name);
+		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
+		return nonNullArgumentsById(id);
+	}
+
+	/** Whether function `id` is proven to always return a non-null reference (`IrNonNullFields.returnsNonNullId`). */
+	public function nonNullReturnById(id:SymbolId):Bool {
+		readById(RETURNS, id);
 		var fields = nonNullFields;
-		return fields == null ? NO_ARGUMENTS : fields.argumentsOf(name);
+		return fields != null && fields.returnsNonNullId(id);
 	}
 
 	/** Whether function `name` is proven to always return a non-null reference (`IrNonNullFields.returnsNonNull`). */
 	public function nonNullReturn(name:String):Bool {
-		read(RETURNS, name);
+		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
+		return nonNullReturnById(id);
+	}
+
+	/** Whether static field `id` is proven non-null (`IrNonNullFields.isNonNullGlobalId`). */
+	public function nonNullGlobalById(id:SymbolId):Bool {
+		readById(GLOBALS, id);
 		var fields = nonNullFields;
-		return fields != null && fields.returnsNonNull(name);
+		return fields != null && fields.isNonNullGlobalId(id);
 	}
 
 	/** Whether static field `name` is proven non-null (`IrNonNullFields.isNonNullGlobal`). */
 	public function nonNullGlobal(name:String):Bool {
-		read(GLOBALS, name);
-		var fields = nonNullFields;
-		return fields != null && fields.isNonNullGlobal(name);
+		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
+		return nonNullGlobalById(id);
 	}
 
 	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
@@ -266,10 +292,16 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		return proven.length == 0 ? "" : proven.join(",");
 	}
 
+	/** The key under which dispatch function `id` registers its method table, or null for any other function. */
+	public function typedInterfaceKeyById(id:SymbolId):Null<String> {
+		readById(TYPED, id);
+		return id.isNone() ? null : typedKeys.get(id);
+	}
+
 	/** The key under which dispatch function `name` registers its method table, or null for any other function. */
 	public function typedInterfaceKey(name:String):Null<String> {
-		read(TYPED, name);
-		return typedKeys.get(name);
+		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
+		return typedInterfaceKeyById(id);
 	}
 
 	/**
@@ -323,7 +355,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return kept.facts.internedAs((fieldNameAnswers[id] ?? []).join(",")) == last ? last : last + 1;
 			return known && same ? last : last + 1;
 		}
-		var text = kind == TYPED ? typedKeys.get(key)
+		var text = kind == TYPED ? {
+				var keyId = SymbolTable.known(key);
+				keyId.isNone() ? null : typedKeys.get(keyId);
+			}
 			: kind == ARGUMENTS ? argumentsText(key)
 			: kind == RETURNS ? (nonNullFields != null && nonNullFields.returnsNonNull(key) ? "1" : "0")
 			: kind == GLOBALS ? (nonNullFields != null && nonNullFields.isNonNullGlobal(key) ? "1" : "0") : settings,

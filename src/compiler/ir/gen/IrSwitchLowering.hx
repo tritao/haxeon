@@ -237,7 +237,7 @@ class IrSwitchLowering {
 	static function enumPayload(gen:IrGenerator, builder:IrBuilder, subject:IrValue, constructor:Int, field:Int,
 			type:IrType):IrValue {
 		var units = switch subject.type {
-			case Enum(name): gen.facts.enumVoidPayloads.get(name);
+			case Enum(name): gen.facts.enumVoidPayloadOf(name);
 			default: null;
 		};
 		if (units == null)

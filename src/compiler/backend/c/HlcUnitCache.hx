@@ -87,7 +87,7 @@ class HlcUnitCache {
 		d.string(fn.name);
 		d.string(module.cNames[slot]);
 		digestSignature(module.slotTypes[slot], d);
-		var interfaceKey = module.view.typedInterfaceKey(body.name);
+		var interfaceKey = module.view.typedInterfaceKeyById(fn.symbol.symbolId());
 		d.string(interfaceKey == null ? "" : interfaceKey);
 		d.bytes(IrBodyCodec.encode(fn));
 		var sources = module.code.sources, seenAnchors:Map<Int, Bool> = [];
@@ -301,8 +301,9 @@ class HlcUnitCache {
 		d.int(objectNames.length);
 		for (name in objectNames) {
 			d.string(name);
-			var nonNull = module.nonNullFieldsOf(name);
-			var fieldNames = [for (field in nonNull.keys()) field];
+			var id = compiler.core.Symbol.SymbolTable.known(name);
+			var nonNull = id.isNone() ? null : module.nonNullFieldsOfId(id);
+			var fieldNames = nonNull == null ? [] : [for (field in nonNull.keys()) field.name()];
 			fieldNames.sort(Reflect.compare);
 			d.int(fieldNames.length);
 			for (field in fieldNames)
@@ -310,7 +311,7 @@ class HlcUnitCache {
 		}
 		// The arguments and returns known non-null, by function: in program order.
 		for (fn in program.functions) {
-			var proven = module.nonNullArgumentsOf(fn.name);
+			var proven = module.nonNullArgumentsOfId(fn.symbol.symbolId());
 			if (proven.length > 0) {
 				d.string(fn.name);
 				d.int(proven.length);
@@ -320,7 +321,7 @@ class HlcUnitCache {
 		}
 		d.int(-1);
 		for (fn in program.functions)
-			if (module.returnsNonNull(fn.name))
+			if (module.returnsNonNullId(fn.symbol.symbolId()))
 				d.string(fn.name);
 		d.int(-1);
 		for (field in program.staticFields)

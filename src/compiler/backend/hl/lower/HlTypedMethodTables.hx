@@ -1,6 +1,7 @@
 package compiler.backend.hl.lower;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrVerifier;
@@ -16,7 +17,7 @@ class HlTypedMethodTables {
 	public static inline final ENTRY_NATIVE = "__hl_typed_method_entry";
 	public static inline final SLOT_TYPE = "haxeon_typed_method_slot";
 	public static inline final ENTRY_TYPE = "haxeon_typed_method";
-	public final keys:Map<String, String> = [];
+	public final keys:SymbolMap<String> = new SymbolMap();
 	public final entries:Map<String, Array<IrObjectMethod>> = [];
 
 	/**
@@ -83,7 +84,7 @@ class HlTypedMethodTables {
 				if (methods == null) entries.set(objectName, methods = []);
 				methods.push({name: key, functionName: entry.symbol});
 			}
-			keys.set(fn.name, key);
+			keys.set(fn.symbol.symbolId(), key);
 		}
 	}
 }

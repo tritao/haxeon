@@ -523,7 +523,7 @@ class IrBodyLowering {
 	 */
 	static function provenReference(gen:IrGenerator, target:IrType):Bool
 		return switch target {
-			case Obj(name): !gen.facts.valueClasses.exists(name);
+			case Obj(name): !gen.facts.isValueClass(name);
 			case Bytes, Virtual(_): true;
 			default: false;
 		};
@@ -535,7 +535,7 @@ class IrBodyLowering {
 	 */
 	static function isCheckableNonNullTarget(gen:IrGenerator, target:IrType):Bool
 		return switch target {
-			case Obj(name): !gen.facts.valueClasses.exists(name);
+			case Obj(name): !gen.facts.isValueClass(name);
 			case Bytes, ManagedBytes, TypeRef, Array(_), Enum(_), Virtual(_), Structure(_), Iterator(_),
 				Function(_, _): true;
 			default: false;
@@ -3220,7 +3220,7 @@ class IrBodyLowering {
 						case Obj(name): name;
 						default: typeName;
 					};
-				if (gen.facts.valueClasses.exists(physicalName)) {
+				if (gen.facts.isValueClass(physicalName)) {
 					var constructed = hasConstructor ? builder.call('$physicalName.new',
 						lowerOperands(gen, body, argsStart, argsCount, builder, localTypes),
 						Obj(physicalName)) : builder.valueInit(physicalName);
@@ -3275,7 +3275,7 @@ class IrBodyLowering {
 					var physicalName = switch exprType {
 						case TAnonymous(name, _): name;
 						default: typeName;
-					}, object = gen.facts.valueClasses.exists(physicalName) ? builder.valueInit(physicalName)
+					}, object = gen.facts.isValueClass(physicalName) ? builder.valueInit(physicalName)
 						: builder.newObject(physicalName), objectType:IrType = Obj(physicalName),
 						objectLocal = builder.internalLocal('object-literal');
 					localTypes.set(objectLocal, objectType);
@@ -3441,7 +3441,7 @@ class IrBodyLowering {
 				var receiverType = gen.requireLocalType(localTypes, TypedLocal.RECEIVER,
 					"A super call outside a method"),
 					physicalBase = switch receiverType {
-						case Obj(name) if (gen.facts.classBases.exists(name)): gen.facts.classBases.get(name);
+						case Obj(name): gen.facts.classBase(name);
 						default: owner;
 					};
 				builder.call(physicalBase + ".new",

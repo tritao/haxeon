@@ -235,10 +235,10 @@ class NonNullArgumentsMain {
 			return made;
 		}
 		var given = IrNonNullFields.of(program(false));
-		expect(given.fieldsOf("Holder").exists("label") && given.argumentsOf("Holder.new").indexOf(1) >= 0,
+		expect(given.hasField("Holder", "label") && given.argumentsOf("Holder.new").indexOf(1) >= 0,
 			"a field every construction sets from a non-null argument is never null");
 		var unknown = IrNonNullFields.of(program(true));
-		expect(!unknown.fieldsOf("Holder").exists("label") && unknown.argumentsOf("Holder.new").indexOf(1) < 0,
+		expect(!unknown.hasField("Holder", "label") && unknown.argumentsOf("Holder.new").indexOf(1) < 0,
 			"a construction given null makes the argument and the field it sets nullable");
 	}
 
@@ -428,7 +428,7 @@ class NonNullArgumentsMain {
 		}
 		var proven = program(false), provenAnalysis = IrNonNullFields.of(proven);
 		expect(provenAnalysis.returnsNonNull("makeBox"), "makeBox returns fresh Box");
-		expect(provenAnalysis.fieldsOf("Holder").exists("box"), "Holder.box set from makeBox() is proven non-null");
+		expect(provenAnalysis.hasField("Holder", "box"), "Holder.box set from makeBox() is proven non-null");
 		expect(provenAnalysis.returnsNonNull("Holder.getBox"), "Holder.getBox returning non-null Holder.box is proven");
 		expect(provenAnalysis.argumentsOf("readBox").indexOf(0) >= 0,
 			"readBox argument from Holder.getBox() is proven non-null");
@@ -436,7 +436,7 @@ class NonNullArgumentsMain {
 
 		var nullable = program(true), nullableAnalysis = IrNonNullFields.of(nullable);
 		expect(!nullableAnalysis.returnsNonNull("makeBox"), "nullable makeBox is not proven");
-		expect(!nullableAnalysis.fieldsOf("Holder").exists("box"),
+		expect(!nullableAnalysis.hasField("Holder", "box"),
 			"Holder.box set from nullable makeBox() is nullable");
 		expect(!nullableAnalysis.returnsNonNull("Holder.getBox"),
 			"Holder.getBox returning nullable field is not proven");
@@ -692,10 +692,10 @@ class NonNullArgumentsMain {
 		b.returnValue(b.constVoid());
 		prog.functions.push(b.finish("main", Void, Ordinary));
 
-		var fields = IrNonNullFields.of(prog).fieldsOf("MultiHolder");
-		expect(fields.exists("a"), "field set on both branches (one flow-narrowed) is proven non-null");
-		expect(fields.exists("b"), "field set after join and self-read of set field is proven non-null");
-		expect(!fields.exists("c"), "field only set on one branch must remain nullable");
-		expect(!fields.exists("d"), "field set after `this` escapes must remain nullable");
+		var analysis = IrNonNullFields.of(prog);
+		expect(analysis.hasField("MultiHolder", "a"), "field set on both branches (one flow-narrowed) is proven non-null");
+		expect(analysis.hasField("MultiHolder", "b"), "field set after join and self-read of set field is proven non-null");
+		expect(!analysis.hasField("MultiHolder", "c"), "field only set on one branch must remain nullable");
+		expect(!analysis.hasField("MultiHolder", "d"), "field set after `this` escapes must remain nullable");
 	}
 }

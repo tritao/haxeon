@@ -318,7 +318,10 @@ class IrGenerator {
 			default: return null;
 		};
 		var fields = facts.observableFieldBitsById.get(className.symbol);
-		return fields == null ? null : fields.get(fieldName);
+		if (fields == null)
+			return null;
+		var fid = compiler.core.Symbol.SymbolTable.known(fieldName);
+		return fid.isNone() ? null : fields.get(fid);
 	}
 
 	function usesDeclaredEquality(type:CompilerType):Bool
@@ -337,18 +340,20 @@ class IrGenerator {
 
 	/** Whether `source` is an object type extending the object type `target`, so the conversion cannot fail. */
 	function isUpcast(source:IrType, target:IrType):Bool {
-		var targetName = switch target {
-			case Obj(name): name;
+		var targetId = switch target {
+			case Obj(name): compiler.core.Symbol.SymbolTable.known(name);
 			default: return false;
 		};
+		if (targetId.isNone())
+			return false;
 		var current = switch source {
-			case Obj(name): facts.classBases.get(name);
+			case Obj(name): facts.classBaseId(compiler.core.Symbol.SymbolTable.known(name));
 			default: return false;
 		};
-		while (current != null) {
-			if (current == targetName)
+		while (!current.isNone()) {
+			if (current == targetId)
 				return true;
-			current = facts.classBases.get(current);
+			current = facts.classBaseId(current);
 		}
 		return false;
 	}
@@ -412,7 +417,7 @@ class IrGenerator {
 		} else
 			scratch = new FunctionScratch(fn.isConstructor);
 		var owner = fn.physicalOwner == null ? fn.owner : fn.physicalOwner;
-		if (fn.isConstructor && owner != null && facts.valueClasses.exists(owner))
+		if (fn.isConstructor && owner != null && facts.isValueClass(owner))
 			scratch.valueConstructor = owner;
 		scratch.cells = fn.cells;
 		scratch.cellCaptures = fn.cellCaptures;
@@ -746,7 +751,7 @@ class IrGenerator {
 			if (visited.exists(current))
 				return null;
 			visited.set(current, true);
-			var declaration = facts.typedInterfaceContracts.get(current);
+			var declaration = facts.typedInterfaceContract(current);
 			if (declaration == null)
 				return null;
 			for (candidate in declaration.methods)
@@ -784,7 +789,7 @@ class IrGenerator {
 			case TNullable(inner): isIdentityReference(inner);
 			case TInstance(NominalKind.Class, name, _): !facts.valueClassIds.exists(name.symbol);
 			case TInstance(NominalKind.Interface, _, _): true;
-			case TAnonymous(name, _): !facts.valueClasses.exists(name);
+			case TAnonymous(name, _): !facts.isValueClass(name);
 			default: false;
 		};
 
@@ -882,7 +887,7 @@ class IrGenerator {
 			],
 				lowerResult(result));
 			// A value-type record or a closed structure (ADR 0040) is its record object type; an open or live structure is Structure(name).
-			case TAnonymous(name, _): facts.valueClasses.exists(name)
+			case TAnonymous(name, _): facts.isValueClass(name)
 				|| !isOpenStructure(name) ? Obj(name) : Structure(name);
 		};
 
@@ -932,12 +937,12 @@ class IrGenerator {
 
 	function directBaseMethod(name:String, localTypes:IrLocalTypes):Bool {
 		var current = switch localTypes.get(TypedLocal.RECEIVER) {
-			case Obj(value): value;
-			default: null;
+			case Obj(value): compiler.core.Symbol.SymbolTable.known(value);
+			default: compiler.core.Symbol.SymbolId.NONE;
 		};
-		while (current != null && facts.classBases.exists(current)) {
-			current = facts.classBases.get(current);
-			if (StringTools.startsWith(name, current + "."))
+		while (!current.isNone()) {
+			current = facts.classBaseId(current);
+			if (!current.isNone() && StringTools.startsWith(name, current.name() + "."))
 				return true;
 		}
 		return false;

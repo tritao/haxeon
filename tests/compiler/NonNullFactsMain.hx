@@ -1,3 +1,6 @@
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.analysis.IrNonNullFields;
 import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
@@ -244,9 +247,13 @@ class NonNullFactsMain {
 			fields: [{name: "next", type: Obj("Box")}, {name: "other", type: Obj("Box")}],
 			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
 		};
-		var objects:Map<String, IrObject> = ["Box" => box], none:Map<String, Bool> = [];
-		function fields(type:String):Map<String, Bool>
-			return type == "Box" ? ["next" => true] : none;
+		var objects:Map<String, IrObject> = ["Box" => box],
+			none:SymbolMap<Bool> = new SymbolMap(),
+			boxId = SymbolTable.intern("Box"),
+			boxFields:SymbolMap<Bool> = new SymbolMap();
+		boxFields.set(SymbolTable.intern("next"), true);
+		function fields(type:SymbolId):SymbolMap<Bool>
+			return type == boxId ? boxFields : none;
 		for (name in ["Box.read", "Box.new", "helper"]) {
 			var b = new IrBuilder(), receiver = b.argument("this", Obj("Box"));
 			var first = check(b, receiver),
@@ -298,9 +305,9 @@ class NonNullFactsMain {
 				});
 			return made;
 		}
-		expect(IrNonNullFields.of(program(false)).fieldsOf("Holder").exists("label"),
+		expect(IrNonNullFields.of(program(false)).hasField("Holder", "label"),
 			"a field the constructor sets is never null");
-		expect(!IrNonNullFields.of(program(true)).fieldsOf("Holder").exists("label"),
+		expect(!IrNonNullFields.of(program(true)).hasField("Holder", "label"),
 			"no field is never null when a native makes objects without their constructor");
 	}
 
@@ -337,9 +344,9 @@ class NonNullFactsMain {
 			made.functions.push(b.finish("main", Void, Ordinary));
 			return made;
 		}
-		expect(IrNonNullFields.of(program(false)).fieldsOf("Holder").exists("label"),
+		expect(IrNonNullFields.of(program(false)).hasField("Holder", "label"),
 			"a field the constructor sets is never null with no structure write");
-		expect(!IrNonNullFields.of(program(true)).fieldsOf("Holder").exists("label"),
+		expect(!IrNonNullFields.of(program(true)).hasField("Holder", "label"),
 			"a structure write of null to a field of the name makes it nullable");
 	}
 }

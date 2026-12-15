@@ -30,7 +30,7 @@ private typedef ReflectedLayout = {
 	final methods:Array<{name:String, functionName:String, type:IrType}>;
 	final payload:Null<String>;
 	final observable:Bool;
-	final observableBits:Null<Map<String, Int>>;
+	final observableBits:Null<compiler.core.Symbol.SymbolMap<Int>>;
 }
 
 /**
@@ -89,7 +89,7 @@ class IrObjectReflection {
 		// and the walk was told at least that.
 		function verify(native:IrNative, used:Array<ReflectedLayout>, start:Int):Void
 			if (checking)
-				checkHelpers(native.symbol, used, functions.slice(start), objectsByName(), facts.observableFieldBits);
+				checkHelpers(native.symbol, used, functions.slice(start), objectsByName(), facts.observableFieldBitsById);
 		var remaining:Array<IrNative> = [],
 			layouts:Null<Array<ReflectedLayout>> = null;
 		for (native in natives) {
@@ -184,10 +184,10 @@ class IrObjectReflection {
 			parts.push('method ${method.name} ${method.functionName} ${IrTypeIdentity.text(method.type)}');
 		var bits = layout.observableBits;
 		if (bits != null) {
-			var names = [for (name in bits.keys()) name];
-			names.sort(Reflect.compare);
-			for (name in names)
-				parts.push('bit $name ${bits.get(name)}');
+			var entries = [for (fid in bits.keys()) {name: fid.name(), bit: bits.get(fid)}];
+			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
+			for (entry in entries)
+				parts.push('bit ${entry.name} ${entry.bit}');
 		}
 		return parts.join("\n");
 	}
@@ -207,7 +207,10 @@ class IrObjectReflection {
 				case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
 					"__reflect_object_delete_field":
 					var bits = layout.observableBits;
-					if (bits != null && Lambda.exists(layout.fields, field -> bits.exists(field.name)))
+					if (bits != null && Lambda.exists(layout.fields, field -> {
+						var fid = compiler.core.Symbol.SymbolTable.known(field.name);
+						!fid.isNone() && bits.exists(fid);
+					}))
 						result.set(StdlibNames.OBSERVABLE_WRITE_STATUS, true);
 				default:
 			}
@@ -221,7 +224,7 @@ class IrObjectReflection {
 	 */
 	static function checkHelpers(symbol:String, used:Array<ReflectedLayout>, generated:Array<IrFunction>,
 			objects:IrObjectTable,
-			observableBits:Map<String, Map<String, Int>>):Void {
+			observableBits:compiler.core.Symbol.SymbolMap<compiler.core.Symbol.SymbolMap<Int>>):Void {
 		var names:Map<String, Bool> = [for (fn in generated) fn.name => true], emitted:Map<String, Bool> = [];
 		for (fn in generated) {
 			var body = fn.encodedBody();
@@ -355,7 +358,8 @@ class IrObjectReflection {
 	 * before `generate`: copy records the creation of an observable class, and set and delete check the write status of an observable class that
 	 * has field bits. A missing function is an internal error: the helper would not link, and nothing may skip the call silently.
 	 */
-	public static function dependencies(objects:IrObjectTable, observableBits:Map<String, Map<String, Int>>,
+	public static function dependencies(objects:IrObjectTable,
+			observableBits:compiler.core.Symbol.SymbolMap<compiler.core.Symbol.SymbolMap<Int>>,
 			className:String, symbol:String,
 			hasFunction:String->Bool):Array<String> {
 		var needed = splitFieldHelpers(objects, className, symbol);
@@ -364,7 +368,8 @@ class IrObjectReflection {
 				case "__reflect_copy", "__reflect_object_copy": [StdlibNames.RECORD_OBSERVABLE_CREATION];
 				case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
 					"__reflect_object_delete_field":
-					observableBits.exists(className) ? [StdlibNames.OBSERVABLE_WRITE_STATUS] : [];
+					var classId = compiler.core.Symbol.SymbolTable.known(className);
+					!classId.isNone() && observableBits.exists(classId) ? [StdlibNames.OBSERVABLE_WRITE_STATUS] : [];
 				default: [];
 			});
 		for (name in needed)
@@ -553,7 +558,10 @@ class IrObjectReflection {
 					methods: sortedMethods,
 					payload: payload,
 					observable: observable,
-					observableBits: facts.observableFieldBits.get(name)
+					observableBits: {
+						var cid = compiler.core.Symbol.SymbolTable.known(name);
+						cid.isNone() ? null : facts.observableFieldBitsById.get(cid);
+					}
 				},
 				depth: chain.length
 			});
@@ -674,7 +682,9 @@ class IrObjectReflection {
 	static function guardObservableWrite(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:String):Void {
 		if (!layout.observable)
 			return;
-		var bit = layout.observableBits == null ? null : layout.observableBits.get(field);
+		var bits = layout.observableBits;
+		var fid = bits == null ? compiler.core.Symbol.SymbolId.NONE : compiler.core.Symbol.SymbolTable.known(field);
+		var bit = bits == null || fid.isNone() ? null : bits.get(fid);
 		if (bit == null)
 			return;
 		var source = builder.fieldGet(object, "$haxeonObservableState", Obj(StdlibNames.OBSERVABLE_SOURCE));

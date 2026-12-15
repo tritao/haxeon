@@ -2,6 +2,7 @@ package compiler.backend.c;
 
 import compiler.backend.c.HlcTypes.HlcUsage;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.HlCode;
@@ -86,8 +87,8 @@ class HlcModule {
 	final collectedEnumConstants:Map<String, Int> = [];
 
 	/** Pre-populated non-null field maps per class so parallel lowering only reads them. */
-	final nonNullFieldsByClass:Map<String, compiler.core.ReadOnlyMap<String, Bool>> = [];
-	final emptyNonNullFields:compiler.core.ReadOnlyMap<String, Bool> = new Map<String, Bool>();
+	final nonNullFieldsByClass:SymbolMap<SymbolMap<Bool>> = new SymbolMap();
+	final emptyNonNullFields:SymbolMap<Bool> = new SymbolMap();
 
 	/**
 	 * Whether the functions are being collected (`HlcFunctionLower.collect`): their lowering interns what it uses and is
@@ -141,21 +142,33 @@ class HlcModule {
 	/** The fields of the program never null once constructed, and the arguments never null on entry. */
 	final nonNullFields:compiler.ir.analysis.IrNonNullFields;
 
+	/** The indices of the arguments of function `id` never null on entry (`IrNonNullFields.argumentsOfId`). */
+	public inline function nonNullArgumentsOfId(id:SymbolId):haxe.ds.ReadOnlyArray<Int>
+		return nonNullFields.argumentsOfId(id);
+
 	/** The indices of the arguments of function `name` never null on entry (`IrNonNullFields.argumentsOf`). */
 	public inline function nonNullArgumentsOf(name:String):haxe.ds.ReadOnlyArray<Int>
 		return nonNullFields.argumentsOf(name);
+
+	/** Whether function `id` is proven to always return a non-null reference (`IrNonNullFields.returnsNonNullId`). */
+	public inline function returnsNonNullId(id:SymbolId):Bool
+		return nonNullFields.returnsNonNullId(id);
 
 	/** Whether function `name` is proven to always return a non-null reference (`IrNonNullFields.returnsNonNull`). */
 	public inline function returnsNonNull(name:String):Bool
 		return nonNullFields.returnsNonNull(name);
 
+	/** Whether static field `id` is proven non-null (`IrNonNullFields.isNonNullGlobalId`). */
+	public inline function isNonNullGlobalId(id:SymbolId):Bool
+		return nonNullFields.isNonNullGlobalId(id);
+
 	/** Whether static field `name` is proven non-null (`IrNonNullFields.isNonNullGlobal`). */
 	public inline function isNonNullGlobal(name:String):Bool
 		return nonNullFields.isNonNullGlobal(name);
 
-	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
-	public function nonNullFieldsOf(name:String):compiler.core.ReadOnlyMap<String, Bool> {
-		var fields = nonNullFieldsByClass.get(name);
+	/** The fields of class `id` never null once constructed (`IrNonNullFields.fieldsOfId`). */
+	public function nonNullFieldsOfId(id:SymbolId):SymbolMap<Bool> {
+		var fields = nonNullFieldsByClass.get(id);
 		return fields != null ? fields : emptyNonNullFields;
 	}
 
@@ -170,8 +183,10 @@ class HlcModule {
 		for (object in program.objects)
 			objects.set(SymbolTable.intern(object.name), object);
 		nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
-		for (object in program.objects)
-			nonNullFieldsByClass.set(object.name, nonNullFields.fieldsOf(object.name));
+		for (object in program.objects) {
+			var id = SymbolTable.intern(object.name);
+			nonNullFieldsByClass.set(id, nonNullFields.fieldsOfId(id));
+		}
 		view = new compiler.backend.hl.lower
 			.HlLoweringView(new compiler.backend.hl.lower.HlTypedMethodTables(program).keys,
 			objects);

@@ -1,5 +1,8 @@
 package compiler.ir.reuse;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
@@ -28,10 +31,11 @@ class IrStageFacts extends QueryKindBase {
 	public static inline final ALWAYS_VISITED = -1;
 
 	/** By space and kind (`run`, `id`), the id of each key's fact. */
-	final ids:Array<Array<Map<String, Int>>> = [];
+	final ids:Array<Array<SymbolMap<Int>>> = [];
 
-	final spaces:Map<String, Int> = [];
+	final spaces:SymbolMap<Int> = new SymbolMap();
 	final spaceNames:Array<String> = [];
+	final spaceSymbols:Array<SymbolId> = [];
 
 	/**
 	 * By space, the stage that computes its facts in the run under way, and the run. The sources go at the end of a build (`sweep`):
@@ -128,12 +132,14 @@ class IrStageFacts extends QueryKindBase {
 
 	/** The space of `stage`, made the first time it is named. */
 	function spaceFor(stage:String):Int {
-		var known = spaces.get(stage);
+		var stageId = SymbolTable.intern(stage);
+		var known = spaces.get(stageId);
 		if (known != null)
 			return known;
 		var space = ids.length;
 		ids.push([]);
 		spaceNames.push(stage);
+		spaceSymbols.push(stageId);
 		sources.push(null);
 		runs.push(0);
 		runRevisions.push(0);
@@ -143,7 +149,7 @@ class IrStageFacts extends QueryKindBase {
 		spaceUnchangedBuild.push(0);
 		spaceHasUnknown.push(false);
 		readerKinds.push(null);
-		spaces.set(stage, space);
+		spaces.set(stageId, space);
 		return space;
 	}
 
@@ -173,6 +179,14 @@ class IrStageFacts extends QueryKindBase {
 
 	/** The id of the fact `key` of `kind` in `space`, or `-1` if no such fact has been registered yet. */
 	public function idIfKnown(space:Int, kind:Int, key:String):Int {
+		var sym = SymbolTable.known(key);
+		if (sym.isNone() && key.length > 0)
+			return -1;
+		return idIfKnownBySymbol(space, kind, sym);
+	}
+
+	/** The id of the fact `sym` of `kind` in `space`, or `-1` if no such fact has been registered yet. */
+	public function idIfKnownBySymbol(space:Int, kind:Int, sym:SymbolId):Int {
 		ensureLoaded();
 		if (space < 0 || space >= spaceFacts.length)
 			return -1;
@@ -181,13 +195,19 @@ class IrStageFacts extends QueryKindBase {
 		var byKind = ids[space];
 		if (kind < 0 || kind >= byKind.length)
 			return -1;
-		return byKind[kind].get(key) ?? -1;
+		return byKind[kind].get(sym) ?? -1;
 	}
 
 	/** The id of the fact `key` of `kind` in `space`, made the first time it is named. */
 	public function id(space:Int, kind:Int, key:String):Int {
 		ensureLoaded();
 		return rawId(space, kind, key);
+	}
+
+	/** The id of the fact `sym` of `kind` in `space`, made the first time it is named (zero string hashing). */
+	public function idBySymbol(space:Int, kind:Int, sym:SymbolId):Int {
+		ensureLoaded();
+		return rawIdBySymbol(space, kind, sym, sym.name());
 	}
 
 	function ensureSpaceIndexed(space:Int):Void {
@@ -200,18 +220,21 @@ class IrStageFacts extends QueryKindBase {
 				continue;
 			var kind = kinds[id];
 			while (byKind.length <= kind)
-				byKind.push([]);
-			byKind[kind].set(keys[id], id);
+				byKind.push(new SymbolMap());
+			byKind[kind].set(SymbolTable.intern(keys[id]), id);
 		}
 	}
 
-	function rawId(space:Int, kind:Int, key:String):Int {
+	inline function rawId(space:Int, kind:Int, key:String):Int
+		return rawIdBySymbol(space, kind, SymbolTable.intern(key), key);
+
+	function rawIdBySymbol(space:Int, kind:Int, sym:SymbolId, key:String):Int {
 		if (!spaceIndexed[space])
 			ensureSpaceIndexed(space);
 		var byKind = ids[space];
 		while (byKind.length <= kind)
-			byKind.push([]);
-		var table = byKind[kind], known = table.get(key);
+			byKind.push(new SymbolMap());
+		var table = byKind[kind], known = table.get(sym);
 		if (known != null)
 			return known;
 		var made = free.pop();
@@ -243,7 +266,7 @@ class IrStageFacts extends QueryKindBase {
 		}
 		spaceFacts[space].push(made);
 		liveCount++;
-		table.set(key, made);
+		table.set(sym, made);
 		return made;
 	}
 
@@ -318,7 +341,10 @@ class IrStageFacts extends QueryKindBase {
 	/** Marks facts in stage `stage` live for `sweep` by stage name, when that space exists. */
 	public function markStageLive(database:QueryDatabase, stage:String):Void {
 		ensureLoaded();
-		var space = spaces.get(stage);
+		var stageId = SymbolTable.known(stage);
+		if (stageId.isNone() && stage.length > 0)
+			return;
+		var space = spaces.get(stageId);
 		if (space != null)
 			markSpaceLive(database, space);
 	}
@@ -443,8 +469,8 @@ class IrStageFacts extends QueryKindBase {
 			readerKinds[space] = null;
 	}
 
-	/** By stage, what prints its facts' answers when a store writes them (`printWith`). */
-	final printers:Map<String, IrFactPrints> = [];
+	/** By stage `SymbolId`, what prints its facts' answers when a store writes them (`printWith`). */
+	final printers:SymbolMap<IrFactPrints> = new SymbolMap();
 
 	/**
 	 * Has a store write the facts of `stage` as the interned prints of their answers (`IrFactPrints`): a stage whose fact values are
@@ -452,7 +478,7 @@ class IrStageFacts extends QueryKindBase {
 	 * Loaded, a fact's value is that print, which the stage compares the answer it gets with while it has none of its own.
 	 */
 	public function printWith(stage:String, prints:IrFactPrints):Void
-		printers.set(stage, prints);
+		printers.set(SymbolTable.intern(stage), prints);
 
 	function ensureInternedLoaded():Void {
 		var pending = pendingInterned;
@@ -557,7 +583,7 @@ class IrStageFacts extends QueryKindBase {
 	 * for it, else its value (a print already, for a fact loaded and not read since).
 	 */
 	function storedValue(id:Int):Int {
-		var prints = printers.get(spaceNames[spaceOf[id]]);
+		var prints = printers.get(spaceSymbols[spaceOf[id]]);
 		var text = prints == null ? null : prints.printOf(id, kinds[id]);
 		return text == null ? values[id] : intern(text);
 	}
@@ -739,8 +765,11 @@ class IrStageFacts extends QueryKindBase {
 				kept.set(values[id], true);
 				continue;
 			}
-			if (spaceIndexed[space])
-				ids[space][kinds[id]].remove(keys[id]);
+			if (spaceIndexed[space]) {
+				var sym = SymbolTable.known(keys[id]);
+				if (!sym.isNone() || keys[id].length == 0)
+					ids[space][kinds[id]].remove(sym);
+			}
 			spaceOf[id] = -1;
 			readerHead[id] = 0;
 			keys[id] = "";

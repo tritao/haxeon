@@ -831,8 +831,8 @@ class IrTypeDescriptorsKept {
 	var isInstanceDescriptors:Null<Array<TypeDescriptorContents>> = null;
 	var isInstanceDeclarations:Null<DeclarationIndex> = null;
 	var isInstanceProfile:Null<TargetProfile> = null;
-	var isInstanceGenericClasses:Array<String> = [];
-	var isInstanceValueClasses:Array<String> = [];
+	var isInstanceGenericClasses:Array<compiler.core.Symbol.SymbolId> = [];
+	var isInstanceValueClasses:Array<compiler.core.Symbol.SymbolId> = [];
 	var isInstanceOwnerAliasKeys:Array<String> = [];
 	var isInstanceOwnerAliasValues:Array<String> = [];
 	var keptIsInstanceFn:Null<IrFunction> = null;
@@ -1070,8 +1070,9 @@ class IrTypeDescriptorsKept {
 	}
 
 	// The type tests query these maps by name. Their iteration order can change as a warm build restores specializations.
-	static function sameStringSet(keys:Array<String>, map:Map<String, Bool>):Bool {
-		if (Maps.size(map) != keys.length)
+	static function sameSymbolSet(keys:Array<compiler.core.Symbol.SymbolId>,
+			map:compiler.core.Symbol.SymbolMap<Bool>):Bool {
+		if (Maps.size((cast map : Map<Int, Bool>)) != keys.length)
 			return false;
 		for (key in keys)
 			if (!map.exists(key))
@@ -1393,8 +1394,8 @@ class IrTypeDescriptorsKept {
 		if (!sameNative(native, hasIsInstanceNative, isInstanceNativeName, isInstanceNativeResult))
 			return false;
 		if (native != null) {
-			if (!sameStringSet(isInstanceGenericClasses, facts.genericClasses)
-				|| !sameStringSet(isInstanceValueClasses, facts.valueClasses)
+			if (!sameSymbolSet(isInstanceGenericClasses, facts.genericClassIds)
+				|| !sameSymbolSet(isInstanceValueClasses, facts.valueClassIds)
 				|| !sameStringMap(isInstanceOwnerAliasKeys, isInstanceOwnerAliasValues, facts.genericOwnerAliases))
 				return false;
 		}
@@ -1421,8 +1422,8 @@ class IrTypeDescriptorsKept {
 		isInstanceDescriptors = currentDescriptors;
 		isInstanceDeclarations = declarations;
 		isInstanceProfile = profile;
-		isInstanceGenericClasses = native == null ? [] : [for (key in facts.genericClasses.keys()) key];
-		isInstanceValueClasses = native == null ? [] : [for (key in facts.valueClasses.keys()) key];
+		isInstanceGenericClasses = native == null ? [] : [for (key in facts.genericClassIds.keys()) key];
+		isInstanceValueClasses = native == null ? [] : [for (key in facts.valueClassIds.keys()) key];
 		isInstanceOwnerAliasKeys = [];
 		isInstanceOwnerAliasValues = [];
 		if (native != null)
