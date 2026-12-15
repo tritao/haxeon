@@ -41,6 +41,7 @@ class SharedHelperOwnershipMain {
 			requestOrder(check, temp + "/shared-helper-ownership-order.hl");
 			firstRequester(check, temp + "/shared-helper-ownership-first.hl");
 			foldedRequester(check, temp + "/shared-helper-ownership-folded.hl");
+			otherEntry(check, temp + "/shared-helper-ownership-other-entry.hl");
 			withoutEntry(check);
 		}
 		Sys.println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
@@ -129,6 +130,43 @@ class SharedHelperOwnershipMain {
 				throw 'the warm module differs from a fresh one: $where';
 			run(warmBytes, path, where);
 		}
+	}
+
+	/**
+	 * An editor analyses the entry, then another entry asking for the same helpers, and the entry is compiled. The hash of `Int`
+	 * is held by both entries' modules then, and its record names the other's, which typed it last: the compile takes the entry's
+	 * own copy, as a fresh build has it, and leaves the other entry's module and its functions as its analysis left them.
+	 */
+	static function otherEntry(check:Bool, path:String):Void {
+		var files = program(asking, asking);
+		files.set("Other.hx",
+			"function helper(v:Int):Int return v + 1;\n"
+			+ "function main():Int return Omega.check(new Key(5, 6), new Key(5, 6)) ? helper(6) : 1;");
+		var compiler = newCompiler(files, check), where = 'another entry analysed in between (check: $check)';
+		compiler.analyze("Main");
+		compiler.analyze("Other");
+		var other = heldFunctions(compiler, "Other"),
+			warm = compiler.compile("Main"),
+			fresh = newCompiler(files, false).compile("Main");
+		if (heldFunctions(compiler, "Other") != other)
+			throw 'compiling the entry changed what the other entry\'s module holds: $where';
+		var warmBytes = bytes(warm);
+		if (warmBytes.compare(bytes(fresh)) != 0)
+			throw 'the warm module differs from a fresh one: $where';
+		run(warmBytes, path, where);
+	}
+
+	/** The functions `module` holds typed, as `name` or `name(pending)` while its IR waits for a build that lowers, sorted. */
+	static function heldFunctions(compiler:Compiler, module:String):String {
+		var state = compiler.modules.get(module);
+		if (state == null)
+			throw 'no module "$module"';
+		var held = [
+			for (name => unit in state.units.all)
+				if (unit.typed != null) unit.irPending ? '$name(pending)' : name
+		];
+		held.sort(Reflect.compare);
+		return held.join(",");
 	}
 
 	/** Whether `main` of `result` still calls `Alpha.check` or its scalar-argument entry. */

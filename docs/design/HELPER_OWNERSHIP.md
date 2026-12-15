@@ -98,6 +98,9 @@ made for their requesters; `QueryStoreFormat.VERSION` was raised with the change
   two modules. Reached in either order (the second requester added to a build where only the first asks), the helpers have the same
   owners (the subject's module, the entry module for `Int`) and the module is byte for byte a fresh build's. The first requester
   edited, made to stop asking, asking again and removed: each warm build equals a fresh one and keeps every helper where it was.
+  An editor's analysis of another entry asking for the same helpers, between an analysis and a compile of the entry, leaves the
+  hash of `Int` in both entries' modules with its record naming the other's: the compile takes the entry's own copy
+  (`ProgramUnits.holderOf`), is byte for byte a fresh build, and leaves the other entry's module as it was.
   Both with and without `--check-reuse`.
 - The warm-edit sweep's `helper-ownership-struct-hash`, `-struct-equality`, `-enum-equality`, `-wire-codec` and
   `-generic-and-custom`, and `enum-generated-dependencies`: one module, two requesters typed in different orders.
