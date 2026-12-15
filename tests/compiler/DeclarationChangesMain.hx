@@ -13,6 +13,7 @@ import compiler.semantic.DeclarationFacts.UnitReads;
 class DeclarationChangesMain {
 	static function main():Void {
 		sharedReadsAcrossRollback();
+		refreshedReadsAfterRestart();
 		enumShapeChanges();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
@@ -40,6 +41,30 @@ class DeclarationChangesMain {
 			"@:wire class Wire { @:id(2) public var value:Int = 0; public function new() {} } function main():Int return new Wire().value;",
 			true);
 		Sys.println("PASS: declaration changes");
+	}
+
+	/** Rechecking a producer can leave its read set unchanged while advancing the revision it validated. */
+	static function refreshedReadsAfterRestart():Void {
+		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		var revision = facts.beginBuild(false), body = facts.id(Body, "Lib.run"), unit = facts.id(Unit, "Lib.run");
+		facts.recordUnit(unit, new UnitReads(revision, [body], "Lib"));
+		database.commit();
+		var base = database.save("unit revisions", true).bytes();
+		revision = facts.beginBuild(false);
+		facts.changed(body);
+		facts.recordUnit(unit, new UnitReads(revision, [body], "Lib"));
+		database.commit();
+		var delta = database.save("unit revisions", false).bytes();
+		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
+		if (!next.load("unit revisions", [base, delta]))
+			throw new InternalError("failed to restore the refreshed unit");
+		var record = restored.unitRecord(restored.id(Unit, "Lib.run"));
+		if (record == null || record.revision != revision || restored.firstChanged(record) >= 0)
+			throw new InternalError("the restored unit forgot the revision it checked");
+		restored.beginBuild(false);
+		restored.changed(restored.id(Body, "Lib.run"));
+		if (restored.firstChanged(record) < 0)
+			throw new InternalError("the restored unit missed a later edit");
 	}
 
 	/** A method edit moves the whole enum table. Only constructor edits also move the payload dependency. */

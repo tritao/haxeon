@@ -667,14 +667,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			logChange(id);
 	}
 
-	/**
-	 * A unit typed again to the record it had leaves the store's as it is (`RecordedQueryKind.write`): an older revision holds while
-	 * a newer one would.
-	 */
+	/** A recheck can advance the validated revision without changing the read set. Keep the
+	 * older revision only while it still covers the inputs. Otherwise a restart can invalidate
+	 * a producer while its more recently checked caller stays current. */
 	override function sameStored(before:compiler.query.RecordedQueryKind.RecordedResult,
 			after:compiler.query.RecordedQueryKind.RecordedResult):Bool {
 		var was:UnitReads = cast before, now:UnitReads = cast after;
-		return was.sameReads(now) && GenericSpecializationRegistry.sameRequest(was.request, now.request);
+		return was.sameReads(now) && GenericSpecializationRegistry.sameRequest(was.request, now.request)
+			&& (was.revision == now.revision || firstChanged(was) < 0);
 	}
 
 	/**
