@@ -60,9 +60,8 @@ class GenericInstantiation {
 		for (expected in semanticExpected)
 			if (IterationProtocol.name(expected) != null)
 				hasIterationParameter = true;
-		var resolution = session.syntaxResolutions.ofFunction(fn);
-		var mutableAliases:Map<Int, Bool> = hasIterationParameter
-			? compiler.types.analysis.MutableIterationAliases.ofFunction(fn, resolution) : [];
+		var aliases = hasIterationParameter
+			? new compiler.types.analysis.MutableIterationAliases(fn, session.syntaxResolutions.ofFunction(fn)) : null;
 		for (index in 0...arguments.length) {
 			var argument = arguments[index],
 				expected = semanticExpected[index];
@@ -79,7 +78,8 @@ class GenericInstantiation {
 				case TNever: false;
 				default: true;
 			})
-				&& !mutableAliases.exists(compiler.types.analysis.BindingWalker.parameterIdentity(fn.arguments[index])))
+				&& aliases != null
+				&& !aliases.contains(compiler.types.analysis.BindingWalker.parameterIdentity(fn.arguments[index])))
 				{
 				// The value's element meets the parameter's, as a coerced argument's type does: `Lambda.has([], 3)` makes `[]` an
 				// Array<Int>.
@@ -111,12 +111,15 @@ class GenericInstantiation {
 		var constants:Map<String, String> = [],
 			constantIndices:Map<Int, Bool> = [],
 			constantPolicies:Array<String> = [],
-			assigned = resolution.writes();
+			assigned = aliases?.assignments;
 		for (index in 0...semanticArguments.length) {
 			var definition = KeyPathTyping.known(session, semanticArguments[index]),
 				parameter = fn.arguments[index];
-			if (definition != null
-				&& !assigned.exists(compiler.types.analysis.BindingWalker.parameterIdentity(parameter))) {
+			if (definition == null)
+				continue;
+			if (assigned == null)
+				assigned = session.syntaxResolutions.ofFunction(fn).writes();
+			if (!assigned.exists(compiler.types.analysis.BindingWalker.parameterIdentity(parameter))) {
 				constants.set(parameter.name, definition.name);
 				constantIndices.set(index, true);
 				constantPolicies.push("keypath:" + index + "=" + definition.name);

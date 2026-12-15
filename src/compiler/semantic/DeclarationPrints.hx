@@ -776,14 +776,12 @@ class DeclarationPrints {
 			canonical.body(fn.body, PositionsCount.Ignored);
 			return;
 		}
-		var resolution = compiler.types.analysis.BodyResolution.ofBody(fn.arguments, fn.body);
-		var writes = resolution.writes();
-		var mutable = compiler.types.analysis.MutableIterationAliases.ofFunction(fn, resolution);
+		var aliases = new compiler.types.analysis.MutableIterationAliases(fn);
 		digest.int(fn.arguments.length);
 		for (argument in fn.arguments) {
 			var id = compiler.types.analysis.BindingWalker.parameterIdentity(argument);
-			digest.bool(writes.exists(id));
-			digest.bool(mutable.exists(id));
+			digest.bool(aliases.assignments.exists(id));
+			digest.bool(aliases.contains(id));
 		}
 		new RepresentationTypes(canonical).uses(fn);
 	}

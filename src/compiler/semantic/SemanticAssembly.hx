@@ -1214,7 +1214,7 @@ class SemanticAssembly {
 						candidates.push(id);
 				candidates.sort((left, right) -> left - right);
 			}
-			var changedUnits:Array<Int> = [];
+			var changedUnits:Array<Int> = [], changes:Array<Int> = [];
 			if (context.options.checkReuse && candidates != null)
 				checkUnitsReading(facts, candidates, inBuild);
 			function check(id:Int):Void {
@@ -1224,19 +1224,25 @@ class SemanticAssembly {
 				var state = modules.get(record.module);
 				if (state == null)
 					return;
-				var changed = facts.firstChanged(record);
+				var unit = facts.name(id);
+				var caller = record.specializations != null && state.revision == state.lastGoodRevision
+					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit);
+				changes.truncate(0);
+				var changed = facts.firstChanged(record, caller ? changes : null);
 				if (changed < 0)
 					return;
-				var unit = facts.name(id);
-				// A unit the program no longer has keeps no record.
-				if (!unitExists(unit, owners, state) && !defaultUnits.exists(unit)) {
+				if (caller) {
+					var requests = facts.rebuildRequests(record, changes, missing);
+					if (requests != null) {
+						for (request in requests)
+							context.state.genericSpecializations.scheduleRebuild(request);
+						facts.confirmUnit(id, record);
+						return;
+					}
+				} else if (!unitExists(unit, owners, state) && !defaultUnits.exists(unit)) {
 					facts.removeUnit(id);
 					return;
 				}
-				if (facts.aspect(changed) == FactAspect.Unit && state.revision == state.lastGoodRevision
-					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit)
-					&& facts.reuseCaller(id, record, context.state.genericSpecializations, missing))
-					return;
 				changedUnits.push(id);
 				var reason = readReason(unit, facts.aspect(changed), facts.name(changed));
 				invalidate(invalid, invalidationReasons, unit, reason.kind, facts.name(changed), null, reason.via);

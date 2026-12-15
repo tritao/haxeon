@@ -11,6 +11,7 @@ class GenericCallContractMain {
 
 	static function main():Void {
 		iterationAlias();
+		multipleReads();
 		for (inlining in [false, true])
 			exercise(inlining);
 		Sys.println("PASS: generic implementation edits preserve ordinary callers and update emitted code");
@@ -33,6 +34,25 @@ class GenericCallContractMain {
 		update(false);
 		update(true);
 		update(false);
+	}
+
+	/** All changed reads must qualify, even when the first one can be replayed independently. */
+	static function multipleReads():Void {
+		var c = new Compiler("stdlib");
+		c.livePatching = false;
+		c.options = new CompileOptions({checkReuse: true});
+		c.update("Main.hx", "function main():Int return Lib.first(1, 2) + Lib.second(10, 20);");
+		function update(result:String, extra:String, expected:Int, retype:Bool):Void {
+			c.update("Lib.hx", 'class Lib { public static function first<T>(a:T,b:T):T return $result;'
+				+ ' public static function second<T>(a:T,b:T$extra):T return $result; }');
+			var built = c.compile("Main");
+			if (built.retyped.contains("main") != retype || GeneratedProgramRunner.exitCode(built) != expected)
+				throw 'incorrect invalidation for two generic calls: ${built.retyped}';
+		}
+		update("a", "", 11, true);
+		update("b", "", 22, false);
+		update("a", ", ?extra:Int", 11, true);
+		update("b", ", ?extra:Int", 22, false);
 	}
 
 	static function exercise(inlining:Bool):Void {

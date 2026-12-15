@@ -765,17 +765,27 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/**
 	 * A fact of `record` that changed after it was typed, for the invalidation report: one that changed itself when there is one,
 	 * else one that goes through a change; -1 when the unit is current. The facts that go through each other (an inferred
-	 * declaration that reads another that reads it) get the latest change of all of them.
+	 * declaration that reads another that reads it) get the latest change of all of them. When supplied,
+	 * `changes` collects every changed read so validating a caller needs no second scan.
 	 */
-	public function firstChanged(record:UnitReads):Int {
+	public function firstChanged(record:UnitReads, ?changes:Array<Int>):Int {
 		ensureLoaded();
-		var through = -1;
-		for (fact in record.reads)
-			if (printChangedAt[fact] > record.revision)
-				return fact;
-			else if (through < 0 && latestChange(fact) > record.revision)
-				through = fact;
-		return through;
+		var direct = -1, through = -1;
+		for (fact in record.reads) {
+			if (printChangedAt[fact] > record.revision) {
+				if (changes == null)
+					return fact;
+				if (direct < 0)
+					direct = fact;
+				changes.push(fact);
+			} else if ((through < 0 || changes != null) && latestChange(fact) > record.revision) {
+				if (through < 0)
+					through = fact;
+				if (changes != null)
+					changes.push(fact);
+			}
+		}
+		return direct < 0 ? through : direct;
 	}
 
 	/** A specialization can be rebuilt independently if only the implementation changed.
@@ -806,28 +816,29 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return record.request;
 	}
 
-	/** Schedule demand only after every changed read is accounted for. A direct body read,
-	 * including one alongside a specialization read, still forces the reader to be checked. */
-	public function reuseCaller(id:Int, record:UnitReads, registry:GenericSpecializationRegistry,
-			missing:Map<Int, UnitReads>):Bool {
+	/** Return the complete demand of a retained caller or null if any changed read requires typing.
+	 * In particular, a direct body read alongside a specialization read still invalidates the caller. */
+	public function rebuildRequests(record:UnitReads, changes:Array<Int>,
+			missing:Map<Int, UnitReads>):Null<Array<GenericSpecializationRequest>> {
 		var asked = record.specializations;
 		if (asked == null)
-			return false;
+			return null;
 		var pending:Array<GenericSpecializationRequest> = [];
-		for (read in record.reads)
-			if (latestChange(read) > record.revision) {
-				if (!asked.contains(read))
-					return false;
-				var request = rebuildRequest(read, record.revision, missing);
-				if (request == null)
-					return false;
-				pending.push(request);
-			}
-		for (request in pending)
-			registry.scheduleRebuild(request);
-		write(id, new UnitReads(revision, record.reads, record.module, asked, record.standalone, record.request));
-		return true;
+		for (read in changes) {
+			if (!asked.contains(read))
+				return null;
+			var request = rebuildRequest(read, record.revision, missing);
+			if (request == null)
+				return null;
+			pending.push(request);
+		}
+		return pending;
 	}
+
+	/** The caller still observes the same inputs after validating each changed specialization. */
+	public function confirmUnit(id:Int, record:UnitReads):Void
+		write(id, new UnitReads(revision, record.reads, record.module, record.specializations, record.standalone,
+			record.request));
 
 	override function changedSince(since:Int):Bool {
 		if (pendingDatabase != null)

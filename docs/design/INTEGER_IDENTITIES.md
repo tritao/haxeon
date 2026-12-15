@@ -176,7 +176,7 @@ the only identity that survives what happens to a body before and during typing:
   a node object is no identity; the span is kept, so the text is.
 - **Several resolutions.** `BodyResolution` numbers declarations in source order, but a number means something only
   inside the resolution that made it, and one body is resolved several times: by `BodyTyper`, by
-  `GenericInstantiation` (writes, and `MutableIterationAliases.ofFunction`), and by the fallbacks in `ClosureTyper` and
+  `GenericInstantiation` (writes, and `MutableIterationAliases`), and by the fallbacks in `ClosureTyper` and
   `LoopFlow` for lambdas and loops the typer builds.
 - **Shared offsets.** A comprehension's key and value start at the same offset, so the name is part of the key.
 

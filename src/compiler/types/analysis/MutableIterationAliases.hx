@@ -10,52 +10,53 @@ import compiler.syntax.AstBody.AstStmtKind;
 /** A concrete iterable representation must not narrow mutable parameters or inferred local storage. */
 @:nullSafety(Strict)
 class MutableIterationAliases extends BindingWalker {
-	final reads:Array<Map<Int, Bool>> = [];
-	final dependencies:Map<Int, Map<Int, Bool>> = [];
+	// Only the union of sources matters, including reads nested inside closures or other initializers.
+	final aliases:Map<Int, Bool> = [];
+	var initializerDepth = 0;
+	var mayWrite = false;
 
-	/** The parameters and locals of `fn` a concrete representation must not narrow; `resolution` is its body's. */
-	public static function ofFunction(fn:AstFunction, resolution:BodyResolution):Map<Int, Bool> {
-		var walker = new MutableIterationAliases();
-		walker.walkFunctionBody(fn.arguments, fn.body);
-		var mutable = resolution.writes();
-		// An inferred local can store the parameter inside an object/array, return it
-		// from a closure, or pass that storage to another function. Keep the declared
-		// protocol at these boundaries; only direct uses specialize concretely.
-		for (sources in walker.dependencies)
-			for (source in sources.keys())
-				mutable.set(source, true);
-		return mutable;
+	public var assignments(default, null):Map<Int, Bool> = [];
+
+	public function new(fn:AstFunction, ?resolution:BodyResolution) {
+		super();
+		walkFunctionBody(fn.arguments, fn.body);
+		// Local inline functions may require another resolution pass. Otherwise bodies with no
+		// writes can skip building a reference table when printing their call contract.
+		if (mayWrite)
+			assignments = (resolution ?? BodyResolution.ofBody(fn.arguments, fn.body)).writes();
 	}
+
+	public inline function contains(declaration:Int):Bool
+		return aliases.exists(declaration) || assignments.exists(declaration);
+
+	override function written(name:String, declaration:Int, span:SourceSpan):Void
+		mayWrite = true;
+
+	override function closureInline(declaration:Int):Void
+		mayWrite = true;
 
 	override function statement(statement:AstStatement):Void {
 		switch statement {
-			case VarDeclaration(_, null, _, _, nameSpan):
-				var sources:Map<Int, Bool> = [];
-				reads.push(sources);
+			case VarDeclaration(_, null, _, _, _):
+				initializerDepth++;
 				super.statement(statement);
-				reads.pop();
-				dependencies.set(nameSpan.start, sources);
+				initializerDepth--;
 			default:
 				super.statement(statement);
 		}
 	}
 
 	override function columnarStatement(body:AstBody, id:AstStmtId):Void {
-		if (body.stmtKindAt(id) == SVarDeclaration && body.stmtArg2At(id) >= 0) {
-			var nameSpan = body.extraSpanAt(body.stmtArg2At(id));
-			var sources:Map<Int, Bool> = [];
-			reads.push(sources);
-			super.columnarStatement(body, id);
-			reads.pop();
-			dependencies.set(nameSpan.start, sources);
-		} else {
-			super.columnarStatement(body, id);
-		}
+		var inferred = body.stmtKindAt(id) == SVarDeclaration && body.stmtArg2At(id) >= 0;
+		if (inferred)
+			initializerDepth++;
+		super.columnarStatement(body, id);
+		if (inferred)
+			initializerDepth--;
 	}
 
 	override function used(name:String, declaration:Int, span:SourceSpan):Void {
-		if (declaration != BindingWalker.NONE)
-			for (sources in reads)
-				sources.set(declaration, true);
+		if (initializerDepth > 0 && declaration != BindingWalker.NONE)
+			aliases.set(declaration, true);
 	}
 }
