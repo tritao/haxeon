@@ -1467,7 +1467,7 @@ static unit *patch_point_section( int variant ) {
 	unit *u = unit_new("lib.Point", true);
 	int i32 = t_prim(u, HI32), dyn = t_prim(u, HDYN), f64 = t_prim(u, HF64);
 	obj_def point = { OWNED, "Point", HOBJ, "lib.Point", -1, 0, 2, { "x", "" }, { i32, dyn } };
-	obj_def extra = { OWNED, "Extra", HOBJ, "lib.Extra", -1, 0, 1, { "v" }, { i32 } };
+	obj_def extra = { OWNED, "Extra", HOBJ, "lib.Extra", -1, 0, 3, { "x", "y", "v" }, { i32, i32, i32 } };
 	int tpoint, tvalue, file, ttake, textra = -1;
 	if( variant == POINT_FIELD ) { point.field_names[1] = "y"; point.field_types[1] = i32; }
 	if( variant == POINT_LAYOUT ) point.field_types[0] = f64;
@@ -1490,7 +1490,8 @@ static unit *patch_point_section( int variant ) {
 	file = debug_file(u, "lib/Point.hx");
 	{
 		// A rename keeps the old body in the old slot under the retired key; the new Point.value comes last, in a new slot.
-		int regs[] = { i32, variant == POINT_CLASS || variant == POINT_TYPE_RENAMED ? textra : tpoint };
+		int regs[] = { i32, variant == POINT_TYPE_RENAMED ? textra : tpoint };
+		if( variant == POINT_CLASS ) { regs[0] = textra; regs[1] = i32; }
 		unit_fn *f = fn_begin(u, variant == POINT_RENAMED ? "Point.value~retired" : "Point.value", tvalue, 2, regs);
 		switch( variant ) {
 		case POINT_BODY:
@@ -1504,6 +1505,13 @@ static unit *patch_point_section( int variant ) {
 			op(u, f, file, 10, OCall0, 2, 0, 2);
 			break;
 		case POINT_CLASS:
+			// Register zero is the receiver. Field 2 is valid even though the function has only two registers.
+			op(u, f, file, 10, ONew, 1, 0);
+			op(u, f, file, 11, OInt, 2, 1, lit_int(u, 7));
+			op(u, f, file, 12, OSetThis, 2, 2, 1);
+			op(u, f, file, 12, OInt, 2, 1, lit_int(u, 0));
+			op(u, f, file, 13, OGetThis, 2, 1, 2);
+			break;
 		case POINT_TYPE_RENAMED:
 			op(u, f, file, 10, ONew, 1, 1);
 			op(u, f, file, 11, OInt, 2, 0, lit_int(u, 7));
@@ -1527,7 +1535,7 @@ static unit *patch_point_section( int variant ) {
 			op(u, f, file, 10, OInt, 2, 0, lit_int(u, 1));
 			break;
 		}
-		op(u, f, file, 14, ORet, 1, 0);
+		op(u, f, file, 14, ORet, 1, variant == POINT_CLASS ? 1 : 0);
 	}
 	{
 		int regs[] = { i32 };
