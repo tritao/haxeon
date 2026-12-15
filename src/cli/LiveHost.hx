@@ -384,13 +384,16 @@ class LiveHost {
 	/** Built field by field, and validated before the host attempts a patch: Haxeon cannot yet cast a parsed Dynamic object to a structure type. */
 	static function readDescription(path:String, file:String = ".live.json"):LiveDescription {
 		var value:Dynamic = Json.parse(File.getContent(path + file));
-		var changed:Array<Dynamic> = value.changedFunctions,
+		var changed:Null<Array<Dynamic>> = value.changedFunctions,
 			reasons:Null<Array<Dynamic>> = value.reloadReasons;
+		var identity:Null<String> = value.moduleIdentity;
 		var base:Null<Dynamic> = value.baseRevision;
+		if (changed == null || identity == null)
+			throw new InternalError('Incomplete live description "$path$file"');
 		return {
 			revision: value.revision,
 			baseRevision: base == null ? -1 : (base: Int),
-			moduleIdentity: value.moduleIdentity,
+			moduleIdentity: identity,
 			requiresReload: value.requiresReload,
 			reloadReasons: reasons == null
 				? [] : [for (reason in reasons) Std.string(reason.code) + " " + Std.string(reason.entityId)],
