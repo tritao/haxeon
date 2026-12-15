@@ -1489,10 +1489,36 @@ class FrontendTypingPhase {
 			typeUsesLookup = name -> prev.get(name);
 		}
 		var lastUnits = session == null ? null : session.programUnits;
+		var hasRestoredFunctions = false;
+		if (lastUnits == null)
+			for (name in names) {
+				var module = modules.get(name);
+				if (module != null) {
+					for (_ => unit in module.units.all)
+						if (unit.typed != null) {
+							hasRestoredFunctions = true;
+							break;
+						}
+					if (hasRestoredFunctions)
+						break;
+				}
+			}
+		var forEachKeptFunction:Null<(compiler.types.TypedAst.TypedFunction->Void)->Void> = !hasRestoredFunctions ? null : visit -> {
+			for (name in names) {
+				var module = modules.get(name);
+				if (module != null)
+					for (_ => unit in module.units.all) {
+						var fn = unit.typed;
+						if (fn != null)
+							visit(fn);
+					}
+			}
+		};
 		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,
 			memberDemands: lastUnits == null ? null : lastUnits.unitNotes,
+			forEachKeptFunction: forEachKeptFunction,
 			typeUses: typeUsesLookup,
 			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,
 			keptFunction: name -> {

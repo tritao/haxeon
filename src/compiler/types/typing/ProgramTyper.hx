@@ -119,6 +119,12 @@ typedef KeptDeclarations = {
 	 * `ProgramUnitsMark.unitNotes`), which this build takes for the units it keeps without typing them again.
 	 */
 	final ?memberDemands:Null<Map<String, Array<String>>>;
+
+	/**
+	 * Visits functions restored from disk (`StoredModules`) when no in-memory `memberDemands` exists yet, so
+	 * specialization member demands of unchanged restored bodies are still accounted for during partial builds.
+	 */
+	final ?forEachKeptFunction:Null<(TypedFunction->Void)->Void>;
 }
 
 /** An owner specialization whose members are typed as code reaches them (`SpecializationMembers`). */
@@ -590,6 +596,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		memberNotesSeeded = lastUnitNotes != null;
 		if (lastUnitNotes != null)
 			seedMemberNotes(lastUnitNotes, selected, carriedSpecializations);
+		else if (kept != null && kept.forEachKeptFunction != null)
+			seedRestoredMemberNotes(kept.forEachKeptFunction, selected, carriedSpecializations);
 		if (keptTyped != null && !partialKept)
 			typedClasses = [for (cached in typedClasses) if (cached.specializationOrigin == null) cached];
 		if (keptTyped == null || partialKept)
@@ -1278,6 +1286,33 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (note in notes)
 				memberNotes.set(note, true);
 		}
+	}
+
+	/**
+	 * Seeds `memberNotes` from functions restored from disk (`StoredModules`) when a session restarted without an in-memory
+	 * `ProgramUnitsMark.unitNotes`, skipping units selected or invalidated for this build and uncarried specialization members.
+	 */
+	function seedRestoredMemberNotes(forEach:(TypedFunction->Void)->Void, selected:Null<Map<String, Bool>>,
+			carried:Null<Map<String, TypedClass>>):Void {
+		var invalidated:Map<String, Bool> = invalidatedUnits ?? [], typedAgain:Map<String, Bool> = selected ?? [],
+			declarations = demandDeclarations;
+		function note(name:String):Void
+			memberNotes.set(name, true);
+		forEach(fn -> {
+			var unit = fn.name, origin = fn.origin;
+			if (typedAgain.exists(unit) || invalidated.exists(unit)
+				|| compiler.semantic.LambdaName.is(unit)
+				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit))
+				|| origin != null && typedAgain.exists(origin))
+				return;
+			var owner = fn.physicalOwner;
+			if (owner != null) {
+				var carriedSpecs = carried;
+				if (carriedSpecs == null || !carriedSpecs.exists(owner))
+					return;
+			}
+			SpecializationMembers.notesOfFunction(fn, declarations, note);
+		});
 	}
 
 	/**
