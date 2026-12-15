@@ -674,7 +674,8 @@ final class TypedBody {
 			case KToInterface:
 				if (compiler.types.typing.SpecializationMembers.readsByName(types[exprTypeAt(exprArg0At(id))]))
 					note(compiler.types.typing.SpecializationMembers.REFLECTION);
-			case KMethodCall:
+			// A method taken as a value names its declaration, as a call does.
+			case KMethodCall | KMethodRef:
 				note(strings[exprArg1At(id)]);
 			case KSuperCall:
 				note(strings[exprArg0At(id)] + ".new");

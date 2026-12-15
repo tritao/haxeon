@@ -4174,7 +4174,8 @@ class ReachedBodies {
 					// A reference to a read by name is called with any name.
 					if (SpecializationMembers.readsByNameCall(name))
 						note(SpecializationMembers.REFLECTION);
-				case TMethodCall(_, name, _):
+				// A method taken as a value names its declaration, as a call does.
+				case TMethodCall(_, name, _), TMethodRef(_, name, _):
 					note(name);
 				case TCollectionCall(receiver, operation, _):
 					var demand = SpecializationMembers.mapOperationNote(receiver.type, operation);
