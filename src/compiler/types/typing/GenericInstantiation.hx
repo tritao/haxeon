@@ -61,7 +61,7 @@ class GenericInstantiation {
 			if (IterationProtocol.name(expected) != null)
 				hasIterationParameter = true;
 		var aliases = hasIterationParameter
-			? new compiler.types.analysis.MutableIterationAliases(fn, session.syntaxResolutions.ofFunction(fn)) : null;
+			? new compiler.types.analysis.MutableIterationAliases(fn, session.syntaxResolutions) : null;
 		for (index in 0...arguments.length) {
 			var argument = arguments[index],
 				expected = semanticExpected[index];

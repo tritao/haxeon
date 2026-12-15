@@ -101,6 +101,9 @@ typedef AssemblySnapshot = {
 }
 
 typedef SemanticAssemblyResult = {
+	/** Build-local name resolutions made when printing generic contracts, transferred to the primary typer. */
+	var syntaxResolutions:Null<compiler.types.typing.SyntaxResolutions>;
+
 	/** The program's syntax, which typing consumes: a compile that keeps no session lets it go once typed (`releaseSyntax`). */
 	var canonicalProgram:AstProgram;
 
@@ -235,6 +238,7 @@ class SemanticAssembly {
 	public static function summaryOnly(result:SemanticAssemblyResult,
 			keepInvalidations:Bool):SemanticAssemblyResult
 		return {
+			syntaxResolutions: null,
 			canonicalProgram: {
 				packageName: null,
 				imports: [],
@@ -283,6 +287,7 @@ class SemanticAssembly {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
+		var syntaxResolutions = new compiler.types.typing.SyntaxResolutions();
 		// A session a query store started keeps what typing made of a module the store holds, as if it had typed it.
 		var missing:Map<Int, compiler.semantic.DeclarationFacts.UnitReads> = [];
 		context.state.storedModules.restore(context.state, names, rollbackModules, missing);
@@ -474,7 +479,9 @@ class SemanticAssembly {
 			return batchResults;
 		}
 		var missingBeforePrints = false;
-		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult):Void {
+		// Pass the cache explicitly. Lazy callbacks can outlive typing and must not capture it.
+		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult,
+				?resolutions:compiler.types.typing.SyntaxResolutions):Void {
 			var arrivingMap = arriving;
 			var before = arrivingMap == null || !arrivingMap.exists(name) ? facts.prints.of(name) : null,
 				previousScope = state.canonicalScope(),
@@ -504,7 +511,7 @@ class SemanticAssembly {
 				if (context.options.checkReuse || !sameRestoredUniverse || before == null
 					|| state.lastGoodRevision != state.revision) {
 					var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
-						state.source);
+						state.source, resolutions);
 					facts.prints.set(name, update.prints);
 					if (update.changed && before != null)
 						reachMayDrop = true;
@@ -557,7 +564,7 @@ class SemanticAssembly {
 			if (jobIndex >= 0) {
 				var built = results[jobIndex];
 				if (built != null)
-					commitCanonicalModule(name, state, built);
+					commitCanonicalModule(name, state, built, syntaxResolutions);
 			}
 		}
 		// Decide whether we can stay lazy: no declaration fact changed, no reach drop, and all eager modules have
@@ -673,7 +680,7 @@ class SemanticAssembly {
 				}
 				var depBuilt = canonicalizeModule(makeCanonicalJob(depMod, depState), entryModule, programNames,
 					requireNameIndex());
-				commitCanonicalModule(depMod, depState, depBuilt);
+				commitCanonicalModule(depMod, depState, depBuilt, syntaxResolutions);
 				for (cls in depBuilt.classes) {
 					enqueueType(cls.base);
 					for (iface in cls.interfaces)
@@ -716,7 +723,7 @@ class SemanticAssembly {
 				var state = modules.get(name);
 				var built = extraResults[idx];
 				if (state != null && built != null)
-					commitCanonicalModule(name, state, built);
+					commitCanonicalModule(name, state, built, syntaxResolutions);
 			}
 			contributionRebuildMs += Sys.time() * 1000.0 - fallbackStartedAt;
 		}
@@ -809,14 +816,14 @@ class SemanticAssembly {
 					if (arrivingMap != null && arrivingMap.exists(name))
 						facts.prints.set(name,
 							DeclarationPrints.update(facts, null, canonicalContribution(state), false,
-							state.source).prints);
+							state.source, syntaxResolutions).prints);
 					else if (context.session != null && facts.prints.stale(name)) {
 						// A rollback restored the prints these declarations gave, after a build not taken printed others: printed
 						// again, they give the facts their dependencies back. Made of these declarations, the prints keep every body's.
 						var held = facts.prints.of(name);
 						facts.prints.set(name,
 							DeclarationPrints.update(facts, held, canonicalContribution(state), held != null,
-							state.source).prints);
+							state.source, syntaxResolutions).prints);
 					}
 					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 				} else
@@ -1834,6 +1841,7 @@ class SemanticAssembly {
 			return fullProgram;
 		};
 		result = {
+			syntaxResolutions: syntaxResolutions,
 			canonicalProgram: canonicalProgram,
 			functions: functions,
 			derived: derived,

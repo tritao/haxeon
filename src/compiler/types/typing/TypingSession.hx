@@ -1108,7 +1108,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public final bodyContexts:Array<TypingContext> = [outsideBodies()];
 
 	/** The resolutions of what declarations hold outside their bodies (`SyntaxResolutions`). */
-	public final syntaxResolutions = new SyntaxResolutions();
+	public final syntaxResolutions:SyntaxResolutions;
 
 	/** The context outside every body, where constants and metadata are typed: no local is declared there. */
 	static function outsideBodies():TypingContext {
@@ -1229,7 +1229,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
 			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
-			?workerSource:TypingSession) {
+			?workerSource:TypingSession, ?syntaxResolutions:SyntaxResolutions) {
+		// Workers keep independent scratch and lazy position indexes. Only the primary typer
+		// inherits the cache produced by the serial declaration pass.
+		this.syntaxResolutions = syntaxResolutions ?? new SyntaxResolutions();
 		this.output = programOutput;
 		var env = workerSource != null ? workerSource.env : new ProgramTypeEnv(externals, nativeAbiTarget);
 		this.env = env;

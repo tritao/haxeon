@@ -33,6 +33,7 @@ typedef TypingRequest = {
 
 	/** The specializations the session made of generic code, which this typing adds to. */
 	final ?specializations:GenericSpecializationRegistry;
+	final ?syntaxResolutions:compiler.types.typing.SyntaxResolutions;
 
 	/** The C ABI native layouts are computed for. */
 	final ?nativeAbiTarget:String;
@@ -102,8 +103,10 @@ typedef TypingRequest = {
 @:nullSafety(Strict)
 class Typer {
 	/** `semantic` typed as `request` asks. */
-	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram
-		return new ProgramTyper(new BodyTyper(request.externals, request.specializations, request.nativeAbiTarget),
+	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram {
+		var session = new compiler.types.typing.TypingSession(request.externals, request.specializations,
+			request.nativeAbiTarget, null, request.syntaxResolutions);
+		return new ProgramTyper(BodyTyper.fromSession(session),
 			request.reverseTypingOrder == true, request.nullSafety,
 			request.lambdaTrailingValues == true, request.everyMember == true).typeProgramMeasured(semantic,
 			request.selected,
@@ -111,4 +114,5 @@ class Typer {
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,
 			request.unkeptSources, request.nativeOrder, request.lazySlots, request.previousSpecialization,
 			request.invalidated, request.repairedSyntax, request.unitLintFacts == true);
+	}
 }

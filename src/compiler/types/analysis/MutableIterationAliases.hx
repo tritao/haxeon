@@ -17,13 +17,14 @@ class MutableIterationAliases extends BindingWalker {
 
 	public var assignments(default, null):Map<Int, Bool> = [];
 
-	public function new(fn:AstFunction, ?resolution:BodyResolution) {
+	public function new(fn:AstFunction, ?resolutions:compiler.types.typing.SyntaxResolutions) {
 		super();
 		walkFunctionBody(fn.arguments, fn.body);
 		// Local inline functions may require another resolution pass. Otherwise bodies with no
 		// writes can skip building a reference table when printing their call contract.
 		if (mayWrite)
-			assignments = (resolution ?? BodyResolution.ofBody(fn.arguments, fn.body)).writes();
+			assignments = (resolutions == null ? BodyResolution.ofBody(fn.arguments,
+				fn.body) : resolutions.ofFunction(fn)).writes();
 	}
 
 	public inline function contains(declaration:Int):Bool

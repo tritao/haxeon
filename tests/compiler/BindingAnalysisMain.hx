@@ -74,6 +74,31 @@ class BindingAnalysisMain {
 				"cached references survive later walks");
 	}
 
+	static function checkContractResolution():Void {
+		var source = "function pick<T>(a:T,b:T):T { a = b; return a; }";
+		var fn = parse(source);
+		var readOnly = parse("function first<T>(a:T,b:T):T return a;");
+		var cache = new CountingResolutions();
+		var facts = new compiler.semantic.DeclarationFacts(new compiler.query.QueryDatabase());
+		facts.beginBuild(true);
+		compiler.semantic.DeclarationPrints.update(facts, null, {
+			aliases: [], enums: [], abstracts: [], interfaces: [], classes: [], functions: [
+				fn,
+				readOnly
+			]
+		}, false, null, cache);
+		expect(cache.walks == 1, "only the contract with a possible write needs resolution");
+		var session = new compiler.types.typing.TypingSession(null, null, null, null, cache);
+		var shared = session.syntaxResolutions.ofFunction(fn);
+		expect(cache.walks == 1
+			&& shared.writes().exists(compiler.types.analysis.BindingWalker.parameterIdentity(fn.arguments[0])),
+			"the primary typer reuses the contract resolution");
+		var worker = session.workerClone();
+		expect(worker.syntaxResolutions.ofFunction(fn) != shared, "workers own their lazy indexes");
+		expect(session.syntaxResolutions.ofFunction(parse(source)) != shared && cache.walks == 2,
+			"a reparsed body resolves independently");
+	}
+
 	static function checkDeclarationSyntax():Void {
 		var session = new SyntaxResolutions();
 		var fn =
@@ -106,6 +131,7 @@ class BindingAnalysisMain {
 	static function main():Void {
 		checkReferenceOrder();
 		checkReferenceReuse();
+		checkContractResolution();
 		checkDeclarationSyntax();
 		var span = new SourceFile("PrivateAccess.hx", "binding").span(0, 7);
 		var inner:AstExpression = Variable("binding", span);
@@ -295,4 +321,13 @@ private class ChildCollector implements AstChildVisitor {
 	public final children:Array<AstExpression> = [];
 	public function new() {}
 	public function visitChild(child:AstExpression):Void children.push(child);
+}
+
+private class CountingResolutions extends SyntaxResolutions {
+	public var walks = 0;
+
+	override public function resolveBody(fn:AstFunction):BodyResolution {
+		walks++;
+		return super.resolveBody(fn);
+	}
 }

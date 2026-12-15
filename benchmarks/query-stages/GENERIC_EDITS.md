@@ -35,3 +35,21 @@ Compare medians of individual edits and of the complete warm sequence. An edit t
 can shift a collection to a later edit. Check the collection counts before interpreting an isolated
 spike. Every signature edit should retype all callers. For this closed specialization the body edit
 should retype none.
+
+## Cold builds with parameter writes
+
+The methods above contain no assignments to parameters. To exercise the reference table shared
+between contract printing and typing, build `GenericWritesMain` with the same compiler and SDK.
+
+```sh
+out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericWritesMain \
+  --root=src --root=lib/portable --root=benchmarks/query-stages --root=stdlib \
+  --output=out/bench/generic-writes.hl benchmarks/query-stages/GenericWritesMain.hx
+out/sdk/bin/hl out/bench/generic-writes.hl 500 500
+out/sdk/bin/hl out/bench/generic-writes.hl 500 1
+```
+
+The first argument gives the number of generic declarations. The second gives the number called
+from the entry point. The compiler also checks uncalled generic declarations for errors.
+Each run prints cold milliseconds, bytes allocated and the number of specializations typed.
+The benchmark checks the last column against the requested call count.

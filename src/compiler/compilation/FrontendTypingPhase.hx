@@ -119,7 +119,9 @@ class FrontendTypingPhase {
 			names = build.names,
 			semanticAssembly = build.semanticAssembly,
 			canonicalProgram = semanticAssembly.canonicalProgram,
-			selected = semanticAssembly.selected;
+			selected = semanticAssembly.selected,
+			syntaxResolutions = semanticAssembly.syntaxResolutions;
+		semanticAssembly.syntaxResolutions = null;
 		if (build.indexSemantics || context.readsBodies)
 			selectReleasedIndexedBodies(build, selected);
 		build.allocationAfterAnalysis = build.allocationAfterSemantic;
@@ -253,6 +255,7 @@ class FrontendTypingPhase {
 				entrySpan: semanticAssembly.entrySpan,
 				requireMain: build.lowerToIr || context.requireEntry,
 				specializations: context.state.genericSpecializations,
+				syntaxResolutions: syntaxResolutions,
 				nativeAbiTarget: context.nativeLayoutTarget(),
 				keptTyped: keptTyped,
 				unkeptSources: unkeptSources,
@@ -396,6 +399,7 @@ class FrontendTypingPhase {
 					entrySpan: semanticAssembly.entrySpan,
 					requireMain: build.lowerToIr || context.requireEntry,
 					specializations: context.state.genericSpecializations,
+					syntaxResolutions: syntaxResolutions,
 					nativeAbiTarget: context.nativeLayoutTarget(),
 					keptTyped: keptTyped,
 					unkeptSources: unkeptSources,

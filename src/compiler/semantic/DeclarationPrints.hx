@@ -349,7 +349,11 @@ class DeclarationPrints {
 	/** The instance methods of the module's generic classes, by canonical name, whose bodies are `OWNER_BODY`s; null for none. */
 	var ownerMethods:Null<Map<String, Bool>> = null;
 
-	function new(facts:DeclarationFacts, before:ModulePrints, sameScope:Bool) {
+	final syntaxResolutions:Null<compiler.types.typing.SyntaxResolutions>;
+
+	function new(facts:DeclarationFacts, before:ModulePrints, sameScope:Bool,
+			?syntaxResolutions:compiler.types.typing.SyntaxResolutions) {
+		this.syntaxResolutions = syntaxResolutions;
 		this.facts = facts;
 		this.before = before;
 		this.sameScope = sameScope;
@@ -363,8 +367,10 @@ class DeclarationPrints {
 	 * declares, a signature, an initializer, a declaration added or removed.
 	 */
 	public static function update(facts:DeclarationFacts, before:Null<ModulePrints>, after:CanonicalContribution,
-			sameScope:Bool, source:Null<compiler.core.Source.SourceFile>):PrintsUpdate {
-		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null);
+			sameScope:Bool, source:Null<compiler.core.Source.SourceFile>,
+			?syntaxResolutions:compiler.types.typing.SyntaxResolutions):PrintsUpdate {
+		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null,
+			syntaxResolutions);
 		prints.declarations(after);
 		// A unit that copied syntax from the module's file (a default argument) names the file's text, by the identity the file
 		// already has of its bytes.
@@ -776,7 +782,7 @@ class DeclarationPrints {
 			canonical.body(fn.body, PositionsCount.Ignored);
 			return;
 		}
-		var aliases = new compiler.types.analysis.MutableIterationAliases(fn);
+		var aliases = new compiler.types.analysis.MutableIterationAliases(fn, syntaxResolutions);
 		digest.int(fn.arguments.length);
 		for (argument in fn.arguments) {
 			var id = compiler.types.analysis.BindingWalker.parameterIdentity(argument);

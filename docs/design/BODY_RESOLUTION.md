@@ -289,3 +289,25 @@ invalidation and purity).
   included: nothing else can escape. Main-thread instructions -1.0%. The walkers left are cheaper than porting them:
   `PurityInference` (about 1.1%, spread thin, judging calls and fields rather than names) and the resolution itself
   (about 1%, built once per distinct body; generic specializations add under 2%).
+
+## Sharing generic resolutions during a build
+
+When printing a generic contract, `MutableIterationAliases` can observe a possible assignment or a
+local inline function that needs another resolution pass. In that case it asks `SyntaxResolutions`
+for the body's reference table. A read-only body can still skip this work. The separate walks for
+inferred storage aliases and type occurrences remain necessary because resolution alone does not
+describe those constructs.
+
+The serial declaration pass hands its cache to the primary typer through `SemanticAssemblyResult`.
+The key is the canonical `AstBody` object. Specializations with different parameter types can share it
+because `BodyResolution.declarationType` reads each caller's parameter list. A newly parsed body
+gets its own entry. The cache is local to one build and stays out of stored queries.
+
+A typing worker has its own scratch space and resolution cache. In particular,
+`BodyResolution.declarationAt` builds an index lazily. Sharing the same mutable object across workers
+would require a publication protocol. Lazy restart callbacks can outlive the typing pass, so a module
+loaded through those callbacks prints its contract without retaining the primary cache.
+
+`BindingAnalysisMain.checkContractResolution` counts resolution walks and checks identity across
+the handoff, a worker clone and a reparse. The [generic benchmarks](../../benchmarks/query-stages/GENERIC_EDITS.md)
+measure cold builds with and without parameter writes.

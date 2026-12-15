@@ -13,7 +13,8 @@ import haxe.ds.ObjectMap;
  * The resolutions of syntax that is typed more than once: a field's or an inline constant's initializer, an argument's
  * default value, which is typed at every call that omits it, and a generic function's body, which each specialization types
  * and each call instantiates (`GenericInstantiation`). Each is made once, the first time it is needed, and kept with its
- * syntax for the typing session (docs/design/BODY_RESOLUTION.md). A body's is kept by its `AstBody`, which the function's
+ * syntax for the typing session (docs/design/BODY_RESOLUTION.md). The primary session takes the cache
+ * started by declaration printing. Workers have separate caches. A body's is kept by its `AstBody`, which the function's
  * copies share; a function typed once resolves its body without keeping it.
  */
 @:nullSafety(Strict)
