@@ -58,14 +58,14 @@ class CallArguments {
 	 * `call` with type arguments `written` for its callee (`decode<User>(bytes)`), typed as it is without them while its
 	 * callee's resolution binds them to its type parameters.
 	 */
-	public function typeGenericCall(call:AstExpression, written:Array<AstType>, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
+	public function typeGenericCallId(call:AstExpression, written:Array<AstType>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
 		var entry = {span: span, types: ([]: Array<CompilerType>), taken: false};
 		writtenTypeArguments.push(entry);
-		var typed = try {
+		var typedId = try {
 			for (type in written)
 				entry.types.push(session.declarations.resolve(type, span, session.currentContext.typeSubstitutions));
-			bodyTyper.typeExpression(call, scope, expectedType);
+			bodyTyper.typeExpressionId(call, scope, expectedType);
 		} catch (error:CompileError) {
 			writtenTypeArguments.remove(entry);
 			// Haxe reads `f(a < b, c > (d))` as two comparisons, which fail to type as a call (CALL_TYPE_ARGUMENTS.md).
@@ -76,7 +76,7 @@ class CallArguments {
 		writtenTypeArguments.remove(entry);
 		if (!entry.taken)
 			fail(DiagnosticCode.CALL_FORM, '"${calleeName(call)}" takes no type arguments of its own', span);
-		return typed;
+		return typedId;
 	}
 
 	static function calleeName(call:AstExpression):String

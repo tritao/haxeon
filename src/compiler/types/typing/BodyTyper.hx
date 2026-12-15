@@ -3384,16 +3384,6 @@ class BodyTyper implements BodyTyping {
 		return b.emitBlockExpr(start, count, resultId, resultType, span);
 	}
 
-	public function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
-		// The canonical program names a built-in type's static by its module's member, so one left here is not a static.
-		switch object {
-			case Variable(owner, _) if (compiler.runtime.BuiltinMethods.isType(owner) && !scope.hasVisibleLocal(owner)):
-				throw CallResolver.missingBuiltinStatic(owner, name, span);
-			default:
-		}
-		return memberOrExtension(typeReceiver(object, scope), name, span, scope);
-	}
-
 	public function typeColumnarMemberId(body:AstBody, id:AstExprId, scope:Scope):compiler.types.TypedBody.TypedExprId {
 		var objExprId:AstExprId = body.exprArg0At(id);
 		var name = body.strings[body.exprArg1At(id)];
@@ -3716,23 +3706,6 @@ class BodyTyper implements BodyTyping {
 			default: false;
 		};
 
-	/**
-	 * The member `name` of the value `receiver`, read as a value. The value's own members come first; where it has none of the
-	 * name, a built-in type's method (`run(values.push)`, ADR 0020) or a static extension read as a value is the function
-	 * bound to it (`var trim = text.trim;`), as in Haxe.
-	 */
-	function memberOrExtension(receiver:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
-		try
-			return typedMemberWithFlow(receiver, name, span, scope)
-		catch (error:CompileError) {
-			var bound = callResolver.functionValues.boundBuiltinMethod(receiver, name, span, scope)
-				?? callResolver.functionValues.boundStaticExtension(receiver, name, span, scope);
-			if (bound == null)
-				throw error;
-			return bound;
-		}
-	}
-
 	function staticFieldValueId(owner:String, name:String, type:CompilerType, span:SourceSpan,
 			scope:Scope):TypedExprId {
 		var b = activeBuilder,
@@ -3748,108 +3721,10 @@ class BodyTyper implements BodyTyping {
 			scope:Scope):TypedExpression
 		return decodedId(_ -> staticFieldValueId(owner, name, type, span, scope));
 
-	/** A proven-null field has a null value in its declared storage type, not an ABI cast to TNull. */
-	function refinedFieldValue(field:TypedExpression, refined:Null<CompilerType>):TypedExpression {
-		if ((switch (refined) {
-			case TNull: true;
-			default: false;
-		}))
-			switch field.type {
-			case TNullable(_):
-				return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, field.span)),
-					field.type, field.span,
-					field.stableFlowValue);
-			default:
-		}
-		return refined == null
-			|| sameType(field.type, refined) ? field : new TypedExpression(TCast(field), refined, field.span,
-			field.stableFlowValue);
-	}
-
-	/**
-	 * A null check only holds until something may change the value. Say which, instead of the bare "requires an object":
-	 * a local assigned by a closure loses its check at any call that may run an escaped closure, and a field loses it at
-	 * any assignment or call. Copying the checked value into a fresh local pins it. A field never checked may just be null.
-	 */
-	function explainNullableReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):Void {
-		switch object.type {
-			case TNullable(_):
-			default:
-				return;
-		}
-		var reason = switch unwrappedCast(object).expression {
-			case TLocal(_), TCaptured(_):
-				var binding = scope.typedBinding(unwrappedCast(object));
-				if (binding != null && session.closureWritableBindings(scope).indexOf(binding) >= 0) {
-					var local = writtenName(unwrappedCast(object));
-					'"$local" is assigned by a closure, so a call that may run an escaped closure clears its null check';
-				} else
-					null;
-			case TField(_, _):
-				var access = unwrappedCast(object), described = describeAccess(access);
-				if (described != null && !scope.accessWasCleared(access))
-					fail(DiagnosticCode.NAME_OR_MEMBER,
-						'Field "$name" requires an object: "$described" may be null. Check it first ("if (value != null) ...").',
-						span);
-				described == null ? null
-					: 'the null check on "$described" no longer holds after an assignment or call that may have changed it';
-			default:
-				null;
-		};
-		if (reason != null)
-			fail(DiagnosticCode.NAME_OR_MEMBER,
-				'Field "$name" requires an object: $reason. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.',
-				span);
-	}
-
-	/** The name the reader wrote for a local or a capture; a local the compiler made is known by its text. */
-	static function writtenName(expression:TypedExpression):String
-		return switch expression.expression {
-			case TLocal(local): local.sourceName ?? local.text;
-			case TCaptured(field): field;
-			default: throw new compiler.core.InternalError("Not a local or a capture");
-		};
-
-	function unwrappedCast(expression:TypedExpression):TypedExpression {
-		return switch expression.expression {
-			case TCast(inner): inner;
-			default: expression;
-		};
-	}
-
-	function describeAccess(expression:TypedExpression):Null<String> {
-		return switch expression.expression {
-			case TLocal(_), TCaptured(_): writtenName(expression);
-			case TField(object, field):
-				var parent = describeAccess(object);
-				parent == null ? null : parent + "." + field;
-			default: null;
-		};
-	}
-
 	/**
 	 * The object whose member `name` is read or written, as flow has narrowed it. Where null safety checks, a nullable one is
 	 * its finding, as in Haxe; elsewhere it needs a null check first, for a write as for a read (`requiredReceiver`).
 	 */
-	public function memberReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
-		var refinedObject = scope.resolveAccess(object);
-		if (refinedObject != null && !sameType(object.type, refinedObject))
-			object = new TypedExpression(TCast(object), refinedObject, object.span);
-		session.nullSafety.checkReceiver(object, name, span);
-		if (session.nullSafety.active())
-			object = unwrapNullable(object);
-		explainNullableReceiver(object, name, span, scope);
-		return object;
-	}
-
-	/**
-	 * The object whose field `name` is written: checked as a read's (`memberReceiver`), so a write and a read of the same
-	 * field are accepted and rejected alike on every target, then taken as the value it holds.
-	 */
-	public function writeReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression
-		return unwrapNullable(memberReceiver(object, name, span, scope));
-
-	/** Columnar version of `memberReceiver`. */
 	public function memberReceiverId(objectId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = activeBuilder;
 		var refinedObject = scope.resolveAccessId(b, objectId);
@@ -3914,10 +3789,6 @@ class BodyTyper implements BodyTyping {
 	/** Columnar version of `writeReceiver`. */
 	public function writeReceiverId(objectId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId
 		return unwrapNullableId(activeBuilder, memberReceiverId(objectId, name, span, scope));
-
-	public function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan,
-			scope:Scope):TypedExpression
-		return decodedId(b -> typedMemberWithFlowId(b.encodeExpr(object), name, span, scope));
 
 	/** Resolve and memoize an inline field so every use shares its typed value. */
 	function resolveInlineConstant(owner:String, name:String, span:SourceSpan):Null<ResolvedInlineConstant>
@@ -3994,15 +3865,6 @@ class BodyTyper implements BodyTyping {
 	public function typedMember(typedObject:TypedExpression, name:String, span:SourceSpan):TypedExpression
 		return decodedId(b -> typedMemberId(b.encodeExpr(typedObject), name, span));
 
-	static function isStableFlowReceiver(value:TypedExpression):Bool
-		return switch value.expression {
-			case TLocal(_), TCaptured(_): true;
-			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _),
-				TParameterOperation(Represented(_), [inner]): isStableFlowReceiver(inner);
-			case TField(_, _) if (value.stableFlowValue): true;
-			default: false;
-		};
-
 	function isFinalInstanceField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
@@ -4050,24 +3912,10 @@ class BodyTyper implements BodyTyping {
 		};
 
 	/**
-	 * `declared`, the receiver of a method call, as the value the method is called on. A nullable number reads as the number,
+	 * `declaredId`, the receiver of a method call, as the value the method is called on. A nullable number reads as the number,
 	 * null giving its default with W1001, as it does wherever a number is needed. A nullable abstract over a number is not
 	 * read as the abstract, here as in an assignment (E1002): its null has no default, so it is checked first.
 	 */
-	public function methodReceiver(declared:TypedExpression):TypedExpression {
-		switch declared.type {
-			case TNullable(element = TAbstract(_, _, _)) if (boxedWhenNullable(element)):
-				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
-					'${SemanticSignature.display(declared.type)} may be null: check it before calling a method on it',
-					declared.span);
-			case TNullable(element) if (boxedWhenNullable(element)):
-				return coerce(declared, element, "method receiver");
-			default:
-		}
-		return unwrapNullable(declared);
-	}
-
-	/** Columnar version of `methodReceiver`. */
 	public function methodReceiverId(declaredId:TypedExprId):TypedExprId {
 		var b = activeBuilder,
 			declaredType = b.exprTypeAt(declaredId);
@@ -5492,41 +5340,6 @@ class BodyTyper implements BodyTyping {
 			default: null;
 		};
 
-	/**
-	 * A write of `expression` to the property `name` of `object`, a property that is only its accessors: a call to its setter, an
-	 * abstract's (`AbstractProperties`) or an interface's (`InterfaceProperties`). Null when `object` has no such property.
-	 */
-	public function accessorPropertyWrite(object:TypedExpression, name:String, valueExpr:compiler.syntax.AstExprRef,
-			span:SourceSpan,
-			scope:Scope, ?assigned:AssignedValue):Null<TypedExpression> {
-		var interfaceProperty = InterfaceProperties.find(session, object.type, name);
-		if (interfaceProperty != null) {
-			var setter = InterfaceProperties.accessor(session, interfaceProperty, false, span),
-				type = InterfaceProperties.typeOf(session, object.type, interfaceProperty),
-				value = coerce(typeWritten(valueExpr, scope, type), type, 'field "$name"',
-					DiagnosticCode.ASSIGNMENT_OR_BINDING,
-					Assignment(span));
-			if (assigned != null)
-				value = assigned.bind(value, value.type);
-			// The interface's setter is any implementing class's: what it may change is unknown here.
-			session.invalidateUnknownCall(scope);
-			scope.invalidateField(name);
-			var call = propertySetterCall(object, setter, value, span);
-			return assigned == null ? call : assigned.setter(call);
-		}
-		var property = AbstractProperties.find(session, object.type, name);
-		if (property == null)
-			return null;
-		var setter = AbstractProperties.accessor(session, property, false, span),
-			type = AbstractProperties.typeOf(session, object.type, property),
-			value = coerce(typeWritten(valueExpr, scope, type), type, 'field "$name"',
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
-		if (assigned != null)
-			value = assigned.bind(value, value.type);
-		var call = callResolver.abstracts.typeAbstractAccessorCall(object, setter, [value], span, scope);
-		return assigned == null ? call : assigned.setter(call);
-	}
-
 	/** Columnar version of `accessorPropertyWrite`; returns `TypedExprId.NONE` when `objectId` has no such property. */
 	public function accessorPropertyWriteId(objectId:TypedExprId, name:String, valueExpr:compiler.syntax.AstExprRef,
 			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):TypedExprId {
@@ -5558,24 +5371,13 @@ class BodyTyper implements BodyTyping {
 		return assigned == null ? callId : assigned.setterId(b, callId);
 	}
 
-	public function typeAssignmentValue(body:AstBody, id:AstStmtId, span:SourceSpan, scope:Scope):TypedExpression
-		return statementTyper.typeAssignmentValue(body, id, span, scope);
+	public function typeAssignmentValueId(body:AstBody, id:AstStmtId, span:SourceSpan, scope:Scope):TypedExprId
+		return statementTyper.typeAssignmentValueId(body, id, span, scope);
 
 	/**
 	 * The receiver of a member named without one: `this`, as the abstract's own type in an abstract's method (where `this` itself
 	 * reads as the underlying value), so its properties are found.
 	 */
-	public function implicitReceiver(span:SourceSpan, scope:Scope):TypedExpression {
-		var receiver = typeVariable("this", span, null, scope), thisType = scope.receiverType();
-		if (thisType == null)
-			return receiver;
-		return switch thisType {
-			case TAbstract(_, _, _): session.representation.boundaryCast(receiver, thisType);
-			default: receiver;
-		};
-	}
-
-	/** Columnar version of `implicitReceiver`. */
 	public function implicitReceiverId(span:SourceSpan, scope:Scope):TypedExprId {
 		var receiverId = typeVariableExpressionId("this", span, null, scope, null),
 			thisType = scope.receiverType();

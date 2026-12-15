@@ -90,10 +90,6 @@ class ClassProperties {
 	 * that side reads or writes the variable: a side that is not an accessor, or the property of `this` inside that side's own
 	 * accessor. Errors are at the property's name in `span`.
 	 */
-	public static function instanceAccessor(session:TypingSession, type:CompilerType, name:String, read:Bool,
-			receiver:TypedExpression, span:SourceSpan):Null<String>
-		return instanceAccessorFor(session, instanceField(session, type, name), name, read, receiver, span);
-
 	/** `instanceAccessor` when the caller already resolved `found = instanceField(session, type, name)`. */
 	public static function instanceAccessorFor(session:TypingSession, found:Null<DeclaredField>, name:String,
 			read:Bool, receiver:TypedExpression, span:SourceSpan):Null<String> {
@@ -254,30 +250,6 @@ class ClassProperties {
 			session.invalidateCallEffects(getter, scope);
 		var call = new TypedExpression(TCall(getter, []), bodyTyper.functionResultType(method, method.span), span);
 		return bodyTyper.coerce(call, type, 'property "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING);
-	}
-
-	/** A write of `value` (of the property's type) to the static `name` of `owner` that calls its setter, or null. */
-	public static function writeStatic(session:TypingSession, bodyTyper:BodyTyping, owner:String, name:String,
-			value:TypedExpression, span:SourceSpan, scope:Scope):Null<TypedExpression> {
-		var setter = staticAccessor(session, owner, name, false);
-		if (setter == null) {
-			requireStaticStorage(session, owner, name, false, span);
-			return null;
-		}
-		var method = session.signatureOf(setter);
-		if (method == null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
-		var argumentTypes = bodyTyper.argumentTypesOf(method);
-		if (argumentTypes.length != 1)
-			return null;
-		session.invalidateCallEffects(setter, scope);
-		var place = scope.places.staticField(owner, name, true);
-		if (place != null)
-			scope.invalidateExpression(place);
-		return new TypedExpression(TCall(setter,
-			[bodyTyper.coerce(value, argumentTypes[0], 'property "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
-			Assignment(value.span))]),
-			bodyTyper.functionResultType(method, method.span), span);
 	}
 
 	/** Columnar version of `writeStatic`; returns `TypedExprId.NONE` when no static setter is called. */

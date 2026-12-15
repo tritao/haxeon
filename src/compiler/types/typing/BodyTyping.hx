@@ -60,7 +60,6 @@ interface BodyTyping {
 	function coerceArgumentId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType, callee:String,
 			position:Int, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId;
 	/** `declared`, the receiver of a method call, as the value the method is called on (`BodyTyper.methodReceiver`). */
-	function methodReceiver(declared:TypedExpression):TypedExpression;
 	function methodReceiverId(declaredId:compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId;
 
 	function coerce(value:TypedExpression, expected:CompilerType, context:String, ?code:DiagnosticCode,
@@ -133,7 +132,6 @@ interface BodyTyping {
 
 	function localAt(expression:AstExpression, scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>;
 
-	function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
 	function contextualColumnarExpressionType(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope):Null<CompilerType>;
 
@@ -172,7 +170,6 @@ interface BodyTyping {
 	function findFieldType(type:CompilerType, name:String):Null<CompilerType>;
 	function fieldType(type:CompilerType, name:String, span:SourceSpan):CompilerType;
 	function typedMember(typedObject:TypedExpression, name:String, span:SourceSpan):TypedExpression;
-	function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
 	function typedMemberWithFlowId(objId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function resolveReceiver(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
@@ -183,22 +180,18 @@ interface BodyTyping {
 	function findStaticFieldNullable(className:String, name:String):Null<{owner:String, type:CompilerType}>;
 	function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType};
 	function rejectInlineFieldMutation(owner:String, name:String, span:SourceSpan):Void;
-	function writeReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
 	function writeReceiverId(objectId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function propertySetterCall(object:TypedExpression, setter:String, value:TypedExpression,
 			span:SourceSpan):TypedExpression;
 	function propertySetterCallId(objectId:compiler.types.TypedBody.TypedExprId, setter:String,
 			valueId:compiler.types.TypedBody.TypedExprId, span:SourceSpan):compiler.types.TypedBody.TypedExprId;
-	function accessorPropertyWrite(object:TypedExpression, name:String, valueExpr:compiler.syntax.AstExprRef,
-			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):Null<TypedExpression>;
 	function accessorPropertyWriteId(objectId:compiler.types.TypedBody.TypedExprId, name:String,
 			valueExpr:compiler.syntax.AstExprRef, span:SourceSpan, scope:Scope,
 			?assigned:AssignedValue):compiler.types.TypedBody.TypedExprId;
-	/** An assignment used as a value (`AssignmentValue`), with Haxe's value: see `StatementTyper.typeAssignmentValue`. */
-	function typeAssignmentValue(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstStmtId, span:SourceSpan,
-			scope:Scope):TypedExpression;
-	function implicitReceiver(span:SourceSpan, scope:Scope):TypedExpression;
+	/** An assignment used as a value (`AssignmentValue`), with Haxe's value: see `StatementTyper.typeAssignmentValueId`. */
+	function typeAssignmentValueId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstStmtId, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function implicitReceiverId(span:SourceSpan, scope:Scope):compiler.types.TypedBody.TypedExprId;
 
 	// Captured locals.

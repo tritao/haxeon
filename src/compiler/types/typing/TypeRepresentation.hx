@@ -423,15 +423,6 @@ class TypeRepresentation {
 			physical: CompilerTypes.nullable(resolved.physical)
 		} : resolved;
 
-	/** Adapt constructor arguments, including constructors without a declaration. */
-	public function adaptConstructorArguments(receiver:CompilerType, owner:String, method:Null<AstFunction>,
-			arguments:Array<TypedExpression>):Array<TypedExpression> {
-		genericOwner(receiver);
-		if (method != null)
-			return adaptMethodArguments(receiver, owner, method, arguments);
-		return isGenericNominal(receiver) ? [for (argument in arguments) boundaryCast(argument, TDynamic)] : arguments;
-	}
-
 	/** Columnar adaptation of constructor arguments when `!dependsOnRepresentation(receiver)`. */
 	public function adaptConstructorArgumentsId(b:TypedBodyBuilder, receiver:CompilerType, owner:String,
 			method:Null<AstFunction>, argumentIds:Array<TypedExprId>):Array<TypedExprId> {

@@ -273,39 +273,10 @@ class AbstractCalls {
 	}
 
 	/**
-	 * A call of the accessor `accessor` (`get_x`, `set_x`) of an abstract's property on `receiver`, a value of the abstract, with
-	 * `arguments` typed already. The property's visibility was checked (`AbstractProperties.accessor`), not the accessor's. A
-	 * `@:to` function, which the conversion calls wherever it is private, is called the same way.
+	 * A call of the accessor `accessor` (`get_x`, `set_x`) of an abstract's property on `receiverId`, a value of the abstract,
+	 * with `argumentIds` typed already. The property's visibility was checked (`AbstractProperties.accessor`), not the accessor's.
+	 * A `@:to` function, which the conversion calls wherever it is private, is called the same way.
 	 */
-	public function typeAbstractAccessorCall(receiver:TypedExpression, accessor:String,
-			arguments:Array<TypedExpression>,
-			span:SourceSpan, scope:Scope):TypedExpression {
-		var abstractId:DeclarationId, typeArguments:Array<CompilerType>;
-		switch receiver.type {
-			case TAbstract(id, arguments, _):
-				abstractId = id;
-				typeArguments = arguments;
-			default:
-				throw new InternalError('Accessor "$accessor" is called on a value of no abstract');
-		}
-		var abstractName = abstractId.name;
-		var declaration = session.declarations.abstractDeclarationById(abstractId.symbol);
-		if (declaration == null)
-			throw new InternalError('Missing abstract declaration "$abstractName"');
-		var methodKey = abstractName + "." + accessor,
-			signature = session.signatures.required(methodKey),
-			substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
-				typeArguments);
-		if (declaration.isExtern == true || signature.isExtern == true)
-			return new TypedExpression(TCall(methodKey, [
-				session.representation.boundaryCast(receiver,
-					session.representation.semanticType(declaration.underlying, declaration.span, substitutions))
-			].concat(arguments)), session.declarations.types.resultType(signature, substitutions), span);
-		return genericInstantiation.specialize(methodKey, signature, arguments, span, scope, abstractName, false,
-			substitutions, receiver);
-	}
-
-	/** Columnar version of `typeAbstractAccessorCall`. */
 	public function typeAbstractAccessorCallId(receiverId:TypedExprId, accessor:String,
 			argumentIds:Array<TypedExprId>, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder;

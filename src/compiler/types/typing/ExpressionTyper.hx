@@ -274,7 +274,7 @@ class ExpressionTyper {
 			case KSwitchExpression:
 				b.encodeExpr(typedValue(typeSwitchExpression(body, id, scope, expectedType)));
 			case KAssignmentValue:
-				b.encodeExpr(typedValue(bodyTyper.typeAssignmentValue(body, body.exprArg0At(id), span, scope)));
+				typedValueId(bodyTyper.typeAssignmentValueId(body, body.exprArg0At(id), span, scope));
 			case KAnd | KOr:
 				var isAnd = kind == KAnd;
 				var lId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg0At(id), scope), span);
@@ -1039,14 +1039,15 @@ class ExpressionTyper {
 			case KeyPathLiteral(root, fields, span):
 				return typedValueId(KeyPathTyping.literalId(session, bodyTyper.activeBuilder, root, fields, span));
 			case NewGeneric(typeName, typeArguments, arguments, span):
-				var constructed = callResolver.constructions.typeConstruction(typeName, typeArguments,
+				var constructedId = callResolver.constructions.typeConstructionId(typeName, typeArguments,
 					AstExprList.ofSyntax(arguments), span,
 					scope, expectedType, true);
 				if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 					session.invalidateUnknownCall(scope);
-				constructed;
+				return typedValueId(constructedId);
 			case GenericCall(written, typeArguments, span):
-				callResolver.callArguments.typeGenericCall(written, typeArguments, span, scope, expectedType);
+				return typedValueId(callResolver.callArguments.typeGenericCallId(written, typeArguments, span, scope,
+					expectedType));
 			case other:
 				throw new InternalError("Expression typing has no rule for this form",
 					compiler.syntax.Parser.expressionSpan(other));
@@ -4139,20 +4140,7 @@ class ExpressionTyper {
 		return new TypedExpression(TThrowExpression(bodyTyper.unmatchedValue(subject, span)), TNever, span);
 	}
 
-	/** Compare already-typed fields with the same operator resolution as a source-level `==`. */
-	public function compareKnownValues(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		var b = bodyTyper.pushBuilder();
-		try {
-			var result = b.decodeExpr(compareKnownValuesId(b.encodeExpr(left), b.encodeExpr(right), span));
-			bodyTyper.abortBuilder();
-			return result;
-		} catch (error:haxe.Exception) {
-			bodyTyper.abortBuilder();
-			throw error;
-		}
-	}
-
-	/** Columnar version of `compareKnownValues`: emits onto `bodyTyper.activeBuilder`. */
+	/** Compare already-typed fields with the same operator resolution as a source-level `==`, emitting onto `bodyTyper.activeBuilder`. */
 	public function compareKnownValuesId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId {
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("==", leftId, rightId, span, new Scope());
 		return overloaded != TypedExprId.NONE ? overloaded : compareTypedId(leftId, rightId, 2, span, false);

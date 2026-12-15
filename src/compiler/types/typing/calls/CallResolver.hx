@@ -155,9 +155,9 @@ class CallResolver {
 				return extId;
 			}
 			if (name == "with") {
-				var copied = constructions.typeStructWith(b.decodeExpr(receiverId), arguments, span, scope);
-				if (copied != null)
-					return b.encodeExpr(copied);
+				var copiedId = constructions.typeStructWithId(receiverId, arguments, span, scope);
+				if (copiedId != TypedExprId.NONE)
+					return copiedId;
 			}
 			var extId = typeStaticExtensionCallId(declaredReceiverId == TypedExprId.NONE
 				? receiverId : declaredReceiverId,
