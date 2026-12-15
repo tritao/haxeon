@@ -1,6 +1,8 @@
 #include <hlmodule.h>
 #include <stdio.h>
 
+extern int realtime___array_push_i32(varray *, int);
+extern int realtime___array_push_ref(varray *, vdynamic *);
 extern void realtime___array_reserve(varray *, int);
 extern varray *realtime___value_array_alloc(int, hl_type *, int, int, int, bool);
 
@@ -19,10 +21,29 @@ static int check_reserve(varray *array) {
 	return 0;
 }
 
+static int check_empty(void) {
+	varray *ints = hl_alloc_array(&hlt_i32,0);
+	varray *refs = hl_alloc_array(&hlt_dyn,0);
+	CHECK(ints != refs && ints->capacity == 0 && refs->capacity == 0);
+	CHECK(ints->data != NULL && ints->data == refs->data);
+	realtime___array_reserve(ints,0);
+	hl_gc_major();
+	CHECK(ints->data == refs->data && ints->size == 0);
+	CHECK(realtime___array_push_i32(ints,42) == 1);
+	CHECK(ints->data != refs->data && refs->size == 0 && refs->capacity == 0);
+	realtime___array_reserve(refs,16);
+	CHECK(refs->size == 0 && refs->capacity >= 16);
+	CHECK(realtime___array_push_ref(refs,(vdynamic*)ints) == 1);
+	hl_gc_major();
+	CHECK(hl_aptr(refs,varray*)[0] == ints && hl_aptr(ints,int)[0] == 42);
+	return 0;
+}
+
 int main(void) {
 	int marker = 0;
 	hl_global_init();
 	hl_register_thread(&marker);
+	CHECK(check_empty() == 0);
 	varray *ints = hl_alloc_array(&hlt_i32,2);
 	hl_aptr(ints,int)[1] = 42;
 	CHECK(check_reserve(ints) == 0);
