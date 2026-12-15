@@ -108,7 +108,8 @@ class WasmGcClosureAdapters {
 						case IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
 							var type = body.valueType(body.output(row));
 							// Scalar closures reach Dynamic through a generated erased wrapper, not this boxed adapter ABI.
-							if (!plan.scalarClosures.exists(IrTypeIdentity.text(type)))
+							var typeId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
+							if (typeId.isNone() || !plan.scalarClosures.exists(typeId))
 								note(type, created);
 						case IrOpcode.SafeCast:
 							var type = body.valueType(body.output(row));

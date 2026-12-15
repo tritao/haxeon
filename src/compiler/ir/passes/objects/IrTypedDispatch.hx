@@ -21,6 +21,8 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 
 /** A typed dispatcher a function calls: its name and the signature of the call. */
@@ -301,7 +303,7 @@ class IrTypedDispatch {
 					return true;
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
 					|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
-					|| cache.sensitiveNames.exists(fn.name))
+					|| cache.sensitiveNames.exists(fn.symbol.symbolId()))
 					return false;
 				dirty.push(i);
 				return true;
@@ -408,11 +410,11 @@ class IrTypedDispatch {
 		helpers.print = (_, key) -> plans.get(key) ?? "";
 		var placements:Null<Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement>> = cacheInput != null
 			? [] : null;
-		var sensitiveNames:Null<Map<String, Bool>> = cacheInput != null ? [] : null;
+		var sensitiveNames:Null<SymbolMap<Bool>> = cacheInput != null ? new SymbolMap<Bool>() : null;
 		function add(made:IrFunction):Void {
 			var sensitive = sensitiveNames;
 			if (sensitive != null)
-				sensitive.set(made.name, true);
+				sensitive.set(made.symbol.symbolId(), true);
 			var key = made.symbol.functionKey(), index = positionOf(positions, key);
 			var placementList = placements;
 			if (index < 0) {
@@ -479,10 +481,10 @@ class IrTypedDispatch {
 					});
 			}
 			if (sensitiveNames != null) {
-				sensitiveNames.set(name, true);
+				sensitiveNames.set(SymbolTable.intern(name), true);
 				for (target in targets)
 					if (target.implementation != null)
-						sensitiveNames.set(target.implementation.name, true);
+						sensitiveNames.set(target.implementation.symbol.symbolId(), true);
 			}
 			plans.set(name, planText(signature, targets, byName));
 			for (target in targets) {
@@ -585,7 +587,7 @@ class IrTypedDispatch {
 					derivedSlots.push(slot);
 			}
 			var savedFunctionsIn:Array<IrFunction> = cacheInput,
-				savedSensitiveNames:Map<String, Bool> = sensitiveNames,
+				savedSensitiveNames:SymbolMap<Bool> = sensitiveNames,
 				savedPlacements:Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement> = placements;
 			stageMemos.typedDispatchCaches.write(cacheSite, {
 				received: received,

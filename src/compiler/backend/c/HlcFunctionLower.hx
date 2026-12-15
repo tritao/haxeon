@@ -8,6 +8,8 @@ import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.backend.hl.lower.HlLoweringDecisions.CValueCode;
 import compiler.backend.hl.lower.HlLoweringDecisions.DirectCNative;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrType;
@@ -52,7 +54,7 @@ class HlcFunctionLower {
 
 	/** Per-lowering usage sink, `#line` source paths, and value-array read flag for parallel-safe lowering. */
 	var usage:Null<HlcUsage> = null;
-	var sourcePaths:Null<Map<String, Bool>> = null;
+	var sourcePaths:Null<SymbolMap<Bool>> = null;
 	public var readsValueArrays(default, null) = false;
 	var parallelReadOnly = false;
 	var valueTypes:Array<Int> = [];
@@ -111,7 +113,7 @@ class HlcFunctionLower {
 	 * Callers must have run `collect` and `settleNames` first.
 	 */
 	public function lowerInto(source:IrBody, slot:Int, output:StringBuf, targetUsage:HlcUsage,
-			targetPaths:Map<String, Bool>):Void {
+			targetPaths:SymbolMap<Bool>):Void {
 		usage = targetUsage;
 		sourcePaths = targetPaths;
 		parallelReadOnly = true;
@@ -155,7 +157,7 @@ class HlcFunctionLower {
 	function linePathOf(path:String):String {
 		if (parallelReadOnly) {
 			if (sourcePaths != null)
-				sourcePaths.set(path, true);
+				sourcePaths.set(SymbolTable.intern(path), true);
 			return HlcModule.quote(path);
 		}
 		return module.linePath(path);
@@ -693,7 +695,7 @@ class HlcFunctionLower {
 			case IrOpcode.Call:
 				lowerCall(row);
 			case IrOpcode.StaticClosure:
-				var native = module.cNatives.get(body.symbol(row).name);
+				var native = module.cNatives.get(body.symbol(row).symbolId());
 				if (native != null && !HlLoweringDecisions.cNativeValue(native))
 					throw unsupported('a C function whose values need a conversion as a function value');
 				var slot = module.requireSlot(body.symbol(row).name), id = temporaries++;
@@ -1632,7 +1634,7 @@ class HlcFunctionLower {
 
 	/** An ordinary C function's call, direct or through the runtime's dispatch as `HlLower.lowerCNativeCall` makes it. */
 	function lowerCNativeCall(row:Int):Void {
-		var name = body.symbol(row).name, native = module.cNatives.get(name), count = body.operandCount(row);
+		var sym = body.symbol(row), name = sym.name, native = module.cNatives.get(sym.symbolId()), count = body.operandCount(row);
 		if (native == null)
 			throw new InternalError('Unknown ordinary C function "$name"');
 		var direct = HlLoweringDecisions.directCNative(native);

@@ -66,7 +66,8 @@ class WasmGcTargetIr {
 		var abi = new WasmScalarAbi(program, exportRoots, false, true);
 		program = abi.rewrite();
 		var fieldLowering = new WasmFlattenValueFields(program, name -> {
-			var signature = abi.signatures.get(name);
+			var id = compiler.core.Symbol.SymbolTable.known(name);
+			var signature = id.isNone() ? null : abi.signatures.get(id);
 			return signature != null && signature.throwsReceiver;
 		});
 		program = fieldLowering.rewrite();
@@ -101,7 +102,7 @@ class WasmGcTargetIr {
 			if (!reachable.exists(fn.symbol.symbolId()) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				null;
 			else {
-				var signature = abi.signatures.get(fn.name);
+				var signature = abi.signatures.get(fn.symbol.symbolId());
 				signature != null && signature.throwsReceiver ? fn : IrScalarReplacement.rewriteBody(fn, scalarObjects,
 					scratch, true);
 			}

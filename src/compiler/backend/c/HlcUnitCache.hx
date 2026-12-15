@@ -3,6 +3,8 @@ package compiler.backend.c;
 import compiler.backend.c.HlcTypes.HlcUsage;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.IrBody;
@@ -116,8 +118,7 @@ class HlcUnitCache {
 							.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row)
 							.name)), d);
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-						var targetName = body.symbol(row).name;
-						var targetSlot = module.slots.get(targetName);
+						var targetSlot = module.slots.get(body.symbol(row).symbolId());
 						if (targetSlot != null)
 							digestSlotRef(targetSlot, d);
 					default:
@@ -130,7 +131,7 @@ class HlcUnitCache {
 	}
 
 	/** Encodes a lowered function's C text, `readsValueArrays` flag, settled-name `HlcUsage`, and `#line` source paths. */
-	public function encode(cText:String, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:Map<String, Bool>):Bytes {
+	public function encode(cText:String, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:SymbolMap<Bool>):Bytes {
 		var out = new BytesOutput();
 		out.bigEndian = false;
 		writeString(out, cText);
@@ -142,7 +143,7 @@ class HlcUnitCache {
 		writeNames(out, usage.natives, slot -> module.nativeNames[slot] ?? "");
 		writeNames(out, usage.allocations, index -> module.allocationNames[index]);
 		writeNames(out, usage.functions, slot -> module.cNames[slot]);
-		var paths = [for (path in sourcePaths.keys()) path];
+		var paths = [for (pathId in sourcePaths.keys()) pathId.name()];
 		paths.sort(Reflect.compare);
 		out.writeInt32(paths.length);
 		for (path in paths)
@@ -215,7 +216,8 @@ class HlcUnitCache {
 		}
 		var functions:Array<Int> = [];
 		for (name in unit.functions) {
-			var slot = module.cNameSlots.get(name);
+			var id = SymbolTable.known(name);
+			var slot = id.isNone() ? null : module.cNameSlots.get(id);
 			if (slot == null)
 				return false;
 			functions.push(slot);
@@ -261,15 +263,17 @@ class HlcUnitCache {
 			&& sameIntSet(left.functions, right.functions);
 
 	/** Checks whether a captured path map matches a sorted cached path list. */
-	public static function samePaths(captured:Map<String, Bool>, expected:Array<String>):Bool {
+	public static function samePaths(captured:SymbolMap<Bool>, expected:Array<String>):Bool {
 		var count = 0;
 		for (_ in captured.keys())
 			count++;
 		if (count != expected.length)
 			return false;
-		for (path in expected)
-			if (!captured.exists(path))
+		for (path in expected) {
+			var id = SymbolTable.known(path);
+			if (id.isNone() || !captured.exists(id))
 				return false;
+		}
 		return true;
 	}
 

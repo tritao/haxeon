@@ -37,7 +37,7 @@ class IrValueScalarReplacement extends IrFunctionPass {
 
 	final table:IrObjectTable;
 	final layouts:IrInlineValueLayout;
-	final packets:Map<String, Bool>;
+	final packets:compiler.core.Symbol.SymbolMap<Bool>;
 	final phiDeclarations:() -> Int;
 	final srDeclarations:() -> Int;
 	final hashLink:Bool;
@@ -50,11 +50,11 @@ class IrValueScalarReplacement extends IrFunctionPass {
 		this.program = program;
 		this.table = scalarObjects != null ? scalarObjects : IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		this.layouts = new IrInlineValueLayout(table);
-		var packetMap:Map<String, Bool> = [];
+		var packetMap = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (declaration in program.enums) {
 			var storage = declaration.inlineStorage;
 			if (storage != null)
-				packetMap.set(storage, true);
+				packetMap.set(compiler.core.Symbol.SymbolTable.intern(storage), true);
 		}
 		this.packets = packetMap;
 		if (memos == null) {

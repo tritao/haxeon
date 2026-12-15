@@ -869,7 +869,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The value layouts and the inline enums' packet objects, which phi scalarization reads of an expanded call's value phi; obtained on first expansion. */
 	var phiLayouts:Null<IrInlineValueLayout> = null;
 
-	var packets:Null<Map<String, Bool>> = null;
+	var packets:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
 
 	final subclasses:Map<String, Array<String>>;
 
@@ -1768,14 +1768,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return known;
 	}
 
-	function packetNames():Map<String, Bool> {
+	function packetNames():compiler.core.Symbol.SymbolMap<Bool> {
 		var known = packets;
 		if (known == null) {
-			known = [];
+			known = new compiler.core.Symbol.SymbolMap<Bool>();
 			for (declaration in program.enums) {
 				var storage = declaration.inlineStorage;
 				if (storage != null)
-					known.set(storage, true);
+					known.set(compiler.core.Symbol.SymbolTable.intern(storage), true);
 			}
 			packets = known;
 		}
@@ -2905,7 +2905,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	}
 
 	function finishColdOne(id:Int, worker:IrWaveWorker, resolved:IrMethodResolution,
-			prePackets:Map<String, Bool>, waveCallees:IrWaveCopyElisionCallees):Bool {
+			prePackets:compiler.core.Symbol.SymbolMap<Bool>, waveCallees:IrWaveCopyElisionCallees):Bool {
 		var source = functions[id].encodedBody(),
 			scratch = IrPassScratch.worker(),
 			canSkipInline = StringTools.startsWith(source.name, "__")
@@ -2992,7 +2992,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	}
 
 	function inlineCallsWave(callerId:Int, body:IrBody, foundInline:Bool, worker:IrWaveWorker,
-			resolved:IrMethodResolution, prePackets:Map<String, Bool>,
+			resolved:IrMethodResolution, prePackets:compiler.core.Symbol.SymbolMap<Bool>,
 			waveCallees:IrWaveCopyElisionCallees):IrBody {
 		var found = foundInline;
 		if (!found)
@@ -3207,7 +3207,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	}
 
 	function finishMemoOne(id:Int, worker:IrMemoWaveWorker, resolved:IrMethodResolution,
-			prePackets:Map<String, Bool>):Null<IrMemoWaveResult> {
+			prePackets:compiler.core.Symbol.SymbolMap<Bool>):Null<IrMemoWaveResult> {
 		var source = functions[id].body,
 			scratch = IrPassScratch.worker(),
 			canSkipInline = StringTools.startsWith(source.name, "__")
@@ -3270,7 +3270,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	}
 
 	function inlineCallsMemoWave(callerId:Int, body:IrBody, worker:IrMemoWaveWorker, resolved:IrMethodResolution,
-			prePackets:Map<String, Bool>):IrBody {
+			prePackets:compiler.core.Symbol.SymbolMap<Bool>):IrBody {
 		var workerTable = worker.table;
 		var found = false;
 		for (block in 0...body.blockCount()) {

@@ -360,9 +360,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					return;
 				}
 			}
-			var savedCandidates:Map<String, Bool> = [];
-			for (fn in candidates)
-				savedCandidates.set(fn.name, true);
+			var savedCandidates = new SymbolMap<Bool>();
+			for (id in candidates.keys())
+				savedCandidates.set(id, true);
 			pendingCache = {
 				preparedRun: stageRun == null ? 0 : stageRun.number,
 				declarationsIn: declarations.copy(),
@@ -433,14 +433,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return true;
 	}
 
-	static function sameCandidateNames(left:Map<String, Bool>, right:SymbolMap<IrFunction>):Bool {
-		for (name in left.keys()) {
-			var id = SymbolTable.known(name);
-			if (id.isNone() || !right.exists(id))
+	static function sameCandidateNames(left:SymbolMap<Bool>, right:SymbolMap<IrFunction>):Bool {
+		for (id in left.keys())
+			if (!right.exists(id))
 				return false;
-		}
-		for (fn in right)
-			if (!left.exists(fn.name))
+		for (id in right.keys())
+			if (!left.exists(id))
 				return false;
 		return true;
 	}

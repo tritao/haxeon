@@ -105,7 +105,8 @@ class WasmBackendMain {
 			optionalAbiProgram = optionalAbi.rewrite(),
 			optionalLowered = new WasmFlattenValueFields(optionalAbiProgram,
 				name -> {
-					var signature = optionalAbi.signatures.get(name);
+					var id = compiler.core.Symbol.SymbolTable.known(name);
+					var signature = id.isNone() ? null : optionalAbi.signatures.get(id);
 					return signature != null && signature.throwsReceiver;
 				}).rewrite(),
 					optionalPlan = new WasmGcTypePlan(optionalLowered, true, optionalAbi.signatures,
@@ -137,7 +138,8 @@ class WasmBackendMain {
 			equalityRewritten = equalityAbi.rewrite(),
 			equalityLowered = new WasmFlattenValueFields(equalityRewritten,
 				name -> {
-					var signature = equalityAbi.signatures.get(name);
+					var id = compiler.core.Symbol.SymbolTable.known(name);
+					var signature = id.isNone() ? null : equalityAbi.signatures.get(id);
 					return signature != null && signature.throwsReceiver;
 				}).rewrite(),
 					equalityPlan = new WasmGcTypePlan(equalityLowered, true, equalityAbi.signatures,

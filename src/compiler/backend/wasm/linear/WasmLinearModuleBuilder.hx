@@ -448,7 +448,7 @@ class WasmLinearModuleBuilder {
 				catch (error:Dynamic)
 					throw new InternalError('Wasm function ${fn.name} has an unsupported parameter type: $error');
 			var results:Array<WasmValueType> = [],
-				signature = scalarAbi.signatures.get(fn.name);
+				signature = scalarAbi.signatures.get(fn.symbol.symbolId());
 			try
 				results = signature == null ? WasmModuleSupport.resultTypes(fn.result) : [
 					for (result in scalarAbi.resultTypes(signature))

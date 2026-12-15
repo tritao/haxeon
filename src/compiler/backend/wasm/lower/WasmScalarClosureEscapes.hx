@@ -2,6 +2,8 @@ package compiler.backend.wasm.lower;
 
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -24,7 +26,7 @@ class WasmScalarClosureEscapes {
 	public static inline final RESTORE_CALL_PREFIX = "$wasm:closure-restore-call:";
 
 	final program:IrProgram;
-	final scalar:Map<String, Bool>;
+	final scalar:SymbolMap<Bool>;
 	final inlineEnums:Map<String, String> = [];
 	final adapters:Map<String, String> = [];
 	final restorations:Map<String, String> = [];
@@ -34,7 +36,7 @@ class WasmScalarClosureEscapes {
 	final generatedNatives:Array<IrNative> = [];
 	final builder = new IrBodyBuilder();
 
-	public static function rewrite(program:IrProgram, scalar:Map<String, Bool>, exports:Array<String>,
+	public static function rewrite(program:IrProgram, scalar:SymbolMap<Bool>, exports:Array<String>,
 			exportAdapters:Map<String, String>):IrProgram {
 		var pass = new WasmScalarClosureEscapes(program, scalar),
 			result = new IrProgram(program.entryPoint);
@@ -102,24 +104,29 @@ class WasmScalarClosureEscapes {
 		return result;
 	}
 
+	inline function isScalar(type:IrType):Bool {
+		var id = SymbolTable.known(IrTypeIdentity.text(type));
+		return !id.isNone() && scalar.exists(id);
+	}
+
 	function exportAdapter(fn:IrFunction, mappings:Map<String, String>):Bool {
-		var needs = scalar.exists(IrTypeIdentity.text(fn.result));
+		var needs = isScalar(fn.result);
 		for (arg in fn.arguments)
-			if (scalar.exists(IrTypeIdentity.text(arg.type)))
+			if (isScalar(arg.type))
 				needs = true;
 		if (!needs)
 			return false;
 		var name = "$wasm:export-closure:" + fn.name, b = new IrBuilder();
 		var args:Array<IrValue> = [];
 		for (arg in fn.arguments) {
-			if (scalar.exists(IrTypeIdentity.text(arg.type))) {
+			if (isScalar(arg.type)) {
 				var value = b.argument(arg.name, Dyn);
 				args.push(b.call(restoration(arg.type), [value], arg.type));
 			} else
 				args.push(b.argument(arg.name, arg.type));
 		}
 		var result = b.call(fn.name, args, fn.result), resultType = fn.result;
-		if (scalar.exists(IrTypeIdentity.text(fn.result))) {
+		if (isScalar(fn.result)) {
 			result = b.call(adapter(fn.result), [result], Dyn);
 			resultType = Dyn;
 		}
@@ -129,7 +136,7 @@ class WasmScalarClosureEscapes {
 		return true;
 	}
 
-	function new(program:IrProgram, scalar:Map<String, Bool>) {
+	function new(program:IrProgram, scalar:SymbolMap<Bool>) {
 		this.program = program;
 		this.scalar = scalar;
 		for (declaration in program.enums)
@@ -150,8 +157,8 @@ class WasmScalarClosureEscapes {
 	function needsAdapter(type:IrType):Bool {
 		var signature = functionType(type);
 		return signature != null
-			&& (scalar.exists(IrTypeIdentity.text(type))
-			|| scalar.exists(IrTypeIdentity.text(signature))
+			&& (isScalar(type)
+			|| isScalar(signature)
 			|| hasInlineEnumSignature(signature));
 	}
 

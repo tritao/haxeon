@@ -67,26 +67,28 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				while (row >= 0) {
 					switch ir.opcode(row) {
 						case IrOpcode.Call:
-							var signature = scalarAbi.signatures.get(ir.symbol(row).name);
+							var signature = scalarAbi.signatures.get(ir.symbol(row).symbolId());
 							if (signature != null && (signature.mutatesReceiver || scalarAbi.isValue(signature.result)))
 								reserveScalarResults(ir.value(ir.output(row)), scalarAbi.resultTypes(signature));
 						case IrOpcode.MethodCall:
 							var receiver = ir.value(ir.operand(row, 0)),
 								method = IrSymbol.at(ir.aux(row) >> 1).name,
-								key = WasmScalarAbi.virtualKey(receiver.type, method);
-							if (scalarAbi.scalarVirtuals.exists(key)) {
-								var virtual = scalarAbi.scalarVirtuals.get(key);
+								keyId = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver.type, method));
+							if (!keyId.isNone() && scalarAbi.scalarVirtuals.exists(keyId)) {
+								var virtual = scalarAbi.scalarVirtuals.get(keyId);
 								if (virtual == null)
 									throw new InternalError("Missing scalar virtual signature");
 								if (scalarAbi.isValue(virtual.signature.result))
 									reserveScalarResults(ir.value(ir.output(row)),
 										scalarAbi.valueTypes(virtual.signature.result));
 							}
-						case IrOpcode.CallClosure
-							if (scalarAbi.scalarClosures.exists(IrTypeIdentity.text(ir.valueType(ir.operand(row, 0))))):
-							var out = ir.value(ir.output(row));
-							if (scalarAbi.isValue(out.type))
-								reserveScalarResults(out, scalarAbi.valueTypes(out.type));
+						case IrOpcode.CallClosure:
+							var closureKeyId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(ir.valueType(ir.operand(row, 0))));
+							if (!closureKeyId.isNone() && scalarAbi.scalarClosures.exists(closureKeyId)) {
+								var out = ir.value(ir.output(row));
+								if (scalarAbi.isValue(out.type))
+									reserveScalarResults(out, scalarAbi.valueTypes(out.type));
+							}
 						default:
 					}
 					row = ir.nextRow(row);
@@ -326,11 +328,21 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function runtimeFunction(name:String):Int
 		return runtime.runtimeFunction(name);
 
-	public function hasScalarCall(name:String):Bool
-		return scalarAbi != null && scalarAbi.signatures.exists(name);
+	public function hasScalarCall(name:String):Bool {
+		var abi = scalarAbi;
+		if (abi == null)
+			return false;
+		var id = compiler.core.Symbol.SymbolTable.known(name);
+		return !id.isNone() && abi.signatures.exists(id);
+	}
 
-	public function hasScalarClosure(type:IrType):Bool
-		return scalarAbi != null && scalarAbi.scalarClosures.exists(IrTypeIdentity.text(type));
+	public function hasScalarClosure(type:IrType):Bool {
+		var abi = scalarAbi;
+		if (abi == null)
+			return false;
+		var id = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
+		return !id.isNone() && abi.scalarClosures.exists(id);
+	}
 
 	public function scalarClosureCall(type:IrType, staticType:Int, instanceType:Int, closureLocal:Int, output:IrValue,
 			outputLocal:Int,
@@ -483,8 +495,13 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			argumentLocals:Array<Int>):WasmLoweringResult
 		return UseDefault;
 
-	public function scalarSignature(name:String):Null<WasmScalarSignature>
-		return scalarAbi == null ? null : scalarAbi.signatures.get(name);
+	public function scalarSignature(name:String):Null<WasmScalarSignature> {
+		var abi = scalarAbi;
+		if (abi == null)
+			return null;
+		var id = compiler.core.Symbol.SymbolTable.known(name);
+		return id.isNone() ? null : abi.signatures.get(id);
+	}
 
 	public function scalarReturnTypes(signature:WasmScalarSignature):Array<IrType> {
 		var abi = scalarAbi;
@@ -535,9 +552,11 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function scalarExceptionWrapper(ir:IrBody, body:Array<WasmInstruction>, locals:Map<Int, Int>,
 			tag:Null<Int>,
 			cleanup:Array<WasmInstruction>):Null<Array<WasmInstruction>> {
-		if (scalarAbi == null)
+		var abi = scalarAbi;
+		if (abi == null)
 			return null;
-		var signature = scalarAbi.signatures.get(ir.name);
+		var irId = compiler.core.Symbol.SymbolTable.known(ir.name);
+		var signature = irId.isNone() ? null : abi.signatures.get(irId);
 		if (signature == null || !signature.throwsReceiver)
 			return null;
 		if (tag == null)
@@ -566,7 +585,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		var abi = scalarAbi;
 		if (abi == null)
 			throw new InternalError("Missing scalar ABI");
-		var signature = abi.signatures.get(name),
+		var id = compiler.core.Symbol.SymbolTable.known(name);
+		var signature = id.isNone() ? null : abi.signatures.get(id),
 			body:Array<WasmInstruction> = [for (local in argumentLocals) LocalGet(local)];
 		if (signature == null || allocateLocal == null)
 			throw new InternalError('Missing scalar call signature "$name"');
@@ -588,8 +608,13 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		return body;
 	}
 
-	public function hasScalarVirtual(receiver:IrType, method:String):Bool
-		return scalarAbi != null && scalarAbi.scalarVirtuals.exists(WasmScalarAbi.virtualKey(receiver, method));
+	public function hasScalarVirtual(receiver:IrType, method:String):Bool {
+		var abi = scalarAbi;
+		if (abi == null)
+			return false;
+		var id = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver, method));
+		return !id.isNone() && abi.scalarVirtuals.exists(id);
+	}
 
 	public function scalarVirtualCall(receiver:IrValue, method:String, receiverLocal:Int, output:IrValue,
 			outputLocal:Int, arguments:Array<IrValue>,
@@ -597,7 +622,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		var abi = scalarAbi;
 		if (abi == null)
 			throw new InternalError("Missing scalar ABI");
-		var virtual = abi.scalarVirtuals.get(WasmScalarAbi.virtualKey(receiver.type, method));
+		var vId = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver.type, method));
+		var virtual = vId.isNone() ? null : abi.scalarVirtuals.get(vId);
 		if (virtual == null || allocateLocal == null)
 			throw new InternalError('Missing scalar virtual method "$method"');
 		var results:Array<Int> = [];

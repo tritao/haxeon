@@ -419,7 +419,8 @@ class WasmModuleSupport {
 
 	static function closureFunctionType(type:IrType, arguments:Array<IrType>, result:IrType,
 			abi:Null<WasmScalarAbi>):WasmFunctionType {
-		if (abi == null || !abi.scalarClosures.exists(IrTypeIdentity.text(type)))
+		var keyId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
+		if (abi == null || keyId.isNone() || !abi.scalarClosures.exists(keyId))
 			return {parameters: [for (argument in arguments) requireValueType(argument)], results: resultTypes(result)};
 		var parameters:Array<WasmValueType> = [],
 			results:Array<WasmValueType> = [];

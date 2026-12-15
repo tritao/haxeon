@@ -128,7 +128,7 @@ class IrOverrideBridges extends IrFunctionPass {
 				var fn = functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| (cache.methodNames.exists(fn.name) && !IrWalkTables.sameSignature(fn, prev))) {
+						|| (cache.methodNames.exists(fn.symbol.symbolId()) && !IrWalkTables.sameSignature(fn, prev))) {
 						ok = false;
 						break;
 					}
@@ -187,10 +187,10 @@ class IrOverrideBridges extends IrFunctionPass {
 			objects = rewritten;
 		}
 		if (memos != null && !memos.checks && inputObjects != null) {
-			var methodNames:Map<String, Bool> = [];
+			var methodNames = new SymbolMap<Bool>();
 			for (object in inputObjects)
 				for (entry in object.methods)
-					methodNames.set(entry.functionName.name, true);
+					methodNames.set(entry.functionName.symbolId(), true);
 			memos.overrideBridgesCache.write(0, {
 				preparedRun: currentRunNumber,
 				objectsIn: inputObjects,

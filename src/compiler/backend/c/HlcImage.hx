@@ -216,7 +216,7 @@ class HlcImage {
 		buffer.add("NULL};\n\n");
 		// The C compiler's line table keeps a `#line` path relative to its working directory when the path is under it, so the
 		// stack traces read the paths as written from here (`hlc_stack.c`).
-		var paths = [for (path in module.sourcePaths.keys()) path];
+		var paths = [for (pathId in module.sourcePaths.keys()) pathId.name()];
 		paths.sort(Reflect.compare);
 		buffer.add('const int hlc_source_path_count = ${paths.length};\n');
 		buffer.add("const char *const hlc_source_paths[] = {");

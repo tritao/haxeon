@@ -1,5 +1,7 @@
 package compiler.ir.reuse;
 
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
 import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
@@ -40,7 +42,7 @@ class IrStageMemos {
 	public inline function rewrote():Void
 		rewrites++;
 
-	final queries:Map<String, IrStageQueries> = [];
+	final queries:SymbolMap<IrStageQueries> = new SymbolMap();
 
 	/** The inliner's memo (`IrInlineQueries`). */
 	final inlineQueries:compiler.ir.passes.IrInliner.IrInlineQueries;
@@ -52,16 +54,16 @@ class IrStageMemos {
 	public final namedHelpers:IrNamedHelpers;
 
 	/** The whole-program walks and steps (`IrMemoDeclarations.steps`), by name. */
-	final walks:Map<String, IrWalkMemo<Dynamic, Dynamic>> = [];
+	final walks:SymbolMap<IrWalkMemo<Dynamic, Dynamic>> = new SymbolMap();
 
 	/** The contribution summaries the steps declare (`IrSummaryKey`), by name. */
-	final summaries:Map<String, IrContributionSummary<Dynamic>> = [];
+	final summaries:SymbolMap<IrContributionSummary<Dynamic>> = new SymbolMap();
 
 	/**
 	 * The kinds of the contributions the steps declare (`IrContributionKey`), by name: all registered when the session starts, so a
 	 * store loaded before a step runs finds the kind of what it holds.
 	 */
-	final contributions:Map<String, compiler.query.QueryKind.QueryKindBase> = [];
+	final contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase> = new SymbolMap();
 
 	/**
 	 * The slot and summary of each function of the stage run under way (`IrFunctionStages.run`), their storage kept from one run to
@@ -176,19 +178,20 @@ class IrStageMemos {
 			output) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.write(summary, table, output),
 			(input, _) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.readStored(table, input)));
 		for (key in declarations.contributions)
-			contributions.set(key.name(), key.register(database, table));
+			contributions.set(SymbolTable.intern(key.name()), key.register(database, table));
 		for (key in declarations.steps) {
 			var made = key.registerStep(database, table, walkSummaries, contributions);
-			contributions.set(key.name(), made);
-			walks.set(key.name(), made);
+			var keyId = SymbolTable.intern(key.name());
+			contributions.set(keyId, made);
+			walks.set(keyId, made);
 		}
 		for (key in declarations.summaries)
-			summaries.set(key.name(), key.register(database, table));
+			summaries.set(SymbolTable.intern(key.name()), key.register(database, table));
 		inlineQueries = new compiler.ir.passes.IrInliner.IrInlineQueries(database, table);
 		typeEncodings = database.register(new compiler.query.ComputedQueryKind<String>("ir-type-encodings",
 			(left, right) -> left == right));
 		for (configuration in declarations.laneConfigurations)
-			laneKinds.set(configuration, database.register(new compiler.query
+			laneKinds.set(SymbolTable.intern(configuration), database.register(new compiler.query
 				.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>("ir-inline-enum-lanes "
 				+ configuration, (left, right) -> left == right)));
 		verifyAnswers = new compiler.ir.IrVerifyStage.IrVerifyAnswers(stageFacts);
@@ -277,10 +280,10 @@ class IrStageMemos {
 		return queriesOf(name, settles, true);
 
 	function declareStage(name:String, settles:Bool, shared:Bool):Void
-		queries.set(name, new IrStageQueries(database, name, settles, shared, table, stageRuns, warmSite));
+		queries.set(SymbolTable.intern(name), new IrStageQueries(database, name, settles, shared, table, stageRuns, warmSite));
 
 	function queriesOf(name:String, settles:Bool, shared:Bool):IrStageQueries {
-		var known = queries.get(name);
+		var known = queries.get(SymbolTable.intern(name));
 		if (known == null)
 			throw new compiler.core.InternalError("the IR stage " + name
 				+ " is not declared (IrPipeline.memoDeclarations)");
@@ -341,7 +344,7 @@ class IrStageMemos {
 
 	/** The summary named `name`, one of the declared (`IrSummaryKey.of`). */
 	public function summaryNamed(name:String):IrContributionSummary<Dynamic> {
-		var known = summaries.get(name);
+		var known = summaries.get(SymbolTable.intern(name));
 		if (known == null)
 			throw new compiler.core
 				.InternalError('contribution summary $name is not declared (IrPipeline.memoDeclarations)');
@@ -350,7 +353,7 @@ class IrStageMemos {
 
 	/** The kind of the contribution named `name`, one of the declared (`IrContributionKey.of`). */
 	public function contribution(name:String):compiler.query.QueryKind.QueryKindBase {
-		var kind = contributions.get(name);
+		var kind = contributions.get(SymbolTable.intern(name));
 		if (kind == null)
 			throw new compiler.core
 				.InternalError('contribution $name is not declared (IrPipeline.memoDeclarations)');
@@ -370,8 +373,8 @@ class IrStageMemos {
 	}
 
 	/** The lanes of each enum's cases (`IrInlineEnumLayout.lanesOf`), by the configuration they are laid out in. */
-	final laneKinds:Map<String, compiler.query.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>>
-		= [];
+	final laneKinds:SymbolMap<compiler.query.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>>
+		= new SymbolMap();
 
 	/**
 	 * The kind of the lanes `IrInlineEnumLayout` lays out in the configuration `name` (pointer width, target, canonical), by the
@@ -380,7 +383,7 @@ class IrStageMemos {
 	 */
 	public function inlineEnumLanes(name:String):compiler.query
 		.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes> {
-		var known = laneKinds.get(name);
+		var known = laneKinds.get(SymbolTable.intern(name));
 		if (known == null)
 			throw new compiler.core
 				.InternalError('the inline enum lanes of $name are not declared (IrPipeline.memoDeclarations)');
@@ -461,14 +464,14 @@ class IrStageMemos {
 		new WrittenQueryKind<IrGenericOwnerErasureCache>("ir-warm generic-owner-erasure", true);
 
 	/** The liveness of each function after each walk that publishes it (`IrLiveness`), by the walk's declaration. */
-	final livenessByWalk:Map<String, IrLiveness> = [];
+	final livenessByWalk:SymbolMap<IrLiveness> = new SymbolMap();
 
 	/** The liveness the walk declared as `key` publishes (`IrLiveness.declaration`). */
 	public function liveness(key:IrKeptKey<IrLiveness.IrLivenessState>):IrLiveness {
-		var known = livenessByWalk.get(key.name());
+		var id = SymbolTable.intern(key.name()), known = livenessByWalk.get(id);
 		if (known == null) {
 			known = new IrLiveness(this, key);
-			livenessByWalk.set(key.name(), known);
+			livenessByWalk.set(id, known);
 		}
 		return known;
 	}
@@ -543,15 +546,15 @@ class IrStageMemos {
 	var warmRegistered = false;
 
 	/** The sites of the warm caches kept by site, each with its key, given the first time it is asked for. */
-	final warmSites:Map<String, Int> = [];
+	final warmSites:SymbolMap<Int> = new SymbolMap();
 
 	/** The key of the warm caches' site `name` (`warmSite`), kept for the session: the sites name no memo. */
 	public function warmSite(name:String):Int {
-		var known = warmSites.get(name);
+		var id = SymbolTable.intern(name), known = warmSites.get(id);
 		if (known != null)
 			return known;
 		var given = warmSitesGiven++;
-		warmSites.set(name, given);
+		warmSites.set(id, given);
 		return given;
 	}
 
@@ -673,9 +676,9 @@ class IrStageQueries {
 	 * function by its name's number, plus one (`partKey`); and by key, the name's number. A kind the stages share, of the few
 	 * functions each derives or adds (`sharedKey`), keeps a part's keys in a map, not in an array as long as the names.
 	 */
-	final parts:Map<String, Array<Int>> = [];
+	final parts:SymbolMap<Array<Int>> = new SymbolMap();
 
-	final sharedParts:Map<String, Map<Int, Int>> = [];
+	final sharedParts:SymbolMap<Map<Int, Int>> = new SymbolMap();
 
 	/** 1-entry cache for `readKey` on parted stages (`value-array-rewrite`, `value-array-scalar`). */
 	var lastPartName:Null<String> = null;
@@ -819,13 +822,13 @@ class IrStageQueries {
 	public function part(name:String):Array<Int> {
 		if (!parted)
 			throw new compiler.core.InternalError('stage "${functions.kindName}" is not marked parted');
-		var known = parts.get(name);
+		var id = SymbolTable.intern(name), known = parts.get(id);
 		if (known == null) {
 			known = [];
 			var named = compiler.ir.IrSymbol.functionKeysGiven();
 			if (named > 0)
 				compiler.query.QueryKind.QueryRead.extend(known, named + (named >> 4));
-			parts.set(name, known);
+			parts.set(id, known);
 		}
 		return known;
 	}
@@ -856,9 +859,9 @@ class IrStageQueries {
 
 	/** The key of the function whose name's number is `named` in part `name` of a kind the stages share. */
 	public function sharedKey(name:String, named:Int):Int {
-		var keys = sharedParts.get(name);
+		var id = SymbolTable.intern(name), keys = sharedParts.get(id);
 		if (keys == null)
-			sharedParts.set(name, keys = []);
+			sharedParts.set(id, keys = []);
 		var known = keys.get(named);
 		if (known != null)
 			return known;
@@ -949,15 +952,15 @@ class IrStageQueries {
 	final siteOf:String->Int;
 	final runName:String;
 	final unpartedSite:Int;
-	final partSites:Map<String, Int> = [];
+	final partSites:SymbolMap<Int> = new SymbolMap();
 
 	function runSite(part:Null<String>):Int {
 		if (part == null)
 			return unpartedSite;
-		var known = partSites.get(part);
+		var id = SymbolTable.intern(part), known = partSites.get(id);
 		if (known == null) {
 			known = siteOf(runName + PART_END + part);
-			partSites.set(part, known);
+			partSites.set(id, known);
 		}
 		return known;
 	}
@@ -1148,7 +1151,7 @@ class IrContributionSummary<T> {
 	final keys:compiler.query.QuerySummary;
 
 	/** The items' keys by text, and the items and their texts by key: a key is never given to another item. */
-	final ids:Map<String, Int> = [];
+	final ids:SymbolMap<Int> = new SymbolMap();
 
 	final items:Array<T> = [];
 	final texts:Array<String> = [];
@@ -1169,7 +1172,7 @@ class IrContributionSummary<T> {
 	public function persist(table:compiler.ir.codec.IrFunctionTable, codec:IrSummaryItems<T>):Void
 		keys.persistAs(IrStageMemos.functionKeyIdentity, (key, output) -> output.text(texts[key]), input -> {
 			// A key a store names takes its item when the segment's memos load, after its tables (`awaited`).
-			var text = input.text(), known = ids.get(text);
+			var text = input.text(), known = ids.get(SymbolTable.intern(text));
 			if (known != null)
 				return known;
 			var key = intern(text, cast null);
@@ -1188,7 +1191,7 @@ class IrContributionSummary<T> {
 		var key = items.length;
 		items.push(item);
 		texts.push(text);
-		ids.set(text, key);
+		ids.set(SymbolTable.intern(text), key);
 		return key;
 	}
 
@@ -1257,7 +1260,7 @@ class IrContributionSummary<T> {
 
 	function keysOf(named:haxe.ds.ReadOnlyArray<T>, text:T->String):Array<Int>
 		return named.length == 0 ? none : [for (item in named) {
-			var identity = text(item), known = ids.get(identity);
+			var identity = text(item), known = ids.get(SymbolTable.intern(identity));
 			known != null ? known : intern(identity, item);
 		}];
 
@@ -1369,7 +1372,7 @@ interface IrStepDeclaration {
 	function name():String;
 	function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
 			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
-			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic>;
+			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic>;
 }
 
 /**
@@ -1484,7 +1487,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	final kindName:String;
 	final same:(S, S) -> Bool;
 	final codec:Null<IrStepCodec<S, R>>;
-	final lookupFactory:Null<Map<String, compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>>;
+	final lookupFactory:Null<SymbolMap<compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>>;
 	final resultCodec:Null<IrResultCodec<R>>;
 
 	/** The summaries that give the step nothing (`IrWalkMemo.inertWhen`), or null. */
@@ -1492,7 +1495,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	final providers:IrProviderDependency;
 
 	public function new(kindName:String, @:escaping same:(S, S) -> Bool, ?codec:IrStepCodec<S, R>,
-			?lookupFactory:Map<String, compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>,
+			?lookupFactory:SymbolMap<compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>,
 			?resultCodec:IrResultCodec<R>, ?inert:S->Bool, providers:IrProviderDependency = ReadsProviders) {
 		this.kindName = kindName;
 		this.same = same;
@@ -1517,7 +1520,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 
 	public function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
 			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
-			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
+			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made = database.register(new IrWalkMemo<S, R>(kindName, same)),
 			stored = codec,
 			res = resultCodec,
@@ -1563,7 +1566,7 @@ class IrWalkKey<R> implements IrStepDeclaration {
 
 	public function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
 			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
-			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
+			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made =
 			database.register(new IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, R>(kindName,
 			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same)),
@@ -1593,7 +1596,7 @@ interface IrContributionDeclaration {
  * reads its values through `of`.
  */
 interface IrContributionLookup {
-	function lookupIn(contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):Dynamic;
+	function lookupIn(contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):Dynamic;
 }
 
 @:generic
@@ -1630,8 +1633,8 @@ class IrContributionKey<T> implements IrContributionDeclaration implements IrCon
 		return cast memos.contribution(kindName);
 
 	/** Returns the lazy per-function lookup (`IrFunctionValues.of`) for this contribution. */
-	public function lookupIn(contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):Dynamic {
-		var raw = contributions.get(kindName);
+	public function lookupIn(contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):Dynamic {
+		var raw = contributions.get(SymbolTable.intern(kindName));
 		if (raw == null)
 			throw new compiler.core.InternalError('Unregistered contribution "$kindName"');
 		var values:IrFunctionValues<T> = cast raw;
@@ -1654,9 +1657,9 @@ typedef IrTagEscapesCache = {
 	var preparedRun:Int;
 	final eligibleNames:Array<String>;
 	final functionsIn:Array<IrFunction>;
-	final boxNames:Map<String, String>;
-	final unboxNames:Map<String, String>;
-	final adapterEnums:Map<String, String>;
+	final boxNames:SymbolMap<String>;
+	final unboxNames:SymbolMap<String>;
+	final adapterEnums:SymbolMap<String>;
 	final tags:Bool;
 }
 
@@ -1670,26 +1673,26 @@ typedef IrEnumTagLoweringCache = {
 	final cNativesIn:Array<compiler.ir.Ir.IrCNative>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
-	final names:Map<String, Bool>;
-	final dynamicUnboxes:Map<String, compiler.ir.Ir.IrType>;
-	final tagEqualities:Map<String, Bool>;
+	final names:SymbolMap<Bool>;
+	final dynamicUnboxes:SymbolMap<compiler.ir.Ir.IrType>;
+	final tagEqualities:SymbolMap<Bool>;
 	final equalityIndices:Array<Int>;
-	final nativeWrappers:Map<String, String>;
+	final nativeWrappers:SymbolMap<String>;
 	final generated:Array<IrFunction>;
-	final generatedByName:compiler.core.Symbol.SymbolMap<IrFunction>;
+	final generatedByName:SymbolMap<IrFunction>;
 	final rewrittenGenerated:Array<IrFunction>;
 	final wrapperRequired:Array<String>;
 	final objectsOut:Array<compiler.ir.Ir.IrObject>;
 	final staticsOut:Array<compiler.ir.Ir.IrStaticField>;
 	final interfacesOut:Array<compiler.ir.Ir.IrInterface>;
 	final enumsOut:Array<compiler.ir.Ir.IrEnum>;
-	final boxNames:Map<String, String>;
-	final unboxNames:Map<String, String>;
-	final adapterEnums:Map<String, String>;
+	final boxNames:SymbolMap<String>;
+	final unboxNames:SymbolMap<String>;
+	final adapterEnums:SymbolMap<String>;
 	final tags:Bool;
 	final changing:Array<Int>;
-	var finishKeptEqualities:Null<compiler.core.Symbol.SymbolMap<Bool>>;
-	var finishEqualityNames:Null<Map<String, Bool>>;
+	var finishKeptEqualities:Null<SymbolMap<Bool>>;
+	var finishEqualityNames:Null<SymbolMap<Bool>>;
 	var finishRequiredNames:Null<Array<String>>;
 	var finishBaselineIn:Null<Array<IrFunction>>;
 
@@ -1738,7 +1741,7 @@ typedef IrEntryPruneCache = {
 	final liveness:Int;
 	final roots:Array<String>;
 	final initializers:Array<String>;
-	final initializerSet:Map<String, Bool>;
+	final initializerSet:SymbolMap<Bool>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final keptOutIndex:Array<Int>;
@@ -1772,7 +1775,7 @@ typedef IrTypedDispatchCache = {
 	final createdClasses:Null<Map<String, Bool>>;
 	final interfaceBoxes:Null<Map<String, Bool>>;
 	final functionsIn:Array<IrFunction>;
-	final sensitiveNames:Map<String, Bool>;
+	final sensitiveNames:SymbolMap<Bool>;
 	final placements:Array<IrTypedDispatchPlacement>;
 	final derivedSlots:Array<Int>;
 }
@@ -1812,19 +1815,19 @@ typedef IrEnumDynamicDispatchCache = {
 	final reachedNatives:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
-	final sensitiveNames:Map<String, Bool>;
-	final requests:Map<String, compiler.ir.Ir.IrType>;
+	final sensitiveNames:SymbolMap<Bool>;
+	final requests:SymbolMap<compiler.ir.Ir.IrType>;
 	final requestedIds:Array<String>;
-	final equalities:Map<String, String>;
-	final reflectiveEqualities:Map<String, String>;
-	final boxNames:Map<String, String>;
-	final viewNames:Map<String, String>;
-	final unboxNames:Map<String, String>;
-	final taken:Map<String, Bool>;
+	final equalities:SymbolMap<String>;
+	final reflectiveEqualities:SymbolMap<String>;
+	final boxNames:SymbolMap<String>;
+	final viewNames:SymbolMap<String>;
+	final unboxNames:SymbolMap<String>;
+	final taken:SymbolMap<Bool>;
 	final needsEqual:Bool;
 	final needsReflect:Bool;
-	final dropped:Map<String, Bool>;
-	final encodings:Map<String, String>;
+	final dropped:SymbolMap<Bool>;
+	final encodings:SymbolMap<String>;
 	final made:Array<IrFunction>;
 	var finishBaselineIn:Null<Array<IrFunction>>;
 	var finishedRun:Int;
@@ -1852,7 +1855,7 @@ typedef IrObjectReflectionCache = {
 	final tableDispatch:Bool;
 	final reachedIn:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
-	final sensitiveMethodNames:Map<String, Bool>;
+	final sensitiveMethodNames:SymbolMap<Bool>;
 	final nativesOut:Array<compiler.ir.Ir.IrNative>;
 	final generated:Array<IrFunction>;
 	final derivedSlots:Array<Int>;
@@ -1910,7 +1913,7 @@ typedef IrOverrideBridgesCache = {
 	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
-	final methodNames:Map<String, Bool>;
+	final methodNames:SymbolMap<Bool>;
 	final byName:compiler.ir.IrObjectTable;
 	final bridges:Array<IrFunction>;
 	final objectsOut:Array<compiler.ir.Ir.IrObject>;
@@ -1922,9 +1925,9 @@ typedef IrStaticNullChecksCache = {
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
-	final consulted:Map<String, Bool>;
+	final consulted:SymbolMap<Bool>;
 	final usedByMethodFallback:Bool;
-	final reached:Map<String, Bool>;
+	final reached:SymbolMap<Bool>;
 	var finishHelperKeys:Null<Array<String>>;
 	var finishMadeHelpers:Null<Array<IrFunction>>;
 	var finishDerivedSlots:Null<Array<Int>>;
@@ -1946,8 +1949,8 @@ typedef IrRuntimeSurfaceCache = {
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
 	final cNativesIn:Array<compiler.ir.Ir.IrCNative>;
 	final functionsIn:Array<IrFunction>;
-	final sensitiveEntryNames:Map<String, Bool>;
-	final cNativeCallerNames:Map<String, Bool>;
+	final sensitiveEntryNames:SymbolMap<Bool>;
+	final cNativeCallerNames:SymbolMap<Bool>;
 	final cNativeDerivedSlots:Array<Int>;
 	final entryDerivedSlot:Int;
 	final enumsOut:Array<compiler.ir.Ir.IrEnum>;
@@ -1969,9 +1972,9 @@ typedef IrValueArrayRewriteCache = {
 	final staticsIn:Array<compiler.ir.Ir.IrStaticField>;
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
 	final functionsIn:Array<IrFunction>;
-	final sensitiveNames:Map<String, Bool>;
-	final trackedValues:Map<String, Bool>;
-	final trackedInlineEnums:Map<String, Bool>;
+	final sensitiveNames:SymbolMap<Bool>;
+	final trackedValues:SymbolMap<Bool>;
+	final trackedInlineEnums:SymbolMap<Bool>;
 	final hasTypedRuntime:Bool;
 	final lanes:compiler.ir.IrVerifier.IrValueArrayLanes;
 	final functionsOut:Array<IrFunction>;
@@ -1988,15 +1991,15 @@ typedef IrValueConstructorJoinsCache = {
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final enumsIn:Array<compiler.ir.Ir.IrEnum>;
 	final functionsIn:Array<IrFunction>;
-	final candidateKeys:Map<String, Bool>;
+	final candidateKeys:SymbolMap<Bool>;
 	final table:compiler.ir.IrObjectTable;
 	final layouts:compiler.ir.passes.values.IrInlineValueLayout;
-	final packets:Map<String, Bool>;
+	final packets:SymbolMap<Bool>;
 	final valueObjects:compiler.ir.IrObjectTable;
-	final prepared:Map<String, compiler.ir.IrBody>;
-	final branches:Map<String, compiler.ir.IrBody>;
-	final accessors:Map<String, compiler.ir.IrBody>;
-	final forms:Map<String, Null<IrFunction>>;
+	final prepared:SymbolMap<compiler.ir.IrBody>;
+	final branches:SymbolMap<compiler.ir.IrBody>;
+	final accessors:SymbolMap<compiler.ir.IrBody>;
+	final forms:SymbolMap<Null<IrFunction>>;
 	final phiFact:Int;
 }
 
@@ -2004,7 +2007,7 @@ typedef IrOptionalScalarFlowCache = {
 	var preparedRun:Int;
 	final declarationsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
-	final candidates:Map<String, Bool>;
+	final candidates:SymbolMap<Bool>;
 }
 
 typedef IrScalarArgumentsFinishCache = {

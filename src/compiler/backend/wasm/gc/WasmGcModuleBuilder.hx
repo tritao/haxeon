@@ -166,7 +166,7 @@ class WasmGcModuleBuilder {
 				continue;
 			if (fn.name == "__entry" && preferredEntry != "__entry")
 				continue;
-			var scalarSignature = scalarAbi.signatures.get(fn.name),
+			var scalarSignature = scalarAbi.signatures.get(fn.symbol.symbolId()),
 				type = scalarSignature == null ? plan.wasmFunctionType([for (argument in fn.arguments) argument.type],
 					fn.result) : plan.scalarSignatureType(scalarSignature);
 			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type)));
@@ -222,8 +222,8 @@ class WasmGcModuleBuilder {
 					functionInterop, functionRepresentation, null);
 			});
 		var receiverExceptions = false;
-		for (name => signature in scalarAbi.signatures)
-			if (signature.throwsReceiver && reachable.exists(compiler.core.Symbol.SymbolTable.intern(name)))
+		for (id => signature in scalarAbi.signatures)
+			if (signature.throwsReceiver && reachable.exists(id))
 				receiverExceptions = true;
 		var exceptionTagType:Null<Int> = (WasmModuleSupport.hasExceptions(program) || receiverExceptions)
 			? module.typeIndex({
@@ -1416,7 +1416,8 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC instance closure target "$targetName" is not reachable');
 			if (functions.exists(thunkName))
 				throw new InternalError('Wasm GC closure thunk name collides with function "$thunkName"');
-			var scalar = plan.scalarSignatures.get(targetName),
+			var targetId = compiler.core.Symbol.SymbolTable.known(targetName),
+				scalar = targetId.isNone() ? null : plan.scalarSignatures.get(targetId),
 				parameters = [Ref({nullable: true, heap: Any})]
 					.concat([for (argument in target.arguments.slice(1)) plan.valueType(argument.type)]),
 				results = scalar != null ? plan.scalarResultTypes(scalar) : switch target.result {

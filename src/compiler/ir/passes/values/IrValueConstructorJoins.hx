@@ -1,5 +1,7 @@
 package compiler.ir.passes.values;
 
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -33,12 +35,12 @@ class IrValueConstructorJoins extends IrValueConstructors {
 	final scalarizeJoins:Bool;
 	var table:IrObjectTable;
 	var layouts:IrInlineValueLayout;
-	var packets:Map<String, Bool>;
+	var packets:SymbolMap<Bool>;
 	final phiDeclarations:() -> Int;
 	var cachedPhiFact = 0;
 	var hasCachedPhiFact = false;
 	var cacheHit:Null<IrValueConstructorJoinsCache> = null;
-	var candidateKeys:Null<Map<String, Bool>> = null;
+	var candidateKeys:Null<SymbolMap<Bool>> = null;
 
 	public function new(program:IrProgram, scratch:IrPassScratch, memos:Null<IrStageMemos>, scalarizeJoins:Bool) {
 		super(program, scratch, memos);
@@ -61,11 +63,11 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			var index = IrProgramIndex.of(program);
 			this.table = IrObjectTable.ofIndex(index);
 			this.layouts = new IrInlineValueLayout(table);
-			var packetMap:Map<String, Bool> = [];
+			var packetMap = new SymbolMap<Bool>();
 			for (declaration in program.enums) {
 				var storage = declaration.inlineStorage;
 				if (storage != null)
-					packetMap.set(storage, true);
+					packetMap.set(SymbolTable.intern(storage), true);
 			}
 			this.packets = packetMap;
 			if (memos == null) {
@@ -105,7 +107,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				var fn = functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| cache.candidateKeys.exists(fn.name)
+						|| cache.candidateKeys.exists(fn.symbol.symbolId())
 						|| isCandidateConstructorOrAccessor(fn)
 						|| isCandidateConstructorOrAccessor(prev)) {
 						ok = false;
@@ -132,16 +134,16 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		cacheHit = null;
 		super.prepare(functions, summaries, names);
 		if (memos != null && !memos.checks) {
-			var keys:Map<String, Bool> = [];
+			var keys = new SymbolMap<Bool>();
 			for (fn in functions)
 				if (isCandidateConstructorOrAccessor(fn))
-					keys.set(fn.name, true);
-			for (name => _ in accessors)
-				keys.set(name, true);
-			for (name => _ in prepared)
-				keys.set(name, true);
-			for (name => _ in branches)
-				keys.set(name, true);
+					keys.set(fn.symbol.symbolId(), true);
+			for (id => _ in accessors)
+				keys.set(id, true);
+			for (id => _ in prepared)
+				keys.set(id, true);
+			for (id => _ in branches)
+				keys.set(id, true);
 			candidateKeys = keys;
 			var factVal = hasCachedPhiFact ? cachedPhiFact : phiDeclarations();
 			memos.valueConstructorJoinsCache.write(0, {

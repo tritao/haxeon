@@ -265,19 +265,26 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function runtimeFunction(name:String):Int
 		return WasmModuleSupport.requiredFunctionIndex(gc.functions, name);
 
-	public function hasScalarCall(name:String):Bool
-		return plan.scalarSignatures.exists(name);
+	public function hasScalarCall(name:String):Bool {
+		var id = compiler.core.Symbol.SymbolTable.known(name);
+		return !id.isNone() && plan.scalarSignatures.exists(id);
+	}
 
-	public function hasScalarClosure(type:IrType):Bool
-		return plan.scalarClosures.exists(IrTypeIdentity.text(type));
+	public function hasScalarClosure(type:IrType):Bool {
+		var id = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
+		return !id.isNone() && plan.scalarClosures.exists(id);
+	}
 
-	public function hasScalarVirtual(receiver:IrType, method:String):Bool
-		return plan.scalarVirtuals.exists(WasmScalarAbi.virtualKey(receiver, method));
+	public function hasScalarVirtual(receiver:IrType, method:String):Bool {
+		var id = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver, method));
+		return !id.isNone() && plan.scalarVirtuals.exists(id);
+	}
 
 	/** Turn an uncaught method exception into receiver state plus the original exception. */
 	public function scalarExceptionWrapper(ir:IrBody, body:Array<WasmInstruction>, locals:Map<Int, Int>,
 			tag:Null<Int>, cleanup:Array<WasmInstruction>):Null<Array<WasmInstruction>> {
-		var signature = plan.scalarSignatures.get(ir.name);
+		var irId = compiler.core.Symbol.SymbolTable.known(ir.name);
+		var signature = irId.isNone() ? null : plan.scalarSignatures.get(irId);
 		if (signature == null || !signature.throwsReceiver)
 			return null;
 		if (tag == null)
@@ -324,7 +331,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function scalarCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>,
 			functionIndex:Int):Array<WasmInstruction> {
-		var signature = plan.scalarSignatures.get(name);
+		var id = compiler.core.Symbol.SymbolTable.known(name);
+		var signature = id.isNone() ? null : plan.scalarSignatures.get(id);
 		if (signature == null)
 			throw new InternalError('Unknown scalar Wasm GC call "$name"');
 		var body:Array<WasmInstruction> = [for (local in argumentLocals) LocalGet(local)];
@@ -404,7 +412,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function scalarVirtualCall(receiver:IrValue, method:String, receiverLocal:Int, output:IrValue,
 			outputLocal:Int, arguments:Array<IrValue>,
 			argumentLocals:Array<Int>):Array<WasmInstruction> {
-		var virtual = plan.scalarVirtuals.get(WasmScalarAbi.virtualKey(receiver.type, method));
+		var vId = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver.type, method));
+		var virtual = vId.isNone() ? null : plan.scalarVirtuals.get(vId);
 		if (virtual == null)
 			throw new InternalError('Missing scalar virtual method "$method"');
 		var resultLocals:Array<Int> = [];

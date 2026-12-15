@@ -167,7 +167,7 @@ class IrEntryPrune {
 				var fn = fns[i], prev = prevFns[i];
 				var valid = true;
 				if (fn != prev) {
-					if (fn.name != prev.name || cache.initializerSet.exists(fn.name)
+					if (fn.name != prev.name || cache.initializerSet.exists(fn.symbol.symbolId())
 						|| cache.result.stubbed.exists(fn.symbol.symbolId())) {
 						valid = false;
 					} else if (cache.keptOutIndex[i] >= 0) {
@@ -285,10 +285,10 @@ class IrEntryPrune {
 			keepPrunedObjects(program.objects, cacheInputObjs, cache);
 		var uninitialized:Map<String, Bool> = [],
 			initDerivedNames:Array<String> = [],
-			named:Map<String, Bool> = [];
+			named = new SymbolMap<Bool>();
 		if (initializers.length > 0) {
 			for (name in initializers)
-				named.set(name, true);
+				named.set(SymbolTable.intern(name), true);
 			var scratch:Null<IrPassScratch> = null,
 				trims = stageMemos == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, stageMemos),
 				readGlobals = walked.readGlobals,
@@ -301,7 +301,7 @@ class IrEntryPrune {
 				};
 			for (index in 0...program.functions.length) {
 				var fn = program.functions[index];
-				if (!named.exists(fn.name))
+				if (!named.exists(fn.symbol.symbolId()))
 					continue;
 				if (scratch == null)
 					scratch = new IrPassScratch();
@@ -318,7 +318,7 @@ class IrEntryPrune {
 			if (scratch != null && !emptied.isEmpty()) {
 				for (index in 0...program.functions.length) {
 					var fn = program.functions[index];
-					if (named.exists(fn.name) && !emptied.exists(fn.symbol.symbolId())) {
+					if (named.exists(fn.symbol.symbolId()) && !emptied.exists(fn.symbol.symbolId())) {
 						var trimmed = withoutCalls(fn, emptied, scratch, trims, stageMemos);
 						if (trimmed != null) {
 							if (trims != null)

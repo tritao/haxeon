@@ -1,6 +1,8 @@
 package compiler.ir.analysis;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -90,15 +92,16 @@ class IrInitializationCalls {
 	}
 
 	/** The functions that evaluating `root` can call, `root` included, among those `exists` says the program has. */
-	public function reachable(root:String, exists:String->Bool):Map<String, Bool> {
-		var reached:Map<String, Bool> = [], pending = [root];
+	public function reachable(root:String, exists:String->Bool):SymbolMap<Bool> {
+		var reached = new SymbolMap<Bool>(), pending = [root];
 		while (pending.length > 0) {
 			var name = pending.pop();
 			if (name == null)
 				break;
-			if (reached.exists(name) || !exists(name))
+			var id = SymbolTable.intern(name);
+			if (reached.exists(id) || !exists(name))
 				continue;
-			reached.set(name, true);
+			reached.set(id, true);
 			for (callee in calls(name))
 				pending.push(callee);
 		}
@@ -286,8 +289,12 @@ class IrInitializationCalls {
 	}
 
 	/** Returns the set of function names whose call summaries were inspected during reachability. */
-	public function consulted():Map<String, Bool>
-		return [for (name in summaries.keys()) name => true];
+	public function consulted():SymbolMap<Bool> {
+		var result = new SymbolMap<Bool>();
+		for (name in summaries.keys())
+			result.set(SymbolTable.intern(name), true);
+		return result;
+	}
 
 	/** Returns whether any call resolution fell back to scanning methods across all functions. */
 	public function usedByMethod():Bool

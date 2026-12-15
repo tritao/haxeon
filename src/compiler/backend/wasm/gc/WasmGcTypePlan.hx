@@ -49,9 +49,9 @@ typedef WasmGcArrayTypePlan = {
 class WasmGcTypePlan {
 	public final program:IrProgram;
 	public final runtimeTypeIds:compiler.backend.wasm.WasmTypeIdPlan;
-	public final scalarSignatures:Map<String, WasmScalarSignature>;
-	public final scalarClosures:Map<String, Bool>;
-	public final scalarVirtuals:Map<String, WasmScalarVirtual>;
+	public final scalarSignatures:SymbolMap<WasmScalarSignature>;
+	public final scalarClosures:SymbolMap<Bool>;
+	public final scalarVirtuals:SymbolMap<WasmScalarVirtual>;
 	/** Recursive scalar leaves for value locals, signatures and inline holder fields. */
 	public final values:WasmValueLayout;
 	public final typeGroups:Array<WasmTypeGroup> = [];
@@ -159,13 +159,13 @@ class WasmGcTypePlan {
 	final plannedFunctionTypes:SymbolMap<WasmFunctionType> = new SymbolMap();
 
 	public function new(program:IrProgram, inlineValueFields = false,
-			?scalarSignatures:Map<String, WasmScalarSignature>,
-			?scalarClosures:Map<String, Bool>, ?scalarVirtuals:Map<String, WasmScalarVirtual>) {
+			?scalarSignatures:SymbolMap<WasmScalarSignature>,
+			?scalarClosures:SymbolMap<Bool>, ?scalarVirtuals:SymbolMap<WasmScalarVirtual>) {
 		this.program = program;
 		this.runtimeTypeIds = compiler.backend.wasm.WasmTypeIdPlan.forProgram(program);
-		this.scalarSignatures = scalarSignatures == null ? [] : scalarSignatures;
-		this.scalarClosures = scalarClosures == null ? [] : scalarClosures;
-		this.scalarVirtuals = scalarVirtuals == null ? [] : scalarVirtuals;
+		this.scalarSignatures = scalarSignatures == null ? new SymbolMap() : scalarSignatures;
+		this.scalarClosures = scalarClosures == null ? new SymbolMap() : scalarClosures;
+		this.scalarVirtuals = scalarVirtuals == null ? new SymbolMap() : scalarVirtuals;
 		this.inlineValueFields = inlineValueFields;
 		for (object in program.objects) if (object.isValue) leafValueObjects.set(SymbolTable.intern(object.name), true);
 		for (object in program.objects) if (object.base != null) leafValueObjects.remove(SymbolTable.intern(object.base));
@@ -404,8 +404,10 @@ class WasmGcTypePlan {
 
 	public function closureFunctionType(type:IrType):WasmFunctionType
 		return switch type {
-			case Function(arguments, result): scalarClosures.exists(IrTypeIdentity.text(type))
-				? scalarFunctionType(arguments, result) : wasmFunctionType(arguments, result);
+			case Function(arguments, result):
+				var id = SymbolTable.known(IrTypeIdentity.text(type));
+				!id.isNone() && scalarClosures.exists(id)
+					? scalarFunctionType(arguments, result) : wasmFunctionType(arguments, result);
 			default: throw new InternalError('Not a Wasm GC closure type: $type');
 		};
 

@@ -1,6 +1,8 @@
 package compiler.ir.passes.nullability;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrInitializationCalls;
 import compiler.ir.analysis.IrInitializationCalls.IrInitCalls;
 import compiler.ir.IrBody;
@@ -56,7 +58,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	/** By name, the checks asked for: the static and the receiver's value type, or null for any other receiver. */
 	final helpers:Map<String, {name:String, valueType:Null<IrType>}> = [];
 
-	var reached:Map<String, Bool> = [];
+	var reached:SymbolMap<Bool> = new SymbolMap();
 	var cacheHit:Null<IrStaticNullChecksCache> = null;
 	var pendingCache:Null<IrStaticNullChecksCache> = null;
 	var currentRunNumber = 0;
@@ -155,7 +157,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 						ok = false;
 						break;
 					}
-					if (cache.consulted.exists(fn.name)) {
+					if (cache.consulted.exists(fn.symbol.symbolId())) {
 						if (!IrInitCalls.same(IrInitCalls.calls(fn, builder, null),
 							IrInitCalls.calls(prev, builder, null))) {
 							ok = false;
@@ -209,7 +211,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 
 	override public function fact(kind:Int, key:String):Int
 		return switch kind {
-			case REACHED: reached.exists(key) ? 1 : 0;
+			case REACHED: reached.exists(SymbolTable.intern(key)) ? 1 : 0;
 			case _:
 				var index = declarations, object = index == null ? null : index.object(key);
 				object != null && object.isValue ? 1 : 0;

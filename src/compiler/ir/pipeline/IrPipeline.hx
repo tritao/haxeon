@@ -966,7 +966,7 @@ class IrPipeline {
 				var fn = functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| (cache.sensitiveMethodNames.exists(fn.name)
+						|| (cache.sensitiveMethodNames.exists(fn.symbol.symbolId())
 						&& !compiler.ir.reuse.IrWalkTables.sameSignature(fn, prev))) {
 						ok = false;
 						break;
@@ -1017,11 +1017,11 @@ class IrPipeline {
 		var nativesOut = assembly.natives;
 		if (canCache && memos != null && nativesIn != null && objectsIn != null && reflectableIn != null
 			&& functionsIn != null) {
-			var sensitiveMethodNames:Map<String, Bool> = [];
+			var sensitiveMethodNames = new compiler.core.Symbol.SymbolMap<Bool>();
 			for (object in objectsIn)
 				for (method in object.methods)
 					if (!IrMethodReferences.isDynamicSlot(method.name))
-						sensitiveMethodNames.set(method.functionName.name, true);
+						sensitiveMethodNames.set(method.functionName.symbolId(), true);
 			var generated = functions.slice(start),
 				derivedSlots:Array<Int> = [];
 			if (generated.length > 0) {

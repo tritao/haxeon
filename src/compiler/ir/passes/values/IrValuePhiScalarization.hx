@@ -2,6 +2,8 @@ package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -40,10 +42,10 @@ class IrValuePhiScalarization {
 		var index = IrProgramIndex.of(program),
 			table = IrObjectTable.ofIndex(index),
 			layouts = new IrInlineValueLayout(table),
-			packets = [
-				for (declaration in program.enums)
-					if (declaration.inlineStorage != null) declaration.inlineStorage => true
-			];
+			packets = new SymbolMap<Bool>();
+		for (declaration in program.enums)
+			if (declaration.inlineStorage != null)
+				packets.set(SymbolTable.intern(declaration.inlineStorage), true);
 		return new IrValueObjectRows(
 			IrOpcode.Phi,
 			table,
@@ -59,7 +61,7 @@ class IrValuePhiScalarization {
 
 	/** `runBody` on `fn`'s body: `fn` itself when nothing changes. */
 	public static function rewriteBody(fn:IrFunction, table:IrObjectTable,
-			layouts:IrInlineValueLayout, alwaysPresent:Null<Map<String, Bool>>,
+			layouts:IrInlineValueLayout, alwaysPresent:Null<SymbolMap<Bool>>,
 			scratch:IrPassScratch):IrFunction {
 		var builder = scratch.bodyBuilder, body = fn.encodedBody();
 		if (!hasValuePhi(body, table))
@@ -76,7 +78,7 @@ class IrValuePhiScalarization {
 	 * snapshotted, when scalar replacement then removes every split value's allocation: `body`, or the copy the split was made on.
 	 */
 	public static function runBody(body:IrBody, table:IrObjectTable,
-			layouts:IrInlineValueLayout, alwaysPresent:Null<Map<String, Bool>>, scratch:IrPassScratch):IrBody
+			layouts:IrInlineValueLayout, alwaysPresent:Null<SymbolMap<Bool>>, scratch:IrPassScratch):IrBody
 		return hasValuePhi(body, table) ? new IrBodyValuePhis(table, layouts, alwaysPresent,
 			scratch).run(body) : body;
 
@@ -114,11 +116,11 @@ class IrValuePhiScalarization {
 private class IrBodyValuePhis {
 	final table:IrObjectTable;
 	final layouts:IrInlineValueLayout;
-	final alwaysPresent:Null<Map<String, Bool>>;
+	final alwaysPresent:Null<SymbolMap<Bool>>;
 	final scratch:IrPassScratch;
 
 	public function new(table:IrObjectTable, layouts:IrInlineValueLayout,
-			alwaysPresent:Null<Map<String, Bool>>, scratch:IrPassScratch) {
+			alwaysPresent:Null<SymbolMap<Bool>>, scratch:IrPassScratch) {
 		this.table = table;
 		this.layouts = layouts;
 		this.alwaysPresent = alwaysPresent;
@@ -128,8 +130,13 @@ private class IrBodyValuePhis {
 	inline function valueName(body:IrBody, value:IrValueId):Null<String>
 		return @:privateAccess IrValuePhiScalarization.valueObject(body.valueType(value), table);
 
-	inline function packet(name:Null<String>):Bool
-		return alwaysPresent != null && name != null && alwaysPresent.exists(name);
+	function packet(name:Null<String>):Bool {
+		var set = alwaysPresent;
+		if (set == null || name == null)
+			return false;
+		var id = SymbolTable.known(name);
+		return !id.isNone() && set.exists(id);
+	}
 
 	/**
 	 * Drops chains of one-input value phis, then splits the value phis whose inputs can be snapshotted: on a copy of `body`,

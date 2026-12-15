@@ -48,11 +48,11 @@ class IrValueConstructors extends IrFunctionPass {
 	/** By callee value id, its value in the body a straight-line constructor is copied into. */
 	final calleeValues:Array<Int> = [];
 
-	var prepared:Map<String, IrBody> = [];
-	var branches:Map<String, IrBody> = [];
+	var prepared:SymbolMap<IrBody> = new SymbolMap();
+	var branches:SymbolMap<IrBody> = new SymbolMap();
 
 	/** By name (`Type.method`), the struct methods a call of is replaced by their rows. */
-	var accessors:Map<String, IrBody> = [];
+	var accessors:SymbolMap<IrBody> = new SymbolMap();
 
 	/** By name, the struct objects of the program, for resolving a method call on one. */
 	var valueObjects:IrObjectTable = IrObjectTable.of([]);
@@ -61,7 +61,7 @@ class IrValueConstructors extends IrFunctionPass {
 	 * By constructor or accessor, the fact of its form (`CONSTRUCTOR`): the function it was made from, or null when its form is not
 	 * that function's body.
 	 */
-	var forms:Map<String, Null<IrFunction>> = [];
+	var forms:SymbolMap<Null<IrFunction>> = new SymbolMap();
 
 	/**
 	 * Expands `program`'s value constructor calls, on bodies, without a memo. A function that changes becomes its edited body,
@@ -119,8 +119,8 @@ class IrValueConstructors extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		// Callees are frozen, or copies: the functions they were made from are edited in place below.
-		var constructors:Map<String, IrBody> = [],
-			straight:Map<String, IrBody> = [],
+		var constructors = new SymbolMap<IrBody>(),
+			straight = new SymbolMap<IrBody>(),
 			made = new SymbolMap<IrFunction>();
 		valueObjects = objects;
 		for (fn in functions) {
@@ -128,8 +128,9 @@ class IrValueConstructors extends IrFunctionPass {
 				continue;
 			var body = fn.encodedBody();
 			if (isAccessor(body)) {
-				accessors.set(body.name, snapshot(body));
-				made.set(fn.symbol.symbolId(), fn);
+				var id = fn.symbol.symbolId();
+				accessors.set(id, snapshot(body));
+				made.set(id, fn);
 			}
 		}
 		for (fn in functions) {
@@ -159,41 +160,37 @@ class IrValueConstructors extends IrFunctionPass {
 				}
 			}
 			if (safe && count <= 64) {
-				made.set(fn.symbol.symbolId(), fn);
+				var id = fn.symbol.symbolId();
+				made.set(id, fn);
 				if (body.blockCount() == 1) {
 					var terminator = body.terminatorRow(0);
 					if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
-						straight.set(body.name, snapshot(body));
+						straight.set(id, snapshot(body));
 				} else
-					constructors.set(body.name, snapshot(body));
+					constructors.set(id, snapshot(body));
 			}
 		}
 		// Prepare nested straight-line bodies first. Expanding only the caller once leaves constructor calls
 		// introduced by an outer constructor boxed even when the complete value never escapes.
 		prepared = prepareStraightLine(straight);
-		for (name => body in constructors)
-			branches.set(name, expandStraightLine(body, prepared, true));
+		for (id => body in constructors)
+			branches.set(id, expandStraightLine(body, prepared, true));
 		var known = stageMemos;
 		if (known != null) {
-			for (name => _ in accessors) {
-				var id = SymbolTable.known(name);
-				forms.set(name, id.isNone() ? null : made.get(id));
-			}
-			for (name => body in prepared) {
-				var id = SymbolTable.known(name);
-				forms.set(name, body == straight.get(name) && !id.isNone() ? made.get(id) : null);
-			}
-			for (name => body in branches) {
-				var id = SymbolTable.known(name);
-				forms.set(name, body == constructors.get(name) && !id.isNone() ? made.get(id) : null);
-			}
+			for (id => _ in accessors)
+				forms.set(id, made.get(id));
+			for (id => body in prepared)
+				forms.set(id, body == straight.get(id) ? made.get(id) : null);
+			for (id => body in branches)
+				forms.set(id, body == constructors.get(id) ? made.get(id) : null);
 		}
 	}
 
 	override public function fact(kind:Int, key:String):Int {
-		if (!forms.exists(key))
+		var id = SymbolTable.known(key);
+		if (id.isNone() || !forms.exists(id))
 			return 0;
-		var fn = forms.get(key);
+		var fn = forms.get(id);
 		return fn == null ? IrStageFacts.UNKNOWN : functionValue(fn);
 	}
 
@@ -246,28 +243,28 @@ class IrValueConstructors extends IrFunctionPass {
 		return body.frozen ? body : body.thaw(scratch.bodyBuilder);
 
 	/** Expand acyclic nested constructor bodies once, with a size bound to avoid exponential code growth. */
-	function prepareStraightLine(constructors:Map<String, IrBody>):Map<String, IrBody> {
-		var prepared:Map<String, IrBody> = [],
-			visiting:Map<String, Bool> = [];
-		function prepare(name:String):Null<IrBody> {
-			if (prepared.exists(name))
-				return prepared.get(name);
-			if (visiting.exists(name))
+	function prepareStraightLine(constructors:SymbolMap<IrBody>):SymbolMap<IrBody> {
+		var prepared = new SymbolMap<IrBody>(),
+			visiting = new SymbolMap<Bool>();
+		function prepare(id:compiler.core.Symbol.SymbolId, name:String):Null<IrBody> {
+			if (prepared.exists(id))
+				return prepared.get(id);
+			if (visiting.exists(id))
 				return null;
-			var body = constructors.get(name);
+			var body = constructors.get(id);
 			if (body == null)
 				return null;
-			visiting.set(name, true);
-			var children:Map<String, IrBody> = [];
+			visiting.set(id, true);
+			var children = new SymbolMap<IrBody>();
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
 					if (body.opcode(row) == IrOpcode.Call) {
-						var child = body.symbol(row).name;
-						if (child != name && constructors.exists(child)) {
-							var nested = prepare(child);
+						var sym = body.symbol(row), childId = sym.symbolId();
+						if (childId != id && constructors.exists(childId)) {
+							var nested = prepare(childId, sym.name);
 							if (nested != null)
-								children.set(child, nested);
+								children.set(childId, nested);
 						}
 					}
 					row = body.nextRow(row);
@@ -276,14 +273,14 @@ class IrValueConstructors extends IrFunctionPass {
 			var result = expandStraightLine(body, children, true);
 			if (result.instructionCount() > 256)
 				result = body;
-			visiting.remove(name);
-			prepared.set(name, result);
+			visiting.remove(id);
+			prepared.set(id, result);
 			return result;
 		}
-		var names = [for (name in constructors.keys()) name];
+		var names = [for (id in constructors.keys()) id.name()];
 		names.sort(Reflect.compare);
 		for (name in names)
-			prepare(name);
+			prepare(SymbolTable.intern(name), name);
 		return prepared;
 	}
 
@@ -354,7 +351,10 @@ class IrValueConstructors extends IrFunctionPass {
 		if (body.opcode(row) != IrOpcode.MethodCall)
 			return null;
 		var name = methodName(body, row);
-		var callee = name == null || name == body.name ? null : accessors.get(name);
+		if (name == null || name == body.name)
+			return null;
+		var id = SymbolTable.known(name);
+		var callee = id.isNone() ? null : accessors.get(id);
 		return callee != null && callee.argumentCount() == body.operandCount(row) ? callee : null;
 	}
 
@@ -425,18 +425,18 @@ class IrValueConstructors extends IrFunctionPass {
 	}
 
 	/** A call row of `body` to one of `constructors` other than itself: the constructor, or null. */
-	static function constructorCall(body:IrBody, row:Int, constructors:Map<String, IrBody>):Null<IrBody> {
+	static function constructorCall(body:IrBody, row:Int, constructors:SymbolMap<IrBody>):Null<IrBody> {
 		if (body.opcode(row) != IrOpcode.Call)
 			return null;
-		var name = body.symbol(row).name;
-		return name != body.name ? constructors.get(name) : null;
+		var sym = body.symbol(row);
+		return sym.name != body.name ? constructors.get(sym.symbolId()) : null;
 	}
 
 	/**
 	 * `body` with each call of a branching constructor of `constructors` expanded, the continuation after each visited next: on
 	 * `body` itself when no cache holds it, else on a copy; `body` when there is none.
 	 */
-	function expand(body:IrBody, constructors:Map<String, IrBody>, ?bodyBuilder:compiler.ir.IrBodyBuilder,
+	function expand(body:IrBody, constructors:SymbolMap<IrBody>, ?bodyBuilder:compiler.ir.IrBodyBuilder,
 			?expansion:compiler.ir.passes.IrBodyCallExpansion):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
@@ -486,7 +486,7 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `body` with each call of a straight-line constructor of `constructors` replaced by the constructor's rows: on a copy when
 	 * `copy` or when a cache holds `body`, else on `body` itself; `body` when there is none.
 	 */
-	function expandStraightLine(body:IrBody, constructors:Map<String, IrBody>, copy:Bool,
+	function expandStraightLine(body:IrBody, constructors:SymbolMap<IrBody>, copy:Bool,
 			?bodyBuilder:compiler.ir.IrBodyBuilder, ?valuesScratch:Array<Int>):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {

@@ -107,7 +107,8 @@ class WasmLinearTargetIr {
 		IrVerifier.verify(verified);
 		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true),
 			fields = new WasmFlattenValueFields(abi.rewrite(), name -> {
-				var signature = abi.signatures.get(name);
+				var id = compiler.core.Symbol.SymbolTable.known(name);
+				var signature = id.isNone() ? null : abi.signatures.get(id);
 				return signature != null && signature.throwsReceiver;
 			}), flattened = fields.rewrite();
 		flattened.objects = valueObjects(logical, values);
@@ -115,7 +116,7 @@ class WasmLinearTargetIr {
 			compiler.ir.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
 		var scalarScratch = new compiler.ir.IrPassScratch();
 		flattened.functions = [for (fn in flattened.functions) {
-			var signature = abi.signatures.get(fn.name);
+			var signature = abi.signatures.get(fn.symbol.symbolId());
 			signature != null
 				&& signature.throwsReceiver ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
 				physicalObjects, scalarScratch, true);

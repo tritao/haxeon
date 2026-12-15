@@ -201,20 +201,6 @@ class IrTagEscapeReader extends IrFunctionPass {
 	/** The enums whose adapters the function being rewritten asked for, so it asks once. */
 	var asked = new SymbolMap<Bool>();
 
-	static function mapToSymbol<V>(source:Map<String, V>):SymbolMap<V> {
-		var result = new SymbolMap<V>();
-		for (name => value in source)
-			result.set(SymbolTable.intern(name), value);
-		return result;
-	}
-
-	static function symbolToMap<V>(source:SymbolMap<V>):Map<String, V> {
-		var result:Map<String, V> = [];
-		for (id => value in source)
-			result.set(id.name(), value);
-		return result;
-	}
-
 	function new(program:IrProgram, ?memos:compiler.ir.reuse.IrStageMemos, stageKey:String = "tag-escapes") {
 		this.readerMemos = memos;
 		this.readerStageKey = stageKey;
@@ -562,9 +548,8 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 							if (functions[i] != cache.functionsIn[i])
 								cache.functionsIn[i] = functions[i];
 					cache.preparedRun = escapesRunNumber;
-					setPreparedEscapes(IrTagEscapeReader.mapToSymbol(cache.boxNames),
-						IrTagEscapeReader.mapToSymbol(cache.unboxNames),
-						IrTagEscapeReader.mapToSymbol(cache.adapterEnums), cache.tags, tables, names);
+					setPreparedEscapes(cache.boxNames.copy(), cache.unboxNames.copy(),
+						cache.adapterEnums.copy(), cache.tags, tables, names);
 					return;
 				}
 			}
@@ -573,9 +558,9 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 				preparedRun: escapesRunNumber,
 				eligibleNames: eligibleNames,
 				functionsIn: functions.copy(),
-				boxNames: IrTagEscapeReader.symbolToMap(boxNames),
-				unboxNames: IrTagEscapeReader.symbolToMap(unboxNames),
-				adapterEnums: IrTagEscapeReader.symbolToMap(adapterEnums),
+				boxNames: boxNames.copy(),
+				unboxNames: unboxNames.copy(),
+				adapterEnums: adapterEnums.copy(),
 				tags: tags
 			});
 			return;
@@ -1434,11 +1419,11 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				cached.preparedRun = currentRunNumber;
 				preparedFromCache = true;
 				prepareCacheEntry = cached;
-				names = IrTagEscapeReader.mapToSymbol(cached.names);
-				dynamicUnboxes = IrTagEscapeReader.mapToSymbol(cached.dynamicUnboxes);
-				tagEqualities = IrTagEscapeReader.mapToSymbol(cached.tagEqualities);
+				names = cached.names.copy();
+				dynamicUnboxes = cached.dynamicUnboxes.copy();
+				tagEqualities = cached.tagEqualities.copy();
 				equalityIndices = cached.equalityIndices;
-				nativeWrappers = IrTagEscapeReader.mapToSymbol(cached.nativeWrappers);
+				nativeWrappers = cached.nativeWrappers.copy();
 				generated = cached.generated;
 				generatedByName = cached.generatedByName;
 				cachedRewrittenGenerated = cached.rewrittenGenerated;
@@ -1448,9 +1433,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				program.interfaces = cached.interfacesOut;
 				program.enums = cached.enumsOut;
 				changing = cached.changing.copy();
-				setPreparedEscapes(IrTagEscapeReader.mapToSymbol(cached.boxNames),
-					IrTagEscapeReader.mapToSymbol(cached.unboxNames),
-					IrTagEscapeReader.mapToSymbol(cached.adapterEnums), cached.tags,
+				setPreparedEscapes(cached.boxNames.copy(), cached.unboxNames.copy(),
+					cached.adapterEnums.copy(), cached.tags,
 					new IrTagEscapeSignatures(program, index, argumentsOf), index);
 				return;
 			}
@@ -1767,7 +1751,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					if (fn != prev) {
 						if (fn.symbol.functionKey() != prev.symbol.functionKey()
 							|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
-							|| (eqNames != null && (eqNames.exists(fn.name)
+							|| (eqNames != null && (eqNames.exists(fn.symbol.symbolId())
 							|| !compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, eqNames)))) {
 							ok = false;
 							break;
@@ -1905,7 +1889,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 						adapterSlots.push(slot);
 				}
 			}
-			var equalityNames = equalityIds == null ? null : IrTagEscapeReader.symbolToMap(equalityIds);
+			var equalityNames = equalityIds == null ? null : equalityIds.copy();
 			var entry = cache;
 			if (!preparedFromCache) {
 				entry = {
@@ -1918,11 +1902,11 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					cNativesIn: prepareCNativesIn,
 					functionsIn: prepareFunctions.copy(),
 					summariesIn: prepareSummaries.copy(),
-					names: IrTagEscapeReader.symbolToMap(names),
-					dynamicUnboxes: IrTagEscapeReader.symbolToMap(dynamicUnboxes),
-					tagEqualities: IrTagEscapeReader.symbolToMap(tagEqualities),
+					names: names.copy(),
+					dynamicUnboxes: dynamicUnboxes.copy(),
+					tagEqualities: tagEqualities.copy(),
 					equalityIndices: equalityIndices,
-					nativeWrappers: IrTagEscapeReader.symbolToMap(nativeWrappers),
+					nativeWrappers: nativeWrappers.copy(),
 					generated: generated,
 					generatedByName: generatedByName,
 					rewrittenGenerated: rewrittenWrappers,
@@ -1931,9 +1915,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					staticsOut: program.staticFields,
 					interfacesOut: program.interfaces,
 					enumsOut: program.enums,
-					boxNames: IrTagEscapeReader.symbolToMap(boxNames),
-					unboxNames: IrTagEscapeReader.symbolToMap(unboxNames),
-					adapterEnums: IrTagEscapeReader.symbolToMap(adapterEnums),
+					boxNames: boxNames.copy(),
+					unboxNames: unboxNames.copy(),
+					adapterEnums: adapterEnums.copy(),
 					tags: tags,
 					changing: changing.copy(),
 					finishKeptEqualities: kept,

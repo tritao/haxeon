@@ -98,7 +98,8 @@ class InlineRequestModelMain {
 			closureBuilder.finish("closure-main", targetSignature, Ordinary),
 			sourceBuilder.finish("closure-source", physical, Ordinary)
 		];
-		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(closureProgram, [], "closure-main", []);
+		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(closureProgram, new compiler.core.Symbol.SymbolMap(),
+			"closure-main", []);
 		var closureBoxes = 0, closureUnboxes = 0;
 		for (fn in closureProgram.functions)
 			switch fn.kind {
@@ -148,7 +149,8 @@ class InlineRequestModelMain {
 			boxProvider,
 			unboxProvider
 		];
-		var wasmResult = compiler.backend.wasm.lower.WasmScalarClosureEscapes.rewrite(wasmProgram, [], [], []);
+		var wasmResult = compiler.backend.wasm.lower.WasmScalarClosureEscapes.rewrite(wasmProgram,
+			new compiler.core.Symbol.SymbolMap(), [], []);
 		var wasmBoxes = 0, wasmUnboxes = 0;
 		for (fn in wasmResult.functions) {
 			wasmBoxes += IrRows.callRows(fn, boxName).length;

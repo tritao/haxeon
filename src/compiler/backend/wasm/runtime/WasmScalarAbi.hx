@@ -46,20 +46,20 @@ class WasmScalarAbi {
 	public static inline final RESULT_FIELD_PREFIX = "$wasm:scalar-result:";
 	public static inline final RETHROW_MARKER = compiler.ir.IrIntrinsic.WASM_SCALAR_RETHROW;
 
-	public final signatures:Map<String, WasmScalarSignature> = [];
+	public final signatures:SymbolMap<WasmScalarSignature> = new SymbolMap();
 
 	/** Function types whose typed closure calls use the scalar ABI without an adapter. */
-	public final scalarClosures:Map<String, Bool> = [];
+	public final scalarClosures:SymbolMap<Bool> = new SymbolMap();
 
-	public final scalarVirtuals:Map<String, WasmScalarVirtual> = [];
+	public final scalarVirtuals:SymbolMap<WasmScalarVirtual> = new SymbolMap();
 
 	final program:IrProgram;
 	final values:WasmValueLayout;
 	final objects:SymbolMap<IrObject>;
-	final methodClones:Map<String, String> = [];
-	final receiverSafe:Map<String, Bool> = [];
-	final valueMethods:Map<String, Bool> = [];
-	final directClones:Map<String, String> = [];
+	final methodClones:SymbolMap<String> = new SymbolMap();
+	final receiverSafe:SymbolMap<Bool> = new SymbolMap();
+	final valueMethods:SymbolMap<Bool> = new SymbolMap();
+	final directClones:SymbolMap<String> = new SymbolMap();
 	final originals:SymbolMap<IrFunction>;
 	final roots:Array<String>;
 	final planningBoundaries:Bool;
@@ -78,11 +78,11 @@ class WasmScalarAbi {
 		for (fn in program.functions)
 			originals.set(fn.symbol.symbolId(), fn);
 		roots = exports == null ? [] : exports.copy();
-		var instanceMethods:Map<String, Bool> = [];
+		var instanceMethods = new SymbolMap<Bool>();
 		for (object in program.objects)
 			if (object.isValue) {
 				for (method in object.methods)
-					instanceMethods.set(method.functionName.name, true);
+					instanceMethods.set(method.functionName.symbolId(), true);
 			}
 		for (fn in program.functions)
 			if ((switch fn.kind {
@@ -92,18 +92,18 @@ class WasmScalarAbi {
 				&& fn.arguments.length > 0
 				&& fn.arguments[0].name == "this"
 				&& values.isValue(fn.arguments[0].type))
-				instanceMethods.set(fn.name, true);
+				instanceMethods.set(fn.symbol.symbolId(), true);
 		// An optional-flow clone of a value method still mutates its receiver. Treating it as an ordinary
 		// direct function would pass the receiver by value and silently discard its writes.
 		for (fn in program.functions)
 			switch fn.kind {
-				case OptionalScalar(original, _) if (instanceMethods.exists(original)):
-					instanceMethods.set(fn.name, true);
+				case OptionalScalar(original, _) if (instanceMethods.exists(SymbolTable.intern(original))):
+					instanceMethods.set(fn.symbol.symbolId(), true);
 				default:
 			}
 		for (fn in program.functions) {
 			var declared = compiler.ir.passes.scalars.IrScalarAbiEligibility.permits(fn.kind, true)
-				&& !instanceMethods.exists(fn.name);
+				&& !instanceMethods.exists(fn.symbol.symbolId());
 			if (!declared)
 				continue;
 			var args = [for (argument in fn.arguments) argument.type],
@@ -117,8 +117,8 @@ class WasmScalarAbi {
 			}
 			if (hasValue && safe) {
 				var name = "$wasm:scalar-function:" + fn.name.length + ":" + fn.name;
-				directClones.set(fn.name, name);
-				signatures.set(name, {
+				directClones.set(fn.symbol.symbolId(), name);
+				signatures.set(SymbolTable.intern(name), {
 					arguments: args,
 					result: fn.result,
 					mutatesReceiver: false,
@@ -146,11 +146,11 @@ class WasmScalarAbi {
 			if ((switch fn.kind {
 				case OptionalScalar(_, _): true;
 				default: false;
-			}) && instanceMethods.exists(fn.name))
+			}) && instanceMethods.exists(fn.symbol.symbolId()))
 				methodNames.push(fn.name);
 		for (name in methodNames)
-			valueMethods.set(name, true);
-		var candidates:Map<String, Bool> = [];
+			valueMethods.set(SymbolTable.intern(name), true);
+		var candidates = new SymbolMap<Bool>();
 		for (name in methodNames) {
 			var fn = originalOf(name);
 			if (fn == null || fn.arguments.length == 0 || !values.isValue(fn.arguments[0].type)
@@ -161,72 +161,89 @@ class WasmScalarAbi {
 				if (!scalarizable(argument.type))
 					safe = false;
 			if (safe)
-				candidates.set(name, true);
+				candidates.set(fn.symbol.symbolId(), true);
 		}
 		// A scalar method must not publish a reference to its receiver. Starting with every candidate handles recursion.
 		var changed = true;
 		while (changed) {
 			changed = false;
-			for (name in methodNames)
-				if (candidates.exists(name)) {
+			for (name in methodNames) {
+				var id = SymbolTable.intern(name);
+				if (candidates.exists(id)) {
 					var fn = originalOf(name);
 					if (fn == null || !receiverDoesNotEscape(fn.encodedBody(), candidates)) {
-						candidates.remove(name);
+						candidates.remove(id);
 						changed = true;
 					}
 				}
+			}
 		}
-		var safeCandidates:Map<String, Bool> = [for (name in methodNames) if (candidates.exists(name)) name => true];
+		var safeCandidates = new SymbolMap<Bool>();
+		for (name in methodNames) {
+			var id = SymbolTable.intern(name);
+			if (candidates.exists(id))
+				safeCandidates.set(id, true);
+		}
 		changed = true;
 		while (changed) {
 			changed = false;
-			for (name in methodNames)
-				if (safeCandidates.exists(name)) {
+			for (name in methodNames) {
+				var id = SymbolTable.intern(name);
+				if (safeCandidates.exists(id)) {
 					var fn = originalOf(name);
 					if (fn == null || !safeReceiver(fn.encodedBody(), safeCandidates)) {
-						safeCandidates.remove(name);
+						safeCandidates.remove(id);
 						changed = true;
 					}
 				}
-		}
-		for (name in methodNames)
-			if (safeCandidates.exists(name))
-				receiverSafe.set(name, true);
-		var throwing:Map<String, Bool> = [];
-		for (name in methodNames)
-			if (candidates.exists(name)) {
-				var fn = originalOf(name);
-				if (!safeCandidates.exists(name) || (fn != null && directlyThrows(fn.encodedBody())))
-					throwing.set(name, true);
 			}
+		}
+		for (name in methodNames) {
+			var id = SymbolTable.intern(name);
+			if (safeCandidates.exists(id))
+				receiverSafe.set(id, true);
+		}
+		var throwing = new SymbolMap<Bool>();
+		for (name in methodNames) {
+			var id = SymbolTable.intern(name);
+			if (candidates.exists(id)) {
+				var fn = originalOf(name);
+				if (!safeCandidates.exists(id) || (fn != null && directlyThrows(fn.encodedBody())))
+					throwing.set(id, true);
+			}
+		}
 		changed = true;
 		while (changed) {
 			changed = false;
-			for (name in methodNames)
-				if (candidates.exists(name) && !throwing.exists(name)) {
+			for (name in methodNames) {
+				var id = SymbolTable.intern(name);
+				if (candidates.exists(id) && !throwing.exists(id)) {
 					var fn = originalOf(name);
 					if (fn != null && callsThrowingMethod(fn.encodedBody(), throwing)) {
-						throwing.set(name, true);
+						throwing.set(id, true);
 						changed = true;
 					}
 				}
+			}
 		}
-		for (name in methodNames)
-			if (candidates.exists(name) && !methodClones.exists(name)) {
+		for (name in methodNames) {
+			var id = SymbolTable.intern(name);
+			if (candidates.exists(id) && !methodClones.exists(id)) {
 				var fn = originalOf(name);
 				if (fn == null)
 					throw new InternalError('Missing scalar method "$name"');
 				var args = [for (argument in fn.arguments) argument.type],
 					clone = "$wasm:scalar-method:" + name.length + ":" + name;
-				methodClones.set(name, clone);
-				signatures.set(clone, {
+				methodClones.set(id, clone);
+				signatures.set(SymbolTable.intern(clone), {
 					arguments: args,
 					result: fn.result,
 					mutatesReceiver: true,
-					throwsReceiver: throwing.exists(name),
+					throwsReceiver: throwing.exists(id),
 					receiverId: fn.arguments[0].id
 				});
 			}
+		}
 		planScalarVirtuals();
 		if (planClosures)
 			planScalarClosures();
@@ -245,7 +262,7 @@ class WasmScalarAbi {
 		return Std.string(receiver) + ":" + method.length + ":" + method;
 
 	function planScalarVirtuals():Void {
-		var index = IrProgramIndex.of(program), seen:Map<String, Bool> = [];
+		var index = IrProgramIndex.of(program), seen = new SymbolMap<Bool>();
 		for (fn in program.functions) {
 			var body = fn.encodedBody();
 			for (row in body.rows()) {
@@ -254,10 +271,10 @@ class WasmScalarAbi {
 				var receiver = body.valueType(body.operand(row, 0));
 				if (values.isValue(receiver))
 					continue;
-				var method = body.symbol(row).name, key = virtualKey(receiver, method);
-				if (seen.exists(key))
+				var method = body.symbol(row).name, keyId = SymbolTable.intern(virtualKey(receiver, method));
+				if (seen.exists(keyId))
 					continue;
-				seen.set(key, true);
+				seen.set(keyId, true);
 				var possible:haxe.ds.ReadOnlyArray<IrObject> = switch receiver {
 					case Obj(name): index.subtypesOf(name);
 					case Virtual(name): index.implementorsOf(name);
@@ -274,7 +291,7 @@ class WasmScalarAbi {
 						break;
 					}
 					var original = index.findMethod(object.name, method),
-						clone = original == null ? null : directClones.get(original),
+						clone = original == null ? null : directClones.get(SymbolTable.intern(original)),
 						target = original == null ? null : originalOf(original);
 					if (clone == null || target == null) {
 						valid = false;
@@ -303,7 +320,7 @@ class WasmScalarAbi {
 				if (valid && hasValue && arguments != null) {
 					var signatureArgs:Array<IrType> = arguments;
 					targets.sort((left, right) -> depth(right.typeName) - depth(left.typeName));
-					scalarVirtuals.set(key, {
+					scalarVirtuals.set(keyId, {
 						signature: {
 							arguments: signatureArgs,
 							result: result,
@@ -342,8 +359,8 @@ class WasmScalarAbi {
 
 	/** Keep closure casts and Dynamic calls on their existing boxed adapter ABI. */
 	function planScalarClosures():Void {
-		var candidates:Map<String, Bool> = [],
-			excluded:Map<String, Bool> = [],
+		var candidates = new SymbolMap<Bool>(),
+			excluded = new SymbolMap<Bool>(),
 			castArities:Map<Int, Bool> = [],
 			entry = WasmModuleSupport.hasFunction(program,
 				"main") ? "main" : WasmModuleSupport.hasFunction(program, "Main.main")
@@ -356,9 +373,9 @@ class WasmScalarAbi {
 			if (fn.name == entry || (!planningBoundaries && (roots.indexOf(fn.name) >= 0 || fn.retention == Expose))) {
 				for (argument in fn.arguments)
 					if (closureArity(argument.type) >= 0)
-						excluded.set(closureKey(argument.type), true);
+						excluded.set(SymbolTable.intern(closureKey(argument.type)), true);
 				if (closureArity(fn.result) >= 0)
-					excluded.set(closureKey(fn.result), true);
+					excluded.set(SymbolTable.intern(closureKey(fn.result)), true);
 			}
 		for (native in program.natives) {
 			// The receiver query only inspects the closure target and cannot call or retain its argument.
@@ -366,9 +383,9 @@ class WasmScalarAbi {
 				continue;
 			for (argument in native.arguments)
 				if (closureArity(argument) >= 0)
-					excluded.set(closureKey(argument), true);
+					excluded.set(SymbolTable.intern(closureKey(argument)), true);
 			if (closureArity(native.result) >= 0)
-				excluded.set(closureKey(native.result), true);
+				excluded.set(SymbolTable.intern(closureKey(native.result)), true);
 		}
 		for (fn in program.functions)
 			if (reachable.exists(fn.symbol.symbolId())) {
@@ -377,14 +394,14 @@ class WasmScalarAbi {
 					switch body.opcode(row) {
 						case IrOpcode.StaticClosure:
 							var type = body.valueType(body.output(row));
-							if (noteClosure(type, candidates) && !directClones.exists(body.symbol(row).name))
-								excluded.set(closureKey(type), true);
+							if (noteClosure(type, candidates) && !directClones.exists(body.symbol(row).symbolId()))
+								excluded.set(SymbolTable.intern(closureKey(type)), true);
 						case IrOpcode.InstanceClosure:
 							var type = body.valueType(body.output(row));
 							if (noteClosure(type, candidates)
 								&& (values.isValue(body.valueType(body.operand(row, 0)))
-								|| !directClones.exists(body.symbol(row).name)))
-								excluded.set(closureKey(type), true);
+								|| !directClones.exists(body.symbol(row).symbolId())))
+								excluded.set(SymbolTable.intern(closureKey(type)), true);
 						case IrOpcode.CallClosure:
 							var closure = body.valueType(body.operand(row, 0));
 							if (closure.match(Dyn)) {
@@ -402,10 +419,10 @@ class WasmScalarAbi {
 									if (planningBoundaries && input.match(Dyn))
 										noteClosure(output, candidates);
 									else
-										excluded.set(closureKey(output), true);
+										excluded.set(SymbolTable.intern(closureKey(output)), true);
 								}
 								if (sourceArity >= 0)
-									excluded.set(closureKey(input), true);
+									excluded.set(SymbolTable.intern(closureKey(input)), true);
 							} else {
 								if (targetArity >= 0)
 									castArities.set(targetArity, true);
@@ -414,7 +431,7 @@ class WasmScalarAbi {
 							}
 						case IrOpcode.ToDyn:
 							if (!planningBoundaries && closureArity(body.valueType(body.operand(row, 0))) >= 0)
-								excluded.set(closureKey(body.valueType(body.operand(row, 0))), true);
+								excluded.set(SymbolTable.intern(closureKey(body.valueType(body.operand(row, 0)))), true);
 						default:
 					}
 			}
@@ -429,31 +446,31 @@ class WasmScalarAbi {
 							for (index in 0...body.operandCount(row)) {
 								var input = body.valueType(body.operand(row, index));
 								if (closureArity(input) >= 0 && !IrVerifier.sameType(input, output))
-									excluded.set(closureKey(input), true);
+									excluded.set(SymbolTable.intern(closureKey(input)), true);
 							}
 						case IrOpcode.Return:
 							var value = body.valueType(body.operand(row, 0));
 							if (closureArity(value) >= 0 && !IrVerifier.sameType(value, fn.result))
-								excluded.set(closureKey(value), true);
+								excluded.set(SymbolTable.intern(closureKey(value)), true);
 						case IrOpcode.Throw, IrOpcode.Rethrow:
 							var value = body.valueType(body.operand(row, 0));
 							if (closureArity(value) >= 0)
-								excluded.set(closureKey(value), true);
+								excluded.set(SymbolTable.intern(closureKey(value)), true);
 						case IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch, IrOpcode.Unreachable:
 						default:
 							for (index in 0...body.operandCount(row)) {
 								var input = body.operand(row, index);
 								if (closureArity(body.valueType(input)) >= 0 && !safeClosureUse(body, row, input))
-									excluded.set(closureKey(body.valueType(input)), true);
+									excluded.set(SymbolTable.intern(closureKey(body.valueType(input))), true);
 							}
 					}
 			}
-		for (key in candidates.keys())
-			if (!excluded.exists(key))
-				scalarClosures.set(key, true);
+		for (keyId in candidates.keys())
+			if (!excluded.exists(keyId))
+				scalarClosures.set(keyId, true);
 		if (!Maps.isEmpty(castArities)) {
 			// Cast adapters can receive any created signature of the same arity.
-			var remove:Array<String> = [];
+			var remove:Array<compiler.core.Symbol.SymbolId> = [];
 			for (fn in program.functions)
 				if (reachable.exists(fn.symbol.symbolId())) {
 					var body = fn.encodedBody();
@@ -462,16 +479,16 @@ class WasmScalarAbi {
 							case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 								var type = body.valueType(body.output(row));
 								if (castArities.exists(closureArity(type)))
-									remove.push(closureKey(type));
+									remove.push(SymbolTable.intern(closureKey(type)));
 							case IrOpcode.CallClosure:
 								var type = body.valueType(body.operand(row, 0));
 								if (castArities.exists(closureArity(type)))
-									remove.push(closureKey(type));
+									remove.push(SymbolTable.intern(closureKey(type)));
 							default:
 						}
 				}
-			for (key in remove)
-				scalarClosures.remove(key);
+			for (keyId in remove)
+				scalarClosures.remove(keyId);
 		}
 	}
 
@@ -571,7 +588,7 @@ class WasmScalarAbi {
 		return null;
 	}
 
-	function noteClosure(type:IrType, candidates:Map<String, Bool>):Bool {
+	function noteClosure(type:IrType, candidates:SymbolMap<Bool>):Bool {
 		var signature = closureFunction(type);
 		if (signature == null)
 			return false;
@@ -584,7 +601,7 @@ class WasmScalarAbi {
 					if (!scalarizable(argument))
 						safe = false;
 				}
-				if (hasValue && safe) candidates.set(IrTypeIdentity.text(signature), true);
+				if (hasValue && safe) candidates.set(SymbolTable.intern(IrTypeIdentity.text(signature)), true);
 				hasValue && safe;
 			default: false;
 		};
@@ -613,7 +630,7 @@ class WasmScalarAbi {
 		};
 
 	/** The receiver may be scalarized when no reference to its place escapes the method. */
-	function receiverDoesNotEscape(body:IrBody, candidates:Map<String, Bool>):Bool {
+	function receiverDoesNotEscape(body:IrBody, candidates:SymbolMap<Bool>):Bool {
 		var aliases:Map<Int, Bool> = [(body.argument(0):Int) => true], changed = true;
 		while (changed) {
 			changed = false;
@@ -642,14 +659,14 @@ class WasmScalarAbi {
 						if (declared == null || !values.isValue(declared.type))
 							return false;
 					}
-				case IrOpcode.Call if (candidates.exists(body.symbol(row).name)
+				case IrOpcode.Call if (candidates.exists(body.symbol(row).symbolId())
 					&& aliases.exists(body.operand(row, 0))):
 					for (index in 1...body.operandCount(row))
 						if (aliases.exists(body.operand(row, index)))
 							return false;
 				case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
 					var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
-					if (target == null || !candidates.exists(target))
+					if (target == null || !candidates.exists(SymbolTable.intern(target)))
 						return false;
 					for (index in 1...body.operandCount(row))
 						if (aliases.exists(body.operand(row, index)))
@@ -663,7 +680,7 @@ class WasmScalarAbi {
 	}
 
 	/** A receiver can be written back at return when no callback can observe its intermediate state. */
-	function safeReceiver(body:IrBody, candidates:Map<String, Bool>):Bool {
+	function safeReceiver(body:IrBody, candidates:SymbolMap<Bool>):Bool {
 		var aliases:Map<Int, Bool> = [], changed = true;
 		for (index in 0...body.argumentCount())
 			if (values.isValue(body.valueType(body.argument(index))))
@@ -696,7 +713,7 @@ class WasmScalarAbi {
 		return true;
 	}
 
-	function safeReceiverRow(body:IrBody, row:Int, aliases:Map<Int, Bool>, candidates:Map<String, Bool>):Bool {
+	function safeReceiverRow(body:IrBody, row:Int, aliases:Map<Int, Bool>, candidates:SymbolMap<Bool>):Bool {
 		switch body.opcode(row) {
 			case IrOpcode.Phi:
 				for (index in 0...body.operandCount(row))
@@ -704,11 +721,11 @@ class WasmScalarAbi {
 						return false;
 			case IrOpcode.FieldGet, IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
 			case IrOpcode.ValueInit if (values.isValue(body.valueType(body.output(row)))):
-			case IrOpcode.Call if (candidates.exists(body.symbol(row).name) && body.operandCount(row) > 0
+			case IrOpcode.Call if (candidates.exists(body.symbol(row).symbolId()) && body.operandCount(row) > 0
 				&& aliases.exists(body.operand(row, 0))):
 			case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
 				var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
-				if (target == null || !candidates.exists(target))
+				if (target == null || !candidates.exists(SymbolTable.intern(target)))
 					return false;
 			case IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat, IrOpcode.ConstString,
 				IrOpcode.ConstBool,
@@ -737,15 +754,15 @@ class WasmScalarAbi {
 		return false;
 	}
 
-	function callsThrowingMethod(body:IrBody, throwing:Map<String, Bool>):Bool {
+	function callsThrowingMethod(body:IrBody, throwing:SymbolMap<Bool>):Bool {
 		for (row in body.rows())
 			switch body.opcode(row) {
-				case IrOpcode.Call if (throwing.exists(body.symbol(row).name)):
+				case IrOpcode.Call if (throwing.exists(body.symbol(row).symbolId())):
 					return true;
 				case IrOpcode.MethodCall:
 					var receiver = body.valueType(body.operand(row, 0)),
 						target = values.isValue(receiver) ? resolveMethod(receiver, body.symbol(row).name) : null;
-					if (target != null && throwing.exists(target))
+					if (target != null && throwing.exists(SymbolTable.intern(target)))
 						return true;
 				default:
 			}
@@ -755,10 +772,12 @@ class WasmScalarAbi {
 	/** Values without an exposed place can defer receiver writes across a reentrant method call. */
 	function isolatedValues(body:IrBody):Map<Int, Bool> {
 		var roots:Map<Int, Int> = [], valid:Map<Int, Bool> = [], changed = true;
+		var bodyId = SymbolTable.known(body.name);
+		var isValueMethod = !bodyId.isNone() && valueMethods.exists(bodyId);
 		for (index in 0...body.argumentCount()) {
 			var argument = body.argument(index), id:Int = argument;
 			if (values.isValue(body.valueType(argument))
-				&& !(body.valueName(argument) == "this" && valueMethods.exists(body.name))) {
+				&& !(body.valueName(argument) == "this" && isValueMethod)) {
 				roots.set(id, id);
 				valid.set(id, true);
 			}
@@ -815,11 +834,11 @@ class WasmScalarAbi {
 							var declared = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
 							declared != null && values.isValue(declared.type);
 						}
-					case IrOpcode.Call if (methodClones.exists(body.symbol(row).name) && owner == input):
+					case IrOpcode.Call if (methodClones.exists(body.symbol(row).symbolId()) && owner == input):
 						uniqueRoot(body, row, input, roots);
 					case IrOpcode.MethodCall if (owner == input):
 						var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
-						target != null && methodClones.exists(target) && uniqueRoot(body, row, input, roots);
+						target != null && methodClones.exists(SymbolTable.intern(target)) && uniqueRoot(body, row, input, roots);
 					default: false;
 				};
 				if (!allowed)
@@ -848,14 +867,15 @@ class WasmScalarAbi {
 		result.natives = program.natives;
 		result.cNatives = program.cNatives;
 		result.functions = [for (fn in program.functions) {
-			var direct = directClones.get(fn.name);
+			var direct = directClones.get(fn.symbol.symbolId());
 			direct == null ? rewriteFunction(fn, builder) : forwarder(fn, direct, builder);
 		}];
 		for (fn in program.functions) {
-			var direct = directClones.get(fn.name);
+			var fnId = fn.symbol.symbolId();
+			var direct = directClones.get(fnId);
 			if (direct != null)
 				result.functions.push(rewriteClone(fn, direct, builder));
-			var clone = methodClones.get(fn.name);
+			var clone = methodClones.get(fnId);
 			if (clone != null)
 				result.functions.push(rewriteClone(fn, clone, builder));
 		}
@@ -870,7 +890,7 @@ class WasmScalarAbi {
 	/** `fn` with its calls on the scalar ABI: itself when nothing changes, else a copy, so the program planned from stays as it is. */
 	function rewriteFunction(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
 		var source = fn.encodedBody(), isolated = isolatedValues(source);
-		if (!signatures.exists(fn.name)) {
+		if (!signatures.exists(fn.symbol.symbolId())) {
 			var changes = false;
 			for (row in source.rows())
 				if (change(source, row, isolated) != KEEP) {
@@ -910,14 +930,17 @@ class WasmScalarAbi {
 	/** Keep the source ABI entry alongside a reachable scalar clone for closures and patch publication. */
 	public function retainOriginals(reachable:compiler.core.Symbol.SymbolMap<Bool>, roots:Array<String>):Bool {
 		var added = false;
-		var names = [for (original in directClones.keys()) original];
-		for (original in methodClones.keys())
+		var names = [for (id in directClones.keys()) id.name()];
+		for (id in methodClones.keys()) {
+			var original = id.name();
 			if (names.indexOf(original) < 0)
 				names.push(original);
+		}
 		names.sort(Reflect.compare);
 		for (original in names) {
-			var clone = directClones.exists(original) ? directClones.get(original) : methodClones.get(original);
-			if (clone != null && reachable.exists(compiler.core.Symbol.SymbolTable.intern(clone))
+			var id = SymbolTable.intern(original);
+			var clone = directClones.exists(id) ? directClones.get(id) : methodClones.get(id);
+			if (clone != null && reachable.exists(SymbolTable.intern(clone))
 				&& roots.indexOf(original) < 0) {
 				roots.push(original);
 				added = true;
@@ -934,8 +957,9 @@ class WasmScalarAbi {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					if (body.opcode(row) == IrOpcode.MethodCall) {
-						var virtual = scalarVirtuals.get(virtualKey(body.valueType(body.operand(row, 0)),
+						var vId = SymbolTable.known(virtualKey(body.valueType(body.operand(row, 0)),
 							body.symbol(row).name));
+						var virtual = vId.isNone() ? null : scalarVirtuals.get(vId);
 						if (virtual != null)
 							for (target in virtual.targets)
 								if (roots.indexOf(target.clone) < 0) {
@@ -951,7 +975,7 @@ class WasmScalarAbi {
 	public function validate(lowered:IrProgram):Void {
 		var interfaces:Map<String, IrInterface> = [for (entry in lowered.interfaces) entry.name => entry];
 		for (fn in lowered.functions) {
-			var own = signatures.get(fn.name),
+			var own = signatures.get(fn.symbol.symbolId()),
 				handles:Map<Int, Array<IrType>> = [];
 			if (own != null) {
 				var expected = expandedTypes(own.arguments);
@@ -978,13 +1002,13 @@ class WasmScalarAbi {
 						}))
 							throw new InternalError('Invalid scalar rethrow in ${fn.name}');
 					case IrOpcode.MethodCall
-						if (scalarVirtuals.exists(virtualKey(body.valueType(body.operand(row, 0)),
-						body.symbol(row).name))):
+						if (scalarVirtuals.exists(SymbolTable.intern(virtualKey(body.valueType(body.operand(row, 0)),
+						body.symbol(row).name)))):
 						var out = body.value(body.output(row)),
 							receiver = body.value(body.operand(row, 0)),
 							method = body.symbol(row).name,
 							arguments = body.operandValues(row, 1);
-						var virtual = scalarVirtuals.get(virtualKey(receiver.type, method));
+						var virtual = scalarVirtuals.get(SymbolTable.intern(virtualKey(receiver.type, method)));
 						if (virtual == null)
 							throw new InternalError('Missing scalar virtual method "$method"');
 						var expected = expandedTypes(virtual.signature.arguments);
@@ -997,7 +1021,7 @@ class WasmScalarAbi {
 						if (values.isValue(virtual.signature.result))
 							handles.set(out.id, resultTypes(virtual.signature));
 					case IrOpcode.CallClosure
-						if (scalarClosures.exists(IrTypeIdentity.text(body.valueType(body.operand(row, 0))))):
+						if (scalarClosures.exists(SymbolTable.intern(IrTypeIdentity.text(body.valueType(body.operand(row, 0)))))):
 						var out = body.value(body.output(row)),
 							closure = body.value(body.operand(row, 0)),
 							arguments = body.operandValues(row, 1);
@@ -1020,11 +1044,12 @@ class WasmScalarAbi {
 								throw new InternalError('Wrong scalar closure argument $index in ${fn.name}');
 						if (values.isValue(signature.result))
 							handles.set(out.id, resultTypes(signature));
-					case IrOpcode.Call if (signatures.exists(body.symbol(row).name)):
+					case IrOpcode.Call if (signatures.exists(body.symbol(row).symbolId())):
 						var out = body.value(body.output(row)),
-							name = body.symbol(row).name,
+							sym = body.symbol(row),
+							name = sym.name,
 							arguments = body.operandValues(row, 0);
-						var signature = signatures.get(name);
+						var signature = signatures.get(sym.symbolId());
 						if (signature == null)
 							throw new InternalError('Missing scalar function "$name"');
 						var expected = expandedTypes(signature.arguments);
@@ -1121,14 +1146,17 @@ class WasmScalarAbi {
 	function change(body:IrBody, row:Int, isolated:Map<Int, Bool>):Int
 		return switch body.opcode(row) {
 			case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-				scalarClosures.exists(IrTypeIdentity.text(body.valueType(body.output(row)))) ? CLOSURE_TARGET : KEEP;
+				var id = SymbolTable.known(IrTypeIdentity.text(body.valueType(body.output(row))));
+				!id.isNone() && scalarClosures.exists(id) ? CLOSURE_TARGET : KEEP;
 			case IrOpcode.CallClosure:
-				scalarClosures.exists(IrTypeIdentity.text(body.valueType(body.operand(row, 0)))) ? CLOSURE_CALL : KEEP;
+				var id = SymbolTable.known(IrTypeIdentity.text(body.valueType(body.operand(row, 0))));
+				!id.isNone() && scalarClosures.exists(id) ? CLOSURE_CALL : KEEP;
 			case IrOpcode.Call:
 				scalarCallee(body, row, isolated) != null ? CALL : KEEP;
 			case IrOpcode.MethodCall:
 				var receiver = body.valueType(body.operand(row, 0));
-				if (scalarVirtuals.exists(virtualKey(receiver, body.symbol(row).name))) VIRTUAL_CALL;
+				var vId = SymbolTable.known(virtualKey(receiver, body.symbol(row).name));
+				if (!vId.isNone() && scalarVirtuals.exists(vId)) VIRTUAL_CALL;
 				else if (values.isValue(receiver) && scalarCallee(body, row, isolated) != null) METHOD_CALL;
 				else KEEP;
 			default: KEEP;
@@ -1141,21 +1169,25 @@ class WasmScalarAbi {
 				original = resolveMethod(body.valueType(receiver), body.symbol(row).name);
 			if (original == null)
 				return null;
-			var clone = methodClones.get(original);
-			return clone == null || (!receiverSafe.exists(original) && !isolated.exists(receiver)) ? null : clone;
+			var origId = SymbolTable.known(original);
+			if (origId.isNone())
+				return null;
+			var clone = methodClones.get(origId);
+			return clone == null || (!receiverSafe.exists(origId) && !isolated.exists(receiver)) ? null : clone;
 		}
-		var name = body.symbol(row).name;
-		if (directClones.exists(name))
-			return directClones.get(name);
-		if (methodClones.exists(name))
-			return receiverSafe.exists(name) || (body.operandCount(row) > 0 && isolated.exists(body.operand(row, 0)))
-				? methodClones.get(name) : null;
-		return signatures.exists(name) ? name : null;
+		var sym = body.symbol(row), id = sym.symbolId();
+		if (directClones.exists(id))
+			return directClones.get(id);
+		if (methodClones.exists(id))
+			return receiverSafe.exists(id) || (body.operandCount(row) > 0 && isolated.exists(body.operand(row, 0)))
+				? methodClones.get(id) : null;
+		return signatures.exists(id) ? sym.name : null;
 	}
 
 	/** Puts `body`'s calls on the scalar ABI, and its own parameters and results when it has a scalar signature. */
 	function rewriteBody(body:IrBody, isolated:Map<Int, Bool>):Void {
-		var signature = signatures.get(body.name), cursor = new IrBodyCursor(body);
+		var bodyId = SymbolTable.known(body.name);
+		var signature = bodyId.isNone() ? null : signatures.get(bodyId), cursor = new IrBodyCursor(body);
 		if (body.terminatorRow(0) < 0)
 			throw new InternalError('Missing entry terminator in ${body.name}');
 		var receiver = body.argumentCount() > 0 ? body.argument(0) : IrValueId.of(-1);
@@ -1182,7 +1214,7 @@ class WasmScalarAbi {
 			while (row >= 0) {
 				var next = body.nextRow(row), action = change(body, row, isolated);
 				if (action == CLOSURE_TARGET) {
-					var cloneName = directClones.get(body.symbol(row).name);
+					var cloneName = directClones.get(body.symbol(row).symbolId());
 					if (cloneName == null)
 						throw new InternalError('Missing scalar closure clone for ${body.symbol(row).name}');
 					body.setAux(row, IrSymbol.of(cloneName).id);
@@ -1262,7 +1294,7 @@ class WasmScalarAbi {
 
 	function expandVirtualCall(cursor:IrBodyCursor, row:Int):Void {
 		var body = cursor.body, out = body.output(row), receiver = body.operand(row, 0), method = body.symbol(row).name;
-		var virtual = scalarVirtuals.get(virtualKey(body.valueType(receiver), method));
+		var virtual = scalarVirtuals.get(SymbolTable.intern(virtualKey(body.valueType(receiver), method)));
 		if (virtual == null)
 			throw new InternalError('Missing scalar virtual method "$method"');
 		var expanded = [receiver].concat(expandArguments(cursor,
@@ -1295,7 +1327,7 @@ class WasmScalarAbi {
 	}
 
 	function expandCall(cursor:IrBodyCursor, out:IrValueId, name:String, arguments:Array<IrValueId>):Void {
-		var callee = signatures.get(name), body = cursor.body;
+		var callee = signatures.get(SymbolTable.intern(name)), body = cursor.body;
 		if (callee == null)
 			throw new InternalError('Missing scalar Wasm GC signature "$name"');
 		var expanded = expandArguments(cursor, arguments, callee.arguments), target = IrSymbol.of(name).id;

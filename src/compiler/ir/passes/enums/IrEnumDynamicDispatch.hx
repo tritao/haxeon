@@ -133,19 +133,6 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** All claimed box/view/unbox helper names, for O(1) membership checks in `occupiedBy`. */
 	final claimedHelpers = new SymbolMap<Bool>();
 
-	static function mapToSymbol<V>(source:Map<String, V>):SymbolMap<V> {
-		var result = new SymbolMap<V>();
-		for (name => value in source)
-			result.set(SymbolTable.intern(name), value);
-		return result;
-	}
-
-	static function symbolToMap<V>(source:SymbolMap<V>):Map<String, V> {
-		var result:Map<String, V> = [];
-		for (id => value in source)
-			result.set(id.name(), value);
-		return result;
-	}
 	/** The unbox/box/view request state when `prepare` reused `enumDynamicDispatchCache`. */
 	var preparedFromCache = false;
 	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache> = null;
@@ -232,7 +219,14 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		this.reflectionProgram = reflectionProgram;
 		this.reflectableObjects = reflectableObjects;
 		this.unreached = unreached;
-		this.unreachedIds = unreached == null ? null : mapToSymbol(unreached);
+		if (unreached == null)
+			this.unreachedIds = null;
+		else {
+			var ids = new SymbolMap<Bool>();
+			for (name in unreached.keys())
+				ids.set(SymbolTable.intern(name), true);
+			this.unreachedIds = ids;
+		}
 		this.stageMemos = stageMemos;
 	}
 
@@ -379,10 +373,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			&& compiler.ir.IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
 			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(cached.reachedNatives,
 			program.reachedNatives)))) {
-			var helperTargets:Map<String, Bool> = [];
+			var helperTargets = new SymbolMap<Bool>();
 			for (name in cached.reflectiveEqualities)
-				helperTargets.set(name, true);
-			var hasReflectiveTargets = !compiler.core.Maps.isEmpty(helperTargets),
+				helperTargets.set(SymbolTable.intern(name), true);
+			var hasReflectiveTargets = !helperTargets.isEmpty(),
 				ok = true,
 				dirty:Null<Array<Int>> = null;
 			var fastChanged = currentRunSince != 0 && cached.preparedRun == currentRunSince ? currentRunChanged : null;
@@ -396,7 +390,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 						break;
 					}
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| cached.sensitiveNames.exists(fn.name)
+						|| cached.sensitiveNames.exists(fn.symbol.symbolId())
 						|| (switch fn.kind {
 							case EnumEquality(_): true;
 							default: false;
@@ -424,7 +418,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 						cached.summariesIn[idx] = summaries[idx];
 					}
 				cached.preparedRun = currentRunNumber;
-				requests = mapToSymbol(cached.requests);
+				requests = cached.requests.copy();
 				var restoredRequested:Array<EnumDynamicRequest> = [];
 				for (id in cached.requestedIds) {
 					var keyId = SymbolTable.intern(id),
@@ -435,22 +429,22 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					}
 				}
 				requested = restoredRequested;
-				equalities = mapToSymbol(cached.equalities);
-				reflectiveEqualities = mapToSymbol(cached.reflectiveEqualities);
-				boxNames = mapToSymbol(cached.boxNames);
-				viewNames = mapToSymbol(cached.viewNames);
-				unboxNames = mapToSymbol(cached.unboxNames);
+				equalities = cached.equalities.copy();
+				reflectiveEqualities = cached.reflectiveEqualities.copy();
+				boxNames = cached.boxNames.copy();
+				viewNames = cached.viewNames.copy();
+				unboxNames = cached.unboxNames.copy();
 				for (name in boxNames)
 					claimedHelpers.set(SymbolTable.intern(name), true);
 				for (name in viewNames)
 					claimedHelpers.set(SymbolTable.intern(name), true);
 				for (name in unboxNames)
 					claimedHelpers.set(SymbolTable.intern(name), true);
-				taken = mapToSymbol(cached.taken);
+				taken = cached.taken.copy();
 				needsEqual = cached.needsEqual;
 				needsReflect = cached.needsReflect;
-				dropped = mapToSymbol(cached.dropped);
-				encodings = mapToSymbol(cached.encodings);
+				dropped = cached.dropped.copy();
+				encodings = cached.encodings.copy();
 				made = cached.made;
 				for (helper in made)
 					memos.namedHelpers.holdSlot(memos.namedHelpers.slotOf(helper.name));
@@ -589,19 +583,19 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					|| program.reachedNatives == null ? null : program.reachedNatives.copy(),
 				functionsIn: functions.copy(),
 				summariesIn: summaries.copy(),
-				sensitiveNames: symbolToMap(sensitiveNames),
-				requests: symbolToMap(requests),
+				sensitiveNames: sensitiveNames.copy(),
+				requests: requests.copy(),
 				requestedIds: [for (r in requested) r.id],
-				equalities: symbolToMap(equalities),
-				reflectiveEqualities: symbolToMap(reflectiveEqualities),
-				boxNames: symbolToMap(boxNames),
-				viewNames: symbolToMap(viewNames),
-				unboxNames: symbolToMap(unboxNames),
-				taken: symbolToMap(taken),
+				equalities: equalities.copy(),
+				reflectiveEqualities: reflectiveEqualities.copy(),
+				boxNames: boxNames.copy(),
+				viewNames: viewNames.copy(),
+				unboxNames: unboxNames.copy(),
+				taken: taken.copy(),
 				needsEqual: needsEqual,
 				needsReflect: needsReflect,
-				dropped: symbolToMap(dropped),
-				encodings: symbolToMap(encodings),
+				dropped: dropped.copy(),
+				encodings: encodings.copy(),
 				made: made.copy(),
 				finishBaselineIn: null,
 				finishedRun: 0,

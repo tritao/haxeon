@@ -49,11 +49,11 @@ class HlcModule {
 	public var typeRef(default, null):Int = 0;
 
 	final program:IrProgram;
-	final slots:Map<String, Int>;
+	final slots:SymbolMap<Int> = new SymbolMap();
 	final slotTypes:Array<Int> = [];
 	final slotNames:Array<Null<String>> = [];
 	final cNames:Array<String> = [];
-	final cNameSlots:Map<String, Int> = [];
+	final cNameSlots:SymbolMap<Int> = new SymbolMap();
 	final native:Array<Bool> = [];
 
 	/** The C symbol of each native the program calls directly (by slot), null for those called through the slot table. */
@@ -67,7 +67,7 @@ class HlcModule {
 	public final pureCalls:Map<Int, Bool>;
 
 	/** The program's ordinary C functions by name (`CNativeCall`). */
-	public final cNatives:Map<String, compiler.ir.Ir.IrCNative> = [];
+	public final cNatives:SymbolMap<compiler.ir.Ir.IrCNative> = new SymbolMap();
 
 	/** Whether a function reads value arrays inline, which `hlc.h`'s view helper serves. */
 	public var readsValueArrays = false;
@@ -83,8 +83,8 @@ class HlcModule {
 	/** Read-only snapshots populated during `collect()` so parallel lowering never mutates `symbols`. */
 	final collectedTypes:Map<Int, Int> = [];
 	final collectedRuntimeHeaders:Map<compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader, Int> = [];
-	final collectedStringConstants:Map<String, Int> = [];
-	final collectedEnumConstants:Map<String, Int> = [];
+	final collectedStringConstants:SymbolMap<Int> = new SymbolMap();
+	final collectedEnumConstants:SymbolMap<Int> = new SymbolMap();
 
 	/** Pre-populated non-null field maps per class so parallel lowering only reads them. */
 	final nonNullFieldsByClass:SymbolMap<SymbolMap<Bool>> = new SymbolMap();
@@ -119,19 +119,20 @@ class HlcModule {
 	final used = new HlcUsage();
 
 	/** The source paths the `#line` directives name, as written, each with its C string literal. */
-	final sourcePaths:Map<String, String> = [];
+	final sourcePaths:SymbolMap<String> = new SymbolMap();
 
 	/** Optional per-function sink for `#line` source paths recorded while lowering a single cached function. */
-	var activeSourcePaths:Null<Map<String, Bool>> = null;
+	var activeSourcePaths:Null<SymbolMap<Bool>> = null;
 
 	/** The C string literal of `path` for a `#line` directive, recording that a directive names it. */
 	public function linePath(path:String):String {
+		var id = SymbolTable.intern(path);
 		if (activeSourcePaths != null)
-			activeSourcePaths.set(path, true);
-		var quoted = sourcePaths.get(path);
+			activeSourcePaths.set(id, true);
+		var quoted = sourcePaths.get(id);
 		if (quoted == null) {
 			quoted = quote(path);
-			sourcePaths.set(path, quoted);
+			sourcePaths.set(id, quoted);
 		}
 		return quoted;
 	}
@@ -178,7 +179,8 @@ class HlcModule {
 		this.inlineAllocation = inlineAllocation;
 		this.symbols = symbols;
 		this.program = program;
-		this.slots = slots;
+		for (name => slot in slots)
+			this.slots.set(SymbolTable.intern(name), slot);
 		types = new HlcTypes(code);
 		for (object in program.objects)
 			objects.set(SymbolTable.intern(object.name), object);
@@ -191,7 +193,7 @@ class HlcModule {
 			.HlLoweringView(new compiler.backend.hl.lower.HlTypedMethodTables(program).keys,
 			objects);
 		for (native in program.cNatives)
-			cNatives.set(native.name, native);
+			cNatives.set(SymbolTable.intern(native.name), native);
 		pureCalls = compiler.ir.analysis.IrLoopBounds.pureNativeCalls(program.natives);
 		i32 = typeIndex(IrType.I32);
 		f64 = typeIndex(IrType.F64);
@@ -213,7 +215,7 @@ class HlcModule {
 		for (slot in 0...slotTypes.length) {
 			cNames.push(unique[slot]);
 			if (!native[slot])
-				cNameSlots.set(unique[slot], slot);
+				cNameSlots.set(SymbolTable.intern(unique[slot]), slot);
 		}
 	}
 
@@ -260,7 +262,8 @@ class HlcModule {
 	}
 
 	public function requireSlot(name:String):Int {
-		var slot = slots.get(name);
+		var id = SymbolTable.known(name);
+		var slot = id.isNone() ? null : slots.get(id);
 		if (slot == null || slot >= slotTypes.length || slotTypes[slot] < 0)
 			throw new InternalError('C backend: no function slot for $name');
 		return slot;
@@ -286,7 +289,8 @@ class HlcModule {
 	 * a `haxeon_runtime` `@:hlNative`, or `name` itself otherwise.
 	 */
 	public function runtimeNativeName(name:String):String {
-		var slot = slots.get(name);
+		var id = SymbolTable.known(name);
+		var slot = id.isNone() ? null : slots.get(id);
 		if (slot != null && slot >= 0 && slot < nativeSymbols.length) {
 			var symbol = nativeSymbols[slot];
 			if (symbol != null && StringTools.startsWith(symbol, "realtime_"))
@@ -375,13 +379,13 @@ class HlcModule {
 		if (global >= globalLimit)
 			throw new InternalError('C backend: the String literal global of "$value" was not collected before lowering');
 		if (collecting)
-			collectedStringConstants.set(value, global);
+			collectedStringConstants.set(SymbolTable.intern(value), global);
 		return global;
 	}
 
 	/** Parallel-safe read-only lookup of a String literal global collected before `settleNames()`. */
 	public function lookupStringConstant(value:String):Int {
-		var global = collectedStringConstants.get(value);
+		var global = collectedStringConstants.get(SymbolTable.intern(value));
 		if (global == null || global >= globalLimit)
 			throw new InternalError('C backend: the String literal global of "$value" was not collected before lowering');
 		return global;
@@ -393,13 +397,13 @@ class HlcModule {
 		if (global >= globalLimit)
 			throw new InternalError('C backend: the global of $name constructor $constructor was not collected before lowering');
 		if (collecting)
-			collectedEnumConstants.set(name + ":" + constructor, global);
+			collectedEnumConstants.set(SymbolTable.intern(name + ":" + constructor), global);
 		return global;
 	}
 
 	/** Parallel-safe read-only lookup of an enum constant global collected before `settleNames()`. */
 	public function lookupEnumConstant(name:String, constructor:Int):Int {
-		var global = collectedEnumConstants.get(name + ":" + constructor);
+		var global = collectedEnumConstants.get(SymbolTable.intern(name + ":" + constructor));
 		if (global == null || global >= globalLimit)
 			throw new InternalError('C backend: the global of $name constructor $constructor was not collected before lowering');
 		return global;
@@ -555,18 +559,18 @@ class HlcModule {
 
 	/** The slot of the function `name`, which every function being written has. */
 	function slotOf(name:String):Int
-		return slots.get(name) ?? throw new InternalError('Function $name has no slot');
+		return slots.get(SymbolTable.intern(name)) ?? throw new InternalError('Function $name has no slot');
 
 	/** Lowers every function of the program and writes the files. */
 	public function emit(?unitCache:compiler.query.StoredBackendUnits, checkReuse:Bool = false):Array<HlcFile> {
 		reusedFunctions = 0;
 		loweredFunctions = 0;
 		var lowering = new HlcFunctionLower(this),
-			files:Map<String, StringBuf> = [],
+			files = new SymbolMap<StringBuf>(),
 			fileOrder:Array<String> = [];
 		var functions:Array<compiler.ir.IrFunction> = [];
 		for (fn in program.functions) {
-			var slot = slots.get(fn.name);
+			var slot = slots.get(fn.symbol.symbolId());
 			if (slot != null && !native[slot])
 				functions.push(fn);
 		}
@@ -585,23 +589,23 @@ class HlcModule {
 		settleNames();
 		var cacheHelper = unitCache != null ? new HlcUnitCache(this) : null,
 			nextUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit> = [];
-		var fileNames = sourceFiles(bodies), usages:Map<String, HlcUsage> = [];
+		var fileNames = sourceFiles(bodies), usages = new SymbolMap<HlcUsage>();
 		// A module's functions are split into files of about FILE_SIZE characters, which compile in parallel: a C compiler's
 		// time grows with a file's functions, and the largest modules would otherwise be the whole build's time.
-		var parts:Map<String, Int> = [];
+		var parts = new SymbolMap<Int>();
 		var parallelFiles:Null<Array<HlcFile>> = null;
 		var parallelThreads = functions.length >= PARALLEL_MIN_FUNCTIONS
 			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (parallelThreads > 1) {
 			var functionSlots = [for (fn in functions) slotOf(fn.name)];
-			var groupIndicesByModule:Map<String, Array<Int>> = [];
+			var groupIndicesByModule = new SymbolMap<Array<Int>>();
 			var groups:Array<{module:String, indices:Array<Int>}> = [];
 			for (index in 0...functions.length) {
-				var moduleName = fileNames[index];
-				var list = groupIndicesByModule.get(moduleName);
+				var moduleName = fileNames[index], moduleId = SymbolTable.intern(moduleName);
+				var list = groupIndicesByModule.get(moduleId);
 				if (list == null) {
 					list = [];
-					groupIndicesByModule.set(moduleName, list);
+					groupIndicesByModule.set(moduleId, list);
 					groups.push({module: moduleName, indices: list});
 				}
 				list.push(index);
@@ -625,7 +629,7 @@ class HlcModule {
 				var partEntries:Array<{path:String, text:StringBuf, usage:HlcUsage}> = [
 					{path: currentFile, text: buffer, usage: fileUsage}
 				];
-				var modulePaths:Map<String, Bool> = [];
+				var modulePaths = new SymbolMap<Bool>();
 				var moduleReadsValueArrays = false;
 				var moduleUnits:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}> = [];
 				var reusedCount = 0;
@@ -657,7 +661,7 @@ class HlcModule {
 								if (checkReuse) {
 									var freshBuf = new StringBuf(),
 										freshUsage = new HlcUsage(),
-										freshPaths:Map<String, Bool> = [];
+										freshPaths = new SymbolMap<Bool>();
 									worker.lower.lowerInto(body, slot, freshBuf, freshUsage, freshPaths);
 									var freshReads = worker.lower.readsValueArrays;
 									var freshText = freshBuf.toString();
@@ -669,7 +673,7 @@ class HlcModule {
 								buffer.add(decoded.cText);
 								HlcUnitCache.mergeUsage(replayedUsage, fileUsage);
 								for (path in decoded.sourcePaths)
-									modulePaths.set(path, true);
+									modulePaths.set(SymbolTable.intern(path), true);
 								if (decoded.readsValueArrays)
 									moduleReadsValueArrays = true;
 								moduleUnits.push({name: fn.name, unit: cached});
@@ -680,7 +684,7 @@ class HlcModule {
 						if (!reused) {
 							var fnBuf = new StringBuf(),
 								fnUsage = new HlcUsage(),
-								fnPaths:Map<String, Bool> = [];
+								fnPaths = new SymbolMap<Bool>();
 							try
 								worker.lower.lowerInto(body, slot, fnBuf, fnUsage, fnPaths)
 							catch (error:HlcFunctionLower.HlcUnsupported)
@@ -693,8 +697,8 @@ class HlcModule {
 							var cText = fnBuf.toString();
 							buffer.add(cText);
 							HlcUnitCache.mergeUsage(fnUsage, fileUsage);
-							for (path in fnPaths.keys())
-								modulePaths.set(path, true);
+							for (pathId in fnPaths.keys())
+								modulePaths.set(pathId, true);
 							moduleUnits.push({
 								name: fn.name,
 								unit: compiler.query.StoredBackendUnits.makeUnit(fn.name, fp,
@@ -723,7 +727,7 @@ class HlcModule {
 						},
 						usage: partEntry.usage
 					});
-				var sortedPaths = [for (path in modulePaths.keys()) path];
+				var sortedPaths = [for (pathId in modulePaths.keys()) pathId.name()];
 				sortedPaths.sort(Reflect.compare);
 				groupResults[groupIndex] = {
 					files: emittedFiles,
@@ -763,22 +767,25 @@ class HlcModule {
 		} else
 			for (index in 0...functions.length) {
 				var fn = functions[index], body = bodies[index], slot = slotOf(fn.name), module = fileNames[index];
-				var part = parts.get(module) ?? 1;
+				var moduleId = SymbolTable.intern(module);
+				var part = parts.get(moduleId) ?? 1;
 				var file = part == 1 ? module : haxe.io.Path.withoutExtension(module) + '.part$part.c';
-				var existingBuffer = files.get(file);
+				var fileId = SymbolTable.intern(file);
+				var existingBuffer = files.get(fileId);
 				if (existingBuffer != null && existingBuffer.length >= FILE_SIZE) {
-					parts.set(module, ++part);
+					parts.set(moduleId, ++part);
 					file = haxe.io.Path.withoutExtension(module) + '.part$part.c';
+					fileId = SymbolTable.intern(file);
 					existingBuffer = null;
 				}
-				var existingUsage = usages.get(file);
+				var existingUsage = usages.get(fileId);
 				var buffer:StringBuf;
 				var fileUsage:HlcUsage;
 				if (existingBuffer == null || existingUsage == null) {
 					buffer = new StringBuf();
 					fileUsage = new HlcUsage();
-					files.set(file, buffer);
-					usages.set(file, fileUsage);
+					files.set(fileId, buffer);
+					usages.set(fileId, fileUsage);
 					fileOrder.push(file);
 				} else {
 					buffer = existingBuffer;
@@ -797,7 +804,7 @@ class HlcModule {
 							if (checkReuse) {
 								var freshBuf = new StringBuf(),
 									freshUsage = new HlcUsage(),
-									freshPaths:Map<String, Bool> = [],
+									freshPaths = new SymbolMap<Bool>(),
 									prevReads = readsValueArrays;
 								readsValueArrays = false;
 								activeSourcePaths = freshPaths;
@@ -826,7 +833,7 @@ class HlcModule {
 					if (!reused) {
 						var fnBuf = new StringBuf(),
 							fnUsage = new HlcUsage(),
-							fnPaths:Map<String, Bool> = [],
+							fnPaths = new SymbolMap<Bool>(),
 							prevReads = readsValueArrays;
 						readsValueArrays = false;
 						activeSourcePaths = fnPaths;
@@ -874,7 +881,7 @@ class HlcModule {
 		} else {
 			fileOrder.sort(Reflect.compare);
 			for (file in fileOrder) {
-				var text = files.get(file), names = usages.get(file);
+				var fileId = SymbolTable.intern(file), text = files.get(fileId), names = usages.get(fileId);
 				if (text == null || names == null)
 					throw new InternalError('C backend: no text for $file');
 				result.push({path: file, content: withDeclarations(text.toString(), names)});
@@ -895,15 +902,16 @@ class HlcModule {
 	function sourceFiles(bodies:Array<compiler.ir.IrBody>):Array<String> {
 		var paths:Array<String> = [], sources = code.sources;
 		for (body in bodies) {
-			var counts:Map<String, Int> = [], best = "", bestCount = 0;
+			var counts = new SymbolMap<Int>(), best = "", bestCount = 0;
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
 					var position = body.position(row);
 					if (position.located()) {
 						var path = sources.path(position.anchor()),
-							count = (counts.get(path) ?? 0) + 1;
-						counts.set(path, count);
+							pathId = SymbolTable.intern(path),
+							count = (counts.get(pathId) ?? 0) + 1;
+						counts.set(pathId, count);
 						if (count > bestCount || count == bestCount && path < best) {
 							best = path;
 							bestCount = count;
@@ -914,20 +922,22 @@ class HlcModule {
 			}
 			paths.push(best);
 		}
-		var distinct = [for (path in paths) path => true], names:Map<String, String> = [], taken:Map<String, Bool> = [];
-		var sorted = [for (path in distinct.keys()) path];
+		var distinct = new SymbolMap<Bool>(), names = new SymbolMap<String>(), taken = new SymbolMap<Bool>();
+		for (path in paths)
+			distinct.set(SymbolTable.intern(path), true);
+		var sorted = [for (id in distinct.keys()) id.name()];
 		sorted.sort(Reflect.compare);
 		for (path in sorted) {
 			var base = path == "" ? "generated" : haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(path));
 			var name = identifier(base), suffix = 1;
-			while (taken.exists(name.toLowerCase()) || name == "image" || name == "hlc")
+			while (taken.exists(SymbolTable.intern(name.toLowerCase())) || name == "image" || name == "hlc")
 				name = identifier(base) + "_" + (++suffix);
-			taken.set(name.toLowerCase(), true);
-			names.set(path, name + ".c");
+			taken.set(SymbolTable.intern(name.toLowerCase()), true);
+			names.set(SymbolTable.intern(path), name + ".c");
 		}
 		return [
 			for (path in paths) {
-				var name = names.get(path);
+				var name = names.get(SymbolTable.intern(path));
 				if (name == null)
 					throw new InternalError('C backend: missing file name for $path');
 				name;

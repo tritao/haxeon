@@ -3,6 +3,8 @@ package compiler.ir.pipeline;
 import compiler.core.StdlibNames;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
@@ -97,8 +99,8 @@ class IrRuntimeSurface {
 				if (fn == prev)
 					return true;
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
-					|| (cache.sensitiveEntryNames.exists(fn.name) && !IrWalkTables.sameSignature(fn, prev))
-					|| cache.cNativeCallerNames.exists(fn.name)
+					|| (cache.sensitiveEntryNames.exists(fn.symbol.symbolId()) && !IrWalkTables.sameSignature(fn, prev))
+					|| cache.cNativeCallerNames.exists(fn.symbol.symbolId())
 					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, null), IrRuntimeNeeds.of(prev, null))
 					|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev))
 					return false;
@@ -165,7 +167,7 @@ class IrRuntimeSurface {
 		}
 		var functionsInputCopy = stageMemos != null && !stageMemos.checks && context.unreachedBodies.length == 0
 			? allFunctions.copy() : null;
-		var cNativeCallerNames:Map<String, Bool> = [], cNativeRewritten:Array<IrFunction> = [];
+		var cNativeCallerNames = new SymbolMap<Bool>(), cNativeRewritten:Array<IrFunction> = [];
 		var program = new IrProgram("__entry");
 		var stringFastPathNames:Map<String, Bool> = [];
 		program.prunedFunctions = removedByPrune;
@@ -214,7 +216,7 @@ class IrRuntimeSurface {
 			var fn = allFunctions[index];
 			if (allFunctions == assembly.functions)
 				allFunctions = allFunctions.copy();
-			cNativeCallerNames.set(fn.name, true);
+			cNativeCallerNames.set(fn.symbol.symbolId(), true);
 			if (stageMemos == null)
 				allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
 			else {
@@ -338,11 +340,10 @@ class IrRuntimeSurface {
 		program.functions.push(entryFn);
 		if (functionsInputCopy != null && stageMemos != null && !stageMemos.checks
 			&& context.unreachedBodies.length == 0) {
-			var sensitiveEntryNames:Map<String, Bool> = [
-				(entryPoint == null ? "main" : entryPoint) => true,
-				"Main.main" => true,
-				StdlibNames.RUNTIME_ERROR_INSTALL => true
-			];
+			var sensitiveEntryNames = new SymbolMap<Bool>();
+			sensitiveEntryNames.set(SymbolTable.intern(entryPoint == null ? "main" : entryPoint), true);
+			sensitiveEntryNames.set(SymbolTable.intern("Main.main"), true);
+			sensitiveEntryNames.set(SymbolTable.intern(StdlibNames.RUNTIME_ERROR_INSTALL), true);
 			var derivedQueries = stageMemos.sharedStage("ir-derived", true),
 				derivedKind = derivedQueries.functions,
 				cNativeDerivedSlots:Array<Int> = [];

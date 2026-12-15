@@ -196,8 +196,8 @@ class IrTypeAwareWalk {
 	 * instance closures (matching `IrWalkSummary.fillBody`).
 	 */
 	public static function sameTargetReferences(left:IrFunction, right:IrFunction,
-			targets:Map<String, Bool>):Bool {
-		if (left == right || Maps.isEmpty(targets))
+			targets:SymbolMap<Bool>):Bool {
+		if (left == right || targets.isEmpty())
 			return true;
 		var leftRefs:Null<SymbolMap<Bool>> = null,
 			rightRefs:Null<SymbolMap<Bool>> = null;
@@ -211,7 +211,7 @@ class IrTypeAwareWalk {
 						switch body.opcode(row) {
 							case IrOpcode.Call | IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
 								var sym = body.symbol(row);
-								if (targets.exists(sym.name)) {
+								if (targets.exists(sym.symbolId())) {
 									if (out == null)
 										out = new SymbolMap<Bool>();
 									out.set(sym.symbolId(), true);

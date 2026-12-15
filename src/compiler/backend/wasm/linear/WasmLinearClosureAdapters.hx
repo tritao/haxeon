@@ -150,7 +150,7 @@ class WasmLinearClosureAdapters {
 	 * cast accepts exactly the (source, target) pairs of equal arity that the per-pair adapters accepted, without
 	 * enumerating them. Any other signature (0 for a value that is not a closure) throws "Cannot cast" as before.
 	 */
-	public static function generate(program:IrProgram, scalarClosures:Map<String, Bool>, entry:String,
+	public static function generate(program:IrProgram, scalarClosures:compiler.core.Symbol.SymbolMap<Bool>, entry:String,
 			roots:Array<String>):WasmLinearClosureAdapters {
 		var adapters = new WasmLinearClosureAdapters(program);
 		if (Lambda.exists(program.functions, fn -> fn.name == SIGNATURE_FUNCTION))
@@ -182,7 +182,8 @@ class WasmLinearClosureAdapters {
 					case IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
 						var type = body.valueType(body.output(row));
 						noteType(type);
-						if (reachable.exists(fn.symbol.symbolId()) && !scalarClosures.exists(IrTypeIdentity.text(type))
+						var typeId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
+						if (reachable.exists(fn.symbol.symbolId()) && (typeId.isNone() || !scalarClosures.exists(typeId))
 							&& adapters.crossesDynamic(type))
 							planned.set(closureKey(type), type);
 					case IrOpcode.SafeCast:

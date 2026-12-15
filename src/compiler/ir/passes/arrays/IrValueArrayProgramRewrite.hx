@@ -441,20 +441,6 @@ class IrValueArrayProgramRewrite {
 		return false;
 	}
 
-	static function mapToSymbol<V>(source:Map<String, V>):SymbolMap<V> {
-		var result = new SymbolMap<V>();
-		for (name => value in source)
-			result.set(SymbolTable.intern(name), value);
-		return result;
-	}
-
-	static function symbolToMap<V>(source:SymbolMap<V>):Map<String, V> {
-		var result:Map<String, V> = [];
-		for (id => value in source)
-			result.set(id.name(), value);
-		return result;
-	}
-
 	static function hasNativeNamed(natives:Array<IrNative>, name:String):Bool {
 		for (native in natives)
 			if (native.name == name)
@@ -496,26 +482,16 @@ class IrValueArrayProgramRewrite {
 			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
 			var candidates = told != null && toldPrevious == cache.received ? told : null,
 				scanFrom = candidates != null ? toldPrefix : 0,
-				trackedValuesIds:Null<SymbolMap<Bool>> = null,
-				trackedInlineEnumsIds:Null<SymbolMap<Bool>> = null;
+				tv = kept.trackedValues,
+				ti = kept.trackedInlineEnums;
 			function holds(i:Int):Bool {
 				var fn = functions[i], prev = prevIn[i];
 				if (fn == prev)
 					return true;
 				if (dirty.length >= 64)
 					return false;
-				var tv = trackedValuesIds;
-				if (tv == null) {
-					tv = mapToSymbol(kept.trackedValues);
-					trackedValuesIds = tv;
-				}
-				var ti = trackedInlineEnumsIds;
-				if (ti == null) {
-					ti = mapToSymbol(kept.trackedInlineEnums);
-					trackedInlineEnumsIds = ti;
-				}
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
-					|| kept.sensitiveNames.exists(fn.name)
+					|| kept.sensitiveNames.exists(fn.symbol.symbolId())
 					|| !IrWalkTables.sameDeclaration(fn, prev)
 					|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, tv, ti, false)
 					|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, tv, ti, false))
@@ -784,9 +760,9 @@ class IrValueArrayProgramRewrite {
 				staticsIn: cacheStatics,
 				nativesIn: cacheNatives,
 				functionsIn: cacheFunctionsIn,
-				sensitiveNames: symbolToMap(sensitiveIds),
-				trackedValues: symbolToMap(values),
-				trackedInlineEnums: symbolToMap(inlineEnums),
+				sensitiveNames: sensitiveIds,
+				trackedValues: values,
+				trackedInlineEnums: inlineEnums,
 				hasTypedRuntime: hasTypedRuntime,
 				lanes: lanes,
 				functionsOut: program.functions.copy(),
