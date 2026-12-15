@@ -25,8 +25,8 @@ class FieldInitializerEditMain {
 				=> (literal:String) -> 'class Router { public final tool = new Tool($literal); public function new() {} }',
 			"implicit constructor with a base class"
 				=> (literal:String) -> 'class Router extends Base { public final tool = new Tool($literal); }',
-			"implicit constructor without a base class"
-				=> (literal:String) -> 'class Router { public final tool = new Tool($literal); }'
+			"implicit constructor through two base classes"
+				=> (literal:String) -> 'class Middle extends Base {} class Router extends Middle { public final tool = new Tool($literal); }'
 		];
 		var args = ["--target=hl", "--entry=Main", "--root=" + root];
 		var paths = [for (name in ["Main", "Router", "Tool", "Base"]) root + "/" + name + ".hx"];
