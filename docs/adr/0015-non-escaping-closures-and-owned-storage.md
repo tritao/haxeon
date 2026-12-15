@@ -215,7 +215,7 @@ standard library. This ADR avoids that cost three ways:
      table, the receiver-mutation proof builds its class's field tables once;
    - a reference to the owner in place of bound methods: text-editor paragraph records (two closures fewer per
      paragraph), the layout locator, the nullable-scalar flow;
-   - a search that overrides a method in place of a stored test (`AstScan`, `GenericEnumUsage`);
+   - a search that overrides a method in place of a stored test (`AstScan`, `GenericTypeWalker`);
    - small interfaces in place of bundles of bound methods (`ClosureNames`, `IrCopyElisionCallees`, `PurityNames`);
    - `IrOperands.anyValue` over `count`/`at`, and the escape reach walking its lists in one call instead of handing back
      a closure.

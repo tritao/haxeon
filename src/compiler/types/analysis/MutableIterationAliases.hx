@@ -3,13 +3,15 @@ package compiler.types.analysis;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
+import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 
 /** A concrete iterable representation must not narrow mutable parameters or inferred local storage. */
 @:nullSafety(Strict)
-class MutableIterationAliases extends BindingWalker {
+class MutableIterationAliases extends GenericTypeWalker {
+	final types:Null<Array<AstType>>;
 	// Only the union of sources matters, including reads nested inside closures or other initializers.
 	final aliases:Map<Int, Bool> = [];
 	var initializerDepth = 0;
@@ -17,14 +19,22 @@ class MutableIterationAliases extends BindingWalker {
 
 	public var assignments(default, null):Map<Int, Bool> = [];
 
-	public function new(fn:AstFunction, ?resolutions:compiler.types.typing.SyntaxResolutions) {
-		super();
-		walkFunctionBody(fn.arguments, fn.body);
+	/** When supplied, append the representation types in encounter order during the same walk. */
+	public function new(fn:AstFunction, ?resolutions:compiler.types.typing.SyntaxResolutions, ?types:Array<AstType>) {
+		super(types != null);
+		this.types = types;
+		scanTypes(fn);
 		// Local inline functions may require another resolution pass. Otherwise bodies with no
 		// writes can skip building a reference table when printing their call contract.
 		if (mayWrite)
 			assignments = (resolutions == null ? BodyResolution.ofBody(fn.arguments,
 				fn.body) : resolutions.ofFunction(fn)).writes();
+	}
+
+	override function mentions(type:AstType):Bool {
+		if (types != null)
+			types.push(type);
+		return false;
 	}
 
 	public inline function contains(declaration:Int):Bool

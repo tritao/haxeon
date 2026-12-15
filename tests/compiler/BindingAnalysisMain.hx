@@ -74,6 +74,31 @@ class BindingAnalysisMain {
 				"cached references survive later walks");
 	}
 
+	/** Collecting representation types must preserve the alias-only walk, including late writes. */
+	static function checkContractInputs():Void {
+		var fn =
+			parse('function mixed<T>(a:Int,b:Bool,c:Float):Int {
+			var local = a;
+			var typed:String = "x";
+			b = false;
+			var number:Int = cast(c,Int);
+			return local;
+		}');
+		var types:Array<compiler.syntax.Ast.AstType> = [];
+		var cache = new SyntaxResolutions();
+		var combined = new compiler.types.analysis.MutableIterationAliases(fn, cache, types);
+		var aliases = new compiler.types.analysis.MutableIterationAliases(fn, cache);
+		expect(types.length == 6 && types[0].match(IntType) && types[1].match(BoolType)
+			&& types[2].match(FloatType) && types[3].match(StringType) && types[4].match(IntType)
+			&& types[5].match(IntType), "contract types preserve order and repeated occurrences");
+		for (i in 0...fn.arguments.length) {
+			var id = compiler.types.analysis.BindingWalker.parameterIdentity(fn.arguments[i]);
+			expect(combined.contains(id) == (i < 2) && combined.contains(id) == aliases.contains(id),
+				"only an inferred local alias or assignment prevents narrowing");
+			expect(combined.assignments.exists(id) == (i == 1), "parameter assignment after a written type");
+		}
+	}
+
 	static function checkContractResolution():Void {
 		var source = "function pick<T>(a:T,b:T):T { a = b; return a; }";
 		var fn = parse(source);
@@ -132,6 +157,7 @@ class BindingAnalysisMain {
 		checkReferenceOrder();
 		checkReferenceReuse();
 		checkContractResolution();
+		checkContractInputs();
 		checkDeclarationSyntax();
 		var span = new SourceFile("PrivateAccess.hx", "binding").span(0, 7);
 		var inner:AstExpression = Variable("binding", span);

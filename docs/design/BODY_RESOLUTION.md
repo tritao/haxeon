@@ -294,9 +294,14 @@ invalidation and purity).
 
 When printing a generic contract, `MutableIterationAliases` can observe a possible assignment or a
 local inline function that needs another resolution pass. In that case it asks `SyntaxResolutions`
-for the body's reference table. A read-only body can still skip this work. The separate walks for
-inferred storage aliases and type occurrences remain necessary because resolution alone does not
-describe those constructs.
+for the body's reference table. A read-only body can still skip this work.
+
+Contract printing collects types and inferred storage aliases in one traversal. `GenericTypeWalker`
+defines which type occurrences matter for both printing and enum representation searches. A search
+can stop on a match. The contract walk must continue through the whole body to see later aliases,
+assignments and repeated type occurrences. `DeclarationPrints` reuses a list within each module to
+write the types after the parameter flags, preserving the existing stored fingerprint order.
+When typing only needs aliases, the walker skips type collection.
 
 The serial declaration pass hands its cache to the primary typer through `SemanticAssemblyResult`.
 The key is the canonical `AstBody` object. Specializations with different parameter types can share it

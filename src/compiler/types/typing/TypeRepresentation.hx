@@ -78,17 +78,20 @@ private class EnumUseWalk {
 /** A search of a body for a type that reaches a generic enum through an owner's type parameter (`enumContainsParameter`). */
 @:access(compiler.types.typing.TypeRepresentation)
 @:nullSafety(Strict)
-private class ParameterEnumUsage extends compiler.types.analysis.GenericEnumUsage {
+private class ParameterEnumUsage extends compiler.types.analysis.GenericTypeWalker {
 	final representation:TypeRepresentation;
 	final parameter:String;
 	final walk:EnumUseWalk;
 
 	public function new(representation:TypeRepresentation, parameter:String, walk:EnumUseWalk) {
-		super();
+		super(true);
 		this.representation = representation;
 		this.parameter = parameter;
 		this.walk = walk;
 	}
+
+	public function uses(fn:AstFunction):Bool
+		return scanTypes(fn);
 
 	override function mentions(type:AstType):Bool
 		return representation.enumContainsParameter(type, parameter, walk);

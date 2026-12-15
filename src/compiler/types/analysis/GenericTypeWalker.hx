@@ -8,22 +8,25 @@ import compiler.syntax.AstBody.AstExprKind;
 import compiler.types.analysis.BindingWalker.BindingKind;
 
 /**
- * Enum instances created only inside a shared body still need their semantic type arguments: a search of a function's
- * declared types, casts, type checks and generic constructions for a type that `mentions`, which each search overrides,
- * accepts.
+ * One definition of the type occurrences that can affect a generic representation. An enum
+ * search stops on a match. Contract printing visits every occurrence while checking aliases.
+ * An alias-only walk can skip decoding types from columnar expressions.
  */
 @:nullSafety(Strict)
-class GenericEnumUsage extends BindingWalker {
+class GenericTypeWalker extends BindingWalker {
+	final inspectTypes:Bool;
 	var found = false;
 
-	function new()
+	function new(inspectTypes:Bool) {
 		super();
+		this.inspectTypes = inspectTypes;
+	}
 
 	function mentions(type:AstType):Bool
 		return false;
 
 	/** Whether a type `fn` declares or writes in its body is one `mentions` accepts. */
-	public function uses(fn:AstFunction):Bool {
+	function scanTypes(fn:AstFunction):Bool {
 		found = false;
 		walkFunctionBody(fn.arguments, fn.body);
 		return found;
@@ -31,11 +34,15 @@ class GenericEnumUsage extends BindingWalker {
 
 	override function declared(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
-		if (type != null && mentions(type)) found = true;
+		if (inspectTypes && type != null && mentions(type)) found = true;
 	}
 
 	override function expression(value:AstExpression):Void {
 		if (found) return;
+		if (!inspectTypes) {
+			super.expression(value);
+			return;
+		}
 		switch value {
 			case Cast(_, target, _) if (target != null): if (mentions(target)) found = true;
 			case CheckType(_, type, _), IsType(_, type, _): if (mentions(type)) found = true;
@@ -51,6 +58,10 @@ class GenericEnumUsage extends BindingWalker {
 
 	override function columnarExpression(body:AstBody, id:AstExprId):Void {
 		if (found) return;
+		if (!inspectTypes) {
+			super.columnarExpression(body, id);
+			return;
+		}
 		switch body.exprKindAt(id) {
 			case KCast:
 				var typeId = body.exprArg1At(id);

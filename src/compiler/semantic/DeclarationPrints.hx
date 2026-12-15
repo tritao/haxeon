@@ -12,22 +12,6 @@ import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast;
 
-/** Visit exactly the type occurrences inspected when choosing a generic enum representation. */
-@:nullSafety(Strict)
-private class RepresentationTypes extends compiler.types.analysis.GenericEnumUsage {
-	final canonical:CanonicalDigest;
-
-	public function new(canonical:CanonicalDigest) {
-		super();
-		this.canonical = canonical;
-	}
-
-	override function mentions(type:AstType):Bool {
-		canonical.representationType(type);
-		return false;
-	}
-}
-
 /** A module's canonical declarations, as `SemanticAssembly` keeps them (`ModuleState.canonical*`). */
 typedef CanonicalContribution = {
 	final aliases:Array<AstTypeAlias>;
@@ -336,6 +320,8 @@ class DeclarationPrints {
 
 	final digest = new WideDigest();
 	final canonical:CanonicalDigest;
+	// Scratch for one function. Keep parameter flags before types in the persisted print.
+	final representationTypes:Array<AstType> = [];
 
 	var keys:Array<Int> = [];
 	var tags:Array<Int> = [];
@@ -782,14 +768,16 @@ class DeclarationPrints {
 			canonical.body(fn.body, PositionsCount.Ignored);
 			return;
 		}
-		var aliases = new compiler.types.analysis.MutableIterationAliases(fn, syntaxResolutions);
+		representationTypes.truncate(0);
+		var aliases = new compiler.types.analysis.MutableIterationAliases(fn, syntaxResolutions, representationTypes);
 		digest.int(fn.arguments.length);
 		for (argument in fn.arguments) {
 			var id = compiler.types.analysis.BindingWalker.parameterIdentity(argument);
 			digest.bool(aliases.assignments.exists(id));
 			digest.bool(aliases.contains(id));
 		}
-		new RepresentationTypes(canonical).uses(fn);
+		for (type in representationTypes)
+			canonical.representationType(type);
 	}
 
 	/** Reuse the canonical print when text, scope and the positions observed by this reader are unchanged. */
