@@ -64,7 +64,7 @@ internal class AccessibilityProjection {
 	static final groupSemantics:Semantics = new Semantics(AccessibilityRole.Group);
 
 	/** The records NativeKit holds, by id. */
-	public final records:Map<Int, AccessibilitySnapshotNode> = new Map();
+	public final records:IntNodeMap<AccessibilitySnapshotNode> = new IntNodeMap(64);
 
 	/** Each projected node's projected children in order, the top level's under `Top`; none for a leaf. */
 	final childrenOf:IntNodeMap<Array<Int>> = new IntNodeMap(128);
@@ -370,19 +370,24 @@ internal class AccessibilityProjection {
 	public function differenceFromFull():Null<String> {
 		var full = new AccessibilityProjection();
 		full.update(root, focused, semanticRoot == root ? null : semanticRoot, nodesById);
-		for (id => record in full.records) {
+		var diff:Null<String> = null;
+		full.records.forEach((id, record) -> {
+			if (diff != null) return;
 			var kept = records.get(id);
-			if (kept == null) return "accessibility node " + id + " is missing from the kept tree";
-			if (!kept.sameAs(record.withChildIndex(kept.childIndex)))
-				return "accessibility node " + id + " differs from a full projection: " + kept.describe() + ", afresh "
-					+ record.describe();
-		}
-		for (id in records.keys())
-			if (!full.records.exists(id)) {
-				var record = records.get(id);
-				return "accessibility node " + id + " is kept but no longer projected: "
-					+ (record == null ? "" : record.describe());
+			if (kept == null) {
+				diff = "accessibility node " + id + " is missing from the kept tree";
+				return;
 			}
+			if (!kept.sameAs(record.withChildIndex(kept.childIndex)))
+				diff = "accessibility node " + id + " differs from a full projection: " + kept.describe() + ", afresh "
+					+ record.describe();
+		});
+		if (diff != null) return diff;
+		records.forEach((id, record) -> {
+			if (diff == null && !full.records.exists(id))
+				diff = "accessibility node " + id + " is kept but no longer projected: " + record.describe();
+		});
+		if (diff != null) return diff;
 		for (id in childrenOf.keys())
 			if (!full.childrenOf.exists(id)) return "accessibility node " + id
 				+ " keeps children a full projection has not";
@@ -405,9 +410,14 @@ internal class AccessibilityProjection {
 	 */
 	public function differenceFromLayout(nodesById:IntNodeMap<RenderNode>, viewportWidth:Float,
 			viewportHeight:Float):Null<String> {
-		for (id => record in records) {
+		var diff:Null<String> = null;
+		records.forEach((id, record) -> {
+			if (diff != null) return;
 			var node = nodesById.get(id);
-			if (node == null) return "accessibility node " + id + " is not in the tree";
+			if (node == null) {
+				diff = "accessibility node " + id + " is not in the tree";
+				return;
+			}
 			var expected = node.clippedViewportBounds();
 			var resolved = resolvedBounds(record, records);
 			var left = resolved.x.max(0.0), top = resolved.y.max(0.0);
@@ -417,15 +427,16 @@ internal class AccessibilityProjection {
 			var bothEmpty = (width <= 0.0 || height <= 0.0) && (expected.width <= 0.0 || expected.height <= 0.0);
 			if (!bothEmpty && ((left - expected.x).abs() > 0.01 || (top - expected.y).abs() > 0.01
 				|| (width - expected.width).abs() > 0.01 || (height - expected.height).abs() > 0.01))
-				return "accessibility node " + id + " resolves to " + left + "," + top + " " + width + "x" + height
+				diff = "accessibility node " + id + " resolves to " + left + "," + top + " " + width + "x" + height
 					+ ", layout clips it to " + expected.x + "," + expected.y + " " + expected.width + "x"
 					+ expected.height;
-		}
-		return null;
+		});
+		return diff;
 	}
 
 	/** Where NativeKit places `record` on the surface, as `accessibility_bounds` resolves it. */
-	static function resolvedBounds(record:AccessibilitySnapshotNode, records:Map<Int, AccessibilitySnapshotNode>):Rect {
+	static function resolvedBounds(record:AccessibilitySnapshotNode,
+			records:IntNodeMap<AccessibilitySnapshotNode>):Rect {
 		var space = spaceOf(record, records);
 		var spaceX = space.x, spaceY = space.y;
 		var left = Float.NEGATIVE_INFINITY, top = Float.NEGATIVE_INFINITY;
@@ -451,7 +462,7 @@ internal class AccessibilityProjection {
 	}
 
 	/** The surface-local origin of the space `record`'s bounds are given in. */
-	static function spaceOf(record:AccessibilitySnapshotNode, records:Map<Int, AccessibilitySnapshotNode>):Point {
+	static function spaceOf(record:AccessibilitySnapshotNode, records:IntNodeMap<AccessibilitySnapshotNode>):Point {
 		var x = 0.0, y = 0.0;
 		var at = record;
 		while (at.flags & RelativeBounds != 0) {

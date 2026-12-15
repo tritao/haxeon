@@ -9,7 +9,7 @@ import haxeon.ui.core.WidgetId;
 
 /** Haxe-owned per-widget state retained while views are rebuilt. */
 class StateStore implements Disposable {
-	final handles:Map<Int, State<Dynamic>> = new Map();
+	final handles:IntNodeMap<State<Dynamic>> = new IntNodeMap(64);
 	/** A native scope is its own lifetime record, rather than a signal-valued state wrapper. */
 	final scopes:Map<ScopeResourceId, RenderScope> = new Map();
 	// A cached alternative owns its component instances even when their widget IDs match the visible alternative.
@@ -57,8 +57,8 @@ class StateStore implements Disposable {
 		return false;
 	}
 
-	final disposers:Map<Int, Void -> Void>;
-	final paths:Map<Int, WidgetPath>;
+	final disposers:IntNodeMap<Void->Void>;
+	final paths:IntNodeMap<WidgetPath>;
 	/** The IDs in `paths`, oldest first, so a prune can walk them in place instead of snapshotting the map's keys. */
 	final pathIds:Array<Int> = [];
 	/** The resources released when a frame no longer uses them, walked by index (`IdSet.at`). */
@@ -75,8 +75,8 @@ class StateStore implements Disposable {
 
 	/** An empty store; `UiContext` makes the one its widgets share. */
 	public function new() {
-		disposers = new Map();
-		paths = new Map();
+		disposers = new IntNodeMap(32);
+		paths = new IntNodeMap(64);
 		managed = new IdSet(256);
 		frameUsed = new IdSet();
 		frameUseOrder = [for (_ in 0...256) new ResourceId(0)];
@@ -345,22 +345,17 @@ class StateStore implements Disposable {
 
 	/** Lets each state value that keeps a build's callbacks go of them (`BuildCallbacks`), for a release. */
 	internal function releaseBuildCallbacks():Void {
-		for (state in handles) {
+		handles.forEachValue(state -> {
 			var value:Dynamic = state.value;
 			if (value is BuildCallbacks)(cast value:BuildCallbacks).releaseBuild();
-		}
+		});
 	}
 
 	/** Bounded-run diagnostics for detecting retained widget state growth. */
 	public function diagnosticCounts():{values:Int, paths:Int, resources:Int} {
-		var valueCount = 0;
-		var pathCount = 0;
-		var resourceCount = 0;
-		for (_ in handles.keys()) valueCount++;
+		var valueCount = handles.size();
 		for (_ in scopes.keys()) valueCount++;
-		for (_ in paths.keys()) pathCount++;
-		resourceCount = managed.count();
-		return {values: valueCount, paths: pathCount, resources: resourceCount};
+		return {values: valueCount, paths: paths.size(), resources: managed.count()};
 	}
 
 	/** The widget `id` and the key path that names it, for diagnostics. */
@@ -402,14 +397,13 @@ class StateStore implements Disposable {
 				if (failure == null) failure = new CaughtFailure(error);
 			}
 		}
-		for (id in disposers.keys()) {
-			var disposer = disposers.get(id);
+		disposers.forEachValue(disposer -> {
 			try {
 				disposer();
 			} catch (error:Dynamic) {
 				if (failure == null) failure = new CaughtFailure(error);
 			}
-		}
+		});
 		disposers.clear();
 		managed.clear();
 		frameUsed.clear();
