@@ -50,8 +50,9 @@ private class EditorModel {
 
 /**
  * The semantic models an editor reads, made on demand in a session whose builds make none (ADR 0003 decision 9): `haxeon check`
- * types without them (`AnalysisRequest.indexSemantics` off) and keeps no tokens, and the language server asks that session for hover,
- * completion and definitions (`CompilerServerProtocol.Query`). A model is made from the session's syntax tree and typed program
+ * types without them (`AnalysisRequest.indexSemantics` off) and keeps no tokens, and the language server asks that session what one
+ * file's typing answers (`CompilerServerProtocol.Query`: hover, completion, definitions, highlights, semantic tokens, inlay hints
+ * and the rest of `EditorQueryKind`). A model is made from the session's syntax tree and typed program
  * for the module a query reads, not for the program: what the workspace scans of every module (its declarations, for name
  * resolution, members and importable symbols) is a model without tokens, and a module's typed signatures are indexed only once a
  * query asks for one. A module the query is in gets its tokens again (`full`), with its type references, and its typed bodies are

@@ -1024,8 +1024,12 @@ class LanguageService {
 		return result;
 	}
 
-	public function codeActions(path:String, start:Int, end:Int):Array<CodeAction>
-		return LanguageServiceDocumentFeatures.codeActions(this, path, start, end);
+	/**
+	 * The fixes of the diagnostics of `path` from `start` to `end`: its module's, and `failed`, those of a typing that failed in a
+	 * session the service reads (`readsSession`), which its module need not hold.
+	 */
+	public function codeActions(path:String, start:Int, end:Int, ?failed:Array<Diagnostic>):Array<CodeAction>
+		return LanguageServiceDocumentFeatures.codeActions(this, path, start, end, failed);
 
 	public function workspaceSymbols(query:String, ?token:CancellationToken):Array<WorkspaceSymbol>
 		return LanguageServiceReferences.workspaceSymbols(this, query, token);

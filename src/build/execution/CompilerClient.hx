@@ -769,7 +769,7 @@ class CompilerClient {
 	}
 
 	/**
-	 * Answers an editor's query (hover, completion, definition, document symbols) in the session `link` names
+	 * Answers an editor's query (`CompilerServerProtocol.EditorQueryKind`) in the session `link` names
 	 * (`CompilerServerProtocol.Query`), as `analyzeInCheckSession` analyses in it. Null when none answers or `token` is cancelled
 	 * first; an answer whose `loaded` is false says the session's program has not loaded the file.
 	 */

@@ -11,8 +11,11 @@ import compiler.core.CancellationToken;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQueryKind;
 import compiler.driver.CompilerServerProtocol.ServedRange;
+import compiler.driver.CompilerServerProtocol.ServedSignature;
+import compiler.driver.CompilerServerProtocol.ServedToken;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.service.LanguageService;
+import compiler.service.LanguageService.TextEdit;
 import editor.ProfilerService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
@@ -40,6 +43,13 @@ private typedef DiagnosticSnapshot = {
 	final version:Null<Int>;
 	final fingerprint:String;
 	final resultId:String;
+}
+
+/** An edit of a code action: its file on disk, its range as LSP's, and its text. */
+private typedef ActionEdit = {
+	final path:String;
+	final range:Dynamic;
+	final newText:String;
 }
 
 private typedef MultiConfigAnalysis = {
@@ -92,7 +102,10 @@ class LspProtocol {
 
 	final service:LanguageService;
 
-	/** The check sessions the background diagnostics are analysed in when one serves a configuration (`CheckSessions`). */
+	/**
+	 * The check sessions the diagnostics are analysed in, and the single-file queries answered in, when one serves a configuration
+	 * (`CheckSessions`).
+	 */
 	final checkSessions:CheckSessions;
 
 	/**
@@ -101,7 +114,7 @@ class LspProtocol {
 	 */
 	final servedDiagnostics:Map<String, Array<Diagnostic>> = [];
 
-	/** Whether a check session answered the last hover, completion, definition or document symbols (`servedQuery`). */
+	/** Whether a check session answered the last single-file query or pull of a document's diagnostics (`servedQuery`, `servedPull`). */
 	var lastQueryServed = false;
 
 	var configurationSource:Null<String>;
@@ -926,11 +939,12 @@ class LspProtocol {
 	}
 
 	/**
-	 * `kind` at `offset` of `document`, answered in the session of its configuration's check (`CheckSessions.query`) with the
-	 * configuration's open documents as overlays: null when none answers it, and the caller answers it here. A served query leaves
-	 * the editor's own compilers as they were: its configuration is not activated (`activateConfiguration`), nothing is analysed.
+	 * `kind` at `offset` of `document` (to `end` for a range's kinds), answered in the session of its configuration's check
+	 * (`CheckSessions.query`) with the configuration's open documents as overlays: null when none answers it, and the caller answers
+	 * it here. A served query leaves the editor's own compilers as they were: its configuration is not activated
+	 * (`activateConfiguration`), nothing is analysed.
 	 */
-	function servedQuery(document:LspDocument, kind:EditorQueryKind, offset:Int,
+	function servedQuery(document:LspDocument, kind:EditorQueryKind, offset:Int, end:Int,
 			token:CancellationToken):Null<EditorAnswer> {
 		lastQueryServed = false;
 		var configuration = project.configurationFor(document.path, activeConfigurationId);
@@ -940,6 +954,7 @@ class LspProtocol {
 			kind: kind,
 			file: document.path,
 			position: offset,
+			end: end,
 			overlays: openOverlays(configuration)
 		}, token);
 		token.check();
@@ -947,6 +962,25 @@ class LspProtocol {
 			return null;
 		lastQueryServed = true;
 		return answer;
+	}
+
+	/**
+	 * `document`'s diagnostics as the session of its configuration's check analyses it (`CheckSessions.analyze`, as the background
+	 * diagnostics are), with the configuration's open documents as overlays: null when none serves it, and the caller analyses it
+	 * here.
+	 */
+	function servedPull(document:LspDocument, token:CancellationToken):Null<Array<Diagnostic>> {
+		lastQueryServed = false;
+		var configuration = project.configurationFor(document.path, activeConfigurationId);
+		if (configuration == null)
+			return null;
+		var answer = checkSessions.analyze(configuration, [document.path], openOverlays(configuration), token);
+		token.check();
+		var found = answer == null ? null : answer.get(document.path);
+		if (found == null)
+			return null;
+		lastQueryServed = true;
+		return CheckSessions.diagnostics(document.snapshot, found);
 	}
 
 	/** A location an answer of a check session names, as the editor's location. */
@@ -1049,16 +1083,20 @@ class LspProtocol {
 		].join("\n");
 
 	function documentDiagnostic(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			previous:Dynamic = Reflect.field(required(request, "params"), "previousResultId");
+		if (previous != null && !(previous is String))
+			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
+		var served = servedPull(document, token);
+		if (served != null)
+			return diagnosticReport(document.uri, document.version, diagnosticContext(document.path), served,
+				cast previous);
 		ensureAnalyzed(document, token);
 		token.check();
 		var path = compilerPath(document),
 			state = service.compiler.modules.get(ModulePath.fromFile(path));
 		if (state == null || state.source.text != document.source)
 			throw new LspRequestError(-32801, "Diagnostic snapshot does not match the current document version");
-		var previous:Dynamic = Reflect.field(required(request, "params"), "previousResultId");
-		if (previous != null && !(previous is String))
-			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
 		return diagnosticReport(document.uri, document.version, diagnosticContext(document.path), state.diagnostics,
 			cast previous);
 	}
@@ -1126,7 +1164,7 @@ class LspProtocol {
 
 	function documentSymbols(request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = document(request),
-			served = servedQuery(document, DocumentSymbols, 0, token);
+			served = servedQuery(document, DocumentSymbols, 0, 0, token);
 		if (served != null)
 			return [for (symbol in served.symbols ?? [])
 				{
@@ -1183,10 +1221,10 @@ class LspProtocol {
 		var document = document(request),
 			offset = positionOffset(document, position(request)),
 			start = identifierStart(document.source, offset),
-			served = servedQuery(document, Completion, offset, token);
+			served = servedQuery(document, Completion, offset, offset, token);
 		// A served item comes with the import it adds, so it is not resolved again: its revision is the session's.
 		if (served != null)
-			return {isIncomplete: served.incomplete,
+			return {isIncomplete: served.incomplete == true,
 				items: [for (item in served.items ?? []) {
 					var result = completionItemJson(document, start, offset, item.label, item.kind, item.detail,
 						item.sortText,
@@ -1259,11 +1297,17 @@ class LspProtocol {
 	}
 
 	function documentHighlights(request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, DocumentHighlights, offset, offset, token);
+		if (served != null)
+			return [for (highlight in served.highlights ?? [])
+				{
+					range: servedRangeJson(highlight.range), kind: highlight.write ? 3 : 2
+				}];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		return [for (highlight in service.documentHighlights(compilerPath(document),
-			positionOffset(document, position(request)), token))
+		return [for (highlight in service.documentHighlights(compilerPath(document), offset, token))
 			{
 				range: document.range(highlight.span.start, highlight.span.end), kind: highlight.write ? 3 : 2
 			}];
@@ -1311,12 +1355,28 @@ class LspProtocol {
 	}
 
 	function encodedSemanticTokens(document:LspDocument, token:CancellationToken):Array<Int> {
+		var served = servedQuery(document, SemanticTokens, 0, 0, token);
+		if (served != null)
+			return encodeSemanticTokens(document, served.tokens ?? [], token);
 		ensureAnalyzed(document, token);
 		requireNavigationSyntax(document);
+		return encodeSemanticTokens(document, [for (semantic in service.semanticTokens(compilerPath(document), token))
+			{
+				start: semantic.span.start,
+				end: semantic.span.end,
+				type: semantic.type,
+				modifiers: semantic.modifiers
+			}], token);
+	}
+
+	/** `tokens`, offsets into `document`'s text in order, in LSP's relative encoding. */
+	static function encodeSemanticTokens(document:LspDocument, tokens:Array<ServedToken>,
+			token:CancellationToken):Array<Int> {
 		var data:Array<Int> = [], previousLine = 0, previousCharacter = 0;
-		for (semantic in service.semanticTokens(compilerPath(document), token)) {
-			var start:Dynamic = document.position(semantic.span.start),
-				end:Dynamic = document.position(semantic.span.end);
+		for (semantic in tokens) {
+			token.check();
+			var start:Dynamic = document.position(semantic.start),
+				end:Dynamic = document.position(semantic.end);
 			appendSemanticToken(data, start.line, start.character, Std.int(end.character - start.character),
 				semantic.type, semantic.modifiers, previousLine,
 				previousCharacter);
@@ -1333,54 +1393,85 @@ class LspProtocol {
 			start = positionOffset(document, required(range, "start")),
 			end = positionOffset(document, required(range, "end"));
 		token.check();
-		return [for (action in service.codeActions(compilerPath(document), start, end)) {
-			var changes:Map<String, Array<Dynamic>> = [],
-				openTargets:Map<String, LspDocument> = [];
-			for (edit in action.edits) {
-				var diskPath = project.diskPath(edit.path),
-					uri = documents.uri(diskPath),
-					open = documents.forPath(diskPath),
-					target = open != null ? open.snapshot : closedSourceForPath(edit.path, diskPath),
-					existing = changes.get(uri);
-				if (existing == null)
-					changes.set(uri, existing = []);
-				if (open != null)
-					openTargets.set(uri, open);
-				existing.push({range: sourceRange(target, edit.span.start, edit.span.end), newText: edit.replacement});
+		var served = servedQuery(document, CodeActions, start, end, token);
+		if (served != null)
+			return [for (action in served.actions ?? [])
+				codeActionJson(action.title, action.preferred,
+				CheckSessions.diagnostics(document.snapshot, [action.diagnostic])[0], [for (edit in action.edits)
+				{
+					path: edit.range.path,
+					range: servedRangeJson(edit.range),
+					newText: edit.text
+				}])];
+		return [for (action in service.codeActions(compilerPath(document), start, end))
+			codeActionJson(action.title, action.preferred, action.diagnostic,
+			[for (edit in action.edits) codeActionEdit(edit)])];
+	}
+
+	/** An edit of the editor's own code action, in the text of its file the editor holds: the open document's, else the disk's. */
+	function codeActionEdit(edit:TextEdit):ActionEdit {
+		var diskPath = project.diskPath(edit.path),
+			open = documents.forPath(diskPath),
+			target = open != null ? open.snapshot : closedSourceForPath(edit.path, diskPath);
+		return {path: diskPath, range: sourceRange(target, edit.span.start, edit.span.end), newText: edit.replacement};
+	}
+
+	/** A quick fix of `diagnostic` whose edits (`path` on disk, `range` as LSP's) are versioned for the documents open. */
+	function codeActionJson(title:String, preferred:Bool, diagnostic:Diagnostic,
+			edits:Array<ActionEdit>):Dynamic {
+		var changes:Map<String, Array<Dynamic>> = [],
+			openTargets:Map<String, LspDocument> = [],
+			order:Array<String> = [];
+		for (edit in edits) {
+			var uri = documents.uri(edit.path), open = documents.forPath(edit.path), existing = changes.get(uri);
+			if (existing == null) {
+				changes.set(uri, existing = []);
+				order.push(uri);
 			}
-			{
-				title:action.title,
-					kind:"quickfix",
-					diagnostics:[diagnosticJson(action.diagnostic)],
-					isPreferred:action.preferred,
-					edit:{documentChanges:[for (uri => edits in changes)
-					{
-						textDocument: {
-							uri: uri,
-							version: versionOf(openTargets.get(uri))
-						},
-						edits: edits
-					}]}
-			}
-		}];
+			if (open != null)
+				openTargets.set(uri, open);
+			existing.push({range: edit.range, newText: edit.newText});
+		}
+		return {
+			title: title,
+			kind: "quickfix",
+			diagnostics: [diagnosticJson(diagnostic)],
+			isPreferred: preferred,
+			edit: {documentChanges: [for (uri in order)
+				{
+					textDocument: {
+						uri: uri,
+						version: versionOf(openTargets.get(uri))
+					},
+					edits: changes.get(uri)
+				}]}
+		};
 	}
 
 	function inlayHints(request:Dynamic, token:CancellationToken):Array<Dynamic> {
 		var document = document(request),
-			range = required(required(request, "params"), "range");
+			range = required(required(request, "params"), "range"),
+			start = positionOffset(document, required(range, "start")),
+			end = positionOffset(document, required(range, "end")),
+			served = servedQuery(document, InlayHints, start, end, token);
+		if (served != null)
+			return [for (hint in served.hints ?? [])
+				inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)];
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
-		return [for (hint in service.inlayHints(compilerPath(document),
-			positionOffset(document, required(range, "start")),
-			positionOffset(document, required(range, "end")), token))
-			{
-				position: document.position(hint.position),
-				label: hint.label,
-				kind: hint.kind == "type" ? 1 : 2,
-				paddingLeft: hint.paddingLeft,
-				paddingRight: hint.paddingRight
-			}];
+		return [for (hint in service.inlayHints(compilerPath(document), start, end, token))
+			inlayHintJson(document, hint.position, hint.label, hint.kind, hint.paddingLeft, hint.paddingRight)];
 	}
+
+	static function inlayHintJson(document:LspDocument, position:Int, label:String, kind:String, paddingLeft:Bool,
+			paddingRight:Bool):Dynamic
+		return {
+			position: document.position(position),
+			label: label,
+			kind: kind == "type" ? 1 : 2,
+			paddingLeft: paddingLeft,
+			paddingRight: paddingRight
+		};
 
 	function prepareCallHierarchy(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request);
@@ -1547,7 +1638,7 @@ class LspProtocol {
 	function hover(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request),
 			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, Hover, offset, token);
+			served = servedQuery(document, Hover, offset, offset, token);
 		if (served != null)
 			return hoverJson(served.hover, served.documentation);
 		ensureAnalyzed(document, token);
@@ -1568,9 +1659,23 @@ class LspProtocol {
 		};
 
 	function signatureHelp(request:Dynamic, token:CancellationToken):Dynamic {
-		var document = document(request);
+		var document = document(request),
+			offset = positionOffset(document, position(request)),
+			served = servedQuery(document, SignatureHelp, offset, offset, token);
+		if (served != null)
+			return signatureHelpJson(served.signature);
 		ensureAnalyzed(document, token);
-		var value = service.signatureHelp(compilerPath(document), positionOffset(document, position(request)));
+		var value = service.signatureHelp(compilerPath(document), offset);
+		return signatureHelpJson(value == null ? null : {
+			label: value.label,
+			parameters: value.parameters,
+			activeParameter: value.activeParameter,
+			documentation: value.documentation,
+			parameterDocumentation: value.parameterDocumentation
+		});
+	}
+
+	static function signatureHelpJson(value:Null<ServedSignature>):Dynamic {
 		return value == null ? null : {
 			signatures: [{
 				label: value.label,
@@ -1597,7 +1702,7 @@ class LspProtocol {
 		lastForegroundAnalysisMs = 0;
 		var document = document(request),
 			offset = positionOffset(document, position(request)),
-			served = servedQuery(document, Definition, offset, token);
+			served = servedQuery(document, Definition, offset, offset, token);
 		if (served != null) {
 			var range = served.definition;
 			return range == null ? null : servedLocationJson(range);

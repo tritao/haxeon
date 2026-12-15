@@ -609,8 +609,9 @@ class CompilerServer {
 			for (candidate in active.modules)
 				if (Path.isAbsolute(candidate.source.physicalPath) && Paths.key(candidate.source.physicalPath) == key)
 					state = candidate;
-			// A failed typing leaves the modules as they were, typed from other text: the answer reads what it typed instead.
-			var recovered:Array<compiler.types.TypedAst.TypedFunction> = [];
+			// A failed typing leaves the modules as they were, typed from other text: the answer reads what it typed instead, and a
+			// code action the fixes of its diagnostics.
+			var recovered:Array<compiler.types.TypedAst.TypedFunction> = [], failed:Array<Diagnostic> = [];
 			if (state != null)
 				try
 					active.analyze(request.entry, null, {
@@ -621,11 +622,13 @@ class CompilerServer {
 						indexedBodyModules: [state.name => true],
 						readsBodies: true
 					})
-				catch (failure:compiler.types.typing.TypingFailure)
-					recovered = failure.typed.concat(failure.partial)
-				catch (_:CompileError) {}
+				catch (failure:compiler.types.typing.TypingFailure) {
+					recovered = failure.typed.concat(failure.partial);
+					failed = failure.diagnostics;
+				} catch (failure:CompileError)
+					failed = failure.diagnostics;
 			active.state.editorModels.recover(recovered);
-			answer = editorQueries.answer(active, request.stdlib, query);
+			answer = editorQueries.answer(active, request.stdlib, query, failed);
 		});
 		var given = answer;
 		if (given == null)

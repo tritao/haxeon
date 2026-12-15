@@ -216,7 +216,8 @@ removed from it and one renamed are changes to the program, taken as an edit is.
 ## The editor in a check's session
 
 The language server answers from the session `haxeon check` keeps while its compile server runs (ADR 0003 decision 9): its
-background diagnostics (`CompilerServerProtocol.Analyze`) and hover, completion, definitions and document symbols (`Query`),
+background and pulled diagnostics (`CompilerServerProtocol.Analyze`) and every query that reads one file's typing (`Query`:
+hover, completion, definitions, document symbols, signature help, highlights, semantic tokens, code actions, inlay hints),
 found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`). The editor's own compiler stays cold for them.
 
 - **Overlays:** unsaved buffers are the session's text only while the request runs (`CompilerSession.withOverlays`): the text
@@ -241,8 +242,8 @@ found through `<build>/.haxeon/check-session.json` (`editor.lsp.CheckSessions`).
   collection follows it.
 - **Fallback:** `haxeon lsp --no-server`, no linked server, a link older than the project's manifest, a server that is gone,
   and a file the session's program has not loaded are answered by the editor's own compilers, as are the features the session
-  does not serve: signature help, highlights, references, rename, semantic tokens, code actions, inlay hints and pull
-  diagnostics.
+  does not serve: those that read every module's bodies (references, rename, implementations, call and type hierarchies,
+  workspace symbols and workspace diagnostics), type definitions, and those that read only syntax.
 
 ## Demand from retained code
 
@@ -273,11 +274,11 @@ build and does not recurse through the compiler’s call stack.
   and deliberately inconsistent inputs to the checker.
 - `tests/compiler/WarmRebuildReuseMain.hx`: a warm build after each kind of edit equals a fresh build, and a build with no
   edit reuses everything.
-- `tests/tooling/LspCheckSessionMain.hx`: the editor's analyses and queries in a check's session, with saved files and with
-  unsaved buffers that change a signature, declare a function or a local, or do not parse; a check and a query after each read
-  the disk, a query makes a full model of its own module alone and leaves the session's modules without models or tokens, a
-  session restored from the query store answers, and the language server falls back to its own compiler with `--no-server`,
-  a stale link or a server that is gone.
+- `tests/tooling/LspCheckSessionMain.hx`: the editor's analyses and queries (each kind, and pulled diagnostics) in a check's
+  session, with saved files and with unsaved buffers that change a signature, declare a function or a local, leave a string
+  unclosed, or do not parse; a check and a query after each read the disk, queries make a full model of their own module alone
+  and leave the session's modules without models or tokens, a session restored from the query store answers, and the language
+  server falls back to its own compiler with `--no-server`, a stale link or a server that is gone.
 - `tests/tooling/SourceManifestChangeMain.hx`: a session stays warm when a file is added, removed, renamed, moved between
   roots or deleted under a root, and after a build such a change fails, and each build equals a new session's under
   `--check-reuse`; a query store outlives a change to the files and answers only the same files from its stored result.
@@ -312,10 +313,10 @@ build and does not recurse through the compiler’s call stack.
   spans of a kept function, and the HashLink fork's loader (`hlpatch.c`) to swap `hl_function.debug` and its spans in place.
 - **The inliner does not memoize functions in call cycles** whose inlining depends on the walk order; they are inlined
   again on every build.
-- **The editor features a check's session does not serve yet** (signature help, highlights, references, rename, semantic
-  tokens, code actions, inlay hints, pull diagnostics) still type the project in the editor's own compilers. References and
-  rename read every module's indexed bodies, which the session's models would make for the whole program. ADR 0003 decision 9
-  has the go/no-go measurement.
+- **The editor features a check's session does not serve yet** (references, rename, implementations, call and type
+  hierarchies, workspace symbols and diagnostics) still type the project in the editor's own compilers. They read every
+  module's indexed bodies, which the session's models would make for the whole program. ADR 0003 decision 9 has the go/no-go
+  measurement.
 - **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
 - **Whole-program work a body edit still repeats:** walking every function's snapshot anchors (`attachSourceSnapshots`,
   lock-free reads now), the stage driver's comparison of each input with the last run's after a stage that gives no change list

@@ -243,9 +243,19 @@ are made on demand for the modules it reads (`compiler.semantic.EditorModels`), 
 the query store are unchanged and a session no editor queries pays nothing. The query's analysis types the bodies of the queried
 module the session holds none of, and keeps what it typed of the bodies a failed typing failed (`AnalysisRequest.readsBodies`),
 as the modules stay typed from the text before. The editor's own compilers answer `--no-server`, a project without a running
-session, files outside the session's program, and the features not moved yet: signature help, highlights, references, rename,
-semantic tokens, code actions, inlay hints and pull diagnostics.
-References and rename read the indexed bodies of every module; moving them, and the go/no-go above, are what is left.
+session, and files outside the session's program.
+
+Third step (2026-12-15): every feature that reads one file's typing is answered in that session: signature help, document
+highlights, semantic tokens (full, and the delta the language server computes from two full answers; it offers no range
+request), code actions and inlay hints are `Query` kinds, and pulled diagnostics (`textDocument/diagnostic`) are an `Analyze`
+of the one document, as the background diagnostics are. A code action reads the diagnostics of the query's own typing,
+including those of a typing that failed, which the modules do not hold. The same invariants hold: models only on demand and
+never on the modules, overlays only for the request, and the editor's own compilers as the fallback.
+
+What is left in the editor's own compilers is what reads every module's typed bodies: references, rename, implementations,
+call and type hierarchies, workspace symbols and workspace diagnostics. Serving them would index the bodies of the whole
+program in the session's models, the memory the go/no-go above measures; type definitions, and the features that read only
+syntax (folding, selection ranges, formatting, document links), stay there too.
 
 ### 10. Incremental equals fresh, enforced
 

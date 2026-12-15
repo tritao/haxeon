@@ -1,7 +1,9 @@
 package compiler.service;
 
 import compiler.core.CancellationToken;
+import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.formatter.FormatConfig;
@@ -23,11 +25,25 @@ import compiler.types.Type.CompilerType;
 @:allow(compiler.service)
 @:nullSafety(Strict)
 class LanguageServiceDocumentFeatures {
-	public static function codeActions(service:LanguageService, path:String, start:Int, end:Int):Array<CodeAction> {
+	public static function codeActions(service:LanguageService, path:String, start:Int, end:Int,
+			?failed:Array<Diagnostic>):Array<CodeAction> {
 		var state = service.stateFor(path), result:Array<CodeAction> = [];
 		if (state == null)
 			return result;
-		for (diagnostic in service.shown(state)) {
+		var diagnostics = service.shown(state);
+		if (failed != null) {
+			var seen:Map<String, Bool> = [for (diagnostic in diagnostics) diagnosticKey(diagnostic) => true];
+			for (diagnostic in failed) {
+				var shown = diagnostic.severity.match(Warning) ? service.compiler.leveledWarning(state,
+					diagnostic) : diagnostic;
+				if (shown == null || !Paths.equals(shown.span.file.physicalPath, state.source.physicalPath)
+					|| seen.exists(diagnosticKey(shown)))
+					continue;
+				seen.set(diagnosticKey(shown), true);
+				diagnostics.push(shown);
+			}
+		}
+		for (diagnostic in diagnostics) {
 			if (diagnostic.span.end < start || diagnostic.span.start > end)
 				continue;
 			for (fix in diagnostic.fixes)
@@ -74,6 +90,9 @@ class LanguageServiceDocumentFeatures {
 		}
 		return result;
 	}
+
+	static function diagnosticKey(diagnostic:Diagnostic):String
+		return diagnostic.code + ":" + diagnostic.span.start + ":" + diagnostic.span.end + ":" + diagnostic.message;
 
 	public static function inlayHints(service:LanguageService, path:String, start:Int, end:Int,
 			?token:CancellationToken):Array<InlayHint> {

@@ -86,6 +86,21 @@ enum abstract EditorQueryKind(String) to String {
 
 	/** The file's declarations; the position is not read. */
 	var DocumentSymbols = "documentSymbols";
+
+	/** The call the position is in the arguments of: its signature, and the argument the position is in. */
+	var SignatureHelp = "signatureHelp";
+
+	/** Where in the file what the position names is declared and used. */
+	var DocumentHighlights = "documentHighlights";
+
+	/** The file's semantic tokens; the position is not read. */
+	var SemanticTokens = "semanticTokens";
+
+	/** The fixes of the diagnostics from the position to the query's `end`. */
+	var CodeActions = "codeActions";
+
+	/** The inlay hints from the position to the query's `end`. */
+	var InlayHints = "inlayHints";
 }
 
 /**
@@ -96,6 +111,10 @@ typedef EditorQuery = {
 	final kind:EditorQueryKind;
 	final file:String;
 	final position:Int;
+
+	/** Where the range of `CodeActions` and `InlayHints` that starts at `position` ends; the other kinds give `position`. */
+	final end:Int;
+
 	final overlays:Array<SourceOverlay>;
 }
 
@@ -142,27 +161,91 @@ typedef ServedSymbol = {
 }
 
 /**
+ * The signature of the call a position is in the arguments of (`compiler.service.LanguageService.SignatureHelp`): its label, its
+ * parameters' labels, the one the position is in, and the documentation of the callee and of each parameter, as Markdown.
+ */
+typedef ServedSignature = {
+	final label:String;
+	final parameters:Array<String>;
+	final activeParameter:Int;
+	final documentation:Null<String>;
+	final parameterDocumentation:Null<Array<Null<String>>>;
+}
+
+/** A declaration or use of what a position names (`compiler.service.LanguageService.DocumentHighlight`); `write` when it assigns. */
+typedef ServedHighlight = {
+	final range:ServedRange;
+	final write:Bool;
+}
+
+/**
+ * A semantic token of the queried file (`compiler.service.LanguageService.SemanticToken`): offsets into the text the query read,
+ * which is the editor's own text of the file, so the editor encodes them as it encodes its own tokens.
+ */
+typedef ServedToken = {
+	final start:Int;
+	final end:Int;
+	final type:String;
+	final modifiers:Array<String>;
+}
+
+/**
+ * A fix of a diagnostic of the queried file (`compiler.service.LanguageService.CodeAction`): `diagnostic` has offsets into the text
+ * the query read, the edits name their files, and `preferred` says an editor may apply it without asking.
+ */
+typedef ServedCodeAction = {
+	final title:String;
+	final preferred:Bool;
+	final diagnostic:ServedDiagnostic;
+	final edits:Array<ServedEdit>;
+}
+
+/** An inlay hint of the queried file (`compiler.service.LanguageService.InlayHint`), at an offset into the text the query read. */
+typedef ServedHint = {
+	final position:Int;
+	final label:String;
+	final kind:String;
+	final paddingLeft:Bool;
+	final paddingRight:Bool;
+}
+
+/**
  * What the session answers an editor's `Query`. `loaded` is false when its program has not loaded the file, and the editor answers
- * the query itself; otherwise the field of the query's kind holds the answer, null or empty for none.
+ * the query itself; otherwise the field of the query's kind holds the answer, null or empty for none, and the others are absent.
  */
 typedef EditorAnswer = {
 	final loaded:Bool;
 
 	/** `Hover`: what the position names, as code, and its documentation as Markdown (empty for none). */
-	final hover:Null<String>;
+	final ?hover:String;
 
-	final documentation:Null<String>;
+	final ?documentation:String;
 
 	/** `Definition`: where the position's name is declared. */
-	final definition:Null<ServedRange>;
+	final ?definition:ServedRange;
 
 	/** `Completion`: the candidates, and whether the list is incomplete (more typing asks again). */
-	final items:Null<Array<ServedCompletionItem>>;
+	final ?items:Array<ServedCompletionItem>;
 
-	final incomplete:Bool;
+	final ?incomplete:Bool;
 
 	/** `DocumentSymbols`: the file's declarations. */
-	final symbols:Null<Array<ServedSymbol>>;
+	final ?symbols:Array<ServedSymbol>;
+
+	/** `SignatureHelp`: the signature of the call the position is in. */
+	final ?signature:ServedSignature;
+
+	/** `DocumentHighlights`: the declaration and uses in the file of what the position names. */
+	final ?highlights:Array<ServedHighlight>;
+
+	/** `SemanticTokens`: the file's tokens, in order. */
+	final ?tokens:Array<ServedToken>;
+
+	/** `CodeActions`: the fixes of the range's diagnostics. */
+	final ?actions:Array<ServedCodeAction>;
+
+	/** `InlayHints`: the range's hints. */
+	final ?hints:Array<ServedHint>;
 }
 
 /** One request to a compile server. Each is sent on a connection of its own. */
@@ -192,7 +275,8 @@ enum CompilerServerRequest {
 	Analyze(arguments:Array<String>, analysis:EditorAnalysis);
 
 	/**
-	 * Answers an editor's query (hover, completion, definition, document symbols) in the session a check with the compiler's own
+	 * Answers an editor's query (`EditorQueryKind`: hover, completion, definition, document symbols, signature help, highlights,
+	 * semantic tokens, code actions, inlay hints) in the session a check with the compiler's own
 	 * arguments (`--no-output`) prepares, as `Analyze` analyses in it: the query's file is typed with the overlays in place of their
 	 * files' text, and the semantic models the query reads are made on demand (`compiler.semantic.EditorModels`). The answer is one
 	 * `QueryAnswer`, then status 0.
@@ -375,23 +459,38 @@ class CompilerServerProtocol {
 		var given:Dynamic = value.kind, file:Dynamic = value.file, position:Dynamic = value.position;
 		if (!(given is String) || !(file is String) || !(position is Int))
 			throw new InternalError("Invalid query request: no kind, file or position");
-		var kind:String = given;
+		var kind:String = given, end:Dynamic = value.end;
+		if (!(end is Int))
+			throw new InternalError("Invalid query request: no end");
 		return {kind: switch kind {
 			case "hover": Hover;
 			case "completion": Completion;
 			case "definition": Definition;
 			case "documentSymbols": DocumentSymbols;
+			case "signatureHelp": SignatureHelp;
+			case "documentHighlights": DocumentHighlights;
+			case "semanticTokens": SemanticTokens;
+			case "codeActions": CodeActions;
+			case "inlayHints": InlayHints;
 			case _: throw new InternalError("Invalid query request: unknown kind " + kind);
 		},
 			file: file,
 			position: position,
+			end: end,
 			overlays: readOverlays(value.overlays)};
 	}
 
 	static function readAnswer(value:Dynamic):EditorAnswer {
 		if (value == null || !(value.loaded is Bool))
 			throw new InternalError("Invalid compiler response: an answer is malformed");
-		var definition:Dynamic = value.definition, items:Dynamic = value.items, symbols:Dynamic = value.symbols;
+		var definition:Dynamic = value.definition,
+			items:Dynamic = value.items,
+			symbols:Dynamic = value.symbols,
+			signature:Dynamic = value.signature,
+			highlights:Dynamic = value.highlights,
+			tokens:Dynamic = value.tokens,
+			actions:Dynamic = value.actions,
+			hints:Dynamic = value.hints;
 		return {
 			loaded: value.loaded,
 			hover: optionalString(value.hover),
@@ -404,7 +503,46 @@ class CompilerServerProtocol {
 				kind: requiredString(symbol.kind),
 				detail: requiredString(symbol.detail),
 				range: readRange(symbol.range)
+			}],
+			signature: signature == null ? null : readSignature(signature),
+			highlights: highlights == null ? null : [for (highlight in readList(highlights)) {
+				range: readRange(highlight.range),
+				write: highlight.write == true
+			}],
+			tokens: tokens == null ? null : [for (token in readList(tokens)) {
+				start: requiredInt(token.start),
+				end: requiredInt(token.end),
+				type: requiredString(token.type),
+				modifiers: [for (modifier in readList(token.modifiers)) requiredString(modifier)]
+			}],
+			actions: actions == null ? null : [for (action in readList(actions)) {
+				title: requiredString(action.title),
+				preferred: action.preferred == true,
+				diagnostic: readDiagnostic(action.diagnostic),
+				edits: [for (edit in readList(action.edits)) {
+					range: readRange(edit.range),
+					text: requiredString(edit.text)
+				}]
+			}],
+			hints: hints == null ? null : [for (hint in readList(hints)) {
+				position: requiredInt(hint.position),
+				label: requiredString(hint.label),
+				kind: requiredString(hint.kind),
+				paddingLeft: hint.paddingLeft == true,
+				paddingRight: hint.paddingRight == true
 			}]
+		};
+	}
+
+	static function readSignature(value:Dynamic):ServedSignature {
+		var documented:Dynamic = value.parameterDocumentation;
+		return {
+			label: requiredString(value.label),
+			parameters: [for (parameter in readList(value.parameters)) requiredString(parameter)],
+			activeParameter: requiredInt(value.activeParameter),
+			documentation: optionalString(value.documentation),
+			parameterDocumentation: documented == null
+				? null : [for (entry in readList(documented)) optionalString(entry)]
 		};
 	}
 
@@ -456,24 +594,25 @@ class CompilerServerProtocol {
 	static function readDiagnostics(value:Dynamic):Array<ServedDiagnostic> {
 		if (!(value is Array))
 			throw new InternalError("Invalid compiler response: file diagnostics are not a list");
-		var items:Array<Dynamic> = cast value, diagnostics:Array<ServedDiagnostic> = [];
-		for (item in items) {
-			var start:Dynamic = item.start,
-				end:Dynamic = item.end,
-				severity:Dynamic = item.severity,
-				code:Dynamic = item.code,
-				message:Dynamic = item.message;
-			if (!(start is Int) || !(end is Int) || !(severity is String) || !(code is String) || !(message is String))
-				throw new InternalError("Invalid compiler response: a diagnostic is malformed");
-			diagnostics.push({
-				start: start,
-				end: end,
-				severity: severity,
-				code: code,
-				message: message
-			});
-		}
-		return diagnostics;
+		var items:Array<Dynamic> = cast value;
+		return [for (item in items) readDiagnostic(item)];
+	}
+
+	static function readDiagnostic(item:Dynamic):ServedDiagnostic {
+		var start:Dynamic = item == null ? null : item.start,
+			end:Dynamic = item == null ? null : item.end,
+			severity:Dynamic = item == null ? null : item.severity,
+			code:Dynamic = item == null ? null : item.code,
+			message:Dynamic = item == null ? null : item.message;
+		if (!(start is Int) || !(end is Int) || !(severity is String) || !(code is String) || !(message is String))
+			throw new InternalError("Invalid compiler response: a diagnostic is malformed");
+		return {
+			start: start,
+			end: end,
+			severity: severity,
+			code: code,
+			message: message
+		};
 	}
 
 	public static function writeResponse(output:Output, response:CompilerServerResponse):Void {

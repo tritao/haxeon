@@ -15,17 +15,19 @@ import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
 import sys.FileSystem;
 
 /**
- * The warm sessions `haxeon check` keeps, in which the language server analyses for diagnostics and answers hover, completion,
- * definitions and document symbols (ADR 0003, decision 9): the project's compile server types the program as the check does, from
+ * The warm sessions `haxeon check` keeps, in which the language server analyses for its background and pulled diagnostics and
+ * answers the queries of one file: hover, completion, definitions, document symbols, signature help, highlights, semantic tokens,
+ * code actions and inlay hints (ADR 0003, decision 9): the project's compile server types the program as the check does, from
  * what the check and the edits before left typed, and the editor's unsaved text goes with each request as overlays the session
  * drops when the request ends (`CompilerSession.withOverlays`), so a check or build after it reads the files on disk. A query's
  * semantic models are made in the session for the modules it reads (`compiler.semantic.EditorModels`): a check makes none. Only a
  * server that runs is reached, through the link its last check left (`CompilerClient.checkSessionLink`): the language server never
  * starts one.
  *
- * The editor's own compiler still answers the rest (signature help, highlights, references, rename, semantic tokens, code actions,
- * inlay hints, pull diagnostics), what a session does not serve (a file outside its program, a cancelled or refused request), and
- * everything under `haxeon lsp --no-server`. A configuration whose package requires its documentation has its diagnostics
+ * The editor's own compiler still answers what reads every module's bodies (references, rename, implementations, call and type
+ * hierarchies, workspace symbols and workspace diagnostics), type definitions, the features that only read syntax (folding,
+ * selection ranges, formatting, document links), what a session does not serve (a file outside its program, a cancelled or refused
+ * request), and everything under `haxeon lsp --no-server`. A configuration whose package requires its documentation has its diagnostics
  * analysed in the editor, as the missing-documentation diagnostics read a semantic program.
  */
 @:nullSafety(Strict)
@@ -53,7 +55,7 @@ class CheckSessions {
 	}
 
 	/**
-	 * The session's answer to `query` (hover, completion, definition, document symbols) of a file of `configuration`
+	 * The session's answer to `query` (`CompilerServerProtocol.EditorQueryKind`) of a file of `configuration`
 	 * (`CompilerServerProtocol.Query`): what its check typed, with the query's overlays as the files' text for that query, and the
 	 * semantic models it reads made in the session (`compiler.semantic.EditorModels`). Null when no session serves the
 	 * configuration (`link`) or `token` was cancelled first; an answer whose `loaded` is false says the session's program has not
