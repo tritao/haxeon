@@ -21,7 +21,6 @@ import compiler.types.analysis.FlowPlace.FlowRegion;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
@@ -58,61 +57,64 @@ class BuiltinMethodCalls {
 		this.bodyTyper = bodyTyper;
 	}
 
+	/** `receiver.name()` of an array's or a map's protocol method, for a conversion (`ConversionResolver`). */
 	public function typeCollectionProtocolMethod(receiver:TypedExpression, name:String, scope:Scope):TypedExpression
 		return switch receiver.type {
 			case TArray(_):
-				typeArrayMethod(receiver, name, AstExprList.empty(), receiver.span, scope);
+				bodyTyper.decodedId(b -> typeArrayMethodId(b.encodeExpr(receiver), name, AstExprList.empty(),
+					receiver.span, scope));
 			case TMap(_, _):
-				typeMapMethod(receiver, name, AstExprList.empty(), receiver.span, scope);
+				bodyTyper.decodedId(b -> typeMapMethodId(b.encodeExpr(receiver), name, AstExprList.empty(),
+					receiver.span, scope));
 			default: throw new InternalError("Expected a collection receiver");
 		};
 
 	/**
 	 * `receiver.substr(position, length)` over the `substring` primitive. A negative position counts from the end of
 	 * the string and a negative length selects nothing, as in Haxe. Unless the position and length are constants that
-	 * need no adjustment, the receiver, position and length are evaluated once, in order, into temporaries.
+	 * need no adjustment, the receiver, position and length are evaluated once, in order, into temporaries. `lengthId` is
+	 * `TypedExprId.NONE` when omitted.
 	 */
-	function typeSubstr(receiver:TypedExpression, position:TypedExpression, length:Null<TypedExpression>,
-			span:SourceSpan):TypedExpression {
-		function nonNegativeConstant(value:TypedExpression)
-			return switch value.expression {
-				case TIntLiteral(literal): literal >= 0;
-				default: false;
-			};
-		if (nonNegativeConstant(position) && (length == null || nonNegativeConstant(length))) {
-			var end = length == null ? null : new TypedExpression(TAdd(position, length), TInt, span);
-			return new TypedExpression(TStringSubstring(receiver, position, end), TString, span);
+	function typeSubstrId(receiverId:TypedExprId, positionId:TypedExprId, lengthId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		inline function nonNegativeConstant(id:TypedExprId):Bool
+			return b.exprKindAt(id) == KIntLiteral && b.exprArg0At(id) >= 0;
+		if (nonNegativeConstant(positionId) && (lengthId == TypedExprId.NONE || nonNegativeConstant(lengthId))) {
+			var endId = lengthId == TypedExprId.NONE ? TypedExprId.NONE : b.emitBinary(KAdd, positionId, lengthId, TInt,
+				span);
+			return b.emitExprDirect(KStringSubstring, TString, span, receiverId, positionId, endId);
 		}
 		var contextName = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(contextName);
 		var receiverName = new TypedLocal('$' + 'substr-receiver:$contextName:$id'),
 			positionName = new TypedLocal('$' + 'substr-position:$contextName:$id'),
 			lengthName = new TypedLocal('$' + 'substr-length:$contextName:$id'),
-			startName = new TypedLocal('$' + 'substr-start:$contextName:$id'),
-			receiverLocal = new TypedExpression(TLocal(receiverName), TString, span),
-			positionLocal = new TypedExpression(TLocal(positionName), TInt, span),
-			lengthLocal = new TypedExpression(TLocal(lengthName), TInt, span),
-			startLocal = new TypedExpression(TLocal(startName), TInt, span),
-			zero = new TypedExpression(TIntLiteral(0), TInt, span),
-			fromEnd = new TypedExpression(TAdd(new TypedExpression(TStringLength(receiverLocal), TInt, span),
-				positionLocal), TInt, span),
-			normalized = new TypedExpression(TConditional(new TypedExpression(TLess(positionLocal, zero), TBool, span),
-				new TypedExpression(TConditional(new TypedExpression(TLess(fromEnd, zero), TBool, span), zero, fromEnd),
-				TInt, span), positionLocal),
-				TInt, span),
-			clampedLength = new TypedExpression(TConditional(new TypedExpression(TLess(lengthLocal, zero), TBool, span),
-				zero, lengthLocal), TInt, span),
-			end = length == null ? null : new TypedExpression(TAdd(startLocal, clampedLength), TInt, span),
-			statements:Array<compiler.types.TypedAst.TypedStatement> = [
-				TVar(receiverName, receiver, span),
-				TVar(positionName, position, span)
-			];
-		if (length != null)
-			statements.push(TVar(lengthName, length, span));
-		statements.push(TVar(startName, normalized, span));
-		return new TypedExpression(TBlockExpression(statements,
-			new TypedExpression(TStringSubstring(receiverLocal, startLocal, end), TString, span)),
-			TString, span);
+			startName = new TypedLocal('$' + 'substr-start:$contextName:$id');
+		var stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(receiverName, receiverId, span));
+		b.pushStmt(b.emitVarId(positionName, positionId, span));
+		if (lengthId != TypedExprId.NONE)
+			b.pushStmt(b.emitVarId(lengthName, lengthId, span));
+		var receiverLocal = b.emitLocal(receiverName, TString, span),
+			positionLocal = b.emitLocal(positionName, TInt, span),
+			zero = b.emitIntLiteral(0, TInt, span),
+			fromEnd = b.emitBinary(KAdd, b.emitStringLength(receiverLocal, span), positionLocal, TInt, span),
+			normalized = b.emitConditional(b.emitBinary(KLess, positionLocal, zero, TBool, span),
+				b.emitConditional(b.emitBinary(KLess, fromEnd, zero, TBool, span), zero, fromEnd, TInt, span),
+				positionLocal, TInt, span);
+		b.pushStmt(b.emitVarId(startName, normalized, span));
+		var startLocal = b.emitLocal(startName, TInt, span),
+			endId = TypedExprId.NONE;
+		if (lengthId != TypedExprId.NONE) {
+			var lengthLocal = b.emitLocal(lengthName, TInt, span);
+			endId = b.emitBinary(KAdd, startLocal,
+				b.emitConditional(b.emitBinary(KLess, lengthLocal, zero, TBool, span), zero, lengthLocal, TInt, span),
+				TInt,
+				span);
+		}
+		return b.emitBlockSince(stmtMark, b.emitExprDirect(KStringSubstring, TString, span, receiverLocal, startLocal,
+			endId), TString, span);
 	}
 
 	static function isEnumValue(type:CompilerType):Bool
@@ -123,28 +125,45 @@ class BuiltinMethodCalls {
 
 	/**
 	 * `Array.indexOf`, `contains` or `remove` (`name`) of `value`, of the element type, in `receiver`; with `request`, the
-	 * element's equality helper is requested here.
+	 * element's equality helper is requested here. The elaboration pass makes it for a type parameter's element.
 	 */
 	public function arraySearch(name:String, receiver:TypedExpression, value:TypedExpression, span:SourceSpan,
 			request:Bool):TypedExpression {
-		var element = switch receiver.type {
-			case TArray(element): element;
-			default: throw new InternalError("An array search on a value that is no array");
-		};
+		var element = searchedElement(receiver.type);
 		if (request)
 			requestArrayValueEquality(element, span);
 		if (name == "remove")
 			return new TypedExpression(TCollectionCall(receiver, "remove", [value]), TBool, span);
+		var index = new TypedExpression(TCollectionCall(receiver, indexOperation(element), [value]), TInt, span);
+		return name == "indexOf" ? index : new TypedExpression(TLessEqual(new TypedExpression(TIntLiteral(0), TInt,
+			span), index), TBool, span);
+	}
+
+	/** `arraySearch` of columnar operands, its equality helper already requested. */
+	function arraySearchId(name:String, receiverId:TypedExprId, valueId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			element = searchedElement(b.exprTypeAt(receiverId));
+		if (name == "remove")
+			return collectionCallId(receiverId, "remove", [valueId], TBool, span);
+		var indexId = collectionCallId(receiverId, indexOperation(element), [valueId], TInt, span);
+		return name == "indexOf" ? indexId : b.emitBinary(KLessEqual, b.emitIntLiteral(0, TInt, span), indexId, TBool,
+			span);
+	}
+
+	static function searchedElement(type:CompilerType):CompilerType
+		return switch type {
+			case TArray(element): element;
+			default: throw new InternalError("An array search on a value that is no array");
+		};
+
+	/** The runtime's search of an array of `element`: by value for structs, enums and Dynamic, else by identity. */
+	function indexOperation(element:CompilerType):String {
 		var base = switch element {
 			case TNullable(inner): inner;
 			default: element;
 		};
-		var index = new TypedExpression(TCollectionCall(receiver,
-			(session.relations.isValueClass(base)
-			|| isEnumValue(base)
-			|| isDynamicType(base)) ? "value_index_of" : "index_of", [value]), TInt, span);
-		return name == "indexOf" ? index : new TypedExpression(TLessEqual(new TypedExpression(TIntLiteral(0), TInt,
-			span), index), TBool, span);
+		return session.relations.isValueClass(base) || isEnumValue(base)
+			|| isDynamicType(base) ? "value_index_of" : "index_of";
 	}
 
 	function requestArrayValueEquality(element:CompilerType, span:SourceSpan):Void {
@@ -178,9 +197,10 @@ class BuiltinMethodCalls {
 	 * its declaration in `std.builtin.ArrayMethods` and then builds its operation; any other is that module's Haxe function
 	 * (ADR 0020).
 	 */
-	public function typeArrayMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan, scope:Scope):TypedExpression {
-		var element = arrayElement(receiver);
+	public function typeArrayMethodId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			element = arrayElement(b.exprTypeAt(receiverId));
 		// An element still to be fixed (`var list = []`) is checked once the push that fixes it has been typed.
 		session.monomorphs.whenKnown(element, () -> {
 			if (RuntimeType.arrayName(session.monomorphs.settled(element)) == null)
@@ -189,32 +209,35 @@ class BuiltinMethodCalls {
 		var build = ARRAY_INTRINSICS.get(name);
 		// `join` is written in Haxe for any element; the runtime joins Strings itself.
 		if (build == null && name == "join" && TypeRelations.equals(enumAbstractStorage(element), TString))
-			build = (methods, call, element) -> new TypedExpression(TCollectionCall(call.receiver, "join",
-				call.arguments), TString, call.span);
-		if (build == null)
-			return typeArrayLibraryMethod(receiver, name, arguments, span, scope);
-		var call = declaredBuiltinCall(StdlibNames.ARRAY_METHODS, "Array", name, receiver, arguments, span, scope);
-		return build(this, call, arrayElement(receiver));
+			build = (methods, call, element) -> methods.collectionCallId(call.receiverId, "join", call.argumentIds,
+				TString, call.span);
+		if (build == null) {
+			var libraryId = typeBuiltinMethodId(StdlibNames.ARRAY_METHODS, "Array", receiverId, name, arguments, span,
+				scope);
+			if (libraryId != TypedExprId.NONE)
+				return libraryId;
+			throw calls.missingOnId(receiverId, name, span);
+		}
+		var call = declaredBuiltinCallId(StdlibNames.ARRAY_METHODS, "Array", name, receiverId, arguments, span, scope);
+		return build(this, call, arrayElement(b.exprTypeAt(receiverId)));
 	}
 
 	/**
-	 * `receiver.name(arguments)` on a String: as `typeArrayMethod`, by `STRING_INTRINSICS` and the String methods' modules
-	 * (`std.builtin.StringMethods`, `std.builtin.StringSpanMethods`); null when `receiver` is no String.
+	 * `receiver.name(arguments)` on a String: as `typeArrayMethodId`, by `STRING_INTRINSICS` and the String methods' modules
+	 * (`std.builtin.StringMethods`, `std.builtin.StringSpanMethods`); `TypedExprId.NONE` when `receiver` is no String.
 	 */
-	public function typeStringMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan, scope:Scope):Null<TypedExpression> {
-		if (!TypeRelations.equals(receiver.type, TString))
-			return null;
+	public function typeStringMethodId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope):TypedExprId {
+		if (!TypeRelations.equals(bodyTyper.activeBuilder.exprTypeAt(receiverId), TString))
+			return TypedExprId.NONE;
 		var build = STRING_INTRINSICS.get(name);
 		if (build != null)
 			return build(this,
-				declaredBuiltinCall(StdlibNames.STRING_METHODS, "String", name, receiver, arguments, span,
-				scope));
-		var library = typeBuiltinMethod(BuiltinMethods.moduleGiving("String", name) ?? StdlibNames.STRING_METHODS,
-			"String",
-			receiver, name, arguments, span, scope);
-		if (library != null)
-			return library;
+				declaredBuiltinCallId(StdlibNames.STRING_METHODS, "String", name, receiverId, arguments, span, scope));
+		var libraryId = typeBuiltinMethodId(BuiltinMethods.moduleGiving("String", name) ?? StdlibNames.STRING_METHODS,
+			"String", receiverId, name, arguments, span, scope);
+		if (libraryId != TypedExprId.NONE)
+			return libraryId;
 		throw MissingMember.field("String", name, span);
 	}
 
@@ -223,80 +246,77 @@ class BuiltinMethodCalls {
 	 * with the effects it has on what typing knows. `std.builtin.ArrayMethods` declares exactly these as `extern` functions,
 	 * which the typer (`ProgramTyper`) and `StdlibNamesMain` check.
 	 */
-	static final ARRAY_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall, CompilerType) -> TypedExpression> =
-		["push" => (methods, call, element) -> new TypedExpression(TArrayPush(call.receiver, call.arguments[0]), TInt,
-		call.span),
-		"add" => (methods, call, element) -> new TypedExpression(TArrayPush(call.receiver, call.arguments[0]), TInt,
-		call.span),
+	static final ARRAY_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall, CompilerType) -> TypedExprId> =
+		["push" => (methods, call, element) -> methods.bodyTyper.activeBuilder.emitBinary(KArrayPush, call.receiverId,
+		call.argumentIds[0], TInt, call.span),
+		"add" => (methods, call, element) -> methods.bodyTyper.activeBuilder.emitBinary(KArrayPush, call.receiverId,
+		call.argumentIds[0], TInt, call.span),
 		"unshift" => (methods, call, element) -> methods.movingEntries(call,
-		new TypedExpression(TArrayUnshift(call.receiver, call.arguments[0]), TInt, call.span)),
-		"pop" => (methods, call, element) -> methods.movingEntries(call, methods.takeOrNull(call.receiver, element,
-		array -> new TypedExpression(TArrayPop(array), element, call.span), call.span)),
-		"shift" => (methods, call, element) -> methods.movingEntries(call, methods.takeOrNull(call.receiver, element,
-		array -> new TypedExpression(TCollectionCall(array, "shift", []), element, call.span), call.span)),
-		"insert" => (methods, call, element) -> methods.movingEntries(call,
-		new TypedExpression(TCollectionCall(call.receiver, "insert", call.arguments), TVoid, call.span)),
-		"resize" => (methods, call, element) -> methods.movingEntries(call, methods.arrayResize(call, element)),
-		"truncate" => (methods, call, element) -> methods.movingEntries(call, methods.arrayTruncate(call)),
-		"reverse" => (methods, call, element) -> methods.movingEntries(call,
-		new TypedExpression(TCollectionCall(call.receiver, "reverse", []), TVoid, call.span)),
-		"splice" => (methods, call, element) -> methods.movingEntries(call,
-		new TypedExpression(TCollectionCall(call.receiver, "splice", call.arguments), CompilerTypes.array(element),
+		methods.bodyTyper.activeBuilder.emitBinary(KArrayUnshift, call.receiverId, call.argumentIds[0], TInt,
 		call.span)),
-		"copy" => (methods, call, element) -> new TypedExpression(TCollectionCall(call.receiver, "copy", []),
+		"pop" => (methods, call, element) -> methods.movingEntries(call, methods.takeOrNullId(call.receiverId, element,
+		arrayId -> methods.bodyTyper.activeBuilder.emitUnary(KArrayPop, arrayId, element, call.span), call.span)),
+		"shift" => (methods, call, element) -> methods.movingEntries(call, methods.takeOrNullId(call.receiverId,
+		element, arrayId -> methods.collectionCallId(arrayId, "shift", [], element, call.span), call.span)),
+		"insert" => (methods, call, element) -> methods.movingEntries(call,
+		methods.collectionCallId(call.receiverId, "insert", call.argumentIds, TVoid, call.span)),
+		"resize" => (methods, call, element) -> methods.movingEntries(call, methods.arrayResizeId(call, element)),
+		"truncate" => (methods, call, element) -> methods.movingEntries(call, methods.arrayTruncateId(call)),
+		"reverse" => (methods, call, element) -> methods.movingEntries(call,
+		methods.collectionCallId(call.receiverId, "reverse", [], TVoid, call.span)),
+		"splice" => (methods, call, element) -> methods.movingEntries(call,
+		methods.collectionCallId(call.receiverId, "splice", call.argumentIds, CompilerTypes.array(element),
+		call.span)),
+		"copy" => (methods, call, element) -> methods.collectionCallId(call.receiverId, "copy", [],
 		CompilerTypes.array(element), call.span),
-		"concat" => (methods, call, element) -> new TypedExpression(TCollectionCall(call.receiver, "concat",
-		call.arguments), CompilerTypes.array(element), call.span),
+		"concat" => (methods, call, element) -> methods.collectionCallId(call.receiverId, "concat", call.argumentIds,
+		CompilerTypes.array(element), call.span),
 		// The runtime takes the end, the length when it is omitted.
-		"slice" => (methods, call, element) -> methods.withOptional(call, 1, true,
-		(values, start, end) -> new TypedExpression(TCollectionCall(values, "slice", [
-			start,
-			end ?? new TypedExpression(TArrayLength(values), TInt, call.span)
-		]), CompilerTypes.array(element), call.span)),
-		"iterator" => (methods, call, element) -> methods.iterator(call.receiver, element, call.span),
+		"slice" => (methods, call, element) -> methods.withOptionalId(call, 1, true,
+		(valuesId, startId, endId) -> methods.collectionCallId(valuesId, "slice", [
+			startId,
+			endId != TypedExprId.NONE ? endId : methods.bodyTyper.activeBuilder.emitArrayLength(valuesId, call.span)
+		], CompilerTypes.array(element), call.span)),
+		"iterator" => (methods, call, element) -> methods.iteratorId(call.receiverId, element, call.span),
 		"sort" => (methods, call, element) -> {
 			methods.calls.functionValues.invalidateClosureWrites(call.written.syntax(0), null, call.scope);
 			call.scope.invalidateAllExpressions();
-			methods.movingEntries(call, new TypedExpression(TArraySort(call.receiver, call.arguments[0]), TVoid,
-				call.span));
+			methods.movingEntries(call, methods.bodyTyper.activeBuilder.emitBinary(KArraySort, call.receiverId,
+				call.argumentIds[0], TVoid, call.span));
 		},
 			"exists" => (methods, call, element) -> {
 		methods.calls.functionValues.invalidateClosureWrites(call.written.syntax(0), null, call.scope);
 		call.scope.invalidateAllExpressions();
-		methods.arrayExists(call.receiver, element, call.arguments[0], call.span);
+		methods.arrayExistsId(call.receiverId, element, call.argumentIds[0], call.span);
 	},
-		"indexOf" => (methods, call, element) -> methods.arraySearchCall("indexOf", call, element),
-		"contains" => (methods, call, element) -> methods.arraySearchCall("contains", call, element),
+		"indexOf" => (methods, call, element) -> methods.arraySearchCallId("indexOf", call, element),
+		"contains" => (methods, call, element) -> methods.arraySearchCallId("contains", call, element),
 		"remove" => (methods, call, element) -> methods.movingEntries(call,
-		methods.arraySearchCall("remove", call, element))];
+		methods.arraySearchCallId("remove", call, element))];
 
 	/**
 	 * The String methods the compiler implements, each building its operation from the typed call. `std.builtin.StringMethods`
 	 * declares exactly these as `extern` functions.
 	 */
-	static final STRING_INTRINSICS:Map<String, (BuiltinMethodCalls,
-		BuiltinCall) -> TypedExpression> = ["charAt" => (methods,
-		call) -> new TypedExpression(TStringCharAt(call.receiver, call.arguments[0]), TString,
-		call.span),
-		"charCodeAt" => (methods, call) -> new TypedExpression(TStringCharCodeAt(call.receiver, call.arguments[0]),
-		TInt,
-		call.span),
-		"indexOf" => (methods, call) -> methods.withOptional(call, 1, false, (text, needle, start) ->
-			start == null ? new TypedExpression(TStringIndexOf(text, needle), TInt, call.span)
-				: new TypedExpression(TCall("__string_index_of_from", [text, needle, start]), TInt, call.span)
-		),
-			"lastIndexOf" => (methods, call) -> methods.withOptional(call, 1, false, (text, needle, start) ->
-		new TypedExpression(start == null ? TCall("__string_last_index_of", [text, needle])
-			: TCall("__string_last_index_of_from", [text, needle, start]), TInt, call.span)
-	),
-		"substr" => (methods, call) -> methods.withOptional(call, 1, false,
-		(text, position, length) -> methods.typeSubstr(text, position, length, call.span)),
-		"substring" => (methods, call) -> methods.substring(call),
-		"split" => (methods, call) -> new TypedExpression(TCall("__string_split", [
-			call.receiver,
-			call.arguments[0]
-		]),
-		CompilerTypes.ARRAY_STRING, call.span)];
+	static final STRING_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall) -> TypedExprId> = [
+		"charAt" => (methods, call) -> methods.bodyTyper.activeBuilder.emitBinary(KStringCharAt, call.receiverId,
+			call.argumentIds[0], TString, call.span),
+		"charCodeAt" => (methods, call) -> methods.bodyTyper.activeBuilder.emitBinary(KStringCharCodeAt,
+			call.receiverId, call.argumentIds[0], TInt, call.span),
+		"indexOf" => (methods, call) -> methods.withOptionalId(call, 1, false,
+			(textId, needleId, startId) -> startId == TypedExprId.NONE
+			? methods.bodyTyper.activeBuilder.emitBinary(KStringIndexOf, textId, needleId, TInt, call.span)
+			: methods.callId("__string_index_of_from", [textId, needleId, startId], TInt, call.span)),
+		"lastIndexOf" => (methods, call) -> methods.withOptionalId(call, 1, false,
+			(textId, needleId, startId) -> startId == TypedExprId.NONE
+			? methods.callId("__string_last_index_of", [textId, needleId], TInt, call.span)
+			: methods.callId("__string_last_index_of_from", [textId, needleId, startId], TInt, call.span)),
+		"substr" => (methods, call) -> methods.withOptionalId(call, 1, false,
+			(textId, positionId, lengthId) -> methods.typeSubstrId(textId, positionId, lengthId, call.span)),
+		"substring" => (methods, call) -> methods.substringId(call),
+		"split" => (methods, call) -> methods.callId("__string_split", [call.receiverId, call.argumentIds[0]],
+			CompilerTypes.ARRAY_STRING, call.span)
+	];
 
 	/**
 	 * Whether the compiler expands each call of the function `name` instead of calling it: an intrinsic (`StdlibNames`), or a
@@ -322,80 +342,99 @@ class BuiltinMethodCalls {
 	 * The Int64 methods the compiler implements: the conversions, which each target does with an instruction of its own
 	 * (`IrOpcode.Int64ToInt`, `Int64ToFloat`). `std.builtin.Int64Methods` declares exactly these as `extern` functions.
 	 */
-	public static final INT64_INTRINSICS:Map<String, BuiltinCall -> TypedExpression> = [
-		"toInt" => call -> new TypedExpression(TCall(StdlibNames.INT64_TO_INT, [call.receiver]), TInt, call.span),
-		"toFloat" => call -> new TypedExpression(TCall(StdlibNames.INT64_TO_FLOAT, [call.receiver]), TFloat, call.span)
+	static final INT64_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall) -> TypedExprId> = [
+		"toInt" => (methods, call) -> methods.callId(StdlibNames.INT64_TO_INT, [call.receiverId], TInt, call.span),
+		"toFloat" => (methods, call) -> methods.callId(StdlibNames.INT64_TO_FLOAT, [call.receiverId], TFloat,
+			call.span)
 	];
 
-	/** `result`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
-	function movingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
+	/** Whether `name` is an Int64 method the compiler implements (`typeInt64IntrinsicId`). */
+	public static function isInt64Intrinsic(name:String):Bool
+		return INT64_INTRINSICS.exists(name);
+
+	/** `receiver.name(arguments)` of an Int64 method the compiler implements; `TypedExprId.NONE` for any other. */
+	public function typeInt64IntrinsicId(receiverId:TypedExprId, name:String, arguments:AstExprList, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var build = INT64_INTRINSICS.get(name);
+		return build == null ? TypedExprId.NONE : build(this,
+			declaredBuiltinCallId(StdlibNames.INT64_METHODS, "Int64", name, receiverId, arguments, span, scope));
+	}
+
+	/** `name(arguments)`, a call of the function `name`. */
+	function callId(name:String, argumentIds:Array<TypedExprId>, type:CompilerType, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		return b.emitCallIds(name, b.commitExprIds(argumentIds), argumentIds.length, type, span);
+	}
+
+	/** `receiver.operation(arguments)` of the runtime's collection operations. */
+	function collectionCallId(receiverId:TypedExprId, operation:String, argumentIds:Array<TypedExprId>,
+			type:CompilerType, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		return b.emitCollectionCallIds(receiverId, operation, b.commitExprIds(argumentIds), argumentIds.length, type,
+			span);
+	}
+
+	/** `resultId`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
+	function movingEntries(call:BuiltinCall, resultId:TypedExprId):TypedExprId {
 		call.scope.invalidateRegion(FlowRegion.ArrayEntries);
-		return result;
+		return resultId;
 	}
 
 	/**
-	 * The operation `build` makes of `call` with its optional argument `index` present (its value) or absent (null). An
-	 * argument that is null only at run time has the receiver and the arguments evaluated once, in order, into locals, and
-	 * chooses between the two operations; so does an absent one when `repeatsReceiver`, `build` then reading the receiver twice.
+	 * The operation `build` makes of `call` with its optional argument `index` present (its value) or absent
+	 * (`TypedExprId.NONE`). An argument that is null only at run time has the receiver and the arguments evaluated once, in
+	 * order, into locals, and chooses between the two operations; so does an absent one when `repeatsReceiver`, `build` then
+	 * reading the receiver twice.
 	 */
-	function withOptional(call:BuiltinCall, index:Int, repeatsReceiver:Bool,
-			build:(TypedExpression, TypedExpression, Null<TypedExpression>) -> TypedExpression):TypedExpression {
-		function invoke(target:TypedExpression, values:Array<Null<TypedExpression>>):TypedExpression {
-			var first = values[0];
-			if (first == null)
+	function withOptionalId(call:BuiltinCall, index:Int, repeatsReceiver:Bool,
+			build:(TypedExprId, TypedExprId, TypedExprId) -> TypedExprId):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		function invoke(targetId:TypedExprId, valueIds:Array<TypedExprId>):TypedExprId {
+			var firstId = valueIds[0];
+			if (firstId == TypedExprId.NONE)
 				throw new InternalError("Missing required builtin call argument");
-			return build(target, first, values[index]);
+			return build(targetId, firstId, valueIds[index]);
 		}
-		var arguments:Array<Null<TypedExpression>> = [];
-		for (argument in call.arguments)
-			arguments.push(argument);
-		var optional = call.arguments[index],
+		var argumentIds = call.argumentIds.copy(),
+			optionalId = call.argumentIds[index],
 			runtime = false;
-		if (isOmitted(optional))
-			arguments[index] = null;
+		if (isOmittedId(b, optionalId))
+			argumentIds[index] = TypedExprId.NONE;
+		else if (b.exprKindAt(optionalId) == KNullableWrap)
+			argumentIds[index] = b.exprArg0At(optionalId);
 		else
-			switch optional.expression {
-				case TNullableWrap(inner): arguments[index] = inner;
-				default: runtime = true;
-			}
-		var receiverLocal = call.receiver.expression.match(TLocal(_));
-		if (!runtime && (!repeatsReceiver || arguments[index] != null || receiverLocal))
-			return invoke(call.receiver, arguments);
+			runtime = true;
+		var receiverLocal = b.exprKindAt(call.receiverId) == KLocal;
+		if (!runtime && (!repeatsReceiver || argumentIds[index] != TypedExprId.NONE || receiverLocal))
+			return invoke(call.receiverId, argumentIds);
 		var context = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(context),
-			statements:Array<compiler.types.TypedAst.TypedStatement> = [];
-		function bind(value:TypedExpression, position:String):TypedExpression {
-			var name = new TypedLocal('$' + 'builtin-$position:$context:$id');
-			statements.push(TVar(name, value, call.span));
-			return new TypedExpression(TLocal(name), value.type, call.span);
+			stmtMark = b.markStmts();
+		function bind(valueId:TypedExprId, position:String):TypedExprId {
+			var local = new TypedLocal('$' + 'builtin-$position:$context:$id');
+			b.pushStmt(b.emitVarId(local, valueId, call.span));
+			return b.emitLocal(local, b.exprTypeAt(valueId), call.span);
 		}
-		var receiver = bind(call.receiver, "receiver");
-		for (position in 0...arguments.length) {
-			var argument = arguments[position];
-			if (argument != null)
-				arguments[position] = bind(argument, 'argument$position');
+		var receiverId = bind(call.receiverId, "receiver");
+		for (position in 0...argumentIds.length)
+			if (argumentIds[position] != TypedExprId.NONE)
+				argumentIds[position] = bind(argumentIds[position], 'argument$position');
+		if (!runtime) {
+			var resultId = invoke(receiverId, argumentIds);
+			return b.emitBlockSince(stmtMark, resultId, b.exprTypeAt(resultId), call.span);
 		}
-		var result = invoke(receiver, arguments);
-		if (runtime) {
-			var value = arguments[index],
-				absent:Array<Null<TypedExpression>> = [],
-				present:Array<Null<TypedExpression>> = [];
-			for (argument in arguments) {
-				absent.push(argument);
-				present.push(argument);
-			}
-			if (value == null)
-				throw new InternalError("A bound optional argument has no local");
-			absent[index] = null;
-			present[index] = new TypedExpression(TCast(value), ConversionResolver.nonNullable(value.type), call.span);
-			var isNull = new TypedExpression(TEqual(value,
-				new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, call.span)), value.type,
-				call.span)), TBool, call.span),
-				whenAbsent = invoke(receiver, absent);
-			result = new TypedExpression(TConditional(isNull, whenAbsent, invoke(receiver, present)), whenAbsent.type,
-				call.span);
-		}
-		return new TypedExpression(TBlockExpression(statements, result), result.type, call.span);
+		var valueId = argumentIds[index],
+			valueType = b.exprTypeAt(valueId),
+			absentIds = argumentIds.copy(),
+			presentIds = argumentIds.copy();
+		absentIds[index] = TypedExprId.NONE;
+		presentIds[index] = b.emitCastId(valueId, ConversionResolver.nonNullable(valueType), call.span);
+		var isNullId = b.emitBinary(KEqual, valueId,
+			b.emitNullableWrapId(b.emitNullLiteral(TNull, call.span), valueType, call.span), TBool, call.span),
+			whenAbsentId = invoke(receiverId, absentIds),
+			resultType = b.exprTypeAt(whenAbsentId);
+		return b.emitBlockSince(stmtMark, b.emitConditional(isNullId, whenAbsentId, invoke(receiverId, presentIds),
+			resultType, call.span), resultType, call.span);
 	}
 
 	/**
@@ -404,20 +443,22 @@ class BuiltinMethodCalls {
 	 * its storage once, and each new element is then assigned `fill` (a struct copied, a reference shared) before any code can
 	 * read it.
 	 */
-	function arrayResize(call:BuiltinCall, element:CompilerType):TypedExpression {
-		var length = call.arguments[0];
-		if (call.arguments.length == 1) {
+	function arrayResizeId(call:BuiltinCall, element:CompilerType):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			span = call.span,
+			lengthId = call.argumentIds[0];
+		if (call.argumentIds.length == 1) {
 			session.monomorphs.whenKnown(element, () -> {
 				var known = session.monomorphs.settled(element);
 				if (!hasNaturalDefault(known))
 					fail(DiagnosticCode.ARRAY_GROWTH,
 						'Array<${compiler.semantic.SemanticSignature.display(known)}>.resize(length) would make elements no code '
 						+ 'wrote: use truncate(length) to shorten, resize(length, fill) to grow, or Array<Null<T>> for slots filled later',
-						call.span);
+						span);
 			});
-			return new TypedExpression(TCollectionCall(call.receiver, "resize", [length]), TVoid, call.span);
+			return collectionCallId(call.receiverId, "resize", [lengthId], TVoid, span);
 		}
-		var value = call.arguments[1],
+		var valueId = call.argumentIds[1],
 			context = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(context),
 			prefix = '$' + 'array-resize:$context:$id',
@@ -425,41 +466,46 @@ class BuiltinMethodCalls {
 			sizeLocal = new TypedLocal(prefix + ":length"),
 			fillerLocal = new TypedLocal(prefix + ":fill"),
 			indexLocal = new TypedLocal(prefix + ":index"),
-			array = new TypedExpression(TLocal(arrayLocal), call.receiver.type, call.span),
-			size = new TypedExpression(TLocal(sizeLocal), TInt, call.span),
-			filler = new TypedExpression(TLocal(fillerLocal), value.type, call.span),
-			index = new TypedExpression(TLocal(indexLocal), TInt, call.span);
-		return new TypedExpression(TBlockExpression([
-			TVar(arrayLocal, call.receiver, call.span),
-			TVar(sizeLocal, length, call.span),
-			TVar(fillerLocal, value, call.span),
-			TVar(indexLocal, new TypedExpression(TArrayLength(array), TInt, call.span), call.span),
-			TExpression(new TypedExpression(TCollectionCall(array, "resize", [size]), TVoid, call.span), call.span),
-			TWhile(new TypedExpression(TLess(index, size), TBool, call.span), [
-				TIndexAssign(array, index, filler, call.span),
-				TIncrement(indexLocal, TInt, 1, call.span)
-			], call.span)
-		], new TypedExpression(TVoidLiteral, TVoid, call.span)), TVoid, call.span);
+			stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(arrayLocal, call.receiverId, span));
+		b.pushStmt(b.emitVarId(sizeLocal, lengthId, span));
+		b.pushStmt(b.emitVarId(fillerLocal, valueId, span));
+		var arrayId = b.emitLocal(arrayLocal, b.exprTypeAt(call.receiverId), span),
+			sizeId = b.emitLocal(sizeLocal, TInt, span),
+			fillerId = b.emitLocal(fillerLocal, b.exprTypeAt(valueId), span),
+			indexId = b.emitLocal(indexLocal, TInt, span);
+		b.pushStmt(b.emitVarId(indexLocal, b.emitArrayLength(arrayId, span), span));
+		b.pushStmt(b.emitExpressionStmtId(collectionCallId(arrayId, "resize", [sizeId], TVoid, span), span));
+		var bodyMark = b.markStmts();
+		b.pushStmt(b.emitIndexAssignId(arrayId, indexId, fillerId, span));
+		b.pushStmt(b.emitIncrement(indexLocal, TInt, 1, span));
+		var bodyCount = b.stmtStack.length - bodyMark,
+			bodyStart = b.commitStmts(bodyMark);
+		b.pushStmt(b.emitWhileId(b.emitBinary(KLess, indexId, sizeId, TBool, span), bodyStart, bodyCount, span));
+		return b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
 	}
 
 	/** `values.truncate(length)` (ADR 0030): the runtime's shortening, only when the array is longer than `length`. */
-	function arrayTruncate(call:BuiltinCall):TypedExpression {
-		var context = session.currentContext.name,
+	function arrayTruncateId(call:BuiltinCall):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			span = call.span,
+			context = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(context),
 			prefix = '$' + 'array-truncate:$context:$id',
 			arrayLocal = new TypedLocal(prefix + ":array"),
 			sizeLocal = new TypedLocal(prefix + ":length"),
-			array = new TypedExpression(TLocal(arrayLocal), call.receiver.type, call.span),
-			size = new TypedExpression(TLocal(sizeLocal), TInt, call.span);
-		return new TypedExpression(TBlockExpression([
-			TVar(arrayLocal, call.receiver, call.span),
-			TVar(sizeLocal, call.arguments[0], call.span),
-			TIf(new TypedExpression(TLess(size, new TypedExpression(TArrayLength(array), TInt, call.span)), TBool,
-				call.span), [
-					TExpression(new TypedExpression(TCollectionCall(array, "resize", [size]), TVoid, call.span),
-						call.span)
-				], [], call.span)
-		], new TypedExpression(TVoidLiteral, TVoid, call.span)), TVoid, call.span);
+			stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(arrayLocal, call.receiverId, span));
+		b.pushStmt(b.emitVarId(sizeLocal, call.argumentIds[0], span));
+		var arrayId = b.emitLocal(arrayLocal, b.exprTypeAt(call.receiverId), span),
+			sizeId = b.emitLocal(sizeLocal, TInt, span),
+			thenMark = b.markStmts();
+		b.pushStmt(b.emitExpressionStmtId(collectionCallId(arrayId, "resize", [sizeId], TVoid, span), span));
+		var thenCount = b.stmtStack.length - thenMark,
+			thenStart = b.commitStmts(thenMark);
+		b.pushStmt(b.emitIfId(b.emitBinary(KLess, sizeId, b.emitArrayLength(arrayId, span), TBool, span), thenStart,
+			thenCount, 0, 0, span));
+		return b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
 	}
 
 	/**
@@ -490,8 +536,8 @@ class BuiltinMethodCalls {
 		};
 
 	/** `values.indexOf(x)`, `contains` or `remove`: a search comparing elements as `==` does for their type. */
-	function arraySearchCall(name:String, call:BuiltinCall, element:CompilerType):TypedExpression {
-		var value = call.arguments[0];
+	function arraySearchCallId(name:String, call:BuiltinCall, element:CompilerType):TypedExprId {
+		var valueId = call.argumentIds[0];
 		if (name == "indexOf")
 			switch enumAbstractStorage(element) {
 				case TInt, TFloat, TBool, TString, TNativeScalar("f32" | "i8" | "u8" | "i16" | "u16" | "u32" | "u64"):
@@ -504,11 +550,13 @@ class BuiltinMethodCalls {
 		if (session.relations.isValueClass(ConversionResolver.nonNullable(element)))
 			session.invalidateUnknownCall(call.scope);
 		// On a type parameter's element, the equality the search uses is the representation's: the elaboration pass chooses it.
-		if (TypeRepresentation.mentionsTypeParameter(element))
-			return new TypedExpression(TParameterOperation(ArraySearch(name), [call.receiver, value]),
+		if (TypeRepresentation.mentionsTypeParameter(element)) {
+			var b = bodyTyper.activeBuilder;
+			return b.emitParameterOperationIds(ArraySearch(name), b.commitExprIds([call.receiverId, valueId]), 2,
 				name == "indexOf" ? TInt : TBool, call.span);
+		}
 		requestArrayValueEquality(element, call.span);
-		return arraySearch(name, call.receiver, value, call.span, false);
+		return arraySearchId(name, call.receiverId, valueId, call.span);
 	}
 
 	/**
@@ -516,37 +564,24 @@ class BuiltinMethodCalls {
 	 * optional parameter, so one null at run time means the end of the text.
 	 */
 	public function stringSubstringId(textId:TypedExprId, startId:TypedExprId, endId:TypedExprId, span:SourceSpan,
-			scope:Scope):TypedExprId {
-		var b = bodyTyper.activeBuilder;
-		var optionalEndId = bodyTyper.coerceArgumentId(endId, CompilerTypes.nullable(TInt), "String.substring", 2);
-		if (isOmittedId(b, optionalEndId))
-			return b.emitExprDirect(KStringSubstring, TString, span, textId, startId, TypedExprId.NONE);
-		if (b.exprKindAt(optionalEndId) == KNullableWrap)
-			return b.emitExprDirect(KStringSubstring, TString, span, textId, startId, b.exprArg0At(optionalEndId));
-		var context = session.currentContext.name,
-			id = session.counters.nextBuiltinTemporary(context);
-		var stmtMark = b.markStmts();
-		inline function bind(valueId:TypedExprId, position:String):TypedExprId {
-			var local = new TypedLocal('$' + 'builtin-$position:$context:$id');
-			b.pushStmt(b.emitVarId(local, valueId, span));
-			return b.emitLocal(local, b.exprTypeAt(valueId), span);
-		}
-		var recvLocalId = bind(textId, "receiver");
-		var startLocalId = bind(startId, "argument0");
-		var endLocalId = bind(optionalEndId, "argument1");
-		var endType = b.exprTypeAt(endLocalId);
-		var isNullId = b.emitBinary(KEqual, endLocalId,
-			b.emitNullableWrapId(b.emitNullLiteral(TNull, span), endType, span), TBool, span);
-		var whenAbsentId = b.emitExprDirect(KStringSubstring, TString, span, recvLocalId, startLocalId,
-			TypedExprId.NONE);
-		var whenPresentId = b.emitExprDirect(KStringSubstring, TString, span, recvLocalId, startLocalId,
-			b.emitCastId(endLocalId, ConversionResolver.nonNullable(endType), span));
-		var resultId = b.emitConditional(isNullId, whenAbsentId, whenPresentId, TString, span);
-		var stmtCount = b.stmtStack.length - stmtMark;
-		var stmtStart = b.commitStmts(stmtMark);
-		return b.emitBlockExpr(stmtStart, stmtCount, resultId, TString, span);
-	}
+			scope:Scope):TypedExprId
+		return substringId({
+			receiverId: textId,
+			argumentIds: [
+				startId,
+				bodyTyper.coerceArgumentId(endId, CompilerTypes.nullable(TInt), "String.substring", 2)
+			],
+			written: AstExprList.empty(),
+			span: span,
+			scope: scope
+		});
 
+	function substringId(call:BuiltinCall):TypedExprId
+		return withOptionalId(call, 1, false,
+			(textId, startId, endId) -> bodyTyper.activeBuilder.emitExprDirect(KStringSubstring, TString, call.span,
+			textId, startId, endId));
+
+	/** Whether `id` is the null an omitted optional argument of a declared built-in method takes. */
 	static function isOmittedId(b:TypedBodyBuilder, id:TypedExprId):Bool
 		return switch b.exprKindAt(id) {
 			case KNullLiteral: true;
@@ -554,32 +589,11 @@ class BuiltinMethodCalls {
 			default: false;
 		};
 
-	function substring(call:BuiltinCall):TypedExpression
-		return withOptional(call, 1, false,
-			(text, start, end) -> new TypedExpression(TStringSubstring(text, start, end), TString,
-			call.span));
-
-	/** Whether `argument` is the null an omitted optional argument of a declared built-in method takes. */
-	static function isOmitted(argument:TypedExpression):Bool
-		return switch argument.expression {
-			case TNullLiteral: true;
-			case TNullableWrap(inner): isOmitted(inner);
-			default: false;
-		};
-
-	function arrayElement(receiver:TypedExpression):CompilerType
-		return switch compiler.types.Monomorphs.resolve(receiver.type) {
+	static function arrayElement(type:CompilerType):CompilerType
+		return switch compiler.types.Monomorphs.resolve(type) {
 			case TArray(value): value;
 			default: throw new InternalError("Not an array");
 		};
-
-	function typeArrayLibraryMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan, scope:Scope):TypedExpression {
-		var library = typeBuiltinMethod(StdlibNames.ARRAY_METHODS, "Array", receiver, name, arguments, span, scope);
-		if (library != null)
-			return library;
-		throw calls.missingOn(receiver, name, span);
-	}
 
 	/** The receiver occupies the first parameter and is never optional. */
 	static function requiredArguments(method:AstFunction):Int {
@@ -613,39 +627,40 @@ class BuiltinMethodCalls {
 	 * methods', so the arguments convert to them (`floats.push(4)`) rather than refine them, and an element still to be fixed
 	 * is fixed by them (`[].push(1)`).
 	 */
-	public function declaredBuiltinCall(library:String, kind:String, name:String, receiver:TypedExpression,
+	function declaredBuiltinCallId(library:String, kind:String, name:String, receiverId:TypedExprId,
 			arguments:AstExprList, span:SourceSpan, scope:Scope):BuiltinCall {
+		var b = bodyTyper.activeBuilder;
 		var declared = session.signatureOf(library + "." + name);
 		if (declared == null)
 			throw new InternalError('Module "$library", which declares $kind.$name, is not in the program');
 		var method = builtinForm(declared, arguments, kind, name, span);
 		session.runtimeDependencyTracker.record(session.currentContext.name, library);
 		var parameters = BodyTyper.functionTypeParameters(method), preset:Map<String, CompilerType> = [];
-		genericInstantiation.inferArgumentTypeParameters(method, 0, method.arguments[0], receiver.type, parameters,
-			preset,
-			receiver.span);
+		genericInstantiation.inferArgumentTypeParameters(method, 0, method.arguments[0], b.exprTypeAt(receiverId),
+			parameters, preset, b.exprSpanAt(receiverId));
 		var fixed = true;
 		for (parameter in parameters)
 			if (!preset.exists(parameter)) {
 				fixed = false;
 				break;
 			}
+		// Generic argument inference types its arguments as trees, the receiver leading them.
 		var callName = '$kind.$name',
-			prepared = calls.callArguments.typeGenericCallArguments(method, arguments, scope, span, [receiver], preset,
-				fixed, callName),
+			prepared = calls.callArguments.typeGenericCallArguments(method, arguments, scope, span,
+				[b.decodeExpr(receiverId)], preset, fixed, callName),
 			expected = genericInstantiation.instantiateExpanded(callName, method, prepared.arguments, span, scope,
 				prepared.substitutions);
 		var typed = [
 			for (index in 1...prepared.arguments.length)
-				bodyTyper.coerceArgument(prepared.arguments[index], expected[index], callName, index)
+				bodyTyper.coerceArgumentId(b.encodeExpr(prepared.arguments[index]), expected[index], callName, index)
 		];
 		// The declaration includes the receiver. The written arguments start at parameter one.
 		for (index in 0...typed.length)
-			bodyTyper.recordBorrowedArgument(typed[index], expected[index + 1],
+			bodyTyper.recordBorrowedArgumentId(typed[index], expected[index + 1],
 				ArgumentFlags.ofArgument(method.arguments[index + 1]));
 		return {
-			receiver: receiver,
-			arguments: typed,
+			receiverId: receiverId,
+			argumentIds: typed,
 			written: arguments,
 			span: span,
 			scope: scope
@@ -653,37 +668,39 @@ class BuiltinMethodCalls {
 	}
 
 	/** `values.exists(predicate)`: the elements tried in order until `predicate` accepts one. */
-	function arrayExists(receiver:TypedExpression, element:CompilerType, predicate:TypedExpression,
-			span:SourceSpan):TypedExpression {
-		var predicateType = predicate.type;
-		var context = session.currentContext.name;
-		var id = session.counters.nextFunctionAdapter(context);
-		var prefix = "$array-exists:" + context + ":" + id;
-		var arrayName = new TypedLocal(prefix + ":array"),
+	function arrayExistsId(receiverId:TypedExprId, element:CompilerType, predicateId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			context = session.currentContext.name,
+			id = session.counters.nextFunctionAdapter(context),
+			prefix = "$array-exists:" + context + ":" + id,
+			arrayName = new TypedLocal(prefix + ":array"),
 			predicateName = new TypedLocal(prefix + ":predicate"),
 			indexName = new TypedLocal(prefix + ":index"),
-			resultName = new TypedLocal(prefix + ":result");
-		var array = new TypedExpression(TLocal(arrayName), receiver.type, span);
-		var index = new TypedExpression(TLocal(indexName), TInt, span);
-		var call = new TypedExpression(TClosureCall(new TypedExpression(TLocal(predicateName), predicateType, span),
-			[new TypedExpression(TIndex(array, index), element, span)]),
-			TBool, span);
-		var statements:Array<compiler.types.TypedAst.TypedStatement> = [
-			TVar(arrayName, receiver, span),
-			TVar(predicateName, predicate, span),
-			TVar(indexName, new TypedExpression(TIntLiteral(0), TInt, span), span),
-			TVar(resultName, new TypedExpression(TBoolLiteral(false), TBool, span), span),
-			TWhile(new TypedExpression(TLess(index, new TypedExpression(TArrayLength(array), TInt, span)), TBool,
-				span), [
-					TIf(call, [
-						TAssign(resultName, new TypedExpression(TBoolLiteral(true), TBool, span), span),
-						TBreak(span)
-					], [], span),
-					TIncrement(indexName, TInt, 1, span)
-				], span)
-		];
-		return new TypedExpression(TBlockExpression(statements,
-			new TypedExpression(TLocal(resultName), TBool, span)), TBool, span);
+			resultName = new TypedLocal(prefix + ":result"),
+			stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(arrayName, receiverId, span));
+		b.pushStmt(b.emitVarId(predicateName, predicateId, span));
+		b.pushStmt(b.emitVarId(indexName, b.emitIntLiteral(0, TInt, span), span));
+		b.pushStmt(b.emitVarId(resultName, b.emitBoolLiteral(false, TBool, span), span));
+		var arrayId = b.emitLocal(arrayName, b.exprTypeAt(receiverId), span),
+			indexId = b.emitLocal(indexName, TInt, span),
+			elementId = b.emitIndexIds(arrayId, indexId, element, span),
+			callId = b.emitClosureCallIds(b.emitLocal(predicateName, b.exprTypeAt(predicateId), span),
+				b.commitExprIds([elementId]), 1, TBool, span),
+			bodyMark = b.markStmts(),
+			thenMark = b.markStmts();
+		b.pushStmt(b.emitAssignId(resultName, b.emitBoolLiteral(true, TBool, span), span));
+		b.pushStmt(b.emitBreak(span));
+		var thenCount = b.stmtStack.length - thenMark,
+			thenStart = b.commitStmts(thenMark);
+		b.pushStmt(b.emitIfId(callId, thenStart, thenCount, 0, 0, span));
+		b.pushStmt(b.emitIncrement(indexName, TInt, 1, span));
+		var bodyCount = b.stmtStack.length - bodyMark,
+			bodyStart = b.commitStmts(bodyMark);
+		b.pushStmt(b.emitWhileId(b.emitBinary(KLess, indexId, b.emitArrayLength(arrayId, span), TBool, span),
+			bodyStart, bodyCount, span));
+		return b.emitBlockSince(stmtMark, b.emitLocal(resultName, TBool, span), TBool, span);
 	}
 
 	/** Choose a raw collection operation without changing the nominal element checked at the call site. */
@@ -726,6 +743,19 @@ class BuiltinMethodCalls {
 		}
 	}
 
+	/**
+	 * `typeBuiltinMethod` of a columnar receiver; `TypedExprId.NONE` when the module does not give `name`. The method is a
+	 * generic function's specialization (`GenericInstantiation.specialize`), which types trees.
+	 */
+	public function typeBuiltinMethodId(library:String, kind:String, receiverId:TypedExprId, name:String,
+			arguments:AstExprList, span:SourceSpan, scope:Scope):TypedExprId {
+		if (!BuiltinMethods.provides(library, name))
+			return TypedExprId.NONE;
+		var b = bodyTyper.activeBuilder,
+			typed = typeBuiltinMethod(library, kind, b.decodeExpr(receiverId), name, arguments, span, scope);
+		return typed == null ? TypedExprId.NONE : b.encodeExpr(typed);
+	}
+
 	/** `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib module `library` declares it. */
 	function typeLibraryMethod(library:String, kind:String, receiver:TypedExpression, name:String,
 			arguments:AstExprList, span:SourceSpan, scope:Scope):Null<TypedExpression> {
@@ -747,10 +777,10 @@ class BuiltinMethodCalls {
 			prepared.substitutions);
 	}
 
-	function iterator(values:TypedExpression, element:CompilerType, span:SourceSpan):TypedExpression {
+	function iteratorId(valuesId:TypedExprId, element:CompilerType, span:SourceSpan):TypedExprId {
 		// This becomes a typed IteratorNew IR operation. A Dynamic coercion can
 		// replace an enum array with its erased view and lose the element type.
-		return new TypedExpression(TCall("__iterator_new", [values]), CompilerTypes.iterator(element), span);
+		return callId("__iterator_new", [valuesId], CompilerTypes.iterator(element), span);
 	}
 
 	/**
@@ -809,7 +839,11 @@ class BuiltinMethodCalls {
 
 	/** Columnar version of `mapLoopSource`. */
 	public static function mapLoopSourceId(b:TypedBodyBuilder, iterableId:TypedExprId,
-			valueName:Null<String>):Null<{mapId:TypedExprId, bindsKey:Bool, bindsValue:Bool}> {
+			valueName:Null<String>):Null<{
+				mapId:TypedExprId,
+				bindsKey:Bool,
+				bindsValue:Bool
+			}> {
 		switch b.exprTypeAt(iterableId) {
 			case TMap(_, _): return {mapId: iterableId, bindsKey: valueName != null, bindsValue: true};
 			default:
@@ -849,7 +883,7 @@ class BuiltinMethodCalls {
 			? scope.localBinding(b.localAt(b.exprArg0At(iterableId))) : null;
 		return binding != null && binding.iterationParameter
 			? b.emitCollectionCallIds(iterableId, "valueArray", 0, 0, CompilerTypes.array(value),
-				b.exprSpanAt(iterableId))
+			b.exprSpanAt(iterableId))
 			: iterableId;
 	}
 
@@ -866,35 +900,35 @@ class BuiltinMethodCalls {
 			default: TypedExprId.NONE;
 		};
 
-	public function typeIteratorMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan, scope:Scope):TypedExpression {
+	public function typeIteratorMethodId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope):TypedExprId {
 		if (name != "hasNext" && name != "next") {
-			var library = typeBuiltinMethod(StdlibNames.ITERATOR_METHODS, "Iterator", receiver, name, arguments, span,
-				scope);
-			if (library != null)
-				return library;
-			throw calls.missingOn(receiver, name, span);
+			var libraryId = typeBuiltinMethodId(StdlibNames.ITERATOR_METHODS, "Iterator", receiverId, name, arguments,
+				span, scope);
+			if (libraryId != TypedExprId.NONE)
+				return libraryId;
+			throw calls.missingOnId(receiverId, name, span);
 		}
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'Iterator.$name expects no arguments', span);
 		return switch name {
-			case "hasNext": new TypedExpression(TCall("__iterator_has_next", [receiver]), TBool, span);
+			case "hasNext": callId("__iterator_has_next", [receiverId], TBool, span);
 			case "next":
-				var element = switch receiver.type {
+				var element = switch bodyTyper.activeBuilder.exprTypeAt(receiverId) {
 					case TIterator(value): value;
 					default: throw new InternalError("Not an iterator");
 				};
-				new TypedExpression(TCall("__iterator_next", [receiver]), element, span);
+				callId("__iterator_next", [receiverId], element, span);
 			default: throw new InternalError('Unknown Iterator method "$name"');
 		};
 	}
 
 	/**
-	 * `receiver.name(arguments)` on a map: as `typeArrayMethod`, by `MAP_INTRINSICS` and `std.builtin.MapMethods`.
+	 * `receiver.name(arguments)` on a map: as `typeArrayMethodId`, by `MAP_INTRINSICS` and `std.builtin.MapMethods`.
 	 */
-	public function typeMapMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan, scope:Scope):TypedExpression {
-		var entry = switch receiver.type {
+	public function typeMapMethodId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope):TypedExprId {
+		var entry = switch bodyTyper.activeBuilder.exprTypeAt(receiverId) {
 			case TMap(key, value): {key: key, value: value};
 			default: throw new InternalError("Not a map");
 		};
@@ -902,12 +936,12 @@ class BuiltinMethodCalls {
 		var build = MAP_INTRINSICS.get(name);
 		if (build != null)
 			return build(this,
-				declaredBuiltinCall(StdlibNames.MAP_METHODS, "Map", name, receiver, arguments, span, scope),
+				declaredBuiltinCallId(StdlibNames.MAP_METHODS, "Map", name, receiverId, arguments, span, scope),
 				entry.key, entry.value);
-		var library = typeBuiltinMethod(StdlibNames.MAP_METHODS, "Map", receiver, name, arguments, span, scope);
-		if (library != null)
-			return library;
-		throw calls.missingOn(receiver, name, span);
+		var libraryId = typeBuiltinMethodId(StdlibNames.MAP_METHODS, "Map", receiverId, name, arguments, span, scope);
+		if (libraryId != TypedExprId.NONE)
+			return libraryId;
+		throw calls.missingOnId(receiverId, name, span);
 	}
 
 	/**
@@ -916,51 +950,53 @@ class BuiltinMethodCalls {
 	 * `extern` functions.
 	 */
 	static final MAP_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall, CompilerType,
-		CompilerType) -> TypedExpression> = ["set" => (methods, call, key, value) -> {
-			var entry = FlowAnalysis.mapEntryPlace(call.receiver, call.arguments[0], call.scope.places, true);
+		CompilerType) -> TypedExprId> = ["set" => (methods, call, key, value) -> {
+			var b = methods.bodyTyper.activeBuilder,
+				entry = FlowAnalysis.mapEntryPlaceId(b, call.receiverId, call.argumentIds[0], call.scope.places, true);
 			if (entry != null)
-				call.scope.refineExpression(entry, value, FlowAnalysis.entryFactsSurviveCalls(call.scope,
-					call.receiver));
-			new TypedExpression(TCollectionCall(call.receiver, "set", call.arguments), TVoid, call.span);
+				call.scope.refineExpression(entry, value, FlowAnalysis.entryFactsSurviveCallsId(call.scope, b,
+					call.receiverId));
+			methods.collectionCallId(call.receiverId, "set", call.argumentIds, TVoid, call.span);
 		},
 			"get" => (methods, call, key, value) -> {
-		var entry = FlowAnalysis.mapEntryPlace(call.receiver, call.arguments[0], call.scope.places, false),
+		var b = methods.bodyTyper.activeBuilder,
+			entry = FlowAnalysis.mapEntryPlaceId(b, call.receiverId, call.argumentIds[0], call.scope.places, false),
 			refined = entry == null ? null : call.scope.resolveExpression(entry);
-		new TypedExpression(TMapGet(call.receiver, call.arguments[0]), refined ?? nullableMapValue(value), call.span);
+		b.emitMapGetIds(call.receiverId, call.argumentIds[0], refined ?? nullableMapValue(value), call.span);
 	},
-		"exists" => (methods, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "exists",
-		call.arguments), TBool, call.span),
+		"exists" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "exists", call.argumentIds,
+		TBool, call.span),
 		// Another key spelling may name the same entry, so removing any key forgets what is known about all of them.
 		"remove" => (methods, call, key, value) -> methods.forgettingEntries(call,
-		new TypedExpression(TCollectionCall(call.receiver, "remove", call.arguments), TBool, call.span)),
+		methods.collectionCallId(call.receiverId, "remove", call.argumentIds, TBool, call.span)),
 		"clear" => (methods, call, key, value) -> methods.forgettingEntries(call,
-		new TypedExpression(TCollectionCall(call.receiver, "clear", []), TVoid, call.span)),
-		"keys" => (methods, call, key, value) -> methods.iterator(new TypedExpression(TCollectionCall(call.receiver,
-		"keys", []), CompilerTypes.array(key), call.span), key, call.span),
-		"values" => (methods, call, key, value) -> methods.mapValues(call, value),
-		"keyArray" => (methods, call, key,
-		value) -> new TypedExpression(TCollectionCall(call.receiver, "keyArray", []),
+		methods.collectionCallId(call.receiverId, "clear", [], TVoid, call.span)),
+		"keys" => (methods, call, key,
+		value) -> methods.iteratorId(methods.collectionCallId(call.receiverId, "keys", [],
+		CompilerTypes.array(key), call.span), key, call.span),
+		"values" => (methods, call, key, value) -> methods.mapValuesId(call, value),
+		"keyArray" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "keyArray", [],
 		CompilerTypes.array(key), call.span),
-		"valueArray" => (methods, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver,
-		"valueArray", []), CompilerTypes.array(value), call.span),
-		"iterator" => (methods, call, key, value) -> methods.mapValues(call, value),
-		"copy" => (methods, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "copy", []),
-		call.receiver.type, call.span),
-		"size" => (methods, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "size", []), TInt,
+		"valueArray" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "valueArray", [],
+		CompilerTypes.array(value), call.span),
+		"iterator" => (methods, call, key, value) -> methods.mapValuesId(call, value),
+		"copy" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "copy", [],
+		methods.bodyTyper.activeBuilder.exprTypeAt(call.receiverId), call.span),
+		"size" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "size", [], TInt,
 		call.span)];
 
 	/** `map.values()`: an iterator over a snapshot of the values. */
-	function mapValues(call:BuiltinCall, value:CompilerType):TypedExpression
-		return iterator(new TypedExpression(TCollectionCall(call.receiver, "values", []), CompilerTypes.array(value),
-			call.span), value, call.span);
+	function mapValuesId(call:BuiltinCall, value:CompilerType):TypedExprId
+		return iteratorId(collectionCallId(call.receiverId, "values", [], CompilerTypes.array(value), call.span), value,
+			call.span);
 
-	/** `result`, an operation that removes the map's entries: what typing knew of any entry no longer holds. */
-	function forgettingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
+	/** `resultId`, an operation that removes the map's entries: what typing knew of any entry no longer holds. */
+	function forgettingEntries(call:BuiltinCall, resultId:TypedExprId):TypedExprId {
 		// A map never named has no entry facts, here or in any branch this one's effects are replayed into.
-		var map = FlowAnalysis.accessPlace(call.receiver, call.scope.places, false);
+		var map = FlowAnalysis.accessPlaceId(bodyTyper.activeBuilder, call.receiverId, call.scope.places, false);
 		if (map != null)
 			call.scope.eraseRegion(FlowRegion.EntriesOf(map));
-		return result;
+		return resultId;
 	}
 
 	public static function nullableMapValue(type:CompilerType):CompilerType
@@ -970,25 +1006,26 @@ class BuiltinMethodCalls {
 	 * `pop` and `shift` as Haxe types them: `Null<T>`, null when the array is empty (the runtime operation itself requires an
 	 * element). The receiver is evaluated once.
 	 */
-	function takeOrNull(receiver:TypedExpression, element:CompilerType, take:TypedExpression->TypedExpression,
-			span:SourceSpan):TypedExpression {
+	function takeOrNullId(receiverId:TypedExprId, element:CompilerType, take:TypedExprId->TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
 		var resultType:CompilerType = switch element {
 			case TNullable(_): element;
 			default: CompilerTypes.nullable(element);
 		};
-		var id = new TypedLocal('$' + 'array-take:${session.currentContext.arrayTakeTemporary++}'),
-			array = new TypedExpression(TLocal(id), receiver.type, span),
-			empty = new TypedExpression(TEqual(new TypedExpression(TArrayLength(array), TInt, span),
-				new TypedExpression(TIntLiteral(0), TInt, span)), TBool,
+		var local = new TypedLocal('$' + 'array-take:${session.currentContext.arrayTakeTemporary++}'),
+			stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(local, receiverId, span));
+		var arrayId = b.emitLocal(local, b.exprTypeAt(receiverId), span),
+			emptyId = b.emitBinary(KEqual, b.emitArrayLength(arrayId, span), b.emitIntLiteral(0, TInt, span), TBool,
 				span),
-			taken = take(array),
-			present = taken.type.match(TNullable(_)) ? taken : new TypedExpression(TNullableWrap(taken), resultType,
+			takenId = take(arrayId),
+			presentId = b.exprTypeAt(takenId).match(TNullable(_)) ? takenId : b.emitNullableWrapId(takenId, resultType,
 				span),
-			nothing = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), resultType,
-				span);
-		return new TypedExpression(TBlockExpression([TVar(id, receiver, span)],
-			new TypedExpression(TConditional(empty, nothing, present), resultType, span)),
-			resultType, span);
+			nothingId = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), resultType, span);
+		return b.emitBlockSince(stmtMark, b.emitConditional(emptyId, nothingId, presentId, resultType, span),
+			resultType,
+			span);
 	}
 
 	@:noReturn
@@ -998,10 +1035,10 @@ class BuiltinMethodCalls {
 
 /** A call of a built-in type's method the compiler implements, its arguments typed by the method's declaration. */
 typedef BuiltinCall = {
-	final receiver:TypedExpression;
+	final receiverId:TypedExprId;
 
 	/** The arguments after the receiver, converted to the declared parameters; an omitted optional one is null. */
-	final arguments:Array<TypedExpression>;
+	final argumentIds:Array<TypedExprId>;
 
 	/** The arguments as written, for the effects a closure argument has. */
 	final written:AstExprList;

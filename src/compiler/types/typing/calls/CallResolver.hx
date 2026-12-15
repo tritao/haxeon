@@ -302,15 +302,26 @@ class CallResolver {
 		var platformMethod = PlatformAbi.method(recvType, name);
 		if (platformFirst && platformMethod != null)
 			return typePlatformMethodCallId(receiverId, platformMethod, arguments, span, scope, name);
-		if (recvType.match(TString) || isMap(recvType) || isArray(recvType) || isIterator(recvType))
-			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
-				platformFirst, contextualGenericArguments));
+		var stringCallId = builtinMethods.typeStringMethodId(receiverId, name, arguments, span, scope);
+		if (stringCallId != TypedExprId.NONE)
+			return stringCallId;
+		if (isMap(recvType))
+			return builtinMethods.typeMapMethodId(receiverId, name, arguments, span, scope);
+		if (isArray(recvType))
+			return builtinMethods.typeArrayMethodId(receiverId, name, arguments, span, scope);
+		if (isIterator(recvType))
+			return builtinMethods.typeIteratorMethodId(receiverId, name, arguments, span, scope);
 		if (!platformFirst && platformMethod != null)
 			return typePlatformMethodCallId(receiverId, platformMethod, arguments, span, scope, name);
-		if (AbstractForwarding.arrayStorage(session, recvType, name) != null
-			|| AbstractForwarding.mapStorage(session, recvType, name) != null)
-			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
-				platformFirst, contextualGenericArguments));
+		var forwardedArray = AbstractForwarding.arrayStorage(session, recvType, name);
+		if (forwardedArray != null)
+			return builtinMethods.typeArrayMethodId(session.representation.boundaryCastId(b, receiverId,
+				forwardedArray),
+				name, arguments, span, scope);
+		var forwardedMap = AbstractForwarding.mapStorage(session, recvType, name);
+		if (forwardedMap != null)
+			return builtinMethods.typeMapMethodId(session.representation.boundaryCastId(b, receiverId, forwardedMap),
+				name, arguments, span, scope);
 		if (!isClassRef && recvType.match(TAbstract(_, _, _))) {
 			var abstractCallId = abstracts.typeAbstractMethodCallId(receiverId, name, arguments, span, scope);
 			if (abstractCallId != TypedExprId.NONE)
@@ -321,15 +332,26 @@ class CallResolver {
 			if (fieldCall != null)
 				return b.encodeExpr(fieldCall);
 		}
-		switch compiler.types.Monomorphs.follow(recvType) {
-			case TInt | TFloat | TInt64:
-				return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope,
-					expectedType, platformFirst, contextualGenericArguments));
-			default:
+		var numberMethods = numberMethodsOf(recvType);
+		if (numberMethods != null) {
+			var intrinsicId = numberMethods.module == StdlibNames.INT64_METHODS
+				? builtinMethods.typeInt64IntrinsicId(receiverId, name, arguments, span, scope) : TypedExprId.NONE;
+			if (intrinsicId != TypedExprId.NONE)
+				return intrinsicId;
+			var libraryId = builtinMethods.typeBuiltinMethodId(numberMethods.module, numberMethods.kind, receiverId,
+				name,
+				arguments, span, scope);
+			if (libraryId != TypedExprId.NONE)
+				return libraryId;
 		}
-		if (hasIteratorMethods(recvType, name))
-			return b.encodeExpr(typeMemberCall(b.decodeExpr(receiverId), name, arguments, span, scope, expectedType,
-				platformFirst, contextualGenericArguments));
+		// An iterator made in Haxe has the iterator methods too (ADR 0007, section 22).
+		if (hasIteratorMethods(recvType, name)) {
+			var libraryId = builtinMethods.typeBuiltinMethodId(StdlibNames.ITERATOR_METHODS, "Iterator", receiverId,
+				name,
+				arguments, span, scope);
+			if (libraryId != TypedExprId.NONE)
+				return libraryId;
+		}
 		return resolveInstanceMethodId(receiverId, name, arguments, span, scope, expectedType,
 			contextualGenericArguments);
 	}
@@ -572,47 +594,38 @@ class CallResolver {
 		var platformMethod = PlatformAbi.method(receiver.type, name);
 		if (platformFirst && platformMethod != null)
 			return typePlatformMethodCall(receiver, platformMethod, arguments, span, scope, name);
-		var stringCall = builtinMethods.typeStringMethod(receiver, name, arguments, span, scope);
-		if (stringCall != null)
-			return stringCall;
+		if (TypeRelations.equals(receiver.type, TString))
+			return throughId(receiver, id -> builtinMethods.typeStringMethodId(id, name, arguments, span, scope));
 		if (isMap(receiver.type))
-			return builtinMethods.typeMapMethod(receiver, name, arguments, span, scope);
+			return throughId(receiver, id -> builtinMethods.typeMapMethodId(id, name, arguments, span, scope));
 		if (isArray(receiver.type))
-			return builtinMethods.typeArrayMethod(receiver, name, arguments, span, scope);
+			return throughId(receiver, id -> builtinMethods.typeArrayMethodId(id, name, arguments, span, scope));
 		if (isIterator(receiver.type))
-			return builtinMethods.typeIteratorMethod(receiver, name, arguments, span, scope);
+			return throughId(receiver, id -> builtinMethods.typeIteratorMethodId(id, name, arguments, span, scope));
 		if (!platformFirst && platformMethod != null)
 			return typePlatformMethodCall(receiver, platformMethod, arguments, span, scope, name);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, receiver.type, name);
-		if (forwardedArray != null)
-			return builtinMethods.typeArrayMethod(session.representation.boundaryCast(receiver, forwardedArray), name,
-				arguments, span,
-				scope);
+		if (forwardedArray != null) {
+			var storage:CompilerType = forwardedArray;
+			return throughId(receiver, id -> builtinMethods.typeArrayMethodId(session.representation
+				.boundaryCastId(bodyTyper.activeBuilder, id, storage), name, arguments, span, scope));
+		}
 		var forwardedMap = AbstractForwarding.mapStorage(session, receiver.type, name);
-		if (forwardedMap != null)
-			return builtinMethods.typeMapMethod(session.representation.boundaryCast(receiver, forwardedMap), name,
-				arguments, span,
-				scope);
+		if (forwardedMap != null) {
+			var storage:CompilerType = forwardedMap;
+			return throughId(receiver, id -> builtinMethods.typeMapMethodId(session.representation
+				.boundaryCastId(bodyTyper.activeBuilder, id, storage), name, arguments, span, scope));
+		}
 		var abstractCall = abstracts.typeAbstractMethodCall(receiver, name, arguments, span, scope);
 		if (abstractCall != null)
 			return abstractCall;
 		var fieldCall = functionValues.typeFunctionFieldCall(receiver, name, arguments, span, scope);
 		if (fieldCall != null)
 			return fieldCall;
-		// A number's methods are Haxe functions too (ADR 0007, section 24).
-		var numberMethods = switch compiler.types.Monomorphs.follow(receiver.type) {
-			case TInt: {module: StdlibNames.INT_METHODS, kind: "Int"};
-			case TFloat: {module: StdlibNames.FLOAT_METHODS, kind: "Float"};
-			case TInt64: {module: StdlibNames.INT64_METHODS, kind: "Int64"};
-			default: null;
-		};
+		var numberMethods = numberMethodsOf(receiver.type);
 		if (numberMethods != null) {
-			var build = numberMethods.module == StdlibNames.INT64_METHODS
-				? BuiltinMethodCalls.INT64_INTRINSICS.get(name) : null;
-			if (build != null)
-				return build(builtinMethods.declaredBuiltinCall(StdlibNames.INT64_METHODS, "Int64", name, receiver,
-					arguments, span,
-					scope));
+			if (numberMethods.module == StdlibNames.INT64_METHODS && BuiltinMethodCalls.isInt64Intrinsic(name))
+				return throughId(receiver, id -> builtinMethods.typeInt64IntrinsicId(id, name, arguments, span, scope));
 			var library = builtinMethods.typeBuiltinMethod(numberMethods.module, numberMethods.kind, receiver, name,
 				arguments, span,
 				scope);
@@ -629,6 +642,19 @@ class CallResolver {
 		}
 		return resolveInstanceMethod(receiver, name, arguments, span, scope, expectedType, contextualGenericArguments);
 	}
+
+	/** `build` applied to `receiver` in the active builder, decoded: the tree path's way into a columnar one. */
+	function throughId(receiver:TypedExpression, build:TypedExprId->TypedExprId):TypedExpression
+		return bodyTyper.decodedId(b -> build(b.encodeExpr(receiver)));
+
+	/** The module giving a number's methods, which are Haxe functions too (ADR 0007, section 24); null for any other type. */
+	static function numberMethodsOf(type:CompilerType):Null<{module:String, kind:String}>
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TInt: {module: StdlibNames.INT_METHODS, kind: "Int"};
+			case TFloat: {module: StdlibNames.FLOAT_METHODS, kind: "Float"};
+			case TInt64: {module: StdlibNames.INT64_METHODS, kind: "Int64"};
+			default: null;
+		};
 
 	/**
 	 * Whether a value of `type` reaches the iterator methods for `name`: it is an iterator as `for` reads one, a structure of

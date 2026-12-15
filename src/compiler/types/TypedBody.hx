@@ -2773,6 +2773,22 @@ final class TypedBodyBuilder {
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KBlockExpression, type, span, stmtsStart, stmtsCount, resultId);
 
+	/** The block of the statements pushed since `stmtMark` (`markStmts`), whose value is `resultId`. */
+	public function emitBlockSince(stmtMark:Int, resultId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId {
+		var count = stmtStack.length - stmtMark;
+		return emitBlockExpr(commitStmts(stmtMark), count, resultId, type, span);
+	}
+
+	/** `ids` committed as a list in the pool, for an `emit*Ids` call: the list's start. */
+	public function commitExprIds(ids:Array<TypedExprId>):Int {
+		if (ids.length == 0)
+			return 0;
+		var mark = markExprs();
+		for (id in ids)
+			pushExpr(id);
+		return commitExprs(mark);
+	}
+
 	public inline function emitCallIds(name:String, argsStart:Int, argsCount:Int, type:CompilerType,
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KCall, type, span, internString(name), argsStart, argsCount);

@@ -3652,7 +3652,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	/**
 	 * `@:overload(function(arguments) {})` gives a built-in method another parameter list, which a call takes when its argument
-	 * count fits (`BuiltinMethodCalls.declaredBuiltinCall`): it shares the method's type parameters and result, so its arguments are
+	 * count fits (`BuiltinMethodCalls.declaredBuiltinCallId`): it shares the method's type parameters and result, so its arguments are
 	 * written with their types and its body is empty. Only a built-in method the compiler implements has one, as only its
 	 * calls choose between forms (ADR 0030).
 	 */

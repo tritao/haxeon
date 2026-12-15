@@ -99,6 +99,8 @@ interface BodyTyping {
 	function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder;
 	function finishBuilder(rootStart:Int, rootCount:Int):compiler.types.TypedBody;
 	function abortBuilder():Void;
+	function decodedId(build:compiler.types.TypedBody.TypedBodyBuilder->compiler.types.TypedBody
+		.TypedExprId):TypedExpression;
 	function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement>;
 	function settleMonomorphsBody(frame:MonomorphFrame, body:compiler.types.TypedBody):compiler.types.TypedBody;
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;

@@ -169,6 +169,25 @@ class BodyTyper implements BodyTyping {
 		builderDepth--;
 		b.abort();
 	}
+
+	/**
+	 * What `build` emits, decoded: a tree path's way into a columnar one. `build` emits into the active builder, or outside a
+	 * body into one of its own, as `typeColumnarExpression` types.
+	 */
+	public function decodedId(build:compiler.types.TypedBody.TypedBodyBuilder->compiler.types.TypedBody
+		.TypedExprId):TypedExpression {
+		if (builderDepth > 0)
+			return activeBuilder.decodeExpr(build(activeBuilder));
+		var b = pushBuilder();
+		try {
+			var typed = b.decodeExpr(build(b));
+			abortBuilder();
+			return typed;
+		} catch (error:haxe.Exception) {
+			abortBuilder();
+			throw error;
+		}
+	}
 	var _exhaustiveSwitchFn:Null<(CompilerType, Array<TypedSwitchCase>) -> Bool> = null;
 	var exhaustiveSwitchFn(get, never):(CompilerType, Array<TypedSwitchCase>) -> Bool;
 
@@ -2685,38 +2704,14 @@ class BodyTyper implements BodyTyping {
 	 * (`ExpressionTyper.typedValue`); outside a body it is typed in a builder of its own.
 	 */
 	public function typeColumnarExpression(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression {
-		if (builderDepth > 0)
-			return expressionTyper.typedValue(activeBuilder.decodeExpr(expressionTyper.typeColumnarExpressionId(body,
-				id,
-				scope, expectedType, inferDynamicLambdaResult)));
-		pushBuilder();
-		try {
-			var typed = typeColumnarExpression(body, id, scope, expectedType, inferDynamicLambdaResult);
-			abortBuilder();
-			return typed;
-		} catch (error:haxe.Exception) {
-			abortBuilder();
-			throw error;
-		}
-	}
+			inferDynamicLambdaResult:Bool = false):TypedExpression
+		return expressionTyper.typedValue(decodedId(_ -> expressionTyper.typeColumnarExpressionId(body, id, scope,
+			expectedType, inferDynamicLambdaResult)));
 
 	/** `name` read as a value, as the dispatcher reads a variable written in the body. */
 	public function typeVariable(name:String, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope):TypedExpression {
-		if (builderDepth > 0)
-			return expressionTyper.typedValue(activeBuilder.decodeExpr(expressionTyper.typeVariableId(name, span,
-				reference, scope)));
-		pushBuilder();
-		try {
-			var typed = typeVariable(name, span, reference, scope);
-			abortBuilder();
-			return typed;
-		} catch (error:haxe.Exception) {
-			abortBuilder();
-			throw error;
-		}
-	}
+			scope:Scope):TypedExpression
+		return expressionTyper.typedValue(decodedId(_ -> expressionTyper.typeVariableId(name, span, reference, scope)));
 
 	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId

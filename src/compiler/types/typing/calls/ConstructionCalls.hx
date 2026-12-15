@@ -435,15 +435,6 @@ class ConstructionCalls {
 		};
 	}
 
-	static function pushArgIds(b:TypedBodyBuilder, ids:Array<TypedExprId>):Int {
-		if (ids.length == 0)
-			return 0;
-		var mark = b.markExprs();
-		for (id in ids)
-			b.pushExpr(id);
-		return b.commitExprs(mark);
-	}
-
 	/** Columnar version of `typeInferredClassConstruction`. */
 	public function typeInferredClassConstructionId(typeName:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope,
@@ -547,7 +538,7 @@ class ConstructionCalls {
 			valueType = CompilerTypes.instance(NominalKind.Class, DeclarationId.of(typeName), typeArguments),
 			representationArguments = session.representation.adaptConstructorArgumentsId(b, valueType, typeName,
 				constructor, typed);
-		var argsStart = pushArgIds(b, representationArguments);
+		var argsStart = b.commitExprIds(representationArguments);
 		return b.emitNewIds(typeName, hasRuntimeCtor, argsStart, representationArguments.length, valueType, span);
 	}
 
@@ -602,7 +593,7 @@ class ConstructionCalls {
 					substitutions),
 				typed = session.representation.adaptConstructorArgumentsId(b, valueType, typeName, constructor,
 					semanticArguments);
-			var argsStart = pushArgIds(b, typed);
+			var argsStart = b.commitExprIds(typed);
 			return b.emitNewIds(typeName, hasRuntimeCtor, argsStart, typed.length, valueType, span);
 		}
 		var classDecl = session.classDecls.get(typeName);
@@ -632,7 +623,7 @@ class ConstructionCalls {
 			constructorName, span),
 			nativeConstructor = PlatformAbi.constructorNative(typeName),
 			valueType = PlatformAbi.valueType(typeName);
-		var argsStart = pushArgIds(b, typed);
+		var argsStart = b.commitExprIds(typed);
 		return nativeConstructor == null
 			? b.emitNewIds(typeName, hasRuntimeCtor, argsStart, typed.length, valueType, span)
 			: b.emitCallIds(nativeConstructor, argsStart, typed.length, valueType, span);
@@ -685,7 +676,7 @@ class ConstructionCalls {
 		if (decl.isExtern == true) {
 			var typed = calls.callArguments.typeDeclaredCallArgumentsId(arguments, constructor, scope, constructorName,
 				span);
-			var argsStart = pushArgIds(b, typed);
+			var argsStart = b.commitExprIds(typed);
 			return b.emitCallIds(constructorName, argsStart, typed.length, valueType, span);
 		}
 		var substitutions = switch valueType {
