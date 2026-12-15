@@ -43,7 +43,22 @@ function exceptional(call:Int->Int):Float {
 	return -1.0;
 }
 
+// Keep more integers live across a call than there are preserved registers. Some
+// are read just once, some twice at one instruction, and some again after a join.
+@:noInline function underPressure(seed:Int, call:Int->Int):Int {
+	var a = seed + 1, b = seed + 2, c = seed + 3, d = seed + 4;
+	var e = seed + 5, f = seed + 6, g = seed + 7, h = seed + 8;
+	var i = seed + 9, j = seed + 10, k = seed + 11, l = seed + 12;
+	var before = a * a + c * e + g * i + k;
+	var after = call(before);
+	if (after > 0)
+		after += b + d + f + h + j + l;
+	return after + a + c + e + g + i + k;
+}
+
 function main():Int {
+	if (underPressure(1, value -> value + 1) != 211 || underPressure(1, value -> -value) != -78)
+		return 5;
 	if (accumulate(1000, clobber) != 1981.5)
 		return 1;
 	if (exceptional(function(i:Int):Int {
