@@ -405,6 +405,12 @@ class TypeRepresentation {
 			}];
 		}
 		var targets = methodArgumentTargets(receiver, owner, method, dispatch);
+		if (dependsOnRepresentation(receiver))
+			return [for (index in 0...argumentIds.length)
+				b.encodeExpr(throughOwner(receiver, [b.decodeExpr(argumentIds[index])], targets[index], Converts,
+				b.exprSpanAt(argumentIds[index]),
+				(ownerType, values) -> boundaryCast(values[0], methodArgumentTargets(ownerType, owner, method,
+				dispatch)[index], ownerType)))];
 		return [for (index in 0...argumentIds.length) boundaryCastId(b, argumentIds[index], targets[index], receiver)];
 	}
 

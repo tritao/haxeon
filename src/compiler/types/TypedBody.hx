@@ -2906,6 +2906,52 @@ final class TypedBodyBuilder {
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KEnumField, type, span, valId, constructor, field);
 
+	function encodeLambdaCaptures(capList:Array<TypedCapture>):Int {
+		if (capList.length == 0)
+			return -1;
+		var built:Array<TypedBodyCapture> = [];
+		for (cap in capList) {
+			var srcKind = 0, srcArg0 = 0, srcArg1 = 0;
+			switch cap.source {
+				case CaptureLocal(local):
+					srcKind = TypedBodyCapture.SRC_LOCAL;
+					srcArg0 = internLocal(local);
+				case CaptureReceiver:
+					srcKind = TypedBodyCapture.SRC_RECEIVER;
+				case CaptureCellLocal(local, cellClass):
+					srcKind = TypedBodyCapture.SRC_CELL_LOCAL;
+					srcArg0 = internLocal(local);
+					srcArg1 = internString(cellClass);
+				case CaptureEnvironmentField(fieldName):
+					srcKind = TypedBodyCapture.SRC_ENV_FIELD;
+					srcArg0 = internString(fieldName);
+				case CaptureCellEnvironmentField(fieldName, cellClass):
+					srcKind = TypedBodyCapture.SRC_CELL_ENV_FIELD;
+					srcArg0 = internString(fieldName);
+					srcArg1 = internString(cellClass);
+				case CaptureExpression(capExpr):
+					srcKind = TypedBodyCapture.SRC_EXPRESSION;
+					srcArg0 = encodeExpr(capExpr);
+			}
+			built.push(new TypedBodyCapture(internString(cap.field), internLocal(cap.local),
+				internType(cap.type), internType(cap.storageType), srcKind, srcArg0, srcArg1));
+		}
+		var capTable = captures;
+		if (capTable == null)
+			captures = capTable = [];
+		var cStart = capTable.length;
+		for (item in built)
+			capTable.push(item);
+		return pushPool2(cStart, built.length);
+	}
+
+	public function emitLambda(name:String, environment:Null<String>, capList:Array<TypedCapture>,
+			type:CompilerType, span:SourceSpan, stable:Bool = false):TypedExprId {
+		var meta = encodeLambdaCaptures(capList);
+		return emitExprDirect(KLambda, type, span, internString(name),
+			environment == null ? -1 : internString(environment), meta, stable);
+	}
+
 	public function emitLambdaCaptureExprId(name:String, environment:String, field:String, local:TypedLocal,
 			capType:CompilerType, storageType:CompilerType, capExprId:TypedExprId, type:CompilerType,
 			span:SourceSpan):TypedExprId {
@@ -3198,43 +3244,7 @@ final class TypedBodyBuilder {
 				var dynCode = dynamicImplementation == null ? 0 : (dynamicImplementation ? 2 : 1);
 				emitExpr(expr, KMethodRef, encodeExpr(object), internString(functionName), dynCode);
 			case TLambda(name, environment, capList):
-				var meta = -1;
-				if (capList.length > 0) {
-					var built:Array<TypedBodyCapture> = [];
-					for (cap in capList) {
-						var srcKind = 0, srcArg0 = 0, srcArg1 = 0;
-						switch cap.source {
-							case CaptureLocal(local):
-								srcKind = TypedBodyCapture.SRC_LOCAL;
-								srcArg0 = internLocal(local);
-							case CaptureReceiver:
-								srcKind = TypedBodyCapture.SRC_RECEIVER;
-							case CaptureCellLocal(local, cellClass):
-								srcKind = TypedBodyCapture.SRC_CELL_LOCAL;
-								srcArg0 = internLocal(local);
-								srcArg1 = internString(cellClass);
-							case CaptureEnvironmentField(fieldName):
-								srcKind = TypedBodyCapture.SRC_ENV_FIELD;
-								srcArg0 = internString(fieldName);
-							case CaptureCellEnvironmentField(fieldName, cellClass):
-								srcKind = TypedBodyCapture.SRC_CELL_ENV_FIELD;
-								srcArg0 = internString(fieldName);
-								srcArg1 = internString(cellClass);
-							case CaptureExpression(capExpr):
-								srcKind = TypedBodyCapture.SRC_EXPRESSION;
-								srcArg0 = encodeExpr(capExpr);
-						}
-						built.push(new TypedBodyCapture(internString(cap.field), internLocal(cap.local),
-							internType(cap.type), internType(cap.storageType), srcKind, srcArg0, srcArg1));
-					}
-					var capTable = captures;
-					if (capTable == null)
-						captures = capTable = [];
-					var cStart = capTable.length;
-					for (item in built)
-						capTable.push(item);
-					meta = pushPool2(cStart, built.length);
-				}
+				var meta = encodeLambdaCaptures(capList);
 				emitExpr(expr, KLambda, internString(name), environment == null ? -1 : internString(environment), meta);
 			case TAdd(l, r): emitExpr(expr, KAdd, encodeExpr(l), encodeExpr(r), 0);
 			case TSub(l, r): emitExpr(expr, KSub, encodeExpr(l), encodeExpr(r), 0);

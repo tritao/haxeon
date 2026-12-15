@@ -206,75 +206,56 @@ class ExpressionTyper {
 				emitLoopJumpId(false, span);
 			case KNot:
 				finishNotId(typeColumnarExpressionId(body, body.exprArg0At(id), scope), span, scope);
-			case KNegate if (expectedType == null || !isSizedInteger(expectedType)):
-				finishNegateId(typeColumnarExpressionId(body, body.exprArg0At(id), scope,
-					negateExpectedType(expectedType)), span, scope);
+			case KNegate:
+				var innerId:AstExprId = body.exprArg0At(id);
+				var negateExpected = switch expectedType {
+					case TNullable(element = TNativeScalar(_)): element;
+					default: expectedType;
+				};
+				if (negateExpected != null && isSizedInteger(negateExpected)
+					&& (body.exprKindAt(innerId) == KIntegerLiteral || body.exprKindAt(innerId) == KHexBitsLiteral)) {
+					var number = body.exprArg0At(innerId);
+					requireFits(-number, negateExpected, span);
+					b.emitIntLiteral(-number, negateExpected, span);
+				} else
+					finishNegateId(typeColumnarExpressionId(body, innerId, scope,
+						negateExpectedType(negateExpected)), span, scope);
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
 				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual:
 				var leftId:AstExprId = body.exprArg0At(id);
 				var rightId:AstExprId = body.exprArg1At(id);
-				if (body.exprKindAt(leftId) == KHexBitsLiteral || body.exprKindAt(rightId) == KHexBitsLiteral)
-					typeDecodedFormId(body, id, scope, expectedType, inferDynamicLambdaResult);
-				else switch kind {
-					case KAdd:
-						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, KAdd, span, expectedType);
-					case KSub:
-						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, KSub, span, expectedType);
-					case KMul:
-						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, KMul, span, expectedType);
-					case KDiv:
-						finishFastDivId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, span);
-					case KMod:
-						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, KMod, span, expectedType);
-					case KBitAnd:
-						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, 0, KBitAnd, span);
-					case KBitXor:
-						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, 1, KBitXor, span);
-					case KBitOr:
-						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, 2, KBitOr, span);
-					case KShiftLeft:
-						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, 3, KShiftLeft, span);
-					case KShiftRight:
-						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, 4, KShiftRight, span);
-					case KUnsignedShiftRight:
-						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
-							typeColumnarExpressionId(body, rightId, scope), scope, 5, KUnsignedShiftRight, span);
-					case KLess:
-						var lId = typeColumnarExpressionId(body, leftId, scope);
-						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
-							0, KLess, false, span);
-					case KLessEqual:
-						var lId = typeColumnarExpressionId(body, leftId, scope);
-						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
-							1, KLessEqual, false, span);
-					case KGreater:
-						var lId = typeColumnarExpressionId(body, leftId, scope);
-						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
-							0, KLess, true, span);
-					case KGreaterEqual:
-						var lId = typeColumnarExpressionId(body, leftId, scope);
-						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
-							1, KLessEqual, true, span);
-					case KEqual:
-						var lId = typeColumnarExpressionId(body, leftId, scope);
-						finishFastEqualityId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)),
-							scope, false, span);
-					case KNotEqual:
-						var lId = typeColumnarExpressionId(body, leftId, scope);
-						finishFastEqualityId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)),
-							scope, true, span);
-					default:
-						typeDecodedFormId(body, id, scope, expectedType, inferDynamicLambdaResult);
+				var againstLeft = kind == KLess || kind == KLessEqual || kind == KGreater || kind == KGreaterEqual
+					|| kind == KEqual || kind == KNotEqual;
+				var lId:TypedExprId;
+				var rId:TypedExprId;
+				if (body.exprKindAt(leftId) == KHexBitsLiteral && body.exprKindAt(rightId) != KHexBitsLiteral) {
+					rId = typeColumnarExpressionId(body, rightId, scope);
+					lId = typeColumnarExpressionId(body, leftId, scope, takesHexValue(b.exprTypeAt(rId)));
+				} else {
+					lId = typeColumnarExpressionId(body, leftId, scope);
+					var rightExpected = againstLeft ? b.exprTypeAt(lId)
+						: (body.exprKindAt(rightId) == KHexBitsLiteral ? takesHexValue(b.exprTypeAt(lId)) : null);
+					rId = typeColumnarExpressionId(body, rightId, scope, rightExpected);
+				}
+				switch kind {
+					case KAdd: finishFastBinaryId(lId, rId, scope, KAdd, span, expectedType);
+					case KSub: finishFastBinaryId(lId, rId, scope, KSub, span, expectedType);
+					case KMul: finishFastBinaryId(lId, rId, scope, KMul, span, expectedType);
+					case KDiv: finishFastDivId(lId, rId, scope, span);
+					case KMod: finishFastBinaryId(lId, rId, scope, KMod, span, expectedType);
+					case KBitAnd: finishFastBitwiseId(lId, rId, scope, 0, KBitAnd, span);
+					case KBitXor: finishFastBitwiseId(lId, rId, scope, 1, KBitXor, span);
+					case KBitOr: finishFastBitwiseId(lId, rId, scope, 2, KBitOr, span);
+					case KShiftLeft: finishFastBitwiseId(lId, rId, scope, 3, KShiftLeft, span);
+					case KShiftRight: finishFastBitwiseId(lId, rId, scope, 4, KShiftRight, span);
+					case KUnsignedShiftRight: finishFastBitwiseId(lId, rId, scope, 5, KUnsignedShiftRight, span);
+					case KLess: finishFastOrderId(lId, rId, scope, 0, KLess, false, span);
+					case KLessEqual: finishFastOrderId(lId, rId, scope, 1, KLessEqual, false, span);
+					case KGreater: finishFastOrderId(lId, rId, scope, 0, KLess, true, span);
+					case KGreaterEqual: finishFastOrderId(lId, rId, scope, 1, KLessEqual, true, span);
+					case KEqual: finishFastEqualityId(lId, rId, scope, false, span);
+					case KNotEqual: finishFastEqualityId(lId, rId, scope, true, span);
+					default: throw new InternalError("Unexpected binary kind");
 				}
 			case KTextOf:
 				var vId = typeColumnarExpressionId(body, body.exprArg0At(id), scope, TDynamic);
@@ -287,9 +268,9 @@ class ExpressionTyper {
 			case KObjectInitializer:
 				typeColumnarObjectInitializerId(body, id, scope, expectedType);
 			case KLambda:
-				b.encodeExpr(typedValue(closureTyper.typeLambda(body.decodeLambdaArguments(id), body,
+				typedValueId(closureTyper.typeLambdaId(body.decodeLambdaArguments(id), body,
 					body.exprArg1At(id), body.exprAuxAt(id), body.strings[body.lambdaAt(id).identity], span, scope,
-					expectedType, inferDynamicLambdaResult, session.currentContext)));
+					expectedType, inferDynamicLambdaResult, session.currentContext));
 			case KSwitchExpression:
 				b.encodeExpr(typedValue(typeSwitchExpression(body, id, scope, expectedType)));
 			case KAssignmentValue:
@@ -657,11 +638,11 @@ class ExpressionTyper {
 			!hasColumnarNamedOrSpreadArgs(body, argStartSrc, argCount), span, scope);
 		if (fast != TypedExprId.NONE)
 			return fast;
-		var constructed = callResolver.constructions.typeConstruction(typeName, [],
+		var constructedId = callResolver.constructions.typeConstructionId(typeName, [],
 			new AstExprList(body, argStartSrc, argCount), span, scope, expectedType, false);
 		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 			session.invalidateUnknownCall(scope);
-		return bodyTyper.activeBuilder.encodeExpr(constructed);
+		return constructedId;
 	}
 
 	function tryFastNewId(typeName:String, body:AstBody, argStartSrc:Int, argCount:Int, plainArgs:Bool,
@@ -1018,31 +999,10 @@ class ExpressionTyper {
 		return bodyTyper.activeBuilder.emitFloatLiteral(value, type, span);
 	}
 
-	/**
-	 * The forms `typeColumnarExpressionInId` types through rules that still read their operands as syntax: an operator with a
-	 * hexadecimal bit-pattern operand, a negation of a sized integer, and the forms below, decoded from `body`.
-	 */
+	/** The remaining forms `typeColumnarExpressionInId` types by decoding from `body`. */
 	function typeDecodedFormId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>,
 			inferDynamicLambdaResult:Bool):TypedExprId {
 		var result = switch body.decodeExpression(id) {
-			case Add(left, right, span): arithmetic(left, right, scope, true, span, expectedType);
-			case Sub(left, right, span): arithmetic(left, right, scope, false, span, expectedType);
-			case Mul(left, right, span): numeric(left, right, scope, 2, span);
-			case Div(left, right, span): numeric(left, right, scope, 3, span);
-			case Mod(left, right, span): modulo(left, right, scope, span);
-			case BitAnd(left, right, span): bitwise(left, right, scope, 0, span);
-			case BitXor(left, right, span): bitwise(left, right, scope, 1, span);
-			case BitOr(left, right, span): bitwise(left, right, scope, 2, span);
-			case ShiftLeft(left, right, span): bitwise(left, right, scope, 3, span);
-			case ShiftRight(left, right, span): bitwise(left, right, scope, 4, span);
-			case UnsignedShiftRight(left, right, span): bitwise(left, right, scope, 5, span);
-			case Negate(value, span): negate(value, span, scope, expectedType);
-			case Less(left, right, span): comparison(left, right, scope, 0, span);
-			case LessEqual(left, right, span): comparison(left, right, scope, 1, span);
-			case Greater(left, right, span): comparison(left, right, scope, 0, span, ">", true);
-			case GreaterEqual(left, right, span): comparison(left, right, scope, 1, span, ">=", true);
-			case Equal(left, right, span): comparison(left, right, scope, 2, span);
-			case NotEqual(left, right, span): notEqual(left, right, scope, span);
 			case Propagate(value, span): propagate(value, span, scope, expectedType);
 			case Capture(_, _, span):
 				fail(DiagnosticCode.PATTERN_OR_DEFER,
@@ -1156,6 +1116,16 @@ class ExpressionTyper {
 				result.span, result.stableFlowValue, result.mapKeySource, result.storageType, result.semanticReference);
 		session.enumRepresentations.discover(result.type);
 		return result;
+	}
+
+	function typedValueId(id:TypedExprId):TypedExprId {
+		var b = bodyTyper.activeBuilder, type = b.exprTypeAt(id);
+		if (session.monomorphs.active() && compiler.types.Monomorphs.contains(type)) {
+			type = compiler.types.Monomorphs.resolve(type);
+			id = b.cloneExprWithType(id, type);
+		}
+		session.enumRepresentations.discover(type);
+		return id;
 	}
 
 	function typeNativeLayoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:AstType, field:Null<String>,
@@ -3029,69 +2999,9 @@ class ExpressionTyper {
 		return b.emitUnary(KNegate, vId, vt, span);
 	}
 
-	/**
-	 * An operator with a Dynamic operand: what the values are is only known when the program runs, so it calls
-	 * `runtime.DynamicOps` with every operand boxed. Null unless an operand is Dynamic and the others are numbers or
-	 * Dynamic as well (or Strings, for the ordering operators).
-	 */
-	function dynamicOperation(name:String, operands:Array<TypedExpression>, result:CompilerType, span:SourceSpan,
-			orderable:Bool = false):Null<TypedExpression> {
-		var dynamicOperand = false;
-		for (operand in operands)
-			if (sameType(operand.type, TDynamic))
-				dynamicOperand = true;
-			else if (!isNumeric(operand.type) && !(orderable && sameType(operand.type, TString)))
-				return null;
-		if (!dynamicOperand)
-			return null;
-		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
-		var boxed = [for (operand in operands) bodyTyper.coerce(operand, TDynamic, "dynamic operand",
-			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION)];
-		return new TypedExpression(TCall(StdlibNames.DYNAMIC_OPS + "." + name, boxed), result, span);
-	}
-
-	public function negate(value:AstExpression, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
-		// A negative literal where a sized integer is expected is that integer, and must fit it: -128 is an Int8.
-		switch expectedType {
-			case TNullable(element = TNativeScalar(_)): expectedType = element;
-			default:
-		}
-		if (expectedType != null && isSizedInteger(expectedType))
-			switch value {
-				case IntegerLiteral(number, _) | HexBitsLiteral(number, _):
-					requireFits(-number, expectedType, span);
-					return new TypedExpression(TIntLiteral(-number), expectedType, span);
-				default:
-			}
-		var typedValue = bodyTyper.typeExpression(value, scope, (switch (expectedType) {
-			case TInt64, TNativeScalar("f32"): true;
-			default: false;
-		}) ? expectedType : null);
-		return negateTyped(typedValue, span, scope);
-	}
-
-	function negateTyped(typedValue:TypedExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var overloaded = callResolver.abstracts.typeAbstractOperator("u-", [typedValue], span, scope);
-		if (overloaded != null)
-			return overloaded;
-		typedValue = plain(typedValue, UnaryOperand(span));
-		var dynamicResult = dynamicOperation("neg", [typedValue], TFloat, span);
-		if (dynamicResult != null)
-			return dynamicResult;
-		if (!isNumeric(typedValue.type))
-			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
-				"Numeric negation requires an Int, Int64, Float or Float32 operand", span);
-		return new TypedExpression(TNegate(typedValue), typedValue.type, span);
-	}
-
 	/** See ConversionResolver.boolValue. */
 	inline function boolValue(value:TypedExpression, ?use:NullSafetyUse):TypedExpression
 		return ConversionResolver.boolValue(value, bodyTyper, use);
-
-	/** See ConversionResolver.plainValue. */
-	inline function plain(value:TypedExpression, ?use:NullSafetyUse):TypedExpression
-		return ConversionResolver.plainValue(value, bodyTyper, use);
 
 	/**
 	 * `try value` with no `catch` (`Propagate`): the `Ok` value of the `Result` `value`, or, for an `Err`, a return of that
@@ -3497,25 +3407,6 @@ class ExpressionTyper {
 	 */
 	static function takesHexValue(type:CompilerType):Null<CompilerType>
 		return sameType(type, TInt64) || TypeRelations.isUnsignedInteger(type) ? type : null;
-
-	/**
-	 * The operands of a binary operator, `a` typed first. A literal operand takes the other operand's type (ADR 0024), so a
-	 * `HexBitsLiteral` is typed after the other side, against its type: beside an Int64, UInt32 or UInt64 it is the value
-	 * its digits write (`bits & 0xFFFFFFFF`). A comparison (`againstLeft`) types the right operand against the left's type.
-	 */
-	function typeOperands(a:AstExpression, b:AstExpression, scope:Scope,
-			againstLeft:Bool = false):{
-				left:TypedExpression,
-				right:TypedExpression
-			} {
-		if (a.match(HexBitsLiteral(_, _)) && !b.match(HexBitsLiteral(_, _))) {
-			var right = bodyTyper.typeExpression(b, scope);
-			return {left: bodyTyper.typeExpression(a, scope, takesHexValue(right.type)), right: right};
-		}
-		var left = bodyTyper.typeExpression(a, scope);
-		var expected = againstLeft ? left.type : b.match(HexBitsLiteral(_, _)) ? takesHexValue(left.type) : null;
-		return {left: left, right: bodyTyper.typeExpression(b, scope, expected)};
-	}
 
 	function unsignedHexLiteralId(value:Int, type:CompilerType, span:SourceSpan):TypedExprId {
 		if (sameType(type, TNativeScalar("u32")))
@@ -4223,263 +4114,6 @@ class ExpressionTyper {
 	}
 
 	/**
-	 * Fills an operand's empty type variable from the other operand, as Haxe does for an operator over a monomorph (`unify_int`):
-	 * `x + 1` makes an unannotated argument `x` an Int, `x + 1.5` a Float, `x == "s"` a String, and two unknown operands are Ints.
-	 */
-	function fixUnknownOperands(left:TypedExpression, right:TypedExpression):{
-		left:TypedExpression,
-		right:TypedExpression
-	} {
-		var leftOpen = compiler.types.Monomorphs.isUnbound(left.type),
-			rightOpen = compiler.types.Monomorphs.isUnbound(right.type);
-		if (leftOpen && rightOpen) {
-			compiler.types.Monomorphs.unify(left.type, TInt);
-			compiler.types.Monomorphs.unify(right.type, TInt);
-		} else if (leftOpen)
-			compiler.types.Monomorphs.unify(left.type, right.type);
-		else
-			compiler.types.Monomorphs.unify(right.type, left.type);
-		function resolved(value:TypedExpression):TypedExpression
-			return new TypedExpression(value.expression, compiler.types.Monomorphs.resolve(value.type), value.span,
-				value.stableFlowValue, value.mapKeySource, value.storageType, value.semanticReference);
-		return {left: resolved(left), right: resolved(right)};
-	}
-
-	public function arithmetic(a:AstExpression, b:AstExpression, scope:Scope, add:Bool, span:SourceSpan,
-			expected:Null<CompilerType>):TypedExpression {
-		var operands = typeOperands(a, b, scope);
-		return arithmeticTyped(operands.left, operands.right, scope, add, span, expected);
-	}
-
-	function arithmeticTyped(left:TypedExpression, right:TypedExpression, scope:Scope, add:Bool, span:SourceSpan,
-			expected:Null<CompilerType>):TypedExpression {
-		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
-			var fixed = fixUnknownOperands(left, right);
-			left = fixed.left;
-			right = fixed.right;
-		}
-		var overloaded = callResolver.abstracts.typeAbstractOperator(add ? "+" : "-", [left, right], span, scope);
-		if (overloaded != null)
-			return overloaded;
-		if (expected != null && isNumeric(expected)) {
-			if ((switch (left.type) {
-				case TDynamic: true;
-				default: false;
-			}))
-				left = bodyTyper.coerce(left, expected, "arithmetic operand",
-				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
-			if ((switch (right.type) {
-				case TDynamic: true;
-				default: false;
-			}))
-				right = bodyTyper.coerce(right, expected, "arithmetic operand",
-				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
-		}
-		if ((switch (left.type) {
-			case TNever: true;
-			default: false;
-		}) && isNumeric(right.type))
-			left = bodyTyper.coerce(left, right.type, "arithmetic operand");
-		if ((switch (right.type) {
-			case TNever: true;
-			default: false;
-		}) && isNumeric(left.type))
-			right = bodyTyper.coerce(right, left.type, "arithmetic operand");
-		if (add && (isStringOperand(left.type) || isStringOperand(right.type))) {
-			session.nullSafety.checkConcatenation(left, right, span);
-			left = stringify(left, scope);
-			right = stringify(right, scope);
-			return new TypedExpression(TAdd(left, right), TString, span);
-		}
-		left = plain(left, Operand(span));
-		right = plain(right, Operand(span));
-		var dynamicResult = dynamicOperation(add ? "add" : "sub", [left, right], add ? TDynamic : TFloat, span);
-		if (dynamicResult != null)
-			return dynamicResult;
-		if (!isNumeric(left.type) || !isNumeric(right.type))
-			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires matching numeric operands", span);
-		var promoted = promoteNumericOperands(left, right, span);
-		return new TypedExpression(add ? TAdd(promoted.left, promoted.right) : TSub(promoted.left, promoted.right),
-			promoted.type, span);
-	}
-
-	public function logical(a:AstExpression, b:AstExpression, scope:Scope, and:Bool, span:SourceSpan):TypedExpression {
-		var left = boolValue(bodyTyper.typeExpression(a, scope)),
-			rightScope = FlowAnalysis.narrowedScope(scope, left, and, session.isPureCall),
-			right = boolValue(bodyTyper.typeExpression(b, rightScope));
-		if (!sameType(left.type, TBool) || !sameType(right.type, TBool))
-			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
-		// Control continues either without the right operand (the scope after the left) or after it.
-		scope.join([scope, rightScope]);
-		return new TypedExpression(and ? TAnd(left, right) : TOr(left, right), TBool, span);
-	}
-
-	public function numeric(a:AstExpression, b:AstExpression, scope:Scope, operation:Int,
-			span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope);
-		return numericTyped(operands.left, operands.right, scope, operation, span);
-	}
-
-	function numericTyped(left:TypedExpression, right:TypedExpression, scope:Scope, operation:Int,
-			span:SourceSpan):TypedExpression {
-		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
-			var fixed = fixUnknownOperands(left, right);
-			left = fixed.left;
-			right = fixed.right;
-		}
-		var overloaded = callResolver.abstracts.typeAbstractOperator(operation == 2 ? "*" : "/", [left, right], span,
-			scope);
-		if (overloaded != null)
-			return overloaded;
-		left = plain(left, Operand(span));
-		right = plain(right, Operand(span));
-		var dynamicResult = dynamicOperation(operation == 2 ? "mul" : "div", [left, right], TFloat, span);
-		if (dynamicResult != null)
-			return dynamicResult;
-		if (!isNumeric(left.type) || !isNumeric(right.type))
-			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires matching numeric operands", span);
-		var promoted = promoteNumericOperands(left, right, span, operation != 2);
-		return new TypedExpression(operation == 2 ? TMul(promoted.left, promoted.right) : TDiv(promoted.left,
-			promoted.right), promoted.type, span);
-	}
-
-	public function modulo(a:AstExpression, b:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope);
-		return moduloTyped(operands.left, operands.right, scope, span);
-	}
-
-	function moduloTyped(left:TypedExpression, right:TypedExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
-			var fixed = fixUnknownOperands(left, right);
-			left = fixed.left;
-			right = fixed.right;
-		}
-		var overloaded = callResolver.abstracts.typeAbstractOperator("%", [left, right], span, scope);
-		if (overloaded != null)
-			return overloaded;
-		left = plain(left, Operand(span));
-		right = plain(right, Operand(span));
-		var dynamicResult = dynamicOperation("mod", [left, right], TFloat, span);
-		if (dynamicResult != null)
-			return dynamicResult;
-		if (!isNumeric(left.type) || !isNumeric(right.type))
-			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Modulo requires matching numeric operands", span);
-		var promoted = promoteNumericOperands(left, right, span);
-		if (TypeRelations.integerKind(promoted.type) != null)
-			return new TypedExpression(TMod(promoted.left, promoted.right), promoted.type, span);
-		// A Float32 remainder is exact in a Float, so it is taken there and narrowed back.
-		var remainder = new TypedExpression(TCall("__math_fmod", [
-			bodyTyper.coerce(promoted.left, TFloat, "numeric operand"),
-			bodyTyper.coerce(promoted.right, TFloat, "numeric operand")
-		]), TFloat, span);
-		return sameType(promoted.type, TFloat) ? remainder : new TypedExpression(TCast(remainder), promoted.type, span);
-	}
-
-	public function bitwise(a:AstExpression, b:AstExpression, scope:Scope, operation:Int,
-			span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope);
-		return bitwiseTyped(operands.left, operands.right, scope, operation, span);
-	}
-
-	function bitwiseTyped(left:TypedExpression, right:TypedExpression, scope:Scope, operation:Int,
-			span:SourceSpan):TypedExpression {
-		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
-			var fixed = fixUnknownOperands(left, right);
-			left = fixed.left;
-			right = fixed.right;
-		}
-		var overloaded = callResolver.abstracts.typeAbstractOperator(["&", "^", "|", "<<", ">>", ">>>"][operation], [
-			left,
-			right
-		],
-			span, scope);
-		if (overloaded != null)
-			return overloaded;
-
-		left = plain(left, Operand(span));
-		right = plain(right, Operand(span));
-		var dynamicResult = dynamicOperation([
-			"bitAnd",
-			"bitXor",
-			"bitOr",
-			"shiftLeft",
-			"shiftRight",
-			"unsignedShiftRight"
-		][operation], [
-			left,
-			right
-		], TInt,
-			span);
-		if (dynamicResult != null)
-			return dynamicResult;
-		var leftNumeric = numericRepresentation(left.type),
-			rightNumeric = numericRepresentation(right.type);
-		if (leftNumeric != null && !sameType(left.type, leftNumeric))
-			left = bodyTyper.coerce(left, leftNumeric, "bitwise operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
-		if (rightNumeric != null && !sameType(right.type, rightNumeric))
-			right = bodyTyper.coerce(right, rightNumeric, "bitwise operand",
-				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
-		if (operation >= 3) {
-			if (!isIntegerOperand(left.type))
-				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift operators require an integer value",
-					span);
-			if (!sameType(right.type, TInt) && TypeRelations.narrowIntegerRange(right.type) == null)
-				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift counts must be Int values", span);
-			right = bodyTyper.coerce(right, TInt, "shift count", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
-			var shift:TypedExpressionKind = switch operation {
-				case 3: TShiftLeft(left, right);
-				case 4: TShiftRight(left, right);
-				default: TUnsignedShiftRight(left, right);
-			};
-			return new TypedExpression(shift, left.type, span);
-		}
-
-		if (!isIntegerOperand(left.type) || !isIntegerOperand(right.type))
-			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Bitwise operators require integer operands", span);
-		var sizedLiteralOperand = isSizedInteger(left.type) ? sizedLiteral(right, left.type) : null;
-		if (sizedLiteralOperand != null)
-			right = sizedLiteralOperand;
-		else {
-			sizedLiteralOperand = isSizedInteger(right.type) ? sizedLiteral(left, right.type) : null;
-			if (sizedLiteralOperand != null)
-				left = sizedLiteralOperand;
-		}
-		var operandType = integerOperationType(left.type, right.type, span);
-		left = bodyTyper.coerce(left, operandType, "bitwise operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
-		right = bodyTyper.coerce(right, operandType, "bitwise operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
-		var expression:TypedExpressionKind = switch operation {
-			case 0: TBitAnd(left, right);
-			case 1: TBitXor(left, right);
-			case 2: TBitOr(left, right);
-			default: throw new InternalError("Unknown bitwise operation");
-		};
-		return new TypedExpression(expression, operandType, span);
-	}
-
-	public function comparison(a:AstExpression, b:AstExpression, scope:Scope, operation:Int, span:SourceSpan,
-			?symbol:String,
-			reversed:Bool = false):TypedExpression {
-		var operands = typeOperands(a, b, scope, true);
-		return comparisonTyped(operands.left, operands.right, scope, operation, span, symbol, reversed);
-	}
-
-	function comparisonTyped(left:TypedExpression, right:TypedExpression, scope:Scope, operation:Int, span:SourceSpan,
-			symbol:Null<String>, reversed:Bool):TypedExpression {
-		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
-		if (compiler.types.Monomorphs.containsUnbound(left.type)
-			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
-			var fixed = fixUnknownOperands(left, right);
-			left = fixed.left;
-			right = fixed.right;
-		}
-		var operatorSymbol = symbol != null ? symbol : operation == 0 ? "<" : operation == 1 ? "<=" : "==";
-		var overloaded = callResolver.abstracts.typeAbstractOperator(operatorSymbol, [left, right], span, scope);
-		if (overloaded != null)
-			return overloaded;
-		return compareTyped(left, right, operation, span, reversed, scope);
-	}
-
-	/**
 	 * A switch expression over a closed enum abstract must cover every declared value, as one over an enum covers every
 	 * constructor. Its implicit default throws: a value outside the declared set, such as a native code newer than the
 	 * binding, fails at the switch instead of reaching an arm that does not belong to it.
@@ -4496,115 +4130,21 @@ class ExpressionTyper {
 		return new TypedExpression(TThrowExpression(bodyTyper.unmatchedValue(subject, span)), TNever, span);
 	}
 
-	function compareTyped(left:TypedExpression, right:TypedExpression, operation:Int, span:SourceSpan, reversed:Bool,
-			?scope:Scope):TypedExpression {
-		if (operation == 2) {
-			var test = constructorComparison(left, right, span, scope);
-			if (test != null)
-				return test;
-		} else {
-			// An ordering reads a nullable number as the number, null as 0, as Haxe does; equality keeps the null.
-			left = plain(left, Operand(span));
-			right = plain(right, Operand(span));
-		}
-		var result = compareOperands(left, right, operation, span, reversed);
-		return operation == 2 ? enumValueComparison(result) : result;
-	}
-
 	/** Compare already-typed fields with the same operator resolution as a source-level `==`. */
 	public function compareKnownValues(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		var overloaded = callResolver.abstracts.typeAbstractOperator("==", [left, right], span, new Scope());
-		return overloaded == null ? compareTyped(left, right, 2, span, false) : overloaded;
-	}
-
-	/** Payload-enum equality is a declared value operation, independent of physical storage. */
-	function enumValueComparison(comparison:TypedExpression):TypedExpression {
-		switch comparison.expression {
-			case TEqual(left, right):
-				if (isNullOperand(left) || isNullOperand(right))
-					return comparison;
-				var id = enumIdOf(left.type);
-				if (id == null || id != enumIdOf(right.type))
-					return comparison;
-				var declaration = session.enumDecls.getById(id.symbol);
-				if (declaration == null)
-					return comparison;
-				var payload = false;
-				for (constructor in declaration.cases)
-					if (constructor.params.length > 0)
-						payload = true;
-				if (!payload)
-					return comparison;
-				var type = left.type;
-				if (!DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-					fail(DiagnosticCode.CONFORMANCE, 'Enum "${id.name}" does not conform to Equatable',
-						comparison.span);
-				var helper = EnumEqualityGenerator.requestName(session, type, comparison.span);
-				return new TypedExpression(TCall(helper, [left, right]), TBool, comparison.span);
-			default:
-				return comparison;
+		var b = bodyTyper.pushBuilder();
+		try {
+			var leftId = b.encodeExpr(left), rightId = b.encodeExpr(right);
+			var overloaded = callResolver.abstracts.typeAbstractOperator2Id("==", leftId, rightId, span, new Scope());
+			var result = b.decodeExpr(overloaded != TypedExprId.NONE ? overloaded
+				: compareTypedId(leftId, rightId, 2, span, false));
+			bodyTyper.abortBuilder();
+			return result;
+		} catch (error:haxe.Exception) {
+			bodyTyper.abortBuilder();
+			throw error;
 		}
 	}
-
-	/**
-	 * `value == Constructor`, for a constructor without arguments of an enum whose other constructors have some, asks which
-	 * constructor the value is, as in Haxe: it compares constructor indices and needs no Equatable conformance. The operand
-	 * counts by what it is known to hold, not how it is written: a constructor, or a local never reassigned after being
-	 * initialized with one. Null for any other comparison; enums without arguments anywhere already compare that way.
-	 */
-	function constructorComparison(left:TypedExpression, right:TypedExpression, span:SourceSpan,
-			scope:Null<Scope>):Null<TypedExpression> {
-		var literal = knownConstructor(right, scope), other = left;
-		if (literal < 0) {
-			literal = knownConstructor(left, scope);
-			other = right;
-		}
-		var id = enumIdOf(other.type);
-		if (literal < 0
-			|| id == null
-			|| id != enumIdOf((other == left ? right : left).type))
-			return null;
-		var declaration = session.enumDecls.getById(id.symbol);
-		if (declaration == null)
-			return null;
-		for (constructor in declaration.cases)
-			if (constructor.params.length > 0)
-				return constructorTest(other, literal, span);
-		return null;
-	}
-
-	/** Whether `value` is the constructor at `index`; a null value is none, so a nullable one is read once and checked first. */
-	function constructorTest(value:TypedExpression, index:Int, span:SourceSpan):TypedExpression {
-		function indexIs(subject:TypedExpression):TypedExpression
-			return new TypedExpression(TEqual(new TypedExpression(TEnumIndex(subject), TInt, span),
-				new TypedExpression(TIntLiteral(index), TInt, span)),
-				TBool, span);
-		var element = switch value.type {
-			case TNullable(inner): inner;
-			default: return indexIs(value);
-		};
-		var statements:Array<TypedStatement> = [], held = value;
-		if (!value.expression.match(TLocal(_))) {
-			var name = new TypedLocal(session.temporaryName('$' + 'constructor-test:'));
-			statements.push(TVar(name, value, span));
-			held = new TypedExpression(TLocal(name), value.type, span);
-		}
-		var absent = compareOperands(held, new TypedExpression(TNullLiteral, TNull, span), 2, span, false),
-			present = new TypedExpression(TNot(absent), TBool, span),
-			test = new TypedExpression(TAnd(present, indexIs(new TypedExpression(held.expression, element, span))),
-				TBool, span);
-		return statements.length == 0 ? test : new TypedExpression(TBlockExpression(statements, test), TBool, span);
-	}
-
-	/** The index of the constructor without arguments `expression` is known to be, or -1. */
-	function knownConstructor(expression:TypedExpression, scope:Null<Scope>):Int
-		return switch expression.expression {
-			case TEnumLiteral(_, index): index;
-			case TEnumConstruct(_, index, arguments) if (arguments.length == 0): index;
-			case TLocal(local) if (scope != null): scope.knownConstructor(local);
-			case TStaticField(owner, field): callResolver.enums.staticFinalConstructor(owner, field);
-			default: -1;
-		};
 
 	/** The enum a plain or nullable enum type names, or null for any other type (an abstract over an enum included). */
 	static function enumIdOf(type:CompilerType):Null<DeclarationId>
@@ -4614,283 +4154,30 @@ class ExpressionTyper {
 			default: null;
 		};
 
-	static function isNullOperand(expression:TypedExpression):Bool
-		return (switch (expression.type) {
-			case TNull: true;
-			default: false;
-		}) || switch expression.expression {
-			case TNullLiteral: true;
-			case TNullableWrap(value), TCast(value), TParameterConversion(value, _),
-				TParameterOperation(Represented(_), [value]): isNullOperand(value);
-			default: false;
-		};
-
 	function usesOperatorEquality(type:CompilerType):Bool
 		return switch type {
 			case TArray(_) | TAnonymous(_, _): false;
 			default: DeclaredConformance.usesEquality(session, type);
 		};
 
-	/**
-	 * `left == right` once both are `type`: by the type's declared equality when it is an interface extending
-	 * `Equatable` (a struct compared with such an interface value, say), else by identity, as before.
-	 */
-	function equalAs(type:CompilerType, left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		if (DeclaredConformance.isEquatableInterface(session, type)) {
-			var helper = ValueEqualityGenerator.requestName(session, type, span);
-			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
-		}
-		return new TypedExpression(TEqual(left, right), TBool, span);
-	}
-
 	/** `left == right`, one of them null, as the elaboration pass makes it for a type parameter's value at its representation. */
-	public function nullComparison(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression
-		return compareOperands(left, right, 2, span, false);
+	public function nullComparison(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
+		var b = bodyTyper.pushBuilder();
+		try {
+			var result = b.decodeExpr(compareOperandsId(b.encodeExpr(left), b.encodeExpr(right), 2, span, false));
+			bodyTyper.abortBuilder();
+			return result;
+		} catch (error:haxe.Exception) {
+			bodyTyper.abortBuilder();
+			throw error;
+		}
+	}
 
 	static function isTypeParameter(type:CompilerType):Bool
 		return switch compiler.types.Monomorphs.follow(type) {
 			case TTypeParameter(_, _): true;
 			default: false;
 		};
-
-	function compareOperands(left:TypedExpression, right:TypedExpression, operation:Int, span:SourceSpan,
-			reversed:Bool):TypedExpression {
-		if (operation == 2 && TypeRelations.equals(left.type, right.type)) {
-			// A plain abstract without an `==` overload compares as its representation.
-			var leftValue = DeclaredConformance.abstractEqualityOperand(session, left),
-				rightValue = DeclaredConformance.abstractEqualityOperand(session, right);
-			if (leftValue != null && rightValue != null)
-				return compareOperands(leftValue, rightValue, operation, span, reversed);
-		}
-		if (operation == 2 && !isNullOperand(left) && !isNullOperand(right))
-			for (operand in [left, right]) {
-				var valueType = switch operand.type {
-					case TNullable(element): element;
-					default: operand.type;
-				};
-				if (session.relations.isStruct(valueType) && !DeclaredConformance.supportsEquality(session, valueType))
-					fail(DiagnosticCode.CONFORMANCE,
-						'Struct "${compiler.semantic.SemanticSignature.display(valueType)}" does not conform to Equatable',
-						span);
-			}
-		if (operation != 2 && sameType(left.type, TString) && sameType(right.type, TString)) {
-			// Compare content in source operand order; reversing the numeric result
-			// must not reverse evaluation of side-effecting string expressions.
-			var order = new TypedExpression(TCall("__string_compare_full", [left, right]), TInt, span);
-			var zero = new TypedExpression(TIntLiteral(0), TInt, span);
-			var first = reversed ? zero : order,
-				second = reversed ? order : zero;
-			return new TypedExpression(operation == 0 ? TLess(first, second) : TLessEqual(first, second), TBool, span);
-		}
-		if (reversed) {
-			var original = left;
-			left = right;
-			right = original;
-		}
-		// Whether a type parameter's value can be null is its representation's: the elaboration pass compares it.
-		if (operation == 2) {
-			var tested = sameType(left.type, TNull) ? right : sameType(right.type, TNull) ? left : null;
-			if (tested != null && isTypeParameter(tested.type))
-				return new TypedExpression(TParameterOperation(NullComparison, [left, right]), TBool, span);
-		}
-		if (operation == 2 && ((sameType(left.type, TNull)
-			&& !isNullable(right.type)
-			&& (switch (right.type) {
-				case TNull: false;
-				default: true;
-			})
-				&& !TypeRelations.isReference(right.type)) || (sameType(right.type, TNull)
-				&& !isNullable(left.type)
-				&& (switch (left.type) {
-			case TNull: false;
-			default: true;
-		})
-			&& !TypeRelations.isReference(left.type))))
-			return new TypedExpression(TBoolLiteral(false), TBool, span);
-		if (operation == 2
-			&& ((sameType(left.type, TNull) && session.relations.isStruct(right.type))
-			|| (sameType(right.type, TNull) && session.relations.isStruct(left.type))))
-			return new TypedExpression(TBoolLiteral(false), TBool, span);
-		if (operation == 2) {
-			if (sameType(left.type, TNull) && isNullable(right.type))
-				left = bodyTyper.coerce(left, right.type, "null comparison");
-			else if (sameType(right.type, TNull) && isNullable(left.type))
-				right = bodyTyper.coerce(right, left.type, "null comparison");
-		}
-		// Equality observes nullable operands without binding new locations. In particular, retain the local in a
-		// null test so flow narrowing can recognize it; nullable struct copies are made at actual bindings instead.
-		if (operation == 2 && isNullable(left.type) && TypeRelations.equals(left.type, right.type)) {
-			var declaredNullable = switch left.type {
-				case TNullable(element): session.relations.isStruct(element) || usesOperatorEquality(element);
-				default: false;
-			};
-			if ((session.relations.isNullableValueClass(left.type) || declaredNullable) && !isNullOperand(left)
-				&& !isNullOperand(right)) {
-				var helper = ValueEqualityGenerator.requestName(session, left.type, span);
-				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
-			}
-			return new TypedExpression(TEqual(left, right), TBool, span);
-		}
-		if (operation == 2) {
-			var nullableElement:Null<CompilerType> = switch left.type {
-				case TNullable(element)
-					if ((session.relations.isStruct(element) || usesOperatorEquality(element))
-					&& TypeRelations.equals(element, right.type)): element;
-				default: null;
-			};
-			if (nullableElement != null) {
-				right = bodyTyper.coerce(right, left.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-				var helper = ValueEqualityGenerator.requestName(session, left.type, span);
-				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
-			}
-			nullableElement = switch right.type {
-				case TNullable(element) if ((session.relations.isStruct(element) || usesOperatorEquality(element))
-					&& TypeRelations.equals(element, left.type)): element;
-				default: null;
-			};
-			if (nullableElement != null) {
-				left = bodyTyper.coerce(left, right.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-				var helper = ValueEqualityGenerator.requestName(session, right.type, span);
-				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
-			}
-		}
-		if (operation == 2 && sameType(left.type, TString) && sameType(right.type, TString))
-			return new TypedExpression(TEqual(left, right), TBool, span);
-		if (operation == 2 && sameType(left.type, TBool) && sameType(right.type, TBool))
-			return new TypedExpression(TEqual(left, right), TBool, span);
-		if (operation == 2)
-			switch [left.type, right.type] {
-				case [TKeyPath(root, value, _), TKeyPath(otherRoot, otherValue, _)]
-					if (TypeRelations.equals(root, otherRoot) && TypeRelations.equals(value, otherValue)):
-					new AnonymousTypeRegistry(session).register(left.type);
-					return new TypedExpression(TEqual(new TypedExpression(TField(left, "$key"), TString, span),
-						new TypedExpression(TField(right, "$key"), TString, span)), TBool,
-						span);
-				default:
-			}
-		if (operation == 2 && TypeRelations.equals(left.type, right.type) && usesOperatorEquality(left.type)) {
-			var helper = ValueEqualityGenerator.requestName(session, left.type, span);
-			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
-		}
-		// A Dynamic meets a typed value as a Dynamic, as in Haxe: the typed side is boxed and the runtime compares the values.
-		// Unboxing the Dynamic instead would make `dynamic == true` fail on a Dynamic holding null or another type.
-		if (operation == 2 && sameType(left.type, TDynamic) != sameType(right.type, TDynamic) && !isNullOperand(left)
-			&& !isNullOperand(right)) {
-			left = bodyTyper.coerce(left, TDynamic, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-			right = bodyTyper.coerce(right, TDynamic, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-			return new TypedExpression(TEqual(left, right), TBool, span);
-		}
-		if (operation == 2 && session.relations.isAssignable(left.type, right.type)) {
-			left = bodyTyper.coerce(left, right.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-			return equalAs(right.type, left, right, span);
-		}
-		if (operation == 2 && session.relations.isAssignable(right.type, left.type)) {
-			right = bodyTyper.coerce(right, left.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-			return equalAs(left.type, left, right, span);
-		}
-		if (operation == 2
-			&& ((sameType(left.type, TNull) && TypeRelations.isReference(right.type))
-			|| (sameType(right.type, TNull) && TypeRelations.isReference(left.type)))) {
-			if (sameType(left.type, TNull))
-				left = new TypedExpression(TNullableWrap(left), right.type, left.span);
-			else
-				right = new TypedExpression(TNullableWrap(right), left.type, right.span);
-			return new TypedExpression(TEqual(left, right), TBool, span);
-		}
-		if (operation == 2 && (sameType(left.type, TNull) || sameType(right.type, TNull))) {
-			var nullableComparison = switch left.type {
-				case TNull:
-					switch right.type {
-						case TNullable(_): true;
-						default: false;
-					}
-				case TNullable(_):
-					switch right.type {
-						case TNull, TNullable(_): true;
-						default: false;
-					}
-				default: false;
-			};
-			if (nullableComparison)
-				return new TypedExpression(TEqual(left, right), TBool, span);
-		}
-		// Two class (enum) values are equal when they are one declaration's descriptor, whatever their type arguments.
-		if (operation == 2 && TypeValues.descriptorKind(left.type) != null
-			&& TypeValues.descriptorKind(left.type) == TypeValues.descriptorKind(right.type))
-			return new TypedExpression(TEqual(left, right), TBool, span);
-		if (operation == 2 && sameType(left.type, right.type))
-			switch left.type {
-				case TDynamic, TNativeAbstract(_), TAbstract(_, _, _), TInstance(Class, _, []),
-					TInstance(Interface, _, []), TInstance(Enum, _, _),
-					TNullable(_), TArray(_), TIterator(_), TMap(_, _), TFunction(_, _, _), TAnonymous(_, _):
-					return new TypedExpression(TEqual(left, right), TBool, span);
-				default:
-			}
-		if (operation == 2) {
-			var widenedRight = widenToNullableNumeric(right, left.type),
-				widenedLeft = widenToNullableNumeric(left, right.type);
-			if (widenedRight != null)
-				return new TypedExpression(TEqual(left, widenedRight), TBool, span);
-			if (widenedLeft != null)
-				return new TypedExpression(TEqual(widenedLeft, right), TBool, span);
-		}
-		var dynamicOrder = dynamicOperation(operation == 0 ? "less" : "lessEqual", [left, right], TBool, span, true);
-		if (dynamicOrder != null)
-			return dynamicOrder;
-		if (!isNumeric(left.type) || !isNumeric(right.type)) {
-			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Comparison requires matching numeric operands", span);
-		}
-		var promoted = promoteNumericOperands(left, right, span);
-		left = promoted.left;
-		right = promoted.right;
-		return new TypedExpression(switch operation {
-			case 0: TLess(left, right);
-			case 1: TLessEqual(left, right);
-			default: TEqual(left, right);
-		}, TBool, span);
-	}
-
-	/**
-	 * `value` as a value of the nullable numeric type `other`, when it is a plain number that widens to the type
-	 * `other` wraps: `Null<Float> == 40` compares as a Float when the value is there, and is false when it is not.
-	 * Ordering comparisons read the nullable as its number instead (compareTyped).
-	 */
-	function widenToNullableNumeric(value:TypedExpression, other:CompilerType):Null<TypedExpression> {
-		var inner = switch other {
-			case TNullable(element): element;
-			default: return null;
-		};
-		// Only widenings that lose nothing (an Int into a Float or an Int64, a sized scalar into a type that holds it), or a
-		// literal the sized type holds. Int64 and Float stay an explicit conversion.
-		var literal = sizedLiteral(value, inner);
-		if (literal != null)
-			value = literal;
-		else if (!session.relations.conversion(value.type, inner)
-			.match(IntToFloat | IntToInt64 | Float32ToFloat | IntegerWidening))
-			return null;
-		return bodyTyper.coerce(bodyTyper.coerce(value, inner, "numeric operand",
-			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION), other,
-			"equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-	}
-
-	function notEqual(a:AstExpression, b:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope, true);
-		return notEqualTyped(operands.left, operands.right, scope, span);
-	}
-
-	function notEqualTyped(left:TypedExpression, right:TypedExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
-		if (compiler.types.Monomorphs.containsUnbound(left.type)
-			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
-			var fixed = fixUnknownOperands(left, right);
-			left = fixed.left;
-			right = fixed.right;
-		}
-		var overloaded = callResolver.abstracts.typeAbstractOperator("!=", [left, right], span, scope);
-		if (overloaded != null)
-			return overloaded;
-		return new TypedExpression(TNot(compareTyped(left, right, 2, span, false, scope)), TBool, span);
-	}
 
 	function numericRepresentation(type:CompilerType):Null<CompilerType>
 		return switch type {
@@ -4905,71 +4192,6 @@ class ExpressionTyper {
 
 	public function isNumeric(type:CompilerType):Bool
 		return numericRepresentation(type) != null;
-
-	function promoteNumericOperands(left:TypedExpression, right:TypedExpression, span:SourceSpan,
-			forceFloat:Bool = false):{
-				left:TypedExpression,
-				right:TypedExpression,
-				type:CompilerType
-			} {
-		var leftNumeric = numericRepresentation(left.type),
-			rightNumeric = numericRepresentation(right.type);
-		if (leftNumeric == null || rightNumeric == null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
-				"Arithmetic requires numeric operands", span));
-		var leftType:CompilerType = leftNumeric,
-			rightType:CompilerType = rightNumeric;
-		// A sized operand gives its type to a literal on the other side that it holds (ADR 0024).
-		if (!sameType(leftType, rightType)) {
-			var literal = sizedLiteral(right, leftType);
-			if (literal != null) {
-				right = literal;
-				rightType = leftType;
-			} else {
-				literal = sizedLiteral(left, rightType);
-				if (literal != null) {
-					left = literal;
-					leftType = rightType;
-				}
-			}
-		}
-		// The operation's type holds both operands: two integers have the smallest integer type that holds both (a division
-		// of two that fit in 32 bits is a Float); a Float32 operation stays a Float32 with a Float32 or an integer of up to 16
-		// bits, which it holds exactly, and is a Float with any other number; a Float holds no 64-bit integer.
-		var single = TNativeScalar("f32");
-		var leftInteger = TypeRelations.integerKind(leftType),
-			rightInteger = TypeRelations.integerKind(rightType);
-		var wide = leftInteger != null && leftInteger.bits == 64 ? leftType : rightInteger != null
-			&& rightInteger.bits == 64 ? rightType : null;
-		var hasFloat32 = sameType(leftType, single) || sameType(rightType, single);
-		var hasFloat = sameType(leftType, TFloat) || sameType(rightType, TFloat);
-		if (wide != null && (hasFloat || hasFloat32))
-			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
-				'${SemanticSignature.display(wide)} and Float arithmetic requires an explicit conversion', span);
-		var other = sameType(leftType, single) ? rightInteger : leftInteger;
-		var type = if (leftInteger != null && rightInteger != null && (!forceFloat || wide != null))
-			integerOperationType(leftType, rightType, span) else if (hasFloat32 && !hasFloat
-			&& (sameType(leftType, rightType) || (other != null && other.bits <= 16)))
-			single else TFloat;
-		return {
-			left: bodyTyper.coerce(left, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
-			right: bodyTyper.coerce(right, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
-			type: type
-		};
-	}
-
-	/**
-	 * A numeric literal (or its negation) as a literal of the sized type `type`: a Float32, or a narrow integer that holds
-	 * its value. Null for any other expression or type.
-	 */
-	static function sizedLiteral(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
-		if (type.match(TNativeScalar("f32")))
-			return float32Literal(value);
-		var number = integerLiteralValue(value);
-		if (!isSizedInteger(type) || number == null)
-			return null;
-		return !literalFits(number, type) ? null : new TypedExpression(TIntLiteral(number), type, value.span);
-	}
 
 	/** Whether `type` is a sized integer type: Int8, UInt8, Int16, UInt16, UInt32 or UInt64, not Int or Int64. */
 	static function isSizedInteger(type:CompilerType):Bool
@@ -5007,27 +4229,6 @@ class ExpressionTyper {
 			'Integer literal $value is outside the range of ${SemanticSignature.display(type)} ($bounds)', span);
 	}
 
-	/** The value of an integer literal or its negation, or null for any other expression. */
-	static function integerLiteralValue(value:TypedExpression):Null<Int>
-		return switch value.expression {
-			case TIntLiteral(number): number;
-			case TNegate(inner):
-				var number = integerLiteralValue(inner);
-				number == null ? null : -number;
-			default: null;
-		};
-
-	/** A numeric literal (or its negation) as a Float32 literal, or null for any other expression. */
-	static function float32Literal(value:TypedExpression):Null<TypedExpression>
-		return switch value.expression {
-			case TIntLiteral(number): new TypedExpression(TFloatLiteral(number), TNativeScalar("f32"), value.span);
-			case TFloatLiteral(number): new TypedExpression(TFloatLiteral(number), TNativeScalar("f32"), value.span);
-			case TNegate(inner):
-				var literal = float32Literal(inner);
-				literal == null ? null : new TypedExpression(TNegate(literal), literal.type, value.span);
-			default: null;
-		};
-
 	function isStringConvertible(type:CompilerType):Bool
 		return StringConversion.isStringConvertible(session, type);
 
@@ -5037,9 +4238,6 @@ class ExpressionTyper {
 			case TNullable(inner): isStringConvertible(inner);
 			default: isStringConvertible(type);
 		};
-
-	function stringify(value:TypedExpression, scope:Scope):TypedExpression
-		return StringConversion.convert(session, value, bodyTyper, scope);
 
 	static function sameType(left:CompilerType, right:CompilerType):Bool
 		return TypeRelations.equals(left, right);
@@ -5113,16 +4311,6 @@ class ExpressionTyper {
 
 	static function anonymousTypeName(fields:Array<AnonymousField>):String
 		return SemanticSignature.anonymousTypeName(fields);
-
-	/** Argument effects were applied while typing them; only the callee itself is checked here. */
-	public function isPureCallExpression(call:TypedExpression):Bool
-		return switch call.expression {
-			case TCall(name, _), TCNativeCall(name, _), TMethodCall(_, name, _): session.isPureCall(name);
-			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _),
-				TParameterOperation(Represented(_), [inner]),
-				TNoReturn(inner): isPureCallExpression(inner);
-			default: false;
-		};
 
 	static function isNullable(type:CompilerType):Bool
 		return switch type {
