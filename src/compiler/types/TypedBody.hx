@@ -2793,6 +2793,16 @@ final class TypedBodyBuilder {
 	public inline function emitStringLength(strId:TypedExprId, span:SourceSpan):TypedExprId
 		return emitExprDirect(KStringLength, TInt, span, strId, 0, 0);
 
+	public inline function emitStringFromCharCodeId(codeId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KStringFromCharCode, TString, span, codeId, 0, 0);
+
+	public function emitRuntimeDataAddress(bytes:Array<Int>, span:SourceSpan):TypedExprId {
+		var start = intPool.length;
+		for (b in bytes)
+			intPool.push(b);
+		return emitExprDirect(KRuntimeDataAddress, TInt, span, start, bytes.length, 0);
+	}
+
 	public inline function emitBinary(kind:TypedExprKind, leftId:TypedExprId, rightId:TypedExprId, type:CompilerType,
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(kind, type, span, leftId, rightId, 0);

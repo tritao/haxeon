@@ -214,10 +214,11 @@ class BodyTyper implements BodyTyping {
 		this.anonymousTypeRegistry = new AnonymousTypeRegistry(session);
 		// A `@:to` function is called as the abstract's other instance methods are, in the body being typed.
 		var conversion = new ConversionResolver(session,
-			(receiver, method, span) -> callResolver.abstracts.typeAbstractAccessorCall(receiver, method, [], span,
-			context.scope ?? new Scope()),
+			(receiverId, method, span) -> callResolver.abstracts.typeAbstractAccessorCallId(receiverId, method, [],
+			span, context.scope ?? new Scope()),
 			(receiver, method) -> callResolver.builtinMethods.typeCollectionProtocolMethod(receiver, method,
-			context.scope ?? new Scope()));
+			context.scope ?? new Scope()),
+			build -> decodedId(build));
 		this._conversionResolver = conversion;
 		session.representation.useConversions(conversion);
 		this._inlineConstantResolver = new InlineConstantResolver(session, this);
@@ -1112,6 +1113,15 @@ class BodyTyper implements BodyTyping {
 		if (!castsNull)
 			conversionResolver.recordStructureOpenings(value.type, target);
 		return conversionResolver.adaptFunction(value, target, span, fromDynamic && !castsNull);
+	}
+
+	public function elaborateCastId(valueId:compiler.types.TypedBody.TypedExprId, target:CompilerType, span:SourceSpan,
+			fromDynamic:Bool):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder,
+			castsNull = ConversionResolver.isNullValueId(b, valueId);
+		if (!castsNull)
+			conversionResolver.recordStructureOpenings(b.exprTypeAt(valueId), target);
+		return conversionResolver.adaptFunctionId(b, valueId, target, span, fromDynamic && !castsNull);
 	}
 
 	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bind` makes it (`GenericElaboration`). */
@@ -4983,21 +4993,20 @@ class BodyTyper implements BodyTyping {
 	function typeResolvedCallId(name:String, arguments:compiler.syntax.AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope,
 			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
-		var b = activeBuilder;
-		var rawPointerCall = callResolver.rawMemory.typeRawPointerNullCall(name, arguments, span, expectedType);
-		if (rawPointerCall != null)
-			return b.encodeExpr(rawPointerCall);
-		var bytesLayout = callResolver.bytesStructs.typeStaticCall(name, arguments, span);
-		if (bytesLayout != null)
-			return b.encodeExpr(bytesLayout);
+		var rawPointerCallId = callResolver.rawMemory.typeRawPointerNullCallId(name, arguments, span, expectedType);
+		if (rawPointerCallId != compiler.types.TypedBody.TypedExprId.NONE)
+			return rawPointerCallId;
+		var bytesLayoutId = callResolver.bytesStructs.typeStaticCallId(name, arguments, span);
+		if (bytesLayoutId != compiler.types.TypedBody.TypedExprId.NONE)
+			return bytesLayoutId;
 		if (name == "super")
 			return callResolver.typeSuperCallId(arguments, span, scope);
-		var runtimeDataCall = callResolver.builtinFunctions.typeRuntimeDataCall(name, arguments, span, scope);
-		if (runtimeDataCall != null)
-			return b.encodeExpr(runtimeDataCall);
-		var builtinCall = callResolver.builtinFunctions.typeBuiltinCall(name, arguments, span, scope, expectedType);
-		if (builtinCall != null)
-			return b.encodeExpr(builtinCall);
+		var runtimeDataCallId = callResolver.builtinFunctions.typeRuntimeDataCallId(name, arguments, span, scope);
+		if (runtimeDataCallId != compiler.types.TypedBody.TypedExprId.NONE)
+			return runtimeDataCallId;
+		var builtinCallId = callResolver.builtinFunctions.typeBuiltinCallId(name, arguments, span, scope, expectedType);
+		if (builtinCallId != compiler.types.TypedBody.TypedExprId.NONE)
+			return builtinCallId;
 		return callResolver.typeNamedCallId(name, arguments, span, reference, scope, expectedType);
 	}
 

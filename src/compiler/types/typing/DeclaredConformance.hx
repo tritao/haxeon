@@ -103,9 +103,10 @@ class DeclaredConformance {
 	 * representation, or null when it is not a plain abstract or its representation is a primitive that already
 	 * compares correctly as it is.
 	 */
-	public static function abstractEqualityOperand(session:TypingSession,
-			operand:TypedExpression):Null<TypedExpression> {
-		var nullable = false, type = operand.type;
+	public static function abstractEqualityOperandId(session:TypingSession,
+			b:compiler.types.TypedBody.TypedBodyBuilder,
+			operandId:compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
+		var nullable = false, type = b.exprTypeAt(operandId);
 		switch type {
 			case TNullable(element):
 				nullable = true;
@@ -115,11 +116,12 @@ class DeclaredConformance {
 		return switch type {
 			case TAbstract(name, _, representation) if (!session.declarations.enumAbstracts.existsById(name.symbol)):
 				switch representation {
-					case TInt | TInt64 | TFloat | TBool | TString | TNativeScalar(_): null;
-					default: new TypedExpression(TCast(operand), nullable ? TNullable(representation) : representation,
-						operand.span);
+					case TInt | TInt64 | TFloat | TBool | TString | TNativeScalar(_):
+						compiler.types.TypedBody.TypedExprId.NONE;
+					default: b.emitCastId(operandId, nullable ? TNullable(representation) : representation,
+						b.exprSpanAt(operandId));
 				}
-			default: null;
+			default: compiler.types.TypedBody.TypedExprId.NONE;
 		};
 	}
 

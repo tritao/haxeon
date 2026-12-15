@@ -14,7 +14,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
 import compiler.types.typing.BodyTyping;
@@ -37,29 +38,29 @@ class RawMemoryCalls {
 		this.bodyTyper = bodyTyper;
 	}
 
-	public function typeRawPointerNullCall(name:String, arguments:AstExprList, span:SourceSpan,
-			expectedType:Null<CompilerType>):Null<TypedExpression> {
+	public function typeRawPointerNullCallId(name:String, arguments:AstExprList, span:SourceSpan,
+			expectedType:Null<CompilerType>):TypedExprId {
 		if (name == "RawPtr.frameBytes" || StringTools.endsWith(name, ".RawPtr.frameBytes"))
-			return typeFrameBytesCall(arguments, span, expectedType);
+			return typeFrameBytesCallId(arguments, span, expectedType);
 		if (name != "RawPtr.nullPtr" && !StringTools.endsWith(name, ".RawPtr.nullPtr"))
-			return null;
+			return TypedExprId.NONE;
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'RawPtr.nullPtr expects no arguments, got ${arguments.length}', span);
 		if (expectedType != null)
 			switch expectedType {
 				case TAbstract(declaration, typeArguments,
 					_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
-					return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
-						expectedType, span);
+					var b = bodyTyper.activeBuilder;
+					return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), expectedType, span);
 				case _:
 			}
-		fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.nullPtr needs an expected RawPtr<T> type", span);
-		return null;
+		throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+			"RawPtr.nullPtr needs an expected RawPtr<T> type", span));
 	}
 
 	/** `RawPtr.frameBytes(N)`: bytes in the caller's frame, on the targets that declare it (`IrHlFrameStorage.FRAME_BYTES`). */
-	function typeFrameBytesCall(arguments:AstExprList, span:SourceSpan,
-			expectedType:Null<CompilerType>):TypedExpression {
+	function typeFrameBytesCallId(arguments:AstExprList, span:SourceSpan,
+			expectedType:Null<CompilerType>):TypedExprId {
 		var leftOut = session.declarations.leftOutDeclaration("runtime.memory.RawPtr", "frameBytes");
 		if (leftOut != null)
 			fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
@@ -73,20 +74,23 @@ class RawMemoryCalls {
 			switch expectedType {
 				case TAbstract(declaration, typeArguments,
 					_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
-					return new TypedExpression(TCall("$rawptr.frameBytes", [new TypedExpression(TIntLiteral(size), TInt, span)]),
-						expectedType, span);
+					var b = bodyTyper.activeBuilder,
+						argsStart = b.commitExprIds([b.emitIntLiteral(size, TInt, span)]);
+					return b.emitCallIds("$rawptr.frameBytes", argsStart, 1, expectedType, span);
 				case _:
 			}
 		throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 			"RawPtr.frameBytes needs an expected RawPtr<T> type", span));
 	}
 
-	public function typeRawPointerMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
+	public function typeRawPointerMethodId(receiverId:TypedExprId, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):Null<TypedExpression> {
-		var typeArguments = switch receiver.type {
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			recvType = b.exprTypeAt(receiverId);
+		var typeArguments = switch recvType {
 			case TAbstract(declaration, arguments, _) if (isRawPointerAbstract(declaration.name)): arguments;
-			case _: return null;
+			case _: return TypedExprId.NONE;
 		};
 		if (typeArguments.length != 1)
 			fail(DiagnosticCode.NATIVE_OR_CATCH, "RawPtr<T> requires exactly one pointee type", span);
@@ -95,14 +99,14 @@ class RawMemoryCalls {
 			case "isNull":
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.isNull expects no arguments", span);
-				return new TypedExpression(TCall("$rawptr.isNull", [receiver]), TBool, span);
+				return b.emitCallIds("$rawptr.isNull", b.commitExprIds([receiverId]), 1, TBool, span);
 			case "load":
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.load expects no arguments", span);
 				if (NativeLayout.isNativeValue(pointee))
 					fail(DiagnosticCode.NATIVE_OR_CATCH,
 						"Native records are address-only and cannot be loaded by value", span);
-				return rawPointerAccess("load", [receiver], span);
+				return rawPointerAccessId("load", [receiverId], span);
 			case "store":
 				if (arguments.length != 1)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.store expects one value", span);
@@ -111,24 +115,24 @@ class RawMemoryCalls {
 						"Native records are address-only and cannot be stored by value", span);
 				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee))
 					nativeMemoryLayout(pointee, span);
-				var value = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, pointee), pointee,
+				var valueId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, pointee), pointee,
 					"RawPtr.store value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
-				return rawPointerAccess("store", [receiver, value], span);
+				return rawPointerAccessId("store", [receiverId, valueId], span);
 			case "offset":
 				if (arguments.length != 1)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.offset expects one element count", span);
 				if (!TypeRepresentation.mentionsTypeParameter(pointee))
 					nativePointerStride(pointee, span);
-				var count = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt,
+				var countId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt,
 					"RawPtr.offset count", DiagnosticCode.ASSIGNMENT_OR_BINDING);
-				return rawPointerAccess("offset", [receiver, count], span);
+				return rawPointerAccessId("offset", [receiverId, countId], span);
 			case "byteOffset":
 				if (arguments.length != 1)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.byteOffset expects one byte count", span);
-				var count = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt,
+				var countId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt,
 					"RawPtr.byteOffset count",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
-				return new TypedExpression(TCall("$rawptr.byteOffset", [receiver, count]), receiver.type, span);
+				return b.emitCallIds("$rawptr.byteOffset", b.commitExprIds([receiverId, countId]), 2, recvType, span);
 			case "castTo":
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.castTo expects no arguments", span);
@@ -136,15 +140,14 @@ class RawMemoryCalls {
 					switch expectedType {
 						case TAbstract(declaration, castArguments,
 							_) if (isRawPointerAbstract(declaration.name) && castArguments.length == 1):
-							return session.representation.boundaryCast(receiver, expectedType);
+							return session.representation.boundaryCastId(b, receiverId, expectedType);
 						case _:
 					}
-				fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.castTo needs an expected RawPtr<U> type", span);
-				return null;
+				throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+					"RawPtr.castTo needs an expected RawPtr<U> type", span));
 			case _:
-				return null;
+				return TypedExprId.NONE;
 		}
-		return null;
 	}
 
 	function nativeMemoryLayout(type:CompilerType, span:SourceSpan):{size:Int, signed:Bool} {
@@ -225,62 +228,74 @@ class RawMemoryCalls {
 		return declaration == "RawPtr" || StringTools.endsWith(declaration, ".RawPtr");
 
 	/**
-	 * `RawPtr.load`, `store` or `offset` (`name`) through `arguments[0]`, with the value or count after it. Where the pointee
+	 * `RawPtr.load`, `store` or `offset` (`name`) through `argumentIds[0]`, with the value or count after it. Where the pointee
 	 * mentions a type parameter, its layout is the representation's: the elaboration pass makes the access
 	 * (`rawPointerOperation`).
 	 */
-	function rawPointerAccess(name:String, arguments:Array<TypedExpression>, span:SourceSpan):TypedExpression {
-		var pointee = rawPointee(arguments[0]);
-		return TypeRepresentation.mentionsTypeParameter(pointee)
-			? new TypedExpression(TParameterOperation(RawPointer(name),
-			arguments), rawPointerResult(name, arguments[0], pointee), span) : rawPointerOperation(name, arguments,
-			span);
+	function rawPointerAccessId(name:String, argumentIds:Array<TypedExprId>, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			recvType = b.exprTypeAt(argumentIds[0]),
+			pointee = rawPointeeType(recvType);
+		if (TypeRepresentation.mentionsTypeParameter(pointee)) {
+			var argsStart = b.commitExprIds(argumentIds);
+			return b.emitParameterOperationIds(RawPointer(name), argsStart, argumentIds.length,
+				rawPointerResult(name, recvType, pointee), span);
+		}
+		return rawPointerOperationId(name, argumentIds, span);
 	}
 
-	static function rawPointee(receiver:TypedExpression):CompilerType
-		return switch receiver.type {
+	static function rawPointeeType(receiverType:CompilerType):CompilerType
+		return switch receiverType {
 			case TAbstract(_, [pointee], _): pointee;
 			default: throw new InternalError("A raw pointer access on a value that is no RawPtr");
 		};
 
-	static function rawPointerResult(name:String, receiver:TypedExpression, pointee:CompilerType):CompilerType
+	static function rawPointerResult(name:String, receiverType:CompilerType, pointee:CompilerType):CompilerType
 		return switch name {
 			case "load": pointee;
 			case "store": TVoid;
-			default: receiver.type;
+			default: receiverType;
 		};
 
-	/** `RawPtr.load`, `store` or `offset` (`name`) through `arguments[0]`, with its pointee's layout. */
-	public function rawPointerOperation(name:String, arguments:Array<TypedExpression>,
-			span:SourceSpan):TypedExpression {
-		var receiver = arguments[0], pointee = rawPointee(receiver);
+	/** `RawPtr.load`, `store` or `offset` (`name`) through `argumentIds[0]`, with its pointee's layout. */
+	public function rawPointerOperationId(name:String, argumentIds:Array<TypedExprId>,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			receiverId = argumentIds[0],
+			recvType = b.exprTypeAt(receiverId),
+			pointee = rawPointeeType(recvType);
 		return switch name {
 			case "load" if (flatValueRecordName(pointee) != null):
-				new TypedExpression(TCall("$rawptr.load.flat", [receiver]), pointee, span);
+				b.emitCallIds("$rawptr.load.flat", b.commitExprIds([receiverId]), 1, pointee, span);
 			case "load":
 				var layout = nativeMemoryLayout(pointee, span);
-				new TypedExpression(TCall("$rawptr.load", [
-					receiver,
-					new TypedExpression(TIntLiteral(layout.size), TInt, span),
-					new TypedExpression(TBoolLiteral(layout.signed), TBool, span)
-				]), pointee, span);
+				b.emitCallIds("$rawptr.load", b.commitExprIds([
+					receiverId,
+					b.emitIntLiteral(layout.size, TInt, span),
+					b.emitBoolLiteral(layout.signed, TBool, span)
+				]), 3, pointee, span);
 			case "store" if (flatValueRecordName(pointee) != null):
-				new TypedExpression(TCall("$rawptr.store.flat", [receiver, arguments[1]]), TVoid, span);
+				b.emitCallIds("$rawptr.store.flat", b.commitExprIds([receiverId, argumentIds[1]]), 2, TVoid, span);
 			case "store":
-				new TypedExpression(TCall("$rawptr.store", [
-					receiver,
-					arguments[1],
-					new TypedExpression(TIntLiteral(nativeMemoryLayout(pointee, span).size), TInt, span)
-				]), TVoid, span);
+				b.emitCallIds("$rawptr.store", b.commitExprIds([
+					receiverId,
+					argumentIds[1],
+					b.emitIntLiteral(nativeMemoryLayout(pointee, span).size, TInt, span)
+				]), 3, TVoid, span);
 			case "offset":
-				new TypedExpression(TCall("$rawptr.offset", [
-					receiver,
-					arguments[1],
-					new TypedExpression(TIntLiteral(nativePointerStride(pointee, span)), TInt, span)
-				]), receiver.type, span);
+				b.emitCallIds("$rawptr.offset", b.commitExprIds([
+					receiverId,
+					argumentIds[1],
+					b.emitIntLiteral(nativePointerStride(pointee, span), TInt, span)
+				]), 3, recvType, span);
 			default: throw new InternalError('Unknown raw pointer access "$name"');
 		};
 	}
+
+	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
+	public function rawPointerOperation(name:String, arguments:Array<TypedExpression>,
+			span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(b -> rawPointerOperationId(name, [for (a in arguments) b.encodeExpr(a)], span));
 
 	/** The element type of `type`, a `runtime.memory.Span` or a subclass of one, or null for another type. */
 	/** Whether `type` is a span, a subclass of one, or a nullable one: what `@:scoped` may mark (ADR 0029). */
@@ -295,38 +310,44 @@ class RawMemoryCalls {
 		};
 
 	/**
-	 * `Span.get` on `receiver`, a span or a subclass of one. A span of a type parameter reads as its representation's
+	 * `Span.get` on `receiverId`, a span or a subclass of one. A span of a type parameter reads as its representation's
 	 * layout says: the elaboration pass makes the read (`spanElementOperation`).
 	 */
-	public function typeSpanGet(receiver:TypedExpression, arguments:AstExprList, span:SourceSpan,
-			scope:Scope):TypedExpression {
-		var element = spanElement(receiver.type);
+	public function typeSpanGetId(receiverId:TypedExprId, arguments:AstExprList, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			element = spanElement(b.exprTypeAt(receiverId));
 		if (element == null)
 			throw new InternalError("Span.get on a value that is no Span");
 		if (arguments.length != 1)
 			fail(DiagnosticCode.CALL_FORM, 'Span.get expects 1 argument, got ${arguments.length}', span);
-		var index = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, "span index",
+		var indexId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt, "span index",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		if (TypeRepresentation.mentionsTypeParameter(element))
-			return new TypedExpression(TParameterOperation(SpanElement, [receiver, index]), element, span);
-		return spanElementOperation([receiver, index], span);
+			return b.emitParameterOperationIds(SpanElement, b.commitExprIds([receiverId, indexId]), 2, element, span);
+		return spanElementOperationId([receiverId, indexId], span);
 	}
 
-	/** `Span.get` of `arguments[0]` at index `arguments[1]`, with its element's layout. */
-	public function spanElementOperation(arguments:Array<TypedExpression>, span:SourceSpan):TypedExpression {
-		var element = spanElement(arguments[0].type);
+	/** `Span.get` of `argumentIds[0]` at index `argumentIds[1]`, with its element's layout. */
+	public function spanElementOperationId(argumentIds:Array<TypedExprId>, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			element = spanElement(b.exprTypeAt(argumentIds[0]));
 		if (element == null)
 			throw new InternalError("A span read on a value that is no Span");
 		if (NativeLayout.isNativeValue(element) || flatValueRecordName(element) != null)
 			fail(DiagnosticCode.NATIVE_OR_CATCH, "A Span reads scalar elements only", span);
 		var layout = nativeMemoryLayout(element, span);
-		return new TypedExpression(TCall(SPAN_ELEMENT, [
-			arguments[0],
-			arguments[1],
-			new TypedExpression(TIntLiteral(layout.size), TInt, span),
-			new TypedExpression(TBoolLiteral(layout.signed), TBool, span)
-		]), element, span);
+		return b.emitCallIds(SPAN_ELEMENT, b.commitExprIds([
+			argumentIds[0],
+			argumentIds[1],
+			b.emitIntLiteral(layout.size, TInt, span),
+			b.emitBoolLiteral(layout.signed, TBool, span)
+		]), 4, element, span);
 	}
+
+	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
+	public function spanElementOperation(arguments:Array<TypedExpression>, span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(b -> spanElementOperationId([for (a in arguments) b.encodeExpr(a)], span));
 
 	/** The call a span element read expands to: the span, the index, the element's size and whether it is signed. */
 	public static inline final SPAN_ELEMENT = "$span.element";

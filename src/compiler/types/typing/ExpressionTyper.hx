@@ -1023,8 +1023,8 @@ class ExpressionTyper {
 				fail(DiagnosticCode.PATTERN_OR_DEFER,
 					"An extractor `expression => pattern` matches only as a switch case", span);
 				null;
-			case IsType(value, NamedType(name), span): callResolver.builtinFunctions.typeTypeTest(value, name, false,
-				span, scope);
+			case IsType(value, NamedType(name), span):
+				return typedValueId(callResolver.builtinFunctions.typeTypeTestId(value, name, false, span, scope));
 			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
 			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
 				valueSpan):

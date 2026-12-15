@@ -15,9 +15,10 @@ import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
@@ -62,65 +63,78 @@ class BuiltinFunctionCalls {
 			default: false;
 		};
 
-	/** `Hashing.hash` of `value`, with the helper its type asks for. */
-	/** How `left` and `right`, of one `Comparable` type, are ordered, by the helper their type asks for (`CompareGenerator`). */
-	public function compareCall(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		var helper = CompareGenerator.requestName(session, left.type, span);
-		return new TypedExpression(TCall(helper, [left, right]), TInt, span);
+	/** How `leftId` and `rightId`, of one `Comparable` type, are ordered, by the helper their type asks for (`CompareGenerator`). */
+	public function compareCallId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			helper = CompareGenerator.requestName(session, b.exprTypeAt(leftId), span);
+		return b.emitCallIds(helper, b.commitExprIds([leftId, rightId]), 2, TInt, span);
 	}
 
-	public function hashCall(value:TypedExpression, span:SourceSpan):TypedExpression {
-		var helper = HashGenerator.requestName(session, value.type, span);
-		return new TypedExpression(TCall(helper, [value]), TInt, span);
+	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
+	public function compareCall(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(b -> compareCallId(b.encodeExpr(left), b.encodeExpr(right), span));
+
+	/** `Hashing.hash` of `valueId`, with the helper its type asks for. */
+	public function hashCallId(valueId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			helper = HashGenerator.requestName(session, b.exprTypeAt(valueId), span);
+		return b.emitCallIds(helper, b.commitExprIds([valueId]), 1, TInt, span);
 	}
+
+	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
+	public function hashCall(value:TypedExpression, span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(b -> hashCallId(b.encodeExpr(value), span));
 
 	/**
-	 * `left` compared with `right`, already converted to `left`'s type, by the equality intrinsic `name` (`Equality.equals`,
+	 * `leftId` compared with `rightId`, already converted to `leftId`'s type, by the equality intrinsic `name` (`Equality.equals`,
 	 * `Equality.sameForChange` or `Hashing.keyEquals`), with the helper their type asks for.
 	 */
-	public function equalityCall(name:String, left:TypedExpression, right:TypedExpression,
-			span:SourceSpan):TypedExpression {
-		var mapKeyEquality = StdlibNames.names(name, StdlibNames.HASHING_KEY_EQUALS);
-		if ((StdlibNames.names(name, StdlibNames.EQUALITY_SAME_FOR_CHANGE)) && (switch left.type {
+	public function equalityCallId(name:String, leftId:TypedExprId, rightId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			leftType = b.exprTypeAt(leftId),
+			mapKeyEquality = StdlibNames.names(name, StdlibNames.HASHING_KEY_EQUALS);
+		if ((StdlibNames.names(name, StdlibNames.EQUALITY_SAME_FOR_CHANGE)) && (switch leftType {
 			case TTypeParameter(_, _) | TDynamic: true;
 			default: false;
 		}))
-			return new TypedExpression(TCall("$reactive.changeEquals", [left, right]), TBool, span);
-		if (mapKeyEquality && !DeclaredConformance.supportsHash(session, left.type))
+			return b.emitCallIds("$reactive.changeEquals", b.commitExprIds([leftId, rightId]), 2, TBool, span);
+		if (mapKeyEquality && !DeclaredConformance.supportsHash(session, leftType))
 			fail(DiagnosticCode.CONFORMANCE,
-				DeclaredConformance.capabilityError(session, left.type, StdlibNames.HASHABLE), span);
+				DeclaredConformance.capabilityError(session, leftType, StdlibNames.HASHABLE), span);
 		if ((mapKeyEquality || StdlibNames.names(name, StdlibNames.EQUALITY_SAME_FOR_CHANGE))
-			&& isFloatingMapKey(left.type))
-			return new TypedExpression(TCall("$map.floatKeyEquals", [left, right]), TBool, span);
-		if ((switch (left.type) {
+			&& isFloatingMapKey(leftType))
+			return b.emitCallIds("$map.floatKeyEquals", b.commitExprIds([leftId, rightId]), 2, TBool, span);
+		if ((switch (leftType) {
 			case TDynamic: true;
 			default: false;
-		}))
-			return new TypedExpression(TCall("__dynamic_equal", [
-				left,
-				bodyTyper.coerce(right, TDynamic, "dynamic equality operand", DiagnosticCode.ASSIGNMENT_OR_BINDING)
-			]), TBool, span);
+		})) {
+			var rightDynId = bodyTyper.coerceId(rightId, TDynamic, "dynamic equality operand",
+				DiagnosticCode.ASSIGNMENT_OR_BINDING);
+			return b.emitCallIds("__dynamic_equal", b.commitExprIds([leftId, rightDynId]), 2, TBool, span);
+		}
 		var explicitEquality = StdlibNames.names(name, StdlibNames.EQUALITY_EQUALS);
-		if (explicitEquality && !DeclaredConformance.supportsEquality(session, left.type))
+		if (explicitEquality && !DeclaredConformance.supportsEquality(session, leftType))
 			fail(DiagnosticCode.CONFORMANCE,
-				DeclaredConformance.capabilityError(session, left.type, StdlibNames.EQUATABLE),
+				DeclaredConformance.capabilityError(session, leftType, StdlibNames.EQUATABLE),
 				span);
 		if (explicitEquality) {
 			// A plain abstract compares as its representation, as its == does.
-			var leftValue = DeclaredConformance.abstractEqualityOperand(session, left),
-				rightValue = DeclaredConformance.abstractEqualityOperand(session, right);
-			if (leftValue != null && rightValue != null) {
-				left = leftValue;
-				right = rightValue;
+			var leftValueId = DeclaredConformance.abstractEqualityOperandId(session, b, leftId),
+				rightValueId = DeclaredConformance.abstractEqualityOperandId(session, b, rightId);
+			if (leftValueId != TypedExprId.NONE && rightValueId != TypedExprId.NONE) {
+				leftId = leftValueId;
+				rightId = rightValueId;
+				leftType = b.exprTypeAt(leftId);
 			}
 		}
-		if (!explicitEquality && !mapKeyEquality && DeclaredConformance.usesIdentityEquality(left.type))
-			return new TypedExpression(TEqual(left, right), TBool, span);
-		var structType = switch left.type {
+		if (!explicitEquality && !mapKeyEquality && DeclaredConformance.usesIdentityEquality(leftType))
+			return b.emitBinary(KEqual, leftId, rightId, TBool, span);
+		var structType = switch leftType {
 			case TNullable(element) if (session.relations.isStruct(element)): element;
-			default: left.type;
+			default: leftType;
 		};
-		var typeParameter = switch left.type {
+		var typeParameter = switch leftType {
 			case TTypeParameter(_, _): true;
 			default: false;
 		};
@@ -128,53 +142,60 @@ class BuiltinFunctionCalls {
 			fail(DiagnosticCode.CONFORMANCE,
 				'Struct "${compiler.semantic.SemanticSignature.display(structType)}" does not conform to Equatable',
 				span);
-		var enumType = switch left.type {
+		var enumType = switch leftType {
 			case TInstance(NominalKind.Enum, _, _): true;
 			case TNullable(TInstance(NominalKind.Enum, _, _)): true;
 			default: false;
 		};
 		if (enumType) {
-			if (!DeclaredConformance.supportsEquality(session, left.type))
+			if (!DeclaredConformance.supportsEquality(session, leftType))
 				fail(DiagnosticCode.CONFORMANCE,
-					'Enum "${compiler.semantic.SemanticSignature.display(left.type)}" does not conform to Equatable',
+					'Enum "${compiler.semantic.SemanticSignature.display(leftType)}" does not conform to Equatable',
 					span);
-			var helper = EnumEqualityGenerator.requestName(session, left.type, span);
-			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
+			var helper = EnumEqualityGenerator.requestName(session, leftType, span);
+			return b.emitCallIds(helper, b.commitExprIds([leftId, rightId]), 2, TBool, span);
 		}
-		if (DeclaredConformance.usesEquality(session, left.type) && !typeParameter) {
-			var helper = ValueEqualityGenerator.requestName(session, left.type, span);
-			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
+		if (DeclaredConformance.usesEquality(session, leftType) && !typeParameter) {
+			var helper = ValueEqualityGenerator.requestName(session, leftType, span);
+			return b.emitCallIds(helper, b.commitExprIds([leftId, rightId]), 2, TBool, span);
 		}
-		return new TypedExpression(TEqual(left, right), TBool, span);
+		return b.emitBinary(KEqual, leftId, rightId, TBool, span);
 	}
 
-	public function typeRuntimeDataCall(name:String, arguments:AstExprList, span:SourceSpan,
-			scope:Scope):Null<TypedExpression> {
+	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
+	public function equalityCall(name:String, left:TypedExpression, right:TypedExpression,
+			span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(b -> equalityCallId(name, b.encodeExpr(left), b.encodeExpr(right), span));
+
+	public function typeRuntimeDataCallId(name:String, arguments:AstExprList, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
 		if (StdlibNames.names(name, StdlibNames.RUNTIME_DATA_ADDRESS)) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'RuntimeData.address expects 1 argument, got ${arguments.length}', span);
-			return new TypedExpression(TRuntimeDataAddress(runtimeDataBytes(arguments.syntax(0), span)), TInt, span);
+			return b.emitRuntimeDataAddress(runtimeDataBytes(arguments.syntax(0), span), span);
 		}
 		if (StdlibNames.names(name, StdlibNames.RUNTIME_DATA_LOAD_I32)) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'RuntimeData.loadI32 expects 1 argument, got ${arguments.length}', span);
-			var address = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), TInt,
+			var addressId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), TInt,
 				"runtime data address",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING);
-			return new TypedExpression(TCall(StdlibNames.RUNTIME_DATA_LOAD_I32, [address]), TInt, span);
+			return b.emitCallIds(StdlibNames.RUNTIME_DATA_LOAD_I32, b.commitExprIds([addressId]), 1, TInt, span);
 		}
-		return null;
+		return TypedExprId.NONE;
 	}
 
 	/** Lower calls to the stdlib declarations while retaining their identity for tooling. */
-	public function typeWireCall(name:String, method:AstFunction, arguments:AstExprList, span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):Null<TypedExpression> {
+	public function typeWireCallId(name:String, method:AstFunction, arguments:AstExprList, span:SourceSpan,
+			scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var json = switch name {
 			case StdlibNames.JSON_WIRE_ENCODE, StdlibNames.JSON_WIRE_DECODE: true;
 			case StdlibNames.MESSAGE_PACK_ENCODE, StdlibNames.MESSAGE_PACK_DECODE: false;
 			case StdlibNames.RPC_METHOD_WIRE: false;
-			default: return null;
+			default: return TypedExprId.NONE;
 		};
+		var b = bodyTyper.activeBuilder;
 		// Type arguments written for the call (`MessagePack.decode<User>(bytes)`) name the type; else the value or the
 		// expected type gives it.
 		var parameters = BodyTyper.functionTypeParameters(method),
@@ -183,18 +204,20 @@ class BuiltinFunctionCalls {
 		if (calls.callArguments.bindTypeArguments(method.name, parameters, written, span))
 			named = [for (parameter in parameters) CallArguments.requiredMapValue(written, parameter)];
 		if (name == StdlibNames.RPC_METHOD_WIRE)
-			return typeRpcDescriptor(name, arguments, span, scope,
+			return typeRpcDescriptorId(name, arguments, span, scope,
 				named == null ? expectedType : TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.RPC_METHOD),
 				named), false);
 		if (arguments.length != 1)
 			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
 		var format = json ? "JsonWire" : "MessagePack";
 		if (method.name == "encode") {
-			var value = calls.callArguments.typeCallArgument(arguments, 0, scope, named == null ? null : named[0]);
+			var valueId = calls.callArguments.typeCallArgumentId(arguments, 0, scope, named == null ? null : named[0]);
 			if (named != null)
-				value = bodyTyper.coerceArgument(value, named[0], name, 1);
-			var encoder = codecName(value.type, span, json, true);
-			return new TypedExpression(TCall(encoder, [value]), json ? TString : TBytes, span, false, null, null, name);
+				valueId = bodyTyper.coerceArgumentId(valueId, named[0], name, 1);
+			var encoder = codecName(b.exprTypeAt(valueId), span, json, true);
+			var callId = b.emitCallIds(encoder, b.commitExprIds([valueId]), 1, json ? TString : TBytes, span);
+			b.attachExprExtra(callId, -1, null, name);
+			return callId;
 		}
 		// The decoded type is the written one, or the expected `Result`'s value type: `var user:Result<User, WireError> =
 		// MessagePack.decode(bytes)`, or `try`'s (`ExpressionTyper.propagatedExpectation`).
@@ -204,25 +227,28 @@ class BuiltinFunctionCalls {
 				'$format.decode needs the type it decodes: write it, $format.decode<T>(input), or expect a Result<T, WireError>',
 				span));
 		var inputType = json ? TString : TBytes,
-			source = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), inputType,
+			sourceId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), inputType,
 				'$format.decode input',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING),
 			decoder = codecName(valueType, span, json, false);
 		// The generated decoder throws a `WireFailure`, which `WireFailure.settle` returns as the `Err`.
-		var inner = new Scope(scope), statements:Array<TypedStatement> = [];
-		function hold(name:String, value:TypedExpression):AstExpression {
-			var temporary = session.numberedTemporary(name),
-				binding = inner.define(temporary.name, value.type, span, true, null, false, null, temporary);
-			bodyTyper.bindCell(binding, value.type);
-			statements.push(TVar(binding.local, value, span));
+		var inner = new Scope(scope), stmtMark = b.markStmts();
+		function hold(tempName:String, heldId:TypedExprId):AstExpression {
+			var heldType = b.exprTypeAt(heldId),
+				temporary = session.numberedTemporary(tempName),
+				binding = inner.define(temporary.name, heldType, span, true, null, false, null, temporary);
+			bodyTyper.bindCell(binding, heldType);
+			b.pushStmt(b.emitVarId(binding.local, heldId, span));
 			return TemporaryVariable(temporary, span);
 		}
 		var decode = hold("__haxeon_wire_decode",
-			new TypedExpression(TFunctionRef(decoder), TFunction([inputType], valueType, []), span)),
-			input = hold("__haxeon_wire_input", source),
-			settled = bodyTyper.typeExpression(AnnotatedExpression(PrivateAccess,
+			b.emitFunctionRef(decoder, TFunction([inputType], valueType, []), span)),
+			input = hold("__haxeon_wire_input", sourceId),
+			settledId = bodyTyper.typeExpressionId(AnnotatedExpression(PrivateAccess,
 				Call(StdlibNames.WIRE_FAILURE_SETTLE, [decode, input], span), span), inner, expectedType);
-		return new TypedExpression(TBlockExpression(statements, settled), settled.type, span, false, null, null, name);
+		var blockId = b.emitBlockSince(stmtMark, settledId, b.exprTypeAt(settledId), span);
+		b.attachExprExtra(blockId, -1, null, name);
+		return blockId;
 	}
 
 	/**
@@ -248,46 +274,50 @@ class BuiltinFunctionCalls {
 				'$format.decode gives a Result<T, WireError>; expect one, or take its value with try', span));
 		};
 
-	function typeRpcDescriptor(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>, serviceMethod:Bool):TypedExpression {
+	function typeRpcDescriptorId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>, serviceMethod:Bool):TypedExprId {
 		var count = serviceMethod ? 2 : 1;
 		if (arguments.length != count)
 			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects $count argument(s), got ${arguments.length}',
 				span);
-		var owner = StdlibNames.RPC_METHOD;
+		var owner = StdlibNames.RPC_METHOD,
+			b = bodyTyper.activeBuilder;
 		if (expectedType != null)
 			switch expectedType {
 				case TInstance(NominalKind.Class, methodOwner, [request, response]) if (methodOwner.name == owner):
-					var id = bodyTyper.coerceArgument(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, name,
+					var id = bodyTyper.coerceArgumentId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt, name,
 						1);
-					var constructorArguments = [id], inner = new Scope(scope), statements:Array<TypedStatement> = [];
+					var constructorArgumentIds = [id], inner = new Scope(scope), stmtMark = b.markStmts();
 					for (type in [request, response]) {
 						var keyed = session.helperType(type);
-						constructorArguments.push(new TypedExpression(TFunctionRef(codecName(keyed, span, false, true)),
+						constructorArgumentIds.push(b.emitFunctionRef(codecName(keyed, span, false, true),
 							TFunction([keyed], TBytes, []), span));
 						// The generated decoder throws a `WireFailure`; the method's decoder returns it as the `Err`.
 						var decoder =
-							session.numberedTemporary("__haxeon_rpc_decoder" + constructorArguments.length + "_"),
-							value = new TypedExpression(TFunctionRef(codecName(keyed, span, false, false)),
-								TFunction([TBytes], keyed, []), span),
-							binding = inner.define(decoder.name, value.type, span, true, null, false, null, decoder);
-						bodyTyper.bindCell(binding, value.type);
-						statements.push(TVar(binding.local, value, span));
-						constructorArguments.push(bodyTyper.typeExpression(AnnotatedExpression(PrivateAccess,
+							session.numberedTemporary("__haxeon_rpc_decoder" + constructorArgumentIds.length + "_"),
+							decoderType = TFunction([TBytes], keyed, []),
+							valueId = b.emitFunctionRef(codecName(keyed, span, false, false), decoderType, span),
+							binding = inner.define(decoder.name, decoderType, span, true, null, false, null, decoder);
+						bodyTyper.bindCell(binding, decoderType);
+						b.pushStmt(b.emitVarId(binding.local, valueId, span));
+						constructorArgumentIds.push(bodyTyper.typeExpressionId(AnnotatedExpression(PrivateAccess,
 							Call(StdlibNames.WIRE_FAILURE_DECODING, [TemporaryVariable(decoder, span)], span), span),
 							inner));
 					}
 					var methodName = serviceMethod ? arguments.syntax(1) : NullLiteral(span);
-					constructorArguments.push(bodyTyper.coerceArgument(calls.callArguments.typeExpressionValue(methodName,
-						scope),
+					constructorArgumentIds.push(bodyTyper.coerceArgumentId(
+						calls.callArguments.typeExpressionValueId(methodName, scope),
 						TNullable(TString), name, 2));
 					var constructor = session.signatures.required(owner + ".new");
-					var typed = session.representation.adaptConstructorArguments(expectedType, owner, constructor,
-						constructorArguments);
+					var typedIds = session.representation.adaptConstructorArgumentsId(b, expectedType, owner,
+						constructor, constructorArgumentIds);
 					session.invalidateUnknownCall(scope);
-					return new TypedExpression(TBlockExpression(statements,
-						new TypedExpression(TNew(owner, typed, true), expectedType, span)), expectedType, span, false,
-						null, null, serviceMethod ? null : name);
+					var newId = b.emitNewIds(owner, true, b.commitExprIds(typedIds), typedIds.length, expectedType,
+						span);
+					var blockId = b.emitBlockSince(stmtMark, newId, expectedType, span);
+					if (!serviceMethod)
+						b.attachExprExtra(blockId, -1, null, name);
+					return blockId;
 				default:
 			}
 		throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
@@ -295,16 +325,18 @@ class BuiltinFunctionCalls {
 			span));
 	}
 
-	public function typeBuiltinCall(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType> = null):Null<TypedExpression> {
+	public function typeBuiltinCallId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType> = null):TypedExprId {
+		var b = bodyTyper.activeBuilder;
 		if (name == "__reference_equal") {
 			if (!span.file.isStandardLibrarySource)
 				fail(DiagnosticCode.CONFORMANCE,
 					'"__reference_equal" is a stdlib-only primitive; compare class references with ==', span);
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
-				right = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 1, scope), left.type,
+			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
+				leftType = b.exprTypeAt(leftId),
+				rightId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 1, scope), leftType,
 					"reference identity operand",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			function isReferenceIdentityType(type:CompilerType):Bool
@@ -317,36 +349,37 @@ class BuiltinFunctionCalls {
 					case TAbstract(_, _, representation): isReferenceIdentityType(representation);
 					default: false;
 				};
-			if (!isReferenceIdentityType(left.type))
+			if (!isReferenceIdentityType(leftType))
 				fail(DiagnosticCode.CONFORMANCE,
-					'Reference identity requires a managed object reference, got "${compiler.semantic.SemanticSignature.display(left.type)}"',
+					'Reference identity requires a managed object reference, got "${compiler.semantic.SemanticSignature.display(leftType)}"',
 					span);
-			return new TypedExpression(TCall("__reference_equal", [left, right]), TBool, span);
+			return b.emitCallIds("__reference_equal", b.commitExprIds([leftId, rightId]), 2, TBool, span);
 		}
 		if (name == "__array_clear_slot") {
 			if (!span.file.isStandardLibrarySource)
 				fail(DiagnosticCode.CONFORMANCE, '"__array_clear_slot" is a stdlib-only primitive', span);
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var array = calls.callArguments.typeCallArgument(arguments, 0, scope);
-			if (!(switch array.type {
+			var arrayId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
+				arrayType = b.exprTypeAt(arrayId);
+			if (!(switch arrayType {
 				case TArray(_): true;
 				default: false;
 			}))
 				fail(DiagnosticCode.CONFORMANCE,
-				'"__array_clear_slot" clears an array element, got "${compiler.semantic.SemanticSignature.display(array.type)}"',
+				'"__array_clear_slot" clears an array element, got "${compiler.semantic.SemanticSignature.display(arrayType)}"',
 				span);
-			var index = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 1, scope), TInt,
+			var indexId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 1, scope), TInt,
 				"array index",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING);
-			return new TypedExpression(TCall("__array_clear_slot", [array, index]), TVoid, span);
+			return b.emitCallIds("__array_clear_slot", b.commitExprIds([arrayId, indexId]), 2, TVoid, span);
 		}
 		if (name == "$value.place") {
 			if (arguments.length != 1)
 				throw new InternalError("Invalid compiler-generated place binding");
-			var value = calls.callArguments.typeCallArgument(arguments, 0, scope);
-			ValuePlaceRules.requireWritable(session, value, span);
-			return new TypedExpression(TCall("$value.place", [value]), value.type, span);
+			var valueId = calls.callArguments.typeCallArgumentId(arguments, 0, scope);
+			ValuePlaceRules.requireWritableId(session, b, valueId, span);
+			return b.emitCallIds("$value.place", b.commitExprIds([valueId]), 1, b.exprTypeAt(valueId), span);
 		}
 
 		if (StdlibNames.names(name, StdlibNames.EQUALITY_EQUALS)
@@ -354,59 +387,63 @@ class BuiltinFunctionCalls {
 			|| StdlibNames.names(name, StdlibNames.HASHING_KEY_EQUALS)) {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
-				right = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, left.type), left.type,
+			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
+				leftType = b.exprTypeAt(leftId),
+				rightId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 1, scope, leftType), leftType,
 					"structural equality operand", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			// On a type parameter's value, which equality applies is the representation's: the elaboration pass chooses it.
-			if (TypeRepresentation.mentionsTypeParameter(left.type))
-				return new TypedExpression(TParameterOperation(Equality(name), [left, right]), TBool, span);
-			return equalityCall(name, left, right, span);
+			if (TypeRepresentation.mentionsTypeParameter(leftType))
+				return b.emitParameterOperationIds(Equality(name), b.commitExprIds([leftId, rightId]), 2, TBool, span);
+			return equalityCallId(name, leftId, rightId, span);
 		}
 		if (StdlibNames.names(name, StdlibNames.HASHING_HASH)) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
-			var value = calls.callArguments.typeCallArgument(arguments, 0, scope);
-			if (!DeclaredConformance.supportsHash(session, value.type))
+			var valueId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
+				valueType = b.exprTypeAt(valueId);
+			if (!DeclaredConformance.supportsHash(session, valueType))
 				fail(DiagnosticCode.CONFORMANCE,
-					DeclaredConformance.capabilityError(session, value.type, StdlibNames.HASHABLE),
+					DeclaredConformance.capabilityError(session, valueType, StdlibNames.HASHABLE),
 					span);
 			// A type parameter's value hashes as its representation does: the elaboration pass chooses the helper.
-			if (TypeRepresentation.mentionsTypeParameter(value.type))
-				return new TypedExpression(TParameterOperation(Hash, [value]), TInt, span);
-			return hashCall(value, span);
+			if (TypeRepresentation.mentionsTypeParameter(valueType))
+				return b.emitParameterOperationIds(Hash, b.commitExprIds([valueId]), 1, TInt, span);
+			return hashCallId(valueId, span);
 		}
 		if (StdlibNames.names(name, StdlibNames.COMPARISON_COMPARE)) {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
-				right = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, left.type), left.type,
+			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
+				leftType = b.exprTypeAt(leftId),
+				rightId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 1, scope, leftType), leftType,
 					"compared value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
-			if (!DeclaredConformance.supportsCompare(session, left.type))
+			if (!DeclaredConformance.supportsCompare(session, leftType))
 				fail(DiagnosticCode.CONFORMANCE,
-					DeclaredConformance.capabilityError(session, left.type, StdlibNames.COMPARABLE), span);
+					DeclaredConformance.capabilityError(session, leftType, StdlibNames.COMPARABLE), span);
 			// A type parameter's values compare as their representation does: the elaboration pass chooses the helper.
-			if (TypeRepresentation.mentionsTypeParameter(left.type))
-				return new TypedExpression(TParameterOperation(Compare, [left, right]), TInt, span);
-			return compareCall(left, right, span);
+			if (TypeRepresentation.mentionsTypeParameter(leftType))
+				return b.emitParameterOperationIds(Compare, b.commitExprIds([leftId, rightId]), 2, TInt, span);
+			return compareCallId(leftId, rightId, span);
 		}
 		if (DiffIntrinsics.handles(name)) {
 			// `Diff.all<T>()` names its type as a type argument.
 			var written:Map<String, CompilerType> = [];
 			if (StdlibNames.names(name, StdlibNames.DIFF_ALL))
 				calls.callArguments.bindTypeArguments(name, ["T"], written, span);
-			return bodyTyper.typeExpression(DiffIntrinsics.expand(session, name, written.get("T"), arguments.toSyntax(),
-				span,
-				argument -> calls.callArguments.typeExpressionValue(argument, scope).type,
+			return bodyTyper.typeExpressionId(DiffIntrinsics.expand(session, name, written.get("T"),
+				arguments.toSyntax(), span,
+				argument -> b.exprTypeAt(calls.callArguments.typeExpressionValueId(argument, scope)),
 				argument -> calls.callArguments.typeExpressionValue(argument, scope)),
 				scope, expectedType);
 		}
 		if (EnumCreation.handles(name)) {
 			var expanded = EnumCreation.expand(session, name, arguments.toSyntax(), span, expectedType);
 			if (expanded != null)
-				return bodyTyper.typeExpression(expanded, scope, expectedType);
+				return bodyTyper.typeExpressionId(expanded, scope, expectedType);
 			// An enum held as a value is created by `runtime.EnumOf`'s own code, through the enum's descriptor.
 			var held = EnumCreation.held(name);
-			return held == null ? null : calls.typeIntrinsicCallAs(name, held, arguments, span, scope, expectedType);
+			return held == null ? TypedExprId.NONE : b.encodeExpr(calls.typeIntrinsicCallAs(name, held, arguments, span,
+				scope, expectedType));
 		}
 		// The natives are ordinary calls; the code calling one asks for the enum or class creators it calls.
 		if (name == EnumCreation.CREATE_NATIVE)
@@ -415,82 +452,84 @@ class BuiltinFunctionCalls {
 			TypeReflection.requestCreators(session, span, name == TypeReflection.CREATE_EMPTY_NATIVE);
 		if (TypeReflection.handles(name))
 			// A class held as a value is made by `runtime.ClassOf`'s own code, through the class's descriptor.
-			return TypeReflection.type(session, name, arguments, span,
-				expression -> bodyTyper.typeExpression(expression, scope, expectedType),
-				held -> calls.typeIntrinsicCallAs(name, held, arguments, span, scope, expectedType));
+			return TypeReflection.typeId(session, b, name, arguments, span,
+				expression -> bodyTyper.typeExpressionId(expression, scope, expectedType),
+				held -> b.encodeExpr(calls.typeIntrinsicCallAs(name, held, arguments, span, scope, expectedType)));
 		if (EnumCalls.enumValueFunction(name) != null) {
 			if (arguments.length == 0)
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "$name" expects ${EnumCalls.enumValueFunction(name) == "enumEq" ? 2 : 1} arguments, got 0',
 					span);
-			return calls.enums.typeEnumValueFunction(name, calls.callArguments.typeCallArgument(arguments, 0, scope),
-				arguments.slice(1), span,
-				scope);
+			return b.encodeExpr(calls.enums.typeEnumValueFunction(name,
+				calls.callArguments.typeCallArgument(arguments, 0, scope),
+				arguments.slice(1), span, scope));
 		}
 		if (name == "$rpc.method")
-			return typeRpcDescriptor(name, arguments, span, scope, expectedType, true);
+			return typeRpcDescriptorId(name, arguments, span, scope, expectedType, true);
 		if (name == StdlibNames.STD_IS_OF_TYPE || name == StdlibNames.STD_IS_EXACT_TYPE
 			|| name == StdlibNames.STD_DOWNCAST)
-			return typeStdTypeTest(name, arguments, span, scope);
+			return typeStdTypeTestId(name, arguments, span, scope);
 		if (name == StdlibNames.REFLECT_COMPARE) {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "Reflect.compare" expects 2 arguments, got ${arguments.length}', span);
-			var left = calls.callArguments.typeCallArgument(arguments, 0, scope),
-				right = bodyTyper.typeArgument(arguments, 1, scope, left.type);
-			if (TypeRelations.equals(left.type, TString) && TypeRelations.equals(right.type, TString))
-				return new TypedExpression(TCall("__string_compare_full", [left, right]), TInt, span);
-			return null;
+			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
+				leftType = b.exprTypeAt(leftId),
+				rightId = bodyTyper.typeArgumentId(arguments, 1, scope, leftType);
+			if (TypeRelations.equals(leftType, TString) && TypeRelations.equals(b.exprTypeAt(rightId), TString))
+				return b.emitCallIds("__string_compare_full", b.commitExprIds([leftId, rightId]), 2, TInt, span);
+			return TypedExprId.NONE;
 		}
 		if (name == StdlibNames.MATH_CEIL) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Math.ceil" expects 1 argument, got ${arguments.length}',
 					span);
-			var value = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), TFloat,
+			var valueId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), TFloat,
 				"Math.ceil value",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				ParameterOf("ceil", "v"));
-			return new TypedExpression(TCall("__math_ceil", [value]), TInt, span);
+			return b.emitCallIds("__math_ceil", b.commitExprIds([valueId]), 1, TInt, span);
 		}
 		if (name == StdlibNames.MATH_FLOOR) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Math.floor" expects 1 argument, got ${arguments.length}',
 					span);
-			var value = bodyTyper.coerce(calls.callArguments.typeCallArgument(arguments, 0, scope), TFloat,
+			var valueId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), TFloat,
 				"Math.floor value",
 				DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				ParameterOf("floor", "v"));
-			return new TypedExpression(TCall("__math_floor", [value]), TInt, span);
+			return b.emitCallIds("__math_floor", b.commitExprIds([valueId]), 1, TInt, span);
 		}
 		if (name == StdlibNames.STD_INT) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Std.int" expects 1 argument, got ${arguments.length}', span);
-			var value = ConversionResolver.plainValue(bodyTyper.typeArgument(arguments, 0, scope), bodyTyper);
-			return switch value.type {
-				case TInt: value;
-				case TFloat: new TypedExpression(TCall("__std_int_f64", [value]), TInt, span);
-				case TDynamic: new TypedExpression(TCall("__std_int_dynamic", [value]), TInt, span);
+			var valueId = ConversionResolver.plainValueId(bodyTyper.typeArgumentId(arguments, 0, scope), bodyTyper);
+			return switch b.exprTypeAt(valueId) {
+				case TInt: valueId;
+				case TFloat: b.emitCallIds("__std_int_f64", b.commitExprIds([valueId]), 1, TInt, span);
+				case TDynamic: b.emitCallIds("__std_int_dynamic", b.commitExprIds([valueId]), 1, TInt, span);
 				default:
-					fail(DiagnosticCode.VALUE_CONVERSION, "Std.int expects an Int or Float", value.span);
-					new TypedExpression(TIntLiteral(0), TInt, span);
+					fail(DiagnosticCode.VALUE_CONVERSION, "Std.int expects an Int or Float", b.exprSpanAt(valueId));
+					b.emitIntLiteral(0, TInt, span);
 			};
 		}
 		if (name == "String.__alloc__") {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "String.__alloc__" expects 2 arguments, got ${arguments.length}', span);
-			var bytes = calls.callArguments.typeCallArgument(arguments, 0, scope);
-			switch bytes.type {
+			var bytesId = calls.callArguments.typeCallArgumentId(arguments, 0, scope);
+			switch b.exprTypeAt(bytesId) {
 				case THlBytes, TAbstract(_, _, THlBytes):
 				default:
-					fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects hl.Bytes data", bytes.span);
+					fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects hl.Bytes data",
+						b.exprSpanAt(bytesId));
 			}
-			bytes = session.representation.boundaryCast(bytes, THlBytes);
-			var length = ConversionResolver.plainValue(bodyTyper.typeArgument(arguments, 1, scope, TInt),
+			bytesId = session.representation.boundaryCastId(b, bytesId, THlBytes);
+			var lengthId = ConversionResolver.plainValueId(bodyTyper.typeArgumentId(arguments, 1, scope, TInt),
 				bodyTyper);
-			if (!TypeRelations.equals(length.type, TInt))
-				fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects an Int length", length.span);
-			return new TypedExpression(TCall("__string_from_bytes", [bytes, length]), TString, span);
+			if (!TypeRelations.equals(b.exprTypeAt(lengthId), TInt))
+				fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects an Int length", b.exprSpanAt(lengthId));
+			return b.emitCallIds("__string_from_bytes", b.commitExprIds([bytesId, lengthId]), 2, TString, span);
 		}
 		if (name == StdlibNames.STRING_FROM_CHAR_CODE) {
 			if (arguments.length != 1)
@@ -500,19 +539,18 @@ class BuiltinFunctionCalls {
 			var library = session.signatureOf(StdlibNames.STRING_CODES_FROM_CHAR_CODE);
 			if (library != null) {
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.STRING_CODES);
-				return new TypedExpression(TCall(StdlibNames.STRING_CODES_FROM_CHAR_CODE,
-					calls.callArguments.typeDeclaredCallArguments(arguments, library, scope,
-					StdlibNames.STRING_CODES_FROM_CHAR_CODE,
-					span)),
+				var argIds = calls.callArguments.typeDeclaredCallArgumentsId(arguments, library, scope,
+					StdlibNames.STRING_CODES_FROM_CHAR_CODE, span);
+				return b.emitCallIds(StdlibNames.STRING_CODES_FROM_CHAR_CODE, b.commitExprIds(argIds), argIds.length,
 					TString, span);
 			}
-			var code = ConversionResolver.plainValue(bodyTyper.typeArgument(arguments, 0, scope, TInt),
+			var codeId = ConversionResolver.plainValueId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt),
 				bodyTyper);
-			if (!TypeRelations.equals(code.type, TInt))
-				fail(DiagnosticCode.VALUE_CONVERSION, "String.fromCharCode expects an Int code", code.span);
-			return new TypedExpression(TStringFromCharCode(code), TString, span);
+			if (!TypeRelations.equals(b.exprTypeAt(codeId), TInt))
+				fail(DiagnosticCode.VALUE_CONVERSION, "String.fromCharCode expects an Int code", b.exprSpanAt(codeId));
+			return b.emitStringFromCharCodeId(codeId, span);
 		}
-		return null;
+		return TypedExprId.NONE;
 	}
 
 	function runtimeDataBytes(expression:AstExpression, span:SourceSpan):Array<Int> {
@@ -556,29 +594,30 @@ class BuiltinFunctionCalls {
 	 * Whether `value` is, at run time, a value of the type `targetName` (`value is Type`), or, when `exact`, of that class and
 	 * not a subclass. Which names have a runtime type is `RuntimeTypes`'.
 	 */
-	public function typeTypeTest(valueExpression:AstExpression, targetName:String, exact:Bool, span:SourceSpan,
-			scope:Scope):TypedExpression
-		return typeTestOf(typeTestValue(valueExpression, scope), RuntimeTypes.of(session, targetName, span),
+	public function typeTypeTestId(valueExpression:AstExpression, targetName:String, exact:Bool, span:SourceSpan,
+			scope:Scope):TypedExprId
+		return typeTestOfId(typeTestValueId(valueExpression, scope), RuntimeTypes.of(session, targetName, span),
 			exact ? Exact : Instance, span);
 
 	/**
 	 * `Std.isOfType(value, type)`, `Std.isExactType` and `Std.downcast`: `type` is an ordinary value, and a type value whose
 	 * type is known where it is written (`Std.isOfType(x, Child)`) tests as `x is Child` does, narrowing included.
 	 */
-	function typeStdTypeTest(name:String, arguments:AstExprList, span:SourceSpan,
-			scope:Scope):TypedExpression {
-		var shortName = name.substr(name.lastIndexOf(".") + 1);
+	function typeStdTypeTestId(name:String, arguments:AstExprList, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			shortName = name.substr(name.lastIndexOf(".") + 1);
 		if (arguments.length != 2)
 			fail(DiagnosticCode.CALL_FORM, 'Function "Std.$shortName" expects 2 arguments, got ${arguments.length}',
 				span);
-		var value = testValue(calls.callArguments.typeCallArgument(arguments, 0, scope)),
-			target = typeTestTarget(arguments.syntax(1), scope),
+		var valueId = testValueId(calls.callArguments.typeCallArgumentId(arguments, 0, scope)),
+			target = typeTestTargetId(arguments.syntax(1), scope),
 			// The type a cast to it gives, and whether it is a class (or, for `downcast`, an interface).
 			castType:Null<CompilerType> = null,
 			accepted = name == StdlibNames.STD_IS_OF_TYPE,
-			targetHeld = target.held,
+			targetHeldId = target.heldId,
 			targetType = target.type;
-		if (targetHeld == null) {
+		if (targetHeldId == TypedExprId.NONE) {
 			if (targetType != null)
 				switch targetType {
 					case TInstance(NominalKind.Class, _, _):
@@ -590,7 +629,7 @@ class BuiltinFunctionCalls {
 					default:
 				}
 		} else
-			switch targetHeld.type {
+			switch b.exprTypeAt(targetHeldId) {
 				case TAbstract(kind, [described], _) | TNullable(TAbstract(kind, [described], _)) if (kind.name
 					== StdlibNames.CLASS || kind.name == StdlibNames.TYPE_VALUE):
 					castType = described;
@@ -601,80 +640,79 @@ class BuiltinFunctionCalls {
 			fail(DiagnosticCode.VALUE_CONVERSION, name == StdlibNames.STD_DOWNCAST
 				? "Std.downcast expects a class or interface as its second argument"
 				: "Std.isExactType expects a class as its second argument", span);
-		final resolvedHeld = targetHeld;
+		final resolvedHeldId = targetHeldId;
 		final resolvedType = targetType;
-		function test(tested:TypedExpression, exact:Bool):TypedExpression {
-			var h = resolvedHeld;
-			if (h != null)
-				return heldTypeTest(tested, h, exact, span);
+		function test(testedId:TypedExprId, exact:Bool):TypedExprId {
+			if (resolvedHeldId != TypedExprId.NONE)
+				return heldTypeTestId(testedId, resolvedHeldId, exact, span);
 			var t = resolvedType;
 			if (t == null)
 				throw new InternalError("Type test target has neither type nor held expression");
-			return typeTestOf(tested, t, exact ? Exact : Instance, span);
+			return typeTestOfId(testedId, t, exact ? Exact : Instance, span);
 		}
 		if (name != StdlibNames.STD_DOWNCAST)
-			return test(value, name == StdlibNames.STD_IS_EXACT_TYPE);
+			return test(valueId, name == StdlibNames.STD_IS_EXACT_TYPE);
 		if (castType == null)
 			throw new InternalError("Std.downcast target has no cast type");
 		// `value` is evaluated once: test the held copy, then cast it or yield null.
 		var held = new TypedLocal(session.temporaryName('$' + 'downcast:')),
-			heldValue = new TypedExpression(TLocal(held), TDynamic, span),
-			result = CompilerTypes.nullable(castType);
-		return new TypedExpression(TBlockExpression([TVar(held, value, span)],
-			new TypedExpression(TConditional(test(heldValue, false),
-			new TypedExpression(TNullableWrap(new TypedExpression(TCast(heldValue), castType, span)), result, span),
-			new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), result, span)),
-			result, span)),
-			result, span);
+			stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(held, valueId, span));
+		var heldValueId = b.emitLocal(held, TDynamic, span),
+			result = CompilerTypes.nullable(castType),
+			condId = test(heldValueId, false),
+			thenId = b.emitNullableWrapId(b.emitCastId(heldValueId, castType, span), result, span),
+			elseId = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), result, span);
+		return b.emitBlockSince(stmtMark, b.emitConditional(condId, thenId, elseId, result, span), result, span);
 	}
 
 	/**
 	 * What a type test's second argument tests for: the runtime type it names, when a type value's type is known where it is
-	 * written (`type`), or the class or enum value it holds (`held`), tested at run time against the declarations the program
+	 * written (`type`), or the class or enum value it holds (`heldId`), tested at run time against the declarations the program
 	 * has as values (`runtime.TypeTest`). A name written there reads as a type before an imported enum case of the same name
 	 * (`Int(value)`, `String(value)`) does, as an expected type would choose it. A sized number (`Int16`) is a runtime type but
 	 * no value yet, so its name reads as the type unless a local of that name hides it.
 	 */
-	function typeTestTarget(argument:AstExpression, scope:Scope):{type:Null<CompilerType>, held:Null<TypedExpression>} {
+	function typeTestTargetId(argument:AstExpression, scope:Scope):{type:Null<CompilerType>, heldId:TypedExprId} {
+		var b = bodyTyper.activeBuilder;
 		switch argument {
 			case Variable(name, span, reference):
 				var written = reference == null ? name : reference.written ?? name;
 				if ((written != name || compiler.ffi.NativeLayout.scalarTag(written) != null
 					&& bodyTyper.localAt(argument, scope) == null)
 					&& RuntimeTypes.namesType(session, written))
-					return {type: RuntimeTypes.of(session, written, span), held: null};
+					return {type: RuntimeTypes.of(session, written, span), heldId: TypedExprId.NONE};
 			default:
 		}
-		var typed = calls.callArguments.typeExpressionValue(argument, scope);
-		switch typed.expression {
-			case TClassRef(declaration): return {type: RuntimeTypes.of(session, declaration, typed.span), held: null};
-			default:
-		}
-		if (TypeValues.descriptorKind(typed.type) == null)
+		var typedId = calls.callArguments.typeExpressionValueId(argument, scope),
+			typedSpan = b.exprSpanAt(typedId);
+		if (b.exprKindAt(typedId) == KClassRef)
+			return {type: RuntimeTypes.of(session, b.stringAt(b.exprArg0At(typedId)), typedSpan), heldId: TypedExprId.NONE};
+		if (TypeValues.descriptorKind(b.exprTypeAt(typedId)) == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-				"A type test expects a type as its second argument", typed.span));
-		return {type: null, held: typed};
+				"A type test expects a type as its second argument", typedSpan));
+		return {type: null, heldId: typedId};
 	}
 
-	/** Whether `value` is of the type `type` holds, a value of `Class<T>`, `Enum<T>` or `TypeValue` that may be null. */
-	function heldTypeTest(value:TypedExpression, type:TypedExpression, exact:Bool, span:SourceSpan):TypedExpression {
+	/** Whether `valueId` is of the type `typeId` holds, a value of `Class<T>`, `Enum<T>` or `TypeValue` that may be null. */
+	function heldTypeTestId(valueId:TypedExprId, typeId:TypedExprId, exact:Bool, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.TYPE_TEST);
-		var descriptor = new TypedExpression(TCast(type),
+		var descriptorId = b.emitCastId(typeId,
 			CompilerTypes.nullableBareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR)), span);
-		return new TypedExpression(TCall(exact
-			? StdlibNames.TYPE_TEST_IS_EXACT_INSTANCE : StdlibNames.TYPE_TEST_IS_INSTANCE,
-			[value, descriptor]), TBool, span);
+		return b.emitCallIds(exact ? StdlibNames.TYPE_TEST_IS_EXACT_INSTANCE : StdlibNames.TYPE_TEST_IS_INSTANCE,
+			b.commitExprIds([valueId, descriptorId]), 2, TBool, span);
 	}
 
-	function typeTestValue(argument:AstExpression, scope:Scope):TypedExpression
-		return testValue(calls.callArguments.typeExpressionValue(argument, scope));
+	function typeTestValueId(argument:AstExpression, scope:Scope):TypedExprId
+		return testValueId(calls.callArguments.typeExpressionValueId(argument, scope));
 
-	function testValue(value:TypedExpression):TypedExpression
-		return bodyTyper.coerce(value, TDynamic, "type test value",
+	function testValueId(valueId:TypedExprId):TypedExprId
+		return bodyTyper.coerceId(valueId, TDynamic, "type test value",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 
-	function typeTestOf(value:TypedExpression, target:CompilerType, kind:TypeTestKind, span:SourceSpan):TypedExpression
-		return new TypedExpression(TTypeTest(value, target, kind), TBool, span);
+	function typeTestOfId(valueId:TypedExprId, target:CompilerType, kind:TypeTestKind, span:SourceSpan):TypedExprId
+		return bodyTyper.activeBuilder.emitTypeTestId(valueId, target, kind, span);
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

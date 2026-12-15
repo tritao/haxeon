@@ -14,7 +14,10 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedExprKind;
+import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypeRepresentation;
@@ -43,69 +46,79 @@ class BytesStructCalls {
 		this.bodyTyper = bodyTyper;
 	}
 
-	/** `Bytes.sizeOf<T>()` or `Bytes.alignOf<T>()` (the call of `name`), or null for another call. */
-	public function typeStaticCall(name:String, arguments:AstExprList, span:SourceSpan):Null<TypedExpression> {
+	/** `Bytes.sizeOf<T>()` or `Bytes.alignOf<T>()` (the call of `name`), or `TypedExprId.NONE` for another call. */
+	public function typeStaticCallId(name:String, arguments:AstExprList, span:SourceSpan):TypedExprId {
 		var operationName = name == SIZE_OF ? "sizeOf" : name == ALIGN_OF ? "alignOf" : null;
 		if (operationName == null)
-			return null;
+			return TypedExprId.NONE;
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'Bytes.$operationName expects no arguments, got ${arguments.length}', span);
-		return operation(operationName, writtenType(operationName, null, span), [], span);
+		return operationId(operationName, writtenType(operationName, null, span), [], span);
 	}
 
 	/**
 	 * `receiver.getStruct<T>(pos)` or `receiver.setStruct<T>(pos, value)` on `Bytes`, or `Bytes.sizeOf` or `alignOf` read as a
-	 * call on the class; null for another call.
+	 * call on the class; `TypedExprId.NONE` for another call.
 	 */
-	public function typeMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
-			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):Null<TypedExpression> {
-		// `Bytes.sizeOf()` with no type written is a call on the class, not one of the function `typeStaticCall` takes.
-		if (receiver.expression.match(TClassRef(StdlibNames.BYTES)) && (name == "sizeOf" || name == "alignOf"))
-			return typeStaticCall(StdlibNames.BYTES + "." + name, arguments, span);
-		if ((name != "getStruct" && name != "setStruct") || !Monomorphs.follow(receiver.type).match(TBytes))
-			return null;
+	public function typeMethodCallId(receiverId:TypedExprId, name:String, arguments:AstExprList,
+			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		// `Bytes.sizeOf()` with no type written is a call on the class, not one of the function `typeStaticCallId` takes.
+		if (b.exprKindAt(receiverId) == KClassRef && b.stringAt(b.exprArg0At(receiverId)) == StdlibNames.BYTES
+			&& (name == "sizeOf" || name == "alignOf"))
+			return typeStaticCallId(StdlibNames.BYTES + "." + name, arguments, span);
+		if ((name != "getStruct" && name != "setStruct") || !Monomorphs.follow(b.exprTypeAt(receiverId)).match(TBytes))
+			return TypedExprId.NONE;
 		var expected = name == "getStruct" ? 1 : 2;
 		if (arguments.length != expected)
 			fail(DiagnosticCode.CALL_FORM,
 				'Bytes.$name expects $expected argument${expected == 1 ? "" : "s"}, got ${arguments.length}',
 				span);
-		var position = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, TInt), TInt, "byte position",
+		var positionId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt, "byte position",
 			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		if (name == "getStruct")
-			return operation(name, writtenType(name, expectedType, span), [receiver, position], span);
+			return operationId(name, writtenType(name, expectedType, span), [receiverId, positionId], span);
 		var written = writtenTypeOrNull(name, span),
-			value = bodyTyper.typeArgument(arguments, 1, scope, written),
-			type = written == null ? Monomorphs.follow(value.type) : written;
-		return operation(name, type, [
-			receiver,
-			position,
-			bodyTyper.coerce(value, type, "stored struct", DiagnosticCode.ASSIGNMENT_OR_BINDING)
+			valueId = bodyTyper.typeArgumentId(arguments, 1, scope, written),
+			type = written == null ? Monomorphs.follow(b.exprTypeAt(valueId)) : written;
+		return operationId(name, type, [
+			receiverId,
+			positionId,
+			bodyTyper.coerceId(valueId, type, "stored struct", DiagnosticCode.ASSIGNMENT_OR_BINDING)
 		], span);
 	}
 
 	/**
 	 * The operation `name` (`sizeOf`, `alignOf`, `getStruct` or `setStruct`) of the flat value `type` on `arguments` (the
 	 * bytes, the position and the value stored, as the operation takes them). Of a type parameter it is left to the
-	 * elaboration pass, which calls this again with the type the parameter stands for.
+	 * elaboration pass, which calls `operation` with the type the parameter stands for.
 	 */
-	public function operation(name:String, type:CompilerType, arguments:Array<TypedExpression>,
-			span:SourceSpan):TypedExpression {
+	public function operationId(name:String, type:CompilerType, argumentIds:Array<TypedExprId>,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
 		type = Monomorphs.follow(type);
-		if (TypeRepresentation.mentionsTypeParameter(type))
-			return new TypedExpression(TParameterOperation(BytesStruct(name, type), arguments), switch name {
+		if (TypeRepresentation.mentionsTypeParameter(type)) {
+			var argsStart = b.commitExprIds(argumentIds);
+			return b.emitParameterOperationIds(BytesStruct(name, type), argsStart, argumentIds.length, switch name {
 				case "getStruct": type;
 				case "setStruct": TVoid;
 				default: TInt;
 			}, span);
+		}
 		var layout = flatLayout(name, type, span);
 		return switch name {
-			case "sizeOf": int(layout.size, span);
-			case "alignOf": int(layout.align, span);
-			case "getStruct": getStruct(type, layout.size, arguments[0], arguments[1], span);
-			case "setStruct": setStruct(type, layout.size, arguments[0], arguments[1], arguments[2], span);
+			case "sizeOf": intId(b, layout.size, span);
+			case "alignOf": intId(b, layout.align, span);
+			case "getStruct": getStructId(b, type, layout.size, argumentIds[0], argumentIds[1], span);
+			case "setStruct": setStructId(b, type, layout.size, argumentIds[0], argumentIds[1], argumentIds[2], span);
 			default: throw new InternalError('Unknown Bytes struct operation "$name"');
 		};
 	}
+
+	/** Tree entry for `BodyTyper.elaborateOperation` (`GenericElaboration`). */
+	public function operation(name:String, type:CompilerType, arguments:Array<TypedExpression>,
+			span:SourceSpan):TypedExpression
+		return bodyTyper.decodedId(b -> operationId(name, type, [for (a in arguments) b.encodeExpr(a)], span));
 
 	function writtenType(name:String, fallback:Null<CompilerType>, span:SourceSpan):CompilerType {
 		var written = writtenTypeOrNull(name, span);
@@ -224,108 +237,112 @@ class BytesStructCalls {
 		};
 
 	/** `bytes.getStruct<type>(position)`: the range checked, then a struct made of the fields read. */
-	function getStruct(type:CompilerType, size:Int, bytes:TypedExpression, position:TypedExpression,
-			span:SourceSpan):TypedExpression {
-		var statements:Array<TypedStatement> = [],
-			bytesLocal = bind("bytes", bytes, statements),
-			positionLocal = bind("pos", position, statements);
-		statements.push(rangeCheck(bytesLocal, positionLocal, size, span));
-		var value = read(type, bytesLocal, positionLocal, 0, statements, span);
-		return new TypedExpression(TBlockExpression(statements, value), type, span);
+	function getStructId(b:TypedBodyBuilder, type:CompilerType, size:Int, bytesId:TypedExprId, positionId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var stmtMark = b.markStmts(),
+			bytesLocalId = bindId(b, "bytes", bytesId),
+			positionLocalId = bindId(b, "pos", positionId);
+		b.pushStmt(rangeCheckId(b, bytesLocalId, positionLocalId, size, span));
+		var valueId = readId(b, type, bytesLocalId, positionLocalId, 0, span);
+		return b.emitBlockSince(stmtMark, valueId, type, span);
 	}
 
 	/** `bytes.setStruct<type>(position, value)`: the range checked, then each field of the value written. */
-	function setStruct(type:CompilerType, size:Int, bytes:TypedExpression, position:TypedExpression,
-			value:TypedExpression, span:SourceSpan):TypedExpression {
-		var statements:Array<TypedStatement> = [],
-			bytesLocal = bind("bytes", bytes, statements),
-			positionLocal = bind("pos", position, statements),
-			valueLocal = bind("value", value, statements);
-		statements.push(rangeCheck(bytesLocal, positionLocal, size, span));
-		write(type, valueLocal, bytesLocal, positionLocal, 0, statements, span);
-		return new TypedExpression(TBlockExpression(statements, new TypedExpression(TVoidLiteral, TVoid, span)),
-			TVoid, span);
+	function setStructId(b:TypedBodyBuilder, type:CompilerType, size:Int, bytesId:TypedExprId, positionId:TypedExprId,
+			valueId:TypedExprId, span:SourceSpan):TypedExprId {
+		var stmtMark = b.markStmts(),
+			bytesLocalId = bindId(b, "bytes", bytesId),
+			positionLocalId = bindId(b, "pos", positionId),
+			valueLocalId = bindId(b, "value", valueId);
+		b.pushStmt(rangeCheckId(b, bytesLocalId, positionLocalId, size, span));
+		writeId(b, type, valueLocalId, bytesLocalId, positionLocalId, 0, span);
+		return b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
 	}
 
-	/** A local holding `value`, bound by a statement added to `statements`, and its read. */
-	function bind(role:String, value:TypedExpression, statements:Array<TypedStatement>):TypedExpression {
+	/** A local holding `valueId`, bound by a statement pushed to `b`, and its read. */
+	function bindId(b:TypedBodyBuilder, role:String, valueId:TypedExprId):TypedExprId {
 		var context = session.currentContext.name,
 			local =
-				new TypedLocal('$' + 'bytes-struct-$role:$context:${session.counters.nextBuiltinTemporary(context)}');
-		statements.push(TVar(local, value, value.span));
-		return new TypedExpression(TLocal(local), value.type, value.span);
+				new TypedLocal('$' + 'bytes-struct-$role:$context:${session.counters.nextBuiltinTemporary(context)}'),
+			valueSpan = b.exprSpanAt(valueId);
+		b.pushStmt(b.emitVarId(local, valueId, valueSpan));
+		return b.emitLocal(local, b.exprTypeAt(valueId), valueSpan);
 	}
 
-	/** Throws, as a Bytes method does, unless the `size` bytes at `position` are inside `bytes`. */
-	function rangeCheck(bytes:TypedExpression, position:TypedExpression, size:Int, span:SourceSpan):TypedStatement {
+	/** Throws, as a Bytes method does, unless the `size` bytes at `positionId` are inside `bytesId`. */
+	function rangeCheckId(b:TypedBodyBuilder, bytesId:TypedExprId, positionId:TypedExprId, size:Int,
+			span:SourceSpan):TypedStmtId {
 		var module = compiler.runtime.PlatformAbi.sourceModule(StdlibNames.BYTES_OUTSIDE_BOUNDS);
 		if (module != null)
 			session.runtimeDependencyTracker.record(session.currentContext.name, module);
 		// `position > length - size` rather than `position + size > length`, which overflows near the largest Int.
-		var length = new TypedExpression(TCall("__bytes_length", [bytes]), TInt, span),
-			last = new TypedExpression(TSub(length, int(size, span)), TInt, span),
-			outside = new TypedExpression(TOr(new TypedExpression(TLess(position, int(0, span)), TBool, span),
-				new TypedExpression(TLess(last, position), TBool, span)), TBool, span),
-			thrown = new TypedExpression(TCall(StdlibNames.BYTES_OUTSIDE_BOUNDS, []), TVoid, span);
-		return TIf(outside, [TExpression(thrown, span)], [], span);
+		var lengthArgs = b.commitExprIds([bytesId]),
+			length = b.emitCallIds("__bytes_length", lengthArgs, 1, TInt, span),
+			last = b.emitBinary(KSub, length, intId(b, size, span), TInt, span),
+			outside = b.emitBinary(KOr, b.emitBinary(KLess, positionId, intId(b, 0, span), TBool, span),
+				b.emitBinary(KLess, last, positionId, TBool, span), TBool, span),
+			thrown = b.emitCallIds(StdlibNames.BYTES_OUTSIDE_BOUNDS, 0, 0, TVoid, span);
+		var thenMark = b.markStmts();
+		b.pushStmt(b.emitExpressionStmtId(thrown, span));
+		var thenStart = b.commitStmts(thenMark);
+		return b.emitIfId(outside, thenStart, 1, 0, 0, span);
 	}
 
-	/** The value of `type` at `position + offset` in `bytes`; a struct is made by statements added to `statements`. */
-	function read(type:CompilerType, bytes:TypedExpression, position:TypedExpression, offset:Int,
-			statements:Array<TypedStatement>, span:SourceSpan):TypedExpression {
+	/** The value of `type` at `positionId + offset` in `bytesId`; a struct is made by statements pushed to `b`. */
+	function readId(b:TypedBodyBuilder, type:CompilerType, bytesId:TypedExprId, positionId:TypedExprId, offset:Int,
+			span:SourceSpan):TypedExprId {
 		switch type {
 			case TAbstract(_, _, representation):
-				return new TypedExpression(TCast(read(representation, bytes, position, offset, statements, span)), type,
-					span);
+				return b.emitCastId(readId(b, representation, bytesId, positionId, offset, span), type, span);
 			default:
 		}
 		var scalar = scalarKind(type);
 		if (scalar != null) {
-			var carried = calls.typedPlatformMethodCall(bytes, scalar.read, [at(position, offset, span)], span);
+			var carriedId = calls.typedPlatformMethodCallId(bytesId, scalar.read, [atId(b, positionId, offset, span)],
+				span);
 			return switch type {
-				case TBool: new TypedExpression(TNot(new TypedExpression(TEqual(carried, int(0, span)), TBool, span)),
-					TBool, span);
-				case TInt | TInt64 | TFloat: carried;
+				case TBool: b.emitUnary(KNot, b.emitBinary(KEqual, carriedId, intId(b, 0, span), TBool, span), TBool,
+					span);
+				case TInt | TInt64 | TFloat: carriedId;
 				// A narrow integer wraps the bits read to its width, as a cast does; a Float32 was one already.
-				default: bodyTyper.elaborateCast(carried, type, span, false);
+				default: bodyTyper.elaborateCastId(carriedId, type, span, false);
 			};
 		}
 		var declaration = structDeclaration(type);
 		if (declaration == null)
 			throw new InternalError('Bytes struct read of a type that is no flat struct: $type');
 		var layout = session.nativeLayoutsByName.get(declaration.name),
-			made = bind("made", new TypedExpression(TNew(declaration.name, [], false), type, span), statements);
+			madeId = bindId(b, "made", b.emitNewIds(declaration.name, false, 0, 0, type, span));
 		for (field in storedFields(declaration))
-			statements.push(TFieldAssign(made, field.name,
-				read(field.type, bytes, position, offset + fieldOffset(layout, declaration.name, field.name),
-				statements,
+			b.pushStmt(b.emitFieldAssignId(madeId, field.name,
+				readId(b, field.type, bytesId, positionId, offset + fieldOffset(layout, declaration.name, field.name),
 				span), span));
-		return made;
+		return madeId;
 	}
 
-	/** Writes `value`, of `type`, at `position + offset` in `bytes`, by statements added to `statements`. */
-	function write(type:CompilerType, value:TypedExpression, bytes:TypedExpression, position:TypedExpression,
-			offset:Int, statements:Array<TypedStatement>, span:SourceSpan):Void {
+	/** Writes `valueId`, of `type`, at `positionId + offset` in `bytesId`, by statements pushed to `b`. */
+	function writeId(b:TypedBodyBuilder, type:CompilerType, valueId:TypedExprId, bytesId:TypedExprId,
+			positionId:TypedExprId, offset:Int, span:SourceSpan):Void {
 		switch type {
 			case TAbstract(_, _, representation):
-				write(representation, new TypedExpression(TCast(value), representation, span), bytes, position, offset,
-					statements, span);
+				writeId(b, representation, b.emitCastId(valueId, representation, span), bytesId, positionId, offset,
+					span);
 				return;
 			default:
 		}
 		var scalar = scalarKind(type);
 		if (scalar != null) {
-			var carried = switch type {
-				case TBool: new TypedExpression(TConditional(value, int(1, span), int(0, span)), TInt, span);
-				case TInt | TInt64 | TFloat: value;
+			var carriedId = switch type {
+				case TBool: b.emitConditional(valueId, intId(b, 1, span), intId(b, 0, span), TInt, span);
+				case TInt | TInt64 | TFloat: valueId;
 				// The unsigned 32 and 64-bit integers keep their bits in the signed carrier, as a cast does.
-				case TNativeScalar("u32" | "u64"): bodyTyper.elaborateCast(value, scalar.carrier, span, false);
+				case TNativeScalar("u32" | "u64"): bodyTyper.elaborateCastId(valueId, scalar.carrier, span, false);
 				// The narrow integers and Float32 widen to their carrier with no loss.
-				default: bodyTyper.coerce(value, scalar.carrier, "stored struct field",
+				default: bodyTyper.coerceId(valueId, scalar.carrier, "stored struct field",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
 			};
-			statements.push(TExpression(calls.typedPlatformMethodCall(bytes, scalar.write,
-				[at(position, offset, span), carried], span), span));
+			b.pushStmt(b.emitExpressionStmtId(calls.typedPlatformMethodCallId(bytesId, scalar.write,
+				[atId(b, positionId, offset, span), carriedId], span), span));
 			return;
 		}
 		var declaration = structDeclaration(type);
@@ -333,8 +350,8 @@ class BytesStructCalls {
 			throw new InternalError('Bytes struct write of a type that is no flat struct: $type');
 		var layout = session.nativeLayoutsByName.get(declaration.name);
 		for (field in storedFields(declaration))
-			write(field.type, new TypedExpression(TField(value, field.name), field.type, span), bytes, position,
-				offset + fieldOffset(layout, declaration.name, field.name), statements, span);
+			writeId(b, field.type, b.emitField(valueId, field.name, field.type, span), bytesId, positionId,
+				offset + fieldOffset(layout, declaration.name, field.name), span);
 	}
 
 	static function fieldOffset(layout:Null<compiler.types.TypedAst.TypedNativeLayout>, structName:String,
@@ -346,11 +363,11 @@ class BytesStructCalls {
 		throw new InternalError('Flat struct "$structName" has no layout for field "$field"');
 	}
 
-	static function at(position:TypedExpression, offset:Int, span:SourceSpan):TypedExpression
-		return offset == 0 ? position : new TypedExpression(TAdd(position, int(offset, span)), TInt, span);
+	static function atId(b:TypedBodyBuilder, positionId:TypedExprId, offset:Int, span:SourceSpan):TypedExprId
+		return offset == 0 ? positionId : b.emitBinary(KAdd, positionId, intId(b, offset, span), TInt, span);
 
-	static function int(value:Int, span:SourceSpan):TypedExpression
-		return new TypedExpression(TIntLiteral(value), TInt, span);
+	static inline function intId(b:TypedBodyBuilder, value:Int, span:SourceSpan):TypedExprId
+		return b.emitIntLiteral(value, TInt, span);
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

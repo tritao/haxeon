@@ -33,67 +33,34 @@ class ConversionResolver {
 	final session:TypingSession;
 
 	/** Calls the abstract instance method named on a value of the abstract: a `@:to` function's call (`CallResolver`). */
-	final abstractMethodCall:(receiver:TypedExpression, method:String, span:SourceSpan) -> TypedExpression;
+	final abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId;
 
 	final collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression;
 
+	final decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression;
+
 	public function new(session:TypingSession,
-			@:escaping abstractMethodCall:(receiver:TypedExpression, method:String, span:SourceSpan) -> TypedExpression,
-			@:escaping collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression) {
+			@:escaping abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId,
+			@:escaping collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression,
+			@:escaping decodedId:(build:TypedBodyBuilder->TypedExprId) -> TypedExpression) {
 		this.session = session;
-		this.abstractMethodCall = abstractMethodCall;
+		this.abstractMethodCallId = abstractMethodCallId;
 		this.collectionMethodCall = collectionMethodCall;
+		this.decodedId = decodedId;
 	}
-
-	/** A Never value takes the expected type; a block's value is its result, so the result takes it too. */
-	static function neverAs(value:TypedExpression, expected:CompilerType):TypedExpression
-		return switch value.expression {
-			case TBlockExpression(statements, result) if ((switch (result.type) {
-				case TNever: true;
-				default: false;
-			})): new TypedExpression(TBlockExpression(statements, neverAs(result, expected)), expected, value.span);
-			default:
-				new TypedExpression(value.expression, expected, value.span);
-		};
-
-	/**
-	 * `value` as the nullable `expected`. A null is wrapped where it is written: a block's value is its result, and a
-	 * conditional's each branch, so a null at the end of either is wrapped there, as one typed against `expected` would be.
-	 */
-	static function wrapNullable(value:TypedExpression, expected:CompilerType):TypedExpression
-		return switch value.expression {
-			case TBlockExpression(statements, result) if (result.type.match(TNull)):
-				new TypedExpression(TBlockExpression(statements, wrapNullable(result, expected)), expected, value.span);
-			case TConditional(condition, yes, no) if (value.type.match(TNull)):
-				new TypedExpression(TConditional(condition, wrapNullable(yes, expected), wrapNullable(no, expected)),
-					expected, value.span);
-			default:
-				new TypedExpression(TNullableWrap(value), expected, value.span);
-		};
-
-	/**
-	 * `value` where Haxe needs a plain Int, Float, Bool or Int64 (an arithmetic, bitwise or ordering operand, a negation, a
-	 * condition): a nullable of one reads as that type, null giving its default, so `total += stack.pop()` and `if (flag)` work
-	 * on nullables as in Haxe. Anything else is returned as it is. Equality keeps the nullable, so `x == null` still sees null.
-	 */
-	public static function plainValue(value:TypedExpression, bodyTyper:BodyTyping,
-			?use:NullSafetyUse):TypedExpression
-		return switch value.type {
-			case TNullable(element) if (TypeRelations.hasNullDefault(element)): bodyTyper.coerce(value, element,
-				"operand", DiagnosticCode.VALUE_CONVERSION, use);
-			default: value;
-		};
 
 	/**
 	 * `value` where Haxe needs a Bool (a condition, the operand of `!`, `&&` or `||`): `plainValue`, and a Dynamic value read as
 	 * a Bool, as Haxe reads `if (json.ok)`. Anything else is returned as it is, for the caller's own message.
 	 */
-	public static function boolValue(value:TypedExpression, bodyTyper:BodyTyping, ?use:NullSafetyUse):TypedExpression {
-		var plain = plainValue(value, bodyTyper, use);
-		return plain.type.match(TDynamic) ? bodyTyper.coerce(plain, TBool, "condition",
-			DiagnosticCode.BOOLEAN_CONDITION, use) : plain;
-	}
+	public static function boolValue(value:TypedExpression, bodyTyper:BodyTyping, ?use:NullSafetyUse):TypedExpression
+		return bodyTyper.decodedId(b -> boolValueId(b.encodeExpr(value), bodyTyper, use));
 
+	/**
+	 * `valueId` where Haxe needs a plain Int, Float, Bool or Int64 (an arithmetic, bitwise or ordering operand, a negation, a
+	 * condition): a nullable of one reads as that type, null giving its default, so `total += stack.pop()` and `if (flag)` work
+	 * on nullables as in Haxe. Anything else is returned as it is. Equality keeps the nullable, so `x == null` still sees null.
+	 */
 	public static function plainValueId(valueId:TypedExprId, bodyTyper:BodyTyping, ?use:NullSafetyUse):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		return switch b.exprTypeAt(valueId) {
@@ -110,45 +77,14 @@ class ConversionResolver {
 			DiagnosticCode.BOOLEAN_CONDITION, use) : plainId;
 	}
 
-	/** `value ?? default`: a nullable scalar read as its element type, null giving the type's Haxe default. Evaluates `value` once. */
-	function nullableWithDefault(value:TypedExpression, expected:CompilerType, context:String, position:Int,
-			code:DiagnosticCode):TypedExpression {
-		warnNullDefaultType(value.type, value.span, expected);
-		return readWithDefault(value, expected, context, position, code);
-	}
-
+	/** `valueId ?? default`: a nullable scalar read as its element type, null giving the type's Haxe default. Evaluates `valueId` once. */
 	function nullableWithDefaultId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
 			position:Int, code:DiagnosticCode):TypedExprId {
 		warnNullDefaultType(b.exprTypeAt(valueId), b.exprSpanAt(valueId), expected);
 		return readWithDefaultId(b, valueId, expected, context, position, code);
 	}
 
-	/** `value`, a nullable number, read as `expected`, with null read as the type's default (0, 0.0, false). */
-	function readWithDefault(value:TypedExpression, expected:CompilerType, context:String, position:Int,
-			code:DiagnosticCode):TypedExpression {
-		var element = switch value.type {
-			case TNullable(inner): inner;
-			default: value.type;
-		};
-		var span = value.span,
-			id = new TypedLocal('$' + 'nullable-default-value:${session.currentContext.nullableDefaultTemporary++}'),
-			local = new TypedExpression(TLocal(id), value.type, span),
-			nilValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), value.type,
-				span),
-			isNull = new TypedExpression(TEqual(local, nilValue), TBool, span),
-			present = convert(new TypedExpression(TCast(local), element, span), expected, context, position, code),
-			fallback = switch expected {
-				case TFloat: new TypedExpression(TFloatLiteral(0.0), TFloat, span);
-				case TBool: new TypedExpression(TBoolLiteral(false), TBool, span);
-				case TInt64: new TypedExpression(TIntToInt64(new TypedExpression(TIntLiteral(0), TInt, span)), TInt64,
-					span);
-				default: new TypedExpression(TIntLiteral(0), TInt, span);
-			};
-		return new TypedExpression(TBlockExpression([TVar(id, value, span)],
-			new TypedExpression(TConditional(isNull, fallback, present), expected, span)),
-			expected, span);
-	}
-
+	/** `valueId`, a nullable number, read as `expected`, with null read as the type's default (0, 0.0, false). */
 	function readWithDefaultId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
 			position:Int, code:DiagnosticCode):TypedExprId {
 		var actual = b.exprTypeAt(valueId),
@@ -202,28 +138,17 @@ class ConversionResolver {
 	 * checker (`NullSafety.checkConversion`), which checks after the conversion has filled the type variables on either side.
 	 */
 	public function coerce(value:TypedExpression, expected:CompilerType, context:String, ?code:DiagnosticCode,
-			?use:NullSafetyUse):TypedExpression {
-		var converted = convert(value, expected, context, 0, code == null ? DiagnosticCode.VALUE_CONVERSION : code);
-		if (use != null)
-			session.nullSafety.checkConversion(value, expected, use);
-		return converted;
-	}
+			?use:NullSafetyUse):TypedExpression
+		return decodedId(b -> coerceId(b, b.encodeExpr(value), expected, context,
+			code == null ? DiagnosticCode.VALUE_CONVERSION : code, use));
 
 	/**
 	 * `value` as argument `position` (from 1) of a call to `callee`. A call coerces every argument, and the message's
 	 * `argument N to "callee"` is spelled only when one does not convert.
 	 */
 	public function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,
-			?use:NullSafetyUse):TypedExpression {
-		var converted = convert(value, expected, callee, position, DiagnosticCode.VALUE_CONVERSION);
-		// The use is made only where the checker looks: a call coerces every argument of every body.
-		if (session.nullSafety.active())
-			session.nullSafety.checkConversion(value, expected, use == null ? Argument(callee, position) : use);
-		if (!converted.nonNullCast
-			&& session.nullSafety.requiresLegacyToStrictFunctionCheck(callee, expected, position))
-			return new TypedExpression(TCast(converted), expected, converted.span, false, null, null, null, null, true);
-		return converted;
-	}
+			?use:NullSafetyUse):TypedExpression
+		return decodedId(b -> coerceArgumentId(b, b.encodeExpr(value), expected, callee, position, use));
 
 	public function coerceId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
 			code:DiagnosticCode = DiagnosticCode.VALUE_CONVERSION, ?use:NullSafetyUse):TypedExprId {
@@ -479,12 +404,6 @@ class ConversionResolver {
 	function requiresNonNullDynamicCast(expected:CompilerType):Bool
 		return session.nullSafety.checksDynamicCast(expected);
 
-	/** `value`, a Dynamic, cast to `expected`, rejecting null where `requiresNonNullDynamicCast` says so and `checkNonNull`. */
-	function dynamicCast(value:TypedExpression, expected:CompilerType, span:SourceSpan,
-			checkNonNull = true):TypedExpression
-		return new TypedExpression(TCast(value), expected, span, false, null, null, null, null,
-			checkNonNull && requiresNonNullDynamicCast(expected));
-
 	public function adaptFunctionId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
 			span:SourceSpan, checkNonNull:Bool = true):TypedExprId {
 		var actual = b.exprTypeAt(valueId);
@@ -556,8 +475,8 @@ class ConversionResolver {
 			callable = new TypedExpression(TCaptured(captureName), actual, span, false, null, actual),
 			callArguments = [
 				for (index in 0...arguments.length)
-					adaptFunctionValue(new TypedExpression(TLocal(arguments[index].local),
-					arguments[index].type, span), sourceArguments[index], span)
+					b.decodeExpr(adaptFunctionValueId(b, b.emitLocal(arguments[index].local, arguments[index].type,
+					span), sourceArguments[index], span))
 			],
 			call = new TypedExpression(TClosureCall(callable, callArguments), sourceResult, span),
 			statements:Array<TypedStatement> = [];
@@ -565,7 +484,8 @@ class ConversionResolver {
 			statements.push(TExpression(call, span));
 			statements.push(TReturnVoid(span));
 		} else if (!sourceResult.match(TVoid))
-			statements.push(TReturn(adaptFunctionValue(call, targetResult, span), span));
+			statements.push(TReturn(b.decodeExpr(adaptFunctionValueId(b, b.encodeExpr(call), targetResult, span)),
+				span));
 		else
 			return b.emitCastId(valueId, expected, span);
 		session.closureConversion.addEnvironment(environmentName, envCaptures);
@@ -757,7 +677,7 @@ class ConversionResolver {
 					context, position, code);
 				session.representation.boundaryCastId(b, converted, expected);
 			case ToFunction(method, _):
-				var call = b.encodeExpr(abstractMethodCall(b.decodeExpr(valueId), method, span));
+				var call = abstractMethodCallId(valueId, method, span);
 				convertId(b, call, expected, context, position, code);
 			case ToType(declared):
 				var converted = session.representation.boundaryCastId(b, valueId, declared);
@@ -793,113 +713,6 @@ class ConversionResolver {
 	/** What a mismatch names: `context`, or, with `position` set, that argument of a call to `context`. */
 	static function subject(context:String, position:Int):String
 		return position == 0 ? context : 'argument $position to "$context"';
-
-	function convert(value:TypedExpression, expected:CompilerType, context:String, position:Int,
-			code:DiagnosticCode):TypedExpression {
-		expected = unifyAt(value.type, expected);
-		if (session.monomorphs.active() && Monomorphs.contains(value.type))
-			value = new TypedExpression(value.expression, Monomorphs.resolve(value.type), value.span,
-				value.stableFlowValue, value.mapKeySource, value.storageType, value.semanticReference, null,
-				value.nonNullCast);
-		var actual = value.type, span = value.span;
-		return switch step(actual, expected, context, position, code, span) {
-			case AsNever:
-				neverAs(value, expected);
-			case ParameterConversion:
-				new TypedExpression(TParameterConversion(value, Coerce), expected, span, value.stableFlowValue);
-			case DynamicCast(checked):
-				new TypedExpression(TCast(value), expected, span, false, null, null, null, null, checked);
-			case IterationAdapter:
-				iterationAdapter(value, expected);
-			case NullableEnumToInterface(element, interfaceType):
-				var id =
-					new TypedLocal('$' + 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}'),
-					local = new TypedExpression(TLocal(id), actual, span),
-					isNull = new TypedExpression(TEqual(local, nullOf(actual, span)), TBool, span),
-					present = convert(new TypedExpression(TCast(local), element, span), interfaceType, context,
-						position,
-						code),
-					result = isNullable(expected) ? new TypedExpression(TNullableWrap(present), expected,
-						span) : present;
-				new TypedExpression(TBlockExpression([TVar(id, value, span)],
-					new TypedExpression(TConditional(isNull, nullOf(expected, span), result), expected, span)),
-					expected,
-					span);
-			case NullableUInt32ToDynamic:
-				new TypedExpression(TToDynamic(value), expected, span);
-			case ConvertAndWrap(element):
-				new TypedExpression(TNullableWrap(convert(value, element, context, position, code)), expected, span);
-			case NullableAbstract(element, target):
-				var id = new TypedLocal('$'
-					+ 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}'),
-					local = new TypedExpression(TLocal(id), actual, span),
-					isNull = new TypedExpression(TEqual(local, nullOf(actual, span)), TBool, span),
-					present = convert(new TypedExpression(TCast(local), element, span), target, context, position,
-						code),
-					result = new TypedExpression(TNullableWrap(present), expected, span);
-				new TypedExpression(TBlockExpression([TVar(id, value, span)],
-					new TypedExpression(TConditional(isNull, nullOf(expected, span), result), expected, span)),
-					expected,
-					span);
-			case UnwrapToAbstract(element):
-				convert(new TypedExpression(TCast(value), element, span), expected, context, position, code);
-			case Same(enumInstantiations):
-				var rebuilt = enumInstantiations ? enumSpecializationConversion(value, expected, span) : null;
-				rebuilt != null ? rebuilt : ValueCopy.bind(session, value, expected);
-			case IntToFloat:
-				new TypedExpression(TIntToFloat(value), TFloat, span);
-			case IntToInt64:
-				new TypedExpression(TIntToInt64(value), TInt64, span);
-			case NarrowIntegerWidening:
-				var integer = new TypedExpression(TCast(value), TInt, span);
-				switch expected {
-					case TInt64: new TypedExpression(TIntToInt64(integer), TInt64, span);
-					case TFloat: new TypedExpression(TIntToFloat(integer), TFloat, span);
-					case TInt: integer;
-					default: new TypedExpression(TCast(value), expected, span);
-				}
-			case PlainCast:
-				new TypedExpression(TCast(value), expected, span);
-			case ToDynamic:
-				// A dynamic box stores a pointer, not an inline copy. Own a value-class payload before boxing it.
-				var owned = ValueCopy.bind(session, value, actual), enumType = EnumDynamicBox.enumType(actual);
-				if (enumType != null) EnumDynamicBox.box(session, owned, enumType, span, expected);
-				else switch actual {
-					case TArray(element):
-						var arrayEnum = EnumDynamicBox.enumType(element);
-						if (arrayEnum == null) new TypedExpression(TToDynamic(owned), expected, span);
-						else {
-							var view = new TypedExpression(TCast(owned), CompilerTypes.ARRAY_DYNAMIC, span);
-							new TypedExpression(TToDynamic(EnumDynamicBox.view(session, view, arrayEnum, span)),
-								expected,
-								span);
-						}
-					default: new TypedExpression(TToDynamic(owned), expected, span);
-				};
-			case ToInterface(name):
-				// The interface value owns a boxed copy of a struct, not the source place.
-				var converted = switch actual {
-					case TInstance(NominalKind.Enum, _, _):
-						var adapter = EnumInterfaceAdapter.request(session, actual, expected, span);
-						new TypedExpression(TNew(adapter, [value], true),
-							CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(adapter)), span);
-					default: ValueCopy.bind(session, value, actual);
-				};
-				new TypedExpression(TToInterface(converted, name), expected, span);
-			case WrapNullable:
-				wrapNullable(value, expected);
-			case ReferenceCast:
-				adaptFunction(value, expected, span);
-			case AbstractCast:
-				abstractCast(value, expected, context, position, code);
-			case NullableDefault:
-				nullableWithDefault(value, expected, context, position, code);
-		};
-	}
-
-	/** A null of the nullable `type`. */
-	static function nullOf(type:CompilerType, span:SourceSpan):TypedExpression
-		return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type, span);
 
 	/**
 	 * Why a structure that comes from an object literal of another unit does not convert to `expected`, when gaining optional fields
@@ -962,6 +775,13 @@ class ConversionResolver {
 			case TNullLiteral: true;
 			case TCast(inner) | TToDynamic(inner) | TNullableWrap(inner): isNullValue(inner);
 			case TParameterConversion(inner, _): isNullValue(inner);
+			default: false;
+		};
+
+	public static function isNullValueId(b:TypedBodyBuilder, id:TypedExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KNullLiteral: true;
+			case KCast | KToDynamic | KNullableWrap | KParameterConversion: isNullValueId(b, b.exprArg0At(id));
 			default: false;
 		};
 
@@ -1224,112 +1044,9 @@ class ConversionResolver {
 			default: null;
 		};
 
-	/** Reify an explicitly erased structural contract once at the boundary, never inside a loop. */
-	function iterationAdapter(value:TypedExpression, expected:CompilerType):TypedExpression {
-		var fields = switch expected {
-			case TAnonymous(_, fields): fields;
-			default: throw new InternalError("Expected iteration contract");
-		};
-		var span = value.span, context = session.currentContext.name;
-		var id = session.counters.nextFunctionAdapter(context);
-		var localName = new TypedLocal("$iteration-source:" + context + ":" + id);
-		var local = new TypedExpression(TLocal(localName), value.type, span);
-		var output:Array<compiler.types.TypedAst.TypedObjectField> = [];
-		for (field in fields) {
-			var functionName = "$iteration-adapter:" + context + ":" + id + ":" + field.name;
-			var environment = functionName + ":env";
-			var captures:Array<TypedCapture> = [
-				{
-					field: "source",
-					local: localName,
-					type: value.type,
-					storageType: value.type,
-					source: CaptureExpression(local)
-				}
-			];
-			var captured = new TypedExpression(TCaptured("source"), value.type, span, false, null, value.type);
-			var result = switch field.type {
-				case TFunction([], result, _): result;
-				default: throw new InternalError("Expected protocol method");
-			};
-			var call = switch (captured.type) {
-				case TArray(_), TMap(_, _) if (field.name == "keyValueIterator"):
-					collectionMethodCall(captured, field.name);
-				default: IterationProtocol.call(session, captured, field.name);
-			};
-			var converted = coerce(call, result, "iteration method result");
-			session.closureConversion.addEnvironment(environment, captures);
-			session.closureConversion.addFunction({
-				name: functionName, role: IterationFunction,
-				origin: context,
-				originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
-				owner: environment,
-				isStatic: false,
-				isConstructor: false,
-				arguments: [],
-				result: result,
-				statements: [TReturn(converted, span)],
-				cells: [],
-				cellCaptures: [],
-				span: span
-			});
-			output.push({
-				name: field.name,
-				value: new TypedExpression(TLambda(functionName, environment, captures), field.type, span)
-			});
-		}
-		new AnonymousTypeRegistry(session).register(expected);
-		var name = switch expected {
-			case TAnonymous(name, _): name;
-			default: "";
-		};
-		return new TypedExpression(TBlockExpression([TVar(localName, ValueCopy.bind(session, value, value.type), span)],
-			new TypedExpression(TObjectLiteral(name, output, false), expected, span)),
-			expected, span);
-	}
-
-	/** `value` as an `expected` by an abstract's implicit conversion: the route `AbstractConversionGraph.route` finds. */
-	function abstractCast(value:TypedExpression, expected:CompilerType, context:String, position:Int,
-			code:DiagnosticCode):TypedExpression {
-		var route = session.declarations.conversions.route(value.type, expected);
-		return switch route {
-			case FromFunction(name, argument):
-				new TypedExpression(TCall(name, [convert(value, argument, context, position, code)]), expected,
-					value.span);
-			// A value of the very type the abstract converts from or to is the abstract's as it is.
-			case FromType(declared):
-				var converted = TypeRelations.equals(value.type, declared) ? value : convert(value, declared, context,
-					position,
-					code);
-				session.representation.boundaryCast(converted, expected);
-			case ToFunction(method, _):
-				var call = abstractMethodCall(value, method, value.span);
-				convert(call, expected, context, position, code);
-			case ToType(declared):
-				var converted = session.representation.boundaryCast(value, declared);
-				TypeRelations.equals(declared, expected) ? converted : convert(converted, expected, context, position,
-					code);
-			case null:
-				throw new InternalError("An abstract cast has no conversion route");
-		};
-	}
-
 	public function adaptFunction(value:TypedExpression, expected:CompilerType, span:SourceSpan,
-			checkNonNull:Bool = true):TypedExpression {
-		var converted = (switch (value.type) {
-			case TDynamic: true;
-			default: false;
-		})
-			&& anonymousTarget(expected) != null ? dynamicCast(value, expected, span,
-			checkNonNull) : functionAdapter(value,
-			expected, span, checkNonNull);
-		return switch [value.type, expected] {
-			case [TArray(element), TArray(TDynamic)]:
-				var enumType = EnumDynamicBox.enumType(element);
-				enumType == null ? converted : EnumDynamicBox.view(session, converted, enumType, span);
-			default: converted;
-		};
-	}
+			checkNonNull:Bool = true):TypedExpression
+		return decodedId(b -> adaptFunctionId(b, b.encodeExpr(value), expected, span, checkNonNull));
 
 	/** A callable's argument/result ABI needs an adapter even when both values are references. */
 	public static function functionSignaturesDiffer(actual:CompilerType, expected:CompilerType):Bool {
@@ -1339,138 +1056,6 @@ class ConversionResolver {
 			&& target != null
 			&& !TypeRelations.equals(TFunction(source.arguments, source.result, []),
 			TFunction(target.arguments, target.result, []));
-	}
-
-	function functionAdapter(value:TypedExpression, expected:CompilerType, span:SourceSpan,
-			checkNonNull:Bool = true):TypedExpression {
-		var sourceSignature = expectedFunctionType(value.type),
-			targetSignature = expectedFunctionType(expected);
-		if (sourceSignature == null || targetSignature == null) {
-			var rebuilt = enumSpecializationConversion(value, expected, span);
-			return rebuilt != null ? rebuilt : value.type.match(TDynamic) ? dynamicCast(value, expected, span,
-				checkNonNull) : new TypedExpression(TCast(value), expected, span);
-		}
-		if (isNullable(value.type) && functionSignaturesDiffer(value.type, expected)) {
-			// Evaluate the callable once and retain null as null rather than creating
-			// a non-null wrapper which would call a missing function later.
-			var contextName = session.currentContext.name,
-				adapterId = session.counters.peekFunctionAdapter(contextName),
-				localName = new TypedLocal('$' + 'nullable-function-adapter:$contextName:$adapterId'),
-				local = new TypedExpression(TLocal(localName), value.type, span),
-				sourceType = TFunction(sourceSignature.arguments, sourceSignature.result, []),
-				nonNull = new TypedExpression(TCast(local), sourceType, span),
-				adapted = functionAdapter(nonNull, expected, span, false),
-				nullValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
-					value.type, span),
-				condition = new TypedExpression(TEqual(local, nullValue), TBool, span),
-				result = new TypedExpression(TConditional(condition,
-					new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), expected, span),
-					adapted),
-					expected, span);
-			return new TypedExpression(TBlockExpression([TVar(localName, value, span)], result), expected, span);
-		}
-		var sourceArguments = sourceSignature.arguments,
-			sourceResult = sourceSignature.result,
-			targetArguments = targetSignature.arguments,
-			targetResult = targetSignature.result;
-		if (sourceArguments.length != targetArguments.length || TypeRelations.equals(value.type, expected))
-			return new TypedExpression(TCast(value), expected, span);
-		var contextName = session.currentContext.name,
-			adapterId = session.counters.nextFunctionAdapter(contextName);
-		var adapterName = '$' + 'function-adapter:$contextName:$adapterId',
-			environmentName = '$' + 'function-adapter-env:$contextName:$adapterId',
-			captureName = '__adapted_callable',
-			arguments:Array<TypedArgument> = [for (index in 0...targetArguments.length)
-				{
-					local: new TypedLocal('$' + 'adapter_arg_$index'),
-					type: targetArguments[index]
-				}],
-			captures:Array<TypedCapture> = [
-				{
-					field: captureName,
-					local: new TypedLocal(captureName),
-					type: value.type,
-					storageType: value.type,
-					source: CaptureExpression(value)
-				}
-			],
-			callable = new TypedExpression(TCaptured(captureName), value.type, span, false, null, value.type),
-			callArguments = [
-				for (index in 0...arguments.length)
-					adaptFunctionValue(new TypedExpression(TLocal(arguments[index].local),
-					arguments[index].type,
-					span), sourceArguments[index], span)
-			],
-			call = new TypedExpression(TClosureCall(callable, callArguments), sourceResult, span),
-			statements:Array<TypedStatement> = [];
-		if ((switch (targetResult) {
-			case TVoid: true;
-			default: false;
-		})) {
-			statements.push(TExpression(call, span));
-			statements.push(TReturnVoid(span));
-		} else if ((switch (sourceResult) {
-			case TVoid: false;
-			default: true;
-		}))
-			statements.push(TReturn(adaptFunctionValue(call, targetResult, span), span));
-		else
-			return new TypedExpression(TCast(value), expected, span);
-		session.closureConversion.addEnvironment(environmentName, captures);
-		session.closureConversion.addFunction({
-			name: adapterName, role: OtherFunction,
-			origin: contextName,
-			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
-			owner: environmentName,
-			isStatic: false,
-			isConstructor: false,
-			arguments: arguments,
-			result: targetResult,
-			statements: statements,
-			cells: [],
-			cellCaptures: [],
-			span: span
-		});
-		return new TypedExpression(TLambda(adapterName, environmentName, captures), expected, span);
-	}
-
-	function adaptFunctionValue(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression {
-		if (TypeRelations.equals(value.type, target))
-			return value;
-		if (functionSignaturesDiffer(value.type, target))
-			return functionAdapter(value, target, span, false);
-		// A null passed to or returned by the adapted function reads as the number's default, as on Haxe's HashLink target,
-		// without W1001: no expression here takes the `??` it suggests.
-		if (session.relations.conversion(value.type, target).match(UnwrapNullableDefault))
-			return readWithDefault(value, target, "function value", 0, DiagnosticCode.ASSIGNMENT_OR_BINDING);
-		if ((switch (value.type) {
-			case TInt: true;
-			default: false;
-		}) && (switch (target) {
-			case TFloat: true;
-			default: false;
-		}))
-			return new TypedExpression(TIntToFloat(value), TFloat, span);
-		if ((switch (value.type) {
-			case TInt: true;
-			default: false;
-		}) && (switch (target) {
-			case TInt64: true;
-			default: false;
-		}))
-			return new TypedExpression(TIntToInt64(value), TInt64, span);
-		if ((switch (value.type) {
-			case TFloat: true;
-			default: false;
-		}) && (switch (target) {
-			case TInt: true;
-			default: false;
-		}))
-			return new TypedExpression(TFloatToInt(value), TInt, span);
-		var rebuilt = enumSpecializationConversion(value, target, span);
-		if (rebuilt != null)
-			return rebuilt;
-		return new TypedExpression(TCast(value), target, span);
 	}
 
 	/**
@@ -1491,42 +1076,14 @@ class ConversionResolver {
 		};
 		if (enumId == null || EnumRuntimeType.name(sourceType) == EnumRuntimeType.name(targetType))
 			return null;
-		var declaration = session.enumDecls.getById(enumId.symbol);
-		if (declaration == null)
-			return null;
-		var name = enumId.name;
-		// A recursive enum's payload holds the enum again, which would rebuild without end at compile time.
-		if (session.enumRepresentations.isRecursive(name))
-			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-				'Converting the recursive generic enum "$name" between instantiations is not supported yet ('
-				+ SemanticSignature.display(sourceType) + ' to ' + SemanticSignature.display(targetType) + ')', span));
-		var representation = session.representation,
-			localName = new TypedLocal(session.temporaryName('$' + 'enum-conversion:')),
-			local = new TypedExpression(TLocal(localName), sourceType, span);
-		var rebuilt:Null<TypedExpression> = null;
-		for (offset in 0...declaration.cases.length) {
-			var caseIndex = declaration.cases.length - 1 - offset,
-				parameters = declaration.cases[caseIndex].params;
-			var arguments = [for (fieldIndex in 0...parameters.length) {
-				var parameter = parameters[fieldIndex],
-					read = representation.boundaryCast(new TypedExpression(TEnumField(local, caseIndex, fieldIndex),
-						representation.enumStorageType(declaration.typeParameters, parameter, sourceType), span),
-						representation.enumParameterType(declaration.typeParameters, parameter, sourceType)),
-					converted = adaptFunctionValue(read,
-						representation.enumParameterType(declaration.typeParameters, parameter, targetType), span);
-				representation.boundaryCast(converted,
-					representation.enumStorageType(declaration.typeParameters, parameter, targetType));
-			}];
-			var constructed = new TypedExpression(TEnumConstruct(name, caseIndex, arguments), targetType, span);
-			rebuilt = rebuilt == null ? constructed
-				: new TypedExpression(TConditional(new TypedExpression(TEqual(new TypedExpression(TEnumIndex(local),
-				TInt, span), new TypedExpression(TIntLiteral(caseIndex), TInt, span)), TBool, span), constructed,
-				rebuilt),
-				targetType, span);
-		}
-		if (rebuilt == null)
-			return null;
-		return new TypedExpression(TBlockExpression([TVar(localName, value, span)], rebuilt), targetType, span);
+		var result:Null<TypedExpression> = null;
+		decodedId(b -> {
+			var id = enumSpecializationConversionId(b, b.encodeExpr(value), target, span);
+			if (id != TypedExprId.NONE)
+				result = b.decodeExpr(id);
+			return id != TypedExprId.NONE ? id : b.emitNullLiteral(TNull, span);
+		});
+		return result;
 	}
 
 	static function expectedFunctionType(type:Null<CompilerType>):Null<{

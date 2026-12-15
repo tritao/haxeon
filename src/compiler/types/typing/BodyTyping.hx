@@ -150,6 +150,8 @@ interface BodyTyping {
 	function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression;
 	function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan,
 			fromDynamic:Bool):TypedExpression;
+	function elaborateCastId(valueId:compiler.types.TypedBody.TypedExprId, target:CompilerType, span:SourceSpan,
+			fromDynamic:Bool):compiler.types.TypedBody.TypedExprId;
 	function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression;
 	function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation, arguments:Array<TypedExpression>,
 			span:compiler.core.Source.SourceSpan):TypedExpression;

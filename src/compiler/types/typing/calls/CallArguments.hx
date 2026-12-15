@@ -166,6 +166,15 @@ class CallArguments {
 		return bodyTyper.typeExpression(expression, scope, expectedType);
 	}
 
+	public function typeExpressionValueId(expression:AstExpression, scope:Scope,
+			?expectedType:CompilerType):TypedExprId {
+		session.immediateLambda = switch expression {
+			case Lambda(_, _, _, span, _): span;
+			default: null;
+		};
+		return bodyTyper.typeExpressionId(expression, scope, expectedType);
+	}
+
 	/**
 	 * Argument `index` of a call to a declared function or a builtin method. A lambda written as one is taken to run during the
 	 * call, as Haxe's null safety takes a callback the callee does not store (`TypingContext.nullSafetyClosure`).

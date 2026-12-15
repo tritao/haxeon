@@ -63,8 +63,9 @@ class TypeReflection {
 	 * arguments an array literal; else the call of `runtime.ClassOf`'s function of that name, on the class as a value.
 	 * `typeExpression` types an expression it is written out as, and `typeHeld` the call as one of the function it names.
 	 */
-	public static function type(session:TypingSession, name:String, arguments:AstExprList, span:SourceSpan,
-			typeExpression:AstExpression->TypedExpression, typeHeld:String->TypedExpression):TypedExpression {
+	public static function typeId(session:TypingSession, b:compiler.types.TypedBody.TypedBodyBuilder, name:String,
+			arguments:AstExprList, span:SourceSpan, typeExpression:AstExpression->compiler.types.TypedBody.TypedExprId,
+			typeHeld:String->compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
 		var instance = name == StdlibNames.TYPE_CREATE_INSTANCE, expected = instance ? 2 : 1;
 		if (arguments.length != expected)
 			fail(DiagnosticCode.CALL_FORM,
@@ -86,7 +87,7 @@ class TypeReflection {
 		// The object is made without running its constructor, so its variables hold their type's default, null for a
 		// reference: a field is never-null only where every object of the class is constructed (`IrNonNullFields`).
 		session.nullSafety.checkCreateEmptyInstance(className, span);
-		return new TypedExpression(TNew(className, [], false),
+		return b.emitNewIds(className, false, 0, 0,
 			TInstance(NominalKind.Class, DeclarationId.of(className), []),
 			span);
 	}
