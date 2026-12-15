@@ -236,7 +236,13 @@ class TestRunner {
 			// A live session's builds patch one module, whose layout keeps what earlier builds published, so its bytes are not a
 			// fresh build's: its reuse checks compare each warm program with a fresh one (`--check-reuse`), and its last module runs.
 			if (!run.plain) {
-				File.saveBytes(output, File.getBytes(Path.join([directory, 'warm-${edits.length}.hl'])));
+				var last = Path.join([directory, 'warm-${edits.length}.hl']);
+				if (!worker.awaitLiveModule(last))
+					return {
+						status: 1,
+						output: 'the compile server answered the live rebuild of $source but never wrote its whole module (no $last.live.full)\n'
+					};
+				File.saveBytes(output, File.getBytes(last));
 				return {status: 0, output: 'compiled $source (live warm edit rebuilds) -> $output\n'};
 			}
 			// The fresh builds come last: each starts the session over.

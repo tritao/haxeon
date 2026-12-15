@@ -2,6 +2,7 @@ import compiler.Frontend;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrGraphLifetime;
@@ -58,7 +59,7 @@ class OpportunityCensusMain {
 		program.functions.push(caller);
 		var before = IrBodyCodec.encode(caller), lifetimes = new IrGraphLifetime(program);
 		expect(!lifetimes.isBuilder("leak"), "a builder that publishes a child cannot produce a private graph");
-		var row = IrOpportunityCensus.inspect(caller, [], [], true, null, lifetimes);
+		var row = IrOpportunityCensus.inspect(caller, [], IrObjectTable.of([]), true, null, lifetimes);
 		expect(row.graphs.length == 5, "classify each call of the graph builder separately");
 		expect(row.graphs[0].scope == "single block", "a recursive visitor may update scalar fields");
 		expect(row.graphs[1].scope == "GlobalSet in publish", "a child published by a visitor escapes");
@@ -124,7 +125,7 @@ class OpportunityCensusMain {
 		program.functions.push(caller);
 		var lifetimes = new IrGraphLifetime(program);
 		expect(lifetimes.isBuilder("chain") && !lifetimes.isBuilder("retained"), "only private chains qualify");
-		var sites = IrOpportunityCensus.inspect(caller, [], [], true, null, lifetimes).graphs;
+		var sites = IrOpportunityCensus.inspect(caller, [], IrObjectTable.of([]), true, null, lifetimes).graphs;
 		expect(sites.length == 5 && sites[0].kind == "chain" && sites[0].scope == "single block",
 			"follow a chain returned from a loop");
 		expect(sites[1].kind == "array" && sites[1].builder == "numbers" && sites[1].scope == "single block",
@@ -141,9 +142,7 @@ class OpportunityCensusMain {
 			'class Box { public var value:Int; public function new() { value=7; } } function scan():Int { var b=new Box(); var sum=0; for(i in 0...10) sum+=b.value; return sum; } function main():Int return 0;';
 		var program = Frontend.compile(source);
 		IrInliner.run(program, compiler.ir.pipeline.TargetProfile.wasm);
-		var objects:Map<String, IrObject> = [];
-		for (object in program.objects)
-			objects.set(object.name, object);
+		var objects = IrObjectTable.of([for (object in program.objects) object.name => object]);
 		var fn:Null<IrFunction> = null;
 		for (candidate in program.functions)
 			if (candidate.name == Frontend.functionName("scan"))

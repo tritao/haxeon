@@ -1,10 +1,11 @@
 import compiler.Frontend;
 import compiler.ir.Ir.IrType;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrProgramAssembler;
-import compiler.ir.IrVerifier;
 import sys.io.File;
 
 /** The shared IR retains the payload identity needed to select nullable struct storage. */
@@ -21,7 +22,7 @@ class NullableStructIrMain {
 				bare = compiler.ir.gen.IrGenerator.forProgram(typed),
 				objects = IrProgramAssembler.objectsFrom(bare, typed),
 				generator = bare.withObjects(objects),
-				declarations = [for (object in objects) object.name => object];
+				declarations = IrObjectTable.of([for (object in objects) object.name => object]);
 			for (typedFunction in typed.functions) {
 				var fn = generator.generateFunction(typedFunction), body = fn.encodedBody();
 				IrVerifier.verifyTargetFree(fn, declarations);

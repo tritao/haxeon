@@ -1268,7 +1268,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Binds the worker's `DeclarationTypeTable` overlay after its `BodyTyper` is constructed. */
 	public function bindWorkerTypes(parentTypes:DeclarationTypeTable,
-			@:escaping defaultValueType:compiler.syntax.Ast.AstExpression->Null<CompilerType>):Void {
+			@:escaping defaultValueType:DeclarationTypeTable.DefaultValueType):Void {
 		types = parentTypes.workerClone(this, declarations.declaredTypes, defaultValueType);
 		declarations.bindTypes(types);
 	}
@@ -1411,7 +1411,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return env.helperSpan(type, fallback, declarations, classDecls, enumDecls, reads());
 
 	public function bindSemantic(semantic:SemanticProgram,
-			?defaultValueType:compiler.syntax.Ast.AstExpression->Null<CompilerType>,
+			?defaultValueType:DeclarationTypeTable.DefaultValueType,
 			?typing:DeclarationTypeTable.DeclarationTyping, ?moduleKeys:Array<DeclarationKeys.ModuleDeclarationKeys>,
 			checkKeys:Bool = false):Void {
 		resolvedNames.clear();

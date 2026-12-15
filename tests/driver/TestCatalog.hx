@@ -245,6 +245,7 @@ class TestCatalog {
 		"ModuleCanonicalizerMain",
 		"QualifiedMainTypeMain",
 		"InlineDefaultArgumentMain",
+		"DefaultArgumentTypesMain",
 		"InlineEnumAbstractConstantMain",
 		"InvalidationMain",
 		"LambdaNameMain",

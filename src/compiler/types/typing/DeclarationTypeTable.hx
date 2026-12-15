@@ -18,6 +18,9 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys;
 import compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 
+/** The type an unannotated argument's default value gives it, with `owner` the declaration whose statics it names bare. */
+typedef DefaultValueType = (value:AstExpression, owner:Null<String>) -> Null<CompilerType>;
+
 /** A field's initializer typed in its own unit (`InitializerUnit`), as `DeclarationTypeTable.fieldInitializer` gives it to its slot. */
 typedef FieldInitializerUnit = {
 	/** The field's type: its annotation, or its initializer's; Dynamic for an unannotated field whose initializer failed. */
@@ -185,7 +188,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * The type of an unannotated argument's default value, which the body typer gives; null in a session no body typer binds, where
 	 * such an argument is Dynamic.
 	 */
-	final defaultValueType:Null<AstExpression->Null<CompilerType>>;
+	final defaultValueType:Null<DefaultValueType>;
 
 	/** The unannotated functions being typed, by key, for the span of a cycle diagnostic. */
 	final forcedFunctions:Map<String, AstFunction> = [];
@@ -217,7 +220,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * compared with keys made from the whole program.
 	 */
 	public function new(declared:DeclaredTypes, semantic:Null<SemanticProgram>,
-			defaultValueType:Null<AstExpression->Null<CompilerType>>, ?session:TypingSession,
+			defaultValueType:Null<DefaultValueType>,
+			?session:TypingSession,
 			?typing:DeclarationTyping, ?moduleKeys:Array<ModuleDeclarationKeys>, check:Bool = false,
 			?workerParent:DeclarationTypeTable) {
 		this.declared = declared;
@@ -248,7 +252,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * workers share, and never writes them: what a worker forces that was not pre-forced is its own.
 	 */
 	public function workerClone(workerSession:TypingSession, workerDeclared:DeclaredTypes,
-			@:escaping workerDefaultValueType:Null<AstExpression->Null<CompilerType>>):DeclarationTypeTable
+			@:escaping workerDefaultValueType:Null<DefaultValueType>):DeclarationTypeTable
 		return new DeclarationTypeTable(workerDeclared, null, workerDefaultValueType, workerSession, null, null, false,
 			this);
 
@@ -539,7 +543,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 				var defaultValue = argument.defaultValue;
 				declared.argumentType(argument, substitutions,
 					DeclaredTypes.typedByDefault(argument) && defaultValue != null
-					&& defaultValueType != null ? defaultValueType(defaultValue) : null);
+					&& defaultValueType != null ? defaultValueType(defaultValue, defaultOwner(fn)) : null);
 			}];
 		if (session != null)
 			session.readUnit(key);
@@ -552,6 +556,12 @@ class DeclarationTypeTable implements DeclarationTypes {
 				failedArgumentType(argument);
 			else declared.argumentType(argument, substitutions, null);
 		}];
+	}
+
+	/** The declaration whose statics a default value of `fn` names bare: its owner's, null for a module function. */
+	function defaultOwner(fn:AstFunction):Null<String> {
+		var key = keys.key(fn);
+		return key == null ? null : compiler.core.QualifiedName.parent(key);
 	}
 
 	/**
@@ -805,5 +815,18 @@ class DeclarationCycle extends CompileError {
 	public function new(target:String, diagnostic:Diagnostic) {
 		super(diagnostic);
 		this.target = target;
+	}
+}
+
+/** A structure `DeclarationTypeTable.substitute` is inside: what its fields become, and whether they reach it again. */
+@:nullSafety(Strict)
+private class SubstitutedStructure {
+	public final from:Array<compiler.types.Type.AnonymousField>;
+	public final to:CompilerType;
+	public var reentered = false;
+
+	public function new(from:Array<compiler.types.Type.AnonymousField>, to:CompilerType) {
+		this.from = from;
+		this.to = to;
 	}
 }

@@ -148,6 +148,14 @@ class FrontendPrunePhase {
 		if (record == null || record.prunedIn != count - 1 || record.parseVersion != state.parseVersion
 			|| record.unitsVersion != state.units.version || state.units.anyPending())
 			return false;
+		// A module that joined the program only for the shared helpers it holds (`ProgramUnits`) was not assembled: none of its
+		// declarations' functions are the program's, and a prune made while it was assembled kept them.
+		if (!reached.builtSet.exists(state.name))
+			for (unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn != null && fn.origin == null && !ModuleFunctionEdges.shared(fn))
+					return false;
+			}
 		if (state.packageCode && build.semanticAssembly.wholeReach != null)
 			for (name => unit in state.units.all) {
 				var fn = unit.typed;
@@ -569,9 +577,12 @@ class FrontendPrunePhase {
 					}
 			}
 		}
+		// A function whose IR an analysis left to make stays as the module's typed ones do: all of an assembled module of the
+		// program's own code, else while the program reaches it (a module that joined only for the helpers it holds).
 		if (build.lowerToIr)
 			for (pending in state.units.pendingNames())
-				if (!state.packageCode || originReached(state, pending, readSpecializations))
+				if (!state.packageCode && readSpecializations.builtSet.exists(name)
+					|| originReached(state, pending, readSpecializations))
 					valid.set(pending, true);
 		// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the helpers
 		// it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.

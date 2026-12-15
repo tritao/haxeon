@@ -99,6 +99,21 @@ class CompileWorker {
 	public function compile(arguments:Array<String>):CompileOutcome
 		return answer(send(arguments));
 
+	/**
+	 * Waits for the whole module of a live build to `output`, as a host that reloads it does: a live edit that patches is answered
+	 * once its patch is published, and the server writes the module after the answer, its `.live.full` marker last
+	 * (`CompilerDriver.compile`). False when the marker does not appear while the server runs, which logs why.
+	 */
+	public function awaitLiveModule(output:String):Bool {
+		var marker = output + ".live.full", deadline = Sys.time() + 600;
+		while (!FileSystem.exists(marker)) {
+			if (!alive() || Sys.time() > deadline)
+				return false;
+			Sys.sleep(0.01);
+		}
+		return true;
+	}
+
 	/** Whether the server is still running; one that stopped is not used again. */
 	public function alive():Bool
 		return process.exitCode(false) == null;

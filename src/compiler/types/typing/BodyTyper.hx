@@ -1192,7 +1192,7 @@ class BodyTyper implements BodyTyping {
 				arguments.push(null);
 			else if (argument.defaultValue != null)
 				arguments.push(session.declarations.declaredTypes.argumentType(argument, substitutions,
-					defaultValueType(argument.defaultValue)));
+					defaultValueType(argument.defaultValue, context.lexicalOwner)));
 			else {
 				var variable = requiredType(session.monomorphs.create(argumentOrigin(argument.name, name),
 					argument.span));
@@ -4785,9 +4785,126 @@ class BodyTyper implements BodyTyping {
 		return session.declarations.types.argumentTypes(fn,
 			substitutions == null ? context.typeSubstitutions : substitutions);
 
-	/** The type an unannotated argument's default value gives it, as the declaration query asks it (until slice 4 types it). */
-	public function defaultValueType(value:AstExpression):Null<CompilerType>
-		return knownExpressionType(value);
+	/**
+	 * The type an unannotated argument's default value gives it, as the declaration query asks it: a literal's, a constructed
+	 * class's, a negated number's, or that of the constant the value names (`constantReferenceType`), with `owner` the declaration
+	 * whose statics it names bare. Null for any other value, which leaves the argument Dynamic.
+	 */
+	public function defaultValueType(value:AstExpression, owner:Null<String>):Null<CompilerType> {
+		var known = knownExpressionType(value);
+		if (known != null)
+			return known;
+		var unannotated = AstPredicates.unannotatedExpression(value);
+		return switch unannotated {
+			case Negate(operand, _):
+				var type = defaultValueType(operand, owner);
+				type != null && (type.match(TInt) || type.match(TFloat)) ? type : null;
+			case Variable(_, span, _), Member(_, _, span):
+				var path = referencePath(unannotated);
+				path == null ? null : constantReferenceType(path, owner, span);
+			default: null;
+		};
+	}
+
+	/** The dotted name a variable, or a chain of members of one, writes (`Fill.None`); null for any other expression. */
+	static function referencePath(expression:AstExpression):Null<String>
+		return switch expression {
+			case Variable(name, _, _): name;
+			case Member(object, name, _):
+				var prefix = referencePath(object);
+				prefix == null ? null : prefix + "." + name;
+			default: null;
+		};
+
+	/**
+	 * The type of the constant `name` names, as typing it with no expected type gives it, without typing it: a static of `owner` or
+	 * of a named class, a case without arguments of an enum that has no type parameters, or a value of an enum abstract. Each lookup
+	 * records what it reads, so whatever reads the signature is typed again when the constant's type changes. A static whose type
+	 * is still being inferred (the default is read from its own initializer) gives a type variable, and that is no answer: null.
+	 */
+	function constantReferenceType(name:String, owner:Null<String>, span:SourceSpan):Null<CompilerType> {
+		name = session.staticReference(name);
+		var type = name.indexOf(".") < 0 ? bareConstantType(name, owner, span) : qualifiedConstantType(name, span);
+		return type == null || compiler.types.Monomorphs.contains(type) ? null : type;
+	}
+
+	function bareConstantType(name:String, owner:Null<String>, span:SourceSpan):Null<CompilerType> {
+		var own = owner == null ? null : staticConstantType(owner, name);
+		if (own != null)
+			return own;
+		// A bare case is unique among the enums the file sees, as `uniqueEnumLiteral` resolves it.
+		var enumName:Null<String> = null;
+		for (entry in session.enumsInFile(span.file.path))
+			for (constructor in entry.declaration.cases)
+				if (constructor.name == name && constructor.params.length == 0) {
+					if (enumName != null)
+						return null;
+					enumName = entry.name;
+				}
+		if (enumName != null)
+			return enumCaseType(enumName, name, span);
+		if (session.hasSignature(name) || session.hasClass(name) || session.hasEnum(name))
+			return null;
+		var found:Null<compiler.syntax.Ast.AstAbstract> = null,
+			ownAbstract = owner == null ? null : session.enumAbstractDecls.get(TypeStatics.displayOwner(owner));
+		var candidates = ownAbstract == null ? session.enumAbstractsInFile(span.file.path) : [ownAbstract];
+		for (candidate in candidates)
+			if (hasEnumAbstractValue(candidate, name)) {
+				if (found != null)
+					return null;
+				found = candidate;
+			}
+		if (found == null && ownAbstract != null)
+			for (candidate in session.enumAbstractsInFile(span.file.path))
+				if (hasEnumAbstractValue(candidate, name)) {
+					if (found != null)
+						return null;
+					found = candidate;
+				}
+		return found == null ? null : session.declarations.resolve(NamedType(found.name), span);
+	}
+
+	function qualifiedConstantType(name:String, span:SourceSpan):Null<CompilerType> {
+		var qualifier = requiredString(parentPath(name)), member = lastPathSegment(name);
+		var abstractName = session.enumAbstractName(qualifier);
+		if (abstractName != null) {
+			var declaration = session.enumAbstractDecls.required(abstractName);
+			if (hasEnumAbstractValue(declaration, member))
+				return session.declarations.resolve(NamedType(abstractName), span);
+		}
+		var enumName = BodyTyper.enumName(session.declarations.enumQualifierType(qualifier));
+		if (enumName != null && enumDeclaresCase(enumName, member))
+			return enumCaseType(enumName, member, span);
+		return session.hasClass(qualifier) || session.hasEnum(qualifier)
+			|| session.declarations.abstracts.exists(qualifier)
+			? staticConstantType(qualifier, member) : null;
+	}
+
+	/** The type of the static variable `name` of `className`, inferred from its initializer when it has no annotation. */
+	function staticConstantType(className:String, name:String):Null<CompilerType> {
+		var found = MemberAccess.classField(session, className, name, true);
+		return found == null ? null : session.declarations.types.fieldType(found.declaration.name, found.field, null);
+	}
+
+	/** The type of `enumName`'s case `caseName` without arguments; null when the case takes some, or the enum has type parameters. */
+	function enumCaseType(enumName:String, caseName:String, span:SourceSpan):Null<CompilerType> {
+		var declaration = session.enumConstructorDeclaration(enumName, caseName);
+		if (declaration.typeParameters.length > 0)
+			return null;
+		for (constructor in declaration.cases)
+			if (constructor.name == caseName)
+				return constructor.params.length == 0 ? enumLiteralType(declaration, null, span) : null;
+		return null;
+	}
+
+	static function hasEnumAbstractValue(declaration:compiler.syntax.Ast.AstAbstract, name:String):Bool {
+		var values = declaration.values;
+		if (values != null)
+			for (value in values)
+				if (value.name == name)
+					return true;
+		return false;
+	}
 
 	public function typeDefaultExpression(argument:AstArgument, expected:CompilerType,
 			declarationName:String):TypedExpression {

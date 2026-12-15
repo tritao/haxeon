@@ -78,7 +78,8 @@ class ProcessRunner {
 	static function copyOf(value:Null<String>):Null<String>
 		return value == null ? null : Bytes.ofString(value).toString();
 
-	public static function run(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>,
+	public static function run(command:String, arguments:Array<String>, cwd:Null<String>,
+			environment:Map<String, String>,
 			forwardOutput:Bool = true):Int {
 		#if (target.threaded && !eval)
 		var oldEnvironment = new Map<String, Null<String>>(),

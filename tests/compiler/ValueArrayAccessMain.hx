@@ -44,7 +44,7 @@ class ValueArrayAccessMain {
 		var program = compiler.Frontend.compile(source);
 		function calling(name:String):Bool
 			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
-		var declarations = [for (object in program.objects) object.name => object];
+		var declarations = IrObjectTable.of([for (object in program.objects) object.name => object]);
 		for (fn in program.functions)
 			IrVerifier.verifyTargetFree(fn, declarations);
 		if (!calling(IrValueArrayElementRewrite.CLEAR_SLOT) || !calling(IrValueArrayElementRewrite.REMOVE_AT))
@@ -68,7 +68,7 @@ class ValueArrayAccessMain {
 		var program = compiler.Frontend.compile(source);
 		function calling(program:IrProgram, name:String):Bool
 			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
-		var declarations = [for (object in program.objects) object.name => object];
+		var declarations = IrObjectTable.of([for (object in program.objects) object.name => object]);
 		for (fn in program.functions)
 			IrVerifier.verifyTargetFree(fn, declarations);
 		if (!calling(program, IrArrayFactory.EMPTY)
@@ -92,8 +92,9 @@ class ValueArrayAccessMain {
 			}
 			throw 'IR naming "$name" was accepted';
 		}
-		rejects(IrArrayFactory.EMPTY_PREFIX + "__array_alloc_i32:i32", fn -> IrVerifier.verifyTargetFree(fn, []));
-		rejects(IrArrayFactory.EMPTY_TYPED, fn -> IrVerifier.verifyTargetFree(fn, []));
+		rejects(IrArrayFactory.EMPTY_PREFIX + "__array_alloc_i32:i32",
+			fn -> IrVerifier.verifyTargetFree(fn, IrObjectTable.of([])));
+		rejects(IrArrayFactory.EMPTY_TYPED, fn -> IrVerifier.verifyTargetFree(fn, IrObjectTable.of([])));
 		rejects(IrArrayFactory.EMPTY, fn -> {
 			var left = new IrProgram("main");
 			left.functions = [fn];

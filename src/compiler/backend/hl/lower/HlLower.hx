@@ -224,6 +224,12 @@ class HlLower {
 
 	/** Runtime natives inlined directly in `lowerCall` (`__string_utf8_length`, `__string_byte_at`), by name symbol id. */
 	final inlineRuntimeNatives:Map<Int, String>;
+
+	/**
+	 * The names of the fields some class stores in slots of an inline layout (a nullable scalar's flag and payload, ADR 0023): a
+	 * class instance has no slot of that name, so only `__reflect_field` reads them, never `ODynGet`.
+	 */
+	final slotFieldNames:Map<String, Bool>;
 	final cCallNatives:Array<IrNative> = [];
 	final preparedRuntimeNatives:Null<Array<IrNative>>;
 
@@ -383,6 +389,7 @@ class HlLower {
 			this.cNatives = workerOf.cNatives;
 			this.receiverQueries = workerOf.receiverQueries;
 			this.inlineRuntimeNatives = workerOf.inlineRuntimeNatives;
+			this.slotFieldNames = workerOf.slotFieldNames;
 			this.typedInterfaces = workerOf.typedInterfaces;
 			if (recordFacts) {
 				var facts = new HlWorkerFactLog();
@@ -411,6 +418,7 @@ class HlLower {
 			this.cNatives = [];
 			this.receiverQueries = [];
 			this.inlineRuntimeNatives = [];
+			this.slotFieldNames = [];
 			var tables = new HlTypedMethodTables(p);
 			this.typedInterfaces = tables;
 			var loweringView = new HlLoweringView(tables.keys, null, relocatable ? queries : null, this.settings,
@@ -720,6 +728,12 @@ class HlLower {
 				|| (!trustCache && native.symbol == "__reflect_field" && native.arguments.length == 2)))
 				inlineRuntimeNatives.set(IrSymbol.of(native.name).id, native.symbol);
 		}
+		for (object in program.objects)
+			for (field in object.fields) {
+				var declared = compiler.ir.passes.values.IrInlineValueLayout.fieldOfSlot(field.name);
+				if (declared != "")
+					slotFieldNames.set(declared, true);
+			}
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var layoutExtended = false;
@@ -3621,9 +3635,12 @@ class HlLower {
 						instructions.emit(HlOp.Label, done);
 					case "__reflect_field":
 						// Constant-name field read through HashLink's pre-hashed `ODynGet` when the runtime native is
-						// called directly (no split nullable-scalar / value-box layouts remain to check).
+						// called directly, for a name no class stores in slots (`slotFieldNames`), which the native joins. The VM
+						// hashes an `ODynGet` name's UTF-8 bytes, and the runtime a field name's UTF-16 units: they agree on ASCII only.
 						var nameDef = body.definingRow(body.operand(row, 1));
-						if (nameDef >= 0 && body.opcode(nameDef) == IrOpcode.ConstString) {
+						if (nameDef >= 0 && body.opcode(nameDef) == IrOpcode.ConstString
+							&& isAscii(body.string(nameDef))
+							&& !slotFieldNames.exists(body.string(nameDef))) {
 							var fieldName = body.string(nameDef),
 								object = requireRegister(body.operand(row, 0), registers),
 								fusedCastRow = findFusedDynGetCast(body, block, row, output, uses, firstBinding),
@@ -3669,6 +3686,13 @@ class HlLower {
 						lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 				}
 		}
+	}
+
+	static function isAscii(text:String):Bool {
+		for (index in 0...text.length)
+			if (StringTools.fastCodeAt(text, index) >= 0x80)
+				return false;
+		return true;
 	}
 
 	/** Whether `type` is a scalar whose `SafeCast` from `Dyn` matches typed `ODynGet` (`hl_dyn_geti`/`hl_dyn_getd`). */
