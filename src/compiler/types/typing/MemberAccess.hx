@@ -61,7 +61,7 @@ class MemberAccess {
 		// An abstract's or enum's static variables are its storage class's (`TypeStatics`).
 		if (isStatic && (session.declarations.abstracts.exists(className) || session.hasEnum(className)))
 			className = TypeStatics.storageName(className);
-		return classFieldWalk(session, className, session.classDecls.get(className), name, isStatic);
+		return classFieldWalk(session, className, session.classDecls.header(className), name, isStatic);
 	}
 
 	/** `classField` keyed by pre-interned `DeclarationId`, avoiding outer `StringMap` lookups. */
@@ -70,9 +70,9 @@ class MemberAccess {
 		if (isStatic && (session.declarations.abstracts.existsById(owner.symbol)
 			|| session.enumDecls.existsById(owner.symbol))) {
 			var storage = TypeStatics.storageName(owner.name);
-			return classFieldWalk(session, storage, session.classDecls.get(storage), name, isStatic);
+			return classFieldWalk(session, storage, session.classDecls.header(storage), name, isStatic);
 		}
-		return classFieldWalk(session, owner.name, session.classDecls.getById(owner.symbol), name, isStatic);
+		return classFieldWalk(session, owner.name, session.classDecls.headerById(owner.symbol), name, isStatic);
 	}
 
 	static function classFieldWalk(session:TypingSession, className:String, firstDecl:Null<AstClass>, name:String,
@@ -83,6 +83,7 @@ class MemberAccess {
 		while (owner != null) {
 			if (declaration == null)
 				return null;
+			session.readMember(FactAspect.ClassField, owner, name);
 			for (field in declaration.fields)
 				if (field.name == name && field.isStatic == isStatic)
 					return {declaration: declaration, field: field};
@@ -94,7 +95,7 @@ class MemberAccess {
 				slow = baseClassOf(session, slow);
 			if (owner != null && owner == slow)
 				throw new InternalError('Cyclic class hierarchy while resolving "$className.$name"');
-			declaration = owner == null ? null : session.classDecls.get(owner);
+			declaration = owner == null ? null : session.classDecls.header(owner);
 		}
 		return null;
 	}
@@ -133,7 +134,7 @@ class MemberAccess {
 		return memberBySymbol(session, table, owner.name, owner.symbol, name);
 
 	static function baseClassOf(session:TypingSession, className:Null<String>):Null<String> {
-		var declaration = className == null ? null : session.classDecls.get(className);
+		var declaration = className == null ? null : session.classDecls.header(className);
 		return declaration == null || declaration.base == null ? null : baseName(declaration.base);
 	}
 
@@ -177,7 +178,7 @@ class MemberAccess {
 		var info = memberBySymbol(session, session.methodsByOwnerId, ownerName, ownerSymbol, name);
 		if (info != null)
 			return info;
-		var classDecl = session.classDecls.getById(ownerSymbol);
+		var classDecl = session.classDecls.headerById(ownerSymbol);
 		if (classDecl != null) {
 			var base = classDecl.base;
 			return base == null ? null : findMethod(session, BodyTyper.inheritanceName(base), name);
@@ -196,7 +197,7 @@ class MemberAccess {
 		var info = member(session, session.methodsByOwner, className, name);
 		if (info != null)
 			return info;
-		var classDecl = session.classDecls.get(className);
+		var classDecl = session.classDecls.header(className);
 		if (classDecl != null) {
 			var base = classDecl.base;
 			return base == null ? null : findMethod(session, BodyTyper.inheritanceName(base), name);
@@ -385,7 +386,7 @@ class MemberAccess {
 			return member.visibility.reachable(false);
 		if (session.hasInterface(member.owner))
 			return true;
-		var classDecl = session.classDecls.get(member.owner);
+		var classDecl = session.classDecls.header(member.owner);
 		if (classDecl != null && classDecl.isExtern == true)
 			return true;
 		var abstractDecl = session.declarations.abstractDeclaration(member.owner);
@@ -402,7 +403,7 @@ class MemberAccess {
 	 * nothing is a broken declaration, which the inherited-method check reports (`E1020`); it is not reported again here.
 	 */
 	static function overriddenVisibility(session:TypingSession, owner:String, name:String):AstVisibility {
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classDecls.header(owner);
 		var current = classDecl == null || classDecl.base == null ? null : baseName(classDecl.base),
 			seen:Map<String, Bool> = [];
 		while (current != null && !seen.exists(current)) {
@@ -410,7 +411,7 @@ class MemberAccess {
 			var declared = member(session, session.signaturesByOwner, current, name);
 			if (declared != null && (declared.visibility != AstVisibility.Unwritten || declared.isOverride != true))
 				return declared.visibility == AstVisibility.Unwritten ? AstVisibility.Private : declared.visibility;
-			var base = session.classDecls.get(current);
+			var base = session.classDecls.header(current);
 			current = base == null || base.base == null ? null : baseName(base.base);
 		}
 		return AstVisibility.Public;
@@ -435,7 +436,7 @@ class MemberAccess {
 	}
 
 	static function ownerMetadata(session:TypingSession, owner:String):Array<AstMetadata> {
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classDecls.header(owner);
 		if (classDecl != null)
 			return classDecl.metadata;
 		var enumDecl = session.enumDecls.get(owner);
@@ -460,7 +461,7 @@ class MemberAccess {
 			if (caller == owner)
 				return true;
 			var callerSymbol = session.currentContext.lexicalOwnerSymbol();
-			var declaration = session.classDecls.getById(callerSymbol);
+			var declaration = session.classDecls.headerById(callerSymbol);
 			var current = declaration == null || declaration.base == null ? null : baseName(declaration.base);
 			if (current != null) {
 				var seen:Null<Map<String, Bool>> = null;
@@ -469,7 +470,7 @@ class MemberAccess {
 						throw new InternalError('Cyclic class hierarchy while checking access from "$caller"');
 					if (current == owner)
 						return true;
-					var nextDecl = session.classDecls.get(current);
+					var nextDecl = session.classDecls.header(current);
 					var next = nextDecl == null || nextDecl.base == null ? null : baseName(nextDecl.base);
 					if (next == null)
 						break;

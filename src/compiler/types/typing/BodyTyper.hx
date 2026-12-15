@@ -4002,7 +4002,7 @@ class BodyTyper implements BodyTyping {
 	function isFinalInstanceField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
-				var declaration = session.classDecls.getById(className.symbol);
+				var declaration = session.classForField(className, name);
 				if (declaration == null) false;
 				else {
 					var found = false;
@@ -5467,7 +5467,7 @@ class BodyTyper implements BodyTyping {
 				found;
 			case TInstance(Class, className, _):
 				var found:Null<CompilerType> = null;
-				var classDecl = session.classDecls.getById(className.symbol);
+				var classDecl = session.classForField(className, name);
 				if (classDecl != null) {
 					for (field in classDecl.fields)
 						if (field.name == name && !field.isStatic)

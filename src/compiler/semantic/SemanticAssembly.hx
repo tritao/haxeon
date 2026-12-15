@@ -2382,6 +2382,8 @@ class SemanticAssembly {
 			case Unit: {kind: DependencySignature, via: "unit"};
 			case Initializer: {kind: DependencySignature, via: "initializer"};
 			case Shape: {kind: StructuralDependency, via: "shape"};
+			case GenericMembers: {kind: StructuralDependency, via: "generic-members"};
+			case ClassField: {kind: StructuralDependency, via: "field"};
 			case Members: {kind: StructuralDependency, via: "members"};
 			case Kind: {kind: StructuralDependency, via: "kind"};
 			case TypeKind: {kind: StructuralDependency, via: "type-kind"};

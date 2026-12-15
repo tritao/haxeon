@@ -681,7 +681,8 @@ class FrontendLoweringPhase {
 					}
 			var id = facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit);
 			facts.recordUnit(id,
-				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, read, module, specializations,
+				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, facts.withoutCoveredFields(read),
+				module, specializations,
 				reads.standalone.exists(unit)));
 		}
 	}

@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import compiler.core.Diagnostic.CompileError;
 
 /**
  * In a command-line build (no semantic index), a caller of an instance method is regenerated when that method's
@@ -25,7 +26,55 @@ class MethodCallInvalidationMain {
 		throw '$label: $callerName was not regenerated when Gate.worst gained a parameter: ${changed.regenerated}';
 	}
 
+	static function checkMemberReads():Void {
+		var compiler = new Compiler("stdlib");
+		function box(extra:String, value:String, answer:String):Void
+			compiler.update("Box.hx", "class Box { public function new() {} public var value:" + value
+				+ "; public function answer():" + answer + "; " + extra + " }");
+		box("", "Int = 21", "Int return 21");
+		compiler.update("Reads.hx", "function read(box:Box):Int return box.value;");
+		compiler.update("Calls.hx", "function call(box:Box):Int return box.answer();");
+		compiler.update("Main.hx", "function main():Int return Reads.read(new Box()) + Calls.call(new Box());");
+		compiler.compile("Main", null, false);
+		for (extra in ["public var unused:Int;", "public function unused():Int return 0;"]) {
+			box(extra, "Int = 21", "Int return 21");
+			var edit = compiler.compile("Main", null, false);
+			for (name in ["main", "Reads.read", "Calls.call"])
+				if (edit.retyped.contains(name))
+					throw 'unrelated member edit retyped $name: ${edit.retyped}';
+		}
+		for (field in [true, false]) {
+			box("", field ? 'String = "x"' : "Int = 21", field ? "Int return 21" : 'String return "x"');
+			try {
+				compiler.compile("Main", null, false);
+				throw "a member changed type without rechecking its caller";
+			} catch (error:CompileError) {
+				if (error.diagnostic.code != "E1003")
+					throw error;
+			}
+		}
+	}
+
+	static function checkGenericFields():Void {
+		var compiler = new Compiler("stdlib");
+		function holder(field:String):Void
+			compiler.update("Holder.hx", "class Holder<T> { public var value:T; public var " + field
+				+ "; public function new(v:T) { value = v; } public function map<U>(f:T->U):Holder<U> return new Holder(f(value)); }");
+		holder("first:Int");
+		compiler.update("Main.hx", "function main():Int return new Holder(21).map(v -> v * 2).value;");
+		compiler.compile("Main", null, false);
+		holder("other:Int");
+		var rename = compiler.compile("Main", null, false);
+		if (rename.retyped.contains("main"))
+			throw 'unrelated generic field rename retyped main: ${rename.retyped}';
+		holder("other:T");
+		if (!compiler.compile("Main", null, false).retyped.contains("main"))
+			throw "generic parameter usage changed without rechecking main";
+	}
+
 	static function main():Void {
+		checkGenericFields();
+		checkMemberReads();
 		check("local",
 			"class Main { static function main():Int { var gate = new Gate(); return gate.worst() > 0.5 ? 0 : 1; } }",
 			"Main.main");

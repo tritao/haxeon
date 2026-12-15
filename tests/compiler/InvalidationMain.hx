@@ -50,11 +50,15 @@ class InvalidationMain {
 		structural.update("model/Value.hx",
 			"package model; class Value { public var kept:Int; public var changed:Int; public function new() kept = 1; }");
 		var layout = structural.compile("Main");
-		// A function that reads a member of the class is typed again; one that only holds a value of it is not.
-		expectReason(layout.invalidations, "Main.kept", StructuralDependency, "model.Value");
+		// A field read depends on that name, even when the receiver comes from another field.
+		expect(!layout.retyped.contains("Main.kept"), "an unrelated field retyped Main.kept: " + layout.retyped);
 		for (entry in layout.invalidations)
 			expect(entry.artifact != "Holds.holds", "a function that reads none of a class's members was typed again: "
 				+ layout.invalidations);
+
+		structural.update("model/Value.hx",
+			"package model; class Value { public final kept:Int; public var changed:Int; public function new() kept = 1; }");
+		expectReason(structural.compile("Main").invalidations, "Main.kept", StructuralDependency, "model.Value.kept");
 
 		// Upcasting the result of a call reads the class hierarchy and its type arguments.
 		var hierarchy = new Compiler("stdlib");

@@ -23,7 +23,6 @@ import compiler.types.analysis.Scope;
 import compiler.types.analysis.AbstractConstructorNormalizer;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
-import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.DeclarationIndex;
 import compiler.semantic.SemanticSignature;
@@ -104,7 +103,7 @@ class ConstructionCalls {
 	public function typeInferredClassConstruction(typeName:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
-		var declaration = session.classDecls.required(typeName),
+		var declaration = session.classDecls.requiredHeader(typeName),
 			parameters = declaration.typeParameters,
 			substitutions:Map<String, CompilerType> = [];
 		var constructorExpectation = switch expectedType {
@@ -220,11 +219,11 @@ class ConstructionCalls {
 		MemberAccess.method(session, typeName, "new", span);
 		if (session.declarations.abstracts.exists(typeName))
 			return typeAbstractConstruction(typeName, typeArguments, arguments, span, scope, expectedType);
-		if (session.hasClass(typeName) && session.classDecls.required(typeName).isAbstract == true)
+		if (session.hasClass(typeName) && session.classDecls.requiredHeader(typeName).isAbstract == true)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				'Class "$typeName" is abstract: construct one of its subclasses', span);
 		if (hasExplicitTypeArguments) {
-			var classDecl = session.classDecls.get(typeName);
+			var classDecl = session.classDecls.header(typeName);
 			if (classDecl == null && session.hasInterface(typeName))
 				fail(DiagnosticCode.CALL_FORM, 'Cannot construct interface "$typeName"', span);
 			if (classDecl == null)
@@ -255,7 +254,7 @@ class ConstructionCalls {
 					semanticArguments);
 			return new TypedExpression(TNew(typeName, typed, hasRuntimeCtor), valueType, span);
 		}
-		var classDecl = session.classDecls.get(typeName);
+		var classDecl = session.classDecls.header(typeName);
 		if (classDecl == null && session.hasInterface(typeName))
 			fail(DiagnosticCode.CALL_FORM, 'Cannot construct interface "$typeName"', span);
 		if (classDecl == null && !PlatformAbi.isType(typeName))
@@ -440,7 +439,7 @@ class ConstructionCalls {
 			scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var declaration = session.classDecls.required(typeName),
+		var declaration = session.classDecls.requiredHeader(typeName),
 			parameters = declaration.typeParameters,
 			substitutions:Map<String, CompilerType> = [];
 		var constructorExpectation = switch expectedType {
@@ -560,11 +559,11 @@ class ConstructionCalls {
 		MemberAccess.method(session, typeName, "new", span);
 		if (session.declarations.abstracts.exists(typeName))
 			return typeAbstractConstructionId(typeName, typeArguments, arguments, span, scope, expectedType);
-		if (session.hasClass(typeName) && session.classDecls.required(typeName).isAbstract == true)
+		if (session.hasClass(typeName) && session.classDecls.requiredHeader(typeName).isAbstract == true)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				'Class "$typeName" is abstract: construct one of its subclasses', span);
 		if (hasExplicitTypeArguments) {
-			var classDecl = session.classDecls.get(typeName);
+			var classDecl = session.classDecls.header(typeName);
 			if (classDecl == null && session.hasInterface(typeName))
 				fail(DiagnosticCode.CALL_FORM, 'Cannot construct interface "$typeName"', span);
 			if (classDecl == null)
@@ -590,13 +589,13 @@ class ConstructionCalls {
 			}
 			var semanticArguments:Array<TypedExprId> = constructor == null ? []
 				: calls.callArguments.typeDeclaredCallArgumentsId(arguments, constructor, scope, constructorName, span,
-					substitutions),
+				substitutions),
 				typed = session.representation.adaptConstructorArgumentsId(b, valueType, typeName, constructor,
 					semanticArguments);
 			var argsStart = b.commitExprIds(typed);
 			return b.emitNewIds(typeName, hasRuntimeCtor, argsStart, typed.length, valueType, span);
 		}
-		var classDecl = session.classDecls.get(typeName);
+		var classDecl = session.classDecls.header(typeName);
 		if (classDecl == null && session.hasInterface(typeName))
 			fail(DiagnosticCode.CALL_FORM, 'Cannot construct interface "$typeName"', span);
 		if (classDecl == null && !PlatformAbi.isType(typeName))

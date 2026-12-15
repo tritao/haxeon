@@ -4,7 +4,6 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
-import compiler.syntax.Ast.AstType;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
@@ -22,21 +21,12 @@ import compiler.types.TypedBody.TypedExprId;
 class FinalFieldRules {
 	/** The class declaring instance field `name` as final, or null when the field is not final or not a class field. */
 	public static function finalInstanceFieldOwner(session:TypingSession, type:CompilerType, name:String):Null<String> {
-		var className:Null<String> = switch type {
-			case TInstance(NominalKind.Class, declared, _): declared.name;
+		return switch type {
+			case TInstance(NominalKind.Class, declared, _):
+				var found = MemberAccess.classFieldById(session, declared, name, false);
+				found != null && found.field.isFinal ? found.declaration.name : null;
 			default: null;
 		};
-		var guard = 0;
-		while (className != null && guard++ < 64) {
-			var declaration = session.classDecls.get(className);
-			if (declaration == null)
-				return null;
-			for (field in declaration.fields)
-				if (field.name == name && !field.isStatic)
-					return field.isFinal ? className : null;
-			className = declaration.base == null ? null : baseName(declaration.base);
-		}
-		return null;
 	}
 
 	/** Rejects a write to `object.name` unless it is `this.name` in the declaring class's constructor. */
@@ -74,21 +64,12 @@ class FinalFieldRules {
 	/** Rejects a write to a static final field: it is given its value where it is declared. */
 	public static function rejectStaticMutation(session:TypingSession, owner:String, name:String,
 			span:SourceSpan):Void {
-		var declaration = session.classDecls.get(owner);
-		if (declaration == null)
-			return;
-		for (field in declaration.fields)
-			if (field.name == name && field.isStatic && field.isFinal)
-				fail(DiagnosticCode.READ_ONLY_BINDING,
-					'Final static field "${compiler.semantic.TypeStatics.displayOwner(owner)}.$name" cannot be assigned',
-					span);
+		var found = MemberAccess.classField(session, owner, name, true);
+		if (found != null && found.field.isFinal)
+			fail(DiagnosticCode.READ_ONLY_BINDING,
+				'Final static field "${compiler.semantic.TypeStatics.displayOwner(owner)}.$name" cannot be assigned',
+				span);
 	}
-
-	static function baseName(type:AstType):Null<String>
-		return switch type {
-			case NamedType(name), AppliedType(name, _): name;
-			default: null;
-		};
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

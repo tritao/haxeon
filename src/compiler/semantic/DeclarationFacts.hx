@@ -53,6 +53,12 @@ enum abstract FactAspect(Int) to Int {
 	 * `Shape` too, as naming one expands it; another kind's readers read what they use of it themselves.
 	 */
 	var TypeKind = 13;
+
+	/** One class field, including its access rules and declared type. A missing field is a dependency too. */
+	var ClassField = 14;
+
+	/** The members that can affect how an ordinary generic class represents its parameters. */
+	var GenericMembers = 15;
 }
 
 /**
@@ -167,7 +173,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	inline function get_buildRevision():Int
 		return database.buildRevision;
 
-	static inline final ASPECT_COUNT = (FactAspect.TypeKind:Int) + 1;
+	public static inline final ASPECT_COUNT = (FactAspect.GenericMembers:Int) + 1;
 
 	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT)[]];
 
@@ -214,7 +220,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	function readFact(input:compiler.query.QueryStore.QueryStoreReader):Int {
 		var aspect = input.int(), name = input.text();
-		if (aspect < 0 || aspect > (FactAspect.TypeKind:Int))
+		if (aspect < 0 || aspect >= ASPECT_COUNT)
 			return -1;
 		return rawId(cast aspect, name);
 	}
@@ -599,6 +605,39 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public inline function dependenciesOf(id:Int):Null<Array<Int>> {
 		ensureLoaded();
 		return dependencies[id];
+	}
+
+	/** A whole member list already covers each field lookup, including misses. A restarted
+	 * specialization may perform extra lookups as it restores method demands. Keep the same
+	 * dependency set regardless of which of those lookups hit the cache. */
+	public function withoutCoveredFields(reads:Array<Int>):Array<Int> {
+		var members = false, fields = false;
+		for (id in reads) {
+			if (aspects[id] == (FactAspect.Members:Int))
+				members = true;
+			if (aspects[id] == (FactAspect.ClassField:Int))
+				fields = true;
+			if (members && fields)
+				break;
+		}
+		if (!members || !fields)
+			return reads;
+		var kept:Null<Array<Int>> = null;
+		for (index in 0...reads.length) {
+			var id = reads[index];
+			if (aspects[id] == (FactAspect.ClassField:Int)) {
+				var name = names[id], owner = name.substr(0, name.lastIndexOf("."));
+				var all = ids[FactAspect.Members].get(owner);
+				if (all != null && reads.contains(all)) {
+					if (kept == null)
+						kept = reads.slice(0, index);
+					continue;
+				}
+			}
+			if (kept != null)
+				kept.push(id);
+		}
+		return kept ?? reads;
 	}
 
 	/** Records what unit fact `id` read when this build typed it, in the build's transaction. */

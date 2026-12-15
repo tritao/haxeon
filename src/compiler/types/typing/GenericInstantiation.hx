@@ -427,7 +427,7 @@ class GenericInstantiation {
 		var abstractDecl = session.declarations.abstracts.get(owner);
 		if (abstractDecl != null)
 			return abstractDecl.typeParameters;
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classDecls.header(owner);
 		if (classDecl != null)
 			return classDecl.typeParameters;
 		var enumDecl = session.hasEnum(owner) ? session.enumDecls.get(owner) : null;

@@ -127,7 +127,7 @@ private class ParameterStructureUsage extends compiler.types.analysis.BindingWal
 
 	override function declared(name:String, declaration:Int, kind:compiler.types.analysis.BindingWalker.BindingKind,
 			type:Null<AstType>, initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
-		if (type != null && TypeRepresentation.containsSyntaxParameter(type, parameter))
+		if (type != null && AstPredicates.containsSyntaxParameter(type, parameter))
 			paramNames.set(name, true);
 	}
 
@@ -463,7 +463,7 @@ class TypeRepresentation {
 
 	/** Build the receiver type used while typing a generic class body. */
 	public function receiverType(owner:String, substitutions:Map<String, CompilerType>):CompilerType {
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classDecls.header(owner);
 		// An interface's own default method is typed with the interface as `this` (`ProgramTyper.checkDefaults`).
 		var contract = declaration == null ? session.interfaceDecls.get(owner) : null;
 		var parameters = declaration != null ? declaration.typeParameters : [];
@@ -546,13 +546,16 @@ class TypeRepresentation {
 			default: return null;
 		}
 		var name = owner.name,
-			declaration = session.classDecls.getById(owner.symbol);
+			declaration = session.classDecls.headerById(owner.symbol);
 		if (declaration == null || declaration.typeParameters.length == 0
 			|| arguments.length != declaration.typeParameters.length)
 			return null;
 		// A generic struct has one layout, its type parameters' fields held as references (docs/design/STRUCTS.md).
 		if (declaration.isStruct == true)
 			return null;
+		var reads = session.declarations.reads;
+		if (reads != null)
+			reads.readBySymbol(compiler.semantic.DeclarationFacts.FactAspect.GenericMembers, owner.symbol);
 		var typeConstraints = declaration.typeConstraints,
 			hasTypeConstraints = if (typeConstraints != null) typeConstraints.length > 0 else false;
 		var needsSpecialization = hasTypeConstraints
@@ -838,7 +841,7 @@ class TypeRepresentation {
 		var followed = compiler.types.Monomorphs.follow(type);
 		switch followed {
 			case TInstance(Class, name, arguments) if (arguments.length > 0):
-				var declaration = session.classDecls.getById(name.symbol);
+				var declaration = session.classDecls.headerById(name.symbol);
 				if (declaration == null || declaration.isStruct == true)
 					return false;
 			default:
@@ -1094,7 +1097,7 @@ class TypeRepresentation {
 	function isOwnInstance(type:CompilerType):Bool
 		return switch type {
 			case TInstance(Class, name, arguments) if (arguments.length > 0):
-				var declaration = session.classDecls.getById(name.symbol);
+				var declaration = session.classDecls.headerById(name.symbol);
 				if (declaration == null || declaration.typeParameters.length != arguments.length) false;
 				else {
 					var own = true;
@@ -1188,7 +1191,7 @@ class TypeRepresentation {
 	function inferredMemberNestsInStructure(owner:AstClass, parameter:String):Bool {
 		var paramFields:Map<String, Bool> = [];
 		for (field in owner.fields)
-			if (!field.isStatic && field.type != null && containsSyntaxParameter(field.type, parameter))
+			if (!field.isStatic && field.type != null && AstPredicates.containsSyntaxParameter(field.type, parameter))
 				paramFields.set(field.name, true);
 		for (field in owner.fields) {
 			var initializer = field.initializer;
@@ -1400,6 +1403,9 @@ class TypeRepresentation {
 		var key = owner.name + ":" + parameter, seen = walk.seen;
 		if (seen.indexOf(key) >= 0) return false;
 		seen.push(key);
+		var reads = session.declarations.reads;
+		if (reads != null)
+			reads.read(compiler.semantic.DeclarationFacts.FactAspect.GenericMembers, owner.name);
 		var found = owner.base != null && enumContainsParameter(owner.base, parameter, walk);
 		for (contract in owner.interfaces) if (enumContainsParameter(contract, parameter, walk)) found = true;
 		for (field in owner.fields) if (!field.isStatic && field.type != null
@@ -1419,21 +1425,23 @@ class TypeRepresentation {
 
 	function enumContainsParameter(type:AstType, parameter:String, walk:EnumUseWalk):Bool return switch type {
 		case AppliedType(name, arguments):
-			var found = false, alias = session.declarations.aliases.get(name), owner = session.classDecls.get(name);
-			if (session.hasEnum(name)) for (argument in arguments) if (containsSyntaxParameter(argument,
+			var found = false, alias = session.declarations.aliases.get(name), owner = session.classDecls.header(name);
+			if (session.hasEnum(name)) for (argument in arguments) if (AstPredicates.containsSyntaxParameter(argument,
 				parameter)) found = true;
 			if (alias != null) {
 				var key = "alias:" + name;
 				if (walk.seen.indexOf(key) < 0) {
 					walk.seen.push(key);
 					for (index in 0...arguments.length)
-						if (index < alias.typeParameters.length && containsSyntaxParameter(arguments[index], parameter)
+						if (index < alias.typeParameters.length
+							&& AstPredicates.containsSyntaxParameter(arguments[index], parameter)
 							&& enumContainsParameter(alias.type, alias.typeParameters[index], walk)) found = true;
 					walk.seen.pop();
 				}
 			}
 			if (owner != null) for (index in 0...arguments.length)
-				if (index < owner.typeParameters.length && containsSyntaxParameter(arguments[index], parameter)
+				if (index < owner.typeParameters.length
+				&& AstPredicates.containsSyntaxParameter(arguments[index], parameter)
 				&& ownerWalksToGenericEnum(owner, owner.typeParameters[index], walk)) found = true;
 			for (argument in arguments) if (enumContainsParameter(argument, parameter, walk)) found = true;
 			found;
@@ -1447,25 +1455,6 @@ class TypeRepresentation {
 		case AnonymousType(fields):
 			var found = false;
 			for (field in fields) if (enumContainsParameter(field.type, parameter, walk)) found = true;
-			found;
-		default: false;
-	};
-
-	public static function containsSyntaxParameter(type:AstType, parameter:String):Bool return switch type {
-		case NamedType(name): name == parameter;
-		case AppliedType(_, arguments):
-			var found = false;
-			for (argument in arguments) if (containsSyntaxParameter(argument, parameter)) found = true;
-			found;
-		case ArrayType(element), NullableType(element): containsSyntaxParameter(element, parameter);
-		case MapType(key, value): containsSyntaxParameter(key, parameter) || containsSyntaxParameter(value, parameter);
-		case FunctionType(arguments, result, _):
-			var found = containsSyntaxParameter(result, parameter);
-			for (argument in arguments) if (containsSyntaxParameter(argument, parameter)) found = true;
-			found;
-		case AnonymousType(fields):
-			var found = false;
-			for (field in fields) if (containsSyntaxParameter(field.type, parameter)) found = true;
 			found;
 		default: false;
 	};
@@ -1531,7 +1520,7 @@ class TypeRepresentation {
 			ownerArguments:Array<CompilerType> = [];
 		switch owner {
 			case TInstance(Class, name, values):
-				ownerParameters = session.classDecls.required(name.name).typeParameters;
+				ownerParameters = session.classDecls.requiredHeader(name.name).typeParameters;
 				ownerArguments = localRepresentation == null
 					? values : [for (value in values) localRepresentation(value)];
 				for (index in 0...ownerParameters.length)
@@ -1566,7 +1555,7 @@ class TypeRepresentation {
 	 * take them. Null when `owner` is no generic class.
 	 */
 	public function ownerLayout(receiver:CompilerType, owner:String):Null<CompilerType> {
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classDecls.header(owner);
 		if (declaration == null || declaration.typeParameters.length == 0)
 			return null;
 		var physical = methodSubstitutions(receiver, owner).physical;
@@ -1587,7 +1576,7 @@ class TypeRepresentation {
 
 	/** Substitutions used by a shared body owned by a generic class/interface. */
 	public function erasedNominalSubstitutions(owner:String):Map<String, CompilerType> {
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classDecls.header(owner);
 		if (classDecl != null)
 			return erasedTypeParameters(classDecl.typeParameters);
 		var interfaceDecl = session.interfaceDecls.get(owner);
@@ -1775,7 +1764,7 @@ class TypeRepresentation {
 		var owner = fieldOwner(receiver, name);
 		if (owner == null)
 			return made;
-		var declaration = session.classDecls.required(owner);
+		var declaration = session.classDecls.requiredHeader(owner);
 		for (field in declaration.fields)
 			if (field.name == name && !field.isStatic)
 				return withMemberSource(made, session.declarations.types.fieldType(owner, field,
@@ -1793,7 +1782,7 @@ class TypeRepresentation {
 		var made = boundaryCast(call, representation.semantic);
 		if (made == call)
 			return made;
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classDecls.header(owner);
 		if (declaration == null)
 			return made;
 		return withMemberSource(made, session.declarations.types.resultType(method,
@@ -1809,7 +1798,7 @@ class TypeRepresentation {
 			owner:String):TypedExpression {
 		if (!mentionsTypeParameter(declared))
 			return made;
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classDecls.header(owner);
 		return new TypedExpression(made.expression, made.type, made.span, made.stableFlowValue, made.mapKeySource,
 			made.storageType, made.semanticReference, {
 				source: declared,
@@ -1828,7 +1817,7 @@ class TypeRepresentation {
 		var owner = fieldOwner(receiver, name);
 		if (owner == null)
 			return madeId;
-		var declaration = session.classDecls.required(owner);
+		var declaration = session.classDecls.requiredHeader(owner);
 		for (field in declaration.fields)
 			if (field.name == name && !field.isStatic)
 				return attachMemberSourceId(b, madeId, session.declarations.types.fieldType(owner, field,
@@ -1843,7 +1832,7 @@ class TypeRepresentation {
 		var madeId = boundaryCastId(b, callId, representation.semantic);
 		if (madeId == callId)
 			return madeId;
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classDecls.header(owner);
 		if (declaration == null)
 			return madeId;
 		return attachMemberSourceId(b, madeId, session.declarations.types.resultType(method,
@@ -1854,7 +1843,7 @@ class TypeRepresentation {
 			receiver:CompilerType, owner:String):TypedExprId {
 		if (!mentionsTypeParameter(declared))
 			return madeId;
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classDecls.header(owner);
 		b.attachExprExtra(madeId, TypedExprId.NONE, null, null, {
 			source: declared,
 			target: b.exprTypeAt(madeId),
@@ -1877,7 +1866,7 @@ class TypeRepresentation {
 				case TInstance(Class, className, _): className;
 				default: return null;
 			};
-			var declaration = session.classDecls.getById(className.symbol);
+			var declaration = session.classForField(className, name);
 			if (declaration == null)
 				return null;
 			for (field in declaration.fields)
@@ -1993,7 +1982,7 @@ class TypeRepresentation {
 				throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, 'Unknown anonymous field "$name"',
 					span));
 			case TInstance(Class, className, _):
-				var declaration = session.classDecls.getById(className.symbol);
+				var declaration = session.classForField(className, name);
 				if (declaration != null) {
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)
@@ -2020,7 +2009,7 @@ class TypeRepresentation {
 			// A class's value in its own type parameters stores as each representation of them does: the elaboration pass makes it.
 			case TInstance(Class, _, _) if (isOwnInstance(type)): fieldType(type, name, span);
 			case TInstance(Class, className, _):
-				var declaration = session.classDecls.getById(className.symbol);
+				var declaration = session.classForField(className, name);
 				if (declaration == null) fieldType(type, name, span);
 				else {
 					var specialization = declaration.typeParameters.length == 0 ? null : representedOwner(type),
@@ -2049,7 +2038,7 @@ class TypeRepresentation {
 	function isErasedGenericReceiver(type:CompilerType):Bool {
 		switch type {
 			case TInstance(Class, name, arguments):
-				var declaration = session.classDecls.getById(name.symbol);
+				var declaration = session.classDecls.headerById(name.symbol);
 				if (declaration == null || !GenericSpecializationPolicy.isGeneric(declaration))
 					return false;
 				for (argument in arguments)

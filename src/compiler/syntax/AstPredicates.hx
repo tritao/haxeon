@@ -3,10 +3,31 @@ package compiler.syntax;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
+import compiler.syntax.Ast.AstType;
 
-/** Small shared predicates over source expressions. */
+/** Small shared predicates over source syntax. */
 @:nullSafety(Strict)
 class AstPredicates {
+	/** Whether a type annotation mentions a parameter of the enclosing declaration. */
+	public static function containsSyntaxParameter(type:AstType, parameter:String):Bool return switch type {
+		case NamedType(name): name == parameter;
+		case AppliedType(_, arguments):
+			var found = false;
+			for (argument in arguments) if (containsSyntaxParameter(argument, parameter)) found = true;
+			found;
+		case ArrayType(element), NullableType(element): containsSyntaxParameter(element, parameter);
+		case MapType(key, value): containsSyntaxParameter(key, parameter) || containsSyntaxParameter(value, parameter);
+		case FunctionType(arguments, result, _):
+			var found = containsSyntaxParameter(result, parameter);
+			for (argument in arguments) if (containsSyntaxParameter(argument, parameter)) found = true;
+			found;
+		case AnonymousType(fields):
+			var found = false;
+			for (field in fields) if (containsSyntaxParameter(field.type, parameter)) found = true;
+			found;
+		default: false;
+	};
+
 	/** Inspect a statement's structure without discarding its typing-time metadata. */
 	public static function unannotatedStatement(value:AstStatement):AstStatement
 		return switch value {

@@ -136,8 +136,10 @@ and no edge between declarations is kept by hand.
   (`FactAspect.TypeKind`, an entry of the declaring module's prints), and a typedef's or abstract's kind goes through its
   shape, which a type naming it expands. A class, interface or enum is named, not expanded: its readers read what they use of
   it themselves. So a typedef edit reaches the readers of every signature naming it, and an enum constructor added does not
-  reach the callers of a function whose signature names the enum. A function reads the members of every type its own
-  signature names.
+  reach the callers of a function whose signature names the enum. For a known class in its signature, a function reads the class shape and any generic
+  representation dependencies. A field lookup records the name on each class it searches, including misses,
+  so adding a shadowing field invalidates inherited reads. Method calls track the selected signature.
+  Operations that enumerate members still depend on the full member list.
 - **Revisions.** Every build has a revision. A fact keeps the revision its print last changed at; a unit keeps the
   revision it was typed at and the facts it read. A unit is current while no fact it read, or that one of those goes
   through, changed after it was typed, with the latest change of each fact found once per build (facts that go through each

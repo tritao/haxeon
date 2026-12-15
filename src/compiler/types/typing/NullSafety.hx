@@ -153,14 +153,15 @@ class NullSafety {
 
 	/** The metadata of `owner`'s declaration and of its members, or null for a declaration the checker does not check. */
 	function declarationOf(owner:String):Null<CheckedDeclaration> {
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classDecls.header(owner);
 		if (classDecl != null)
 			return classDecl.isExtern == true ? null : {metadata: classDecl.metadata,
 				span: classDecl.span,
 				member: name -> {
+					session.readMember(FactAspect.ClassField, owner, name);
+					session.readMember(FactAspect.Signature, owner, name);
 					for (method in classDecl.methods)
 						if (method.name == name) {
-							session.readMember(FactAspect.Signature, owner, name);
 							return method.metadata == null ? [] : method.metadata;
 						}
 					for (field in classDecl.fields)

@@ -193,6 +193,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public inline function readMemberById(aspect:FactAspect, owner:DeclarationId, member:String):Void
 		readMemberBySymbol(aspect, owner.symbol, member);
 
+	/** A single field lookup reads the class header and the name even on a miss, so a new field
+	 * shadowing an inherited one changes the answer. Whole-class operations still read Members. */
+	public function classForField(owner:DeclarationId, name:String):Null<compiler.syntax.Ast.AstClass> {
+		readMemberById(FactAspect.ClassField, owner, name);
+		return classDecls.headerById(owner.symbol);
+	}
+
 	/** Records that the unit being typed read the signature of `name`, as a lookup of the signature table reads it. */
 	public function readSignature(name:String):Void {
 		var recorder = reads();
@@ -537,16 +544,25 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			var origin = compiler.semantic.GeneratedNames.specializedFunction(unit);
 			recorder.read(FactAspect.Signature, origin);
 			recorder.read(FactAspect.Body, origin);
-			// A function is typed against the types its own signature names, whatever their kind: their members are its reads too.
-			// Its callers read only the typedefs and abstracts the signature expands (`DeclarationFacts.setDependencies`).
+			// A class in a signature contributes its shape and generic representation. Its fields and
+			// methods are read where they are used. Keep the full read for other kinds and unloaded declarations.
 			if (!recorder.unitsOnly) {
 				var parentReads = env.declarations.reads,
 					sourceFacts = parentReads != null ? parentReads.facts : recorder.facts,
 					sigId = sourceFacts.existing(FactAspect.Signature, origin),
 					named = sigId < 0 ? null : sourceFacts.dependenciesOf(sigId);
 				if (named != null)
-					for (kind in named)
-						recorder.read(FactAspect.Members, sourceFacts.name(kind));
+					for (kind in named) {
+						var name = sourceFacts.name(kind),
+							decl = classDecls == null ? null : classDecls.loadedEntries().get(name);
+						if (decl == null || sourceFacts.aspect(kind) != FactAspect.TypeKind)
+							recorder.read(FactAspect.Members, name);
+						else {
+							recorder.read(FactAspect.Shape, name);
+							if (decl.typeParameters.length > 0)
+								recorder.read(FactAspect.GenericMembers, name);
+						}
+					}
 			}
 			// A constructor starts with its class's instance field initializers, each typed as a unit of its own.
 			if (StringTools.endsWith(origin, CONSTRUCTOR_SUFFIX)) {

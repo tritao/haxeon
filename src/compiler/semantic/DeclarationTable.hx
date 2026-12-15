@@ -33,21 +33,22 @@ class DeclarationTable<T> {
 	public var onReadAll:Null<Void->Void> = null;
 
 	public function new(aspect:FactAspect, presence:FactAspect, kind:String, ?over:Map<String, T>,
-			indexBySymbol:Bool = false, ?overById:SymbolMap<T>) {entries = over == null ? [] : over;
-	if (overById != null) {
-		entriesById = overById;
-	} else if (indexBySymbol) {
-		var byId = new SymbolMap<T>();
-		if (over != null)
-			for (name => value in over)
-				byId.set(SymbolTable.intern(name), value);
-		entriesById = byId;
-	} else {
-		entriesById = null;
-	}
-	this.aspect = aspect;
-	this.presence = presence;
-	this.kind = kind;
+			indexBySymbol:Bool = false, ?overById:SymbolMap<T>) {
+		entries = over == null ? [] : over;
+		if (overById != null) {
+			entriesById = overById;
+		} else if (indexBySymbol) {
+			var byId = new SymbolMap<T>();
+			if (over != null)
+				for (name => value in over)
+					byId.set(SymbolTable.intern(name), value);
+			entriesById = byId;
+		} else {
+			entriesById = null;
+		}
+		this.aspect = aspect;
+		this.presence = presence;
+		this.kind = kind;
 	}
 
 	/** Fast `SymbolId`-keyed lookup matching `get(id.name())` without hashing or comparing `String`s. */
@@ -184,6 +185,14 @@ class DeclarationTable<T> {
 			}
 		}
 		return cast found;
+	}
+
+	/** As `header` for a declaration whose presence is already known. */
+	public function requiredHeader(name:String):T {
+		var found = header(name);
+		if (found == null)
+			throw new compiler.core.InternalError('Missing declaration "$name"');
+		return found;
 	}
 
 	/** The declaration named `name`, which must exist: a read, as `get`. */

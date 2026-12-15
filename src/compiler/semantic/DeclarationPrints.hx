@@ -578,6 +578,18 @@ class DeclarationPrints {
 				functionPrints(compiler.syntax.AstFunctions.withName(method, name + "." + method.name));
 	}
 
+	/** Representation decisions inspect inferred members and occurrences of the owner's parameters.
+	 * Generic classes also check for static fields. */
+	static function affectsRepresentation(decl:AstClass, field:AstField):Bool {
+		var type = field.type;
+		if (field.isStatic || type == null || type.match(InferredType | ErrorType(_)))
+			return true;
+		for (parameter in decl.typeParameters)
+			if (compiler.syntax.AstPredicates.containsSyntaxParameter(type, parameter))
+				return true;
+		return false;
+	}
+
 	function classPrints(decl:AstClass):Void {
 		var name = decl.name,
 			shapeId = facts.id(FactAspect.Shape, name),
@@ -596,6 +608,7 @@ class DeclarationPrints {
 		facts.setDependencies(wireId, kindsOf([for (field in wireFields) if (field.type != null) field.type]));
 		// Members are found by name, so their order is no part of them (a value type's field order is part of its shape).
 		var fields = new MemberSums(),
+			genericFields = decl.typeParameters.length == 0 ? null : new MemberSums(),
 			methods = new MemberSums(),
 			accessors = new MemberSums(),
 			overrides = new MemberSums();
@@ -603,6 +616,11 @@ class DeclarationPrints {
 			canonical.field(field, PositionsCount.Ignored, MEMBER_PARTS);
 			digest.finish();
 			fields.add(digest);
+			if (genericFields != null && affectsRepresentation(decl, field))
+				genericFields.add(digest);
+			var fieldId = facts.memberId(FactAspect.ClassField, name, field.name);
+			sameEntry(fieldId, FACT, 0);
+			facts.setDependencies(fieldId, field.type == null ? null : kindsOf([field.type]));
 			if (field.readAccess != null || field.writeAccess != null) {
 				digest.string(field.name);
 				digest.int(access(field.readAccess));
@@ -626,6 +644,11 @@ class DeclarationPrints {
 		fields.feed(digest);
 		methods.feed(digest);
 		entry(membersId, FACT, 0);
+		if (genericFields != null) {
+			genericFields.feed(digest);
+			methods.feed(digest);
+			entry(facts.id(FactAspect.GenericMembers, name), FACT, 0);
+		}
 		if (accessors.count > 0) {
 			accessors.feed(digest);
 			entry(membersId, FIRST_KINDS, ACCESSORS);
@@ -638,7 +661,10 @@ class DeclarationPrints {
 		if (decl.base != null)
 			named.push(decl.base);
 		facts.setDependencies(shapeId, kindsOf(isValueClass(decl) ? named : decl.base == null ? [] : [decl.base]));
-		facts.setDependencies(membersId, kindsOf(named));
+		var memberKinds = kindsOf(named);
+		facts.setDependencies(membersId, memberKinds);
+		if (genericFields != null)
+			facts.setDependencies(facts.id(FactAspect.GenericMembers, name), memberKinds);
 		kindEntry(name, CLASSES, false);
 		for (field in decl.fields) {
 			var initializer = field.initializer;

@@ -648,7 +648,7 @@ class ExpressionTyper {
 	function tryFastNewId(typeName:String, body:AstBody, argStartSrc:Int, argCount:Int, plainArgs:Bool,
 			span:SourceSpan, scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var decl = session.classDecls.get(typeName);
+		var decl = session.classDecls.header(typeName);
 		if (decl != null && decl.isStruct != true && decl.isAbstract != true && decl.isExtern != true
 			&& (decl.typeParameters == null || decl.typeParameters.length == 0)
 			&& !session.declarations.abstracts.exists(typeName)
@@ -1093,13 +1093,11 @@ class ExpressionTyper {
 		var mark = b.markStmts();
 		b.pushStmt(b.emitVarId(binding.local, constructedId, span));
 		var tempRef = AstExpression.TemporaryVariable(held, span);
-		var assignStmts:Array<AstStatement> = [
-			for (i in 0...fieldsCount) {
-				var base = fieldsStart + i * 3;
-				AstStatement.FieldAssignment(tempRef, body.strings[body.poolAt(base)],
-					body.decodeExpression(body.poolAt(base + 1)), body.extraSpanAt(body.poolAt(base + 2)));
-			}
-		];
+		var assignStmts:Array<AstStatement> = [for (i in 0...fieldsCount) {
+			var base = fieldsStart + i * 3;
+			AstStatement.FieldAssignment(tempRef, body.strings[body.poolAt(base)],
+				body.decodeExpression(body.poolAt(base + 1)), body.extraSpanAt(body.poolAt(base + 2)));
+		}];
 		bodyTyper.typeBuiltStatements(assignStmts, blockScope, session.currentContext.expectedReturnType);
 		var count = b.stmtStack.length - mark;
 		var start = b.commitStmts(mark);
@@ -3260,8 +3258,8 @@ class ExpressionTyper {
 				else {
 					var dot = name.lastIndexOf(".");
 					{
-						owner: classReference(Variable(name.substring(0, dot), body.exprSpanAt(targetId)), scope),
-						field: name.substring(dot + 1)
+						owner:classReference(Variable(name.substring(0, dot), body.exprSpanAt(targetId)), scope),
+							field:name.substring(dot + 1)
 					};
 				}
 			case KMember if (body.exprKindAt(body.exprArg0At(targetId)) == KVariable):
