@@ -186,6 +186,11 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 		 * struct_size.
 		 */
 		NKGPU_COMMAND_COPY_IMAGE_TO_BUFFER = 17;
+		/**
+		 * Draw primitives with explicit base vertex and base instance; payload: base element, count,
+		 * instance count, base vertex, base instance.
+		 */
+		NKGPU_COMMAND_DRAW_EX = 18;
 	}
 	/**
 	 * Comparison function used by depth and stencil state.
@@ -914,6 +919,17 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 		instance_count: u32
 	) -> nkgpu_result;
 	/**
+	 * Draws primitives with explicit base vertex and base instance offsets.
+	 */
+	extern fn nkgpu_draw_ex(
+		renderer: nkgpu_renderer,
+		base_element: u32,
+		element_count: u32,
+		instance_count: u32,
+		base_vertex: u32,
+		base_instance: u32
+	) -> nkgpu_result;
+	/**
 	 * Ends the active frame, commits its GPU commands, and presents the surface.
 	 *
 	 * This must be called after a successful nkgpu_begin_frame(). The renderer is
@@ -1494,6 +1510,10 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	 * records with no trailing bytes; submission stops at the first invalid record.
 	 */
 	extern fn nkgpu_submit_commands(renderer: nkgpu_renderer, commands: ptr<const<u8>>, size: u32) -> nkgpu_result;
+	/**
+	 * Returns 1 if the renderer backend supports non-zero base_instance draws, 0 otherwise.
+	 */
+	extern fn nkgpu_supports_base_instance(renderer: nkgpu_renderer) -> u32;
 	/**
 	 * Creates a surface for the selected graphics backend associated with a
 	 * NativeKit window.
