@@ -104,6 +104,7 @@ class TestCatalog {
 		"OpenLiteralStructureMain",
 		"GenericElaborationMain",
 		"GenericSpecializationRequestMain",
+		"SpecializationLifecycleMain",
 		"GenericReferenceSharingMain",
 		"BytesStructMain",
 		"MemberBoundarySourceMain",

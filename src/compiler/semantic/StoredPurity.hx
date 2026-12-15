@@ -116,6 +116,17 @@ class StoredPurity extends compiler.query.QueryKind.QueryKindBase {
 		removedModules.set(module, true);
 	}
 
+	/**
+	 * A rejected build can publish dependency nodes before typing fails. Its revision may
+	 * cover the restored source facts, so currentSince alone cannot validate those nodes.
+	 * Drop affected modules and let ProgramPurity rebuild them from the accepted sources.
+	 */
+	override function forgetStateAfter(since:Int):Void {
+		var stale = [for (module => at in moduleChangedAt) if (at > since) module];
+		for (module in stale)
+			removeModule(module);
+	}
+
 	override function changedSince(since:Int):Bool {
 		for (at in moduleChangedAt)
 			if (at > since)
