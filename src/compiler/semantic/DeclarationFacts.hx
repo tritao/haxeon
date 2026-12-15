@@ -93,7 +93,7 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	 */
 	public final standalone:Bool;
 
-	/** Warm-only producer input. Restored records ask an ordinary caller to supply it again. */
+	/** Replay input for a supported generic specialization, persisted with the reads that validate it. */
 	public final request:Null<GenericSpecializationRequest>;
 
 	public function new(revision:Int, reads:Array<Int>, module:String, ?specializations:Array<Int>,
@@ -674,19 +674,25 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	override function sameStored(before:compiler.query.RecordedQueryKind.RecordedResult,
 			after:compiler.query.RecordedQueryKind.RecordedResult):Bool {
 		var was:UnitReads = cast before, now:UnitReads = cast after;
-		return was.sameReads(now);
+		return was.sameReads(now) && GenericSpecializationRegistry.sameRequest(was.request, now.request);
 	}
 
 	/**
 	 * Skipping a stored module can drop a generated body without changing a declaration.
 	 * Mark the missing units so their recorded readers request them again.
 	 */
-	public function invalidateMissingUnits(skipped:Map<String, Bool>, generated:String->Bool):Void {
+	public function invalidateMissingUnits(skipped:Map<String, Bool>, missing:Map<Int, UnitReads>,
+			generated:String->Bool):Void {
 		ensureLoaded();
 		for (id in resultReaders.keys()) {
 			var record = unitRecord(id);
-			if (record != null && skipped.exists(record.module) && generated(names[id]))
+			if (record != null && skipped.exists(record.module) && generated(names[id])) {
+				// The module's old code cannot be restored. Keep only the producer inputs and reads
+				// for this check, even if the missing unit is removed before we visit its readers.
+				if (record.request != null && printChangedAt[id] <= record.revision)
+					missing.set(id, record);
 				changed(id);
+			}
 		}
 	}
 
@@ -774,15 +780,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** A shared function whose only changed input is its origin's source positions needs
 	 * regenerating once. Its callers still use the same signature and representation. */
-	function movedSpecialization(id:Int, since:Int):Bool {
-		if (aspects[id] != (FactAspect.Unit:Int) || printChangedAt[id] > since)
+	function movedSpecialization(id:Int, since:Int, missing:Map<Int, UnitReads>):Bool {
+		if (aspects[id] != (FactAspect.Unit:Int))
 			return false;
 		var name = names[id];
 		if (!GeneratedNames.isSpecialization(name) || GeneratedNames.inOwnerSpecialization(name))
 			return false;
-		var record = unitRecord(id), origin = GeneratedNames.specializedFunction(name);
+		var lost = missing.get(id);
+		if (lost == null ? printChangedAt[id] > since : lost.revision > since)
+			return false;
+		var record = lost ?? unitRecord(id);
 		if (record == null)
 			return false;
+		var origin = record.request?.origin ?? GeneratedNames.specializedFunction(name);
 		var syntax = existing(FactAspect.OwnerBody, origin);
 		if (syntax < 0 || printChangedAt[syntax] == 0 || printChangedAt[syntax] > since)
 			return false;
@@ -798,19 +808,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** A retained caller can demand a moved body directly. Without a usable request the first
 	 * caller still supplies it. Do not schedule work until every changed read is accounted for. */
 	public function reuseCaller(id:Int, record:UnitReads, requested:Map<Int, Bool>,
-			registry:GenericSpecializationRegistry):Bool {
+			registry:GenericSpecializationRegistry, missing:Map<Int, UnitReads>):Bool {
 		var asked = record.specializations;
 		if (asked == null)
 			return false;
 		for (read in record.reads)
 			if (latestChange(read) > record.revision
-				&& (!asked.contains(read) || !movedSpecialization(read, record.revision)))
+				&& (!asked.contains(read) || !movedSpecialization(read, record.revision, missing)))
 				return false;
 		var covered = true;
 		for (read in asked)
 			if (latestChange(read) > record.revision && !requested.exists(read)) {
 				requested.set(read, true);
-				var request = unitRecord(read)?.request;
+				var request = (missing.get(read) ?? unitRecord(read))?.request;
 				if (request == null)
 					covered = false;
 				else
@@ -855,7 +865,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			if (through != null)
 				output.ints(through, 0, through.length);
 		}
-		var records = storedSince(since);
+		var records = storedSince(since), types = new compiler.types.CompilerTypeCodec.CompilerTypeWriter(output);
 		output.count(records.length);
 		for (id in records) {
 			output.int(id);
@@ -873,9 +883,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				output.count(specializations.length);
 				output.ints(specializations, 0, specializations.length);
 			}
-			output.flag(record.standalone);
+			var request = record.request;
+			output.scalar((record.standalone ? STANDALONE : 0) | (request != null ? HAS_REQUEST : 0));
+			if (request != null)
+				SpecializationRequestCodec.write(output, types, request);
 		}
 	}
+
+	static inline final STANDALONE = 1;
+	static inline final HAS_REQUEST = 2;
 
 	/** By the fact the segment being loaded held, its id in this process. */
 	var loadedIds:Array<Int> = [];
@@ -924,6 +940,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			var count = input.int();
 			dependencies[id] = count < 0 ? null : [for (_ in 0...count) loadedFact(input.int())];
 		}
+		var types = new compiler.types.CompilerTypeCodec.CompilerTypeReader(input);
 		// A record one of whose reads this process does not have cannot say when the unit changes: the unit is typed again.
 		for (_ in 0...input.count()) {
 			var id = loadedFact(input.int());
@@ -950,12 +967,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 					specs[s] = loadedFact(input.int());
 				specializations = specs;
 			}
-			var standalone = input.flag();
+			var flags = input.scalar(), standalone = (flags & STANDALONE) != 0;
+			if ((flags & ~(STANDALONE | HAS_REQUEST)) != 0)
+				throw new compiler.core.InternalError("invalid unit flags in query store");
+			var request = (flags & HAS_REQUEST) == 0 ? null : SpecializationRequestCodec.read(input, types, names[id]);
 			if (!known) {
 				dropLoadedRecord(id);
 				continue;
 			}
-			restoreResult(id, new UnitReads(revision, reads, module, specializations, standalone));
+			restoreResult(id, new UnitReads(revision, reads, module, specializations, standalone, request));
 		}
 	}
 

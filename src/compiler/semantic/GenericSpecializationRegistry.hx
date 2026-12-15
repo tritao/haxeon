@@ -16,8 +16,8 @@ typedef GenericSpecialization = {
 }
 
 /**
- * Inputs for a generic function body. A warm session can retain closed requests for ordinary methods.
- * A restarted session has only the emitted names and obtains new requests by typing callers.
+ * Inputs for a generic function body. Unit records retain closed requests for ordinary methods
+ * across builds and restarts. Other requests are supplied by typing callers.
  */
 typedef GenericSpecializationRequest = {
 	final name:String;
@@ -252,11 +252,20 @@ class GenericSpecializationRegistry {
 		return input.readString(length);
 	}
 
+	public static function keyFor(origin:String, representations:Array<CompilerType>,
+			policies:Null<Array<String>>):String {
+		var signature = [for (type in representations) SemanticSignature.type(type)].join(","),
+			policy = policies == null ? "legacy" : policies.join(",");
+		return GeneratedNames.specializationKey(origin, policy, signature);
+	}
+
+	public static function sameRequest(left:Null<GenericSpecializationRequest>,
+			right:Null<GenericSpecializationRequest>):Bool
+		return left == right || (left != null && right != null && spellRequest(left) == spellRequest(right));
+
 	public function request(origin:String, representations:Array<CompilerType>,
 			?policies:Array<String>):GenericSpecialization {
-		var signature = [for (type in representations) SemanticSignature.type(type)].join(","),
-			policy = policies == null ? "legacy" : policies.join(","),
-			key = GeneratedNames.specializationKey(origin, policy, signature);
+		var key = keyFor(origin, representations, policies);
 		var existing = names.get(key);
 		if (existing != null) {
 			var resolvedName:String = existing;

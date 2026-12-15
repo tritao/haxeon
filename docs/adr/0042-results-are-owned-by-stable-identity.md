@@ -9,15 +9,21 @@ for rollout and deletion criteria. References below describe the prototype at `d
 
 ## Implementation status
 
-Warm builds can now replay a position-only move for ordinary methods with closed representation
+Warm and restarted builds can replay a position-only move for ordinary methods with closed representation
 types, including calls specialized for concrete iteration. The request travels with the unit's
 recorded reads, so rollback and removal follow the same lifetime. After selected bodies merge,
 the typer processes requests from retained callers in emitted-name order. A body already requested
 by newly typed code is shared.
 
-The store still omits requests. A restarted session recovers them by typing a caller. The same
-fallback covers key-path constants, open or structural types, and unsupported declarations.
-The general demand traversal and narrower call-contract checks remain open.
+Query store version 62 writes eligible requests with their unit reads. The unit key supplies the
+emitted name. The type codec resolves declarations by name in the new process. Loading checks
+that the request still generates the recorded name. Older stores require a cold build.
+
+If the source changed before reopening the store, the old body may already be gone when its
+callers are checked. The assembly pass keeps the saved request and reads through that check.
+Replaying still requires the same position-only change as a warm build. Unsupported declarations,
+key-path constants, open types and structural types still use the caller fallback. The general
+demand traversal and narrower call-contract checks remain open.
 
 ## Context
 

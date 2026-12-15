@@ -145,7 +145,9 @@ and no edge between declarations is kept by hand.
   a retained caller can schedule a rebuild from the specialization’s own request. The request belongs
   to its unit record. Removing or rolling back the record also removes or restores the request.
   The typer resolves the current declaration and shares one output across retained and newly typed callers.
-  After a restart or for unsupported inputs, the first unchanged caller supplies the missing request.
+  The query store preserves supported requests across restarts. A source edit before the first build
+  can invalidate the saved code while leaving the request usable after its reads have been checked.
+  The first unchanged caller supplies any missing request.
   All changed reads must qualify for this exception. See [ADR 0042](../adr/0042-results-are-owned-by-stable-identity.md).
 - **Revisions.** Every build has a revision. A fact keeps the revision its print last changed at; a unit keeps the
   revision it was typed at and the facts it read. A unit is current while no fact it read, or that one of those goes

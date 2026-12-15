@@ -155,7 +155,7 @@ class SpecializationLifecycleMain {
 		if (restarted == null)
 			return;
 		step(restarted, files, false, "restart: unchanged", 124, [PICK, NESTED, DEPTH], [], 2);
-		// The store has no replay inputs. The first move must recover them from callers.
+		// Exercise restored inputs and nested dependencies on the first move and its reversal.
 		edit(restarted, files, "Lib.hx", LIB_MOVED);
 		step(restarted, files, false, "restart: moved", 124, [PICK, NESTED, DEPTH], [], 2);
 		edit(restarted, files, "Lib.hx", LIB);

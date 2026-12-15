@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
@@ -39,7 +40,8 @@ class GenericSpecializationRequestMain {
 
 	static function main():Void {
 		registryChecks();
-		movedRequests();
+		movedRequests(false);
+		movedRequests(true);
 		// Both callers share each key; the order they are typed in does not change any request.
 		var forward = build([FIRST, SECOND], true), reversed = build([SECOND, FIRST], true);
 		for (name => spelled in forward)
@@ -54,13 +56,16 @@ class GenericSpecializationRequestMain {
 	}
 
 	/** Exercise both elaboration and concrete iteration without typing either caller a second time. */
-	static function movedRequests():Void {
-		function setup(library:String):Compiler {
-			var compiler = new Compiler("stdlib");
+	static function movedRequests(restart:Bool):Void {
+		var identity = "specialization replay test";
+		function setup(prefix:String, ?store:StoredQueries):Compiler {
+			var compiler = new Compiler("stdlib", null, null, store);
+			if (store != null && !compiler.storeLoaded)
+				throw "could not restore specialization requests";
 			compiler.livePatching = false;
 			compiler.addSourceRoot("stdlib");
-			compiler.update("Library.hx", library);
-			compiler.update("Holder.hx", HOLDER);
+			compiler.update("Library.hx", prefix + LIBRARY);
+			compiler.update("Holder.hx", prefix + HOLDER);
 			compiler.update("Main.hx", [
 				"class Main {",
 				FIRST,
@@ -70,20 +75,45 @@ class GenericSpecializationRequestMain {
 			].join("\n"));
 			return compiler;
 		}
-		var warm = setup(LIBRARY);
+		var warm = setup("");
 		@:privateAccess warm.state.genericSpecializations.beginRequestCheck();
 		warm.compile("Main");
-		for (source in ["\n" + LIBRARY, LIBRARY]) {
-			warm.update("Library.hx", source);
+		var original = @:privateAccess warm.state.genericSpecializations;
+		var expected = [for (name in @:privateAccess original.names)
+			if (StringTools.startsWith(name, "$generic:Library.")
+			|| StringTools.startsWith(name, "$generic:Holder.pair[")) name];
+		if (expected.length != 3)
+			throw 'expected static, iteration and instance specializations: $expected';
+		var segments:Array<haxe.io.Bytes> = [];
+		var previous = "";
+		for (prefix in ["\n", ""]) {
+			if (restart) {
+				warm.state.storedModules.capture(warm.state);
+				segments.push(warm.state.queries.save(identity, segments.length == 0).bytes());
+				var restored = setup(previous, new StoredQueries(identity, segments, true));
+				@:privateAccess restored.state.genericSpecializations.beginRequestCheck();
+				var unchanged = restored.compile("Main");
+				if (unchanged.retyped.length != 0)
+					throw 'unchanged restart retyped ${unchanged.retyped}';
+				restored.state.storedModules.capture(restored.state);
+				if (restored.state.queries.changedSinceSave())
+					throw 'unchanged restart would write ${restored.state.queries.changedKinds()}';
+				// Edit immediately on reopening the base. On the delta restart edit the verified session.
+				warm = segments.length == 1 ? setup(previous, new StoredQueries(identity, segments, true)) : restored;
+				@:privateAccess warm.state.genericSpecializations.beginRequestCheck();
+			}
+			previous = prefix;
+			warm.update("Library.hx", prefix + LIBRARY);
+			warm.update("Holder.hx", prefix + HOLDER);
 			var built = warm.compile("Main");
 			for (caller in ["Main.first", "Main.second"])
 				if (built.retyped.contains(caller))
-					throw 'moving Library retyped $caller: ${built.retyped}';
+					throw 'moving methods retyped $caller: ${built.retyped}';
 			var registry = @:privateAccess warm.state.genericSpecializations;
-			for (name in @:privateAccess registry.names)
-				if (StringTools.startsWith(name, "$generic:Library.") && registry.replayed(name) != true)
+			for (name in expected)
+				if (registry.replayed(name) != true)
 					throw 'missing independent replay of $name';
-			var fresh = setup(source).compile("Main");
+			var fresh = setup(prefix).compile("Main");
 			if (built.artifact.hashLink().hashLinkBytes().flatten()
 				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
 				throw "moved requests produced different bytes from a fresh build";

@@ -284,7 +284,8 @@ class SemanticAssembly {
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
 		// A session a query store started keeps what typing made of a module the store holds, as if it had typed it.
-		context.state.storedModules.restore(context.state, names, rollbackModules);
+		var missing:Map<Int, compiler.semantic.DeclarationFacts.UnitReads> = [];
+		context.state.storedModules.restore(context.state, names, rollbackModules, missing);
 		var allocatedAtStart = Collector.allocatedBytes();
 		var contributionReuseMs = 0.0, contributionRebuildMs = 0.0;
 		var modules = context.state.modules;
@@ -1234,7 +1235,7 @@ class SemanticAssembly {
 				}
 				if (facts.aspect(changed) == FactAspect.Unit && state.revision == state.lastGoodRevision
 					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit)
-					&& facts.reuseCaller(id, record, requested, context.state.genericSpecializations))
+					&& facts.reuseCaller(id, record, requested, context.state.genericSpecializations, missing))
 					return;
 				changedUnits.push(id);
 				var reason = readReason(unit, facts.aspect(changed), facts.name(changed));

@@ -14,6 +14,7 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.GeneratedNames;
 import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.types.DeclarationTypes.InferredSignature;
@@ -305,7 +306,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * products. A module whose file changed since, or whose record names a file that did, or one of whose units lost what it read,
 	 * is left to be typed.
 	 */
-	public function restore(state:SessionState, names:Array<String>, rollback:Map<String, ModuleState>):Void {
+	public function restore(state:SessionState, names:Array<String>, rollback:Map<String, ModuleState>,
+			missing:Map<Int, UnitReads>):Void {
 		restoredInBuild = [];
 		restoredDeclarationsInBuild = false;
 		var declared = pendingDeclarations;
@@ -422,7 +424,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			restoredRecords++;
 		}
 		if (!compiler.core.Maps.isEmpty(skipped))
-			facts.invalidateMissingUnits(skipped,
+			facts.invalidateMissingUnits(skipped, missing,
 				unit -> !restoredGenerated.exists(unit) && missingGeneratedBody(unit));
 	}
 
