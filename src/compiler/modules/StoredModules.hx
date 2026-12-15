@@ -113,6 +113,49 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
+	/**
+	 * Serializes a self-contained whole query-store segment containing only the modules of `state` matching `include`
+	 * (plus their IR functions, declaration facts, and session declarations) for a persistent `CompilationUnitArtifact`
+	 * (ADR 0005 Migration Step 2), without disturbing this `StoredModules` instance's incremental capture state.
+	 */
+	public function saveUnitSegment(state:SessionState, storeIdentity:String,
+			include:ModuleState->Bool):haxe.io.Bytes {
+		var prevModules = modules;
+		var prevDeclarations = declarations;
+		var prevCapturedDeclarations = capturedDeclarations;
+		var prevFacts = facts;
+		var prevWritten = written;
+		var prevWrittenDeclarations = writtenDeclarations;
+		try {
+			var subset:Map<String, ModuleState> = [];
+			for (name => mod in state.modules)
+				if (include(mod))
+					subset.set(name, mod);
+			modules = subset;
+			declarations = state.typedDeclarations;
+			facts = state.declarationFacts;
+			capturedDeclarations = StoredDeclarations.of(declarations, state);
+			written = [];
+			writtenDeclarations = null;
+			var segment = state.queries.save(storeIdentity, true).bytes();
+			modules = prevModules;
+			declarations = prevDeclarations;
+			capturedDeclarations = prevCapturedDeclarations;
+			facts = prevFacts;
+			written = prevWritten;
+			writtenDeclarations = prevWrittenDeclarations;
+			return segment;
+		} catch (error:Dynamic) {
+			modules = prevModules;
+			declarations = prevDeclarations;
+			capturedDeclarations = prevCapturedDeclarations;
+			facts = prevFacts;
+			written = prevWritten;
+			writtenDeclarations = prevWrittenDeclarations;
+			throw error;
+		}
+	}
+
 	/** The digest of what `write` writes (`QueryStoreWriter.digesting`). */
 	static function digestOf(write:QueryStoreWriter->Void):RecordDigest {
 		var output = QueryStoreWriter.digesting();

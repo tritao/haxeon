@@ -16,6 +16,10 @@ import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.hxi.HxiInterfaceOrder;
 import compiler.backend.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
+import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.modules.CompilationUnitBuilder;
+import compiler.modules.CompilationUnitCache;
+import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
@@ -300,6 +304,12 @@ class CompilerSession {
 				var seeded = seedFromBaseStore(request, queryStoreBase, basePrefix, report);
 				if (seeded != null)
 					created = seeded;
+			}
+			var unitCacheDir = request.unitCache;
+			if (resumed == null && !created.storeLoaded && unitCacheDir != null) {
+				var seededUnit = seedFromUnitCache(request, unitCacheDir, report);
+				if (seededUnit != null)
+					created = seededUnit;
 			}
 			compiler = created;
 			active = created;
@@ -757,6 +767,72 @@ class CompilerSession {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Seeds a fresh compiler from a content-addressed compilation unit cache (`--unit-cache=`, ADR 0005 Migration Step 2)
+	 * for the `"stdlib"` unit when a valid artifact matches the current compiler build, target profile, options, and stdlib sources.
+	 */
+	function seedFromUnitCache(request:CompilerRequest, unitCacheDir:String, report:String->Void):Null<Compiler> {
+		try {
+			var cache = new CompilationUnitCache(unitCacheDir);
+			var sourceDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
+			var targetProfile = unitTargetProfileKey(request);
+			var optionsKey = unitOptionsKey(request);
+			var loaded = CompilationUnitLoader.loadStoredQueries(cache, "stdlib", version, targetProfile, optionsKey,
+				sourceDigest, [], request.options.shiftStoreIds);
+			if (loaded == null)
+				return null;
+			var created = new Compiler(request.stdlib, null, null, loaded.stored);
+			queryStoreTip = 0;
+			return created.storeLoaded ? created : null;
+		} catch (error:Dynamic) {
+			report("compilation unit cache ignored: " + Std.string(error));
+			return null;
+		}
+	}
+
+	/**
+	 * Captures and stores the `"stdlib"` compilation unit artifact into `request.unitCache` after a successful build
+	 * when the cache does not already hold an entry for the current key (ADR 0005 Migration Step 2).
+	 */
+	public function saveUnitCache(request:CompilerRequest):Void {
+		var unitCacheDir = request.unitCache;
+		var active = compiler;
+		if (unitCacheDir == null || active == null || request.noOutput)
+			return;
+		if (!active.options.keepSession)
+			return;
+		try {
+			var cache = new CompilationUnitCache(unitCacheDir);
+			var sourceDigest = CompilationUnitBuilder.computeStdlibSourceDigest(request.stdlib);
+			var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
+			var targetProfile = unitTargetProfileKey(request);
+			var optionsKey = unitOptionsKey(request);
+			var expectedKey = CompilationUnitCache.computeKey("stdlib", version, targetProfile, optionsKey,
+				sourceDigest, []);
+			if (cache.exists("stdlib", expectedKey))
+				return;
+			CompilationUnitBuilder.captureAndStore(cache, active.state, {
+				unitName: "stdlib",
+				compilerVersion: version,
+				targetProfileKey: targetProfile,
+				optionsKey: optionsKey,
+				dependencyInterfaces: [],
+				sourceDigest: sourceDigest,
+				moduleFilter: CompilationUnitBuilder.stdlibFilter()
+			});
+		} catch (_:Dynamic) {}
+	}
+
+	static function unitTargetProfileKey(request:CompilerRequest):String
+		return request.target + ":" + request.buildMode + (request.live ? ":live" : ":plain");
+
+	static function unitOptionsKey(request:CompilerRequest):String {
+		var sortedDefines = request.defines.copy();
+		sortedDefines.sort(Reflect.compare);
+		return request.options.key() + "\n" + sortedDefines.join("\n");
 	}
 
 	/**

@@ -329,6 +329,8 @@ class CompilerDriver {
 				finishLater.write = writeFullModule;
 			else
 				writeFullModule();
+			if (request.unitCache != null)
+				compilerSession.saveUnitCache(request);
 			var artifactsWrittenAt = Sys.time() * 1000.0;
 			var allocationAfterWrite = AllocationMeter.sample();
 			if (verbosity.atLeast(Verbosity.Detailed))

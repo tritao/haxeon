@@ -120,6 +120,12 @@ typedef CompilerRequest = {
 	 */
 	final ?queryStoreBase:String;
 
+	/**
+	 * Optional content-addressed compilation unit cache directory (`--unit-cache=`, ADR 0005 Migration Step 2):
+	 * caches compiled stdlib/package unit artifacts (`.hxcu`) across cold sessions.
+	 */
+	final ?unitCache:String;
+
 	final exports:Array<String>;
 	final ffiHeader:Null<String>;
 	final ffiLibrary:Null<String>;

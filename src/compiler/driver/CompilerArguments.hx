@@ -17,7 +17,7 @@ class CompilerArguments {
 		"--output", "--api-json", "--api-source", "--target", "--build-mode", "--entry", "--ir-output",
 		"--inputs-output", "--baseline",
 		"--baseline-output", "--build-cache", "--base-cache", "--query-store", "--query-store-read",
-		"--query-store-base",
+		"--query-store-base", "--unit-cache",
 		"--root", "--sources-file", "--package-root", "--dependency-root", "--ffi-header", "--ffi-library",
 		"--ffi-interface",
 		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
@@ -39,6 +39,7 @@ class CompilerArguments {
 			baselineOutput:Null<String> = null,
 			queryStore:QueryStoreMode = Off,
 			queryStoreBase:Null<String> = null,
+			unitCache:Null<String> = null,
 			entry = "compiler.driver.HaxeonCompiler",
 			entryGiven = false,
 			dumpFunction = -1,
@@ -112,6 +113,9 @@ class CompilerArguments {
 			} else if (StringTools.startsWith(argument, "--query-store-base=")) {
 				var base = value(argument, "--query-store-base=");
 				queryStoreBase = base == "off" ? null : base;
+			} else if (StringTools.startsWith(argument, "--unit-cache=")) {
+				var dir = value(argument, "--unit-cache=");
+				unitCache = dir == "off" ? null : dir;
 			}
 				else if (StringTools.startsWith(argument, "--root="))
 				roots.push(value(argument, "--root="));
@@ -264,7 +268,7 @@ class CompilerArguments {
 			optionFlags.push(compiler.CompileOptions.KEEP_IR);
 		// A query store is the session kept on disk, and it is written from a session that read whole declarations: one kept in
 		// memory. So a store keeps the session even where the compile would let it go (a one-shot compile).
-		if (!queryStore.match(Off) || queryStoreBase != null)
+		if (!queryStore.match(Off) || queryStoreBase != null || unitCache != null)
 			while (optionFlags.remove(compiler.CompileOptions.NO_KEEP_SESSION)) {}
 		var options = compiler.CompileOptions.fromArguments(optionFlags);
 		return {
@@ -281,6 +285,7 @@ class CompilerArguments {
 			baselineOutput: baselineOutput,
 			queryStore: queryStore,
 			queryStoreBase: queryStoreBase,
+			unitCache: unitCache,
 			entry: entry,
 			dumpFunction: dumpFunction,
 			importMemory: importMemory,

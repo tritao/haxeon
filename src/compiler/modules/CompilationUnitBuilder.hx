@@ -1,0 +1,614 @@
+package compiler.modules;
+
+import compiler.compilation.SessionState;
+import compiler.core.Paths;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitImplementation;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitTables;
+import compiler.modules.CompilationUnitArtifact.ExportedModuleInterface;
+import compiler.modules.CompilationUnitArtifact.ExportedSignature;
+import compiler.modules.CompilationUnitArtifact.NamedBlob;
+import compiler.modules.CompilationUnitArtifact.NamedDigest;
+import compiler.modules.CompilationUnitArtifact.ProviderEntry;
+import compiler.modules.CompilationUnitArtifact.RequiredNativeEntry;
+import compiler.modules.CompilationUnitArtifact.RootEntry;
+import compiler.modules.CompilationUnitArtifact.RootKind;
+import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
+import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.query.Digest;
+import compiler.query.WideDigest;
+import portable.io.ByteSink;
+import compiler.semantic.SemanticSignature;
+import compiler.types.TypedAst.TypedClass;
+import compiler.types.TypedAst.TypedEnum;
+import compiler.types.TypedAst.TypedField;
+import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedAst.TypedInterface;
+import compiler.types.TypedAst.TypedNative;
+import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
+import haxe.io.Bytes;
+import haxe.io.Path;
+import sys.FileSystem;
+import sys.io.File;
+
+/** Configuration describing which compilation unit to capture or look up (ADR 0005 §2–§3). */
+typedef CompilationUnitSpec = {
+	final unitName:String;
+	final compilerVersion:String;
+	final targetProfileKey:String;
+	final optionsKey:String;
+	final dependencyInterfaces:Array<UnitDependencyInterface>;
+
+	/**
+	 * Optional precomputed source digest (e.g. over an entire package/stdlib directory root).
+	 * When omitted during `capture`, computed from the selected `ModuleState`s in `SessionState`.
+	 */
+	final ?sourceDigest:UnitDigest;
+
+	/**
+	 * Optional predicate selecting which modules in `SessionState.modules` belong to this unit.
+	 * Defaults to `CompilationUnitBuilder.packageCodeFilter()`.
+	 */
+	final ?moduleFilter:ModuleState->Bool;
+}
+
+/**
+ * Captures a compiled package or standard-library unit from a `SessionState` into a deterministic,
+ * persistent `CompilationUnitArtifact` and stores it into `CompilationUnitCache` (ADR 0005 Migration Step 2).
+ *
+ * The exported interface section (`CompilationUnitInterface`) is derived purely from canonical outlines,
+ * declaration headers, exported signatures, generic definitions, inline bodies, and pass summaries —
+ * never from non-inline function bodies or source byte offsets — so implementation-only edits preserve
+ * `interfaceDigest` and keep dependent units' cache keys valid.
+ */
+@:nullSafety(Strict)
+class CompilationUnitBuilder {
+	/** Reserved implementation blob key carrying the unit's self-contained `QueryStore` segment. */
+	public static inline final QUERY_SEGMENT_BLOB = "__hxcu_query_segment__";
+
+	static inline final SOURCES_DOMAIN = "HXCU-SOURCES-V1";
+	static inline final STORE_IDENTITY_PREFIX = "HXCU-UNIT-STORE-V1:";
+
+	/** Canonical `QueryStore` identity string for a compilation unit's persisted segment. */
+	public static function storeIdentityFor(unitName:String, compilerVersion:String, targetProfileKey:String,
+			optionsKey:String):String
+		return STORE_IDENTITY_PREFIX + unitName + "\n" + compilerVersion + "\n" + targetProfileKey + "\n" + optionsKey;
+
+	/** Filter selecting standard library modules (`SourceFile.isStandardLibrarySource`). */
+	public static function stdlibFilter():ModuleState->Bool
+		return module -> module.source.isStandardLibrarySource;
+
+	/** Filter selecting all package-code modules (standard library and `--dependency-root` packages). */
+	public static function packageCodeFilter():ModuleState->Bool
+		return module -> module.packageCode;
+
+	/** Filter selecting modules belonging to package `prefix` (exact match or `prefix.*`). */
+	public static function packagePrefixFilter(prefix:String):ModuleState->Bool {
+		var dotPrefix = prefix + ".";
+		return module -> module.name == prefix || StringTools.startsWith(module.name, dotPrefix);
+	}
+
+	/** Filter selecting modules whose name is in `names`. */
+	public static function moduleNamesFilter(names:Array<String>):ModuleState->Bool {
+		var allowed:Map<String, Bool> = [for (name in names) name => true];
+		return module -> allowed.exists(module.name);
+	}
+
+	/** Computes a deterministic 128-bit source digest over `modules`, sorted by module name. */
+	public static function computeSourceDigest(modules:Array<ModuleState>):UnitDigest {
+		var sorted = modules.copy();
+		sorted.sort((left, right) -> Reflect.compare(left.name, right.name));
+		var digest = new WideDigest();
+		digest.string(SOURCES_DOMAIN);
+		digest.int(sorted.length);
+		for (mod in sorted) {
+			digest.string(mod.name);
+			digest.int(mod.source.contentHash());
+			digest.int(mod.source.secondContentHash());
+			digest.int(mod.source.byteLength);
+		}
+		digest.finish();
+		return UnitDigest.ofWideDigest(digest);
+	}
+
+	/**
+	 * Computes the exact same 128-bit source digest as `computeSourceDigest`, directly from raw
+	 * `(name, text)` pairs without needing a `Compiler` or `ModuleState`.
+	 */
+	public static function computeSourceDigestFromTexts(entries:Array<{name:String, text:String}>):UnitDigest {
+		var hashed:Array<{name:String, first:Int, second:Int, length:Int}> = [];
+		for (entry in entries) {
+			var h = hashSourceBytes(Bytes.ofString(entry.text));
+			hashed.push({name: entry.name, first: h.first, second: h.second, length: h.length});
+		}
+		return finishHashedSources(hashed);
+	}
+
+	/**
+	 * Computes the deterministic source digest of all `.hx` module files under `rootPath` (excluding
+	 * `import.hx`), optionally scoped under `packagePrefix`. Returns a valid empty-set digest if
+	 * `rootPath` does not exist.
+	 */
+	public static function computeSourceDigestFromDirectory(rootPath:String, ?packagePrefix:String):UnitDigest {
+		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
+		var seen:Map<String, Bool> = [];
+		collectDirectorySources(rootPath, packagePrefix, entries, seen);
+		return finishHashedSources(entries);
+	}
+
+	/**
+	 * Computes the deterministic source digest for the standard library at `stdlibPath` (including
+	 * its sibling `lib/portable` root when present, matching `ModuleSourceLoader.addPortableLibraryRoot`).
+	 */
+	public static function computeStdlibSourceDigest(stdlibPath:String):UnitDigest {
+		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
+		var seen:Map<String, Bool> = [];
+		collectDirectorySources(stdlibPath, null, entries, seen);
+		var trimmed = stdlibPath;
+		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
+			trimmed = trimmed.substr(0, trimmed.length - 1);
+		var portable = Path.join([Path.directory(trimmed), "lib", "portable"]);
+		if (FileSystem.exists(portable) && FileSystem.isDirectory(portable))
+			collectDirectorySources(portable, null, entries, seen);
+		return finishHashedSources(entries);
+	}
+
+	/**
+	 * Captures a complete, deterministic `CompilationUnitArtifact` from `state` for `spec`.
+	 */
+	public static function capture(state:SessionState, spec:CompilationUnitSpec):CompilationUnitArtifact {
+		var filter = spec.moduleFilter ?? packageCodeFilter();
+		var unitModules:Array<ModuleState> = [];
+		for (name => mod in state.modules)
+			if (name != SharedHelperModule.NAME && filter(mod))
+				unitModules.push(mod);
+		unitModules.sort((left, right) -> Reflect.compare(left.name, right.name));
+
+		var sourceDigest = spec.sourceDigest ?? computeSourceDigest(unitModules);
+		var unitInterface = buildInterface(state, unitModules);
+		var tables = buildTables(state, unitModules);
+
+		var storeIdentity = storeIdentityFor(spec.unitName, spec.compilerVersion, spec.targetProfileKey,
+			spec.optionsKey);
+		var segmentBytes = state.storedModules.saveUnitSegment(state, storeIdentity,
+			mod -> mod.name == SharedHelperModule.NAME || filter(mod));
+		var irPayloads:Array<NamedBlob> = [{name: QUERY_SEGMENT_BLOB, bytes: segmentBytes}];
+		var implementation = new CompilationUnitImplementation(irPayloads, []);
+
+		return CompilationUnitArtifact.create(spec.unitName, spec.compilerVersion, spec.targetProfileKey,
+			spec.optionsKey, sourceDigest, spec.dependencyInterfaces, unitInterface, implementation, tables);
+	}
+
+	/** Captures the compilation unit artifact for `spec` and atomically stores it into `cache`. */
+	public static function captureAndStore(cache:CompilationUnitCache, state:SessionState,
+			spec:CompilationUnitSpec):CompilationUnitArtifact {
+		var artifact = capture(state, spec);
+		cache.store(artifact);
+		return artifact;
+	}
+
+	/**
+	 * Builds the deterministic `CompilationUnitInterface` for `unitModules`.
+	 * Only canonical outlines, declaration headers, exported signatures, generic definitions,
+	 * inline bodies, and pass summaries are included — never non-inline function bodies or spans.
+	 */
+	public static function buildInterface(state:SessionState,
+			unitModules:Array<ModuleState>):CompilationUnitInterface {
+		var exportedModules:Array<ExportedModuleInterface> = [];
+		var genericDefinitions:Array<NamedBlob> = [];
+		var inlineBodies:Array<NamedBlob> = [];
+		var unitUnitNames:Map<String, Bool> = [];
+
+		for (mod in unitModules) {
+			var outline = mod.outline;
+			var outlineBytes = encodeOutline(outline);
+			var outlineDigest = UnitDigest.ofBytes(outlineBytes);
+
+			var declarationDigests:Array<NamedDigest> = [];
+			var signatures:Array<ExportedSignature> = [];
+			var seenSignatures:Map<String, Bool> = [];
+
+			var moduleDecls = ModuleTypedDeclarations.forModule(mod.name, outline, state.typedDeclarations);
+			if (moduleDecls == null)
+				moduleDecls = mod.typedDeclarations;
+
+			if (moduleDecls != null) {
+				for (cls in moduleDecls.classes) {
+					var clsDesc = describeClass(cls);
+					declarationDigests.push({name: cls.name, digest: UnitDigest.ofString(clsDesc)});
+					var params = cls.genericParameters;
+					if (params != null && params.length > 0)
+						genericDefinitions.push({name: cls.name, bytes: Bytes.ofString(clsDesc)});
+					for (field in cls.fields) {
+						var fieldKey = cls.name + "." + field.name;
+						var fieldSig = describeField(field);
+						if (!seenSignatures.exists(fieldKey)) {
+							seenSignatures.set(fieldKey, true);
+							signatures.push({name: fieldKey, signature: fieldSig});
+						}
+					}
+					for (method in cls.methods) {
+						var methodSig = describeFunctionSignature(method);
+						if (!seenSignatures.exists(method.name)) {
+							seenSignatures.set(method.name, true);
+							signatures.push({name: method.name, signature: methodSig});
+						}
+					}
+				}
+				for (en in moduleDecls.enums) {
+					var enDesc = describeEnum(en);
+					declarationDigests.push({name: en.name, digest: UnitDigest.ofString(enDesc)});
+					for (caseDecl in en.cases) {
+						var caseKey = en.name + "." + caseDecl.name;
+						var caseSig = "(" + [for (p in caseDecl.params) SemanticSignature.type(p)].join(", ") + ")";
+						if (!seenSignatures.exists(caseKey)) {
+							seenSignatures.set(caseKey, true);
+							signatures.push({name: caseKey, signature: caseSig});
+						}
+					}
+				}
+				for (iface in moduleDecls.interfaces) {
+					var ifaceDesc = describeInterface(iface);
+					declarationDigests.push({name: iface.name, digest: UnitDigest.ofString(ifaceDesc)});
+					for (method in iface.methods) {
+						var methodKey = iface.name + "." + method.name;
+						var methodSig = "(" + [for (a in method.arguments) SemanticSignature.type(a)].join(", ")
+							+ ") -> " + SemanticSignature.type(method.result);
+						if (!seenSignatures.exists(methodKey)) {
+							seenSignatures.set(methodKey, true);
+							signatures.push({name: methodKey, signature: methodSig});
+						}
+					}
+				}
+				for (nat in moduleDecls.natives) {
+					var natDesc = describeNative(nat);
+					declarationDigests.push({name: nat.name, digest: UnitDigest.ofString(natDesc)});
+					if (!seenSignatures.exists(nat.name)) {
+						seenSignatures.set(nat.name, true);
+						signatures.push({name: nat.name, signature: natDesc});
+					}
+				}
+			}
+
+			// Include module-level functions and inline bodies from the module's typed units.
+			var unitNames = [for (uName in mod.units.all.keys()) uName];
+			unitNames.sort(Reflect.compare);
+			for (uName in unitNames) {
+				unitUnitNames.set(uName, true);
+				var unit = mod.units.get(uName);
+				if (unit == null)
+					continue;
+				var typed = unit.typed;
+				if (typed == null)
+					continue;
+				// Skip compiler-generated internal helpers from the exported signature list unless they are inline.
+				if (typed.span.generatedReason == null && !seenSignatures.exists(typed.name)) {
+					seenSignatures.set(typed.name, true);
+					var sig = describeFunctionSignature(typed);
+					signatures.push({name: typed.name, signature: sig});
+					declarationDigests.push({name: typed.name, digest: UnitDigest.ofString(sig)});
+				}
+				if (typed.isInline == true) {
+					var ir = unit.ir;
+					var bodyKey = ir != null ? IrBodyCodec.codeFingerprint(ir) : describeFunctionSignature(typed);
+					inlineBodies.push({name: typed.name, bytes: Bytes.ofString(bodyKey)});
+				}
+			}
+
+			// Include any recorded inferred declaration-type digests for this module.
+			var record = mod.sessionRecord;
+			if (record != null) {
+				var declKeys = [for (k in record.declarationTypeDigests.keys()) k];
+				declKeys.sort(Reflect.compare);
+				for (k in declKeys) {
+					var val = record.declarationTypeDigests.get(k);
+					if (val != null && !seenSignatures.exists(k)) {
+						var nonNullVal:String = val;
+						seenSignatures.set(k, true);
+						signatures.push({name: k, signature: nonNullVal});
+					}
+				}
+			}
+
+			exportedModules.push({
+				moduleName: mod.name,
+				outlineDigest: outlineDigest,
+				declarationDigests: declarationDigests,
+				signatures: signatures,
+				outlineBytes: outlineBytes
+			});
+		}
+
+		// Export pass summaries (purity and no-return facts) scoped to this unit's functions.
+		var passSummaries:Array<NamedBlob> = [];
+		var pureList = [for (fn in state.purity.sortedPureKeys()) if (unitUnitNames.exists(fn)) fn];
+		if (pureList.length > 0)
+			passSummaries.push({name: "purity", bytes: Bytes.ofString(pureList.join("\n"))});
+		var noReturnList = [for (fn in state.purity.sortedNoReturnKeys()) if (unitUnitNames.exists(fn)) fn];
+		if (noReturnList.length > 0)
+			passSummaries.push({name: "no-return", bytes: Bytes.ofString(noReturnList.join("\n"))});
+
+		return new CompilationUnitInterface(exportedModules, genericDefinitions, inlineBodies, passSummaries);
+	}
+
+	/** Builds the deterministic `CompilationUnitTables` (providers, roots, required natives, runtime modules). */
+	public static function buildTables(state:SessionState, unitModules:Array<ModuleState>):CompilationUnitTables {
+		var providers:Array<ProviderEntry> = [];
+		var roots:Array<RootEntry> = [];
+		var requiredNatives:Array<RequiredNativeEntry> = [];
+		var runtimeSet:Map<String, Bool> = [];
+		var unitModuleSet:Map<String, Bool> = [for (m in unitModules) m.name => true];
+
+		for (mod in unitModules) {
+			var outline = mod.outline;
+			var moduleDecls = ModuleTypedDeclarations.forModule(mod.name, outline, state.typedDeclarations);
+			if (moduleDecls == null)
+				moduleDecls = mod.typedDeclarations;
+			if (moduleDecls != null) {
+				for (nat in moduleDecls.natives)
+					requiredNatives.push({name: nat.name, library: nat.library, symbol: nat.symbol});
+			}
+			if (outline != null) {
+				for (dep in outline.dependencies)
+					if (!unitModuleSet.exists(dep))
+						runtimeSet.set(dep, true);
+			}
+			for (uName => unit in mod.units.all) {
+				var typed = unit.typed;
+				if (typed == null)
+					continue;
+				if (typed.isKept == true)
+					roots.push({kind: RootKind.Keep, symbol: uName});
+				if (typed.isExposed == true)
+					roots.push({kind: RootKind.Expose, symbol: uName});
+				if (StringTools.endsWith(uName, ".__init__") || uName == "__init__")
+					roots.push({kind: RootKind.StaticInitializer, symbol: uName});
+				var provider = parseProvider(uName);
+				if (provider != null)
+					providers.push(provider);
+			}
+		}
+
+		var runtimeModules = [for (name in runtimeSet.keys()) name];
+		return new CompilationUnitTables(providers, roots, requiredNatives, runtimeModules);
+	}
+
+	static function parseProvider(unitName:String):Null<ProviderEntry> {
+		if (StringTools.startsWith(unitName, "$eq:"))
+			return {typeName: unitName.substr(4), operation: "eq"};
+		if (StringTools.startsWith(unitName, "$hash:"))
+			return {typeName: unitName.substr(6), operation: "hash"};
+		if (StringTools.startsWith(unitName, "$toString:"))
+			return {typeName: unitName.substr(10), operation: "toString"};
+		if (StringTools.startsWith(unitName, "$compare:"))
+			return {typeName: unitName.substr(9), operation: "compare"};
+		if (StringTools.startsWith(unitName, "$enum-")) {
+			var sep = unitName.indexOf(":");
+			if (sep > 6)
+				return {typeName: unitName.substr(sep + 1), operation: unitName.substr(1, sep - 1)};
+		}
+		return null;
+	}
+
+	static function encodeOutline(outline:Null<ModuleOutline>):Bytes {
+		if (outline == null)
+			return Bytes.alloc(0);
+		var sink = new ByteSink();
+		writeStringList(sink, outline.dependencies);
+		sink.writeInt32(outline.resolutionReads.length);
+		for (read in outline.resolutionReads)
+			sink.writeInt32(read);
+		writeStringList(sink, outline.classes);
+		writeStringList(sink, outline.resolvableClasses);
+		writeStringList(sink, outline.resolvableEnums);
+		writeLengthText(sink, outline.entryPoint);
+		sink.writeByte(outline.inferredMain ? 1 : 0);
+		writeLengthText(sink, outline.offeredKey);
+		var nameDigest = new Digest();
+		outline.nameParts.feed(nameDigest);
+		sink.writeInt32(nameDigest.first);
+		sink.writeInt32(nameDigest.second);
+		return sink.flattenAndReset();
+	}
+
+	static function writeLengthText(sink:ByteSink, value:String):Void {
+		var encoded = Bytes.ofString(value);
+		sink.writeInt32(encoded.length);
+		if (encoded.length > 0)
+			sink.write(encoded);
+	}
+
+	static function writeStringList(sink:ByteSink, values:Array<String>):Void {
+		sink.writeInt32(values.length);
+		for (value in values)
+			writeLengthText(sink, value);
+	}
+
+	static function describeClass(entry:TypedClass):String {
+		var buf = new StringBuf();
+		buf.add("class ");
+		buf.add(entry.name);
+		var params = entry.genericParameters;
+		if (params != null && params.length > 0) {
+			buf.add("<");
+			buf.add(params.join(","));
+			buf.add(">");
+		}
+		if (entry.isValue)
+			buf.add(" value");
+		if (entry.isFlat)
+			buf.add(" flat");
+		if (entry.isPortable)
+			buf.add(" portable");
+		if (entry.isNativeValue)
+			buf.add(" nativeValue");
+		if (entry.isNullSafe == true)
+			buf.add(" nullSafe");
+		if (entry.base != null) {
+			buf.add(" extends ");
+			buf.add(entry.base);
+		}
+		if (entry.interfaces.length > 0) {
+			var ifaces = entry.interfaces.copy();
+			ifaces.sort(Reflect.compare);
+			buf.add(" implements ");
+			buf.add(ifaces.join(","));
+		}
+		var fieldDescs = [for (f in entry.fields) f.name + ":" + describeField(f)];
+		fieldDescs.sort(Reflect.compare);
+		buf.add(" {");
+		buf.add(fieldDescs.join(";"));
+		var methodDescs = [for (m in entry.methods) m.name + ":" + describeFunctionSignature(m)];
+		methodDescs.sort(Reflect.compare);
+		buf.add("|");
+		buf.add(methodDescs.join(";"));
+		buf.add("}");
+		return buf.toString();
+	}
+
+	static function describeField(field:TypedField):String {
+		var flags = (field.isStatic ? "S" : "") + (field.isInline ? "I" : "") + (field.isFinal ? "F" : "")
+			+ (field.isDynamicMethod == true ? "D" : "");
+		return flags + "(" + Std.string(field.readAccess) + "," + Std.string(field.writeAccess) + "):"
+			+ SemanticSignature.type(field.type);
+	}
+
+	static function describeFunctionSignature(fn:TypedFunction):String {
+		var args = [
+			for (arg in fn.arguments)
+				(arg.filledByCallee == true ? "?" : "") + SemanticSignature.type(arg.type)
+		];
+		var flags = (fn.isStatic ? "S" : "") + (fn.isConstructor ? "C" : "") + (fn.isInline == true ? "I" : "")
+			+ (fn.isNullSafe == true ? "N" : "");
+		return flags + "(" + args.join(",") + ")->" + SemanticSignature.type(fn.result);
+	}
+
+	static function describeEnum(entry:TypedEnum):String {
+		var cases = [
+			for (c in entry.cases)
+				c.name + "(" + [for (p in c.params) SemanticSignature.type(p)].join(",") + ")"
+		];
+		return "enum " + entry.name + (entry.isRecursive == true ? " rec" : "")
+			+ (entry.equatable == true ? " eq" : "") + (entry.hashable == true ? " hash" : "") + " {"
+			+ cases.join(";") + "}";
+	}
+
+	static function describeInterface(entry:TypedInterface):String {
+		var bases = entry.bases.copy();
+		bases.sort(Reflect.compare);
+		var methods = [
+			for (m in entry.methods)
+				m.name + "(" + [for (a in m.arguments) SemanticSignature.type(a)].join(",") + ")->"
+				+ SemanticSignature.type(m.result)
+		];
+		methods.sort(Reflect.compare);
+		return "interface " + entry.name + " extends " + bases.join(",") + " {" + methods.join(";") + "}";
+	}
+
+	static function describeNative(entry:TypedNative):String {
+		var conv = switch entry.convention {
+			case HashLinkNative: "hl";
+			case CNative(sig, blocking): "c:" + sig + (blocking ? ":blocking" : "");
+		};
+		return "native " + entry.name + "@" + entry.library + ":" + entry.symbol + "[" + conv + "]("
+			+ [for (a in entry.arguments) SemanticSignature.type(a)].join(",") + ")->"
+			+ SemanticSignature.type(entry.result);
+	}
+
+	static function hashSourceBytes(bytes:Bytes):{first:Int, second:Int, length:Int} {
+		var contentHash:Int = cast 0x811C9DC5;
+		var second:Int = cast 0x2545F491;
+		for (index in 0...bytes.length) {
+			var code = bytes.get(index);
+			contentHash = (contentHash ^ code) * 16777619;
+			second = (((second << 5) | (second >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
+		}
+		return {first: contentHash, second: second, length: bytes.length};
+	}
+
+	static function finishHashedSources(entries:Array<{name:String, first:Int, second:Int, length:Int}>):UnitDigest {
+		var sorted = entries.copy();
+		sorted.sort((left, right) -> Reflect.compare(left.name, right.name));
+		var digest = new WideDigest();
+		digest.string(SOURCES_DOMAIN);
+		digest.int(sorted.length);
+		for (entry in sorted) {
+			digest.string(entry.name);
+			digest.int(entry.first);
+			digest.int(entry.second);
+			digest.int(entry.length);
+		}
+		digest.finish();
+		return UnitDigest.ofWideDigest(digest);
+	}
+
+	static function collectDirectorySources(rootPath:String, packagePrefix:Null<String>,
+			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>):Void {
+		if (rootPath == "" || !FileSystem.exists(rootPath) || !FileSystem.isDirectory(rootPath))
+			return;
+		var visitedDirs:Map<String, Bool> = [];
+		walkDirectory(rootPath, "", packagePrefix, out, seen, visitedDirs);
+	}
+
+	static function walkDirectory(directory:String, packageName:String, packagePrefix:Null<String>,
+			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>,
+			visitedDirs:Map<String, Bool>):Void {
+		var real = Paths.key(FileSystem.fullPath(directory));
+		if (visitedDirs.exists(real))
+			return;
+		visitedDirs.set(real, true);
+		var entries = FileSystem.readDirectory(directory);
+		entries.sort(Reflect.compare);
+		var prefix = packageName.length == 0 ? "" : packageName + ".";
+		for (entry in entries) {
+			var full = Path.join([directory, entry]);
+			if (FileSystem.isDirectory(full)) {
+				if (isPackageSegment(entry))
+					walkDirectory(full, prefix + entry, packagePrefix, out, seen, visitedDirs);
+			} else if (entry != "import.hx" && StringTools.endsWith(entry, ".hx")) {
+				var stem = entry.substr(0, entry.length - 3);
+				if (!isModuleIdentifier(stem))
+					continue;
+				var relative = prefix + stem;
+				var moduleName = packagePrefix == null || packagePrefix == ""
+					|| StringTools.startsWith(relative, packagePrefix + ".") ? relative : packagePrefix + "."
+					+ relative;
+				if (seen.exists(moduleName))
+					continue;
+				seen.set(moduleName, true);
+				var bytes = File.getBytes(full);
+				var h = hashSourceBytes(bytes);
+				out.push({name: moduleName, first: h.first, second: h.second, length: h.length});
+			}
+		}
+	}
+
+	static function isPackageSegment(name:String):Bool {
+		if (name.length == 0)
+			return false;
+		var first = StringTools.fastCodeAt(name, 0);
+		if (!((first >= 97 && first <= 122) || first == 95))
+			return false;
+		for (i in 1...name.length) {
+			var c = StringTools.fastCodeAt(name, i);
+			if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95))
+				return false;
+		}
+		return true;
+	}
+
+	static function isModuleIdentifier(name:String):Bool {
+		if (name.length == 0)
+			return false;
+		var first = StringTools.fastCodeAt(name, 0);
+		if (!((first >= 97 && first <= 122) || (first >= 65 && first <= 90) || first == 95))
+			return false;
+		for (i in 1...name.length) {
+			var c = StringTools.fastCodeAt(name, i);
+			if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95))
+				return false;
+		}
+		return true;
+	}
+}
