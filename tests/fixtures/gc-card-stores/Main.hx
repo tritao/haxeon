@@ -2,6 +2,7 @@
 // barrier's checker and young collections (tests/integration/test-gc-cards.sh, test-gc-young.sh): each store must go
 // through the write barrier, or the checker reports the word at the next collection. Run alone, it only checks the
 // values it stored. The test also drops each family of barriers in turn, and the checker must see each.
+import std.collections.MapWalkRecord;
 import std.thread.ThreadLocal;
 
 enum Shape {
@@ -146,6 +147,15 @@ class Main {
 			slots.push(new Slot(fresh(i), i));
 			dynamics.push({seed: i});
 		}
+		// HashMap keeps entries in arrays. Its native walk records still link old records to
+		// fresh successors in std/maps when a map is cleared during iteration.
+		var walks = [for (_ in 0...256) MapWalkRecord.create()];
+		std.memory.Collector.collectFully();
+		for (walk in walks)
+			walk.cleared();
+		std.memory.Collector.collectFully();
+		for (walk in walks)
+			if (walk.successor() == null) throw "map walk lost its successor";
 		var total = 0;
 		for (round in 0...6) {
 			// What is kept is old after this collection, and everything store() makes is young.
