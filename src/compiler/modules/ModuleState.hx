@@ -222,6 +222,14 @@ class ModuleState {
 		this.loadedText = source.text;
 	}
 
+	/**
+	 * Whether a source file is behind the module. Two kinds of module have none: an editor's placeholder for a module that does not
+	 * exist (`ModuleReachability.isPlaceholder`) and the shared helper module (`SharedHelperModule`). Editors neither list them, nor
+	 * read or report on them.
+	 */
+	public function isSourceFile():Bool
+		return name != SharedHelperModule.NAME && !ModuleReachability.isPlaceholderPath(source.path);
+
 	public function parsedAst():AstProgram {
 		var result = ast;
 		if (result == null)

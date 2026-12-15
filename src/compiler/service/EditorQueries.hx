@@ -36,7 +36,7 @@ class EditorQueries {
 	public function answer(session:Compiler, stdlib:String, query:EditorQuery):EditorAnswer {
 		var service = serviceOver(session, stdlib),
 			state = service.stateFor(query.file);
-		if (state == null || ModuleReachability.isPlaceholder(state))
+		if (state == null || !state.isSourceFile())
 			return unloaded();
 		var path = state.source.path,
 			position = query.position < 0 ? 0 : query.position > state.source.bytes.length

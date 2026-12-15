@@ -319,22 +319,16 @@ class FrontendBuild {
 
 	/**
 	 * The module a shared helper whose origin is `origin` is emitted into: the module declaring its subject
-	 * (`HelperRequests.subjectOrigin`), or the entry module for a helper of a type no declaration owns; an analysis without an
-	 * entry, which types its roots alone, has no entry module, and gives such a helper to its first root instead. Null when `origin`
-	 * is no subject's. Which code asked for the helper, or first, has no part in it (docs/design/HELPER_OWNERSHIP.md).
+	 * (`HelperRequests.subjectOrigin`), or for a helper of a type no declaration owns the shared helper module (`SharedHelperModule`),
+	 * which every build has, whatever its entry and roots. Null when `origin` is no subject's. Which code, entry or analysis asked
+	 * for the helper, or asked first, has no part in it (docs/design/HELPER_OWNERSHIP.md).
 	 */
 	public function subjectModule(origin:String):Null<String> {
 		var subject = compiler.types.typing.HelperRequests.originSubject(origin);
 		if (subject == null)
 			return null;
-		if (subject == "") {
-			if (entryModule != compiler.modules.ModuleReachability.NO_ENTRY)
-				return entryModule;
-			if (context.rootModules.length == 0)
-				throw new compiler.core
-					.InternalError("A shared helper of a type no declaration owns, in a build without an entry or roots");
-			return context.rootModules[0];
-		}
+		if (subject == "")
+			return compiler.modules.SharedHelperModule.NAME;
 		var module = context.state.declarationOwners.get(subject);
 		if (module == null)
 			throw new compiler.core
@@ -681,7 +675,7 @@ class FrontendCompilation {
 			reportStages(build);
 			if (context.options.checkReuse) {
 				FrontendLoweringPhase.checkHelperCalls(build.context.state.modules, build.names);
-				ModuleFunctionEdges.check(build.context.state, build.names,
+				ModuleFunctionEdges.check(build.context.state, build.names, build.subjectModule,
 					context.session == null ? null : context.session.unitIrFacts);
 				for (name in build.names) {
 					var state = build.context.state.modules.get(name);

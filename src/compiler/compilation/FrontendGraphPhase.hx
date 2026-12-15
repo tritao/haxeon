@@ -8,6 +8,7 @@ import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
+import compiler.modules.SharedHelperModule;
 import compiler.semantic.ModuleAnalyzer;
 import compiler.semantic.ModuleCanonicalizer;
 
@@ -62,10 +63,11 @@ class FrontendGraphPhase {
 					&& !context.state.storedModules.hadStoredModule(name))
 					state;
 			}], context.options.parseThreads);
-		// What is reachable depends on the roots as much as on the entry (an analysis can add roots of its own).
+		// What is reachable depends on the roots as much as on the entry (an analysis can add roots of its own). Every build reaches
+		// the shared helper module, whichever entry or roots it has: the helpers of types no declaration owns are its units.
 		// A compile that keeps no session walks once, so has no walk to keep.
 		var scope = context.session,
-			graphRoots = context.rootModules.concat(context.runtimeModules),
+			graphRoots = context.rootModules.concat(context.runtimeModules).concat([SharedHelperModule.NAME]),
 			reachabilityKey = entryModule + "\n" + graphRoots.join("\n"),
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],

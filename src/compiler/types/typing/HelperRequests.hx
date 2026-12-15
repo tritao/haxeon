@@ -166,7 +166,7 @@ class HelperRequests {
 	/**
 	 * The origin of every shared helper of values of `type`, whichever code asks for it: its subject, the declaration of `type`
 	 * (through `Nullable`), which decides the module the helper is emitted into (`originSubject`). A structural type (an array, a
-	 * map, an anonymous structure, a function) or a builtin one has no declaration, and its helpers belong to the program's entry
+	 * map, an anonymous structure, a function) or a builtin one has no declaration, and its helpers belong to the shared helper
 	 * module (`FrontendBuild.subjectModule`). The rule is `TypingSession.helperSpan`'s, so a helper's span and module come from the same declaration.
 	 */
 	public static function subjectOrigin(type:CompilerType):String

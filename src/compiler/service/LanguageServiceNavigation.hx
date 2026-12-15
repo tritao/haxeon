@@ -4,7 +4,6 @@ import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
 import compiler.doc.ApiText;
-import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.SemanticIndex.SemanticSymbolId;
@@ -291,7 +290,7 @@ class LanguageServiceNavigation {
 			var name = parts.slice(0, count).join("."),
 				loaded = service.compiler.modules.get(name);
 			if (loaded != null)
-				return ModuleReachability.isPlaceholder(loaded) ? null : loaded;
+				return loaded.isSourceFile() ? loaded : null;
 			return service.compiler.readModule(name);
 		}
 		var declaration = parts[hit],

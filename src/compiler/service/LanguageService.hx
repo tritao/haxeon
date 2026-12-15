@@ -20,7 +20,6 @@ import compiler.doc.Documentation;
 import compiler.doc.DocumentationCoverage;
 import compiler.formatter.FormatConfig;
 import compiler.modules.ModulePath;
-import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.SemanticIndex.SemanticCompletionContext;
@@ -362,7 +361,7 @@ class LanguageService {
 		return found;
 	}
 
-	/** All non-placeholder module names known across loaded editor sources and the active compiler. */
+	/** The modules known across loaded editor sources and the active compiler, those with a source file (`ModuleState.isSourceFile`). */
 	public function knownModules():Array<String> {
 		var seen:Map<String, Bool> = [];
 		#if (target.threaded && !eval)
@@ -374,7 +373,7 @@ class LanguageService {
 		editorSourcesMutex.release();
 		#end
 		for (name => state in compiler.modules)
-			if (!ModuleReachability.isPlaceholder(state))
+			if (state.isSourceFile())
 				seen.set(name, true);
 		var result = [for (name in seen.keys()) name];
 		result.sort(Reflect.compare);
@@ -700,7 +699,7 @@ class LanguageService {
 					continue;
 				var existing = target.modules.get(moduleName);
 				if (existing == null || existing.source.isStandardLibrarySource
-					|| ModuleReachability.isPlaceholder(existing))
+					|| !existing.isSourceFile())
 					continue;
 				if (existing.source.path == entry.path
 					&& existing.source.physicalPath == (entry.physicalPath ?? entry.path)
@@ -1328,7 +1327,7 @@ class LanguageService {
 			for (state in compiler.modules) {
 				if (token != null)
 					token.check();
-				if (!state.source.isStandardLibrarySource && !ModuleReachability.isPlaceholder(state)
+				if (!state.source.isStandardLibrarySource && state.isSourceFile()
 					&& hasReleasedUnits(state))
 					releasedModules.push(state.name);
 			}

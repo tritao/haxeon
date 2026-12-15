@@ -36,7 +36,8 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 
 	/**
 	 * Records the build of `entry` that wrote the files at `output` from the source files `manifest` names: the modules `state`
-	 * holds, the warnings of those it built as the sources give them (a suppression is the source's, the levels are the request's).
+	 * holds that have a file (`ModuleState.isSourceFile`), the warnings of those it built as the sources give them (a suppression is
+	 * the source's, the levels are the request's).
 	 */
 	public function record(state:SessionState, entry:String, manifest:Array<String>, moduleNames:Array<String>,
 			output:String):Void {
@@ -45,7 +46,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var module = state.modules.get(name);
-			if (module == null)
+			if (module == null || !module.isSourceFile())
 				continue;
 			var suppressions = module.warningSuppressions;
 			modules.push({
@@ -80,7 +81,8 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		try {
 			for (path in segments) {
 				// Read without the store's lock: another process's compaction may have removed it since it was listed.
-				var bytes:Null<haxe.io.Bytes> = try compiler.driver.QueryStoreFiles.segment(path) catch (_:haxe.Exception) null;
+				var bytes:Null<haxe.io.Bytes> = try compiler.driver.QueryStoreFiles.segment(path)
+					catch (_:haxe.Exception) null;
 				if (bytes == null)
 					return null;
 				var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);

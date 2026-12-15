@@ -9,16 +9,20 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
+import compiler.modules.SharedHelperModule;
+import compiler.query.QueryStore.StoredQueries;
 import compiler.types.typing.HelperRequests;
 
 /**
  * A shared helper (the equality and hash of a struct, the equality of an enum, the hash of an `Int` field) belongs to its subject,
  * not to the code that asked for it first (docs/design/HELPER_OWNERSHIP.md): its origin is the subject's and it is emitted into the
- * module declaring the subject, or the entry module for a type no declaration owns. Two requesters in two modules ask for the same
- * helpers. Asked for in either order, the helpers have the same owners and the module is the same; editing the first requester,
- * making it stop asking and removing it while the other still asks keeps the helpers, as a fresh build has them, and a requester
- * that `main` folded in while it did not ask is called again once it asks. Each warm build is compared with a fresh one, in a build
- * as it is and in one checking its reuse.
+ * module declaring the subject, or the shared helper module for a type no declaration owns, whichever entry or roots the build has.
+ * Two requesters in two modules ask for the same helpers. Asked for in either order, the helpers have the same owners and the module
+ * is the same; editing the first requester, making it stop asking and removing it while the other still asks keeps the helpers, as a
+ * fresh build has them, and a requester that `main` folded in while it did not ask is called again once it asks. A session that
+ * switches between two entries asking for the same helpers never joins one entry's module to the other's build, and builds what
+ * fresh compilers build, also once restarted from its store. Each warm build is compared with a fresh one, in a build as it is and
+ * in one checking its reuse.
  */
 class SharedHelperOwnershipMain {
 	static final keyModule =
@@ -31,6 +35,10 @@ class SharedHelperOwnershipMain {
 	static final asking = "x == y && Hashing.hash(x) == Hashing.hash(y) && Shade.Dark(x.a) == Shade.Dark(y.a)";
 
 	static final notAsking = "x.a == y.a && x.b == y.b";
+
+	/** A second entry asking for the same helpers, with a function of its own. */
+	static final otherEntryModule = "function helper(v:Int):Int return v + 1;\n"
+		+ "function main():Int return Omega.check(new Key(5, 6), new Key(5, 6)) ? helper(41) : 1;";
 
 	/** A requester that does not ask, small enough that `main` splices it and folds the call on its constant keys. */
 	static final folded = "x.a == y.a";
@@ -79,6 +87,7 @@ class SharedHelperOwnershipMain {
 			firstRequester(check, temp + "/shared-helper-ownership-first.hl");
 			foldedRequester(check, temp + "/shared-helper-ownership-folded.hl");
 			otherEntry(check, temp + "/shared-helper-ownership-other-entry.hl");
+			switchingEntries(check, temp + "/shared-helper-ownership-switching.hl");
 			withoutEntry(check);
 		}
 		Sys.println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
@@ -171,26 +180,120 @@ class SharedHelperOwnershipMain {
 
 	/**
 	 * An editor analyses the entry, then another entry asking for the same helpers, and the entry is compiled. The hash of `Int`
-	 * is held by both entries' modules then, and its record names the other's, which typed it last: the compile takes the entry's
-	 * own copy, as a fresh build has it, and leaves the other entry's module and its functions as its analysis left them.
+	 * is held by the shared helper module alone, so the compile joins no other module for it, is byte for byte a fresh build, and
+	 * leaves the other entry's module and its functions as its analysis left them.
 	 */
 	static function otherEntry(check:Bool, path:String):Void {
 		var files = program(asking, asking);
-		files.set("Other.hx",
-			"function helper(v:Int):Int return v + 1;\n"
-			+ "function main():Int return Omega.check(new Key(5, 6), new Key(5, 6)) ? helper(6) : 1;");
+		files.set("Other.hx", otherEntryModule);
 		var compiler = newCompiler(files, check), where = 'another entry analysed in between (check: $check)';
 		compiler.analyze("Main");
 		compiler.analyze("Other");
+		heldOnce(compiler, where);
 		var other = heldFunctions(compiler, "Other"),
 			warm = compiler.compile("Main"),
 			fresh = newCompiler(files, false).compile("Main");
+		noJoins(compiler, where);
 		if (heldFunctions(compiler, "Other") != other)
 			throw 'compiling the entry changed what the other entry\'s module holds: $where';
 		var warmBytes = bytes(warm);
 		if (warmBytes.compare(bytes(fresh)) != 0)
 			throw 'the warm module differs from a fresh one: $where';
 		run(warmBytes, path, where);
+	}
+
+	/**
+	 * An editor switches between two entries asking for the same helpers, analysing and compiling each in turn. No build joins the
+	 * other entry's module to its own for the helpers, changes what that module holds or types its functions again, or types again a
+	 * helper the first build made, and each compile is byte for byte a fresh compiler's build of its entry. A session restarted from the store this one saves restores the
+	 * shared helper module and builds both entries as fresh compilers do, the last one built without typing anything again.
+	 */
+	static function switchingEntries(check:Bool, path:String):Void {
+		var files = program(asking, asking);
+		files.set("Other.hx", otherEntryModule);
+		var fresh = [for (entry in ["Main", "Other"]) entry => bytes(newCompiler(files, false).compile(entry))],
+			compiler = newCompiler(files, check);
+		var steps:Array<{entry:String, compile:Bool}> = [
+			{entry: "Main", compile: false},
+			{entry: "Other", compile: false},
+			{entry: "Main", compile: true},
+			{entry: "Other", compile: false},
+			{entry: "Other", compile: true},
+			{entry: "Main", compile: false},
+			{entry: "Main", compile: true}
+		];
+		for (index in 0...steps.length) {
+			var step = steps[index],
+				entry = step.entry,
+				other = entry == "Main" ? "Other" : "Main",
+				where = 'step ${index + 1}, ${step.compile ? "compiling" : "analysing"} $entry (check: $check)',
+				held = heldFunctions(compiler, other);
+			var retyped = if (step.compile) {
+				var result = compiler.compile(entry), module = bytes(result);
+				if (module.compare(fresh.get(entry)) != 0)
+					throw 'the warm module differs from a fresh one: $where';
+				run(module, path, where);
+				result.retyped;
+			} else compiler.analyze(entry).retyped;
+			noJoins(compiler, where);
+			heldOnce(compiler, where);
+			if (heldFunctions(compiler, other) != held)
+				throw 'building $entry changed what $other holds: $where';
+			for (name in retyped) {
+				var holders = holdersOf(compiler, name);
+				if (index > 0 && holders.indexOf(SharedHelperModule.NAME) >= 0)
+					throw 'building $entry typed the shared helper "$name" again: $where';
+				if (holders.indexOf(other) >= 0 && holders.indexOf(entry) < 0)
+					throw 'building $entry typed "$name" of $other again: $where';
+			}
+		}
+		var restarted = newCompiler(files, check, save(compiler));
+		for (entry in ["Main", "Other"]) {
+			var where = 'compiling $entry after a restart (check: $check)', result = restarted.compile(entry);
+			if (entry == "Main" && result.metrics.retypedFunctions != 0)
+				throw 'the restarted build typed ${result.metrics.retypedFunctions} functions again: $where';
+			noJoins(restarted, where);
+			heldOnce(restarted, where);
+			var module = bytes(result);
+			if (module.compare(fresh.get(entry)) != 0)
+				throw 'the restarted module differs from a fresh one: $where';
+			run(module, path, where);
+		}
+	}
+
+	/** That the last build joined no module outside it to its own for the shared helpers it holds (`ProgramUnitsMark.joined`). */
+	static function noJoins(compiler:Compiler, where:String):Void {
+		var mark = @:privateAccess compiler.state.sessionScope.programUnits;
+		if (mark != null && mark.joined.length > 0)
+			throw 'the build joined ${mark.joined.join(",")} for the shared helpers they hold: $where';
+	}
+
+	/** That every shared helper of a type no declaration owns is held by the shared helper module, and only there; and there is one. */
+	static function heldOnce(compiler:Compiler, where:String):Void {
+		var found = false;
+		for (module => state in compiler.modules)
+			for (name => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null || !ModuleFunctionEdges.shared(fn) || HelperRequests.originSubject(fn.origin) != "")
+					continue;
+				if (module != SharedHelperModule.NAME)
+					throw 'shared helper "$name" of no declaration is held by "$module": $where';
+				found = true;
+			}
+		if (!found)
+			throw 'no shared helper of a type no declaration owns: $where';
+	}
+
+	/** The modules holding function `name` typed. */
+	static function holdersOf(compiler:Compiler, name:String):Array<String>
+		return [for (module => state in compiler.modules) if (state.units.hasTyped(name)) module];
+
+	static inline final STORE_IDENTITY = "shared helper ownership test";
+
+	/** The whole store of `compiler`'s session, as a restart loads it. */
+	static function save(compiler:Compiler):StoredQueries {
+		compiler.state.storedModules.capture(compiler.state);
+		return new StoredQueries(STORE_IDENTITY, [compiler.state.queries.save(STORE_IDENTITY, true).bytes()], true);
 	}
 
 	/** The functions `module` holds typed, as `name` or `name(pending)` while its IR waits for a build that lowers, sorted. */
@@ -216,33 +319,25 @@ class SharedHelperOwnershipMain {
 
 	/**
 	 * An analysis without an entry (`haxeon check` of a library) types its roots alone: a helper of a type no declaration owns, the
-	 * hash of `Int`, goes to its first root, as a cold and a warm analysis give it.
+	 * hash of `Int`, goes to the shared helper module, as with an entry, whichever roots come first, in a cold and a warm analysis.
 	 */
 	static function withoutEntry(check:Bool):Void {
 		var files = program(asking, asking);
 		files.remove("Main.hx");
 		var compiler = newCompiler(files, check);
-		for (build in ["cold", "warm"]) {
+		for (build in ["cold", "warm", "roots in the other order"]) {
 			var where = '$build analysis without an entry (check: $check)';
-			compiler.analyze(ModuleReachability.NO_ENTRY, null, {roots: ["Omega", "Alpha"], indexSemantics: false});
-			var found = false;
-			for (module => state in compiler.modules)
-				for (name => unit in state.units.all) {
-					var fn = unit.typed;
-					if (fn == null || !ModuleFunctionEdges.shared(fn) || HelperRequests.originSubject(fn.origin) != "")
-						continue;
-					if (module != "Omega")
-						throw 'shared helper "$name" of no declaration is held by "$module", not the first root: $where';
-					found = true;
-				}
-			if (!found)
-				throw 'no shared helper of a type no declaration owns: $where';
+			var roots = build == "roots in the other order" ? ["Alpha", "Omega"] : ["Omega", "Alpha"];
+			compiler.analyze(ModuleReachability.NO_ENTRY, null, {roots: roots, indexSemantics: false});
+			noJoins(compiler, where);
+			heldOnce(compiler, where);
 		}
 	}
 
 	/**
 	 * The shared helpers of the program as `helper@module`, sorted, after checking that each has its subject as origin and is held
-	 * by the module declaring the subject (the entry module for a type none declares); the Key and Shade helpers must be there.
+	 * by the module declaring the subject (the shared helper module for a type none declares); the Key and Shade helpers and the
+	 * hash of `Int` must be there.
 	 */
 	static function ownedBySubject(compiler:Compiler, result:compiler.Compiler.CompileResult, where:String):String {
 		var inProgram = [for (fn in result.ir.functions) fn.name => true], owned:Array<String> = [];
@@ -259,7 +354,7 @@ class SharedHelperOwnershipMain {
 					throw 'shared helper "$name" is made for "${fn.origin}", not its subject "$subject": $where';
 				var declaration = HelperRequests.originSubject(subject);
 				var expected = switch declaration {
-					case "": "Main";
+					case "": SharedHelperModule.NAME;
 					case "Key" | "Shade": declaration;
 					default: null;
 				};
@@ -270,7 +365,7 @@ class SharedHelperOwnershipMain {
 				owned.push('$name@$module');
 			}
 		owned.sort(Reflect.compare);
-		for (module in ["Key", "Shade", "Main"])
+		for (module in ["Key", "Shade", SharedHelperModule.NAME])
 			if (!Lambda.exists(owned, helper -> StringTools.endsWith(helper, "@" + module)))
 				throw 'no shared helper held by "$module": $where';
 		return owned.join(",");
@@ -298,8 +393,10 @@ class SharedHelperOwnershipMain {
 			throw 'the module computes the wrong result: $where';
 	}
 
-	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
-		var compiler = new Compiler("stdlib");
+	static function newCompiler(files:Map<String, String>, check:Bool, ?stored:StoredQueries):Compiler {
+		var compiler = new Compiler("stdlib", null, null, stored);
+		if (stored != null && !compiler.storeLoaded)
+			throw "the store does not load";
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");

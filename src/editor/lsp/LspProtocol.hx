@@ -744,7 +744,7 @@ class LspProtocol {
 			cancelled = false;
 		function snapshotCurrent(groupTargets:Map<String, Bool>):Void {
 			for (name => state in service.compiler.modules) {
-				if (compiler.modules.ModuleReachability.isPlaceholder(state))
+				if (!state.isSourceFile())
 					continue;
 				if (!states.exists(name) || groupTargets.exists(name)) {
 					states.set(name, state);
@@ -889,7 +889,7 @@ class LspProtocol {
 		var served:Map<String, Bool> = [], files:Array<String> = [], targetByFile:Map<String, String> = [];
 		for (target in targets) {
 			var state = service.compiler.modules.get(target);
-			if (state == null || compiler.modules.ModuleReachability.isPlaceholder(state))
+			if (state == null || !state.isSourceFile())
 				continue;
 			var file = project.diskPath(state.source.path);
 			if (!haxe.io.Path.isAbsolute(file) || targetByFile.exists(file))
@@ -980,7 +980,7 @@ class LspProtocol {
 		for (state in analysedStates(analysed)) {
 			if (generation != analysisGeneration)
 				return [];
-			if (compiler.modules.ModuleReachability.isPlaceholder(state))
+			if (!state.isSourceFile())
 				continue;
 			var snapshotted = analysedDiagnostics == null ? null : analysedDiagnostics.get(state.name),
 				hasDiagnostics = snapshotted != null ? snapshotted.length > 0 : state.diagnostics.length > 0;
@@ -1080,7 +1080,7 @@ class LspProtocol {
 		var items:Array<Dynamic> = [];
 		for (state in states) {
 			token.check();
-			if (compiler.modules.ModuleReachability.isPlaceholder(state))
+			if (!state.isSourceFile())
 				continue;
 			var diskPath = project.diskPath(state.source.path),
 				uri = documents.uri(diskPath),
@@ -1856,7 +1856,7 @@ class LspProtocol {
 						"Rename needs every name of this file resolved: " + diagnostic.format());
 		var others = [
 			for (name => state in service.compiler.modules)
-				if (name != currentName && !compiler.modules.ModuleReachability.isPlaceholder(state)) name
+				if (name != currentName && state.isSourceFile()) name
 		];
 		others.sort(Reflect.compare);
 		for (name in others) {

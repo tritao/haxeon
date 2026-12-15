@@ -4,7 +4,6 @@ import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.SemanticIndex.SemanticSymbolId;
@@ -467,7 +466,7 @@ class LanguageServiceReferences {
 		for (state in service.compiler.modules) {
 			if (token != null)
 				token.check();
-			if (ModuleReachability.isPlaceholder(state))
+			if (!state.isSourceFile())
 				continue;
 			for (symbol in indexedWorkspaceSymbols(service, state))
 				if (normalized.length == 0 || symbol.name.toLowerCase().indexOf(normalized) >= 0)
@@ -498,7 +497,7 @@ class LanguageServiceReferences {
 			return true;
 		if (!service.workspaceIndexScanActive) {
 			service.workspaceIndexOrder =
-				[for (name => state in service.compiler.modules) if (!ModuleReachability.isPlaceholder(state)) name];
+				[for (name => state in service.compiler.modules) if (state.isSourceFile()) name];
 			service.workspaceIndexOrder.sort(Reflect.compare);
 			service.workspaceIndexCoverage = [for (name in service.workspaceIndexOrder) name => true];
 			service.workspaceIndexCursor = 0;
@@ -541,7 +540,7 @@ class LanguageServiceReferences {
 		for (state in service.compiler.modules) {
 			if (token != null)
 				token.check();
-			if (ModuleReachability.isPlaceholder(state))
+			if (!state.isSourceFile())
 				continue;
 			var cached = service.workspaceIndex.get(state.name);
 			if (cached == null || cached.revision != state.revision) {
@@ -570,7 +569,7 @@ class LanguageServiceReferences {
 	public static function resolveWorkspaceSymbol(service:LanguageService, identity:String,
 			revision:Int):Null<WorkspaceSymbol> {
 		for (state in service.compiler.modules)
-			if (state.revision == revision && !ModuleReachability.isPlaceholder(state))
+			if (state.revision == revision && state.isSourceFile())
 				for (symbol in indexedWorkspaceSymbols(service, state))
 					if (symbol.identity == identity)
 						return symbol;
@@ -579,7 +578,7 @@ class LanguageServiceReferences {
 
 	public static function workspaceSymbolIdentity(service:LanguageService, identity:String):Null<WorkspaceSymbol> {
 		for (state in service.compiler.modules)
-			if (!ModuleReachability.isPlaceholder(state))
+			if (state.isSourceFile())
 				for (symbol in indexedWorkspaceSymbols(service, state))
 					if (symbol.identity == identity)
 						return symbol;

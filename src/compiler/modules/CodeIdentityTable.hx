@@ -86,11 +86,18 @@ class CodeIdentityTable {
 		return template.substring(0, begin + BEGIN.length) + '"' + lines.toString() + '"' + template.substring(end);
 	}
 
-	/** The identity of each module in `names` (the generated table module itself excluded, and edges to it ignored). */
+	/**
+	 * The identity of each source module in `names`. The generated table module itself is excluded, and edges to it are ignored.
+	 * So is a module no file is behind (`ModuleState.isSourceFile`), which has no source to identify.
+	 */
 	public static function identities(modules:Map<String, ModuleState>, names:Array<String>,
 			salt:String):Map<String, String> {
 		var known:Map<String, Bool> = [], edges:Map<String, Array<String>> = [];
-		var members = [for (name in names) if (name != StdlibNames.CODE_IDENTITY_TABLE && modules.exists(name)) name];
+		var members = [for (name in names) {
+			var state = modules.get(name);
+			if (name != StdlibNames.CODE_IDENTITY_TABLE && state != null && state.isSourceFile())
+				name;
+		}];
 		members.sort(Reflect.compare);
 		for (name in members)
 			known.set(name, true);

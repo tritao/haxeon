@@ -450,11 +450,11 @@ class ModuleFunctionEdges {
 	}
 
 	/**
-	 * Check mode: every shared helper is named as `sharedPrefixes` say, so no call of one goes unrecorded, and has its subject as
-	 * its origin (`HelperRequests.subjectOrigin`), so no requester decides its module; and every kept `UnitIrFacts` entry agrees with
-	 * the function's IR.
+	 * Check mode: every shared helper is named as `sharedPrefixes` say, so no call of one goes unrecorded, has its subject as its
+	 * origin (`HelperRequests.subjectOrigin`), so no requester decides its module, and is held by the module `subjectModule` gives
+	 * that origin, so no entry does; and every kept `UnitIrFacts` entry agrees with the function's IR.
 	 */
-	public static function check(session:SessionState, names:Array<String>,
+	public static function check(session:SessionState, names:Array<String>, subjectModule:String->Null<String>,
 			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Void {
 		for (name in names) {
 			var state = session.modules.get(name);
@@ -471,6 +471,9 @@ class ModuleFunctionEdges {
 					};
 					if (fn.origin != subject)
 						throw new InternalError('shared helper "$fnName" is made for "${fn.origin}", not its subject "$subject"');
+					var owner = subject == null ? null : subjectModule(subject);
+					if (owner != null && owner != name)
+						throw new InternalError('shared helper "$fnName" is held by "$name", not its subject\'s module "$owner"');
 				}
 				var ir = unit.ir, stored = ir == null || irFacts == null ? null : irFacts.of(ir);
 				if (ir != null && stored != null && !UnitIrFacts.same(stored, UnitIrFacts.of(ir)))

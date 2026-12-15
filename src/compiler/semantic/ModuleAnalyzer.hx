@@ -110,7 +110,7 @@ class ModuleAnalyzer {
 			return;
 
 		function inspect(state:ModuleState):Void {
-			if (compiler.modules.ModuleReachability.isPlaceholder(state))
+			if (!state.isSourceFile())
 				return;
 			var ast = state.ast == null ? parseText(state).ast : state.parsedAst();
 			for (item in pending) {
@@ -645,13 +645,11 @@ class ModuleAnalyzer {
 	 * parses it again and reports the error as it always does.
 	 */
 	public function prefetchParses(states:Array<ModuleState>, threads:Int):Void {
-		var pending = [
-			for (state in states) {
-				var cached = lookupParses.get(state.name);
-				if (state.ast == null && (cached == null || cached.source != state.source))
-					state;
-			}
-		];
+		var pending = [for (state in states) {
+			var cached = lookupParses.get(state.name);
+			if (state.ast == null && (cached == null || cached.source != state.source))
+				state;
+		}];
 		if (pending.length == 0)
 			return;
 		var parsed:Array<Null<LookupParse>> = [];

@@ -1,8 +1,9 @@
 # Shared generated helpers: ownership by subject (design note)
 
 Status: done. A shared helper's span and origin are its subject's, so the module it is emitted into, and whether a warm build keeps
-it, depend on no requester and on no request order (ADR 0003 M4). Gated by `SharedHelperOwnershipMain` and the warm-edit sweep's
-`helper-ownership-*` programs. One registry keeps its first requester on purpose: an enum's interface adapter (below).
+it, depend on no requester, on no request order and on no entry (ADR 0003 M4). Gated by `SharedHelperOwnershipMain` and the
+warm-edit sweep's `helper-ownership-*` programs. One registry keeps its first requester on purpose: an enum's interface adapter
+(below).
 
 ## Principle
 
@@ -45,10 +46,11 @@ call to them is emitted (`EnumConformanceMethods.request`), as every other share
 a function some request made.
 
 **Ownership.** `FrontendBuild.subjectModule` resolves the origin: the module that declares the subject
-(`SessionState.declarationOwners`), or the entry module for a helper of a type no declaration owns; an analysis without an entry
-(`haxeon check` of a library, which types its roots alone) gives such a helper to its first root. `resolveFunctionModule` (and the
+(`SessionState.declarationOwners`), or the shared helper module (below) for a helper of a type no declaration owns, whatever the
+build's entry and roots (an analysis without an entry, `haxeon check` of a library, too). `resolveFunctionModule` (and the
 recovered-typing variant) asks it before following an origin as a function. A generic instance `Box<A>` belongs to `Box`'s
-module; its body's dependence on `A` is the helper's reads (below), not its owner.
+module; its body's dependence on `A` is the helper's reads (below), not its owner. Under `--check-reuse`,
+`ModuleFunctionEdges.check` holds every shared helper to the module `subjectModule` gives it.
 
 **Typing context.** `TypingSession.enterHelperBody(helper, type, ownerless)` enters a body named after the helper, owned by the subject's
 declaration (`ownerless` for none), with no substitutions: nothing of a requester's context (its name, its class, its generic
@@ -78,6 +80,31 @@ other user is left, and moves it never.
 **Warnings.** Warnings raised in a shared helper's body (an enum's custom method typed from source) are kept under the helper's own
 name while its module holds it (`TypingWarnings.ownerKey`).
 
+## The shared helper module
+
+A type no declaration owns (`Int`, an array, a map, an anonymous structure, a function) has no module of its own, so its helpers
+were given to the build's entry module, or to the first root of an analysis without one. A session that builds several entries
+(an editor, a workspace, a test session) then held one copy of such a helper in each entry's module, and the helper's one unit
+record named the module of whichever build typed it last. The program-units mark found the helper there and joined that other
+entry's module to the build. The joined module's own units were then pruned, and typed again when its entry was next built.
+`LspProtocolMain` saw 72 such joins, all for the hash of a builtin type. Two workarounds covered it: a library analysis gave the
+helpers to its first root, and `ProgramUnits.holderOf` preferred the build's own copy to the record's.
+
+These helpers now have one fixed owner, `SharedHelperModule`, a module named `$shared-helpers`. Every session state has it
+(`SessionState`), and every build reaches it as a graph root (`FrontendGraphPhase`). So it takes part in the build as any module does,
+with no case of its own: typing writes it through `writableState`, so a failed or discarded build rolls it back. Retention keeps its
+units, the prune and the program-units mark keep the helpers some unit of the program uses, IR assembly collects them, and
+`StoredModules` writes and restores it as one more module record. Its empty text always matches, so a restart restores it whole.
+It holds nothing else. A helper of a type no declaration owns is made once per session, whichever entry first asks for it, and no
+build joins another entry's module for it. `LspProtocolMain` makes no joins now. `holderOf` takes the record's module again.
+
+It is not a source file. Its source is empty and its path (`<generated>/shared-helpers`) is under a directory no file can be in, so
+no source root, manifest or file watch loads, replaces or removes it, and no import can name it. `ModuleState.isSourceFile` is false
+for it, as for an editor's placeholder modules, and editor paths ask that rather than about placeholders: the LSP's diagnostics,
+module lists, references, rename and body hydration skip it. So do the code identity table (`CodeIdentityTable.identities`), the
+modules `haxeon doc` describes by default and the files a stored build result checks again (`BuildResults.record`). Its units are
+generated functions with spans of their own, so nothing it holds reaches an editor's symbols.
+
 ## Per-use helpers
 
 An enum's interface adapter (`EnumInterfaceAdapter`) is a class made for the code that converts the enum value; its constructor and
@@ -90,17 +117,23 @@ separate rule (`unitModule`).
 
 A helper's name does not change: it is its subject's (`HelperNames`). The module it is emitted into does, once, for every helper whose
 first requester was not in its subject's module, which moves it in the module order. A session store written before holds helpers
-made for their requesters; `QueryStoreFormat.VERSION` was raised with the change, so such a store is not read.
+made for their requesters; `QueryStoreFormat.VERSION` was raised with the change, so such a store is not read. It was raised again
+when the helpers of types no declaration owns moved from the entry module to the shared helper module: a store written before holds
+them in its entry modules' records, with unit records naming those modules, which a restart would restore there. The function order
+of the output is by name, so neither move changes what a build writes.
 
 ## Tests
 
 - `SharedHelperOwnershipMain`: a struct's equality and hash (which asks for the hash of `Int`) and an enum's equality, asked for from
   two modules. Reached in either order (the second requester added to a build where only the first asks), the helpers have the same
-  owners (the subject's module, the entry module for `Int`) and the module is byte for byte a fresh build's. The first requester
-  edited, made to stop asking, asking again and removed: each warm build equals a fresh one and keeps every helper where it was.
-  An editor's analysis of another entry asking for the same helpers, between an analysis and a compile of the entry, leaves the
-  hash of `Int` in both entries' modules with its record naming the other's: the compile takes the entry's own copy
-  (`ProgramUnits.holderOf`), is byte for byte a fresh build, and leaves the other entry's module as it was.
-  Both with and without `--check-reuse`.
+  owners (the subject's module, the shared helper module for `Int`) and the module is byte for byte a fresh build's. The first
+  requester edited, made to stop asking, asking again and removed: each warm build equals a fresh one and keeps every helper where it
+  was. An editor's analysis of another entry asking for the same helpers, between an analysis and a compile of the entry, leaves the
+  hash of `Int` in the shared helper module alone: the compile joins no module, is byte for byte a fresh build, and leaves the other
+  entry's module as it was. A session switching between the two entries, analysing and compiling each in turn, joins no module,
+  never changes what the other entry's module holds, never types again a helper the first build made, and compiles each entry byte
+  for byte as a fresh compiler does; restarted from its query store, it builds both entries so, the last one without typing anything.
+  An analysis without an entry gives the hash of `Int` to the shared helper module, whichever root comes first. All of it with and
+  without `--check-reuse`.
 - The warm-edit sweep's `helper-ownership-struct-hash`, `-struct-equality`, `-enum-equality`, `-wire-codec` and
   `-generic-and-custom`, and `enum-generated-dependencies`: one module, two requesters typed in different orders.

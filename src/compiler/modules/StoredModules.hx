@@ -393,8 +393,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					stored = readModule(input, fileOf, staticExtensionKey);
 				} catch (_:StaleRecord) {}
 					else {
-					// Helpers without a declaration live in the entry module, but do not depend on its text.
-					// Specializations additionally validate their declaration span. Facts still govern reuse.
+					// The shared helpers a module holds for a declaration in it do not depend on its text, only on what their
+					// records read. Specializations additionally validate their declaration span. Facts still govern reuse.
 					var helpers:Array<RestoredUnit> = [];
 					try {
 						ModuleOutline.read(input);
@@ -428,8 +428,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				unit -> !restoredGenerated.exists(unit) && missingGeneratedBody(unit));
 	}
 
-	// A generic function lives with its declaration. Shared helpers can live in a different
-	// module from every caller, including the entry module for a primitive type.
+	// A generic function lives with its declaration. A shared helper lives with its subject, which can be in a different
+	// module from every caller, or in the shared helper module for a type no declaration owns (`SharedHelperModule`).
 	static function specialization(name:String):Bool
 		return GeneratedNames.isSpecialization(name) && !GeneratedNames.inOwnerSpecialization(name);
 

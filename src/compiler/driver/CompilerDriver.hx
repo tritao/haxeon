@@ -405,13 +405,14 @@ class CompilerDriver {
 
 	/**
 	 * The modules an API description covers, typed as the roots of its analysis: those loaded from `sources` (every module but
-	 * the standard library's when it is empty). What a package keeps to itself is written `internal`, and described so.
+	 * the standard library's and those with no file when it is empty). What a package keeps to itself is written `internal`, and
+	 * described so.
 	 */
 	static function describedModules(compiler:compiler.Compiler, sources:Array<String>):Array<String> {
 		var directories = [for (source in sources) Path.addTrailingSlash(absolutePath(source))],
 			result:Array<String> = [];
 		for (name => state in compiler.modules) {
-			if (state.source.isStandardLibrarySource)
+			if (state.source.isStandardLibrarySource || !state.isSourceFile())
 				continue;
 			var file = absolutePath(state.source.physicalPath);
 			if (directories.length == 0

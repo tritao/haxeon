@@ -743,21 +743,18 @@ class ProgramUnits {
 		}
 
 	/**
-	 * The module holding function `name`: its owner in this build when that module is the build's, else its record's, else its
-	 * owner's, else the one it was reached in. The build's own copy comes before the record's: a shared helper of a type no
-	 * declaration owns is held by each entry's module, and its record names the module of whichever build typed it last (an
-	 * editor's analysis of another entry), which would join this build for a helper it already holds.
+	 * The module holding function `name`: its record's, its owner's, or the one it was reached in. A shared helper has one holder
+	 * however many entries a session builds, its subject's module (`FrontendBuild.subjectModule`), so its record names it.
 	 */
 	function holderOf(name:String, record:Null<compiler.semantic.DeclarationFacts.UnitReads>):Null<ModuleState> {
-		var owner = build.owners.get(name),
-			owned = owner == null ? null : modules.get(owner);
-		if (owned != null && hasModule(owned.name) && owned.units.hasTyped(name))
-			return owned;
-		var recorded = record == null ? null : modules.get(record.module);
-		if (recorded != null && recorded.units.hasTyped(name))
-			return recorded;
-		if (owned != null && owned.units.hasTyped(name))
-			return owned;
+		if (record != null) {
+			var state = modules.get(record.module);
+			if (state != null && state.units.hasTyped(name))
+				return state;
+		}
+		var owner = build.owners.get(name), state = owner == null ? null : modules.get(owner);
+		if (state != null && state.units.hasTyped(name))
+			return state;
 		return holderHints.get(name);
 	}
 
