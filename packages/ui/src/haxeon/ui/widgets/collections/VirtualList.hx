@@ -72,7 +72,7 @@ class VirtualList implements View {
 	var consecutiveLargeJumps:Int = 0;
 	var windowRowKeys:Array<String> = [];
 	var nextRowKeys:Array<String> = [];
-	// Active recycled slot IDs in window order when `virtualization.recycleRows` is enabled.
+	// Active pooled slot IDs in window order when `fromSlots` is used.
 	var recycledSlots:Array<Int> = [];
 	var freeSlotIds:Array<Int> = [];
 	final slotKeys:Array<Key> = [];
@@ -93,10 +93,8 @@ class VirtualList implements View {
 			viewportHeight:Float = 300.0,
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata):VirtualList {
-		var policy = virtualization == null ? new VirtualizationPolicy(1, 1, true)
-			: new VirtualizationPolicy(virtualization.leadingOverscan, virtualization.trailingOverscan, true);
 		return new VirtualList(key, itemCount, itemHeight, null, viewportStyle, null, controller, viewportHeight,
-			policy, itemMetadata, slotBuilder);
+			virtualization, itemMetadata, slotBuilder);
 	}
 
 	/**
@@ -225,14 +223,6 @@ class VirtualList implements View {
 				rowViews.push(new KeyedView(slotKey(slotId).rawValue,
 					new VirtualBoundSlot(this, slotId, index, slotState(slotId, index), builder)));
 			}
-		} else if (virtualization.recycleRows) {
-			for (slotId in recycledSlots) freeSlotIds.push(slotId);
-			recycledSlots.truncate(0);
-			for (index in first...last) {
-				var slotId = allocSlot();
-				recycledSlots.push(slotId);
-				rowViews.push(new KeyedView(slotKey(slotId).rawValue, new VirtualRecycledRow(this, slotId, index)));
-			}
 		} else {
 			for (index in first...last) {
 				var slot = index - previousFirst + 1;
@@ -323,7 +313,7 @@ class VirtualList implements View {
 		if (keyResolver != null) nextRowKeys.truncate(0);
 
 		if (previousWindow.length > 0) previousWindow.truncate(0);
-		if (virtualization.recycleRows || slotBuilder != null) {
+		if (slotBuilder != null) {
 			patchRecycledWindow(context, column, first, last, previousFirst, previousLast, overlapFirst, overlapLast);
 		} else if (overlapFirst >= overlapLast) {
 			while (column.children.length > 2) column.children[column.children.length - 2].detach();
@@ -416,27 +406,24 @@ class VirtualList implements View {
 
 	function mountSlot(context:BuildContext, slotId:Int, index:Int):RenderNode {
 		var builder = slotBuilder;
-		if (builder != null) {
-			var st = slotState(slotId, index);
-			var existing = slotId < slotNodes.length ? slotNodes[slotId] : null;
-			if (existing != null) {
-				var sem = existing.semantics;
-				if (sem != null && sem.positionInSet != index + 1) {
-					var nextSem = sem.copyWithLabel(sem.label);
-					nextSem.positionInSet = index + 1;
-					existing.semantics = nextSem;
-					context.touch(existing);
-				}
-				return existing;
+		if (builder == null) throw "VirtualList slot builder is missing";
+		var st = slotState(slotId, index);
+		var existing = slotId < slotNodes.length ? slotNodes[slotId] : null;
+		if (existing != null) {
+			var sem = existing.semantics;
+			if (sem != null && sem.positionInSet != index + 1) {
+				var nextSem = sem.copyWithLabel(sem.label);
+				nextSem.positionInSet = index + 1;
+				existing.semantics = nextSem;
+				context.touch(existing);
 			}
-			var rowRoot = context.buildKeyed(slotKey(slotId), new VirtualBoundSlot(this, slotId, index, st, builder));
-			var node = @:privateAccess rowRoot.node();
-			while (slotNodes.length <= slotId) slotNodes.push(null);
-			slotNodes[slotId] = node;
-			return node;
+			return existing;
 		}
-		var rowRoot = context.buildKeyed(slotKey(slotId), new VirtualRecycledRow(this, slotId, index));
-		return @:privateAccess rowRoot.node();
+		var rowRoot = context.buildKeyed(slotKey(slotId), new VirtualBoundSlot(this, slotId, index, st, builder));
+		var node = @:privateAccess rowRoot.node();
+		while (slotNodes.length <= slotId) slotNodes.push(null);
+		slotNodes[slotId] = node;
+		return node;
 	}
 
 	function patchRecycledWindow(context:BuildContext, column:RenderNode, first:Int, last:Int,
@@ -569,50 +556,6 @@ private class VirtualCollectionRow implements View {
 		}
 		node.semantics = semantics;
 		node.add(context.buildKeyed(new Key(scopedKey), child));
-		return node;
-	}
-}
-
-/** A recycled row slot whose RenderScope persists across item indices when `VirtualizationPolicy.recycleRows` is on. */
-private class VirtualRecycledRow implements View {
-	static final ContentKey:Key = new Key("content");
-	final list:VirtualList;
-	final slotId:Int;
-	final index:Int;
-
-	public function new(list:VirtualList, slotId:Int, index:Int) {
-		this.list = list;
-		this.slotId = slotId;
-		this.index = index;
-	}
-
-	public function scopeKey():Null<String> return 'slot:$slotId';
-
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is VirtualRecycledRow)) return false;
-		var other:VirtualRecycledRow = cast previous;
-		return other.list == list && other.slotId == slotId && other.index == index;
-	}
-
-	public function body(context:BuildContext):ViewRoot {
-		var builder = @:privateAccess list.itemBuilder;
-		if (builder == null) throw 'VirtualList item builder is missing for index $index';
-		var child = builder(index);
-		if (child == null) throw 'VirtualList item builder returned null for index $index';
-		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
-			@:privateAccess list.rowNodeStyle);
-		var semantics = new Semantics(AccessibilityRole.CollectionItem) {
-			setSize = list.itemCount,
-			positionInSet = index + 1
-		};
-		var metadata = @:privateAccess list.itemMetadata;
-		if (metadata != null) {
-			semantics.label = metadata.labelAt(index);
-			node.enabled = metadata.enabledAt(index);
-			if (!node.enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
-		}
-		node.semantics = semantics;
-		node.add(context.buildKeyed(ContentKey, child));
 		return node;
 	}
 }
