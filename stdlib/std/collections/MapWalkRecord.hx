@@ -23,4 +23,8 @@ package std.collections;
 	/** Records that the map dropped every position. Gives the successor. */
 	@:hlNative("haxeon_runtime", "__walk_cleared")
 	public function cleared():MapWalkRecord;
+
+	/** The record the map moved on to when it recorded a move in this one, or null while it has recorded none. */
+	@:hlNative("haxeon_runtime", "__walk_successor")
+	public function successor():Null<MapWalkRecord>;
 }

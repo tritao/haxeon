@@ -31,6 +31,7 @@ std-file-lock	native-only	std.fs.FileLock locks against other processes, which a
 std-secure-random	native-only	std.random.SecureRandom reads the operating system's secure source
 std-thread	native-only	std.thread starts threads, and a Wasm module runs on one
 std-thread-stack-overflow	native-only	std.thread starts threads, and a Wasm module runs on one
+map-walk-threads	native-only	std.thread starts threads, and a Wasm module runs on one
 gc-stats	native-only	hl.Gc is HashLink's, and not available on Wasm
 nested-call-stack	skip	haxe.CallStack natives are not implemented on Wasm
 package-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm

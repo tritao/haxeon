@@ -259,6 +259,15 @@ class ObjectMap<K, V> implements IMap<K, V> {
 	public function keyValueIterator():KeyValueIterator<K, V>
 		return new MapKeyValueIterator(this);
 
+	/**
+	 * Whether the entries are where they were when a walk took `record`. A walk holds the map's record unless the map
+	 * moved its entries since, which recorded the move in it. Threads that only read the map may each take the first
+	 * record at once (`walkRecord`): the map keeps one, and the others, which no move is ever recorded in, still give
+	 * the positions as they are.
+	 */
+	inline function walkHolds(record:MapWalkRecord):Bool
+		return __reference_equal(record, walk) || record.successor() == null;
+
 	/** The record a loop's walk over the entries starts from (`MapWalkRecord`). */
 	@:noCompletion public function walkRecord():MapWalkRecord {
 		var current = walk ?? MapWalkRecord.create();
@@ -277,7 +286,7 @@ class ObjectMap<K, V> implements IMap<K, V> {
 	 * since the walk took `record`.
 	 */
 	@:noCompletion public function walkNext(record:MapWalkRecord, from:Int, end:Int):Int {
-		if (!__reference_equal(record, walk)) return -2;
+		if (!walkHolds(record)) return -2;
 		var buckets = table;
 		if (buckets == null) return -1;
 		var hashesAt = mask + 2;

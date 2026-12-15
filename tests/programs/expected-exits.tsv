@@ -774,6 +774,7 @@ std-process	42
 std-secure-random	42
 std-thread	42
 std-thread-stack-overflow	42
+map-walk-threads	42
 std-io	42
 std-json	42
 abstract-classes	42

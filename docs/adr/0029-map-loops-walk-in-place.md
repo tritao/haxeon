@@ -72,7 +72,10 @@ So a loop can walk the entries where they are, without a copy, if what a body ma
    the map for the next live position before the end; the map answers −2 when its record is no longer the loop's. The
    loop then translates its position and its end through its record (each minus the dropped positions below it), moves
    to the successor, and asks again. Those two steps are the same runtime operations for every map. A loop allocates nothing; a map allocates one record for its first loop and one at
-   each later move.
+   each later move. Threads that only read a map may loop over it at once, first loops included: two first loops can
+   each take a record, and the map keeps one. The standard library's maps answer −2 only for a record that recorded a
+   move, so a loop holding the record the map did not keep, which never records one, still walks the positions as they
+   are (`walkHolds`). HashLink's native maps (`maps.h`) still compare the records alone.
 
 6. **`keyArray()` and `valueArray()` are the public explicit copies**, for code that wants a snapshot.
 
