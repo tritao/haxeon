@@ -53,6 +53,7 @@ enum class SurfaceRenderResult : uint8_t {
 class SurfaceProducer {
   public:
     virtual ~SurfaceProducer() = default;
+    virtual bool is_mesh_surface() const { return false; }
     // Return false when no new frame can be acquired. The executor may keep using the last valid
     // target in that case.
     virtual bool ready() const = 0;

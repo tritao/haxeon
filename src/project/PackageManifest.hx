@@ -108,6 +108,9 @@ class AppManifest {
 	/** The platforms an app can name, each with a runner project of its own (docs/design/PROJECT_BUILDS.md). */
 	public static final PLATFORMS = ["linux", "windows", "macos", "android", "web", "ios"];
 
+	/** The web text backends an app can pick under `[app.web] text`: browser Canvas 2D (default) or full Skribidi. */
+	public static final WEB_TEXT_BACKENDS = ["canvas", "skribidi"];
+
 	/** The name people see: the window title, the launcher label, the page title. */
 	public final name:String;
 
@@ -122,12 +125,17 @@ class AppManifest {
 	/** The platforms the app builds for, each with its runner directory beside the manifest. */
 	public final platforms:Array<String>;
 
-	public function new(name:String, id:String, version:String, icon:Null<String>, platforms:Array<String>) {
+	/** Web text backend ("canvas" or "skribidi"), used to pick the prebuilt web host profile. */
+	public final webText:String;
+
+	public function new(name:String, id:String, version:String, icon:Null<String>, platforms:Array<String>,
+			webText:String = "canvas") {
 		this.name = name;
 		this.id = id;
 		this.version = version;
 		this.icon = icon;
 		this.platforms = platforms.copy();
+		this.webText = webText;
 	}
 }
 
@@ -644,9 +652,18 @@ class PackageManifest {
 		var icon:Dynamic = Reflect.field(app, "icon");
 		if (icon != null && !(icon is String))
 			throw new UsageError('$path "app.icon" must be a path');
+		var webText = "canvas";
+		var web:Dynamic = Reflect.field(app, "web");
+		if (web != null) {
+			if (!isObject(web))
+				throw new UsageError('$path "app.web" must be a table');
+			webText = optionalString(web, "text", "canvas", '$path app.web');
+			if (AppManifest.WEB_TEXT_BACKENDS.indexOf(webText) < 0)
+				throw new UsageError('$path "app.web.text" must be one of ${AppManifest.WEB_TEXT_BACKENDS.join(", ")}, not "$webText"');
+		}
 		return new AppManifest(optionalString(app, "name", packageName, path), id,
 			optionalString(app, "version", "1.0.0", path),
-			icon, platforms);
+			icon, platforms, webText);
 	}
 
 	/**

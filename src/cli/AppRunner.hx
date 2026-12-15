@@ -169,7 +169,9 @@ class AppRunner {
 		}
 		if (!needsHost)
 			return null;
-		var sdkHost = Path.join([home, "platforms", "web", "host"]);
+		var app = project.manifest.app,
+			hostDir = app != null && app.webText == "skribidi" ? "host-skribidi" : "host",
+			sdkHost = Path.join([home, "platforms", "web", hostDir]);
 		return prebuilt && FileSystem.exists(Path.join([sdkHost, CONTRACT])) ? sdkHost : Path.join([
 			webNativeDirectory(project),
 			"host"
@@ -517,8 +519,11 @@ class AppRunner {
 			'set(HAXEON_MODULE_C ${aheadOfTime ? quote(module + ".c") : '""'})',
 			'set(Haxeon_DIR ${quote(HaxeonSdk.cmakeDirectory(home))})'
 		];
-		if (platform == "web")
+		if (platform == "web") {
 			lines.push('set(HAXEON_WEB_EXPORTS ${quote(webExports(project))})');
+			if (app.webText == "skribidi")
+				lines.push('set(NKUI_WEB_CANVAS_TEXT OFF CACHE BOOL "" FORCE)');
+		}
 		var names:Array<String> = [];
 		for (resolved in project.packages.packages) {
 			var native = resolved.manifest.native;

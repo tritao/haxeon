@@ -679,7 +679,9 @@ extern "C" nkui_result nkui_mesh_surface_set_view(nkui_resource surface, const f
     view.far_plane = far_plane;
     std::lock_guard<std::mutex> lock(resources_mutex);
     auto *slot = resolve(surface, nkui::ResourceKind::RenderTarget);
-    auto *mesh = slot ? dynamic_cast<nkui::MeshSurfaceProducer *>(slot->surface.get()) : nullptr;
+    auto *mesh = (slot && slot->surface && slot->surface->is_mesh_surface())
+                     ? static_cast<nkui::MeshSurfaceProducer *>(slot->surface.get())
+                     : nullptr;
     if (!mesh)
         return NKUI_ERROR_INVALID_HANDLE;
     mesh->set_view(view);

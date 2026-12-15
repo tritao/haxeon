@@ -59,9 +59,24 @@ cmp -s "$generated/host-exports.json.new" "$generated/host-exports.json" 2>/dev/
 rm -f "$generated/host-exports.json.new"
 
 EMSDK_QUIET=1 source "$nativekit/.tools/emsdk/emsdk_env.sh"
-emcmake cmake -S "$runner" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DHAXEON_GENERATED_DIR="$generated"
-cmake --build "$build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
-
-mkdir -p "$destination"
+mkdir -p "$destination/.."
 cp "$root/stdlib/haxeon/wasm/haxeon-host.js" "$destination/../"
-cp "$build"/host/{host.js,host.wasm,haxeon_memory_contract.json} "$destination/"
+
+build_profile() {
+    local profile=$1
+    local dest=$2
+    shift 2
+    local pbuild="$build/$profile"
+    if [[ -f "$pbuild/CMakeCache.txt" ]] \
+        && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$runner" "$pbuild/CMakeCache.txt"; then
+        rm -rf "$pbuild"
+    fi
+    emcmake cmake -S "$runner" -B "$pbuild" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DHAXEON_GENERATED_DIR="$generated" "$@"
+    cmake --build "$pbuild" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+    mkdir -p "$dest"
+    cp "$pbuild"/host/{host.js,host.wasm,haxeon_memory_contract.json} "$dest/"
+}
+
+build_profile canvas "$destination" -DNKUI_WEB_CANVAS_TEXT=ON -DNKUI_EMBED_DEFAULT_FONT=OFF
+build_profile skribidi "$destination-skribidi" -DNKUI_WEB_CANVAS_TEXT=OFF -DNKUI_EMBED_DEFAULT_FONT=ON

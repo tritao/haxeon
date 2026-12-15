@@ -31,6 +31,7 @@ class MeshSurfaceProducer final : public SurfaceProducer {
   public:
     explicit MeshSurfaceProducer(std::shared_ptr<const MeshSurfaceData> data);
 
+    bool is_mesh_surface() const override { return true; }
     bool ready() const override { return true; }
     bool describe(int requested_width, int requested_height,
                   SurfaceDescriptor &description) const override;

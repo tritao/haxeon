@@ -122,7 +122,8 @@ if(EMSCRIPTEN)
         ON)
     target_sources(nativekit_ui PRIVATE src/platform/wasm/browser_pointer_events.cpp)
     target_compile_options(nativekit_ui PRIVATE
-        $<$<CONFIG:Release>:-Oz>)
+        $<$<CONFIG:Release>:-Oz>
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
     target_compile_options(nkui_image_decode PRIVATE
         $<$<CONFIG:Release>:-Oz>
         $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
