@@ -1457,6 +1457,11 @@ class IrResultCodec<R> {
 		return new IrResultCodec<Map<String, Bool>>((names, _, output) -> writeNameSet(names, output),
 			(_, input) -> readNameSet(input));
 
+	/** A codec for a set of symbols (`SymbolMap<Bool>`), written as `nameSet` writes its names. */
+	public static function symbolSet():IrResultCodec<compiler.core.Symbol.SymbolMap<Bool>>
+		return new IrResultCodec<compiler.core.Symbol.SymbolMap<Bool>>((ids, _, output) -> writeSymbolSet(ids, output),
+			(_, input) -> readSymbolSet(input));
+
 	/** A codec for a list of function keys (`IrSymbol.functionKey`), translated by function name (`functionKeys`). */
 	public static function functionKeyList():IrResultCodec<Array<Int>>
 		return new IrResultCodec<Array<Int>>((values, _, output) -> {
@@ -1683,7 +1688,7 @@ typedef IrEnumTagLoweringCache = {
 	final adapterEnums:Map<String, String>;
 	final tags:Bool;
 	final changing:Array<Int>;
-	var finishKeptEqualities:Null<Map<String, Bool>>;
+	var finishKeptEqualities:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	var finishEqualityNames:Null<Map<String, Bool>>;
 	var finishRequiredNames:Null<Array<String>>;
 	var finishBaselineIn:Null<Array<IrFunction>>;

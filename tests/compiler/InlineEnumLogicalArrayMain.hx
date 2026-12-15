@@ -323,7 +323,7 @@ class InlineEnumLogicalArrayMain {
 			invalid.returnValue(out);
 			var rejected = false;
 			try compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(invalid.finish("invalid", type, Ordinary),
-				type, elements, [], [])
+				type, elements, new compiler.core.Symbol.SymbolMap(), new compiler.core.Symbol.SymbolMap())
 			catch (error:Dynamic) {
 				if (Std.string(error).indexOf("Wrong inline array") < 0) throw error;
 				rejected = true;

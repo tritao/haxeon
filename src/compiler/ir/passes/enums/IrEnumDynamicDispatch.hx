@@ -53,8 +53,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The reflective equality helpers something reaches, a session's walk (`IrTypeAwareWalk.referenced`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final DROPPED =
-		new IrWalkKey<Map<String, Bool>>("enum-dispatch-dropped",
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), true,
+		new IrWalkKey<compiler.core.Symbol.SymbolMap<Bool>>("enum-dispatch-dropped",
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet(), true,
 		summary -> summary.calls.length == 0 && summary.staticClosures.length == 0
 		&& summary.instanceClosures.length == 0);
 
@@ -889,7 +889,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		}
 		var live = compiler.ir.analysis.IrTypeAwareWalk.referenced(DROPPED, program, functions, helpers, roots, true,
 			stageMemos);
-		return [for (fn in helpers) if (!live.exists(fn.name)) fn.name => true];
+		return [for (fn in helpers) if (!live.exists(fn.symbol.symbolId())) fn.name => true];
 	}
 
 	static function isEnum(type:IrType):Bool return switch type {

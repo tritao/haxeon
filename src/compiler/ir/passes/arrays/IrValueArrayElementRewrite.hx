@@ -2,6 +2,7 @@ package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -38,7 +39,7 @@ class IrValueArrayElementRewrite {
 
 	/** `fn` rewritten on a copy, or `fn` when nothing changes: for a pass run on its own (a test). */
 	public static function rewrite(fn:IrFunction, element:IrType, helpers:IrValueArrayElements,
-			tagUnboxes:Map<String, IrType>, dynamicCasts:Map<String, Bool>):IrFunction {
+			tagUnboxes:SymbolMap<IrType>, dynamicCasts:SymbolMap<Bool>):IrFunction {
 		var body = IrValueArrayRows.standaloneBody(fn);
 		return rewriteBody(body, element, helpers, tagUnboxes, dynamicCasts, []) ? IrFunction.ofOwnedBody(body) : fn;
 	}
@@ -54,12 +55,12 @@ class IrValueArrayElementRewrite {
 		};
 
 	/**
-	 * Whether `body` changed; `uses` is a table this reuses. `tagUnboxes` are the element's tag unbox adapters, by name with the
-	 * type each declares, and `dynamicCasts` the names of the checked casts and interface unboxes that give the element's storage
+	 * Whether `body` changed; `uses` is a table this reuses. `tagUnboxes` are the element's tag unbox adapters, by symbol with the
+	 * type each declares, and `dynamicCasts` the symbols of the checked casts and interface unboxes that give the element's storage
 	 * (`castsTo`).
 	 */
 	public static function rewriteBody(body:IrBody, element:IrType, helpers:IrValueArrayElements,
-			tagUnboxes:Map<String, IrType>, dynamicCasts:Map<String, Bool>, uses:Array<Int>):Bool {
+			tagUnboxes:SymbolMap<IrType>, dynamicCasts:SymbolMap<Bool>, uses:Array<Int>):Bool {
 		var changed = rewriteCheckedSplice(body, element, helpers, tagUnboxes, dynamicCasts, uses);
 		var arrayType = body.typeId(Array(element)),
 			iteratorType = body.typeId(Iterator(element)),
@@ -151,7 +152,7 @@ class IrValueArrayElementRewrite {
 
 	/** Checked removals and splices: a dynamic result converted back at once becomes the element helper's typed result. */
 	static function rewriteCheckedSplice(body:IrBody, element:IrType, helpers:IrValueArrayElements,
-			tagUnboxes:Map<String, IrType>, dynamicCasts:Map<String, Bool>, uses:Array<Int>):Bool {
+			tagUnboxes:SymbolMap<IrType>, dynamicCasts:SymbolMap<Bool>, uses:Array<Int>):Bool {
 		var arrayType = body.typeId(Array(element)),
 			storage = body.typeId(helpers.storage),
 			dynType = body.typeId(Dyn),
@@ -180,7 +181,8 @@ class IrValueArrayElementRewrite {
 							&& switch body.opcode(conversion) {
 								case IrOpcode.SafeCast: true;
 								case IrOpcode.Call:
-									var converter = body.symbol(conversion).name, unboxed = tagUnboxes.get(converter);
+									var converter = body.symbol(conversion).symbolId(),
+										unboxed = tagUnboxes.get(converter);
 									dynamicCasts.exists(converter)
 										|| (unboxed != null && IrVerifier.sameType(element, unboxed));
 								default: false;

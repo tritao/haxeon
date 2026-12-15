@@ -110,22 +110,23 @@ class IrTypeAwareWalk {
 	 * program of `functions`, the walk is the session's walk `key` (`IrWalkMemo`), so a build whose functions make the same calls
 	 * takes its result; with `--check-reuse` a kept result is found again and compared. The result is the caller's.
 	 */
-	public static function referenced(key:IrWalkKey<Map<String, Bool>>,
+	public static function referenced(key:IrWalkKey<compiler.core.Symbol.SymbolMap<Bool>>,
 			program:Null<IrProgram>, functions:Array<IrFunction>,
 			targets:compiler.core.Symbol.SymbolMap<IrFunction>, roots:Array<String>, transitive:Bool,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Map<String, Bool> {
-		var live:Map<String, Bool> = [];
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):compiler.core.Symbol.SymbolMap<Bool> {
+		var live = new compiler.core.Symbol.SymbolMap<Bool>();
 		if (targets.isEmpty())
 			return live;
-		var memo:Null<compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>>> = null;
+		var memo:Null<compiler.ir.reuse.IrWalkMemo<IrWalkSummary, compiler.core.Symbol.SymbolMap<Bool>>> = null;
 		if (program != null && stageMemos != null) {
-			var session:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>> = key.of(stageMemos),
+			var session:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, compiler.core.Symbol.SymbolMap<Bool>> =
+				key.of(stageMemos),
 				kept = session.kept(stageMemos.database, program, functions,
 					[transitive ? "transitive" : ""].concat(roots),
 					[], stageMemos.walkSummary);
 			if (kept != null) {
 				if (stageMemos.checks
-					&& !sameNames(referenced(key, null, functions, targets, roots, transitive, null), kept))
+					&& !sameSymbolSets(referenced(key, null, functions, targets, roots, transitive, null), kept))
 					throw new compiler.core
 						.InternalError('--check-reuse: the walk ${key.name()} reused references that differ from walking now');
 				return kept.copy();
@@ -138,9 +139,9 @@ class IrTypeAwareWalk {
 				memo.presence(target.name);
 		var pending:Array<IrFunction> = [], scratch = IrWalkSummary.scratch();
 		function mark(symbol:IrSymbol):Void {
-			var target = targets.get(symbol.symbolId());
-			if (target != null && !live.exists(symbol.name)) {
-				live.set(symbol.name, true);
+			var id = symbol.symbolId(), target = targets.get(id);
+			if (target != null && !live.exists(id)) {
+				live.set(id, true);
 				pending.push(target);
 			}
 		}
@@ -183,6 +184,17 @@ class IrTypeAwareWalk {
 				return false;
 		for (name in right.keys())
 			if (!left.exists(name))
+				return false;
+		return true;
+	}
+
+	static function sameSymbolSets(left:compiler.core.Symbol.SymbolMap<Bool>,
+			right:compiler.core.Symbol.SymbolMap<Bool>):Bool {
+		for (id in left.keys())
+			if (!right.exists(id))
+				return false;
+		for (id in right.keys())
+			if (!left.exists(id))
 				return false;
 		return true;
 	}

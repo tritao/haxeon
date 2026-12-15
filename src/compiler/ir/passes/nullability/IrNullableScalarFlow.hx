@@ -150,8 +150,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	final candidates = new SymbolMap<IrFunction>();
 	final orderedCandidates:Array<IrFunction> = [];
 
-	/** By candidate, what its specialization splits (`splitsArgument`, `splitsResult`). */
-	final shapes:Map<String, Int> = [];
+	/** By candidate's symbol, what its specialization splits (`splitsArgument`, `splitsResult`). */
+	final shapes = new SymbolMap<Int>();
 
 	final helpers:Map<String, NullableScalarHelper> = [];
 
@@ -163,8 +163,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	var originals:Array<IrFunction> = [];
 	var flow:Null<IrBodyNullableScalars> = null;
 
-	/** By candidate, the version of the function its specialization is made from. */
-	final inputs:Map<String, Int> = [];
+	/** By candidate's symbol, the version of the function its specialization is made from. */
+	final inputs = new SymbolMap<Int>();
 
 	var choiceKept = false;
 
@@ -272,15 +272,16 @@ class IrNullableScalarFlow extends IrFunctionPass {
 					continue;
 				var fn = functions[index], shape = kept.candidates.get(fn.name);
 				if (shape != null) {
-					candidates.set(fn.symbol.symbolId(), fn);
+					var id = fn.symbol.symbolId();
+					candidates.set(id, fn);
 					orderedCandidates.push(fn);
-					shapes.set(fn.name, shape);
+					shapes.set(id, shape);
 				}
 			}
 			for (name => helper in kept.helpers)
 				helpers.set(name, helper);
 			if (checks) {
-				var now:Map<String, NullableScalarHelper> = [], nowShapes:Map<String, Int> = [];
+				var now:Map<String, NullableScalarHelper> = [], nowShapes = new SymbolMap<Int>();
 				choose(functions, summaries, new SymbolMap<IrFunction>(), nowShapes, now, null);
 				if (!sameShapes(nowShapes, shapes) || !sameNames(now, helpers))
 					throw new InternalError('--check-reuse: the nullable scalar flow reused a choice that differs from choosing now');
@@ -293,18 +294,28 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				if (candidates.exists(fn.symbol.symbolId()))
 					orderedCandidates.push(fn);
 			if (memo != null && known != null)
-				memo.end(known.database, {candidates: shapes.copy(), helpers: helpers.copy()});
+				memo.end(known.database, {candidates: shapesByName(), helpers: helpers.copy()});
 		}
 		if (known != null)
 			for (fn in candidates)
-				inputs.set(fn.name, fn.version);
+				inputs.set(fn.symbol.symbolId(), fn.version);
 		anyCandidate = orderedCandidates.length > 0;
+	}
+
+	/** `shapes` by the candidates' names, as the kept choice holds them (`NullableScalarChoice`). */
+	function shapesByName():Map<String, Int> {
+		var byName:Map<String, Int> = [];
+		for (id => shape in shapes)
+			byName.set(id.name(), shape);
+		return byName;
 	}
 
 	static function writeChoice(choice:NullableScalarChoice, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		var candidates = [for (name in choice.candidates.keys()) name],
 			helpers = [for (name in choice.helpers.keys()) name];
+		candidates.sort(Reflect.compare);
+		helpers.sort(Reflect.compare);
 		output.int(candidates.length);
 		for (name in candidates) {
 			output.text(name);
@@ -346,7 +357,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * no candidate. In a session each candidate is read through `memo`, the choice's step.
 	 */
 	function choose(functions:Array<IrFunction>, summaries:Array<Int>, chosen:SymbolMap<IrFunction>,
-			shapes:Map<String, Int>, needs:Map<String, NullableScalarHelper>,
+			shapes:SymbolMap<Int>, needs:Map<String, NullableScalarHelper>,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrNullableCandidateRead, NullableScalarChoice>>):Void {
 		// Whether a function may be a candidate is read of every function: it changes with the signature.
 		for (index in 0...functions.length) {
@@ -358,8 +369,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 					if (argument < SHAPE_ARGUMENTS && inner(fn.arguments[argument].type) != null)
 						shape |= 2 << argument;
 				if (shape != 0) {
-					chosen.set(fn.symbol.symbolId(), fn);
-					shapes.set(fn.name, shape);
+					var id = fn.symbol.symbolId();
+					chosen.set(id, fn);
+					shapes.set(id, shape);
 				}
 			}
 		}
@@ -368,25 +380,25 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		while (changed) {
 			changed = false;
 			for (fn in [for (fn in chosen) fn]) {
-				var shape = analysis.analyzeShape(fn.encodedBody());
-				if (shape != shapes.get(fn.name)) {
+				var shape = analysis.analyzeShape(fn.encodedBody()), id = fn.symbol.symbolId();
+				if (shape != shapes.get(id)) {
 					changed = true;
 					if (shape == 0) {
-						chosen.remove(fn.symbol.symbolId());
-						shapes.remove(fn.name);
+						chosen.remove(id);
+						shapes.remove(id);
 					} else
-						shapes.set(fn.name, shape);
+						shapes.set(id, shape);
 				}
 			}
 		}
 	}
 
-	static function sameShapes(left:Map<String, Int>, right:Map<String, Int>):Bool {
-		for (name => shape in left)
-			if (right.get(name) != shape)
+	static function sameShapes(left:SymbolMap<Int>, right:SymbolMap<Int>):Bool {
+		for (id => shape in left)
+			if (right.get(id) != shape)
 				return false;
-		for (name in right.keys())
-			if (!left.exists(name))
+		for (id in right.keys())
+			if (!left.exists(id))
 				return false;
 		return true;
 	}
@@ -420,7 +432,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			return 0;
 		// A call of a candidate reads its arity, its shape and, for a split result, the scalar it returns.
 		return known == null ? IrStageFacts.UNKNOWN : known.stageFacts.intern(called.arguments.length + " "
-			+ shapes.get(key) + " " + IrTypeIdentity.text(called.result));
+			+ shapes.get(keyId) + " " + IrTypeIdentity.text(called.result));
 	}
 
 	override public function parallel():Bool
@@ -505,7 +517,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		if (orderedCandidates.length > 0) {
 			var flow = analysis();
 			for (fn in orderedCandidates) {
-				var inputVersion = inputs.get(fn.name) ?? 0;
+				var inputVersion = inputs.get(fn.symbol.symbolId()) ?? 0;
 				appended.push(IrFunctionStages.derived(STAGE,
 					specializationOf(fn.name), this, inputVersion, memos,
 					builder, reader -> {
@@ -539,8 +551,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				results: results,
 				objectsIn: program.objects.copy(),
 				candidateNames: [for (fn in orderedCandidates) fn.name],
-				candidateVersions: [for (fn in orderedCandidates) inputs.get(fn.name) ?? 0],
-				candidateShapes: [for (fn in orderedCandidates) shapes.get(fn.name) ?? 0],
+				candidateVersions: [for (fn in orderedCandidates) inputs.get(fn.symbol.symbolId()) ?? 0],
+				candidateShapes: [for (fn in orderedCandidates) shapes.get(fn.symbol.symbolId()) ?? 0],
 				helperNames: names,
 				helperTypes: [for (name in names) helpers.get(name)?.scalar ?? Void],
 				appended: appended,
@@ -557,10 +569,10 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			|| !IrWalkTables.sameObjectList(cache.objectsIn, program.objects))
 			return false;
 		for (i in 0...orderedCandidates.length) {
-			var fn = orderedCandidates[i];
+			var fn = orderedCandidates[i], id = fn.symbol.symbolId();
 			if (fn.name != cache.candidateNames[i]
-				|| (inputs.get(fn.name) ?? 0) != cache.candidateVersions[i]
-				|| (shapes.get(fn.name) ?? 0) != cache.candidateShapes[i])
+				|| (inputs.get(id) ?? 0) != cache.candidateVersions[i]
+				|| (shapes.get(id) ?? 0) != cache.candidateShapes[i])
 				return false;
 		}
 		var emitted = 0;
@@ -864,7 +876,7 @@ class IrBodyNullableScalars {
 
 	final scratch:IrPassScratch;
 	final functions:SymbolMap<IrFunction>;
-	final shapes:Map<String, Int>;
+	final shapes:SymbolMap<Int>;
 	final checks:Map<String, NullableScalarHelper>;
 
 	/** By scalar and helper, the symbol id of a split field's make or payload helper, or -1 until asked (`fieldHelperId`). */
@@ -897,7 +909,7 @@ class IrBodyNullableScalars {
 	/** Whether the body being rewritten read yet whether there is any candidate (`IrNullableScalarFlow.ANY`). */
 	var anyRead = false;
 
-	public function new(scratch:IrPassScratch, functions:SymbolMap<IrFunction>, shapes:Map<String, Int>,
+	public function new(scratch:IrPassScratch, functions:SymbolMap<IrFunction>, shapes:SymbolMap<Int>,
 			checks:Map<String, NullableScalarHelper>, pass:IrNullableScalarFlow) {
 		this.scratch = scratch;
 		this.functions = functions;
@@ -933,7 +945,8 @@ class IrBodyNullableScalars {
 	 */
 	public function analyze(body:IrBody, clone:Bool):Void {
 		anyRead = false;
-		own = clone && candidate(body.name) != null ? shapes.get(body.name) ?? 0 : 0;
+		var self = clone ? candidate(body.name) : null;
+		own = self != null ? shapeOf(self) : 0;
 		IrPassScratch.filledInts(states, body.valueLimit(), 0);
 		order.truncate(0);
 		for (index in 0...body.argumentCount())
@@ -1063,7 +1076,7 @@ class IrBodyNullableScalars {
 	}
 
 	inline function shapeOf(called:IrFunction):Int
-		return shapes.get(called.name) ?? 0;
+		return shapes.get(called.symbol.symbolId()) ?? 0;
 
 	/** The candidate `symbol`, read as a fact while a function is rewritten (lock-free `SymbolId` lookup). */
 	function candidateSymbol(symbol:IrSymbol):Null<IrFunction> {

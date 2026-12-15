@@ -1978,7 +1978,9 @@ class ValueArrayAccessMain {
 		];
 		program.functions = [
 			for (fn in program.functions)
-				compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(fn, pairType, pairElements, [], [])
+				compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(fn, pairType, pairElements,
+				new compiler.core.Symbol.SymbolMap(),
+				new compiler.core.Symbol.SymbolMap())
 		];
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(program);
 		program.functions = [

@@ -160,8 +160,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	final program:Null<IrProgram>;
 	final stageMemos:Null<IrStageMemos>;
 
-	/** By candidate, the version of the function its scalar form is made from. */
-	final versions:Map<String, Int> = [];
+	/** By candidate's symbol, the version of the function its scalar form is made from. */
+	final versions = new SymbolMap<Int>();
 
 	/** What the rewrite or helper being made reads through (`record`); null in the whole-program step. */
 	var reading:Null<IrFactReader> = null;
@@ -323,7 +323,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		anyCandidate = !candidates.isEmpty();
 		if (known != null)
 			for (fn in candidates)
-				versions.set(fn.name, fn.version);
+				versions.set(fn.symbol.symbolId(), fn.version);
 		if (known != null && !known.checks) {
 			var cache = known.optionalScalarFlowCache.value(0);
 			if (choiceKept && cache != null
@@ -546,7 +546,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
 		var made:Array<IrFunction> = [];
 		for (fn in ordered)
-			made.push(derive(PREFIX + fn.name, versions.get(fn.name) ?? 0, () -> scalarForm(fn, true)));
+			made.push(derive(PREFIX + fn.name, versions.get(fn.symbol.symbolId()) ?? 0, () -> scalarForm(fn, true)));
 		var checked = [for (name => typeName in receiverChecks) {
 			name: name, typeName: typeName
 		}];

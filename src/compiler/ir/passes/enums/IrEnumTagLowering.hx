@@ -1028,8 +1028,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	/** The tag equalities something calls, a session's walk (`IrTypeAwareWalk.referenced`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final CALLED_EQUALITIES =
-		new IrWalkKey<Map<String, Bool>>("called-tag-equalities",
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
+		new IrWalkKey<SymbolMap<Bool>>("called-tag-equalities",
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet());
 
 	// Facts, after the escapes' (`IrTagEscapeReader.FIRST_OWN`).
 	static inline final ELIGIBLE = 7;
@@ -1704,7 +1704,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				}
 			}
 		}
-		var kept:Null<Map<String, Bool>> = null,
+		var kept:Null<SymbolMap<Bool>> = null,
 			equalityNames:Null<Map<String, Bool>> = null,
 			result = functions;
 		if (!Maps.isEmpty(tagEqualities)) {
@@ -1751,13 +1751,14 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			kept = keptMap;
 			var dropped = false;
 			for (fn in equalities)
-				if (!keptMap.exists(fn.name)) {
+				if (!keptMap.exists(fn.symbol.symbolId())) {
 					dropped = true;
 					break;
 				}
 			if (dropped)
 				result =
-					[for (fn in functions) if (!equalities.exists(fn.symbol.symbolId()) || keptMap.exists(fn.name)) fn];
+					[for (fn in functions) if (!equalities.exists(fn.symbol.symbolId())
+					|| keptMap.exists(fn.symbol.symbolId())) fn];
 		}
 		var canCache = memos != null && !memos.checks && (preparedFromCache || prepareFunctions.length > 0),
 			baselineIn = canCache ? functions.copy() : null,
@@ -1768,7 +1769,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			var eqNames = equalityNames, keptMap = kept, pos = 0;
 			for (i in 0...functions.length) {
 				var fn = functions[i];
-				if (eqNames != null && eqNames.exists(fn.name) && keptMap != null && !keptMap.exists(fn.name))
+				if (eqNames != null && eqNames.exists(fn.name) && keptMap != null
+					&& !keptMap.exists(fn.symbol.symbolId()))
 					outIndexOfIn[i] = -1;
 				else
 					outIndexOfIn[i] = pos++;

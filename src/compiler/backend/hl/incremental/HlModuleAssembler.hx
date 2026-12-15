@@ -202,7 +202,7 @@ class HlModuleAssembler {
 	 * since it took its slot. Not kept across a restore, after which every slot counts as holding real code, which keeps what a
 	 * stub would replace and so is never wrong.
 	 */
-	var stubs:Map<String, Bool> = [];
+	var stubs = new SymbolMap<Bool>();
 
 	/**
 	 * Reserved slots each object gets when this assembler lays out a fresh module (see `HlLower.reservedSlots`): the
@@ -967,7 +967,8 @@ class HlModuleAssembler {
 		var stubbed = program.stubbedFunctions;
 		return [
 			for (fn in program.functions)
-				if (stubbed.exists(fn.symbol.symbolId()) && cache.userSlots.exists(fn.name) && !stubs.exists(fn.name)
+				if (stubbed.exists(fn.symbol.symbolId()) && cache.userSlots.exists(fn.name)
+				&& !stubs.exists(fn.symbol.symbolId())
 				&& cache.signatureOf(fn.name) == HlFunctionCache.signature(fn)) fn
 		];
 	}
@@ -981,7 +982,7 @@ class HlModuleAssembler {
 		for (fn in program.functions) {
 			if (!cache.userSlots.exists(fn.name) || stubbed.exists(fn.symbol.symbolId()))
 				continue;
-			if (stubs.exists(fn.name))
+			if (stubs.exists(fn.symbol.symbolId()))
 				result.push(fn.name);
 			else if (programNames == null || !programNames.exists(fn.name)) {
 				var held = cache.functions.get(fn.symbol.symbolId());
@@ -996,9 +997,9 @@ class HlModuleAssembler {
 	function noteStubs(functions:Array<IrFunction>, stubbed:compiler.core.Symbol.SymbolMap<Bool>):Void
 		for (fn in functions)
 			if (stubbed.exists(fn.symbol.symbolId()))
-				stubs.set(fn.name, true);
+				stubs.set(fn.symbol.symbolId(), true);
 			else
-				stubs.remove(fn.name);
+				stubs.remove(fn.symbol.symbolId());
 
 	/** Of the regenerated functions, those that differ from their form in the resumed module, or that it does not have. */
 	static function changedSinceResumed(regenerated:Array<String>, program:IrProgram,
@@ -1042,9 +1043,11 @@ class HlModuleAssembler {
 			live = livePatching && initialized && !reload,
 			retained = live ? retainedCode(program) : [];
 		if (retained.length > 0) {
-			var withheld:Map<String, Bool> = [for (fn in retained) fn.name => true];
+			var withheld = new SymbolMap<Bool>();
+			for (fn in retained)
+				withheld.set(fn.symbol.symbolId(), true);
 			program = program.copy();
-			program.functions = [for (fn in program.functions) if (!withheld.exists(fn.name)) fn];
+			program.functions = [for (fn in program.functions) if (!withheld.exists(fn.symbol.symbolId())) fn];
 		}
 		var present:Null<Map<String, Bool>> = plain ? null : [for (fn in program.functions) fn.name => true];
 		// The cache holds each function as this rewrite left it, so a resumed function is compared in that form.

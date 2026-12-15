@@ -50,7 +50,8 @@ private class ValueArrayFunctionIndex {
 	final none:Array<String> = [];
 
 	final builder:IrBodyBuilder;
-	var summaries:Map<String, ValueArraySummary> = [];
+	/** By function symbol, the function's summary, kept while its `source` is the function. */
+	var summaries = new compiler.core.Symbol.SymbolMap<ValueArraySummary>();
 	var dynamicDone = new compiler.core.Symbol.SymbolMap<IrFunction>();
 
 	/**
@@ -121,7 +122,7 @@ private class ValueArrayFunctionIndex {
 		for (index in 0...count) {
 			var entry = computed[index];
 			if (entry != null)
-				summaries.set(functions[index].name, entry);
+				summaries.set(functions[index].symbol.symbolId(), entry);
 		}
 	}
 
@@ -233,11 +234,11 @@ private class ValueArrayFunctionIndex {
 	}
 
 	function summary(fn:IrFunction):ValueArraySummary {
-		var known = summaries.get(fn.name);
+		var known = summaries.get(fn.symbol.symbolId());
 		if (known != null && known.source == fn)
 			return known;
 		known = computeSummary(fn);
-		summaries.set(fn.name, known);
+		summaries.set(fn.symbol.symbolId(), known);
 		return known;
 	}
 
@@ -326,7 +327,7 @@ private class ValueArrayFunctionIndex {
 	public function dynamicOnlyIndices(functions:Array<IrFunction>):Array<Int> {
 		var result:Array<Int> = [];
 		for (index in 0...functions.length) {
-			var fn = functions[index], entry = summaries.get(fn.name);
+			var fn = functions[index], entry = summaries.get(fn.symbol.symbolId());
 			if (entry != null && entry.source == fn && entry.dynamicViews
 				&& (entry.elements == null || Maps.isEmpty(entry.elements))
 				&& dynamicDone.get(fn.symbol.symbolId()) != fn)
@@ -337,10 +338,10 @@ private class ValueArrayFunctionIndex {
 
 	/** Records `rewritten` after a hoisted dynamic-view rewrite so per-element passes skip it cleanly. */
 	public function recordDynamicDone(rewritten:IrFunction):Void {
-		var prev = summaries.get(rewritten.name);
+		var id = rewritten.symbol.symbolId(), prev = summaries.get(id);
 		if (prev != null)
-			summaries.set(rewritten.name, new ValueArraySummary(rewritten, prev.elements, false));
-		dynamicDone.set(rewritten.symbol.symbolId(), rewritten);
+			summaries.set(id, new ValueArraySummary(rewritten, prev.elements, false));
+		dynamicDone.set(id, rewritten);
 	}
 }
 
@@ -918,9 +919,9 @@ class IrValueArrayProgramRewrite {
 			default:
 		}
 		var declarations = IrProgramIndex.of(program).objectsByName(),
-			tagUnboxes:Map<String, IrType> = switch element {
+			tagUnboxes:compiler.core.Symbol.SymbolMap<IrType> = switch element {
 				case EnumTag(_): shared.tagUnboxes;
-				default: [];
+				default: new compiler.core.Symbol.SymbolMap();
 			},
 				objects:IrObjectTable = cachedObjects != null && program.objects.length == beforeObjects
 				? cachedObjects : IrObjectTable.of(declarations),
@@ -931,10 +932,10 @@ class IrValueArrayProgramRewrite {
 				uses = scratch.firstInts,
 				rewritten:Null<Array<IrFunction>> = null;
 		// The conversions a checked removal's result may go through, which give the element's storage.
-		var dynamicCasts:Map<String, Bool> = [
-			for (name => type in shared.dynamicCasts)
-				if (IrVerifier.sameType(type, elements.storage)) name => true
-		];
+		var dynamicCasts = new compiler.core.Symbol.SymbolMap<Bool>();
+		for (id => type in shared.dynamicCasts)
+			if (IrVerifier.sameType(type, elements.storage))
+				dynamicCasts.set(id, true);
 		var optional:Null<IrValueArrayOptionalComponents> = switch element {
 			case Nullable(Obj(name)) if (declarations.exists(IrOptionalScalarFlow.wrapperName(name))):
 				new IrValueArrayOptionalComponents(objects, element, factory.helpers);
@@ -990,13 +991,14 @@ class IrValueArrayProgramRewrite {
 					parts.push('storage ${IrTypeIdentity.text(factory.layout.storage)}');
 				default:
 			}
-			var adapters = [for (name in tagUnboxes.keys()) name];
-			adapters.sort(Reflect.compare);
-			for (name in adapters) {
-				var type = tagUnboxes.get(name);
-				parts.push('unbox $name ${type == null ? "" : IrTypeIdentity.text(type)}');
+			// Sorted by name: symbol ids follow the order a process first met the names.
+			var adapters = [for (id in tagUnboxes.keys()) id];
+			adapters.sort((a, b) -> Reflect.compare(a.name(), b.name()));
+			for (id in adapters) {
+				var type = tagUnboxes.get(id);
+				parts.push('unbox ${id.name()} ${type == null ? "" : IrTypeIdentity.text(type)}');
 			}
-			var casts = [for (name in dynamicCasts.keys()) name];
+			var casts = [for (id in dynamicCasts.keys()) id.name()];
 			casts.sort(Reflect.compare);
 			for (name in casts)
 				parts.push('cast $name');
@@ -1498,10 +1500,11 @@ class IrValueArrayRequests {
 @:nullSafety(Strict)
 private class ValueArrayProgramState {
 	public var nextSlotNamespace = 0;
-	public final tagUnboxes:Map<String, IrType> = [];
+	/** The enum tag unbox adapters, by symbol, with the type each declares. */
+	public final tagUnboxes = new compiler.core.Symbol.SymbolMap<IrType>();
 
-	/** The checked casts and interface unboxes, by name, with the type each converts a Dynamic to (`IrValueArrayElementRewrite.castsTo`). */
-	public final dynamicCasts:Map<String, IrType> = [];
+	/** The checked casts and interface unboxes, by symbol, with the type each converts a Dynamic to (`IrValueArrayElementRewrite.castsTo`). */
+	public final dynamicCasts = new compiler.core.Symbol.SymbolMap<IrType>();
 	public final tagAdaptersPresent:Map<String, Int> = [];
 	public final nativeNames:Map<String, Bool> = [];
 
@@ -1519,14 +1522,14 @@ private class ValueArrayProgramState {
 	public function noteFunction(fn:IrFunction):Void {
 		var castTo = IrValueArrayElementRewrite.castsTo(fn);
 		if (castTo != null)
-			dynamicCasts.set(fn.name, castTo);
+			dynamicCasts.set(fn.symbol.symbolId(), castTo);
 		switch fn.kind {
 			case ValueArraySlot(namespace, _, _):
 				if (namespace >= nextSlotNamespace)
 					nextSlotNamespace = namespace + 1;
 			case EnumTagAdapter(type, isBox):
 				if (!isBox)
-					tagUnboxes.set(fn.name, type);
+					tagUnboxes.set(fn.symbol.symbolId(), type);
 				switch type {
 					case EnumTag(name):
 						tagAdaptersPresent.set(name, (tagAdaptersPresent.get(name) ?? 0) | (isBox ? 1 : 2));
