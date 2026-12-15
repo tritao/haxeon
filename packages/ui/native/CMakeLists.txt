@@ -50,8 +50,19 @@ option(NKUI_ENABLE_SECTION_GC
 option(NKUI_ENABLE_BUDOUX
     "Enable Skribidi's language-specific BudouX word-break models"
     OFF)
+option(NKUI_WEB_CANVAS_TEXT
+    "Use the browser Canvas 2D text backend instead of Skribidi/HarfBuzz on Emscripten"
+    OFF)
 
-include(cmake/SkribidiSubmodules.cmake)
+if(EMSCRIPTEN AND NKUI_WEB_CANVAS_TEXT)
+    set(NKUI_USE_WEB_CANVAS_TEXT TRUE)
+else()
+    set(NKUI_USE_WEB_CANVAS_TEXT FALSE)
+endif()
+
+if(NOT NKUI_USE_WEB_CANVAS_TEXT)
+    include(cmake/SkribidiSubmodules.cmake)
+endif()
 include(cmake/NanoVGSubmodules.cmake)
 
 # The text engine decodes bitmap color glyphs with it, so its own test programs link it too.
@@ -65,11 +76,17 @@ set_target_properties(nkui_image_decode PROPERTIES
 
 # The text engine and the UI renderer are split by responsibility; library, tests and benchmarks compile each as a
 # whole.
-set(NKUI_TEXT_ENGINE_SOURCES
-    src/prepare/text_engine.cpp
-    src/prepare/text_engine_fonts.cpp
-    src/prepare/text_engine_glyphs.cpp
-    src/prepare/text_engine_navigation.cpp)
+if(NKUI_USE_WEB_CANVAS_TEXT)
+    set(NKUI_TEXT_ENGINE_SOURCES
+        src/platform/wasm/web_canvas_text_engine.cpp)
+else()
+    set(NKUI_TEXT_ENGINE_SOURCES
+        src/prepare/text_engine.cpp
+        src/prepare/text_engine_fonts.cpp
+        src/prepare/text_engine_glyphs.cpp
+        src/prepare/text_engine_navigation.cpp
+        src/prepare/system_fonts.cpp)
+endif()
 set(NKUI_UI_RENDERER_SOURCES
     src/render/ui_renderer.cpp
     src/render/ui_renderer_draw.cpp
@@ -94,7 +111,6 @@ add_library(nativekit_ui ${NK_LIBRARY_TYPE}
     src/layout/layout_render_compiler.cpp
     src/prepare/nanovg_path.cpp
     ${NKUI_TEXT_ENGINE_SOURCES}
-    src/prepare/system_fonts.cpp
     src/render/frame_resources.cpp
     src/render/mesh_surface_producer.cpp
     src/render/render_plan_executor.cpp
@@ -144,7 +160,12 @@ target_include_directories(nativekit_ui PRIVATE "${NKUI_VENDOR_DIR}/nanovg/src")
 target_include_directories(nativekit_ui PRIVATE "${NKUI_NATIVEKIT_DIR}/src")
 target_include_directories(nativekit_ui PRIVATE "${NKUI_NATIVEKIT_DIR}/modules/gpu/src")
 target_link_libraries(nativekit_ui PUBLIC NativeKit::gpu
-    PRIVATE nkui_skribidi nkui_sheenbidi nkui_nanovg_core nkui_image_decode)
+    PRIVATE nkui_nanovg_core nkui_image_decode)
+if(NKUI_USE_WEB_CANVAS_TEXT)
+    target_compile_definitions(nativekit_ui PRIVATE NKUI_WEB_CANVAS_TEXT=1)
+else()
+    target_link_libraries(nativekit_ui PRIVATE nkui_skribidi nkui_sheenbidi)
+endif()
 if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
@@ -187,8 +208,10 @@ if(NKUI_ENABLE_SECTION_GC AND
         list(APPEND NKUI_SIZE_TARGETS nkui_budouxc)
     endif()
     foreach(NKUI_SIZE_TARGET IN LISTS NKUI_SIZE_TARGETS)
-        target_compile_options(${NKUI_SIZE_TARGET} PRIVATE
-            -ffunction-sections -fdata-sections)
+        if(TARGET ${NKUI_SIZE_TARGET})
+            target_compile_options(${NKUI_SIZE_TARGET} PRIVATE
+                -ffunction-sections -fdata-sections)
+        endif()
     endforeach()
     if(NK_LIBRARY_TYPE STREQUAL "SHARED" AND NOT APPLE)
         target_link_options(nativekit_ui PRIVATE -Wl,--gc-sections)
