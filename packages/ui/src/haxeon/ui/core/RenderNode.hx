@@ -112,6 +112,17 @@ class RenderNode {
 	/** Set by TreeDiffFrame.mark to the active mark stamp so touched-path checks avoid hash lookups. */
 	@:allow(haxeon.ui.core.TreeDiffFrame)
 	var diffMarkedStamp:Int = 0;
+	/** Committed tree topology recorded by TreeDiffFrame, avoiding a separate topology hash table. */
+	static final NoChildIds:Array<Int> = [];
+	@:allow(haxeon.ui.core.TreeDiff)
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var topologyStamp:Int = 0;
+	@:allow(haxeon.ui.core.TreeDiff)
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var topologyParentId:Int = 0;
+	@:allow(haxeon.ui.core.TreeDiff)
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var topologyChildren:Array<Int> = NoChildIds;
 
 	/** Whether the node takes input; a disabled node is skipped by focus and its styles select `Disabled`. */
 	public var enabled:Bool;

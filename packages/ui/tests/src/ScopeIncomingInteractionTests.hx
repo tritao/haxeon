@@ -84,7 +84,7 @@ import std.reactive.Signal;
 		ui.stateStore.endFrame();
 		built.walk(node -> {
 			ui.submitted.geometryNodes.push(node);
-			ui.comparisonFrame.topology.set(node);
+			ui.comparisonFrame.recordTopology(node);
 			ui.submitted.nodesById.set(node.id.value, node);
 		});
 		ui.submitted.view = top;

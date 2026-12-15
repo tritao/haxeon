@@ -70,7 +70,8 @@ class TreeDiff {
 	}
 
 	static function compareNode(node:RenderNode, previousIndex:IntNodeMap<RenderNode>, result:TreeDiff):Int {
-		var matched = compareOne(node, previousIndex.get(node.id.value), null, result) ? 1 : 0;
+		var prior = previousIndex.get(node.id.value);
+		var matched = compareOne(node, prior, prior, null, result) ? 1 : 0;
 		for (child in node.children) matched += compareNode(child, previousIndex, result);
 		return matched;
 	}
@@ -132,7 +133,7 @@ class TreeDiff {
 		} else {
 			currentIndex.set(id, node);
 		}
-		compareOne(node, prior, frame, result);
+		compareOne(node, prior, kept, frame, result);
 		var children = node.children;
 		if (whole) {
 			for (index in 0...children.length)
@@ -143,14 +144,15 @@ class TreeDiff {
 				if (frame.marked(child))
 					visitTouched(child, false, priors, hasPriors, currentIndex, frame, result);
 				// One that was not this node's child, or is another node than the one indexed, came with its subtree.
-				else if (frame.topology.parent(child.id.value) != id || currentIndex.get(child.id.value) != child)
+				else if (frame.topologyParent(child) != id || currentIndex.get(child.id.value) != child)
 					visitTouched(child, true, priors, hasPriors, currentIndex, frame, result);
 			}
 		}
 	}
 
 	/** Compares `node` alone with `prior`, how it was submitted, and returns whether it had one. */
-	static function compareOne(node:RenderNode, prior:Null<RenderNode>, frame:Null<TreeDiffFrame>,
+	static function compareOne(node:RenderNode, prior:Null<RenderNode>, kept:Null<RenderNode>,
+			frame:Null<TreeDiffFrame>,
 			result:TreeDiff):Bool {
 		if (frame != null) {
 			frame.visit(node);
@@ -190,11 +192,11 @@ class TreeDiff {
 			if (prior.layout.visualKind != node.layout.visualKind) {
 				result.treeChanged = true;
 			} else if (frame != null) {
-				if (!frame.topology.sameParentAndChildren(node)) result.treeChanged = true;
+				if (kept == null || !frame.sameParentAndChildren(kept, node)) result.treeChanged = true;
 			} else {
 				var priorParent = prior.parent == null ? 0 : prior.parent.id.value;
 				var currentParent = node.parent == null ? 0 : node.parent.id.value;
-				if (priorParent != currentParent || !sameChildOrder(prior, node, null))
+				if (priorParent != currentParent || !sameChildOrder(prior, node))
 					result.treeChanged = true;
 			}
 		}
@@ -230,8 +232,7 @@ class TreeDiff {
 		if (flags.contains(UiDirtyFlag.NeedsHitGeometry)) result.hitGeometryInvalidatedNodes++;
 	}
 
-	static function sameChildOrder(previous:RenderNode, current:RenderNode, ?topology:RenderTreeTopology):Bool {
-		if (topology != null) return topology.sameChildren(current);
+	static function sameChildOrder(previous:RenderNode, current:RenderNode):Bool {
 		if (previous.children.length != current.children.length)
 			return false;
 		for (index in 0...current.children.length)
@@ -244,8 +245,8 @@ class TreeDiff {
 /** Reused comparison inputs keep the frame visitor's capture fixed as the native boundary gains data. */
 internal class TreeDiffFrame {
 	public final context:BuildContext;
-	/** The submitted tree's shape, kept across comparisons of one root and updated by each. */
-	internal final topology:RenderTreeTopology = new RenderTreeTopology();
+	/** Active generation for intrusive topology stamps stored on submitted RenderNodes. */
+	var topologyGeneration:Int = 1;
 	public var preserveRevisions:Bool = false;
 	/** The nodes the last comparison visited, in visiting order. */
 	public final visited:Array<RenderNode> = [];
@@ -297,7 +298,7 @@ internal class TreeDiffFrame {
 		paintNodes.clear();
 		trapNodes.clear();
 		contentIds.clear();
-		topology.clear();
+		topologyGeneration++;
 	}
 
 	/** Puts the nodes of `kept` still mounted in `index` into `out`, in tree order. */
@@ -320,9 +321,60 @@ internal class TreeDiffFrame {
 
 	/** Takes out of `currentIndex` every node this whole comparison did not meet. Returns whether any left. */
 	internal function unmountUnvisited(currentIndex:IntNodeMap<RenderNode>):Bool {
-		currentIndex.forEach((id, node) -> if (!wasVisited(node)) removed.push(id));
+		currentIndex.forEach((id, node) -> if (!wasVisited(node)) {
+			node.topologyStamp = 0;
+			removed.push(id);
+		});
 		for (id in removed) currentIndex.remove(id);
 		return removed.length > 0;
+	}
+
+	internal inline function hasTopology(node:RenderNode):Bool return node.topologyStamp == topologyGeneration;
+
+	internal inline function topologyParent(node:RenderNode):Int return node.topologyStamp == topologyGeneration
+		? node.topologyParentId : 0;
+
+	internal inline function topologyChildrenOf(node:RenderNode):Null<Array<Int>> return node.topologyStamp
+		== topologyGeneration ? node.topologyChildren : null;
+
+	internal function recordTopology(node:RenderNode):Bool {
+		var isNew = node.topologyStamp != topologyGeneration;
+		node.topologyStamp = topologyGeneration;
+		var parent = node.parent;
+		node.topologyParentId = parent == null ? 0 : parent.id.value;
+		var nodeChildren = node.children;
+		if (nodeChildren.length == 0) {
+			if (node.topologyChildren.length > 0) node.topologyChildren.truncate(0);
+		} else {
+			var children = node.topologyChildren;
+			if (children == @:privateAccess RenderNode.NoChildIds) {
+				children = [];
+				node.topologyChildren = children;
+			} else {
+				children.truncate(0);
+			}
+			for (child in nodeChildren) children.push(child.id.value);
+		}
+		return isNew;
+	}
+
+	internal function sameParentAndChildren(recorded:RenderNode, current:RenderNode):Bool {
+		if (recorded.topologyStamp != topologyGeneration) return false;
+		var parent = current.parent;
+		var currentParent = parent == null ? 0 : parent.id.value;
+		if (recorded.topologyParentId != currentParent) return false;
+		return sameChildren(recorded, current);
+	}
+
+	internal function sameChildren(recorded:RenderNode, current:RenderNode):Bool {
+		if (recorded.topologyStamp != topologyGeneration) return false;
+		var recordedChildren = recorded.topologyChildren;
+		var currentChildren = current.children;
+		var len = currentChildren.length;
+		if (recordedChildren.length != len) return false;
+		for (index in 0...len)
+			if (recordedChildren[index] != currentChildren[index].id.value) return false;
+		return true;
 	}
 
 	internal function visit(node:RenderNode):Void {
@@ -363,7 +415,8 @@ internal class TreeDiffFrame {
 	 */
 	internal function unmountRemoved(currentIndex:IntNodeMap<RenderNode>):Bool {
 		for (node in visitedExisting) {
-			var before = topology.childrenOf(node.id.value);
+			var submitted = submittedNode(node.id.value, currentIndex);
+			var before = submitted == null ? null : topologyChildrenOf(submitted);
 			if (before == null || sameChildIds(before, node.children)) continue;
 			childIds.clear();
 			for (child in node.children) childIds.set(child.id.value, 0);
@@ -384,9 +437,11 @@ internal class TreeDiffFrame {
 
 	function unmount(id:Int, currentIndex:IntNodeMap<RenderNode>):Void {
 		if (wasVisitedId(id)) return;
+		var submitted = submittedNode(id, currentIndex);
+		var children = submitted == null ? null : topologyChildrenOf(submitted);
+		if (submitted != null) submitted.topologyStamp = 0;
 		currentIndex.remove(id);
 		removed.push(id);
-		var children = topology.childrenOf(id);
 		if (children != null) for (child in children) unmount(child, currentIndex);
 	}
 
@@ -408,7 +463,6 @@ internal class TreeDiffFrame {
 			var hasPaint = !everything && paintNodes.size() > 0;
 			var hasTrap = !everything && trapNodes.size() > 0;
 			for (id in removed) {
-				topology.remove(id);
 				if (hasContent) contentIds.remove(id);
 				if (hasDeco) decorations.remove(id);
 				if (hasGeo) geometryNodes.remove(id);
@@ -423,7 +477,7 @@ internal class TreeDiffFrame {
 		var hasTrap = !everything && trapNodes.size() > 0;
 		for (node in visited) {
 			var id = node.id.value;
-			var isNew = topology.set(node);
+			var isNew = recordTopology(node);
 			if (node.layout.intrinsicContent != null) contentIds.set(id, node);
 			else if (!isNew && hasContent) contentIds.remove(id);
 			if (node.windowDecoration != null) decorations.set(id, node);
@@ -436,11 +490,7 @@ internal class TreeDiffFrame {
 			if (node.focusTrap) trapNodes.set(id, node);
 			else if (!isNew && hasTrap) trapNodes.remove(id);
 		}
-		if (everything)
-			topology.retainOnly(wasVisitedId, unvisitedIds);
 	}
-
-	final unvisitedIds:Array<Int> = [];
 
 	function wasVisitedId(id:Int):Bool return visitedIds.get(id) >= 0;
 
@@ -459,7 +509,7 @@ internal class TreeDiffFrame {
 			var parent = node.parent == null ? 0 : node.parent.id.value;
 			var content = node.layout.intrinsicContent;
 			if (currentIndex.get(id) != node) found.push('node $id is not indexed as itself');
-			else if (!topology.has(id) || topology.parent(id) != parent || !topology.sameChildren(node))
+			else if (!hasTopology(node) || topologyParent(node) != parent || !sameChildren(node, node))
 				found.push('node $id has another parent or other children recorded');
 			else if ((content != null) != contentIds.exists(id)) found.push('node $id has content kept wrongly');
 			else if ((node.windowDecoration != null) != (decorations.get(id) == node))
@@ -471,106 +521,4 @@ internal class TreeDiffFrame {
 		if (found.length == 0 && indexed != count) found.push('$indexed nodes are indexed for $count in the tree');
 		return found;
 	}
-}
-
-/** The shape of a submitted tree, by node ID. Rebuilding reparents retained nodes, so their old place cannot be read live. */
-internal class RenderTreeTopology {
-	final entries:IntNodeMap<TopologyEntry> = new IntNodeMap(256);
-	// Only numeric child IDs are kept here. An entry belongs to a single submitted tree.
-	final spareEntries:Array<TopologyEntry> = [];
-
-	public function new() {}
-
-	public function clear():Void {
-		entries.clear();
-		spareEntries.truncate(0);
-	}
-
-	public function has(id:Int):Bool return entries.exists(id);
-
-	public function set(node:RenderNode):Bool {
-		var entry = entries.get(node.id.value);
-		var isNew = entry == null;
-		if (entry == null) {
-			entry = spareEntries.pop();
-			if (entry == null) entry = new TopologyEntry();
-			entries.set(node.id.value, entry);
-		}
-		var parent = node.parent;
-		entry.parent = parent == null ? 0 : parent.id.value;
-		var nodeChildren = node.children;
-		if (nodeChildren.length == 0) {
-			if (entry.children.length > 0) entry.children.truncate(0);
-		} else {
-			var children = entry.children;
-			if (children == TopologyEntry.NoChildren) {
-				children = [];
-				entry.children = children;
-			} else {
-				children.truncate(0);
-			}
-			for (child in nodeChildren) children.push(child.id.value);
-		}
-		return isNew;
-	}
-
-	public function remove(id:Int):Void {
-		var entry = entries.get(id);
-		if (entry == null) return;
-		entries.remove(id);
-		if (spareEntries.length >= 256 || entry.children.length > 64) return;
-		if (entry.children.length > 0) entry.children.truncate(0);
-		entry.parent = 0;
-		spareEntries.push(entry);
-	}
-
-	/** Forgets every node `kept` says is not: after a comparison that met the whole tree. `scratch` holds the ids it drops. */
-	public function retainOnly(kept:Int->Bool, scratch:Array<Int>):Void {
-		scratch.truncate(0);
-		for (id in entries.keys())
-			if (!kept(id))
-				scratch.push(id);
-		for (id in scratch) remove(id);
-		scratch.truncate(0);
-	}
-
-	public function parent(id:Int):Int {
-		var entry = entries.get(id);
-		return entry == null ? 0 : entry.parent;
-	}
-
-	public function childrenOf(id:Int):Null<Array<Int>> {
-		var entry = entries.get(id);
-		return entry == null ? null : entry.children;
-	}
-
-	public function sameParentAndChildren(node:RenderNode):Bool {
-		var entry = entries.get(node.id.value);
-		if (entry == null) return false;
-		var parent = node.parent;
-		var currentParent = parent == null ? 0 : parent.id.value;
-		if (entry.parent != currentParent) return false;
-		var children = node.children;
-		var len = children.length;
-		if (entry.children.length != len) return false;
-		for (index in 0...len)
-			if (entry.children[index] != children[index].id.value) return false;
-		return true;
-	}
-
-	public function sameChildren(node:RenderNode):Bool {
-		var entry = entries.get(node.id.value);
-		if (entry == null || entry.children.length != node.children.length) return false;
-		for (index in 0...node.children.length)
-			if (entry.children[index] != node.children[index].id.value) return false;
-		return true;
-	}
-}
-
-private class TopologyEntry {
-	public static final NoChildren:Array<Int> = [];
-	public var parent:Int = 0;
-	public var children:Array<Int> = NoChildren;
-
-	public function new() {}
 }
