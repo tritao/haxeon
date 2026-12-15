@@ -123,18 +123,21 @@ and no edge between declarations is kept by hand.
   kind, type parameters and constraints, base and interfaces, metadata, and for a value type its fields), a class's members
   (its fields, and its methods by name and kind; an enum's constructors), one enum constructor (its index and parameters), a field's initializer, a callee's purity and
   never-returns answers, a source file's snapshot (a default argument copied from it), every declaration of a kind (for code
-  that searches them all), and a unit (what a unit read, for the units whose result others take: an inferred declaration, a
-  specialization, an inline constant).
+  that searches them all), the kind of declaration a type's name is (`FactAspect.TypeKind`), and a unit (what a unit read, for
+  the units whose result others take: an inferred declaration, a specialization, an inline constant).
 - **Prints.** When a module's canonical declarations are made again, each fact's print is compared with the one the
   module's last declarations gave it (`DeclarationPrints`, `CanonicalDigest`): a 128-bit digest of the canonical form,
-  where names are resolved, with positions as lines where code copied into a reader carries them. The facts keep each
-  module's prints, not the trees they were made from, and a query store keeps them with the facts, so a restarted build
-  compares its declarations with the last process's. A body whose text, line and scope (the
-  names every module sees, the module's imports and declarations) are unchanged keeps its print without being walked. A fact also names the facts its
-  meaning goes through: the shapes of the typedefs and abstracts its declaration names, which a type naming them expands. A
-  class, interface or enum is named, not expanded: its readers read what they use of it themselves. So a typedef edit reaches
-  the readers of every signature naming it, and an enum constructor added does not reach the callers of a function whose
-  signature names the enum. A function reads the members of every type its own signature names.
+  where names are resolved, with positions as lines where code copied into a reader carries them. Each module's prints, not
+  the trees they were made from, are a written kind of the session's query database beside the facts
+  (`DeclarationFacts.prints`, `ModulePrintTables`): set in the build's transaction, undone with a build that is not taken, and
+  kept by a query store, so a restarted build compares its declarations with the last process's. A body whose text, line and
+  scope (the names every module sees, the module's imports and declarations) are unchanged keeps its print without being
+  walked. A fact also names the facts its meaning goes through: the kinds of the types its declaration names
+  (`FactAspect.TypeKind`, an entry of the declaring module's prints), and a typedef's or abstract's kind goes through its
+  shape, which a type naming it expands. A class, interface or enum is named, not expanded: its readers read what they use of
+  it themselves. So a typedef edit reaches the readers of every signature naming it, and an enum constructor added does not
+  reach the callers of a function whose signature names the enum. A function reads the members of every type its own
+  signature names.
 - **Revisions.** Every build has a revision. A fact keeps the revision its print last changed at; a unit keeps the
   revision it was typed at and the facts it read. A unit is current while no fact it read, or that one of those goes
   through, changed after it was typed, with the latest change of each fact found once per build (facts that go through each
@@ -171,8 +174,10 @@ and no edge between declarations is kept by hand.
   holds keeps its IR. A wire codec serves every root reaching its type, so its requester reads the wire shapes the codecs
   are made from itself.
 - **Soundness.** A missing read keeps a stale body: `--check-reuse` and the edit replay (`tests/integration/test-edit-replay.py`)
-  are the checks. A failed build may move a print, never a unit's record; prints only move forward, so the units typed
-  before it are typed again.
+  are the checks. A failed build may move the revision a fact changed at, never a unit's record, so the units typed before it
+  are typed again; its prints are undone with it. What the facts go through moves forward with their revisions, so a module
+  whose prints a rollback restored is printed again from the state's declarations by the next build that keeps it
+  (`ModulePrintTables.stale`), and its facts go through what those declarations name.
 
 ## Files added, removed and renamed
 

@@ -56,8 +56,9 @@ class RecordedResult {
  * (`QueryDatabase.rollBack`). The results describe what the taken state holds (the typed bodies a unit's reads are of), so they
  * must be that state's, not a rejected build's.
  *
- * A subclass gives each key's own change, its reads (by default its result's) and, for a read that goes through only a part of
- * what it reads (a declaration naming a type reads only the type's kind), that part's change.
+ * A subclass gives each key's own change and its reads (by default its result's). A read goes through all of what it reads: a key
+ * that is read for a part of another (a declaration naming a type reads only the type's kind) is a key of its own, whose reads are
+ * that part (`compiler.semantic.DeclarationFacts.FactAspect.TypeKind`).
  *
  * Who read what is an index the kind keeps with its results, for a subclass that groups them (`readerGroup`): finding the few
  * results that read a change by their reads would visit every result. By group, a filter of the reads its members recorded
@@ -356,10 +357,6 @@ class RecordedQueryKind extends QueryKindBase {
 		return held == null ? null : held.reads;
 	}
 
-	/** The change a read of this kind's `target` by `source` sees when it is less than all of `target`; -1 for all of it. */
-	function partialChange(source:Int, target:Int):Int
-		return -1;
-
 	override public function changedAt(database:QueryDatabase, key:Int):Int
 		return latestChange(key);
 
@@ -404,12 +401,7 @@ class RecordedQueryKind extends QueryKindBase {
 						latest[node] = change;
 					continue;
 				}
-				var successor = QueryRead.key(read), part = partialChange(node, successor);
-				if (part >= 0) {
-					if (part > latest[node])
-						latest[node] = part;
-					continue;
-				}
+				var successor = QueryRead.key(read);
 				if (successor < effectiveIn.length && effectiveIn[successor] == revision) {
 					if (effective[successor] > latest[node])
 						latest[node] = effective[successor];

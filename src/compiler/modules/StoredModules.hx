@@ -248,7 +248,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	/**
 	 * Whether the loaded store's `ProgramNames` alias universe and entry module match this build, so unchanged restored
-	 * modules already have current declaration prints in `DeclarationFacts` (ADR 0025, F5.3).
+	 * modules already have current declaration prints (`DeclarationFacts.prints`, ADR 0025, F5.3).
 	 */
 	public function sameRestoredUniverse(state:SessionState, entryModule:String, universeDigest:String):Bool
 		return restoredSourcesMatch && restorable && state.lastBuildEntryModule == entryModule

@@ -1,6 +1,12 @@
 package compiler.semantic;
 
+import compiler.query.QueryDatabase;
+import compiler.query.QueryStore.QueryKeyIdentity;
+import compiler.query.QueryStore.QueryStoreLoad;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.WideDigest;
+import compiler.query.WrittenQueryKind;
 import compiler.syntax.CanonicalDigest;
 import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.semantic.DeclarationFacts.FactAspect;
@@ -28,7 +34,8 @@ typedef PrintsUpdate = {
  * The prints of a module's declarations (`DeclarationPrints`): for each fact they make, the 128-bit digest of its canonical form,
  * so that the module's next declarations are compared with these and not with the trees they were made from. An entry is keyed
  * by its fact's id and a slot: the fact itself, two prints that only move kinds (`DeclarationFacts.KIND_*`), and the text of a
- * body or an initializer, which lets an unchanged one keep its print without a walk. Keys are sorted.
+ * body or an initializer, which lets an unchanged one keep its print without a walk. Keys are sorted. Never changed once made: a
+ * module's next prints are another object (`ModulePrintTables`).
  */
 @:nullSafety(Strict)
 class ModulePrints {
@@ -80,6 +87,149 @@ class ModulePrints {
 	public inline function sameLanes(entry:Int, other:Array<Int>, at:Int):Bool
 		return lanes[entry * 4] == other[at] && lanes[entry * 4 + 1] == other[at + 1]
 			&& lanes[entry * 4 + 2] == other[at + 2] && lanes[entry * 4 + 3] == other[at + 3];
+
+	/** Writes the entries to a store: a key names its fact by the fact's id, which the facts' section of the segment lists. */
+	public static function write(prints:ModulePrints, output:QueryStoreWriter):Void {
+		output.count(prints.keys.length);
+		output.ints(prints.keys, 0, prints.keys.length);
+		output.ints(prints.tags, 0, prints.tags.length);
+		output.ints(prints.lanes, 0, prints.lanes.length);
+	}
+
+	/**
+	 * Reads entries `write` wrote, each key's fact as this process numbers it (`QueryStoreLoad.read`: the facts are the database's
+	 * first kind, so a fact's id is its read), sorted again when the facts have other ids here; null when a fact is not in this
+	 * process, as the module's declarations are then taken as new.
+	 */
+	public static function read(input:QueryStoreReader, load:QueryStoreLoad):Null<ModulePrints> {
+		var count = input.count(), keys:Array<Int> = [], known = true, sorted = true, previous = -1;
+		keys.resize(count);
+		for (entry in 0...count) {
+			var saved = input.int(), fact = load.read(saved >> 2);
+			if (fact < 0)
+				known = false;
+			var key = fact * 4 + (saved & 3);
+			if (key < previous)
+				sorted = false;
+			previous = key;
+			keys[entry] = key;
+		}
+		var tags:Array<Int> = [], lanes:Array<Int> = [];
+		tags.resize(count);
+		for (entry in 0...count)
+			tags[entry] = input.int();
+		lanes.resize(count * 4);
+		for (lane in 0...count * 4)
+			lanes[lane] = input.int();
+		if (!known)
+			return null;
+		if (sorted)
+			return new ModulePrints(keys, tags, lanes);
+		var order = [for (entry in 0...count) entry];
+		order.sort((left, right) -> keys[left] - keys[right]);
+		return new ModulePrints([for (entry in order) keys[entry]], [for (entry in order) tags[entry]],
+			[for (entry in order) for (lane in 0...4) lanes[entry * 4 + lane]]);
+	}
+}
+
+/**
+ * The prints each module's declarations last gave their facts (`ModulePrints`), by module: a written kind of the session's database
+ * (`WrittenQueryKind`), registered beside the facts (`DeclarationFacts.prints`). A build sets the prints of the modules whose
+ * declarations it printed (`DeclarationPrints.update`) in its transaction, which the database commits when the build is taken and
+ * undoes when the session returns to a state before it: the prints are those the declarations of the state's modules gave. A store
+ * keeps the prints set or removed since its last segment, by module name, and a restarted session takes them back as it first
+ * reads them, as it does the facts.
+ *
+ * What the facts' prints go through (`DeclarationFacts.setDependencies`) moves forward with the revisions they changed at, not with
+ * the transaction: a build not taken can leave the facts of a module with the dependencies of declarations the state it returns to
+ * does not have. The table knows which prints last gave the facts their dependencies (`applied`); a module whose prints are others
+ * (`stale`), restored by a rollback, is printed again from the state's declarations before anything reads its facts.
+ */
+@:nullSafety(Strict)
+class ModulePrintTables {
+	final kind:WrittenQueryKind<ModulePrints>;
+
+	final moduleIds:Map<String, Int> = [];
+	final moduleNames:Array<String> = [];
+
+	/**
+	 * By module id, the prints whose dependencies the facts hold now (`set`), `ModulePrints.EMPTY` once removed (`remove`); null for a
+	 * module this process has not printed, whose prints, if any, a store gave with the facts' dependencies.
+	 */
+	var applied:Array<Null<ModulePrints>> = [];
+
+	final database:QueryDatabase;
+
+	/** The table of `database`, which registers it after the facts (`register`): the facts are the database's first kind. */
+	public function new(database:QueryDatabase) {
+		this.database = database;
+		var moduleIds = this.moduleIds, moduleNames = this.moduleNames;
+		kind = new WrittenQueryKind<ModulePrints>("prints").persistAs(database,
+			QueryKeyIdentity.byName(id -> moduleNames[id], name -> internModule(moduleIds, moduleNames, name)),
+			ModulePrints.write, (input, load) -> ModulePrints.read(input, load));
+	}
+
+	public function register():Void
+		database.register(kind);
+
+	static function internModule(moduleIds:Map<String, Int>, moduleNames:Array<String>, name:String):Int {
+		var known = moduleIds.get(name);
+		if (known != null)
+			return known;
+		var made = moduleNames.length;
+		moduleIds.set(name, made);
+		moduleNames.push(name);
+		return made;
+	}
+
+	inline function idOf(module:String):Int
+		return internModule(moduleIds, moduleNames, module);
+
+	/** The prints module `module`'s declarations last gave their facts, or null when it has none: its declarations are new. */
+	public function of(module:String):Null<ModulePrints>
+		return kind.value(idOf(module));
+
+	/**
+	 * Sets the prints module `module`'s declarations give their facts now, whose dependencies the facts hold, in the build's
+	 * transaction. Prints made again to what they were keep the object the table holds, so a store's segment holds nothing new.
+	 */
+	public function set(module:String, prints:ModulePrints):Void {
+		var id = idOf(module), before = kind.value(id);
+		if (before == null || !before.same(prints))
+			kind.write(id, prints);
+		apply(id, kind.value(id) ?? prints);
+	}
+
+	/** Removes the prints of a module that left the program, in the build's transaction: when it comes back, its declarations are new. */
+	public function remove(module:String):Void {
+		var id = idOf(module);
+		kind.write(id, null);
+		apply(id, ModulePrints.EMPTY);
+	}
+
+	function apply(id:Int, prints:ModulePrints):Void {
+		while (applied.length <= id)
+			applied.push(null);
+		applied[id] = prints;
+	}
+
+	/**
+	 * Whether the facts of module `module` hold the dependencies of other prints than those the table holds: a rollback restored
+	 * the module's prints, or took back their removal, after a build not taken printed it.
+	 */
+	public function stale(module:String):Bool {
+		var id = idOf(module), known = id < applied.length ? applied[id] : null;
+		if (known == null)
+			return false;
+		var held = kind.value(id);
+		return held == null ? known != ModulePrints.EMPTY : known != held;
+	}
+
+	/** Drops every module's prints, for a compile that keeps no session. */
+	public function clear():Void {
+		kind.clear();
+		applied = [];
+	}
 }
 
 /**
@@ -114,7 +264,7 @@ class DeclarationPrints {
 	/** The kind of every function, read by code that searches the signature table. */
 	public static inline final KIND_FUNCTIONS = "functions";
 
-	/** The kinds an entry's tag names, by bit. */
+	/** The kinds an entry's tag names, by bit (the sets of every declaration of a kind, `FactAspect.Kind`). */
 	static final KINDS = [
 		DeclarationFacts.KIND_CLASSES, DeclarationFacts.KIND_ENUMS, DeclarationFacts.KIND_ABSTRACTS,
 		DeclarationFacts.KIND_ENUM_ABSTRACTS, DeclarationFacts.KIND_INTERFACES, DeclarationFacts.KIND_ALIASES,
@@ -146,9 +296,6 @@ class DeclarationPrints {
 	 * so a change of the body may change which owners types resolve to (`DeclarationFacts.ownerBodyChanged`).
 	 */
 	static inline final OWNER_BODY = 1024;
-
-	/** A type's shape entry names the kind of declaration it is from this bit on, as one of the kind bits above. */
-	static inline final DECLARATION_SHIFT = 12;
 
 	/** The entry of the fact itself. */
 	static inline final FACT = 0;
@@ -235,24 +382,29 @@ class DeclarationPrints {
 			if (leftKey == rightKey) {
 				var leftTag = before.tags[left], rightTag = current.tags[right];
 				if (leftTag != rightTag || !before.sameLanes(left, current.lanes, right * 4))
-					moved(leftKey, leftTag | rightTag,
-						(leftTag >> DECLARATION_SHIFT) != (rightTag >> DECLARATION_SHIFT));
+					moved(leftKey, leftTag | rightTag);
 				left++;
 				right++;
 			} else if (leftKey < rightKey) {
-				moved(leftKey, before.tags[left], true);
-				if ((leftKey & 3) == FACT)
-					facts.setDependencies(leftKey >> 2, null);
+				// A fact gone from this module goes through nothing, unless a module printed before this one in the build declares
+				// it now (a declaration moved between modules), which gave it what it goes through.
+				var id = leftKey >> 2, gone = (leftKey & 3) == FACT && facts.changedRevision(id) < facts.buildRevision;
+				moved(leftKey, before.tags[left]);
+				if (gone)
+					facts.setDependencies(id, null);
 				left++;
 			} else {
-				moved(rightKey, current.tags[right], true);
+				moved(rightKey, current.tags[right]);
 				right++;
 			}
 		}
 	}
 
-	/** An entry that changed, with whether one side has none or it is another kind of declaration now (`presence`). */
-	function moved(key:Int, tag:Int, presence:Bool):Void {
+	/**
+	 * An entry that changed, made, or gone. A type's kind is an entry of its own (`FactAspect.TypeKind`), so the type becoming another
+	 * kind of declaration, or a declaration at all, moves that fact as any other.
+	 */
+	function moved(key:Int, tag:Int):Void {
 		var slot = key & 3, id = key >> 2;
 		if (slot == TEXT)
 			return;
@@ -268,8 +420,6 @@ class DeclarationPrints {
 				facts.ownerBodyChanged();
 		} else
 			changedDeclaration(id);
-		if (aspect == FactAspect.Shape && presence)
-			facts.kindChanged(id);
 	}
 
 	/** The entries made, sorted by key; the entries of a name declared twice are digested as one. */
@@ -320,21 +470,22 @@ class DeclarationPrints {
 
 	function declarations(after:CanonicalContribution):Void {
 		for (alias in after.aliases) {
-			var shapeId = facts.id(FactAspect.Shape, alias.name), wireId = facts.id(FactAspect.WireShape, alias.name);
-			facts.markExpanded(shapeId);
+			var wireId = facts.id(FactAspect.WireShape, alias.name);
 			canonical.alias(alias, PositionsCount.Ignored);
-			var through = shapesOf([alias.type]);
+			var through = kindsOf([alias.type]);
 			shapeEntries(alias.name, ALIASES, through);
 			sameEntry(wireId, FACT, 0);
 			facts.setDependencies(wireId, through);
+			kindEntry(alias.name, ALIASES, true);
 		}
 		for (decl in after.enums)
 			enumPrints(decl);
 		for (decl in after.interfaces) {
 			canonical.interfaceDeclaration(decl, PositionsCount.Ignored, INTERFACE_SHAPE_PARTS);
 			shapeEntries(decl.name, INTERFACES,
-				shapesOf(decl.bases.concat([for (field in decl.fields) if (field.type != null) field.type])
+				kindsOf(decl.bases.concat([for (field in decl.fields) if (field.type != null) field.type])
 				.concat(signatureTypes(decl.methods))));
+			kindEntry(decl.name, INTERFACES, false);
 			// A default's body is what each class's copy of it reads (`InterfaceDefaults`).
 			for (method in decl.methods)
 				if (method.isDefault == true)
@@ -342,16 +493,16 @@ class DeclarationPrints {
 						decl.typeParameters.length > 0 ? OWNER_BODY : 0);
 		}
 		for (decl in after.abstracts) {
-			var shapeId = facts.id(FactAspect.Shape, decl.name), wireId = facts.id(FactAspect.WireShape, decl.name);
-			facts.markExpanded(shapeId);
+			var wireId = facts.id(FactAspect.WireShape, decl.name);
 			canonical.abstractDeclaration(decl, PositionsCount.Ignored, ABSTRACT_SHAPE_PARTS);
 			canonical.abstractValues(decl.values, PositionsCount.Lines);
 			shapeEntries(decl.name, ABSTRACTS | (decl.values != null ? ENUM_ABSTRACTS : 0),
-				shapesOf([decl.underlying].concat(decl.fromTypes).concat(decl.toTypes)
+				kindsOf([decl.underlying].concat(decl.fromTypes).concat(decl.toTypes)
 				.concat([for (field in decl.fields) if (field.type != null) field.type])
 				.concat(signatureTypes(decl.methods))));
 			sameEntry(wireId, FACT, 0);
-			facts.setDependencies(wireId, shapesOf([decl.underlying]));
+			facts.setDependencies(wireId, kindsOf([decl.underlying]));
+			kindEntry(decl.name, ABSTRACTS, true);
 		}
 		for (decl in after.classes)
 			classPrints(decl);
@@ -373,10 +524,21 @@ class DeclarationPrints {
 	 */
 	function shapeEntries(name:String, kinds:Int, through:Null<Array<Int>>):Void {
 		var shapeId = facts.id(FactAspect.Shape, name), membersId = facts.id(FactAspect.Members, name);
-		entry(shapeId, FACT, kinds | ((kinds & ~ENUM_ABSTRACTS) << DECLARATION_SHIFT));
+		entry(shapeId, FACT, kinds);
 		sameEntry(membersId, FACT, 0);
 		facts.setDependencies(shapeId, through);
 		facts.setDependencies(membersId, through);
+	}
+
+	/**
+	 * The kind of declaration type `name` is (`FactAspect.TypeKind`): `declaration`, one of the kind bits. A typedef's or an
+	 * abstract's (`expanded`) goes through its shape, which naming it expands.
+	 */
+	function kindEntry(name:String, declaration:Int, expanded:Bool):Void {
+		var id = facts.id(FactAspect.TypeKind, name);
+		digest.int(declaration);
+		entry(id, FACT, 0);
+		facts.setDependencies(id, expanded ? [facts.id(FactAspect.Shape, name)] : null);
 	}
 
 	/**
@@ -389,7 +551,7 @@ class DeclarationPrints {
 			membersId = facts.id(FactAspect.Members, name),
 			wireId = facts.id(FactAspect.WireShape, name);
 		canonical.enumDeclaration(decl, PositionsCount.Ignored, ENUM_SHAPE_PARTS);
-		entry(shapeId, FACT, ENUMS << DECLARATION_SHIFT);
+		entry(shapeId, FACT, 0);
 		var shape = new MemberSums();
 		shape.add(digest);
 		canonical.enumDeclaration(decl, PositionsCount.Lines);
@@ -397,7 +559,7 @@ class DeclarationPrints {
 		canonical.enumDeclaration(decl, PositionsCount.Ignored, ENUM_WIRE_PARTS);
 		// Recursion and constructor lookup depend on exactly the parts the wire shape includes.
 		entry(wireId, FACT, ENUM_SHAPES);
-		var through = shapesOf([for (enumCase in decl.cases) for (parameter in enumCase.params) parameter.type]);
+		var through = kindsOf([for (enumCase in decl.cases) for (parameter in enumCase.params) parameter.type]);
 		facts.setDependencies(shapeId, null);
 		facts.setDependencies(membersId, through);
 		facts.setDependencies(wireId, through);
@@ -407,8 +569,9 @@ class DeclarationPrints {
 			digest.int(index);
 			canonical.enumCase(enumCase, PositionsCount.Ignored);
 			entry(id, FACT, 0);
-			facts.setDependencies(id, shapesOf([for (parameter in enumCase.params) parameter.type]));
+			facts.setDependencies(id, kindsOf([for (parameter in enumCase.params) parameter.type]));
 		}
+		kindEntry(name, ENUMS, false);
 		// An enum's methods are functions of their own, by their qualified names, which the module's functions list leaves out.
 		if (decl.methods != null)
 			for (method in decl.methods)
@@ -423,14 +586,14 @@ class DeclarationPrints {
 		canonical.classDeclaration(decl, PositionsCount.Ignored, CLASS_SHAPE_PARTS);
 		if (isValueClass(decl))
 			canonical.fields(decl.fields, PositionsCount.Ignored, MEMBER_PARTS);
-		entry(shapeId, FACT, CLASSES | (CLASSES << DECLARATION_SHIFT));
+		entry(shapeId, FACT, CLASSES);
 		var shape = new MemberSums();
 		shape.add(digest);
 		// JSON writes named record fields in declaration order, and decoders can use their initializers.
 		var wireFields = [for (field in decl.fields) if (!field.isStatic) field];
 		canonical.fields(wireFields, PositionsCount.Ignored);
 		entry(wireId, FACT, 0);
-		facts.setDependencies(wireId, shapesOf([for (field in wireFields) if (field.type != null) field.type]));
+		facts.setDependencies(wireId, kindsOf([for (field in wireFields) if (field.type != null) field.type]));
 		// Members are found by name, so their order is no part of them (a value type's field order is part of its shape).
 		var fields = new MemberSums(),
 			methods = new MemberSums(),
@@ -474,8 +637,9 @@ class DeclarationPrints {
 		var named = decl.interfaces.concat([for (field in decl.fields) if (field.type != null) field.type]);
 		if (decl.base != null)
 			named.push(decl.base);
-		facts.setDependencies(shapeId, shapesOf(isValueClass(decl) ? named : decl.base == null ? [] : [decl.base]));
-		facts.setDependencies(membersId, shapesOf(named));
+		facts.setDependencies(shapeId, kindsOf(isValueClass(decl) ? named : decl.base == null ? [] : [decl.base]));
+		facts.setDependencies(membersId, kindsOf(named));
+		kindEntry(name, CLASSES, false);
 		for (field in decl.fields) {
 			var initializer = field.initializer;
 			if (initializer != null)
@@ -520,7 +684,7 @@ class DeclarationPrints {
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
 		if (StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
 			record(signatureId, FIRST_KINDS, ACCESSORS, 0, 0, 0, 0);
-		facts.setDependencies(signatureId, shapesOf(signatureTypes([fn])));
+		facts.setDependencies(signatureId, kindsOf(signatureTypes([fn])));
 		var methods = ownerMethods;
 		body(facts.id(FactAspect.Body, name), fn, methods != null && methods.exists(name) ? OWNER_BODY : 0);
 	}
@@ -581,13 +745,13 @@ class DeclarationPrints {
 		return types;
 	}
 
-	/** The shape facts of the declarations `types` name, each once; null for none. */
-	function shapesOf(types:Array<AstType>):Null<Array<Int>> {
+	/** The kind facts of the declarations `types` name (`FactAspect.TypeKind`), each once; null for none. */
+	function kindsOf(types:Array<AstType>):Null<Array<Int>> {
 		var found:Array<Int> = [], seen:Map<String, Bool> = [];
 		function add(name:String):Void
 			if (!seen.exists(name)) {
 				seen.set(name, true);
-				found.push(facts.id(FactAspect.Shape, name));
+				found.push(facts.id(FactAspect.TypeKind, name));
 			}
 		function walk(type:AstType):Void
 			switch type {

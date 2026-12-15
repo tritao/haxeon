@@ -46,6 +46,13 @@ enum abstract FactAspect(Int) to Int {
 
 	/** The ordered typedef candidates for an anonymous record's set of field names. */
 	var WireAliases = 12;
+
+	/**
+	 * What kind of declaration a type's name is (an interface, a class, an enum, ...), which decides how a type naming it is held: what
+	 * a declaration that names the type goes through (`DeclarationFacts.setDependencies`). A typedef's or an abstract's goes through its
+	 * `Shape` too, as naming one expands it; another kind's readers read what they use of it themselves.
+	 */
+	var TypeKind = 13;
 }
 
 /**
@@ -121,8 +128,9 @@ final class UnitCheck {
  * and is current while none of those facts, or of what they go through, changed after that. A build writes the units it typed in
  * its transaction, which the build that is taken commits (`RecordedQueryKind.write`).
  *
- * Prints only move forward: a build that fails after moving one leaves it moved, so the units typed before are typed again.
- * The copies of the session state share the table, as they share the IR facts.
+ * The prints each module's declarations gave their facts are a written kind of the same database (`prints`), set in the build's
+ * transaction with the units. The revisions the facts changed at only move forward: a build that fails after moving one leaves it
+ * moved, so the units typed before are typed again. The copies of the session state share the table, as they share the IR facts.
  */
 @:nullSafety(Strict)
 class DeclarationFacts extends compiler.query.RecordedQueryKind {
@@ -159,7 +167,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	inline function get_buildRevision():Int
 		return database.buildRevision;
 
-	static inline final ASPECT_COUNT = (FactAspect.WireAliases:Int) + 1;
+	static inline final ASPECT_COUNT = (FactAspect.TypeKind:Int) + 1;
 
 	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT)[]];
 
@@ -176,58 +184,23 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	var names:Array<String> = [];
 	var printChangedAt:Array<Int> = [];
 
-	/**
-	 * By a type's `Shape` fact, the revision at which the name last became or stopped being a declaration of some kind. A
-	 * declaration that names the type without expanding it still goes through its kind, which decides how the type is held (an
-	 * interface as a virtual, a class as an object).
-	 */
-	var kindChangedAt:Array<Int> = [];
-
 	var dependencies:Array<Null<Array<Int>>> = [];
 
-	/** By fact, the revision its print, kind, dependencies or expansion last changed at: what a store's next segment writes. */
+	/** By fact, the revision its print or dependencies last changed at: what a store's next segment writes. */
 	var stateChangedAt:Array<Int> = [];
 
-	/** By module, the prints its declarations last gave their facts (`DeclarationPrints`), which move with the facts. */
-	final prints:Map<String, compiler.semantic.DeclarationPrints.ModulePrints> = [];
+	/** By module, the prints its declarations last gave their facts (`DeclarationPrints`), a written kind of the same database. */
+	public final prints:compiler.semantic.DeclarationPrints.ModulePrintTables;
 
-	final printsChangedAt:Map<String, Int> = [];
-
-	/** The modules whose prints were dropped since the last segment, which the next writes as dropped. */
-	final printsRemoved:Map<String, Bool> = [];
-
-	/** The prints module `module`'s declarations last gave their facts, or null when it has none: its declarations are new. */
-	public inline function printsOf(module:String):Null<compiler.semantic.DeclarationPrints.ModulePrints> {
-		ensureLoaded();
-		return prints.get(module);
-	}
-
-	public function setPrints(module:String, modulePrints:compiler.semantic.DeclarationPrints.ModulePrints):Void {
-		ensureLoaded();
-		var before = prints.get(module);
-		prints.set(module, modulePrints);
-		// Prints made again to what they were leave the store's as they are.
-		if (before == null || !before.same(modulePrints))
-			printsChangedAt.set(module, revision);
-		printsRemoved.remove(module);
-	}
-
-	/** Drops the prints of a module that left the program: when it comes back, its declarations are new. */
-	public function removePrints(module:String):Void {
-		ensureLoaded();
-		if (prints.remove(module)) {
-			printsChangedAt.remove(module);
-			printsRemoved.set(module, true);
-		}
-	}
-
-	/** Registers the table as `database`'s first kind, so that a fact's id is its read. */
+	/** Registers the table as `database`'s first kind, so that a fact's id is its read, and the modules' prints after it. */
 	public function new(database:compiler.query.QueryDatabase) {
 		super("fact", database);
+		prints = new compiler.semantic.DeclarationPrints.ModulePrintTables(database);
 		database.register(this);
 		if (index != 0)
 			throw new compiler.core.InternalError("the declaration facts must be their database's first kind");
 		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(writeFact, readFact);
+		prints.register();
 	}
 
 	override function supportsLazyLoad():Bool
@@ -241,7 +214,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	function readFact(input:compiler.query.QueryStore.QueryStoreReader):Int {
 		var aspect = input.int(), name = input.text();
-		if (aspect < 0 || aspect > (FactAspect.WireAliases:Int))
+		if (aspect < 0 || aspect > (FactAspect.TypeKind:Int))
 			return -1;
 		return rawId(cast aspect, name);
 	}
@@ -261,13 +234,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		aspects = [];
 		names = [];
 		printChangedAt = [];
-		kindChangedAt = [];
 		dependencies = [];
-		expanded = [];
 		stateChangedAt = [];
 		prints.clear();
-		printsChangedAt.clear();
-		printsRemoved.clear();
 		clearKeys();
 		// A point taken before is older than every change from here on, none of which is logged against it.
 		logFloor = revision;
@@ -371,7 +340,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		aspects.push(aspect);
 		names.push(name);
 		printChangedAt.push(0);
-		kindChangedAt.push(0);
 		dependencies.push(null);
 		stateChangedAt.push(0);
 		return made;
@@ -499,16 +467,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		lastChange = revision;
 	}
 
-	/** Records that the type whose `Shape` fact is `id` may be of another kind from this build on (`kindChangedAt`). */
-	public function kindChanged(id:Int):Void {
-		ensureLoaded();
-		logChange(id);
-		declarationChanged();
-		kindChangedAt[id] = revision;
-		stateChangedAt[id] = revision;
-		lastChange = revision;
-	}
-
 	// Each change of a fact's print or kind, in order, with the revision it was made at: what changed after a point
 	// (`changePoint`), found without walking every fact. The oldest are dropped; a point before `logFloor` may have lost some.
 	var changeLog:Array<Int> = [];
@@ -552,7 +510,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/**
 	 * The facts that changed after point `since` (`changePoint`), each once, with every fact that goes through one of them
-	 * (`setDependencies`); null when the changes that far back are no longer known.
+	 * (`setDependencies`); null when the changes that far back are no longer known. A type's kind counts as going through its shape
+	 * here whatever the type is, so a declaration naming a type whose shape changed is among them: what reads these lists (the purity
+	 * inference's held classes) takes a declaration naming a type as reading the type.
 	 */
 	public function changesSince(since:Int):Null<Array<Int>> {
 		ensureLoaded();
@@ -569,13 +529,23 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			seen.set(id, true);
 			found.push(id);
 			var aspect:FactAspect = cast aspects[id];
-			if (aspect == Shape || aspect == Signature || aspect == Members)
+			if (aspect == Shape || aspect == Signature || aspect == Members || aspect == TypeKind)
 				through = true;
+		}
+		for (index in 0...found.length) {
+			var id = found[index];
+			if (aspects[id] != (FactAspect.Shape:Int))
+				continue;
+			var kind = ids[FactAspect.TypeKind].get(names[id]);
+			if (kind != null && !seen.exists(kind)) {
+				seen.set(kind, true);
+				found.push(kind);
+			}
 		}
 		if (!through)
 			return found;
-		// Only shapes, signatures and members are gone through (a type's shape, an implicit constructor's base signature, an
-		// accessor's class): their readers are found by a fixed-point scan over `dependencies` without allocating a reverse map.
+		// Only shapes, signatures, members and kinds are gone through (a type's shape, an implicit constructor's base signature, an
+		// accessor's class, a type named): their readers are found by a fixed-point scan over `dependencies` without allocating a reverse map.
 		var grew = true;
 		while (grew) {
 			grew = false;
@@ -604,9 +574,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return lastChange >= buildRevision;
 
 	/**
-	 * The facts that fact `id`'s meaning goes through (the shapes of the types a signature names); null for none. Of those, only
-	 * the shapes of typedefs and abstracts count (`markExpanded`): a type of another kind is named, not expanded, by what names it,
-	 * and its readers read what they use of it themselves.
+	 * The facts that fact `id`'s meaning goes through (the kinds of the types a signature names, `FactAspect.TypeKind`, which go
+	 * through the shapes of the typedefs and abstracts among them); null for none.
 	 */
 	public function setDependencies(id:Int, through:Null<Array<Int>>):Void {
 		ensureLoaded();
@@ -631,25 +600,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		ensureLoaded();
 		return dependencies[id];
 	}
-
-	/** Records that shape fact `id` is a typedef's or an abstract's, which the types naming it expand. */
-	public function markExpanded(id:Int):Void {
-		ensureLoaded();
-		rawMarkExpanded(id);
-	}
-
-	function rawMarkExpanded(id:Int):Void {
-		while (expanded.length <= id)
-			expanded.push(false);
-		if (!expanded[id])
-			stateChangedAt[id] = revision;
-		expanded[id] = true;
-	}
-
-	var expanded:Array<Bool> = [];
-
-	inline function isExpanded(id:Int):Bool
-		return id < expanded.length && expanded[id];
 
 	/** Records what unit fact `id` read when this build typed it, in the build's transaction. */
 	public function recordUnit(id:Int, reads:UnitReads):Void {
@@ -752,11 +702,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	override function readsOf(key:Int):Null<Array<Int>>
 		return aspects[key] != (FactAspect.Unit:Int) ? dependencies[key] : super.readsOf(key);
 
-	/** What a declaration names goes through only the types it expands, and the kinds of the others; what a unit read counts whatever it is. */
-	override function partialChange(source:Int, target:Int):Int
-		return aspects[source] != (FactAspect.Unit:Int) && aspects[target] == (FactAspect.Shape:Int)
-			&& !isExpanded(target) ? kindChangedAt[target] : -1;
-
 	/**
 	 * A fact of `record` that changed after it was typed, for the invalidation report: one that changed itself when there is one,
 	 * else one that goes through a change; -1 when the unit is current. The facts that go through each other (an inferred
@@ -779,18 +724,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (id in 0...stateChangedAt.length)
 			if (stateChangedAt[id] > since)
 				return true;
-		for (at in printsChangedAt)
-			if (at > since)
-				return true;
-		return writtenSince(since) || printsRemoved.iterator().hasNext();
+		return writtenSince(since);
 	}
 
 	/**
-	 * Writes every fact's name, then each fact whose print, kind, dependencies or expansion changed after revision `since`, then
-	 * the prints of the modules whose declarations changed after it, and the modules whose prints were dropped, then the units'
-	 * records set, dropped or undone after it (all of them for a whole store, `RecordedQueryKind.storedSince`): a restarted session
-	 * keeps a unit a store restores (`compiler.modules.StoredModules`) until what its record read changes, as the session it
-	 * restarts from would have.
+	 * Writes every fact's name, then each fact whose print or dependencies changed after revision `since`, then the units' records
+	 * set, dropped or undone after it (all of them for a whole store, `RecordedQueryKind.storedSince`): a restarted session keeps a
+	 * unit a store restores (`compiler.modules.StoredModules`) until what its record read changes, as the session it restarts from
+	 * would have. The modules' prints are a kind of their own (`prints`).
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity;
@@ -804,34 +745,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (id in written) {
 			output.int(id);
 			output.int(printChangedAt[id]);
-			output.int(kindChangedAt[id]);
 			output.int(stateChangedAt[id]);
-			output.int(isExpanded(id) ? 1 : 0);
 			var through = dependencies[id];
 			output.int(through == null ? -1 : through.length);
 			if (through != null)
 				output.ints(through, 0, through.length);
 		}
-		var modules = [for (module => at in printsChangedAt) if (at > since) module];
-		modules.sort(Reflect.compare);
-		output.int(modules.length);
-		for (module in modules) {
-			var modulePrints = prints.get(module);
-			if (modulePrints == null)
-				throw new compiler.core.InternalError("prints changed for a module without prints: " + module);
-			output.text(module);
-			output.int(printsChangedAt.get(module) ?? 0);
-			output.int(modulePrints.keys.length);
-			output.ints(modulePrints.keys, 0, modulePrints.keys.length);
-			output.ints(modulePrints.tags, 0, modulePrints.tags.length);
-			output.ints(modulePrints.lanes, 0, modulePrints.lanes.length);
-		}
-		var removed = [for (module in printsRemoved.keys()) module];
-		removed.sort(Reflect.compare);
-		output.int(removed.length);
-		for (module in removed)
-			output.text(module);
-		printsRemoved.clear();
 		var records = storedSince(since);
 		output.count(records.length);
 		for (id in records) {
@@ -869,7 +788,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			aspects.reserve(count);
 			names.reserve(count);
 			printChangedAt.reserve(count);
-			kindChangedAt.reserve(count);
 			dependencies.reserve(count);
 			stateChangedAt.reserve(count);
 		}
@@ -898,53 +816,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (_ in 0...input.int()) {
 			var id = loadedFact(input.int());
 			printChangedAt[id] = input.int();
-			kindChangedAt[id] = input.int();
-			var at = input.int();
-			if (input.int() != 0)
-				rawMarkExpanded(id);
-			stateChangedAt[id] = at;
+			stateChangedAt[id] = input.int();
 			var count = input.int();
 			dependencies[id] = count < 0 ? null : [for (_ in 0...count) loadedFact(input.int())];
-		}
-		for (_ in 0...input.int()) {
-			var module = input.text(), at = input.int(), count = input.int();
-			var translated:Array<Int> = [];
-			translated.resize(count);
-			var sorted = true, prevKey = -1;
-			for (i in 0...count) {
-				var rawKey = input.int();
-				var t = loadedFact(rawKey >> 2) * 4 + (rawKey & 3);
-				if (t < prevKey)
-					sorted = false;
-				prevKey = t;
-				translated[i] = t;
-			}
-			var tags:Array<Int> = [];
-			tags.resize(count);
-			for (i in 0...count)
-				tags[i] = input.int();
-			var laneCount = count * 4;
-			var lanes:Array<Int> = [];
-			lanes.resize(laneCount);
-			for (i in 0...laneCount)
-				lanes[i] = input.int();
-			var modulePrints = if (sorted) {
-				new compiler.semantic.DeclarationPrints.ModulePrints(translated, tags, lanes);
-			} else {
-				// The facts have other ids in this process: the keys are translated and sorted again.
-				var order = [for (entry in 0...count) entry];
-				order.sort((left, right) -> translated[left] - translated[right]);
-				new compiler.semantic.DeclarationPrints.ModulePrints([for (entry in order) translated[entry]],
-					[for (entry in order) tags[entry]],
-					[for (entry in order) for (lane in 0...4) lanes[entry * 4 + lane]]);
-			};
-			prints.set(module, modulePrints);
-			printsChangedAt.set(module, at);
-		}
-		for (_ in 0...input.int()) {
-			var module = input.text();
-			prints.remove(module);
-			printsChangedAt.remove(module);
 		}
 		// A record one of whose reads this process does not have cannot say when the unit changes: the unit is typed again.
 		for (_ in 0...input.count()) {

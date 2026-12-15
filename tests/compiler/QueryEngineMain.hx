@@ -10,13 +10,10 @@ import compiler.query.QuerySummary;
 import compiler.query.RecordedQueryKind;
 import compiler.query.RecordedQueryKind.RecordedResult;
 
-/** Results a test stage computes itself: each node's own change, its reads, and which reads see only a part (`partOf`). */
+/** Results a test stage computes itself: each node's own change and its reads. */
 class TestRecorded extends RecordedQueryKind {
 	public final own:Array<Int> = [];
 	public final reads:Array<Null<Array<Int>>> = [];
-
-	/** For a read of a node by another that sees only a part of it, that part's change, by target; -1 for all of it. */
-	public final partOf:Array<Int> = [];
 
 	public function new(database:QueryDatabase) {
 		super("recorded", database);
@@ -26,7 +23,6 @@ class TestRecorded extends RecordedQueryKind {
 	public function node(change:Int, ?through:Array<Int>):Int {
 		own.push(change);
 		reads.push(through);
-		partOf.push(-1);
 		return own.length - 1;
 	}
 
@@ -35,9 +31,6 @@ class TestRecorded extends RecordedQueryKind {
 
 	override function readsOf(key:Int):Null<Array<Int>>
 		return reads[key];
-
-	override function partialChange(source:Int, target:Int):Int
-		return partOf[target];
 }
 
 /** Results a test stage writes in the database's transactions (`RecordedQueryKind.write`), read through their reads. */
@@ -213,7 +206,7 @@ class QueryEngineMain {
 		database.set(outside, 0, 1);
 		var outsideRead = QueryRead.of(outside.index, 0);
 		var start = database.newRevision(false);
-		// a reads b; b and c read each other; c reads d; e is read by a only in part; f reads the outside input.
+		// a reads b and e; b and c read each other; c reads d; f reads the outside input.
 		var d = recorded.node(start), e = recorded.node(start);
 		var b = recorded.node(start), c = recorded.node(start);
 		recorded.reads[b] = [QueryRead.of(recorded.index, c)];
@@ -229,16 +222,15 @@ class QueryEngineMain {
 		expect(recorded.latestChange(a) == later, "through the component");
 		expect(!recorded.currentSince([QueryRead.of(recorded.index, a)], start), "a is no longer current");
 
-		var partial = database.newRevision(false);
+		var edited = database.newRevision(false);
 		recorded.own[d] = start;
-		recorded.own[e] = partial;
-		recorded.partOf[e] = start;
-		expect(recorded.latestChange(e) == partial, "e itself changed");
-		expect(recorded.latestChange(a) == start, "a reads only the part of e that did not change");
-		recorded.partOf[e] = partial;
-		expect(recorded.latestChange(a) == start, "memoized for the revision");
+		recorded.own[e] = edited;
+		expect(recorded.latestChange(e) == edited, "e itself changed");
+		expect(recorded.latestChange(a) == edited, "a reads all of e");
+		recorded.own[e] = start;
+		expect(recorded.latestChange(a) == edited, "memoized for the revision");
 		database.newRevision(false);
-		expect(recorded.latestChange(a) == partial, "a new revision walks again");
+		expect(recorded.latestChange(a) == start, "a new revision walks again");
 
 		expect(recorded.latestChange(f) == start, "an input read before the start");
 		database.set(outside, 0, 2);

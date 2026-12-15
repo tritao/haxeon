@@ -102,11 +102,11 @@ driven by the engine (step 3, later slices), its units are results of a **record
   whose specializations call each other. The stage settles such a cycle itself (the `DeclarationTypes` rule reports it once
   and fails the members), so the engine treats results that read each other as one component (Tarjan's algorithm, without
   recursion, since chains of units can be long), all of which changed when the latest of them did.
-- **Partial reads.** A kind can say that a read sees only a part of what it names: a declaration that names a class reads
-  only its kind (interface, class, enum), not its shape (`RecordedQueryKind.partialChange`). The facts make this a rule of
-  the edge rather than a read of an input of its own, because whether a type is expanded (a typedef or an abstract) is
-  learned while the prints are compared, in module order, after the declarations naming it have recorded what they go
-  through.
+- **A part read is a key of its own.** A read goes through all of what it reads. A declaration that names a class sees only
+  the class's kind (interface, class, enum), not its shape: it reads the type's kind (`FactAspect.TypeKind`), a fact of its
+  own, which the declaring module's prints give an entry and which goes through the type's shape only for a typedef or an
+  abstract, which a type naming it expands (step 3d). The edge rule that did this (`RecordedQueryKind.partialChange`, with the
+  facts' `kindChangedAt` and `expanded` columns) is gone.
 - **Results and transactions.** A recorded kind holds each key's result (`RecordedResult`: the revision it was computed at and
   its reads), which a build writes as it goes (`RecordedQueryKind.write`) and reads back at once. A result describes what the
   build's state holds (a unit's record, the typed body in its module), so a build that is not taken must not leave its results
@@ -137,6 +137,14 @@ driven by the engine (step 3, later slices), its units are results of a **record
   checked, so it is undone with the records it vouches for, by the same rollback. It was three fields every candidate state
   copied (`unitsCheckedAt`, `unitsCheckedIn`, `unitsPending`), rolled back by which copy the compiler kept rather than by the
   database. A compile without a session keeps none, and its check takes every unit, as before any check.
+- **The modules' prints.** What each module's declarations gave their facts (`ModulePrints`, the canonical forms' digests the
+  next declarations are compared with) is a written kind registered beside the facts (`prints`, `DeclarationFacts.prints`,
+  `ModulePrintTables`), by module, set in the build's transaction and undone with a build that is not taken (step 3d). It is
+  persisted (`WrittenQueryKind.persistAs`): a segment holds the prints set or removed since the last one, keyed by module
+  name, their entries naming facts by the ids the facts' section lists, and a restarted session loads them when first read. The
+  revisions the facts changed at, and what they go through, still move forward, so a module whose prints a rollback restored
+  is printed again from the state's declarations (`ModulePrintTables.stale`, `SemanticAssembly`): its facts go through what
+  those name, not what the build that was not taken printed.
 - **Revisions.** A build starts a revision of its own (`QueryDatabase.newRevision`), since prints move while it runs and a
   unit is current when nothing it read changed after the revision it was typed at. The facts log each change with the revision
   it was made at, and a point in that log is the revision under way (`DeclarationFacts.changePoint`, `changesSince`): what
@@ -257,9 +265,18 @@ Each step is byte-identical on the self-compile and the program suites, and keep
      type equal stops at it: early cutoff, which is `LAZY_DECLARATION_TYPING.md`'s slice 6. It needs the selection to grow
      while typing runs: a reader is typed again only once a declaration it read typed to another digest. The seeds
      (`seedField`, `seedFunctions`, `ModuleSessionRecord.inferredSignatures`) become the memos' values.
-   - **3d: prints as queries over the sources** (large; with M4c). `DeclarationPrints` compares canonical forms module by
-     module; as derived queries over the `sources` inputs, a print's facts would be computed on demand, and naming a type
-     would read an input of its own, the type's kind, instead of the partial-read rule.
+   - **3d (done): prints on the database.** A module's prints are a written kind of the database beside the facts (`prints`,
+     `ModulePrintTables`), so they have its transaction, rollback and store: set in the build's transaction, undone with a build
+     that is not taken, persisted by module through `WrittenQueryKind.persistAs` (store format 61), and the facts' own prints
+     bookkeeping (`printsOf`/`setPrints`, `printsChangedAt`, `printsRemoved`, their part of the facts' segment) is gone. Naming a
+     type reads a fact of its own, the type's kind (`FactAspect.TypeKind`, an entry of the declaring module's prints that goes
+     through the type's shape for a typedef or an abstract), instead of the partial-read rule (`RecordedQueryKind.partialChange`,
+     `kindChangedAt`, `expanded`). The body fast path stays an entry of the prints (a body's text at its line, in the same scope,
+     keeps its print without a walk). Design changes from the plan:
+     - The prints are written, not derived: what they are made of, the canonical declarations, is the frontend's state, made
+       outside the database (M4c moves it). A print computed on demand per fact waits for the canonical forms as queries.
+     - The facts' revisions and dependencies still move forward: a module whose prints a rollback restored is printed again
+       from the state's declarations (`ModulePrintTables.stale`).
    - **3e: the typer's per-build state as results** (accepted, [TYPER_STATE.md](TYPER_STATE.md)): the registries and key
      maps `TypingSession` rebuilds every build as summaries over per-unit contributions; the no-op floor's typer part.
 4. **Every other reuse mechanism, in pipeline order from the front** (below). A stage gets reuse only if its input is the
@@ -303,7 +320,7 @@ Everything below keeps results across builds outside the engine. Lines are the f
 | `HlDebugMetadataCache`, `HlWriterCache` | — | — | — | deleted with the dense build path (MODULE_SECTIONS.md, slice 4d); the section memo (`HlSectionCache`) keeps the validation marks (`HlValidationMarks`) |
 | ~~Wasm module reuse (`WasmBackendSession.encoded`)~~ | ~30 of 181 | identity of the final IR and options | Wasm backend | the root query; deleted (slice 7): the pipeline's reuse of the module already covered it |
 | **Stays:** `HlModuleAssembler`, `HlFunctionCache`, `HlSymbolTable`'s published prefix, `hl/persistence`, Wasm `patchState` | 1,041, 286, —, 933 | published slots | live patching | not caches: the running module's state, an input to the next patch; the loader mints stable ids (MODULE_SECTIONS.md, slice 4d), and these shrink further to the semantic baseline (MODULE_SECTIONS.md, 4) |
-| **Stays here:** frontend prints and canonical forms, `semanticProgram`, `programFacts`, `lastTypedProgram`, `ReachabilityCache`; interning tables | — | — | — | step 3c/3d and M4c; COMPILER_FOUNDATIONS item 4 |
+| **Stays here:** frontend canonical forms, `semanticProgram`, `programFacts`, `lastTypedProgram`, `ReachabilityCache`; interning tables (the prints are a written kind since step 3d) | — | — | — | step 3c and M4c; COMPILER_FOUNDATIONS item 4 |
 
 `HlcBackendSession` keeps nothing. The compiler's no-op result is already the engine's (step 2).
 
@@ -1039,7 +1056,9 @@ rollback reached: a counter of rollbacks guarded it, and a build not taken left 
 - **Written kinds.** A `WrittenQueryKind<V>` holds by key a value a build writes as what it made, for the next build to start
   from, which no memo reads. A write goes in the build's transaction with what undoes it, as a recorded kind's results
   (`RecordedQueryKind`): the database keeps it when the build is taken and undoes it when the session returns to a state before
-  it. Undoing one says it undid nothing a memo read (`QueryKindBase.undoAfter`), so it drops no memo, and the kind is not persisted.
+  it. Undoing one says it undid nothing a memo read (`QueryKindBase.undoAfter`), so it drops no memo. The kind is not persisted
+  unless its owner says how its values are written (`persistAs`: the modules' prints), when it keeps by key the revision a value
+  was last written, removed or undone at, as a recorded kind does, and a segment holds what moved since the last.
 - **The run.** The inliner writes one value per build at key 0 of `IrInlineQueries.runs`: an `IrInlineRun`, by function id the
   function it was given, what it published and the call edges it read, the instrumented forms' sources and scope, and the layout a
   next build may start from (`IrInlineLayout`: slots, components, objects, enums, settings, and the drop counts of the forms'

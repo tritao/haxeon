@@ -545,8 +545,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 					sigId = sourceFacts.existing(FactAspect.Signature, origin),
 					named = sigId < 0 ? null : sourceFacts.dependenciesOf(sigId);
 				if (named != null)
-					for (shape in named)
-						recorder.read(FactAspect.Members, sourceFacts.name(shape));
+					for (kind in named)
+						recorder.read(FactAspect.Members, sourceFacts.name(kind));
 			}
 			// A constructor starts with its class's instance field initializers, each typed as a unit of its own.
 			if (StringTools.endsWith(origin, CONSTRUCTOR_SUFFIX)) {

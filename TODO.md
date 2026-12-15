@@ -150,10 +150,14 @@ Design debt and levers left once the peak work lands:
   is the revision under way, and a change logged after it in that revision
   starts a revision first, so "changed in this build" compares with
   `buildRevision`; the unit check and `ProgramPurity` take their points so. `ProgramPurity` keeps
-  its own `ReadFilter`: its nodes are not results of a database kind. Store
-  format unchanged. Left:
-  - prints as queries over the sources (QUERY_ENGINE.md step 3d), which
-    replaces the partial-read rule and the prints' own store bookkeeping.
+  its own `ReadFilter`: its nodes are not results of a database kind. The
+  modules' prints are a persisted written kind beside the facts
+  (`DeclarationFacts.prints`, QUERY_ENGINE.md step 3d): set in the build's
+  transaction, undone with a build not taken (a module whose prints a rollback
+  restored is printed again, `ModulePrintTables.stale`), stored by module
+  (`WrittenQueryKind.persistAs`, store format 61); naming a type reads its
+  kind (`FactAspect.TypeKind`), which replaced the partial-read rule. Done;
+  prints computed on demand wait for the canonical forms as queries (M4c).
 - **Target-free IR and structured helper identities (ADR 0003 M2, core complete).**
   `IrGenerator` is target-free (`IrTargetLowering` + `IrVerifier.verifyTargetFree`),
   all representation passes are query-engine summaries + local rewrites, Wasm

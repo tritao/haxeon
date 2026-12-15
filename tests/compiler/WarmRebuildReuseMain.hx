@@ -213,6 +213,8 @@ class WarmRebuildReuseMain {
 		liveFieldInitializer(failures);
 		temporariesAfterEditAbove(failures);
 		afterValidation(failures);
+		afterValidationOfASignature(failures);
+		typedefMovedBetweenModules(failures);
 		discardedBuildsLeaveSessionValues(failures);
 		linesInsertedAbove(failures);
 		specializationOfAnEditedStructure(failures);
@@ -414,6 +416,96 @@ class WarmRebuildReuseMain {
 		} catch (error:Dynamic) {
 			failures.push('after a validation of an unsaved edit: ${Std.string(error)}');
 		}
+	}
+
+	/**
+	 * A validation prints the edited module's declarations, which give the facts what they go through (`DeclarationFacts.setDependencies`),
+	 * and the rollback that ends it restores the module's prints, a written kind of the session's database (`DeclarationFacts.prints`).
+	 * The next build prints the module again from the declarations the state holds, though it does not canonicalize them again, so the
+	 * signature goes through the typedef it names again, and an edit of that typedef reaches what reads the signature.
+	 */
+	static function afterValidationOfASignature(failures:Array<String>):Void {
+		try {
+			var useSource =
+				"import Shapes; class Use { public static function size(value:Named):Int return value.name.length; }";
+			var files = [
+				"Shapes.hx" => "typedef Named = {name:String}; typedef Counted = {count:Int};",
+				"Use.hx" => useSource,
+				"Other.hx" => "class Other { public static function one():Int return 1; }",
+				"Main.hx" => "class Main { static function main():Int return Use.size({name: \"ab\"}) + Other.one(); }"
+			],
+				compiler = newCompiler(files);
+			compiler.compile("Main");
+			var facts = compiler.state.declarationFacts, signature = facts.existing(FactAspect.Signature, "Use.size");
+			function goesThrough(type:String):Bool {
+				var through = facts.dependenciesOf(signature), kind = facts.existing(FactAspect.TypeKind, type);
+				return through != null && kind >= 0 && through.indexOf(kind) >= 0;
+			}
+			if (signature < 0 || !goesThrough("Named"))
+				throw "Use.size does not go through the kind of Named";
+			var taken = facts.prints.of("Use");
+			compiler.validate("Use.hx", StringTools.replace(useSource, "(value:Named):Int return value.name.length",
+				"(value:Counted):Int return value.count"), "Main");
+			if (facts.prints.of("Use") != taken)
+				throw "the validation left its prints of Use";
+			if (!goesThrough("Counted") || !facts.prints.stale("Use"))
+				throw "the validation did not print Use";
+			rebuild(compiler, files, files -> files.set("Other.hx", files.get("Other.hx") + "\n"));
+			if (facts.prints.stale("Use") || !goesThrough("Named") || goesThrough("Counted"))
+				throw "the build after the validation left Use.size going through what the validation printed";
+			var warm = rebuild(compiler, files,
+				files -> files.set("Shapes.hx",
+				"typedef Named = {name:String, ?extra:Int}; typedef Counted = {count:Int};")),
+				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
+			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+				freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+			if (warmBytes.compare(freshBytes) != 0)
+				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+		} catch (error:Dynamic) {
+			failures.push('after a validation of a signature edit: ${Std.string(error)}');
+		}
+	}
+
+	/**
+	 * A typedef moved from one module to another in one build still goes through its shape (`FactAspect.TypeKind`), whichever of the
+	 * two modules is printed first: the module it left does not take from its kind what the module it entered gave it, so an edit of
+	 * the typedef after the move reaches the signature naming it.
+	 */
+	static function typedefMovedBetweenModules(failures:Array<String>):Void {
+		for (fromFirst in [true, false])
+			try {
+				var named = "typedef Named = {name:String}; ",
+					first = "class Aaa { public static function one():Int return 1; }",
+					last = "class Zzz { public static function two():Int return 2; }";
+				var files = [
+					"Aaa.hx" => (fromFirst ? named : "") + first,
+					"Zzz.hx" => (fromFirst ? "" : named) + last,
+					"Use.hx"
+						=> "import Aaa; import Zzz; class Use { public static function size(value:Named):Int return value.name.length; }",
+					"Main.hx"
+						=> "class Main { static function main():Int return Use.size({name: \"ab\"}) + Aaa.one() + Zzz.two(); }"
+				],
+					compiler = newCompiler(files);
+				compiler.compile("Main");
+				rebuild(compiler, files, files -> {
+					files.set("Aaa.hx", (fromFirst ? "" : named) + first);
+					files.set("Zzz.hx", (fromFirst ? named : "") + last);
+				});
+				var facts = compiler.state.declarationFacts,
+					through = facts.dependenciesOf(facts.existing(FactAspect.TypeKind, "Named"));
+				if (through == null || through.indexOf(facts.existing(FactAspect.Shape, "Named")) < 0)
+					throw "the moved typedef's kind does not go through its shape";
+				var edited = "typedef Named = {name:String, ?extra:Int}; ";
+				var warm = rebuild(compiler, files, files -> files.set(fromFirst ? "Zzz.hx" : "Aaa.hx",
+					edited + (fromFirst ? last : first))),
+					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				if (warmBytes.compare(freshBytes) != 0)
+					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+			} catch (error:Dynamic) {
+				failures.push('after a typedef moved ${fromFirst ? "forward" : "back"} between modules: ${Std.string(error)}');
+			}
 	}
 
 	/**

@@ -1,6 +1,10 @@
 package compiler.query;
 
 import compiler.query.QueryKind.QueryKindBase;
+import compiler.query.QueryStore.QueryKeyIdentity;
+import compiler.query.QueryStore.QueryStoreLoad;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
 
 /**
  * A kind whose values a build writes as what it made, for the next build to start from, and that no memo reads: what the inliner
@@ -22,8 +26,11 @@ import compiler.query.QueryKind.QueryKindBase;
  * never outlives a memo it names. A build not taken so leaves the last taken build's value where it wrote none, and none where it
  * did.
  *
- * No memo reads these values, so undoing one leaves every memo holding (`undoAfter`). They are not persisted: a new process starts
- * without them.
+ * No memo reads these values, so undoing one leaves every memo holding (`undoAfter`). Most are not persisted: a new process starts
+ * without them. A kind persisted by its owner (`persistAs`), such as the prints of the modules' declarations
+ * (`compiler.semantic.DeclarationPrints.ModulePrintTables`), keeps by key the revision its value was last written, removed or undone
+ * at, and a store's segment holds the values set or removed after the segment before it, as a recorded kind's results are kept
+ * (`RecordedQueryKind.storedSince`); a load restores them outside any build's transaction.
  *
  * `@:generic`: one per value type, whose values are a typed column.
  */
@@ -52,12 +59,44 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		this.namesMemos = namesMemos;
 	}
 
+	/** The database whose revisions date what a store's next segment holds (`writtenAt`); null for a kind that is not persisted. */
+	var database:Null<QueryDatabase> = null;
+
+	var writeValue:Null<(V, QueryStoreWriter) -> Void> = null;
+	var readValue:Null<(QueryStoreReader, QueryStoreLoad) -> Null<V>> = null;
+
+	/**
+	 * By key, the revision its value was last written, removed or undone at, 0 for none since the kind was made or loaded: what a
+	 * store's next segment writes. A load restores what the store holds, so it writes nothing here.
+	 */
+	var writtenAt:Array<Int> = [];
+
+	/**
+	 * Writes the kind to a store, its keys named by `identity` and its values written by `write` and read back by `read`, given the
+	 * load to find the keys of other kinds a value names (`QueryStoreLoad.read`); a value `read` cannot give (null) is none. The
+	 * kind loads when first used. A kind whose values name memos is never persisted: a new process has none of them.
+	 */
+	public function persistAs(database:QueryDatabase, identity:QueryKeyIdentity,
+			@:escaping write:(V, QueryStoreWriter) -> Void,
+			@:escaping read:(QueryStoreReader, QueryStoreLoad) -> Null<V>):WrittenQueryKind<V> {
+		if (namesMemos)
+			throw new compiler.core.InternalError("written kind " + kindName + " names memos and is not persisted");
+		this.database = database;
+		keyIdentity = identity;
+		writeValue = write;
+		readValue = read;
+		return this;
+	}
+
 	/** `key`'s value, or null for none. */
-	public inline function value(key:Int):Null<V>
+	public inline function value(key:Int):Null<V> {
+		ensureLoaded();
 		return key < values.length ? values[key] : null;
+	}
 
 	/** Sets `key`'s value, or removes it (null), in the transaction of the build in progress. */
 	public function write(key:Int, value:Null<V>):Void {
+		ensureLoaded();
 		while (values.length <= key)
 			values.push(null);
 		var before = values[key];
@@ -67,6 +106,17 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		undoKeys.push(key);
 		undoValues.push(namesMemos ? null : before);
 		values[key] = value;
+		written(key);
+	}
+
+	/** Dates `key`'s value at the revision under way, for a persisted kind: a store's next segment holds it. */
+	function written(key:Int):Void {
+		var db = database;
+		if (db == null)
+			return;
+		while (writtenAt.length <= key)
+			writtenAt.push(0);
+		writtenAt[key] = db.revision;
 	}
 
 	/**
@@ -89,6 +139,8 @@ class WrittenQueryKind<V> extends QueryKindBase {
 
 	/** Drops every value and what undoes them, for a compile that keeps no session: the values would stay alive. */
 	public function clear():Void {
+		cancelPendingLoad();
+		writtenAt = [];
 		values = [];
 		undoCommits = [];
 		undoKeys = [];
@@ -109,6 +161,8 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		while (index > 0 && undoCommits[index - 1] > commit) {
 			index--;
 			values[undoKeys[index]] = undoValues[index];
+			// A store's next segment may hold the value undone.
+			written(undoKeys[index]);
 		}
 		if (index < undoCommits.length) {
 			undoCommits.resize(index);
@@ -137,5 +191,59 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		undoCommits.splice(0, count);
 		undoKeys.splice(0, count);
 		undoValues.splice(0, count);
+	}
+
+	override function supportsLazyLoad():Bool
+		return true;
+
+	override function changedSince(since:Int):Bool {
+		if (pendingDatabase != null)
+			return false;
+		for (at in writtenAt)
+			if (at > since)
+				return true;
+		return false;
+	}
+
+	/**
+	 * Writes the values set or removed after revision `since`, a removed one as none, or every value for a whole store (`since` 0):
+	 * by key, whether it has a value, then the value.
+	 */
+	override function save(output:QueryStoreWriter, since:Int):Void {
+		var identity = keyIdentity, write = writeValue;
+		if (identity == null || write == null)
+			return;
+		var keys = since == 0 ? [for (key in 0...values.length) if (values[key] != null) key] : [
+			for (key in 0...writtenAt.length) if (writtenAt[key] > since) key
+		];
+		output.count(keys.length);
+		for (key in keys) {
+			identity.write(key, output);
+			var held = key < values.length ? values[key] : null;
+			output.flag(held != null);
+			if (held != null)
+				write(held, output);
+		}
+	}
+
+	/** No other kind reads this one's keys: the segment's values are read where its section starts (`loadMemos`). */
+	override function loadKeys(input:QueryStoreReader):Void
+		loadedMemosAt = input.tell();
+
+	/** Takes the values a segment holds, a later segment's in place of an earlier one's, outside any build's transaction. */
+	override function loadMemos(input:QueryStoreReader,
+			load:QueryStoreLoad):Void {
+		var identity = keyIdentity, read = readValue;
+		if (identity == null || read == null)
+			throw new compiler.core.InternalError("written kind " + kindName + " is not persisted");
+		input.seek(loadedMemosAt);
+		for (_ in 0...input.count()) {
+			var key = identity.read(input), loaded = input.flag() ? read(input, load) : null;
+			if (key < 0)
+				continue;
+			while (values.length <= key)
+				values.push(null);
+			values[key] = loaded;
+		}
 	}
 }

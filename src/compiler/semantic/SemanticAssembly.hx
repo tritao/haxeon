@@ -475,7 +475,7 @@ class SemanticAssembly {
 		var missingBeforePrints = false;
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult):Void {
 			var arrivingMap = arriving;
-			var before = arrivingMap == null || !arrivingMap.exists(name) ? facts.printsOf(name) : null,
+			var before = arrivingMap == null || !arrivingMap.exists(name) ? facts.prints.of(name) : null,
 				previousScope = state.canonicalScope(),
 				sameScope = previousScope == built.scope
 					&& (state.canonicalAliasRevision == aliasRevision
@@ -504,7 +504,7 @@ class SemanticAssembly {
 					|| state.lastGoodRevision != state.revision) {
 					var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
 						state.source);
-					facts.setPrints(name, update.prints);
+					facts.prints.set(name, update.prints);
 					if (update.changed && before != null)
 						reachMayDrop = true;
 				}
@@ -806,9 +806,17 @@ class SemanticAssembly {
 				if (jobIndexForName[i] < 0) {
 					var arrivingMap = arriving;
 					if (arrivingMap != null && arrivingMap.exists(name))
-						facts.setPrints(name,
+						facts.prints.set(name,
 							DeclarationPrints.update(facts, null, canonicalContribution(state), false,
 							state.source).prints);
+					else if (context.session != null && facts.prints.stale(name)) {
+						// A rollback restored the prints these declarations gave, after a build not taken printed others: printed
+						// again, they give the facts their dependencies back. Made of these declarations, the prints keep every body's.
+						var held = facts.prints.of(name);
+						facts.prints.set(name,
+							DeclarationPrints.update(facts, held, canonicalContribution(state), held != null,
+							state.source).prints);
+					}
 					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 				} else
 					contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
@@ -1139,7 +1147,7 @@ class SemanticAssembly {
 				recordDerived(copy.owner, copy.method, qualified, ownerMod);
 				var dependencies = [facts.id(FactAspect.Members, copy.owner)];
 				if (source != null)
-					dependencies.push(facts.id(FactAspect.Shape, source.owner));
+					dependencies.push(facts.id(FactAspect.TypeKind, source.owner));
 				facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
 			}
 			for (declaration in interfaces)
@@ -2294,10 +2302,10 @@ class SemanticAssembly {
 			before.set(name, true);
 			if (now.exists(name))
 				continue;
-			var prints = facts.printsOf(name);
+			var prints = facts.prints.of(name);
 			if (prints != null) {
 				DeclarationPrints.update(facts, prints, none, false, null);
-				facts.removePrints(name);
+				facts.prints.remove(name);
 			}
 		}
 		var arrived = [for (name in current.moduleOrder) if (!before.exists(name)) name => true];
@@ -2376,6 +2384,7 @@ class SemanticAssembly {
 			case Shape: {kind: StructuralDependency, via: "shape"};
 			case Members: {kind: StructuralDependency, via: "members"};
 			case Kind: {kind: StructuralDependency, via: "kind"};
+			case TypeKind: {kind: StructuralDependency, via: "type-kind"};
 			case Case: {kind: StructuralDependency, via: "case"};
 			case WireShape: {kind: StructuralDependency, via: "wire-shape"};
 			case WireAliases: {kind: StructuralDependency, via: "wire-aliases"};
