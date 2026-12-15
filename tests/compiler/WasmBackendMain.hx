@@ -32,6 +32,7 @@ import compiler.backend.wasm.lower.WasmStructurer;
 import compiler.backend.wasm.runtime.WasmRuntimeAbi;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -53,7 +54,8 @@ class WasmBackendMain {
 		var deadClosure = Frontend.compile("function deadSource(value:String):String return value; "
 			+ "function dead():Int { var erased:Dynamic = deadSource; var casted:Bool->Bool = cast erased; return 0; } "
 			+ "function main():Int return 42;");
-		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(deadClosure, [], deadClosure.entryPoint, []);
+		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(deadClosure, new SymbolMap<Bool>(),
+			deadClosure.entryPoint, []);
 		for (fn in deadClosure.functions)
 			switch fn.kind {
 				case ClosureAdapter(_, _), ClosureCast(_):
@@ -938,8 +940,7 @@ class WasmBackendMain {
 		var repeatedPlan = new WasmGcTypePlan(program);
 		if (repeatedPlan.objectType("Node") != nodeIndex
 			|| repeatedPlan.enumConstructorType("Choice", 2) != plan.enumConstructorType("Choice", 2)
-			|| repeatedPlan.arrayStorageType(Obj("Node")) != plan.arrayStorageType(Obj("Node"))
-			|| repeatedPlan.functionTypeIndex([], I32) != plan.functionTypeIndex([], I32))
+			|| repeatedPlan.arrayStorageType(Obj("Node")) != plan.arrayStorageType(Obj("Node")))
 			throw "Wasm GC type indices must be stable for identical IR programs";
 		if (baseIndex >= nodeIndex
 			|| plan.objectFieldIndex("Node", "id") != WasmGcTypePlan.OBJECT_HEADER_FIELDS
@@ -1023,13 +1024,20 @@ class WasmBackendMain {
 			|| !callbackUsesClosure || enumSubtype.supertypes[0] != enumIndex)
 			throw "Wasm GC type plan lost a recursive reference, wrapper, iterator, or enum subtype";
 
-		var signature = plan.wasmFunctionType([], I32),
-			plannedSignatureIndex = plan.functionTypeIndex([], I32);
-		if (module.typeIndex(signature) != plannedSignatureIndex)
-			throw "Function lowering must reuse a signature reserved by the Wasm GC type plan";
-		var callbackSignature = plan.wasmFunctionType([Obj("Node")], Enum("Choice"));
-		if (module.typeIndex(callbackSignature) != plan.functionTypeIndex([Obj("Node")], Enum("Choice")))
-			throw "Closure call signatures must be reserved before function lowering";
+		// Function types are interned on demand outside the recursive data types.
+		var repeatedModule = new WasmModule("RepeatedPlan");
+		repeatedPlan.addTo(repeatedModule);
+		var first = module.typeCount(),
+			signature = plan.wasmFunctionType([], I32),
+			callback = plan.wasmFunctionType([Obj("Node")], Enum("Choice"));
+		if (module.typeIndex(signature) != first || module.typeIndex(callback) != first + 1
+			|| module.typeIndex(plan.wasmFunctionType([], I32)) != first
+			|| module.typeIndex(plan.wasmFunctionType([Obj("Node")], Enum("Choice"))) != first + 1
+			|| module.typeCount() != first + 2)
+			throw "Wasm GC function signatures must be interned once on first use";
+		if (repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([], I32)) != first
+			|| repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([Obj("Node")], Enum("Choice"))) != first + 1)
+			throw "Wasm GC function type indices must be stable for identical IR programs";
 		module.addFunction(new WasmFunction("main", signature, [], [I32Const(42), Return]));
 		module.exports.push({name: "main", functionIndex: 0});
 		validateGcTypePlanRejectsInvalidPrograms();
